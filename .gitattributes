@@ -3,5 +3,8 @@
 * text=auto eol=lf
 # The vendored ASIO SDK stays byte-identical to upstream (CRLF; see vendor/asio-sdk/VENDORED.md).
 vendor/asio-sdk/** -text
+
+# Byte-identical upstream DSP sources, including their original whitespace.
+vendor/signalsmith-stretch/** -text -whitespace
 crates/komponist-app/tests/snapshots/**/*.png filter=lfs diff=lfs merge=lfs -text
 crates/komponist-ui/tests/snapshots/**/*.png filter=lfs diff=lfs merge=lfs -text
