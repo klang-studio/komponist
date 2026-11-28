@@ -1046,3 +1046,57 @@ fn overlap_repair_rejects_an_exhausted_file_instead_of_panicking() {
         matches!(error, crate::persist::PersistError::Malformed(message) if message.contains("identifiers exhausted"))
     );
 }
+
+/// #232 (found by the proptests): the right part of a split starts on a whole frame, so behind it a
+/// clip that reached the end of its file could have a tick less than the part spans, and the part
+/// ran past the file. It now ends with the file.
+#[test]
+fn splitting_a_clip_that_ends_with_its_file_keeps_the_right_part_inside_it() {
+    let (p, t) = audio_track(&Project::new("Split"));
+    let p = ok(set_project_prop(&p, ProjectProp::Tempo(Tempo::new(124.0))));
+    let short = AudioFile {
+        frames: 96_000,
+        sample_rate: 96_000,
+        ..file()
+    };
+    let spec = NewClip {
+        content: NewClipContent::Audio {
+            file: short,
+            offset: 0,
+        },
+        ..new_audio(20_000, i64::MAX)
+    };
+    let (p, c) = ok_with(add_clip(&p, t, spec));
+    let end = p.find_clip(c).unwrap().1.end();
+    for at in 20_001..end.0 {
+        let (q, right) = ok_with(split_clips(&p, &[c], Tick(at)));
+        let right = q.find_clip(right[0]).unwrap().1;
+        assert_eq!(right.start, Tick(at));
+        assert!(right.end() <= end, "split at {at}: {:?}", right.end());
+    }
+}
+
+/// #232 (found by the proptests): after a tempo change a longer Fixed clip covered two Re-Pitch
+/// clips that touch. Cut by the first, it left a piece behind it that started where the second
+/// one starts, and that piece, with its new (higher) id, won over the second clip: two clips
+/// overlapped. Each clip is now cut once, by the extents of every clip that wins over it.
+#[test]
+fn a_tempo_change_leaves_no_piece_over_a_later_clip() {
+    let (p, t) = audio_track(&Project::new("Retime"));
+    let p = ok(set_project_prop(&p, ProjectProp::Tempo(Tempo::new(124.0))));
+    let (p, fixed) = ok_with(add_clip(&p, t, new_audio(0, 7680)));
+    let (p, b) = ok_with(add_clip(&p, t, new_audio(9600, 3840)));
+    let p = ok(set_audio_clip_prop(
+        &p,
+        b,
+        AudioClipProp::TimeMode(ClipTimeMode::RePitch),
+    ));
+    let (p, c) = ok_with(split_clips(&p, &[b], Tick(9601)));
+    // 7680 ticks at 155.03 / 124 bpm: the Fixed clip now ends at 9602, inside the second part.
+    let p = ok(set_project_prop(&p, ProjectProp::Tempo(Tempo::new(155.03))));
+    let spans: Vec<(ClipId, i64, i64)> = layout(&p, t)
+        .into_iter()
+        .map(|(id, start, length, _)| (id, start, length))
+        .collect();
+    assert_eq!(spans, [(fixed, 0, 9600), (b, 9600, 1), (c[0], 9601, 3839)]);
+}

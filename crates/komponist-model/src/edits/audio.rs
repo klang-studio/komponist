@@ -651,20 +651,30 @@ pub(super) fn cut_below(p: &mut Project, tops: &[ClipId]) -> Result<(), EditErro
 /// Makes every audio track overlap-free: where clips overlap, the one that starts later cuts the
 /// one before it (equal starts: the higher id wins). A project made by the edits has no overlaps;
 /// this repairs a hand-edited file and the effect of a tempo change.
+///
+/// Each clip is cut once, by every clip that wins over it, with their extents before any cut. A
+/// clip that loses to the clips on both sides of a winner leaves a piece behind that winner, and
+/// that piece has a new id, so it must not count as a clip of its own (#232: such a piece starting
+/// where the next winner starts survived over it).
 pub(crate) fn normalize_overlaps(p: &mut Project) -> Result<(), EditError> {
     for track_index in 0..p.tracks.len() {
         if !p.tracks[track_index].is_audio() {
             continue;
         }
-        let tops: Vec<(ClipId, Tick, Tick)> = p.tracks[track_index]
+        let extents: Vec<(ClipId, Tick, Tick)> = p.tracks[track_index]
             .clips
             .iter()
             .map(|c| (c.id, c.start, c.end()))
             .collect();
-        for (id, start, end) in tops {
-            cut_victims(p, track_index, &[(start, end)], |c| {
-                c.start < start || (c.start == start && c.id < id)
-            })?;
+        for &(id, start, end) in &extents {
+            let winners: Vec<(Tick, Tick)> = extents
+                .iter()
+                .filter(|&&(other, s, _)| (s > start || (s == start && other > id)) && s < end)
+                .map(|&(_, s, e)| (s, e))
+                .collect();
+            if !winners.is_empty() {
+                cut_victims(p, track_index, &winners, |c| c.id == id)?;
+            }
         }
     }
     Ok(())
