@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use komponist_audiofile::{FilePool, PoolFile, TempoEstimate, TempoState};
 
-use super::common::{Scratch, sine, write_wav_f32};
+use super::common::{Scratch, patience, sine, write_wav_f32};
 
 fn analysis(file: &Arc<PoolFile>) -> Option<TempoEstimate> {
     let (tx, rx) = mpsc::channel();
@@ -12,7 +12,7 @@ fn analysis(file: &Arc<PoolFile>) -> Option<TempoEstimate> {
     let result = match worker {
         TempoState::Pending => {
             let worker_thread = rx
-                .recv_timeout(Duration::from_secs(10))
+                .recv_timeout(patience())
                 .expect("tempo worker returned no result");
             assert_ne!(worker_thread, std::thread::current().id());
             file.tempo_state()

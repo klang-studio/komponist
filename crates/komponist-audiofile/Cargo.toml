@@ -20,3 +20,5 @@ realfft.workspace = true
 [dev-dependencies]
 # Hostile-input properties of the decoders, the peak cache and the resampler (#230).
 proptest.workspace = true
+# The scaled test patience of the waits for the pool's workers (#231).
+komponist-testkit.workspace = true

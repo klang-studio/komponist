@@ -1075,8 +1075,8 @@ mod tests {
         let mut source = audio.set_test_input(1, 48_000).unwrap();
         assert_eq!(audio.input_channels(), 1);
         assert!(source.push(&vec![0.75; 2048], Instant::now()));
-        let deadline = Instant::now() + Duration::from_secs(1);
-        while seen.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
+        while seen.load(Ordering::Relaxed) == 0 && !deadline.passed() {
             std::thread::sleep(Duration::from_millis(1));
         }
         audio.stop();

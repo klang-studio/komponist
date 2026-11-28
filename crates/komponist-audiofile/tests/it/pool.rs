@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use komponist_audiofile::peaks::cache;
 use komponist_audiofile::{AudioError, AudioFile, Decoded, FilePool, PeakData, PeakState};
@@ -167,8 +166,7 @@ fn derived_errors_are_not_cached() {
 }
 
 fn wait(rx: &mpsc::Receiver<()>) {
-    rx.recv_timeout(Duration::from_secs(20))
-        .expect("peaks arrive");
+    rx.recv_timeout(patience()).expect("peaks arrive");
 }
 
 #[test]
@@ -326,7 +324,7 @@ fn a_blocked_tempo_lane_does_not_delay_a_cached_waveform() {
     wait(&wait_for_start);
     let (ready, wave_ready) = mpsc::channel();
     wave.request_peaks(move || ready.send(()).unwrap());
-    let result = wave_ready.recv_timeout(Duration::from_secs(20));
+    let result = wave_ready.recv_timeout(patience());
     release.send(()).unwrap();
     result.expect("waveform completed while the tempo worker was blocked");
     assert_eq!(*wave.peaks_ready().unwrap(), planted);
@@ -376,13 +374,7 @@ fn panicking_callbacks_preserve_other_callbacks_and_queued_jobs_in_both_lanes() 
             Box::new(move || next_ready.send("next job").unwrap()),
         );
         release.send(()).unwrap();
-        assert_eq!(
-            finished.recv_timeout(Duration::from_secs(20)).unwrap(),
-            "other callback"
-        );
-        assert_eq!(
-            finished.recv_timeout(Duration::from_secs(20)).unwrap(),
-            "next job"
-        );
+        assert_eq!(finished.recv_timeout(patience()).unwrap(), "other callback");
+        assert_eq!(finished.recv_timeout(patience()).unwrap(), "next job");
     }
 }

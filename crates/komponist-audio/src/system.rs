@@ -2137,8 +2137,15 @@ mod tests {
         assert_eq!(probe.prepares.load(Ordering::SeqCst), 3);
     }
 
+    /// How long the fake reconnection of [`blocking_reopen`] blocks unless it is released: the
+    /// test patience. A call that waited for it would take that long, so "does not wait" is
+    /// `< gate() / 2` (#231: no tight wall-clock bound).
+    fn gate() -> Duration {
+        komponist_testkit::scaled(komponist_testkit::PATIENCE)
+    }
+
     /// A blocking reconnection for the tests below: signals `began`, waits for `release` (at most
-    /// `WAIT`), then opens a null stream.
+    /// [`gate`]), then opens a null stream.
     fn blocking_reopen(
         system: &mut AudioSystem<TestEngine>,
     ) -> (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>) {
@@ -2147,7 +2154,7 @@ mod tests {
         let (began, opening) = std::sync::mpsc::channel();
         system.set_fake_reopen(move |config, context| {
             let _ = began.send(());
-            let _ = gate.lock().unwrap().recv_timeout(WAIT);
+            let _ = gate.lock().unwrap().recv_timeout(self::gate());
             Reopen::Opened(open_null(config, None, &context.stats).map(Box::new))
         });
         (release, opening)
@@ -2173,10 +2180,7 @@ mod tests {
         for _ in 0..20 {
             let started = Instant::now();
             system.poll();
-            assert!(
-                started.elapsed() < Duration::from_millis(100),
-                "poll waited for the device"
-            );
+            assert!(started.elapsed() < gate() / 2, "poll waited for the device");
             assert!(matches!(system.state(), AudioState::NoDevice { .. }));
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -2252,10 +2256,7 @@ mod tests {
         }));
         let started = Instant::now();
         system.stop();
-        assert!(
-            started.elapsed() < Duration::from_millis(100),
-            "stop waited for the reopen"
-        );
+        assert!(started.elapsed() < gate() / 2, "stop waited for the reopen");
         assert_eq!(system.state(), &AudioState::Stopped);
         let releaser = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
@@ -2296,7 +2297,7 @@ mod tests {
         }));
         let started = Instant::now();
         drop(system);
-        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(started.elapsed() < gate() / 2);
         release.send(()).unwrap();
     }
 
@@ -2324,7 +2325,7 @@ mod tests {
         }));
         let started = Instant::now();
         system.start(&null(128)).unwrap();
-        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(started.elapsed() < gate() / 2);
         assert_eq!(probe.params().max_frames, 128);
         assert!(runs(&probe, 3));
         assert_eq!(
@@ -2349,7 +2350,7 @@ mod tests {
         let (began, opening) = std::sync::mpsc::channel();
         system.set_fake_reopen(move |config, context| {
             let _ = began.send(());
-            let _ = gate.lock().unwrap().recv_timeout(WAIT);
+            let _ = gate.lock().unwrap().recv_timeout(self::gate());
             Reopen::Opened(open_null(config, None, &context.stats).map(|mut opened| {
                 opened.drop_probe = Some(DropProbe(Arc::clone(&noted)));
                 Box::new(opened)
