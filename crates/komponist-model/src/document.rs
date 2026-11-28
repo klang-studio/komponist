@@ -609,7 +609,10 @@ mod tests {
         assert!(Arc::ptr_eq(doc.project(), &root));
         assert_eq!(doc.revision(), 0);
         assert_eq!(doc.undo_label(), None);
-        assert!(doc.apply_untracked(fail).is_err());
+        assert_eq!(
+            doc.apply_untracked(fail).unwrap_err(),
+            EditError::Invalid("test")
+        );
         assert_eq!(doc.revision(), 0);
     }
 
@@ -731,7 +734,10 @@ mod tests {
         );
         // A failing update changes nothing either.
         doc.begin_gesture("Klick");
-        assert!(doc.apply_in_gesture(fail).is_err());
+        assert_eq!(
+            doc.apply_in_gesture(fail).unwrap_err(),
+            EditError::Invalid("test")
+        );
         doc.end_gesture();
         assert_eq!(doc.undo_label(), None);
     }
@@ -1124,7 +1130,10 @@ mod tests {
         doc.mark_saved();
         let revision = doc.revision();
         doc.apply_untracked_to_root(rename("A'")).unwrap();
-        assert!(doc.apply_untracked_to_root(fail).is_err());
+        assert_eq!(
+            doc.apply_untracked_to_root(fail).unwrap_err(),
+            EditError::Invalid("test")
+        );
         assert!(!doc.is_dirty());
         assert_eq!(doc.revision(), revision);
     }

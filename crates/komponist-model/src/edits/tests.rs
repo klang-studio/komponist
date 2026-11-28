@@ -343,7 +343,10 @@ fn project_name_and_tempo() {
         assert_eq!(q.tempo.bpm, bpm);
     }
     for bpm in [39.99, 240.01, f64::NAN, f64::INFINITY] {
-        assert!(set_project_prop(&p, ProjectProp::Tempo(Tempo::new(bpm))).is_err());
+        assert_eq!(
+            set_project_prop(&p, ProjectProp::Tempo(Tempo::new(bpm))).unwrap_err(),
+            EditError::Invalid("tempo out of range")
+        );
     }
 }
 
@@ -370,8 +373,14 @@ fn project_loop_and_transport() {
     let range = |s, e| ProjectProp::LoopRange(TickRange::new(Tick(s), Tick(e)));
     let q = ok(set_project_prop(&p, range(-100, 3840)));
     assert_eq!(q.loop_range, TickRange::new(Tick(0), Tick(3840)));
-    assert!(set_project_prop(&p, range(3840, 3840)).is_err());
-    assert!(set_project_prop(&p, range(-200, -100)).is_err());
+    assert_eq!(
+        set_project_prop(&p, range(3840, 3840)).unwrap_err(),
+        EditError::Invalid("empty loop range")
+    );
+    assert_eq!(
+        set_project_prop(&p, range(-200, -100)).unwrap_err(),
+        EditError::Invalid("empty loop range")
+    );
     let q = ok(set_project_prop(&p, ProjectProp::LoopOn(true)));
     assert!(q.loop_on);
     let q = ok(set_project_prop(&p, ProjectProp::Metronome(true)));
@@ -400,7 +409,10 @@ fn master_values() {
     assert_eq!(q.master.volume_db, VOLUME_DB_MIN);
     let q = ok(set_master_prop(&p, ChannelProp::VolumeDb(12.0)));
     assert_eq!(q.master.volume_db, VOLUME_DB_MAX);
-    assert!(set_master_prop(&p, ChannelProp::VolumeDb(f32::NAN)).is_err());
+    assert_eq!(
+        set_master_prop(&p, ChannelProp::VolumeDb(f32::NAN)).unwrap_err(),
+        EditError::Invalid("volume is not a number")
+    );
     let q = ok(set_master_prop(&p, ChannelProp::Pan(-2.0)));
     assert_eq!(q.master.pan, -1.0);
     let q = ok(set_master_prop(&p, ChannelProp::Mute(true)));
@@ -593,7 +605,10 @@ fn move_tracks_keeps_relative_order() {
     assert_eq!(track_names(&q), ["B", "C", "A", "D"]);
     let q = ok(move_tracks(&p, &[f.a, f.b], 99));
     assert_eq!(track_names(&q), ["C", "D", "A", "B"]);
-    assert!(move_tracks(&p, &[TrackId(999)], 0).is_err());
+    assert_eq!(
+        move_tracks(&p, &[TrackId(999)], 0).unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
+    );
 }
 
 #[test]
@@ -604,12 +619,18 @@ fn track_props() {
         track(&ok(set(TrackProp::Name(" Lead ".into()))), f.a).name,
         "Lead"
     );
-    assert!(set(TrackProp::Name(String::new())).is_err());
+    assert_eq!(
+        set(TrackProp::Name(String::new())).unwrap_err(),
+        EditError::Invalid("empty name")
+    );
     assert_eq!(
         track(&ok(set(TrackProp::Hue(Hue::PINK))), f.a).hue,
         Hue::PINK
     );
-    assert!(set(TrackProp::Hue(Hue(0))).is_err());
+    assert_eq!(
+        set(TrackProp::Hue(Hue(0))).unwrap_err(),
+        EditError::Invalid("hue is not a token hue")
+    );
     let p = ok(set(TrackProp::Channel(ChannelProp::VolumeDb(-80.0))));
     assert_eq!(track(&p, f.a).channel.volume_db, VOLUME_DB_MIN);
     let p = ok(set(TrackProp::Channel(ChannelProp::Pan(0.25))));
@@ -627,7 +648,10 @@ fn track_props() {
     assert_eq!(track(&p, f.a).input, input);
     let p = ok(set(TrackProp::MidiChannel(MidiChannelSel::Channel(15))));
     assert_eq!(track(&p, f.a).midi_channel, MidiChannelSel::Channel(15));
-    assert!(set(TrackProp::MidiChannel(MidiChannelSel::Channel(16))).is_err());
+    assert_eq!(
+        set(TrackProp::MidiChannel(MidiChannelSel::Channel(16))).unwrap_err(),
+        EditError::Invalid("MIDI channel out of range")
+    );
     assert_eq!(
         track(&ok(set(TrackProp::Height(10))), f.a).height,
         TRACK_HEIGHT_MIN
@@ -679,7 +703,10 @@ fn exclusive_solo_and_arm() {
     let p = ok(set_exclusive(&p, f.b, ExclusiveFlag::Arm));
     let arm: Vec<(bool, bool)> = p.tracks.iter().map(|t| (t.arm, t.monitor)).collect();
     assert_eq!(arm, [(false, false), (true, true), (false, false)]);
-    assert!(set_exclusive(&p, TrackId(999), ExclusiveFlag::Arm).is_err());
+    assert_eq!(
+        set_exclusive(&p, TrackId(999), ExclusiveFlag::Arm).unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
+    );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -728,7 +755,10 @@ fn add_midi_clip() {
         [NoteId(next + 3), NoteId(next + 2), NoteId(next + 1)]
     );
     assert_eq!(track_of(&p, id), f.c);
-    assert!(add_clip(&f.p, TrackId(999), midi_clip(0, 1, Vec::new())).is_err());
+    assert_eq!(
+        add_clip(&f.p, TrackId(999), midi_clip(0, 1, Vec::new())).unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
+    );
 }
 
 #[test]
@@ -818,7 +848,10 @@ fn move_clips_in_time_and_across_tracks() {
             .zip(&f.p.tracks)
             .all(|(a, b)| Arc::ptr_eq(a, b))
     );
-    assert!(move_clips(&f.p, &[ClipId(999)], Tick(0), 0).is_err());
+    assert_eq!(
+        move_clips(&f.p, &[ClipId(999)], Tick(0), 0).unwrap_err(),
+        EditError::ClipNotFound(ClipId(999))
+    );
 }
 
 #[test]
@@ -851,7 +884,10 @@ fn duplicate_clips_behind_themselves() {
     assert_eq!(track_of(&p, copies[1]), f.b);
     assert_eq!(notes(&p, copies[0]), notes(&p, f.midi));
     assert_ne!(note_ids(&p, copies[0]), f.notes);
-    assert!(duplicate_clips(&f.p, &[ClipId(999)]).is_err());
+    assert_eq!(
+        duplicate_clips(&f.p, &[ClipId(999)]).unwrap_err(),
+        EditError::ClipNotFound(ClipId(999))
+    );
 }
 
 #[test]
@@ -919,7 +955,10 @@ fn split_skips_clips_not_containing_the_position() {
         assert!(rights.is_empty());
         assert_eq!(clip(&p, f.midi), clip(&f.p, f.midi));
     }
-    assert!(split_clips(&f.p, &[ClipId(999)], Tick(0)).is_err());
+    assert_eq!(
+        split_clips(&f.p, &[ClipId(999)], Tick(0)).unwrap_err(),
+        EditError::ClipNotFound(ClipId(999))
+    );
 }
 
 #[test]
@@ -1001,7 +1040,10 @@ fn mute_clips() {
     );
     let p = ok(set_clips_muted(&p, &[f.midi], false));
     assert!(!clip(&p, f.midi).mute);
-    assert!(set_clips_muted(&f.p, &[ClipId(999)], true).is_err());
+    assert_eq!(
+        set_clips_muted(&f.p, &[ClipId(999)], true).unwrap_err(),
+        EditError::ClipNotFound(ClipId(999))
+    );
 }
 
 #[test]
@@ -1012,7 +1054,10 @@ fn clip_props() {
         clip(&ok(set(ClipProp::Name(" Lead A ".into()))), f.midi).name,
         "Lead A"
     );
-    assert!(set(ClipProp::Name(String::new())).is_err());
+    assert_eq!(
+        set(ClipProp::Name(String::new())).unwrap_err(),
+        EditError::Invalid("empty name")
+    );
     assert_eq!(
         clip(&ok(set(ClipProp::Transpose(60))), f.midi).transpose,
         48
@@ -1035,7 +1080,10 @@ fn clip_props() {
     assert_eq!(ids, [early, f.midi], "re-sorted after a start change");
     let p = ok(set_clip_prop(&p, f.midi, ClipProp::Start(Tick(-1))));
     assert_eq!(clip(&p, f.midi).start, Tick(0));
-    assert!(set_clip_prop(&f.p, ClipId(999), ClipProp::Transpose(1)).is_err());
+    assert_eq!(
+        set_clip_prop(&f.p, ClipId(999), ClipProp::Transpose(1)).unwrap_err(),
+        EditError::ClipNotFound(ClipId(999))
+    );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1096,7 +1144,10 @@ fn move_notes_as_a_group() {
     );
     let p = ok(move_notes(&f.p, f.midi, &f.notes, Tick(0), -100));
     assert_eq!(notes(&p, f.midi)[0].2, 0);
-    assert!(move_notes(&f.p, f.midi, &[NoteId(999)], Tick(0), 1).is_err());
+    assert_eq!(
+        move_notes(&f.p, f.midi, &[NoteId(999)], Tick(0), 1).unwrap_err(),
+        EditError::NoteNotFound(NoteId(999))
+    );
 }
 
 #[test]
@@ -1324,8 +1375,17 @@ fn pattern_props() {
         pattern(&ok(set(StepClipProp::Swing(-1.0))), f.step).swing,
         0.0
     );
-    assert!(set(StepClipProp::Swing(f32::NAN)).is_err());
-    assert!(set_step_clip_prop(&f.p, f.midi, StepClipProp::Swing(0.1)).is_err());
+    assert_eq!(
+        set(StepClipProp::Swing(f32::NAN)).unwrap_err(),
+        EditError::Invalid("swing is not a number")
+    );
+    assert_eq!(
+        set_step_clip_prop(&f.p, f.midi, StepClipProp::Swing(0.1)).unwrap_err(),
+        EditError::WrongClipKind {
+            clip: f.midi,
+            expected: ClipKind::Step
+        }
+    );
 }
 
 #[test]
@@ -1337,11 +1397,20 @@ fn step_row_props() {
         row(&ok(set(StepRowProp::Name(" Clap 2 ".into())))).name,
         "Clap 2"
     );
-    assert!(set(StepRowProp::Name(String::new())).is_err());
+    assert_eq!(
+        set(StepRowProp::Name(String::new())).unwrap_err(),
+        EditError::Invalid("empty name")
+    );
     assert_eq!(row(&ok(set(StepRowProp::Note(200)))).note, 127);
     assert!(row(&ok(set(StepRowProp::Mute(true)))).mute);
     assert!(row(&ok(set(StepRowProp::Solo(true)))).solo);
-    assert!(set_step_row(&f.p, f.step, 8, StepRowProp::Mute(true)).is_err());
+    assert_eq!(
+        set_step_row(&f.p, f.step, 8, StepRowProp::Mute(true)).unwrap_err(),
+        EditError::IndexOutOfRange {
+            what: "step row",
+            index: 8
+        }
+    );
 }
 
 #[test]
@@ -1556,7 +1625,10 @@ fn insert_devices() {
         insert_device(&f.p, ChannelRef::Master, 0, instrument("Synth")),
         Err(EditError::Invalid("the master takes effects only"))
     );
-    assert!(insert_device(&f.p, ChannelRef::Track(TrackId(999)), 0, effect("EQ", None)).is_err());
+    assert_eq!(
+        insert_device(&f.p, ChannelRef::Track(TrackId(999)), 0, effect("EQ", None)).unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
+    );
 }
 
 /// WP-88: a track chain is `[MIDI effects…] → instrument → [effects…]`, whatever order the
@@ -1598,10 +1670,19 @@ fn midi_effects_stay_in_front_of_the_instrument() {
     // Reordering stays inside the part.
     let moved = ok(move_device(&p, scale, 1));
     assert_eq!(names(&moved, f.a), ["Arp", "Scale", "Synth", "Hall", "EQ"]);
-    assert!(move_device(&p, arp, 3).is_err());
-    assert!(move_device(&p, arp, 2).is_err());
+    assert_eq!(
+        move_device(&p, arp, 3).unwrap_err(),
+        EditError::Invalid("a MIDI effect cannot go behind the instrument")
+    );
+    assert_eq!(
+        move_device(&p, arp, 2).unwrap_err(),
+        EditError::Invalid("a MIDI effect cannot go behind the instrument")
+    );
     let hall = chain_ids(&p, f.a)[3];
-    assert!(move_device(&p, hall, 1).is_err());
+    assert_eq!(
+        move_device(&p, hall, 1).unwrap_err(),
+        EditError::Invalid("an effect cannot go before the instrument")
+    );
     assert_eq!(
         move_device(&p, f.synth, 0),
         Err(EditError::Invalid("an instrument cannot move"))
@@ -1614,14 +1695,15 @@ fn midi_effects_stay_in_front_of_the_instrument() {
     assert_eq!(names(&q, f.a), ["Scale", "Arp", "Back", "Hall", "EQ"]);
     // An instrument may only be inserted right behind them; the master takes audio effects only.
     let q = ok(remove_device(&q, chain_ids(&q, f.a)[2]));
-    assert!(
+    assert_eq!(
         insert_device(
             &q,
             ChannelRef::Track(f.a),
             3,
             spec(DeviceRole::Instrument, "X")
         )
-        .is_err()
+        .unwrap_err(),
+        EditError::Invalid("an instrument goes right behind the MIDI effects")
     );
     assert!(
         insert_device(
@@ -1684,7 +1766,10 @@ fn replace_or_insert_the_instrument() {
         ]
     );
     assert_eq!(track(&p, f.b).channel.devices[0].id, id);
-    assert!(replace_instrument(&p, TrackId(999), plugin("Sampler")).is_err());
+    assert_eq!(
+        replace_instrument(&p, TrackId(999), plugin("Sampler")).unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
+    );
 }
 
 #[test]
@@ -1738,7 +1823,10 @@ fn device_bypass_and_state() {
     assert_eq!(p.find_device(f.eq).unwrap().2.state, Some(state));
     let p = ok(set_device_state(&p, f.eq, None));
     assert_eq!(p.find_device(f.eq).unwrap().2.state, None);
-    assert!(set_device_bypass(&f.p, DeviceId(999), true).is_err());
+    assert_eq!(
+        set_device_bypass(&f.p, DeviceId(999), true).unwrap_err(),
+        EditError::DeviceNotFound(DeviceId(999))
+    );
     assert!(Arc::ptr_eq(&p.tracks[1], &f.p.tracks[1]));
 }
 
@@ -1762,8 +1850,20 @@ fn takes() {
             index: 2
         })
     );
-    assert!(add_take(&f.p, f.step, "Take 1".into()).is_err());
-    assert!(select_take(&f.p, f.step, 0).is_err());
+    assert_eq!(
+        add_take(&f.p, f.step, "Take 1".into()).unwrap_err(),
+        EditError::WrongClipKind {
+            clip: f.step,
+            expected: ClipKind::Midi
+        }
+    );
+    assert_eq!(
+        select_take(&f.p, f.step, 0).unwrap_err(),
+        EditError::WrongClipKind {
+            clip: f.step,
+            expected: ClipKind::Midi
+        }
+    );
 }
 
 #[test]

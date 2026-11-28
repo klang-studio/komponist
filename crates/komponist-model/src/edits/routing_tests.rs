@@ -199,18 +199,30 @@ fn bus_rejects_clips_instruments_and_arm() {
         move_clips(&p, &[c], Tick::ZERO, 1),
         Err(EditError::Invalid("a bus holds no clips"))
     );
-    assert!(copy_clips(&p, &[c], Tick::ZERO, 1).is_err());
+    assert_eq!(
+        copy_clips(&p, &[c], Tick::ZERO, 1).unwrap_err(),
+        EditError::Invalid("a bus holds no clips")
+    );
     let instrument = NewDevice {
         role: DeviceRole::Instrument,
         ..effect("Synth")
     };
-    assert!(insert_device(&p, ChannelRef::Track(b), 0, instrument).is_err());
+    assert_eq!(
+        insert_device(&p, ChannelRef::Track(b), 0, instrument).unwrap_err(),
+        EditError::Invalid("a bus takes audio effects only")
+    );
     let midi_fx = NewDevice {
         role: DeviceRole::MidiEffect,
         ..effect("Arp")
     };
-    assert!(insert_device(&p, ChannelRef::Track(b), 0, midi_fx).is_err());
-    assert!(replace_instrument(&p, b, plugin("Synth")).is_err());
+    assert_eq!(
+        insert_device(&p, ChannelRef::Track(b), 0, midi_fx).unwrap_err(),
+        EditError::Invalid("a bus takes audio effects only")
+    );
+    assert_eq!(
+        replace_instrument(&p, b, plugin("Synth")).unwrap_err(),
+        EditError::Invalid("a bus takes audio effects only")
+    );
     let (p, _) = ok_with(insert_device(&p, ChannelRef::Track(b), 0, effect("Hall")));
     // Arm and monitoring are ignored on a bus, also inside a drag across tracks.
     let p = ok(set_track_prop(&p, &[t[0], b], TrackProp::Arm(true)));
@@ -338,7 +350,10 @@ fn sends_are_added_changed_and_removed() {
     assert_eq!(track(&p, t[0]).sends[0].level_db, VOLUME_DB_MIN);
     let p = ok(set_send(&p, s, SendProp::LevelDb(40.0)));
     assert_eq!(track(&p, t[0]).sends[0].level_db, VOLUME_DB_MAX);
-    assert!(set_send(&p, s, SendProp::LevelDb(f32::NAN)).is_err());
+    assert_eq!(
+        set_send(&p, s, SendProp::LevelDb(f32::NAN)).unwrap_err(),
+        EditError::Invalid("volume is not a number")
+    );
     let p = ok(set_send(&p, s, SendProp::Tap(Tap::Pre)));
     let p = ok(set_send(&p, s, SendProp::Enabled(false)));
     let p = ok(set_send(&p, s, SendProp::Target(delay)));
@@ -348,7 +363,10 @@ fn sends_are_added_changed_and_removed() {
         (s, delay, Tap::Pre, false)
     );
     let (p, s2) = ok_with(add_send(&p, t[0], hall));
-    assert!(set_send(&p, s2, SendProp::Target(delay)).is_err());
+    assert_eq!(
+        set_send(&p, s2, SendProp::Target(delay)).unwrap_err(),
+        EditError::Invalid("the track already sends to this bus")
+    );
     let p = ok(remove_send(&p, s));
     assert_eq!(track(&p, t[0]).sends.len(), 1);
     assert_eq!(remove_send(&p, s), Err(EditError::SendNotFound(s)));
@@ -430,7 +448,10 @@ fn sidechains_take_any_source_that_closes_no_cycle() {
         effect("Presse"),
     ));
     let p = ok(set_sidechain(&p, kick_comp, Some(Sidechain::new(b2))));
-    assert!(set_sidechain(&p, b2_comp, Some(Sidechain::new(t[0]))).is_err());
+    assert_eq!(
+        set_sidechain(&p, b2_comp, Some(Sidechain::new(t[0]))).unwrap_err(),
+        EditError::RoutingCycle
+    );
     assert_eq!(add_send(&p, t[0], b2), Err(EditError::RoutingCycle));
 }
 

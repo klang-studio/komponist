@@ -342,7 +342,10 @@ fn clips_go_only_on_tracks_of_their_kind() {
         ClipKind::Step,
     );
     refused(add_clip(&p, m, new_audio(0, 960)), m, ClipKind::Audio);
-    assert!(add_clip(&p, b, new_audio(0, 960)).is_err());
+    assert_eq!(
+        add_clip(&p, b, new_audio(0, 960)).unwrap_err(),
+        EditError::Invalid("a bus holds no clips")
+    );
     let (p, clip) = ok_with(add_clip(&p, a, new_audio(0, 960)));
     // Moving between kinds is refused too, in both directions.
     let (p, mc) = ok_with(add_clip(&p, m, midi(0, 960)));
@@ -380,7 +383,10 @@ fn an_audio_track_takes_audio_effects_only() {
         preset: None,
     };
     for role in [DeviceRole::Instrument, DeviceRole::MidiEffect] {
-        assert!(insert_device(&p, ChannelRef::Track(a), 0, plugin(role)).is_err());
+        assert_eq!(
+            insert_device(&p, ChannelRef::Track(a), 0, plugin(role)).unwrap_err(),
+            EditError::Invalid("an audio track takes audio effects only")
+        );
     }
     ok_with(insert_device(
         &p,
@@ -388,7 +394,10 @@ fn an_audio_track_takes_audio_effects_only() {
         0,
         plugin(DeviceRole::Effect),
     ));
-    assert!(replace_instrument(&p, a, plugin(DeviceRole::Instrument).plugin).is_err());
+    assert_eq!(
+        replace_instrument(&p, a, plugin(DeviceRole::Instrument).plugin).unwrap_err(),
+        EditError::Invalid("an audio track takes audio effects only")
+    );
 }
 
 // --- Clips ------------------------------------------------------------------------------------
@@ -441,8 +450,14 @@ fn audio_props_clamp_and_keep_the_fades_inside_the_clip() {
     ));
     let a_clip = audio_of(&p, id);
     assert_eq!((a_clip.fade_in.0, a_clip.fade_out.0), (3000, 840));
-    assert!(set_audio_clip_prop(&p, id, AudioClipProp::GainDb(f32::NAN)).is_err());
-    assert!(set_audio_clip_prop(&p, id, AudioClipProp::OriginalTempo(Tempo::new(1.0))).is_err());
+    assert_eq!(
+        set_audio_clip_prop(&p, id, AudioClipProp::GainDb(f32::NAN)).unwrap_err(),
+        EditError::Invalid("gain is not a number")
+    );
+    assert_eq!(
+        set_audio_clip_prop(&p, id, AudioClipProp::OriginalTempo(Tempo::new(1.0))).unwrap_err(),
+        EditError::Invalid("tempo out of range")
+    );
     // MIDI-only properties are refused on audio clips; audio props on MIDI clips.
     assert!(matches!(
         set_clip_prop(&p, id, ClipProp::Transpose(3)),
@@ -684,8 +699,14 @@ fn input_and_monitoring_are_set_on_audio_tracks_only() {
         TrackProp::MonitorMode(MonitorMode::Auto),
     ));
     assert_eq!(q.track(a).unwrap().audio.monitor, MonitorMode::Auto);
-    assert!(set_track_prop(&p, &[m], TrackProp::AudioInput(hw)).is_err());
-    assert!(set_track_prop(&p, &[m], TrackProp::MonitorMode(MonitorMode::On)).is_err());
+    assert_eq!(
+        set_track_prop(&p, &[m], TrackProp::AudioInput(hw)).unwrap_err(),
+        EditError::Invalid("only an audio track has an audio input")
+    );
+    assert_eq!(
+        set_track_prop(&p, &[m], TrackProp::MonitorMode(MonitorMode::On)).unwrap_err(),
+        EditError::Invalid("only an audio track has an audio input")
+    );
     // Arm on an audio track leaves the MIDI monitor flag alone; MIDI input props are ignored.
     let q = ok(set_track_prop(&q, &[a], TrackProp::Arm(true)));
     assert!(q.track(a).unwrap().arm && !q.track(a).unwrap().monitor);
@@ -733,13 +754,14 @@ fn recording_a_bus_is_an_input_edge_that_counts_for_cycles() {
         set_track_prop(&p4, &[a], TrackProp::AudioInput(AudioInput::Bus(m))).unwrap_err(),
         EditError::NotABus(m)
     );
-    assert!(
+    assert_eq!(
         set_track_prop(
             &p,
             &[a],
             TrackProp::AudioInput(AudioInput::Bus(TrackId(999)))
         )
-        .is_err()
+        .unwrap_err(),
+        EditError::TrackNotFound(TrackId(999))
     );
     // The input edge does not take part in solo gating.
     let g = routing::gates(&p);
@@ -791,7 +813,10 @@ fn a_clip_can_be_relinked_to_another_file() {
     let q = ok(set_audio_clip_file(&p, c, shorter.clone()));
     assert_eq!(q.find_clip(c).unwrap().1.length, Tick(3840));
     shorter.frames = 0;
-    assert!(set_audio_clip_file(&p, c, shorter).is_err());
+    assert_eq!(
+        set_audio_clip_file(&p, c, shorter).unwrap_err(),
+        EditError::Invalid("an audio file has no frames")
+    );
 }
 
 // --- Audio recording takes (#13) --------------------------------------------------------------
@@ -847,10 +872,25 @@ fn audio_takes_append_select_rename_remove_and_keep_shared_settings() {
         (a.takes.len(), a.active_take, a.active().name.as_str()),
         (1, 0, "Take 2")
     );
-    assert!(remove_audio_take(&p, clip, 0).is_err());
-    assert!(select_audio_take(&p, clip, 1).is_err());
-    assert!(rename_audio_take(&p, clip, 0, " ".into()).is_err());
-    assert!(add_audio_take(&p, clip, take("empty", 48000, 1, 1)).is_err());
+    assert_eq!(
+        remove_audio_take(&p, clip, 0).unwrap_err(),
+        EditError::Invalid("cannot remove the final audio take")
+    );
+    assert_eq!(
+        select_audio_take(&p, clip, 1).unwrap_err(),
+        EditError::IndexOutOfRange {
+            what: "take",
+            index: 1
+        }
+    );
+    assert_eq!(
+        rename_audio_take(&p, clip, 0, " ".into()).unwrap_err(),
+        EditError::Invalid("empty name")
+    );
+    assert_eq!(
+        add_audio_take(&p, clip, take("empty", 48000, 1, 1)).unwrap_err(),
+        EditError::Invalid("the audio take is empty")
+    );
     // Structural changes are normal immutable edits, so undo restores every source.
     let mut doc = Document::new(p.clone());
     doc.apply("append", |p| {
@@ -945,7 +985,10 @@ fn overlap_cuts_keep_short_inactive_takes_and_refuse_selecting_exhausted_windows
         a.takes[2].offset, 96000,
         "retain true offset beyond short source EOF"
     );
-    assert!(select_audio_take(&p, right.id, 2).is_err());
+    assert_eq!(
+        select_audio_take(&p, right.id, 2).unwrap_err(),
+        EditError::Invalid("the audio take is empty")
+    );
     // The extended edge comes back to the original timeline alignment of every pass.
     let p = ok(trim_audio_clip_start(&p, right.id, Tick(3840)));
     let c = p
