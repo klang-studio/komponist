@@ -6,8 +6,8 @@
 #![allow(clippy::needless_range_loop)]
 
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_same, assert_wire_ids, impulse, noise, peak, play, play_sidechain,
-    rms, silence, sine,
+    Effect, RATE, Stereo, assert_same, assert_wire_ids, features, impulse, noise, peak, play,
+    play_sidechain, rms, silence, sine,
 };
 use komponist_device_core::{Dsp, InternalProcessor};
 use komponist_device_dsp::comp_curve;
@@ -598,6 +598,15 @@ fn sample_rates_from_8_to_192_khz_work() {
 #[test]
 fn the_tail_never_goes_subnormal() {
     FX.assert_tail_never_subnormal();
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        FX.preset_features(),
+    );
 }
 
 /// `cargo test --release -p komponist-presse --lib cpu_ -- --ignored --nocapture`

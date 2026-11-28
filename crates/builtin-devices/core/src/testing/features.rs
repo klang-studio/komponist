@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::{Stereo, noise, window};
+use komponist_processor::{EventKind, NOTE_ID_NONE, Processor};
+
+use super::{Stereo, noise, render_processor, window};
 
 /// Set to `1` to write the measured features as the new reference instead of comparing.
 pub const UPDATE_ENV: &str = "KOMPONIST_UPDATE_PRESET_FEATURES";
@@ -63,6 +65,51 @@ pub fn effect_windows(rate: f32) -> [(&'static str, std::ops::Range<usize>); 2] 
         ("body", window(0.0, 0.25, rate)),
         ("tail", window(0.25, 1.0, rate)),
     ]
+}
+
+/// The standard phrase of the instruments, one second: a C major triad (C3, E3, G3, velocity
+/// 100) from the start, C5 (velocity 80) from 0.25 s, all released at 0.5 s.
+pub fn instrument_phrase(rate: f32) -> Vec<(u32, EventKind)> {
+    let at = |seconds: f64| super::frames(seconds, rate) as u32;
+    let on = |key, velocity| EventKind::NoteOn {
+        key,
+        velocity,
+        channel: 0,
+        note_id: NOTE_ID_NONE,
+    };
+    let off = |key| EventKind::NoteOff {
+        key,
+        channel: 0,
+        note_id: NOTE_ID_NONE,
+    };
+    let mut phrase = vec![
+        (0, on(48, 100)),
+        (0, on(52, 100)),
+        (0, on(55, 100)),
+        (at(0.25), on(72, 80)),
+    ];
+    phrase.extend([48, 52, 55, 72].map(|key| (at(0.5), off(key))));
+    phrase
+}
+
+/// The features of an activated instrument playing [`instrument_phrase`] in blocks of 512 frames:
+/// `body` while the notes are held, `tail` after the release.
+pub fn instrument_features(p: &mut dyn Processor, rate: f32) -> Features {
+    let out = render_processor(
+        p,
+        rate,
+        super::frames(1.0, rate),
+        512,
+        &instrument_phrase(rate),
+    );
+    measure(
+        &out,
+        rate,
+        &[
+            ("body", window(0.0, 0.5, rate)),
+            ("tail", window(0.5, 1.0, rate)),
+        ],
+    )
 }
 
 fn db(x: f64) -> f64 {
@@ -142,7 +189,9 @@ fn updating() -> bool {
 /// Compares the features of every preset with the committed reference at `path`, or, with
 /// [`UPDATE_ENV`] set, writes them there. `crate_name` goes into the instructions on a mismatch.
 pub fn check(crate_name: &str, path: &Path, actual: Vec<(String, Features)>) {
+    let count = actual.len();
     let actual: BTreeMap<String, Features> = actual.into_iter().collect();
+    assert_eq!(actual.len(), count, "preset names must be unique");
     let regenerate = format!("{UPDATE_ENV}=1 cargo test -p {crate_name} preset_features");
     if updating() {
         std::fs::create_dir_all(path.parent().expect("a file in a folder")).unwrap();

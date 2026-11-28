@@ -6,7 +6,8 @@
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, assert_wire_ids, context, impulse, max_step, noise, play, rms, silence, sine,
+    Effect, RATE, assert_wire_ids, context, features, impulse, max_step, noise, play, rms, silence,
+    sine,
 };
 use komponist_processor::{Processor, StereoIo};
 
@@ -291,6 +292,15 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        FX.preset_features(),
+    );
 }
 
 /// `cargo test --release -p komponist-delay --lib cpu_ -- --ignored --nocapture`

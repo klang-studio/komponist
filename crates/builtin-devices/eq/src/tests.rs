@@ -14,7 +14,7 @@ use std::sync::Arc;
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::dsp::db_to_gain;
 use komponist_device_core::testing::{
-    Effect, RATE, assert_same, assert_wire_ids, max_step, noise, play, rms, sine,
+    Effect, RATE, assert_same, assert_wire_ids, features, max_step, noise, play, rms, sine,
 };
 use komponist_device_dsp::eq_curve;
 
@@ -322,6 +322,15 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        FX.preset_features(),
+    );
 }
 
 /// `cargo test --release -p komponist-eq --lib cpu_ -- --ignored --nocapture`

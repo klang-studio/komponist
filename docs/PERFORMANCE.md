@@ -347,7 +347,8 @@ engine test `internal_effects_are_bit_exact_with_workers` now runs 8 tracks × 5
 lookahead `Presse` on every track.
 
 ```bash
-cargo test --release -p komponist-builtin --lib cpu_ -- --ignored --nocapture
+cargo test --release -p komponist-eq -p komponist-delay -p komponist-reverb -p komponist-limiter \
+  -p komponist-presse --lib cpu_ -- --ignored --nocapture
 ```
 
 ## 8. Volt (WP-95)

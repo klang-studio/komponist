@@ -1488,3 +1488,27 @@ fn unique(pairs: &[(String, usize)]) -> Vec<(&str, usize)> {
     }
     out
 }
+
+#[test]
+fn preset_features_match_the_reference() {
+    use komponist_device_core::testing::features;
+    let actual = SPEC
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(i, preset)| {
+            let values = SPEC.preset_values(i).unwrap();
+            let mut p = InternalProcessor::from_dsp(&SPEC, &values, crate::dsp());
+            p.activate(RATE, 512).unwrap();
+            (
+                preset.name.to_owned(),
+                features::instrument_features(&mut p, RATE),
+            )
+        })
+        .collect();
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        actual,
+    );
+}
