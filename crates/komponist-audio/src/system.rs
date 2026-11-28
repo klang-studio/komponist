@@ -2634,10 +2634,13 @@ mod tests {
             buffer_frames: 64,
             jack_routes: Default::default(),
         };
-        assert!(matches!(
-            system.start(&config),
-            Err(AudioError::NoDevice(_))
-        ));
+        // Windows has no enumerate-only test host: ALSA is unavailable there (see `test_host`).
+        let err = system.start(&config).unwrap_err();
+        if cfg!(windows) {
+            assert!(matches!(err, AudioError::HostUnavailable(_)), "{err:?}");
+        } else {
+            assert!(matches!(err, AudioError::NoDevice(_)), "{err:?}");
+        }
         assert!(system.is_retrying());
         let deadline = Instant::now() + Duration::from_millis(200);
         while Instant::now() < deadline {
