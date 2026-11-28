@@ -21,6 +21,7 @@ komponist-model.workspace = true
 komponist-plugin-api.workspace = true
 komponist-plugins.workspace = true
 komponist-processor.workspace = true
+klang-dsp.workspace = true
 tempfile.workspace = true
 hound.workspace = true
 

@@ -3243,6 +3243,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "hound",
+ "klang-dsp",
  "komponist-audio",
  "komponist-engine",
  "komponist-ipc",
