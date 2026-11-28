@@ -262,6 +262,18 @@ cargo test --release -p komponist-engine --test compile demo_compile_time -- --i
 cargo test --release -p komponist-ipc --test bridge_process pidfd_detects -- --ignored --nocapture
 ```
 
+### 5.1 Nightly job
+
+The perf job of `.github/workflows/nightly.yml` (#229, report-only) builds the test plugins and runs
+`engine_perf` and `arrangement_perf` as above (release, `--ignored --nocapture --test-threads 1`)
+every night on a GitHub-hosted `ubuntu-24.04` runner (4 vCPUs, shared, no RT priority). Their
+budgets (UI frame median 8 ms, automation median 2 ms and worst 8 ms, macro fan-out 2 % of a
+block) are multiplied by `KOMPONIST_TEST_TIME_SCALE`, which the job sets to 4: the run catches a
+regression by a large factor or a hang, not a few percent. The printed numbers are the `perf`
+artifact of the run and its job summary. They come from a shared VM, so compare them with earlier
+nights, not with the tables here; the measurements in this document stay manual runs on the
+machine of §1.
+
 ## 6. Parallel track processing (WP-65)
 
 Measured 2026-11-14 on the branch `wp/WP-65`, same machine as §1, **idle**: no builds running,
