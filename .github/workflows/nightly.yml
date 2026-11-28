@@ -20,9 +20,6 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
-  # TEMPORARY (#229 iteration, removed before the pull request): runs on pushes of the work branch.
-  push:
-    branches: [wp/229-nightly]
   pull_request:
     paths:
       - ".github/workflows/nightly.yml"
