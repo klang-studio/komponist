@@ -41,5 +41,7 @@ and `fuzz/target/` are ignored by git. To keep the build output elsewhere (kompo
 symlink, say), set `CARGO_TARGET_DIR`. `audio_file` writes each input to a file in the temporary
 folder (`TMPDIR`).
 
-The targets build with debug assertions and AddressSanitizer (cargo-fuzz's defaults). Running
-them in CI is #229.
+The targets build with debug assertions and AddressSanitizer (cargo-fuzz's defaults). The fuzz
+job of `.github/workflows/nightly.yml` (#229) runs every target for three minutes each night,
+starting from the seed corpora plus the corpus of earlier nights (kept in the Actions cache), and
+uploads what crashes as the `fuzz-artifacts` artifact.

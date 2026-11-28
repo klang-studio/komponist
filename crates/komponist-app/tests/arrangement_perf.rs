@@ -9,6 +9,9 @@
 //! placeholders of the other views) plus egui's tessellation, on one thread, at 1× and 2×: the
 //! first frame (clip previews built) and the median and worst of the following ones (previews
 //! cached).
+//!
+//! The budgets are those of ARCHITECTURE §9.2 times `KOMPONIST_TEST_TIME_SCALE` (default 1): the
+//! nightly job (#229) runs this suite on a shared CI runner with a larger factor.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -195,9 +198,10 @@ fn frame_time_with_200_clips_and_10_000_notes() {
     if cfg!(debug_assertions) {
         println!("(debug build: the budget is checked in release builds only)");
     } else {
+        let budget = komponist_testkit::scaled(BUDGET);
         assert!(
-            worst_median < BUDGET,
-            "median frame {worst_median:?} over {BUDGET:?}"
+            worst_median < budget,
+            "median frame {worst_median:?} over {budget:?}"
         );
     }
 }
@@ -264,8 +268,15 @@ fn frame_time_with_dense_automation_lanes() {
             max.as_secs_f64() * 1e3,
         );
         if !cfg!(debug_assertions) {
-            assert!(median < Duration::from_millis(2), "median frame {median:?}");
-            assert!(max < BUDGET, "worst frame {max:?} over {BUDGET:?}");
+            let (median_budget, budget) = (
+                komponist_testkit::scaled(Duration::from_millis(2)),
+                komponist_testkit::scaled(BUDGET),
+            );
+            assert!(
+                median < median_budget,
+                "median frame {median:?} over {median_budget:?}"
+            );
+            assert!(max < budget, "worst frame {max:?} over {budget:?}");
         }
     }
 }
