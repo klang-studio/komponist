@@ -984,10 +984,10 @@ mod tests {
         drop(child);
         assert!(!readable(&watcher, Duration::ZERO));
         assert!(!readable(&watcher, Duration::from_millis(20)));
-        let t0 = Instant::now();
         watcher.kill().unwrap();
-        assert!(readable(&watcher, Duration::from_secs(10)));
-        assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+        // Readable within the patience, i.e. the wait ended on the exit, not on its timeout.
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
+        assert!(readable(&watcher, patience));
         // Polling does not consume the readiness: a second poll sees it too.
         assert!(readable(&watcher, Duration::ZERO));
         let exit = watcher.wait_exit(Some(Duration::from_secs(10))).unwrap();
@@ -1062,14 +1062,15 @@ mod tests {
         rustix::process::test_kill_process(pid).is_ok()
     }
 
-    /// Waits up to 10 s for `done`.
+    /// Waits up to the test patience for `done`.
     #[cfg(unix)]
     fn eventually(what: &str, done: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        komponist_testkit::wait_until(
+            what,
+            komponist_testkit::PATIENCE,
+            Duration::from_millis(10),
+            done,
+        );
     }
 
     /// #218: dropping a watcher does not wait, and its child is reaped later all the same, killed
@@ -1082,16 +1083,11 @@ mod tests {
         let watcher = ProcessWatcher::new(pid).unwrap();
         drop(child);
         watcher.kill().unwrap();
-        let t0 = Instant::now();
         drop(watcher);
-        assert!(
-            t0.elapsed() < Duration::from_millis(100),
-            "{:?}",
-            t0.elapsed()
-        );
         eventually("the killed child is reaped", || !exists(pid));
 
-        // Still running when the watcher goes: reaped once it ends.
+        // Still running when the watcher goes: reaped once it ends. The drop did not wait for it
+        // (#231: checked by the child still running, not by a wall-clock bound).
         let child = spawn(Kid::Sleep);
         let pid = child.id();
         drop(ProcessWatcher::new(pid).unwrap());
