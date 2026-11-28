@@ -1,19 +1,17 @@
-//! The live spectrum behind the EQ graph (WP-92): the UI side of a device's
-//! [`SampleTap`](komponist_processor::SampleTap).
+//! Control-thread spectrum analysis for a [`SampleTap`].
 //!
 //! Once per [`INTERVAL`] a [`SpectrumAnalyzer`] reads the latest window of the tap (4096 samples
 //! at 44.1 and 48 kHz, 8192 at 96 kHz, so the resolution in Hz stays about the same), applies a
 //! Hann window, runs a real FFT (`realfft`; the plan and every buffer are made once and reused)
 //! and turns the magnitudes into dB. Those are mapped onto [`POINTS`] points that are evenly
-//! spaced on the graph's logarithmic 20 Hz – 20 kHz axis, which is the layout the graph's `Data`
-//! layer expects: at low frequencies, where a point is narrower than a bin, the dB values of the
-//! two nearest bins are interpolated, at high frequencies the power of all bins a point covers is
-//! averaged (that smooths the noisy top end). Time ballistics then take over: a rise shows at
-//! once, a fall is [`FALL_DB_PER_S`].
+//! spaced on a logarithmic 20 Hz – 20 kHz axis. At low frequencies, where a point is narrower
+//! than a bin, the analyzer interpolates the dB values of the two nearest bins. At high frequencies
+//! it averages the power of all bins a point covers. Rising levels update immediately and falling
+//! levels decay at [`FALL_DB_PER_S`] by default.
 //!
-//! A full-scale sine reads 0 dB at its peak ([`DB_CEIL`]); [`DB_FLOOR`] is the bottom of the
-//! graph. The analyzer only works while someone calls [`SpectrumAnalyzer::update`], and every call
-//! renews the tap's lease ([`SampleTap::want`]), so a hidden EQ costs the audio thread nothing.
+//! A full-scale sine reads 0 dB at its peak ([`DB_CEIL`]). Values below [`DB_FLOOR`] are clipped.
+//! [`SpectrumAnalyzer::update`] renews the tap's lease with [`SampleTap::want`].
+//! [`SpectrumAnalyzer::update_samples`] lets callers manage that lease themselves.
 
 use std::sync::Arc;
 
@@ -35,23 +33,21 @@ pub const DB_CEIL: f32 = 0.0;
 pub const FALL_DB_PER_S: f32 = 20.0;
 /// Seconds between two analyses (about 30 per second).
 pub const INTERVAL: f64 = 1.0 / 30.0;
-/// A gap in the updates longer than this (seconds) means the EQ was hidden: the analyzer starts
-/// over rather than show an old picture.
+/// After an update gap longer than this many seconds, the analyzer waits for a fresh window.
 const STALE: f64 = 0.4;
 /// FFT size at 48 kHz.
 const BASE_WINDOW: usize = 4096;
 
-/// What a device card shows of the live analysis.
+/// A spectrum snapshot and the sample rate at which it was measured.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Analysis {
-    /// Sample rate the device runs at (the EQ curve is the filters' response at this rate).
+    /// The sample rate of the source in Hz.
     pub rate: f32,
-    /// The spectrum as 0–1 values for the graph's `Data` layer; empty while nothing is shown
-    /// (hidden, bypassed, „Analyse“ off).
+    /// The spectrum as 0–1 values on the log axis, or an empty slice if analysis is inactive.
     pub spectrum: Arc<[f32]>,
 }
 
-/// FFT size for `rate`: 4096 up to 48 kHz, doubling above (a power of two).
+/// Number of samples for the analysis window before rounding up to a power of two.
 pub fn window_len(rate: f32) -> usize {
     (rate / 48_000.0 * BASE_WINDOW as f32)
         .ceil()
@@ -90,7 +86,7 @@ struct Plan {
     scale: f32,
 }
 
-/// Analyzes one tap. Keep one per displayed device; drop it when the display goes away.
+/// Analyzes one tap. Reset the analyzer when assigning it to a different signal.
 pub struct SpectrumAnalyzer {
     planner: RealFftPlanner<f32>,
     plan: Option<Plan>,
@@ -146,8 +142,7 @@ impl SpectrumAnalyzer {
         SpectrumAnalyzer::default()
     }
 
-    /// The same analyzer whose levels fall by `db_per_s` (the transport display falls faster
-    /// than the EQ's, so Stop shows at once).
+    /// Sets the rate at which levels fall in dB per second.
     pub fn with_fall(mut self, db_per_s: f32) -> SpectrumAnalyzer {
         self.fall_db_per_s = db_per_s;
         self
@@ -158,7 +153,7 @@ impl SpectrumAnalyzer {
         &self.out
     }
 
-    /// Whether any point is above the floor (the UI keeps repainting while it falls).
+    /// Whether any point is above the floor.
     pub fn is_active(&self) -> bool {
         self.shown.iter().any(|db| *db > DB_FLOOR)
     }
@@ -171,17 +166,16 @@ impl SpectrumAnalyzer {
         self.last_tick = None;
     }
 
-    /// Call every frame the spectrum is visible, with the time in seconds. Renews the tap's lease
-    /// and, at most every [`INTERVAL`], analyzes the tap's latest samples and advances the
-    /// ballistics. Silence (no new samples since the last analysis, so the transport is stopped)
-    /// lets the picture fall.
+    /// Renews the lease and analyzes fresh samples about once per [`INTERVAL`].
+    /// `now` is monotonic time in seconds. Levels decay when no new samples arrive.
     pub fn update(&mut self, now: f64, tap: &SampleTap) {
         tap.want();
         self.update_samples(now, tap);
     }
 
-    /// Reads a tap whose owner refreshed its lease already.
-    pub(crate) fn update_samples(&mut self, now: f64, tap: &SampleTap) {
+    /// Analyzes the tap without renewing its lease. Use this when the caller manages the lease
+    /// separately. `now` is monotonic time in seconds.
+    pub fn update_samples(&mut self, now: f64, tap: &SampleTap) {
         let rate = tap.rate();
         if rate <= 0.0 {
             return;
@@ -452,6 +446,24 @@ mod tests {
     }
 
     #[test]
+    fn a_caller_managed_lease_is_unchanged_by_analysis() {
+        let rate = 48_000.0;
+        let tap = SampleTap::new(16_384);
+        tap.set_rate(rate);
+
+        let mut analyzer = SpectrumAnalyzer::new();
+        analyzer.update_samples(0.0, &tap);
+        assert!(!tap.is_wanted());
+        tap.want_frames(1);
+        assert!(tap.begin(1));
+        tap.push(&sine(1000.0, rate, window_len(rate)));
+
+        analyzer.update_samples(0.04, &tap);
+        assert!(analyzer.is_active());
+        assert!(!tap.is_wanted());
+    }
+
+    #[test]
     fn broken_samples_do_not_poison_the_picture() {
         let mut s = sine(1000.0, 48_000.0, 4096);
         s[10] = f32::NAN;
@@ -461,7 +473,7 @@ mod tests {
         let tap = tap_with(&s, 48_000.0);
         assert_eq!(tap.written(), 4096);
     }
-    /// Timing, not a check: `cargo test --release -p komponist-app --lib spectrum::tests::cost
+    /// Measure throughput with `cargo test --release -p komponist-session --lib spectrum::tests::cost
     /// -- --ignored --nocapture`.
     #[test]
     #[ignore = "timing: run in release with --ignored --nocapture"]

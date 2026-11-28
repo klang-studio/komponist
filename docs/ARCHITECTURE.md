@@ -843,7 +843,9 @@ The bundled devices use the normal document, processor and device-card interface
   fades, tempo sync and modulation. Both instruments share the voice engine, background sample
   loading and linked-source storage.
 - **Audio effects:** EQ, Delay, Reverb (`Hall` internally), Presse compressor with sidechain and
-  Limiter. EQ spectrum and other device visualizations use leased taps, analyzed outside RT.
+  Limiter. Device visualizations use leased sample taps. The EQ and master display use
+  `komponist-session::spectrum` for FFT analysis on the control thread. The app controls when to
+  poll the analyzer and how to draw the resulting spectrum.
 - **MIDI effects:** Arpeggiator and Scale (`Tonleiter` internally), run before the instrument.
 
 Device specifications define parameters, layouts, defaults and catalog text inside each device.

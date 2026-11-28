@@ -20,10 +20,10 @@
 use std::sync::Arc;
 
 use komponist_processor::SampleTap;
+use komponist_session::spectrum::{self, SpectrumAnalyzer};
 use serde::{Deserialize, Serialize};
 
 use crate::metrics::transport as m;
-use crate::spectrum::{self, SpectrumAnalyzer};
 
 /// How fast the spectrum falls, dB per second: from full scale to the display's floor
 /// ([`m::SCOPE_DB_FLOOR`], −72 dB) in one second, so Stop shows at once (owner, 2026-11-15; the
