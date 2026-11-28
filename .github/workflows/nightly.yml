@@ -62,6 +62,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # The engine's dev-dependencies (komponist-session) reach komponist-audio: cpal, JACK, PipeWire.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libspa-0.2-dev \
+            libdbus-1-dev
+
       - name: Install Rust nightly
         run: rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src
 
@@ -75,11 +83,14 @@ jobs:
           save-if: ${{ github.event_name == 'schedule' }}
 
       # --target keeps build scripts and proc macros uninstrumented; -Zbuild-std instruments std (TSan needs
-      # it, and a sanitizer is an ABI-relevant flag that every crate must share).
+      # it, and a sanitizer is an ABI-relevant flag that every crate must share). rustix_use_libc: rustix's
+      # default backend makes raw syscalls, so the sanitizers' interceptors never saw the mmap/munmap of the
+      # shared-memory regions; TSan then reported a data race between two tests whose regions happened to
+      # get the same address (the second mapping after the first was unmapped).
       - name: Test
         env:
-          RUSTFLAGS: -Zsanitizer=${{ matrix.sanitizer }}
-          RUSTDOCFLAGS: -Zsanitizer=${{ matrix.sanitizer }}
+          RUSTFLAGS: -Zsanitizer=${{ matrix.sanitizer }} --cfg rustix_use_libc
+          RUSTDOCFLAGS: -Zsanitizer=${{ matrix.sanitizer }} --cfg rustix_use_libc
           ASAN_OPTIONS: detect_leaks=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/.github/sanitizers/lsan.supp
         run: |
