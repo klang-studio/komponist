@@ -2,16 +2,18 @@
 //! Captured edits stay in a preview until the pass can be applied as one document edit.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use komponist_engine::EngineEvent;
+use komponist_engine::automation::{AutomationBoundary, EngineTarget};
 use komponist_model::automation::{
     self, AutomationMode, AutomationOwner, AutomationTarget, LaneId, Point, Points, Shape,
 };
 use komponist_model::edits::{EditResult, automation as edits};
 use komponist_model::{ClipId, DeviceId, MAX_DOC_TICK, Project, Tick};
 
-use crate::engine_sync::AutomationDraft;
+use crate::engine_sync::{AutomationDraft, EngineSync};
 
 /// Prevents a single long uninterrupted gesture from retaining unbounded raw data.
 const MAX_RAW_POINTS: usize = 100_000;
@@ -191,6 +193,76 @@ fn next_draft_revision() -> u64 {
 }
 
 impl AutomationCapture {
+    /// Captures a routed engine event using the program's current automation targets.
+    /// Returns a boundary after closing the segments, so the caller can decide which
+    /// pending take or pass to commit.
+    pub fn capture_engine_event(
+        &mut self,
+        engine: &EngineSync,
+        project: &Project,
+        intercepted: &mut BTreeSet<(DeviceId, u32)>,
+        event: &EngineEvent,
+    ) -> Option<AutomationBoundary> {
+        let (owner, target, tick) = match *event {
+            EngineEvent::AutomationTouch {
+                owner,
+                target,
+                tick,
+                ..
+            }
+            | EngineEvent::AutomationValue {
+                owner,
+                target,
+                tick,
+                ..
+            } => (owner, target, tick),
+            EngineEvent::AutomationBoundary { tick, kind } => {
+                self.end_segments(project, tick);
+                if kind != AutomationBoundary::LoopWrap {
+                    intercepted.clear();
+                }
+                return Some(kind);
+            }
+            _ => return None,
+        };
+        let program = engine.program()?;
+        let model = program.automation_model_target(owner, target)?;
+        if let AutomationTarget::Param { device, param } = model
+            && let Some(id) = param.plugin_id()
+        {
+            let key = (*device, id);
+            if matches!(event, EngineEvent::AutomationTouch { begin: false, .. }) {
+                intercepted.remove(&key);
+            } else if intercepted.contains(&key) {
+                return None;
+            }
+        }
+        match *event {
+            EngineEvent::AutomationTouch { begin: true, .. } => {
+                let stepped = match target {
+                    EngineTarget::Slot {
+                        device, wire_id, ..
+                    } => engine
+                        .host()
+                        .params(device)
+                        .and_then(|params| params.iter().find(|param| param.id == wire_id))
+                        .is_some_and(|param| param.step_count != 0),
+                    _ => false,
+                };
+                let base = program.automation_base(owner, model).unwrap_or_default();
+                self.open(project, owner, model.clone(), stepped, base);
+            }
+            EngineEvent::AutomationTouch { begin: false, .. } => {
+                self.release(project, owner, model, tick)
+            }
+            EngineEvent::AutomationValue { value, .. } => {
+                self.value(project, owner, model, tick, value)
+            }
+            _ => {}
+        }
+        None
+    }
+
     /// Whether this pass has live writes or completed segments.
     pub fn active(&self) -> bool {
         !(self.writing.is_empty() && self.finished.is_empty())
