@@ -28,6 +28,12 @@ const CHUNK: usize = 1024;
 
 /// Converts planar audio from `from` Hz to `to` Hz. Equal rates give a copy.
 pub fn resample(channels: &[Vec<f32>], from: u32, to: u32) -> Result<Vec<Vec<f32>>, AudioError> {
+    if channels
+        .windows(2)
+        .any(|pair| pair[0].len() != pair[1].len())
+    {
+        return Err(AudioError::Resample("channels of unequal length".into()));
+    }
     if from == to || channels.is_empty() {
         return Ok(channels.to_vec());
     }

@@ -196,10 +196,12 @@ fn same_rate_stream_passes_through() {
 /// shorter one); they are an error now, and the converter goes on with valid input afterwards.
 #[test]
 fn channels_of_unequal_length_are_an_error() {
-    assert!(matches!(
-        resample(&[vec![0.0; 10], vec![0.0; 5]], 44100, 48000),
-        Err(AudioError::Resample(_))
-    ));
+    for to in [48000, 44100] {
+        assert!(matches!(
+            resample(&[vec![0.0; 10], vec![0.0; 5]], 44100, to),
+            Err(AudioError::Resample(_))
+        ));
+    }
     let mut converter = StreamResampler::new(44100, 48000, 2).unwrap();
     let mut out = vec![Vec::new(); 2];
     let uneven = [vec![0.25f32; 3000], vec![0.25f32; 2999]];
