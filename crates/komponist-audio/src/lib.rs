@@ -63,8 +63,11 @@ pub use system::{
 /// RT-safe. Sets flush-to-zero and denormals-are-zero for the calling thread (MXCSR on x86_64,
 /// FPCR on aarch64, no-op elsewhere). The audio callback calls it before running the engine
 /// (ARCHITECTURE §6.1).
+///
+/// A no-op under Miri, which cannot run inline assembly: the nightly Miri job runs the
+/// [`slot`] tests through it, and the floating-point mode changes nothing Miri checks (#229).
 pub fn enable_flush_to_zero() {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
     {
         // MXCSR bit 15 = FTZ (flush results to zero), bit 6 = DAZ (treat inputs as zero).
         const FTZ_DAZ: u32 = (1 << 15) | (1 << 6);
@@ -79,7 +82,7 @@ pub fn enable_flush_to_zero() {
             }
         }
     }
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
     {
         // FPCR bit 24 = FZ. AArch64 has no separate DAZ: FZ flushes denormal inputs as well.
         const FZ: u64 = 1 << 24;
@@ -112,6 +115,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "the mode switch is inline assembly, a no-op under Miri"
+    )]
     fn flush_to_zero_flushes_denormals() {
         // The test thread is fresh, so the mode change stays local to it.
         let tiny = std::hint::black_box(f32::MIN_POSITIVE);

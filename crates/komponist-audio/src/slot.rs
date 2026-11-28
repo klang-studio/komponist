@@ -653,7 +653,9 @@ mod tests {
 
     #[test]
     fn attach_racing_with_teardown_never_loses_the_engine() {
-        for _ in 0..500 {
+        // Miri (the nightly job, #229) explores interleavings itself and runs each one slowly.
+        let rounds = if cfg!(miri) { 20 } else { 500 };
+        for _ in 0..rounds {
             let (slot, mut handle) = EngineSlot::<TestEngine>::empty(Arc::new(StreamStats::new()));
             let (engine, _) = TestEngine::boxed(0.0);
             let original = address(&engine);
