@@ -2,6 +2,7 @@
 
 pub mod device_host;
 pub mod engine_sync;
+pub mod events;
 pub mod export;
 pub mod project_assets;
 pub mod project_io;

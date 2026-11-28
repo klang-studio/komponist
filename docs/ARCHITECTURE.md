@@ -953,8 +953,8 @@ The session owns the open `Document` from `komponist-model`, its file path and `
 On project replacement the app closes plugin windows and discards the take before the session
 resets the engine and sets the new path base. After a successful Save As, the session adopts
 the rebased document and updates live asset links in the existing processors.
-The app recording controller handles count-in, routes transport and macro-learning events,
-and supplies localized take names. The `komponist-session::recording` module captures MIDI notes
+The session event drain routes count-in, recording and automation events. The app recording
+controller supplies localized take names and handles macro learning. The `komponist-session::recording` module captures MIDI notes
 and automation segments, writes and finalizes WAVs, and commits the resulting edits in a single
 undo step. The engine supplies bounded sample and timestamp queues for the WAV worker.
 The app export controller owns the dialog, localized status and export history.
@@ -973,9 +973,11 @@ take commits.
 Discarding the take removes its draft and restores playback from the document.
 The layout combines transport, browser, arrangement, inspector, resizable dock and status bar.
 Keyboard chords map to actions by focus context and platform; macOS uses its platform modifiers.
-Headless construction with `NullBackend` supports app acceptance tests. `App::step` drains
-engine and device events through the same handlers as a GUI frame, then polls export, dispatches
-queued actions and syncs playback. Tests can inspect the handled device events for that frame.
+The session drain delivers the engine's events before ending a take on rebuild. It then polls
+device events, advances capture and invalidates the program after device status, parameter or
+latency changes. `Session::poll_events` exposes this order to a client on `NullBackend`.
+`App::step` and GUI frames use the same drain, then poll export, dispatch queued actions and sync
+playback. App tests can inspect the handled device events for that frame.
 
 `application_menu` defines shared semantic commands, localized labels, enabled states and chords.
 AppKit projects them into native application/Window menus and the Dock; Linux and Windows use
