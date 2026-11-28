@@ -2993,7 +2993,10 @@ impl App {
     /// Makes `doc` the open document: transport stopped at 0, the engine reset (device ids restart
     /// at 1 in every project, [`EngineSync::reset`]), fresh selection, editor, plugin windows,
     /// meters and scroll position.
-    pub(crate) fn open_document(&mut self, doc: Document, path: Option<PathBuf>) {
+    pub(crate) fn open_document(&mut self, doc: Document, path: Option<PathBuf>) -> bool {
+        if self.session.engine().is_detached() {
+            return false;
+        }
         self.stop_waveform_preview();
         self.release_keyboard_notes_if(|_| true);
         // Plugin GUIs close in their bridges before the reset releases the bridges.
@@ -3002,7 +3005,10 @@ impl App {
         // while the project opens.
         self.recording.reset_take();
         self.clear_automation_capture();
-        self.session.replace_project(doc, path);
+        self.session
+            .replace_project(doc, path)
+            .expect("the engine is attached for project replacement");
+        self.dialogs.after_export = None;
         // The old document's recovery copy goes; a recovered copy is adopted afterwards.
         self.recovery.document_replaced(None);
         self.recovery_ui.save_asks = false;
@@ -3033,6 +3039,7 @@ impl App {
         self.ui.dialog = None;
         self.shell.focus_before_dialog = None;
         self.ui.focus = FocusArea::Arrangement;
+        true
     }
 
     fn persist_audio_input(&mut self, successful_choice: bool) {

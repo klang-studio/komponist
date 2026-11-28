@@ -2,14 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
+use komponist_audio::AudioError;
 use komponist_engine::Command;
 use komponist_model::{DeviceId, Document, Tick};
 
 use crate::device_host::DeviceHost;
 use crate::engine_sync::{DraftOverlay, EngineSync};
+use crate::export::ExportRender;
 
 /// The open document, its file location, and the engine running its program.
 pub struct Session {
+    pub(crate) export: Option<ExportRender>,
     document: Document,
     project_path: Option<PathBuf>,
     engine: EngineSync,
@@ -19,6 +22,7 @@ impl Session {
     /// Starts with an unsaved document on the supplied engine.
     pub fn new(document: Document, engine: EngineSync) -> Self {
         Self {
+            export: None,
             document,
             project_path: None,
             engine,
@@ -86,13 +90,22 @@ impl Session {
 
     /// Stops the old project, clears its runtime devices and events, and installs a new document.
     /// Callers finish or discard their take and close plugin windows before calling this.
-    pub fn replace_project(&mut self, document: Document, path: Option<PathBuf>) {
+    /// An offline render must return the engine first so its events can be discarded here.
+    pub fn replace_project(
+        &mut self,
+        document: Document,
+        path: Option<PathBuf>,
+    ) -> Result<(), AudioError> {
+        if self.engine.is_detached() {
+            return Err(AudioError::Detached);
+        }
         self.engine.send(Command::CancelAutomationWrite);
         self.engine.send(Command::Stop);
         self.engine.send(Command::Locate(Tick::ZERO));
         self.engine.reset();
         self.document = document;
         self.set_project_path(path);
+        Ok(())
     }
 
     /// Installs the rebased document after its file was published and updates the live links.
@@ -177,7 +190,9 @@ mod tests {
         let next = Document::new(demo_project());
         assert_eq!(next.project().tracks[0].channel.devices[0].id, device);
         let next_path = temp.path().join("other/Song.komponist");
-        session.replace_project(next, Some(next_path.clone()));
+        session
+            .replace_project(next, Some(next_path.clone()))
+            .unwrap();
         assert_eq!(session.project_path(), Some(next_path.as_path()));
         assert_eq!(
             session.engine().host().project_dir().as_deref(),
