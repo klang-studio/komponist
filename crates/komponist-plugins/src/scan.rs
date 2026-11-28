@@ -1218,11 +1218,15 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        komponist_testkit::wait_until(
-            &format!("helper {helper} ends with its scan"),
-            komponist_testkit::PATIENCE,
-            Duration::from_millis(10),
-            || !running(helper),
-        );
+        // Not scaled with the test patience: the helper ends by itself after 30 s, so only a
+        // bound well below that tells "killed with its group" from "ran to its end".
+        let t0 = std::time::Instant::now();
+        while running(helper) {
+            assert!(
+                t0.elapsed() < Duration::from_secs(20),
+                "helper {helper} outlived its scan"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

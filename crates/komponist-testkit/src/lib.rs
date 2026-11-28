@@ -15,8 +15,9 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-/// The environment variable that scales every patience and latency bound of the tests: a positive
-/// number (`2`, `0.5`, `10`), default 1.
+/// The environment variable that scales every patience and latency bound of the tests: a number
+/// of at least 1 (`2`, `10`), default 1. It only gives a slow machine more time; tests keep fixed
+/// delays (a retry interval, a fixture's sleep) below their unscaled bounds, not below shrunk ones.
 pub const TIME_SCALE_VAR: &str = "KOMPONIST_TEST_TIME_SCALE";
 
 /// How long a test waits for something that normally takes milliseconds (a thread, a child
@@ -27,13 +28,13 @@ pub const PATIENCE: Duration = Duration::from_secs(30);
 /// How often [`wait_until`] looks again when a test has no better poll interval.
 pub const POLL: Duration = Duration::from_millis(2);
 
-/// The factor of [`TIME_SCALE_VAR`]. Panics on a value that is not a positive finite number, so a
-/// typo does not silently run the suite unscaled.
+/// The factor of [`TIME_SCALE_VAR`]. Panics on a value that is not a finite number of at least 1,
+/// so a typo does not silently run the suite unscaled.
 pub fn time_scale() -> f64 {
     static SCALE: OnceLock<f64> = OnceLock::new();
     *SCALE.get_or_init(|| match std::env::var(TIME_SCALE_VAR) {
         Ok(value) => parse_scale(&value)
-            .unwrap_or_else(|| panic!("{TIME_SCALE_VAR}={value:?} is not a positive number")),
+            .unwrap_or_else(|| panic!("{TIME_SCALE_VAR}={value:?} is not a number of at least 1")),
         Err(_) => 1.0,
     })
 }
@@ -43,7 +44,7 @@ fn parse_scale(value: &str) -> Option<f64> {
         .trim()
         .parse::<f64>()
         .ok()
-        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
 }
 
 /// `bound` times [`time_scale`]: a patience or a latency bound as this machine may need it.
@@ -107,10 +108,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scales_parse_as_positive_finite_numbers() {
+    fn scales_parse_as_finite_numbers_of_at_least_one() {
         assert_eq!(parse_scale("2"), Some(2.0));
-        assert_eq!(parse_scale(" 0.5 "), Some(0.5));
-        for bad in ["0", "-1", "inf", "NaN", "", "x"] {
+        assert_eq!(parse_scale(" 1.5 "), Some(1.5));
+        assert_eq!(parse_scale("1"), Some(1.0));
+        for bad in ["0.5", "0", "-1", "inf", "NaN", "", "x"] {
             assert_eq!(parse_scale(bad), None, "{bad:?}");
         }
     }

@@ -473,16 +473,11 @@ impl StreamShared {
     }
 
     /// Non-RT. Runs passes on this thread until one finds nothing to do: every ring is full and
-    /// every head is built ([`crate::Engine::read_ahead_filler`]).
+    /// every head is built ([`crate::Engine::read_ahead_filler`]). Not counted in [`StreamStats`],
+    /// which are the thread's (and have one writer).
     pub(crate) fn fill(&self) {
         let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-        loop {
-            let began = Instant::now();
-            let Some(frames) = core.service() else {
-                return;
-            };
-            self.stats.record(began.elapsed().as_nanos() as u64, frames);
-        }
+        while core.service().is_some() {}
     }
 
     /// Offline. Takes the queued messages now (to make room in the queue).

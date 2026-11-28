@@ -214,16 +214,20 @@ mod tests {
         for scope in SCOPES {
             for ms in [1, 3, 20] {
                 let word = AtomicU32::new(1);
-                let t0 = Instant::now();
-                let deadline = t0 + Duration::from_millis(ms);
-                let outcome = watched(&word, scope, || wait_while(&word, 1, Some(deadline), scope));
+                // The deadline starts and the end is read inside the watched wait, so the
+                // watchdog's thread start counts toward neither.
+                let outcome = watched(&word, scope, || {
+                    let deadline = Instant::now() + Duration::from_millis(ms);
+                    let outcome = wait_while(&word, 1, Some(deadline), scope);
+                    let now = Instant::now();
+                    assert!(
+                        now >= deadline,
+                        "{scope:?}: woke {:?} early",
+                        deadline - now
+                    );
+                    outcome
+                });
                 assert_eq!(outcome, WaitOutcome::TimedOut, "{scope:?}: {ms} ms");
-                let now = Instant::now();
-                assert!(
-                    now >= deadline,
-                    "{scope:?}: woke {:?} early",
-                    deadline - now
-                );
             }
         }
     }
