@@ -461,8 +461,15 @@ mod tests {
         let stats = Arc::new(StreamStats::new());
         let (mut slot, handle) = EngineSlot::new(engine, receiver, Arc::clone(&stats));
         assert!(handle.is_occupied());
-        for _ in 0..3 {
-            assert!(run(&mut slot).iter().all(|&s| s == 0.25));
+        // One period apart, as a stream calls back: wall-clock calls could be late under load or
+        // under Miri (#229) and count as xruns.
+        let (t0, period) = (Instant::now(), crate::frames_to_duration(64, 48_000));
+        for i in 0..3 {
+            assert!(
+                run_at(&mut slot, t0 + period * i)
+                    .iter()
+                    .all(|&s| s == 0.25)
+            );
         }
         assert_eq!(probe.calls(), 3);
         assert_eq!(stats.callbacks(), 3);
@@ -584,8 +591,11 @@ mod tests {
         run(&mut slot);
         assert_eq!(probe.events.load(Ordering::SeqCst), 0);
 
-        assert!(sender.push(MidiPortId(3), [0x90, 60, 100]));
-        run_at(&mut slot, Instant::now() + Duration::from_micros(100));
+        // Stamped explicitly: the time between a wall-clock stamp and the callback would decide
+        // the frame (under load, or under Miri: #229).
+        let stamp = Instant::now();
+        assert!(sender.push_stamped(MidiPortId(3), [0x90, 60, 100], || stamp));
+        run_at(&mut slot, stamp + Duration::from_micros(100));
         assert_eq!(probe.events.load(Ordering::SeqCst), 1);
         assert_eq!(
             probe.last_event_data.load(Ordering::SeqCst),
