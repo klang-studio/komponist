@@ -62,7 +62,7 @@ pub(crate) struct DialogState {
     /// What continues after the unsaved-changes prompt or the save dialog it opened.
     pub(crate) pending: Option<Pending>,
     /// A project change waiting for the cancelled flatten worker to return the engine.
-    pub(crate) after_flatten: Option<Pending>,
+    pub(crate) after_export: Option<Pending>,
     /// A project operation waiting for a committed plugin value entry.
     pub(crate) after_param_text: Option<crate::project_io::AfterParamText>,
     /// A dialog that arrived while an export ran: it opens when the export dialog closes

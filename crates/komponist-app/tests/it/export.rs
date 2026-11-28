@@ -804,6 +804,31 @@ fn cancel_leaves_no_file_and_the_engine_plays_again() {
     assert!(plays(&mut app));
 }
 
+#[test]
+fn a_desktop_open_during_export_waits_for_the_engine_to_return() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Next.komponist");
+    komponist_session::project_io::save_project(&path, &Project::new("Next")).unwrap();
+    let mut project = Project::new("Before");
+    project.loop_on = true;
+    let (mut app, _) = app_with(dir.path(), project, Box::new(FakeHost::new()));
+    app.step();
+    let settings = export_settings(dir.path(), ExportRange::Loop);
+    app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
+    assert!(app.engine().is_detached());
+
+    app.open_files(std::slice::from_ref(&path));
+    assert_eq!(app.project().name, "Before");
+    assert!(app.is_exporting());
+    step_until(&mut app, "open the next project", |app| {
+        app.project_path() == Some(path.as_path())
+    });
+
+    assert!(!app.engine().is_detached());
+    assert!(!app.is_exporting());
+    assert!(files(&dir.path().join("out")).is_empty());
+}
+
 // ------------------------------------------------------------------------------------------------
 // Devices
 // ------------------------------------------------------------------------------------------------
