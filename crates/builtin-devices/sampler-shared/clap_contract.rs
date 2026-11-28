@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::io::{Cursor, Read};
 use std::ptr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
@@ -214,12 +214,12 @@ fn check_file_slots<P: ClapPlugin>(sample: &std::path::Path) {
         );
         assert_eq!(status(), AssetStatus::Empty);
         assert_eq!(bind(vec![link.clone()]), 1);
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         loop {
             match OfflineStatus::from_raw(prepare(plugin.cast(), 1, 48_000.0, 120.0)) {
                 OfflineStatus::Ready => break,
                 OfflineStatus::Preparing => {
-                    assert!(Instant::now() < deadline, "sample preparation timed out");
+                    assert!(!deadline.passed(), "sample preparation timed out");
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 OfflineStatus::Failed => panic!("the linked sample could not be prepared"),
@@ -262,9 +262,9 @@ fn check_file_slots<P: ClapPlugin>(sample: &std::path::Path) {
             }]),
             1
         );
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         while status() == AssetStatus::Loading {
-            assert!(Instant::now() < deadline, "sample reload timed out");
+            assert!(!deadline.passed(), "sample reload timed out");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(status(), AssetStatus::Missing);
@@ -397,17 +397,14 @@ pub(crate) fn sample_asset_roundtrip<P: ClapPlugin>(key: u8, gate_param: &str, h
             .unwrap()
             .prepare_offline
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         loop {
             let status =
                 device_assets::OfflineStatus::from_raw(prepare(plugin.cast(), 1, 48_000.0, 120.0));
             match status {
                 device_assets::OfflineStatus::Failed => break,
                 device_assets::OfflineStatus::Preparing => {
-                    assert!(
-                        Instant::now() < deadline,
-                        "missing restored sample did not settle"
-                    );
+                    assert!(!deadline.passed(), "missing restored sample did not settle");
                     std::thread::sleep(Duration::from_millis(3));
                 }
                 device_assets::OfflineStatus::Ready => {
@@ -475,7 +472,7 @@ pub(crate) fn sample_asset_roundtrip<P: ClapPlugin>(key: u8, gate_param: &str, h
             assets(&sample)
         );
 
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         loop {
             let rendered = render(&[note]);
             assert!(rendered[..NOTE_OFFSET].iter().all(|sample| *sample == 0.0));
@@ -486,7 +483,7 @@ pub(crate) fn sample_asset_roundtrip<P: ClapPlugin>(key: u8, gate_param: &str, h
                 break;
             }
             assert!(
-                Instant::now() < deadline,
+                !deadline.passed(),
                 "worker did not deliver the linked sample"
             );
             std::thread::sleep(Duration::from_millis(3));

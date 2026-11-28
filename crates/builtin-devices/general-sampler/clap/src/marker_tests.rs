@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_void};
 use std::path::Path;
 use std::ptr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
@@ -129,16 +129,13 @@ impl<'a> Markers<'a> {
     }
 
     fn wait_until_editable(&self) -> Snapshot {
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         loop {
             let snapshot = self.snapshot();
             if snapshot.editable {
                 return snapshot;
             }
-            assert!(
-                Instant::now() < deadline,
-                "the sample never became editable"
-            );
+            assert!(!deadline.passed(), "the sample never became editable");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
