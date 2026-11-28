@@ -93,7 +93,9 @@ fn opening_what_is_not_audio_is_an_error() {
     ));
     let junk = dir.path("junk.flac");
     std::fs::write(&junk, b"not audio at all, just text").unwrap();
-    assert!(pool.open(&junk).is_err());
+    assert!(
+        matches!(pool.open(&junk), Err(AudioError::Unsupported(m)) if m == "unknown audio format")
+    );
     assert_eq!(pool.live_files(), 0);
 }
 
@@ -162,7 +164,10 @@ fn derived_errors_are_not_cached() {
     let file = FilePool::new()
         .open(&wav(&dir, "a.wav", 44100 * 2))
         .unwrap();
-    assert!(file.derived(Some(1.0), |_| Marker).is_err());
+    assert!(matches!(
+        file.derived(Some(1.0), |_| Marker),
+        Err(AudioError::TooLong)
+    ));
     assert!(file.derived(None, |_| Marker).is_ok());
 }
 
@@ -214,7 +219,7 @@ fn failed_peaks_are_reported_not_retried_forever() {
         file.peaks_state(),
         PeakState::Failed(AudioError::Io(_))
     ));
-    assert!(file.peaks().is_err());
+    assert!(matches!(file.peaks(), Err(AudioError::Io(_))));
 }
 
 #[test]

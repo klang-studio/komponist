@@ -180,7 +180,10 @@ mod tests {
         assert!(lp.timer_registered(id));
         lp.unregister_timer(id).unwrap();
         assert!(!lp.timer_registered(id));
-        assert!(lp.unregister_timer(id).is_err());
+        assert_eq!(
+            lp.unregister_timer(id).unwrap_err(),
+            HostingError::HostLoop(format!("unknown timer {}", id.0))
+        );
         let (_, _, fired) = run_for(&lp, Duration::from_millis(30));
         assert!(fired.is_empty());
     }
@@ -191,7 +194,14 @@ mod tests {
         let (control, mut app) = UnixStream::pair().unwrap();
         let (plugin, mut other) = UnixStream::pair().unwrap();
         lp.register_fd(plugin.as_raw_fd(), FdEvents::READ).unwrap();
-        assert!(lp.register_fd(plugin.as_raw_fd(), FdEvents::READ).is_err());
+        assert_eq!(
+            lp.register_fd(plugin.as_raw_fd(), FdEvents::READ)
+                .unwrap_err(),
+            HostingError::HostLoop(format!(
+                "fd {} is invalid or already registered",
+                plugin.as_raw_fd()
+            ))
+        );
 
         let mut extra = [PollFd::new(&control, PollFlags::IN)];
         let t0 = Instant::now();
@@ -216,7 +226,11 @@ mod tests {
 
         lp.unregister_fd(plugin.as_raw_fd()).unwrap();
         assert!(!lp.fd_registered(plugin.as_raw_fd()));
-        assert!(lp.modify_fd(plugin.as_raw_fd(), FdEvents::READ).is_err());
+        assert_eq!(
+            lp.modify_fd(plugin.as_raw_fd(), FdEvents::READ)
+                .unwrap_err(),
+            HostingError::HostLoop(format!("unknown fd {}", plugin.as_raw_fd()))
+        );
     }
 
     /// Spike WP-15 §1.7: an always-writable fd with WRITE interest must not make the loop spin.

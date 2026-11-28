@@ -263,13 +263,19 @@ mod tests {
         keep_mapped(missing);
         // A file that is no library at all.
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/library.rs");
-        assert!(unsafe { Library::open(&source) }.is_err());
+        assert!(matches!(
+            unsafe { Library::open(&source) },
+            Err(HostingError::Load(_))
+        ));
         // This test executable is no loadable library for glibc (dyld on macOS hands out a handle
         // to the running main executable instead, and Windows the running EXE's module).
         #[cfg(target_os = "linux")]
         {
             let exe = std::env::current_exe().unwrap();
-            assert!(unsafe { Library::open(&exe) }.is_err());
+            assert!(matches!(
+                unsafe { Library::open(&exe) },
+                Err(HostingError::Load(_))
+            ));
         }
     }
 

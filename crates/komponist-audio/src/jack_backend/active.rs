@@ -182,11 +182,8 @@ mod tests {
             client: DropStep(&steps, "client closed"),
             state: Box::new(DropStep(&steps, "callback freed")),
         };
-        assert!(
-            owner
-                .try_activate(|_, _| Err(AudioError::Backend("activation failed".into())))
-                .is_err()
-        );
+        assert!(matches!(owner
+                .try_activate(|_, _| Err(AudioError::Backend("activation failed".into()))), Err(AudioError::Backend(m)) if m == "activation failed"));
         assert_eq!(&*steps.borrow(), &["client closed", "callback freed"]);
     }
 }

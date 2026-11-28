@@ -711,11 +711,21 @@ mod tests {
         let external = fixture.base.path().join(FILE);
         fs::write(&external, PAYLOAD).unwrap();
         assert!(inventory.verify(&external, ID).unwrap().is_none());
-        assert!(inventory.verify(&installed, "another-id").is_err());
-        assert!(
+        assert_eq!(
+            inventory
+                .verify(&installed, "another-id")
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("plugin ID mismatch")
+        );
+        assert_eq!(
             inventory
                 .verify(&fixture.root.join("unknown.clap"), ID)
-                .is_err()
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("bundle absent from release inventory")
         );
 
         let verified = inventory.verify(&installed, ID).unwrap().unwrap();
@@ -733,9 +743,21 @@ mod tests {
             verified.bundle_path()
         );
         fixture.write(FILE, b"changed after stage");
-        assert!(inventory.verify(&installed, ID).is_err());
+        assert_eq!(
+            inventory
+                .verify(&installed, ID)
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("bundle file hash mismatch")
+        );
         fs::remove_file(&installed).unwrap();
-        assert!(inventory.verify(&installed, ID).is_err());
+        assert!(
+            inventory
+                .verify(&installed, ID)
+                .err()
+                .is_some_and(|e| e.reason.ends_with("(os error 2)"))
+        );
         drop(inventory);
         assert_eq!(fs::read(verified.bundle_path()).unwrap(), PAYLOAD);
     }
@@ -825,7 +847,14 @@ mod tests {
         assert_eq!(staged, second.bundle_path());
 
         fixture.write(FILE, b"modified after verification");
-        assert!(other.verify(&installed, ID).is_err());
+        assert_eq!(
+            other
+                .verify(&installed, ID)
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("bundle file hash mismatch")
+        );
         drop((first, inventory, other));
         assert_eq!(fs::read(&staged).unwrap(), PAYLOAD);
         drop(second);
@@ -875,10 +904,24 @@ mod tests {
             PAYLOAD
         );
         fixture.write("fixture.clap/Contents/unlisted", b"extra file");
-        assert!(inventory.verify(&path, ID).is_err());
+        assert_eq!(
+            inventory
+                .verify(&path, ID)
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("entry absent from inventory")
+        );
         fs::remove_file(fixture.root.join("fixture.clap/Contents/unlisted")).unwrap();
         fs::remove_file(fixture.root.join(plist)).unwrap();
-        assert!(inventory.verify(&path, ID).is_err());
+        assert_eq!(
+            inventory
+                .verify(&path, ID)
+                .err()
+                .map(|e| e.reason)
+                .as_deref(),
+            Some("bundle file inventory is incomplete")
+        );
     }
 
     #[test]
@@ -893,7 +936,8 @@ mod tests {
                 &digest(&bytes),
                 TARGET
             )
-            .is_err()
+            .err()
+            .is_some_and(|e| e.reason.ends_with("(os error 2)"))
         );
         fixture.write(MANIFEST, &bytes);
         assert!(
@@ -908,20 +952,31 @@ mod tests {
             .contains("manifest hash mismatch")
         );
         valid["target"] = json!("aarch64-apple-darwin");
-        assert!(fixture.open(&valid).is_err());
+        assert_eq!(
+            fixture.open(&valid).err().map(|e| e.reason).as_deref(),
+            Some("unsupported schema version or target")
+        );
 
         let mut duplicate = manifest(&[(FILE, PAYLOAD)]);
         let entry = duplicate["bundles"][0].clone();
         duplicate["bundles"].as_array_mut().unwrap().push(entry);
-        assert!(fixture.open(&duplicate).is_err());
+        assert_eq!(
+            fixture.open(&duplicate).err().map(|e| e.reason).as_deref(),
+            Some("empty or duplicate bundle entry")
+        );
         for path in [
             "../fixture.clap",
             "/fixture.clap",
             "fixture.clap/../escape",
             "C:fixture.clap",
         ] {
-            assert!(
-                fixture.open(&manifest(&[(path, PAYLOAD)])).is_err(),
+            assert_eq!(
+                fixture
+                    .open(&manifest(&[(path, PAYLOAD)]))
+                    .err()
+                    .map(|e| e.reason)
+                    .as_deref(),
+                Some("file path escapes its bundle"),
                 "{path}"
             );
         }

@@ -205,7 +205,9 @@ fn channels_of_unequal_length_are_an_error() {
     let mut converter = StreamResampler::new(44100, 48000, 2).unwrap();
     let mut out = vec![Vec::new(); 2];
     let uneven = [vec![0.25f32; 3000], vec![0.25f32; 2999]];
-    assert!(converter.push(&uneven, &mut out).is_err());
+    assert!(
+        matches!(converter.push(&uneven, &mut out), Err(AudioError::Resample(m)) if m == "channels of unequal length")
+    );
     assert!(out.iter().all(Vec::is_empty));
     converter
         .push(&[vec![0.0; 100], vec![0.0; 100]], &mut out)

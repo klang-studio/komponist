@@ -2504,13 +2504,12 @@ mod tests {
         let mut config = null(64);
         config.host = HostKind::Jack;
         config.jack_routes.capture = Some(vec!["USB:right".into(), "USB:left".into()]);
-        assert!(
-            system
-                .start_with(&config, |_, _| Err(AudioError::HostUnavailable(
-                    HostKind::Jack
-                )))
-                .is_err()
-        );
+        assert!(matches!(
+            system.start_with(&config, |_, _| Err(AudioError::HostUnavailable(
+                HostKind::Jack
+            ))),
+            Err(AudioError::HostUnavailable(HostKind::Jack))
+        ));
         let sources = system.jack_capture_sources().unwrap();
         assert_eq!(sources[0].port.name, "USB:right");
         assert_eq!(sources[1].port.name, "USB:left");
@@ -2553,7 +2552,9 @@ mod tests {
         assert!(retry.poll(|_, _| unreachable!("only one worker")).is_none());
         drop(retry);
         resume.send(()).unwrap();
-        assert!(finished.recv_timeout(WAIT).unwrap().is_err());
+        assert!(
+            matches!(finished.recv_timeout(WAIT).unwrap(), Err(AudioError::NoDevice(m)) if m == "capture reconnect superseded")
+        );
     }
 
     #[test]
@@ -2600,7 +2601,9 @@ mod tests {
         assert!(runs(&probe, 3));
 
         // A failed choice can be attempted again. A stable ID resolves the ambiguity.
-        assert!(system.set_input_with(Some(legacy.clone()), launch).is_err());
+        assert!(
+            matches!(system.set_input_with(Some(legacy.clone()), launch), Err(AudioError::NoDevice(m)) if m == "ambiguous test input")
+        );
         let source = crate::InputConfig {
             device_id: Some(DeviceId("pipewire:test-capture".into())),
             ..legacy
@@ -2631,7 +2634,10 @@ mod tests {
             buffer_frames: 64,
             jack_routes: Default::default(),
         };
-        assert!(system.start(&config).is_err());
+        assert!(matches!(
+            system.start(&config),
+            Err(AudioError::NoDevice(_))
+        ));
         assert!(system.is_retrying());
         let deadline = Instant::now() + Duration::from_millis(200);
         while Instant::now() < deadline {
@@ -2648,7 +2654,9 @@ mod tests {
         assert!(!system.is_retrying());
 
         // An unsupported configuration is not retried.
-        assert!(system.start(&null(0)).is_err());
+        assert!(
+            matches!(system.start(&null(0)), Err(AudioError::UnsupportedConfig(m)) if m == "buffer size 0 frames")
+        );
         assert!(!system.is_retrying());
     }
 

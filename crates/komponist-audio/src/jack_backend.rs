@@ -1290,7 +1290,9 @@ mod tests {
     fn jack_reopen_uses_the_observed_rate_over_the_inactive_rate_hint() {
         assert_eq!(prepared_rate(48_000, None).unwrap(), 48_000);
         assert_eq!(prepared_rate(48_000, Some(44_100)).unwrap(), 44_100);
-        assert!(prepared_rate(48_000, Some(0)).is_err());
+        assert!(
+            matches!(prepared_rate(48_000, Some(0)), Err(AudioError::UnsupportedConfig(m)) if m == "invalid JACK server rate")
+        );
     }
 
     #[test]
@@ -1300,7 +1302,9 @@ mod tests {
             ..JackRoutes::default()
         };
         let port = "Speaker:left".to_owned();
-        assert!(Route::new(&routes([Some(port.clone()), Some(port.clone())]), true).is_err());
+        assert!(
+            matches!(Route::new(&routes([Some(port.clone()), Some(port.clone())]), true), Err(AudioError::UnsupportedConfig(m)) if m == "invalid JACK audio route")
+        );
         assert!(Route::new(&routes([Some(port.clone()), None]), true).is_ok());
         assert!(Route::new(&routes([Some(port), Some("Speaker:right".into())]), true).is_ok());
         assert!(Route::new(&routes([None, None]), true).is_ok());
