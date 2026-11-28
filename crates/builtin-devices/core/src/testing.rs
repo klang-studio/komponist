@@ -191,6 +191,12 @@ impl Effect {
                 d.set_param(i, p.snap(if pick == 0 { lo } else { hi }));
             }
             let y = play(&mut *d, &noise(48_000, 61), 256, &[]);
+            // `peak` skips NaN (`f32::max`), so finiteness is checked sample by sample.
+            assert!(
+                y[0].iter().chain(&y[1]).all(|s| s.is_finite()),
+                "{} pick {pick}: non-finite output",
+                self.spec.catalog.id
+            );
             let top = peak(&y[0]).max(peak(&y[1]));
             assert!(
                 top.is_finite() && top < bound,

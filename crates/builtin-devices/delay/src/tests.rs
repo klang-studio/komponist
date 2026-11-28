@@ -13,6 +13,7 @@ use komponist_processor::{Processor, StereoIo};
 
 use super::*;
 
+#[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 

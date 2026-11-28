@@ -144,6 +144,11 @@ fn rms(x: &[f64]) -> f64 {
 /// The features of `out` in each named window (frame ranges of `out`).
 pub fn measure(out: &Stereo, rate: f32, windows: &[(&str, std::ops::Range<usize>)]) -> Features {
     let [l, r] = out;
+    // A NaN would turn a window's levels into the silence floor and pass as a quiet reference.
+    assert!(
+        l.iter().chain(r).all(|s| s.is_finite()),
+        "the rendered audio is not finite"
+    );
     let mid: Vec<f64> = l
         .iter()
         .zip(r)

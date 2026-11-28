@@ -19,6 +19,7 @@ use super::load::{PadStatus, decode};
 use super::*;
 use komponist_audiofile::fixtures as testkit;
 
+#[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 

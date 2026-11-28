@@ -22,6 +22,7 @@ use super::{ANALYSE, BANDS, OUT, PER_BAND, SPEC, dsp};
 
 const FX: Effect = Effect::new(&SPEC, dsp);
 
+#[cfg(debug_assertions)]
 #[global_allocator]
 static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 

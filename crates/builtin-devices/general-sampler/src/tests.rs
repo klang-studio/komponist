@@ -16,6 +16,7 @@ use super::{SPEC, Settings, dsp_with_handle, read_settings, sync_settings, write
 mod baseline_support;
 mod lfo_baseline;
 
+#[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 

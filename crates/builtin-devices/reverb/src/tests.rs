@@ -8,6 +8,7 @@ use komponist_device_core::testing::{
 
 use super::*;
 
+#[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
