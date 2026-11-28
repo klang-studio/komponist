@@ -1119,6 +1119,46 @@ fn splitting_a_clip_that_ends_with_its_file_keeps_the_right_part_inside_it() {
     }
 }
 
+/// #232 (CodeRabbit): when the right part's shifted offset rounds to the end of the file, no audio
+/// is left for it. The split is refused instead of leaving a one-tick clip the loader rejects.
+#[test]
+fn a_split_whose_right_part_starts_at_the_end_of_the_file_is_refused() {
+    let (p, t) = audio_track(&Project::new("Split"));
+    let p = ok(set_project_prop(&p, ProjectProp::Tempo(Tempo::new(120.0))));
+    // One frame at 480 Hz: four ticks at 120 bpm.
+    let tiny = AudioFile {
+        frames: 1,
+        sample_rate: 480,
+        ..file()
+    };
+    let spec = NewClip {
+        content: NewClipContent::Audio {
+            file: tiny,
+            offset: 0,
+        },
+        ..new_audio(0, i64::MAX)
+    };
+    let (p, c) = ok_with(add_clip(&p, t, spec));
+    let end = p.find_clip(c).unwrap().1.end();
+    let mut refused = 0;
+    for at in 1..end.0 {
+        match split_clips(&p, &[c], Tick(at)) {
+            Ok((q, _)) => check_invariants(&q),
+            Err(error) => {
+                assert_eq!(
+                    error,
+                    EditError::Invalid("offset behind the end of the file")
+                );
+                refused += 1;
+            }
+        }
+    }
+    assert!(
+        refused > 0,
+        "no split of a {end:?}-tick clip reached the end of the file"
+    );
+}
+
 /// #232 (found by the proptests): after a tempo change a longer Fixed clip covered two Re-Pitch
 /// clips that touch. Cut by the first, it left a piece behind it that started where the second
 /// one starts, and that piece, with its new (higher) id, won over the second clip: two clips

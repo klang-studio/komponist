@@ -2058,7 +2058,11 @@ fn split_clip(project: &mut Project, clip: &Clip, at: Tick) -> Result<(Clip, Cli
             };
             right_audio.shift_sources(at, project.tempo)?;
             // The shifted window is rounded to whole frames: behind it, a clip that reached the
-            // end of its file can have a tick less than the right part spans (#232).
+            // end of its file can have a tick less than the right part spans (#232), or nothing
+            // left at all when the shifted offset rounds to the end of the file.
+            if right_audio.offset >= right_audio.file.frames {
+                return Err(EditError::Invalid("offset behind the end of the file"));
+            }
             right.length = right
                 .length
                 .min(right_audio.max_length(project.tempo).max(MIN_LENGTH));
