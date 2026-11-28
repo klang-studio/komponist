@@ -62,13 +62,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The engine's dev-dependencies (komponist-session) reach komponist-audio: cpal, JACK, PipeWire.
+      # The engine's dev-dependencies (komponist-session) reach komponist-audio: cpal, JACK, PipeWire. llvm:
+      # llvm-symbolizer, which the sanitizers look for on PATH; without it their reports have bare addresses
+      # and lsan.supp (matched against function names) suppresses nothing.
       - name: Install system packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config clang libclang-dev libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libspa-0.2-dev \
-            libdbus-1-dev
+            libdbus-1-dev llvm
+          llvm-symbolizer --version | head -n 2
 
       - name: Install Rust nightly
         run: rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src
