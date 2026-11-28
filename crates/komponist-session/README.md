@@ -16,11 +16,14 @@ thread. The crate can run without a window or an egui dependency.
   resolves project paths and atomically publishes saves.
 - [src/recording/](src/recording/) — Builds MIDI, audio and automation previews, writes WAVs
   and finalizes takes. Audio, MIDI and automation from one take enter the document in a single
-  undo step. The app supplies localized take names and coordinates transport events.
+  undo step. The app supplies localized take names.
+- [src/events.rs](src/events.rs) — Routes engine, recording and device events in order.
+  Old-engine events reach capture before rebuild and device events. Device changes that affect
+  compilation invalidate the program before the caller publishes its draft.
 - [src/export.rs](src/export.rs) — Owns the offline render from engine handoff to engine return.
   [Device preparation](src/export/preparation.rs) selects the render devices, waits for offline
-  acknowledgements and restores realtime mode. The caller polls device events and the export on
-  the control thread.
+  acknowledgements and restores realtime mode. The caller drains session events before polling
+  the export on the control thread.
 
 ## Project lifecycle
 
@@ -34,16 +37,17 @@ host. `save_project_reporting` distinguishes a failed write from a published fil
 entry could not be flushed.
 
 `Session::sync` publishes the document revision with the current automation playback draft.
-`Session::sync_committed` publishes the document for offline rendering. `EngineSync` exposes engine
-and device event polling. The application handles those events, processes queued actions and calls
-session sync in its frame loop. `App::step` drives that path without a window. [Application crate](../komponist-app/README.md)
+`Session::sync_committed` publishes the document for offline rendering. `Session::poll_events`
+delivers session events directly to a headless client. The app's GUI frame and `App::step` use
+the same drain, then poll export, process queued actions and sync playback. [Application crate](../komponist-app/README.md)
 
 ## Headless tests
 
-From the workspace root, run the project lifecycle and offline export tests with the null backend.
+From the workspace root, run the project lifecycle, event and offline export tests with the null backend.
 
 ```sh
 cargo test --locked -p komponist-session session::tests::
+cargo test --locked -p komponist-session events::tests::
 cargo test --locked -p komponist-session export::tests::
 ```
 

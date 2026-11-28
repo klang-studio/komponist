@@ -44,7 +44,9 @@ use std::time::{Duration, Instant};
 
 use egui::{Context, Event, FocusDirection, Ui};
 use komponist_audio::{AudioError, AudioState, InputConfig};
-use komponist_engine::{Command, EngineEvent, TransportState};
+#[cfg(test)]
+use komponist_engine::EngineEvent;
+use komponist_engine::{Command, TransportState};
 use komponist_i18n::Lang;
 use komponist_ipc::LogLevel;
 use komponist_model::edits::{self, EditResult, NewDevice, NewTrack, ProjectProp, TrackProp};
@@ -79,6 +81,7 @@ use crate::windows::plugin_frame::{self, PluginFrames};
 use komponist_session::Session;
 use komponist_session::device_host::{DeviceHost, PluginHost};
 use komponist_session::engine_sync::{EngineSync, MidiChange};
+use komponist_session::events::{AutomationEvents, Notices, SessionEvent, TakeEvent};
 use komponist_session::recording::midi::Recording;
 
 /// How long a status bar message stays (`ks-view.js` `statusView`: 7000 ms).
@@ -478,7 +481,7 @@ impl App {
             .recording
             .midi()
             .map_or(0, |recording| recording.laps().saturating_sub(1) as u32);
-        self.engine_event(&EngineEvent::RecordingInterrupted {
+        self.handle_take_event(TakeEvent::Interrupted {
             at,
             first_incomplete_lap: lap,
             triggering_track: None,
@@ -653,29 +656,62 @@ impl App {
     /// Handles the events that arrived since the last drain; the device events are added to this
     /// frame's.
     pub(crate) fn drain_events(&mut self) {
-        self.drain_events_with_automation(true);
+        self.drain_events_with_automation(AutomationEvents::Capture);
     }
 
-    fn drain_events_with_automation(&mut self, capture: bool) {
-        let events = self.session.engine_mut().poll_engine_events();
-        // Only a device stream can drop out; on the null backend (tests, `--null-audio`, CI runners
-        // without RTKit) the missing priority is not worth a notice.
-        let device_stream = matches!(
-            self.session.engine().audio_state(),
-            AudioState::Running { config, .. } if config.host != komponist_audio::HostKind::Null
+    fn drain_events_with_automation(&mut self, capture: AutomationEvents) {
+        let mut rebuilt = None;
+        komponist_session::events::drain(
+            self,
+            |app| &mut app.session,
+            capture,
+            |app, event| match event {
+                SessionEvent::Notices(notices) => app.report_engine_poll_notices(notices),
+                SessionEvent::PluginParams {
+                    slot,
+                    device,
+                    events,
+                    automation,
+                } => {
+                    app.native_plugin_params(
+                        slot,
+                        device,
+                        events,
+                        automation == AutomationEvents::Capture,
+                    );
+                }
+                SessionEvent::Automation(event) => app.capture_automation(event),
+                SessionEvent::Take(event) => app.handle_take_event(event),
+                SessionEvent::ProcessorFailed(slot) => app.export.processor_failed(slot),
+                SessionEvent::EngineRebuilt(at) => rebuilt = Some(app.end_take_after_rebuild(at)),
+                SessionEvent::Device(event) => {
+                    app.handle_device_event(&event);
+                    app.shell.device_events.push(event);
+                }
+                SessionEvent::AdvanceTake(playhead) => app.advance_event_take(playhead),
+                SessionEvent::SyncRequired => app.sync_project(),
+            },
         );
-        let rebuilt = self.session.engine_mut().take_rebuild_notice();
-        let no_realtime = self.session.engine().take_worker_notice();
-        let no_workgroup = self.session.engine().take_workgroup_notice();
-        // One message per frame; a rebuilt engine is the worst news (reported last, below, so no
-        // other message of this drain replaces it), then a missing priority.
+        self.flush_deferred();
+        self.finish_startup_track_actions();
+        match rebuilt {
+            Some(true) => {
+                self.set_status(self.lang.status_engine_rebuilt_take(), StatusKind::Error)
+            }
+            Some(false) => self.report_engine_rebuilt(),
+            None => {}
+        }
+    }
+
+    fn report_engine_poll_notices(&mut self, notices: Notices) {
+        // One message per frame. Report a rebuilt engine last so it takes precedence.
         let error_shown = matches!(&self.ui.status, Some(s) if s.kind == StatusKind::Error);
         match worker_notice(
-            device_stream,
-            rebuilt.is_some(),
+            notices.device_stream,
+            notices.rebuilt,
             error_shown,
-            no_realtime,
-            no_workgroup,
+            notices.no_realtime,
+            notices.no_workgroup,
         ) {
             Some(WorkerNotice::NoRealtime) => self.report_workers_without_realtime(),
             Some(WorkerNotice::NoWorkgroup) => self.report_workers_without_workgroup(),
@@ -683,33 +719,9 @@ impl App {
         }
         self.report_midi_changes();
         self.report_compile_diagnostics();
-        let playhead = self.session.engine().playhead();
-        for event in events {
-            if let EngineEvent::PluginParams {
-                slot,
-                device,
-                ref events,
-            } = event
-            {
-                self.native_plugin_params(slot, device, events, capture);
-            } else if capture {
-                self.capture_automation(&event);
-            }
-            self.engine_event(&event);
-        }
-        // After the old engine's last events: the take they belong to ends at the crash.
-        let kept_take = rebuilt.is_some_and(|at| self.end_take_after_rebuild(at));
-        let mut recompile = false;
-        for event in self.session.engine_mut().poll_device_events() {
-            recompile |= matches!(
-                event,
-                PluginManagerEvent::LatencyChanged { .. }
-                    | PluginManagerEvent::ParamsChanged { .. }
-                    | PluginManagerEvent::StatusChanged { .. }
-            );
-            self.handle_device_event(&event);
-            self.shell.device_events.push(event);
-        }
+    }
+
+    fn advance_event_take(&mut self, playhead: Tick) {
         if self.finish_catalog_retirements() {
             self.refresh_missing_plugin_dialogs();
             self.check_missing_plugins();
@@ -719,32 +731,17 @@ impl App {
         self.retry_waiting_asset_edits();
         self.recording.update_midi(playhead);
         self.update_audio_take();
-        if recompile {
-            // Delay compensation follows the new latencies; the slots stay as they are.
-            self.session.engine_mut().invalidate_project();
-            self.sync_project();
-        }
-        self.flush_deferred();
-        self.finish_startup_track_actions();
-        if rebuilt.is_some() {
-            if kept_take {
-                self.set_status(self.lang.status_engine_rebuilt_take(), StatusKind::Error);
-            } else {
-                self.report_engine_rebuilt();
-            }
-        }
     }
 
-    /// The recording's part of an engine event: the count-in's end starts the take, captured
-    /// notes and loop wraps go into it.
-    fn engine_event(&mut self, event: &EngineEvent) {
-        match *event {
-            EngineEvent::CountInDone { at } => {
+    /// Apply take actions while keeping localization and editor focus in the app.
+    fn handle_take_event(&mut self, event: TakeEvent<'_>) {
+        match event {
+            TakeEvent::CountInDone(at) => {
                 if self.recording.take_expected() {
                     self.begin_take(at);
                 }
             }
-            EngineEvent::RecordingInterrupted {
+            TakeEvent::Interrupted {
                 at,
                 first_incomplete_lap,
                 triggering_track,
@@ -760,11 +757,16 @@ impl App {
                     self.set_status(self.lang.record_interrupted(), StatusKind::Error);
                 }
             }
-            // A device that dropped out of an export's render (its status says the rest).
-            EngineEvent::ProcessorFailed { slot } => self.export.processor_failed(slot),
-            _ => self
+            TakeEvent::Midi(event) => self
                 .recording
                 .handle_midi(event, self.session.document().project()),
+        }
+    }
+
+    #[cfg(test)]
+    fn engine_event(&mut self, event: &EngineEvent) {
+        if let Some(event) = komponist_session::events::take_event(event) {
+            self.handle_take_event(event);
         }
     }
 
@@ -906,7 +908,7 @@ impl App {
         self.session
             .engine_mut()
             .send(Command::CancelAutomationWrite);
-        self.drain_events_with_automation(false);
+        self.drain_events_with_automation(AutomationEvents::Discard);
         self.session.engine_mut().send(Command::StopRecording);
     }
 

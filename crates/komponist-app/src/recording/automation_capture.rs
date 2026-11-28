@@ -58,102 +58,23 @@ impl App {
     }
 
     pub(crate) fn capture_automation(&mut self, event: &EngineEvent) {
-        let (owner, target, tick) = match *event {
-            EngineEvent::AutomationTouch {
-                owner,
-                target,
-                tick,
-                ..
-            }
-            | EngineEvent::AutomationValue {
-                owner,
-                target,
-                tick,
-                ..
-            } => (owner, target, tick),
-            EngineEvent::AutomationBoundary { tick, kind } => {
-                let project = self.project().clone();
-                self.recording.automation.end_segments(&project, tick);
-                if kind != AutomationBoundary::LoopWrap {
-                    self.recording.learned_automation.clear();
-                }
-                if kind == AutomationBoundary::Stop
-                    && std::mem::take(&mut self.recording.automation_stop_pending)
-                {
-                    self.finish_take();
-                } else if matches!(kind, AutomationBoundary::Stop | AutomationBoundary::Locate)
-                    && !self.recording.capturing_notes_or_audio()
-                {
-                    self.commit_automation_capture();
-                }
-                return;
-            }
-            _ => return,
-        };
-        let Some(model) = self
-            .session
-            .engine()
-            .program()
-            .and_then(|p| p.automation_model_target(owner, target))
-            .cloned()
-        else {
-            return;
-        };
-        if let AutomationTarget::Param { device, param } = &model
-            && let Some(id) = param.plugin_id()
+        let boundary = self.recording.automation.capture_engine_event(
+            self.session.engine(),
+            self.session.document().project(),
+            &mut self.recording.learned_automation,
+            event,
+        );
+        if boundary == Some(AutomationBoundary::Stop)
+            && std::mem::take(&mut self.recording.automation_stop_pending)
         {
-            let key = (*device, id);
-            if matches!(event, EngineEvent::AutomationTouch { begin: false, .. }) {
-                self.recording.learned_automation.remove(&key);
-            } else if self.recording.learned_automation.contains(&key) {
-                // Ignore samples and automatic loop restarts for this intercepted write.
-                return;
-            }
+            self.finish_take();
+        } else if matches!(
+            boundary,
+            Some(AutomationBoundary::Stop | AutomationBoundary::Locate)
+        ) && !self.recording.capturing_notes_or_audio()
+        {
+            self.commit_automation_capture();
         }
-        let project = self.project().clone();
-        match *event {
-            EngineEvent::AutomationTouch { begin: true, .. } => {
-                let stepped = self.automation_stepped(target);
-                let base = self.automation_base(owner, &model);
-                self.recording
-                    .automation
-                    .open(&project, owner, model, stepped, base);
-            }
-            EngineEvent::AutomationTouch { begin: false, .. } => {
-                self.recording
-                    .automation
-                    .release(&project, owner, &model, tick);
-            }
-            EngineEvent::AutomationValue { value, .. } => {
-                self.recording
-                    .automation
-                    .value(&project, owner, &model, tick, value);
-            }
-            _ => {}
-        }
-    }
-
-    fn automation_stepped(&self, target: EngineTarget) -> bool {
-        let EngineTarget::Slot {
-            device, wire_id, ..
-        } = target
-        else {
-            return false;
-        };
-        self.session
-            .engine()
-            .host()
-            .params(device)
-            .and_then(|params| params.iter().find(|p| p.id == wire_id))
-            .is_some_and(|p| p.step_count != 0)
-    }
-
-    fn automation_base(&self, owner: AutomationOwner, target: &AutomationTarget) -> f32 {
-        self.session
-            .engine()
-            .program()
-            .and_then(|p| p.automation_base(owner, target))
-            .unwrap_or_default()
     }
 
     /// Ends every running write at `tick` as a stop boundary does, without committing the pass
