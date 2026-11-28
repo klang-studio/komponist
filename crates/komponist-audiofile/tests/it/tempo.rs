@@ -1,6 +1,5 @@
 //! Offline tempo estimates through the file pool, with known answers at four sample rates.
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 
 use komponist_audiofile::{FilePool, PoolFile, TempoEstimate, TempoState};
 
@@ -183,7 +182,7 @@ fn cache_keeps_non_utf8_paths_and_pre_epoch_versions_distinct() {
     use std::ffi::OsString;
     use std::fs::{FileTimes, OpenOptions};
     use std::os::unix::ffi::OsStringExt;
-    use std::time::UNIX_EPOCH;
+    use std::time::{Duration, UNIX_EPOCH};
 
     let scratch = Scratch::new("tempo-native-identity");
     let cache = scratch.path("cache");
