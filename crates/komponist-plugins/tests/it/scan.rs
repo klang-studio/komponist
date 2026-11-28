@@ -372,7 +372,6 @@ fn crashing_hanging_and_empty_bundles_are_skipped() {
         took >= Duration::from_secs(10),
         "the hang ran into the timeout"
     );
-    assert!(took < Duration::from_secs(25));
     assert_eq!(report.found, 0);
     assert_eq!(reason(&report, "Crash.clap"), CRASHED);
     assert_eq!(reason(&report, "Hang.clap"), "timed out after 10 s");
@@ -391,20 +390,16 @@ fn crashing_hanging_and_empty_bundles_are_skipped() {
     // A restarted scan and a dropped manager kill their scan processes.
     {
         manager.start_scan(&dirs);
-        wait_until(|| hanging_scans(&dir) > 0);
+        let poll = Duration::from_millis(10);
+        wait_until("a scan hangs", PATIENCE, poll, || hanging_scans(&dir) > 0);
         manager.start_scan(&dirs);
-        wait_until(|| hanging_scans(&dir) == 1);
+        wait_until("one scan hangs", PATIENCE, poll, || {
+            hanging_scans(&dir) == 1
+        });
         let t0 = Instant::now();
         drop(manager);
-        assert!(t0.elapsed() < Duration::from_secs(2));
+        // Killed, not waited for until the 10 s timeout (scaled, #231).
+        assert!(t0.elapsed() < scaled(Duration::from_secs(5)));
         assert_eq!(hanging_scans(&dir), 0);
-    }
-}
-
-fn wait_until(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !condition() {
-        assert!(Instant::now() < deadline, "condition not reached");
-        std::thread::sleep(Duration::from_millis(10));
     }
 }

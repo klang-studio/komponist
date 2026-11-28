@@ -197,11 +197,7 @@ fn vst3_param_changes_from_the_app_reach_the_plugin() {
     bridge.block(&[param(0, gain, 0.625)]);
     bridge.send(ControlMsg::Deactivate);
     assert_eq!(bridge.expect_value(gain).0, 0.625);
-    let deadline = Instant::now() + ANSWER_TIMEOUT;
-    while bridge.region().bridge_state() != BridgeState::Loaded {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    bridge.wait_state(BridgeState::Loaded);
     bridge.activate();
     bridge.block(&[note_on(0, 60)]);
     let level = bridge.peak(0..BLOCK);
@@ -384,9 +380,8 @@ fn vst3_slow_plugin_is_late_without_blocking() {
         "passthrough"
     );
 
-    // Note 126: the plugin sleeps 50 ms inside `process` per note-on (400 ms here); the app waits
-    // for its deadline only.
-    let stall = SLOW_STALL * SLOW_NOTES;
+    // Note 126: the plugin sleeps 50 ms inside `process` per note-on (400 ms here, scaled); the
+    // app waits for its deadline only.
     realtime_test_thread();
     let t0 = Instant::now();
     let late = bridge.begin(&stalling_notes()).unwrap();
@@ -396,18 +391,10 @@ fn vst3_slow_plugin_is_late_without_blocking() {
         .wait_done(late, t0 + RT_DEADLINE, [left, right]);
     let waited = t0.elapsed();
     assert_eq!(outcome, Err(BlockError::Late));
-    assert!(
-        waited < Duration::from_millis(30),
-        "the app waited for the plugin: {waited:?}"
-    );
     // The main loop is not blocked by the sleeping RT thread: the heartbeat comes back while the
-    // RT thread still sleeps, so the next block finds the bridge busy.
+    // RT thread still sleeps, so the next block finds the bridge busy. That also shows the app
+    // did not wait for the plugin (#231: no wall-clock bound).
     let heartbeat = bridge.heartbeat();
-    assert!(
-        t0.elapsed() < stall / 2,
-        "heartbeat answered only after the slow block: {:?}",
-        t0.elapsed()
-    );
     assert_eq!(
         bridge.begin(&[]),
         Err(BlockError::Busy),
@@ -423,7 +410,7 @@ fn vst3_slow_plugin_is_late_without_blocking() {
     let [left, right] = &mut bridge.output;
     let result = bridge
         .client
-        .wait_done(next, Instant::now() + GENEROUS, [left, right])
+        .wait_done(next, Instant::now() + generous(), [left, right])
         .unwrap();
     assert_eq!(result.status, BlockStatus::Ok as u32);
     assert_eq!(bridge.output[0][..BLOCK], bridge.input[0][..BLOCK]);

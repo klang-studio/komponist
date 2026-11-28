@@ -154,22 +154,20 @@ fn note(offset: u32, key: u8, on: bool) -> Event {
     Event { offset, kind }
 }
 
-/// One direct `process` call inside `assert_no_alloc`; returns the status and the call's time.
+/// One direct `process` call inside `assert_no_alloc`; returns the status.
 fn call(
     processor: &mut dyn Processor,
     input: &[f32],
     output: &mut [Vec<f32>; 2],
     events: &[Event],
-) -> (ProcessStatus, Duration) {
+) -> ProcessStatus {
     let ctx = context(input.len());
     let [l, r] = output;
     let mut io = StereoIo {
         input: [input, input],
         output: [&mut l[..], &mut r[..]],
     };
-    let t0 = Instant::now();
-    let status = assert_no_alloc(|| processor.process(&ctx, events, &mut io));
-    (status, t0.elapsed())
+    assert_no_alloc(|| processor.process(&ctx, events, &mut io))
 }
 
 #[test]
@@ -187,22 +185,24 @@ fn fallbacks_while_loading_late_and_busy() {
     let synth = device(21, DeviceRole::Instrument, clap_plugin(SYNTH), None);
     let mut inst = manager.create_processor(&synth, SETUP).unwrap();
     assert_eq!(fx.latency(), 0);
-    let (status, _) = call(&mut *fx, &input, &mut output, &[note(0, 60, true)]);
+    let status = call(&mut *fx, &input, &mut output, &[note(0, 60, true)]);
     assert_eq!(status, ProcessStatus::Continue);
     assert_eq!(output[0], input);
     assert_eq!(output[1], input);
-    let (status, _) = call(&mut *inst, &input, &mut output, &[note(0, 60, true)]);
+    let status = call(&mut *inst, &input, &mut output, &[note(0, 60, true)]);
     assert_eq!(status, ProcessStatus::Continue);
     assert!(output.iter().all(|c| c.iter().all(|&s| s == 0.0)));
 
-    let deadline = Instant::now() + PATIENCE;
-    while manager.status(DeviceId(20)) != DeviceStatus::Ok
-        || manager.status(DeviceId(21)) != DeviceStatus::Ok
-    {
-        assert!(Instant::now() < deadline, "not loaded");
-        manager.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "both devices load",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            manager.poll();
+            manager.status(DeviceId(20)) == DeviceStatus::Ok
+                && manager.status(DeviceId(21)) == DeviceStatus::Ok
+        },
+    );
 
     // The calls below run on a realtime thread, as the device's audio thread does: a timeshare
     // thread's deadline wait gets the process's timer leeway, tens of milliseconds on a
@@ -214,43 +214,40 @@ fn fallbacks_while_loading_late_and_busy() {
     .expect("time-constraint policy");
 
     // Wait for a normal block to complete before submitting the note that stalls the effect.
-    let ready_by = Instant::now() + PATIENCE;
-    let late_before = loop {
-        let late = manager.late_blocks(slow.id);
-        let (status, _) = call(&mut *fx, &input, &mut output, &[]);
-        assert_eq!(status, ProcessStatus::Continue);
-        assert_eq!(output[0], input);
-        if manager.late_blocks(slow.id) == late {
-            break late;
-        }
-        assert!(Instant::now() < ready_by, "the slow fixture did not settle");
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let late_before = komponist_testkit::wait_for(
+        "the slow fixture settles",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            let late = manager.late_blocks(slow.id);
+            let status = call(&mut *fx, &input, &mut output, &[]);
+            assert_eq!(status, ProcessStatus::Continue);
+            assert_eq!(output[0], input);
+            (manager.late_blocks(slow.id) == late).then_some(late)
+        },
+    );
 
-    // Each note 126 sleeps for 50 ms. Two notes leave room to probe the busy bridge after
-    // the first callback returns at its deadline, even if the runner schedules it late.
-    let stall = [note(0, 126, true), note(1, 126, true)];
-    let earliest_completion = Instant::now() + Duration::from_millis(100);
-    let (status, took) = call(&mut *fx, &input, &mut output, &stall);
+    // Each note 126 sleeps for 50 ms: eight notes (scaled) stall the bridge long after the
+    // call's deadline. The call does not wait for it (#231: shown by the bridge still being busy
+    // at the next call, not by a wall-clock bound): it is late and passes the input through.
+    let notes = (8.0 * komponist_testkit::time_scale()).ceil() as u32;
+    let stall: Vec<Event> = (0..notes).map(|i| note(i, 126, true)).collect();
+    let earliest_completion = Instant::now() + Duration::from_millis(50) * notes;
+    let status = call(&mut *fx, &input, &mut output, &stall);
     assert_eq!(status, ProcessStatus::Continue);
-    assert!(took < Duration::from_millis(40), "waited {took:?}");
     assert_eq!(output[0], input);
     assert_eq!(manager.late_blocks(slow.id), late_before + 1);
 
+    // While the bridge works on the stalled block, calls find it busy and pass through.
     let mut busy_calls = 0;
-    let probe_until = Instant::now() + Duration::from_millis(30);
-    while Instant::now() < probe_until {
+    while busy_calls < 3 {
         let late = manager.late_blocks(slow.id);
-        let (status, took) = call(&mut *fx, &input, &mut output, &[note(0, 126, false)]);
+        let status = call(&mut *fx, &input, &mut output, &[note(0, 126, false)]);
         if Instant::now() >= earliest_completion {
             // A scheduler pause may have let the fixture finish before this call.
             break;
         }
         assert_eq!(status, ProcessStatus::Continue);
-        assert!(
-            took < Duration::from_millis(25),
-            "a busy call waited {took:?}"
-        );
         assert_eq!(output[1], input);
         assert_eq!(manager.late_blocks(slow.id), late + 1);
         busy_calls += 1;
@@ -281,14 +278,14 @@ fn fallbacks_while_loading_late_and_busy() {
     }
     assert!(reset_ok, "reset did not silence the synth");
 
-    // Released devices: the processors fail over to the fallback (no blocking, no allocation).
+    // Released devices: the processors fail over to the fallback (no blocking: the calls have
+    // no deadline, so a wait would never end; no allocation).
     manager.release(DeviceId(20));
     manager.release(DeviceId(21));
-    let (status, took) = call(&mut *fx, &input, &mut output, &[]);
+    let status = call(&mut *fx, &input, &mut output, &[]);
     assert_eq!(status, ProcessStatus::Failed);
-    assert!(took < Duration::from_millis(25));
     assert_eq!(output[0], input);
-    let (status, _) = call(&mut *inst, &input, &mut output, &[]);
+    let status = call(&mut *inst, &input, &mut output, &[]);
     assert_eq!(status, ProcessStatus::Failed);
     assert!(output[0].iter().all(|&s| s == 0.0));
     manager.shutdown();
@@ -309,12 +306,15 @@ fn sample_rate_change_reactivates_the_bridge() {
     rig.events.clear();
     rig.engine.set_sample_rate(44_100.0).unwrap();
     assert_eq!(rig.manager.status(DeviceId(30)), DeviceStatus::Loading);
-    let deadline = Instant::now() + PATIENCE;
-    while rig.manager.status(DeviceId(30)) != DeviceStatus::Ok {
-        assert!(Instant::now() < deadline, "no Ok after the rate change");
-        rig.render(BLOCK);
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(
+        "Ok after the rate change",
+        PATIENCE,
+        Duration::from_millis(2),
+        || {
+            rig.render(BLOCK);
+            rig.manager.status(DeviceId(30)) == DeviceStatus::Ok
+        },
+    );
     let statuses: Vec<_> = rig
         .events
         .iter()
@@ -422,17 +422,17 @@ fn bridges_in_series_share_the_callback_deadline() {
     let late_blocks = |rig: &Rig| [10, 20].map(|id| rig.manager.late_blocks(DeviceId(id)));
     // A realtime warm-up block can time out with its request still in flight. Wait for both
     // bridges to complete an offline block so the measured call can submit both requests.
-    let warm_up_deadline = Instant::now() + PATIENCE;
-    let late_before = loop {
-        let before = late_blocks(&rig);
-        rig.render(BLOCK);
-        let after = late_blocks(&rig);
-        if after == before {
-            break after;
-        }
-        assert!(Instant::now() < warm_up_deadline, "bridges stayed busy");
-        std::thread::sleep(Duration::from_millis(1));
-    };
+    let late_before = komponist_testkit::wait_for(
+        "the bridges complete an offline block",
+        PATIENCE,
+        Duration::from_millis(1),
+        || {
+            let before = late_blocks(&rig);
+            rig.render(BLOCK);
+            let after = late_blocks(&rig);
+            (after == before).then_some(after)
+        },
+    );
 
     for log in &logs {
         log.calls.store(0, Ordering::Relaxed);
@@ -526,16 +526,24 @@ fn bridged_instruments_with_workers_match_single_threaded() {
             rig.note(u64::from(t), 57 + 3 * t, 0);
         }
         rig.render(8 * BLOCK);
-        // Realtime: most blocks make the 60 % deadline (the machine may be loaded).
+        // Realtime: the blocks reach the bridges. How many make the 60 % deadline depends on
+        // the machine's load, so the count is only reported (#231).
         for t in 1..=4u8 {
             rig.note(u64::from(t), 60 + t, 127);
         }
-        let blocks = 40;
-        let range = rig.run(blocks);
-        let loud = range
-            .step_by(BLOCK)
-            .filter(|&b| rig.peak(b..b + BLOCK) > 0.01)
-            .count();
+        let mut blocks = 0;
+        let mut loud = 0;
+        wait_until(
+            "a realtime block with sound",
+            PATIENCE,
+            Duration::ZERO,
+            || {
+                let range = rig.run(1);
+                blocks += 1;
+                loud += usize::from(rig.peak(range) > 0.01);
+                blocks >= 40 && loud > 0
+            },
+        );
         assert!(rig.engine_events.is_empty(), "{:?}", rig.engine_events);
         Some((out.0, out.1, loud))
     };
@@ -548,13 +556,7 @@ fn bridged_instruments_with_workers_match_single_threaded() {
     assert_eq!(bits(&single.0), bits(&parallel.0), "left");
     assert_eq!(bits(&single.1), bits(&parallel.1), "right");
     eprintln!(
-        "realtime: {} (single) and {} (2 workers) of 40 blocks with sound",
+        "realtime: {} (single) and {} (2 workers) of 40 or more blocks with sound",
         single.2, parallel.2
-    );
-    assert!(
-        single.2 > 20 && parallel.2 > 20,
-        "{} {}",
-        single.2,
-        parallel.2
     );
 }

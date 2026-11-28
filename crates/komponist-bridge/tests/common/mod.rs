@@ -26,8 +26,8 @@ use komponist_ipc::control::{PROTOCOL_VERSION, socket_pair};
 use komponist_ipc::shm::MAX_BLOCK;
 use komponist_ipc::{
     AppChannel, BlockError, BlockResult, BlockSpec, BridgeClient, BridgeMonitor, BridgeMsg,
-    ControlMsg, LoadedInfo, LogLevel, PluginFormat, ProcessExit, ProcessWatcher, ShmRegion,
-    WireEvent, WireEventKind, WireTransport,
+    BridgeState, ControlMsg, LoadedInfo, LogLevel, PluginFormat, ProcessExit, ProcessWatcher,
+    ShmRegion, WireEvent, WireEventKind, WireTransport,
 };
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec};
@@ -40,10 +40,16 @@ pub const SAMPLE_RATE: f64 = 48_000.0;
 pub const BLOCK: usize = 256;
 /// 60 % of a 256-frame block at 48 kHz, the engine's deadline (ARCHITECTURE §8.1).
 pub const RT_DEADLINE: Duration = Duration::from_micros(3_200);
-/// For blocks whose data is checked, not their timing (the machine is shared with other builds).
-pub const GENEROUS: Duration = Duration::from_secs(2);
-/// How long to wait for a control answer.
-pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+/// For blocks whose data is checked, not their timing (the machine is shared with other builds);
+/// scaled with `KOMPONIST_TEST_TIME_SCALE` (#231).
+pub fn generous() -> Duration {
+    komponist_testkit::scaled(Duration::from_secs(2))
+}
+/// How long to wait for a control answer or a state change of the bridge (the test patience,
+/// scaled).
+pub fn answer_timeout() -> Duration {
+    komponist_testkit::scaled(komponist_testkit::PATIENCE)
+}
 
 /// The `Log` prefix of the bridge's RT priority report (`instance::RT_LOG_PREFIX`).
 pub const RT_LOG_PREFIX: &str = "RT priority:";
@@ -99,10 +105,12 @@ pub fn installed(path: &str) -> Option<PathBuf> {
 /// kp-test-slow sleeps this long inside `process` per note-on of key 126.
 pub const SLOW_STALL: Duration = Duration::from_millis(50);
 /// Note-ons of key 126 in the block of the slow-plugin tests: they keep the bridge's RT thread
-/// busy for 400 ms, far longer than a main-loop wake-up takes even on a QoS-clamped CI runner,
-/// whose wake-ups come up to ~80 ms late (#94), so "answered while the RT thread was busy" stays
-/// distinguishable from "answered after it".
-pub const SLOW_NOTES: u32 = 8;
+/// busy for 400 ms (scaled with `KOMPONIST_TEST_TIME_SCALE`, #231), far longer than a main-loop
+/// wake-up takes even on a QoS-clamped CI runner, whose wake-ups come up to ~80 ms late (#94), so
+/// "answered while the RT thread was busy" stays distinguishable from "answered after it".
+pub fn slow_notes() -> u32 {
+    (8.0 * komponist_testkit::time_scale()).ceil() as u32
+}
 
 /// Gives the calling test thread the time-constraint policy (macOS) for the callback period of
 /// `BLOCK` frames, as komponist's audio thread has when it waits for a block: a timeshare thread's
@@ -115,9 +123,9 @@ pub fn realtime_test_thread() {
     .expect("time-constraint policy");
 }
 
-/// [`SLOW_NOTES`] note-ons of key 126, one per frame from the start of the block.
+/// [`slow_notes`] note-ons of key 126, one per frame from the start of the block.
 pub fn stalling_notes() -> Vec<WireEvent> {
-    (0..SLOW_NOTES).map(|i| note_on(i, 126)).collect()
+    (0..slow_notes()).map(|i| note_on(i, 126)).collect()
 }
 
 pub fn note_on(offset: u32, key: u8) -> WireEvent {
@@ -330,11 +338,12 @@ impl Bridge {
     /// Waits for the first message `pick` accepts; the messages before it go to `seen`. Panics on
     /// a timeout and on an `Error` that `pick` does not accept.
     pub fn expect<T>(&mut self, what: &str, mut pick: impl FnMut(&BridgeMsg) -> Option<T>) -> T {
-        let deadline = Instant::now() + ANSWER_TIMEOUT;
+        let timeout = answer_timeout();
+        let deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let Some(msg) = self.recv_timeout(left) else {
-                panic!("no {what} within {ANSWER_TIMEOUT:?}; seen {:?}", self.seen);
+                panic!("no {what} within {timeout:?}; seen {:?}", self.seen);
             };
             if let Some(picked) = pick(&msg) {
                 return picked;
@@ -505,7 +514,7 @@ impl Bridge {
             flags: std::mem::take(&mut self.next_flags),
             steady_time: self.steady_time,
             // Marks the block's work interval in the bridge (macOS); the waits use their own.
-            deadline: Some(Instant::now() + GENEROUS),
+            deadline: Some(Instant::now() + generous()),
             transport: WireTransport {
                 tempo_bpm: 120.0,
                 meter_num: 4,
@@ -527,7 +536,7 @@ impl Bridge {
 
     /// One block whose data matters; it must succeed.
     pub fn block(&mut self, events: &[WireEvent]) -> BlockResult {
-        self.block_with(events, GENEROUS)
+        self.block_with(events, generous())
             .unwrap_or_else(|e| panic!("block: {e:?}"))
     }
 
@@ -559,9 +568,19 @@ impl Bridge {
 
     pub fn wait_exit(&mut self) -> ProcessExit {
         self.watcher
-            .wait_exit(Some(Duration::from_secs(10)))
+            .wait_exit(Some(answer_timeout()))
             .unwrap()
-            .expect("the bridge did not exit within 10 s")
+            .expect("the bridge did not exit within the test patience")
+    }
+
+    /// Waits until the bridge publishes `state` (it changes asynchronously to control messages).
+    pub fn wait_state(&self, state: BridgeState) {
+        komponist_testkit::wait_until(
+            &format!("the bridge state becomes {state:?}"),
+            komponist_testkit::PATIENCE,
+            Duration::from_millis(1),
+            || self.region().bridge_state() == state,
+        );
     }
 }
 
@@ -569,7 +588,7 @@ impl Drop for Bridge {
     fn drop(&mut self) {
         // Never leave a bridge behind, also when a test fails.
         let _ = self.watcher.kill();
-        let _ = self.watcher.wait_exit(Some(Duration::from_secs(5)));
+        let _ = self.watcher.wait_exit(Some(answer_timeout()));
     }
 }
 

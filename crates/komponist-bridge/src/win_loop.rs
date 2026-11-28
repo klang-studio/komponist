@@ -579,15 +579,17 @@ mod tests {
             }
             app
         });
+        // Woken by the reader's event, long before the (patience) timeout would end the wait.
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
         let start = Instant::now();
         let mut got = Vec::new();
-        while got.len() < 3 && start.elapsed() < Duration::from_secs(5) {
-            lp.wait(&[reader.event()], Duration::from_secs(5));
+        while got.len() < 3 && start.elapsed() < patience {
+            lp.wait(&[reader.event()], patience);
             while let Some(received) = reader.try_next() {
                 got.push(received.unwrap());
             }
         }
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < patience / 2);
         let seqs: Vec<u32> = got
             .iter()
             .map(|m| match m {
@@ -599,12 +601,12 @@ mod tests {
         drop(sender.join().unwrap());
         let start = Instant::now();
         loop {
-            lp.wait(&[reader.event()], Duration::from_secs(5));
+            lp.wait(&[reader.event()], patience);
             if let Some(received) = reader.try_next() {
                 assert_eq!(received, Err(ChannelError::Closed));
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(5));
+            assert!(start.elapsed() < patience);
         }
     }
 
@@ -620,9 +622,10 @@ mod tests {
             }
             app
         });
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
         let start = Instant::now();
         while reader.shared.queue.lock().unwrap().messages.len() < QUEUE_CAPACITY {
-            assert!(start.elapsed() < Duration::from_secs(5));
+            assert!(start.elapsed() < patience);
             std::thread::yield_now();
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -639,7 +642,7 @@ mod tests {
                 }
                 Some(other) => panic!("{other:?}"),
                 None => {
-                    assert!(start.elapsed() < Duration::from_secs(5));
+                    assert!(start.elapsed() < patience);
                     std::thread::yield_now();
                 }
             }

@@ -1218,13 +1218,11 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while running(helper) {
-            assert!(
-                Instant::now() < deadline,
-                "helper {helper} outlived its scan"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        komponist_testkit::wait_until(
+            &format!("helper {helper} ends with its scan"),
+            komponist_testkit::PATIENCE,
+            Duration::from_millis(10),
+            || !running(helper),
+        );
     }
 }

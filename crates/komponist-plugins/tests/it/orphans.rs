@@ -22,7 +22,8 @@ const APP_ENV: &str = "KOMPONIST_TEST_ORPHAN_APP";
 const HANG_ENV: &str = "KP_TEST_CRASH_HANG";
 /// This test's name, for running it alone in the "app" process.
 const NAME: &str = "orphans::a_bridge_stuck_in_a_plugin_call_ends_with_a_killed_app";
-/// How long the bridge may take to end after the app was killed; kp-test-crash hangs for 30 s.
+/// How long the bridge may take to end after the app was killed (scaled with
+/// `KOMPONIST_TEST_TIME_SCALE`); kp-test-crash hangs for 30 s.
 const GRACE: Duration = Duration::from_secs(10);
 
 #[test]
@@ -51,14 +52,10 @@ fn a_bridge_stuck_in_a_plugin_call_ends_with_a_killed_app() {
     app.0.wait().expect("reap the app");
 
     let t0 = Instant::now();
-    while running(bridge.0) {
-        assert!(
-            t0.elapsed() < GRACE,
-            "bridge {} outlived the killed app by {GRACE:?}",
-            bridge.0
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let what = format!("bridge {} ends after the killed app", bridge.0);
+    wait_until(&what, GRACE, Duration::from_millis(10), || {
+        !running(bridge.0)
+    });
     eprintln!("bridge ended {:.0?} after the app", t0.elapsed());
 }
 
@@ -70,8 +67,8 @@ fn app(dir: &Path) {
     };
     let hanging = device(10, DeviceRole::Effect, clap_plugin(CRASH), None);
     let _processor = manager.create_processor(&hanging, SETUP).expect("start");
-    let deadline = Instant::now() + 2 * PATIENCE;
-    while Instant::now() < deadline {
+    let deadline = Deadline::after(2 * PATIENCE);
+    while !deadline.passed() {
         manager.poll();
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -79,7 +76,7 @@ fn app(dir: &Path) {
 
 /// Waits for kp-test-crash to name its process (the bridge, in `activate`).
 fn wait_for_pid(marker: &Path, app: &mut Child) -> u32 {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         if let Some(pid) = std::fs::read_to_string(marker)
             .ok()
@@ -90,7 +87,7 @@ fn wait_for_pid(marker: &Path, app: &mut Child) -> u32 {
         if let Some(status) = app.try_wait().unwrap() {
             panic!("the app process ended before its bridge hung: {status}");
         }
-        assert!(Instant::now() < deadline, "the bridge never hung");
+        assert!(!deadline.passed(), "the bridge never hung");
         std::thread::sleep(Duration::from_millis(10));
     }
 }

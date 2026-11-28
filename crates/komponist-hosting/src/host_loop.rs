@@ -1342,13 +1342,15 @@ mod tests {
             notify.notify(HostNotification::ParamEdited { id: 4, value: 0.25 });
             notify.log(LogLevel::Warning, "careful");
         });
+        // Woken by the notification, long before the (patience) timeout would end the wait.
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
         let start = Instant::now();
-        let woke = lp.run_until(&mut plugin, Duration::from_secs(2), |p, _| {
+        let woke = lp.run_until(&mut plugin, patience, |p, _| {
             p.descriptor();
             lp.stats().main_thread_calls > 0
         });
         sender.join().unwrap();
-        assert!(woke && start.elapsed() < Duration::from_secs(1));
+        assert!(woke && start.elapsed() < patience / 2);
         lp.run_once(&mut plugin, Duration::from_millis(10));
         // Coalesced to one call, or two if the loop woke between the sender's two requests.
         let main_thread_calls = plugin.count(|c| *c == Call::MainThread);
@@ -1421,7 +1423,8 @@ mod tests {
         assert!(extra[0].revents().is_empty());
         // The caller's fd: its revents, no plugin fd.
         app.write_all(b"x").unwrap();
-        let later = Instant::now() + Duration::from_secs(5);
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
+        let later = Instant::now() + patience;
         assert!(fds.poll(&mut extra, later).is_empty());
         assert!(extra[0].revents().contains(PollFlags::IN));
         // The plugin's fd, the caller's fd not asked for anything.
@@ -1441,8 +1444,9 @@ mod tests {
         assert_eq!(fds.poll(&mut [], later), []);
         assert_eq!(fds.poll(&mut [], later), [(fd, FdEvents::WRITE)]);
         let waited = t0.elapsed();
+        // Ended by the cooldown, long before the (patience) deadline.
         assert!(
-            (Duration::from_millis(30)..Duration::from_secs(1)).contains(&waited),
+            (Duration::from_millis(30)..patience / 2).contains(&waited),
             "{waited:?}"
         );
 
@@ -1539,14 +1543,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             assert_ne!(unsafe { PostThreadMessageW(thread, WM_APP, 0, 0) }, 0);
         });
+        // Woken by the message, long before the (patience) timeout would end the wait.
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
         let start = Instant::now();
-        lp.run_once(&mut plugin, Duration::from_secs(5));
+        lp.run_once(&mut plugin, patience);
         poster.join().unwrap();
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            start.elapsed()
-        );
+        assert!(start.elapsed() < patience / 2, "{:?}", start.elapsed());
         // Already dispatched by the tick.
         assert_eq!(wake::pump_messages(), 0);
         assert_ne!(unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) }, 0);
@@ -1554,23 +1556,30 @@ mod tests {
         // A queued message ends a wait at once.
         assert_ne!(unsafe { PostThreadMessageW(thread, WM_APP, 0, 0) }, 0);
         let start = Instant::now();
-        lp.run_once(&mut plugin, Duration::from_secs(5));
-        assert!(start.elapsed() < Duration::from_secs(1));
+        lp.run_once(&mut plugin, patience);
+        assert!(start.elapsed() < patience / 2);
     }
 
     /// Windows: the high-resolution timer keeps a 2 ms deadline within a few ms (a millisecond
-    /// timeout would end on the 15.6 ms clock tick).
+    /// timeout would end on the 15.6 ms clock tick, every time). The median of 21 waits, so a
+    /// loaded machine's single late wake-ups do not count (#231).
     #[cfg(windows)]
     #[test]
     fn short_waits_end_near_their_deadline() {
         let lp = PollLoop::new(false).unwrap();
         let mut plugin = FakePlugin::new();
-        let mut worst = Duration::ZERO;
-        for _ in 0..20 {
-            let start = Instant::now();
-            lp.run_once(&mut plugin, Duration::from_millis(2));
-            worst = worst.max(start.elapsed());
-        }
-        assert!(worst < Duration::from_millis(12), "worst {worst:?}");
+        let mut waits: Vec<Duration> = (0..21)
+            .map(|_| {
+                let start = Instant::now();
+                lp.run_once(&mut plugin, Duration::from_millis(2));
+                start.elapsed()
+            })
+            .collect();
+        waits.sort_unstable();
+        let median = waits[waits.len() / 2];
+        assert!(
+            median < komponist_testkit::scaled(Duration::from_millis(12)),
+            "median {median:?}"
+        );
     }
 }
