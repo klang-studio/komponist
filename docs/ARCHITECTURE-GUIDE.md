@@ -1103,11 +1103,13 @@ every cargo-fuzz target for a few minutes. It also runs on pull requests that ch
 and by hand (`workflow_dispatch`). A test that Miri cannot run (inline assembly, an unsupported
 syscall) carries `#[cfg_attr(miri, ignore = "…")]`; a deliberate leak goes into
 `.github/sanitizers/lsan.supp` with its reason. The sanitizer runs work locally with the nightly
-toolchain and `rust-src`:
+toolchain and `rust-src`, with rustix on its libc backend as in the workflow (its raw `mmap`
+syscalls would hide the shared-memory mappings from the sanitizers):
 
 ```bash
-RUSTFLAGS=-Zsanitizer=thread cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu \
-    --target-dir target/sanitizer -p komponist-rt -p komponist-ipc -p komponist-engine --lib
+RUSTFLAGS='-Zsanitizer=thread --cfg rustix_use_libc' cargo +nightly test -Zbuild-std \
+    --target x86_64-unknown-linux-gnu --target-dir target/sanitizer \
+    -p komponist-rt -p komponist-ipc -p komponist-engine --lib
 ```
 
 ### 17.2 UI tests and snapshots
