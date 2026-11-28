@@ -19,6 +19,7 @@ use komponist_engine::TransportState;
 use komponist_i18n::Lang;
 use komponist_model::format::{fmt_pos, fmt_time};
 use komponist_model::{Project, Tempo, Tick};
+use komponist_session::spectrum::{F_MAX, F_MIN};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, radius, size, space, typography};
 use komponist_ui::state::{self, State};
@@ -710,9 +711,9 @@ fn paint_master_scope(
             _ => px::hline(&clip, inner.x_range(), middle, color32(color::TEXT_4)),
         },
         MasterDisplay::Spectrum => {
-            let span = (crate::spectrum::F_MAX / crate::spectrum::F_MIN).ln();
+            let span = (F_MAX / F_MIN).ln();
             for hz in m::SCOPE_GRID_HZ {
-                let x = px::snap(x_at((hz / crate::spectrum::F_MIN).ln() / span), ppp);
+                let x = px::snap(x_at((hz / F_MIN).ln() / span), ppp);
                 px::vline(&clip, x, inner.y_range(), color32(color::LINE_1));
             }
             match picture {

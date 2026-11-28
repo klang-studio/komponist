@@ -11,6 +11,8 @@ use komponist_plugin_api::params::ParamInfo as WireInfo;
 use komponist_plugin_api::params::ParamValue;
 use komponist_plugins::params::{is_listed, param_info};
 use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_session::device_host::DeviceHost;
+use komponist_session::spectrum::Analysis;
 use komponist_tokens::device;
 use komponist_ui::widgets::device::device_width;
 
@@ -18,10 +20,8 @@ use super::layout::{self, DeviceLayout};
 use super::metrics;
 use crate::gain_trace::Dynamics;
 use crate::meters::DeviceLevels;
-use crate::spectrum::Analysis;
 use crate::ui_state::{PluginWindow, Reveal};
 use crate::views::format_tag;
-use komponist_session::device_host::DeviceHost;
 
 /// Marks a loaded preset whose values were changed since (as in the plugin window's header).
 pub const CHANGED: &str = " *";

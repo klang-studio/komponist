@@ -14,12 +14,12 @@ use komponist_model::{DeviceId, TrackId};
 use komponist_plugin_api::signal_taps::PadActivity;
 use komponist_plugins::signal_taps::SignalTap;
 use komponist_processor::{DeviceMeter, SampleTap};
+use komponist_session::engine_sync::EngineSync;
+use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
 use komponist_ui::widgets::meter::{MeterState, fraction};
 
 use crate::gain_trace::{self, Dynamics};
 use crate::master_scope::MasterScope;
-use crate::spectrum::{Analysis, SpectrumAnalyzer};
-use komponist_session::engine_sync::EngineSync;
 
 /// The largest gain reduction the display scale shows by default (the GR bar is full at this many
 /// dB).
@@ -489,7 +489,7 @@ mod tests {
         let new = Arc::new(SampleTap::new(16_384));
         old.set_rate(48_000.0);
         new.set_rate(48_000.0);
-        let wave: Vec<_> = (0..crate::spectrum::window_len(48_000.0))
+        let wave: Vec<_> = (0..komponist_session::spectrum::window_len(48_000.0))
             .map(|n| (std::f32::consts::TAU * 1000.0 * n as f32 / 48_000.0).sin())
             .collect();
         old.push(&wave);
