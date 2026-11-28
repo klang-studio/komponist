@@ -46,3 +46,14 @@ From the workspace root, run the project lifecycle and offline export tests with
 cargo test --locked -p komponist-session session::tests::
 cargo test --locked -p komponist-session export::tests::
 ```
+
+## Signal analysis
+
+[src/spectrum.rs](src/spectrum.rs) analyzes leased sample taps with an FFT and publishes spectrum
+values for the EQ and master displays. Callers decide when to sample and how to present the result.
+
+Run the headless spectrum tests with synthetic sample taps from the workspace root.
+
+```sh
+cargo test --locked -p komponist-session spectrum::tests::
+```

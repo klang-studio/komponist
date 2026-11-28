@@ -1876,6 +1876,7 @@ mod tests {
     use egui_kittest::kittest::Queryable as _;
     use komponist_model::DeviceId;
     use komponist_model::params::{ParamId, ParamInfo};
+    use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
     use komponist_ui::widgets::device::cell_rect;
 
     fn draw_test_cell(
@@ -3591,7 +3592,7 @@ mod tests {
     fn test_spectrum(rate: f32) -> std::sync::Arc<[f32]> {
         let tap = komponist_processor::SampleTap::new(16_384);
         tap.set_rate(rate);
-        let mut analyzer = crate::spectrum::SpectrumAnalyzer::new();
+        let mut analyzer = SpectrumAnalyzer::new();
         analyzer.update(0.0, &tap);
         let mut seed = 12_345_u32;
         let signal: Vec<f32> = (0..8192)
@@ -3610,7 +3611,7 @@ mod tests {
     fn with_spectrum(rate: f32, bypass: bool) -> Card {
         let mut card = graph_card();
         card.bypass = bypass;
-        card.analysis = Some(crate::spectrum::Analysis {
+        card.analysis = Some(Analysis {
             rate,
             spectrum: test_spectrum(rate),
         });
@@ -3633,7 +3634,7 @@ mod tests {
     fn bypass_and_an_empty_spectrum_show_no_data() {
         let image = |card: Card| graph_harness(card).render().unwrap();
         let mut none = graph_card();
-        none.analysis = Some(crate::spectrum::Analysis {
+        none.analysis = Some(Analysis {
             rate: 48_000.0,
             spectrum: std::sync::Arc::default(),
         });

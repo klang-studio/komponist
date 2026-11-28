@@ -7,6 +7,7 @@ pub mod project_assets;
 pub mod project_io;
 pub mod recording;
 mod session;
+pub mod spectrum;
 
 pub use session::Session;
 
