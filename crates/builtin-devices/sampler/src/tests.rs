@@ -624,6 +624,17 @@ fn the_parameter_model_matches_the_wire_ids() {
             assert_eq!(PadField::of_wire(wire), Some((pad, field)));
         }
     }
+    let wires: Vec<(String, usize)> = (0..PADS)
+        .flat_map(|pad| {
+            PadField::ALL
+                .into_iter()
+                .map(move |field| (format!("pad{}_{}", pad + 1, field.key()), field.wire(pad)))
+        })
+        .chain([("kit_tune".into(), KIT_TUNE), ("follow".into(), FOLLOW)])
+        .collect();
+    let wires: Vec<(&str, usize)> = wires.iter().map(|(k, w)| (k.as_str(), *w)).collect();
+    komponist_device_core::testing::assert_wire_ids(&SPEC, &wires);
+    assert_eq!(wires.len(), params.len());
     assert_eq!(PadField::of_wire(KIT_TUNE), None);
     assert_eq!(PadField::of_wire(PAD_BASE + PADS * PadField::COUNT), None);
     // Texts of the special values.

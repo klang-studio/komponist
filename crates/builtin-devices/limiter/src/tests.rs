@@ -5,7 +5,7 @@
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_same, max_step, noise, peak, play, silence, sine,
+    Effect, RATE, Stereo, assert_same, assert_wire_ids, max_step, noise, peak, play, silence, sine,
 };
 use komponist_processor::Processor;
 
@@ -246,6 +246,21 @@ fn through_the_processor_the_latency_arrives() {
     p.activate(RATE, 256).unwrap();
     assert_eq!(p.latency(), 96);
     assert_eq!(p.meter().latency(), 96);
+}
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    assert_wire_ids(
+        &SPEC,
+        &[
+            ("gain", GAIN),
+            ("ceiling", CEILING),
+            ("release", RELEASE),
+            ("lookahead", LOOKAHEAD),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 4, "every parameter has a constant");
+    assert!(!SPEC.catalog.sidechain);
 }
 
 #[test]

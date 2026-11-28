@@ -295,3 +295,16 @@ fn the_audio_path_passes_through() {
     assert_no_alloc(|| p.process(&ctx(64, 120.0, true, 0.0), &[], &mut io));
     assert_eq!(out, input);
 }
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    komponist_device_core::testing::assert_wire_ids(
+        &SPEC,
+        &[
+            ("root", ROOT as usize),
+            ("scale", super::SCALE as usize),
+            ("mode", MODE as usize),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 3, "every parameter has a constant");
+}

@@ -6,7 +6,7 @@
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, context, impulse, max_step, noise, play, rms, silence, sine,
+    Effect, RATE, assert_wire_ids, context, impulse, max_step, noise, play, rms, silence, sine,
 };
 use komponist_processor::{Processor, StereoIo};
 
@@ -241,6 +241,26 @@ fn through_the_processor_the_first_tempo_arrives_at_once() {
     // 1/8 at 480 BPM is 62.5 ms = 3000 frames; the 120 BPM the device started with would give
     // 250 ms. The first tempo is taken at once, so the echo is exactly there.
     assert_eq!(out[0].iter().position(|s| s.abs() > 0.5), Some(3000));
+}
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    assert_wire_ids(
+        &SPEC,
+        &[
+            ("time", TIME),
+            ("feedback", FEEDBACK),
+            ("ping_pong", PING_PONG),
+            ("mix", MIX),
+            ("sync", SYNC),
+            ("note", NOTE),
+            ("low_cut", LOW_CUT),
+            ("high_cut", HIGH_CUT),
+            ("width", WIDTH),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 9, "every parameter has a constant");
+    assert!(!SPEC.catalog.sidechain);
 }
 
 #[test]

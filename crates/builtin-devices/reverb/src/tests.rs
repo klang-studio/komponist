@@ -2,7 +2,9 @@
 //! freeze and „nur Hall“, the level, stereo and width, the generic effect contract, the wire ids
 //! and the factory presets' rendered audio.
 
-use komponist_device_core::testing::{Effect, RATE, Stereo, impulse, noise, play, rms};
+use komponist_device_core::testing::{
+    Effect, RATE, Stereo, assert_wire_ids, impulse, noise, play, rms,
+};
 
 use super::*;
 
@@ -148,6 +150,28 @@ fn the_reverb_level_is_in_the_range_of_the_dry_signal() {
     let y = play(&mut *d, &x, 256, &[]);
     let ratio = rms(&y[0][48_000 * 3..]) / rms(&x[0][48_000 * 3..]);
     assert!(ratio > 0.3 && ratio < 3.0, "wet/dry {ratio}");
+}
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    assert_wire_ids(
+        &SPEC,
+        &[
+            ("size", SIZE),
+            ("decay", DECAY),
+            ("predelay", PREDELAY),
+            ("damping", DAMPING),
+            ("diffusion", DIFFUSION),
+            ("width", WIDTH),
+            ("modulation", MODULATION),
+            ("mix", MIX),
+            ("room", ROOM),
+            ("freeze", FREEZE),
+            ("wet_only", WET_ONLY),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 11, "every parameter has a constant");
+    assert!(!SPEC.catalog.sidechain);
 }
 
 #[test]

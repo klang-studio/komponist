@@ -13,10 +13,12 @@ use std::sync::Arc;
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::dsp::db_to_gain;
-use komponist_device_core::testing::{Effect, RATE, assert_same, max_step, noise, play, rms, sine};
+use komponist_device_core::testing::{
+    Effect, RATE, assert_same, assert_wire_ids, max_step, noise, play, rms, sine,
+};
 use komponist_device_dsp::eq_curve;
 
-use super::{ANALYSE, OUT, SPEC, dsp};
+use super::{ANALYSE, BANDS, OUT, PER_BAND, SPEC, dsp};
 
 const FX: Effect = Effect::new(&SPEC, dsp);
 
@@ -266,6 +268,29 @@ fn eq_parameter_changes_make_no_discontinuity() {
         let ratio = eq_change_step_ratio(&setup, &changes);
         assert!(ratio < 1.15, "{name}: step ratio {ratio}");
     }
+}
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    let keys: Vec<(String, usize)> = (0..BANDS)
+        .flat_map(|band| {
+            ["on", "type", "freq", "gain", "q"]
+                .into_iter()
+                .enumerate()
+                .map(move |(field, what)| {
+                    (format!("b{}_{what}", band + 1), 1 + band * PER_BAND + field)
+                })
+        })
+        .chain([("out".into(), OUT), ("analyse".into(), ANALYSE)])
+        .collect();
+    let keys: Vec<(&str, usize)> = keys.iter().map(|(k, w)| (k.as_str(), *w)).collect();
+    assert_wire_ids(&SPEC, &keys);
+    assert_eq!(
+        keys.len(),
+        SPEC.params().len(),
+        "every parameter is covered"
+    );
+    assert!(!SPEC.catalog.sidechain);
 }
 
 #[test]

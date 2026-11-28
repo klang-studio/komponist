@@ -466,3 +466,18 @@ fn the_stage_does_not_allocate_and_other_midi_passes() {
     }
     stage.reset();
 }
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    komponist_device_core::testing::assert_wire_ids(
+        &SPEC,
+        &[
+            ("mode", super::MODE as usize),
+            ("rate", super::RATE as usize),
+            ("gate", super::GATE as usize),
+            ("octaves", super::OCTAVES as usize),
+            ("hold", HOLD as usize),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 5, "every parameter has a constant");
+}

@@ -6,8 +6,8 @@
 #![allow(clippy::needless_range_loop)]
 
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_same, impulse, noise, peak, play, play_sidechain, rms, silence,
-    sine,
+    Effect, RATE, Stereo, assert_same, assert_wire_ids, impulse, noise, peak, play, play_sidechain,
+    rms, silence, sine,
 };
 use komponist_device_core::{Dsp, InternalProcessor};
 use komponist_device_dsp::comp_curve;
@@ -550,6 +550,30 @@ fn the_ducking_preset_pushes_a_pad_down_by_a_kick() {
 
 // ------------------------------------------------------------------------------------------------
 // Contract
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    assert_wire_ids(
+        &SPEC,
+        &[
+            ("threshold", THRESHOLD),
+            ("ratio", RATIO),
+            ("knee", KNEE),
+            ("attack", ATTACK),
+            ("release", RELEASE),
+            ("makeup", MAKEUP),
+            ("mix", MIX),
+            ("detector", DETECTOR),
+            ("link", LINK),
+            ("lookahead", LOOKAHEAD),
+            ("sc_hpf", SC_HPF),
+            ("sc_listen", SC_LISTEN),
+            ("auto_release", AUTO_RELEASE),
+            ("auto_makeup", AUTO_MAKEUP),
+        ],
+    );
+    assert_eq!(SPEC.params().len(), 14, "every parameter has a constant");
+}
 
 #[test]
 fn the_output_does_not_depend_on_how_the_host_splits_the_blocks() {

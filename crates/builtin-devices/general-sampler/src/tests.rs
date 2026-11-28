@@ -412,3 +412,42 @@ fn smooth_random_lfo_glides_the_pitch_between_random_values() {
         assert!((pair[1] - pair[0]).abs() < 1.2, "step {pair:?}");
     }
 }
+
+#[test]
+fn the_wire_ids_match_the_parameter_table() {
+    use super::Param;
+    let wires = [
+        ("start", Param::Start),
+        ("end", Param::End),
+        ("fade_in", Param::FadeIn),
+        ("fade_out", Param::FadeOut),
+        ("mode", Param::Mode),
+        ("direction", Param::Direction),
+        ("root", Param::Root),
+        ("coarse", Param::Coarse),
+        ("fine", Param::Fine),
+        ("sync", Param::Sync),
+        ("source_bpm", Param::SourceBpm),
+        ("gain", Param::Gain),
+        ("pan", Param::Pan),
+        ("amp_attack", Param::AmpAttack),
+        ("amp_decay", Param::AmpDecay),
+        ("amp_sustain", Param::AmpSustain),
+        ("amp_release", Param::AmpRelease),
+        ("filter", Param::Filter),
+        ("cutoff", Param::Cutoff),
+        ("resonance", Param::Resonance),
+        ("filter_env", Param::FilterEnv),
+        ("filter_decay", Param::FilterDecay),
+        ("lfo_shape", Param::LfoShape),
+        ("lfo_rate", Param::LfoRate),
+        ("lfo_target", Param::LfoTarget),
+        ("lfo_depth", Param::LfoDepth),
+        ("velocity_target", Param::VelocityTarget),
+        ("velocity_depth", Param::VelocityDepth),
+    ]
+    .map(|(key, param)| (key, param as usize));
+    komponist_device_core::testing::assert_wire_ids(&SPEC, &wires);
+    assert_eq!(wires.len(), super::PARAM_COUNT);
+    assert_eq!(SPEC.params().len(), super::PARAM_COUNT);
+}
