@@ -1047,13 +1047,14 @@ engine events; the app grows the take inside a gesture, so the whole take is one
 Export renders faster than realtime with the same engine code:
 
 1. The session detaches the engine and hands it to the export worker. The stream outputs silence
-   while the app switches plugins to offline mode and coordinates preparation.
-2. On the worker thread, reactivate processors at the export rate and wait for the caller to
+   while the session switches the relevant plugins to offline mode and coordinates preparation.
+2. On the worker thread, reactivate processors at the export rate and wait for the session to
    release the render. Recompile latency compensation, render the range plus tail with
    `Engine::render`, remove project latency, optionally normalize and dither for 16/24-bit output,
    and write WAV to a staging folder.
-3. Publish the file when complete. The session reattaches the engine after a normal return
-   or cancellation and rebuilds it after a worker panic. The app handles the dialog and history.
+3. Publish the file when complete. The session clears plugin requests, restores realtime mode and
+   reattaches the engine after a normal return or cancellation. It rebuilds the engine after a
+   worker panic. The app handles the dialog and history.
 
 ---
 

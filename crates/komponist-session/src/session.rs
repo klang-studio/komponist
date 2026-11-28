@@ -1,18 +1,21 @@
 //! Ownership of the open document and its live engine.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use komponist_audio::AudioError;
 use komponist_engine::Command;
+use komponist_engine::export::{ExportError, ExportJob};
 use komponist_model::{DeviceId, Document, Tick};
 
 use crate::device_host::DeviceHost;
 use crate::engine_sync::{DraftOverlay, EngineSync};
-use crate::export::ExportRender;
+use crate::export::{ExportOutcome, ExportRender, ExportStartError, ExportStatus, TrackRender};
 
 /// The open document, its file location, and the engine running its program.
 pub struct Session {
-    pub(crate) export: Option<ExportRender>,
+    export: Option<ExportRender>,
+    next_offline_export_id: u32,
     document: Document,
     project_path: Option<PathBuf>,
     engine: EngineSync,
@@ -23,6 +26,7 @@ impl Session {
     pub fn new(document: Document, engine: EngineSync) -> Self {
         Self {
             export: None,
+            next_offline_export_id: 0,
             document,
             project_path: None,
             engine,
@@ -75,6 +79,67 @@ impl Session {
     /// Publishes the document without a playback draft, for offline rendering.
     pub fn sync_committed(&mut self) {
         self.engine.sync(&self.document);
+    }
+
+    /// Starts a render from the committed document. A track scope must belong to that snapshot.
+    pub fn start_export(
+        &mut self,
+        job: ExportJob,
+        track: Option<TrackRender>,
+    ) -> Result<(), ExportStartError> {
+        if self.export.is_some() {
+            return Err(ExportStartError::AlreadyRunning);
+        }
+        let project = Arc::clone(self.document.project());
+        if track.as_ref().is_some_and(|track| !track.matches(&project)) {
+            return Err(ExportStartError::Track(ExportError::InvalidTrack));
+        }
+        self.sync_committed();
+        self.next_offline_export_id = self.next_offline_export_id.wrapping_add(1).max(1);
+        self.export = Some(ExportRender::start(
+            &mut self.engine,
+            project,
+            track.map(TrackRender::into_scope),
+            job,
+            self.next_offline_export_id,
+        )?);
+        Ok(())
+    }
+
+    /// Requests cancellation. Keep polling for engine return.
+    pub fn cancel_export(&mut self) {
+        if let Some(render) = &mut self.export {
+            render.cancel();
+        }
+    }
+
+    /// A snapshot of the current render, including plugin preparation.
+    pub fn export_status(&self) -> Option<ExportStatus> {
+        self.export.as_ref().map(ExportRender::status)
+    }
+
+    /// Advances preparation and the worker. The caller drives incoming device events before polling.
+    /// Restores the host render mode and returns the engine before returning the outcome.
+    pub fn poll_export(&mut self) -> Option<ExportOutcome> {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.export
+                .as_mut()?
+                .advance(&mut self.engine, self.document.project())
+        }));
+        match result {
+            Ok(outcome) => {
+                if outcome.is_some() {
+                    self.export = None;
+                }
+                outcome
+            }
+            Err(payload) => {
+                if !self.engine.is_detached() {
+                    self.export = None;
+                }
+                std::panic::resume_unwind(payload)
+            }
+        }
     }
 
     /// Reloads the device from the current document.

@@ -17,16 +17,17 @@ thread. The crate can run without a window or an egui dependency.
 - [src/recording/](src/recording/) — Builds MIDI, audio and automation previews, writes WAVs
   and finalizes takes. Audio, MIDI and automation from one take enter the document in a single
   undo step. The app supplies localized take names and coordinates transport events.
-- [src/export.rs](src/export.rs) — Detaches the engine for an offline render, runs the worker
-  and returns the engine after completion or cancellation. The session owns the active render.
-  The caller drives plugin preparation and reads progress and the outcome on the control thread.
+- [src/export.rs](src/export.rs) — Owns the offline render from engine handoff to engine return.
+  [Device preparation](src/export/preparation.rs) selects the render devices, waits for offline
+  acknowledgements and restores realtime mode. The caller polls device events and the export on
+  the control thread.
 
 ## Project lifecycle
 
 `Session::replace_project` stops playback, resets the engine and clears the previous project's
 runtime devices and events before installing the new document and its path. An active
-export must return the engine before replacement so queued events can be discarded. The project directory
-becomes the base for relative media and plugin assets. After a save publishes the file, the caller
+export must return the engine before replacement so queued events can be discarded. The project
+directory becomes the base for relative media and plugin assets. After a save publishes the file, the caller
 passes the rebased document to `Session::accept_saved_project`. The session keeps the running
 program and processors in place, updates the path and synchronizes changed asset links with the
 host. `save_project_reporting` distinguishes a failed write from a published file whose directory

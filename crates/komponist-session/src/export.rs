@@ -14,11 +14,14 @@ use komponist_engine::export::{
 };
 use komponist_engine::{Command, Program, SlotId};
 use komponist_ipc::RenderMode;
-use komponist_model::{Project, TrackId};
+use komponist_model::Project;
+use komponist_plugin_api::device_assets::OfflineRequest;
 
-use crate::Session;
-use crate::device_host::{DeviceHost, OfflineRenderHost};
-use crate::engine_sync::DetachedEngine;
+use crate::engine_sync::{DetachedEngine, EngineSync};
+
+mod preparation;
+use preparation::OfflinePreparation;
+pub use preparation::{READY_TIMEOUT, RenderAssetIssue, RenderDevice, TrackRender};
 
 /// The render could not take ownership of the engine.
 #[derive(Debug)]
@@ -42,8 +45,6 @@ pub enum ExportStartError {
 pub struct ExportStatus {
     /// Most recently published render progress and sample peak.
     pub progress: Progress,
-    /// When the worker began waiting for the host, as observed by the control thread.
-    pub waiting_since: Option<Instant>,
     /// Whether the worker still requires a response, including before it signals readiness.
     pub awaiting_release: bool,
     /// Time since render release, or since handoff while it is still preparing.
@@ -52,83 +53,9 @@ pub struct ExportStatus {
     pub cancelling: bool,
 }
 
-impl Session {
-    /// Starts a render from the committed document. A track scope is built from the same
-    /// project snapshot at handoff. If the handoff fails, the session restores realtime
-    /// mode and returns the engine before propagating the error or host-policy panic.
-    pub fn start_export(
-        &mut self,
-        job: ExportJob,
-        track: Option<TrackId>,
-        set_render_mode: impl Fn(&mut dyn OfflineRenderHost, RenderMode),
-    ) -> Result<(), ExportStartError> {
-        if self.export.is_some() {
-            return Err(ExportStartError::AlreadyRunning);
-        }
-        self.sync_committed();
-        self.export = Some(ExportRender::start(self, job, track, set_render_mode)?);
-        Ok(())
-    }
-
-    /// Sends the host's preparation result. The worker receives it after its own preparation,
-    /// including when the caller reports a failure before observing readiness.
-    pub fn release_export(&mut self, ready: Result<(), ExportError>) {
-        if let Some(render) = &mut self.export {
-            render.release(ready);
-        }
-    }
-
-    /// Requests cancellation. Keep polling for engine return.
-    pub fn cancel_export(&mut self) {
-        if let Some(render) = &mut self.export {
-            render.cancel();
-        }
-    }
-
-    /// A snapshot of the running export. This value can be dropped independently of the render.
-    pub fn export_status(&self) -> Option<ExportStatus> {
-        self.export.as_ref().map(ExportRender::status)
-    }
-
-    /// Advances the render and restores or rebuilds the engine before returning the outcome.
-    /// The hook runs at completion, while the engine is still detached, so the caller can
-    /// restore the host's render mode. Its boolean reports whether the worker published a WAV
-    /// and returned normally. If the hook panics, the engine is restored before unwinding.
-    pub fn poll_export(
-        &mut self,
-        before_return: impl FnOnce(&mut dyn DeviceHost, &Project, bool),
-    ) -> Option<ExportOutcome> {
-        let completion = self.export.as_mut()?.poll()?;
-        let succeeded = matches!(completion, WorkerCompletion::Done { result: Ok(_), .. });
-        let project = Arc::clone(self.document().project());
-        let hook = catch_unwind(AssertUnwindSafe(|| {
-            before_return(self.engine_mut().host_mut(), &project, succeeded);
-        }));
-        self.export = None;
-        let engine_sync = self.engine_mut();
-        let outcome = match completion {
-            WorkerCompletion::Done {
-                engine,
-                result,
-                failed,
-            } => {
-                engine_sync.attach(engine);
-                ExportOutcome::Finished { result, failed }
-            }
-            WorkerCompletion::Crashed { engine, finished } => {
-                engine_sync.recover(engine);
-                ExportOutcome::Crashed { finished }
-            }
-        };
-        if let Err(payload) = hook {
-            resume_unwind(payload);
-        }
-        Some(outcome)
-    }
-}
-
 /// One detached worker owned by the session from start through engine return.
 pub(crate) struct ExportRender {
+    offline: OfflinePreparation,
     thread: Option<JoinHandle<()>>,
     messages: Receiver<Message>,
     go: Option<Sender<Result<(), ExportError>>>,
@@ -139,22 +66,23 @@ pub(crate) struct ExportRender {
 }
 
 impl ExportRender {
-    fn start(
-        session: &mut Session,
+    pub(crate) fn start(
+        engine: &mut EngineSync,
+        project: Arc<Project>,
+        track: Option<Arc<TrackExport>>,
         job: ExportJob,
-        track: Option<TrackId>,
-        set_render_mode: impl Fn(&mut dyn OfflineRenderHost, RenderMode),
+        request_id: u32,
     ) -> Result<Self, ExportStartError> {
-        let program = session
-            .engine()
+        let program = engine
             .program()
             .cloned()
             .ok_or(ExportStartError::NoProgram)?;
-        let project = Arc::clone(session.document().project());
-        let track = track
-            .map(|id| TrackExport::new(&project, id))
-            .transpose()
-            .map_err(ExportStartError::Track)?;
+        let request = OfflineRequest {
+            id: request_id,
+            sample_rate: f64::from(job.sample_rate),
+            tempo: project.tempo.bpm,
+        };
+        let offline = OfflinePreparation::new(engine.host(), &project, track.clone(), request);
         let input = Input {
             project,
             program,
@@ -185,15 +113,15 @@ impl ExportRender {
                 })
         }
         .map_err(ExportStartError::Spawn)?;
-        let engine = session.engine_mut();
         let detached = engine.detach().map_err(ExportStartError::Detach)?;
         let preparation = catch_unwind(AssertUnwindSafe(|| {
-            set_render_mode(engine.host_mut(), RenderMode::Offline);
+            offline.set_mode(engine.host_mut(), RenderMode::Offline);
         }));
         let (detached, preparation_panic) = match preparation {
             Ok(()) => match send_engine.send(detached) {
                 Ok(()) => {
                     return Ok(Self {
+                        offline,
                         thread: Some(thread),
                         messages,
                         go: Some(go),
@@ -209,18 +137,78 @@ impl ExportRender {
         };
 
         let rollback = catch_unwind(AssertUnwindSafe(|| {
-            set_render_mode(engine.host_mut(), RenderMode::Realtime);
+            offline.finish(engine.host_mut());
         }));
         engine.attach(detached);
-        match (preparation_panic, rollback) {
-            (Some(payload), Err(rollback_panic)) => {
-                // Keep the original panic even if the host also panics during rollback.
-                std::mem::forget(rollback_panic);
-                resume_unwind(payload);
-            }
-            (Some(payload), Ok(())) | (None, Err(payload)) => resume_unwind(payload),
-            (None, Ok(())) => Err(ExportStartError::WorkerGone),
+        resume_host_panic(preparation_panic, rollback);
+        Err(ExportStartError::WorkerGone)
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        engine: &mut EngineSync,
+        project: &Project,
+    ) -> Option<ExportOutcome> {
+        if let Some(completion) = self.poll() {
+            return Some(self.restore(engine, project, completion));
         }
+        if let Some(prepared) = self.go.as_ref().and(self.prepared) {
+            let readiness = catch_unwind(AssertUnwindSafe(|| {
+                self.offline.ready(
+                    engine.host_mut(),
+                    project,
+                    prepared.elapsed() >= READY_TIMEOUT,
+                )
+            }));
+            match readiness {
+                Ok(Some(ready)) => self.release(ready),
+                Ok(None) => {}
+                Err(payload) => {
+                    self.cancel();
+                    resume_unwind(payload);
+                }
+            }
+        }
+        None
+    }
+
+    fn restore(
+        &self,
+        engine_sync: &mut EngineSync,
+        project: &Project,
+        mut completion: WorkerCompletion,
+    ) -> ExportOutcome {
+        let validation = catch_unwind(AssertUnwindSafe(|| {
+            if let WorkerCompletion::Done { result, .. } = &mut completion
+                && result.is_ok()
+                && let Err(error) = self.offline.validate_track(
+                    engine_sync.host(),
+                    project,
+                    self.cancel.load(Ordering::Relaxed),
+                )
+            {
+                *result = Err(error);
+            }
+        }));
+        let cleanup = catch_unwind(AssertUnwindSafe(|| {
+            self.offline.finish(engine_sync.host_mut())
+        }));
+        let outcome = match completion {
+            WorkerCompletion::Done {
+                engine,
+                result,
+                failed,
+            } => {
+                engine_sync.attach(engine);
+                ExportOutcome::Finished { result, failed }
+            }
+            WorkerCompletion::Crashed { engine, finished } => {
+                engine_sync.recover(engine);
+                ExportOutcome::Crashed { finished }
+            }
+        };
+        resume_host_panic(validation.err(), cleanup);
+        outcome
     }
 
     fn poll(&mut self) -> Option<WorkerCompletion> {
@@ -251,17 +239,16 @@ impl ExportRender {
         }
     }
 
-    fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
         if let Some(go) = self.go.take() {
             let _ = go.send(Err(ExportError::Cancelled));
         }
     }
 
-    fn status(&self) -> ExportStatus {
+    pub(crate) fn status(&self) -> ExportStatus {
         ExportStatus {
             progress: self.progress.load(),
-            waiting_since: self.go.as_ref().and(self.prepared),
             awaiting_release: self.go.is_some(),
             elapsed: self.started.elapsed(),
             cancelling: self.cancel.load(Ordering::Relaxed),
@@ -272,6 +259,21 @@ impl ExportRender {
 impl Drop for ExportRender {
     fn drop(&mut self) {
         self.cancel();
+    }
+}
+
+fn resume_host_panic(
+    primary: Option<Box<dyn std::any::Any + Send>>,
+    cleanup: std::thread::Result<()>,
+) {
+    match (primary, cleanup) {
+        (Some(payload), Err(cleanup_panic)) => {
+            // Preserve the original panic if host cleanup panicked as well.
+            std::mem::forget(cleanup_panic);
+            resume_unwind(payload);
+        }
+        (Some(payload), Ok(())) | (None, Err(payload)) => resume_unwind(payload),
+        (None, Ok(())) => {}
     }
 }
 
@@ -339,7 +341,7 @@ impl SharedProgress {
 struct Input {
     project: Arc<Project>,
     program: Program,
-    track: Option<TrackExport>,
+    track: Option<Arc<TrackExport>>,
 }
 
 /// The worker's side of its conversation with the control thread.
@@ -473,230 +475,4 @@ fn run_worker(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use komponist_engine::EngineEvent;
-    use komponist_engine::export::BitDepth;
-    use komponist_model::fixtures::demo_project;
-    use komponist_model::{DeviceId, Document, Tick, TickRange};
-    use komponist_plugins::PluginManagerConfig;
-    use std::path::Path;
-
-    use crate::device_host::PluginHost;
-    use crate::engine_sync::EngineSync;
-
-    fn session(dir: &Path) -> Session {
-        let host = PluginHost::without_bundled_clap(PluginManagerConfig::defaults(dir));
-        let mut session = Session::new(
-            Document::new(Project::new("Export")),
-            EngineSync::null(Box::new(host)),
-        );
-        session.engine_mut().hold_engine().unwrap();
-        session.sync_committed();
-        session
-    }
-
-    fn job(path: &Path) -> ExportJob {
-        ExportJob {
-            path: path.to_path_buf(),
-            sample_rate: 44_100,
-            range: 0..128,
-            tail: 32,
-            bit_depth: BitDepth::Float32,
-            normalize: None,
-            dither: false,
-        }
-    }
-
-    fn finish(session: &mut Session) -> ExportOutcome {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            if let Some(outcome) = session.poll_export(|_, _, _| {}) {
-                assert!(session.export_status().is_none());
-                assert!(session.poll_export(|_, _, _| {}).is_none());
-                return outcome;
-            }
-            if session.export_status().unwrap().waiting_since.is_some() {
-                session.release_export(Ok(()));
-            }
-            assert!(Instant::now() < deadline, "the export did not complete");
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-
-    #[test]
-    fn renders_a_wav_and_returns_the_engine_without_an_app() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("render.wav");
-        let mut session = session(temp.path());
-        session.start_export(job(&path), None, |_, _| {}).unwrap();
-        assert!(session.engine().is_detached());
-
-        let ExportOutcome::Finished { result, failed } = finish(&mut session) else {
-            panic!("the export worker crashed");
-        };
-        assert!(failed.is_empty());
-        assert_eq!(result.unwrap().frames, 160);
-        let wav = hound::WavReader::open(path).unwrap();
-        assert_eq!(wav.duration(), 160);
-        assert_eq!(wav.spec().sample_rate, 44_100);
-        assert!(!session.engine().is_detached());
-        assert!(session.engine_mut().run_held(1, &[], 0));
-    }
-
-    #[test]
-    fn cancelling_before_release_keeps_the_destination_and_returns_the_engine() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("existing.wav");
-        std::fs::write(&path, b"previous export").unwrap();
-        let mut session = session(temp.path());
-        session.start_export(job(&path), None, |_, _| {}).unwrap();
-        assert!(matches!(
-            session.start_export(job(&path), None, |_, _| {}),
-            Err(ExportStartError::AlreadyRunning)
-        ));
-        session.cancel_export();
-        assert!(session.export_status().unwrap().cancelling);
-
-        let ExportOutcome::Finished { result, .. } = finish(&mut session) else {
-            panic!("the export worker crashed");
-        };
-        assert!(matches!(result, Err(ExportError::Cancelled)));
-        assert_eq!(std::fs::read(path).unwrap(), b"previous export");
-        assert!(!session.engine().is_detached());
-        assert!(session.engine_mut().run_held(1, &[], 0));
-    }
-
-    #[test]
-    fn a_track_from_an_old_project_is_rejected_before_detaching() {
-        let temp = tempfile::tempdir().unwrap();
-        let previous = demo_project();
-        let track = previous
-            .tracks
-            .iter()
-            .find(|track| TrackExport::new(&previous, track.id).is_ok())
-            .unwrap()
-            .id;
-        let mut session = session(temp.path());
-        let output = job(&temp.path().join("track.wav"));
-
-        assert!(matches!(
-            session.start_export(output, Some(track), |_, _| {}),
-            Err(ExportStartError::Track(ExportError::InvalidTrack))
-        ));
-        assert!(session.export_status().is_none());
-        assert!(!session.engine().is_detached());
-    }
-
-    #[test]
-    fn project_replacement_waits_for_engine_return_and_discards_old_loop_events() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut session = session(temp.path());
-        let mut looping = Project::new("Looping");
-        looping.loop_range = TickRange::new(Tick::ZERO, Tick(4));
-        looping.loop_on = true;
-        session
-            .replace_project(Document::new(looping), None)
-            .unwrap();
-        session.sync_committed();
-        session.engine_mut().send(Command::Play);
-        assert!(session.engine_mut().run_held(256, &[], 0));
-        let wrapped = |events: Vec<EngineEvent>| {
-            events
-                .iter()
-                .any(|event| matches!(event, EngineEvent::LoopWrapped { .. }))
-        };
-        assert!(wrapped(session.engine_mut().poll_engine_events()));
-        assert!(session.engine_mut().run_held(256, &[], 0));
-
-        let path = temp.path().join("Next.komponist");
-        let next = Document::new(Project::new("Next"));
-        let output = job(&temp.path().join("render.wav"));
-        session.start_export(output, None, |_, _| {}).unwrap();
-        assert!(matches!(
-            session.replace_project(next.clone(), Some(path.clone())),
-            Err(AudioError::Detached)
-        ));
-        assert_eq!(session.document().project().name, "Looping");
-        assert!(session.project_path().is_none());
-        session.cancel_export();
-        assert!(matches!(
-            finish(&mut session),
-            ExportOutcome::Finished { .. }
-        ));
-
-        session.replace_project(next, Some(path.clone())).unwrap();
-        assert_eq!(session.document().project().name, "Next");
-        assert_eq!(session.project_path(), Some(path.as_path()));
-        assert!(!wrapped(session.engine_mut().poll_engine_events()));
-    }
-
-    #[test]
-    fn an_early_host_failure_reaches_the_worker_and_returns_the_engine() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("render.wav");
-        let mut session = session(temp.path());
-        session.start_export(job(&path), None, |_, _| {}).unwrap();
-
-        let device = DeviceId(42);
-        session.release_export(Err(ExportError::DeviceFailed(device)));
-        let ExportOutcome::Finished { result, .. } = finish(&mut session) else {
-            panic!("the export worker crashed");
-        };
-        assert!(matches!(result, Err(ExportError::DeviceFailed(id)) if id == device));
-        assert!(!path.exists());
-        assert!(!session.engine().is_detached());
-    }
-
-    #[test]
-    fn an_unwinding_completion_hook_still_returns_the_engine() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("render.wav");
-        let mut session = session(temp.path());
-        session.start_export(job(&path), None, |_, _| {}).unwrap();
-        session.release_export(Ok(()));
-
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            loop {
-                session.poll_export(|_, _, published| {
-                    assert!(published);
-                    panic!("test completion hook");
-                });
-                assert!(Instant::now() < deadline, "the export did not complete");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }));
-        assert_eq!(
-            result.unwrap_err().downcast_ref::<&str>().copied(),
-            Some("test completion hook")
-        );
-        assert!(path.exists());
-        assert!(session.export_status().is_none());
-        assert!(!session.engine().is_detached());
-        assert!(session.engine_mut().run_held(1, &[], 0));
-    }
-
-    #[test]
-    fn an_unwinding_start_hook_restores_realtime_mode_and_the_engine() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("render.wav");
-        let mut session = session(temp.path());
-        let realtime = std::cell::Cell::new(false);
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            let _ = session.start_export(job(&path), None, |_, mode| match mode {
-                RenderMode::Offline => panic!("test start hook"),
-                RenderMode::Realtime => realtime.set(true),
-            });
-        }));
-        assert_eq!(
-            result.unwrap_err().downcast_ref::<&str>().copied(),
-            Some("test start hook")
-        );
-        assert!(realtime.get());
-        assert!(!path.exists());
-        assert!(session.export_status().is_none());
-        assert!(!session.engine().is_detached());
-        assert!(session.engine_mut().run_held(1, &[], 0));
-    }
-}
+mod tests;
