@@ -633,6 +633,17 @@ impl Engine {
         self.core.stream.stall(stalled);
     }
 
+    /// Non-RT. A function that does the read-ahead thread's work on the thread that calls it, until
+    /// every ring of the audio clips is full and every head is built (even while
+    /// [`Engine::stall_streaming`] holds the thread). Tests call it between realtime `process`
+    /// calls, on a thread other than the audio thread (the stretch work is counted per thread), to
+    /// pace playback by the streamer's progress instead of by wall-clock time, so their result does
+    /// not depend on how fast the read-ahead thread is scheduled (#231). For tests and diagnostics.
+    pub fn read_ahead_filler(&self) -> impl Fn() + Send + Sync + 'static {
+        let stream = Arc::clone(&self.core.stream);
+        move || stream.fill()
+    }
+
     /// How much the read-ahead thread of the audio clips works (shared; for diagnostics and the
     /// perf suite).
     pub fn stream_stats(&self) -> Arc<crate::audio::StreamStats> {

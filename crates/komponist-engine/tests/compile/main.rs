@@ -9,6 +9,9 @@
 //! ```
 
 mod diagnostics;
+#[allow(dead_code)]
+#[path = "../engine/common.rs"]
+mod engine_common;
 mod golden;
 mod incremental;
 mod routing;

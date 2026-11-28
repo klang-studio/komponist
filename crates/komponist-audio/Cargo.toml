@@ -29,6 +29,8 @@ asio = ["cpal/asio"]
 [dev-dependencies]
 klang-dsp.workspace = true
 serde_json.workspace = true
+# Scaled waits and bounds of the tests (#231).
+komponist-testkit.workspace = true
 
 # cpal's backend features are per target, so Windows and macOS builds pull none of the Linux ones.
 # Cargo unions the features of a dependency declared in several tables for each target that

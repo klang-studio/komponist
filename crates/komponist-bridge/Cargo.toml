@@ -77,6 +77,8 @@ objc2-foundation.workspace = true
 block2.workspace = true
 
 [dev-dependencies]
+# Waits and scaled bounds of the tests (#231).
+komponist-testkit.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # The frame tests look at the bridge's frame window (port W6), and ask WGL whether kp-test-synth's

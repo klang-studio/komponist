@@ -1081,9 +1081,9 @@ mod managed_worker_tests {
     #[test]
     fn finished_worker_needs_no_retained_module() {
         let worker = std::thread::spawn(|| {});
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
         while !worker.is_finished() {
-            assert!(Instant::now() < deadline);
+            assert!(!deadline.passed());
             std::thread::yield_now();
         }
         finish_worker(worker, Duration::ZERO, || panic!("worker already stopped"));
@@ -1105,6 +1105,7 @@ mod managed_worker_tests {
         assert!(retained.load(Ordering::Relaxed));
         assert!(matches!(wait.try_recv(), Err(mpsc::TryRecvError::Empty)));
         release.send(()).unwrap();
-        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        wait.recv_timeout(komponist_testkit::scaled(komponist_testkit::PATIENCE))
+            .unwrap();
     }
 }

@@ -1,21 +1,25 @@
-//! Helpers: programs built by hand (the compiler is WP-24's) and a rig that drives the engine with
-//! every `process` / `render` call inside `assert_no_alloc`.
+//! Helpers: programs built by hand (the compiler is WP-24's), a rig that drives the engine with
+//! every `process` / `render` call inside `assert_no_alloc`, and the one compile environment of
+//! the tests ([`TestEnv`], also used by the `compile` test binary).
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use assert_no_alloc::assert_no_alloc;
+use komponist_engine::automation::Parameter;
+use komponist_engine::compile::{CompileEnv, NoEnv};
 use komponist_engine::program::{
     ChainSlot, InputFilter, MasterProgram, SeqNote, SlotMap, TrackProgram,
 };
 use komponist_engine::testing::{EventLog, Logged};
 use komponist_engine::{
-    Command, Engine, EngineConfig, EngineEvent, EngineHandle, LiveInput, MidiInEvent, Program,
-    SlotId, TrackMeter,
+    Command, Engine, EngineConfig, EngineEvent, EngineHandle, LiveInput, MidiInEvent, MidiPort,
+    Program, SlotId, TrackMeter,
 };
+use komponist_model::params::ParamId;
 use komponist_model::{
-    Channel, DeviceId, DeviceRole, Hue, Meter, MidiChannelSel, MidiInputSel, Tempo, TempoMap, Tick,
-    TickRange, Track, TrackId, TrackKind,
+    Channel, Device, DeviceId, DeviceRole, Hue, Meter, MidiChannelSel, MidiInputSel, Tempo,
+    TempoMap, Tick, TickRange, Track, TrackId, TrackKind,
 };
 use komponist_processor::{EventKind, Processor};
 
@@ -310,6 +314,76 @@ pub fn staged(id: u64, notes: Vec<SeqNote>) -> TrackProgram {
     let mut t = track(id, SYNTH, notes);
     t.chain = vec![midi_effect(FX), instrument(SYNTH)];
     t
+}
+
+/// Resolves the automatable parameters of a [`TestEnv`].
+pub type ParameterMap = Box<dyn Fn(&ParamId) -> Option<Parameter>>;
+
+/// The compile environment of the engine and compile tests: MIDI ports by device name, device
+/// latencies, the engine's sample rate and automatable parameters, each optional (the defaults
+/// are [`komponist_engine::compile::NoEnv`]'s).
+#[derive(Default)]
+pub struct TestEnv {
+    /// `(device name, port)`.
+    pub ports: Vec<(String, MidiPort)>,
+    /// `(device, latency in frames)`; the others have `default_latency`.
+    pub latencies: Vec<(DeviceId, u32)>,
+    /// Latency of every device not in `latencies`.
+    pub default_latency: u32,
+    /// The engine's sample rate (`None`: the trait's default, 48 kHz).
+    pub sample_rate: Option<f64>,
+    /// The parameter a `ParamId` resolves to (`None`: no automatable parameters).
+    pub parameters: Option<ParameterMap>,
+}
+
+impl TestEnv {
+    /// Every device reports `frames` of latency.
+    pub fn latency(frames: u32) -> TestEnv {
+        TestEnv {
+            default_latency: frames,
+            ..TestEnv::default()
+        }
+    }
+
+    /// The engine runs at `rate`.
+    pub fn rate(rate: f64) -> TestEnv {
+        TestEnv {
+            sample_rate: Some(rate),
+            ..TestEnv::default()
+        }
+    }
+
+    /// Parameters resolve through `map`.
+    pub fn parameters(map: impl Fn(&ParamId) -> Option<Parameter> + 'static) -> TestEnv {
+        TestEnv {
+            parameters: Some(Box::new(map)),
+            ..TestEnv::default()
+        }
+    }
+}
+
+impl CompileEnv for TestEnv {
+    fn midi_port(&self, device_name: &str) -> Option<MidiPort> {
+        self.ports
+            .iter()
+            .find(|(name, _)| name == device_name)
+            .map(|&(_, port)| port)
+    }
+
+    fn device_latency(&self, device: DeviceId) -> u32 {
+        self.latencies
+            .iter()
+            .find(|(d, _)| *d == device)
+            .map_or(self.default_latency, |&(_, latency)| latency)
+    }
+
+    fn automation_parameter(&self, _: &Device, param: &ParamId) -> Option<Parameter> {
+        self.parameters.as_ref().and_then(|map| map(param))
+    }
+
+    fn sample_rate(&self) -> f64 {
+        self.sample_rate.unwrap_or_else(|| NoEnv.sample_rate())
+    }
 }
 
 /// The keys the instrument still holds after `log`: note-ons without a note-off of their id.

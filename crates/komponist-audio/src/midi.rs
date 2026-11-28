@@ -1419,11 +1419,11 @@ mod tests {
         assert_eq!(second.last(), Some(&(240, [0x90, 1, 1])));
     }
 
-    /// Waits up to 2 s for the next event in `receiver` (the virtual-port test).
+    /// Waits up to the test patience for the next event in `receiver` (the virtual-port test).
     #[cfg(unix)]
     fn next_event(receiver: &mut MidiReceiver) -> Option<MidiStamped> {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
+        let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
+        while !deadline.passed() {
             if let Some(event) = receiver.pop_before(Instant::now()) {
                 return Some(event);
             }

@@ -2709,6 +2709,7 @@ dependencies = [
  "jack-sys",
  "klang-dsp",
  "komponist-rt",
+ "komponist-testkit",
  "midir",
  "rtrb",
  "serde",
@@ -2721,6 +2722,7 @@ name = "komponist-audiofile"
 version = "0.2.0"
 dependencies = [
  "hound",
+ "komponist-testkit",
  "proptest",
  "realfft",
  "rubato",
@@ -2740,6 +2742,7 @@ dependencies = [
  "komponist-ipc",
  "komponist-plugin-api",
  "komponist-rt",
+ "komponist-testkit",
  "komponist-tokens",
  "komponist-ui",
  "libc",
@@ -2828,6 +2831,7 @@ dependencies = [
  "komponist-plugin-api",
  "komponist-sampler-clap",
  "komponist-sampler-shared",
+ "komponist-testkit",
  "nice-plug",
  "serde_json",
  "tempfile",
@@ -2907,6 +2911,7 @@ dependencies = [
  "komponist-sampler",
  "komponist-sampler-clap",
  "komponist-sampler-shared",
+ "komponist-testkit",
  "nice-plug",
  "serde_json",
  "tempfile",
@@ -2997,6 +3002,7 @@ dependencies = [
  "komponist-rt",
  "komponist-session",
  "komponist-stretch",
+ "komponist-testkit",
  "rtrb",
  "tempfile",
 ]
@@ -3039,6 +3045,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+ "komponist-testkit",
  "serde_json",
 ]
 
@@ -3052,6 +3059,7 @@ dependencies = [
  "clap-sys",
  "komponist-ipc",
  "komponist-plugin-api",
+ "komponist-testkit",
  "libc",
  "proptest",
  "rtrb",
@@ -3076,6 +3084,7 @@ dependencies = [
  "assert_no_alloc",
  "komponist-plugin-api",
  "komponist-rt",
+ "komponist-testkit",
  "postcard",
  "proptest",
  "rustix 1.1.6",
@@ -3137,6 +3146,7 @@ dependencies = [
  "komponist-plugin-api",
  "komponist-processor",
  "komponist-rt",
+ "komponist-testkit",
  "rtrb",
  "rustix 1.1.6",
  "serde",
@@ -3180,6 +3190,7 @@ name = "komponist-rt"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "komponist-testkit",
  "libc",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -3223,6 +3234,7 @@ dependencies = [
  "komponist-audiofile",
  "komponist-model",
  "komponist-stretch",
+ "komponist-testkit",
  "libc",
  "rtrb",
  "sampler-core",
@@ -3281,6 +3293,10 @@ dependencies = [
  "komponist-volt",
  "realfft",
 ]
+
+[[package]]
+name = "komponist-testkit"
+version = "0.2.0"
 
 [[package]]
 name = "komponist-tokens"

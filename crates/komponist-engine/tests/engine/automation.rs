@@ -1,36 +1,31 @@
 use komponist_engine::automation::{AutomationBoundary, EngineTarget, Parameter, PlainMap};
-use komponist_engine::compile::{self, CompileEnv};
-use komponist_engine::{Command, EngineEvent, MidiPort};
+use komponist_engine::compile;
+use komponist_engine::{Command, EngineEvent};
 use komponist_model::automation::{
     AutomationMode, AutomationOwner, AutomationTarget, Point, Points, Shape,
 };
 use komponist_model::edits::{self, NewTrack, automation::*};
 use komponist_model::params::ParamId;
-use komponist_model::{Device, DeviceId, PluginFormat, PluginRef, Project, Tick, TickRange};
+use komponist_model::{DeviceId, PluginFormat, PluginRef, Project, Tick, TickRange};
 use komponist_processor::{
     Event, EventKind, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };
 
-use crate::common::{RATE, Rig};
+use crate::common::{RATE, Rig, TestEnv};
 
-struct Parameters(bool);
-
-impl CompileEnv for Parameters {
-    fn midi_port(&self, _: &str) -> Option<MidiPort> {
-        None
+/// Every plugin parameter automatable as a linear 0 … 1 wire parameter (base 0.25), or none
+/// (`available` false: the plugin has not reported its parameters yet).
+fn parameters(available: bool) -> TestEnv {
+    if !available {
+        return TestEnv::default();
     }
-
-    fn device_latency(&self, _: DeviceId) -> u32 {
-        0
-    }
-
-    fn automation_parameter(&self, _: &Device, param: &ParamId) -> Option<Parameter> {
-        self.0.then_some(Parameter {
+    TestEnv::parameters(|param| {
+        Some(Parameter {
             wire_id: param.plugin_id()?,
             base: 0.25,
             map: PlainMap::linear(0.0, 1.0, 0),
         })
-    }
+    })
 }
 
 /// Constant source scaled by wire parameter zero and a log of the actual event samples.
@@ -114,7 +109,7 @@ fn add_source(project: &Project) -> (Project, AutomationOwner, DeviceId) {
 }
 
 fn rig(project: &Project) -> (Rig, komponist_engine::Program, ParamLog) {
-    let program = compile::build(project, None, &Parameters(true));
+    let program = compile::build(project, None, &parameters(true));
     let mut rig = Rig::new(RATE, 2048);
     let (log, reader) = rtrb::RingBuffer::new(8192);
     rig.insert(
@@ -296,7 +291,7 @@ fn locate_chases_when_stopped_and_switching_off_restores_base() {
     assert_eq!(log.pop().unwrap(), (0, 0, f64::from(0.7_f32)));
     assert!(log.pop().is_err());
     let off = set_lane_mode(&project, owner, id, AutomationMode::Off).unwrap();
-    rig.set_program(&compile::build(&off, Some(&program), &Parameters(true)));
+    rig.set_program(&compile::build(&off, Some(&program), &parameters(true)));
     rig.process(64, 64);
     assert_eq!(log.pop().unwrap(), (64, 0, 0.25));
     assert_eq!(rig.l[64], 0.25);
@@ -444,14 +439,14 @@ fn same_project_recompiles_when_parameter_descriptor_appears_or_disappears() {
         AutomationMode::Read,
         vec![Point::linear(Tick::ZERO, 0.5)],
     );
-    let missing = compile::build(&project, None, &Parameters(false));
+    let missing = compile::build(&project, None, &parameters(false));
     assert_eq!(missing.automation_target(owner, &target), None);
-    let loaded = compile::build(&project, Some(&missing), &Parameters(true));
+    let loaded = compile::build(&project, Some(&missing), &parameters(true));
     assert!(matches!(
         loaded.automation_target(owner, &target),
         Some(EngineTarget::Slot { .. })
     ));
-    let dropped = compile::build(&project, Some(&loaded), &Parameters(false));
+    let dropped = compile::build(&project, Some(&loaded), &parameters(false));
     assert_eq!(dropped.automation_target(owner, &target), None);
 }
 
@@ -514,7 +509,7 @@ fn ramp_playback_budget() {
     let elapsed = |project: &Project| {
         const FRAMES: usize = 256;
         let mut rig = Rig::new(RATE, FRAMES);
-        let program = compile::build(project, None, &Parameters(true));
+        let program = compile::build(project, None, &parameters(true));
         for track in &program.tracks {
             rig.insert(
                 track.chain[0].slot.0,
@@ -692,7 +687,7 @@ fn plugin_gui_edges_and_value_use_the_engine_clock() {
         AutomationMode::Latch,
         Vec::new(),
     );
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     let slot = program.slots.slot(device).unwrap();
     let edits = [
         ParameterEdit {
@@ -868,23 +863,14 @@ fn read_override_does_not_return_on_a_curve_that_visits_the_same_value_again() {
 
 #[test]
 fn a_sub_grid_peak_and_stepped_threshold_reach_the_processor() {
-    struct Stepped;
-    impl CompileEnv for Stepped {
-        fn midi_port(&self, _: &str) -> Option<MidiPort> {
-            None
-        }
-        fn device_latency(&self, _: DeviceId) -> u32 {
-            0
-        }
-        fn automation_parameter(&self, _: &Device, param: &ParamId) -> Option<Parameter> {
-            let wire_id = param.plugin_id()?;
-            Some(Parameter {
-                wire_id,
-                base: 0.0,
-                map: PlainMap::linear(0.0, 1.0, u32::from(wire_id == 1)),
-            })
-        }
-    }
+    let stepped = TestEnv::parameters(|param| {
+        let wire_id = param.plugin_id()?;
+        Some(Parameter {
+            wire_id,
+            base: 0.0,
+            map: PlainMap::linear(0.0, 1.0, u32::from(wire_id == 1)),
+        })
+    });
 
     let (project, owner, device) = source();
     let (project, _) = lane(
@@ -909,7 +895,7 @@ fn a_sub_grid_peak_and_stepped_threshold_reach_the_processor() {
         ],
     );
     let (mut rig, initial, mut log) = rig(&project);
-    rig.set_program(&compile::build(&project, Some(&initial), &Stepped));
+    rig.set_program(&compile::build(&project, Some(&initial), &stepped));
     rig.send(Command::Play);
     rig.process(128, 128);
     assert_eq!(&rig.l[24..26], &[0.0, 1.0]);
@@ -941,7 +927,7 @@ fn a_master_pan_hold_jumps_at_its_sample_and_reopening_still_fades_in() {
     assert_eq!(&rig.l[75..80], &[0.0; 5]);
     let mut muted = project.clone();
     std::sync::Arc::make_mut(&mut muted.master).mute = true;
-    let paused = compile::build(&muted, Some(&p), &Parameters(true));
+    let paused = compile::build(&muted, Some(&p), &parameters(true));
     rig.set_program(&paused);
     rig.process(4, 4);
     assert_eq!(rig.r[131], 0.0);
@@ -968,7 +954,7 @@ fn deleting_a_lane_restores_base_once_and_off_respects_newer_manual_edits() {
     rig.process(64, 64);
     assert_eq!(rig.l[63], 0.8);
     let deleted = remove_lane(&project, owner, id).unwrap();
-    rig.set_program(&compile::build(&deleted, Some(&p), &Parameters(true)));
+    rig.set_program(&compile::build(&deleted, Some(&p), &parameters(true)));
     rig.process(64, 64);
     assert_eq!(rig.l[64], 0.25);
     assert_eq!(
@@ -981,7 +967,7 @@ fn deleting_a_lane_restores_base_once_and_off_respects_newer_manual_edits() {
     rig.set_program(&p);
     rig.process(64, 64);
     let off = set_lane_mode(&project, owner, id, AutomationMode::Off).unwrap();
-    rig.set_program(&compile::build(&off, Some(&p), &Parameters(true)));
+    rig.set_program(&compile::build(&off, Some(&p), &parameters(true)));
     rig.send(Command::SetParam {
         slot: p.slots.slot(device).unwrap(),
         id: 0,
@@ -1095,7 +1081,7 @@ fn plugin_touch_return_starts_after_the_reporting_block() {
         AutomationMode::Touch,
         vec![Point::linear(Tick::ZERO, 0.25)],
     );
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     let slot = program.slots.slot(device).unwrap();
     let edits = [
         ParameterEdit {
@@ -1161,7 +1147,7 @@ fn bypass_drains_pending_plugin_edits_at_the_engine_boundary() {
         AutomationMode::Touch,
         vec![Point::linear(Tick::ZERO, 0.25)],
     );
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     let slot = program.slots.slot(device).unwrap();
     let edits = [
         ParameterEdit {
@@ -1211,22 +1197,16 @@ fn bypass_drains_pending_plugin_edits_at_the_engine_boundary() {
 
 #[test]
 fn a_reloaded_wire_rebuilds_the_curve_when_its_model_target_changes() {
-    struct Binding(u32);
-    impl CompileEnv for Binding {
-        fn midi_port(&self, _: &str) -> Option<MidiPort> {
-            None
-        }
-        fn device_latency(&self, _: DeviceId) -> u32 {
-            0
-        }
-        fn automation_parameter(&self, _: &Device, param: &ParamId) -> Option<Parameter> {
-            (param.plugin_id()? == self.0).then_some(Parameter {
+    // Wire parameter 0 is bound to the model's plugin parameter `bound`.
+    let binding = |bound: u32| {
+        TestEnv::parameters(move |param| {
+            (param.plugin_id()? == bound).then_some(Parameter {
                 wire_id: 0,
                 map: PlainMap::linear(0.0, 1.0, 0),
                 base: 0.25,
             })
-        }
-    }
+        })
+    };
     let (project, owner, device) = source();
     let (project, _) = lane(
         &project,
@@ -1242,8 +1222,8 @@ fn a_reloaded_wire_rebuilds_the_curve_when_its_model_target_changes() {
         AutomationMode::Read,
         vec![Point::linear(Tick::ZERO, 0.8)],
     );
-    let a = compile::build(&project, None, &Binding(0));
-    let b = compile::build(&project, Some(&a), &Binding(1));
+    let a = compile::build(&project, None, &binding(0));
+    let b = compile::build(&project, Some(&a), &binding(1));
     assert_eq!(b.tracks[0].automation[0].model, parameter(device, 1));
     assert_eq!(b.tracks[0].automation[0].points[0].value, 0.8);
 }
@@ -1297,8 +1277,8 @@ fn midi_effect_chases_only_when_its_instrument_can_consume_stage_output() {
     let mut bypassed = project.clone();
     let track = Arc::make_mut(&mut bypassed.tracks[0]);
     Arc::make_mut(&mut track.channel.devices[1]).bypass = true;
-    let muted = compile::build(&bypassed, None, &Parameters(true));
-    let unbypassed = compile::build(&project, Some(&muted), &Parameters(true));
+    let muted = compile::build(&bypassed, None, &parameters(true));
+    let unbypassed = compile::build(&project, Some(&muted), &parameters(true));
     let (sine, mut log) = TestSine::logged(32);
     let mut rig = Rig::new(RATE, 256);
     rig.insert(muted.slots.slot(instrument).unwrap().0, sine);
@@ -1361,7 +1341,7 @@ fn pending_base_restore_on_a_bypassed_plugin_yields_only_to_a_new_gui_value() {
         let (mut rig, program, _) = rig(&project);
         let slot = program.slots.slot(device).unwrap();
         let mut deleted = remove_lane(&project, owner, lane).unwrap();
-        let bypassed = compile::build(&deleted, Some(&program), &Parameters(true));
+        let bypassed = compile::build(&deleted, Some(&program), &parameters(true));
         let (tx, mut values) = rtrb::RingBuffer::new(8);
         let begin = ParameterEditKind::Gesture { id: 0, begin: true };
         let end = ParameterEditKind::Gesture {
@@ -1387,7 +1367,7 @@ fn pending_base_restore_on_a_bypassed_plugin_yields_only_to_a_new_gui_value() {
         rig.process(64, 64);
         assert!(values.pop().is_err());
         Arc::make_mut(&mut Arc::make_mut(&mut deleted.tracks[0]).channel.devices[0]).bypass = false;
-        let awake = compile::build(&deleted, Some(&bypassed), &Parameters(true));
+        let awake = compile::build(&deleted, Some(&bypassed), &parameters(true));
         rig.set_program(&awake);
         rig.process(64, 64);
         if has_value {
@@ -1485,7 +1465,7 @@ fn export_recompile_delivers_macro_edits_drained_by_offline_preparation() {
     };
     let project = add_mapping(&project, track, 0, macro_mapping(parameter(device, 0))).unwrap();
     let (project, _, _) = add_source(&project);
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     assert_eq!(program.tracks[1].pdc_delay, 0);
     let slot = program.slots.slot(device).unwrap();
     let mut rig = Rig::new(RATE, 256);
@@ -1572,8 +1552,8 @@ fn macro_picks_up_metadata_and_reasserts_at_resume_and_reinsert() {
         unreachable!()
     };
     let project = add_mapping(&project, track, 0, macro_mapping(parameter(device, 0))).unwrap();
-    let missing = compile::build(&project, None, &Parameters(false));
-    let available = compile::build(&project, Some(&missing), &Parameters(true));
+    let missing = compile::build(&project, None, &parameters(false));
+    let available = compile::build(&project, Some(&missing), &parameters(true));
     assert!(!std::sync::Arc::ptr_eq(
         &missing.tracks[0],
         &available.tracks[0]
@@ -1606,7 +1586,7 @@ fn macro_picks_up_metadata_and_reasserts_at_resume_and_reinsert() {
     assert_eq!(rig.handle.telemetry().macro_values(track).unwrap()[0], 0.5);
 
     let bypassed = edits::set_device_bypass(&project, device, true).unwrap();
-    let bypassed = compile::build(&bypassed, Some(&available), &Parameters(true));
+    let bypassed = compile::build(&bypassed, Some(&available), &parameters(true));
     rig.set_program(&bypassed);
     rig.send(Command::SetMacro {
         track,
@@ -1662,7 +1642,7 @@ fn mapped_native_edit_is_temporary_and_reasserts_after_gesture_end() {
     );
     let project = add_mapping(&project, track, 0, macro_mapping(target.clone())).unwrap();
     let project = set_macro_value(&project, track, 0, 0.25).unwrap();
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     assert_eq!(program.automation_target(owner, &target), None);
     let slot = program.slots.slot(device).unwrap();
     let edits = [
@@ -1715,7 +1695,7 @@ fn mapped_native_edit_is_temporary_and_reasserts_after_gesture_end() {
     assert_eq!(log.pop().unwrap(), (256, 0, 0.25));
 
     let project = remove_mapping(&project, track, 0, &target).unwrap();
-    let program = compile::build(&project, Some(&program), &Parameters(true));
+    let program = compile::build(&project, Some(&program), &parameters(true));
     rig.set_program(&program);
     rig.process(256, 256);
     assert_eq!(log.pop().unwrap(), (512, 0, f64::from(0.8_f32)));
@@ -1774,30 +1754,19 @@ fn macro_converts_stepped_and_bool_parameters_at_delivery() {
     use komponist_model::edits::macros::{add_mapping, set_macro_value};
     use komponist_model::params::ParamKind;
 
-    struct Quantized;
-    impl CompileEnv for Quantized {
-        fn midi_port(&self, _: &str) -> Option<MidiPort> {
-            None
-        }
-
-        fn device_latency(&self, _: DeviceId) -> u32 {
-            0
-        }
-
-        fn automation_parameter(&self, _: &Device, param: &ParamId) -> Option<Parameter> {
-            let wire_id = param.plugin_id()?;
-            let kind = match wire_id {
-                0 => ParamKind::Int { min: -2, max: 2 },
-                1 => ParamKind::Bool,
-                _ => return None,
-            };
-            Some(Parameter {
-                wire_id,
-                base: 0.0,
-                map: PlainMap::from_kind(&kind),
-            })
-        }
-    }
+    let quantized = TestEnv::parameters(|param| {
+        let wire_id = param.plugin_id()?;
+        let kind = match wire_id {
+            0 => ParamKind::Int { min: -2, max: 2 },
+            1 => ParamKind::Bool,
+            _ => return None,
+        };
+        Some(Parameter {
+            wire_id,
+            base: 0.0,
+            map: PlainMap::from_kind(&kind),
+        })
+    });
 
     let (mut project, owner, device) = source();
     let AutomationOwner::Track(track) = owner else {
@@ -1809,7 +1778,7 @@ fn macro_converts_stepped_and_bool_parameters_at_delivery() {
     boolean.min = 0.499_999;
     boolean.max = 0.500_001;
     project = add_mapping(&project, track, 0, boolean).unwrap();
-    let program = compile::build(&project, None, &Quantized);
+    let program = compile::build(&project, None, &quantized);
     let (writer, mut log) = rtrb::RingBuffer::new(16);
     let mut rig = Rig::new(RATE, 256);
     rig.insert(
@@ -1859,7 +1828,7 @@ fn gestureless_plugin_edit_waits_for_quiet_before_macro_reassert() {
     };
     let project = add_mapping(&project, track, 0, macro_mapping(parameter(device, 0))).unwrap();
     let project = set_macro_value(&project, track, 0, 0.5).unwrap();
-    let program = compile::build(&project, None, &Parameters(true));
+    let program = compile::build(&project, None, &parameters(true));
     let slot = program.slots.slot(device).unwrap();
     let edits = [0, 1, 2].map(|id| ParameterEdit {
         offset: 10,
@@ -1957,7 +1926,7 @@ fn macro_automation_chases_wraps_and_matches_the_offline_render() {
     );
 
     let off = set_lane_mode(&project, owner, id, AutomationMode::Off).unwrap();
-    let off = compile::build(&off, None, &Parameters(true));
+    let off = compile::build(&off, None, &parameters(true));
     live.set_program(&off);
     live.process(32, 32);
     assert_eq!(live_log.pop().unwrap(), (at + 32, 0, f64::from(0.4_f32)));

@@ -1,63 +1,22 @@
 use std::collections::BTreeSet;
-use std::ffi::{c_char, c_void};
-use std::{ptr, sync::Arc};
+use std::ptr;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, clap_event_header,
     clap_event_note, clap_input_events,
 };
-use clap_sys::host::clap_host;
-use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
-use clap_sys::version::CLAP_VERSION;
 use komponist_native_clap_sdk::{NativeClapLayout, compile};
 use nice_plug::wrapper::clap::Wrapper;
 
+use super::layout_contract::Instance;
 use super::*;
-
-unsafe extern "C" fn no_extension(_: *const clap_host, _: *const c_char) -> *const c_void {
-    ptr::null()
-}
-
-static HOST: clap_host = clap_host {
-    clap_version: CLAP_VERSION,
-    host_data: ptr::null_mut(),
-    name: c"Volt test host".as_ptr(),
-    vendor: c"klang-studio".as_ptr(),
-    url: c"https://github.com/klang-studio/komponist".as_ptr(),
-    version: c"1".as_ptr(),
-    get_extension: Some(no_extension),
-    request_restart: None,
-    request_process: None,
-    request_callback: None,
-};
-
-struct Instance(*const clap_plugin);
-
-impl Instance {
-    fn new() -> Self {
-        // SAFETY: HOST outlives the plugin. Transfer the wrapper reference to the CLAP destroy call.
-        unsafe {
-            let wrapper = Arc::into_raw(Wrapper::<VoltPlugin>::new(&HOST).unwrap());
-            let instance = Self((*wrapper).clap_plugin.as_ptr());
-            assert!(((*instance.0).init.unwrap())(instance.0));
-            instance
-        }
-    }
-}
-
-impl Drop for Instance {
-    fn drop(&mut self) {
-        // SAFETY: This instance owns the reference transferred in new().
-        unsafe { ((*self.0).destroy.unwrap())(self.0) };
-    }
-}
 
 #[test]
 fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
-    let first = Instance::new();
-    let second = Instance::new();
+    let first = Instance::new::<VoltPlugin>();
+    let second = Instance::new::<VoltPlugin>();
     // SAFETY: Both instances belong to this thread and remain initialized throughout the check.
     unsafe {
         let panel = VoltPlugin::panel();
@@ -93,7 +52,7 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
 
 #[test]
 fn layout_keeps_volts_signal_and_selected_controls_bound_to_clap_ids() {
-    let instance = Instance::new();
+    let instance = Instance::new::<VoltPlugin>();
     // SAFETY: The initialized instance belongs to this thread throughout compilation.
     let bytes = unsafe { compile::<VoltPlugin>(instance.0, &VoltPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -162,7 +121,7 @@ fn sample_offset_note_events_preserve_the_original_synth_audio() {
     const NOTE_ON: usize = 37;
     const NOTE_OFF: usize = 317;
 
-    let instance = Instance::new();
+    let instance = Instance::new::<VoltPlugin>();
     let plugin = instance.0;
     let mut reference = komponist_volt::dsp();
     for (index, info) in Volt::SPEC.params().iter().enumerate() {

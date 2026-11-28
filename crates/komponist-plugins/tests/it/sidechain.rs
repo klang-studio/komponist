@@ -6,7 +6,7 @@
 
 use crate::common;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use assert_no_alloc::assert_no_alloc;
 use common::*;
@@ -159,14 +159,16 @@ fn the_port_is_silent_without_a_source_and_only_sc_plugins_have_one() {
     assert!(manager.has_sidechain(DeviceId(30)));
     assert!(!manager.has_sidechain(DeviceId(31)));
     assert!(!manager.has_sidechain(DeviceId(99)));
-    let deadline = Instant::now() + PATIENCE;
-    while manager.status(DeviceId(30)) != DeviceStatus::Ok
-        || manager.status(DeviceId(31)) != DeviceStatus::Ok
-    {
-        assert!(Instant::now() < deadline, "not loaded");
-        manager.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "both devices load",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            manager.poll();
+            manager.status(DeviceId(30)) == DeviceStatus::Ok
+                && manager.status(DeviceId(31)) == DeviceStatus::Ok
+        },
+    );
     assert!(manager.has_sidechain(DeviceId(30)));
     assert!(!manager.has_sidechain(DeviceId(31)));
 

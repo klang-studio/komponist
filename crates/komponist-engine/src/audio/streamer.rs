@@ -472,6 +472,14 @@ impl StreamShared {
         }
     }
 
+    /// Non-RT. Runs passes on this thread until one finds nothing to do: every ring is full and
+    /// every head is built ([`crate::Engine::read_ahead_filler`]). Not counted in [`StreamStats`],
+    /// which are the thread's (and have one writer).
+    pub(crate) fn fill(&self) {
+        let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
+        while core.service().is_some() {}
+    }
+
     /// Offline. Takes the queued messages now (to make room in the queue).
     pub(crate) fn drain(&self) {
         let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);

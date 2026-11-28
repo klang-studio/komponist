@@ -176,16 +176,12 @@ fn expect<T>(
     what: &str,
     mut pick: impl FnMut(&PluginManagerEvent) -> Option<T>,
 ) -> T {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         if let Some(found) = rig.events[from..].iter().find_map(&mut pick) {
             return found;
         }
-        assert!(
-            Instant::now() < deadline,
-            "no {what}; events {:?}",
-            rig.events
-        );
+        assert!(!deadline.passed(), "no {what}; events {:?}", rig.events);
         serve(rig, Duration::from_millis(10));
     }
 }

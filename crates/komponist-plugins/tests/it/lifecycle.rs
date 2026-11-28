@@ -30,21 +30,11 @@ fn param_id(manager: &PluginManager, device: u64, name: &str) -> u32 {
         .id
 }
 
-/// Runs the rig until `condition` holds.
-fn run_until(rig: &mut Rig, what: &str, mut condition: impl FnMut(&Rig) -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !condition(rig) {
-        assert!(Instant::now() < deadline, "{what}; events {:?}", rig.events);
-        rig.process(BLOCK);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
 /// The next `StateSnapshot` of `device` the rig sees.
 fn next_snapshot(rig: &mut Rig, device: u64) -> SavedPluginState {
     let from = rig.events.len();
     let mut found = None;
-    run_until(rig, "a state snapshot", |rig| {
+    rig.run_until("a state snapshot", |rig| {
         found = rig.events[from..].iter().find_map(|e| match e {
             PluginManagerEvent::StateSnapshot { device: d, state } if d.0 == device => {
                 Some(state.clone())
@@ -86,7 +76,7 @@ fn restore_updates_parameter_bases_without_overwriting_a_later_edit() {
     assert!(rig.manager.restore_saved_state(device_id, &state));
     rig.manager.request_state(device_id);
     assert_eq!(next_snapshot(&mut rig, 10), state);
-    run_until(&mut rig, "the restored gain base", |rig| {
+    rig.run_until("the restored gain base", |rig| {
         rig.manager.param_base(device_id, gain) == Some(initial)
     });
 
@@ -101,7 +91,7 @@ fn restore_updates_parameter_bases_without_overwriting_a_later_edit() {
             .is_none()
     );
     rig.manager.set_param(device_id, gain, 0.5);
-    run_until(&mut rig, "the later edit safely captured", |rig| {
+    rig.run_until("the later edit safely captured", |rig| {
         rig.events[from..].contains(&PluginManagerEvent::StateApplied { device: device_id })
             && !rig.manager.has_pending_state_edits()
     });
@@ -114,11 +104,9 @@ fn restore_updates_parameter_bases_without_overwriting_a_later_edit() {
     // observes the actual child value rather than the manager's optimistic cache.
     rig.manager.set_param(device_id, gain, 0.625);
     assert!(rig.manager.restore_saved_state(device_id, &edited_state));
-    run_until(
-        &mut rig,
-        "the later edit recovered from the child snapshot",
-        |rig| rig.manager.param_base(device_id, gain) == Some(0.5),
-    );
+    rig.run_until("the later edit recovered from the child snapshot", |rig| {
+        rig.manager.param_base(device_id, gain) == Some(0.5)
+    });
 }
 
 #[test]
@@ -132,7 +120,7 @@ fn loading_bridge_restores_the_latest_parameter_bases() {
     let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
     rig.wait_status(10, DeviceStatus::Ok);
     let gain = param_id(&rig.manager, 10, "Gain");
-    let original = rig.manager.snapshot_states(PATIENCE).pop().unwrap().1;
+    let original = rig.manager.snapshot_states(patience()).pop().unwrap().1;
 
     rig.reload(10);
     assert_eq!(rig.manager.status(device_id), DeviceStatus::Loading);
@@ -146,7 +134,7 @@ fn loading_bridge_restores_the_latest_parameter_bases() {
     rig.wait_status(10, DeviceStatus::Ok);
     assert_eq!(rig.manager.param_base(device_id, gain), Some(0.5));
     rig.render(2 * BLOCK);
-    let applied = rig.manager.snapshot_states(PATIENCE).pop().unwrap().1;
+    let applied = rig.manager.snapshot_states(patience()).pop().unwrap().1;
     assert_ne!(applied.bytes, original.bytes);
     assert!(applied.parameter_bases.is_empty());
 
@@ -155,7 +143,7 @@ fn loading_bridge_restores_the_latest_parameter_bases() {
     assert!(rig.manager.set_state(device_id, &bad));
     rig.wait_status(10, DeviceStatus::Ok);
     assert!(rig.manager.state_warning(device_id).is_some());
-    assert!(rig.manager.snapshot_states(PATIENCE).is_empty());
+    assert!(rig.manager.snapshot_states(patience()).is_empty());
 }
 
 #[test]
@@ -169,7 +157,7 @@ fn snapshots_wait_for_restored_parameter_bases_to_reach_audio() {
     let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
     rig.wait_status(10, DeviceStatus::Ok);
     let gain = param_id(&rig.manager, 10, "Gain");
-    let (_, original) = rig.manager.snapshot_states(PATIENCE).pop().unwrap();
+    let (_, original) = rig.manager.snapshot_states(patience()).pop().unwrap();
     let restored = SavedPluginState {
         bytes: original.bytes.clone(),
         parameter_bases: [(gain, 0.5)].into(),
@@ -178,18 +166,21 @@ fn snapshots_wait_for_restored_parameter_bases_to_reach_audio() {
 
     // Poll the control channel without running audio. The reply updates the host's base
     // cache even though the processor has not received it.
-    let deadline = Instant::now() + PATIENCE;
     let applied = PluginManagerEvent::StateApplied { device: device_id };
-    while !rig.events.contains(&applied) {
-        assert!(Instant::now() < deadline, "restore was not acknowledged");
-        rig.poll();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(
+        "the restore is acknowledged",
+        PATIENCE,
+        Duration::from_millis(2),
+        || {
+            rig.poll();
+            rig.events.contains(&applied)
+        },
+    );
     assert_eq!(rig.manager.param_base(device_id, gain), Some(0.5));
-    assert!(rig.manager.snapshot_states(PATIENCE).is_empty());
+    assert!(rig.manager.snapshot_states(patience()).is_empty());
 
     rig.render(2 * BLOCK);
-    let (_, captured) = rig.manager.snapshot_states(PATIENCE).pop().unwrap();
+    let (_, captured) = rig.manager.snapshot_states(patience()).pop().unwrap();
     assert_ne!(captured.bytes, original.bytes);
     assert!(captured.parameter_bases.is_empty());
 }
@@ -263,7 +254,7 @@ fn macro_snapshot_preserves_an_independent_plugin_edit() {
     rig.manager.set_param(device_id, decay, 0.75);
     let from = rig.events.len();
     assert!(rig.manager.restore_saved_state(device_id, &edited));
-    run_until(&mut rig, "the restored macro and independent edit", |rig| {
+    rig.run_until("the restored macro and independent edit", |rig| {
         rig.events[from..].contains(&PluginManagerEvent::StateApplied { device: device_id })
     });
     for (id, expected) in [(gain, next_mapped), (decay, independent)] {
@@ -296,7 +287,7 @@ fn crash_keeps_the_track_running_and_reload_restores_the_state() {
     let default_state = next_snapshot(&mut rig, 11);
     let crash_param = param_id(&rig.manager, 11, "Crash");
     rig.manager.set_param(DeviceId(11), crash_param, 0.5);
-    run_until(&mut rig, "the echo of Crash", |rig| {
+    rig.run_until("the echo of Crash", |rig| {
         rig.manager
             .param_value(DeviceId(11), crash_param)
             .is_some_and(|v| v.value == 0.5 && !v.text.is_empty())
@@ -321,7 +312,7 @@ fn crash_keeps_the_track_running_and_reload_restores_the_state() {
         device: DeviceId(11),
         status: crashed.clone(),
     }));
-    run_until(&mut rig, "ProcessorFailed", |rig| rig.failed(11));
+    rig.run_until("ProcessorFailed", |rig| rig.failed(11));
     // The track keeps running: the synth plays on through the failed slot.
     assert_eq!(rig.manager.status(DeviceId(10)), DeviceStatus::Ok);
     let level = play(&mut rig, 1, 72);
@@ -332,7 +323,7 @@ fn crash_keeps_the_track_running_and_reload_restores_the_state() {
     rig.reload(11);
     assert_eq!(rig.manager.status(DeviceId(11)), DeviceStatus::Loading);
     rig.wait_status(11, DeviceStatus::Ok);
-    run_until(&mut rig, "the restored Crash value and base", |rig| {
+    rig.run_until("the restored Crash value and base", |rig| {
         rig.manager.param_base(DeviceId(11), crash_param) == Some(0.5)
             && rig
                 .manager
@@ -372,7 +363,7 @@ fn note_crash_in_one_track_leaves_the_other_playing() {
             signal: Some(SEGV),
         }),
     );
-    run_until(&mut rig, "ProcessorFailed", |rig| rig.failed(20));
+    rig.run_until("ProcessorFailed", |rig| rig.failed(20));
     let level = play(&mut rig, 1, 69);
     assert!(
         (0.2..0.3).contains(&level),
@@ -467,13 +458,13 @@ fn missing_plugin_keeps_its_state_byte_identical_through_a_save() {
     assert_eq!(level, 0.0);
     let gain = param_id(&rig.manager, 30, "Gain");
     rig.manager.set_param(DeviceId(30), gain, 0.5);
-    run_until(&mut rig, "the edited gain", |rig| {
+    rig.run_until("the edited gain", |rig| {
         !rig.manager.has_pending_state_edits()
     });
 
     // Save: snapshots of the running devices go into the document (untracked), then the file.
     let mut document = Document::new(loaded);
-    let states = rig.manager.snapshot_states(PATIENCE);
+    let states = rig.manager.snapshot_states(patience());
     let devices: Vec<u64> = states.iter().map(|(d, _)| d.0).collect();
     assert_eq!(devices, [11, 30]);
     for (device, state) in states {
@@ -505,7 +496,7 @@ fn temporary_parameter_edit_saves_the_base_and_restores_it_on_reopen() {
     let id = param_id(&rig.manager, 10, "Gain");
     let base = rig.manager.param_base(device_id, id).unwrap();
     let slot = rig.slots[&device_id];
-    let safe = rig.manager.snapshot_states(PATIENCE);
+    let safe = rig.manager.snapshot_states(patience());
     assert_eq!(safe.len(), 1);
 
     let temporary = base * 0.5;
@@ -518,7 +509,7 @@ fn temporary_parameter_edit_saves_the_base_and_restores_it_on_reopen() {
     rig.process(BLOCK);
     rig.manager.request_state(device_id);
     rig.manager.preview_param(device_id, id, temporary);
-    let states = rig.manager.snapshot_states(PATIENCE);
+    let states = rig.manager.snapshot_states(patience());
     let [(saved_device, state)] = states.as_slice() else {
         panic!("expected the playing plugin's snapshot");
     };
@@ -533,13 +524,13 @@ fn temporary_parameter_edit_saves_the_base_and_restores_it_on_reopen() {
     assert_eq!(state.parameter_bases.get(&id), Some(&base));
 
     assert!(rig.manager.restore_saved_state(device_id, state));
-    run_until(&mut rig, "active state restored", |rig| {
+    rig.run_until("active state restored", |rig| {
         rig.events.iter().any(|event| {
             matches!(event, PluginManagerEvent::StateApplied { device } if *device == device_id)
         })
     });
     rig.process(BLOCK);
-    let active = rig.manager.snapshot_states(PATIENCE);
+    let active = rig.manager.snapshot_states(patience());
     let raw = active[0].1.bytes.as_ref();
     assert_eq!(raw, safe[0].1.bytes.as_ref());
 
@@ -557,7 +548,7 @@ fn temporary_parameter_edit_saves_the_base_and_restores_it_on_reopen() {
     );
     rig.wait_status(10, DeviceStatus::Ok);
     assert_eq!(rig.manager.param_base(device_id, id), Some(base));
-    assert_eq!(rig.manager.snapshot_states(PATIENCE), safe);
+    assert_eq!(rig.manager.snapshot_states(patience()), safe);
     rig.manager.shutdown();
 }
 
@@ -572,7 +563,7 @@ fn snapshots_keep_an_edit_pending_until_the_engine_delivers_it() {
     let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
     rig.wait_status(10, DeviceStatus::Ok);
     let id = param_id(&rig.manager, 10, "Gain");
-    let original = rig.manager.snapshot_states(PATIENCE);
+    let original = rig.manager.snapshot_states(patience());
     assert_eq!(original.len(), 1);
 
     let base = rig.manager.param_base(device_id, id).unwrap();
@@ -583,7 +574,7 @@ fn snapshots_keep_an_edit_pending_until_the_engine_delivers_it() {
     };
     send(&mut rig, base * 0.5);
     rig.manager.preview_param(device_id, id, base * 0.5);
-    assert_eq!(rig.manager.snapshot_states(PATIENCE).len(), 1);
+    assert_eq!(rig.manager.snapshot_states(patience()).len(), 1);
     send(&mut rig, base);
     // The synth rounds to its internal 0.1 dB step. The requested value is between steps.
     let value = 0.403;
@@ -592,7 +583,7 @@ fn snapshots_keep_an_edit_pending_until_the_engine_delivers_it() {
     rig.manager.request_state(device_id);
 
     // The manager has received the edit. No audio block has delivered it to the plugin yet.
-    assert!(rig.manager.snapshot_states(PATIENCE).is_empty());
+    assert!(rig.manager.snapshot_states(patience()).is_empty());
     assert!(rig.manager.poll().into_iter().all(|event| !matches!(
         event,
         PluginManagerEvent::StateSnapshot { device, .. } if device == device_id
@@ -611,7 +602,7 @@ fn snapshots_keep_an_edit_pending_until_the_engine_delivers_it() {
     assert!((applied - 0.403333333).abs() < 1e-6, "{applied}");
     assert!(!rig.manager.has_pending_state_edits());
     assert_eq!(
-        rig.manager.snapshot_for_save(PATIENCE),
+        rig.manager.snapshot_for_save(patience()),
         SaveSnapshots {
             captured: vec![(device_id, updated)],
             ..Default::default()
@@ -653,7 +644,7 @@ fn project_save_reports_a_slow_bridge_and_keeps_the_other_snapshot() {
     );
     rig.wait_status(slow.0, DeviceStatus::Ok);
     rig.wait_status(healthy.0, DeviceStatus::Ok);
-    let baseline = rig.manager.snapshot_for_save(PATIENCE);
+    let baseline = rig.manager.snapshot_for_save(patience());
     assert_eq!(baseline.captured.len(), 2);
     assert!(baseline.blocked.is_empty());
     assert!(baseline.unavailable.is_empty());
@@ -666,7 +657,7 @@ fn project_save_reports_a_slow_bridge_and_keeps_the_other_snapshot() {
     assert!(outcome.blocked.is_empty());
     assert_eq!(outcome.captured, [baseline.captured[1].clone()]);
 
-    let retry = rig.manager.snapshot_for_save(PATIENCE);
+    let retry = rig.manager.snapshot_for_save(patience());
     assert_eq!(retry, baseline);
 }
 
@@ -717,10 +708,10 @@ fn project_save_requires_persistent_edits_even_during_a_temporary_override() {
     // The bridge may still be returning a deferred snapshot at the first audio callback.
     // Drive further callbacks until a checked capture acknowledges the delivered edit.
     rig.manager.request_state(device_id);
-    run_until(&mut rig, "the verified edit to reach the plugin", |rig| {
+    rig.run_until("the verified edit to reach the plugin", |rig| {
         !rig.manager.has_pending_state_edits()
     });
-    let outcome = rig.manager.snapshot_for_save(PATIENCE);
+    let outcome = rig.manager.snapshot_for_save(patience());
     assert!(outcome.blocked.is_empty());
     assert!(outcome.unavailable.is_empty());
     let states = outcome.captured;
@@ -736,7 +727,7 @@ fn project_save_requires_persistent_edits_even_during_a_temporary_override() {
     rig.manager.edited_param(device_id, gain, temporary);
     set(&mut rig, gain, temporary);
     assert!(rig.manager.restore_saved_state(device_id, saved));
-    run_until(&mut rig, "the saved bases", |rig| {
+    rig.run_until("the saved bases", |rig| {
         rig.manager.param_base(device_id, gain) == Some(base)
             && rig
                 .manager
@@ -770,7 +761,7 @@ fn parameter_changes_are_snapshotted_once_debounced() {
             .filter(|e| matches!(e, PluginManagerEvent::StateSnapshot { .. }))
             .count()
     };
-    run_until(&mut rig, "a debounced snapshot", |rig| snapshots(rig) > 0);
+    rig.run_until("a debounced snapshot", |rig| snapshots(rig) > 0);
     let after = t0.elapsed();
     assert!(
         after >= Duration::from_millis(900),
@@ -806,7 +797,7 @@ fn unmapping_a_persistent_macro_value_allows_saving_after_a_failed_restore() {
     rig.manager.set_macro_params(&[]);
     assert!(rig.manager.state_warning(device).is_some());
     assert_eq!(
-        rig.manager.snapshot_for_save(PATIENCE),
+        rig.manager.snapshot_for_save(patience()),
         SaveSnapshots::default()
     );
 
@@ -823,7 +814,7 @@ fn unmapping_a_persistent_macro_value_allows_saving_after_a_failed_restore() {
 
     rig.manager.set_macro_params(&[]);
     assert_eq!(rig.manager.state_warning(device), None);
-    let outcome = rig.manager.snapshot_for_save(PATIENCE);
+    let outcome = rig.manager.snapshot_for_save(patience());
     assert!(outcome.blocked.is_empty());
     assert!(outcome.unavailable.is_empty());
     let states = outcome.captured;
@@ -895,20 +886,20 @@ fn a_state_that_fails_to_load_is_kept_until_the_user_changes_something() {
             ..
         }
     )));
-    let states = rig.manager.snapshot_states(PATIENCE);
+    let states = rig.manager.snapshot_states(patience());
     let devices: Vec<u64> = states.iter().map(|(d, _)| d.0).collect();
     assert_eq!(devices, [20]);
     // Ordinary save can use the last known state. Replacing a running device requires a fresh,
     // restorable snapshot and rejects it if the bridge kept an unusable blob.
     assert_eq!(
         rig.manager
-            .snapshot_selected_states(&[DeviceId(10), DeviceId(20)], PATIENCE),
+            .snapshot_selected_states(&[DeviceId(10), DeviceId(20)], patience()),
         Err(DeviceId(10))
     );
     // A device with no running bridge does not require a live snapshot.
     let only_healthy = rig
         .manager
-        .snapshot_selected_states(&[DeviceId(20), DeviceId(999)], PATIENCE)
+        .snapshot_selected_states(&[DeviceId(20), DeviceId(999)], patience())
         .unwrap();
     assert_eq!(
         only_healthy.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
@@ -941,7 +932,7 @@ fn a_state_that_fails_to_load_is_kept_until_the_user_changes_something() {
     assert_ne!(&state.bytes[..], blob);
     let devices: Vec<u64> = rig
         .manager
-        .snapshot_states(PATIENCE)
+        .snapshot_states(patience())
         .iter()
         .map(|(d, _)| d.0)
         .collect();
@@ -1031,7 +1022,7 @@ fn a_bridge_terminated_with_an_exception_code_is_crashed() {
             signal: Some(FAST_FAIL as i32),
         }),
     );
-    run_until(&mut rig, "ProcessorFailed", |rig| rig.failed(10));
+    rig.run_until("ProcessorFailed", |rig| rig.failed(10));
     rig.reload(10);
     rig.wait_status(10, DeviceStatus::Ok);
 }
@@ -1080,13 +1071,15 @@ fn watchdog_kills_a_hanging_bridge() {
     let Some(mut manager) = scanned_manager(&dir) else {
         return;
     };
-    manager.set_watchdog_timing(Duration::from_millis(50), Duration::from_millis(500));
+    // Short pings for the test, scaled (#231): a loaded machine must not miss a healthy Pong.
+    let timeout = scaled(Duration::from_millis(500));
+    manager.set_watchdog_timing(scaled(Duration::from_millis(50)), timeout);
     let synth = device(10, DeviceRole::Instrument, clap_plugin(SYNTH), None);
     let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
     rig.wait_status(10, DeviceStatus::Ok);
-    // A healthy bridge answers every ping.
+    // A healthy bridge answers every ping, for two pong timeouts.
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(1) {
+    while t0.elapsed() < 2 * timeout {
         rig.process(BLOCK);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -1097,12 +1090,13 @@ fn watchdog_kills_a_hanging_bridge() {
     stop_process(pid);
     let t0 = Instant::now();
     rig.wait_status(10, DeviceStatus::Crashed(FailReason::Unresponsive));
-    let detected = t0.elapsed();
-    eprintln!("watchdog: stalled bridge detected after {detected:.1?}");
-    assert!(detected < Duration::from_secs(5));
-    run_until(&mut rig, "ProcessorFailed", |rig| rig.failed(10));
+    eprintln!(
+        "watchdog: stalled bridge detected after {:.1?}",
+        t0.elapsed()
+    );
+    rig.run_until("ProcessorFailed", |rig| rig.failed(10));
     release_process(pid);
-    run_until(&mut rig, "the killed bridge reaped", |_| !alive(pid));
+    rig.run_until("the killed bridge reaped", |_| !alive(pid));
     rig.reload(10);
     rig.wait_status(10, DeviceStatus::Ok);
 }
@@ -1364,7 +1358,7 @@ fn a_quiet_bridge_stays_pending_after_deferral_until_its_retry_succeeds() {
 
     let outcome = rig
         .manager
-        .snapshot_available_states(&[device_id], PATIENCE);
+        .snapshot_available_states(&[device_id], patience());
     assert_eq!(
         outcome,
         SaveSnapshots {
@@ -1394,7 +1388,7 @@ fn later_edit_remains_saveable_after_failed_startup_restore() {
         Some(b"startup state"),
     );
     let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
-    run_until(&mut rig, "activated with a restore pending", |rig| {
+    rig.run_until("activated with a restore pending", |rig| {
         rig.manager
             .param_value(device_id, 7)
             .is_some_and(|param| param.text == "restore pending")
@@ -1404,7 +1398,7 @@ fn later_edit_remains_saveable_after_failed_startup_restore() {
     rig.wait_status(10, DeviceStatus::Ok);
     assert_eq!(rig.manager.state_warning(device_id), None);
     assert_eq!(rig.manager.param_base(device_id, 7), Some(0.625));
-    let snapshot = rig.manager.snapshot_for_save(PATIENCE);
+    let snapshot = rig.manager.snapshot_for_save(patience());
     assert!(snapshot.blocked.is_empty());
     assert_eq!(
         snapshot.captured,
@@ -1426,7 +1420,7 @@ fn removing_an_automated_parameter_preserves_snapshots_for_remaining_controls() 
 
     let lanes = [(device_id, 7, None), (device_id, 8, None)];
     let snapshot_bases = |rig: &mut Rig| {
-        let save = rig.manager.snapshot_for_save(PATIENCE);
+        let save = rig.manager.snapshot_for_save(patience());
         assert!(save.blocked.is_empty());
         let [(id, state)] = save.captured.try_into().expect("one fresh snapshot");
         assert_eq!(id, device_id);
@@ -1436,7 +1430,7 @@ fn removing_an_automated_parameter_preserves_snapshots_for_remaining_controls() 
     assert_eq!(snapshot_bases(&mut rig), [(7, 0.5), (8, 0.5)].into());
 
     rig.manager.set_param(device_id, 8, 0.625);
-    run_until(&mut rig, "parameter inventory pruned", |rig| {
+    rig.run_until("parameter inventory pruned", |rig| {
         rig.manager.params(device_id).unwrap().len() == 1
     });
     assert_eq!(snapshot_bases(&mut rig), [(7, 0.5)].into());
@@ -1514,7 +1508,7 @@ struct WatchState {
 }
 
 /// Times every `PluginManager::poll` of a test on a watcher thread. A poll that blocks never
-/// returns, so the test could not fail by itself: once one call has run for [`PATIENCE`], the
+/// returns, so the test could not fail by itself: once one call has run for [`patience`], the
 /// watcher ends the process with a message. It is armed only during a call (also a call that
 /// panics disarms it), and dropping the watch (also while a failed assertion unwinds) stops the
 /// watcher; both take the lock under which the watcher decides, so it never exits after that.
@@ -1528,6 +1522,7 @@ impl PollWatch {
     fn new(test: &'static str) -> PollWatch {
         let state = Arc::<std::sync::Mutex<WatchState>>::default();
         let watched = state.clone();
+        let patience = patience();
         std::thread::spawn(move || {
             loop {
                 {
@@ -1535,8 +1530,8 @@ impl PollWatch {
                     if state.done {
                         return;
                     }
-                    if state.since.is_some_and(|since| since.elapsed() > PATIENCE) {
-                        eprintln!("{test}: a plugin manager poll blocked for {PATIENCE:?}");
+                    if state.since.is_some_and(|since| since.elapsed() > patience) {
+                        eprintln!("{test}: a plugin manager poll blocked for {patience:?}");
                         // Under the lock: nobody disarms the watch in between.
                         std::process::exit(101);
                     }
@@ -1593,13 +1588,13 @@ fn a_bridge_stalled_mid_frame_blocks_no_poll_and_is_killed() {
         .create_processor(&synth, SETUP)
         .expect("start the fake bridge");
     let pid = manager.bridge_pid(DeviceId(10)).unwrap();
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     let mut longest = Duration::ZERO;
     let mut events = Vec::new();
     let mut detected = None;
     let mut ok_at = None;
     while detected.is_none() {
-        assert!(Instant::now() < deadline, "not killed; events {events:?}");
+        assert!(!deadline.passed(), "not killed; events {events:?}");
         let t0 = Instant::now();
         events.extend(watch.poll(&mut manager));
         longest = longest.max(t0.elapsed());
@@ -1623,16 +1618,21 @@ fn a_bridge_stalled_mid_frame_blocks_no_poll_and_is_killed() {
         "stalled mid-frame: detected after {:.1?}, longest poll {longest:.1?}",
         ok_at.elapsed()
     );
+    // A poll that waited for the frozen bridge would never return (the watch ends the test);
+    // this bounds the reads a poll does before it gives up, scaled (#231).
     assert!(
-        longest < Duration::from_millis(250),
+        longest < scaled(Duration::from_millis(250)),
         "a poll took {longest:?}"
     );
-    let t0 = Instant::now();
-    while alive(pid) {
-        assert!(t0.elapsed() < PATIENCE, "the stopped bridge was not killed");
-        watch.poll(&mut manager);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the stopped bridge is killed",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            watch.poll(&mut manager);
+            !alive(pid)
+        },
+    );
 }
 
 /// #216 review: a bridge whose `Pong` queues behind a large message that arrives over many polls,
@@ -1651,7 +1651,7 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
     let _processor = manager
         .create_processor(&synth, SETUP)
         .expect("start the fake bridge");
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     let mut events = Vec::new();
     let mut ok = false;
     let mut longest = Duration::ZERO;
@@ -1660,7 +1660,7 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
     let mut sent_at = None;
     while sent_at.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(300)) {
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "the slow message never finished; events {events:?}"
         );
         let t0 = Instant::now();
@@ -1690,7 +1690,7 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
         started.elapsed()
     );
     assert!(
-        longest < Duration::from_millis(250),
+        longest < scaled(Duration::from_millis(250)),
         "a poll took {longest:?}"
     );
 }
@@ -1732,12 +1732,15 @@ fn release_shutdown_and_drop_end_the_bridges() {
     let pids: Vec<u32> = (1..=3)
         .map(|i| manager.bridge_pid(DeviceId(i)).unwrap())
         .collect();
-    let deadline = Instant::now() + PATIENCE;
-    while (1..=3).any(|i| manager.status(DeviceId(i)) != DeviceStatus::Ok) {
-        assert!(Instant::now() < deadline);
-        manager.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the bridges load",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            manager.poll();
+            (1..=3).all(|i| manager.status(DeviceId(i)) == DeviceStatus::Ok)
+        },
+    );
     assert_eq!(
         manager.open_gui(DeviceId(1), GuiTarget::X11Child { xid: 1, scale: 1.0 }),
         Err(PluginError::NoGui)
@@ -1746,12 +1749,15 @@ fn release_shutdown_and_drop_end_the_bridges() {
     // Release: Shutdown, the bridge exits by itself.
     manager.release(DeviceId(1));
     assert_eq!(manager.bridge_pid(DeviceId(1)), None);
-    let deadline = Instant::now() + PATIENCE;
-    while alive(pids[0]) {
-        assert!(Instant::now() < deadline, "released bridge still alive");
-        manager.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the released bridge ends",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            manager.poll();
+            !alive(pids[0])
+        },
+    );
     assert!(alive(pids[1]) && alive(pids[2]));
 
     // Shutdown: all others.

@@ -43,7 +43,7 @@ fn load_and_play(manager: PluginManager, plugin: komponist_model::PluginRef, key
     rig.render(8 * BLOCK);
     let level = rig.peak(range);
     let params = rig.manager.params(DeviceId(10)).map_or(0, <[_]>::len);
-    let states = rig.manager.snapshot_states(PATIENCE);
+    let states = rig.manager.snapshot_states(patience());
     eprintln!(
         "{name}: loaded in {loaded:.1?}, {params} parameters, peak {level:.3}, state {} bytes",
         states.first().map_or(0, |(_, s)| s.bytes.len())

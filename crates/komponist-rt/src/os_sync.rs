@@ -138,23 +138,48 @@ mod tests {
     #[cfg(windows)]
     const SCOPES: [Scope; 1] = [Scope::Process];
 
-    /// Spawns `n` threads that wait on `word` (still 0) for up to ten seconds; each returns the
-    /// outcome and how long it waited.
+    /// The test patience (#231): the deadline of waits that a wake should end long before.
+    fn patience() -> Duration {
+        komponist_testkit::scaled(komponist_testkit::PATIENCE)
+    }
+
+    /// Spawns `n` threads that wait on `word` (still 0) for up to the [`patience`]; each returns
+    /// the outcome and how long it waited.
     fn waiters(
         word: &Arc<AtomicU32>,
         n: usize,
         scope: Scope,
     ) -> Vec<std::thread::JoinHandle<(WaitOutcome, Duration)>> {
+        let patience = patience();
         (0..n)
             .map(|_| {
                 let word = Arc::clone(word);
                 std::thread::spawn(move || {
                     let t0 = Instant::now();
-                    let deadline = t0 + Duration::from_secs(10);
+                    let deadline = t0 + patience;
                     (wait_while(&word, 0, Some(deadline), scope), t0.elapsed())
                 })
             })
             .collect()
+    }
+
+    /// Runs `wait` (a wait on `word` that should end by itself) while a watchdog thread changes
+    /// `word` and wakes it once the [`patience`] has passed without `wait` returning: a wait that
+    /// overstayed returns `Changed` then instead of hanging, which the caller's outcome check
+    /// catches (#231: no wall-clock bound).
+    fn watched(word: &AtomicU32, scope: Scope, wait: impl FnOnce() -> WaitOutcome) -> WaitOutcome {
+        let (returned, watch) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|threads| {
+            threads.spawn(move || {
+                if watch.recv_timeout(patience()).is_err() {
+                    word.fetch_add(1, Ordering::AcqRel);
+                    wake(word, WAKE_ALL, scope);
+                }
+            });
+            let outcome = wait();
+            let _ = returned.send(());
+            outcome
+        })
     }
 
     #[test]
@@ -172,38 +197,37 @@ mod tests {
 
     #[test]
     fn a_past_deadline_times_out_at_once() {
-        let word = AtomicU32::new(1);
         for scope in SCOPES {
+            let word = AtomicU32::new(1);
             let t0 = Instant::now();
-            assert_eq!(wait_while(&word, 1, Some(t0), scope), WaitOutcome::TimedOut);
-            assert!(t0.elapsed() < Duration::from_millis(5));
+            let outcome = watched(&word, scope, || wait_while(&word, 1, Some(t0), scope));
+            assert_eq!(outcome, WaitOutcome::TimedOut, "{scope:?}");
         }
     }
 
-    /// Never before the deadline. The upper bound is loose: on Windows a millisecond timeout ends
-    /// on the coarse clock tick (up to ~16 ms more, spike S1), and the machine may be busy.
+    /// Never before the deadline, and at it rather than never (the watchdog of [`watched`]).
+    /// How late after the deadline depends on the OS timer (on Windows a millisecond timeout ends
+    /// on the coarse clock tick, up to ~16 ms more, spike S1) and on the machine's load, so no
+    /// default test bounds it (#231).
     #[test]
     fn times_out_at_the_deadline_never_before() {
-        let word = AtomicU32::new(1);
         for scope in SCOPES {
             for ms in [1, 3, 20] {
-                let t0 = Instant::now();
-                let deadline = t0 + Duration::from_millis(ms);
-                assert_eq!(
-                    wait_while(&word, 1, Some(deadline), scope),
-                    WaitOutcome::TimedOut
-                );
-                let now = Instant::now();
-                assert!(
-                    now >= deadline,
-                    "{scope:?}: woke {:?} early",
-                    deadline - now
-                );
-                assert!(
-                    now - deadline < Duration::from_millis(100),
-                    "{scope:?}: a {ms} ms wait took {:?}",
-                    now - t0
-                );
+                let word = AtomicU32::new(1);
+                // The deadline starts and the end is read inside the watched wait, so the
+                // watchdog's thread start counts toward neither.
+                let outcome = watched(&word, scope, || {
+                    let deadline = Instant::now() + Duration::from_millis(ms);
+                    let outcome = wait_while(&word, 1, Some(deadline), scope);
+                    let now = Instant::now();
+                    assert!(
+                        now >= deadline,
+                        "{scope:?}: woke {:?} early",
+                        deadline - now
+                    );
+                    outcome
+                });
+                assert_eq!(outcome, WaitOutcome::TimedOut, "{scope:?}: {ms} ms");
             }
         }
     }
@@ -211,7 +235,7 @@ mod tests {
     #[test]
     fn a_wake_from_another_thread_ends_the_wait_with_and_without_a_deadline() {
         for scope in SCOPES {
-            for deadline in [Some(Duration::from_secs(5)), None] {
+            for deadline in [Some(patience()), None] {
                 let word = Arc::new(AtomicU32::new(0));
                 let other = Arc::clone(&word);
                 let waker = std::thread::spawn(move || {
@@ -241,12 +265,13 @@ mod tests {
             for waiter in waiting {
                 let (outcome, waited) = waiter.join().unwrap();
                 assert_eq!(outcome, WaitOutcome::Changed(1), "{scope:?}");
-                assert!(waited < Duration::from_secs(5), "{scope:?}: {waited:?}");
+                // Woken, not ended by the deadline (which would also see the changed word).
+                assert!(waited < patience() / 2, "{scope:?}: {waited:?}");
             }
         }
     }
 
-    /// Two of four waiters woken: (at least) two return before the others' ten-second deadline.
+    /// Two of four waiters woken: (at least) two return long before the others' deadline.
     #[test]
     fn a_wake_count_wakes_that_many() {
         for scope in SCOPES {
@@ -256,11 +281,12 @@ mod tests {
             word.store(1, Ordering::Release);
             let woken = wake(&word, 2, scope);
             assert!(woken <= 2, "{scope:?}: {woken}");
-            let t0 = Instant::now();
-            while waiting.iter().filter(|w| w.is_finished()).count() < 2 {
-                assert!(t0.elapsed() < Duration::from_secs(5), "fewer than two woke");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            komponist_testkit::wait_until(
+                "two waiters woke",
+                komponist_testkit::PATIENCE / 2,
+                Duration::from_millis(1),
+                || waiting.iter().filter(|w| w.is_finished()).count() >= 2,
+            );
             // The rest, so the test ends.
             wake(&word, WAKE_ALL, scope);
             for waiter in waiting {

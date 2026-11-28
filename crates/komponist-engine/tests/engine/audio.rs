@@ -5,8 +5,8 @@
 //!
 //! Projects are built with the model's edits from small generated WAV files (32-bit float, so the
 //! samples are exact) and compiled with `compile::build`. Offline checks use `Engine::render`
-//! (which runs the streamer's work itself); the realtime checks use `Engine::process` while the
-//! engine's read-ahead thread runs, paced like a device. Every call runs inside `assert_no_alloc`.
+//! (which runs the streamer's work itself); the realtime checks use `Engine::process`, paced by
+//! the read-ahead (`paced`). Every call runs inside `assert_no_alloc`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -152,30 +152,43 @@ fn offline(program: &Program, from: i64, frames: usize) -> Rig {
 /// Waits (running stopped blocks like a device would) until the audio tracks are primed and their
 /// heads exist.
 pub(super) fn wait_primed(rig: &mut Rig, program: &Program) {
-    let start = Instant::now();
-    loop {
-        rig.process(512, 512);
-        let heads = program
-            .tracks
-            .iter()
-            .filter_map(|t| t.audio.as_ref())
-            .all(|p| p.heads_ready());
-        if heads && rig.handle.telemetry().audio_pending() == 0 {
-            return;
-        }
-        assert!(start.elapsed() < Duration::from_secs(10), "never primed");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    komponist_testkit::wait_until(
+        "the audio tracks are primed",
+        komponist_testkit::PATIENCE,
+        Duration::from_millis(5),
+        || {
+            rig.process(512, 512);
+            let heads = program
+                .tracks
+                .iter()
+                .filter_map(|t| t.audio.as_ref())
+                .all(|p| p.heads_ready());
+            heads && rig.handle.telemetry().audio_pending() == 0
+        },
+    );
 }
 
-/// `frames` of realtime playback in blocks of 512, paced like a device (10 ms per block).
+/// Fills every ring of the audio clips and builds every head now, on a helper thread (not the
+/// "audio thread" of the test, whose stretch calls some tests count), and returns when done
+/// ([`komponist_engine::Engine::read_ahead_filler`]).
+pub(super) fn fill_read_ahead(rig: &Rig) {
+    let fill = rig.engine.read_ahead_filler();
+    std::thread::scope(|scope| {
+        scope.spawn(&fill);
+    });
+}
+
+/// `frames` of realtime playback in blocks of 512, paced by the read-ahead rather than by the
+/// clock: after every block the streamer's work is done ([`fill_read_ahead`]), as a device whose
+/// read-ahead thread keeps up would see it. Whether the thread keeps up in time is the perf
+/// suite's question (`bench_audio_streams`, PERFORMANCE §10), not these tests' (#231).
 pub(super) fn paced(rig: &mut Rig, frames: usize) -> std::ops::Range<usize> {
     let start = rig.frames();
     let mut done = 0;
     while done < frames {
         let n = 512.min(frames - done);
         rig.process_with(n, &[], 0);
-        std::thread::sleep(Duration::from_millis(10));
+        fill_read_ahead(rig);
         done += n;
     }
     start..rig.frames()
@@ -517,19 +530,19 @@ fn what_the_streamer_cannot_deliver_is_silence_and_counted_and_playback_recovers
     // Mid-clip: no head covers it.
     rig.send(Command::Locate(Tick(2 * BEAT)));
     rig.send(Command::Play);
-    let started = Instant::now();
+    // The calls return although the streamer is held: the audio thread never waits for it (a
+    // wait would last until the stall ends, i.e. forever here).
     let range = rig.process(2048, 512);
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "never blocks"
-    );
     assert!(rig.l[range.clone()].iter().all(|&x| x == 0.0), "silence");
     assert!(telemetry.audio_underruns() >= 4);
     // The disk comes back: the sound continues at the position the playhead is at.
     rig.engine.stall_streaming(false);
     let mut position = 2 * BEAT_FRAMES + 2048;
     let mut heard = false;
-    for _ in 0..200 {
+    // Paced by the read-ahead (`paced`): the stream recovers within a few blocks, whatever the
+    // read-ahead thread's scheduling.
+    for _ in 0..20 {
+        fill_read_ahead(&rig);
         let range = rig.process(512, 512);
         for j in 0..512 {
             let x = rig.l[range.start + j];
@@ -539,7 +552,6 @@ fn what_the_streamer_cannot_deliver_is_silence_and_counted_and_playback_recovers
             }
         }
         position += 512;
-        std::thread::sleep(Duration::from_millis(5));
         if heard {
             break;
         }

@@ -111,13 +111,14 @@ mod tests {
         let word = Arc::new(AtomicU32::new(0));
         let other = Arc::clone(&word);
         let (ready, started) = std::sync::mpsc::sync_channel(0);
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
         let waiter = std::thread::spawn(move || {
             ready.send(()).unwrap();
-            assert!(wait(&other, 0, Instant::now() + Duration::from_secs(10)));
+            assert!(wait(&other, 0, Instant::now() + patience));
             assert_eq!(other.load(Ordering::Acquire), 1);
             Instant::now()
         });
-        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        started.recv_timeout(patience).unwrap();
         // Let the waiter reach the kernel; identical for the wrapper and the native reference.
         std::thread::sleep(Duration::from_millis(1));
         let sent = Instant::now();
@@ -128,8 +129,9 @@ mod tests {
             .unwrap()
             .checked_duration_since(sent)
             .expect("wait returned before the word changed");
+        // A wake that did not interrupt the wait would leave it until its deadline, the patience.
         assert!(
-            latency < Duration::from_secs(1),
+            latency < patience / 2,
             "wake did not interrupt the long wait: {latency:?}"
         );
         latency

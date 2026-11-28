@@ -45,6 +45,8 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 assert_no_alloc.workspace = true
+# Waits and scaled latency bounds of the tests (#231).
+komponist-testkit.workspace = true
 # Hostile-input properties of the control channel (#230).
 proptest.workspace = true
 

@@ -23,3 +23,5 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 
 [dev-dependencies]
 assert_no_alloc.workspace = true
+# Waits and scaled bounds of the tests (#231).
+komponist-testkit.workspace = true
