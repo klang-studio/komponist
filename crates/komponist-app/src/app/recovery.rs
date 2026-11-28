@@ -349,6 +349,9 @@ impl App {
     /// opened project, the status naming the time and the file. The copy becomes this session's
     /// entry.
     fn recover(&mut self, id: &Id) {
+        if self.session.engine().is_detached() {
+            return;
+        }
         let Some(candidate) = self.recovery.take_candidate(id) else {
             return;
         };
@@ -363,7 +366,9 @@ impl App {
         doc.forget_saved();
         let repaired = repairs.total();
         let current = Arc::clone(doc.project());
-        self.open_document(doc, original.clone());
+        if !self.open_document(doc, original.clone()) {
+            return;
+        }
         if let Some(entry) = Store::adopt(candidate) {
             self.recovery.document_replaced(Some((entry, current)));
         }

@@ -12,17 +12,17 @@
 //! 3. **Detach**: the document is synced, the engine leaves the stream together with its handle
 //!    ([`EngineSync::detach`](komponist_session::engine_sync::EngineSync::detach)), the bridges switch to
 //!    offline processing through [`OfflineRenderHost::set_render_mode`], and a worker thread
-//!    takes engine, program and job.
+//!    takes engine, program and job through the session export runtime.
 //! 4. **Worker**: sets the export rate when it differs from the device's
 //!    (`Engine::set_sample_rate` re-activates every processor) and compiles the program again
 //!    against the processors in the engine (`komponist_engine::export::recompile`: delay
 //!    compensation and routing latency in frames of the export rate, from the latencies the export
 //!    skips), then waits for the UI. Direct CLAP processors hand back obsolete activations
 //!    without processing audio while the worker waits. A bridge
-//!    re-activates through the plugin manager's poll on the UI thread (and for the switch to
+//!    re-activates through the plugin manager's poll on the control thread (and for the switch to
 //!    offline processing in step 3) and renders its silent fallback until the bridge confirms;
 //!    its status is `Loading` from the moment the processor or the render mode asked for it until
-//!    the bridge confirmed and the warm-up (`komponist_plugins::WARM_UP`) passed. A render of only fallback blocks takes milliseconds, so the UI holds the worker
+//!    the bridge confirmed and the warm-up (`komponist_plugins::WARM_UP`) passed. A render of only fallback blocks takes milliseconds, so the app holds the worker
 //!    back, frame by frame without blocking, until no device of the project is `Loading` (also
 //!    right after a previous export at another rate, whose re-activation back to the device rate
 //!    may still run), at most [`READY_TIMEOUT`]. Then the worker runs `export` (progress and peak
@@ -39,24 +39,19 @@
 //! file is left (`komponist_engine::export` writes a hidden part file and renames it only when
 //! complete).
 //!
-//! Thread: UI thread, except the worker.
+//! The app drives the session export runtime from its control thread.
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use komponist_engine::export::{
     BitDepth as EngineBitDepth, ExportError, ExportJob, ExportReport, NORMALIZE_TARGET_DB,
-    Progress, TrackExport, export, export_track, recompile,
 };
-use komponist_engine::{Command, Program, SlotId, TransportState};
+use komponist_engine::{SlotId, TransportState};
 use komponist_ipc::RenderMode;
 use komponist_model::format::fmt_bar_pos;
-use komponist_model::{ClipId, DeviceId, Project, Tick, TickRange};
+use komponist_model::{ClipId, DeviceId, Tick, TickRange};
 use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, OfflineRequest, OfflineStatus};
 use komponist_plugins::{DeviceStatus, FailReason};
 
@@ -71,7 +66,7 @@ use crate::ui_state::{
     Dialog, ExportDialog, ExportProgress, ExportStage, StatusKind, StatusMessage,
 };
 use komponist_session::device_host::OfflineRenderHost;
-use komponist_session::engine_sync::DetachedEngine;
+use komponist_session::export::{ExportOutcome, ExportStartError};
 
 mod flatten;
 use flatten::Flatten;
@@ -155,39 +150,6 @@ impl ExportController {
         });
     }
 
-    /// Cancels the worker or takes a run that has yet to detach the engine.
-    fn cancel(&mut self) -> Option<Run> {
-        let run = self.run.as_mut()?;
-        match &mut run.phase {
-            Phase::Devices => self.run.take(),
-            Phase::Running(worker) => {
-                worker.cancel.store(true, Ordering::Relaxed);
-                if let Some(go) = worker.go.take() {
-                    let _ = go.send(Err(ExportError::Cancelled));
-                }
-                None
-            }
-        }
-    }
-
-    /// Consumes worker preparation locally; the app handles completion and engine recovery.
-    fn next_worker_message(&mut self) -> Option<Result<WorkerCompletion, TryRecvError>> {
-        let Some(Run {
-            phase: Phase::Running(worker),
-            ..
-        }) = &mut self.run
-        else {
-            return None;
-        };
-        loop {
-            match worker.messages.try_recv() {
-                Ok(Message::Prepared) => worker.prepared = Some(Instant::now()),
-                Ok(Message::Completed(completion)) => return Some(Ok(completion)),
-                Err(error) => return Some(Err(error)),
-            }
-        }
-    }
-
     fn offline_request(&mut self, sample_rate: u32, tempo: f64) -> OfflineRequest {
         self.next_offline_id = self.next_offline_id.wrapping_add(1).max(1);
         OfflineRequest {
@@ -264,211 +226,12 @@ enum Phase {
     /// Waiting until every device is `Ok`.
     Devices,
     /// The worker has the engine.
-    Running(Worker),
+    Running(RunningExport),
 }
 
-/// The worker thread and what the UI shares with it.
-struct Worker {
-    thread: Option<JoinHandle<()>>,
-    messages: Receiver<Message>,
-    /// Go on after re-activation, or stop with the reason reported by the UI.
-    go: Option<Sender<Result<(), ExportError>>>,
-    /// When the worker reported `Prepared` (the UI waits for re-activating devices).
-    prepared: Option<Instant>,
+struct RunningExport {
     offline_request: OfflineRequest,
     offline_posted: bool,
-    cancel: Arc<AtomicBool>,
-    progress: Arc<SharedProgress>,
-    /// When rendering started (speed, time left).
-    started: Instant,
-}
-
-/// What the worker tells the UI.
-enum Message {
-    /// The engine runs at the export rate; the worker waits for the bridges (module docs, step 4).
-    Prepared,
-    Completed(WorkerCompletion),
-}
-
-enum WorkerCompletion {
-    /// The worker panicked (export code, an in-process device, the engine's `render`); the engine
-    /// comes back only to be replaced ([`EngineSync::recover`]), its state is unknown.
-    ///
-    /// `finished` is the export's report if it was complete before the panic (the closing
-    /// one-frame render, the device rate): a WAV file that was written stays listed.
-    Crashed {
-        engine: DetachedEngine,
-        finished: Option<ExportReport>,
-    },
-    /// The export ended; the engine comes back.
-    Done {
-        engine: DetachedEngine,
-        result: Result<ExportReport, ExportError>,
-        /// Slots whose processor failed to re-activate (at the export rate or back).
-        failed: Vec<SlotId>,
-    },
-}
-
-/// Progress and peak as f32 bits.
-struct SharedProgress {
-    fraction: AtomicU32,
-    peak_db: AtomicU32,
-}
-
-impl SharedProgress {
-    fn new() -> SharedProgress {
-        SharedProgress {
-            fraction: AtomicU32::new(0.0_f32.to_bits()),
-            peak_db: AtomicU32::new(klang_dsp::units::gain_to_db(0.0).to_bits()),
-        }
-    }
-
-    fn store(&self, p: Progress) {
-        self.fraction.store(p.fraction.to_bits(), Ordering::Relaxed);
-        self.peak_db.store(p.peak_db.to_bits(), Ordering::Relaxed);
-    }
-
-    fn load(&self) -> (f32, f32) {
-        (
-            f32::from_bits(self.fraction.load(Ordering::Relaxed)),
-            f32::from_bits(self.peak_db.load(Ordering::Relaxed)),
-        )
-    }
-}
-
-/// What the worker renders: the document's project and the program the engine plays.
-struct Input {
-    project: Arc<Project>,
-    program: Program,
-    track: Option<Arc<TrackExport>>,
-}
-
-/// The worker's side of its conversation with the UI thread.
-struct Link<'a> {
-    to_ui: &'a Sender<Message>,
-    go: &'a Receiver<Result<(), ExportError>>,
-    /// Set when the export itself is over, before the steps a panic could still interrupt.
-    finished: &'a mut Option<ExportReport>,
-}
-
-/// The worker: export rate, wait for the UI, render, device rate. The caller sends the engine
-/// back with the outcome, also after a panic ([`run_worker`]).
-fn work(
-    engine: &mut DetachedEngine,
-    input: Input,
-    job: ExportJob,
-    cancel: &AtomicBool,
-    progress: &SharedProgress,
-    link: Link<'_>,
-) -> (Result<ExportReport, ExportError>, Vec<SlotId>) {
-    let Link {
-        to_ui,
-        go,
-        finished,
-    } = link;
-    let mut failed = Vec::new();
-    let device_rate = engine.engine().sample_rate();
-    let export_rate = job.sample_rate as f32;
-    let changed = device_rate != export_rate;
-    if let Err(errors) = engine.engine().prepare_offline(export_rate) {
-        failed.extend(errors.into_iter().map(|(slot, _)| slot));
-    }
-    let Input {
-        project,
-        program,
-        track,
-    } = input;
-    let flattening = track.is_some();
-    let _ = to_ui.send(Message::Prepared);
-    let ready = loop {
-        match go.recv_timeout(Duration::from_millis(5)) {
-            Ok(result) => break result,
-            Err(RecvTimeoutError::Disconnected) => break Err(ExportError::Cancelled),
-            Err(RecvTimeoutError::Timeout) => {
-                // The host can finish preparing an earlier revision while we request a new
-                // sample rate. Return such an activation too, while the engine is detached.
-                if let Err(errors) = engine.engine().prepare_offline(export_rate) {
-                    failed.extend(errors.into_iter().map(|(slot, _)| slot));
-                }
-            }
-        }
-    };
-    let result = ready.and_then(|()| {
-        // The UI waited until the devices run at the export rate: now the compensation and the
-        // skip come from the same processors, in frames of the export rate.
-        if let Some(track) = track {
-            let (e, h) = engine.parts();
-            export_track(e, h, &program, (&track, &project), &job, cancel, |p| {
-                progress.store(p)
-            })
-        } else {
-            let export_program = recompile(engine.engine(), &project, &program);
-            let (e, h) = engine.parts();
-            export(e, h, &export_program, &job, cancel, |p| progress.store(p))
-        }
-    });
-    // The export itself is over: a panic below, while the devices go back to the device rate or
-    // in the closing render, keeps its outcome ([`run_worker`]).
-    *finished = result.as_ref().ok().copied();
-    if changed && let Err(errors) = engine.engine().set_sample_rate(device_rate) {
-        failed.extend(errors.into_iter().map(|(slot, _)| slot));
-    }
-    if !flattening {
-        // Full export queued the program at the export rate; restore the original program.
-        let _ = engine
-            .parts()
-            .1
-            .send(Command::SetProgram(Box::new(program)));
-    }
-    // `export` queued Stop, the program and the old playhead; one frame lets them take
-    // effect here, so the transport and the playhead the UI reads are right as soon as the
-    // engine is back (else a Play right after the export could see the export's "playing" and
-    // stop instead).
-    engine.engine().render(1);
-    (result, failed)
-}
-
-/// The worker thread's body: [`work`] under `catch_unwind`, so the engine always goes back to
-/// the UI thread. After a panic it comes as [`WorkerCompletion::Crashed`]: whatever unwound (a device
-/// inside `render` poisons the engine, #210; export code leaves the rate and the program
-/// half-changed) its state cannot be trusted, and the UI thread rebuilds it.
-fn run_worker(
-    mut engine: DetachedEngine,
-    input: Input,
-    job: ExportJob,
-    cancel: Arc<AtomicBool>,
-    progress: Arc<SharedProgress>,
-    to_ui: Sender<Message>,
-    go: Receiver<Result<(), ExportError>>,
-) {
-    let mut finished = None;
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        work(
-            &mut engine,
-            input,
-            job,
-            &cancel,
-            &progress,
-            Link {
-                to_ui: &to_ui,
-                go: &go,
-                finished: &mut finished,
-            },
-        )
-    }));
-    let completion = match outcome {
-        Ok((result, failed)) => WorkerCompletion::Done {
-            engine,
-            result,
-            failed,
-        },
-        Err(payload) => {
-            // The payload may own device state; the UI thread must not wait for it.
-            std::mem::forget(payload);
-            WorkerCompletion::Crashed { engine, finished }
-        }
-    };
-    let _ = to_ui.send(Message::Completed(completion));
 }
 
 /// The engine's bit depth for the app's.
@@ -718,7 +481,17 @@ impl App {
 
     /// Esc, "Abbrechen", × during an export: see the module docs.
     pub(crate) fn cancel_export(&mut self) {
-        let Some(run) = self.export.cancel() else {
+        if matches!(
+            self.export.run,
+            Some(Run {
+                phase: Phase::Running(_),
+                ..
+            })
+        ) {
+            self.session.cancel_export();
+            return;
+        }
+        let Some(run) = self.export.run.take() else {
             return;
         };
         self.close_export_dialog();
@@ -733,7 +506,7 @@ impl App {
     /// the worker's messages. Called every frame.
     pub(crate) fn poll_export(&mut self) {
         self.poll_export_step();
-        self.resume_after_flatten();
+        self.resume_after_export();
     }
 
     fn poll_export_step(&mut self) {
@@ -742,7 +515,7 @@ impl App {
         };
         if matches!(run.phase, Phase::Devices) {
             if let Some(flatten) = &run.flatten {
-                match flatten.unavailable(self) {
+                match flatten.unavailable(self.session.engine().host(), self.project()) {
                     None => self.launch_export(),
                     Some((_, DeviceStatus::Loading))
                         if flatten.requested.elapsed() < READY_TIMEOUT => {}
@@ -757,24 +530,27 @@ impl App {
             }
             return;
         }
-        match self.export.next_worker_message() {
-            Some(Ok(WorkerCompletion::Done {
-                engine,
-                result,
-                failed,
-            })) => {
-                self.finish_export(engine, result, failed);
+        let Some(status) = self.session.export_status() else {
+            return;
+        };
+        let mut validation = Ok(());
+        let outcome = self.session.poll_export(|host, project, succeeded| {
+            if succeeded && let Some(flatten) = &run.flatten {
+                validation = if status.cancelling {
+                    Err(ExportError::Cancelled)
+                } else {
+                    flatten
+                        .unavailable(host, project)
+                        .map_or(Ok(()), |(id, _)| Err(ExportError::DeviceFailed(id)))
+                };
             }
-            Some(Ok(WorkerCompletion::Crashed { engine, finished })) => {
-                self.finish_crashed(Some(engine), finished);
-            }
-            Some(Err(TryRecvError::Empty)) => {
-                self.release_when_ready();
-                self.update_progress();
-            }
-            // The worker is gone without a word and the engine went with it.
-            Some(Err(TryRecvError::Disconnected)) => self.finish_crashed(None, None),
-            None => {}
+            run.set_render_mode(host, RenderMode::Realtime);
+        });
+        if let Some(outcome) = outcome {
+            self.finish_render(outcome, validation);
+        } else {
+            self.release_when_ready();
+            self.update_progress();
         }
     }
 
@@ -825,10 +601,6 @@ impl App {
             return;
         }
         self.session.sync_committed();
-        let Some(program) = self.session.engine().program().cloned() else {
-            fail(self, &self.lang.flatten_worker_failed());
-            return;
-        };
         run.diagnostics = self.session.engine().diagnostics().to_vec();
         run.offline_devices = self
             .project()
@@ -854,66 +626,31 @@ impl App {
         let offline_request = self
             .export
             .offline_request(job.sample_rate, self.session.document().project().tempo.bpm);
-        let project = Arc::clone(self.session.document().project());
-        let track = run
-            .flatten
-            .as_ref()
-            .map(|flatten| Arc::clone(&flatten.scope));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let progress = Arc::new(SharedProgress::new());
-        let (to_ui, messages) = mpsc::channel();
-        let (go, from_ui) = mpsc::channel();
-        // Spawn before detaching, so a failed thread start never takes the engine with it.
-        let (send_engine, receive_engine) = mpsc::channel();
-        let thread = {
-            let (cancel, progress) = (Arc::clone(&cancel), Arc::clone(&progress));
-            std::thread::Builder::new()
-                .name("komponist-export".into())
-                .spawn(move || {
-                    if let Ok(detached) = receive_engine.recv() {
-                        let input = Input {
-                            project,
-                            program,
-                            track,
-                        };
-                        run_worker(detached, input, job, cancel, progress, to_ui, from_ui);
-                    }
-                })
-        };
-        let thread = match thread {
-            Ok(t) => t,
-            Err(e) => {
-                fail(self, &e);
-                return;
+        let track = run.flatten.as_ref().map(|flatten| flatten.id);
+        if let Err(error) = self.session.start_export(job, track, |host, mode| {
+            run.set_render_mode(host, mode);
+        }) {
+            match error {
+                ExportStartError::Track(error) => {
+                    self.close_export_dialog();
+                    self.flatten_error(error);
+                }
+                ExportStartError::Spawn(error) => fail(self, &error),
+                ExportStartError::Detach(error) => fail(self, &error),
+                ExportStartError::AlreadyRunning
+                | ExportStartError::NoProgram
+                | ExportStartError::WorkerGone => {
+                    fail(self, &self.lang.flatten_worker_failed());
+                }
             }
-        };
-        let detached = match self.session.engine_mut().detach() {
-            Ok(d) => d,
-            Err(e) => {
-                fail(self, &e);
-                return;
-            }
-        };
-        run.set_render_mode(self.session.engine_mut().host_mut(), RenderMode::Offline);
-        if let Err(error) = send_engine.send(detached) {
-            run.set_render_mode(self.session.engine_mut().host_mut(), RenderMode::Realtime);
-            self.session.engine_mut().attach(error.0);
-            fail(self, &self.lang.flatten_worker_failed());
             return;
         }
         if let Some(Dialog::Export(dialog)) = &mut self.ui.dialog {
             dialog.stage = ExportStage::Rendering;
         }
-        run.phase = Phase::Running(Worker {
-            thread: Some(thread),
-            messages,
-            go: Some(go),
-            prepared: None,
+        run.phase = Phase::Running(RunningExport {
             offline_request,
             offline_posted: false,
-            cancel,
-            progress,
-            started: Instant::now(),
         });
         self.export.run = Some(run);
         self.update_progress();
@@ -927,23 +664,24 @@ impl App {
             return;
         };
         let Some(Run {
-            phase: Phase::Running(worker),
+            phase: Phase::Running(_),
             flatten,
             ..
         }) = &self.export.run
         else {
             return;
         };
-        let Some(prepared) = worker.prepared else {
+        let Some(prepared) = self
+            .session
+            .export_status()
+            .and_then(|status| status.waiting_since)
+        else {
             return;
         };
-        if worker.go.is_none() {
-            return;
-        }
         let ready = if offline_ready.is_err() {
             offline_ready
         } else if let Some(flatten) = flatten {
-            match flatten.unavailable(self) {
+            match flatten.unavailable(self.session.engine().host(), self.project()) {
                 Some((_, DeviceStatus::Loading)) if prepared.elapsed() < READY_TIMEOUT => return,
                 Some((id, _)) => Err(ExportError::DeviceFailed(id)),
                 None => flatten
@@ -962,20 +700,7 @@ impl App {
             }
             Ok(())
         };
-        if let Some(Run {
-            phase: Phase::Running(worker),
-            ..
-        }) = &mut self.export.run
-            && let Some(go) = worker.go.take()
-        {
-            let go_on = if worker.cancel.load(Ordering::Relaxed) {
-                Err(ExportError::Cancelled)
-            } else {
-                ready
-            };
-            let _ = go.send(go_on);
-            worker.started = Instant::now();
-        }
+        self.session.release_export(ready);
     }
 
     /// Starts one request per detached render and waits for each selected device to acknowledge it.
@@ -988,8 +713,8 @@ impl App {
         else {
             return None;
         };
-        let prepared = worker.prepared?;
-        if worker.go.is_none() || offline_devices.is_empty() {
+        let prepared = self.session.export_status()?.waiting_since?;
+        if offline_devices.is_empty() {
             return Some(Ok(()));
         }
         let host = self.session.engine_mut().host_mut();
@@ -1017,39 +742,41 @@ impl App {
         Some(Ok(()))
     }
 
-    /// The dialog's progress from the worker's.
+    /// Copies the current render progress into the dialog.
     fn update_progress(&mut self) {
-        let Some(Run {
-            phase: Phase::Running(worker),
-            ..
-        }) = &self.export.run
-        else {
-            return;
-        };
-        let (fraction, peak_db) = worker.progress.load();
-        if let Some(Dialog::Export(dialog)) = &mut self.ui.dialog {
-            dialog.progress = Some(ExportProgress { fraction, peak_db });
+        if let Some(status) = self.session.export_status()
+            && let Some(Dialog::Export(dialog)) = &mut self.ui.dialog
+        {
+            dialog.progress = Some(ExportProgress {
+                fraction: status.progress.fraction,
+                peak_db: status.progress.peak_db,
+            });
         }
     }
 
-    /// The worker panicked or vanished: the engine, if it came back, is replaced by a new one
-    /// built from the document ([`EngineSync::recover`], the rebuild of #210), the bridges render
-    /// in realtime again and the status says what happened (it takes the place of the rebuild
-    /// notice, which would otherwise replace it next frame).
-    fn finish_crashed(&mut self, engine: Option<DetachedEngine>, finished: Option<ExportReport>) {
-        let Some(mut run) = self.export.run.take() else {
-            return;
-        };
-        if let Phase::Running(worker) = &mut run.phase
-            && let Some(thread) = worker.thread.take()
-        {
-            let _ = thread.join();
+    fn finish_render(&mut self, outcome: ExportOutcome, validation: Result<(), ExportError>) {
+        let run = self
+            .export
+            .run
+            .take()
+            .expect("the render belongs to an active export");
+        match outcome {
+            ExportOutcome::Finished { result, failed } => {
+                self.finish_export(
+                    run,
+                    result.and_then(|report| validation.map(|()| report)),
+                    failed,
+                );
+            }
+            ExportOutcome::Crashed { finished } => self.finish_crashed(run, finished),
         }
-        run.set_render_mode(self.session.engine_mut().host_mut(), RenderMode::Realtime);
-        self.session.engine_mut().recover(engine);
+    }
+
+    /// Reports a worker crash after the session has rebuilt its engine.
+    fn finish_crashed(&mut self, run: Run, finished: Option<ExportReport>) {
         let _ = self.session.engine_mut().take_rebuild_notice();
         self.export.take_failures();
-        self.dialogs.after_flatten = None;
+        self.dialogs.after_export = None;
         self.close_export_dialog();
         let reason = self.lang.export_worker_crashed();
         if run.flatten.is_some() {
@@ -1073,32 +800,10 @@ impl App {
     /// Step 5 of the module docs.
     fn finish_export(
         &mut self,
-        engine: DetachedEngine,
+        mut run: Run,
         result: Result<ExportReport, ExportError>,
         failed: Vec<SlotId>,
     ) {
-        let Some(mut run) = self.export.run.take() else {
-            return;
-        };
-        let cancelled = run.flatten.is_some()
-            && matches!(&run.phase, Phase::Running(worker)
-            if worker.cancel.load(Ordering::Relaxed));
-        if let Phase::Running(worker) = &mut run.phase
-            && let Some(thread) = worker.thread.take()
-        {
-            let _ = thread.join();
-        }
-        let result = result.and_then(|report| {
-            if cancelled {
-                return Err(ExportError::Cancelled);
-            }
-            run.flatten
-                .as_ref()
-                .and_then(|flatten| flatten.unavailable(self))
-                .map_or(Ok(report), |(id, _)| Err(ExportError::DeviceFailed(id)))
-        });
-        run.set_render_mode(self.session.engine_mut().host_mut(), RenderMode::Realtime);
-        self.session.engine_mut().attach(engine);
         self.export.collect_failures(failed);
         self.drain_events();
         let failed = self.export.take_failures();
@@ -1214,23 +919,16 @@ impl App {
     /// The export dialog's model for this frame.
     fn export_model(&self, dialog: &ExportDialog) -> view::Model {
         let s = &dialog.settings;
-        let stage = match (dialog.stage, &self.export.run) {
-            (ExportStage::Devices, Some(_)) => Stage::Devices(self.devices_not_ready()),
-            (
-                ExportStage::Rendering,
-                Some(Run {
-                    phase: Phase::Running(worker),
-                    seconds,
-                    ..
-                }),
-            ) => {
+        let stage = match (dialog.stage, &self.export.run, self.session.export_status()) {
+            (ExportStage::Devices, Some(_), _) => Stage::Devices(self.devices_not_ready()),
+            (ExportStage::Rendering, Some(Run { seconds, .. }), Some(status)) => {
                 let p = dialog.progress.unwrap_or(ExportProgress {
                     fraction: 0.0,
                     peak_db: klang_dsp::units::gain_to_db(0.0),
                 });
                 let fraction = f64::from(p.fraction.clamp(0.0, 1.0));
-                let elapsed = worker.started.elapsed().as_secs_f64();
-                let known = fraction > 0.0 && elapsed > 0.0 && worker.go.is_none();
+                let elapsed = status.elapsed.as_secs_f64();
+                let known = fraction > 0.0 && elapsed > 0.0 && !status.awaiting_release;
                 Stage::Progress(ProgressView {
                     fraction: p.fraction,
                     done: view::tenths(fraction * seconds),
@@ -1238,7 +936,7 @@ impl App {
                     speed: known.then(|| fraction * seconds / elapsed),
                     peak_db: p.peak_db,
                     remaining: known.then(|| elapsed * (1.0 - fraction) / fraction),
-                    cancelling: worker.cancel.load(Ordering::Relaxed),
+                    cancelling: status.cancelling,
                 })
             }
             _ => Stage::Settings(self.settings_view(s)),
@@ -1290,14 +988,11 @@ impl App {
             .as_ref()
             .and_then(|run| run.flatten.as_ref())
         {
-            let worker = self.export.run.as_ref().and_then(|run| match &run.phase {
-                Phase::Devices => None,
-                Phase::Running(worker) => Some(worker),
-            });
-            let fraction = worker
-                .filter(|worker| worker.go.is_none())
-                .map(|worker| worker.progress.load().0);
-            let cancelling = worker.is_some_and(|worker| worker.cancel.load(Ordering::Relaxed));
+            let status = self.session.export_status();
+            let fraction = status
+                .filter(|status| !status.awaiting_release)
+                .map(|status| status.progress.fraction);
+            let cancelling = status.is_some_and(|status| status.cancelling);
             if view::show_flatten(ctx, &flatten.name, fraction, cancelling) {
                 self.queue.push(Action::Ui(UiAction::CloseDialog));
             }

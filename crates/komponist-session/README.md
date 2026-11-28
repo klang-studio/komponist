@@ -17,11 +17,15 @@ thread. The crate can run without a window or an egui dependency.
 - [src/recording/](src/recording/) — Builds MIDI, audio and automation previews, writes WAVs
   and finalizes takes. Audio, MIDI and automation from one take enter the document in a single
   undo step. The app supplies localized take names and coordinates transport events.
+- [src/export.rs](src/export.rs) — Detaches the engine for an offline render, runs the worker
+  and returns the engine after completion or cancellation. The session owns the active render.
+  The caller drives plugin preparation and reads progress and the outcome on the control thread.
 
 ## Project lifecycle
 
 `Session::replace_project` stops playback, resets the engine and clears the previous project's
-runtime devices and events before installing the new document and its path. The project directory
+runtime devices and events before installing the new document and its path. An active
+export must return the engine before replacement so queued events can be discarded. The project directory
 becomes the base for relative media and plugin assets. After a save publishes the file, the caller
 passes the rebased document to `Session::accept_saved_project`. The session keeps the running
 program and processors in place, updates the path and synchronizes changed asset links with the
@@ -33,10 +37,11 @@ entry could not be flushed.
 and device event polling. The application handles those events, processes queued actions and calls
 session sync in its frame loop. `App::step` drives that path without a window. [Application crate](../komponist-app/README.md)
 
-## Headless test
+## Headless tests
 
-From the workspace root, run the project lifecycle unit test with the null backend.
+From the workspace root, run the project lifecycle and offline export tests with the null backend.
 
 ```sh
 cargo test --locked -p komponist-session session::tests::
+cargo test --locked -p komponist-session export::tests::
 ```

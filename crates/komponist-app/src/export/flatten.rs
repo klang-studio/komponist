@@ -10,6 +10,7 @@ use komponist_engine::export::{
 };
 use komponist_model::{DeviceId, Project, TrackId, TrackKind, edits};
 use komponist_plugins::{DeviceSnapshots, DeviceStatus};
+use komponist_session::device_host::DeviceHost;
 
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};
 use crate::app::{App, SNAPSHOT_TIMEOUT};
@@ -18,7 +19,7 @@ use crate::ui_state::{Dialog, StatusKind};
 pub(super) struct Flatten {
     pub(super) id: TrackId,
     pub(super) name: String,
-    pub(super) scope: Arc<TrackExport>,
+    pub(super) scope: TrackExport,
     pub(super) requested: Instant,
     snapshots: DeviceSnapshots,
     original: Option<Arc<Project>>,
@@ -63,7 +64,7 @@ impl Flatten {
         if scope.range() != self.scope.range() || project.tempo != self.scope.project().tempo {
             return Err(changed());
         }
-        self.scope = Arc::new(scope);
+        self.scope = scope;
         if let Some((_, problem)) = self.unavailable_audio_asset(app) {
             return Err(problem);
         }
@@ -83,23 +84,23 @@ impl Flatten {
         Ok(())
     }
 
-    pub(super) fn unavailable(&self, app: &App) -> Option<(DeviceId, DeviceStatus)> {
+    pub(super) fn unavailable(
+        &self,
+        host: &dyn DeviceHost,
+        project: &Project,
+    ) -> Option<(DeviceId, DeviceStatus)> {
         self.scope
             .devices()
-            .filter_map(|id| {
-                let host = app.session.engine().host();
-                match host.status(id) {
-                    DeviceStatus::Ok
-                        if app
-                            .project()
-                            .find_device(id)
-                            .is_some_and(|(_, _, device)| host.render_assets_pending(device)) =>
-                    {
-                        Some((id, DeviceStatus::Loading))
-                    }
-                    DeviceStatus::Ok => None,
-                    status => Some((id, status)),
+            .filter_map(|id| match host.status(id) {
+                DeviceStatus::Ok
+                    if project
+                        .find_device(id)
+                        .is_some_and(|(_, _, device)| host.render_assets_pending(device)) =>
+                {
+                    Some((id, DeviceStatus::Loading))
                 }
+                DeviceStatus::Ok => None,
+                status => Some((id, status)),
             })
             .min_by_key(|(_, status)| *status == DeviceStatus::Loading)
     }
@@ -227,7 +228,7 @@ impl App {
         }
         self.session.sync_committed();
         let scope = match TrackExport::new(self.project(), id) {
-            Ok(scope) => Arc::new(scope),
+            Ok(scope) => scope,
             Err(error) => {
                 self.flatten_error(error);
                 return;

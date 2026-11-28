@@ -293,18 +293,17 @@ impl App {
 
     /// `next` replaces the open project: asks first if it has unsaved changes.
     fn guard(&mut self, next: Pending) {
+        self.dialogs.after_export = None;
         if self.param_undo.has_pending_text() {
             self.dialogs.after_param_text = Some(AfterParamText::Leave(next));
             return;
         }
         // Native menu and desktop file-open requests can arrive above the render modal. Cancel
         // without blocking the UI and reconsider unsaved changes once the engine is back.
-        if next == Pending::Quit {
-            self.dialogs.after_flatten = None;
-        } else if self.export.is_flattening() {
-            self.dialogs.after_flatten = Some(next);
+        if next != Pending::Quit && self.export.is_active() {
+            self.dialogs.after_export = Some(next);
             self.cancel_export();
-            self.resume_after_flatten();
+            self.resume_after_export();
             return;
         }
         if self.ui.screen == Screen::Project && self.has_unsaved() {
@@ -315,11 +314,11 @@ impl App {
         }
     }
 
-    pub(crate) fn resume_after_flatten(&mut self) {
-        if !self.export.is_flattening()
+    pub(crate) fn resume_after_export(&mut self) {
+        if !self.export.is_active()
             && !self.session.engine().is_detached()
             && self.dialogs.overlay.is_none()
-            && let Some(next) = self.dialogs.after_flatten.take()
+            && let Some(next) = self.dialogs.after_export.take()
         {
             self.guard(next);
         }
@@ -329,7 +328,9 @@ impl App {
     pub(crate) fn proceed(&mut self, next: Pending) {
         match next {
             Pending::New => {
-                self.open_document(Document::new(new_project::empty_project(self.lang)), None);
+                if !self.open_document(Document::new(new_project::empty_project(self.lang)), None) {
+                    return;
+                }
                 let created = Platform::current().pick(
                     self.lang.project_new_created(),
                     self.lang.project_new_created_mac(),
@@ -347,8 +348,9 @@ impl App {
                     return;
                 };
                 let project = new_project::template(self.lang, drums, hexa);
-                self.open_document(Document::new(project), None);
-                self.check_missing_plugins();
+                if self.open_document(Document::new(project), None) {
+                    self.check_missing_plugins();
+                }
             }
             Pending::StartScreen => self.show_start_screen(),
             Pending::Open => self.open_file_browser(Purpose::Open),
@@ -401,6 +403,12 @@ impl App {
     /// checks the plugins (S06). A file that cannot be read leaves everything as it was and says
     /// why.
     pub(crate) fn open_path_now(&mut self, path: PathBuf) {
+        if self.export.is_active() {
+            self.dialogs.after_export = Some(Pending::OpenPath(path));
+            self.cancel_export();
+            self.resume_after_export();
+            return;
+        }
         let loaded = resolve_project_parent(path.clone())
             .and_then(|resolved| load_project_repaired(&resolved).map(|loaded| (resolved, loaded)));
         match loaded {
@@ -408,7 +416,9 @@ impl App {
                 let project_dir =
                     komponist_model::paths::absolute(path.parent().unwrap_or(Path::new("")));
                 komponist_session::recording::audio::reclaim_abandoned_takes(&project_dir);
-                self.open_document(Document::new(project), Some(path.clone()));
+                if !self.open_document(Document::new(project), Some(path.clone())) {
+                    return;
+                }
                 if !repairs.is_empty() {
                     eprintln!("komponist: {}: repaired on open: {repairs}", path.display());
                 }
