@@ -2877,6 +2877,7 @@ dependencies = [
  "komponist-device-core",
  "komponist-i18n",
  "komponist-limiter",
+ "komponist-model",
  "komponist-native-clap-sdk",
  "nice-plug",
  "serde_json",

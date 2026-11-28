@@ -130,8 +130,17 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Delay {
 komponist_bundled_clap_adapter::export_spec_with_presets!(Delay, DelayPlugin);
 
 #[cfg(test)]
+#[path = "../../../effect_parity.rs"]
+mod effect_parity;
+#[cfg(test)]
 #[path = "../../../layout_contract.rs"]
 mod layout_contract;
+
+#[cfg(test)]
+#[test]
+fn audio_through_the_clap_callbacks_matches_the_built_in_dsp() {
+    effect_parity::assert_audio_parity::<DelayPlugin>(Delay::SPEC, komponist_delay::dsp);
+}
 
 #[cfg(test)]
 #[test]

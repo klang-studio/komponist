@@ -22,5 +22,7 @@ komponist-limiter.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
+komponist-model.workspace = true
 clap-sys.workspace = true
 serde_json.workspace = true
