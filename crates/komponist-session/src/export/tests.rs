@@ -168,7 +168,7 @@ struct HostLog {
     explicit: Vec<DeviceId>,
     statuses: BTreeMap<DeviceId, DeviceStatus>,
     requests: Vec<(DeviceId, Option<OfflineRequest>)>,
-    ack: Option<OfflineStatus>,
+    acknowledgements: BTreeMap<DeviceId, OfflineStatus>,
     modes: Vec<(Option<Vec<DeviceId>>, RenderMode)>,
     panic_mode: Option<RenderMode>,
 }
@@ -222,8 +222,8 @@ impl OfflineRenderHost for Host {
         self.log.borrow_mut().requests.push((device, request));
     }
 
-    fn offline_preparation_status(&self, _: DeviceId) -> Option<OfflineStatus> {
-        self.log.borrow().ack
+    fn offline_preparation_status(&self, device: DeviceId) -> Option<OfflineStatus> {
+        self.log.borrow().acknowledgements.get(&device).copied()
     }
 
     fn set_render_mode(&mut self, mode: RenderMode) {
@@ -275,9 +275,9 @@ fn renderable_track(project: &Project) -> komponist_model::TrackId {
         .id
 }
 
-fn wait_for_request(session: &mut Session, log: &RefCell<HostLog>) {
+fn wait_for_requests(session: &mut Session, log: &RefCell<HostLog>, count: usize) {
     let deadline = Instant::now() + READY_TIMEOUT;
-    while log.borrow().requests.is_empty() {
+    while log.borrow().requests.len() < count {
         assert!(
             session.poll_export().is_none(),
             "render finished before sending a request"
@@ -295,7 +295,7 @@ fn wav_waits_for_acknowledgement_and_clears_the_request_before_reattaching() {
     let device = session.document().project().tracks[0].channel.devices[0].id;
     log.borrow_mut().explicit.push(device);
     session.start_export(job(&path), None).unwrap();
-    wait_for_request(&mut session, &log);
+    wait_for_requests(&mut session, &log, 1);
 
     assert!(session.export_status().unwrap().awaiting_release);
     assert!(!path.exists());
@@ -305,7 +305,9 @@ fn wav_waits_for_acknowledgement_and_clears_the_request_before_reattaching() {
     assert_eq!(request.tempo, session.document().project().tempo.bpm);
     assert_eq!(log.borrow().modes, vec![(None, RenderMode::Offline)]);
 
-    log.borrow_mut().ack = Some(OfflineStatus::Ready);
+    log.borrow_mut()
+        .acknowledgements
+        .insert(device, OfflineStatus::Ready);
     assert!(matches!(
         finish(&mut session),
         ExportOutcome::Finished { result: Ok(_), .. }
@@ -317,6 +319,50 @@ fn wav_waits_for_acknowledgement_and_clears_the_request_before_reattaching() {
     assert_eq!(
         log.modes,
         vec![(None, RenderMode::Offline), (None, RenderMode::Realtime)]
+    );
+}
+
+#[test]
+fn a_late_ready_device_gets_its_own_request_before_wav_rendering() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("render.wav");
+    let (mut session, log) = hosted_demo();
+    let project = session.document().project();
+    let first = project.tracks[0].channel.devices[0].id;
+    let late = project.tracks[1].channel.devices[0].id;
+    {
+        let mut host = log.borrow_mut();
+        host.explicit = vec![first, late];
+        host.statuses.insert(late, DeviceStatus::Loading);
+        host.acknowledgements.insert(first, OfflineStatus::Ready);
+    }
+    session.start_export(job(&path), None).unwrap();
+    wait_for_requests(&mut session, &log, 1);
+    assert!(session.export_status().unwrap().awaiting_release);
+    assert_eq!(log.borrow().requests[0].0, first);
+
+    log.borrow_mut().statuses.insert(late, DeviceStatus::Ok);
+    wait_for_requests(&mut session, &log, 2);
+    assert!(session.export_status().unwrap().awaiting_release);
+    assert!(!path.exists());
+    let request = log.borrow().requests[0].1.unwrap();
+    assert_eq!(log.borrow().requests[1], (late, Some(request)));
+
+    log.borrow_mut()
+        .acknowledgements
+        .insert(late, OfflineStatus::Ready);
+    assert!(matches!(
+        finish(&mut session),
+        ExportOutcome::Finished { result: Ok(_), .. }
+    ));
+    assert_eq!(
+        log.borrow().requests,
+        vec![
+            (first, Some(request)),
+            (late, Some(request)),
+            (first, None),
+            (late, None),
+        ]
     );
 }
 
@@ -339,7 +385,7 @@ fn flatten_limits_preparation_to_its_scope_and_clears_requests_on_timeout() {
     log.borrow_mut().explicit = vec![device, unrelated];
 
     session.start_export(job(&path), Some(track)).unwrap();
-    wait_for_request(&mut session, &log);
+    wait_for_requests(&mut session, &log, 1);
     assert!(matches!(
         finish(&mut session),
         ExportOutcome::Finished { result: Err(ExportError::DeviceFailed(id)), .. } if id == device
@@ -397,7 +443,7 @@ fn cancelling_with_a_posted_request_clears_it_and_restores_realtime() {
     let device = session.document().project().tracks[0].channel.devices[0].id;
     log.borrow_mut().explicit.push(device);
     session.start_export(job(&path), None).unwrap();
-    wait_for_request(&mut session, &log);
+    wait_for_requests(&mut session, &log, 1);
     session.cancel_export();
 
     assert!(matches!(

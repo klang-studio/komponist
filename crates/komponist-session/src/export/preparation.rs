@@ -169,9 +169,10 @@ fn first_asset_issue(
 
 pub(super) struct OfflinePreparation {
     track: Option<Arc<TrackExport>>,
+    devices: Vec<DeviceId>,
     explicit: Vec<DeviceId>,
     request: OfflineRequest,
-    posted: bool,
+    submitted: usize,
 }
 
 impl OfflinePreparation {
@@ -181,34 +182,42 @@ impl OfflinePreparation {
         track: Option<Arc<TrackExport>>,
         request: OfflineRequest,
     ) -> Self {
-        let explicit = active_devices(project, track.as_deref())
-            .filter_map(|(_, device)| {
-                let id = device.id;
-                (host.status(id) == DeviceStatus::Ok && host.supports_offline_preparation(id))
-                    .then_some(id)
-            })
+        let devices: Vec<_> = active_devices(project, track.as_deref())
+            .map(|(_, device)| device.id)
             .collect();
-        Self {
+        let mut preparation = Self {
             track,
-            explicit,
+            devices,
+            explicit: Vec::new(),
             request,
-            posted: false,
+            submitted: 0,
+        };
+        preparation.discover_ready_devices(host);
+        preparation
+    }
+
+    fn discover_ready_devices(&mut self, host: &dyn DeviceHost) {
+        for &id in &self.devices {
+            if !self.explicit.contains(&id)
+                && host.status(id) == DeviceStatus::Ok
+                && host.supports_offline_preparation(id)
+            {
+                self.explicit.push(id);
+            }
         }
     }
 
     pub(super) fn set_mode(&self, host: &mut dyn DeviceHost, mode: RenderMode) {
-        if let Some(track) = &self.track {
-            host.set_selected_render_mode(&track.devices().collect::<Vec<_>>(), mode);
+        if self.track.is_some() {
+            host.set_selected_render_mode(&self.devices, mode);
         } else {
             host.set_render_mode(mode);
         }
     }
 
     pub(super) fn finish(&self, host: &mut dyn DeviceHost) {
-        if self.posted {
-            for &id in &self.explicit {
-                host.set_offline_preparation(id, None);
-            }
+        for &id in &self.explicit[..self.submitted] {
+            host.set_offline_preparation(id, None);
         }
         self.set_mode(host, RenderMode::Realtime);
     }
@@ -226,11 +235,12 @@ impl OfflinePreparation {
                 _ => return Some(Err(ExportError::DeviceFailed(id))),
             }
         }
-        if !self.posted {
-            self.posted = true;
-            for &id in &self.explicit {
-                host.set_offline_preparation(id, Some(self.request));
-            }
+        // Devices that were unavailable at launch can join the render after reactivation.
+        self.discover_ready_devices(host);
+        for &id in &self.explicit[self.submitted..] {
+            // Cleanup also covers the request if the host unwinds while posting it.
+            self.submitted += 1;
+            host.set_offline_preparation(id, Some(self.request));
         }
         for &id in &self.explicit {
             match host.offline_preparation_status(id) {
