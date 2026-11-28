@@ -293,15 +293,14 @@ impl App {
 
     /// `next` replaces the open project: asks first if it has unsaved changes.
     fn guard(&mut self, next: Pending) {
+        self.dialogs.after_export = None;
         if self.param_undo.has_pending_text() {
             self.dialogs.after_param_text = Some(AfterParamText::Leave(next));
             return;
         }
         // Native menu and desktop file-open requests can arrive above the render modal. Cancel
         // without blocking the UI and reconsider unsaved changes once the engine is back.
-        if next == Pending::Quit {
-            self.dialogs.after_export = None;
-        } else if self.export.is_active() {
+        if next != Pending::Quit && self.export.is_active() {
             self.dialogs.after_export = Some(next);
             self.cancel_export();
             self.resume_after_export();

@@ -804,18 +804,23 @@ fn cancel_leaves_no_file_and_the_engine_plays_again() {
     assert!(plays(&mut app));
 }
 
+fn start_export_for_desktop_open(dir: &Path) -> App {
+    let mut project = Project::new("Before");
+    project.loop_on = true;
+    let (mut app, _) = app_with(dir, project, Box::new(FakeHost::new()));
+    app.step();
+    let settings = export_settings(dir, ExportRange::Loop);
+    app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
+    assert!(app.engine().is_detached());
+    app
+}
+
 #[test]
 fn a_desktop_open_during_export_waits_for_the_engine_to_return() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Next.komponist");
     komponist_session::project_io::save_project(&path, &Project::new("Next")).unwrap();
-    let mut project = Project::new("Before");
-    project.loop_on = true;
-    let (mut app, _) = app_with(dir.path(), project, Box::new(FakeHost::new()));
-    app.step();
-    let settings = export_settings(dir.path(), ExportRange::Loop);
-    app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    assert!(app.engine().is_detached());
+    let mut app = start_export_for_desktop_open(dir.path());
 
     app.open_files(std::slice::from_ref(&path));
     assert_eq!(app.project().name, "Before");
@@ -827,6 +832,29 @@ fn a_desktop_open_during_export_waits_for_the_engine_to_return() {
     assert!(!app.engine().is_detached());
     assert!(!app.is_exporting());
     assert!(files(&dir.path().join("out")).is_empty());
+}
+
+#[test]
+fn a_new_open_supersedes_an_open_that_waited_behind_save_as() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("First.komponist");
+    let latest = dir.path().join("Latest.komponist");
+    komponist_session::project_io::save_project(&first, &Project::new("First")).unwrap();
+    komponist_session::project_io::save_project(&latest, &Project::new("Latest")).unwrap();
+    let mut app = start_export_for_desktop_open(dir.path());
+
+    app.open_files(std::slice::from_ref(&first));
+    app.dispatch(Action::Project(ProjectAction::SaveAs));
+    step_until(&mut app, "the engine to return under Save As", |app| {
+        !app.is_exporting()
+    });
+    assert_eq!(app.project().name, "Before");
+
+    app.dispatch(Action::Ui(UiAction::CloseDialog));
+    app.open_files(std::slice::from_ref(&latest));
+    assert_eq!(app.project_path(), Some(latest.as_path()));
+    app.step();
+    assert_eq!(app.project_path(), Some(latest.as_path()));
 }
 
 // ------------------------------------------------------------------------------------------------

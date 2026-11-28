@@ -3008,6 +3008,7 @@ impl App {
         self.session
             .replace_project(doc, path)
             .expect("the engine is attached for project replacement");
+        self.dialogs.after_export = None;
         // The old document's recovery copy goes; a recovered copy is adopted afterwards.
         self.recovery.document_replaced(None);
         self.recovery_ui.save_asks = false;

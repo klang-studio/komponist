@@ -1,6 +1,7 @@
 //! Control-thread runtime for a detached, asynchronous offline render.
 
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -53,7 +54,8 @@ pub struct ExportStatus {
 
 impl Session {
     /// Starts a render from the committed document. A track scope is built from the same
-    /// project snapshot at handoff. The control-thread host policy is rolled back if the worker cannot take the engine.
+    /// project snapshot at handoff. If the handoff fails, the session restores realtime
+    /// mode and returns the engine before propagating the error or host-policy panic.
     pub fn start_export(
         &mut self,
         job: ExportJob,
@@ -68,7 +70,8 @@ impl Session {
         Ok(())
     }
 
-    /// Allows the prepared worker to render or reports a host preparation failure.
+    /// Sends the host's preparation result. The worker receives it after its own preparation,
+    /// including when the caller reports a failure before observing readiness.
     pub fn release_export(&mut self, ready: Result<(), ExportError>) {
         if let Some(render) = &mut self.export {
             render.release(ready);
@@ -90,7 +93,7 @@ impl Session {
     /// Advances the render and restores or rebuilds the engine before returning the outcome.
     /// The hook runs at completion, while the engine is still detached, so the caller can
     /// restore the host's render mode. Its boolean reports whether the worker published a WAV
-    /// and returned normally.
+    /// and returned normally. If the hook panics, the engine is restored before unwinding.
     pub fn poll_export(
         &mut self,
         before_return: impl FnOnce(&mut dyn DeviceHost, &Project, bool),
@@ -98,10 +101,12 @@ impl Session {
         let completion = self.export.as_mut()?.poll()?;
         let succeeded = matches!(completion, WorkerCompletion::Done { result: Ok(_), .. });
         let project = Arc::clone(self.document().project());
-        before_return(self.engine_mut().host_mut(), &project, succeeded);
+        let hook = catch_unwind(AssertUnwindSafe(|| {
+            before_return(self.engine_mut().host_mut(), &project, succeeded);
+        }));
         self.export = None;
         let engine_sync = self.engine_mut();
-        Some(match completion {
+        let outcome = match completion {
             WorkerCompletion::Done {
                 engine,
                 result,
@@ -114,7 +119,11 @@ impl Session {
                 engine_sync.recover(engine);
                 ExportOutcome::Crashed { finished }
             }
-        })
+        };
+        if let Err(payload) = hook {
+            resume_unwind(payload);
+        }
+        Some(outcome)
     }
 }
 
@@ -178,21 +187,40 @@ impl ExportRender {
         .map_err(ExportStartError::Spawn)?;
         let engine = session.engine_mut();
         let detached = engine.detach().map_err(ExportStartError::Detach)?;
-        set_render_mode(engine.host_mut(), RenderMode::Offline);
-        if let Err(error) = send_engine.send(detached) {
+        let preparation = catch_unwind(AssertUnwindSafe(|| {
+            set_render_mode(engine.host_mut(), RenderMode::Offline);
+        }));
+        let (detached, preparation_panic) = match preparation {
+            Ok(()) => match send_engine.send(detached) {
+                Ok(()) => {
+                    return Ok(Self {
+                        thread: Some(thread),
+                        messages,
+                        go: Some(go),
+                        prepared: None,
+                        cancel,
+                        progress,
+                        started: Instant::now(),
+                    });
+                }
+                Err(error) => (error.0, None),
+            },
+            Err(payload) => (detached, Some(payload)),
+        };
+
+        let rollback = catch_unwind(AssertUnwindSafe(|| {
             set_render_mode(engine.host_mut(), RenderMode::Realtime);
-            engine.attach(error.0);
-            return Err(ExportStartError::WorkerGone);
+        }));
+        engine.attach(detached);
+        match (preparation_panic, rollback) {
+            (Some(payload), Err(rollback_panic)) => {
+                // Keep the original panic even if the host also panics during rollback.
+                std::mem::forget(rollback_panic);
+                resume_unwind(payload);
+            }
+            (Some(payload), Ok(())) | (None, Err(payload)) => resume_unwind(payload),
+            (None, Ok(())) => Err(ExportStartError::WorkerGone),
         }
-        Ok(Self {
-            thread: Some(thread),
-            messages,
-            go: Some(go),
-            prepared: None,
-            cancel,
-            progress,
-            started: Instant::now(),
-        })
     }
 
     fn poll(&mut self) -> Option<WorkerCompletion> {
@@ -217,9 +245,7 @@ impl ExportRender {
     }
 
     fn release(&mut self, ready: Result<(), ExportError>) {
-        if self.prepared.is_some()
-            && let Some(go) = self.go.take()
-        {
+        if let Some(go) = self.go.take() {
             let _ = go.send(ready);
             self.started = Instant::now();
         }
@@ -414,7 +440,7 @@ fn run_worker(
     go: Receiver<Result<(), ExportError>>,
 ) {
     let mut finished = None;
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
         work(
             &mut engine,
             input,
@@ -452,7 +478,7 @@ mod tests {
     use komponist_engine::EngineEvent;
     use komponist_engine::export::BitDepth;
     use komponist_model::fixtures::demo_project;
-    use komponist_model::{Document, Tick, TickRange};
+    use komponist_model::{DeviceId, Document, Tick, TickRange};
     use komponist_plugins::PluginManagerConfig;
     use std::path::Path;
 
@@ -603,5 +629,74 @@ mod tests {
         assert_eq!(session.document().project().name, "Next");
         assert_eq!(session.project_path(), Some(path.as_path()));
         assert!(!wrapped(session.engine_mut().poll_engine_events()));
+    }
+
+    #[test]
+    fn an_early_host_failure_reaches_the_worker_and_returns_the_engine() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("render.wav");
+        let mut session = session(temp.path());
+        session.start_export(job(&path), None, |_, _| {}).unwrap();
+
+        let device = DeviceId(42);
+        session.release_export(Err(ExportError::DeviceFailed(device)));
+        let ExportOutcome::Finished { result, .. } = finish(&mut session) else {
+            panic!("the export worker crashed");
+        };
+        assert!(matches!(result, Err(ExportError::DeviceFailed(id)) if id == device));
+        assert!(!path.exists());
+        assert!(!session.engine().is_detached());
+    }
+
+    #[test]
+    fn an_unwinding_completion_hook_still_returns_the_engine() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("render.wav");
+        let mut session = session(temp.path());
+        session.start_export(job(&path), None, |_, _| {}).unwrap();
+        session.release_export(Ok(()));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            loop {
+                session.poll_export(|_, _, published| {
+                    assert!(published);
+                    panic!("test completion hook");
+                });
+                assert!(Instant::now() < deadline, "the export did not complete");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }));
+        assert_eq!(
+            result.unwrap_err().downcast_ref::<&str>().copied(),
+            Some("test completion hook")
+        );
+        assert!(path.exists());
+        assert!(session.export_status().is_none());
+        assert!(!session.engine().is_detached());
+        assert!(session.engine_mut().run_held(1, &[], 0));
+    }
+
+    #[test]
+    fn an_unwinding_start_hook_restores_realtime_mode_and_the_engine() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("render.wav");
+        let mut session = session(temp.path());
+        let realtime = std::cell::Cell::new(false);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _ = session.start_export(job(&path), None, |_, mode| match mode {
+                RenderMode::Offline => panic!("test start hook"),
+                RenderMode::Realtime => realtime.set(true),
+            });
+        }));
+        assert_eq!(
+            result.unwrap_err().downcast_ref::<&str>().copied(),
+            Some("test start hook")
+        );
+        assert!(realtime.get());
+        assert!(!path.exists());
+        assert!(session.export_status().is_none());
+        assert!(!session.engine().is_detached());
+        assert!(session.engine_mut().run_held(1, &[], 0));
     }
 }
