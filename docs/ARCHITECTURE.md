@@ -397,9 +397,11 @@ delay-line identity is retained across compatible program changes.
 
 The export runtime in `komponist-session` detaches the engine and its handle from the audio
 stream, which outputs silence while the worker renders. This handoff is part of the audio stream
-lifecycle. The app stops transport, switches plugins to offline render mode and releases the worker
-after activation and warm-up. The app lists unavailable devices so the user can choose to export
-without them.
+lifecycle. The app stops transport and lists unavailable devices so the user can choose to export
+without them. The session selects the render devices, switches them to offline mode, and waits for
+reactivation and any explicit preparation acknowledgement before releasing the worker. Flatten
+uses the same track scope for preparation and rendering and reports unavailable required devices as
+an error.
 
 The worker sets the export rate, reactivates processors and recompiles PDC at that rate. It renders
 the selected song/loop/selection range plus tail into float memory, discards project latency for
@@ -410,9 +412,9 @@ before offline blocks using the same renderer as playback.
 Output is written in an exclusive staging directory and published only when complete. Errors or
 cancellation preserve an existing destination. On completion or cancellation, the worker restores
 the program and device rate and the session reattaches the engine. After a worker panic, the
-session rebuilds the engine. The app restores the bridge render mode before the engine returns.
-Flatten uses the same runtime with the engine's track export path and the app's undoable
-project edits.
+session rebuilds the engine. The session clears preparation requests and restores the bridge
+render mode before returning the engine. After a successful Flatten, the app replaces the track
+with the rendered WAV in one undoable edit.
 
 ### 6.8 Routing: buses, sends and sidechains
 
@@ -955,8 +957,9 @@ The app recording controller handles count-in, routes transport and macro-learni
 and supplies localized take names. The `komponist-session::recording` module captures MIDI notes
 and automation segments, writes and finalizes WAVs, and commits the resulting edits in a single
 undo step. The engine supplies bounded sample and timestamp queues for the WAV worker.
-The app export controller owns plugin preparation, the dialog and export history.
-`komponist-session::export` owns the render worker, cancellation, progress and engine return.
+The app export controller owns the dialog, localized status and export history.
+`komponist-session::export` owns plugin preparation, the render worker, cancellation, progress and
+engine return.
 Plugin frame state owns window focus and bridge activation. The audio settings controller runs driver and device
 enumeration and supplies the inventory to the settings dialog.
 Views emit actions. Central dispatch validates and applies edits, transport changes and

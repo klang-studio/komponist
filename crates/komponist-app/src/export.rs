@@ -1,45 +1,6 @@
-//! The WAV export flow (S08, ARCHITECTURE §6.7): from "Exportieren" to the status bar message.
-//! The dialog itself is [`crate::dialogs::export`]; the render is `komponist_engine::export`.
-//!
-//! 1. **Start** (`ProjectAction::StartExport`): the settings become the last used ones (saved in
-//!    the settings file), the transport stops (a running take is committed) and the job is
-//!    computed: the range ("Ganzer Song" = tick 0 to the end of the last clip, the loop, the
-//!    selection) in frames at the export rate, the tail, the target `<folder>/<name>.wav`.
-//! 2. **Devices** (PLAN WP-45: a device still loading renders silence): while a device of the
-//!    project is not `Ok`, the dialog lists it ("lädt …", "fehlt", "abgestürzt") and the export
-//!    waits; it goes on by itself when all run, or at once with "Ohne sie exportieren". Linked sample files that
-//!    cannot be loaded stop the export and are named in the status message.
-//! 3. **Detach**: the document is synced, the engine leaves the stream together with its handle
-//!    ([`EngineSync::detach`](komponist_session::engine_sync::EngineSync::detach)), the bridges switch to
-//!    offline processing through [`OfflineRenderHost::set_render_mode`], and a worker thread
-//!    takes engine, program and job through the session export runtime.
-//! 4. **Worker**: sets the export rate when it differs from the device's
-//!    (`Engine::set_sample_rate` re-activates every processor) and compiles the program again
-//!    against the processors in the engine (`komponist_engine::export::recompile`: delay
-//!    compensation and routing latency in frames of the export rate, from the latencies the export
-//!    skips), then waits for the UI. Direct CLAP processors hand back obsolete activations
-//!    without processing audio while the worker waits. A bridge
-//!    re-activates through the plugin manager's poll on the control thread (and for the switch to
-//!    offline processing in step 3) and renders its silent fallback until the bridge confirms;
-//!    its status is `Loading` from the moment the processor or the render mode asked for it until
-//!    the bridge confirmed and the warm-up (`komponist_plugins::WARM_UP`) passed. A render of only fallback blocks takes milliseconds, so the app holds the worker
-//!    back, frame by frame without blocking, until no device of the project is `Loading` (also
-//!    right after a previous export at another rate, whose re-activation back to the device rate
-//!    may still run), at most [`READY_TIMEOUT`]. Then the worker runs `export` (progress and peak
-//!    through shared atomics), restores the device rate and sends the engine back.
-//! 5. **Finish** (UI): the engine goes back into the stream (`EngineSync::attach`), the bridges
-//!    back to realtime, the engine's events are drained (a `ProcessorFailed` from the render, or a
-//!    processor that failed to re-activate, names a device that dropped out), the dialog closes
-//!    and the status bar says „Night Drive.wav exportiert · 00:33 · 24 bit“ with „Im Ordner
-//!    zeigen“ (the folder opens with `xdg-open`, on Windows `explorer`, local only). The file joins Projekt › Exporte
-//!    (this session's exports of the open project).
-//!
-//! **Cancel** (Esc, "Abbrechen"): while waiting for devices the dialog closes at once; while
-//! rendering the flag stops the render at its next check, the engine comes back as above, and no
-//! file is left (`komponist_engine::export` writes a hidden part file and renames it only when
-//! complete).
-//!
-//! The app drives the session export runtime from its control thread.
+//! WAV export and Flatten presentation. The app chooses the job, shows unavailable devices
+//! and keeps export history. The session prepares the render devices and runs the worker.
+//! Flatten commits its rendered WAV to the document in one undo step.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -49,10 +10,8 @@ use komponist_engine::export::{
     BitDepth as EngineBitDepth, ExportError, ExportJob, ExportReport, NORMALIZE_TARGET_DB,
 };
 use komponist_engine::{SlotId, TransportState};
-use komponist_ipc::RenderMode;
 use komponist_model::format::fmt_bar_pos;
-use komponist_model::{ClipId, DeviceId, Tick, TickRange};
-use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, OfflineRequest, OfflineStatus};
+use komponist_model::{ClipId, Tick, TickRange};
 use komponist_plugins::{DeviceStatus, FailReason};
 
 use crate::actions::{Action, BitDepth, ExportRange, ExportSettings, ProjectAction, UiAction};
@@ -65,15 +24,10 @@ use crate::dialogs::file::{FileBrowser, Purpose};
 use crate::ui_state::{
     Dialog, ExportDialog, ExportProgress, ExportStage, StatusKind, StatusMessage,
 };
-use komponist_session::device_host::OfflineRenderHost;
-use komponist_session::export::{ExportOutcome, ExportStartError};
+use komponist_session::export::{ExportOutcome, ExportStartError, READY_TIMEOUT, RenderAssetIssue};
 
 mod flatten;
 use flatten::Flatten;
-
-/// How long the export waits for devices re-activating at the export rate before it renders
-/// without them (fallback audio).
-pub const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Opens a folder for "Im Ordner zeigen".
 pub type FolderOpener = Box<dyn FnMut(&Path) -> io::Result<()>>;
@@ -91,7 +45,6 @@ pub(crate) struct ExportController {
     collecting: bool,
     /// Slots that failed during the export.
     failed: Vec<SlotId>,
-    next_offline_id: u32,
 }
 
 impl Default for ExportController {
@@ -102,7 +55,6 @@ impl Default for ExportController {
             opener: Box::new(open_folder),
             collecting: false,
             failed: Vec::new(),
-            next_offline_id: 0,
         }
     }
 }
@@ -146,17 +98,7 @@ impl ExportController {
             phase: Phase::Devices,
             flatten,
             diagnostics: Vec::new(),
-            offline_devices: Vec::new(),
         });
-    }
-
-    fn offline_request(&mut self, sample_rate: u32, tempo: f64) -> OfflineRequest {
-        self.next_offline_id = self.next_offline_id.wrapping_add(1).max(1);
-        OfflineRequest {
-            id: self.next_offline_id,
-            sample_rate: f64::from(sample_rate),
-            tempo,
-        }
     }
 
     fn collect_failures(&mut self, failed: Vec<SlotId>) {
@@ -202,36 +144,13 @@ struct Run {
     /// What the rendered program leaves out of the project (#92), taken with the program at
     /// launch: the document may change while the worker renders.
     diagnostics: Vec<komponist_engine::compile::Diagnostic>,
-    /// Devices that negotiated explicit preparation before the engine was detached.
-    offline_devices: Vec<DeviceId>,
-}
-
-impl Run {
-    fn set_render_mode(&self, host: &mut dyn OfflineRenderHost, mode: RenderMode) {
-        if mode == RenderMode::Realtime {
-            for &device in &self.offline_devices {
-                host.set_offline_preparation(device, None);
-            }
-        }
-        if let Some(flatten) = &self.flatten {
-            let ids: Vec<_> = flatten.scope.devices().collect();
-            host.set_selected_render_mode(&ids, mode);
-        } else {
-            host.set_render_mode(mode);
-        }
-    }
 }
 
 enum Phase {
-    /// Waiting until every device is `Ok`.
+    /// Waiting until the user or device readiness allows the render to start.
     Devices,
     /// The worker has the engine.
-    Running(RunningExport),
-}
-
-struct RunningExport {
-    offline_request: OfflineRequest,
-    offline_posted: bool,
+    Running,
 }
 
 /// The engine's bit depth for the app's.
@@ -401,90 +320,58 @@ impl App {
         self.poll_export();
     }
 
-    /// A linked sample that cannot be played, with the device and sample named for the user.
-    fn unavailable_render_audio_asset(&self, id: DeviceId) -> Option<String> {
-        let host = self.session.engine().host();
-        let (_, _, device) = self.project().find_device(id)?;
-        let assets = host.asset_slots(id)?;
-        let (slot, link) = assets
-            .slots
-            .iter()
-            .filter(|slot| {
-                slot.kind == AssetKind::AudioSample
-                    && matches!(slot.status, AssetStatus::Missing | AssetStatus::Failed(_))
-            })
-            .find_map(|slot| device.asset_links.get(&slot.id).map(|link| (slot, link)))?;
-        let file = link
-            .name()
-            .map_or_else(|| slot.label.clone(), std::borrow::Cow::into_owned);
-        let name = self.device_name(id);
-        let pad = host
-            .native_layout(id)
+    fn render_asset_message(&self, issue: RenderAssetIssue) -> String {
+        let name = self.device_name(issue.device);
+        let pad = self
+            .session
+            .engine()
+            .host()
+            .native_layout(issue.device)
             .and_then(|layout| layout.pad_bank.as_ref())
-            .and_then(|bank| bank.pads.iter().position(|pad| pad.asset_slot == slot.id));
-        Some(if let Some(pad) = pad {
-            self.lang.flatten_pad_failed(name, pad + 1, file)
+            .and_then(|bank| {
+                bank.pads
+                    .iter()
+                    .position(|pad| pad.asset_slot == issue.slot)
+            });
+        if let Some(pad) = pad {
+            self.lang.flatten_pad_failed(name, pad + 1, issue.file)
         } else {
-            self.lang.flatten_sampler_failed(name, file)
-        })
-    }
-
-    /// The first unavailable linked sample on an active export device, in document order.
-    fn unavailable_export_asset(&self) -> Option<(DeviceId, String)> {
-        let project = self.project();
-        project
-            .tracks
-            .iter()
-            .flat_map(|track| &track.channel.devices)
-            .chain(&project.master.devices)
-            .filter(|device| !device.bypass)
-            .find_map(|device| {
-                self.unavailable_render_audio_asset(device.id)
-                    .map(|problem| (device.id, problem))
-            })
+            self.lang.flatten_sampler_failed(name, issue.file)
+        }
     }
 
     /// Active devices that are not ready to render, in document order (master last).
     pub(crate) fn devices_not_ready(&self) -> Vec<DeviceRow> {
-        let p = self.project();
-        let chains = p
-            .tracks
-            .iter()
-            .map(|t| (t.name.as_str(), &t.channel.devices))
-            .chain(std::iter::once((
-                self.lang.dialog_master(),
-                &p.master.devices,
-            )));
-        let mut rows = Vec::new();
-        for (track, devices) in chains {
-            for d in devices.iter().filter(|device| !device.bypass) {
-                let state = match self.session.engine().device_status(d.id) {
-                    DeviceStatus::Ok if self.session.engine().host().render_assets_pending(d) => {
-                        DeviceState::Loading
-                    }
-                    DeviceStatus::Ok => continue,
-                    DeviceStatus::Loading => DeviceState::Loading,
+        self.session
+            .render_devices_not_ready()
+            .into_iter()
+            .map(|device| {
+                let state = match device.status {
+                    DeviceStatus::Ok | DeviceStatus::Loading => DeviceState::Loading,
                     DeviceStatus::Missing => DeviceState::Missing,
                     DeviceStatus::Crashed(FailReason::Exited { .. }) => DeviceState::Crashed,
                     DeviceStatus::Crashed(FailReason::LoadFailed(_)) => DeviceState::LoadFailed,
                     DeviceStatus::Crashed(FailReason::Unresponsive) => DeviceState::Unresponsive,
                 };
-                rows.push(DeviceRow {
-                    name: self.device_name(d.id),
+                let track = device
+                    .track
+                    .and_then(|id| self.project().track(id))
+                    .map_or_else(|| self.lang.dialog_master(), |track| track.name.as_str());
+                DeviceRow {
+                    name: self.device_name(device.id),
                     track: track.to_owned(),
                     state,
-                });
-            }
-        }
-        rows
+                }
+            })
+            .collect()
     }
 
-    /// Esc, "Abbrechen", × during an export: see the module docs.
+    /// Esc, "Abbrechen" or × during an export.
     pub(crate) fn cancel_export(&mut self) {
         if matches!(
             self.export.run,
             Some(Run {
-                phase: Phase::Running(_),
+                phase: Phase::Running,
                 ..
             })
         ) {
@@ -515,7 +402,7 @@ impl App {
         };
         if matches!(run.phase, Phase::Devices) {
             if let Some(flatten) = &run.flatten {
-                match flatten.unavailable(self.session.engine().host(), self.project()) {
+                match self.session.track_render_blocker(&flatten.scope) {
                     None => self.launch_export(),
                     Some((_, DeviceStatus::Loading))
                         if flatten.requested.elapsed() < READY_TIMEOUT => {}
@@ -525,31 +412,14 @@ impl App {
                         self.flatten_error(ExportError::DeviceFailed(id));
                     }
                 }
-            } else if self.devices_not_ready().is_empty() {
+            } else if self.session.render_devices_not_ready().is_empty() {
                 self.launch_export();
             }
             return;
         }
-        let Some(status) = self.session.export_status() else {
-            return;
-        };
-        let mut validation = Ok(());
-        let outcome = self.session.poll_export(|host, project, succeeded| {
-            if succeeded && let Some(flatten) = &run.flatten {
-                validation = if status.cancelling {
-                    Err(ExportError::Cancelled)
-                } else {
-                    flatten
-                        .unavailable(host, project)
-                        .map_or(Ok(()), |(id, _)| Err(ExportError::DeviceFailed(id)))
-                };
-            }
-            run.set_render_mode(host, RenderMode::Realtime);
-        });
-        if let Some(outcome) = outcome {
-            self.finish_render(outcome, validation);
+        if let Some(outcome) = self.session.poll_export() {
+            self.finish_render(outcome);
         } else {
-            self.release_when_ready();
             self.update_progress();
         }
     }
@@ -568,7 +438,7 @@ impl App {
         }
     }
 
-    /// Step 3 of the module docs.
+    /// Starts the session render after collecting the app's output and undo information.
     fn launch_export(&mut self) {
         let Some(mut run) = self.export.run.take() else {
             return;
@@ -582,8 +452,8 @@ impl App {
                 app.set_status(app.lang.export_failed(reason), StatusKind::Error);
             }
         };
-        if !flattening && let Some((_, problem)) = self.unavailable_export_asset() {
-            fail(self, &problem);
+        if !flattening && let Some(issue) = self.session.render_asset_issue(None) {
+            fail(self, &self.render_asset_message(issue));
             return;
         }
         let job = run.job.clone();
@@ -602,34 +472,8 @@ impl App {
         }
         self.session.sync_committed();
         run.diagnostics = self.session.engine().diagnostics().to_vec();
-        run.offline_devices = self
-            .project()
-            .tracks
-            .iter()
-            .flat_map(|track| &track.channel.devices)
-            .chain(&self.project().master.devices)
-            .filter(|device| {
-                !device.bypass
-                    && run
-                        .flatten
-                        .as_ref()
-                        .is_none_or(|flatten| flatten.scope.devices().any(|id| id == device.id))
-                    && self.session.engine().host().status(device.id) == DeviceStatus::Ok
-                    && self
-                        .session
-                        .engine()
-                        .host()
-                        .supports_offline_preparation(device.id)
-            })
-            .map(|device| device.id)
-            .collect();
-        let offline_request = self
-            .export
-            .offline_request(job.sample_rate, self.session.document().project().tempo.bpm);
-        let track = run.flatten.as_ref().map(|flatten| flatten.id);
-        if let Err(error) = self.session.start_export(job, track, |host, mode| {
-            run.set_render_mode(host, mode);
-        }) {
+        let track = run.flatten.as_ref().map(|flatten| flatten.scope.clone());
+        if let Err(error) = self.session.start_export(job, track) {
             match error {
                 ExportStartError::Track(error) => {
                     self.close_export_dialog();
@@ -648,98 +492,9 @@ impl App {
         if let Some(Dialog::Export(dialog)) = &mut self.ui.dialog {
             dialog.stage = ExportStage::Rendering;
         }
-        run.phase = Phase::Running(RunningExport {
-            offline_request,
-            offline_posted: false,
-        });
+        run.phase = Phase::Running;
         self.export.run = Some(run);
         self.update_progress();
-    }
-
-    /// The worker is ready (`Prepared`): lets it render once no device of the project is
-    /// `Loading` any more (re-activation at the export rate, warm-up), or after
-    /// [`READY_TIMEOUT`] (such a device renders its fallback). Module docs, step 4.
-    fn release_when_ready(&mut self) {
-        let Some(offline_ready) = self.prepare_export_devices() else {
-            return;
-        };
-        let Some(Run {
-            phase: Phase::Running(_),
-            flatten,
-            ..
-        }) = &self.export.run
-        else {
-            return;
-        };
-        let Some(prepared) = self
-            .session
-            .export_status()
-            .and_then(|status| status.waiting_since)
-        else {
-            return;
-        };
-        let ready = if offline_ready.is_err() {
-            offline_ready
-        } else if let Some(flatten) = flatten {
-            match flatten.unavailable(self.session.engine().host(), self.project()) {
-                Some((_, DeviceStatus::Loading)) if prepared.elapsed() < READY_TIMEOUT => return,
-                Some((id, _)) => Err(ExportError::DeviceFailed(id)),
-                None => flatten
-                    .unavailable_audio_asset(self)
-                    .map_or(Ok(()), |(id, _)| Err(ExportError::DeviceFailed(id))),
-            }
-        } else if let Some((id, _)) = self.unavailable_export_asset() {
-            Err(ExportError::DeviceFailed(id))
-        } else {
-            let loading = self
-                .devices_not_ready()
-                .iter()
-                .any(|row| row.state == DeviceState::Loading);
-            if loading && prepared.elapsed() < READY_TIMEOUT {
-                return;
-            }
-            Ok(())
-        };
-        self.session.release_export(ready);
-    }
-
-    /// Starts one request per detached render and waits for each selected device to acknowledge it.
-    fn prepare_export_devices(&mut self) -> Option<Result<(), ExportError>> {
-        let Run {
-            phase: Phase::Running(worker),
-            offline_devices,
-            ..
-        } = self.export.run.as_mut()?
-        else {
-            return None;
-        };
-        let prepared = self.session.export_status()?.waiting_since?;
-        if offline_devices.is_empty() {
-            return Some(Ok(()));
-        }
-        let host = self.session.engine_mut().host_mut();
-        for &device in offline_devices.iter() {
-            match host.status(device) {
-                DeviceStatus::Ok => {}
-                DeviceStatus::Loading if prepared.elapsed() < READY_TIMEOUT => return None,
-                _ => return Some(Err(ExportError::DeviceFailed(device))),
-            }
-        }
-        if !worker.offline_posted {
-            for &device in offline_devices.iter() {
-                host.set_offline_preparation(device, Some(worker.offline_request));
-            }
-            worker.offline_posted = true;
-        }
-        for &device in offline_devices.iter() {
-            match host.offline_preparation_status(device) {
-                Some(OfflineStatus::Ready) => {}
-                Some(OfflineStatus::Failed) => return Some(Err(ExportError::DeviceFailed(device))),
-                _ if prepared.elapsed() < READY_TIMEOUT => return None,
-                _ => return Some(Err(ExportError::DeviceFailed(device))),
-            }
-        }
-        Some(Ok(()))
     }
 
     /// Copies the current render progress into the dialog.
@@ -754,7 +509,7 @@ impl App {
         }
     }
 
-    fn finish_render(&mut self, outcome: ExportOutcome, validation: Result<(), ExportError>) {
+    fn finish_render(&mut self, outcome: ExportOutcome) {
         let run = self
             .export
             .run
@@ -762,11 +517,7 @@ impl App {
             .expect("the render belongs to an active export");
         match outcome {
             ExportOutcome::Finished { result, failed } => {
-                self.finish_export(
-                    run,
-                    result.and_then(|report| validation.map(|()| report)),
-                    failed,
-                );
+                self.finish_export(run, result, failed);
             }
             ExportOutcome::Crashed { finished } => self.finish_crashed(run, finished),
         }
@@ -797,7 +548,7 @@ impl App {
         }
     }
 
-    /// Step 5 of the module docs.
+    /// Presents the render result after the engine has returned.
     fn finish_export(
         &mut self,
         mut run: Run,
@@ -858,9 +609,10 @@ impl App {
                 self.set_status(self.lang.export_warp_failed(name, why), StatusKind::Error);
             }
             Err(error @ ExportError::DeviceFailed(id)) => {
-                let reason = self
-                    .unavailable_render_audio_asset(id)
-                    .unwrap_or_else(|| error.to_string());
+                let reason = self.session.render_device_asset_issue(id).map_or_else(
+                    || error.to_string(),
+                    |issue| self.render_asset_message(issue),
+                );
                 self.set_status(self.lang.export_failed(reason), StatusKind::Error);
             }
             Err(e) => self.set_status(self.lang.export_failed(e), StatusKind::Error),
