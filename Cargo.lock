@@ -2969,15 +2969,18 @@ dependencies = [
 name = "komponist-delay"
 version = "0.2.0"
 dependencies = [
+ "assert_no_alloc",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
+ "komponist-processor",
 ]
 
 [[package]]
 name = "komponist-device-core"
 version = "0.2.0"
 dependencies = [
+ "assert_no_alloc",
  "komponist-device-dsp",
  "komponist-i18n",
  "komponist-model",
@@ -3096,9 +3099,11 @@ dependencies = [
 name = "komponist-limiter"
 version = "0.2.0"
 dependencies = [
+ "assert_no_alloc",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
+ "komponist-processor",
 ]
 
 [[package]]
@@ -3161,6 +3166,7 @@ dependencies = [
 name = "komponist-presse"
 version = "0.2.0"
 dependencies = [
+ "assert_no_alloc",
  "komponist-device-core",
  "komponist-device-dsp",
  "komponist-i18n",
@@ -3180,6 +3186,7 @@ dependencies = [
 name = "komponist-reverb"
 version = "0.2.0"
 dependencies = [
+ "assert_no_alloc",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
