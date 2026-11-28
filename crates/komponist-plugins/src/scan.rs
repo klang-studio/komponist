@@ -1218,10 +1218,12 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // Not scaled with the test patience: the helper ends by itself after 30 s, so only a
+        // bound well below that tells "killed with its group" from "ran to its end".
+        let t0 = std::time::Instant::now();
         while running(helper) {
             assert!(
-                Instant::now() < deadline,
+                t0.elapsed() < Duration::from_secs(20),
                 "helper {helper} outlived its scan"
             );
             std::thread::sleep(Duration::from_millis(10));

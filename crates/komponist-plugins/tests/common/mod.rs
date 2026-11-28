@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use assert_no_alloc::assert_no_alloc;
 use komponist_engine::compile::{self, CompileEnv};
@@ -38,8 +38,15 @@ use komponist_plugins::{
 pub const RATE: f32 = 48_000.0;
 /// Frames per engine call in the tests.
 pub const BLOCK: usize = 256;
-/// How long loading, scans and answers may take on a loaded machine.
-pub const PATIENCE: Duration = Duration::from_secs(30);
+/// How long loading, scans and answers may take on a loaded machine (before scaling with
+/// `KOMPONIST_TEST_TIME_SCALE`, see [`komponist_testkit`]).
+pub use komponist_testkit::PATIENCE;
+pub use komponist_testkit::{Deadline, scaled, wait_until};
+
+/// [`PATIENCE`], scaled: for APIs that take a timeout.
+pub fn patience() -> Duration {
+    scaled(PATIENCE)
+}
 
 pub const SYNTH: &str = "de.klang-studio.kp-test-synth";
 pub const FX: &str = "de.klang-studio.kp-test-fx";
@@ -181,7 +188,7 @@ pub fn wait_for<T>(
     what: &str,
     mut pick: impl FnMut(&PluginManagerEvent) -> Option<T>,
 ) -> (T, Vec<PluginManagerEvent>) {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     let mut seen = Vec::new();
     loop {
         for event in manager.poll() {
@@ -190,7 +197,7 @@ pub fn wait_for<T>(
             }
             seen.push(event);
         }
-        assert!(Instant::now() < deadline, "no {what}; seen {seen:?}");
+        assert!(!deadline.passed(), "no {what}; seen {seen:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -439,19 +446,21 @@ impl Rig {
         start..self.l.len()
     }
 
-    /// Polls (and keeps the engine running in realtime blocks) until `device` has `status`.
-    pub fn wait_status(&mut self, device: u64, status: DeviceStatus) {
-        let deadline = Instant::now() + PATIENCE;
-        while self.manager.status(DeviceId(device)) != status {
-            assert!(
-                Instant::now() < deadline,
-                "device {device}: {:?}, expected {status:?}; events {:?}",
-                self.manager.status(DeviceId(device)),
-                self.events
-            );
+    /// Runs the rig in realtime blocks (polling between them) until `condition` holds; fails
+    /// naming `what` and the manager's events after the [`PATIENCE`].
+    pub fn run_until(&mut self, what: &str, mut condition: impl FnMut(&Rig) -> bool) {
+        let deadline = Deadline::after(PATIENCE);
+        while !condition(self) {
+            assert!(!deadline.passed(), "{what}; events {:?}", self.events);
             self.process(BLOCK);
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Polls (and keeps the engine running in realtime blocks) until `device` has `status`.
+    pub fn wait_status(&mut self, device: u64, status: DeviceStatus) {
+        let what = format!("device {device}: expected {status:?}");
+        self.run_until(&what, |rig| rig.manager.status(DeviceId(device)) == status);
     }
 
     /// Peak of both channels over `range`.

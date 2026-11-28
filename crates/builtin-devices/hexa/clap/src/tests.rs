@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::io::{Cursor, Read};
-use std::{ptr, sync::Arc};
+use std::ptr;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
@@ -9,59 +9,20 @@ use clap_sys::events::{
     clap_event_note, clap_input_events,
 };
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
-use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use clap_sys::version::CLAP_VERSION;
 use komponist_native_clap_sdk::display::{DisplayList, EXTENSION_ID as DISPLAY_ID, FmFrame};
 use komponist_native_clap_sdk::{NativeClapLayout, compile};
 use nice_plug::wrapper::clap::Wrapper;
 
+use super::layout_contract::Instance;
 use super::*;
-
-unsafe extern "C" fn no_extension(_: *const clap_host, _: *const c_char) -> *const c_void {
-    ptr::null()
-}
-
-static HOST: clap_host = clap_host {
-    clap_version: CLAP_VERSION,
-    host_data: ptr::null_mut(),
-    name: c"Hexa test host".as_ptr(),
-    vendor: c"klang-studio".as_ptr(),
-    url: c"https://github.com/klang-studio/komponist".as_ptr(),
-    version: c"1".as_ptr(),
-    get_extension: Some(no_extension),
-    request_restart: None,
-    request_process: None,
-    request_callback: None,
-};
-
-struct Instance(*const clap_plugin);
-
-impl Instance {
-    fn new() -> Self {
-        // SAFETY: HOST outlives the plugin. Transfer the wrapper reference to the CLAP destroy call.
-        unsafe {
-            let wrapper = Arc::into_raw(Wrapper::<HexaPlugin>::new(&HOST).unwrap());
-            let instance = Self((*wrapper).clap_plugin.as_ptr());
-            assert!(((*instance.0).init.unwrap())(instance.0));
-            instance
-        }
-    }
-}
-
-impl Drop for Instance {
-    fn drop(&mut self) {
-        // SAFETY: This instance owns the reference transferred in new().
-        unsafe { ((*self.0).destroy.unwrap())(self.0) };
-    }
-}
 
 #[test]
 fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
-    let first = Instance::new();
-    let second = Instance::new();
+    let first = Instance::new::<HexaPlugin>();
+    let second = Instance::new::<HexaPlugin>();
     // SAFETY: Both instances belong to this thread and remain initialized throughout the check.
     unsafe {
         let panel = HexaPlugin::panel();
@@ -94,7 +55,7 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
 
 #[test]
 fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
-    let instance = Instance::new();
+    let instance = Instance::new::<HexaPlugin>();
     // SAFETY: This instance and its layout queries are confined to this thread.
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -293,7 +254,7 @@ fn fm_frame(instance: &Instance) -> FmFrame {
 
 #[test]
 fn display_reports_the_fixed_or_free_routing_of_the_loaded_patch() {
-    let instance = Instance::new();
+    let instance = Instance::new::<HexaPlugin>();
     let mut patch = default_patch();
     komponist_hexa::algorithms::apply(&mut patch, 4);
     load_patch(&instance, &patch);
@@ -328,7 +289,7 @@ fn imported_factory_patch_round_trips_and_matches_built_in_audio() {
         ctx: (&mut cursor as *mut Cursor<&[u8]>).cast(),
         read: Some(read_state),
     };
-    let instance = Instance::new();
+    let instance = Instance::new::<HexaPlugin>();
     let extension = state_extension(&instance);
     // SAFETY: The initialized plugin and stream are exclusive to this thread.
     assert!(unsafe { (extension.load.unwrap())(instance.0, &stream) });

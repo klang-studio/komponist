@@ -1,6 +1,13 @@
-//! Shared helpers: scratch folders, WAV writers, test signals.
+//! Shared helpers: scratch folders, WAV writers, test signals, the test patience.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long a test waits for the pool's workers before it fails (`komponist_testkit::PATIENCE`,
+/// scaled with `KOMPONIST_TEST_TIME_SCALE`, #231).
+pub fn patience() -> Duration {
+    komponist_testkit::scaled(komponist_testkit::PATIENCE)
+}
 
 /// A fresh scratch folder in the system's temporary folder, removed on drop.
 pub struct Scratch(pub PathBuf);

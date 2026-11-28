@@ -256,6 +256,10 @@ cargo test --release -p komponist-plugins --test it installed::klopfer_cold_star
 
 # Audio device enumeration (talks to the audio servers, opens no stream)
 cargo test --release -p komponist-audio device_enumeration_time -- --ignored --nocapture
+
+# Latency bounds taken out of the default tests (#231; those assert behaviour only)
+cargo test --release -p komponist-engine --test compile demo_compile_time -- --ignored --nocapture
+cargo test --release -p komponist-ipc --test bridge_process pidfd_detects -- --ignored --nocapture
 ```
 
 ## 6. Parallel track processing (WP-65)

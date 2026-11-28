@@ -244,6 +244,12 @@ komponist_bundled_clap_adapter::export_spec_with_presets!(Surf, SurfPlugin);
 #[cfg(test)]
 mod tests;
 
+/// The shared CLAP test host of the bundled devices (#231); the tests use only its `Instance`.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../layout_contract.rs"]
+mod layout_contract;
+
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {

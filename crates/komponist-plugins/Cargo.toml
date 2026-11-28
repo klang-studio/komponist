@@ -40,6 +40,8 @@ windows-sys = { workspace = true, features = [
 [dev-dependencies]
 # Integration tests run `Engine::process` and `ExternalProcessor::process` inside `assert_no_alloc`.
 assert_no_alloc.workspace = true
+# Waits and scaled latency bounds of the tests (#231).
+komponist-testkit.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # Ending and stopping bridges from outside in the lifecycle tests (TerminateProcess,

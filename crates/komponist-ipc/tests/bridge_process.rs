@@ -60,6 +60,12 @@ const CRASH: u32 = 0xFFFF_0002;
 
 const LATENCY: u32 = 64;
 
+/// How long a test waits for the bridge child before it fails (#231: the test patience, scaled
+/// by `KOMPONIST_TEST_TIME_SCALE`).
+fn patience() -> Duration {
+    komponist_testkit::scaled(komponist_testkit::PATIENCE)
+}
+
 // ------------------------------------------------------------------------------------------------
 // Bridge side (child process)
 // ------------------------------------------------------------------------------------------------
@@ -325,10 +331,7 @@ impl TestBridge {
     /// `Shutdown`, then the clean exit of the child.
     fn shutdown(mut self) {
         self.channel.send(&ControlMsg::Shutdown).unwrap();
-        let exit = self
-            .watcher
-            .wait_exit(Some(Duration::from_secs(10)))
-            .unwrap();
+        let exit = self.watcher.wait_exit(Some(patience())).unwrap();
         assert_eq!(
             exit,
             Some(ProcessExit {
@@ -343,7 +346,7 @@ impl Drop for TestBridge {
     fn drop(&mut self) {
         // Never leave a child behind, also when a test fails.
         let _ = self.watcher.kill();
-        let _ = self.watcher.wait_exit(Some(Duration::from_secs(5)));
+        let _ = self.watcher.wait_exit(Some(patience()));
     }
 }
 
@@ -486,12 +489,7 @@ fn ten_thousand_blocks_round_trip_with_data_checks() {
         block.fill(k, frames, (k % 9) as usize);
         let t0 = Instant::now();
         // Generous deadline: this test checks data, not timing, on a shared machine.
-        let result = round_trip(
-            &mut bridge.client,
-            &block,
-            &mut output,
-            t0 + Duration::from_secs(2),
-        );
+        let result = round_trip(&mut bridge.client, &block, &mut output, t0 + patience());
         times.push(t0.elapsed());
         let result = result.unwrap_or_else(|e| panic!("block {k}: {e:?}"));
         assert_eq!(result.seq as u64, k + 1);
@@ -542,18 +540,19 @@ fn late_block_and_resynchronisation() {
     let mut bridge = TestBridge::start();
     let mut block = Block::new();
     let mut output = Box::new([[0.0f32; MAX_BLOCK]; 2]);
-    let generous = || Instant::now() + Duration::from_secs(2);
+    let generous = || Instant::now() + patience();
 
     block.fill(1, 256, 2);
     round_trip(&mut bridge.client, &block, &mut output, generous()).unwrap();
 
-    // The bridge sleeps 60 ms in this block; the app gives it 5 ms.
+    // The bridge sleeps in this block (300 ms, scaled); the app gives it 5 ms.
+    let sleep = komponist_testkit::scaled(Duration::from_millis(300));
     block.fill(2, 256, 1);
     block.events.push(WireEvent::new(
         0,
         WireEventKind::ParamValue {
             id: SLEEP_MS,
-            value: 60.0,
+            value: sleep.as_secs_f64() * 1000.0,
         },
     ));
     let t0 = Instant::now();
@@ -567,12 +566,10 @@ fn late_block_and_resynchronisation() {
     let waited = t0.elapsed();
     assert_eq!(outcome, Err(BlockError::Late));
     assert!(waited >= Duration::from_millis(5), "{waited:?}");
-    assert!(
-        waited < Duration::from_millis(60),
-        "returned only after the bridge: {waited:?}"
-    );
 
     // The next callbacks find the bridge busy and write nothing, until it finished the late block.
+    // The first one is busy: `wait_done` returned while the bridge still slept (#231: checked by
+    // that, not by a wall-clock bound).
     block.fill(3, 128, 3);
     let mut busy = 0;
     let next = loop {
@@ -589,7 +586,7 @@ fn late_block_and_resynchronisation() {
         }
     };
     let resync_after = t0.elapsed();
-    assert!(busy >= 1);
+    assert!(busy >= 1, "wait_done returned only after the bridge");
     assert_eq!(next, late.wrapping_add(1), "Busy blocks published nothing");
     let [left, right] = &mut *output;
     let result = bridge
@@ -616,14 +613,15 @@ fn late_block_and_resynchronisation() {
     bridge.shutdown();
 }
 
-#[test]
-fn killed_bridge_is_detected_by_the_pidfd_within_10ms() {
+/// Kills a bridge that served ten blocks; returns how long the watcher took to report the
+/// SIGKILL and how long the next block took to come back `Late` (its deadline: 2 ms).
+fn kill_and_degrade() -> (Duration, Duration) {
     let mut bridge = TestBridge::start();
     let mut block = Block::new();
     let mut output = Box::new([[0.0f32; MAX_BLOCK]; 2]);
     for k in 0..10 {
         block.fill(k, 256, 1);
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + patience();
         round_trip(&mut bridge.client, &block, &mut output, deadline).unwrap();
     }
     assert_eq!(bridge.watcher.try_exit().unwrap(), None);
@@ -637,10 +635,7 @@ fn killed_bridge_is_detected_by_the_pidfd_within_10ms() {
     // Windows: TerminateProcess through the watcher (reported as signal 9).
     #[cfg(windows)]
     bridge.watcher.kill().unwrap();
-    let exit = bridge
-        .watcher
-        .wait_exit(Some(Duration::from_secs(1)))
-        .unwrap();
+    let exit = bridge.watcher.wait_exit(Some(patience())).unwrap();
     let detected = t0.elapsed();
     assert_eq!(
         exit,
@@ -648,10 +643,6 @@ fn killed_bridge_is_detected_by_the_pidfd_within_10ms() {
             code: None,
             signal: Some(9),
         })
-    );
-    assert!(
-        detected < Duration::from_millis(10),
-        "detected after {detected:?}"
     );
 
     // The RT side degrades without blocking: the block is late, then the bridge stays busy.
@@ -663,8 +654,8 @@ fn killed_bridge_is_detected_by_the_pidfd_within_10ms() {
         &mut output,
         t1 + Duration::from_millis(2),
     );
+    let late_after = t1.elapsed();
     assert_eq!(outcome, Err(BlockError::Late));
-    assert!(t1.elapsed() < Duration::from_millis(50));
     let busy = bridge
         .client
         .begin_block(&block.spec, block.inputs(), None, &block.events);
@@ -673,7 +664,32 @@ fn killed_bridge_is_detected_by_the_pidfd_within_10ms() {
         bridge.channel.recv(),
         Err(komponist_ipc::ChannelError::Closed)
     );
-    eprintln!("pidfd: SIGKILL detected after {detected:.1?}");
+    eprintln!("pidfd: SIGKILL detected after {detected:.1?}, late block after {late_after:.1?}");
+    (detected, late_after)
+}
+
+/// The watcher reports a killed bridge (Linux: through the pidfd), and the RT side degrades
+/// without blocking. How fast is `pidfd_detects_a_kill_within_10ms`'s question.
+#[test]
+fn killed_bridge_is_detected_by_the_pidfd() {
+    kill_and_degrade();
+}
+
+/// Timing of [`killed_bridge_is_detected_by_the_pidfd`] (#231: not part of the default run, a
+/// loaded machine misses it):
+/// `cargo test --release -p komponist-ipc --test bridge_process pidfd_detects -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing: run with --ignored --nocapture"]
+fn pidfd_detects_a_kill_within_10ms() {
+    let (detected, late_after) = kill_and_degrade();
+    assert!(
+        detected < Duration::from_millis(10),
+        "detected after {detected:?}"
+    );
+    assert!(
+        late_after < Duration::from_millis(50),
+        "a 2 ms deadline took {late_after:?}"
+    );
 }
 
 #[test]
@@ -697,10 +713,7 @@ fn bridge_crashing_mid_block_is_late_and_detected() {
         t0 + Duration::from_millis(3),
     );
     assert_eq!(outcome, Err(BlockError::Late));
-    let exit = bridge
-        .watcher
-        .wait_exit(Some(Duration::from_secs(5)))
-        .unwrap();
+    let exit = bridge.watcher.wait_exit(Some(patience())).unwrap();
     let detected = t0.elapsed();
     assert_eq!(
         exit,

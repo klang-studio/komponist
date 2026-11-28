@@ -61,6 +61,8 @@ windows-sys = { workspace = true, features = [
 [dev-dependencies]
 # RT checks around `HostedProcessor::process`.
 assert_no_alloc.workspace = true
+# Waits and scaled bounds of the tests (#231).
+komponist-testkit.workspace = true
 # Klopfer's state (JSON) in the VST3 installed-plugin tests.
 serde_json.workspace = true
 # Hostile-input properties of the VST3 state stream and blob (#230).

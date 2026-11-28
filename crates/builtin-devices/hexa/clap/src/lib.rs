@@ -271,3 +271,9 @@ komponist_bundled_clap_adapter::export_with_presets!(HexaPlugin, HexaPlugin);
 
 #[cfg(test)]
 mod tests;
+
+/// The shared CLAP test host of the bundled devices (#231); the tests use only its `Instance`.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../layout_contract.rs"]
+mod layout_contract;

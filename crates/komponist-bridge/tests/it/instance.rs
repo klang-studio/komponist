@@ -165,18 +165,6 @@ fn an_unsolicited_preset_supersedes_delivered_edits_on_both_paths() {
     );
 }
 
-/// Waits until the bridge publishes `state` (it changes asynchronously to control messages).
-fn wait_state(bridge: &Bridge, state: BridgeState) {
-    let deadline = Instant::now() + ANSWER_TIMEOUT;
-    while bridge.region().bridge_state() != state {
-        assert!(
-            Instant::now() < deadline,
-            "bridge state never became {state:?}"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
 #[test]
 fn clap_startup_state_is_sent_before_activation_completes() {
     let Some(bundle) = fixture("kp-test-synth") else {
@@ -331,7 +319,10 @@ fn synth_sounds_through_the_ipc_path() {
     assert_eq!(bridge.region().bridge_state(), BridgeState::Loaded);
 
     // Loaded but not active: the app's RT side is refused, nothing is published.
-    assert_eq!(bridge.block_with(&[], GENEROUS), Err(BlockError::NotActive));
+    assert_eq!(
+        bridge.block_with(&[], generous()),
+        Err(BlockError::NotActive)
+    );
 
     assert_eq!(bridge.activate(), 0);
     assert_eq!(bridge.region().bridge_state(), BridgeState::Active);
@@ -530,7 +521,7 @@ fn param_changes_from_the_app_reach_the_plugin() {
 
     // Deactivated and active again: the plugin kept the last value.
     bridge.send(ControlMsg::Deactivate);
-    wait_state(&bridge, BridgeState::Loaded);
+    bridge.wait_state(BridgeState::Loaded);
     bridge.activate();
     bridge.block(&[note_on(0, 60)]);
     let level = bridge.peak(0..BLOCK);
@@ -729,9 +720,9 @@ fn slow_plugin_is_late_without_blocking() {
         "passthrough"
     );
 
-    // Note 126: the plugin sleeps 50 ms inside `process` per note-on (400 ms here); the app waits
-    // for its deadline only.
-    let stall = SLOW_STALL * SLOW_NOTES;
+    // Note 126: the plugin sleeps 50 ms inside `process` per note-on (400 ms here, scaled); the
+    // app waits for its deadline only.
+    let stall = SLOW_STALL * slow_notes();
     realtime_test_thread();
     let t0 = Instant::now();
     let late = bridge.begin(&stalling_notes()).unwrap();
@@ -742,19 +733,11 @@ fn slow_plugin_is_late_without_blocking() {
     let waited = t0.elapsed();
     assert_eq!(outcome, Err(BlockError::Late));
     assert!(waited >= RT_DEADLINE, "{waited:?}");
-    assert!(
-        waited < Duration::from_millis(30),
-        "the app waited for the plugin: {waited:?}"
-    );
 
     // The bridge main loop is not blocked by the sleeping RT thread: the heartbeat comes back
-    // while the RT thread still sleeps, so the next block finds the bridge busy.
+    // while the RT thread still sleeps, so the next block finds the bridge busy. That also shows
+    // the app did not wait for the plugin (#231: no wall-clock bound).
     let heartbeat = bridge.heartbeat();
-    let heartbeat_done = t0.elapsed();
-    assert!(
-        heartbeat_done < stall / 2,
-        "heartbeat answered only after the slow block: {heartbeat_done:?}"
-    );
     assert_eq!(
         bridge.begin(&[]),
         Err(BlockError::Busy),
@@ -778,7 +761,7 @@ fn slow_plugin_is_late_without_blocking() {
     let [left, right] = &mut bridge.output;
     let result = bridge
         .client
-        .wait_done(next, Instant::now() + GENEROUS, [left, right])
+        .wait_done(next, Instant::now() + generous(), [left, right])
         .unwrap();
     assert_eq!(result.status, BlockStatus::Ok as u32);
     assert_eq!(bridge.output[0][..BLOCK], bridge.input[0][..BLOCK]);
@@ -826,11 +809,11 @@ fn blocks_until_state_with(
     for (i, s) in bridge.input[0].iter_mut().enumerate() {
         *s = i as f32 / 1000.0;
     }
-    let deadline = Instant::now() + ANSWER_TIMEOUT;
+    let deadline = komponist_testkit::Deadline::after(komponist_testkit::PATIENCE);
     let mut blocks = 0;
     let mut inactive = 0;
     loop {
-        assert!(Instant::now() < deadline, "no answer to request {request}");
+        assert!(!deadline.passed(), "no answer to request {request}");
         let state = bridge.region().bridge_state();
         if allow_pause && state != BridgeState::Active {
             std::thread::sleep(Duration::from_millis(2));
@@ -840,7 +823,7 @@ fn blocks_until_state_with(
                 BridgeState::Active,
                 "a snapshot must not change the shared bridge state"
             );
-            let result = match bridge.block_with(&[], GENEROUS) {
+            let result = match bridge.block_with(&[], generous()) {
                 Err(BlockError::NotActive) if allow_pause => continue,
                 other => other.unwrap_or_else(|e| panic!("block: {e:?}")),
             };
@@ -896,7 +879,8 @@ fn checked_snapshot_keeps_the_plugin_processing() {
         took >= Duration::from_millis(500),
         "the save was not slow: {took:?}"
     );
-    assert!(blocks >= 50, "only {blocks} blocks ran during the save");
+    // Some blocks ran during the save (how many depends on the machine's pace, #231).
+    assert!(blocks >= 5, "only {blocks} blocks ran during the save");
     match answer {
         BridgeMsg::State { verified, .. } => {
             assert_eq!(verified.len(), 1);
@@ -921,7 +905,8 @@ fn parameter_change_during_a_snapshot_is_not_verified() {
     bridge.activate();
     let request = request_slow_checked_state(&mut bridge, gain, 0.5, &[124], 0);
     let (answer, blocks) = blocks_until_state(&mut bridge, request);
-    assert!(blocks >= 50, "only {blocks} blocks ran during the save");
+    // Some blocks ran during the save (how many depends on the machine's pace, #231).
+    assert!(blocks >= 5, "only {blocks} blocks ran during the save");
     assert!(
         matches!(answer, BridgeMsg::StateDeferred { .. }),
         "the stale snapshot was accepted: {answer:?}"
@@ -1008,7 +993,7 @@ fn checked_snapshot_completes_under_continuous_automation() {
     assert_eq!(deferred, 2, "audio keeps running for the first attempts");
     assert_eq!(verified.len(), 1);
     assert!((verified[0].1 - 0.5).abs() < 1e-6, "{verified:?}");
-    wait_state(&bridge, BridgeState::Active);
+    bridge.wait_state(BridgeState::Active);
     assert_eq!(bridge.block(&[]).status, BlockStatus::Ok as u32);
     assert_eq!(bridge.shutdown(), EXIT_OK);
 }
@@ -1182,7 +1167,7 @@ fn deactivation_restart_and_render_mode() {
     assert!(bridge.peak(0..BLOCK) > 0.1);
 
     bridge.send(ControlMsg::Deactivate);
-    wait_state(&bridge, BridgeState::Loaded);
+    bridge.wait_state(BridgeState::Loaded);
     assert_eq!(bridge.begin(&[]), Err(BlockError::NotActive));
 
     // Again, at another rate; the plugin starts from silence.
@@ -1197,7 +1182,7 @@ fn deactivation_restart_and_render_mode() {
     bridge.expect("Activated", |m| {
         matches!(m, BridgeMsg::Activated { .. }).then_some(())
     });
-    wait_state(&bridge, BridgeState::Active);
+    bridge.wait_state(BridgeState::Active);
     bridge.block(&[note_on(0, 64)]);
     assert!(bridge.peak(0..BLOCK) > 0.1);
     // Inactive: no `Activated`, the next activation uses the mode.

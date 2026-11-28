@@ -20,3 +20,5 @@ serde_json.workspace = true
 [dev-dependencies]
 komponist-engine.workspace = true
 assert_no_alloc.workspace = true
+# The engine tests' wait helpers (`parallel_support`'s meeting, #231).
+komponist-testkit.workspace = true

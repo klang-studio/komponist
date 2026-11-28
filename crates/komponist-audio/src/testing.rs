@@ -127,9 +127,10 @@ impl AudioProcess for TestEngine {
     }
 }
 
-/// Polls `condition` every millisecond until it holds or `timeout` passes.
+/// Polls `condition` every millisecond until it holds or `timeout` passes (scaled with
+/// `KOMPONIST_TEST_TIME_SCALE`, see `komponist_testkit`).
 pub(crate) fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + komponist_testkit::scaled(timeout);
     loop {
         if condition() {
             return true;

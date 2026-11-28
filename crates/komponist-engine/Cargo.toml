@@ -31,3 +31,4 @@ assert_no_alloc.workspace = true
 
 [dev-dependencies]
 komponist-session.workspace = true
+komponist-testkit.workspace = true

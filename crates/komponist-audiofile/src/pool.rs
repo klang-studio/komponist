@@ -687,7 +687,8 @@ mod tests {
             TempoState::Pending
         ));
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            rx.recv_timeout(komponist_testkit::scaled(komponist_testkit::PATIENCE))
+                .unwrap(),
             "tempo retried"
         );
         assert!(matches!(file.tempo_state(), TempoState::Ready(_)));

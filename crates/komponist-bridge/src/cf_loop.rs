@@ -1197,11 +1197,10 @@ mod tests {
             lp.stop();
         })));
         lp.register_timer(Duration::from_millis(5)).unwrap();
-        let t0 = Instant::now();
+        // Each `run` returns (a loop that did not stop would hang here): no time bound (#231).
         lp.run();
         lp.run();
         assert_eq!(count.get(), 2);
-        assert!(t0.elapsed() < Duration::from_secs(1));
         lp.set_dispatch(None);
     }
 }

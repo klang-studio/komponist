@@ -2610,9 +2610,6 @@ mod tests {
         }
     }
 
-    /// How long a test peer stalls in the middle of a message before it writes the rest.
-    const STALL: Duration = Duration::from_millis(500);
-
     /// The frames `Channel::send` writes for `msg`.
     fn frames_of<M: Serialize>(msg: &M) -> Vec<u8> {
         let bytes = postcard::to_stdvec(msg).unwrap();
@@ -2629,23 +2626,21 @@ mod tests {
         wire
     }
 
-    /// The peer has written part of a message and stalls: `try_recv` returns `None` at once
-    /// (twice, the second time with the partial data already taken), and `rest` arrives only
-    /// after [`STALL`]. A `try_recv` that waited for the rest would fail the time check.
+    /// The peer has written part of a message and stalls: `try_recv` returns `None` (twice, the
+    /// second time with the partial data already taken), and `rest` is written only after both
+    /// calls returned. A `try_recv` that waited for the rest would get it only once the writer
+    /// gave up waiting for the reader (after the test patience) and return the message instead of
+    /// `None` (#231: no wall-clock bound).
     fn stall_then_send(app: &AppChannel, bridge: &BridgeChannel, rest: &[u8]) {
+        let (returned, wait) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|scope| {
-            let writer = scope.spawn(|| {
-                std::thread::sleep(STALL);
+            let writer = scope.spawn(move || {
+                let _ = wait.recv_timeout(komponist_testkit::scaled(komponist_testkit::PATIENCE));
                 raw_send(app, rest);
             });
-            let t0 = Instant::now();
             assert_eq!(bridge.try_recv().unwrap(), None);
             assert_eq!(bridge.try_recv().unwrap(), None);
-            let waited = t0.elapsed();
-            assert!(
-                waited < STALL / 2,
-                "try_recv waited {waited:?} for a stalled peer"
-            );
+            returned.send(()).unwrap();
             writer.join().unwrap();
         });
     }
@@ -2735,10 +2730,12 @@ mod tests {
     #[test]
     fn try_recv_until_reads_on_while_bytes_keep_coming() {
         let (app, bridge) = pair();
-        let far = || Instant::now() + Duration::from_secs(30);
+        let patience = komponist_testkit::scaled(komponist_testkit::PATIENCE);
+        let far = || Instant::now() + patience;
         let t0 = Instant::now();
         assert_eq!(bridge.try_recv_until(far()).unwrap(), None);
-        assert!(t0.elapsed() < STALL / 2, "waited with nothing queued");
+        // Returned before its (far) deadline: with nothing queued it does not wait at all.
+        assert!(t0.elapsed() < patience / 2, "waited with nothing queued");
         // Far beyond the socket buffer: the sender has to wait for the reader again and again.
         let big = ControlMsg::SetState {
             request: 3,
@@ -2753,13 +2750,15 @@ mod tests {
             || raw_send(&app, &wire[MAX_FRAME + 1..]),
             |bridge| assert_eq!(bridge.try_recv_until(far()).unwrap(), Some(big.clone())),
         );
-        // A peer that stalls in the middle of a frame: `None` once the deadline has passed.
+        // A peer that stalls in the middle of a frame (nobody writes the rest until the call
+        // returned, so a call that waited for it would never end): `None` once the deadline has
+        // passed.
         raw_send(&app, &wire[..FRAME_HEADER + 2]);
         let budget = Duration::from_millis(30);
         let t0 = Instant::now();
         assert_eq!(bridge.try_recv_until(t0 + budget).unwrap(), None);
         let waited = t0.elapsed();
-        assert!(waited >= budget && waited < STALL, "waited {waited:?}");
+        assert!(waited >= budget, "waited {waited:?}");
         // It goes on from there once the rest arrives.
         receive_while(
             bridge,
@@ -2807,8 +2806,10 @@ mod tests {
                     longest = longest.max(t0.elapsed());
                 };
                 assert!(msg == big, "the message differs");
+                // Scaled (#231): the slack is scheduling, which a loaded machine stretches.
+                let slack = komponist_testkit::scaled(Duration::from_millis(100));
                 assert!(
-                    longest < budget + Duration::from_millis(100),
+                    longest < budget + slack,
                     "a call took {longest:?} with a budget of {budget:?}"
                 );
             },
