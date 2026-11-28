@@ -1,0 +1,6 @@
+# LeakSanitizer suppressions of the nightly sanitizer job (.github/workflows/nightly.yml, #229).
+# Only leaks that are deliberate; each names why.
+
+# `Pool::run_graph` forgets a second panic payload of the dispatching thread instead of dropping it
+# (its `Drop` may panic mid-batch, #210); this test provokes exactly that.
+leak:a_second_dispatcher_panic_with_a_panicking_payload_still_waits

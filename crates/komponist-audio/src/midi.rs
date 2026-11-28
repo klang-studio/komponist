@@ -428,7 +428,8 @@ impl MidiSender {
         self.push_stamped(port, data, Instant::now)
     }
 
-    fn push_stamped(
+    /// [`MidiSender::push`] with the time stamp from `stamp` (tests stamp a chosen instant).
+    pub(crate) fn push_stamped(
         &self,
         port: MidiPortId,
         data: [u8; 3],

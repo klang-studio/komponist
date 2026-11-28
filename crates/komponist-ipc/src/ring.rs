@@ -190,7 +190,9 @@ mod tests {
 
     #[test]
     fn spsc_across_threads_without_allocation() {
-        const ITEMS: u64 = 200_000;
+        // Miri (the nightly job, #229) interprets every step: fewer items still wrap the
+        // 64-slot ring many times and interleave both threads.
+        const ITEMS: u64 = if cfg!(miri) { 2_000 } else { 200_000 };
         let ring: Arc<ShmRing<u64, 64>> = Arc::from(zeroed::<u64, 64>());
         let producer_ring = Arc::clone(&ring);
         let producer = std::thread::spawn(move || {
