@@ -4,8 +4,6 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use komponist_engine::MidiPort;
-use komponist_engine::compile::CompileEnv;
 use komponist_engine::program::{ChainSlot, PROBABILITY_FOLLOW, Program, TrackProgram};
 use komponist_model::format::{fmt_pos, note_name};
 use komponist_model::project::{MAX_STEPS, TRACK_HEIGHT_DEFAULT};
@@ -146,30 +144,7 @@ pub fn on(pattern: &mut StepClip, row: usize, step: usize) -> &mut Step {
 // Environment
 // ------------------------------------------------------------------------------------------------
 
-/// A compile environment with fixed MIDI ports and device latencies.
-#[derive(Debug, Clone, Default)]
-pub struct TestEnv {
-    /// `(device name, port)`.
-    pub ports: Vec<(String, MidiPort)>,
-    /// `(device, latency in frames)`; others have 0.
-    pub latencies: Vec<(DeviceId, u32)>,
-}
-
-impl CompileEnv for TestEnv {
-    fn midi_port(&self, device_name: &str) -> Option<MidiPort> {
-        self.ports
-            .iter()
-            .find(|(name, _)| name == device_name)
-            .map(|&(_, port)| port)
-    }
-
-    fn device_latency(&self, device: DeviceId) -> u32 {
-        self.latencies
-            .iter()
-            .find(|(d, _)| *d == device)
-            .map_or(0, |&(_, latency)| latency)
-    }
-}
+pub use crate::engine_common::TestEnv;
 
 // ------------------------------------------------------------------------------------------------
 // Golden dump

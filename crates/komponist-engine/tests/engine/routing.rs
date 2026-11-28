@@ -8,12 +8,13 @@
 //! can be read off the output. Every `process` / `render` call runs inside `assert_no_alloc`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use klang_dsp::units::db_to_gain;
 use komponist_engine::compile::{self, CompileEnv};
 use komponist_engine::testing::{TestGain, TestSidechain, TestSidechainMode, TestSine};
-use komponist_engine::{Command, MAX_PDC_FRAMES, MidiPort, Program};
+use komponist_engine::{Command, MAX_PDC_FRAMES, Program};
 use komponist_model::edits::{self, ChannelProp, NewBus, NewDevice, NewTrack, SendProp, TrackProp};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{
@@ -25,24 +26,12 @@ use komponist_processor::{
 };
 
 use crate::common::*;
-
-/// Latencies of the effect devices of a project, as a compile environment.
-struct Latencies(HashMap<DeviceId, u32>);
-
-impl CompileEnv for Latencies {
-    fn midi_port(&self, _device_name: &str) -> Option<MidiPort> {
-        None
-    }
-
-    fn device_latency(&self, device: DeviceId) -> u32 {
-        self.0.get(&device).copied().unwrap_or(0)
-    }
-}
+use crate::parallel_support::{Meeting, Rendezvous};
 
 /// Compiles `project` with a latency of `(id % 4) × 37` frames on every effect and inserts a
 /// `TestSine` per instrument and a `TestGain` (0.8, that latency) per effect.
 fn load(rig: &mut Rig, project: &Project) -> Program {
-    let mut latencies = HashMap::new();
+    let mut latencies = Vec::new();
     let devices = project
         .tracks
         .iter()
@@ -50,10 +39,13 @@ fn load(rig: &mut Rig, project: &Project) -> Program {
         .chain(&project.master.devices);
     for device in devices {
         if device.role == DeviceRole::Effect {
-            latencies.insert(device.id, (device.id.0 % 4) as u32 * 37);
+            latencies.push((device.id, (device.id.0 % 4) as u32 * 37));
         }
     }
-    let env = Latencies(latencies);
+    let env = TestEnv {
+        latencies,
+        ..TestEnv::default()
+    };
     let program = compile::build(project, None, &env);
     for (device, slot) in compile::slot_changes(None, &program).added {
         let (_, _, model) = project.find_device(device).unwrap();
@@ -252,28 +244,28 @@ struct Song {
     devs: HashMap<DeviceId, Dev>,
     /// Latency the compiler is told per device (defaults to the device's own).
     reported: HashMap<DeviceId, u32>,
-}
-
-impl CompileEnv for Song {
-    fn midi_port(&self, _device_name: &str) -> Option<MidiPort> {
-        None
-    }
-
-    fn device_latency(&self, device: DeviceId) -> u32 {
-        self.reported
-            .get(&device)
-            .copied()
-            .or_else(|| self.devs.get(&device).map(|d| latency(*d)))
-            .unwrap_or(0)
-    }
+    /// Processors join this meeting, so a worker surely takes part ([`Meeting`]).
+    meeting: Option<Arc<Meeting>>,
 }
 
 impl Song {
+    /// The compile environment: the reported latency of each device, else its own.
+    fn env(&self) -> TestEnv {
+        let own = self.devs.iter().map(|(&id, &dev)| (id, latency(dev)));
+        let reported = self.reported.iter().map(|(&id, &frames)| (id, frames));
+        TestEnv {
+            // The reported ones first: `TestEnv` takes the first entry of a device.
+            latencies: reported.chain(own).collect(),
+            ..TestEnv::default()
+        }
+    }
+
     fn new() -> Song {
         Song {
             project: Project::new("Routing"),
             devs: HashMap::new(),
             reported: HashMap::new(),
+            meeting: None,
         }
     }
 
@@ -368,12 +360,13 @@ impl Song {
     /// Compiles against `previous`, inserts the processors of new devices and installs the
     /// program.
     fn load(&self, rig: &mut Rig, previous: Option<&Program>) -> Program {
-        let program = compile::build(&self.project, previous, self);
+        let program = compile::build(&self.project, previous, &self.env());
         for (device, slot) in compile::slot_changes(previous, &program).added {
-            rig.send(Command::InsertProcessor {
-                slot,
-                processor: processor(self.devs[&device]),
-            });
+            let mut processor = processor(self.devs[&device]);
+            if let Some(meeting) = &self.meeting {
+                processor = Rendezvous::wrap(processor, meeting);
+            }
+            rig.send(Command::InsertProcessor { slot, processor });
         }
         rig.set_program(&program);
         program
@@ -816,6 +809,7 @@ fn big_song() -> Song {
 /// Plays [`big_song`] with `workers` threads, with gate changes, program swaps and a render.
 fn play_big(workers: usize) -> (Vec<f32>, Vec<f32>) {
     let mut s = big_song();
+    s.meeting = (workers > 0).then(Meeting::new);
     let mut rig = Rig::new(RATE, 256);
     let status = rig.engine.set_workers(workers, None);
     assert_eq!(status.threads, workers);
@@ -853,7 +847,11 @@ fn play_big(workers: usize) -> (Vec<f32>, Vec<f32>) {
     }
     rig.render(20_000, 1000);
     let stats = rig.engine.worker_stats();
-    assert_eq!(stats.worker_jobs() > 0, workers > 0, "workers took part");
+    assert_eq!(
+        stats.worker_jobs() > 0,
+        workers > 0,
+        "workers took part (forced by the meeting)"
+    );
     (rig.l, rig.r)
 }
 
@@ -922,7 +920,7 @@ fn a_sidechained_device_is_called_with_its_input_every_call() {
     );
     s.sidechain(device, source, Tap::Pre);
     let mut rig = Rig::new(RATE, 256);
-    let program = compile::build(&s.project, None, &s);
+    let program = compile::build(&s.project, None, &s.env());
     let mut probe = None;
     for (id, slot) in compile::slot_changes(None, &program).added {
         let processor: Box<dyn Processor> = if id == device {

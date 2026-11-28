@@ -13,7 +13,7 @@ use komponist_session::recording::writer::{
 };
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 struct Scratch(PathBuf);
 
@@ -118,14 +118,12 @@ fn feed_routed(
     (l, r)
 }
 fn finished(session: &mut RecordingSession) -> Result<RecordingResult, RecordingError> {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(result) = session.poll() {
-            return result;
-        }
-        assert!(Instant::now() < deadline, "writer did not finish");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    komponist_testkit::wait_for(
+        "the writer finishes",
+        komponist_testkit::PATIENCE,
+        Duration::from_millis(1),
+        || session.poll(),
+    )
 }
 #[test]
 fn hardware_monitoring_off_auto_and_on_follow_arm_in_stopped_and_playing_states() {
@@ -438,18 +436,9 @@ fn mono_pcm24_records_the_selected_input_channel_and_saturates_at_full_scale() {
 
 #[test]
 fn bus_latency_is_compensated_once_and_its_delayed_tail_is_drained() {
-    use komponist_engine::compile::CompileEnv;
     use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
     use std::sync::Arc;
-    struct Env;
-    impl CompileEnv for Env {
-        fn midi_port(&self, _: &str) -> Option<komponist_engine::MidiPort> {
-            None
-        }
-        fn device_latency(&self, _: DeviceId) -> u32 {
-            32
-        }
-    }
+    let env = crate::common::TestEnv::latency(32);
     let (mut p, source) = project(MonitorMode::On, false);
     let device = DeviceId(p.alloc_id().expect("fixture identifiers"));
     Arc::make_mut(p.tracks.iter_mut().find(|t| t.id == source).unwrap())
@@ -483,7 +472,7 @@ fn bus_latency_is_compensated_once_and_its_delayed_tail_is_drained() {
     )
     .unwrap();
     let p = edits::set_track_prop(&p, &[record], TrackProp::Arm(true)).unwrap();
-    let program = compile::build(&p, None, &Env);
+    let program = compile::build(&p, None, &env);
     let (_dir, rec, mut session) = prepare(&p, &[record], RecordingFormat::Float32);
     let mut rig = Rig::new(RATE, 256);
     rig.send(Command::InsertProcessor {
@@ -511,18 +500,9 @@ fn bus_latency_is_compensated_once_and_its_delayed_tail_is_drained() {
 
 #[test]
 fn double_stop_and_locate_preserve_hardware_and_bus_latency_tails() {
-    use komponist_engine::compile::CompileEnv;
     use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
     use std::sync::Arc;
-    struct Env;
-    impl CompileEnv for Env {
-        fn midi_port(&self, _: &str) -> Option<komponist_engine::MidiPort> {
-            None
-        }
-        fn device_latency(&self, _: DeviceId) -> u32 {
-            400
-        }
-    }
+    let env = crate::common::TestEnv::latency(400);
     let (mut p, source) = project(MonitorMode::On, true);
     let device = DeviceId(p.alloc_id().expect("fixture identifiers"));
     Arc::make_mut(p.tracks.iter_mut().find(|t| t.id == source).unwrap())
@@ -556,7 +536,7 @@ fn double_stop_and_locate_preserve_hardware_and_bus_latency_tails() {
     )
     .unwrap();
     let p = edits::set_track_prop(&p, &[record], TrackProp::Arm(true)).unwrap();
-    let program = compile::build(&p, None, &Env);
+    let program = compile::build(&p, None, &env);
     let (_dir, rec, mut session) = prepare(&p, &[source, record], RecordingFormat::Float32);
     let mut rig = Rig::new(RATE, 256);
     rig.send(Command::InsertProcessor {

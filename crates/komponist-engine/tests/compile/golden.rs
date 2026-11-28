@@ -365,6 +365,7 @@ fn chains_and_routing_golden() {
             (DeviceId(23), 256),
             (DeviceId(51), 32),
         ],
+        ..TestEnv::default()
     };
     let program = golden(
         "chains_and_routing",

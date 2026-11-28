@@ -330,9 +330,14 @@ fn demo_notes_are_sorted_and_valid() {
     assert_eq!(total, 280 + 80 + 68 + 24 + 40 + 128);
 }
 
-/// Prints the compile times of the demo project (run with `--nocapture` to see them). Debug
-/// builds are slow, so the only assertion is a generous upper bound.
+/// Prints the compile times of the demo project and bounds the full build (100 ms, generous for
+/// debug builds). A timing, so not part of the default run (#231):
+///
+/// ```text
+/// cargo test --release -p komponist-engine --test compile demo_compile_time -- --ignored --nocapture
+/// ```
 #[test]
+#[ignore = "timing: run with --ignored --nocapture"]
 fn demo_compile_time() {
     const RUNS: u32 = 50;
     let p0 = demo_project();

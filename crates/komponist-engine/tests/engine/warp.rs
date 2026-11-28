@@ -1,28 +1,16 @@
 //! Generated sources only. Every Rig callback/render remains inside assert_no_alloc.
 use super::audio::{Studio, frequency, paced, sine, wait_primed};
 use crate::common::*;
-use komponist_engine::compile::{self, CompileEnv};
+use komponist_engine::compile;
 use komponist_engine::export::{self, BitDepth, ExportError, ExportJob};
 use komponist_engine::{Command, Program};
-use komponist_model::{AudioTake, ClipId, DeviceId, Tempo, Tick, TickRange, edits};
+use komponist_model::{AudioTake, ClipId, Tempo, Tick, TickRange, edits};
 use std::sync::atomic::AtomicBool;
 
 /// A finite sample the stretcher refuses (above `MAX_SAMPLE_MAGNITUDE`). Files cannot carry NaN
 /// or Inf into the engine any more: decoding maps them to 0 (#217).
 const BAD_SAMPLE: f32 = 2048.0;
 
-struct Env(u32);
-impl CompileEnv for Env {
-    fn midi_port(&self, _: &str) -> Option<komponist_engine::program::MidiPort> {
-        None
-    }
-    fn device_latency(&self, _: DeviceId) -> u32 {
-        0
-    }
-    fn sample_rate(&self) -> f64 {
-        f64::from(self.0)
-    }
-}
 fn setup(
     name: &str,
     source_rate: u32,
@@ -98,14 +86,14 @@ fn pitch_duration_rate_conversion_offsets_and_block_sizes_share_one_transform() 
             project,
         );
         let frames = (2.0 * original / project * f64::from(rate)).round() as usize;
-        let program = compile::build(&s.project, None, &Env(rate));
+        let program = compile::build(&s.project, None, &TestEnv::rate(f64::from(rate)));
         assert_eq!(
             program.tracks[0].audio.as_ref().unwrap().segments()[0].end,
             frames as i64
         );
         let a = play(&program, rate, Tick::ZERO, frames + 2048, 64);
         let b = play(
-            &compile::build(&s.project, None, &Env(rate)),
+            &compile::build(&s.project, None, &TestEnv::rate(f64::from(rate))),
             rate,
             Tick::ZERO,
             frames + 2048,
@@ -188,7 +176,7 @@ fn warp_joins_distinguish_rounded_endpoints_from_equivalent_phases() {
         for clip in [left, right] {
             s.project = edits::set_audio_clip_warp(&s.project, clip, true).unwrap();
         }
-        let program = compile::build(&s.project, None, &Env(384000));
+        let program = compile::build(&s.project, None, &TestEnv::rate(384_000.0));
         let segments = program.tracks[0].audio.as_ref().unwrap().segments();
         assert_eq!(segments[0].edge_out, !joins);
         assert_eq!(segments[1].edge_in, !joins);
@@ -319,11 +307,12 @@ fn export_never_reuses_a_failed_live_ring() {
     r.process(64, 64);
     wait_for_queued_frames(&r, 32768);
     // Wait for the last background decoder read before replacing the file it points at.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !plan.heads_ready() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(plan.heads_ready());
+    komponist_testkit::wait_until(
+        "the heads are built",
+        komponist_testkit::PATIENCE,
+        komponist_testkit::POLL,
+        || plan.heads_ready(),
+    );
     let live_error = plan
         .stretch_error(clip)
         .expect("the live ring saw invalid input");
@@ -874,13 +863,13 @@ fn take_and_warp_changes_replace_worker_history_without_touching_fixed_or_repitc
     )
     .unwrap()
     .0;
-    let changed = compile::build(&s.project, Some(&p), &Env(48000));
+    let changed = compile::build(&s.project, Some(&p), &TestEnv::rate(48_000.0));
     r.set_program(&changed);
     let range = r.render(20000, 64);
     pitch(&r.l[range.start + 2000..range.end - 1000], 48000, 880.0);
     s.project =
         edits::set_project_prop(&s.project, edits::ProjectProp::Tempo(Tempo::new(180.0))).unwrap();
-    let changed = compile::build(&s.project, Some(&changed), &Env(48000));
+    let changed = compile::build(&s.project, Some(&changed), &TestEnv::rate(48_000.0));
     r.set_program(&changed);
     let range = r.render(20000, 1024);
     pitch(&r.l[range.start + 2000..range.end - 1000], 48000, 880.0);
@@ -978,13 +967,11 @@ fn a_failed_warp_is_counted_without_blocking_other_tracks_or_later_clips() {
 
 fn wait_for_queued_frames(rig: &Rig, total: u64) {
     let stats = rig.engine.stream_stats();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while stats.frames() < total && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(
-        stats.frames() >= total,
-        "streamer did not queue the expected frames"
+    komponist_testkit::wait_until(
+        "the streamer queues the expected frames",
+        komponist_testkit::PATIENCE,
+        komponist_testkit::POLL,
+        || stats.frames() >= total,
     );
 }
 
@@ -1219,12 +1206,12 @@ fn seamless_warp_splits_tolerate_native_and_timeline_frame_quantization() {
             original,
             project,
         );
-        let p = compile::build(&s.project, None, &Env(rate));
+        let p = compile::build(&s.project, None, &TestEnv::rate(f64::from(rate)));
         let frames = p.tracks[0].audio.as_ref().unwrap().segments()[0].end as usize;
         let original = play(&p, rate, Tick::ZERO, frames, 1024);
         assert!(original.l.iter().any(|s| s.abs() > 0.1), "silent case {i}");
         s.project = edits::split_clips(&s.project, &[c], Tick(137)).unwrap().0;
-        let p = compile::build(&s.project, None, &Env(rate));
+        let p = compile::build(&s.project, None, &TestEnv::rate(f64::from(rate)));
         let segments = p.tracks[0].audio.as_ref().unwrap().segments();
         assert!(
             !segments[0].edge_out && !segments[1].edge_in,
