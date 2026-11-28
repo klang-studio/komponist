@@ -9,8 +9,8 @@ use komponist_engine::export::{
     BitDepth, ExportError, ExportJob, ExportReport, TRACK_TAIL_SECONDS, TrackExport,
 };
 use komponist_model::{DeviceId, Project, TrackId, TrackKind, edits};
-use komponist_plugins::{DeviceSnapshots, DeviceStatus};
-use komponist_session::device_host::DeviceHost;
+use komponist_plugins::DeviceSnapshots;
+use komponist_session::export::TrackRender;
 
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};
 use crate::app::{App, SNAPSHOT_TIMEOUT};
@@ -19,7 +19,7 @@ use crate::ui_state::{Dialog, StatusKind};
 pub(super) struct Flatten {
     pub(super) id: TrackId,
     pub(super) name: String,
-    pub(super) scope: TrackExport,
+    pub(super) scope: TrackRender,
     pub(super) requested: Instant,
     snapshots: DeviceSnapshots,
     original: Option<Arc<Project>>,
@@ -60,8 +60,10 @@ impl Flatten {
         let track = project.track(self.id).ok_or_else(changed)?;
         edits::validate_flatten_automation(track)
             .map_err(|_| app.lang.flatten_automation_too_large().to_owned())?;
-        let scope = TrackExport::new(&project, self.id).map_err(|_| changed())?;
-        if scope.range() != self.scope.range() || project.tempo != self.scope.project().tempo {
+        let scope = app.session.track_render(self.id).map_err(|_| changed())?;
+        if scope.scope().range() != self.scope.scope().range()
+            || project.tempo != self.scope.scope().project().tempo
+        {
             return Err(changed());
         }
         self.scope = scope;
@@ -84,32 +86,9 @@ impl Flatten {
         Ok(())
     }
 
-    pub(super) fn unavailable(
-        &self,
-        host: &dyn DeviceHost,
-        project: &Project,
-    ) -> Option<(DeviceId, DeviceStatus)> {
-        self.scope
-            .devices()
-            .filter_map(|id| match host.status(id) {
-                DeviceStatus::Ok
-                    if project
-                        .find_device(id)
-                        .is_some_and(|(_, _, device)| host.render_assets_pending(device)) =>
-                {
-                    Some((id, DeviceStatus::Loading))
-                }
-                DeviceStatus::Ok => None,
-                status => Some((id, status)),
-            })
-            .min_by_key(|(_, status)| *status == DeviceStatus::Loading)
-    }
-
-    pub(super) fn unavailable_audio_asset(&self, app: &App) -> Option<(DeviceId, String)> {
-        self.scope.devices().find_map(|id| {
-            app.unavailable_render_audio_asset(id)
-                .map(|problem| (id, problem))
-        })
+    fn unavailable_audio_asset(&self, app: &App) -> Option<(DeviceId, String)> {
+        let issue = app.session.render_asset_issue(Some(&self.scope))?;
+        Some((issue.device, app.render_asset_message(issue)))
     }
 
     pub(super) fn finish(self, app: &mut App, result: Result<ExportReport, ExportError>) {
@@ -153,7 +132,7 @@ impl Flatten {
         let unchanged = comparable.track(self.id) == original.track(self.id)
             && comparable.tempo_map() == original.tempo_map()
             && TrackExport::new(&comparable, self.id)
-                .is_ok_and(|scope| scope.project().tracks == self.scope.project().tracks);
+                .is_ok_and(|scope| scope.project().tracks == self.scope.scope().project().tracks);
         if !unchanged {
             app.flatten_failed(app.lang.flatten_track_changed());
             return;
@@ -167,7 +146,7 @@ impl Flatten {
             }
         };
         let label = "undo-flatten-track";
-        let start = self.scope.range().start;
+        let start = self.scope.scope().range().start;
         let before = Arc::clone(app.session.document().project());
         let mut restored = Project::clone(&before);
         for (device, state) in self.snapshots {
@@ -227,7 +206,7 @@ impl App {
             return;
         }
         self.session.sync_committed();
-        let scope = match TrackExport::new(self.project(), id) {
+        let scope = match self.session.track_render(id) {
             Ok(scope) => scope,
             Err(error) => {
                 self.flatten_error(error);
@@ -239,7 +218,7 @@ impl App {
         };
         let name = track.name.clone();
         let rate = self.session.engine().sample_rate();
-        let range = ExportJob::frames_of(&self.project().tempo_map(), scope.range(), rate);
+        let range = ExportJob::frames_of(&self.project().tempo_map(), scope.scope().range(), rate);
         if range.is_empty() {
             self.flatten_error(ExportError::InvalidTrack);
             return;
