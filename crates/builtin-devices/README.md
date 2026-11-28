@@ -25,5 +25,13 @@ The app reads the devices' CLAP descriptors and native layout metadata from the 
 5. Add a musically useful example to `showcase::bundled_demo()` and test it with `--demo`.
    Follow [AGENTS.md rule 15](../../AGENTS.md#rules-for-all-agents) for the mix and showcase tests.
 6. Test the processor, parameter and layout contracts, preset/state round trips and realtime
-   allocation behavior. Run the catalog and app tests as well as `scripts/check.sh`. Build the
-   CLAP and VST3 test fixtures with `scripts/build-test-plugins.sh` before the workspace check.
+   allocation behavior in the device crate (`src/tests.rs`). The dev-only test kit
+   (`komponist_device_core::testing`, feature `testing`) has the signal helpers, the generic
+   audio-effect contract, the wire-ID check (`assert_wire_ids`, one entry per hand-written wire-ID
+   constant) and the preset regression: every factory preset renders a short phrase whose levels
+   stay within tolerance of `testdata/preset-features.json`. After an intended sound change,
+   regenerate that file with `KOMPONIST_UPDATE_PRESET_FEATURES=1 cargo test -p <crate>
+   preset_features` and commit it. An effect's CLAP crate checks audio parity with the built-in DSP
+   ([`effect_parity.rs`](effect_parity.rs)). Run the catalog and app tests as well as
+   `scripts/check.sh`. Build the CLAP and VST3 test fixtures with `scripts/build-test-plugins.sh`
+   before the workspace check.

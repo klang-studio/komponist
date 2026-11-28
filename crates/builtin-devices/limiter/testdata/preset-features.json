@@ -1,0 +1,58 @@
+{
+  "Gentle Master": {
+    "body.high": -23.36,
+    "body.low": -17.82,
+    "body.mid": -25.45,
+    "body.peak": -1.0,
+    "body.rms_l": -11.87,
+    "body.rms_r": -11.85,
+    "tail.high": -67.31,
+    "tail.low": -59.5,
+    "tail.mid": -69.16,
+    "tail.peak": -24.79,
+    "tail.rms_l": -56.61,
+    "tail.rms_r": -57.15
+  },
+  "Hard Drums": {
+    "body.high": -22.28,
+    "body.low": -16.75,
+    "body.mid": -24.38,
+    "body.peak": -0.1,
+    "body.rms_l": -10.79,
+    "body.rms_r": -10.78,
+    "tail.high": -58.9,
+    "tail.low": -51.09,
+    "tail.mid": -60.75,
+    "tail.peak": -16.39,
+    "tail.rms_l": -48.2,
+    "tail.rms_r": -48.75
+  },
+  "Loud Master": {
+    "body.high": -22.6,
+    "body.low": -17.07,
+    "body.mid": -24.7,
+    "body.peak": -0.3,
+    "body.rms_l": -11.11,
+    "body.rms_r": -11.1,
+    "tail.high": -63.4,
+    "tail.low": -55.6,
+    "tail.mid": -65.25,
+    "tail.peak": -20.89,
+    "tail.rms_l": -52.7,
+    "tail.rms_r": -53.25
+  },
+  "Peak Guard": {
+    "body.high": -24.38,
+    "body.low": -18.83,
+    "body.mid": -26.47,
+    "body.peak": -1.95,
+    "body.rms_l": -12.88,
+    "body.rms_r": -12.87,
+    "tail.high": -68.87,
+    "tail.low": -61.05,
+    "tail.mid": -70.71,
+    "tail.peak": -26.35,
+    "tail.rms_l": -58.17,
+    "tail.rms_r": -58.71
+  }
+}

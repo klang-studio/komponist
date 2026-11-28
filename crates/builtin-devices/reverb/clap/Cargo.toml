@@ -21,6 +21,7 @@ komponist-reverb.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 clap-sys.workspace = true
 komponist-native-clap-sdk.workspace = true
 serde_json.workspace = true

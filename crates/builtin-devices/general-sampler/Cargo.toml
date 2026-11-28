@@ -19,5 +19,6 @@ sampler-core.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
 rtrb.workspace = true

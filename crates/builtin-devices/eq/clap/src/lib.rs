@@ -137,8 +137,17 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Eq {
 komponist_bundled_clap_adapter::export_spec_with_presets!(Eq, EqPlugin);
 
 #[cfg(test)]
+#[path = "../../../effect_parity.rs"]
+mod effect_parity;
+#[cfg(test)]
 #[path = "../../../layout_contract.rs"]
 mod layout_contract;
+
+#[cfg(test)]
+#[test]
+fn audio_through_the_clap_callbacks_matches_the_built_in_dsp() {
+    effect_parity::assert_audio_parity::<EqPlugin>(Eq::SPEC, komponist_eq::dsp);
+}
 
 #[cfg(test)]
 #[test]

@@ -18,6 +18,7 @@ komponist-i18n.workspace = true
 komponist-model.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
 komponist-engine.workspace = true
 komponist-processor.workspace = true

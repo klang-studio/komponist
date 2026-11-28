@@ -15,3 +15,8 @@ komponist-processor.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
 serde_json.workspace = true
+assert_no_alloc = { workspace = true, optional = true }
+
+[features]
+# The dev-only test kit (`testing`) of the device crates' tests.
+testing = ["dep:assert_no_alloc"]

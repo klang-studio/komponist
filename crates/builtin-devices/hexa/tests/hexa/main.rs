@@ -23,4 +23,5 @@ mod material;
 mod measure;
 #[path = "../../../../komponist-engine/tests/engine/parallel_support.rs"]
 mod parallel_support;
+mod presets;
 mod state;
