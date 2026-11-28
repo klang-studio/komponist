@@ -288,14 +288,16 @@ fn the_cache_folder_is_created_and_files_are_named_by_identity() {
 }
 
 #[test]
-fn legacy_peak_files_are_found_under_the_existing_cache_key() {
-    let dir = Scratch::new("peaks-legacy-cache");
+fn kpk2_records_are_misses() {
+    // A record of the earlier format: magic `KPK2` and the mtime as `u64`, under the current
+    // file name and under the earlier one (FNV-1a of the UTF-8 path, size and unsigned mtime).
+    let dir = Scratch::new("peaks-kpk2-cache");
     let data = PeakData::from_planar(44100, &[vec![0.25; 500]]);
     let file = id(77, 88);
-    let mut legacy = cache::to_bytes(&data, &file);
-    legacy[..4].copy_from_slice(b"KPK2");
-    legacy.splice(24..40, 88u64.to_le_bytes());
-    // FNV-1a of the UTF-8 path followed by the little-endian size and old unsigned mtime.
+    let mut kpk2 = cache::to_bytes(&data, &file);
+    kpk2[..4].copy_from_slice(b"KPK2");
+    kpk2.splice(24..40, 88u64.to_le_bytes());
+    assert_eq!(cache::from_bytes(&kpk2, &file), None);
     let key = b"/some/file.wav"
         .iter()
         .copied()
@@ -304,8 +306,12 @@ fn legacy_peak_files_are_found_under_the_existing_cache_key() {
         .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
         });
-    std::fs::write(dir.path(&format!("{key:016x}.kpeaks")), legacy).unwrap();
-    assert!(!cache::path_for(&dir.0, &file).exists());
+    std::fs::write(dir.path(&format!("{key:016x}.kpeaks")), &kpk2).unwrap();
+    assert_eq!(cache::read(&dir.0, &file), None);
+    std::fs::write(cache::path_for(&dir.0, &file), &kpk2).unwrap();
+    assert_eq!(cache::read(&dir.0, &file), None);
+    // Writing the recomputed peaks replaces it with a current record.
+    cache::write(&dir.0, &file, &data).unwrap();
     assert_eq!(cache::read(&dir.0, &file), Some(data));
 }
 
@@ -501,6 +507,5 @@ proptest::proptest! {
     #[test]
     fn arbitrary_records_never_panic(body in proptest::collection::vec(proptest::num::u8::ANY, 0..512)) {
         komponist_audiofile::fuzzing::peak_cache(&[&b"KPK3"[..], &body].concat());
-        komponist_audiofile::fuzzing::peak_cache(&[&b"KPK2"[..], &body].concat());
     }
 }
