@@ -117,7 +117,7 @@ fn seeking_after_a_wav_read_error_retains_the_original_length_and_channel_alignm
     file.seek(4000).unwrap();
     assert!(matches!(file.read(&mut buf[..4]), Err(AudioError::Io(_))));
     source.set_len(0).unwrap();
-    assert!(file.seek(1000).is_err());
+    assert!(matches!(file.seek(1000), Err(AudioError::Io(_))));
     std::fs::write(&path, original).unwrap();
     file.seek(4000).unwrap();
     assert_eq!(file.read(&mut buf[..2]).unwrap(), 1);
@@ -360,7 +360,7 @@ fn errors_name_what_is_wrong() {
     // 12-bit-style WAV variants and ADPCM are refused by name, not decoded as noise.
     let text = dir.path("text.wav");
     std::fs::write(&text, b"RIFF....WAVEjunk").unwrap();
-    assert!(AudioFile::open(&text).is_err());
+    assert!(matches!(AudioFile::open(&text), Err(AudioError::Io(_))));
 }
 
 #[test]

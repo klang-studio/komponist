@@ -1384,7 +1384,9 @@ mod tests {
             hub.add_port_for_test("One too many"),
             Err(MidiError::Backend(_))
         ));
-        assert!(hub.add_port_for_test("One too many").is_err());
+        assert!(
+            matches!(hub.add_port_for_test("One too many"), Err(MidiError::Backend(m)) if m == "more than 128 MIDI inputs: One too many is not opened")
+        );
         assert_eq!(hub.refused_ports(), ["One too many"]);
         assert_eq!(hub.port_id("One too many"), None);
         assert_eq!(hub.ports().len(), MAX_MIDI_PORTS);

@@ -1028,7 +1028,9 @@ mod lookup_tests {
             pick_buffer(HostKind::Asio, fixed, 480).unwrap(),
             (BufferSize::Fixed(480), 480)
         );
-        assert!(pick_buffer(HostKind::Asio, fixed, 256).is_err());
+        assert!(
+            matches!(pick_buffer(HostKind::Asio, fixed, 256), Err(AudioError::UnsupportedConfig(m)) if m == "buffer size 256 not in 480..=480")
+        );
     }
 
     #[test]

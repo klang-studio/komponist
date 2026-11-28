@@ -442,3 +442,78 @@ fn model_tempo_extrema_preserve_duration_pitch_silence_and_repeatability() {
         }
     }
 }
+
+/// `default` cases, or `PROPTEST_CASES` when it is set (`with_cases` would ignore it).
+fn cases(default: u32) -> u32 {
+    std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|cases| cases.parse().ok())
+        .unwrap_or(default)
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(cases(16)))]
+
+    /// Any ratio change and seek (#232): an instance with other history, a ratio change and a
+    /// seek anywhere renders bit for bit what a fresh instance at that ratio renders from there,
+    /// whatever the decoder's read size, and a second seek to the same place repeats it.
+    #[test]
+    fn ratio_changes_and_seeks_match_fresh_instances(
+        first in MIN_RATIO..=MAX_RATIO,
+        ratio in MIN_RATIO..=MAX_RATIO,
+        seek in 0usize..40_000,
+        before in 0usize..40_000,
+        frames in 1usize..2048,
+        quantum in 1usize..1500,
+        channels in 1usize..=2,
+    ) {
+        let source = rich_source(48_000);
+        let source = &source[..channels];
+        let mut reused = Stretcher::new(48_000, channels, first).unwrap();
+        render_with(&mut reused, source, before, 777, 64);
+        reused.set_ratio(ratio).unwrap();
+        proptest::prop_assert_eq!(reused.input_frames_required(512), Err(Error::NotPrimed));
+        let actual = render_with(&mut reused, source, seek, frames, quantum);
+        let mut fresh = Stretcher::new(48_000, channels, ratio).unwrap();
+        let expected = render_with(&mut fresh, source, seek, frames, 1024);
+        proptest::prop_assert_eq!(&actual, &expected);
+        let again = render_with(&mut reused, source, seek, frames, 1024);
+        proptest::prop_assert_eq!(&again, &expected);
+    }
+
+    /// The source consumed after any number of chunks is the output so far through the ratio, to
+    /// one frame: the per-chunk demands never drift (#232).
+    #[test]
+    fn consumed_input_follows_the_ratio(
+        ratio in MIN_RATIO..=MAX_RATIO,
+        chunks in 1usize..48,
+        last in 1usize..=CHUNK_FRAMES,
+    ) {
+        let mut s = Stretcher::new(48_000, 1, ratio).unwrap();
+        silence_prime(&mut s);
+        let (mut consumed, mut produced) = (0usize, 0usize);
+        for chunk in 0..chunks {
+            let n = if chunk + 1 == chunks { last } else { CHUNK_FRAMES };
+            let required = s.input_frames_required(n).unwrap();
+            let input = vec![0.0; required];
+            let mut output = vec![0.0; n];
+            s.process(&[&input], &mut [&mut output]).unwrap();
+            consumed += required;
+            produced += n;
+            let drift = consumed as f64 - produced as f64 / ratio;
+            proptest::prop_assert!(drift.abs() <= 1.0, "chunk {chunk}: drift {drift}");
+        }
+    }
+
+    /// The finite output length is the source duration times the ratio, rounded, and grows with
+    /// the source (#232).
+    #[test]
+    fn output_length_is_the_rounded_duration(
+        frames in 0u64..MAX_STREAM_FRAMES / 6,
+        ratio in MIN_RATIO..=MAX_RATIO,
+    ) {
+        let length = output_length(frames, ratio).unwrap();
+        proptest::prop_assert!((length as f64 - frames as f64 * ratio).abs() <= 0.5);
+        proptest::prop_assert!(output_length(frames + 1, ratio).unwrap() >= length);
+    }
+}

@@ -1877,14 +1877,23 @@ mod tests {
                 .validate_params(&[gain.clone(), mode.clone()])
                 .is_ok()
         );
-        assert!(layout.validate_params(std::slice::from_ref(&gain)).is_err());
+        assert_eq!(
+            layout
+                .validate_params(std::slice::from_ref(&gain))
+                .unwrap_err(),
+            LayoutError::Invalid("unknown parameter ID")
+        );
         let mut hidden = mode.clone();
         hidden.flags |= param_flags::HIDDEN;
-        assert!(layout.validate_params(&[gain.clone(), hidden]).is_err());
-        assert!(
+        assert_eq!(
+            layout.validate_params(&[gain.clone(), hidden]).unwrap_err(),
+            LayoutError::Invalid("unsupported parameter")
+        );
+        assert_eq!(
             layout
                 .validate_params(&[gain.clone(), mode.clone(), mode.clone()])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("ambiguous parameter IDs")
         );
         assert!(layout.validate_params(&[mode, gain]).is_ok());
         let labels = &layout.pages[0].labels;
@@ -1922,7 +1931,10 @@ mod tests {
         );
         let mut invalid = value.clone();
         invalid["required_capabilities"] = json!([CAP_CELL_SELECTIONS]);
-        assert!(parse(&invalid).is_err());
+        assert_eq!(
+            parse(&invalid).unwrap_err(),
+            LayoutError::Invalid("cell selections")
+        );
         let mut invalid = value.clone();
         invalid["pages"][0]["cells"]
             .as_array_mut()
@@ -1957,12 +1969,19 @@ mod tests {
              "variants":[{"param_id":2},{"param_id":4}]}
         ]);
         let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        assert!(parse(&value).is_err(), "selectors require a capability");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("cell selections"),
+            "selectors require a capability"
+        );
         value["required_capabilities"] = json!([CAP_CELL_SELECTIONS]);
         let layout = parse(&value).unwrap();
         let params: Vec<_> = (1..=4).map(|id| parameter(id, 1.0, 0, 0)).collect();
         assert!(layout.validate_params(&params).is_ok());
-        assert!(layout.validate_params(&params[..3]).is_err());
+        assert_eq!(
+            layout.validate_params(&params[..3]).unwrap_err(),
+            LayoutError::Invalid("unknown parameter ID")
+        );
         for (key, field) in [
             ("cols", json!(2)),
             ("rows", json!(2)),
@@ -1973,14 +1992,23 @@ mod tests {
             assert_eq!(parse(&invalid), Err(LayoutError::Invalid("cell geometry")));
         }
         value["pages"][0]["cells"][1]["row"] = json!(0);
-        assert!(parse(&value).is_err(), "the earlier row is full");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("overlapping cells"),
+            "the earlier row is full"
+        );
         value["pages"][0]["cells"][1]["row"] = json!(1);
         value["pages"][0]["cells"][2]["follows"] = json!("unknown");
-        assert!(parse(&value).is_err(), "the selector belongs to this page");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("missing selector"),
+            "the selector belongs to this page"
+        );
         value["pages"][0]["cells"][2]["follows"] = json!("osc");
         value["pages"][0]["cells"][0]["graph"]["variants"][1]["slots"] = json!({"position":4});
-        assert!(
-            parse(&value).is_err(),
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("graph variant slots"),
             "variants must have the same graph roles"
         );
     }
@@ -1994,8 +2022,9 @@ mod tests {
             "42": { "when": 8, "param_id": 9, "labels": {"en": "Division"} }
         });
         let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        assert!(
-            parse(&value).is_err(),
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("parameter alternates"),
             "the alternate requires its capability"
         );
         value["required_capabilities"] = json!([CAP_CONDITIONAL_CONTROLS]);
@@ -2011,13 +2040,18 @@ mod tests {
         ];
         layout.validate_params(&params).unwrap();
         params[2].flags |= param_flags::ENUM;
-        assert!(
-            layout.validate_params(&params).is_err(),
+        assert_eq!(
+            layout.validate_params(&params).unwrap_err(),
+            LayoutError::Invalid("alternate parameter inventory"),
             "the driver is Boolean"
         );
 
         value["parameter_alternates"]["42"]["param_id"] = json!(42);
-        assert!(parse(&value).is_err(), "the alternate uses a different ID");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("alternate requires a distinct knob binding"),
+            "the alternate uses a different ID"
+        );
     }
 
     #[test]
@@ -2037,7 +2071,11 @@ mod tests {
              "band_controls":[{"param_id":2},{"param_id":7}]}
         ]);
         let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        assert!(parse(&value).is_err(), "selection requires the capability");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("EQ band controls capability"),
+            "selection requires the capability"
+        );
         value["required_capabilities"] = json!([CAP_EQ_BAND_CONTROLS]);
         let layout = parse(&value).unwrap();
         let mut conflicting = value.clone();
@@ -2056,16 +2094,21 @@ mod tests {
         assert!(layout.validate_params(&params).is_ok());
         params[10].step_count = 0;
         params[10].flags = 0;
-        assert!(layout.validate_params(&params).is_err());
+        assert_eq!(
+            layout.validate_params(&params).unwrap_err(),
+            LayoutError::Invalid("spectrum switch requires a Boolean parameter")
+        );
         value["pages"][0]["cells"][1]["band_controls"][1]["param_id"] = json!(8);
-        assert!(
-            parse(&value).is_err(),
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("invalid EQ band control binding"),
             "each band must use the same slot role"
         );
         value["pages"][0]["cells"][1]["band_controls"][1]["param_id"] = json!(7);
         value["pages"][0]["cells"][0]["graph"]["select_band"] = json!(false);
-        assert!(
-            parse(&value).is_err(),
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("band controls require a selectable EQ graph"),
             "band controls require a selected graph"
         );
     }
@@ -2080,7 +2123,11 @@ mod tests {
             {"widget":"toggle_button","col":1,"row":0,"cols":1,"rows":1,"half":"top","param_id":7}
         ]);
         let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        assert!(parse(&value).is_err(), "the capability must be declared");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("conditional control binding"),
+            "the capability must be declared"
+        );
         value["required_capabilities"] = json!(["conditional-controls"]);
         let layout = parse(&value).unwrap();
         assert_eq!(layout.pages[0].cells[0].disabled_by, Some(7));
@@ -2092,10 +2139,18 @@ mod tests {
                 .is_ok()
         );
         toggle.flags |= param_flags::ENUM;
-        assert!(layout.validate_params(&[knob, toggle]).is_err());
-        for invalid in [json!(42), json!(8), json!(null)] {
+        assert_eq!(
+            layout.validate_params(&[knob, toggle]).unwrap_err(),
+            LayoutError::Invalid("conditional control requires a Boolean parameter")
+        );
+        let toggle_on_page = "conditional control requires a separate toggle on the same page";
+        for (invalid, message) in [
+            (json!(42), toggle_on_page),
+            (json!(8), toggle_on_page),
+            (json!(null), "conditional control binding"),
+        ] {
             value["pages"][0]["cells"][0]["disabled_by"] = invalid;
-            assert!(parse(&value).is_err());
+            assert_eq!(parse(&value).unwrap_err(), LayoutError::Invalid(message));
         }
     }
 
@@ -2111,7 +2166,11 @@ mod tests {
             }
         });
         let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        assert!(parse(&value).is_err(), "the capability must be declared");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("parameter display map"),
+            "the capability must be declared"
+        );
         value["required_capabilities"] = json!(["parameter-display"]);
         let layout = parse(&value).unwrap();
         let mut time = parameter(42, 1.0, 0, 0);
@@ -2123,17 +2182,22 @@ mod tests {
                 .is_ok()
         );
         time.default = 0.5;
-        assert!(
+        assert_eq!(
             layout
                 .validate_params(&[time.clone(), mode.clone()])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("normalized parameter display")
         );
         time.default = 375.0_f64.ln() / 2000.0_f64.ln();
         time.step_count = 1;
-        assert!(layout.validate_params(&[time, mode]).is_err());
+        assert_eq!(
+            layout.validate_params(&[time, mode]).unwrap_err(),
+            LayoutError::Invalid("normalized parameter display")
+        );
         value["parameter_display"]["42"]["min"] = json!(0);
-        assert!(
-            parse(&value).is_err(),
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("parameter display range"),
             "logarithmic bounds must be positive"
         );
     }
@@ -2170,12 +2234,22 @@ mod tests {
                 .is_ok()
         );
         position.default = 0.0;
-        assert!(layout.validate_params(&[position, mode]).is_err());
+        assert_eq!(
+            layout.validate_params(&[position, mode]).unwrap_err(),
+            LayoutError::Invalid("normalized parameter display")
+        );
 
         value["parameter_display"]["42"]["step_labels"] = json!({"5": {"en": "Outside"}});
-        assert!(parse(&value).is_err());
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("parameter display range")
+        );
         value["parameter_display"]["42"]["step_labels"] = json!({"2": {"de": "Mitte"}});
-        assert!(parse(&value).is_err(), "a default-locale label is required");
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("labels"),
+            "a default-locale label is required"
+        );
     }
 
     #[test]
@@ -2211,11 +2285,17 @@ mod tests {
         );
         let mut overlap = value.clone();
         overlap["pages"][0]["headings"][0]["row"] = 0.into();
-        assert!(parse(&overlap).is_err());
+        assert_eq!(
+            parse(&overlap).unwrap_err(),
+            LayoutError::Invalid("overlapping cells")
+        );
         for dividers in [serde_json::json!([9, 9]), serde_json::json!([13])] {
             let mut invalid = value.clone();
             invalid["pages"][0]["dividers"] = dividers;
-            assert!(parse(&invalid).is_err());
+            assert_eq!(
+                parse(&invalid).unwrap_err(),
+                LayoutError::Invalid("page dividers")
+            );
         }
     }
 
@@ -2224,27 +2304,37 @@ mod tests {
         let source = include_bytes!("../../../docs/clap-device-layout/example.json");
         let layout = NativeLayout::parse(source).unwrap();
         assert!(layout.has_canvas());
-        assert!(layout.validate_params(&[]).is_err());
+        assert_eq!(
+            layout.validate_params(&[]).unwrap_err(),
+            LayoutError::Invalid("unknown parameter ID")
+        );
         assert!(layout.validate_params(&[parameter(42, 1.0, 0, 0)]).is_ok());
 
         let value: Value = serde_json::from_slice(source).unwrap();
-        for (path, invalid) in [
-            ("/pages/0/cells/0/graph/bands", 9.into()),
+        for (path, invalid, message) in [
+            ("/pages/0/cells/0/graph/bands", 9.into(), "graph dimensions"),
             (
                 "/pages/0/cells/1/graph/slots",
                 serde_json::json!({"unknown": 42}),
+                "graph slots",
             ),
-            ("/pages/0/cells/1/col", 2.into()),
-            ("/pages/1/cells/0/canvas/key", "Needs validation".into()),
+            ("/pages/0/cells/1/col", 2.into(), "overlapping cells"),
+            (
+                "/pages/1/cells/0/canvas/key",
+                "Needs validation".into(),
+                "canvas key",
+            ),
             (
                 "/pages/1/cells/0/canvas/description",
                 serde_json::json!({"de":"Beschreibung"}),
+                "labels",
             ),
         ] {
             let mut modified = value.clone();
             *modified.pointer_mut(path).unwrap() = invalid;
-            assert!(
-                NativeLayout::parse(&serde_json::to_vec(&modified).unwrap()).is_err(),
+            assert_eq!(
+                NativeLayout::parse(&serde_json::to_vec(&modified).unwrap()).unwrap_err(),
+                LayoutError::Invalid(message),
                 "{path}"
             );
         }
@@ -2266,13 +2356,19 @@ mod tests {
             Some(5)
         );
         value["pages"][0]["cells"][0]["graph"]["asset_slot"] = 5.into();
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("graph asset slot")
+        );
         value["pages"][0]["cells"][0]["graph"]
             .as_object_mut()
             .unwrap()
             .remove("asset_slot");
         value["pages"][0]["cells"][2]["graph"]["asset_slot"] = (-1).into();
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("document fields")
+        );
     }
 
     #[test]
@@ -2287,10 +2383,16 @@ mod tests {
 
         value["pages"][0]["cells"][0]["graph"]["signal_taps"] =
             serde_json::json!({"level": "main-output"});
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("graph signal taps")
+        );
         value["pages"][0]["cells"][0]["graph"]["signal_taps"] =
             serde_json::json!({"spectrum": "invalid key"});
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("graph signal taps")
+        );
     }
 
     #[test]
@@ -2310,33 +2412,47 @@ mod tests {
         assert_eq!(meter.widget, Widget::MeterGr);
         assert_eq!(meter.reduction_tap.as_deref(), Some("limiter-gr"));
         assert!(layout.validate_params(&[]).is_ok());
-        for (field, value) in [
-            ("col", json!(4)),
-            ("row", json!(1)),
-            ("rows", json!(2)),
-            ("cols", json!(2)),
-            ("half", json!("top")),
-            ("reduction_tap", json!("invalid key")),
-            ("reduction_tap", Value::Null),
-            ("param_id", json!(42)),
-            ("labels", json!({"en": "Level"})),
+        for (field, value, message) in [
+            ("col", json!(4), "cell geometry"),
+            ("row", json!(1), "cell geometry"),
+            ("rows", json!(2), "cell geometry"),
+            ("cols", json!(2), "cell geometry"),
+            ("half", json!("top"), "cell geometry"),
+            (
+                "reduction_tap",
+                json!("invalid key"),
+                "reduction tap binding",
+            ),
+            ("reduction_tap", Value::Null, "reduction tap key"),
+            ("param_id", json!(42), "parameter ID"),
+            ("labels", json!({"en": "Level"}), "display binding"),
         ] {
             let mut invalid = document.clone();
             invalid["pages"][0]["cells"][0][field] = value;
-            assert!(parse(&invalid).is_err(), "{field}");
+            assert_eq!(
+                parse(&invalid).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{field}"
+            );
         }
         let mut invalid = document.clone();
         invalid["pages"][0]["cells"][0]
             .as_object_mut()
             .unwrap()
             .remove("reduction_tap");
-        assert!(parse(&invalid).is_err());
+        assert_eq!(
+            parse(&invalid).unwrap_err(),
+            LayoutError::Invalid("reduction tap binding")
+        );
         let mut invalid = document.clone();
         invalid["pages"][0]["cells"].as_array_mut().unwrap().push(
             json!({"widget": "number", "col": 3, "row": 2, "cols": 1, "rows": 1,
                    "half": "bottom", "param_id": 42}),
         );
-        assert!(parse(&invalid).is_err());
+        assert_eq!(
+            parse(&invalid).unwrap_err(),
+            LayoutError::Invalid("overlapping cells")
+        );
     }
 
     #[test]
@@ -2374,20 +2490,28 @@ mod tests {
                 asset_slot: 9
             }
         );
-        for (path, value) in [
-            ("/required_capabilities", json!([])),
-            ("/pad_bank/pads/1/note", json!(36)),
-            ("/pad_bank/pads/1/note", json!(128)),
-            ("/pad_bank/pads/1/asset_slot", json!(4)),
-            ("/pad_bank/pads/0", json!([36, 4])),
-            ("/pad_bank/activity_tap", json!("Invalid key")),
-            ("/pad_bank/follow_param", json!(8)),
-            ("/pages/1/cells/0/col", json!(1)),
-            ("/pages/1/cells/0/rows", json!(2)),
+        for (path, value, message) in [
+            ("/required_capabilities", json!([]), "pad bank capability"),
+            ("/pad_bank/pads/1/note", json!(36), "pad bank bindings"),
+            ("/pad_bank/pads/1/note", json!(128), "pad bank bindings"),
+            ("/pad_bank/pads/1/asset_slot", json!(4), "pad bank bindings"),
+            ("/pad_bank/pads/0", json!([36, 4]), "pad bank object"),
+            (
+                "/pad_bank/activity_tap",
+                json!("Invalid key"),
+                "pad bank bindings",
+            ),
+            ("/pad_bank/follow_param", json!(8), "pad grid bindings"),
+            ("/pages/1/cells/0/col", json!(1), "pad grid bindings"),
+            ("/pages/1/cells/0/rows", json!(2), "pad grid bindings"),
         ] {
             let mut invalid = document.clone();
             *invalid.pointer_mut(path).unwrap() = value;
-            assert!(parse(&invalid).is_err(), "{path}");
+            assert_eq!(
+                parse(&invalid).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{path}"
+            );
         }
     }
 
@@ -2397,25 +2521,33 @@ mod tests {
         let graph = &mut value["pages"][0]["cells"][2]["graph"];
         graph["trim_unit"] = "source_fraction".into();
         graph["slots"] = serde_json::json!({"end": 42});
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("waveform source fraction capability")
+        );
         value["required_capabilities"] = serde_json::json!([CAP_SOURCE_FRACTION_TRIM]);
         let layout = NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
         assert!(layout.validate_params(&[parameter(42, 1.0, 0, 0)]).is_ok());
-        assert!(
+        assert_eq!(
             layout
                 .validate_params(&[parameter(42, 500.0, 0, 0)])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("waveform source fraction range")
         );
-        assert!(
+        assert_eq!(
             layout
                 .validate_params(&[parameter(42, 1.0, 1, param_flags::STEPPED)])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("waveform source fraction range")
         );
         value["pages"][0]["cells"][2]["graph"]
             .as_object_mut()
             .unwrap()
             .remove("asset_slot");
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("waveform trim unit")
+        );
     }
 
     #[test]
@@ -2424,11 +2556,17 @@ mod tests {
         value["pages"][0]["cells"][2]["graph"]["audition_note"] = 43.into();
         let layout = NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
         let trim = parameter(42, 1.0, 0, 0);
-        assert!(layout.validate_params(std::slice::from_ref(&trim)).is_err());
-        assert!(
+        assert_eq!(
+            layout
+                .validate_params(std::slice::from_ref(&trim))
+                .unwrap_err(),
+            LayoutError::Invalid("unknown parameter ID")
+        );
+        assert_eq!(
             layout
                 .validate_params(&[trim.clone(), parameter(43, 127.0, 0, 0)])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("waveform audition note range")
         );
         assert!(
             layout
@@ -2453,7 +2591,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("asset_slot");
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("waveform markers require an asset slot")
+        );
     }
 
     #[test]
@@ -2468,7 +2609,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("asset_slot");
-        assert!(NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+            LayoutError::Invalid("graph signal taps")
+        );
     }
 
     #[test]
@@ -2490,25 +2634,36 @@ mod tests {
         modified["pages"][0]["cells"][1]["choices"][0]["future"] = json!({});
         assert!(NativeLayout::parse(&serde_json::to_vec(&modified).unwrap()).is_ok());
 
-        for (pointer, invalid) in [
+        for (pointer, invalid, message) in [
             (
                 "/pages/0",
                 json!(["main", {"en": "Main"}, 4, example["pages"][0]["cells"]]),
+                "page object",
             ),
             (
                 "/pages/0/cells/0",
                 json!(["knob", 0, 0, 1, 1, null, 42, null, null]),
+                "cell object",
             ),
-            ("/pages/0/cells/0/widget", json!({"knob": null})),
-            ("/pages/0/cells/1/half", json!({"top": null})),
-            ("/pages/0/cells/1/half", Value::Null),
-            ("/pages/0/cells/1/choices/0", json!([0, {"en": "Clean"}])),
+            (
+                "/pages/0/cells/0/widget",
+                json!({"knob": null}),
+                "widget tag",
+            ),
+            ("/pages/0/cells/1/half", json!({"top": null}), "half tag"),
+            ("/pages/0/cells/1/half", Value::Null, "half tag"),
+            (
+                "/pages/0/cells/1/choices/0",
+                json!([0, {"en": "Clean"}]),
+                "choice objects",
+            ),
         ] {
             let mut modified = example.clone();
             *modified.pointer_mut(pointer).unwrap() = invalid;
-            assert!(
-                NativeLayout::parse(&serde_json::to_vec(&modified).unwrap()).is_err(),
-                "{pointer}",
+            assert_eq!(
+                NativeLayout::parse(&serde_json::to_vec(&modified).unwrap()).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{pointer}"
             );
         }
     }
@@ -2529,10 +2684,11 @@ mod tests {
                 .is_ok()
         );
         mode.max = 1e-20;
-        assert!(
+        assert_eq!(
             layout
                 .validate_params(&[gain.clone(), mode.clone()])
-                .is_err()
+                .unwrap_err(),
+            LayoutError::Invalid("enum values")
         );
         mode.max = 0.0;
         layout.pages[0].cells[1].choices.as_mut().unwrap().clear();
@@ -2544,7 +2700,10 @@ mod tests {
 
     #[test]
     fn rejects_bad_documents_and_unsupported_capabilities() {
-        assert!(NativeLayout::parse(&vec![b' '; MAX_BYTES as usize + 1]).is_err());
+        assert_eq!(
+            NativeLayout::parse(&vec![b' '; MAX_BYTES as usize + 1]).unwrap_err(),
+            LayoutError::Invalid("document size")
+        );
         let mut example: Value = serde_json::from_slice(EXAMPLE).unwrap();
         example["required_capabilities"] = serde_json::json!(["extra"]);
         assert_eq!(
@@ -2555,7 +2714,10 @@ mod tests {
         example["optional"] = serde_json::json!({"forward": true});
         assert!(NativeLayout::parse(&serde_json::to_vec(&example).unwrap()).is_ok());
         example["pages"][0]["cells"][1]["col"] = 0.into();
-        assert!(NativeLayout::parse(&serde_json::to_vec(&example).unwrap()).is_err());
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&example).unwrap()).unwrap_err(),
+            LayoutError::Invalid("overlapping cells")
+        );
         let duplicate = br#"{"unknown":{"key":0,"key":1}}"#;
         assert_eq!(
             NativeLayout::parse(duplicate),

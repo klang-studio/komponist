@@ -369,7 +369,10 @@ fn community_clap_discovers_loads_and_round_trips_a_preset() {
 
     let mut wrong_preset = preset.clone();
     wrong_preset.plugin_id = "org.example.unrelated".into();
-    assert!(plugin.load_clap_preset(&wrong_preset).is_err());
+    assert_eq!(
+        plugin.load_clap_preset(&wrong_preset).unwrap_err(),
+        HostingError::State("preset belongs to a different plug-in".into())
+    );
     wrong_preset.plugin_id.clone_from(&preset.plugin_id);
     wrong_preset.source.load_key = Some(b"unknown".to_vec());
     let error = plugin
@@ -383,7 +386,10 @@ fn community_clap_discovers_loads_and_round_trips_a_preset() {
 
     // A failed request leaves the earlier successful report and its loaded state in place.
     plugin.on_main_thread();
-    assert!(plugin.load_clap_preset(&wrong_preset).is_err());
+    assert!(matches!(
+        plugin.load_clap_preset(&wrong_preset),
+        Err(HostingError::State(_))
+    ));
     assert_eq!(
         plugin.take_preset_reports(),
         [PresetReport::Loaded {
