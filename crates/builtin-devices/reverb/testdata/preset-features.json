@@ -1,0 +1,58 @@
+{
+  "Church": {
+    "body.high": -27.47,
+    "body.low": -21.93,
+    "body.mid": -29.53,
+    "body.peak": -5.05,
+    "body.rms_l": -15.95,
+    "body.rms_r": -15.95,
+    "tail.high": -60.69,
+    "tail.low": -40.47,
+    "tail.mid": -48.12,
+    "tail.peak": -20.98,
+    "tail.rms_l": -33.24,
+    "tail.rms_r": -33.59
+  },
+  "Large Hall": {
+    "body.high": -26.85,
+    "body.low": -21.2,
+    "body.mid": -28.83,
+    "body.peak": -4.31,
+    "body.rms_l": -15.33,
+    "body.rms_r": -15.19,
+    "tail.high": -62.9,
+    "tail.low": -37.61,
+    "tail.mid": -47.31,
+    "tail.peak": -22.46,
+    "tail.rms_l": -36.26,
+    "tail.rms_r": -32.92
+  },
+  "Small Room": {
+    "body.high": -25.77,
+    "body.low": -20.39,
+    "body.mid": -27.71,
+    "body.peak": -3.06,
+    "body.rms_l": -14.31,
+    "body.rms_r": -14.29,
+    "tail.high": -80.0,
+    "tail.low": -57.13,
+    "tail.mid": -66.53,
+    "tail.peak": -33.93,
+    "tail.rms_l": -53.35,
+    "tail.rms_r": -53.91
+  },
+  "Studio Plate": {
+    "body.high": -26.29,
+    "body.low": -20.7,
+    "body.mid": -28.31,
+    "body.peak": -3.3,
+    "body.rms_l": -14.71,
+    "body.rms_r": -14.78,
+    "tail.high": -68.12,
+    "tail.low": -42.65,
+    "tail.mid": -52.78,
+    "tail.peak": -22.69,
+    "tail.rms_l": -37.69,
+    "tail.rms_r": -41.12
+  }
+}

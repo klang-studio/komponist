@@ -17,6 +17,7 @@ komponist-sampler-shared.workspace = true
 sampler-core.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
 komponist-audiofile.workspace = true
 komponist-processor.workspace = true

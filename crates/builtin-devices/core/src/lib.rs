@@ -17,6 +17,8 @@ pub mod note;
 pub mod pinned_clap_state;
 mod processor;
 mod spec;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 pub use note::{DeviceNote, dispatch_note, pitch_bend_bytes};
 pub use processor::{Dsp, INITIAL_RATE, InternalProcessor, SAMPLE_RATES};

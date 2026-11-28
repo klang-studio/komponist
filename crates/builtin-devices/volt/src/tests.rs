@@ -1444,3 +1444,71 @@ fn volt_renders_bit_for_bit_as_before_the_shared_voice() {
     let hashes = golden_hashes();
     assert_eq!(hashes, GOLDEN, "volt's output changed: {hashes:#x?}");
 }
+
+#[test]
+fn the_wire_ids_and_the_lfo_and_matrix_offsets_match_the_parameter_table() {
+    use super::params::{lfo, lfo_base, mod_src};
+    let mut wires: Vec<(String, usize)> = KEYS
+        .iter()
+        .enumerate()
+        .map(|(wire, key)| ((*key).to_owned(), wire))
+        .collect();
+    wires.extend([("cutoff".into(), id::CUTOFF), ("volume".into(), id::VOLUME)]);
+    komponist_device_core::testing::assert_wire_ids(&SPEC, &unique(&wires));
+    // The offsets the engine computes the LFO and matrix wire ids with.
+    let mut offsets = Vec::new();
+    for n in 0..2 {
+        for (field, offset) in [
+            ("shape", lfo::SHAPE),
+            ("rate", lfo::RATE),
+            ("sync", lfo::SYNC),
+            ("div", lfo::DIV),
+            ("key", lfo::KEY),
+            ("fade", lfo::FADE),
+            ("uni", lfo::UNI),
+        ] {
+            offsets.push((format!("lfo{}_{field}", n + 1), lfo_base(n) + offset));
+        }
+    }
+    for slot in 0..4 {
+        for (field, offset) in [("src", 0), ("dst", 1), ("amt", 2)] {
+            offsets.push((format!("mod{}_{field}", slot + 1), mod_src(slot) + offset));
+        }
+    }
+    komponist_device_core::testing::assert_wire_ids(&SPEC, &unique(&offsets));
+}
+
+/// `(key, wire)` pairs without repeats, borrowed for `assert_wire_ids`.
+fn unique(pairs: &[(String, usize)]) -> Vec<(&str, usize)> {
+    let mut out: Vec<(&str, usize)> = Vec::new();
+    for (key, wire) in pairs {
+        if !out.iter().any(|(k, _)| k == key) {
+            out.push((key.as_str(), *wire));
+        }
+    }
+    out
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    use komponist_device_core::testing::features;
+    let actual = SPEC
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(i, preset)| {
+            let values = SPEC.preset_values(i).unwrap();
+            let mut p = InternalProcessor::from_dsp(&SPEC, &values, crate::dsp());
+            p.activate(RATE, 512).unwrap();
+            (
+                preset.name.to_owned(),
+                features::instrument_features(&mut p, RATE),
+            )
+        })
+        .collect();
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        actual,
+    );
+}

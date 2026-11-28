@@ -770,3 +770,51 @@ fn a_project_renders_the_same_every_time() {
     let b = render(&mut processor(&changes), 9_600, &events, 120.0);
     assert_eq!(a, b);
 }
+
+#[test]
+fn the_wire_ids_match_volts_and_surfs_own_parameters() {
+    // surf runs volt's engine with volt's wire ids, so every parameter must sit where volt's
+    // engine reads it; the four oscillator ones and the matrix targets are renamed.
+    let renamed = |key: &'static str| -> &'static str {
+        match key {
+            "osc_a_wave" => "osc_a_table",
+            "osc_b_wave" => "osc_b_table",
+            "osc_a_pw" => "osc_a_pos",
+            "osc_b_pw" => "osc_b_pos",
+            other => other,
+        }
+    };
+    let mut wires: Vec<(&str, usize)> = komponist_volt::params::KEYS
+        .iter()
+        .enumerate()
+        .map(|(wire, key)| (renamed(key), wire))
+        .collect();
+    wires.extend([("osc_a_oct", OSC_A_OCT), ("osc_a_fine", OSC_A_FINE)]);
+    komponist_device_core::testing::assert_wire_ids(&SPEC, &wires);
+    assert_eq!(wires.len(), COUNT);
+    assert_eq!(SPEC.params().len(), COUNT);
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    use komponist_device_core::testing::features;
+    let actual = SPEC
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(i, preset)| {
+            let values = SPEC.preset_values(i).unwrap();
+            let mut p = InternalProcessor::from_dsp(&SPEC, &values, crate::dsp());
+            p.activate(48_000.0, 512).unwrap();
+            (
+                preset.name.to_owned(),
+                features::instrument_features(&mut p, 48_000.0),
+            )
+        })
+        .collect();
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        actual,
+    );
+}

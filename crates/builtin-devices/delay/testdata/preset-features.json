@@ -1,0 +1,72 @@
+{
+  "Dotted Eighths": {
+    "body.high": -27.47,
+    "body.low": -21.93,
+    "body.mid": -29.57,
+    "body.peak": -5.05,
+    "body.rms_l": -15.98,
+    "body.rms_r": -15.96,
+    "tail.high": -38.94,
+    "tail.low": -33.29,
+    "tail.mid": -40.91,
+    "tail.peak": -12.41,
+    "tail.rms_l": -27.39,
+    "tail.rms_r": -27.37
+  },
+  "Dub Echo": {
+    "body.high": -28.12,
+    "body.low": -22.57,
+    "body.mid": -30.21,
+    "body.peak": -5.69,
+    "body.rms_l": -16.62,
+    "body.rms_r": -16.61,
+    "tail.high": -44.29,
+    "tail.low": -38.74,
+    "tail.mid": -46.38,
+    "tail.peak": -11.38,
+    "tail.rms_l": -28.45,
+    "tail.rms_r": -80.0
+  },
+  "Eighth Ping-Pong": {
+    "body.high": -27.47,
+    "body.low": -21.93,
+    "body.mid": -29.57,
+    "body.peak": -5.05,
+    "body.rms_l": -15.98,
+    "body.rms_r": -15.96,
+    "tail.high": -45.02,
+    "tail.low": -39.36,
+    "tail.mid": -46.99,
+    "tail.peak": -12.72,
+    "tail.rms_l": -29.7,
+    "tail.rms_r": -38.15
+  },
+  "Slapback": {
+    "body.high": -26.42,
+    "body.low": -20.74,
+    "body.mid": -28.49,
+    "body.peak": -4.45,
+    "body.rms_l": -14.88,
+    "body.rms_r": -14.86,
+    "tail.high": -61.19,
+    "tail.low": -52.52,
+    "tail.mid": -62.31,
+    "tail.peak": -30.28,
+    "tail.rms_l": -48.4,
+    "tail.rms_r": -48.34
+  },
+  "Soft Tape": {
+    "body.high": -26.31,
+    "body.low": -20.77,
+    "body.mid": -28.41,
+    "body.peak": -3.89,
+    "body.rms_l": -14.82,
+    "body.rms_r": -14.8,
+    "tail.high": -43.04,
+    "tail.low": -37.34,
+    "tail.mid": -44.85,
+    "tail.peak": -16.19,
+    "tail.rms_l": -32.44,
+    "tail.rms_r": -32.43
+  }
+}
