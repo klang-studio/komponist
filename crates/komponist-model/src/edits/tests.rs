@@ -12,11 +12,75 @@ use crate::project::StepClip;
 // ------------------------------------------------------------------------------------------------
 
 /// Asserts the invariants documented in [`crate::project`] that every edit must keep
-/// ([`Project::validate`]).
+/// ([`Project::validate`]), and those of automation and macros that only the edits keep (loading
+/// keeps what a file says there, so [`Project::validate`] does not ask for them):
+///
+/// - every lane's target is on its channel (a removed device or send takes its lanes along);
+/// - lane and envelope points are in the normal form of [`Points::new`];
+/// - an envelope of a clip whose target is on the clip's track has a lane on that track;
+/// - every macro mapping's target is on its track, and no slot has more than [`MAX_MAPPINGS`].
 #[track_caller]
 pub(crate) fn check_invariants(p: &Project) {
+    use crate::automation::{AutomationOwner, Points};
+    use crate::macros::MAX_MAPPINGS;
+    use automation::{owner_has_target, track_has_target};
+
     if let Err(error) = p.validate() {
         panic!("invalid project: {error}");
+    }
+    let normal = |points: &Points, what: &str| {
+        assert_eq!(
+            *points,
+            Points::new(points.as_slice().to_vec()),
+            "{what}: points not in normal form"
+        );
+    };
+    let owners = std::iter::once((AutomationOwner::Master, &*p.master_automation)).chain(
+        p.tracks
+            .iter()
+            .map(|t| (AutomationOwner::Track(t.id), &t.automation)),
+    );
+    for (owner, automation) in owners {
+        for lane in &automation.lanes {
+            assert!(
+                owner_has_target(p, owner, &lane.target),
+                "{owner:?}: lane {} targets {:?}, which is not on the channel",
+                lane.id.0,
+                lane.target
+            );
+            normal(&lane.points, &format!("lane {}", lane.id.0));
+        }
+    }
+    for t in &p.tracks {
+        for clip in &t.clips {
+            for envelope in &clip.automation {
+                normal(&envelope.points, &format!("clip {} envelope", clip.id.0));
+                assert!(
+                    !track_has_target(t, &envelope.target)
+                        || t.automation.lane(&envelope.target).is_some(),
+                    "track {}: clip {} has an envelope for {:?} without a lane",
+                    t.id.0,
+                    clip.id.0,
+                    envelope.target
+                );
+            }
+        }
+        for (index, slot) in t.macros.0.iter().enumerate() {
+            assert!(
+                slot.mappings.len() <= MAX_MAPPINGS,
+                "track {}: macro {index} has {} mappings",
+                t.id.0,
+                slot.mappings.len()
+            );
+            for mapping in &slot.mappings {
+                assert!(
+                    track_has_target(t, &mapping.target),
+                    "track {}: macro {index} maps {:?}, which is not on the track",
+                    t.id.0,
+                    mapping.target
+                );
+            }
+        }
     }
 }
 
