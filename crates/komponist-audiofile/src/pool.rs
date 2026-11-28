@@ -93,23 +93,6 @@ impl FileId {
         // A SystemTime's i128 nanoseconds never reach the sentinel.
         self.mtime_ns.unwrap_or(i128::MIN).to_le_bytes()
     }
-
-    /// Legacy KPK2 keys collapsed non-Unicode paths and pre-epoch or missing times.
-    /// Only fall back for identities that cannot have one of those aliases.
-    pub(crate) fn legacy_peak_key(&self) -> Option<(u64, u64)> {
-        let path = self.path.to_str()?;
-        let mtime = u64::try_from(self.mtime_ns?).ok()?;
-        if path.contains(char::REPLACEMENT_CHARACTER) || mtime == 0 {
-            return None;
-        }
-        let hash = extend_hash(
-            FNV_OFFSET,
-            path.bytes()
-                .chain(self.len.to_le_bytes())
-                .chain(mtime.to_le_bytes()),
-        );
-        Some((hash, mtime))
-    }
 }
 
 fn signed_nanos(time: SystemTime) -> i128 {
@@ -615,8 +598,6 @@ mod tests {
         });
         assert_eq!(a.path.to_string_lossy(), b.path.to_string_lossy());
         assert_ne!(a.stable_hash(), b.stable_hash());
-        assert!(a.legacy_peak_key().is_none());
-        assert!(b.legacy_peak_key().is_none());
     }
 
     #[test]

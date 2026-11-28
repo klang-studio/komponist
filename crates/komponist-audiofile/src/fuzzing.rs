@@ -80,12 +80,7 @@ pub fn audio_bytes(dir: &Path, bytes: &[u8], ext: &str, seek: u64) {
 pub fn peak_cache(bytes: &[u8]) {
     let field = |at: usize, len: usize| bytes.get(at..at + len);
     let len = field(16, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()));
-    // A current record carries the mtime as i128, a legacy one as u64.
-    let mtime_ns = if bytes.starts_with(b"KPK2") {
-        field(24, 8).map(|b| i128::from(u64::from_le_bytes(b.try_into().unwrap())))
-    } else {
-        field(24, 16).map(|b| i128::from_le_bytes(b.try_into().unwrap()))
-    };
+    let mtime_ns = field(24, 16).map(|b| i128::from_le_bytes(b.try_into().unwrap()));
     let id = FileId {
         path: PathBuf::from("/fuzz/input.wav"),
         len,
@@ -97,9 +92,7 @@ pub fn peak_cache(bytes: &[u8]) {
     assert!((MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&data.sample_rate()));
     assert!((1..=MAX_CHANNELS).contains(&data.channels()));
     assert!(data.frames() > 0);
-    if bytes.starts_with(b"KPK3") {
-        assert_eq!(cache::to_bytes(&data, &id), bytes, "a record round-trips");
-    }
+    assert_eq!(cache::to_bytes(&data, &id), bytes, "a record round-trips");
     let frames = data.frames();
     for channel in 0..=data.channels() {
         for (start, end, columns) in [
