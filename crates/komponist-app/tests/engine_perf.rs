@@ -415,10 +415,12 @@ fn engine_cpu_16_tracks_with_track_macros() {
          added {extra:?} ({:.2}% of the period)",
         100.0 * extra.as_secs_f64() / period.as_secs_f64(),
     );
+    // 2 % of the period, times `KOMPONIST_TEST_TIME_SCALE` (a shared CI runner, #229).
+    let budget = komponist_testkit::scaled(period.mul_f64(0.02));
     if !cfg!(debug_assertions) {
         assert!(
-            extra <= period.mul_f64(0.02),
-            "macro fan-out exceeds 2% of a block"
+            extra <= budget,
+            "macro fan-out {extra:?} exceeds {budget:?} (2% of a block, scaled)"
         );
     }
 }

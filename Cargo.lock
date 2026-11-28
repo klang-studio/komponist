@@ -2671,6 +2671,7 @@ dependencies = [
  "komponist-plugins",
  "komponist-processor",
  "komponist-session",
+ "komponist-testkit",
  "komponist-tokens",
  "komponist-ui",
  "libc",
