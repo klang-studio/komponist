@@ -406,6 +406,7 @@ Rules that follow from this picture:
 | [`komponist-audiofile`](../crates/komponist-audiofile/README.md) | ~4k | `pool.rs` |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md), [`komponist-i18n`](../crates/komponist-i18n/README.md) | ~3k, ~2k | their READMEs |
 | [`komponist-rt`](../crates/komponist-rt/README.md), [`komponist-stretch`](../crates/komponist-stretch/README.md) | ~1.5k, ~1k | their READMEs |
+| [`komponist-testkit`](../crates/komponist-testkit/README.md) (dev-dependency of the tests) | ~0.2k | `lib.rs` |
 
 Every crate has a README with a structure list; most modules start with a `//!` doc comment that
 explains the module's job and its threading rules. Read those first. Comments often name the
@@ -1072,6 +1073,22 @@ Export renders faster than realtime with the same engine code:
 Each crate has **one** integration test binary, `tests/it/main.rs`, with one module per topic,
 because every test binary links egui and wgpu again (slow to build). Add new tests as modules
 there. Run one module with `cargo test -p komponist-app --test it piano_roll::`.
+
+**Waiting and timing (#231).** Default tests assert behaviour (counts, ordering, "it
+happened"), never how fast something happened: a machine running two builds stretches every
+latency. A test that waits for another thread or process polls with
+`komponist_testkit::wait_until(what, patience, poll, condition)` (or `wait_for`, which returns a
+value), not with a bare `sleep` and not with its own deadline loop; it returns as soon as the
+condition holds and fails naming `what` after the patience (`komponist_testkit::PATIENCE`, 30 s).
+Every patience and every remaining latency bound goes through `komponist_testkit::scaled`, which
+multiplies it by **`KOMPONIST_TEST_TIME_SCALE`** (default 1): on a slow machine or under a
+sanitizer, `KOMPONIST_TEST_TIME_SCALE=4 scripts/check.sh` gives every test four times as long.
+"Returned without waiting" is shown by state where possible (the peer is still busy, a watchdog
+would have changed the result) or against a far deadline (`< patience / 2`), not by a tight bound.
+Tight bounds (detection within 10 ms, compile times) live in the ignored timing tests that
+[PERFORMANCE.md](PERFORMANCE.md) §5 lists. A parallel engine test that must see a worker take part
+makes it happen with `parallel_support::Meeting` (its processors wait for each other) instead of
+hoping the scheduler wakes a worker in time.
 
 ### 17.2 UI tests and snapshots
 
