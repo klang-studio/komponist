@@ -941,7 +941,10 @@ mod tests {
         assert!(lp.timer_registered(id));
         lp.unregister_timer(id).unwrap();
         assert!(!lp.timer_registered(id));
-        assert!(lp.unregister_timer(id).is_err());
+        assert_eq!(
+            lp.unregister_timer(id).unwrap_err(),
+            HostingError::HostLoop(format!("unknown timer {}", id.0))
+        );
         seen.borrow_mut().clear();
         lp.run_for(None, Duration::from_millis(100));
         assert!(timers(&seen).is_empty());
@@ -955,8 +958,12 @@ mod tests {
         let (plugin, mut other) = UnixStream::pair().unwrap();
         lp.watch(control.as_fd(), Owner::Control).unwrap();
         lp.register_fd(plugin.as_raw_fd(), FdEvents::READ).unwrap();
-        assert!(lp.register_fd(plugin.as_raw_fd(), FdEvents::READ).is_err());
-        assert!(lp.register_fd(control.as_raw_fd(), FdEvents::READ).is_err());
+        for fd in [plugin.as_raw_fd(), control.as_raw_fd()] {
+            assert_eq!(
+                lp.register_fd(fd, FdEvents::READ).unwrap_err(),
+                HostingError::HostLoop(format!("fd {fd} is invalid or already registered"))
+            );
+        }
         assert!(lp.fd_registered(plugin.as_raw_fd()) && !lp.fd_registered(control.as_raw_fd()));
 
         lp.run_for(None, Duration::from_millis(20));
@@ -980,9 +987,14 @@ mod tests {
 
         lp.unregister_fd(plugin.as_raw_fd()).unwrap();
         assert!(!lp.fd_registered(plugin.as_raw_fd()));
-        assert!(lp.modify_fd(plugin.as_raw_fd(), FdEvents::READ).is_err());
-        assert!(
-            lp.unregister_fd(control.as_raw_fd()).is_err(),
+        assert_eq!(
+            lp.modify_fd(plugin.as_raw_fd(), FdEvents::READ)
+                .unwrap_err(),
+            HostingError::HostLoop(format!("unknown fd {}", plugin.as_raw_fd()))
+        );
+        assert_eq!(
+            lp.unregister_fd(control.as_raw_fd()).unwrap_err(),
+            HostingError::HostLoop(format!("unknown fd {}", control.as_raw_fd())),
             "not the plugin's"
         );
         // A hung-up peer shows as READ | ERROR.

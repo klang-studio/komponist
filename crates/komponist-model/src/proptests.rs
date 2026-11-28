@@ -4,20 +4,34 @@
 //! routing graph (wave 9): random routing edits never make a cycle or a dangling reference, and on
 //! random raw graphs the cycle check, the topological order and the target lists agree with a
 //! brute-force transitive closure.
+//!
+//! The edits cover MIDI, steps, devices, routing, audio clips (the overlap cut, tempo changes,
+//! takes, Warp, flattening), automation lanes and clip envelopes, and track macros (#232). The
+//! sessions start from the demo, an empty project or [`mixed_project`] (audio tracks in a group,
+//! an effect bus, lanes, envelopes and macro mappings).
+//!
+//! Case counts are the defaults of [`cases`]; `PROPTEST_CASES` scales them for a longer run.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use proptest::prelude::*;
 
+use crate::audio::{AudioFile, AudioInput, AudioTake, ClipTimeMode, HardwareInput, MonitorMode};
+use crate::automation::{AutomationMode, AutomationOwner, AutomationTarget, Point, Points, Shape};
 use crate::document::Document;
+use crate::edits::automation as auto;
+use crate::edits::macros as macro_edits;
 use crate::edits::tests::check_invariants;
 use crate::edits::{
-    self, ChannelProp, ClipProp, EditError, ExclusiveFlag, NewBus, NewClip, NewClipContent,
-    NewDevice, NewNote, NewTrack, ProjectProp, SendProp, StepClipProp, StepProp, StepRowProp,
-    StepRowSpec, TrackProp, VelocityChange,
+    self, AudioClipProp, ChannelProp, ClipProp, EditError, ExclusiveFlag, NewAudioTrack, NewBus,
+    NewClip, NewClipContent, NewDevice, NewNote, NewTrack, ProjectProp, SendProp, StepClipProp,
+    StepProp, StepRowProp, StepRowSpec, TrackProp, VelocityChange,
 };
-use crate::fixtures::{demo_project, empty_project};
-use crate::ids::{ClipId, DeviceId, NoteId, SendId, TrackId};
+use crate::fixtures::{automation_project, demo_project, empty_project};
+use crate::ids::{ClipId, DeviceId, LaneId, NoteId, SendId, TrackId};
+use crate::macros::{MACRO_COUNT, Mapping};
+use crate::params::ParamId;
 use crate::persist::{from_json, to_json};
 use crate::project::{
     Channel, ChannelRef, ClipContent, ClipKind, Device, DeviceRole, Hue, MidiChannelSel,
@@ -26,6 +40,14 @@ use crate::project::{
 };
 use crate::routing;
 use crate::time::{Meter, StepResolution, Tempo, Tick, TickRange};
+
+/// `default` cases, or `PROPTEST_CASES` when it is set (`with_cases` would ignore it).
+fn cases(default: u32) -> u32 {
+    std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|cases| cases.parse().ok())
+        .unwrap_or(default)
+}
 
 // ------------------------------------------------------------------------------------------------
 // Operations
@@ -99,7 +121,59 @@ enum Op {
     RemoveSend(u16),
     SetSidechain(u16, Option<u16>, bool),
     DuplicateTracks(Vec<u16>),
+    /// A tempo in hundredths of a bpm: retimes the Fixed audio clips (and cuts what then overlaps).
+    Tempo(u32),
+    AddAudioTrack(Option<u8>),
+    AddAudioClip {
+        track: u16,
+        start: i64,
+        length: i64,
+        file: u8,
+        offset: u64,
+    },
+    AudioProp(u16, u8, i32),
+    /// Warp on or off; on any clip, so other kinds are refused.
+    Warp(u16, bool),
+    /// Left edge of an audio clip, relative to its start.
+    TrimStart(u16, i64),
+    AddAudioTake(u16, u8, u64),
+    SelectAudioTake(u16, u8),
+    /// Rename a take; `false` = an empty name (refused).
+    RenameAudioTake(u16, u8, bool),
+    RemoveAudioTake(u16, u8),
+    RelinkAudio(u16, u8),
+    Flatten(u16, i64, u8),
+    AddLane(Owner, u16),
+    /// Remove, clear, mode or height of a lane.
+    LaneEdit(Owner, u16, u8, i32),
+    RetargetLane(Owner, u16, u16),
+    LanePoints(Owner, u16, Vec<RawPoint>),
+    AllModes(Owner, u8),
+    Shown(Owner, bool),
+    PasteDeviceLanes(u16, u16),
+    /// Add, remove or set the points of a clip envelope.
+    ClipEnvelope(u16, u16, u8, Vec<RawPoint>),
+    MacroValue(u16, u8, i16),
+    /// Rename a macro; `false` = the empty name (the display fallback).
+    RenameMacro(u16, u8, bool),
+    AddMapping {
+        track: u16,
+        slot: u8,
+        target: u16,
+        min: i16,
+        max: i16,
+        invert: bool,
+        bend: i16,
+    },
+    /// Remove, clear, range, invert or bend of a mapping.
+    MappingEdit(u16, u8, u16, u8, i16, i16),
 }
+
+/// The channel of an automation edit: the master (`true`) or the picked track.
+type Owner = (bool, u16);
+
+/// A point: tick, value in hundredths (outside 0 … 1 too), shape.
+type RawPoint = (i64, i16, u8);
 
 /// Routing edits, plus the track edits that change the routing (remove, move, add).
 fn routing_op() -> impl Strategy<Value = Op> {
@@ -136,7 +210,104 @@ fn routing_op() -> impl Strategy<Value = Op> {
             index,
             instrument: false,
         }),
-        (pick(), 0u8..13, -200i32..400).prop_map(|(t, w, v)| Op::TrackProp(t, w, v)),
+        (pick(), 0u8..16, -200i32..400).prop_map(|(t, w, v)| Op::TrackProp(t, w, v)),
+    ]
+}
+
+/// Audio track and clip edits; most of them go through the overlap-cut rule.
+fn audio_op() -> impl Strategy<Value = Op> {
+    let pick = any::<u16>;
+    prop_oneof![
+        (3000u32..26_000).prop_map(Op::Tempo),
+        prop::option::of(0u8..10).prop_map(Op::AddAudioTrack),
+        (
+            pick(),
+            -500i64..30_000,
+            -10i64..30_000,
+            any::<u8>(),
+            0u64..500_000
+        )
+            .prop_map(|(track, start, length, file, offset)| Op::AddAudioClip {
+                track,
+                start,
+                length,
+                file,
+                offset,
+            }),
+        (pick(), 0u8..7, -500i32..30_000).prop_map(|(c, w, v)| Op::AudioProp(c, w, v)),
+        (pick(), any::<bool>()).prop_map(|(c, on)| Op::Warp(c, on)),
+        (pick(), -20_000i64..8000).prop_map(|(c, d)| Op::TrimStart(c, d)),
+        (pick(), any::<u8>(), 0u64..500_000).prop_map(|(c, f, o)| Op::AddAudioTake(c, f, o)),
+        (pick(), 0u8..4).prop_map(|(c, t)| Op::SelectAudioTake(c, t)),
+        (pick(), 0u8..4, any::<bool>()).prop_map(|(c, t, n)| Op::RenameAudioTake(c, t, n)),
+        (pick(), 0u8..4).prop_map(|(c, t)| Op::RemoveAudioTake(c, t)),
+        (pick(), any::<u8>()).prop_map(|(c, f)| Op::RelinkAudio(c, f)),
+        (pick(), -100i64..20_000, any::<u8>()).prop_map(|(t, s, f)| Op::Flatten(t, s, f)),
+        // The clip edits that cut audio clips below them.
+        (pick(), pick(), -8000i64..8000, -3i32..3)
+            .prop_map(|(a, b, d, t)| Op::MoveClips(a, b, d, t)),
+        (pick(), pick(), -8000i64..8000, -3i32..3)
+            .prop_map(|(a, b, d, t)| Op::CopyClips(a, b, d, t)),
+        pick().prop_map(Op::Duplicate),
+        (pick(), -10i64..20_000).prop_map(|(c, l)| Op::Length(c, l)),
+        (pick(), -100i64..8000).prop_map(|(c, offset)| Op::Split(c, offset)),
+    ]
+}
+
+fn points_strategy() -> impl Strategy<Value = Vec<RawPoint>> {
+    prop::collection::vec((-500i64..8000, -20i16..120, 0u8..4), 0..6)
+}
+
+/// A value in hundredths, mostly around 0 … 1, sometimes NaN (`i16::MIN`).
+fn unit() -> impl Strategy<Value = i16> {
+    prop_oneof![12 => -50i16..150, 1 => Just(i16::MIN)]
+}
+
+/// Automation lanes (track and master) and clip envelopes.
+fn automation_op() -> impl Strategy<Value = Op> {
+    let pick = any::<u16>;
+    let owner = move || (prop::bool::weighted(0.2), pick());
+    prop_oneof![
+        (owner(), pick()).prop_map(|(o, t)| Op::AddLane(o, t)),
+        (owner(), pick(), 0u8..4, 0i32..400).prop_map(|(o, l, w, v)| Op::LaneEdit(o, l, w, v)),
+        (owner(), pick(), pick()).prop_map(|(o, l, t)| Op::RetargetLane(o, l, t)),
+        (owner(), pick(), points_strategy()).prop_map(|(o, l, p)| Op::LanePoints(o, l, p)),
+        (owner(), 0u8..4).prop_map(|(o, m)| Op::AllModes(o, m)),
+        (owner(), any::<bool>()).prop_map(|(o, s)| Op::Shown(o, s)),
+        (pick(), pick()).prop_map(|(a, b)| Op::PasteDeviceLanes(a, b)),
+        (pick(), pick(), 0u8..3, points_strategy())
+            .prop_map(|(c, t, w, p)| Op::ClipEnvelope(c, t, w, p)),
+    ]
+}
+
+/// Track macro slots and their mappings (slot 8 does not exist).
+fn macro_op() -> impl Strategy<Value = Op> {
+    let pick = any::<u16>;
+    let slot = || 0u8..=MACRO_COUNT as u8;
+    prop_oneof![
+        (pick(), slot(), unit()).prop_map(|(t, s, v)| Op::MacroValue(t, s, v)),
+        (pick(), slot(), any::<bool>()).prop_map(|(t, s, n)| Op::RenameMacro(t, s, n)),
+        (
+            pick(),
+            slot(),
+            pick(),
+            (unit(), unit()),
+            any::<bool>(),
+            unit()
+        )
+            .prop_map(
+                |(track, slot, target, (min, max), invert, bend)| Op::AddMapping {
+                    track,
+                    slot,
+                    target,
+                    min,
+                    max,
+                    invert,
+                    bend,
+                }
+            ),
+        (pick(), slot(), pick(), 0u8..5, unit(), unit())
+            .prop_map(|(t, s, m, w, a, b)| Op::MappingEdit(t, s, m, w, a, b)),
     ]
 }
 
@@ -158,7 +329,7 @@ fn op() -> impl Strategy<Value = Op> {
         }),
         pick().prop_map(Op::RemoveTrack),
         (pick(), pick(), 0u8..8).prop_map(|(a, b, to)| Op::MoveTracks(a, b, to)),
-        (pick(), 0u8..13, -200i32..400).prop_map(|(t, w, v)| Op::TrackProp(t, w, v)),
+        (pick(), 0u8..16, -200i32..400).prop_map(|(t, w, v)| Op::TrackProp(t, w, v)),
         (pick(), any::<bool>()).prop_map(|(t, arm)| Op::Exclusive(t, arm)),
         (
             pick(),
@@ -218,6 +389,9 @@ fn op() -> impl Strategy<Value = Op> {
         pick().prop_map(Op::AddTake),
         (pick(), 0u8..4).prop_map(|(c, t)| Op::SelectTake(c, t)),
         routing_op(),
+        audio_op(),
+        automation_op(),
+        macro_op(),
     ]
 }
 
@@ -283,6 +457,113 @@ const NO_SEND: SendId = SendId(u64::MAX);
 const NO_CLIP: ClipId = ClipId(u64::MAX);
 const NO_NOTE: NoteId = NoteId(u64::MAX);
 const NO_DEVICE: DeviceId = DeviceId(u64::MAX);
+const NO_LANE: LaneId = LaneId(u64::MAX);
+
+/// Parameters the targets of a device are made of (the model does not know a plugin's list).
+const PARAMS: [&str; 3] = ["cutoff", "feedback", "mix"];
+
+/// The automation targets of a channel: volume, pan, the parameters of its devices, and on a track
+/// its sends and macros. Last a target no channel has (a ninth macro), for the error paths.
+fn targets(p: &Project, owner: AutomationOwner) -> Vec<AutomationTarget> {
+    let mut out = vec![AutomationTarget::Volume, AutomationTarget::Pan];
+    let (devices, track) = match owner {
+        AutomationOwner::Master => (p.master.devices.as_slice(), None),
+        AutomationOwner::Track(id) => match p.track(id) {
+            Some(t) => (t.channel.devices.as_slice(), Some(t)),
+            None => (&[][..], None),
+        },
+    };
+    for d in devices {
+        for param in PARAMS {
+            out.push(AutomationTarget::Param {
+                device: d.id,
+                param: ParamId::new(param),
+            });
+        }
+    }
+    if let Some(t) = track {
+        out.extend(
+            t.sends
+                .iter()
+                .map(|s| AutomationTarget::Send { send: s.id }),
+        );
+        out.extend((0..MACRO_COUNT as u8).map(|index| AutomationTarget::Macro { index }));
+    }
+    out.push(AutomationTarget::Macro {
+        index: MACRO_COUNT as u8,
+    });
+    out
+}
+
+/// The `pick`-th of `items` (a clone), or `missing` when there are none.
+fn choose_target(
+    items: &[AutomationTarget],
+    pick: u16,
+    missing: AutomationTarget,
+) -> AutomationTarget {
+    if items.is_empty() {
+        missing
+    } else {
+        items[usize::from(pick) % items.len()].clone()
+    }
+}
+
+fn lane_ids(p: &Project, owner: AutomationOwner) -> Vec<LaneId> {
+    auto::lanes(p, owner).map_or_else(
+        |_| Vec::new(),
+        |a| a.lanes.iter().map(|lane| lane.id).collect(),
+    )
+}
+
+/// Three files: 10 s stereo at 48 kHz, 8 s mono at 44.1 kHz, 1 s stereo at 96 kHz.
+fn audio_file(n: u8) -> AudioFile {
+    let (name, frames, sample_rate, channels) = match n % 3 {
+        0 => ("loop.wav", 480_000, 48_000, 2),
+        1 => ("take.wav", 352_800, 44_100, 1),
+        _ => ("hit.wav", 96_000, 96_000, 2),
+    };
+    AudioFile {
+        abs: PathBuf::from("/t").join(name),
+        rel: PathBuf::from(name),
+        frames,
+        sample_rate,
+        channels,
+    }
+}
+
+/// Hundredths to a value; `i16::MIN` is NaN.
+fn unit_value(v: i16) -> f32 {
+    if v == i16::MIN {
+        f32::NAN
+    } else {
+        f32::from(v) / 100.0
+    }
+}
+
+fn points(raw: &[RawPoint]) -> Points {
+    Points::new(
+        raw.iter()
+            .map(|&(tick, value, shape)| Point {
+                tick: Tick(tick),
+                value: f32::from(value) / 100.0,
+                shape: match shape {
+                    0 => Shape::Linear,
+                    1 => Shape::Hold,
+                    _ => Shape::Curve {
+                        tension: f32::from(value) / 60.0 - 1.0,
+                    },
+                },
+            })
+            .collect(),
+    )
+}
+
+const MODES: [AutomationMode; 4] = [
+    AutomationMode::Off,
+    AutomationMode::Read,
+    AutomationMode::Touch,
+    AutomationMode::Latch,
+];
 
 fn plugin(n: u8) -> PluginRef {
     let (format, id, name) = match n % 4 {
@@ -371,6 +652,19 @@ fn run(p: &Project, op: &Op) -> Result<Project, EditError> {
                 6 => TrackProp::MidiChannel(crate::MidiChannelSel::Channel(v.rem_euclid(20) as u8)),
                 7 => TrackProp::Input(crate::MidiInputSel::Device(format!("Port {v}"))),
                 8 => TrackProp::Folded(v % 2 == 0),
+                13 => TrackProp::AudioInput(match v.rem_euclid(3) {
+                    0 => AudioInput::None,
+                    1 => AudioInput::Hardware(HardwareInput {
+                        first: v.rem_euclid(4) as u16,
+                        stereo: v % 2 == 0,
+                    }),
+                    _ => AudioInput::Bus(choose(&buses(p), v as u16, NO_TRACK)),
+                }),
+                14 => TrackProp::MonitorMode(
+                    [MonitorMode::Off, MonitorMode::Auto, MonitorMode::On]
+                        [v.rem_euclid(3) as usize],
+                ),
+                15 => TrackProp::InputGain(v as i16 * 2),
                 w => TrackProp::Channel(channel_prop(w - 9, v)),
             };
             edits::set_track_prop(p, &[track(t)], prop)
@@ -588,6 +882,218 @@ fn run(p: &Project, op: &Op) -> Result<Project, EditError> {
             let tracks: Vec<TrackId> = tracks.into_iter().map(track).collect();
             edits::duplicate_tracks(p, &tracks).map(|(p, _)| p)
         }
+        Op::Tempo(hundredths) => edits::set_project_prop(
+            p,
+            ProjectProp::Tempo(Tempo::new(f64::from(hundredths) / 100.0)),
+        ),
+        op => run_audio(p, &op)
+            .or_else(|| run_automation(p, &op))
+            .unwrap_or_else(|| run_macro(p, &op)),
+    }
+}
+
+fn run_audio(p: &Project, op: &Op) -> Option<Result<Project, EditError>> {
+    let track = |pick| choose(&tracks(p), pick, NO_TRACK);
+    let clip = |pick| choose(&clips(p, None), pick, NO_CLIP);
+    let audio = |pick| choose(&clips(p, Some(ClipKind::Audio)), pick, NO_CLIP);
+    Some(match *op {
+        Op::AddAudioTrack(index) => {
+            let spec = NewAudioTrack {
+                index: index.map(usize::from),
+                ..NewAudioTrack::default()
+            };
+            edits::add_audio_track(p, spec).map(|(p, _)| p)
+        }
+        Op::AddAudioClip {
+            track: t,
+            start,
+            length,
+            file,
+            offset,
+        } => {
+            let spec = NewClip {
+                start: Tick(start),
+                length: Tick(length),
+                name: "Audio".to_owned(),
+                content: NewClipContent::Audio {
+                    file: audio_file(file),
+                    offset,
+                },
+            };
+            edits::add_clip(p, track(t), spec).map(|(p, _)| p)
+        }
+        Op::AudioProp(c, which, v) => {
+            let prop = match which {
+                0 => AudioClipProp::GainDb(v as f32 / 100.0),
+                1 => AudioClipProp::SourceOffset(v.max(0) as u64 * 16),
+                2 => AudioClipProp::FadeIn(Tick(i64::from(v))),
+                3 => AudioClipProp::FadeOut(Tick(i64::from(v))),
+                4 => AudioClipProp::TimeMode(if v % 2 == 0 {
+                    ClipTimeMode::Fixed
+                } else {
+                    ClipTimeMode::RePitch
+                }),
+                5 => AudioClipProp::OriginalTempo(Tempo::new(f64::from(v) / 100.0)),
+                _ => AudioClipProp::GainDb(f32::NAN),
+            };
+            edits::set_audio_clip_prop(p, audio(c), prop)
+        }
+        Op::Warp(c, on) => edits::set_audio_clip_warp(p, clip(c), on),
+        Op::TrimStart(c, delta) => {
+            let c = audio(c);
+            let start = p.find_clip(c).map_or(Tick::ZERO, |(_, c)| c.start);
+            edits::trim_audio_clip_start(p, c, start + Tick(delta))
+        }
+        Op::AddAudioTake(c, file, offset) => {
+            let take = AudioTake {
+                name: format!("Take {file}"),
+                file: audio_file(file),
+                offset,
+            };
+            edits::add_audio_take(p, audio(c), take).map(|(p, _)| p)
+        }
+        Op::SelectAudioTake(c, t) => edits::select_audio_take(p, audio(c), usize::from(t)),
+        Op::RenameAudioTake(c, t, named) => {
+            let name = if named {
+                format!("Take {t}")
+            } else {
+                " ".into()
+            };
+            edits::rename_audio_take(p, audio(c), usize::from(t), name)
+        }
+        Op::RemoveAudioTake(c, t) => edits::remove_audio_take(p, audio(c), usize::from(t)),
+        Op::RelinkAudio(c, file) => edits::set_audio_clip_file(p, audio(c), audio_file(file)),
+        Op::Flatten(t, start, file) => {
+            edits::flatten_midi_track(p, track(t), Tick(start), audio_file(file)).map(|(p, _)| p)
+        }
+        _ => return None,
+    })
+}
+
+fn owner_of(p: &Project, (master, pick): Owner) -> AutomationOwner {
+    if master {
+        AutomationOwner::Master
+    } else {
+        AutomationOwner::Track(choose(&tracks(p), pick, NO_TRACK))
+    }
+}
+
+fn run_automation(p: &Project, op: &Op) -> Option<Result<Project, EditError>> {
+    let lane = |owner, pick| choose(&lane_ids(p, owner), pick, NO_LANE);
+    let target = |owner, pick| choose_target(&targets(p, owner), pick, AutomationTarget::Volume);
+    let device = |pick| choose(&devices(p), pick, NO_DEVICE);
+    Some(match op {
+        Op::AddLane(o, t) => {
+            let owner = owner_of(p, *o);
+            auto::add_lane(p, owner, target(owner, *t), format!("Lane {t}")).map(|(p, _)| p)
+        }
+        Op::LaneEdit(o, l, which, v) => {
+            let owner = owner_of(p, *o);
+            let lane = lane(owner, *l);
+            match which {
+                0 => auto::remove_lane(p, owner, lane),
+                1 => auto::clear_lane(p, owner, lane),
+                2 => auto::set_lane_mode(p, owner, lane, MODES[v.rem_euclid(4) as usize]),
+                _ => auto::set_lane_height(p, owner, lane, *v as u16),
+            }
+        }
+        Op::RetargetLane(o, l, t) => {
+            let owner = owner_of(p, *o);
+            let label = format!("Lane {t}");
+            auto::retarget_lane(p, owner, lane(owner, *l), target(owner, *t), label)
+        }
+        Op::LanePoints(o, l, raw) => {
+            let owner = owner_of(p, *o);
+            auto::set_lane_points(p, owner, lane(owner, *l), points(raw))
+        }
+        Op::AllModes(o, m) => auto::set_all_modes(p, owner_of(p, *o), MODES[usize::from(*m % 4)]),
+        Op::Shown(o, shown) => auto::set_shown(p, owner_of(p, *o), *shown),
+        Op::PasteDeviceLanes(from, to) => {
+            let source = auto::device_lanes(p, device(*from));
+            auto::paste_device_lanes(p, device(*to), &source)
+        }
+        Op::ClipEnvelope(c, t, which, raw) => {
+            let c = choose(&clips(p, None), *c, NO_CLIP);
+            // The clip's own envelopes first, then everything its track could automate.
+            let mut candidates = Vec::new();
+            if let Some((track, clip)) = p.find_clip(c) {
+                candidates.extend(clip.automation.iter().map(|e| e.target.clone()));
+                candidates.extend(targets(p, AutomationOwner::Track(track.id)));
+            }
+            let target = choose_target(&candidates, *t, AutomationTarget::Pan);
+            match which {
+                0 => auto::add_clip_automation(p, c, target, format!("Envelope {t}")),
+                1 => auto::remove_clip_automation(p, c, &target),
+                _ => auto::set_clip_points(p, c, &target, points(raw)),
+            }
+        }
+        _ => return None,
+    })
+}
+
+fn run_macro(p: &Project, op: &Op) -> Result<Project, EditError> {
+    let track = |pick| choose(&tracks(p), pick, NO_TRACK);
+    // The slot's own mappings first, then everything the track could map.
+    let mapping_target = |id: TrackId, slot: u8, pick: u16| {
+        let mut candidates: Vec<AutomationTarget> = p
+            .track(id)
+            .and_then(|t| t.macros.0.get(usize::from(slot)))
+            .map(|s| s.mappings.iter().map(|m| m.target.clone()).collect())
+            .unwrap_or_default();
+        candidates.extend(targets(p, AutomationOwner::Track(id)));
+        choose_target(&candidates, pick, AutomationTarget::Volume)
+    };
+    match *op {
+        Op::MacroValue(t, slot, v) => {
+            macro_edits::set_macro_value(p, track(t), slot, unit_value(v))
+        }
+        Op::RenameMacro(t, slot, named) => {
+            let name = if named {
+                format!("Makro {slot}")
+            } else {
+                String::new()
+            };
+            macro_edits::rename_macro(p, track(t), slot, name)
+        }
+        Op::AddMapping {
+            track: t,
+            slot,
+            target,
+            min,
+            max,
+            invert,
+            bend,
+        } => {
+            let id = track(t);
+            let mapping = Mapping {
+                target: mapping_target(id, slot, target),
+                label: format!("Mapping {target}"),
+                min: unit_value(min),
+                max: unit_value(max),
+                invert,
+                bend: unit_value(bend) * 2.0 - 1.0,
+            };
+            macro_edits::add_mapping(p, id, slot, mapping)
+        }
+        Op::MappingEdit(t, slot, m, which, a, b) => {
+            let id = track(t);
+            let target = mapping_target(id, slot, m);
+            match which {
+                0 => macro_edits::remove_mapping(p, id, slot, &target),
+                1 => macro_edits::clear_macro(p, id, slot),
+                2 => macro_edits::set_mapping_range(
+                    p,
+                    id,
+                    slot,
+                    &target,
+                    unit_value(a),
+                    unit_value(b),
+                ),
+                3 => macro_edits::set_mapping_invert(p, id, slot, &target, a > 50),
+                _ => macro_edits::set_mapping_bend(p, id, slot, &target, unit_value(a) * 2.0 - 1.0),
+            }
+        }
+        _ => unreachable!("every other edit has its own arm: {op:?}"),
     }
 }
 
@@ -641,6 +1147,150 @@ fn check_history(doc: &mut Document, history: &[Arc<Project>]) -> Result<(), Tes
     }
     prop_assert!(!doc.redo());
     Ok(())
+}
+
+/// A session: applies `ops` to `initial` one by one and checks each step ([`apply`], with
+/// `after_each`), then undo all and redo all, and the save → load round trip of the result.
+fn session(
+    initial: Project,
+    ops: &[Op],
+    mut after_each: impl FnMut(&Project) -> Result<(), TestCaseError>,
+) -> Result<(), TestCaseError> {
+    let mut doc = Document::new(initial.clone());
+    let mut history = vec![Arc::clone(doc.project())];
+    for op in ops {
+        if apply(&mut doc, op)? {
+            history.push(Arc::clone(doc.project()));
+        }
+        after_each(doc.project())?;
+    }
+    let last = Arc::clone(doc.project());
+    check_history(&mut doc, &history)?;
+    prop_assert_eq!(&*history[0], &initial);
+    prop_assert!(Arc::ptr_eq(doc.project(), &last));
+    let loaded = from_json(&to_json(&last).unwrap()).unwrap();
+    prop_assert_eq!(&loaded, &*last);
+    Ok(())
+}
+
+/// A project with everything the newer edits work on (#232): the automation fixture (lanes,
+/// envelopes, an effect bus, a macro lane) plus two audio tracks in a group, one recording from
+/// the effect bus; Fixed, Re-Pitch and warped clips, one with a second take at another rate; lanes
+/// on an audio track and on a master effect; macro mappings on a MIDI and an audio track.
+pub(crate) fn mixed_project() -> Project {
+    let p = automation_project();
+    let lead = p.tracks[2].id;
+    let hexa = p.tracks[2].channel.instrument().unwrap().1.id;
+    let bus = p.tracks.iter().find(|t| t.is_bus()).unwrap().id;
+    let audio_track = |p: &Project, name: &str| {
+        let spec = NewAudioTrack {
+            name: Some(name.into()),
+            ..NewAudioTrack::default()
+        };
+        edits::add_audio_track(p, spec).unwrap()
+    };
+    let (p, loops) = audio_track(&p, "Loops");
+    let (p, vox) = audio_track(&p, "Vox");
+    let (p, _) = edits::add_bus(&p, NewBus::group(vec![loops, vox])).unwrap();
+    let p = edits::set_track_prop(&p, &[vox], TrackProp::AudioInput(AudioInput::Bus(bus))).unwrap();
+    let clip = |p: &Project, track, start, length, file, offset| {
+        let spec = NewClip {
+            start: Tick(start),
+            length: Tick(length),
+            name: "Audio".into(),
+            content: NewClipContent::Audio {
+                file: audio_file(file),
+                offset,
+            },
+        };
+        edits::add_clip(p, track, spec).unwrap()
+    };
+    let (p, _) = clip(&p, loops, 0, 7680, 0, 0);
+    let (p, warped) = clip(&p, loops, 9600, 7680, 0, 4800);
+    let take = AudioTake {
+        name: "Take 2".into(),
+        file: audio_file(1),
+        offset: 441,
+    };
+    let (p, _) = edits::add_audio_take(&p, warped, take).unwrap();
+    let p =
+        edits::set_audio_clip_prop(&p, warped, AudioClipProp::OriginalTempo(Tempo::new(123.45)))
+            .unwrap();
+    let p = edits::set_audio_clip_warp(&p, warped, true).unwrap();
+    let (p, repitch) = clip(&p, vox, 3840, 15_360, 0, 1000);
+    let mut p = p;
+    for prop in [
+        AudioClipProp::TimeMode(ClipTimeMode::RePitch),
+        AudioClipProp::FadeIn(Tick(480)),
+        AudioClipProp::GainDb(-3.0),
+    ] {
+        p = edits::set_audio_clip_prop(&p, repitch, prop).unwrap();
+    }
+    let (p, _) = clip(&p, vox, 20_000, 3840, 2, 0);
+    // A master effect, and lanes on it and on the audio track.
+    let spec = NewDevice {
+        role: DeviceRole::Effect,
+        plugin: plugin(3),
+        state: None,
+        sidechain: None,
+        preset: None,
+    };
+    let (p, limiter) = edits::insert_device(&p, ChannelRef::Master, 0, spec).unwrap();
+    let mut p = p;
+    for (owner, target) in [
+        (
+            AutomationOwner::Master,
+            AutomationTarget::Param {
+                device: limiter,
+                param: ParamId::new("mix"),
+            },
+        ),
+        (AutomationOwner::Track(loops), AutomationTarget::Volume),
+        (
+            AutomationOwner::Track(loops),
+            AutomationTarget::Macro { index: 0 },
+        ),
+    ] {
+        let (next, lane) = auto::add_lane(&p, owner, target, "Lane".into()).unwrap();
+        p = auto::set_lane_points(&next, owner, lane, points(&[(0, 20, 0), (3840, 80, 2)]))
+            .unwrap();
+    }
+    // Macro mappings: a parameter and a send of the lead track, the volume of the audio track.
+    let mapping = |target| Mapping {
+        target,
+        label: "Mapping".into(),
+        min: 0.2,
+        max: 0.8,
+        invert: false,
+        bend: 0.3,
+    };
+    let send = p.track(lead).unwrap().sends[0].id;
+    for (track, slot, target) in [
+        (
+            lead,
+            1,
+            AutomationTarget::Param {
+                device: hexa,
+                param: ParamId::new("cutoff"),
+            },
+        ),
+        (lead, 1, AutomationTarget::Send { send }),
+        (loops, 0, AutomationTarget::Volume),
+    ] {
+        p = macro_edits::add_mapping(&p, track, slot, mapping(target)).unwrap();
+    }
+    p = macro_edits::set_macro_value(&p, lead, 1, 0.4).unwrap();
+    check_invariants(&p);
+    p
+}
+
+/// The start of a session: the demo, an empty project or [`mixed_project`].
+fn initial(which: u8) -> Project {
+    match which % 3 {
+        0 => demo_project(),
+        1 => empty_project(),
+        _ => mixed_project(),
+    }
 }
 
 /// An entry of a session: a single edit, a gesture of edits, or an untracked transport change.
@@ -822,7 +1472,7 @@ fn closure(p: &Project) -> Vec<Vec<bool>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig::with_cases(cases(256)))]
 
     /// On random graphs (cycles included) the cycle check, the topological order and the lists of
     /// valid targets agree with the transitive closure.
@@ -909,20 +1559,13 @@ proptest! {
     /// restore every state, and the result survives save and load.
     #[test]
     fn routing_edits_keep_the_graph_valid(
-        demo in any::<bool>(),
+        fixture in 0u8..3,
         ops in prop::collection::vec(
             prop_oneof![3 => routing_op(), 1 => op()],
             1..40,
         ),
     ) {
-        let initial = if demo { demo_project() } else { empty_project() };
-        let mut doc = Document::new(initial);
-        let mut history = vec![Arc::clone(doc.project())];
-        for op in &ops {
-            if apply(&mut doc, op)? {
-                history.push(Arc::clone(doc.project()));
-            }
-            let p = doc.project();
+        session(initial(fixture), &ops, |p| {
             prop_assert!(routing::topo_order(p).is_ok());
             for e in routing::edges(p) {
                 if let ChannelRef::Track(id) = e.from {
@@ -932,38 +1575,40 @@ proptest! {
                     prop_assert!(p.track(id).is_some(), "dangling target {:?}", e);
                 }
             }
-        }
-        let last = Arc::clone(doc.project());
-        check_history(&mut doc, &history)?;
-        let loaded = from_json(&to_json(&last).unwrap()).unwrap();
-        prop_assert_eq!(&loaded, &*last);
+            Ok(())
+        })?;
     }
 
     /// Random edit sequences: undo all = initial project, redo all = final project.
     #[test]
-    fn undo_all_and_redo_all(demo in any::<bool>(), ops in prop::collection::vec(op(), 1..40)) {
-        let initial = if demo { demo_project() } else { empty_project() };
-        let mut doc = Document::new(initial.clone());
-        let mut history = vec![Arc::clone(doc.project())];
-        for op in &ops {
-            if apply(&mut doc, op)? {
-                history.push(Arc::clone(doc.project()));
-            }
-        }
-        let last = Arc::clone(doc.project());
-        check_history(&mut doc, &history)?;
-        prop_assert_eq!(&*history[0], &initial);
-        prop_assert!(Arc::ptr_eq(doc.project(), &last));
-        // Save → load gives the same project.
-        let loaded = from_json(&to_json(&last).unwrap()).unwrap();
-        prop_assert_eq!(&loaded, &*last);
+    fn undo_all_and_redo_all(fixture in 0u8..3, ops in prop::collection::vec(op(), 1..40)) {
+        session(initial(fixture), &ops, |_| Ok(()))?;
+    }
+
+    /// Audio clip edits (the overlap cut, tempo changes, takes, Warp, flattening), automation lanes
+    /// and envelopes and track macros, mixed with the other edits (#232): every step keeps the
+    /// invariants (no overlapping audio clips, lanes and mappings only for targets on their
+    /// channel, …), errors change nothing, undo and redo restore every state, and the result
+    /// survives save and load.
+    #[test]
+    fn audio_automation_and_macro_edits_keep_the_invariants(
+        fixture in 0u8..3,
+        ops in prop::collection::vec(
+            prop_oneof![2 => audio_op(), 2 => automation_op(), 2 => macro_op(), 1 => op()],
+            1..40,
+        ),
+    ) {
+        session(initial(fixture), &ops, |_| Ok(()))?;
     }
 
     /// Gestures push one step (or none when cancelled or empty); untracked changes reach every
     /// snapshot and survive undo and redo.
     #[test]
-    fn gestures_and_untracked_edits(entries in prop::collection::vec(entry(), 1..20)) {
-        let mut doc = Document::new(demo_project());
+    fn gestures_and_untracked_edits(
+        fixture in 0u8..3,
+        entries in prop::collection::vec(entry(), 1..20),
+    ) {
+        let mut doc = Document::new(initial(fixture));
         let mut history = vec![Arc::clone(doc.project())];
         for entry in &entries {
             match entry {
@@ -1049,13 +1694,13 @@ proptest! {
 // ------------------------------------------------------------------------------------------------
 
 /// A saved project of the fixtures: the demo (steps, MIDI, devices), the automation project (lanes,
-/// envelopes, a bus, macros) or an audio project, as the JSON value of its file.
+/// envelopes, a bus, macros), an audio project or [`mixed_project`], as the JSON value of its file.
 fn saved_project(which: u8) -> serde_json::Value {
-    use crate::audio::AudioFile;
-    use crate::edits::{NewAudioTrack, add_audio_track};
-    let project = match which % 3 {
+    use crate::edits::add_audio_track;
+    let project = match which % 4 {
         0 => demo_project(),
-        1 => crate::fixtures::automation_project(),
+        1 => automation_project(),
+        3 => mixed_project(),
         _ => {
             let (p, track) =
                 add_audio_track(&Project::new("Audio"), NewAudioTrack::default()).unwrap();
@@ -1207,7 +1852,7 @@ fn apply_damage(root: &mut serde_json::Value, pointers: &[String], d: &Damage) {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(512))]
+    #![proptest_config(ProptestConfig::with_cases(cases(512)))]
 
     /// Random damage to a saved project never makes `from_json` panic (or run out of memory), and
     /// every project it accepts passes `validate`, saves, and loads again unchanged and unrepaired.

@@ -272,7 +272,9 @@ fn activate_checks_the_rate_and_rebuilds() {
         p.activate(0.0, 512),
         Err(ProcessorError::UnsupportedSampleRate(_))
     ));
-    assert!(p.activate(f32::NAN, 512).is_err());
+    assert!(
+        matches!(p.activate(f32::NAN, 512), Err(ProcessorError::UnsupportedSampleRate(rate)) if rate.is_nan())
+    );
     p.activate(44_100.0, 4096).unwrap();
     assert_eq!(
         (p.sample_rate(), p.active_voices(), p.latency()),

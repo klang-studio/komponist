@@ -79,9 +79,21 @@ fn edits_preserve_the_slot_identity_and_clamp_drag_values() {
     let slot = slot_at(&p, track, 7);
     assert_eq!((slot.name.as_str(), slot.value), ("Dynamics", 1.0));
     assert!(slot.mappings.is_empty());
-    assert!(set_macro_value(&p, track, 8, 0.5).is_err());
-    assert!(set_macro_value(&p, track, 7, f32::NAN).is_err());
-    assert!(set_mapping_bend(&p, track, 7, &target, 0.5).is_err());
+    assert_eq!(
+        set_macro_value(&p, track, 8, 0.5).unwrap_err(),
+        EditError::IndexOutOfRange {
+            what: "track macro",
+            index: 8
+        }
+    );
+    assert_eq!(
+        set_macro_value(&p, track, 7, f32::NAN).unwrap_err(),
+        EditError::Invalid("track macro value is not a number")
+    );
+    assert_eq!(
+        set_mapping_bend(&p, track, 7, &target, 0.5).unwrap_err(),
+        EditError::Invalid("mapping target not found")
+    );
 }
 
 #[test]
@@ -139,7 +151,10 @@ fn only_the_owning_tracks_targets_are_mappable() {
         AutomationTarget::Send { send },
         AutomationTarget::Macro { index: 0 },
     ] {
-        assert!(add_mapping(&p, track, 0, mapping(target)).is_err());
+        assert_eq!(
+            add_mapping(&p, track, 0, mapping(target)).unwrap_err(),
+            EditError::Invalid("mapping target does not belong to the track")
+        );
     }
 }
 

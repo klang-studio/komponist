@@ -1,5 +1,6 @@
 use super::tests::check_invariants;
 use super::*;
+use crate::persist::PersistError;
 use crate::{AudioClip, AudioFile, AudioTake, AudioWarp, ClipTimeMode, Document, persist};
 use std::path::Path;
 
@@ -214,7 +215,10 @@ fn exhausted_inactive_takes_stay_linked_and_cannot_be_selected() {
     check_invariants(&p);
     let r = audio(&p, right[0]);
     assert!(r.takes[index].offset > r.takes[index].file.frames);
-    assert!(select_audio_take(&p, right[0], index).is_err());
+    assert_eq!(
+        select_audio_take(&p, right[0], index).unwrap_err(),
+        EditError::Invalid("the audio take is empty")
+    );
     let text = persist::to_json(&p).unwrap();
     assert_eq!(persist::from_json(&text).unwrap(), p);
     let p = ok(remove_audio_take(&p, right[0], index));
@@ -267,22 +271,47 @@ fn take_selection_relinking_and_offsets_keep_native_units_and_shared_warp_settin
 fn invalid_warp_files_reject_incompatible_modes_versions_and_spans() {
     let (p, _) = setup();
     let value: serde_json::Value = serde_json::from_str(&persist::to_json(&p).unwrap()).unwrap();
-    for (field, bad) in [
-        ("version", serde_json::json!(2)),
-        ("phase", serde_json::json!(crate::MAX_WARP_TICK)),
-        ("phase", serde_json::json!(i64::MAX)),
-        ("enabled", serde_json::json!("true")),
+    for (field, bad, message) in [
+        (
+            "version",
+            serde_json::json!(2),
+            "unsupported audio warp version",
+        ),
+        (
+            "phase",
+            serde_json::json!(crate::MAX_WARP_TICK),
+            "clip 2: audio warp tick position out of range",
+        ),
+        (
+            "phase",
+            serde_json::json!(i64::MAX),
+            "audio warp tick position out of range",
+        ),
+        (
+            "enabled",
+            serde_json::json!("true"),
+            "invalid type: string \"true\", expected a boolean",
+        ),
     ] {
         let mut wire = value.clone();
         wire["project"]["tracks"][0]["clips"][0]["content"]["warp"][field] = bad;
-        assert!(persist::from_json(&wire.to_string()).is_err());
+        assert_eq!(
+            persist::from_json(&wire.to_string()).unwrap_err(),
+            PersistError::Malformed(message.into())
+        );
     }
     for length in [0, -1] {
         let mut wire = value.clone();
         wire["project"]["tracks"][0]["clips"][0]["length"] = serde_json::json!(length);
-        assert!(persist::from_json(&wire.to_string()).is_err());
+        assert_eq!(
+            persist::from_json(&wire.to_string()).unwrap_err(),
+            PersistError::Malformed("clip 2: empty audio warp span".into())
+        );
     }
     let mut wire = value;
     wire["project"]["tracks"][0]["clips"][0]["content"]["time_mode"] = serde_json::json!("repitch");
-    assert!(persist::from_json(&wire.to_string()).is_err());
+    assert_eq!(
+        persist::from_json(&wire.to_string()).unwrap_err(),
+        PersistError::Malformed("enabled audio warp requires fixed time mode".into())
+    );
 }

@@ -513,11 +513,17 @@ mod tests {
             .find(|t| !t.sends.is_empty())
             .unwrap();
         Arc::make_mut(track).sends[0].id = crate::SendId(u64::MAX);
-        assert!(from_json(&to_json(&project).unwrap()).is_err());
+        assert_eq!(
+            from_json(&to_json(&project).unwrap()).unwrap_err(),
+            PersistError::Malformed("project object identifiers exhausted".into())
+        );
         let mut project = routed_project();
         Arc::make_mut(&mut Arc::make_mut(&mut project.master).devices[0]).id =
             crate::DeviceId(u64::MAX);
-        assert!(from_json(&to_json(&project).unwrap()).is_err());
+        assert_eq!(
+            from_json(&to_json(&project).unwrap()).unwrap_err(),
+            PersistError::Malformed("project object identifiers exhausted".into())
+        );
     }
 
     #[test]

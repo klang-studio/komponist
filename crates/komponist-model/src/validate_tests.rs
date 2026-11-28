@@ -656,7 +656,10 @@ fn copy_clips_never_swallows_its_source_and_validate_does_not_overflow() {
     let mut value = serde_json::to_value(&p).unwrap();
     value["tracks"][0]["clips"][0]["start"] = i64::MAX.into();
     let mut q: Project = serde_json::from_value(value).unwrap();
-    assert!(q.validate().is_err());
+    assert_eq!(
+        q.validate().unwrap_err().to_string(),
+        "clip 2: start or length out of range"
+    );
     q.tracks.clear();
 }
 
@@ -768,22 +771,36 @@ fn validate_rejects_huge_fades_and_audio_files_without_rate_or_channels() {
         f(a);
         q.validate()
     };
-    assert!(
+    assert_eq!(
         change(&|a| {
             a.fade_in = Tick(i64::MAX);
             a.fade_out = Tick(i64::MAX);
         })
-        .is_err()
+        .unwrap_err()
+        .to_string(),
+        "clip 2: fades out of range"
     );
     assert!(change(&|a| a.fade_in = Tick(1000)).is_ok());
-    assert!(
+    assert_eq!(
         change(&|a| {
             a.fade_in = Tick(600);
             a.fade_out = Tick(401);
         })
-        .is_err()
+        .unwrap_err()
+        .to_string(),
+        "clip 2: fades out of range"
     );
-    assert!(change(&|a| a.takes[0].file.sample_rate = 0).is_err());
-    assert!(change(&|a| a.takes[0].file.channels = 0).is_err());
+    assert_eq!(
+        change(&|a| a.takes[0].file.sample_rate = 0)
+            .unwrap_err()
+            .to_string(),
+        "clip 2: audio file without frames, sample rate or channels"
+    );
+    assert_eq!(
+        change(&|a| a.takes[0].file.channels = 0)
+            .unwrap_err()
+            .to_string(),
+        "clip 2: audio file without frames, sample rate or channels"
+    );
     let _ = clip;
 }

@@ -1212,7 +1212,10 @@ mod tests {
         let fired = plugin.count(|c| *c == Call::Timer(id));
         assert!((7..=11).contains(&fired), "{fired} timer calls in 105 ms");
         lp.unregister_timer(id).unwrap();
-        assert!(lp.unregister_timer(id).is_err());
+        assert_eq!(
+            lp.unregister_timer(id).unwrap_err(),
+            HostingError::HostLoop(format!("unknown timer {}", id.0))
+        );
         plugin.calls.clear();
         lp.run_for(&mut plugin, Duration::from_millis(30));
         assert!(plugin.calls.is_empty());
@@ -1249,7 +1252,10 @@ mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let fd = ours.as_raw_fd();
         lp.register_fd(fd, FdEvents::READ).unwrap();
-        assert!(lp.register_fd(fd, FdEvents::READ).is_err());
+        assert_eq!(
+            lp.register_fd(fd, FdEvents::READ).unwrap_err(),
+            HostingError::HostLoop(format!("fd {fd} is invalid or already registered"))
+        );
         lp.run_once(&mut plugin, Duration::from_millis(20));
         assert!(plugin.calls.is_empty());
         theirs.write_all(b"x").unwrap();
@@ -1260,8 +1266,14 @@ mod tests {
         lp.run_once(&mut plugin, Duration::from_millis(20));
         assert!(plugin.calls.is_empty());
         lp.unregister_fd(fd).unwrap();
-        assert!(lp.unregister_fd(fd).is_err());
-        assert!(lp.modify_fd(fd, FdEvents::READ).is_err());
+        assert_eq!(
+            lp.unregister_fd(fd).unwrap_err(),
+            HostingError::HostLoop(format!("unknown fd {fd}"))
+        );
+        assert_eq!(
+            lp.modify_fd(fd, FdEvents::READ).unwrap_err(),
+            HostingError::HostLoop(format!("unknown fd {fd}"))
+        );
     }
 
     /// Spike WP-15 §1.7: an always-writable fd with WRITE interest must not make the loop spin.
@@ -1406,8 +1418,14 @@ mod tests {
         let (plugin, mut other) = UnixStream::pair().unwrap();
         let fd = plugin.as_raw_fd();
         fds.register(fd, FdEvents::READ).unwrap();
-        assert!(fds.register(fd, FdEvents::READ).is_err());
-        assert!(fds.register(-1, FdEvents::READ).is_err());
+        assert_eq!(
+            fds.register(fd, FdEvents::READ).unwrap_err(),
+            HostingError::HostLoop(format!("fd {fd} is invalid or already registered"))
+        );
+        assert_eq!(
+            fds.register(-1, FdEvents::READ).unwrap_err(),
+            HostingError::HostLoop("fd -1 is invalid or already registered".into())
+        );
         assert_eq!(fds.interest(fd), Some(FdEvents::READ));
 
         // Nothing ready: the poll lasts until the deadline.
@@ -1447,7 +1465,9 @@ mod tests {
         );
 
         fds.unregister(fd).unwrap();
-        assert!(fds.unregister(fd).is_err() && fds.modify(fd, FdEvents::READ).is_err());
+        let unknown = HostingError::HostLoop(format!("unknown fd {fd}"));
+        assert_eq!(fds.unregister(fd).unwrap_err(), unknown);
+        assert_eq!(fds.modify(fd, FdEvents::READ).unwrap_err(), unknown);
 
         // Never a valid fd (far above RLIMIT_NOFILE): reported once with ERROR, then parked
         // until modified.
