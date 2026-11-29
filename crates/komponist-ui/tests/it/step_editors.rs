@@ -453,6 +453,8 @@ struct World {
     answer: bool,
     /// The display mode the view takes, if any (the host's `mode` slot).
     mode: Option<((i16, i16), DataFormat)>,
+    /// The editor is not drawn (another array is shown).
+    hidden: bool,
 }
 
 fn world(values: Vec<i16>) -> World {
@@ -466,6 +468,7 @@ fn world(values: Vec<i16>) -> World {
         release: 9,
         answer: true,
         mode: None,
+        hidden: false,
     }
 }
 
@@ -488,6 +491,9 @@ fn steps_harness_with(
             move |ui, w| {
                 komponist_ui::set_lang(ui.ctx(), lang);
                 snapshot::padded(ui, |ui| {
+                    if w.hidden {
+                        return;
+                    }
                     let pal = TrackPalette::new(CHIP);
                     let templates = templates(lang);
                     let mut shown = view(&w.values).revision(w.revision).editable(w.editable);
@@ -1200,6 +1206,25 @@ fn a_mode_change_drops_a_held_stroke() {
         Modifiers::NONE,
         false,
     );
+    h.run();
+    assert!(h.state().edits.is_empty(), "{:?}", h.state().edits);
+    assert_eq!(h.state().values, vec![0; 64]);
+}
+
+#[test]
+fn a_stroke_released_while_its_editor_is_hidden_is_dropped() {
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    let p = steps_plot(&h);
+    hold(&mut h, p.at(2, 4.0));
+    h.event(Event::PointerMoved(p.at(4, 8.0)));
+    h.step();
+    // Another array is shown; the button comes up there.
+    h.state_mut().hidden = true;
+    h.step();
+    press(&mut h, p.at(4, 8.0), Modifiers::NONE, false);
+    h.run();
+    // Back on this array: the old stroke writes nothing.
+    h.state_mut().hidden = false;
     h.run();
     assert!(h.state().edits.is_empty(), "{:?}", h.state().edits);
     assert_eq!(h.state().values, vec![0; 64]);
