@@ -918,24 +918,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
     }
 
     pub(crate) fn input_route_available(&self, first: u16, count: u16) -> bool {
-        let first = usize::from(first);
-        let end = first + usize::from(count);
-        let Some(lanes) = self.signals.capture.get(first..end) else {
-            return false;
-        };
-        let mut latencies = lanes.iter().map(|lane| {
-            let state = lane.snapshot();
-            (state & CAPTURE_READY != 0).then_some((state >> 32) as u32)
-        });
-        match (
-            count,
-            latencies.next().flatten(),
-            latencies.next().flatten(),
-        ) {
-            (1, Some(_), None) => true,
-            (2, Some(left), Some(right)) => left.abs_diff(right) as usize <= CAPTURE_HISTORY_FRAMES,
-            _ => false,
-        }
+        route_available(&self.signals, first, count)
     }
 
     pub(crate) fn playback_connections(&self) -> [bool; 2] {
@@ -1103,6 +1086,34 @@ impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
             capture_sources,
             playback_connected,
         }
+    }
+}
+
+/// Whether capture lanes `first..first + count` form a usable route. The lanes come from one
+/// whole graph publication: the graph worker publishes them inside an odd `capture_revision`, so
+/// a read that overlaps it, or that a publication passed, says no (the next poll asks again),
+/// as the RT consumer does (#279).
+fn route_available(signals: &Signals, first: u16, count: u16) -> bool {
+    let first = usize::from(first);
+    let end = first + usize::from(count);
+    let Some(lanes) = signals.capture.get(first..end) else {
+        return false;
+    };
+    let revision = signals.capture_revision.load(Ordering::Acquire);
+    if !revision.is_multiple_of(2) {
+        return false;
+    }
+    let states: [u64; 2] =
+        std::array::from_fn(|index| lanes.get(index).map_or(0, CaptureState::snapshot));
+    fence(Ordering::Acquire);
+    if signals.capture_revision.load(Ordering::Relaxed) != revision {
+        return false;
+    }
+    let latency = |state: u64| (state & CAPTURE_READY != 0).then_some((state >> 32) as u32);
+    match (count, latency(states[0]), latency(states[1])) {
+        (1, Some(_), _) => true,
+        (2, Some(left), Some(right)) => left.abs_diff(right) as usize <= CAPTURE_HISTORY_FRAMES,
+        _ => false,
     }
 }
 
@@ -1630,6 +1641,34 @@ mod tests {
         assert!(pipewire.capture_gap(true, missed_period, false));
         assert!(pipewire.capture_gap(false, missed_period, false));
         assert!(pipewire.capture_gap(false, continuous, true));
+    }
+
+    /// #279: the graph worker publishes stereo latencies inside an odd revision. A control-thread
+    /// read during or across a publication must not combine one new and one old lane.
+    #[test]
+    fn a_stereo_route_reads_both_lanes_from_one_publication() {
+        let signals = Signals {
+            capture: (0..2).map(|_| CaptureState::default()).collect(),
+            ..Signals::default()
+        };
+        let publish = |left, right| {
+            for (lane, latency) in signals.capture.iter().zip([left, right]) {
+                assert!(lane.publish(lane.snapshot(), Some(latency)));
+            }
+        };
+        publish(64, 128);
+        assert!(route_available(&signals, 0, 2));
+        assert!(route_available(&signals, 1, 1));
+        assert!(!route_available(&signals, 1, 2), "no third lane");
+        // A publication in progress: the pair may be torn.
+        signals.capture_revision.fetch_add(1, Ordering::AcqRel);
+        publish(9000, 9000);
+        assert!(!route_available(&signals, 0, 2));
+        assert!(!route_available(&signals, 0, 1));
+        signals.capture_revision.fetch_add(1, Ordering::Release);
+        assert!(route_available(&signals, 0, 2));
+        publish(0, 9000);
+        assert!(!route_available(&signals, 0, 2), "too far apart");
     }
 
     #[test]
