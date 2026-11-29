@@ -5,7 +5,22 @@ members = [
     "crates/builtin-devices/hexa/core",
     "crates/builtin-devices/sampler-shared/core",
     "crates/builtin-devices/*",
-    "crates/builtin-devices/*/clap",
+    # The CLAP crates one level deeper are listed one by one (add a new device's here): Dependabot does not expand
+    # a glob in the middle of a path ("*/clap"), so it dropped them from Cargo.lock and every update failed
+    # `--locked`.
+    "crates/builtin-devices/arpeggiator/clap",
+    "crates/builtin-devices/delay/clap",
+    "crates/builtin-devices/eq/clap",
+    "crates/builtin-devices/general-sampler/clap",
+    "crates/builtin-devices/hexa/clap",
+    "crates/builtin-devices/limiter/clap",
+    "crates/builtin-devices/presse/clap",
+    "crates/builtin-devices/reverb/clap",
+    "crates/builtin-devices/sampler/clap",
+    "crates/builtin-devices/sampler-shared/clap",
+    "crates/builtin-devices/scale/clap",
+    "crates/builtin-devices/surf/clap",
+    "crates/builtin-devices/volt/clap",
 ]
 # Own workspaces or throwaway code, never part of this build (ARCHITECTURE §4).
 exclude = ["test-plugins", "crates/plugin-sdk", "fuzz"]
