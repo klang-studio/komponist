@@ -584,7 +584,8 @@ impl Pixel {
     }
 
     /// Starts voice `index` on `key`; `keep` lets its sequences and oscillators run on (retrigger
-    /// off on a sounding voice).
+    /// off on a voice whose key is still down). A voice in its release starts them again: its
+    /// sequences have left their loop.
     fn start_voice(&mut self, index: usize, key: u8, velocity: u8, keep: bool) {
         let glide = self.glide_samples();
         let from = self.last_note;
@@ -594,6 +595,7 @@ impl Pixel {
         let (data, steps, attack) = (&self.data, &self.step_samples, self.settings.attack);
         let voice = &mut self.voices[index];
         let was_active = voice.active;
+        let was_held = voice.held;
         voice.active = true;
         voice.held = true;
         voice.key = key;
@@ -605,7 +607,7 @@ impl Pixel {
             voice.glide_left = 0.0;
         }
         voice.glide_to(target, glide);
-        if !(keep && was_active) {
+        if !(keep && was_active && was_held) {
             for (l, runner) in voice.runners.iter_mut().enumerate() {
                 runner.start(&data.seq[l], steps[l], phases[l]);
             }

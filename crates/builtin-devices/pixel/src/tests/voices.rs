@@ -276,3 +276,41 @@ fn every_parameter_at_its_extremes_stays_finite_and_bounded() {
         assert!(peak(&out[0]).max(peak(&out[1])) < 4.0, "pick {pick}");
     }
 }
+
+#[test]
+fn a_note_on_a_releasing_voice_starts_its_sequences_again_without_retrigger() {
+    // Volume 15 in a sustain loop over steps 1–4; after note off it plays on to a final 0.
+    let mut values = vec![15i8; 15];
+    values.push(0);
+    for mode in [voice_mode::MONO, voice_mode::POLY, voice_mode::CHIP_ARP] {
+        let (mut p, handle) = pixel_with(
+            data_with(Lane::Vol, &values),
+            &[
+                ("voice_mode", mode as f64),
+                ("voices", 1.0),
+                ("retrigger", 0.0),
+                ("vol_len", 16.0),
+                ("vol_loop_start", 1.0),
+                ("vol_loop_end", 4.0),
+                ("release", 2.0),
+            ],
+        );
+        p.note_on(60, 127);
+        run(&mut p, 1700, 100);
+        p.note_off(60);
+        run(&mut p, 2400, 100);
+        assert_eq!(handle.step(0, Lane::Vol), Some(5), "mode {mode}: released");
+        // The next note takes the voice in its release: it sustains in the loop …
+        p.note_on(64, 127);
+        run(&mut p, 800 * 16, 400);
+        let step = handle.step(0, Lane::Vol);
+        assert!(
+            matches!(step, Some(0..=3)),
+            "mode {mode}: held in the loop, {step:?}"
+        );
+        // … and its own note off plays the rest of the sequence.
+        p.note_off(64);
+        run(&mut p, 800 * 16, 400);
+        assert_eq!(handle.step(0, Lane::Vol), None, "mode {mode}: ended");
+    }
+}
