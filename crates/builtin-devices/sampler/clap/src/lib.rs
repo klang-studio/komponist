@@ -95,6 +95,7 @@ impl SampledDefinition for DrumSampler {
             .collect();
         Panel {
             full_band_choice_labels: Default::default(),
+            device_data: Default::default(),
             graph_labels,
             canvases: Default::default(),
             reduction_taps: Default::default(),

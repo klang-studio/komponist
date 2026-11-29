@@ -117,6 +117,8 @@ pub(crate) struct ParamUndo {
     /// What a bridged device held before its state entered the document: undoing back to "no
     /// state" hands the plugin this.
     pub(crate) baseline: HashMap<DeviceId, SavedPluginState>,
+    /// The undo label of the device-data edit in flight per device (#424).
+    pub(crate) data_labels: HashMap<DeviceId, String>,
 }
 
 /// A deferred live-device transaction. A reported load starts a new transaction and receives
@@ -295,6 +297,7 @@ impl Default for ParamUndo {
             live_device_edits: HashMap::new(),
             awaiting: BTreeSet::new(),
             baseline: HashMap::new(),
+            data_labels: HashMap::new(),
         }
     }
 }
@@ -907,6 +910,47 @@ impl App {
         }
         if self.reconcile_previous_live_state(device, previous_state) {
             self.record_live_state_edit(device, previous_state, state, "undo-sample-slices", None);
+            if self.has_saved_state(device, state) {
+                self.reconcile_param_edits(device, &state.bytes);
+            }
+        }
+    }
+
+    /// Records one applied device-data edit (#424) as one undo step named after the stroke,
+    /// command or action, and marks a loaded preset as changed („*“) in the same step.
+    pub(crate) fn record_device_data_edit(
+        &mut self,
+        device: DeviceId,
+        previous_state: &SavedPluginState,
+        state: &SavedPluginState,
+    ) {
+        let label = self.param_undo.data_labels.remove(&device);
+        if previous_state == state {
+            return;
+        }
+        let Some((_, _, target)) = self.project().find_device(device) else {
+            return;
+        };
+        let label = label.unwrap_or_else(|| crate::undo_label::plugin_state(&target.plugin.name));
+        if self.session.document().in_gesture() {
+            self.end_gesture();
+        }
+        // Read the preset after the gesture flushed any deferred load into the document.
+        let Some((_, _, target)) = self.project().find_device(device) else {
+            return;
+        };
+        let preset = target
+            .preset
+            .as_ref()
+            .filter(|preset| !preset.modified)
+            .map(|preset| {
+                Some(komponist_model::DevicePreset {
+                    modified: true,
+                    ..preset.clone()
+                })
+            });
+        if self.reconcile_previous_live_state(device, previous_state) {
+            self.record_live_state_edit(device, previous_state, state, &label, preset);
             if self.has_saved_state(device, state) {
                 self.reconcile_param_edits(device, &state.bytes);
             }

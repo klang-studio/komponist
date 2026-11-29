@@ -15,8 +15,7 @@
 //! is the only switch (internal devices say so in their spec, plugins through the host).
 
 use egui::{
-    Align2, Area, Context, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui, UiKind,
-    WidgetInfo, pos2, vec2,
+    Align, Context, Id, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2,
 };
 use komponist_i18n::Lang;
 use komponist_model::routing;
@@ -25,9 +24,10 @@ use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{color, device, radius, size, space};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry, row_look};
+use komponist_ui::widgets::popover::popover;
 use komponist_ui::widgets::tabs::{Item, Segmented};
 use komponist_ui::widgets::tooltip::Tip;
-use komponist_ui::widgets::{self as w, accesskit, floating, menu_frame, pressed_outside};
+use komponist_ui::widgets::{self as w, accesskit, floating};
 use komponist_ui::{focus, fonts, icons, px};
 
 use super::metrics;
@@ -268,7 +268,7 @@ pub(super) fn chip(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
     }
 }
 
-/// The popover below the chip, right edges aligned.
+/// The popover anchored to the right edge of the chip.
 fn show_popover(
     ctx: &mut ViewCtx<'_>,
     card: &Card,
@@ -282,43 +282,34 @@ fn show_popover(
     let (rows, buses_from) = sources(t, project, card.device);
     let mut st: Open = egui_ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     let mut chosen: Option<Option<TrackId>> = None;
-    let mut close = keys(&egui_ctx, &rows, &mut st, &mut chosen);
-
     let selected = rows.iter().position(|s| s.id == current.map(|c| c.source));
-    let area = Area::new(id)
-        .order(Order::Foreground)
-        .kind(UiKind::Menu)
-        .pivot(Align2::RIGHT_TOP)
-        .fixed_pos(chip.rect.right_bottom() + vec2(0.0, space::SPACE_1))
-        .constrain(true)
-        .accessibility_parent(chip.id)
-        .accessible_name(t.devices_sc_source())
-        .show(&egui_ctx, |ui| {
-            menu_frame()
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let mut clicked = None;
-                    let mut hovered = None;
-                    let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
-                    for (i, s) in rows.iter().enumerate() {
-                        if i == 1 || i == buses_from && buses_from > 1 && buses_from < rows.len() {
-                            separator(ui);
-                        }
-                        let out = source_row(ui, s, selected == Some(i), st.highlight == Some(i));
-                        if out.hovered() && moved {
-                            hovered = Some(i);
-                        }
-                        if out.clicked() && s.blocked.is_none() {
-                            clicked = Some(i);
-                        }
-                    }
+    let Some((clicked, hovered, tap)) =
+        popover(chip, id, t.devices_sc_source(), Align::Max, |ui| {
+            keys(&egui_ctx, &rows, &mut st, &mut chosen);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut clicked = None;
+            let mut hovered = None;
+            let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+            for (i, s) in rows.iter().enumerate() {
+                if i == 1 || i == buses_from && buses_from > 1 && buses_from < rows.len() {
                     separator(ui);
-                    let tap = tap_section(ui, current);
-                    (clicked, hovered, tap)
-                })
-                .inner
-        });
-    let (clicked, hovered, tap) = area.inner;
+                }
+                let out = source_row(ui, s, selected == Some(i), st.highlight == Some(i));
+                if out.hovered() && moved {
+                    hovered = Some(i);
+                }
+                if out.clicked() && s.blocked.is_none() {
+                    clicked = Some(i);
+                }
+            }
+            separator(ui);
+            let tap = tap_section(ui, current);
+            (clicked, hovered, tap)
+        })
+    else {
+        egui_ctx.data_mut(|d| d.remove::<Open>(id));
+        return;
+    };
     if let Some(h) = hovered {
         st.highlight = Some(h);
     }
@@ -341,29 +332,17 @@ fn show_popover(
             device: card.device,
             sidechain,
         }));
-        close = true;
     }
-    if !close && pressed_outside(&egui_ctx, &[area.response.rect, chip.rect]) {
-        close = true;
-    }
-    if close {
+    if chosen.is_some() {
         floating::close(&egui_ctx, id);
         egui_ctx.data_mut(|d| d.remove::<Open>(id));
-        if chosen.is_none() {
-            chip.request_focus();
-        }
     } else {
         egui_ctx.data_mut(|d| d.insert_temp(id, st));
     }
 }
 
-/// Keyboard handling; returns `true` if the popover is to close.
-fn keys(
-    ctx: &Context,
-    rows: &[Source],
-    st: &mut Open,
-    chosen: &mut Option<Option<TrackId>>,
-) -> bool {
+/// Keyboard navigation and source selection.
+fn keys(ctx: &Context, rows: &[Source], st: &mut Open, chosen: &mut Option<Option<TrackId>>) {
     let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
     let (down, up) = (pressed(Key::ArrowDown), pressed(Key::ArrowUp));
     let accept = pressed(Key::Enter) | pressed(Key::Space);
@@ -378,7 +357,6 @@ fn keys(
     {
         *chosen = Some(s.id);
     }
-    pressed(Key::Escape)
 }
 
 /// The separator between source groups: 1 px `line.2`, inset, 4 px above and below.

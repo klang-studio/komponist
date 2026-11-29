@@ -120,6 +120,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Presse {
             pad_bank: None,
             parameter_display: parameter_display(english),
             full_band_choice_labels: Default::default(),
+            device_data: Default::default(),
             ..panel
         })
     }

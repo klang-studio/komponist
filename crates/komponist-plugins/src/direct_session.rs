@@ -337,6 +337,10 @@ impl DirectSession {
         self.host.prepare_offline(request)
     }
 
+    pub(crate) fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot> {
+        self.host.device_data()
+    }
+
     pub(crate) fn waveform_markers(
         &self,
         slot: u32,

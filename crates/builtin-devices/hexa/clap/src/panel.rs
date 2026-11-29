@@ -96,6 +96,7 @@ pub(super) fn panel() -> Panel {
         headings: Default::default(),
         pad_bank: None,
         full_band_choice_labels: Default::default(),
+        device_data: Default::default(),
         ..panel
     }
 }

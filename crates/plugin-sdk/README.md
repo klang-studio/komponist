@@ -146,6 +146,15 @@ For a canvas, implement `display::DisplaySource` on the instance data and regist
 `display::extension`. The example draws the current gain response. Run the example's bundle
 scanner to verify the layout and display callback.
 
+A `steps` or `sample_grid` graph shows a [device-data array](../../docs/clap-device-layout/layout.md#device-data-and-action-menus)
+instead of parameters. Declare the arrays in `Panel::device_data.arrays` and bind a graph's
+`values` role with `GraphBinding::data`. A key template such as `seq.{lane}` gives each option of
+the selector `lane` its own array. A `CellParam::Actions` cell in a `WidgetKind::ActionMenu` half
+cell lists device actions. Translate its entries in `Panel::device_data.action_labels` and its
+name in `Panel::parameter_labels` under the menu key. The SDK declares `device-data` for you. Supply the
+values and apply the edits by implementing `device_data::DataSource` on the instance data and
+registering `device_data::extension` ([device data](../../docs/clap-device-layout/device-data.md)).
+
 ### Optional sidechain fallback
 
 A device with a separate auxiliary audio port can call the SDK's

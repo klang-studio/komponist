@@ -1,7 +1,7 @@
 # CLAP signal taps
 
 A plugin can expose mono samples for a spectrum, detector levels in dBFS,
-gain reduction in positive dB, an audio asset's playhead, or pad activity. The host draws
+gain reduction in positive dB, an audio asset's playhead, pad activity, or step positions. The host draws
 these layers as described by [device layout](layout.md). The [C header](clap-signal-taps.h) defines
 the optional `org.klang-studio.komponist.signal-taps` extension.
 
@@ -44,3 +44,12 @@ the first hit. Increment the counter after each hit. The remaining sixteen
 values are source fractions for the pads in bank order, with −1 for idle pads
 and for slots beyond the bank's size. The tap requires a history capacity of at
 least 38 samples. The host ignores incomplete or malformed frames.
+
+A `steps` graph can bind `playheads` to a step-positions stream (kind 6) for the arrays of the
+[device data](device-data.md). It reports a complete frame of 258 finite values after each
+leased block. The first is the number of voices `n` (0 to 16), the second the number of arrays
+`m`, which must equal the number of declared `device_data` arrays. Then follow `m × n` step
+indices, array by array in declaration order and voice by voice within an array: the zero-based
+step the voice plays in that array, or −1 for an idle voice. Pad the rest with −1. A step must
+be below the array's declared length. The tap requires a history capacity of at least 516
+samples. Write the frame into fixed storage on the audio thread, without allocating.

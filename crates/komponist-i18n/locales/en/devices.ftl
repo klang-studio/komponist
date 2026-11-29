@@ -251,6 +251,9 @@ devices-widget-pad-grid = Pad Grid
 devices-widget-fm-algorithm = FM Algorithm
 
 # Placeholder: widget kind.
+devices-widget-action-menu = Action Menu
+
+# Placeholder: widget kind.
 devices-widget-column-select = Column Select
 
 # Placeholder: widget kind.
@@ -296,6 +299,10 @@ devices-card = Device { $name }
 # The text of a parameter's range: "20 Hz bis 20 kHz".
 devices-range = { $min } to { $max }
 devices-marker-edit-failed = The slice marker could not be edited.
+devices-data-edit-failed = The device data could not be changed.
+
+# The closed action menu (#424): it runs an action and shows no current value.
+devices-action-menu-choose = Choose…
 
 # Discovered CLAP presets in a device’s context menu.
 

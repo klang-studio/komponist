@@ -252,6 +252,7 @@ pub(crate) fn draw_cell(
             true
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
+        (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
         (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
         _ => false,
     };
@@ -834,6 +835,67 @@ fn dropdown(
     true
 }
 
+/// The actions of an action menu (#424) under the current selection of the selector it follows:
+/// its native cell, its localized name and its `(id, label)` entries.
+pub(super) fn action_menu_list<'c>(
+    ctx: &egui::Context,
+    card: &'c Card,
+    cell: &'c komponist_plugin_api::native_layout::Cell,
+) -> Option<(&'c str, Vec<(u32, &'c str)>)> {
+    let layout = card.native_layout.as_ref()?;
+    let locale = komponist_ui::lang(ctx).code();
+    let index = match &cell.follows {
+        Some(key) => native_selection(ctx, native_selection_id(card, key), cell.actions.len()),
+        None => 0,
+    };
+    let list = cell.actions.get(index)?;
+    let name = layout.label(cell.labels.as_ref()?, locale)?;
+    Some((
+        name,
+        list.iter()
+            .filter_map(|action| Some((action.id, layout.label(&action.labels, locale)?)))
+            .collect(),
+    ))
+}
+
+/// An action menu (#424): a device dropdown whose closed field reads „Auswählen …“; choosing an
+/// entry runs the device's action as one undo step („Vorlage: Zupfen“).
+fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rect: Rect) -> bool {
+    let Some(native) = card.native_cell(cell) else {
+        return false;
+    };
+    let Some((name, list)) = action_menu_list(cu.ctx(), card, native) else {
+        return false;
+    };
+    let items: Vec<Item<'_>> = list.iter().map(|(_, label)| Item::new(label)).collect();
+    let mut chosen = usize::MAX;
+    let choose = komponist_ui::lang(cu.ctx()).devices_action_menu_choose();
+    let enabled = card.data.is_some() && !card.bypass && !card.macro_mapping;
+    let r = cu
+        .add_enabled_ui(enabled, |mu| {
+            mu.put(
+                rect,
+                DropdownCell::new(name, &items, &mut chosen)
+                    .cols(cell.cols)
+                    .placeholder(choose),
+            )
+        })
+        .inner;
+    if r.changed()
+        && let (Some(&(id, label)), Some(data)) = (list.get(chosen), card.data.as_ref())
+    {
+        out.push(Action::Plugin(PluginAction::EditDeviceData {
+            device: card.device,
+            request: komponist_plugin_api::device_data::Request {
+                revision: data.revision,
+                edit: komponist_plugin_api::device_data::Edit::Action { id },
+            },
+            label: crate::undo_label::device_action(name, label),
+        }));
+    }
+    true
+}
+
 fn mini_fader(
     cu: &mut Ui,
     out: &mut Vec<Action>,
@@ -1275,6 +1337,8 @@ fn spec_of<'c>(
         GraphConfig::Signal => configs::signal(t),
         GraphConfig::LfoShape => configs::lfo_shape(t),
         GraphConfig::Wavetable => configs::wavetable(t, osc),
+        // Drawn by #425; until then the cell shows the graph placeholder.
+        GraphConfig::Steps | GraphConfig::SampleGrid | GraphConfig::Quantize => return None,
     };
     Some(if title.is_empty() {
         spec
@@ -1955,6 +2019,8 @@ mod tests {
             asset_waveforms: Default::default(),
             asset_names: Default::default(),
             pad_activity: None,
+            data: None,
+            step_positions: None,
             device: DeviceId(7),
             automation_owner: None,
             automation: Default::default(),
@@ -2293,6 +2359,106 @@ mod tests {
             h.get_by_role_and_label(Role::Group, canvas);
             assert!(set_params(&h).is_empty());
         }
+    }
+
+    /// The device-data example's page (#424) with the device's values.
+    fn device_data_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        use komponist_plugin_api::device_data::{Array, Snapshot};
+        use komponist_plugin_api::native_layout::NativeLayout;
+        use std::sync::Arc;
+
+        let layout = Arc::new(
+            NativeLayout::parse(include_bytes!(
+                "../../../../../docs/clap-device-layout/device-data-example.json"
+            ))
+            .unwrap(),
+        );
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, lang);
+        card.data = Some(Snapshot {
+            revision: 7,
+            arrays: layout
+                .device_data()
+                .iter()
+                .map(|array| Array {
+                    editable: true,
+                    values: vec![array.default; usize::from(array.len)],
+                })
+                .collect(),
+        });
+        card.native_layout = Some(layout);
+        let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_size(egui::vec2(620.0, 300.0))
+            .build_ui_state(
+                move |ui, (card, out): &mut (Card, Vec<Action>)| {
+                    komponist_ui::set_lang(ui.ctx(), lang);
+                    let palette = TrackPalette::new(150);
+                    let page = card.current_page().unwrap();
+                    for cell in &page.cells {
+                        let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
+                        draw_test_cell(ui, out, card, &palette, cell, rect);
+                    }
+                },
+                (card, Vec::new()),
+            );
+        h.run();
+        h
+    }
+
+    #[test]
+    fn an_action_menu_runs_the_chosen_action_of_the_selected_list() {
+        use komponist_plugin_api::device_data::Edit;
+
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (lang, name, choose, lane, entry, suffix) in [
+            (Lang::De, "Vorlage", "Auswählen …", "Spur: B", "Dur", ""),
+            (Lang::En, "Template", "Choose…", "Lane: B", "Major", "-en"),
+        ] {
+            let mut h = device_data_harness(lang);
+            let menu = h.get_by_role_and_label(Role::ComboBox, name);
+            assert_eq!(menu.value().as_deref(), Some(choose));
+            h.snapshot_options(
+                format!("device-action-menu-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            // The second lane's list: its menu shows the arpeggio template.
+            h.get_by_role_and_label(Role::RadioButton, lane).click();
+            h.run();
+            h.get_by_role_and_label(Role::ComboBox, name).click();
+            h.run();
+            h.snapshot_options(
+                format!("device-action-menu-open-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            h.get_by_role_and_label(Role::ListBoxOption, entry).click();
+            h.run();
+            let sent: Vec<_> = h
+                .state()
+                .1
+                .iter()
+                .filter_map(|action| match action {
+                    Action::Plugin(PluginAction::EditDeviceData { request, label, .. }) => {
+                        Some((request.revision, request.edit.clone(), label.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                sent,
+                [(7, Edit::Action { id: 20 }, format!("{name}: {entry}"))]
+            );
+            results.extend_harness(&mut h);
+        }
+        results.unwrap();
+    }
+
+    #[test]
+    fn an_action_menu_without_device_data_is_disabled() {
+        let mut h = device_data_harness(Lang::De);
+        h.state_mut().0.data = None;
+        h.run();
+        let menu = h.get_by_role_and_label(Role::ComboBox, "Vorlage");
+        assert!(menu.accesskit_node().is_disabled());
     }
 
     #[test]

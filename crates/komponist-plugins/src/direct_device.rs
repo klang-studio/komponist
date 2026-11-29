@@ -13,6 +13,7 @@ use komponist_ipc::{NoteName, RenderMode, WireEvent, WireEventKind};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DeviceRole};
 use komponist_plugin_api::clap_presets::{PresetLoad, PresetReport};
+use komponist_plugin_api::device_data;
 use komponist_plugin_api::native_layout::NativeLayout;
 use komponist_plugin_api::params::param_flags;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
@@ -23,14 +24,30 @@ use crate::direct::DirectClap;
 use crate::direct_session::{DirectEngine, DirectSession};
 use crate::manager::{DeviceStatus, FailReason, PluginManagerEvent, ProcessorSetup};
 
-use crate::waveform_markers::{MarkerCache, MarkerParameters, WaveformMarkerEditResult};
+use crate::captured_edit::{CaptureParameters, CaptureScope, CapturedEditResult};
+use crate::device_data::DataCache;
+use crate::waveform_markers::MarkerCache;
 
 const MARKER_EDIT_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// What a pending captured edit changes.
+enum CaptureTarget {
+    Markers { slot: u32, request: Request },
+    Data(device_data::Request),
+}
+
+impl CaptureTarget {
+    fn scope(&self) -> CaptureScope {
+        match self {
+            Self::Markers { slot, .. } => CaptureScope::Markers(*slot),
+            Self::Data(_) => CaptureScope::DeviceData,
+        }
+    }
+}
+
 struct PendingMarkerEdit {
-    slot: u32,
-    request: Request,
-    params: MarkerParameters,
+    target: CaptureTarget,
+    params: CaptureParameters,
     deadline: Instant,
 }
 
@@ -39,6 +56,7 @@ pub(crate) struct DirectDevice {
     session: DirectSession,
     pub(crate) params: Vec<ParamInfo>,
     pub(crate) markers: MarkerCache,
+    pub(crate) data: DataCache,
     pub(crate) layout: Option<Arc<NativeLayout>>,
     pub(crate) values: BTreeMap<u32, ParamValue>,
     pending_param_text: BTreeMap<u32, (u64, String)>,
@@ -220,6 +238,7 @@ impl DirectDevice {
             params: Vec::new(),
             assets: crate::device_assets::DeviceAssets::new(),
             markers: MarkerCache::default(),
+            data: DataCache::default(),
             layout: None,
             values: BTreeMap::new(),
             pending_param_text: BTreeMap::new(),
@@ -318,6 +337,23 @@ impl DirectDevice {
         });
     }
 
+    /// Reads the device data when a view asked for it and it may have changed.
+    pub(crate) fn poll_device_data(&mut self) {
+        if self.status == DeviceStatus::Ok
+            && self.pending_restore.is_none()
+            && self.pending_preset.is_none()
+            && self.pending_marker_edit.is_none()
+            && self
+                .layout
+                .as_ref()
+                .is_some_and(|layout| layout.uses_device_data())
+            && self.data.due()
+        {
+            let snapshot = self.session.device_data();
+            self.data.report(snapshot, self.layout.as_deref());
+        }
+    }
+
     pub(crate) fn edit_waveform_markers(
         &mut self,
         device: DeviceId,
@@ -329,12 +365,36 @@ impl DirectDevice {
             return Err(EditStatus::Unavailable);
         }
         self.markers.checked_edit(slot, request)?;
+        self.start_capture(device, CaptureTarget::Markers { slot, request }, events)
+    }
+
+    /// Starts one captured device-data edit; its result arrives as
+    /// [`PluginManagerEvent::DeviceDataEdited`].
+    pub(crate) fn edit_device_data(
+        &mut self,
+        device: DeviceId,
+        request: device_data::Request,
+        events: &mut Vec<PluginManagerEvent>,
+    ) -> Result<(), EditStatus> {
+        if self.is_editing_waveform_markers() || !self.can_edit_waveform_markers() {
+            return Err(EditStatus::Unavailable);
+        }
+        self.data
+            .checked_edit(request.clone(), self.layout.as_deref())?;
+        self.start_capture(device, CaptureTarget::Data(request), events)
+    }
+
+    fn start_capture(
+        &mut self,
+        device: DeviceId,
+        target: CaptureTarget,
+        events: &mut Vec<PluginManagerEvent>,
+    ) -> Result<(), EditStatus> {
         let params = self
-            .marker_parameters(slot)
+            .capture_parameters(target.scope())
             .ok_or(EditStatus::Unavailable)?;
         self.pending_marker_edit = Some(PendingMarkerEdit {
-            slot,
-            request,
+            target,
             params,
             deadline: Instant::now() + MARKER_EDIT_TIMEOUT,
         });
@@ -346,9 +406,15 @@ impl DirectDevice {
         self.pending_marker_edit.is_some()
     }
 
-    pub(crate) fn invalidate_waveform_markers(&mut self) -> Option<u32> {
-        let canceled = self.pending_marker_edit.take().map(|edit| edit.slot);
+    /// Cancels a pending captured edit and forgets the markers and data, which a restore or a
+    /// preset replaces. Returns what the canceled edit targeted.
+    pub(crate) fn invalidate_waveform_markers(&mut self) -> Option<CaptureScope> {
+        let canceled = self
+            .pending_marker_edit
+            .take()
+            .map(|edit| edit.target.scope());
         self.markers.invalidate();
+        self.data.invalidate();
         canceled
     }
 
@@ -362,9 +428,9 @@ impl DirectDevice {
             && self.unconfirmed_writes.is_empty()
     }
 
-    fn marker_parameters(&self, slot: u32) -> Option<MarkerParameters> {
-        MarkerParameters::new(
-            slot,
+    fn capture_parameters(&self, scope: CaptureScope) -> Option<CaptureParameters> {
+        CaptureParameters::new(
+            scope,
             &self.base,
             &self.automated_params,
             &self.macro_params,
@@ -377,22 +443,34 @@ impl DirectDevice {
     fn try_marker_edit(&mut self, edit: &PendingMarkerEdit) -> Option<EditResult> {
         if Instant::now() >= edit.deadline
             || !self.can_edit_waveform_markers()
-            || self.marker_parameters(edit.slot).as_ref() != Some(&edit.params)
+            || self.capture_parameters(edit.target.scope()).as_ref() != Some(&edit.params)
         {
             return Some(EditResult::Rejected(EditStatus::Unavailable));
         }
-        let request = match self.markers.checked_edit(edit.slot, edit.request) {
-            Ok(request) => request,
-            Err(status) => return Some(EditResult::Rejected(status)),
-        };
-        self.session.try_control(|plugin| {
-            komponist_hosting::edit_waveform_marker_state(
-                plugin,
-                edit.slot,
-                request,
-                &edit.params.expected,
-            )
-        })
+        let expected = &edit.params.expected;
+        match &edit.target {
+            CaptureTarget::Markers { slot, request } => {
+                let request = match self.markers.checked_edit(*slot, *request) {
+                    Ok(request) => request,
+                    Err(status) => return Some(EditResult::Rejected(status)),
+                };
+                self.session.try_control(|plugin| {
+                    komponist_hosting::edit_waveform_marker_state(plugin, *slot, request, expected)
+                })
+            }
+            CaptureTarget::Data(request) => {
+                let request = match self
+                    .data
+                    .checked_edit(request.clone(), self.layout.as_deref())
+                {
+                    Ok(request) => request,
+                    Err(status) => return Some(EditResult::Rejected(status)),
+                };
+                self.session.try_control(|plugin| {
+                    komponist_hosting::edit_device_data_state(plugin, &request, expected)
+                })
+            }
+        }
     }
 
     fn poll_marker_edit(&mut self, device: DeviceId, events: &mut Vec<PluginManagerEvent>) {
@@ -405,7 +483,6 @@ impl DirectDevice {
             self.pending_marker_edit = Some(edit);
             return;
         };
-        let slot = edit.slot;
         if let EditResult::Failed {
             message,
             rollback_failed: true,
@@ -417,22 +494,31 @@ impl DirectDevice {
             result,
             EditResult::Rejected(EditStatus::Invalid | EditStatus::Unchanged)
         ) {
-            self.markers.refresh(slot);
+            match edit.target {
+                CaptureTarget::Markers { slot, .. } => self.markers.refresh(slot),
+                CaptureTarget::Data(_) => {
+                    // The reply carries the values: read them right away, also without a view.
+                    let snapshot = self.session.device_data();
+                    self.data.report(snapshot, self.layout.as_deref());
+                }
+            }
         }
         if matches!(result, EditResult::Applied { .. }) {
             self.user_edit = false;
             self.snapshot_due = None;
         }
         let mut last_state = None;
-        let result =
-            WaveformMarkerEditResult::from_wire(result, edit.params.bases(), &mut last_state);
+        let result = CapturedEditResult::from_wire(result, edit.params.bases(), &mut last_state);
         if let Some(state) = last_state {
             self.last_state = Some(state);
         }
-        events.push(PluginManagerEvent::WaveformMarkersEdited {
-            device,
-            slot,
-            result,
+        events.push(match edit.target {
+            CaptureTarget::Markers { slot, .. } => PluginManagerEvent::WaveformMarkersEdited {
+                device,
+                slot,
+                result,
+            },
+            CaptureTarget::Data(_) => PluginManagerEvent::DeviceDataEdited { device, result },
         });
     }
 
@@ -702,6 +788,7 @@ impl DirectDevice {
         if observed.has(notification_bits::STATE_DIRTY) {
             self.user_edit = true;
             self.snapshot_due = Some(Instant::now() + self.debounce);
+            self.data.mark_dirty();
         }
     }
 
@@ -777,6 +864,7 @@ impl DirectDevice {
                         self.refresh_reported_load(device, events);
                         self.user_edit = true;
                         self.snapshot_due = Some(Instant::now() + self.debounce);
+                        self.data.mark_dirty();
                     }
                     events.push(PluginManagerEvent::ClapPresetReported {
                         device,
@@ -849,7 +937,7 @@ impl DirectDevice {
             || self
                 .layout
                 .as_deref()
-                .is_some_and(crate::waveform_markers::has_marker_graph)
+                .is_some_and(crate::captured_edit::has_captured_edits)
     }
 
     fn service_preset(&mut self, device: DeviceId, events: &mut Vec<PluginManagerEvent>) {
@@ -1016,6 +1104,7 @@ impl DirectDevice {
             self.state_warning = None;
             self.user_edit = true;
             self.snapshot_due = Some(Instant::now() + self.debounce);
+            self.data.mark_dirty();
         }
     }
 
@@ -1087,7 +1176,7 @@ impl DirectDevice {
             .is_some_and(|value| value.ptr_eq(&Arc::downgrade(state)))
     }
 
-    pub(crate) fn set_state(&mut self, state: SavedPluginState) -> Option<u32> {
+    pub(crate) fn set_state(&mut self, state: SavedPluginState) -> Option<CaptureScope> {
         let canceled = self.invalidate_waveform_markers();
         self.assets.begin_restore();
         self.pending_preset = None;

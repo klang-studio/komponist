@@ -11,7 +11,7 @@ toolchain.
 | `control_stream` | the raw byte stream a bridge writes into the control socket (frames, fragments) |
 | `wire_event` | one event slot of a shared-memory ring |
 | `native_layout` | a plugin's native layout descriptor (JSON) |
-| `plugin_messages` | sampler snapshot, waveform markers, device assets and edits, device canvas, pad activity |
+| `plugin_messages` | sampler snapshot, waveform markers, device data and edits, device assets and edits, device canvas, pad activity and step frames |
 | `vst3_state` | a saved VST3 state blob (`KPV3`) |
 | `vst3_stream` | the `IBStream` calls a VST3 plugin makes on the host's stream |
 | `audio_file` | an audio file (WAV, AIFF, FLAC, OGG Vorbis, MP3): reads, seek, whole-file decode, peaks |

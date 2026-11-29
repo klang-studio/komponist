@@ -6,6 +6,7 @@
 #![deny(missing_docs)]
 
 pub mod assets;
+pub mod device_data;
 pub mod display;
 
 #[doc(hidden)]
@@ -28,9 +29,9 @@ use komponist_model::params::context::{BAND, placeholders};
 use komponist_model::params::layout::validate;
 use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_api::native_layout::{
-    CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY,
-    CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAMETER_DISPLAY, CAP_SOURCE_FRACTION_TRIM, GraphKind,
-    MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout, valid_author_id,
+    CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_DATA, CAP_EQ_BAND_CONTROLS,
+    CAP_FM_TOPOLOGY, CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAMETER_DISPLAY,
+    CAP_SOURCE_FRACTION_TRIM, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout, valid_author_id,
 };
 use komponist_plugin_api::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -45,8 +46,8 @@ pub use komponist_model::params::{
 pub use komponist_plugin_api::device_assets;
 pub use komponist_plugin_api::effect_meter;
 pub use komponist_plugin_api::native_layout::{
-    Canvas, ChoiceGlyph, DisplayScale, DisplayUnit, FmCarrier, FmDiagram, Heading, Labels, Pad,
-    ParameterDisplay, TrimUnit,
+    Canvas, ChoiceGlyph, DataArray, DataFormat, DataMode, DataStyle, DisplayScale, DisplayUnit,
+    FmCarrier, FmDiagram, Heading, Labels, Pad, ParameterDisplay, TrimUnit,
 };
 pub use komponist_plugin_api::sampler_ui;
 pub use komponist_plugin_api::signal_taps;
@@ -112,6 +113,20 @@ pub struct Panel {
     pub parameter_alternates: BTreeMap<ParamId, (ParamId, ParamId)>,
     /// Optional full names for a selected band's compact choice labels.
     pub full_band_choice_labels: BTreeMap<ParamId, Vec<Labels>>,
+    /// Device-data arrays and the translations of action menus.
+    pub device_data: DeviceData,
+}
+
+/// The device-data declarations of a panel. The values come through the device-data extension.
+#[derive(Default)]
+pub struct DeviceData {
+    /// The arrays, in the order of the extension's snapshot. A graph binds one by key through
+    /// [`GraphBinding::data`]; a key template such as `seq.{seq_view}` follows a selector.
+    pub arrays: Vec<DataArray>,
+    /// Translated labels of the entries of `CellParam::Actions` menus, keyed by action ID. An
+    /// entry without one uses its label from the grid in the default locale. The menu's own
+    /// name is looked up in [`Panel::parameter_labels`] under its key.
+    pub action_labels: BTreeMap<u32, Labels>,
 }
 
 /// Localized presentation alongside the standard CLAP descriptor.
@@ -243,6 +258,7 @@ pub unsafe fn compile<P: ClapPlugin>(
     let mut eq_band_controls = false;
     let mut cell_selections = false;
     let mut panel_selections = false;
+    let mut action_menus = false;
     let mut numeric_selectors = BTreeMap::new();
     for cell in panel.grid.pages.iter().flat_map(|page| &page.cells) {
         if let CellParam::Select { key, .. } = &cell.param {
@@ -334,8 +350,14 @@ pub unsafe fn compile<P: ClapPlugin>(
                     .graph_labels
                     .get(&index)
                     .ok_or_else(|| error("missing graph labels"))?;
-                let selector =
-                    selector_for(binding.bind.iter().map(|(_, id)| id.as_str()), &selectors)?;
+                let selector = selector_for(
+                    binding
+                        .bind
+                        .iter()
+                        .chain(&binding.data)
+                        .map(|(_, id)| id.as_str()),
+                    &selectors,
+                )?;
                 let choice_labels =
                     selector.and_then(|(key, _)| panel.choice_labels.get(&ParamId::new(key)));
                 cells.push(compile_graph(
@@ -351,6 +373,25 @@ pub unsafe fn compile<P: ClapPlugin>(
                         .bind
                         .iter()
                         .any(|(slot, _)| slot == "spectrum_enabled");
+                continue;
+            }
+            if let CellParam::Actions {
+                key,
+                label,
+                follows,
+                lists,
+            } = &cell.param
+            {
+                cells.push(compile_action_menu(
+                    cell,
+                    panel,
+                    (key, label),
+                    *follows,
+                    lists,
+                    &selectors,
+                )?);
+                action_menus = true;
+                cell_selections |= follows.is_some();
                 continue;
             }
             if let Some((key, options)) = selector_options(&cell.param) {
@@ -522,6 +563,12 @@ pub unsafe fn compile<P: ClapPlugin>(
         "pages": pages,
     });
     let mut capabilities = Vec::new();
+    if !panel.device_data.arrays.is_empty() {
+        document["device_data"] = json!(panel.device_data.arrays);
+    }
+    if action_menus || !panel.device_data.arrays.is_empty() {
+        capabilities.push(CAP_DEVICE_DATA);
+    }
     if eq_band_controls {
         capabilities.push(CAP_EQ_BAND_CONTROLS);
     }
@@ -716,6 +763,9 @@ fn compile_graph(
     if let Some(unit) = labels.trim_unit {
         graph["trim_unit"] = json!(unit);
     }
+    if let Some(key) = &binding.actions {
+        graph["actions"] = json!(key);
+    }
     let kind = match binding.config {
         GraphConfig::Envelope => GraphKind::Envelope,
         GraphConfig::Eq { bands } => {
@@ -736,6 +786,9 @@ fn compile_graph(
         GraphConfig::LfoShape => GraphKind::LfoShape,
         GraphConfig::Wavetable => GraphKind::Wavetable,
         GraphConfig::Signal => GraphKind::Signal,
+        GraphConfig::Steps => GraphKind::Steps,
+        GraphConfig::SampleGrid => GraphKind::SampleGrid,
+        GraphConfig::Quantize => GraphKind::Quantize,
     };
     graph["kind"] = json!(kind);
     let mut bindings = BTreeMap::new();
@@ -749,6 +802,18 @@ fn compile_graph(
         }
     }
     graph["slots"] = json!(bindings);
+    let mut data = BTreeMap::new();
+    for (role, key) in &binding.data {
+        if selector.is_some() && key.contains('{') {
+            continue;
+        }
+        if data.insert(role, key).is_some() {
+            return Err(error(format!("duplicate graph data role {role}")));
+        }
+    }
+    if !data.is_empty() {
+        graph["data"] = json!(data);
+    }
     let mut cell_value = json!({
         "widget": "graph",
         "col": cell.col,
@@ -773,6 +838,16 @@ fn compile_graph(
                 }
             }
             let mut variant = json!({"slots": slots});
+            let mut data = BTreeMap::new();
+            for (role, template) in binding.data.iter().filter(|(_, key)| key.contains('{')) {
+                let key = resolve(template, &ctx).map_err(|failure| error(failure.to_string()))?;
+                if data.insert(role, key.as_str().to_owned()).is_some() {
+                    return Err(error(format!("duplicate graph data role {role}")));
+                }
+            }
+            if !data.is_empty() {
+                variant["data"] = json!(data);
+            }
             if labels
                 .name
                 .values()
@@ -803,6 +878,73 @@ fn compile_graph(
         cell_value["half"] = json!("top");
     }
     Ok(cell_value)
+}
+
+fn compile_action_menu(
+    cell: &Cell,
+    panel: &Panel,
+    (key, label): (&str, &str),
+    follows: Option<&'static str>,
+    lists: &[Vec<(u32, &'static str)>],
+    selectors: &BTreeMap<&'static str, SelectionOptions<'_>>,
+) -> Result<Value, LayoutError> {
+    let Some(half) = cell.half.filter(|_| cell.widget == WidgetKind::ActionMenu) else {
+        return Err(error(
+            "an action menu needs an action menu widget in a half cell",
+        ));
+    };
+    if cell.carrier.is_some() || cell.disabled_by.is_some() {
+        return Err(error("an action menu has no parameter bindings"));
+    }
+    let expected = match follows {
+        Some(selection) => selectors
+            .get(selection)
+            .ok_or_else(|| error(format!("action menu follows unknown selector {selection}")))?
+            .len(),
+        None => 1,
+    };
+    if lists.len() != expected {
+        return Err(error("an action menu needs one list per selector option"));
+    }
+    let localized = |text: &str| {
+        [(panel.default_locale.clone(), text.to_owned())]
+            .into_iter()
+            .collect::<Labels>()
+    };
+    let lists: Vec<Vec<Value>> = lists
+        .iter()
+        .map(|list| {
+            list.iter()
+                .map(|(id, text)| {
+                    let labels = panel
+                        .device_data
+                        .action_labels
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| localized(text));
+                    json!({"id": id, "labels": labels})
+                })
+                .collect()
+        })
+        .collect();
+    let labels = panel
+        .parameter_labels
+        .get(&ParamId::new(key))
+        .cloned()
+        .unwrap_or_else(|| localized(label));
+    let mut value = json!({
+        "widget": "action_menu", "col": cell.col, "row": cell.row,
+        "cols": cell.cols, "rows": cell.rows,
+        "half": match half {
+            Half::Top => "top",
+            Half::Bottom => "bottom",
+        },
+        "key": key, "labels": labels, "actions": lists,
+    });
+    if let Some(selection) = follows {
+        value["follows"] = json!(selection);
+    }
+    Ok(value)
 }
 
 fn compile_control_binding(

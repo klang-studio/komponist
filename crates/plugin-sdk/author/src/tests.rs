@@ -473,3 +473,173 @@ fn enum_with_leading_nul_clap_value_text_is_stepped_only() {
 
 mod audio_buffers;
 mod transport;
+
+#[derive(Params)]
+struct LaneParams {
+    #[id = "a_len"]
+    a_len: IntParam,
+    #[id = "b_len"]
+    b_len: IntParam,
+    #[id = "a_mode"]
+    a_mode: IntParam,
+    #[id = "b_mode"]
+    b_mode: IntParam,
+}
+
+impl Default for LaneParams {
+    fn default() -> Self {
+        let int = |name: &str, max| IntParam::new(name, 0, IntRange::Linear { min: 0, max });
+        Self {
+            a_len: int("A length", 15),
+            b_len: int("B length", 15),
+            a_mode: int("A mode", 1),
+            b_mode: int("B mode", 1),
+        }
+    }
+}
+
+impl NativeClapLayout for TestPlugin<LaneParams> {
+    fn panel() -> Panel {
+        Panel::default()
+    }
+}
+
+#[test]
+fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
+    type P = TestPlugin<LaneParams>;
+    let instance = Instance::new::<P>();
+    let graph_labels = |name: &str| GraphLabels {
+        name: bilingual(name, name),
+        description: bilingual(name, name),
+        hide_title: false,
+        signal_taps: BTreeMap::new(),
+        asset_slot: None,
+        waveform_markers: false,
+        waveform_toolbar: false,
+        waveform_slice_controls: None,
+        audition_note: None,
+        trim_unit: None,
+    };
+    let steps = GraphBinding::new(GraphConfig::Steps)
+        .bind("len", "{lane}_len")
+        .bind("mode", "{lane}_mode")
+        .data("values", "lane.{lane}")
+        .actions("template");
+    let mut panel = panel(Cell::graph_half(0, 0, 8, 2, steps));
+    let page = &mut panel.grid.pages[0];
+    page.cols = 10;
+    page.cells.extend([
+        Cell::half(
+            0,
+            2,
+            8,
+            Half::Bottom,
+            WidgetKind::Segment,
+            CellParam::Choice {
+                key: "lane",
+                label: "Lane",
+                options: vec![("a", "A"), ("b", "B")],
+            },
+        ),
+        Cell::graph(
+            8,
+            0,
+            2,
+            1,
+            GraphBinding::new(GraphConfig::SampleGrid).data("values", "grid"),
+        ),
+        Cell::half(
+            8,
+            2,
+            2,
+            Half::Bottom,
+            WidgetKind::ActionMenu,
+            CellParam::Actions {
+                key: "template",
+                label: "Template",
+                follows: Some("lane"),
+                lists: vec![vec![(1, "Pluck"), (2, "Swell")], vec![(20, "Major")]],
+            },
+        ),
+    ]);
+    panel.graph_labels = [
+        ((0, 0), graph_labels("Steps")),
+        ((0, 2), graph_labels("Wave")),
+    ]
+    .into();
+    panel
+        .parameter_labels
+        .insert(ParamId::new("template"), bilingual("Template", "Vorlage"));
+    let array = |key: &str, min, max| DataArray {
+        key: key.into(),
+        len: 16,
+        min,
+        max,
+        default: 0,
+        style: Some(DataStyle::Stack),
+        format: None,
+        modes: Vec::new(),
+        rows: Vec::new(),
+    };
+    let mut arpeggio = array("lane.b", -12, 24);
+    arpeggio.modes = vec![
+        DataMode {
+            min: -12,
+            max: 24,
+            format: None,
+        },
+        DataMode {
+            min: 0,
+            max: 24,
+            format: Some(DataFormat::Note),
+        },
+    ];
+    panel.device_data = DeviceData {
+        arrays: vec![array("lane.a", 0, 15), arpeggio, array("grid", 0, 7)],
+        action_labels: [(1, bilingual("Pluck", "Zupfen"))].into(),
+    };
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        value["required_capabilities"],
+        json!([CAP_DEVICE_DATA, CAP_CELL_SELECTIONS])
+    );
+    assert_eq!(value["device_data"][1]["modes"][1]["format"], "note");
+    let graph = &value["pages"][0]["cells"][0];
+    assert_eq!(graph["follows"], "lane");
+    assert_eq!(graph["graph"]["kind"], "steps");
+    assert_eq!(graph["graph"]["actions"], "template");
+    assert_eq!(
+        graph["graph"]["variants"][0]["data"],
+        json!({"values": "lane.a"})
+    );
+    assert_eq!(
+        graph["graph"]["variants"][1]["data"],
+        json!({"values": "lane.b"})
+    );
+    assert_eq!(
+        value["pages"][0]["cells"][2]["graph"]["data"],
+        json!({"values": "grid"})
+    );
+    let menu = &value["pages"][0]["cells"][3];
+    assert_eq!(menu["widget"], "action_menu");
+    assert_eq!(menu["follows"], "lane");
+    assert_eq!(menu["labels"]["de"], "Vorlage");
+    assert_eq!(menu["actions"][0][0]["labels"]["de"], "Zupfen");
+    assert_eq!(menu["actions"][0][1]["labels"], json!({"en": "Swell"}));
+    let layout = NativeLayout::parse(&bytes).unwrap();
+    assert_eq!(layout.data_array("grid").map(|(index, _)| index), Some(2));
+
+    // One list per selector option.
+    let Some(CellParam::Actions { lists, .. }) = panel.grid.pages[0]
+        .cells
+        .last_mut()
+        .map(|cell| &mut cell.param)
+    else {
+        unreachable!()
+    };
+    lists.pop();
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
+}

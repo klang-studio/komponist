@@ -2,8 +2,8 @@
 //! dock's routing chip. They send [`EditAction`]s; none changes the document itself.
 
 use egui::{
-    Align2, Area, Context, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui, UiKind,
-    WidgetInfo, pos2, vec2,
+    Align, Align2, Area, Context, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui,
+    UiKind, WidgetInfo, pos2, vec2,
 };
 use komponist_i18n::Lang;
 use komponist_model::automation::{AutomationOwner, AutomationTarget};
@@ -16,6 +16,7 @@ use komponist_tokens::{color, radius, size, space, typography};
 use komponist_ui::drag::{self, ClickAction};
 use komponist_ui::state::{self, State};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry, row_look};
+use komponist_ui::widgets::popover::popover;
 use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::widgets::{self as w, accesskit, floating, menu_frame, pressed_outside};
 use komponist_ui::{focus, fonts, icons, px};
@@ -109,82 +110,61 @@ pub fn target_popover(
         return None;
     }
     let mut st: Open = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
-    let total = rows.len() + extras.len();
-    let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-    let (down, up) = (pressed(Key::ArrowDown), pressed(Key::ArrowUp));
-    let accept = pressed(Key::Enter) | pressed(Key::Space);
-    let mut close = pressed(Key::Escape);
-    if down || up {
-        let flags = vec![true; total];
-        st.highlight =
-            w::step_enabled(&flags, st.highlight, if down { 1 } else { -1 }).or(st.highlight);
-    }
-    let mut picked = None;
-    if accept && let Some(h) = st.highlight {
-        picked = match rows.get(h) {
-            Some(r) if r.blocked.is_none() => Some(Picked::Row(h)),
-            Some(_) => None,
-            None if h < total => Some(Picked::Extra(h - rows.len())),
-            None => None,
-        };
-    }
-    let area = Area::new(id)
-        .order(Order::Foreground)
-        .kind(UiKind::Menu)
-        .pivot(Align2::LEFT_TOP)
-        .fixed_pos(anchor.rect.left_bottom() + vec2(0.0, space::SPACE_1))
-        .constrain(true)
-        .accessibility_parent(anchor.id)
-        .accessible_name(name)
-        .show(ctx, |ui| {
-            menu_frame()
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
-                    let (mut clicked, mut hovered) = (None, None);
-                    for (i, row) in rows.iter().enumerate() {
-                        let out = target_row(ui, row, current == Some(i), st.highlight == Some(i));
-                        if out.hovered() && moved {
-                            hovered = Some(i);
-                        }
-                        if out.clicked() && row.blocked.is_none() {
-                            clicked = Some(Picked::Row(i));
-                        }
-                    }
-                    if !extras.is_empty() {
-                        separator(ui);
-                    }
-                    for (i, label) in extras.iter().enumerate() {
-                        let at = rows.len() + i;
-                        let out = extra_row(ui, label, st.highlight == Some(at));
-                        if out.hovered() && moved {
-                            hovered = Some(at);
-                        }
-                        if out.clicked() {
-                            clicked = Some(Picked::Extra(i));
-                        }
-                    }
-                    (clicked, hovered)
-                })
-                .inner
-        });
-    let (clicked, hovered) = area.inner;
+    let Some((picked, hovered)) = popover(anchor, id, name, Align::Min, |ui| {
+        let total = rows.len() + extras.len();
+        let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        let (down, up) = (pressed(Key::ArrowDown), pressed(Key::ArrowUp));
+        let accept = pressed(Key::Enter) | pressed(Key::Space);
+        if down || up {
+            let flags = vec![true; total];
+            st.highlight =
+                w::step_enabled(&flags, st.highlight, if down { 1 } else { -1 }).or(st.highlight);
+        }
+        let mut picked = None;
+        if accept && let Some(h) = st.highlight {
+            picked = match rows.get(h) {
+                Some(r) if r.blocked.is_none() => Some(Picked::Row(h)),
+                Some(_) => None,
+                None if h < total => Some(Picked::Extra(h - rows.len())),
+                None => None,
+            };
+        }
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+        let (mut clicked, mut hovered) = (None, None);
+        for (i, row) in rows.iter().enumerate() {
+            let out = target_row(ui, row, current == Some(i), st.highlight == Some(i));
+            if out.hovered() && moved {
+                hovered = Some(i);
+            }
+            if out.clicked() && row.blocked.is_none() {
+                clicked = Some(Picked::Row(i));
+            }
+        }
+        if !extras.is_empty() {
+            separator(ui);
+        }
+        for (i, label) in extras.iter().enumerate() {
+            let at = rows.len() + i;
+            let out = extra_row(ui, label, st.highlight == Some(at));
+            if out.hovered() && moved {
+                hovered = Some(at);
+            }
+            if out.clicked() {
+                clicked = Some(Picked::Extra(i));
+            }
+        }
+        (clicked.or(picked), hovered)
+    }) else {
+        ctx.data_mut(|d| d.remove::<Open>(id));
+        return None;
+    };
     if let Some(h) = hovered {
         st.highlight = Some(h);
     }
-    picked = clicked.or(picked);
     if picked.is_some() {
-        close = true;
-    }
-    if !close && pressed_outside(ctx, &[area.response.rect, anchor.rect]) {
-        close = true;
-    }
-    if close {
         floating::close(ctx, id);
         ctx.data_mut(|d| d.remove::<Open>(id));
-        if picked.is_none() {
-            anchor.request_focus();
-        }
     } else {
         ctx.data_mut(|d| d.insert_temp(id, st));
     }

@@ -397,6 +397,15 @@ pub trait KomponistExtensions {
         request: komponist_plugin_api::waveform_markers::Request,
     ) -> Option<komponist_plugin_api::waveform_markers::EditStatus>;
 
+    /// Reads the device-data snapshot (#424).
+    fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot>;
+
+    /// Sends a revision-checked device-data edit.
+    fn edit_device_data(
+        &mut self,
+        request: &komponist_plugin_api::device_data::Request,
+    ) -> Option<komponist_plugin_api::device_data::EditStatus>;
+
     /// Auditions a source position in an audio asset slot, or releases the active preview.
     fn preview_waveform(&self, slot: u32, time: Option<f64>);
 

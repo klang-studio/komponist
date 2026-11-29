@@ -27,6 +27,20 @@ pub const CAP_CELL_SELECTIONS: &str = "cell-selections";
 pub const CAP_PANEL_SELECTIONS: &str = "panel-selections";
 /// A host-rendered FM topology with linked operator controls.
 pub const CAP_FM_TOPOLOGY: &str = "fm-topology";
+/// Device-data arrays shown by graphs and action menus run through the device-data extension.
+pub const CAP_DEVICE_DATA: &str = "device-data";
+/// Maximum number of declared device-data arrays.
+pub const MAX_DATA_ARRAYS: usize = 16;
+/// Maximum length of one device-data array.
+pub const MAX_DATA_VALUES: usize = 256;
+/// Maximum sum of the lengths of all device-data arrays.
+pub const MAX_DATA_TOTAL_VALUES: usize = 1024;
+/// Maximum number of labelled rows of a `rows` array (one per value).
+pub const MAX_DATA_ROWS: usize = 16;
+/// Maximum number of display modes of an array.
+pub const MAX_DATA_MODES: usize = 8;
+/// Maximum number of entries in one list of an action menu.
+pub const MAX_ACTIONS: usize = 32;
 /// Maximum number of pad-selected pages.
 pub const MAX_PADS: usize = 16;
 
@@ -257,6 +271,73 @@ pub enum Widget {
     Graph,
     Canvas,
     MeterGr,
+    /// Runs a device action instead of setting a parameter.
+    ActionMenu,
+}
+
+/// How a step graph draws the values of a device-data array.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataStyle {
+    /// Stacked blocks from the minimum up to the value.
+    Stack,
+    /// Stacked blocks from zero up or down to the value.
+    Bipolar,
+    /// One block at the value, labelled with its number.
+    Value,
+    /// One labelled row per value.
+    Rows,
+}
+
+/// How a value of a device-data array is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataFormat {
+    /// A signed integer.
+    Number,
+    /// A MIDI note name (60 = C4).
+    Note,
+}
+
+/// A display range and format of an array for one plain value of its graph's `mode` slot.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DataMode {
+    pub min: i16,
+    pub max: i16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<DataFormat>,
+}
+
+/// The declaration of one device-data array. The values come from the device-data extension
+/// in the order of the declarations.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DataArray {
+    /// Unique key, lowercase with digits, `-`, `_` and `.`.
+    pub key: String,
+    /// The stored length; every snapshot carries exactly this many values.
+    pub len: u16,
+    /// The domain of every value.
+    pub min: i16,
+    pub max: i16,
+    pub default: i16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<DataStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<DataFormat>,
+    /// One display range per plain value of the graph's `mode` slot, inside the domain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<DataMode>,
+    /// The labels of a `rows` array, one per value from `min` to `max`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Labels>,
+}
+
+/// One entry of an action menu.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DeviceAction {
+    /// Opaque, unique per device; the host sends it back unchanged.
+    pub id: u32,
+    pub labels: Labels,
 }
 
 /// One pad, selecting the corresponding page in the document.
@@ -328,6 +409,9 @@ pub enum GraphKind {
     LfoShape,
     Wavetable,
     Signal,
+    Steps,
+    SampleGrid,
+    Quantize,
 }
 
 /// Units of the two waveform trim bindings as sent to the CLAP parameters.
@@ -372,12 +456,20 @@ pub struct Graph {
     pub points: Option<u8>,
     #[serde(default)]
     pub variants: Vec<GraphVariant>,
+    /// Data role to device-data array key.
+    #[serde(default)]
+    pub data: BTreeMap<String, String>,
+    /// The key of an action menu on the same page offered in the graph's context menu.
+    pub actions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct GraphVariant {
     pub name: Option<Labels>,
+    #[serde(default)]
     pub slots: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub data: BTreeMap<String, String>,
 }
 
 impl Graph {
@@ -417,12 +509,34 @@ impl Graph {
             GraphKind::Wavetable => {
                 matches!(slot, "table" | "position") || synth_modulation_slot(slot)
             }
-            GraphKind::LfoShape => slot == "shape",
+            GraphKind::LfoShape => matches!(slot, "shape" | "delay" | "fade"),
+            GraphKind::Steps => matches!(
+                slot,
+                "on" | "len" | "loop_start" | "loop_end" | "release" | "mode"
+            ),
+            GraphKind::SampleGrid => false,
+            GraphKind::Quantize => matches!(slot, "bits" | "rate"),
             GraphKind::Signal => matches!(
                 slot,
                 "wave_a" | "wave_b" | "pw_a" | "pw_b" | "b_oct" | "b_fine" | "mix" | "sub"
             ),
         }
+    }
+
+    fn has_data_role(&self, role: &str) -> bool {
+        matches!(self.kind, GraphKind::Steps | GraphKind::SampleGrid) && role == "values"
+    }
+
+    /// The array keys this graph's data roles name, in the graph and every variant.
+    pub fn data_keys(&self) -> impl Iterator<Item = &str> {
+        self.data
+            .values()
+            .chain(
+                self.variants
+                    .iter()
+                    .flat_map(|variant| variant.data.values()),
+            )
+            .map(String::as_str)
     }
 }
 
@@ -506,6 +620,11 @@ pub struct Cell {
     pub canvas: Option<Canvas>,
     /// Signal tap key providing the latest gain reduction in positive dB.
     pub reduction_tap: Option<String>,
+    /// An action menu's key, unique on its page.
+    pub key: Option<String>,
+    /// An action menu's lists: one per option of the followed selector, else exactly one.
+    #[serde(default)]
+    pub actions: Vec<Vec<DeviceAction>>,
 }
 
 impl Cell {
@@ -580,6 +699,8 @@ pub struct NativeLayout {
     parameter_display: BTreeMap<u32, ParameterDisplay>,
     #[serde(default)]
     parameter_alternates: BTreeMap<u32, ParameterAlternate>,
+    #[serde(default)]
+    device_data: Vec<DataArray>,
     #[serde(skip)]
     eq_band_controls: bool,
     #[serde(skip)]
@@ -622,6 +743,29 @@ impl NativeLayout {
         self.cell_selections
     }
 
+    /// The declared device-data arrays, in wire order.
+    pub fn device_data(&self) -> &[DataArray] {
+        &self.device_data
+    }
+
+    /// The wire index and declaration of the array `key`.
+    pub fn data_array(&self, key: &str) -> Option<(usize, &DataArray)> {
+        self.device_data
+            .iter()
+            .enumerate()
+            .find(|(_, array)| array.key == key)
+    }
+
+    /// The layout uses the device-data extension: it declares arrays or an action menu.
+    pub fn uses_device_data(&self) -> bool {
+        !self.device_data.is_empty()
+            || self
+                .pages
+                .iter()
+                .flat_map(|page| &page.cells)
+                .any(|cell| cell.widget == Widget::ActionMenu)
+    }
+
     /// The editor uses host-managed audio files for a waveform or its pad bank.
     pub fn has_audio_asset_editor(&self) -> bool {
         self.pad_bank.is_some()
@@ -652,6 +796,7 @@ impl NativeLayout {
         let mut cell_selections_supported = false;
         let mut panel_selections_supported = false;
         let mut fm_topology_supported = false;
+        let mut device_data_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
                 .as_array()
@@ -676,6 +821,7 @@ impl NativeLayout {
                         | CAP_CELL_SELECTIONS
                         | CAP_PANEL_SELECTIONS
                         | CAP_FM_TOPOLOGY
+                        | CAP_DEVICE_DATA
                 )
             }) {
                 return Err(LayoutError::Unsupported);
@@ -688,6 +834,7 @@ impl NativeLayout {
             cell_selections_supported = seen.contains(CAP_CELL_SELECTIONS);
             panel_selections_supported = seen.contains(CAP_PANEL_SELECTIONS);
             fm_topology_supported = seen.contains(CAP_FM_TOPOLOGY);
+            device_data_supported = seen.contains(CAP_DEVICE_DATA);
         }
         check(
             !panel_selections_supported || cell_selections_supported,
@@ -719,6 +866,24 @@ impl NativeLayout {
                             })
                     }),
                 "parameter alternates",
+            )?;
+        }
+        if let Some(arrays) = value.get("device_data") {
+            check(
+                device_data_supported
+                    && arrays.as_array().is_some_and(|arrays| {
+                        (1..=MAX_DATA_ARRAYS).contains(&arrays.len())
+                            && arrays.iter().all(|array| {
+                                array.is_object()
+                                    && array
+                                        .get("modes")
+                                        .is_none_or(|modes| array_of(modes, Value::is_object))
+                                    && array
+                                        .get("rows")
+                                        .is_none_or(|rows| array_of(rows, Value::is_object))
+                            })
+                    }),
+                "device data arrays",
             )?;
         }
         if let Some(bank) = value.get("pad_bank") {
@@ -804,6 +969,7 @@ impl NativeLayout {
                                         | "pad_grid"
                                         | "selector"
                                         | "column_selector"
+                                        | "action_menu"
                                 )
                             {
                                 !cell.contains_key("param_id")
@@ -815,6 +981,23 @@ impl NativeLayout {
                         check(
                             cell.get("reduction_tap").is_none_or(Value::is_string),
                             "reduction tap key",
+                        )?;
+                        check(
+                            (widget == "action_menu")
+                                == (cell.contains_key("key") || cell.contains_key("actions"))
+                                && (widget != "action_menu"
+                                    || device_data_supported
+                                        && cell.get("key").is_some_and(Value::is_string)
+                                        && cell.get("actions").is_some_and(|lists| {
+                                            array_of(lists, |list| {
+                                                array_of(list, |action| {
+                                                    action.is_object()
+                                                        && action["id"].is_u64()
+                                                        && action["labels"].is_object()
+                                                })
+                                            })
+                                        })),
+                            "action menu",
                         )?;
                         check(
                             cell.get("disabled_by").is_none_or(|binding| {
@@ -833,13 +1016,35 @@ impl NativeLayout {
                                 "graph object",
                             )?;
                             check(
+                                graph.get("data").is_none_or(|data| {
+                                    device_data_supported
+                                        && data
+                                            .as_object()
+                                            .is_some_and(|data| data.values().all(Value::is_string))
+                                }) && graph.get("actions").is_none_or(|actions| {
+                                    device_data_supported && actions.is_string()
+                                }),
+                                "graph device data",
+                            )?;
+                            check(
                                 graph.get("variants").is_none_or(|variants| {
                                     cell_selections_supported
                                         && variants.as_array().is_some_and(|variants| {
                                             (2..=max_selection_options).contains(&variants.len())
                                                 && variants.iter().all(|variant| {
                                                     variant.is_object()
-                                                        && variant["slots"].is_object()
+                                                        && variant
+                                                            .get("slots")
+                                                            .is_none_or(Value::is_object)
+                                                        && variant.get("data").is_none_or(|data| {
+                                                            device_data_supported
+                                                                && data.as_object().is_some_and(
+                                                                    |data| {
+                                                                        data.values()
+                                                                            .all(Value::is_string)
+                                                                    },
+                                                                )
+                                                        })
                                                 })
                                         })
                                 }),
@@ -902,6 +1107,10 @@ impl NativeLayout {
         check(
             layout.pad_bank.is_some() == pad_bank_supported,
             "pad bank capability",
+        )?;
+        check(
+            layout.uses_device_data() == device_data_supported,
+            "device data capability",
         )?;
         layout.validate_geometry()?;
         check(
@@ -988,6 +1197,7 @@ impl NativeLayout {
             )?;
         }
         self.validate_metadata(&locales)?;
+        self.validate_device_data(&locales)?;
         for display in self.parameter_display.values() {
             for labels in [
                 &display.unit_labels,
@@ -1030,6 +1240,7 @@ impl NativeLayout {
         }
         let mut keys = BTreeSet::new();
         let mut canvas_keys = BTreeSet::new();
+        let mut action_ids = BTreeSet::new();
         let max_columns = 14;
         let max_selection_options = if self.panel_selections { 8 } else { 4 };
         let mut shared_counts = BTreeMap::new();
@@ -1078,6 +1289,19 @@ impl NativeLayout {
             )?;
             let mut selectors = BTreeMap::new();
             let mut carrier_cells = BTreeSet::new();
+            // Action menu key → the selector it follows.
+            let mut menus = BTreeMap::new();
+            for cell in page
+                .cells
+                .iter()
+                .filter(|cell| cell.widget == Widget::ActionMenu)
+            {
+                let key = cell.key.as_deref().unwrap_or_default();
+                check(
+                    identifier(key, false) && menus.insert(key, cell.follows.as_deref()).is_none(),
+                    "action menu key",
+                )?;
+            }
             for selector in page.cells.iter().filter_map(|cell| cell.selector.as_ref()) {
                 check(
                     identifier(&selector.key, false)
@@ -1106,7 +1330,7 @@ impl NativeLayout {
                     Widget::Knob => (1, 1, false, 1..=1),
                     Widget::KnobLarge => (2, 2, false, 1..=1),
                     Widget::Number => (1, 2, true, 1..=1),
-                    Widget::Dropdown => (2, 2, true, 1..=1),
+                    Widget::Dropdown | Widget::ActionMenu => (2, 2, true, 1..=1),
                     Widget::Segment | Widget::ToggleButton | Widget::Selector => {
                         (1, max_columns, true, 1..=1)
                     }
@@ -1165,6 +1389,11 @@ impl NativeLayout {
                     self.validate_labels(labels, &locales, false)?;
                 }
                 self.validate_selection(cell, &selectors, &locales)?;
+                check(
+                    cell.widget == Widget::ActionMenu
+                        || cell.key.is_none() && cell.actions.is_empty(),
+                    "action menu",
+                )?;
                 if !cell.band_controls.is_empty() {
                     self.validate_band_controls(cell, selection, &locales)?;
                 } else if cell.variants.is_empty() {
@@ -1210,6 +1439,26 @@ impl NativeLayout {
                         (graph.kind != GraphKind::Xy || graph.slots.len() == 2)
                             && graph.slots.keys().all(|slot| graph.has_slot(slot)),
                         "graph slots",
+                    )?;
+                    let values_bound = graph.data.contains_key("values")
+                        || !graph.variants.is_empty()
+                            && graph
+                                .variants
+                                .iter()
+                                .all(|variant| variant.data.contains_key("values"));
+                    check(
+                        graph.data.keys().all(|role| graph.has_data_role(role))
+                            && graph.data_keys().all(|key| self.data_array(key).is_some())
+                            && (!matches!(graph.kind, GraphKind::Steps | GraphKind::SampleGrid)
+                                || values_bound),
+                        "graph data binding",
+                    )?;
+                    check(
+                        graph.actions.as_deref().is_none_or(|key| {
+                            matches!(graph.kind, GraphKind::Steps | GraphKind::SampleGrid)
+                                && menus.get(key) == Some(&cell.follows.as_deref())
+                        }),
+                        "graph action menu",
                     )?;
                     if graph.select_band {
                         check(
@@ -1295,6 +1544,7 @@ impl NativeLayout {
                                     | (GraphKind::Compressor | GraphKind::GrHistory, "level")
                                     | (GraphKind::GrHistory, "reduction") => true,
                                     (GraphKind::Waveform, "playhead") => graph.asset_slot.is_some(),
+                                    (GraphKind::Steps, "playheads") => true,
                                     _ => false,
                                 }
                         }),
@@ -1335,6 +1585,36 @@ impl NativeLayout {
                             "FM topology selector or carrier binding",
                         )?;
                     }
+                } else if cell.widget == Widget::ActionMenu {
+                    check(
+                        cell.param_id.is_none()
+                            && cell.graph.is_none()
+                            && cell.canvas.is_none()
+                            && cell.choices.is_none()
+                            && cell.variants.is_empty()
+                            && cell.band_controls.is_empty()
+                            && cell.disabled_by.is_none()
+                            && cell.labels.is_some(),
+                        "action menu binding",
+                    )?;
+                    let labels = cell.labels.as_ref().expect("checked menu labels");
+                    self.validate_labels(labels, &locales, true)?;
+                    let lists = cell
+                        .follows
+                        .as_deref()
+                        .map_or(Some(1), |key| selectors.get(key).copied());
+                    check(
+                        lists == Some(cell.actions.len())
+                            && cell
+                                .actions
+                                .iter()
+                                .all(|list| (1..=MAX_ACTIONS).contains(&list.len())),
+                        "action menu lists",
+                    )?;
+                    for action in cell.actions.iter().flatten() {
+                        self.validate_labels(&action.labels, &locales, true)?;
+                        check(action_ids.insert(action.id), "duplicate action ID")?;
+                    }
                 } else if matches!(
                     cell.widget,
                     Widget::MeterGr | Widget::PadGrid | Widget::Selector | Widget::ColumnSelector
@@ -1358,6 +1638,40 @@ impl NativeLayout {
             }
         }
         Ok(())
+    }
+
+    fn validate_device_data(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
+        let mut keys = BTreeSet::new();
+        let mut total = 0;
+        for array in &self.device_data {
+            total += usize::from(array.len);
+            let span =
+                usize::try_from(i32::from(array.max) - i32::from(array.min) + 1).unwrap_or(0);
+            check(
+                identifier(&array.key, true)
+                    && keys.insert(array.key.as_str())
+                    && (1..=MAX_DATA_VALUES).contains(&usize::from(array.len))
+                    && array.min < array.max
+                    && (array.min..=array.max).contains(&array.default)
+                    && (array.modes.is_empty()
+                        || (2..=MAX_DATA_MODES).contains(&array.modes.len())
+                            && array.modes.iter().all(|mode| {
+                                array.min <= mode.min
+                                    && mode.min < mode.max
+                                    && mode.max <= array.max
+                            }))
+                    && if array.style == Some(DataStyle::Rows) {
+                        span <= MAX_DATA_ROWS && array.rows.len() == span
+                    } else {
+                        array.rows.is_empty()
+                    },
+                "device data array",
+            )?;
+            for labels in &array.rows {
+                self.validate_labels(labels, locales, true)?;
+            }
+        }
+        check(total <= MAX_DATA_TOTAL_VALUES, "device data size")
     }
 
     fn validate_selection(
@@ -1387,7 +1701,7 @@ impl NativeLayout {
         check(
             cell.selector.is_none()
                 && cell.param_id.is_none()
-                && cell.labels.is_none()
+                && (cell.labels.is_none() || cell.widget == Widget::ActionMenu)
                 && cell.choices.is_none()
                 && cell.disabled_by.is_none()
                 && cell.band_controls.is_empty(),
@@ -1398,20 +1712,28 @@ impl NativeLayout {
                 cell.variants.is_empty()
                     && matches!(
                         graph.kind,
-                        GraphKind::Envelope | GraphKind::LfoShape | GraphKind::Wavetable
+                        GraphKind::Envelope
+                            | GraphKind::LfoShape
+                            | GraphKind::Wavetable
+                            | GraphKind::Steps
+                            | GraphKind::SampleGrid
                     )
                     && (graph.kind != GraphKind::Wavetable || *count == 2)
                     && graph_variants.len() == *count
                     && graph_variants.iter().all(|variant| {
-                        !variant.slots.is_empty()
+                        !(variant.slots.is_empty() && variant.data.is_empty())
                             && variant
                                 .slots
                                 .keys()
                                 .all(|slot| graph.has_slot(slot) && !graph.slots.contains_key(slot))
+                            && variant.data.keys().all(|role| {
+                                graph.has_data_role(role) && !graph.data.contains_key(role)
+                            })
                     })
-                    && graph_variants
-                        .windows(2)
-                        .all(|pair| pair[0].slots.keys().eq(pair[1].slots.keys())),
+                    && graph_variants.windows(2).all(|pair| {
+                        pair[0].slots.keys().eq(pair[1].slots.keys())
+                            && pair[0].data.keys().eq(pair[1].data.keys())
+                    }),
                 "graph variant slots",
             )?;
             for variant in graph_variants {
@@ -1419,6 +1741,9 @@ impl NativeLayout {
                     self.validate_labels(name, locales, true)?;
                 }
             }
+        } else if cell.widget == Widget::ActionMenu {
+            // The lists are checked with the menu.
+            check(cell.variants.is_empty(), "control variants")?;
         } else {
             check(cell.variants.len() == *count, "control variants")?;
             for binding in &cell.variants {
@@ -1691,6 +2016,36 @@ impl NativeLayout {
                     )?;
                 }
             }
+            if let Some(graph) = &cell.graph {
+                let bindings: Vec<_> = if graph.variants.is_empty() {
+                    vec![(graph.slots.get("mode"), graph.data.get("values"))]
+                } else {
+                    graph
+                        .variants
+                        .iter()
+                        .map(|variant| {
+                            (
+                                variant.slots.get("mode").or(graph.slots.get("mode")),
+                                variant.data.get("values").or(graph.data.get("values")),
+                            )
+                        })
+                        .collect()
+                };
+                for (mode, values) in bindings {
+                    let modes = values
+                        .and_then(|key| self.data_array(key))
+                        .map_or(0, |(_, array)| array.modes.len());
+                    if let (Some(mode), true) = (mode, modes > 0) {
+                        let p = ids[mode];
+                        check(
+                            p.flags & param_flags::STEPPED != 0
+                                && p.min == 0.0
+                                && p.step_count as usize + 1 == modes,
+                            "data modes require a matching stepped mode parameter",
+                        )?;
+                    }
+                }
+            }
             if let Some(driver) = cell.disabled_by {
                 check(
                     ids[&driver].flags & param_flags::ENUM == 0,
@@ -1740,6 +2095,10 @@ impl NativeLayout {
 
 fn is_toggle(p: &ParamInfo) -> bool {
     (p.min, p.max, p.step_count) == (0.0, 1.0, 1) && p.flags & param_flags::STEPPED != 0
+}
+
+fn array_of(value: &Value, item: impl Fn(&Value) -> bool) -> bool {
+    value.as_array().is_some_and(|items| items.iter().all(item))
 }
 
 fn choice_objects(value: &Value) -> bool {
@@ -2010,6 +2369,246 @@ mod tests {
             parse(&value).unwrap_err(),
             LayoutError::Invalid("graph variant slots"),
             "variants must have the same graph roles"
+        );
+    }
+
+    const DEVICE_DATA: &[u8] =
+        include_bytes!("../../../docs/clap-device-layout/device-data-example.json");
+
+    fn device_data_layout() -> Value {
+        serde_json::from_slice(DEVICE_DATA).unwrap()
+    }
+
+    #[test]
+    fn device_data_arrays_bind_step_graphs_and_action_menus() {
+        use serde_json::json;
+
+        let value = device_data_layout();
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&value).unwrap();
+        assert!(layout.uses_device_data());
+        assert_eq!(layout.device_data().len(), 4);
+        let (index, array) = layout.data_array("lane.b").unwrap();
+        assert_eq!(
+            (index, array.style, array.modes.len()),
+            (1, Some(DataStyle::Bipolar), 2)
+        );
+        assert_eq!(array.modes[1].format, Some(DataFormat::Note));
+        let steps = layout.pages[0].cells[0].graph.as_ref().unwrap();
+        assert_eq!(steps.kind, GraphKind::Steps);
+        assert_eq!(steps.data_keys().collect::<Vec<_>>(), ["lane.a", "lane.b"]);
+        assert_eq!(steps.actions.as_deref(), Some("template"));
+        let menu = &layout.pages[0].cells[4];
+        assert_eq!(menu.widget, Widget::ActionMenu);
+        assert_eq!(
+            (menu.key.as_deref(), menu.actions.len()),
+            (Some("template"), 2)
+        );
+        assert_eq!(menu.actions[1][0].id, 20);
+        assert_eq!(menu.parameter_ids().count(), 0);
+        // Every value of a `rows` array has a label.
+        let declared = layout.data_array("shape").unwrap().1;
+        assert_eq!(declared.rows.len(), 3);
+
+        let mode = |id| parameter(id, 1.0, 1, param_flags::STEPPED);
+        let mut params: Vec<_> = (1..=5)
+            .chain(11..=15)
+            .chain([30, 31, 40, 41, 42])
+            .map(|id| parameter(id, 1.0, 0, 0))
+            .collect();
+        params.extend([mode(6), mode(16)]);
+        assert!(layout.validate_params(&params).is_ok());
+        let last = params.len() - 1;
+        params[last] = parameter(16, 2.0, 2, param_flags::STEPPED);
+        assert_eq!(
+            layout.validate_params(&params).unwrap_err(),
+            LayoutError::Invalid("data modes require a matching stepped mode parameter"),
+            "lane B shows two modes"
+        );
+
+        let invalid = |edit: &dyn Fn(&mut Value), reason| {
+            let mut changed = value.clone();
+            edit(&mut changed);
+            assert_eq!(
+                parse(&changed),
+                Err(LayoutError::Invalid(reason)),
+                "{reason}"
+            );
+        };
+        invalid(
+            &|v| v["required_capabilities"] = json!([CAP_CELL_SELECTIONS]),
+            "device data arrays",
+        );
+        invalid(
+            &|v| {
+                v.as_object_mut().unwrap().remove("device_data");
+                v["pages"][0]["cells"][0]["graph"]["variants"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("data");
+                v["pages"][0]["cells"][0]["graph"]["variants"][1]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("data");
+                v["pages"][0]["cells"][2]["graph"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("data");
+                v["pages"][0]["cells"][0]["graph"]["variants"][0]["slots"] = json!({"len":2});
+                v["pages"][0]["cells"][0]["graph"]["variants"][1]["slots"] = json!({"len":12});
+            },
+            "graph data binding",
+        );
+        invalid(
+            &|v| v["device_data"][1]["key"] = json!("lane.a"),
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][0]["len"] = json!(0),
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][0]["len"] = json!(257),
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][0]["default"] = json!(16),
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][0]["min"] = json!(15),
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][1]["modes"][1]["max"] = json!(8),
+            "device data array",
+        );
+        invalid(
+            &|v| {
+                v["device_data"][3]["rows"].as_array_mut().unwrap().pop();
+            },
+            "device data array",
+        );
+        invalid(
+            &|v| v["device_data"][2]["rows"] = json!([{"en":"x"}]),
+            "device data array",
+        );
+        invalid(
+            &|v| {
+                v["device_data"][0]["len"] = json!(256);
+                v["device_data"][1]["len"] = json!(256);
+                v["device_data"][2]["len"] = json!(256);
+                v["device_data"][3]["len"] = json!(256);
+                v["device_data"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"key":"more","len":1,"min":0,"max":1,"default":0}));
+            },
+            "device data size",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][2]["graph"]["data"] = json!({"values":"missing"}),
+            "graph data binding",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][3]["graph"]["data"] = json!({"values":"grid"}),
+            "graph data binding",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][2]["graph"]["data"] = json!({"other":"grid"}),
+            "graph data binding",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][0]["graph"]["variants"][1]["data"] = json!({}),
+            "graph variant slots",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][3]["graph"]["slots"]["len"] = json!(5),
+            "graph slots",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][2]["graph"]["signal_taps"] = json!({"playheads":"steps"}),
+            "graph signal taps",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][0]["graph"]["actions"] = json!("wave"),
+            "graph action menu",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][2]["graph"]["actions"] = json!("template"),
+            "graph action menu",
+        );
+        invalid(
+            &|v| {
+                v["pages"][0]["cells"][4]["actions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .pop();
+            },
+            "action menu lists",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][4]["actions"][1] = json!([]),
+            "action menu lists",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][4]["actions"][1][0]["id"] = json!(1),
+            "duplicate action ID",
+        );
+        invalid(
+            &|v| v["pages"][1]["cells"][1]["actions"][0][0]["id"] = json!(2),
+            "duplicate action ID",
+        );
+        invalid(
+            &|v| {
+                v["pages"][0]["cells"][4]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("labels");
+            },
+            "action menu binding",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][4]["param_id"] = json!(1),
+            "parameter ID",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][4]["cols"] = json!(3),
+            "cell geometry",
+        );
+        invalid(
+            &|v| {
+                v["pages"][0]["cells"][4]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("half");
+            },
+            "cell geometry",
+        );
+        invalid(
+            &|v| {
+                v["pages"][0]["cells"][4]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("key");
+            },
+            "action menu",
+        );
+        invalid(
+            &|v| v["pages"][0]["cells"][3]["key"] = json!("chip"),
+            "action menu",
+        );
+        invalid(
+            &|v| v["pages"][1]["cells"][1]["key"] = json!("Wave"),
+            "action menu key",
+        );
+        // A capability without any data or action menu is rejected like a pad bank capability
+        // without a bank.
+        let mut plain: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        plain["required_capabilities"] = json!([CAP_DEVICE_DATA]);
+        assert_eq!(
+            parse(&plain),
+            Err(LayoutError::Invalid("device data capability"))
         );
     }
 
