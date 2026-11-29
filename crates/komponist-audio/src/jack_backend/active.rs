@@ -7,7 +7,7 @@ use jack::{Client, Control, ProcessScope};
 use jack_sys as ffi;
 
 use super::{Duplex, Notifications};
-use crate::{AudioError, AudioProcess};
+use crate::{AudioProcess, AudioSystemError};
 
 struct CallbackOwner<C, T> {
     // Client::drop calls jack_client_close, which stops JACK callbacks before their state is freed.
@@ -18,8 +18,8 @@ struct CallbackOwner<C, T> {
 impl<C, T> CallbackOwner<C, T> {
     fn try_activate(
         self,
-        activate: impl FnOnce(&C, &T) -> Result<(), AudioError>,
-    ) -> Result<Self, AudioError> {
+        activate: impl FnOnce(&C, &T) -> Result<(), AudioSystemError>,
+    ) -> Result<Self, AudioSystemError> {
         activate(&self.client, &self.state)?;
         Ok(self)
     }
@@ -43,7 +43,7 @@ impl<P: AudioProcess + 'static> ActiveClient<P> {
         client: Client,
         notifications: Notifications,
         duplex: Duplex<P>,
-    ) -> Result<Self, AudioError> {
+    ) -> Result<Self, AudioSystemError> {
         let state = Box::new(Callbacks {
             client: client.raw(),
             duplex: UnsafeCell::new(duplex),
@@ -74,14 +74,14 @@ impl<P: AudioProcess + 'static> ActiveClient<P> {
                     .find(|result| *result != 0)
                 };
                 if let Some(status) = status {
-                    return Err(AudioError::Backend(format!(
+                    return Err(AudioSystemError::Backend(format!(
                         "JACK: callback registration failed ({status})"
                     )));
                 }
                 // SAFETY: every callback is registered and its state has a stable address.
                 let status = unsafe { ffi::jack_activate(raw) };
                 if status != 0 {
-                    return Err(AudioError::Backend(format!(
+                    return Err(AudioSystemError::Backend(format!(
                         "JACK: client activation failed ({status})"
                     )));
                 }
@@ -183,7 +183,7 @@ mod tests {
             state: Box::new(DropStep(&steps, "callback freed")),
         };
         assert!(matches!(owner
-                .try_activate(|_, _| Err(AudioError::Backend("activation failed".into()))), Err(AudioError::Backend(m)) if m == "activation failed"));
+                .try_activate(|_, _| Err(AudioSystemError::Backend("activation failed".into()))), Err(AudioSystemError::Backend(m)) if m == "activation failed"));
         assert_eq!(&*steps.borrow(), &["client closed", "callback freed"]);
     }
 }

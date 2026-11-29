@@ -29,7 +29,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use komponist_audiofile::{AudioError, Decoded, FilePool, PeakData, PoolFile};
+use komponist_audiofile::{AudioFileError, Decoded, FilePool, PeakData, PoolFile};
 use komponist_stretch::{CHUNK_FRAMES, Stretcher, output_length};
 use rtrb::{Consumer, Producer, RingBuffer};
 use sampler_core::Sample;
@@ -1032,7 +1032,7 @@ fn open_sample(path: &Path) -> Result<(Arc<PoolFile>, Arc<Sample>), String> {
     let name = path
         .file_name()
         .map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-    let fail = |e: AudioError| format!("„{name}“ lässt sich nicht laden: {}", reason(&e));
+    let fail = |e: AudioFileError| format!("„{name}“ lässt sich nicht laden: {}", reason(&e));
     let file = FilePool::global().open(path).map_err(fail)?;
     let sample = file.derived(Some(MAX_SECONDS), sample_of).map_err(fail)?;
     Ok((file, sample))
@@ -1055,16 +1055,16 @@ fn sample_of(decoded: Arc<Decoded>) -> Sample {
 }
 
 /// Why a file does not load, in German.
-fn reason(e: &AudioError) -> String {
+fn reason(e: &AudioFileError) -> String {
     match e {
-        AudioError::Io(e) => e.clone(),
-        AudioError::Unsupported(_) => {
+        AudioFileError::Io(e) => e.clone(),
+        AudioFileError::Unsupported(_) => {
             "kein WAV, FLAC, OGG oder MP3 oder ein Format, das komponist nicht liest".into()
         }
-        AudioError::Malformed(_) => "die Datei ist beschädigt".into(),
-        AudioError::Empty => "die Datei ist leer".into(),
-        AudioError::TooLong => "länger als zehn Minuten".into(),
-        AudioError::Resample(_) => "die Abtastrate wird nicht unterstützt".into(),
+        AudioFileError::Malformed(_) => "die Datei ist beschädigt".into(),
+        AudioFileError::Empty => "die Datei ist leer".into(),
+        AudioFileError::TooLong => "länger als zehn Minuten".into(),
+        AudioFileError::Resample(_) => "die Abtastrate wird nicht unterstützt".into(),
     }
 }
 

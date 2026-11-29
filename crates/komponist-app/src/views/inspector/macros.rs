@@ -1,7 +1,7 @@
 //! Track macro details in the inspector, using the same slots as the device-chain card.
 
 use egui::{Align, Rangef, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use komponist_model::automation::{AutomationOwner, AutomationTarget, bend as bend_curve};
+use komponist_model::automation::{AutomationOwner, bend as bend_curve};
 use komponist_model::macros::{MACRO_COUNT, Mapping};
 use komponist_model::{Track, TrackId};
 use komponist_tokens::egui_support::color32;
@@ -15,7 +15,7 @@ use komponist_ui::{fonts, px, widgets};
 use super::{Meta, frame, place};
 use crate::actions::{Action, EditAction, UiAction};
 use crate::views::ViewCtx;
-use crate::views::automation::{Catalog, Target};
+use crate::views::automation::{Catalog, Target, TargetResolveError};
 use crate::views::mixer::gesture_actions;
 use crate::views::track_macros::{self as macros, Action as Macro};
 
@@ -114,27 +114,26 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
             for mapping in &slot.mappings {
                 let resolved = Catalog::new(ctx, AutomationOwner::Track(track.id))
                     .map(|catalog| catalog.resolve(&mapping.target));
-                let resolved = resolved.map(|result| {
-                    result.map_err(|warning| {
-                        warning.map(|warning| {
+                let (target, warning) = match resolved {
+                    Some(Ok(target)) => (Some(target), None),
+                    Some(Err(error)) => {
+                        let warning = error.warning(lang).map(|warning| {
                             let reason = warning.trim_start_matches('⚠').trim_start();
-                            let hint = if matches!(mapping.target, AutomationTarget::Param { device, .. }
-                                if ctx.project.find_device(device).is_some()
-                                    && matches!(ctx.engine.device_status(device),
-                                        komponist_plugins::DeviceStatus::Missing
-                                            | komponist_plugins::DeviceStatus::Crashed(_)))
+                            let hint = if matches!(error, TargetResolveError::PluginUnavailable(_))
                             {
                                 lang.macros_plugin_missing_hint()
                             } else {
                                 lang.macros_mapping_kept()
                             };
                             format!("{reason} · {hint}")
-                        })
-                    })
-                });
+                        });
+                        (None, warning)
+                    }
+                    None => (None, None),
+                };
                 let details_height = RANGE_HANDLE[1] + 2.0 * typography::SMALL.line_height;
-                let details_height = match &resolved {
-                    Some(Err(Some(warning))) => details_height.max(
+                let details_height = warning.as_ref().map_or(details_height, |warning| {
+                    details_height.max(
                         ui.painter()
                             .layout(
                                 warning.clone(),
@@ -144,11 +143,19 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
                             )
                             .size()
                             .y,
-                    ),
-                    _ => details_height,
-                };
+                    )
+                });
                 let row = col.take(size::CONTROL + details_height);
-                mapping_row(ui, ctx, row, track, index, mapping, resolved, value);
+                mapping_row(
+                    ui,
+                    ctx,
+                    row,
+                    track,
+                    index,
+                    mapping,
+                    (target, warning),
+                    value,
+                );
             }
         },
     );
@@ -241,17 +248,12 @@ fn mapping_row(
     track: &Track,
     index: u8,
     mapping: &Mapping,
-    resolved: Option<Result<Target, Option<String>>>,
+    (target, warning): (Option<Target>, Option<String>),
     value: f32,
 ) {
     let lang = ctx.lang;
     let id = ui.scope_id().with((track.id, index, &mapping.target));
     let ink = color32(TrackPalette::new(track.hue.0).base);
-    let (target, warning) = match resolved {
-        Some(Ok(target)) => (Some(target), None),
-        Some(Err(Some(warning))) => (None, Some(warning)),
-        _ => (None, None),
-    };
     let (first, last) = if mapping.invert {
         (mapping.max, mapping.min)
     } else {

@@ -23,6 +23,28 @@ use crate::ui_state::ParamTouch;
 use crate::views::{ViewCtx, catalog_plugin_name, elided_galley};
 use komponist_session::engine_sync::EngineSync;
 
+/// Why the current channel cannot supply an automation target.
+#[derive(Debug)]
+pub(crate) enum TargetResolveError {
+    Loading,
+    Missing,
+    DeviceNotOnChannel,
+    PluginUnavailable(String),
+    NotAutomatable,
+}
+
+impl TargetResolveError {
+    pub(crate) fn warning(&self, lang: Lang) -> Option<String> {
+        Some(match self {
+            Self::Loading => return None,
+            Self::Missing => lang.automation_param_missing().to_owned(),
+            Self::DeviceNotOnChannel => lang.automation_not_on_track().to_owned(),
+            Self::PluginUnavailable(name) => lang.arrangement_plugin_missing(name),
+            Self::NotAutomatable => lang.automation_not_automatable().to_owned(),
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Target {
     pub key: AutomationTarget,
@@ -258,7 +280,7 @@ impl<'a> Catalog<'a> {
         }
     }
 
-    pub fn resolve(&self, target: &AutomationTarget) -> Result<Target, Option<String>> {
+    pub fn resolve(&self, target: &AutomationTarget) -> Result<Target, TargetResolveError> {
         let lang = self.lang;
         match target {
             AutomationTarget::Volume => Ok(self.volume()),
@@ -268,27 +290,27 @@ impl<'a> Catalog<'a> {
                 .iter()
                 .find(|s| s.id == *send)
                 .map(|s| self.send(s))
-                .ok_or_else(|| Some(lang.automation_param_missing().to_owned())),
+                .ok_or(TargetResolveError::Missing),
             AutomationTarget::Param { device, param } => {
                 let device = self
                     .channel
                     .devices
                     .iter()
                     .find(|d| d.id == *device)
-                    .ok_or_else(|| Some(lang.automation_not_on_track().to_owned()))?;
+                    .ok_or(TargetResolveError::DeviceNotOnChannel)?;
                 let name = catalog_plugin_name(lang, self.engine.host().catalog(), &device.plugin);
                 match self.engine.device_status(device.id) {
                     DeviceStatus::Missing | DeviceStatus::Crashed(_) => {
-                        return Err(Some(lang.arrangement_plugin_missing(&name)));
+                        return Err(TargetResolveError::PluginUnavailable(name));
                     }
-                    DeviceStatus::Loading => return Err(None),
+                    DeviceStatus::Loading => return Err(TargetResolveError::Loading),
                     DeviceStatus::Ok => {}
                 }
                 if let Some(wire) = self.device_param(device, param) {
                     if komponist_plugins::params::is_automatable(wire) {
                         return Ok(self.device_target(device, wire, &name));
                     }
-                    return Err(Some(lang.automation_not_automatable().to_owned()));
+                    return Err(TargetResolveError::NotAutomatable);
                 }
                 let hidden = param.plugin_id().is_some_and(|id| {
                     self.engine
@@ -296,20 +318,17 @@ impl<'a> Catalog<'a> {
                         .params(device.id)
                         .is_some_and(|infos| infos.iter().any(|p| p.id == id))
                 });
-                Err(Some(
-                    if hidden {
-                        lang.automation_not_automatable()
-                    } else {
-                        lang.automation_param_missing()
-                    }
-                    .to_owned(),
-                ))
+                Err(if hidden {
+                    TargetResolveError::NotAutomatable
+                } else {
+                    TargetResolveError::Missing
+                })
             }
             AutomationTarget::Macro { index } => self
                 .track()
                 .and_then(|track| track.macros.0.get(usize::from(*index)))
                 .map(|slot| self.track_macro(*index, slot))
-                .ok_or_else(|| Some(lang.automation_param_missing().to_owned())),
+                .ok_or(TargetResolveError::Missing),
         }
     }
 
@@ -905,6 +924,13 @@ mod tests {
         )
         .unwrap();
         let target = catalog.resolve(&key).unwrap();
+        assert!(matches!(
+            catalog.resolve(&AutomationTarget::Param {
+                device: id,
+                param: ParamId::plugin(u32::MAX),
+            }),
+            Err(TargetResolveError::Missing)
+        ));
         let wire = catalog
             .device_param(device, &ParamId::plugin(decay_id))
             .unwrap();

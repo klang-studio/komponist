@@ -1,6 +1,6 @@
 //! Decoding: every format, chunked reads, seeks, errors.
 
-use komponist_audiofile::{AudioError, AudioFile, Format, decode_all};
+use komponist_audiofile::{AudioFile, AudioFileError, Format, decode_all};
 
 use crate::common::*;
 
@@ -101,7 +101,7 @@ fn seeking_after_a_wav_read_error_retains_the_original_length_and_channel_alignm
     let data_offset = source.metadata().unwrap().len() - 5000 * 4;
     source.set_len(data_offset + 2500 * 4).unwrap();
     let mut buf = vec![0.0; 4000 * 2];
-    assert!(matches!(file.read(&mut buf), Err(AudioError::Io(_))));
+    assert!(matches!(file.read(&mut buf), Err(AudioFileError::Io(_))));
     file.seek(1000).unwrap();
     assert_eq!(file.info().frames, 5000);
     assert_eq!(file.read(&mut buf[..4]).unwrap(), 2);
@@ -115,9 +115,12 @@ fn seeking_after_a_wav_read_error_retains_the_original_length_and_channel_alignm
         ]
     );
     file.seek(4000).unwrap();
-    assert!(matches!(file.read(&mut buf[..4]), Err(AudioError::Io(_))));
+    assert!(matches!(
+        file.read(&mut buf[..4]),
+        Err(AudioFileError::Io(_))
+    ));
     source.set_len(0).unwrap();
-    assert!(matches!(file.seek(1000), Err(AudioError::Io(_))));
+    assert!(matches!(file.seek(1000), Err(AudioFileError::Io(_))));
     std::fs::write(&path, original).unwrap();
     file.seek(4000).unwrap();
     assert_eq!(file.read(&mut buf[..2]).unwrap(), 1);
@@ -182,7 +185,7 @@ fn premature_eof_is_an_error_for_compressed_files_with_a_declared_length() {
             match file.read(&mut buf) {
                 Ok(0) => panic!("{ext}: accepted premature EOF at frame {}", file.position()),
                 Ok(_) => (),
-                Err(AudioError::Malformed(_)) => break,
+                Err(AudioFileError::Malformed(_)) => break,
                 Err(error) => panic!("{ext}: {error}"),
             }
         }
@@ -339,28 +342,28 @@ fn errors_name_what_is_wrong() {
     let dir = Scratch::new("errors");
     assert!(matches!(
         AudioFile::open(&dir.path("missing.wav")),
-        Err(AudioError::Io(_))
+        Err(AudioFileError::Io(_))
     ));
     let junk = dir.path("junk.mp3");
     std::fs::write(&junk, vec![0x55u8; 4096]).unwrap();
     assert!(matches!(
         AudioFile::open(&junk),
-        Err(AudioError::Unsupported(_) | AudioError::Malformed(_))
+        Err(AudioFileError::Unsupported(_) | AudioFileError::Malformed(_))
     ));
     let empty = dir.path("empty.wav");
     write_wav_i16(&empty, 44100, 1, &[]);
-    assert_eq!(AudioFile::open(&empty).unwrap_err(), AudioError::Empty);
+    assert_eq!(AudioFile::open(&empty).unwrap_err(), AudioFileError::Empty);
     let long = dir.path("long.wav");
     write_wav_i16(&long, 1000, 1, &vec![0i16; 10_000]); // 10 s
     assert_eq!(
         decode_all(&long, Some(5.0)).unwrap_err(),
-        AudioError::TooLong
+        AudioFileError::TooLong
     );
     assert!(decode_all(&long, Some(10.0)).is_ok());
     // 12-bit-style WAV variants and ADPCM are refused by name, not decoded as noise.
     let text = dir.path("text.wav");
     std::fs::write(&text, b"RIFF....WAVEjunk").unwrap();
-    assert!(matches!(AudioFile::open(&text), Err(AudioError::Io(_))));
+    assert!(matches!(AudioFile::open(&text), Err(AudioFileError::Io(_))));
 }
 
 #[test]
@@ -378,8 +381,11 @@ fn a_header_that_promises_too_much_fails_or_clamps_cleanly() {
     let mut file = AudioFile::open(&path).unwrap();
     assert_eq!(file.info().frames, 4);
     assert_eq!(file.read(&mut [0.0; 4]).unwrap(), 4);
-    assert!(matches!(file.read(&mut [0.0]), Err(AudioError::Io(_))));
-    assert!(matches!(decode_all(&path, None), Err(AudioError::Io(_))));
+    assert!(matches!(file.read(&mut [0.0]), Err(AudioFileError::Io(_))));
+    assert!(matches!(
+        decode_all(&path, None),
+        Err(AudioFileError::Io(_))
+    ));
 }
 
 #[test]
@@ -389,7 +395,7 @@ fn absurd_sample_rates_are_refused() {
     write_wav_i16(&path, 50_000_000, 1, &[1, 2, 3]);
     assert!(matches!(
         AudioFile::open(&path),
-        Err(AudioError::Unsupported(_))
+        Err(AudioFileError::Unsupported(_))
     ));
     let ok = dir.path("ok.wav");
     write_wav_i16(&ok, 768_000, 1, &[1, 2, 3]);
@@ -401,7 +407,7 @@ fn absurd_sample_rates_are_refused() {
         write_wav_i16(&slow, rate, 1, &[1, 2, 3]);
         assert!(matches!(
             AudioFile::open(&slow),
-            Err(AudioError::Unsupported(_))
+            Err(AudioFileError::Unsupported(_))
         ));
     }
     let lowest = dir.path("lowest.wav");

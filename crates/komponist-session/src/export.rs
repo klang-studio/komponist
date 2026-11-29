@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use komponist_audio::AudioError;
+use komponist_audio::AudioSystemError;
 use komponist_engine::export::{
     ExportError, ExportJob, ExportReport, Progress, TrackExport, export, export_track, recompile,
 };
@@ -35,7 +35,7 @@ pub enum ExportStartError {
     /// The render thread could not start.
     Spawn(io::Error),
     /// The stream could not hand over its engine.
-    Detach(AudioError),
+    Detach(AudioSystemError),
     /// The thread stopped before it could receive the detached engine.
     WorkerGone,
 }

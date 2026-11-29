@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use komponist_audio::AudioError;
+use komponist_audio::AudioSystemError;
 use komponist_engine::Command;
 use komponist_engine::export::{ExportError, ExportJob};
 use komponist_model::{DeviceId, Document, Tick};
@@ -160,9 +160,9 @@ impl Session {
         &mut self,
         document: Document,
         path: Option<PathBuf>,
-    ) -> Result<(), AudioError> {
+    ) -> Result<(), AudioSystemError> {
         if self.engine.is_detached() {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         self.engine.send(Command::CancelAutomationWrite);
         self.engine.send(Command::Stop);

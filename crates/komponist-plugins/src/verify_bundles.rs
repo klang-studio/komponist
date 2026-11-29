@@ -282,7 +282,7 @@ fn scan(config: &PluginManagerConfig, path: &Path, id: &str) -> Result<PluginDes
     )
     .ok_or_else(|| "bundle scan cancelled".to_owned())?;
     if let Some(error) = scanned.error {
-        return Err(error);
+        return Err(error.to_string());
     }
     let [descriptor] = scanned
         .descriptors

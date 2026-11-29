@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use komponist_audio::{
-    AudioError, AudioState, HostKind, MidiInputHub, MidiReceiver, StreamConfig, StreamStats,
+    AudioState, AudioSystemError, HostKind, MidiInputHub, MidiReceiver, StreamConfig, StreamStats,
 };
 use komponist_engine::compile;
 use komponist_engine::workers::{WorkerStats, WorkerStatus};
@@ -58,7 +58,7 @@ impl EngineSync {
         config: &StreamConfig,
         midi: MidiSetup,
         host: Box<dyn DeviceHost>,
-    ) -> (EngineSync, Result<(), AudioError>) {
+    ) -> (EngineSync, Result<(), AudioSystemError>) {
         let (io, started) = EngineIo::open(config, midi);
         (
             Self {
@@ -76,7 +76,7 @@ impl EngineSync {
         hub: Option<MidiInputHub>,
         receiver: MidiReceiver,
         host: Box<dyn DeviceHost>,
-    ) -> (EngineSync, Result<(), AudioError>) {
+    ) -> (EngineSync, Result<(), AudioSystemError>) {
         let (io, started) = EngineIo::new(config, hub, receiver);
         let program = ProgramSync::new(host);
         (Self { io, program }, started)
@@ -274,7 +274,7 @@ impl EngineSync {
 
     /// Rebuilds the stream for `config` (S07: driver, device, rate, buffer). The engine survives;
     /// a new rate re-activates the processors.
-    pub fn set_audio(&mut self, config: &StreamConfig) -> Result<(), AudioError> {
+    pub fn set_audio(&mut self, config: &StreamConfig) -> Result<(), AudioSystemError> {
         let before = self.io.sample_rate();
         let started = self.io.set_audio(config);
         if self.io.sample_rate() != before {
@@ -287,7 +287,7 @@ impl EngineSync {
     pub fn set_audio_input(
         &mut self,
         config: Option<komponist_audio::InputConfig>,
-    ) -> Result<(), AudioError> {
+    ) -> Result<(), AudioSystemError> {
         self.io.set_audio_input(config)
     }
 
@@ -296,7 +296,7 @@ impl EngineSync {
         &mut self,
         channels: u16,
         rate: u32,
-    ) -> Result<komponist_audio::TestAudioSource, AudioError> {
+    ) -> Result<komponist_audio::TestAudioSource, AudioSystemError> {
         self.io.set_test_audio_input(channels, rate)
     }
 
@@ -306,7 +306,7 @@ impl EngineSync {
     }
 
     /// Why the capture stream is unavailable while playback is running.
-    pub fn audio_input_error(&self) -> Option<&AudioError> {
+    pub fn audio_input_error(&self) -> Option<&AudioSystemError> {
         self.io.audio_input_error()
     }
 
@@ -340,7 +340,9 @@ impl EngineSync {
     }
 
     /// Metadata-only input enumeration for the active host (no stream is opened).
-    pub fn audio_input_devices(&self) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioError> {
+    pub fn audio_input_devices(
+        &self,
+    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioSystemError> {
         self.io.audio_input_devices()
     }
 
@@ -351,7 +353,7 @@ impl EngineSync {
     pub fn set_workers(
         &mut self,
         setting: Option<u32>,
-    ) -> Result<Option<WorkerStatus>, AudioError> {
+    ) -> Result<Option<WorkerStatus>, AudioSystemError> {
         self.io.set_workers(setting)
     }
 
@@ -516,7 +518,7 @@ impl EngineSync {
     /// Tests: takes the engine out of the stream (which goes on outputting silence), so that it
     /// runs only in [`EngineSync::run_held`] and positions are exact. Waits for the stream to hand
     /// it over. Fails while an export has the engine.
-    pub fn hold_engine(&mut self) -> Result<(), AudioError> {
+    pub fn hold_engine(&mut self) -> Result<(), AudioSystemError> {
         self.io.hold_engine()
     }
 
@@ -558,7 +560,7 @@ impl EngineSync {
     /// so the engine gets them before the export's own. Until [`EngineSync::attach`], commands
     /// wait in the pending queue and the app can only receive device host events. A held
     /// engine ([`EngineSync::hold_engine`]) is taken from the hold and goes back there.
-    pub fn detach(&mut self) -> Result<DetachedEngine, AudioError> {
+    pub fn detach(&mut self) -> Result<DetachedEngine, AudioSystemError> {
         self.io.detach()
     }
 

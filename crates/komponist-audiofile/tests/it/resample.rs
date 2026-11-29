@@ -1,6 +1,6 @@
 //! Sample-rate conversion accuracy.
 
-use komponist_audiofile::{AudioError, StreamResampler, resample};
+use komponist_audiofile::{AudioFileError, StreamResampler, resample};
 
 use crate::common::*;
 
@@ -110,7 +110,7 @@ fn rates_outside_the_decodable_range_are_errors() {
         assert!(
             matches!(
                 StreamResampler::new(from, to, 1),
-                Err(AudioError::Resample(_))
+                Err(AudioFileError::Resample(_))
             ),
             "{from} Hz to {to} Hz"
         );
@@ -122,11 +122,11 @@ fn rates_outside_the_decodable_range_are_errors() {
 fn zero_rates_are_errors() {
     assert!(matches!(
         resample(&[vec![0.0; 10]], 0, 48000),
-        Err(AudioError::Resample(_))
+        Err(AudioFileError::Resample(_))
     ));
     assert!(matches!(
         resample(&[vec![0.0; 10]], 44100, 0),
-        Err(AudioError::Resample(_))
+        Err(AudioFileError::Resample(_))
     ));
 }
 
@@ -199,14 +199,14 @@ fn channels_of_unequal_length_are_an_error() {
     for to in [48000, 44100] {
         assert!(matches!(
             resample(&[vec![0.0; 10], vec![0.0; 5]], 44100, to),
-            Err(AudioError::Resample(_))
+            Err(AudioFileError::Resample(_))
         ));
     }
     let mut converter = StreamResampler::new(44100, 48000, 2).unwrap();
     let mut out = vec![Vec::new(); 2];
     let uneven = [vec![0.25f32; 3000], vec![0.25f32; 2999]];
     assert!(
-        matches!(converter.push(&uneven, &mut out), Err(AudioError::Resample(m)) if m == "channels of unequal length")
+        matches!(converter.push(&uneven, &mut out), Err(AudioFileError::Resample(m)) if m == "channels of unequal length")
     );
     assert!(out.iter().all(Vec::is_empty));
     converter

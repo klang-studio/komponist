@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use komponist_hosting::ClapPresetApplyError;
 use komponist_hosting::host_loop::notification_bits;
 use komponist_hosting::{HostedPlugin, HostingError};
 use komponist_ipc::control::MAX_STATE_PARAMETER_BASES;
@@ -943,11 +944,13 @@ impl DirectDevice {
         let Some((preset, deadline)) = self.pending_preset.as_ref() else {
             return;
         };
+        enum PresetLoadError {
+            TimedOut,
+            Apply(ClapPresetApplyError),
+        }
+
         let result = if Instant::now() >= *deadline {
-            Err((
-                "timed out waiting for preceding parameter edits".into(),
-                true,
-            ))
+            Err(PresetLoadError::TimedOut)
         } else {
             if self.status != DeviceStatus::Ok || !self.pending_writes.is_empty() {
                 return;
@@ -974,10 +977,10 @@ impl DirectDevice {
                     return (None, false);
                 }
                 let result = plugin.apply_clap_preset(preset);
-                let replaced = match &result {
-                    Ok(_) => true,
-                    Err((_, recovered)) => !recovered,
-                };
+                let replaced = matches!(
+                    &result,
+                    Ok(_) | Err(ClapPresetApplyError::RollbackFailed { .. })
+                );
                 (
                     Some(result.map(|state| (state, Inventory::read(plugin)))),
                     replaced,
@@ -985,7 +988,7 @@ impl DirectDevice {
             }) else {
                 return;
             };
-            result
+            result.map_err(PresetLoadError::Apply)
         };
         let source = match self.pending_preset.take() {
             Some((PresetLoad::Discovered(preset), _)) => Some(preset.source),
@@ -1012,8 +1015,15 @@ impl DirectDevice {
                     state,
                 });
             }
-            Err((message, recovered)) => {
-                if !recovered {
+            Err(PresetLoadError::TimedOut) => {
+                events.push(PluginManagerEvent::ClapPresetFailed {
+                    device,
+                    message: "timed out waiting for preceding parameter edits".into(),
+                });
+            }
+            Err(PresetLoadError::Apply(error)) => {
+                let message = error.to_string();
+                if matches!(error, ClapPresetApplyError::RollbackFailed { .. }) {
                     self.fail_after_rollback(device, &message, events);
                 }
                 events.push(PluginManagerEvent::ClapPresetFailed { device, message });
@@ -1306,5 +1316,82 @@ impl DirectDevice {
         self.snapshot_due = None;
         self.last_state = Some(captured.clone());
         Some(captured)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bundled_clap::BundledClap;
+    use std::path::Path;
+
+    #[test]
+    fn preset_timeout_replays_deferred_parameter_edits() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-plugins")
+            .join(std::env::consts::OS)
+            .join("headless-bundles");
+        let digest_file = root.join("manifest.sha256");
+        if !digest_file.is_file() {
+            assert_ne!(
+                std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
+                Some(std::ffi::OsStr::new("1")),
+                "required bundled CLAP fixtures are missing"
+            );
+            eprintln!("build the bundled CLAP fixtures with scripts/build-test-plugins.sh");
+            return;
+        }
+        let cache = tempfile::tempdir().unwrap();
+        let digest = std::fs::read_to_string(digest_file).unwrap();
+        let bundles =
+            BundledClap::open_fixture(&root.join("bundled-clap"), cache.path(), digest.trim())
+                .unwrap();
+        let (path, id) = bundles
+            .bundle_entries()
+            .find(|(_, id)| *id == "org.klang-studio.komponist.eq")
+            .unwrap();
+        let proof = bundles.verify(path, id).unwrap().unwrap();
+        let (mut device, _engine, _) = DirectDevice::start(
+            proof,
+            DeviceRole::Effect,
+            ProcessorSetup {
+                sample_rate: 48_000.0,
+                max_block: 64,
+            },
+            None,
+            Duration::ZERO,
+        )
+        .unwrap();
+        let param = device
+            .params
+            .iter()
+            .find(|param| {
+                param.step_count == 0
+                    && param.min < param.max
+                    && device.base.contains_key(&param.id)
+            })
+            .unwrap();
+        let id = param.id;
+        let value = param.min.midpoint(param.max);
+        let serial = NonZeroU32::MIN;
+        assert!(device.load_clap_preset(PresetLoad::UserState(Vec::new())));
+        device.set_param_edit(id, value, serial);
+        assert_eq!(device.after_preset_writes.get(&id), Some(&(value, serial)));
+        assert!(!device.pending_writes.contains_key(&id));
+        // Expire the request deterministically without waiting for the control-path timeout.
+        device.pending_preset.as_mut().unwrap().1 = Instant::now();
+
+        let mut events = Vec::new();
+        device.service_preset(DeviceId(1), &mut events);
+        assert!(matches!(
+            events.as_slice(),
+            [PluginManagerEvent::ClapPresetFailed { device: DeviceId(1), message }]
+                if message == "timed out waiting for preceding parameter edits"
+        ));
+        assert!(!device.is_loading_clap_preset());
+        assert!(device.after_preset_writes.is_empty());
+        assert_eq!(device.pending_writes.get(&id), Some(&value));
+        assert_eq!(device.base.get(&id), Some(&value));
+        assert_eq!(device.edit_serials.get(&id), Some(&serial));
     }
 }

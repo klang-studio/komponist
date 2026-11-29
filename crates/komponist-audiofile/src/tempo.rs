@@ -4,7 +4,7 @@ use std::{fs, io::Read};
 
 use realfft::RealFftPlanner;
 
-use crate::{AudioError, AudioFile, FileId, StreamResampler};
+use crate::{AudioFile, AudioFileError, FileId, StreamResampler};
 
 const RATE: u32 = 12000;
 const HOP: usize = 120;
@@ -21,7 +21,7 @@ pub struct TempoEstimate {
     pub confidence: f32,
 }
 
-pub(crate) fn estimate(id: &FileId) -> Result<Option<TempoEstimate>, AudioError> {
+pub(crate) fn estimate(id: &FileId) -> Result<Option<TempoEstimate>, AudioFileError> {
     let mut file = AudioFile::open(&id.path)?;
     let info = *file.info();
     let mut src = StreamResampler::new(info.sample_rate, RATE, info.channels)?;
@@ -41,7 +41,7 @@ pub(crate) fn estimate(id: &FileId) -> Result<Option<TempoEstimate>, AudioError>
         for frame in interleaved[..frames * info.channels].chunks_exact(info.channels) {
             for (&sample, channel) in frame.iter().zip(&mut input) {
                 if !sample.is_finite() {
-                    return Err(AudioError::Malformed(
+                    return Err(AudioFileError::Malformed(
                         "non-finite tempo analysis input".into(),
                     ));
                 }
@@ -55,7 +55,7 @@ pub(crate) fn estimate(id: &FileId) -> Result<Option<TempoEstimate>, AudioError>
     let full_length = remaining > 0 || file.position() == info.frames;
     let estimate = track_period(&onset_strength(&output), full_length);
     if FileId::of(&id.path)? != *id {
-        return Err(AudioError::Io(
+        return Err(AudioFileError::Io(
             "audio source changed during tempo analysis".into(),
         ));
     }
