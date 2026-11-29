@@ -2450,3 +2450,80 @@ fn save_and_quit_from_the_prompt_writes_the_file_before_the_window_closes() {
     );
     assert!(h.state_mut().close_requested());
 }
+
+/// #279 review: an undo while the save waits replaces the device state the capture was taken
+/// from; the file gets the document's state, not the capture.
+#[test]
+fn a_capture_that_an_undo_replaced_while_the_save_waits_is_not_written() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Undo");
+    let device = device(&app, "Surge XT");
+    snapshot(&script, device, &[1]);
+    app.step();
+    app.dispatch(Action::Edit(EditAction::SetProjectProp(ProjectProp::Name(
+        "Between".into(),
+    ))));
+    snapshot(&script, device, &[2]);
+    app.step();
+    assert_eq!(state(&app, device).as_deref(), Some(&[2][..]));
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.dispatch(Action::Edit(EditAction::Undo));
+    let undone = state(&app, device);
+    assert_ne!(
+        undone.as_deref(),
+        Some(&[2][..]),
+        "the undo replaced the state"
+    );
+    // The plug-in answers with the state from before the undo.
+    answer_save(&script, device, &[2]);
+    app.step();
+    assert!(!app.is_saving());
+    let saved = saved_project(&file);
+    assert_eq!(saved.find_device(device).unwrap().2.state, undone);
+    assert_eq!(state(&app, device), undone);
+}
+
+/// #279 review: a device whose pending edit would block the save, removed while the save waits,
+/// does not block it.
+#[test]
+fn a_device_removed_while_the_save_waits_does_not_block_it() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Removed");
+    let device = device(&app, "Surge XT");
+    script.borrow_mut().snapshot_blocked = vec![device];
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.dispatch(Action::Edit(EditAction::RemoveDevice(device)));
+    assert!(app.project().find_device(device).is_none());
+    script.borrow_mut().save_waits = false;
+    app.step();
+    assert_eq!(status_text(&app).unwrap().1, StatusKind::Success);
+    assert!(saved_project(&file).find_device(device).is_none());
+    assert!(!app.doc().is_dirty());
+}
+
+/// #279 review: project actions that waited for a save run one at a time; one that opens a file
+/// browser keeps the next one waiting until the browser is answered or dismissed.
+#[test]
+fn actions_after_a_save_wait_for_a_file_browser_one_of_them_opened() {
+    use egui_kittest::kittest::Queryable;
+    use komponist_i18n::de;
+    let (mut app, script, _scratch, _file) = app_with_waiting_save("Queue");
+    let device = device(&app, "Surge XT");
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.dispatch(Action::Project(ProjectAction::Open));
+    app.dispatch(Action::Project(ProjectAction::SaveAs));
+    let mut h = super::common::ui::harness(app);
+    assert!(
+        h.query_by_value(de::FILE_OPEN_TITLE).is_none(),
+        "the save waits"
+    );
+    answer_save(&script, device, &[11]);
+    h.run_steps(3);
+    h.get_by_value(de::FILE_OPEN_TITLE);
+    h.run_steps(3);
+    assert!(
+        h.query_by_value(de::FILE_SAVE_TITLE).is_none(),
+        "Save As waits for the open browser"
+    );
+    super::common::ui::key(&mut h, egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_value(de::FILE_SAVE_TITLE);
+}

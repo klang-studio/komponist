@@ -1316,8 +1316,9 @@ impl App {
         {
             ctx.request_repaint_after(CAPTURE_POLL_INTERVAL);
         }
-        // A save waiting for plug-in states writes the file in the frame after they arrived.
-        if self.is_saving() {
+        // A save waiting for plug-in states writes the file in the frame after they arrived;
+        // what waited for it runs in the frames after.
+        if self.is_saving() || self.has_actions_after_save() {
             ctx.request_repaint_after(SAVE_POLL_INTERVAL);
         }
         // A frame now and then looks for MIDI devices that were plugged in meanwhile.

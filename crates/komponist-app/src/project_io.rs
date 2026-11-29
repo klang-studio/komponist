@@ -31,8 +31,9 @@
 //!
 //! Explicit opens and writes run on the UI thread. The start screen reads summaries on a worker.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -214,7 +215,49 @@ pub(crate) struct PendingSave {
     /// Devices that committed a state change (a preset load, a marker or device data edit)
     /// while their state was collected: the collected bytes may predate it.
     state_commits: BTreeSet<DeviceId>,
+    /// Every device's state in the document when the states were requested. A device whose
+    /// document state changed meanwhile (an undo, a later snapshot) keeps the document's state:
+    /// the collected bytes may be what the change replaced.
+    document_states: BTreeMap<DeviceId, DocumentState>,
     then: Vec<AfterSave>,
+}
+
+/// A device's state as the document holds it.
+#[derive(PartialEq)]
+struct DocumentState {
+    bytes: Option<Arc<[u8]>>,
+    parameter_bases: BTreeMap<u32, f64>,
+}
+
+impl DocumentState {
+    fn of(project: &Project) -> BTreeMap<DeviceId, DocumentState> {
+        project
+            .tracks
+            .iter()
+            .flat_map(|track| &track.channel.devices)
+            .map(|device| {
+                (
+                    device.id,
+                    DocumentState {
+                        bytes: device.state.clone(),
+                        parameter_bases: device.parameter_bases.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Whether `device` holds the same state in `project` (the same bytes, not just equal ones).
+    fn unchanged_in(&self, project: &Project, device: DeviceId) -> bool {
+        project.find_device(device).is_some_and(|(_, _, now)| {
+            let same_bytes = match (&self.bytes, &now.state) {
+                (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+                (None, None) => true,
+                _ => false,
+            };
+            same_bytes && self.parameter_bases == now.parameter_bases
+        })
+    }
 }
 
 /// What arrived while a save waited; it runs after the save, in order.
@@ -629,9 +672,14 @@ impl App {
         }
         let path = match resolve_project_parent(with_extension(path)) {
             Ok(path) => path,
-            Err(error) => return Some((self.report_project_save_error(error), collector)),
+            Err(error) => {
+                self.report_project_save_error(error);
+                self.save_failed(&then);
+                return Some((false, collector));
+            }
         };
         if !self.await_audio_take() {
+            self.save_failed(&then);
             return Some((false, collector));
         }
         // Route queued GUI edits before requesting state, so a temporary parameter cannot be
@@ -648,6 +696,7 @@ impl App {
             collector,
             edit_revision,
             state_commits: BTreeSet::new(),
+            document_states: DocumentState::of(self.project()),
             then,
         });
         let done = self.finish_pending_save();
@@ -661,11 +710,17 @@ impl App {
     /// passed), runs what it was to do next, then the project actions that waited for it.
     pub(crate) fn poll_pending_save(&mut self) {
         let _ = self.finish_pending_save();
+        self.replay_after_save();
     }
 
     /// Whether a save waits for the plug-ins' states; it writes the file in a later frame.
     pub fn is_saving(&self) -> bool {
         self.dialogs.saving.is_some()
+    }
+
+    /// Whether project actions wait to run after a save.
+    pub(crate) fn has_actions_after_save(&self) -> bool {
+        !self.dialogs.after_save.is_empty()
     }
 
     /// Notes a device event that arrives while a save collects states: a committed state
@@ -719,6 +774,7 @@ impl App {
             mut collector,
             edit_revision,
             state_commits,
+            document_states,
             then,
         } = self.dialogs.saving.take().expect("pending save");
         let saved = self.write_project(
@@ -726,15 +782,33 @@ impl App {
             collector.as_mut(),
             edit_revision,
             &state_commits,
+            &document_states,
             outcome,
         );
         if saved {
             self.run_after_save(then, &path, collector.as_ref());
-        } else if then.contains(&AfterSave::CollectAndSave) {
-            // The next save from the file browser collects, as this one should have.
+        } else {
+            self.save_failed(&then);
+        }
+        self.replay_after_save();
+        Some((saved, collector))
+    }
+
+    /// A save that failed: the next save from the file browser collects, as this one should
+    /// have.
+    fn save_failed(&mut self, then: &[AfterSave]) {
+        if then.contains(&AfterSave::CollectAndSave) {
             self.dialogs.samples.collect_after_save = true;
         }
+    }
+
+    /// Runs what waited for a save, in order. It pauses while a save waits again and while the
+    /// user answers what one of them opened (a file browser, the unsaved-changes prompt, a
+    /// plug-in value entry), and goes on in the frame after that is answered or dismissed.
+    fn replay_after_save(&mut self) {
         while self.dialogs.saving.is_none()
+            && self.dialogs.overlay.is_none()
+            && self.dialogs.after_param_text.is_none()
             && let Some(deferred) = self.dialogs.after_save.pop_front()
         {
             match deferred {
@@ -748,7 +822,6 @@ impl App {
                 }
             }
         }
-        Some((saved, collector))
     }
 
     fn run_after_save(&mut self, then: Vec<AfterSave>, path: &Path, collector: Option<&Collector>) {
@@ -778,9 +851,18 @@ impl App {
         mut collector: Option<&mut Collector>,
         edit_revision: u64,
         state_commits: &BTreeSet<DeviceId>,
+        document_states: &BTreeMap<DeviceId, DocumentState>,
         mut outcome: SaveSnapshots,
     ) -> bool {
         let path = path.to_path_buf();
+        // A state the document replaced while the save waited (an undo) is not written: the file
+        // gets the document's state for that device.
+        let project = self.project();
+        outcome.captured.retain(|(device, _)| {
+            document_states
+                .get(device)
+                .is_some_and(|before| before.unchanged_in(project, *device))
+        });
         // Keep a newer committed edit, preset report or state change from being overwritten by
         // older bytes.
         outcome
@@ -791,6 +873,11 @@ impl App {
                 outcome.blocked.push(*device);
             }
         }
+        // A device removed while the save waited has nothing left to save.
+        let project = self.project();
+        outcome
+            .blocked
+            .retain(|device| project.find_device(*device).is_some());
         outcome.blocked.sort_unstable();
         outcome.blocked.dedup();
         outcome
@@ -1463,6 +1550,27 @@ mod tests {
         check_links(app.project(), &new_dir, relative);
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #279 review: a Collect and Save whose save fails before it starts (the folder cannot be
+    /// resolved) still collects on the next save from the file browser.
+    #[test]
+    fn collect_and_save_survives_a_save_that_fails_before_it_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::headless(Project::new("Collect"));
+        app.dialogs.samples.collect_after_save = true;
+        app.file_chosen(Purpose::Save, dir.path().join("missing/Song.komponist"));
+        assert!(!app.is_saving());
+        assert!(
+            app.dialogs.samples.collect_after_save,
+            "kept for the next try"
+        );
+        app.file_chosen(Purpose::Save, dir.path().join("Song.komponist"));
+        assert!(!app.dialogs.samples.collect_after_save, "used once");
+        assert!(dir.path().join("Song.komponist").is_file());
+        // The collect report names the samples folder.
+        let status = app.ui.status.as_ref().unwrap();
+        assert!(status.text.contains("Song Samples"), "{}", status.text);
     }
 
     #[test]
