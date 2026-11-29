@@ -67,6 +67,10 @@ struct Script {
     snapshot_calls: usize,
     /// How many saves began collecting states.
     save_begins: usize,
+    /// Parameter text conversions are accepted (answered later by a `ParamTextParsed` event).
+    accepts_text: bool,
+    /// Accepted conversions: device, request, parameter.
+    text_requests: Vec<(DeviceId, u64, u32)>,
     presets: Vec<(DeviceId, ClapPresetSource)>,
     restores: Vec<(DeviceId, Arc<[u8]>)>,
     restored_bases: Vec<(DeviceId, u32, f64)>,
@@ -214,6 +218,14 @@ impl ProcessorHost for FakeHost {
 }
 
 impl ParameterHost for FakeHost {
+    fn request_param_text(&mut self, device: DeviceId, request: u64, id: u32, _: String) -> bool {
+        let mut script = self.script.borrow_mut();
+        if script.accepts_text {
+            script.text_requests.push((device, request, id));
+        }
+        script.accepts_text
+    }
+
     fn params(&self, device: DeviceId) -> Option<&[ParamInfo]> {
         let gui = self.gui.as_ref().filter(|gui| gui.device == device)?;
         Some(std::slice::from_ref(&gui.info))
@@ -2526,4 +2538,100 @@ fn actions_after_a_save_wait_for_a_file_browser_one_of_them_opened() {
     super::common::ui::key(&mut h, egui::Key::Escape);
     h.run_steps(3);
     h.get_by_value(de::FILE_SAVE_TITLE);
+}
+
+/// #279 review: a master effect's state collected while the save waits is written like a track
+/// device's.
+#[test]
+fn a_master_effect_state_collected_while_the_save_waits_is_written() {
+    use komponist_model::edits::{self, NewDevice};
+    let (mut app, script) = app();
+    let plugin = app
+        .project()
+        .find_device(device(&app, "Surge XT"))
+        .unwrap()
+        .2
+        .plugin
+        .clone();
+    let (project, master_fx) = edits::insert_device(
+        app.project(),
+        komponist_model::ChannelRef::Master,
+        0,
+        NewDevice {
+            role: DeviceRole::Effect,
+            plugin,
+            state: Some(Arc::from([1_u8])),
+            sidechain: None,
+            preset: None,
+        },
+    )
+    .unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let file = scratch.path().join("Master.komponist");
+    std::fs::write(&file, persist::to_json(&project).unwrap()).unwrap();
+    app.dispatch(Action::Project(ProjectAction::OpenPath(file.clone())));
+    assert!(
+        app.project()
+            .master
+            .devices
+            .iter()
+            .any(|d| d.id == master_fx)
+    );
+    script.borrow_mut().save_waits = true;
+    app.dispatch(Action::Project(ProjectAction::Save));
+    answer_save(&script, master_fx, &[12]);
+    app.step();
+    assert!(!app.is_saving());
+    let saved = saved_project(&file);
+    assert_eq!(
+        saved.find_device(master_fx).unwrap().2.state.as_deref(),
+        Some(&[12][..])
+    );
+}
+
+/// #279 review: a parameter value entry started while a Save and Quit waits is not lost: the
+/// quit waits for the entry and goes on only through the usual path once it is resolved.
+#[test]
+fn save_and_quit_waits_for_a_value_entry_started_during_the_save() {
+    use egui_kittest::kittest::Queryable;
+    let (mut app, script, _scratch, _file) = app_with_waiting_save("Entry");
+    let device = device(&app, "Surge XT");
+    app.dispatch(Action::Edit(EditAction::SetProjectProp(ProjectProp::Name(
+        "Entry pending".into(),
+    ))));
+    assert!(!app.close_requested(), "a dirty project asks first");
+    let mut h = super::common::ui::harness(app);
+    h.get_by_label("Speichern").click();
+    h.run_steps(3);
+    assert!(h.state().is_saving());
+    script.borrow_mut().accepts_text = true;
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::SetParamText {
+            device,
+            id: 3,
+            text: "Half".into(),
+            fallback: None,
+        }));
+    answer_save(&script, device, &[13]);
+    h.run_steps(3);
+    assert!(!h.state().is_saving());
+    assert!(
+        !h.state_mut().close_requested(),
+        "the quit waits for the value entry"
+    );
+    let (_, request, id) = script.borrow().text_requests[0];
+    push(
+        &script,
+        PluginManagerEvent::ParamTextParsed {
+            device,
+            request,
+            id,
+            value: None,
+        },
+    );
+    h.run_steps(3);
+    // The entry came back without a value: the user is told, and the quit does not go on
+    // silently (as for a value entry pending at the first save).
+    let failed = h.state().lang().devices_parameter_text_failed().to_owned();
+    assert_eq!(status_text(h.state()).unwrap(), (failed, StatusKind::Error));
 }

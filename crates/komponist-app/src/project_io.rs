@@ -230,11 +230,14 @@ struct DocumentState {
 }
 
 impl DocumentState {
+    /// The state of every device: on the track channels (buses and groups are tracks) and on
+    /// the master channel, the places [`Project::find_device`] looks.
     fn of(project: &Project) -> BTreeMap<DeviceId, DocumentState> {
         project
             .tracks
             .iter()
             .flat_map(|track| &track.channel.devices)
+            .chain(&project.master.devices)
             .map(|device| {
                 (
                     device.id,
@@ -837,6 +840,11 @@ impl App {
                 AfterSave::CollectAndSave => {
                     self.collect_and_save_then(steps.collect());
                     return;
+                }
+                // A value entry started while the save waited is not in the file: leaving waits for
+                // it and then asks as usual (the entry makes the project unsaved again).
+                AfterSave::Proceed(next) if self.param_undo.has_pending_text() => {
+                    self.dialogs.after_param_text = Some(AfterParamText::Leave(next));
                 }
                 AfterSave::Proceed(next) => self.proceed(next),
             }
