@@ -513,3 +513,23 @@ fn choking_the_key_that_plays_hands_the_voice_to_the_held_ones() {
     assert!(handle.step(0, Lane::Vol).is_some(), "60 still sounds");
     assert_eq!(note(&out[0][2400..]), 60.0);
 }
+
+#[test]
+fn choking_a_key_the_chip_arpeggio_does_not_play_keeps_the_order() {
+    // Up: 60, 64, 67 at 20 Hz. While 64 plays, 60 is choked: 67 comes next.
+    let (mut p, _) = pixel(&[
+        ("voice_mode", voice_mode::CHIP_ARP as f64),
+        ("chip_arp_order", order::UP as f64),
+        ("chip_arp_rate", 20.0),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    for key in [64, 60, 67] {
+        p.note_on(key, 127);
+    }
+    run(&mut p, 2400 + 1200, 600);
+    p.choke_note(Some(60), None, None);
+    let out = run(&mut p, 1200 + 2400, 600);
+    let f = frequency(&out[0][1200 + 300..]);
+    assert_eq!((60.0 + semitones(f, hz(60.0))).round(), 67.0);
+}

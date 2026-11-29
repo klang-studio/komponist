@@ -997,16 +997,15 @@ impl Dsp for Pixel {
             return;
         };
         let voice = self.voices[0];
+        let plays = voice.active && voice.key == key;
         let others = self.held[..self.held_len].iter().any(|(k, _)| *k != key);
         if matches!(mode, voice_mode::MONO | voice_mode::CHIP_ARP)
-            && voice.active
-            && voice.held
-            && voice.key == key
-            && others
+            && (!plays || voice.held && others)
         {
-            // The choked key plays the one voice: the keys still held take it over at once.
+            // A held key that does not play goes like a note off (the arpeggio keeps its order);
+            // from the key that plays, the keys still held take the voice over at once.
             self.note_off(key);
-            if mode == voice_mode::CHIP_ARP {
+            if plays && mode == voice_mode::CHIP_ARP {
                 self.arp_step();
             }
             return;
