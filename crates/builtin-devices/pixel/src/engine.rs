@@ -896,6 +896,14 @@ impl Dsp for Pixel {
         note_id: Option<u32>,
         _channel: Option<u8>,
     ) {
+        if let Some(id) = note_id {
+            // An id names one note: a key that had it before has lost it.
+            for slot in &mut self.note_ids {
+                if *slot == Some(id) {
+                    *slot = None;
+                }
+            }
+        }
         self.note_ids[usize::from(key & 0x7F)] = note_id;
         self.note_on(key, velocity);
     }

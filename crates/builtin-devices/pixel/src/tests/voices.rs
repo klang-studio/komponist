@@ -432,3 +432,17 @@ fn a_choke_by_note_id_stops_that_note() {
     run(&mut p, 1, 1);
     assert_eq!(handle.step(1, Lane::Vol), None, "with its channel");
 }
+
+#[test]
+fn a_note_id_used_again_names_the_newer_note() {
+    let (mut p, handle) = pixel(&[("voice_mode", voice_mode::MONO as f64)]);
+    p.note_on_with_id(60, 127, Some(7), None);
+    run(&mut p, 480, 480);
+    p.choke_note(None, Some(7), None);
+    p.note_on_with_id(64, 127, Some(7), None);
+    run(&mut p, 480, 480);
+    assert!(handle.step(0, Lane::Vol).is_some());
+    p.choke_note(None, Some(7), None);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(0, Lane::Vol), None, "the newer note is choked");
+}
