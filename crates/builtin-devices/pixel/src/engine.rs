@@ -227,6 +227,8 @@ struct Voice {
     vib_phase: f64,
     vib_left: f64,
     vib_cents: f32,
+    /// The host's id of the note it plays (Poly), for chokes that address a note by its id.
+    note_id: Option<u32>,
 }
 
 impl Voice {
@@ -614,6 +616,7 @@ impl Pixel {
         voice.key = key;
         voice.velocity = velocity;
         voice.age = self.age;
+        voice.note_id = None;
         let target = f32::from(key);
         if !was_active {
             voice.note = from.unwrap_or(target);
@@ -906,6 +909,12 @@ impl Dsp for Pixel {
         }
         self.note_ids[usize::from(key & 0x7F)] = note_id;
         self.note_on(key, velocity);
+        if self.settings.mode == voice_mode::POLY {
+            let age = self.age;
+            if let Some(voice) = self.voices.iter_mut().find(|v| v.active && v.age == age) {
+                voice.note_id = note_id;
+            }
+        }
     }
 
     fn note_off(&mut self, key: u8) {
@@ -965,8 +974,22 @@ impl Dsp for Pixel {
             self.reset();
             return;
         }
-        // A note addressed by its id alone: the key whose latest note has that id (Pixel tells
-        // notes apart by key only).
+        if key.is_none()
+            && let Some(id) = note_id
+        {
+            // Poly knows the id of each voice: overlapping notes on one key stay apart.
+            let mut found = false;
+            for voice in self.voices.iter_mut().filter(|v| v.active) {
+                if voice.note_id == Some(id) {
+                    voice.active = false;
+                    found = true;
+                }
+            }
+            if found {
+                return;
+            }
+        }
+        // Otherwise a note addressed by its id alone is the key whose latest note has that id.
         let key = key.or_else(|| {
             let id = note_id?;
             (0..128u8).find(|k| self.note_ids[usize::from(*k)] == Some(id))

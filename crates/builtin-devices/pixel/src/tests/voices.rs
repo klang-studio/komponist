@@ -446,3 +446,21 @@ fn a_note_id_used_again_names_the_newer_note() {
     run(&mut p, 1, 1);
     assert_eq!(handle.step(0, Lane::Vol), None, "the newer note is choked");
 }
+
+#[test]
+fn a_choke_tells_overlapping_notes_on_one_key_apart() {
+    let (mut p, handle) = pixel(&[]);
+    p.note_on_with_id(60, 127, Some(7), None);
+    p.note_on_with_id(60, 127, Some(8), None);
+    run(&mut p, 480, 480);
+    p.choke_note(None, Some(7), None);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(0, Lane::Vol), None, "the note with id 7");
+    assert!(
+        handle.step(1, Lane::Vol).is_some(),
+        "the note with id 8 plays on"
+    );
+    p.choke_note(None, Some(8), None);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(1, Lane::Vol), None);
+}
