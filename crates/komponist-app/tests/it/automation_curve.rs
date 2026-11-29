@@ -2,15 +2,17 @@
 //! Ctrl-draw, Shift-fine and Esc. Each gesture is one undo step; Esc leaves no step behind.
 
 use egui::accesskit::Role;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Rect, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use komponist_app::{Action, App, EditAction};
 use komponist_model::automation::{AutomationOwner, AutomationTarget, Point, Points, Shape};
 use komponist_model::edits::{self, NewAudioTrack};
-use komponist_model::{Project, Tick, TrackId};
+use komponist_model::{Meter, Project, Tick, TrackId};
 
-const BAR: i64 = 3840;
+use crate::common::ui::{self, drag_with, press_and_move, release};
+
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 /// A track with a shown volume lane and the points at bars 2, 4 and 6 (low, high, low).
 fn lane_app() -> (App, TrackId) {
@@ -36,13 +38,7 @@ fn lane_app() -> (App, TrackId) {
 
 fn harness() -> (Harness<'static, App>, TrackId) {
     let (app, track) = lane_app();
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(1920.0, 1080.0))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    (h, track)
+    (ui::harness(app), track)
 }
 
 fn points(h: &Harness<'_, App>, track: TrackId) -> Vec<Point> {
@@ -71,40 +67,6 @@ fn point_positions(h: &Harness<'_, App>) -> Vec<Pos2> {
     rects.iter().map(Rect::center).collect()
 }
 
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-/// Presses at `from`, moves in steps to `to` with `modifiers` held and leaves the button down.
-fn drag_start(h: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    h.event(Event::ModifiersChanged(modifiers));
-    h.event(Event::PointerMoved(from));
-    h.step();
-    press(h, from, true, modifiers);
-    h.step();
-    for i in 1..=8 {
-        h.event(Event::PointerMoved(from + (to - from) * (i as f32 / 8.0)));
-        h.step();
-    }
-}
-
-fn release(h: &mut Harness<'_, App>, at: Pos2, modifiers: Modifiers) {
-    press(h, at, false, modifiers);
-    h.run_steps(2);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(2);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    drag_start(h, from, to, modifiers);
-    release(h, to, modifiers);
-}
-
 fn undo(h: &mut Harness<'_, App>) {
     h.state_mut().dispatch(Action::Edit(EditAction::Undo));
     h.run_steps(2);
@@ -126,7 +88,7 @@ fn dragging_a_point_moves_it_in_one_undo_step() {
     let original = points(&h, track);
     let b = point_positions(&h)[1];
     // One bar right on the grid, a quarter of the lane down.
-    drag(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
+    drag_with(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
     let moved = points(&h, track);
     assert_eq!(moved.len(), 3);
     assert_eq!(moved[1].tick, Tick(4 * BAR));
@@ -146,7 +108,7 @@ fn alt_drag_copies_the_point_and_the_original_stays() {
     let (mut h, track) = harness();
     let original = points(&h, track);
     let b = point_positions(&h)[1];
-    drag(&mut h, b, b + vec2(72.0, 0.0), Modifiers::ALT);
+    drag_with(&mut h, b, b + vec2(72.0, 0.0), Modifiers::ALT);
     let copied = points(&h, track);
     assert_eq!(copied.len(), 4);
     assert_eq!(copied[1], original[1]);
@@ -166,7 +128,7 @@ fn dragging_a_segment_handle_bends_it() {
     let original = points(&h, track);
     let handle = first_handle(&h);
     // Half of the lane's half height up: tension 0.5.
-    drag(&mut h, handle, handle - vec2(0.0, 10.0), Modifiers::NONE);
+    drag_with(&mut h, handle, handle - vec2(0.0, 10.0), Modifiers::NONE);
     let bent = points(&h, track);
     let Shape::Curve { tension } = bent[0].shape else {
         panic!("{:?}", bent[0].shape)
@@ -183,7 +145,7 @@ fn ctrl_drag_draws_a_curve_over_the_points_it_crosses() {
     let (mut h, track) = harness();
     let original = points(&h, track);
     let from = pos2(580.0, 175.0);
-    drag(&mut h, from, pos2(780.0, 165.0), Modifiers::COMMAND);
+    drag_with(&mut h, from, pos2(780.0, 165.0), Modifiers::COMMAND);
     let drawn = points(&h, track);
     // The drawn stroke replaces the middle point and keeps the outer ones.
     assert_eq!(drawn.first(), original.first());
@@ -199,7 +161,7 @@ fn ctrl_drag_draws_a_curve_over_the_points_it_crosses() {
 fn shift_makes_the_vertical_drag_ten_times_finer_and_skips_the_grid() {
     let (mut h, track) = harness();
     let b = point_positions(&h)[1];
-    drag(&mut h, b, b + vec2(5.0, 10.0), Modifiers::SHIFT);
+    drag_with(&mut h, b, b + vec2(5.0, 10.0), Modifiers::SHIFT);
     let fine = points(&h, track)[1];
     // 10 px of 40 px is 0.25 of the range, a tenth of it with Shift.
     assert!(near(fine.value, 0.8 - 0.025), "{}", fine.value);
@@ -208,7 +170,7 @@ fn shift_makes_the_vertical_drag_ten_times_finer_and_skips_the_grid() {
     assert_ne!(fine.tick.0 % (BAR / 4), 0);
     undo(&mut h);
     let b = point_positions(&h)[1];
-    drag(&mut h, b, b + vec2(0.0, 10.0), Modifiers::NONE);
+    drag_with(&mut h, b, b + vec2(0.0, 10.0), Modifiers::NONE);
     assert!(near(points(&h, track)[1].value, 0.55));
 }
 
@@ -217,7 +179,7 @@ fn esc_cancels_a_move_and_a_bend_without_an_undo_step() {
     let (mut h, track) = harness();
     let original = points(&h, track);
     let b = point_positions(&h)[1];
-    drag_start(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
+    press_and_move(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
     assert_ne!(points(&h, track), original);
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -229,7 +191,7 @@ fn esc_cancels_a_move_and_a_bend_without_an_undo_step() {
     assert_eq!(undo_label(&h), None);
 
     let handle = first_handle(&h);
-    drag_start(&mut h, handle, handle - vec2(0.0, 10.0), Modifiers::NONE);
+    press_and_move(&mut h, handle, handle - vec2(0.0, 10.0), Modifiers::NONE);
     assert_ne!(points(&h, track), original);
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -243,7 +205,7 @@ fn esc_with_a_modifier_cancels_a_move_and_closes_its_gesture() {
     let (mut h, track) = harness();
     let original = points(&h, track);
     let b = point_positions(&h)[1];
-    drag_start(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
+    press_and_move(&mut h, b, b + vec2(72.0, 10.0), Modifiers::NONE);
     assert_ne!(points(&h, track), original);
     // The keymap has no binding for ⌘/Ctrl+Esc: the editor itself must cancel the gesture.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Escape);

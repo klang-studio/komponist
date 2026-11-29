@@ -6,7 +6,7 @@
 //! real `~/.config`; the engine runs on the null backend.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, vec2};
@@ -33,12 +33,9 @@ use komponist_session::device_host::{
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::project_io;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
+use crate::common::ui::key_with;
+use crate::common::ui::{H, W, harness, harness_at, run_until, snapshot_dir};
+use crate::common::{Deadline, PATIENCE, scaled};
 
 /// A fresh scratch folder for one test.
 fn scratch(name: &str) -> PathBuf {
@@ -47,21 +44,6 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(2);
-    h
 }
 
 /// The app on the null backend with settings (and so the recent list) in `dir`.
@@ -79,16 +61,11 @@ fn app_in(dir: &Path, project: Project) -> App {
     )
 }
 
-fn press(h: &mut Harness<'_, App>, mods: Modifiers, key: Key) {
-    h.key_press_modifiers(mods, key);
-    h.run_steps(2);
-}
-
 /// Replaces the text of the focused text field with `text` and presses Enter.
 fn type_into(h: &mut Harness<'_, App>, label: &str, text: &str) {
     h.get_by_label(label).focus();
     h.run_steps(1);
-    press(h, Modifiers::COMMAND, Key::A);
+    key_with(h, Modifiers::COMMAND, Key::A);
     h.get_by_label(label).type_text(text);
     h.run_steps(1);
 }
@@ -106,20 +83,20 @@ fn new_save_open_round_trip_through_the_file_browser() {
     let dir = scratch("round-trip");
     let mut h = harness(app_in(&dir, demo_project()));
     // Ctrl N: S10, empty and clean.
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     assert_eq!(h.state().project().name, "Unbenannt");
     assert!(h.state().project().tracks.is_empty());
     assert!(!h.state().doc().is_dirty());
     // Ctrl T, then Ctrl S: no file yet, so the save dialog asks for one.
-    press(&mut h, Modifiers::COMMAND, Key::T);
+    key_with(&mut h, Modifiers::COMMAND, Key::T);
     assert_eq!(h.state().project().tracks.len(), 1);
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     h.get_by_value("Projekt speichern");
     assert_eq!(h.state().ui().focus, FocusArea::Dialog);
     let file = dir.join("Lieder/Hafenlicht");
     std::fs::create_dir_all(dir.join("Lieder")).unwrap();
     type_into(&mut h, "Dateiname", file.to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     let saved = dir.join("Lieder/Hafenlicht.komponist");
     assert!(saved.exists(), "saved with the extension");
     // Saved under a new name: the project is called after the file, and clean.
@@ -131,8 +108,8 @@ fn new_save_open_round_trip_through_the_file_browser() {
     assert_eq!(on_disk.projects, std::slice::from_ref(&saved));
 
     // Ctrl N again, then Ctrl O: the browser opens in the last project's folder.
-    press(&mut h, Modifiers::COMMAND, Key::N);
-    press(&mut h, Modifiers::COMMAND, Key::O);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::O);
     h.get_by_value("Projekt öffnen");
     h.get_by_label("Hafenlicht.komponist").click();
     h.run_steps(2);
@@ -156,7 +133,7 @@ fn save_as_asks_before_replacing_a_file() {
     app.dispatch(Action::Project(ProjectAction::SaveAs));
     let mut h = harness(app);
     type_into(&mut h, "Dateiname", existing.to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     // Not replaced yet: the dialog asks.
     h.get_by_label_contains("gibt es schon");
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "{}");
@@ -189,10 +166,10 @@ fn undo_back_to_the_saved_state_is_clean_again() {
     // Save: one edit, then Ctrl S into a new file.
     action(&mut h, EditAction::NewMidiTrack);
     assert!(h.state().doc().is_dirty() && unsaved(&h));
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     std::fs::create_dir_all(&dir).unwrap();
     type_into(&mut h, "Dateiname", dir.join("Clean").to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(!h.state().doc().is_dirty() && !unsaved(&h));
 
     // Edit, then undo: clean again; redo: unsaved again.
@@ -205,7 +182,7 @@ fn undo_back_to_the_saved_state_is_clean_again() {
     action(&mut h, EditAction::Undo);
 
     // Clean: Ctrl N does not ask.
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     assert!(h.query_by_value("Änderungen speichern?").is_none());
     assert_eq!(h.state().project().name, "Unbenannt");
 
@@ -213,16 +190,16 @@ fn undo_back_to_the_saved_state_is_clean_again() {
     let mut app = app_in(&dir, demo_project());
     app.dispatch(Action::Edit(EditAction::NewMidiTrack));
     let mut h = harness(app);
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     type_into(&mut h, "Dateiname", dir.join("Clean2").to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(!h.state().doc().is_dirty());
     action(&mut h, EditAction::Undo);
     action(&mut h, EditAction::NewMidiTrack);
     action(&mut h, EditAction::Undo);
     action(&mut h, EditAction::Redo);
     assert!(h.state().doc().is_dirty());
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_value("Änderungen speichern?");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -235,21 +212,21 @@ fn unsaved_changes_ask_before_a_new_project() {
     assert!(app.doc().is_dirty());
     let mut h = harness(app);
     let tracks = h.state().project().tracks.len();
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_value("Änderungen speichern?");
     // Esc keeps the project.
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert_eq!(h.state().project().tracks.len(), tracks);
     assert!(h.query_by_value("Änderungen speichern?").is_none());
     // "Nicht speichern" discards it.
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label("Nicht speichern").click();
     h.run_steps(2);
     assert_eq!(h.state().project().name, "Unbenannt");
     // "Speichern" without a file asks for one and then continues: Ctrl N on a dirty S10 project.
     h.state_mut()
         .dispatch(Action::Edit(EditAction::NewMidiTrack));
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label("Speichern").click();
     h.run_steps(2);
     // The file browser opens in the frame after the click and shows one frame later.
@@ -257,7 +234,7 @@ fn unsaved_changes_ask_before_a_new_project() {
     h.get_by_value("Projekt speichern");
     let file = dir.join("Skizze");
     type_into(&mut h, "Dateiname", file.to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(dir.join("Skizze.komponist").exists());
     assert_eq!(
         h.state().project().name,
@@ -491,7 +468,7 @@ fn opening_another_project_drops_a_running_recording() {
         h.step();
     };
     run(&mut h, &[]);
-    press(&mut h, Modifiers::NONE, Key::R);
+    key_with(&mut h, Modifiers::NONE, Key::R);
     let note = MidiInEvent {
         frame: 100,
         port: MidiPort(1),
@@ -582,7 +559,7 @@ fn recording_into_a_saved_project(dir: &Path) -> (Harness<'static, App>, PathBuf
     app.engine_mut().hold_engine().expect("engine held");
     let mut h = harness(app);
     run_held(&mut h, &[]);
-    press(&mut h, Modifiers::NONE, Key::R);
+    key_with(&mut h, Modifiers::NONE, Key::R);
     run_held(&mut h, &[key_event(60, true)]);
     run_held(&mut h, &[key_event(60, false)]);
     assert_eq!(
@@ -622,7 +599,7 @@ fn recorded_in(file: &Path) -> Vec<Vec<u8>> {
 fn a_running_take_in_a_saved_project_asks_before_a_new_project() {
     let dir = scratch("take-new");
     let (mut h, file) = recording_into_a_saved_project(&dir);
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_value("Änderungen speichern?");
     // Cancel: the take keeps recording.
     h.get_by_label("Abbrechen").click();
@@ -635,7 +612,7 @@ fn a_running_take_in_a_saved_project_asks_before_a_new_project() {
     );
     assert_eq!(h.state().project().name, "Aufnahme");
     // "Nicht speichern": the take goes, the new project opens, the file stays as it was.
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label("Nicht speichern").click();
     h.run_steps(2);
     assert!(h.state().recording().is_none());
@@ -718,7 +695,7 @@ fn saving_while_recording_writes_the_take_and_records_on() {
     let dir = scratch("take-save");
     let (mut h, file) = recording_into_a_saved_project(&dir);
     // Ctrl S while capturing: the file holds the take so far, capture goes on.
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(recorded_in(&file), vec![vec![60]]);
     assert!(h.state().recording().is_some());
     assert_eq!(
@@ -730,11 +707,11 @@ fn saving_while_recording_writes_the_take_and_records_on() {
     run_held(&mut h, &[key_event(64, true)]);
     run_held(&mut h, &[key_event(64, false)]);
     // Stop: one take with both notes; saving again writes it once.
-    press(&mut h, Modifiers::NONE, Key::R);
+    key_with(&mut h, Modifiers::NONE, Key::R);
     assert!(h.state().recording().is_none());
     assert_eq!(recorded(h.state().project()), vec![vec![60, 64]]);
     assert!(h.state().doc().is_dirty());
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(recorded_in(&file), vec![vec![60, 64]]);
     assert!(!h.state().doc().is_dirty());
     let _ = std::fs::remove_dir_all(&dir);
@@ -744,10 +721,10 @@ fn saving_while_recording_writes_the_take_and_records_on() {
 fn a_take_discarded_after_saving_it_leaves_the_project_unsaved() {
     let dir = scratch("take-save-discard");
     let (mut h, file) = recording_into_a_saved_project(&dir);
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     assert_eq!(recorded_in(&file), vec![vec![60]]);
     // Esc throws the take away; the file still has it, so the project differs from its file.
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.state().recording().is_none());
     assert!(h.state().project().tracks[0].clips.is_empty());
     assert!(h.state().doc().is_dirty());
@@ -817,7 +794,7 @@ fn a_missing_plugin_opens_s06_and_keeps_its_state() {
         h.state().ui().dialog,
         Some(Dialog::Settings(SettingsSection::Plugins))
     );
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.state().ui().dialog.is_none());
     assert_eq!(h.state().ui().focus, FocusArea::Arrangement);
     // The device stays a placeholder with its state; saving keeps it byte for byte.
@@ -831,7 +808,7 @@ fn a_missing_plugin_opens_s06_and_keeps_its_state() {
         .dispatch(Action::Project(ProjectAction::SaveAs));
     h.run_steps(2);
     type_into(&mut h, "Dateiname", again.to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     let reloaded = project_io::load_project(&again).unwrap();
     assert_eq!(
         reloaded.tracks[0].channel.devices[0].state.as_deref(),
@@ -1021,7 +998,7 @@ fn the_start_screen_opens_recent_projects_with_the_keyboard() {
     assert_eq!(h.state().ui().screen, Screen::Start);
     // The last project is preselected; the missing file is listed and says so.
     h.get_by_value("komponist");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Deadline::after(PATIENCE);
     loop {
         let rows: Vec<String> = h
             .get_all_by_role(Role::ListItem)
@@ -1032,22 +1009,22 @@ fn the_start_screen_opens_recent_projects_with_the_keyboard() {
             assert!(rows[0].starts_with("Night Drive, 124 BPM · 6 Spuren"));
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "{rows:?}");
+        assert!(!deadline.passed(), "{rows:?}");
         std::thread::sleep(std::time::Duration::from_millis(1));
         h.run_steps(1);
     }
     assert_eq!(h.state().ui().start.selected, 0);
     // Entf removes the missing file from the list (not from disk).
-    press(&mut h, Modifiers::NONE, Key::ArrowDown);
-    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    key_with(&mut h, Modifiers::NONE, Key::ArrowDown);
+    key_with(&mut h, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(h.state().ui().start.selected, 2);
-    press(&mut h, Modifiers::NONE, Key::Delete);
+    key_with(&mut h, Modifiers::NONE, Key::Delete);
     assert_eq!(h.state().recent(), [pa.clone(), pb.clone()]);
     // The filter, then ↑ and Enter.
     type_into(&mut h, "Filtern", "hafen");
     let rows = h.get_all_by_role(Role::ListItem).count();
     assert_eq!(rows, 1);
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     h.run_steps(2);
     assert_eq!(h.state().ui().screen, Screen::Project);
     assert_eq!(h.state().project().name, "Hafenlicht");
@@ -1069,7 +1046,7 @@ fn the_start_screen_creates_projects_and_opens_the_settings() {
         h.state().ui().dialog,
         Some(Dialog::Settings(SettingsSection::Midi))
     );
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.state().ui().dialog.is_none());
     assert_eq!(h.state().ui().screen, Screen::Start);
     // "Aus Vorlage": the template.
@@ -1081,7 +1058,7 @@ fn the_start_screen_creates_projects_and_opens_the_settings() {
     // Back on the start screen, Ctrl N: S10.
     h.state_mut().show_start_screen();
     h.run_steps(2);
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     assert_eq!(h.state().ui().screen, Screen::Project);
     assert_eq!(h.state().project().name, "Unbenannt");
     let _ = std::fs::remove_dir_all(&dir);
@@ -1127,7 +1104,7 @@ fn settings_apply_at_once() {
     h.run_steps(2);
     assert!(h.state().ui().keyboard_midi);
     // Esc closes and gives the focus back.
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.state().ui().dialog.is_none());
 }
 
@@ -2038,14 +2015,22 @@ fn s06_texts_match_the_screen() {
 }
 
 /// Drivers and devices that take long to enumerate, like ALSA's devices (WP-61 measured
-/// 170–200 ms) or the JACK probe; records the threads that asked.
+/// 170–200 ms) or the JACK probe: every enumeration waits until the test opens `gate` (at most the
+/// test patience), then records the thread that asked.
 struct SlowDevices {
+    gate: Arc<(Mutex<bool>, Condvar)>,
     threads: Arc<Mutex<Vec<String>>>,
 }
 
 impl SlowDevices {
     fn record(&self) {
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (open, opened) = &*self.gate;
+        let closed = open.lock().unwrap();
+        drop(
+            opened
+                .wait_timeout_while(closed, scaled(PATIENCE), |open| !*open)
+                .unwrap(),
+        );
         let name = std::thread::current().name().unwrap_or("").to_owned();
         self.threads.lock().unwrap().push(name);
     }
@@ -2071,32 +2056,29 @@ impl komponist_app::audio_settings::AudioDevices for SlowDevices {
 /// (WP-52 note, WP-61).
 #[test]
 fn s07_enumerates_devices_off_the_ui_thread() {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
     let threads = Arc::new(Mutex::new(Vec::new()));
     let app = App::headless(demo_project()).with_audio_devices(Box::new(SlowDevices {
+        gate: Arc::clone(&gate),
         threads: Arc::clone(&threads),
     }));
     let mut h = harness(app);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::OpenSettings(SettingsSection::Audio)));
-    let t0 = std::time::Instant::now();
     h.run_steps(2);
-    // On the UI thread the two enumerations would take at least 600 ms (2 × 300 ms); two
-    // debug-build frames on a loaded machine took up to 475 ms (2026-11-15). The thread names
-    // below are the exact check.
-    assert!(
-        t0.elapsed() < std::time::Duration::from_millis(590),
-        "opening S07 waited for the enumeration: {:?}",
-        t0.elapsed()
+    // The enumeration cannot end before the gate opens: frames that waited for it (on the UI
+    // thread or for a worker) would have returned only after the gate timed out, with a thread
+    // recorded. The thread names below show where it ran.
+    assert_eq!(
+        *threads.lock().unwrap(),
+        Vec::<String>::new(),
+        "opening S07 waited for the enumeration"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while threads.lock().unwrap().len() < 2 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "enumeration never ran"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    run_until(&mut h, "both enumerations", |_| {
+        threads.lock().unwrap().len() >= 2
+    });
     let threads = threads.lock().unwrap().clone();
     assert_eq!(threads, ["komponist-audio-devices"; 2]);
 }

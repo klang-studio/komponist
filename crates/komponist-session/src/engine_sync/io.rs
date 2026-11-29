@@ -874,8 +874,8 @@ impl Drop for EngineIo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine_sync::tests::wait_until;
     use komponist_audio::MidiPortId;
+    use komponist_testkit::{PATIENCE, POLL, wait_until};
 
     fn port(name: &str, connected: bool) -> MidiPortInfo {
         MidiPortInfo {
@@ -969,13 +969,18 @@ mod tests {
         sync.workgroup_notice.store(true, Ordering::Relaxed);
         assert!(!sync.take_worker_notice());
         assert!(!sync.take_workgroup_notice() || sync.worker_status().is_none());
-        assert!(wait_until(|| {
-            sync.worker_status().is_some() && {
-                sync.take_worker_notice();
-                sync.take_workgroup_notice();
-                !sync.quiet_worker_notices.get()
-            }
-        }));
+        wait_until(
+            "the worker notices of the started engine",
+            PATIENCE,
+            POLL,
+            || {
+                sync.worker_status().is_some() && {
+                    sync.take_worker_notice();
+                    sync.take_workgroup_notice();
+                    !sync.quiet_worker_notices.get()
+                }
+            },
+        );
         sync.worker_notice.store(true, Ordering::Relaxed);
         assert!(sync.take_worker_notice());
         sync.shutdown();

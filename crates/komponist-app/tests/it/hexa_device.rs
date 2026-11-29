@@ -2,13 +2,12 @@
 //! selection (`{env_op}`), the carrier fill, a knob turn reaching the document, the presets, and
 //! snapshots of both pages.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, PluginAction, UiAction};
@@ -16,55 +15,8 @@ use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_plugins::DeviceStatus;
 
+use crate::common::ui::{click_at, drag, harness};
 use crate::common::{author_wire_value, instrument_project, step_until};
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, true);
-    press(h, pos, false);
-    h.run_steps(3);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    press(h, from, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, false);
-    h.run_steps(3);
-}
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
     app_with_hexa_edits(preset, &[])
@@ -161,7 +113,7 @@ fn clicking_an_operator_column_selects_it_and_the_envelope_page_follows() {
     let third = card(&h)
         .get_by_role_and_label(Role::Slider, "Ratio 3")
         .rect();
-    click(&mut h, third.center());
+    click_at(&mut h, third.center());
     assert!(op_selected(&h, 3));
     assert!(!op_selected(&h, 1));
     // The envelope page edits operator 3's envelope.
@@ -180,7 +132,7 @@ fn clicking_an_operator_column_selects_it_and_the_envelope_page_follows() {
     let five = card(&h)
         .get_by_role_and_label(Role::RadioButton, "Operator: 5")
         .rect();
-    click(&mut h, five.center());
+    click_at(&mut h, five.center());
     assert!(has(&h, Role::Slider, "Attack 5"));
     assert!(!has(&h, Role::Slider, "Attack 3"));
     // Back on the first page the fifth column is the selected one.
@@ -290,7 +242,7 @@ fn snapshot_of_both_pages() {
     let second = card(&h)
         .get_by_role_and_label(Role::Slider, "Ratio 2")
         .rect();
-    click(&mut h, second.center());
+    click_at(&mut h, second.center());
     // Pointer away and settled: no hover or animation in the picture.
     h.hover_at(Pos2::new(900.0, 300.0));
     h.run_steps(30);

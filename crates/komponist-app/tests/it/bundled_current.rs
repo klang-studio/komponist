@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use komponist_app::actions::{BitDepth, EditAction, ExportRange, PluginAction, ProjectAction};
 use komponist_app::{Action, App};
@@ -21,10 +21,13 @@ use komponist_model::{
 use komponist_plugin_api::device_assets::{OfflineRequest, OfflineStatus};
 use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{EventKind, Processor};
-use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
+use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost};
 use komponist_session::project_io::{load_project, save_project};
 
-use crate::common::{PATIENCE, app_with, config, devices, step_for, step_until};
+use crate::common::{
+    Deadline, PATIENCE, POLL, app_with, config, devices, step_for, step_until, wait_for_scan,
+    wait_until,
+};
 use crate::export::{export_settings, read};
 
 const DEVICE_PREFIX: &str = "org.klang-studio.komponist.";
@@ -48,15 +51,7 @@ pub(super) fn scan(launcher: &Path, work: &Path) -> PluginHost {
         clap: Vec::new(),
         vst3: Vec::new(),
     });
-    let deadline = Instant::now() + PATIENCE;
-    while !host
-        .poll()
-        .iter()
-        .any(|event| matches!(event, PluginManagerEvent::ScanFinished(_)))
-    {
-        assert!(Instant::now() < deadline, "packaged catalog scan timed out");
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_for_scan(&mut host, "the packaged catalog scan");
     host
 }
 
@@ -271,7 +266,7 @@ fn demo_and_new_tracks_use_verified_clap_only() {
 }
 
 fn assert_audible(app: &mut App, track: TrackId, key: u8) {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         app.engine_mut().send(Command::LiveNote {
             track,
@@ -288,10 +283,7 @@ fn assert_audible(app: &mut App, track: TrackId, key: u8) {
         if left.max(right) > 1e-4 {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "sampler track {track:?} is silent"
-        );
+        assert!(!deadline.passed(), "sampler track {track:?} is silent");
     }
 }
 
@@ -316,11 +308,11 @@ fn write_sample(path: &Path) {
 fn export_packaged(app: &mut App, settings: komponist_app::actions::ExportSettings) {
     let file_name = settings.file_name.clone();
     app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Deadline::after(PATIENCE);
     while app.is_exporting() {
         app.step();
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "{file_name}: {:?}; devices (name, bypass, status, preparation): {:?}",
             app.ui().dialog,
             devices(app.project())
@@ -661,18 +653,15 @@ fn midi_chain_events(host: &mut dyn DeviceHost, plugins: [PluginRef; 2]) -> Vec<
             })
             .unwrap();
     }
-    let deadline = Instant::now() + PATIENCE;
-    while [arpeggiator, scale]
-        .iter()
-        .any(|device| host.status(device.id) != DeviceStatus::Ok)
-    {
-        assert!(
-            Instant::now() < deadline,
-            "MIDI processors did not activate"
-        );
-        host.poll();
-        thread::sleep(Duration::from_millis(2));
-    }
+    wait_until("the MIDI processors active", PATIENCE, POLL, || {
+        [arpeggiator, scale]
+            .iter()
+            .all(|device| host.status(device.id) == DeviceStatus::Ok)
+            || {
+                host.poll();
+                false
+            }
+    });
     for device in [arpeggiator, scale] {
         assert!(host.bridge_pid(device.id).is_none());
         assert!(host.verified_bundle(device.id).is_some());
@@ -1340,18 +1329,7 @@ fn check_eq_panel(
     let axis = format!("{} {}", lang.ui_graph_band(2), lang.ui_graph_frequency());
     let handle = harness.get_by_role_and_label(Role::Slider, &axis);
     let pos = handle.rect().center();
-    harness.hover_at(pos);
-    harness.step();
-    for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-        harness.step();
-    }
-    harness.run_steps(3);
+    crate::common::ui::click_at(harness, pos);
     assert!(
         harness
             .query_by_role_and_label(Role::Slider, &lang.param_eq_band_freq(1))
@@ -1386,21 +1364,17 @@ fn check_eq_panel(
         key: 60,
         velocity: 120,
     });
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        harness.run_steps(2);
-        let mut samples = [0.0; 32];
-        if spectrum.read_latest(&mut samples).is_some()
-            && samples.into_iter().any(|sample| sample.abs() > 0.0001)
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the EQ graph must lease its live spectrum"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the EQ graph leasing its live spectrum",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            harness.run_steps(2);
+            let mut samples = [0.0; 32];
+            spectrum.read_latest(&mut samples).is_some()
+                && samples.into_iter().any(|sample| sample.abs() > 0.0001)
+        },
+    );
     harness
         .get_by_role_and_label(Role::Button, lang.param_eq_analyse())
         .click();
@@ -1410,15 +1384,17 @@ fn check_eq_panel(
         Action::Plugin(PluginAction::SetParam { device: id, id: wire, value })
             if *id == device && *wire == analyse && *value == 0.0
     )));
-    let deadline = Instant::now() + PATIENCE;
-    while spectrum.is_wanted() {
-        harness.run_steps(2);
-        assert!(
-            Instant::now() < deadline,
-            "Analyse off must stop renewing the spectrum lease"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "Analyse off to stop renewing the spectrum lease",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            !spectrum.is_wanted() || {
+                harness.run_steps(2);
+                false
+            }
+        },
+    );
     harness.state_mut().engine_mut().send(Command::LiveNote {
         track,
         key: 60,
@@ -1503,18 +1479,15 @@ fn check_presse_panel(
         let mut samples = [0.0; 32];
         tap.read_latest(&mut samples).is_some() && samples.into_iter().any(|sample| sample > above)
     };
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        harness.run_steps(2);
-        if live(&detector, -60.0) && live(&reduction, 0.1) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Presse's visible graphs must lease live detector and reduction taps"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "Presse's visible graphs leasing live detector and reduction taps",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            harness.run_steps(2);
+            live(&detector, -60.0) && live(&reduction, 0.1)
+        },
+    );
     if let Some(dir) = std::env::var_os("KOMPONIST_EFFECT_UI_PNG_DIR") {
         let path = PathBuf::from(dir).join(format!("presse-live-{}.png", lang.code()));
         harness.render().unwrap().save(path).unwrap();

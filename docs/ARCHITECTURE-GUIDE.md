@@ -1094,6 +1094,15 @@ Tight bounds (detection within 10 ms, compile times) live in the ignored timing 
 makes it happen with `parallel_support::Meeting` (its processors wait for each other) instead of
 hoping the scheduler wakes a worker in time.
 
+**App UI tests.** `komponist-app/tests/common/ui.rs` holds the one harness setup (`harness`,
+`harness_at`: 1920 × 1080, 60 Hz frames, the app's snapshot folder) and the input gestures
+(`click_at`, `click_with`, `double_click`, `right_click`, `drag`, `press_and_move` / `release`,
+`key`, `key_with`); every gesture starts after half a second without input, so two gestures are
+never one double-click. Waits on the engine, bridges or workers go through `run_until` /
+`run_until_ui` (frames until a condition holds, with the scaled patience); `common::step_until`
+does the same for an `App` without a harness. Bars in ticks come from
+`Meter::FOUR_FOUR.ticks_per_bar()` (`common::BAR`), not from a literal.
+
 **Nightly (#229).** `.github/workflows/nightly.yml` runs what no pull request waits for, Linux
 only and report-only (not a required check): AddressSanitizer and ThreadSanitizer over the unit
 tests of komponist-rt, -ipc and -engine plus the ipc bridge-process tests; Miri over the

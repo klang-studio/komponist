@@ -1,5 +1,6 @@
 //! Recording controls use null capture and synthetic inventory; never enumerate real hardware.
 
+use crate::common::ui::{run_until, run_until_ui};
 use komponist_app::dialogs::new_track::first_unused_input;
 use komponist_app::meters::Meters;
 use komponist_app::ui_state::StatusKind;
@@ -287,15 +288,10 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
             .unwrap();
         input.click();
         h.run_steps(3);
-        for _ in 0..100 {
-            if h.query_by_role_and_label(Role::MenuItem, "Test Capture")
+        run_until_ui(&mut h, "the input in the list", |h| {
+            h.query_by_role_and_label(Role::MenuItem, "Test Capture")
                 .is_some()
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            h.run_steps(1);
-        }
+        });
         h.get_by_role_and_label(Role::MenuItem, "Test Capture");
         h.run_steps(4);
         snapshot(&mut h, &mut results, lang, "input-channels");
@@ -619,15 +615,10 @@ fn pipewire_capture_and_monitor_keep_distinct_labels_and_selections() {
             .unwrap()
             .click();
         h.run_steps(3);
-        for _ in 0..100 {
-            if h.query_by_role_and_label(Role::MenuItem, source_label)
+        run_until_ui(&mut h, "the input in the list", |h| {
+            h.query_by_role_and_label(Role::MenuItem, source_label)
                 .is_some()
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            h.run_steps(1);
-        }
+        });
         h.get_by_role_and_label(Role::MenuItem, monitor_label);
         assert_eq!(
             h.get_by_role_and_label(Role::MenuItem, source_label)
@@ -645,15 +636,10 @@ fn pipewire_capture_and_monitor_keep_distinct_labels_and_selections() {
         h.get_by_role_and_label(Role::ComboBox, lang.settings_input_device())
             .click();
         h.run_steps(3);
-        for _ in 0..100 {
-            if h.query_by_role_and_label(Role::ListBoxOption, source_label)
+        run_until_ui(&mut h, "the input in the list", |h| {
+            h.query_by_role_and_label(Role::ListBoxOption, source_label)
                 .is_some()
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            h.run_steps(1);
-        }
+        });
         h.get_by_role_and_label(Role::ListBoxOption, monitor_label);
         h.get_by_role_and_label(Role::ListBoxOption, source_label);
     }
@@ -734,18 +720,12 @@ fn take_rows_expose_selection_duration_and_delete_in_both_languages() {
         // A fixed sleep can capture empty take/arranger waves when the shared peak worker
         // is busy with other parallel tests. Wait for the actual source state, then paint it.
         let pooled = komponist_audiofile::FilePool::global().open(&path).unwrap();
-        let deadline = std::time::Instant::now() + crate::common::PATIENCE;
-        while !matches!(
-            pooled.peaks_state(),
-            komponist_audiofile::PeakState::Ready(_)
-        ) {
-            h.run_steps(1);
-            assert!(
-                std::time::Instant::now() < deadline,
-                "take waveform never became ready"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        run_until(&mut h, "the take waveform", |_| {
+            matches!(
+                pooled.peaks_state(),
+                komponist_audiofile::PeakState::Ready(_)
+            )
+        });
         h.run_steps(3);
         // Scratch paths and CPU are nondeterministic; their labels retain their full accessible value.
         if let Some(path) = h.query_by_role_and_label(Role::Label, lang.audio_file_path()) {
@@ -921,23 +901,14 @@ fn live_audio_inspector_and_input_status_render_in_both_languages() {
             komponist_app::actions::TransportAction::ToggleRecord,
         ));
         assert!(app.engine_mut().run_held(4_800, &[], 0));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            app.step();
-            if app.audio_recording().is_some_and(|recording| {
+        crate::common::step_until(&mut app, "the published live capture", |app| {
+            app.audio_recording().is_some_and(|recording| {
                 recording.clip(track).is_some()
                     && recording
                         .progress(track)
                         .is_some_and(|progress| progress.frames == 4_800)
-            }) {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "live capture did not publish"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+            })
+        });
         let expected = lang.status_recording_input("Voice", lang.audio_input_bus("Source Bus"));
         assert_eq!(
             komponist_app::panels::statusbar::model(&app, std::time::Instant::now()).left,

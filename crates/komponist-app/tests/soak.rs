@@ -50,7 +50,7 @@ use std::sync::Arc;
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-const BAR: i64 = 3840;
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 /// Default length of the run inside `cargo test`.
 const SHORT: Duration = Duration::from_secs(6);
 /// UI frame cadence (60 fps).

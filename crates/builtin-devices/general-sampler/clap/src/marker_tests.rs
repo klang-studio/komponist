@@ -1,44 +1,23 @@
 //! Exercise the waveform marker extension and state through the exported CLAP entry point.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::path::Path;
 use std::ptr;
 use std::time::Duration;
 
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
-use clap_sys::host::clap_host;
-use clap_sys::version::CLAP_VERSION;
 use komponist_plugin_api::device_assets::edit_state;
 use komponist_plugin_api::{device_assets, waveform_markers as wire};
 use serde_json::{Value, json};
 use wire::{Edit, EditStatus, Request, SliceOptions, Snapshot};
 
 use crate::clap_entry;
-use crate::layout_contract::Instance;
+use crate::layout_contract::{HOST, Instance};
 use crate::sampler_contract::{load_state, save_state};
 
 const FRAMES: usize = 4097;
 const RATE: u32 = 48_000;
 const END: f64 = FRAMES as f64 / RATE as f64;
-
-unsafe extern "C" fn no_extension(_: *const clap_host, _: *const c_char) -> *const c_void {
-    ptr::null()
-}
-
-unsafe extern "C" fn ignore_request(_: *const clap_host) {}
-
-static HOST: clap_host = clap_host {
-    clap_version: CLAP_VERSION,
-    host_data: ptr::null_mut(),
-    name: c"Waveform marker test host".as_ptr(),
-    vendor: c"klang-studio".as_ptr(),
-    url: c"https://github.com/klang-studio/komponist".as_ptr(),
-    version: c"1".as_ptr(),
-    get_extension: Some(no_extension),
-    request_restart: Some(ignore_request),
-    request_process: Some(ignore_request),
-    request_callback: Some(ignore_request),
-};
 
 struct Entry;
 

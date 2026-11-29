@@ -7,6 +7,7 @@
 //! knob, which checks the cells' wiring) and as the action sequence the cells send
 //! (`BeginParamGesture`, `SetParam` per frame, `EndGesture`).
 
+use crate::common::ui::{drag, harness};
 use crate::common::*;
 
 use std::collections::BTreeMap;
@@ -15,9 +16,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Event, Modifiers, Pos2, vec2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, ProjectAction, UiAction};
@@ -28,9 +29,6 @@ use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{ChannelRef, DeviceId, Project, TrackId};
 use komponist_plugins::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginHost;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
 
 // ------------------------------------------------------------------------------------------------
 // Helpers
@@ -270,42 +268,6 @@ fn escape_during_a_drag_puts_the_value_back_in_the_document_and_the_engine() {
 
 // ------------------------------------------------------------------------------------------------
 // The real card: a knob drag and a wheel burst (the cells' gesture wiring)
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    press(h, from, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, false);
-    h.run_steps(3);
-}
 
 fn wheel(h: &mut Harness<'_, App>, pos: Pos2, notches: &[f32]) {
     h.event(Event::PointerMoved(pos));

@@ -8,8 +8,9 @@ use crate::acceptance_support;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::common::wait_until;
 use acceptance_support::*;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
@@ -21,11 +22,12 @@ use komponist_app::ui_state::Dialog;
 use komponist_engine::export::{ExportJob, NORMALIZE_TARGET_DB};
 use komponist_i18n::de;
 use komponist_model::fixtures::demo_project;
-use komponist_model::{DeviceRole, Document, Project, Tick, TickRange};
+use komponist_model::{DeviceRole, Document, Meter, Project, Tick, TickRange};
 use komponist_session::engine_sync::EngineSync;
 
-const BAR: i64 = 3840;
-const PATIENCE: Duration = Duration::from_secs(120);
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
+/// How long an export of the bar may take (debug builds render slowly).
+const EXPORT_PATIENCE: Duration = Duration::from_secs(120);
 
 /// The demo's first bar, hexa for every instrument, no effects.
 fn one_bar_song(instrument: &komponist_model::PluginRef) -> Project {
@@ -75,13 +77,18 @@ fn target(h: &mut Harness<'_, App>, folder: &Path, file: &str) {
 }
 
 fn wait_for_export(h: &mut Harness<'_, App>) {
-    let until = Instant::now() + PATIENCE;
     h.run_steps(2);
-    while h.state().is_exporting() {
-        assert!(Instant::now() < until, "the export does not end");
-        h.step();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    wait_until(
+        "the end of the export",
+        EXPORT_PATIENCE,
+        Duration::from_millis(2),
+        || {
+            !h.state().is_exporting() || {
+                h.step();
+                false
+            }
+        },
+    );
     h.run_steps(2);
 }
 

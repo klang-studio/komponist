@@ -14,6 +14,7 @@ use komponist_plugins::{
     Catalog, DeviceStatus, PluginManagerConfig, PluginManagerEvent, ProcessorSetup,
 };
 use komponist_processor::Processor;
+use komponist_testkit::{PATIENCE, wait_for, wait_until};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -46,16 +47,16 @@ fn job(path: &Path) -> ExportJob {
 }
 
 fn finish(session: &mut Session) -> ExportOutcome {
-    let deadline = Instant::now() + READY_TIMEOUT + Duration::from_secs(5);
-    loop {
-        if let Some(outcome) = session.poll_export() {
-            assert!(session.export_status().is_none());
-            assert!(session.poll_export().is_none());
-            return outcome;
-        }
-        assert!(Instant::now() < deadline, "the export did not complete");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    // A preparation that never answers ends the render after `READY_TIMEOUT`.
+    let outcome = wait_for(
+        "the export to complete",
+        READY_TIMEOUT + PATIENCE,
+        Duration::from_millis(1),
+        || session.poll_export(),
+    );
+    assert!(session.export_status().is_none());
+    assert!(session.poll_export().is_none());
+    outcome
 }
 
 #[test]
@@ -276,15 +277,21 @@ fn renderable_track(project: &Project) -> komponist_model::TrackId {
 }
 
 fn wait_for_requests(session: &mut Session, log: &RefCell<HostLog>, count: usize) {
-    let deadline = Instant::now() + READY_TIMEOUT;
-    while log.borrow().requests.len() < count {
-        assert!(
-            session.poll_export().is_none(),
-            "render finished before sending a request"
-        );
-        assert!(Instant::now() < deadline, "no offline preparation request");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_until(
+        "an offline preparation request",
+        PATIENCE,
+        Duration::from_millis(1),
+        || {
+            if log.borrow().requests.len() >= count {
+                return true;
+            }
+            assert!(
+                session.poll_export().is_none(),
+                "render finished before sending a request"
+            );
+            false
+        },
+    );
 }
 
 #[test]

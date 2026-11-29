@@ -561,7 +561,7 @@ mod tests {
         }
     }
 
-    const BAR: i64 = 3840;
+    const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
     /// An empty project with two tracks, the first armed; returns the project and both ids.
     fn project() -> (Project, TrackId, TrackId) {

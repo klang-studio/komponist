@@ -1,59 +1,23 @@
 //! volt (WP-95) in the app: the catalog entry, the three pages with their graphs and switches,
 //! a project round trip, and snapshots of the pages.
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, DeviceRole, Project};
 
+use crate::common::ui::{button, click_at, harness};
 use crate::common::{
     assert_authored_plain, author_base, author_parameter, author_wire_value,
     set_authored_param as set, shipped_plugin, step_until, wait_for_layout,
 };
 
 const PLUGIN: &str = "org.klang-studio.komponist.volt";
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, true);
-    press(h, pos, false);
-    h.run_steps(3);
-}
 
 fn app_with_volt() -> (App, DeviceId) {
     let mut app = App::headless(Project::new("Volt"));
@@ -132,10 +96,6 @@ fn snapshot_of_the_three_pages() {
     mask_cpu(&mut h);
     h.snapshot("volt-matrix-1x");
     results.extend_harness(&mut h);
-    let _ = (
-        click as fn(&mut Harness<'_, App>, Pos2),
-        DeviceRole::Instrument,
-    );
 }
 
 const CARD: &str = "Volt";
@@ -155,7 +115,7 @@ fn slider_value(h: &Harness<'_, App>, label: &str) -> String {
 
 fn press_label(h: &mut Harness<'_, App>, role: Role, label: &str) {
     let at = card(h).get_by_role_and_label(role, label).rect().center();
-    click(h, at);
+    click_at(h, at);
 }
 
 #[test]
@@ -209,11 +169,23 @@ fn the_card_has_three_pages_and_the_switches_choose_the_envelope_and_the_lfo() {
     let a = card(&h).get_by_role_and_label(Role::Slider, "A").rect();
     h.hover_at(a.center());
     h.step();
-    press(&mut h, a.center(), true);
+    button(
+        &h,
+        a.center(),
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    );
     h.step();
     h.hover_at(a.center() - vec2(0.0, 30.0));
     h.step();
-    press(&mut h, a.center() - vec2(0.0, 30.0), false);
+    button(
+        &h,
+        a.center() - vec2(0.0, 30.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(3);
     let id = author_parameter(h.state(), device, "mod_a");
     let minimum = author_wire_value(h.state(), device, id, 0.0011);

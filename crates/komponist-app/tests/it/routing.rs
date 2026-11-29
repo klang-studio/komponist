@@ -3,14 +3,16 @@
 //! new-track dialog's „Bus“ type. Snapshots next to the routing proposal's mockups (internal
 //! notes).
 
+use crate::common::BAR;
+use crate::common::ui::{
+    click_at, click_with, double_click, harness, press_and_move, release, right_click,
+};
 use crate::fake_host;
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Modifiers, Pos2, Rect, pos2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
@@ -20,28 +22,6 @@ use komponist_model::{Project, Tap, Tick, TrackId, TrackOutput, routing};
 use std::sync::Arc;
 
 use fake_host::FakeHost;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
-}
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
     let cpu = h
@@ -186,74 +166,12 @@ fn the_arrangement_with_folder_and_busse_section() {
 // ------------------------------------------------------------------------------------------------
 // Helpers
 
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool, button: PointerButton) {
-    h.event(Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-/// Half a second without input, so the next click is no double-click.
-fn settle(h: &mut Harness<'_, App>) {
-    h.run_steps(30);
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    press(h, pos, true, PointerButton::Primary);
-    press(h, pos, false, PointerButton::Primary);
-    h.run_steps(3);
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, true, PointerButton::Primary);
-        press(h, pos, false, PointerButton::Primary);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-fn right_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    press(h, pos, true, PointerButton::Secondary);
-    press(h, pos, false, PointerButton::Secondary);
-    h.run_steps(3);
-}
-
 /// A right-click at `pos`, then a click on the menu entry `label`.
 fn menu_choice(h: &mut Harness<'_, App>, pos: Pos2, label: &str) {
     right_click(h, pos);
     let item = h.get_by_role_and_label(Role::MenuItem, label).rect();
-    click(h, item.center());
+    click_at(h, item.center());
     h.run_steps(2);
-}
-
-/// Press at `from` and move to `to` in eight frames, without releasing.
-fn drag_to(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    settle(h);
-    h.hover_at(from);
-    h.step();
-    press(h, from, true, PointerButton::Primary);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-}
-
-fn release(h: &mut Harness<'_, App>, at: Pos2) {
-    press(h, at, false, PointerButton::Primary);
-    h.run_steps(3);
 }
 
 fn edits_of<'a>(app: &'a App, f: impl Fn(&EditAction) -> bool + 'a) -> Vec<&'a EditAction> {
@@ -428,7 +346,7 @@ fn the_context_menu_groups_the_selection_and_names_the_shortcut() {
     right_click(&mut h, at);
     let item = h.get_by_role_and_label(Role::MenuItem, de::ROUTING_GROUP_TRACKS);
     let rect = item.rect();
-    click(&mut h, rect.center());
+    click_at(&mut h, rect.center());
     h.run_steps(2);
     assert!(h.state().project().tracks.iter().any(|t| t.is_group()));
     assert_eq!(
@@ -447,7 +365,7 @@ fn a_group_folds_and_unfolds() {
     let fold = h
         .get_by_role_and_label(Role::Button, "Gruppe Rhythmus einklappen")
         .rect();
-    click(&mut h, fold.center());
+    click_at(&mut h, fold.center());
     let rhythmus = id_of(h.state().project(), "Rhythmus");
     assert!(h.state().project().track(rhythmus).unwrap().folded);
     assert!(
@@ -466,7 +384,7 @@ fn a_group_folds_and_unfolds() {
     let unfold = h
         .get_by_role_and_label(Role::Button, "Gruppe Rhythmus ausklappen")
         .rect();
-    click(&mut h, unfold.center());
+    click_at(&mut h, unfold.center());
     assert!(!h.state().project().track(rhythmus).unwrap().folded);
     assert!(has_header(&h, "Drums"));
 }
@@ -588,10 +506,10 @@ fn a_header_dragged_onto_a_group_sets_its_output_in_one_undo_step() {
     let from = header_rect(&h, "Pad").center();
     let onto = header_rect(&h, "Rhythmus").center();
     h.state_mut().clear_dispatched();
-    drag_to(&mut h, from, onto);
+    press_and_move(&mut h, from, onto, Modifiers::NONE);
     mask_cpu(&mut h);
     h.snapshot("routing-drop-on-group-1x");
-    release(&mut h, onto);
+    release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
         TrackOutput::Bus(rhythmus)
@@ -613,8 +531,8 @@ fn a_header_dragged_between_rows_still_reorders() {
     let rhythmus = header_rect(&h, "Rhythmus");
     let at = pos2(rhythmus.center().x, rhythmus.top() + 3.0);
     h.state_mut().clear_dispatched();
-    drag_to(&mut h, from, at);
-    release(&mut h, at);
+    press_and_move(&mut h, from, at, Modifiers::NONE);
+    release(&mut h, at, Modifiers::NONE);
     assert!(edits_of(h.state(), |e| matches!(e, EditAction::SetOutput { .. })).is_empty());
     assert_eq!(
         edits_of(h.state(), |e| matches!(e, EditAction::MoveTracks { .. })).len(),
@@ -636,8 +554,8 @@ fn a_header_dropped_on_a_group_that_would_loop_is_refused_with_the_reason() {
     let from = header_rect(&h, "Melodie").center();
     let onto = header_rect(&h, "Rhythmus").center();
     h.state_mut().clear_dispatched();
-    drag_to(&mut h, from, onto);
-    release(&mut h, onto);
+    press_and_move(&mut h, from, onto, Modifiers::NONE);
+    release(&mut h, onto, Modifiers::NONE);
     assert!(edits_of(h.state(), |e| matches!(e, EditAction::SetOutput { .. })).is_empty());
     assert_eq!(
         h.state().project().track(melodie).unwrap().output,
@@ -672,11 +590,11 @@ fn a_strip_dragged_onto_a_bus_strip_sets_its_output() {
     );
     let from = strip_name_at(&h, &Lang::De.mixer_strip("Pad"));
     let onto = strip_rect(&h, &Lang::De.routing_bus_strip("Rhythmus")).center();
-    drag_to(&mut h, from, onto);
+    press_and_move(&mut h, from, onto, Modifiers::NONE);
     // The accent ring is up while the pointer is over the strip.
     mask_cpu(&mut h);
     h.snapshot("routing-drop-on-bus-strip-1x");
-    release(&mut h, onto);
+    release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
         TrackOutput::Bus(rhythmus)
@@ -696,8 +614,8 @@ fn a_strip_dropped_elsewhere_or_on_a_looping_bus_changes_nothing() {
     let from = strip_name_at(&h, &Lang::De.routing_bus_strip("Melodie"));
     let onto = strip_rect(&h, &Lang::De.routing_bus_strip("Rhythmus")).center();
     h.state_mut().clear_dispatched();
-    drag_to(&mut h, from, onto);
-    release(&mut h, onto);
+    press_and_move(&mut h, from, onto, Modifiers::NONE);
+    release(&mut h, onto, Modifiers::NONE);
     assert!(edits_of(h.state(), |e| matches!(e, EditAction::SetOutput { .. })).is_empty());
     assert_eq!(
         status_text(&h).as_deref(),
@@ -714,8 +632,8 @@ fn a_strip_dropped_elsewhere_or_on_a_looping_bus_changes_nothing() {
     // On a track strip: nothing.
     let from = strip_name_at(&h, &Lang::De.mixer_strip("Pad"));
     let onto = strip_rect(&h, &Lang::De.mixer_strip("Keys")).center();
-    drag_to(&mut h, from, onto);
-    release(&mut h, onto);
+    press_and_move(&mut h, from, onto, Modifiers::NONE);
+    release(&mut h, onto, Modifiers::NONE);
     assert!(edits_of(h.state(), |e| matches!(e, EditAction::SetOutput { .. })).is_empty());
 }
 
@@ -731,7 +649,7 @@ fn clips_are_refused_on_buses() {
             track: bus,
             clip: komponist_model::edits::NewClip {
                 start: komponist_model::Tick(0),
-                length: komponist_model::Tick(3840),
+                length: komponist_model::Tick(BAR),
                 name: "x".into(),
                 content: komponist_model::edits::NewClipContent::Midi {
                     notes: Vec::new(),
@@ -824,7 +742,7 @@ fn a_send_drag_is_one_undo_step_and_uses_the_fast_path() {
     let mut h = harness(app);
     h.state_mut()
         .dispatch(Action::Transport(komponist_app::TransportAction::Locate(
-            komponist_model::Tick(9 * 3840),
+            komponist_model::Tick(9 * BAR),
         )));
     h.state_mut().dispatch(Action::Transport(
         komponist_app::TransportAction::TogglePlay,
@@ -845,7 +763,7 @@ fn a_send_drag_is_one_undo_step_and_uses_the_fast_path() {
     assert!(row.contains_rect(slider));
     let from = slider.center();
     let to = pos2(from.x - 300.0, from.y);
-    drag_to(&mut h, from, to);
+    press_and_move(&mut h, from, to, Modifiers::NONE);
     assert!(h.state().doc().in_gesture());
     let level = h
         .state()
@@ -865,7 +783,7 @@ fn a_send_drag_is_one_undo_step_and_uses_the_fast_path() {
     let silent = peak_while(&mut h, bus, 9_600);
     assert!(silent < 1e-4, "the fast path reached the engine: {silent}");
 
-    release(&mut h, to);
+    release(&mut h, to, Modifiers::NONE);
     assert!(!h.state().doc().in_gesture());
     assert_eq!(
         h.state().engine().programs_sent(),
@@ -913,23 +831,7 @@ fn the_send_row_sets_the_default_with_alt_click_and_names_pre_and_post() {
         .get_by_role_and_label(Role::Slider, &label)
         .rect();
     // Alt-click: the default, −6 dB.
-    settle(&mut h);
-    h.event(Event::PointerMoved(slider.center()));
-    h.step();
-    h.event(Event::ModifiersChanged(Modifiers::ALT));
-    h.event(Event::PointerButton {
-        pos: slider.center(),
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::ALT,
-    });
-    h.event(Event::PointerButton {
-        pos: slider.center(),
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::ALT,
-    });
-    h.run_steps(3);
+    click_with(&mut h, slider.center(), Modifiers::ALT);
     let level = h
         .state()
         .project()
@@ -950,7 +852,7 @@ fn the_pre_post_switch_of_the_inspector_flips_the_tap() {
     let mut h = harness(app);
     let name = Lang::De.routing_send_tap("Lead", "Hall", "pre");
     let chip = h.get_by_role_and_label(Role::Button, &name).rect();
-    click(&mut h, chip.center());
+    click_at(&mut h, chip.center());
     let tap = h
         .state()
         .project()
@@ -964,7 +866,7 @@ fn the_pre_post_switch_of_the_inspector_flips_the_tap() {
     // And back.
     let name = Lang::De.routing_send_tap("Lead", "Hall", "post");
     let chip = h.get_by_role_and_label(Role::Button, &name).rect();
-    click(&mut h, chip.center());
+    click_at(&mut h, chip.center());
     assert_eq!(
         h.state()
             .project()
@@ -1015,7 +917,7 @@ fn the_output_list_offers_only_valid_targets() {
         .get_by_role_and_label(Role::Group, &Lang::De.routing_bus_strip("Hall"))
         .get_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Master"))
         .rect();
-    click(&mut h, button.center());
+    click_at(&mut h, button.center());
     let item = |h: &Harness<'_, App>, label: &str| {
         h.get_by_role_and_label(Role::MenuItemRadio, label)
             .accesskit_node()
@@ -1037,7 +939,7 @@ fn the_output_list_offers_only_valid_targets() {
     let blocked = h
         .get_by_role_and_label(Role::MenuItemRadio, &Lang::De.routing_blocked("Rhythmus"))
         .rect();
-    click(&mut h, blocked.center());
+    click_at(&mut h, blocked.center());
     assert!(edits_of(h.state(), |e| matches!(e, EditAction::SetOutput { .. })).is_empty());
     assert_eq!(
         h.state().project().track(hall).unwrap().output,
@@ -1054,11 +956,11 @@ fn choosing_an_output_routes_the_track_into_the_group() {
         .get_by_role_and_label(Role::Group, "Kanal Pad")
         .get_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Master"))
         .rect();
-    click(&mut h, button.center());
+    click_at(&mut h, button.center());
     let rhythmus_row = h
         .get_by_role_and_label(Role::MenuItemRadio, "Rhythmus")
         .rect();
-    click(&mut h, rhythmus_row.center());
+    click_at(&mut h, rhythmus_row.center());
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
         TrackOutput::Bus(rhythmus)
@@ -1139,7 +1041,7 @@ fn the_new_track_dialog_creates_a_bus() {
         "a MIDI track has an instrument list"
     );
     let bus = h.get_by_role_and_label(Role::RadioButton, "Bus").rect();
-    click(&mut h, bus.center());
+    click_at(&mut h, bus.center());
     assert!(
         h.query_by_role_and_label(Role::ListBox, "Instrument")
             .is_none(),
@@ -1148,7 +1050,7 @@ fn the_new_track_dialog_creates_a_bus() {
     mask_cpu(&mut h);
     h.snapshot("routing-new-bus-dialog-1x");
     let create = h.get_by_role_and_label(Role::Button, "Anlegen").rect();
-    click(&mut h, create.center());
+    click_at(&mut h, create.center());
     let p = h.state().project();
     assert_eq!(p.tracks.len(), 7);
     let bus = p.tracks.last().unwrap();
@@ -1193,7 +1095,7 @@ fn the_dock_strips_show_the_routing_chip_and_its_popover() {
     let lead_chip = h
         .get_by_role_and_label(Role::Button, &chip("Lead", "Melodie", 2))
         .rect();
-    click(&mut h, lead_chip.center());
+    click_at(&mut h, lead_chip.center());
     // The popover has its own output button; the inspector shows another one.
     let outputs = |h: &Harness<'_, App>| {
         h.query_all_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"))
@@ -1241,7 +1143,7 @@ fn the_inspector_of_a_bus_lists_its_inputs() {
     let input = h
         .get_by_role_and_label(Role::Button, "Eingang Drums, \u{2212}10.0 dB")
         .rect();
-    click(&mut h, input.center());
+    click_at(&mut h, input.center());
     let drums = id_of(h.state().project(), "Drums");
     assert!(h.state().ui().selection.tracks.contains(&drums));
 }
@@ -1302,7 +1204,7 @@ fn plus_of(h: &Harness<'_, App>, track: &str) -> Rect {
 /// send at −6 dB post in one undo step.
 fn first_bus_through_the_plus(mut h: Harness<'static, App>, lead: TrackId) {
     let plus = plus_of(&h, "Lead");
-    click(&mut h, plus.center());
+    click_at(&mut h, plus.center());
     assert!(
         h.query_all_by_role(Role::MenuItemRadio).next().is_none(),
         "no bus to list"
@@ -1311,7 +1213,7 @@ fn first_bus_through_the_plus(mut h: Harness<'static, App>, lead: TrackId) {
         .get_by_role_and_label(Role::MenuItem, de::ROUTING_NEW_EFFECT_BUS)
         .rect();
     let before = h.state().project().tracks.len();
-    click(&mut h, item.center());
+    click_at(&mut h, item.center());
     let p = h.state().project();
     let bus = p.tracks.iter().find(|t| t.is_bus()).expect("a bus");
     assert!(!bus.folder);
@@ -1351,7 +1253,7 @@ fn the_plus_lists_the_buses_and_the_new_bus_below() {
     let plus = h
         .get_by_role_and_label(Role::Button, &Lang::De.routing_add_send_name("Pad"))
         .rect();
-    click(&mut h, plus.center());
+    click_at(&mut h, plus.center());
     h.get_by_role_and_label(Role::MenuItemRadio, "Delay");
     h.get_by_role_and_label(Role::MenuItem, de::ROUTING_NEW_EFFECT_BUS);
 }

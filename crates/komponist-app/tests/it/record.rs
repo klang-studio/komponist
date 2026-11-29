@@ -5,13 +5,13 @@
 //! MIDI input at exact frames (`EngineSync::run_held`), so recorded positions are exact. At 120 bpm
 //! and 48 kHz one tick is 25 frames.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::common::ui::{harness, key};
+use egui::Modifiers;
 use egui::accesskit::{Role, Toggled};
-use egui::{Modifiers, vec2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::panels::statusbar;
 use komponist_app::ui_state::{DockTab, FocusArea};
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
@@ -21,21 +21,7 @@ use komponist_model::edits::{ChannelProp, TrackProp};
 use komponist_model::fixtures::{demo_project, empty_project};
 use komponist_model::{ClipContent, Project, Tick, TickRange, TrackId};
 
-const BAR: i64 = 3840;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(1920.0, 1080.0))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(2);
-    h
-}
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
 /// `project` in the app with the engine held by the test.
 fn held(project: Project) -> Harness<'static, App> {
@@ -92,11 +78,6 @@ fn off(key: u8) -> [u8; 3] {
     [0x80, key, 0]
 }
 
-fn press(h: &mut Harness<'_, App>, key: egui::Key) {
-    h.key_press(key);
-    h.step();
-}
-
 /// (start, length, pitch, velocity) of take `take` of `track`'s clip `clip`.
 fn take_notes(p: &Project, track: TrackId, clip: usize, take: usize) -> Vec<(i64, i64, u8, u8)> {
     let c = &p.track(track).unwrap().clips[clip];
@@ -128,7 +109,7 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::Locate(Tick(BAR))));
     run(&mut h, 1, &[]);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     let rec = h.state().recording().expect("recording");
     assert_eq!(rec.start(), Tick(BAR));
@@ -165,7 +146,7 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
     assert_eq!(h.state().ui().layout.dock_tab, DockTab::Editor);
 
     // Leertaste stops: one clip "Take 1" in track colour, selected, open in the editor.
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     assert_eq!(h.state().transport(), TransportState::Stopped);
     assert!(h.state().recording().is_none());
@@ -207,7 +188,7 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
 #[test]
 fn the_computer_keyboard_records_like_midi_input() {
     let (mut h, track) = rig(false);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     assert_eq!(h.state().recording().unwrap().start(), Tick::ZERO);
     // A from 40 to 540, K from 640, held until Stop at 840.
@@ -225,7 +206,7 @@ fn the_computer_keyboard_records_like_midi_input() {
         panic!()
     };
     assert_eq!(m.active().notes.len(), 2, "keys appear at once");
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     h.key_up(egui::Key::K);
     run(&mut h, 10, &[]);
     let p = h.state().project().clone();
@@ -242,7 +223,7 @@ fn loop_recording_makes_a_take_per_lap() {
         .dispatch(Action::Transport(TransportAction::SetLoopRange(
             TickRange::new(Tick::ZERO, Tick(BAR)),
         )));
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     // Lap 1: C4 480–960; at 3830 the loop is about to wrap.
     run(&mut h, 3790, &[(440, on(60, 100)), (920, off(60))]);
@@ -258,7 +239,7 @@ fn loop_recording_makes_a_take_per_lap() {
     assert_eq!(live.name, "● Aufnahme · Take 2");
     assert_eq!(live.end(), Tick(BAR), "the clip keeps the loop's length");
 
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     let p = h.state().project().clone();
     let clips = &p.track(track).unwrap().clips;
@@ -303,18 +284,18 @@ fn esc_discards_the_take_and_playback_goes_on() {
     use komponist_app::views::track_macros::Action as Macro;
 
     let (mut h, track) = rig(false);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     run(&mut h, 500, &[(100, on(60, 100)), (300, off(60))]);
     assert!(h.state().recording().is_some());
     h.state_mut()
         .dispatch(Action::Macro(Macro::ToggleMapping { track }));
-    press(&mut h, egui::Key::Escape);
+    key(&mut h, egui::Key::Escape);
     assert!(h.state().recording().is_none());
     assert_eq!(h.state().ui().track_macros.mapping, Some(track));
     run(&mut h, 100, &[(10, on(62, 100))]);
     assert_eq!(h.state().transport(), TransportState::Playing);
-    press(&mut h, egui::Key::Escape);
+    key(&mut h, egui::Key::Escape);
     assert_eq!(h.state().ui().track_macros.mapping, None);
     assert!(
         h.state().engine().playhead() > Tick(540),
@@ -323,7 +304,7 @@ fn esc_discards_the_take_and_playback_goes_on() {
     assert!(h.state().project().track(track).unwrap().clips.is_empty());
     assert_eq!(h.state().undo_text().as_deref(), Some("Neue MIDI-Spur"));
     // Stopping afterwards writes nothing either.
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     assert!(h.state().project().track(track).unwrap().clips.is_empty());
     assert_eq!(h.state().undo_text().as_deref(), Some("Neue MIDI-Spur"));
@@ -332,7 +313,7 @@ fn esc_discards_the_take_and_playback_goes_on() {
 #[test]
 fn the_count_in_shows_in_the_position_display() {
     let (mut h, _) = rig(true);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 1000, &[]);
     h.step();
     assert_eq!(h.state().transport(), TransportState::CountIn);
@@ -363,21 +344,21 @@ fn r_during_the_count_in_cancels_and_stops_at_the_recording_start() {
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::Locate(Tick(BAR + 500))));
     run(&mut h, 1, &[]);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 1000, &[]);
     assert_eq!(h.state().transport(), TransportState::CountIn);
     // Prototype `toggleRec` with `recPend`: no take, stopped, back at `recAt` (bar 2).
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 10, &[]);
     assert_eq!(h.state().transport(), TransportState::Stopped);
     assert!(h.state().recording().is_none());
     assert_eq!(h.state().engine().playhead(), Tick(BAR));
     assert!(h.state().project().track(track).unwrap().clips.is_empty());
     // Leertaste during the count-in does the same.
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 1000, &[]);
     assert_eq!(h.state().transport(), TransportState::CountIn);
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     assert_eq!(h.state().transport(), TransportState::Stopped);
     assert_eq!(h.state().engine().playhead(), Tick(BAR));
@@ -387,10 +368,10 @@ fn r_during_the_count_in_cancels_and_stops_at_the_recording_start() {
 #[test]
 fn r_while_recording_punches_out_and_playback_goes_on() {
     let (mut h, track) = rig(false);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     run(&mut h, 500, &[(100, on(60, 100)), (300, off(60))]);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 100, &[]);
     assert_eq!(h.state().transport(), TransportState::Playing);
     assert!(h.state().recording().is_none());
@@ -403,10 +384,10 @@ fn r_while_recording_punches_out_and_playback_goes_on() {
 #[test]
 fn a_recording_without_notes_keeps_an_empty_clip() {
     let (mut h, track) = rig(false);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     run(&mut h, 2000, &[]);
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     let p = h.state().project().clone();
     let clips = &p.track(track).unwrap().clips;
@@ -423,7 +404,7 @@ fn a_recording_without_notes_keeps_an_empty_clip() {
 #[test]
 fn r_arms_the_selected_track_with_monitoring_or_asks_for_one() {
     let mut h = held(demo_project());
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 10, &[]);
     assert_eq!(h.state().transport(), TransportState::Stopped);
     assert_eq!(status_left(&h), de::RECORD_NO_TRACK);
@@ -435,7 +416,7 @@ fn r_arms_the_selected_track_with_monitoring_or_asks_for_one() {
             mode: komponist_app::actions::SelectMode::Replace,
         },
     )));
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     let t = h.state().project().track(lead).unwrap().clone();
     assert!(t.arm && t.monitor, "arming switches monitoring on");
     run(&mut h, 4000, &[]);
@@ -464,7 +445,7 @@ fn edits_and_undo_go_on_while_recording_and_deleted_tracks_drop_their_take() {
     app.engine_mut().hold_engine().expect("engine held");
     let (other, track) = (app.project().tracks[0].id, app.project().tracks[1].id);
     let mut h = harness(app);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     run(&mut h, 200, &[(60, on(60, 100))]);
     // An edit and its undo meanwhile: the take goes on.
@@ -479,19 +460,19 @@ fn edits_and_undo_go_on_while_recording_and_deleted_tracks_drop_their_take() {
     run(&mut h, 200, &[(60, off(60))]);
     assert!(h.state().recording().is_some());
     assert_eq!(h.state().transport(), TransportState::Recording);
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     let p = h.state().project().clone();
     assert_eq!(take_notes(&p, track, 0, 0), [(100, 200, 60, 100)]);
     assert_eq!(h.state().undo_text().as_deref(), Some("Take 1"));
 
     // The recorded track is deleted while recording: its take goes with it.
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     run(&mut h, 40, &[]);
     run(&mut h, 200, &[(60, on(62, 100))]);
     h.state_mut()
         .dispatch(Action::Edit(EditAction::RemoveTracks(vec![track])));
-    press(&mut h, egui::Key::Space);
+    key(&mut h, egui::Key::Space);
     run(&mut h, 10, &[]);
     assert!(h.state().recording().is_none());
     assert_eq!(h.state().undo_text().as_deref(), Some("Spuren löschen"));
@@ -518,7 +499,7 @@ fn snapshot_next_to_s02() {
     app.engine_mut().hold_engine().expect("engine held");
     let mut h = harness(app);
     run(&mut h, 1, &[]);
-    press(&mut h, egui::Key::R);
+    key(&mut h, egui::Key::R);
     // `Screens.dc.html` NOTES (sixteenths: start, length, key, velocity) up to the playhead at
     // 25.5 sixteenths after bar 13; notes still sounding there are held.
     const NOTES: [(i64, i64, u8, u8); 17] = [
