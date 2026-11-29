@@ -75,7 +75,8 @@ pub(super) fn show(
         })
         .collect();
     let mode = (g.lookup)("mode").map(|p| p.value.round().max(0.0) as usize);
-    let view = data_view(&data, &rows, mode);
+    // Macro mapping takes the clicks: no stroke the device would never get.
+    let view = data_view(&data, &rows, mode).editable(data.editable && !card.macro_mapping);
     let menu = template_menu(cu.ctx(), card, g.binding);
     let entries: Vec<(u32, String)> = menu.as_ref().map_or_else(Vec::new, |(_, list)| {
         list.iter()
@@ -91,9 +92,10 @@ pub(super) fn show(
     } else {
         Look::Normal
     };
+    // One editor state per array: a selector that switches arrays mid-stroke starts afresh.
     let id = cu
         .scope_id()
-        .with(("komponist_data_graph", g.cell.col, g.cell.row));
+        .with(("komponist_data_graph", g.cell.col, g.cell.row, &key));
     let size = rect.size();
     let edit = match g.binding.config {
         GraphConfig::Steps => {
