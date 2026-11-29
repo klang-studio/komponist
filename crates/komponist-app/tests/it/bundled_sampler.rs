@@ -20,6 +20,7 @@ use komponist_session::project_io::{load_project, save_project};
 use serde_json::{Value, json};
 
 use crate::acceptance_support::harness;
+use crate::common::ui::{run_until, run_until_ui};
 use crate::common::{
     Deadline, NULL_BUFFER, PATIENCE, app_with, config, step_for, step_until, wait_for_scan,
 };
@@ -913,12 +914,9 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
                            waveform: Option<&str>| {
         if let Some(folder) = std::env::var_os("KOMPONIST_SAMPLER_UI_SCREENSHOTS") {
             if let Some(label) = waveform {
-                let deadline = Deadline::after(PATIENCE);
-                while !has_waveform_peaks(h, label) {
-                    h.run_steps(1);
-                    assert!(!deadline.passed(), "{device} waveform did not load");
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+                run_until_ui(h, &format!("the {device} waveform"), |h| {
+                    has_waveform_peaks(h, label)
+                });
             }
             let path = std::path::PathBuf::from(folder);
             std::fs::create_dir_all(&path).unwrap();
@@ -954,15 +952,10 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
             komponist_model::format::note_name(61),
             lang.ui_graph_position()
         );
-        let deadline = Deadline::after(PATIENCE);
-        while h
-            .query_by_role_and_label(Role::Slider, marker.as_str())
-            .is_none()
-        {
-            h.run_steps(1);
-            assert!(!deadline.passed(), "Sampler marker was not accessible");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        run_until_ui(&mut h, "the Sampler marker accessible", |h| {
+            h.query_by_role_and_label(Role::Slider, marker.as_str())
+                .is_some()
+        });
         save_screenshot(
             &mut h,
             "general-sampler",
@@ -1014,26 +1007,17 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         h.get_by_role_and_label(Role::Group, lang.devices_sampler_filter_envelope());
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_lfo());
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_velocity());
-        let deadline = Deadline::after(PATIENCE);
-        while !h
-            .state()
-            .engine()
-            .host()
-            .device_display(general)
-            .is_some_and(|display| {
-                display
-                    .frames
-                    .iter()
-                    .any(|frame| frame.key == "filter-envelope")
-            })
-        {
-            h.run_steps(1);
-            assert!(
-                !deadline.passed(),
-                "Sampler filter envelope display did not load"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        run_until(&mut h, "the Sampler filter envelope display", |app| {
+            app.engine()
+                .host()
+                .device_display(general)
+                .is_some_and(|display| {
+                    display
+                        .frames
+                        .iter()
+                        .any(|frame| frame.key == "filter-envelope")
+                })
+        });
         save_screenshot(&mut h, "general-sampler-modulation", code, None);
         let sample = h
             .get_by_role_and_label(Role::RadioButton, lang.devices_sampler_sample())
@@ -1063,12 +1047,9 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
     });
     let lang = komponist_i18n::Lang::En;
     let followed = lang.devices_waveform_title(4, lang.devices_no_sample());
-    let deadline = Deadline::after(PATIENCE);
-    while h.query_by_role_and_label(Role::Group, &followed).is_none() {
-        h.run_steps(1);
-        assert!(!deadline.passed(), "pad did not follow the incoming note");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    run_until_ui(&mut h, "the pad following the incoming note", |h| {
+        h.query_by_role_and_label(Role::Group, &followed).is_some()
+    });
     h.state_mut().engine_mut().send(Command::LiveNote {
         track: drum_track,
         key: note,

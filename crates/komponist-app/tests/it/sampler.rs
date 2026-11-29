@@ -5,7 +5,7 @@
 
 use crate::common;
 use crate::common::BAR;
-use crate::common::ui::{button, click_at, harness};
+use crate::common::ui::{button, click_at, harness, run_until};
 use crate::export::wait_for_export;
 
 use std::path::{Path, PathBuf};
@@ -299,12 +299,9 @@ fn the_card_shows_the_pads_the_waveform_and_the_knobs_of_the_selected_pad() {
         let mut h = authored_snapshot_harness(app, lang);
         assert_kit_pad_controls(&h);
         let source = FilePool::global().open(&dir.join("Kick.wav")).unwrap();
-        let deadline = Deadline::after(PATIENCE);
-        while !matches!(source.peaks_state(), PeakState::Ready(_)) {
-            h.step();
-            assert!(!deadline.passed(), "Klopfer waveform did not load");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        run_until(&mut h, "the Klopfer waveform", |_| {
+            matches!(source.peaks_state(), PeakState::Ready(_))
+        });
         h.run_steps(3);
         // A pad's glow and playhead are timing-dependent, so capture before auditioning it.
         snapshot_authored_pad(&mut h, snapshot);
