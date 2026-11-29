@@ -18,8 +18,10 @@
 mod bridge;
 pub mod bundled_clap;
 pub mod bundled_initial_state;
+mod captured_edit;
 pub mod catalog;
 mod device_assets;
+mod device_data;
 mod direct;
 mod direct_device;
 mod direct_session;
@@ -31,6 +33,7 @@ pub mod signal_taps;
 mod verify_bundles;
 mod waveform_markers;
 
+pub use captured_edit::CapturedEditResult;
 pub use catalog::{
     Catalog, CatalogEntry, EffectCategory, PluginDirs, PluginLocation, ScanCache, ScanReport,
     requires_bundled,
@@ -43,7 +46,6 @@ pub use manager::{
 };
 pub use scan::PresetPreparation;
 pub use verify_bundles::verify_bundled_clap;
-pub use waveform_markers::WaveformMarkerEditResult;
 
 /// How long a bridged device stays `Loading` after its bridge reported the plugin active (also
 /// after a re-activation for another rate). Audio already flows meanwhile; the time covers plugins
