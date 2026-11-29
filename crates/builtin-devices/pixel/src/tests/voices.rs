@@ -408,3 +408,27 @@ fn releasing_the_key_the_chip_arpeggio_plays_keeps_the_order() {
     };
     assert_eq!([note(1200), note(3600)], [67.0, 60.0]);
 }
+
+#[test]
+fn a_choke_by_note_id_stops_that_note() {
+    let (mut p, handle) = pixel(&[]);
+    p.note_on_with_id(60, 127, Some(7), Some(0));
+    p.note_on_with_id(64, 127, Some(8), Some(0));
+    run(&mut p, 480, 480);
+    p.choke_note(None, Some(99), None);
+    run(&mut p, 1, 1);
+    assert!(
+        handle.step(0, Lane::Vol).is_some(),
+        "an unknown id stops nothing"
+    );
+    p.choke_note(None, Some(7), None);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(0, Lane::Vol), None, "choked");
+    assert!(
+        handle.step(1, Lane::Vol).is_some(),
+        "the other note plays on"
+    );
+    p.choke_note(None, Some(8), Some(0));
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(1, Lane::Vol), None, "with its channel");
+}
