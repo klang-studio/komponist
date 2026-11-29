@@ -151,6 +151,7 @@ pub(super) fn panel() -> Panel {
     };
     Panel {
         full_band_choice_labels: Default::default(),
+        device_data: Default::default(),
         graph_labels: [((0, 0), waveform), ((1, 0), envelope)].into(),
         canvases: [(
             (1, 1),
