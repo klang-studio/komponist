@@ -15,7 +15,7 @@ pub const TRACK: &str = "Chip";
 /// The factory preset it plays (chip arpeggio voice mode).
 pub const PRESET: &str = "Chip Chord";
 /// Its volume in dB (set by `render_levels`).
-const VOLUME_DB: f32 = -14.0;
+const VOLUME_DB: f32 = -10.0;
 /// The countermelody from bar 9: start and length in 1/16 steps, upper note. Each note sounds
 /// with the octave below, which the chip arpeggio alternates with it.
 const LINE: [(i64, i64, u8); 18] = [
