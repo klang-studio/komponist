@@ -221,29 +221,124 @@ fn directory_sync_unsupported(error: &std::io::Error) -> bool {
 
 /// Renames `from` over `to` and returns only once the move is flushed to disk
 /// (`MOVEFILE_WRITE_THROUGH`); `std::fs::rename` replaces the target but does not wait.
+///
+/// Two writers that replace the same file at the same moment do not get POSIX's "one rename
+/// wins" on Windows: the loser fails with `ERROR_ACCESS_DENIED` or `ERROR_SHARING_VIOLATION` while
+/// the other rename (or a reader) has the target open. Those two errors are retried a few times
+/// with a short, growing pause, so the last writer still wins (#412).
 #[cfg(windows)]
 fn durable_rename(
     from: &Path,
     to: &Path,
     _parent: &Path,
 ) -> std::io::Result<Option<std::io::Error>> {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
+    /// Pauses before the retries: about 60 ms in all, far longer than a competing rename takes.
+    const RETRY_PAUSES_MS: [u64; 6] = [1, 2, 4, 8, 16, 32];
     let (from, to) = (windows_wide(from)?, windows_wide(to)?);
-    // SAFETY: both buffers are NUL-terminated and outlive the call.
-    let moved = unsafe {
-        MoveFileExW(
+    let mut pauses = RETRY_PAUSES_MS.iter();
+    loop {
+        #[cfg(test)]
+        let injected = tests::CONTENDED_RENAMES.with(|left| {
+            let contended = left.get() > 0;
+            left.set(left.get().saturating_sub(1));
+            contended
+        });
+        #[cfg(not(test))]
+        let injected = false;
+        let error = if injected {
+            std::io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32)
+        } else {
+            // SAFETY: both buffers are NUL-terminated and outlive the call.
+            let moved = unsafe {
+                MoveFileExW(
+                    from.as_ptr(),
+                    to.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            };
+            if moved != 0 {
+                return Ok(None);
+            }
+            std::io::Error::last_os_error()
+        };
+        let contended = matches!(
+            error
+                .raw_os_error()
+                .and_then(|code| u32::try_from(code).ok()),
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+        );
+        match pauses.next() {
+            Some(&pause) if contended => {
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
+            _ => return Err(error),
+        }
+    }
+}
+
+/// Renames `from` to `to` unless `to` exists, in one metadata operation: an existing `to` is never
+/// replaced and comes back as [`std::io::ErrorKind::AlreadyExists`] (#281). A filesystem without
+/// the operation fails with its error (Linux: `EINVAL`).
+#[cfg(target_os = "linux")]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+    let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let renamed = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
             from.as_ptr(),
+            libc::AT_FDCWD,
             to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            libc::RENAME_NOREPLACE,
         )
     };
+    if renamed == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// See the Linux variant: `renamex_np(RENAME_EXCL)`.
+#[cfg(target_os = "macos")]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+    let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let renamed = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if renamed == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// See the Linux variant: `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`.
+#[cfg(windows)]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let (from, to) = (windows_wide(from)?, windows_wide(to)?);
+    // SAFETY: both buffers are NUL-terminated and outlive the call.
+    let moved = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
     if moved == 0 {
         Err(std::io::Error::last_os_error())
     } else {
-        Ok(None)
+        Ok(())
     }
+}
+
+/// Other systems have no rename that refuses to replace: publishing fails there, and the caller
+/// keeps what it had.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(crate) fn rename_no_replace(_from: &Path, _to: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
 /// `path` as a NUL-terminated UTF-16 string for a Win32 call. Like `std::fs`, a path that does not
@@ -358,6 +453,39 @@ mod tests {
         // The folders this thread has flushed.
         pub(super) static SYNCED: std::cell::RefCell<Vec<PathBuf>> =
             const { std::cell::RefCell::new(Vec::new()) };
+        // Windows: the next this many replacing renames on this thread fail with
+        // `ERROR_SHARING_VIOLATION`, as if another writer had the target open (#412).
+        #[cfg(windows)]
+        pub(super) static CONTENDED_RENAMES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// #412: a replacing rename that meets a contended target (another writer's rename, a
+    /// reader) is retried, and the last writer's complete file is published.
+    #[cfg(windows)]
+    #[test]
+    fn a_contended_rename_is_retried_and_publishes_the_complete_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().join("settings.json");
+        write_atomic(&path, "first", false).unwrap();
+        CONTENDED_RENAMES.with(|left| left.set(2));
+        write_atomic(&path, "second, complete", false).unwrap();
+        assert_eq!(
+            CONTENDED_RENAMES.with(std::cell::Cell::get),
+            0,
+            "the retries ran"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second, complete");
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
+        // Contention that outlasts the retries comes back as the error; the old file stays.
+        CONTENDED_RENAMES.with(|left| left.set(u32::MAX));
+        let error = write_atomic(&path, "third", false).unwrap_err();
+        CONTENDED_RENAMES.with(|left| left.set(0));
+        assert_eq!(
+            error.raw_os_error(),
+            Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second, complete");
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
     }
 
     #[test]

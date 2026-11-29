@@ -1268,7 +1268,7 @@ mod tests {
         let take = dir.join("prov/Take 1.wav");
         std::fs::write(&take, b"RIFF").unwrap();
         let mut app = App::headless(Project::new("Durable"));
-        app.track_provisional_audio(take);
+        app.track_provisional_audio(take.clone());
         let path = dir.join("Durable.komponist");
         set_directory_sync_failure_for_test(true);
         let saved = app.save_to(&path);
@@ -1276,10 +1276,10 @@ mod tests {
         assert!(saved, "a published project counts as saved");
         assert!(path.exists());
         if cfg!(unix) {
-            assert!(
-                dir.join("Takes/Take 1.wav").exists(),
-                "the take the saved project refers to must survive"
-            );
+            // Takes cannot be flushed, so its copy is dropped and the project keeps the
+            // original (#281): the take the saved project refers to survives.
+            assert!(take.exists(), "the original stays");
+            assert!(!dir.join("Takes/Take 1.wav").exists());
             let status = app.ui.status.as_ref().unwrap();
             let warning = app.lang.project_save_not_durable();
             assert!(status.text.ends_with(warning), "{}", status.text);
