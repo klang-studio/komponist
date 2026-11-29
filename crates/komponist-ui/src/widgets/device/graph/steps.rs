@@ -193,7 +193,9 @@ impl<'a> Steps<'a> {
                 .accesskit_node_builder(area.id, |node| node.set_description(description));
         }
         let visible = Self::visible_steps(self.len, self.view.values.len());
-        let mut geo = StepGeo::new(rect, &self.view, visible, self.view.values);
+        // One value window for hit testing, tooltips and drawing: the device's values pick it,
+        // so it stays put during a stroke and follows the values once the device has them.
+        let geo = StepGeo::new(rect, &self.view, visible, self.view.values);
         let names = |i: usize, v: &str| (t.ui_steps_step(i + 1, v), t.ui_steps_step_tip(i + 1, v));
         let run = data::run(
             ui,
@@ -210,8 +212,6 @@ impl<'a> Steps<'a> {
                 hovered: self.hovered,
             },
         );
-        // The value window follows what is drawn.
-        geo = StepGeo::new(rect, &self.view, visible, &run.shown);
 
         // --- Handles of the strip.
         let mut markers = Vec::new();
@@ -220,20 +220,21 @@ impl<'a> Steps<'a> {
         let mut hot: Option<StepMarker> = None;
         let mut focused_marker = None;
         let handles = self.handles(&geo);
-        // The release handle also takes its label.
-        let release_label_w = ui
-            .painter()
-            .layout_job(fonts::layout_job(
-                t.ui_steps_release(),
-                &typography::MONO_XS,
-                color32(color::TEXT_2),
-            ))
-            .size()
-            .x
-            + m::STRIP_LABEL[1];
+        let label_w = |s: &str| {
+            let job = fonts::layout_job(s, &typography::MONO_XS, color32(color::TEXT_2));
+            ui.painter().layout_job(job).size().x
+        };
+        let widths = (label_w(&loop_label(t)), label_w(t.ui_steps_release()));
+        let hit_labels = strip_labels(
+            &geo,
+            self.looped,
+            self.release,
+            widths,
+            ui.pixels_per_point(),
+        );
         for (marker, step) in &handles {
             let hid = id.with(("komponist_steps_marker", *marker));
-            let hit = geo.marker_hit(*marker, *step, release_label_w);
+            let hit = geo.marker_hit(*marker, *step, &hit_labels);
             let sense = if live {
                 Sense::click_and_drag()
             } else {
@@ -257,7 +258,7 @@ impl<'a> Steps<'a> {
             if !live {
                 continue;
             }
-            let (lo, hi) = self.marker_bounds(*marker, visible);
+            let (lo, hi) = self.marker_bounds(*marker, visible, &markers);
             let mut target: Option<i32> = None;
             let (steps, set) = accesskit_requests(ui, hid);
             if steps != 0 {
@@ -327,6 +328,7 @@ impl<'a> Steps<'a> {
             )
         });
         let release = self.release.map(|r| moved(StepMarker::Release, r));
+        let labels = strip_labels(&geo, looped, release, widths, ui.pixels_per_point());
         paint_columns(&painter, &geo, &colors, looped, self.playheads, self.look);
         paint_values(&painter, &geo, &self.view, &run.shown, &colors, ppp);
         paint_hatch(&painter, &geo, self.len, ppp);
@@ -337,6 +339,7 @@ impl<'a> Steps<'a> {
             looped,
             release,
             hot,
+            labels,
             self.playheads,
             self.look,
             t,
@@ -366,7 +369,7 @@ impl<'a> Steps<'a> {
             if let Some(marker) = focused_marker
                 && let Some((_, step)) = handles.iter().find(|(h, _)| *h == marker)
             {
-                let hit = geo.marker_hit(marker, moved(marker, *step), release_label_w);
+                let hit = geo.marker_hit(marker, moved(marker, *step), &labels);
                 focus::paint_ring(ui.painter(), hit, 0.0);
             }
         }
@@ -395,12 +398,22 @@ impl<'a> Steps<'a> {
         out
     }
 
-    /// The steps a marker can move between.
-    fn marker_bounds(&self, marker: StepMarker, visible: usize) -> (u16, u16) {
+    /// The steps a marker can move between; the loop's other end counts with a move it made
+    /// earlier in this pass (`moved`), so one pass never crosses the ends.
+    fn marker_bounds(
+        &self,
+        marker: StepMarker,
+        visible: usize,
+        moved: &[(StepMarker, u16)],
+    ) -> (u16, u16) {
         let visible = visible as u16;
+        let now =
+            |m: StepMarker, old: u16| moved.iter().find(|(n, _)| *n == m).map_or(old, |(_, s)| *s);
         match (marker, self.looped) {
-            (StepMarker::LoopStart, Some((_, end))) => (1, end.min(visible)),
-            (StepMarker::LoopEnd, Some((start, _))) => (start, visible),
+            (StepMarker::LoopStart, Some((_, end))) => {
+                (1, now(StepMarker::LoopEnd, end).min(visible))
+            }
+            (StepMarker::LoopEnd, Some((start, _))) => (now(StepMarker::LoopStart, start), visible),
             _ => (1, visible),
         }
     }
@@ -441,9 +454,10 @@ struct StepGeo {
     style: DataStyle,
     /// The rows shown, low and high (the value style's window, else the shown range).
     window: (i16, i16),
-    /// Bipolar: value units per block and blocks per half.
-    unit: i16,
-    blocks: i16,
+    /// Bipolar: value units per block and blocks per half (wider than the domain, which may
+    /// span all of i16).
+    unit: i32,
+    blocks: i32,
 }
 
 impl StepGeo {
@@ -463,8 +477,8 @@ impl StepGeo {
         } else {
             (lo, hi)
         };
-        let half = lo.unsigned_abs().max(hi.unsigned_abs()).max(1) as i16;
-        let blocks = half.clamp(1, m::BIPOLAR_BLOCKS);
+        let half = i32::from(lo.unsigned_abs().max(hi.unsigned_abs()).max(1));
+        let blocks = half.clamp(1, i32::from(m::BIPOLAR_BLOCKS));
         let unit = (half + blocks - 1) / blocks;
         Self {
             rect,
@@ -489,25 +503,27 @@ impl StepGeo {
         self.x0 + i as f32 * self.sw
     }
 
-    fn rows(&self) -> i16 {
-        (self.window.1 - self.window.0 + 1).max(1)
+    fn rows(&self) -> i32 {
+        (i32::from(self.window.1) - i32::from(self.window.0) + 1).max(1)
     }
 
     /// Value style: the height of a row and the y of the top of row `v`.
     fn row_h(&self) -> f32 {
-        self.ph() / f32::from(self.rows())
+        self.ph() / self.rows() as f32
     }
 
     fn row_top(&self, v: i16) -> f32 {
         match self.style {
-            DataStyle::Rows => self.py0 + f32::from(v - self.window.0) * self.row_h(),
-            _ => self.py0 + f32::from(self.window.1 - v) * self.row_h(),
+            DataStyle::Rows => {
+                self.py0 + (i32::from(v) - i32::from(self.window.0)) as f32 * self.row_h()
+            }
+            _ => self.py0 + (i32::from(self.window.1) - i32::from(v)) as f32 * self.row_h(),
         }
     }
 
     /// Stack style: the height of one level.
     fn level_h(&self) -> f32 {
-        self.ph() / f32::from((self.window.1 - self.window.0).max(1))
+        self.ph() / (i32::from(self.window.1) - i32::from(self.window.0)).max(1) as f32
     }
 
     /// Bipolar style: the zero line and the height of a block.
@@ -516,7 +532,7 @@ impl StepGeo {
     }
 
     fn block_h(&self) -> f32 {
-        self.ph() / 2.0 / f32::from(self.blocks)
+        self.ph() / 2.0 / self.blocks as f32
     }
 
     fn marker_x(&self, marker: StepMarker, step: u16) -> f32 {
@@ -527,14 +543,18 @@ impl StepGeo {
     }
 
     /// The hit area of a marker's handle: the loop's ends take the bracket's rows of the strip,
-    /// the release its whole height and its label (`label_w` wide) as well.
-    fn marker_hit(&self, marker: StepMarker, step: u16, label_w: f32) -> Rect {
+    /// the release its whole height and its label where `labels` puts it.
+    fn marker_hit(&self, marker: StepMarker, step: u16, labels: &StripLabels) -> Rect {
         let x = self.marker_x(marker, step);
         match marker {
-            StepMarker::Release => Rect::from_min_max(
-                pos2(x - m::HANDLE_HIT, self.strip_top),
-                pos2(x + m::HANDLE_HIT.max(label_w), self.py0),
-            ),
+            StepMarker::Release => {
+                let (mut left, mut right) = (x - m::HANDLE_HIT, x + m::HANDLE_HIT);
+                if let Some(lx) = labels.release {
+                    left = left.min(lx);
+                    right = right.max(lx + labels.release_w);
+                }
+                Rect::from_min_max(pos2(left, self.strip_top), pos2(right, self.py0))
+            }
             _ => Rect::from_min_max(
                 pos2(x - m::HANDLE_HIT, self.strip_top),
                 pos2(
@@ -582,7 +602,7 @@ impl Geometry for StepGeo {
             }
             DataStyle::Bipolar => {
                 let d = (self.zero_y() - pos.y) / self.block_h();
-                (d * f32::from(self.unit)).round() as i32
+                (d * self.unit as f32).round() as i32
             }
             DataStyle::Value => i32::from(hi) - ((pos.y - self.py0) / self.row_h()).floor() as i32,
             DataStyle::Rows => i32::from(lo) + ((pos.y - self.py0) / self.row_h()).floor() as i32,
@@ -592,11 +612,13 @@ impl Geometry for StepGeo {
 
     fn tip_anchor(&self, i: usize, v: i16) -> Rect {
         let top = match self.style {
-            DataStyle::Stack => self.py1 - f32::from(v - self.window.0) * self.level_h(),
+            DataStyle::Stack => {
+                self.py1 - (i32::from(v) - i32::from(self.window.0)) as f32 * self.level_h()
+            }
             DataStyle::Bipolar => {
                 let k = blocks_of(v, self.unit);
                 if v >= 0 {
-                    self.zero_y() - f32::from(k) * self.block_h()
+                    self.zero_y() - k as f32 * self.block_h()
                 } else {
                     self.zero_y()
                 }
@@ -611,18 +633,19 @@ impl Geometry for StepGeo {
 }
 
 /// Bipolar: the blocks a value fills (any value off zero fills at least one).
-fn blocks_of(v: i16, unit: i16) -> i16 {
+fn blocks_of(v: i16, unit: i32) -> i32 {
     let unit = unit.max(1);
-    (v.unsigned_abs() as i16 + unit - 1) / unit
+    (i32::from(v.unsigned_abs()) + unit - 1) / unit
 }
 
 /// The rows the value style shows: the whole range when it fits [`m::VALUE_WINDOW`], else a
 /// window around zero (around C3 for notes) that moves to hold every shown value.
 pub fn value_window(range: (i16, i16), values: &[i16], format: data::DataFormat) -> (i16, i16) {
-    let (lo, hi) = range;
-    let rows = m::VALUE_WINDOW;
+    // In i32: the range may span all of i16.
+    let (lo, hi) = (i32::from(range.0), i32::from(range.1));
+    let rows = i32::from(m::VALUE_WINDOW);
     if hi - lo < rows {
-        return (lo, hi);
+        return range;
     }
     let last_lo = hi - rows + 1;
     let mut start = if format == data::DataFormat::Note {
@@ -634,18 +657,18 @@ pub fn value_window(range: (i16, i16), values: &[i16], format: data::DataFormat)
         lo
     }
     .clamp(lo, last_lo);
-    if let Some(&max) = values.iter().max()
+    if let Some(max) = values.iter().max().map(|v| i32::from(*v))
         && max > start + rows - 1
     {
         start = max - rows + 1;
     }
-    if let Some(&min) = values.iter().min()
+    if let Some(min) = values.iter().min().map(|v| i32::from(*v))
         && min < start
     {
         start = min;
     }
     let start = start.clamp(lo, last_lo);
-    (start, start + rows - 1)
+    (start as i16, (start + rows - 1) as i16)
 }
 
 /// The colours of the editor in its look.
@@ -780,9 +803,19 @@ fn paint_values(
         DataStyle::Stack => {
             let lh = geo.level_h();
             for (i, &v) in values.iter().enumerate().take(geo.visible) {
-                let k = (v.clamp(lo, hi) - lo).max(0);
+                // In i32: the range may span all of i16.
+                let k = (i32::from(v.clamp(lo, hi)) - i32::from(lo)).max(0);
+                if lh < 2.0 * g + 1.0 {
+                    // Too many levels for blocks: one bar with the top line.
+                    if k > 0 {
+                        let y = geo.py1 - k as f32 * lh;
+                        painter.rect_filled(block(geo, i, y, geo.py1 - y, ppp), 0.0, body);
+                        painter.rect_filled(block(geo, i, y, 1.0, ppp), 0.0, top);
+                    }
+                    continue;
+                }
                 for j in 1..=k {
-                    let y = geo.py1 - f32::from(j) * lh;
+                    let y = geo.py1 - j as f32 * lh;
                     let col = if j == k { top } else { body };
                     painter.rect_filled(block(geo, i, y + g, lh - g, ppp), 0.0, col);
                 }
@@ -801,9 +834,9 @@ fn paint_values(
                 let k = blocks_of(v, geo.unit).min(geo.blocks);
                 for j in 1..=k {
                     let y = if v > 0 {
-                        zy - f32::from(j) * bh
+                        zy - j as f32 * bh
                     } else {
-                        zy + f32::from(j - 1) * bh
+                        zy + (j - 1) as f32 * bh
                     };
                     let col = if j == k { top } else { body };
                     painter.rect_filled(block(geo, i, y + g, bh - g, ppp), 0.0, col);
@@ -863,7 +896,7 @@ fn paint_values(
         DataStyle::Rows => {
             let rh = geo.row_h();
             for r in 1..geo.rows() {
-                let y = geo.py0 + f32::from(r) * rh;
+                let y = geo.py0 + r as f32 * rh;
                 px::hline(
                     painter,
                     geo.x0..=geo.sx(geo.visible),
@@ -906,6 +939,57 @@ fn paint_hatch(painter: &Painter, geo: &StepGeo, len: usize, ppp: f32) {
     }
 }
 
+/// The text of the loop's label.
+fn loop_label(t: crate::Lang) -> String {
+    format!("\u{21bb} {}", t.ui_steps_loop())
+}
+
+/// Where the strip's labels start (x), for painting and for the release handle's hit area.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct StripLabels {
+    looped: Option<f32>,
+    release: Option<f32>,
+    release_w: f32,
+}
+
+/// The loop's label sits after its start, the release's after its line; where they would meet,
+/// the release's goes left of its line, or else the loop's moves after the release's. The
+/// widths are the two labels'.
+fn strip_labels(
+    geo: &StepGeo,
+    looped: Option<(u16, u16)>,
+    release: Option<u16>,
+    (loop_w, release_w): (f32, f32),
+    ppp: f32,
+) -> StripLabels {
+    let dx = m::STRIP_LABEL[1];
+    let mut loop_x = looped.map(|(a, _)| geo.marker_x(StepMarker::LoopStart, a) + dx);
+    let release = release.filter(|r| usize::from(*r) <= geo.visible);
+    let release_x = release.map(|r| {
+        // On the painted line: snapped to the pixel grid, on the pixel's centre.
+        let x = px::snap(geo.marker_x(StepMarker::Release, r), ppp) + 0.5 / ppp;
+        let meets = |from: f32, lx: f32| from < lx + loop_w + dx && lx < from + release_w + dx;
+        let right = x + dx;
+        match loop_x {
+            Some(lx) if meets(right, lx) => {
+                let left = x - dx - release_w;
+                if left >= geo.x0 && !meets(left, lx) {
+                    left
+                } else {
+                    loop_x = Some(right + release_w + 2.0 * dx);
+                    right
+                }
+            }
+            _ => right,
+        }
+    });
+    StripLabels {
+        looped: loop_x,
+        release: release_x,
+        release_w,
+    }
+}
+
 /// The marker strip: loop bracket, release line, playhead triangles and their labels.
 #[allow(clippy::too_many_arguments)]
 fn paint_strip(
@@ -915,12 +999,13 @@ fn paint_strip(
     looped: Option<(u16, u16)>,
     release: Option<u16>,
     hot: Option<StepMarker>,
+    labels: StripLabels,
     playheads: &[u16],
     look: Look,
     t: crate::Lang,
     ppp: f32,
 ) {
-    let [label_dy, label_dx] = m::STRIP_LABEL;
+    let [label_dy, _] = m::STRIP_LABEL;
     let baseline = geo.strip_top + label_dy;
     let label = |s: &str, col: Color32| text(painter, s, &typography::MONO_XS, col);
     let place = |g: &std::sync::Arc<egui::Galley>, x: f32| {
@@ -952,14 +1037,11 @@ fn paint_strip(
         );
         painter.line_segment([pos2(xb - 0.75, y0), pos2(xb - 0.75, y1)], stroke(end_col));
     }
-    // The loop's label sits after its start, the release's after its line; where they would
-    // meet, the release's goes left of its line, or else the loop's moves after the release's.
     let ink = colors.at(colors.ink, 1.0);
-    let mut loop_label = looped.map(|(a, _)| {
-        let g = label(&format!("\u{21bb} {}", t.ui_steps_loop()), ink);
-        let x = geo.marker_x(StepMarker::LoopStart, a) + label_dx;
-        (g, x)
-    });
+    if let (Some(x), Some(_)) = (labels.looped, looped) {
+        let g = label(&loop_label(t), ink);
+        painter.galley(place(&g, x), g, ink);
+    }
     if let Some(r) = release.filter(|r| usize::from(*r) <= geo.visible) {
         let x = px::snap(geo.marker_x(StepMarker::Release, r), ppp) + 0.5 / ppp;
         let col = if hot == Some(StepMarker::Release) {
@@ -976,26 +1058,10 @@ fn paint_strip(
             dash,
             gap,
         ));
-        let g = label(t.ui_steps_release(), col);
-        let w = g.size().x;
-        let meets = |from: f32, (lg, lx): &(std::sync::Arc<egui::Galley>, f32)| {
-            from < lx + lg.size().x + label_dx && *lx < from + w + label_dx
-        };
-        let mut gx = x + label_dx;
-        if let Some(l) = &mut loop_label
-            && meets(gx, l)
-        {
-            let left = x - label_dx - w;
-            if left >= geo.x0 && !meets(left, l) {
-                gx = left;
-            } else {
-                l.1 = gx + w + 2.0 * label_dx;
-            }
+        if let Some(gx) = labels.release {
+            let g = label(t.ui_steps_release(), col);
+            painter.galley(place(&g, gx), g, col);
         }
-        painter.galley(place(&g, gx), g, col);
-    }
-    if let Some((g, x)) = loop_label {
-        painter.galley(place(&g, x), g, ink);
     }
     if look == Look::Normal {
         let [w, h, gap] = m::PLAYHEAD_HEAD;
@@ -1026,7 +1092,12 @@ fn paint_gutter(painter: &Painter, geo: &StepGeo, view: &DataView<'_>, ppp: f32)
     let right = geo.x0 - m::GUTTER_LABEL_GAP;
     let put = |s: &str, center_y: f32| {
         let g = text(painter, s, &typography::MONO_XS, col);
-        let y = (center_y - g.size().y / 2.0).clamp(geo.strip_top, geo.rect.bottom() - g.size().y);
+        let lowest = geo.rect.bottom() - g.size().y;
+        if lowest < geo.strip_top {
+            // A graph too short for the labels draws none.
+            return;
+        }
+        let y = (center_y - g.size().y / 2.0).clamp(geo.strip_top, lowest);
         painter.galley(snap_pos(pos2(right - g.size().x, y), ppp), g, col);
     };
     let (lo, hi) = geo.window;
@@ -1171,7 +1242,69 @@ mod tests {
     }
 
     #[test]
+    fn ranges_as_wide_as_i16_do_not_overflow() {
+        let values = [i16::MIN, 0, i16::MAX, 5];
+        for (style, range) in [
+            (DataStyle::Stack, (0, i16::MAX)),
+            (DataStyle::Stack, (i16::MIN, i16::MAX)),
+            (DataStyle::Bipolar, (i16::MIN, i16::MAX)),
+            (DataStyle::Value, (i16::MIN, i16::MAX)),
+            (DataStyle::Rows, (i16::MIN, i16::MAX)),
+        ] {
+            let view = DataView::new(&values, range.0, range.1).style(style);
+            let g = geo(&view, 4);
+            let (_, top) = g.at(pos2(g.x0 + 1.0, g.py0 + 0.5));
+            let (_, bottom) = g.at(pos2(g.x0 + 1.0, g.py1 - 0.5));
+            assert!(top >= range.0 && bottom >= range.0, "{style:?}");
+            for v in values {
+                let _ = g.tip_anchor(0, v.clamp(range.0, range.1));
+            }
+        }
+        use DataFormat::{Note, Number};
+        assert_eq!(value_window((i16::MIN, i16::MAX), &[0], Number), (-12, 12));
+        assert_eq!(
+            value_window((i16::MIN, i16::MAX), &[i16::MAX], Note),
+            (i16::MAX - 24, i16::MAX)
+        );
+        assert_eq!(
+            value_window((i16::MIN, i16::MAX), &[i16::MIN], Number),
+            (i16::MIN, i16::MIN + 24)
+        );
+    }
+
+    #[test]
+    fn the_release_handle_covers_its_label_where_it_is_painted() {
+        let values = [0; 16];
+        let view = DataView::new(&values, 0, 15);
+        let g = geo(&view, 16);
+        let widths = (50.0, 45.0);
+        let contains = |labels: &StripLabels, release: u16| {
+            let hit = g.marker_hit(StepMarker::Release, release, labels);
+            let x = labels.release.expect("a release label");
+            hit.left() <= x && hit.right() >= x + widths.1
+        };
+        // Just before the loop's label: the release's goes left of its line.
+        let left = strip_labels(&g, Some((6, 9)), Some(5), widths, 1.0);
+        let line = g.marker_x(StepMarker::Release, 5);
+        assert!(left.release.unwrap() < line, "{left:?}");
+        assert!(contains(&left, 5));
+        // Inside the loop near its start: the loop's label moves after the release's.
+        let moved = strip_labels(&g, Some((3, 9)), Some(4), widths, 1.0);
+        assert!(moved.release.unwrap() > g.marker_x(StepMarker::Release, 4));
+        assert!(moved.looped.unwrap() >= moved.release.unwrap() + widths.1);
+        assert!(contains(&moved, 4));
+        // Apart: both after their lines.
+        let apart = strip_labels(&g, Some((1, 4)), Some(12), widths, 1.0);
+        assert_eq!(
+            apart.looped,
+            Some(g.marker_x(StepMarker::LoopStart, 1) + m::STRIP_LABEL[1])
+        );
+        assert!(contains(&apart, 12));
+    }
+
+    #[test]
     fn bipolar_values_off_zero_fill_at_least_one_block() {
+        assert_eq!(blocks_of(i16::MIN, 4096), 8);
         assert_eq!(blocks_of(0, 8), 0);
         assert_eq!(blocks_of(3, 8), 1);
         assert_eq!(blocks_of(-64, 8), 8);

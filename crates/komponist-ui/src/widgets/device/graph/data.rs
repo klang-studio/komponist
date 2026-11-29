@@ -128,7 +128,7 @@ impl<'a> DataView<'a> {
     /// goes below zero, `−` U+2212 for negatives).
     pub fn text(&self, v: i16) -> String {
         if self.style == DataStyle::Rows
-            && let Some(label) = usize::try_from(v - self.min)
+            && let Some(label) = usize::try_from(i32::from(v) - i32::from(self.min))
                 .ok()
                 .and_then(|i| self.rows.get(i))
         {
@@ -234,7 +234,8 @@ pub fn line(a: (usize, i16), b: (usize, i16)) -> Vec<(usize, i16)> {
             let v = if n == 0 {
                 f64::from(b.1)
             } else {
-                f64::from(lo.1) + f64::from(hi.1 - lo.1) * k as f64 / n as f64
+                // Widened before subtracting: the endpoints may span the whole i16 range.
+                f64::from(lo.1) + (f64::from(hi.1) - f64::from(lo.1)) * k as f64 / n as f64
             };
             (lo.0 + k, v.round() as i16)
         })
@@ -304,8 +305,9 @@ pub fn apply(
                 *v = view.clamp(flipped);
             }
         }
+        // From the first step on, never past the length: the stored tail stays.
         Command::Paste => {
-            for (v, c) in out.iter_mut().zip(clipboard) {
+            for (v, c) in part.iter_mut().zip(clipboard) {
                 *v = (*c).clamp(view.min, view.max);
             }
         }
@@ -532,6 +534,16 @@ pub(super) fn run(
             (m::PENDING_SECONDS - (now - p.since)).max(0.0),
         ));
     }
+    // A stroke drawn over values that changed underneath it, or over an array that turned
+    // read-only, is dropped instead of written.
+    if st
+        .stroke
+        .as_ref()
+        .is_some_and(|s| s.revision != view.revision || !(input.live && view.editable))
+    {
+        st.stroke = None;
+        st.focus_after = None;
+    }
     let can_edit = input.live && view.editable && st.pending.is_none();
     let mut edit = None;
     let pointer = ui.input(|i| i.pointer.clone());
@@ -569,7 +581,12 @@ pub(super) fn run(
         }
     }
     if let Some(stroke) = &mut st.stroke {
-        if let Some(pos) = pointer.latest_pos().filter(|_| pointer.primary_down()) {
+        // The release position counts too; a pointer that left the window adds nothing.
+        let released = pointer.primary_released();
+        if let Some(pos) = pointer
+            .latest_pos()
+            .filter(|_| pointer.primary_down() || released)
+        {
             let (i, v) = geo.at(pos);
             if mods.shift {
                 stroke.now.clone_from(&stroke.base);
@@ -600,6 +617,10 @@ pub(super) fn run(
         }
     }
 
+    // Keys, AccessKit requests and the menu edit only while no stroke owns the editor and no
+    // edit is waiting for its reply (a release above may have just made one).
+    let can_mutate = can_edit && st.stroke.is_none() && st.pending.is_none() && edit.is_none();
+
     // --- The values to draw.
     let mut shown = match (&st.stroke, &st.pending) {
         (Some(stroke), _) => stroke.now.clone(),
@@ -612,7 +633,7 @@ pub(super) fn run(
         area,
         input.name,
         input.templates,
-        can_edit && st.stroke.is_none(),
+        can_mutate,
         !clipboard(&ctx).is_empty(),
     )
     .filter(|_| input.live);
@@ -668,7 +689,7 @@ pub(super) fn run(
             }
         }
         if let Some(target) = target
-            && can_edit
+            && can_mutate
             && edit.is_none()
         {
             let mut new = view.values.to_vec();
@@ -699,14 +720,20 @@ pub(super) fn run(
     {
         match command {
             Command::Copy => set_clipboard(&ctx, view.values[..input.len.min(n)].to_vec()),
-            Command::Template(id) if can_edit => {
+            Command::Template(id) if can_mutate => {
                 edit = Some(DataEdit::Action {
                     revision: view.revision,
                     id,
                 });
+                // The result is the device's: the values stay as they are until it answers.
+                st.pending = Some(Pending {
+                    revision: view.revision,
+                    values: view.values.to_vec(),
+                    since: now,
+                });
             }
             Command::Template(_) => {}
-            c if can_edit => {
+            c if can_mutate => {
                 let new = apply(c, view.values, input.len, view, &clipboard(&ctx));
                 let op = c.op().expect("an editing command");
                 edit = diff_write(view.values, &new, view.revision, op);
@@ -842,6 +869,12 @@ mod tests {
 
     #[test]
     fn a_line_runs_through_every_index_between_its_ends() {
+        // Endpoints that span more than i16 can hold as a difference.
+        assert_eq!(line((0, -20000), (1, 20000)), [(0, -20000), (1, 20000)]);
+        assert_eq!(
+            line((0, i16::MIN), (2, i16::MAX)),
+            [(0, i16::MIN), (1, -1), (2, i16::MAX)]
+        );
         assert_eq!(
             line((2, 0), (6, 8)),
             [(2, 0), (3, 2), (4, 4), (5, 6), (6, 8)]
@@ -852,6 +885,13 @@ mod tests {
 
     #[test]
     fn commands_work_up_to_the_length_and_keep_the_rest() {
+        // Paste never writes past the length, even with a longer clipboard.
+        let short = [1, 2, 3, 4, 9, 9];
+        let short_view = DataView::new(&short, 0, 15);
+        assert_eq!(
+            apply(Command::Paste, &short, 4, &short_view, &[7, 7, 7, 7, 7, 7]),
+            [7, 7, 7, 7, 9, 9]
+        );
         let values = [1, 2, 3, 4, 9, 9];
         let view = DataView::new(&values, 0, 15).default_value(0);
         let run = |c| apply(c, &values, 4, &view, &[]);
@@ -878,6 +918,13 @@ mod tests {
 
     #[test]
     fn value_texts_follow_the_format() {
+        let wide = [0];
+        let all = DataView::new(&wide, i16::MIN, i16::MAX).style(DataStyle::Rows);
+        assert_eq!(
+            all.text(i16::MAX),
+            "+32767",
+            "no row labels: a number, no overflow"
+        );
         let values = [0];
         let arp = DataView::new(&values, -12, 127).mode((-12, 24), DataFormat::Number);
         assert_eq!(arp.text(4), "+4");

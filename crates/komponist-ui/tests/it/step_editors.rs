@@ -411,6 +411,9 @@ struct World {
     editable: bool,
     edits: Vec<DataEdit>,
     markers: Vec<(StepMarker, u16)>,
+    /// The loop and release as the host keeps them (the markers applied).
+    looped: (u16, u16),
+    release: u16,
     /// Apply writes like a device (new revision) or keep them unanswered.
     answer: bool,
 }
@@ -422,12 +425,24 @@ fn world(values: Vec<i16>) -> World {
         editable: true,
         edits: Vec::new(),
         markers: Vec::new(),
+        looped: (3, 6),
+        release: 9,
         answer: true,
     }
 }
 
 /// The step editor at the origin plus `space.2` padding, 16 visible steps of 0 … 15.
 fn steps_harness(lang: Lang, w: World) -> Harness<'static, World> {
+    steps_harness_with(lang, w, STEPS, |values| DataView::new(values, 0, 15))
+}
+
+/// [`steps_harness`] with another view of the values and another size.
+fn steps_harness_with(
+    lang: Lang,
+    w: World,
+    size: Vec2,
+    view: for<'a> fn(&'a [i16]) -> DataView<'a>,
+) -> Harness<'static, World> {
     let mut h = snapshot::builder::<World>(1.0)
         .with_size(vec2(520.0, 220.0))
         .with_step_dt(1.0 / 60.0)
@@ -438,16 +453,14 @@ fn steps_harness(lang: Lang, w: World) -> Harness<'static, World> {
                     let pal = TrackPalette::new(CHIP);
                     let templates = templates(lang);
                     let out = Steps::new(
-                        DataView::new(&w.values, 0, 15)
-                            .revision(w.revision)
-                            .editable(w.editable),
+                        view(&w.values).revision(w.revision).editable(w.editable),
                         tr(lang, "Sequenz · Lautstärke", "Sequence · Volume"),
-                        STEPS,
+                        size,
                         &pal,
                     )
                     .len(12)
-                    .looped(Some((3, 6)))
-                    .release(Some(9))
+                    .looped(Some(w.looped))
+                    .release(Some(w.release))
                     .templates(Some(Templates {
                         label: tr(lang, "Vorlage", "Template"),
                         entries: &templates,
@@ -458,6 +471,13 @@ fn steps_harness(lang: Lang, w: World) -> Harness<'static, World> {
                             w.revision += 1;
                         }
                         w.edits.push(edit);
+                    }
+                    for &(marker, step) in &out.markers {
+                        match marker {
+                            StepMarker::LoopStart => w.looped.0 = step,
+                            StepMarker::LoopEnd => w.looped.1 = step,
+                            StepMarker::Release => w.release = step,
+                        }
                     }
                     w.markers.extend(out.markers);
                 });
@@ -887,4 +907,225 @@ fn an_arrow_right_after_a_tap_edits_the_tapped_step() {
     h.step();
     h.run();
     assert_eq!(h.state().values[4], 9, "{:?}", h.state().edits);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review regressions (#434)
+
+fn hold(h: &mut Harness<'_, World>, at: Pos2) {
+    pause(h);
+    press(h, at, Modifiers::NONE, true);
+}
+
+fn set_value(h: &mut Harness<'_, World>, label: &str, value: f64) {
+    h.get_by_role_and_label(Role::Slider, label)
+        .set_value_accesskit(value);
+}
+
+#[test]
+fn nothing_else_writes_while_a_stroke_owns_the_editor() {
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    let p = steps_plot(&h);
+    hold(&mut h, p.at(2, 5.0));
+    set_value(&mut h, "Schritt 9, 0", 12.0);
+    h.step();
+    h.event(Event::PointerMoved(p.at(3, 6.0)));
+    h.step();
+    press(&mut h, p.at(3, 6.0), Modifiers::NONE, false);
+    h.run();
+    let w = h.state();
+    assert_eq!(w.edits.len(), 1, "{:?}", w.edits);
+    assert!(matches!(
+        w.edits[0],
+        DataEdit::Write {
+            op: DataOp::Draw,
+            ..
+        }
+    ));
+    assert_eq!(
+        w.values[8], 0,
+        "the AccessKit request during the stroke is dropped"
+    );
+}
+
+#[test]
+fn a_stroke_over_changed_or_read_only_values_is_dropped() {
+    for read_only in [false, true] {
+        let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+        let p = steps_plot(&h);
+        hold(&mut h, p.at(2, 5.0));
+        h.event(Event::PointerMoved(p.at(4, 9.0)));
+        h.step();
+        if read_only {
+            h.state_mut().editable = false;
+        } else {
+            // The device changed its values under the stroke.
+            h.state_mut().revision += 1;
+        }
+        h.step();
+        press(&mut h, p.at(4, 9.0), Modifiers::NONE, false);
+        h.run();
+        assert!(
+            h.state().edits.is_empty(),
+            "{read_only}: {:?}",
+            h.state().edits
+        );
+    }
+    // An unchanged, editable view still writes once.
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    let p = steps_plot(&h);
+    hold(&mut h, p.at(2, 5.0));
+    press(&mut h, p.at(2, 5.0), Modifiers::NONE, false);
+    h.run();
+    assert_eq!(h.state().edits.len(), 1);
+}
+
+#[test]
+fn the_release_position_belongs_to_the_stroke() {
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    let p = steps_plot(&h);
+    hold(&mut h, p.at(1, 3.0));
+    // Move and release in the same pass.
+    let end = p.at(4, 12.0);
+    h.event(Event::PointerMoved(end));
+    h.event(Event::PointerButton {
+        pos: end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    assert_eq!(&h.state().values[..6], &[0, 3, 6, 9, 12, 0]);
+}
+
+#[test]
+fn a_template_waits_for_the_device_before_new_strokes() {
+    let mut w = world(vec![0; 64]);
+    w.answer = false;
+    let mut h = steps_harness(Lang::De, w);
+    let p = steps_plot(&h);
+    let at = p.at(3, 5.0);
+    h.event(Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    h.get_by_label("Vorlage").click();
+    h.run();
+    h.get_by_label("Zupfen").click();
+    h.run();
+    assert!(matches!(
+        h.state().edits.as_slice(),
+        [DataEdit::Action { id: 1, .. }]
+    ));
+    stroke(&mut h, &[p.at(5, 7.0)], Modifiers::NONE);
+    assert_eq!(
+        h.state().edits.len(),
+        1,
+        "no stroke on the values before the template"
+    );
+    for _ in 0..70 {
+        h.step();
+    }
+    stroke(&mut h, &[p.at(5, 7.0)], Modifiers::NONE);
+    assert_eq!(h.state().edits.len(), 2);
+}
+
+#[test]
+fn one_pass_never_crosses_the_loop_ends() {
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    // The loop is 3–6: the start asks for 8, the end for 2, in the same pass.
+    for (label, value) in [("Schleifenanfang", 8.0), ("Schleifenende", 2.0)] {
+        let (target_node, target_tree) = h
+            .get_by_role_and_label(Role::Slider, label)
+            .accesskit_node()
+            .locate();
+        h.event(Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::SetValue,
+                target_tree,
+                target_node,
+                data: Some(egui::accesskit::ActionData::NumericValue(value)),
+            },
+        ));
+    }
+    h.step();
+    h.run();
+    // Whatever egui's passes did with the two requests, the loop never crossed.
+    let (start, end) = h.state().looped;
+    assert!(start <= end, "{:?}", h.state().markers);
+    assert_eq!((start, end), (6, 6), "{:?}", h.state().markers);
+    let mut loop_now = (3, 6);
+    for &(marker, step) in &h.state().markers {
+        match marker {
+            StepMarker::LoopStart => loop_now.0 = step,
+            StepMarker::LoopEnd => loop_now.1 = step,
+            StepMarker::Release => {}
+        }
+        assert!(loop_now.0 <= loop_now.1, "{:?}", h.state().markers);
+    }
+}
+
+#[test]
+fn a_graph_too_short_for_its_labels_still_draws() {
+    let mut h = steps_harness_with(Lang::De, world(vec![3; 64]), vec2(476.0, 18.0), |v| {
+        DataView::new(v, 0, 15)
+    });
+    h.run();
+    h.get_by_role_and_label(Role::Group, "Sequenz · Lautstärke");
+}
+
+#[test]
+fn the_note_window_stays_put_while_drawing() {
+    // Window C2 … C4 (36 … 60): drawing C4 into step 1 would move it to C3 … C5 if the
+    // drawing followed the stroke while the pointer still edits the old window.
+    let mut values = vec![60; 64];
+    values[0] = 36;
+    let mut w = world(values);
+    w.answer = false;
+    let mut h = steps_harness_with(Lang::De, w, STEPS, |v| {
+        DataView::new(v, -12, 127)
+            .style(DataStyle::Value)
+            .mode((0, 127), DataFormat::Note)
+    });
+    let rects: Vec<egui::Rect> = (1..=2)
+        .map(|n| {
+            h.get_all_by_role(Role::Slider)
+                .find(|node| {
+                    node.accesskit_node()
+                        .label()
+                        .is_some_and(|l| l.starts_with(&format!("Schritt {n},")))
+                })
+                .expect("a step node")
+                .rect()
+        })
+        .collect();
+    let rh = rects[0].height() / 25.0;
+    let top_row = |r: egui::Rect| egui::pos2(r.center().x, r.top() + rh / 2.0);
+    // Hold the button on the top row of step 1.
+    hold(&mut h, top_row(rects[0]));
+    let image = h.render().expect("a picture");
+    let at = |p: egui::Pos2| {
+        let px = image.get_pixel(p.x as u32, p.y as u32);
+        egui::Color32::from_rgb(px[0], px[1], px[2])
+    };
+    // Step 2 holds C4 on the top row, and so does step 1 now: one window for drawing and for
+    // the pointer. (The tooltip's shadow darkens the blocks a little, so: a bright block, not
+    // the ground; a drawing that followed the stroke would show C4 eleven rows lower.)
+    let bright = |c: egui::Color32| c.r() > 0x80 && c.b() > 0x80;
+    assert!(bright(at(top_row(rects[1]))), "{:?}", at(top_row(rects[1])));
+    assert!(bright(at(top_row(rects[0]))), "{:?}", at(top_row(rects[0])));
+    press(&mut h, top_row(rects[0]), Modifiers::NONE, false);
+    h.run();
+    assert!(
+        matches!(&h.state().edits[..], [DataEdit::Write { offset: 0, values, .. }] if values == &[60]),
+        "{:?}",
+        h.state().edits
+    );
 }
