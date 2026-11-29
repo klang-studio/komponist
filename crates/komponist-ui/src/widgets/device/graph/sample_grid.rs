@@ -248,7 +248,8 @@ impl GridGeo {
         let [left, top, right, bottom] = m::PAD;
         let (lo, hi) = view.range;
         let n = view.values.len().max(1);
-        let levels = f32::from((hi - lo + 1).max(1));
+        // In i32: the range may span all of i16.
+        let levels = (i32::from(hi) - i32::from(lo) + 1).max(1) as f32;
         let (x0, y0) = (rect.left() + left, rect.top() + top);
         let pw = (rect.width() - left - right).max(1.0);
         let ph = (rect.height() - top - bottom).max(1.0);
@@ -265,11 +266,11 @@ impl GridGeo {
     }
 
     fn levels(&self) -> usize {
-        usize::from((self.hi - self.lo + 1).max(1) as u16)
+        (i32::from(self.hi) - i32::from(self.lo) + 1).max(1) as usize
     }
 
     fn cell(&self, c: usize, level: i16) -> Rect {
-        let row = f32::from(self.hi - level);
+        let row = (i32::from(self.hi) - i32::from(level)) as f32;
         Rect::from_min_size(
             pos2(self.x0 + c as f32 * self.cw, self.top + row * self.ch),
             vec2(self.cw, self.ch),
@@ -330,5 +331,13 @@ mod tests {
         assert_eq!(g.at(pos2(229.0, 91.0)), (31, 0));
         assert_eq!(g.at(pos2(500.0, -40.0)), (31, 15));
         assert_eq!(g.cell(0, 15).top(), 20.0);
+        // The whole i16 range: 65 536 levels, no overflow.
+        let one = [0];
+        let all = DataView::new(&one, i16::MIN, i16::MAX);
+        let g = GridGeo::new(Rect::from_min_size(pos2(0.0, 0.0), vec2(236.0, 98.0)), &all);
+        assert_eq!(g.levels(), 65_536);
+        assert_eq!(g.cell(0, i16::MAX).top(), 20.0);
+        assert_eq!(g.at(pos2(7.0, 20.0)).1, i16::MAX);
+        assert_eq!(g.at(pos2(7.0, 92.5)).1, i16::MIN);
     }
 }
