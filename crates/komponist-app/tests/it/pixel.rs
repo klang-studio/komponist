@@ -188,7 +188,7 @@ fn a_template_is_one_undo_step_that_sets_the_lanes_length() {
     let Some((mut app, device)) = app_with_pixel(Lang::De) else {
         return;
     };
-    // The arpeggio's first template, „Dur“ (`komponist_pixel::actions::sequence_id`).
+    // The arpeggio's first template, „Dur“: action 100 × (lane 2) + 1 (Pixel's action ids).
     let major = 201;
     edit(&mut app, device, Edit::Action { id: major }, "template");
     let arp = |snapshot: &Snapshot| snapshot.arrays[1].values[..3] == [0, 4, 7];
