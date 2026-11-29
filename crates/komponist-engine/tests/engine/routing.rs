@@ -6,6 +6,7 @@
 //! Projects are built with the model's routing edits and compiled with `compile::build`; sources
 //! are constant (`Dc`), single-sample (`Pulse`) or noise instruments, so levels and arrival times
 //! can be read off the output. Every `process` / `render` call runs inside `assert_no_alloc`.
+//! The sidechain taps also drive the bundled Presse as komponist hosts it (#406).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use komponist_processor::{
     Event, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };
 
+use crate::bundled::Bundled;
 use crate::common::*;
 use crate::parallel_support::{Meeting, Rendezvous};
 
@@ -526,6 +528,124 @@ fn a_sidechain_gets_the_source_tap_pre_or_post() {
     // The source plays now too (0.5 × −6 dB), the holder outputs its post tap (the same).
     let post = 0.5 * db(-6.0);
     assert_close(last(&rig).0, post + post, "post follows the fader");
+}
+
+/// An instrument of the ducking tests: a kick (0.8 for the first 2 400 frames of every 12 000)
+/// or a quiet pad (a constant 0.05).
+struct Beat {
+    frame: usize,
+    kick: bool,
+}
+
+impl Processor for Beat {
+    fn activate(&mut self, _: f32, _: usize) -> Result<(), ProcessorError> {
+        Ok(())
+    }
+
+    fn process(&mut self, _: &ProcessContext, _: &[Event], io: &mut StereoIo<'_>) -> ProcessStatus {
+        for i in 0..io.frames() {
+            let level = match self.kick {
+                true if self.frame % 12_000 < 2_400 => 0.8,
+                true => 0.0,
+                false => 0.05,
+            };
+            io.output[0][i] = level;
+            io.output[1][i] = level;
+            self.frame += 1;
+        }
+        ProcessStatus::Continue
+    }
+
+    fn latency(&self) -> u32 {
+        0
+    }
+
+    fn reset(&mut self) {}
+}
+
+/// A muted kick keys the bundled Presse (as komponist hosts it, #406) on a quieter pad through
+/// the sidechain `tap` (none: no source) with the kick's fader at `fader` dB. Only the pad
+/// reaches the master; returns its level on a kick and just before the next.
+fn ducked_pad(bundled: &mut Bundled, tap: Option<Tap>, fader: f32) -> (f32, f32) {
+    let mut s = Song::new();
+    let kick = s.track(Dev::Dc(0.0));
+    let pad = s.track(Dev::Dc(0.0));
+    let presse = bundled.initial(
+        "presse",
+        None,
+        &[
+            ("threshold", -24.0),
+            ("ratio", 6.0),
+            ("knee", 0.0),
+            ("attack", 0.5),
+            ("release", 20.0),
+            ("detector", 0.0),
+            ("auto_release", 0.0),
+        ],
+    );
+    let spec = NewDevice {
+        role: presse.role,
+        plugin: presse.plugin,
+        state: presse.state,
+        sidechain: tap.map(|tap| Sidechain { source: kick, tap }),
+        preset: None,
+    };
+    let (project, compressor) =
+        edits::insert_device(&s.project, ChannelRef::Track(pad), 1, spec).unwrap();
+    s.project = project;
+    s.channel(kick, ChannelProp::Mute(true));
+    s.volume(kick, fader);
+    let kick_device = s.project.track(kick).unwrap().channel.devices[0].id;
+    let mut rig = Rig::new(RATE, 256);
+    let program = compile::build(&s.project, None, &s.env());
+    for (device, slot) in compile::slot_changes(None, &program).added {
+        let processor: Box<dyn Processor> = if device == compressor {
+            let (_, _, model) = s.project.find_device(device).unwrap();
+            bundled.processor(model)
+        } else {
+            Box::new(Beat {
+                frame: 0,
+                kick: device == kick_device,
+            })
+        };
+        rig.send(Command::InsertProcessor { slot, processor });
+    }
+    bundled.wait_ready(&[compressor]);
+    rig.set_program(&program);
+    rig.process(12_000, 256);
+    bundled.release(compressor);
+    (rig.l[2_300], rig.l[11_900])
+}
+
+#[test]
+fn the_bundled_presse_ducks_a_pad_by_the_kick_on_its_sidechain() {
+    let Some(mut bundled) = Bundled::open(RATE, 256) else {
+        return;
+    };
+    let (hit, quiet) = ducked_pad(&mut bundled, Some(Tap::Pre), 0.0);
+    assert_close(quiet, 0.05, "recovered between kicks");
+    // (−2 dB − (−24 dB)) × (1/6 − 1) = −18.3 dB.
+    let ducked = 0.05 * db(-18.3);
+    assert!(
+        (hit - ducked).abs() < 0.2 * ducked,
+        "ducked on the kick: {hit} vs {ducked}"
+    );
+    // Without a source the pad is under the threshold: not touched.
+    let (hit, quiet) = ducked_pad(&mut bundled, None, 0.0);
+    assert_close(hit, 0.05, "no source: no ducking");
+    assert_close(quiet, 0.05, "no source: no ducking");
+}
+
+#[test]
+fn the_pre_tap_ducks_the_bundled_presse_with_the_source_fader_at_minus_infinity_and_the_post_tap_does_not()
+ {
+    let Some(mut bundled) = Bundled::open(RATE, 256) else {
+        return;
+    };
+    let (pre, _) = ducked_pad(&mut bundled, Some(Tap::Pre), f32::NEG_INFINITY);
+    assert!(pre < 0.05 * db(-12.0), "pre tap still ducks: {pre}");
+    let (post, _) = ducked_pad(&mut bundled, Some(Tap::Post), f32::NEG_INFINITY);
+    assert_close(post, 0.05, "post tap follows the fader");
 }
 
 /// Plays `s` for 4096 frames and returns where the left and right outputs are not zero.

@@ -31,4 +31,7 @@ assert_no_alloc.workspace = true
 
 [dev-dependencies]
 komponist-session.workspace = true
+# The bundled devices as the session hosts them (`tests/engine/bundled.rs`): processor setup and
+# device status of the plugin manager.
+komponist-plugins.workspace = true
 komponist-testkit.workspace = true

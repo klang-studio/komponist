@@ -1,10 +1,12 @@
 //! Tails after Stop and Locate, the hard cut on a second Stop, and resuming playback during the fade.
-//! Every `process` call runs inside `assert_no_alloc` (the rig).
+//! Every `process` call runs inside `assert_no_alloc` (the rig). Then the tails of the bundled
+//! Hexa, Hall and Delay and the silence of the bundled Arpeggiator after Stop (#406).
 
-use komponist_engine::Command;
 use komponist_engine::testing::{Logged, TestSine};
-use komponist_model::Tick;
+use komponist_engine::{Command, SlotId};
+use komponist_model::{DeviceId, Tick, TrackId};
 
+use crate::bundled::Bundled;
 use crate::common::*;
 use crate::feedback_delay::FeedbackDelay;
 
@@ -220,4 +222,140 @@ fn a_delay_line_rings_on_after_stop() {
         rms(&rig, at + 2 * BLOCK..at + 48_000) > 1e-5,
         "echoes after Stop"
     );
+}
+
+// ------------------------------------------------------------------------------------------------
+// The bundled devices (#406)
+// ------------------------------------------------------------------------------------------------
+
+/// Inserts the bundled `slug` with `preset` and the plain `values` into `slot` of `rig` as
+/// device `id`, and waits until it runs.
+fn insert_bundled(
+    rig: &mut Rig,
+    bundled: &mut Bundled,
+    (slot, id): (u32, u64),
+    slug: &'static str,
+    preset: Option<&str>,
+    values: &[(&str, f64)],
+) {
+    let (device, processor) = bundled.device(DeviceId(id), slug, preset, values);
+    rig.send(Command::InsertProcessor {
+        slot: SlotId(slot),
+        processor,
+    });
+    bundled.wait_ready(&[device.id]);
+}
+
+/// One bundled Hexa ("Strings") track with a bundled Hall (fully wet) behind it; a two-bar note
+/// at bar 1.
+fn strings_hall(bundled: &mut Bundled) -> Rig {
+    let mut rig = Rig::new(RATE, BLOCK);
+    insert_bundled(&mut rig, bundled, (0, 1000), "hexa", Some("Strings"), &[]);
+    insert_bundled(&mut rig, bundled, (1, 1001), "hall", None, &[("mix", 1.0)]);
+    let mut t = track(1, 0, vec![note(0, 2 * BAR, 60)]);
+    t.chain.push(effect(1));
+    rig.set_program(&program(120.0, vec![t]));
+    rig.send(Command::Play);
+    rig
+}
+
+#[test]
+fn stop_lets_the_bundled_hexa_release_and_hall_ring_out_and_decay() {
+    let Some(mut bundled) = Bundled::open(RATE, BLOCK) else {
+        return;
+    };
+    let mut rig = strings_hall(&mut bundled);
+    rig.process(20_000, BLOCK);
+    rig.send(Command::Stop);
+    let at = rig.frames();
+    rig.process(2 * 48_000, BLOCK);
+    let first = rms(&rig, at + BLOCK..at + 4 * BLOCK);
+    let later = rms(&rig, at + 90_000..at + 96_000);
+    assert!(first > 1e-4, "tail rings out after Stop: {first}");
+    assert!(later < first, "and decays: {first} -> {later}");
+    // It does not stop in the first block.
+    assert!(rig.l[at..at + BLOCK].iter().any(|&x| x != 0.0));
+    assert!(rig.l[at + BLOCK..].iter().all(|x| x.is_finite()));
+}
+
+#[test]
+fn locate_while_playing_keeps_the_bundled_hexa_and_hall_tail() {
+    let Some(mut bundled) = Bundled::open(RATE, BLOCK) else {
+        return;
+    };
+    let mut rig = strings_hall(&mut bundled);
+    rig.process(20_000, BLOCK);
+    // Past the note: nothing is sounding there, so only the old voice's release and the hall
+    // remain.
+    rig.send(Command::Locate(Tick(3 * BAR)));
+    let at = rig.frames();
+    rig.process(4 * BLOCK, BLOCK);
+    assert!(
+        rms(&rig, at..at + 4 * BLOCK) > 1e-4,
+        "tail survives a locate"
+    );
+}
+
+#[test]
+fn the_bundled_delay_rings_on_after_stop() {
+    let Some(mut bundled) = Bundled::open(RATE, BLOCK) else {
+        return;
+    };
+    let mut rig = Rig::new(RATE, BLOCK);
+    let (sine, _) = TestSine::logged(1 << 12);
+    rig.insert(0, sine);
+    // Free-running delay, fully wet, feedback high: echoes keep coming.
+    insert_bundled(
+        &mut rig,
+        &mut bundled,
+        (1, 1001),
+        "delay",
+        None,
+        &[("sync", 0.0), ("mix", 1.0), ("feedback", 0.7)],
+    );
+    let mut t = track(1, 0, vec![note(0, 960, 60)]);
+    t.chain.push(effect(1));
+    rig.set_program(&program(120.0, vec![t]));
+    rig.send(Command::Play);
+    rig.process(5_000, BLOCK);
+    rig.send(Command::Stop);
+    let at = rig.frames();
+    rig.process(48_000, BLOCK);
+    assert!(
+        rms(&rig, at + 2 * BLOCK..at + 48_000) > 1e-5,
+        "echoes after Stop"
+    );
+}
+
+#[test]
+fn the_bundled_arpeggiator_plays_nothing_after_stop() {
+    let Some(mut bundled) = Bundled::open(RATE, BLOCK) else {
+        return;
+    };
+    let mut rig = Rig::new(RATE, BLOCK);
+    let (sine, mut log) = TestSine::logged(1 << 16);
+    rig.insert(0, sine);
+    insert_bundled(&mut rig, &mut bundled, (1, 1001), "arpeggiator", None, &[]);
+    let mut t = track(1, 0, vec![note(0, 4 * BAR, 60), note(0, 4 * BAR, 64)]);
+    t.chain = vec![midi_effect(1), instrument(0)];
+    t.monitor = true;
+    rig.set_program(&program(120.0, vec![t]));
+    rig.send(Command::Play);
+    rig.send(Command::LiveNote {
+        track: TrackId(1),
+        key: 67,
+        velocity: 100,
+    });
+    rig.process(10_000, BLOCK);
+    assert!(notes(&drain(&mut log)).iter().any(|n| n.1 == "on"));
+    rig.send(Command::Stop);
+    rig.process(BLOCK, BLOCK);
+    let stopped = rig.frames() as u64 - BLOCK as u64;
+    drain(&mut log);
+    rig.process(100_000, BLOCK);
+    let late: Vec<_> = notes(&drain(&mut log))
+        .into_iter()
+        .filter(|n| n.0 >= stopped && n.1 == "on")
+        .collect();
+    assert!(late.is_empty(), "new notes after Stop: {late:?}");
 }

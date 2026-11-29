@@ -3004,6 +3004,7 @@ dependencies = [
  "klang-dsp",
  "komponist-audiofile",
  "komponist-model",
+ "komponist-plugins",
  "komponist-processor",
  "komponist-rt",
  "komponist-session",
