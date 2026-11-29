@@ -333,3 +333,272 @@ fn a_loaded_preset_sounds_like_the_built_in_engine() {
         }
     }
 }
+
+/// The plugin's device-data table (`clap-device-data.h`).
+#[repr(C)]
+struct DataExtension {
+    snapshot: unsafe extern "C" fn(*const clap_plugin, *mut u8, u32) -> u32,
+    edit: unsafe extern "C" fn(*const clap_plugin, *const u8, u32) -> u32,
+}
+
+fn data_extension(instance: &Instance) -> &DataExtension {
+    use komponist_native_clap_sdk::device_data::EXTENSION_ID;
+    // SAFETY: The table is non-null and lives as long as the instance.
+    unsafe {
+        let table = ((*instance.0).get_extension.unwrap())(instance.0, EXTENSION_ID.as_ptr());
+        assert!(!table.is_null());
+        &*table.cast()
+    }
+}
+
+fn snapshot(instance: &Instance) -> komponist_native_clap_sdk::device_data::Snapshot {
+    use komponist_native_clap_sdk::device_data::{MAX_SNAPSHOT_BYTES, Snapshot};
+    let mut bytes = [0; MAX_SNAPSHOT_BYTES];
+    // SAFETY: The buffer is writable for its length; the instance is exclusive to this thread.
+    let len = unsafe {
+        (data_extension(instance).snapshot)(instance.0, bytes.as_mut_ptr(), bytes.len() as u32)
+    };
+    Snapshot::decode(&bytes[..len as usize]).expect("a snapshot")
+}
+
+fn edit(
+    instance: &Instance,
+    revision: u64,
+    edit: komponist_native_clap_sdk::device_data::Edit,
+) -> u32 {
+    use komponist_native_clap_sdk::device_data::{MAX_EDIT_BYTES, Request};
+    let mut bytes = [0; MAX_EDIT_BYTES];
+    let len = Request { revision, edit }.encode(&mut bytes).unwrap();
+    // SAFETY: The request is readable for its length; the instance is exclusive to this thread.
+    unsafe { (data_extension(instance).edit)(instance.0, bytes.as_ptr(), len as u32) }
+}
+
+#[test]
+fn the_device_data_has_the_six_sequences_and_the_wave() {
+    use komponist_native_clap_sdk::device_data::Edit;
+    use komponist_native_clap_sdk::device_data::EditStatus::{
+        Applied, Invalid, Stale, Unavailable, Unchanged,
+    };
+    let instance = Instance::new::<PixelPlugin>();
+    let first = snapshot(&instance);
+    assert_eq!(first.arrays.len(), 7);
+    let init = Data::default();
+    for lane in Lane::ALL {
+        let values: Vec<i16> = init.sequence(lane).iter().map(|v| i16::from(*v)).collect();
+        assert_eq!(first.arrays[lane.index()].values, values, "{lane:?}");
+        assert!(first.arrays[lane.index()].editable);
+    }
+    // „Init“ plays a 50 % pulse: the wave shows it and cannot be drawn.
+    let pulse = komponist_pixel::display_wave(0, 2, false, &init.wave);
+    let wave = &first.arrays[6];
+    assert_eq!(wave.values, pulse.map(i16::from).to_vec());
+    assert!(!wave.editable);
+
+    // A stroke over steps 2 and 3 of the volume sequence.
+    let write = |values: Vec<i16>| Edit::Write {
+        array: 0,
+        offset: 1,
+        values,
+    };
+    assert_eq!(
+        edit(&instance, first.revision, write(vec![12, 9])),
+        Applied as u32
+    );
+    let second = snapshot(&instance);
+    assert_ne!(second.revision, first.revision);
+    assert_eq!(&second.arrays[0].values[..4], [15, 12, 9, 0]);
+    assert_eq!(
+        saved_data(&save(&instance)).sequence(Lane::Vol)[..3],
+        [15, 12, 9]
+    );
+    // Edits against values the editor no longer shows, outside the domain or of the wave while
+    // the shape is no custom one.
+    assert_eq!(
+        edit(&instance, first.revision, write(vec![1])),
+        Stale as u32
+    );
+    assert_eq!(
+        edit(&instance, second.revision, write(vec![16])),
+        Invalid as u32
+    );
+    assert_eq!(
+        edit(&instance, second.revision, write(vec![12, 9])),
+        Unchanged as u32
+    );
+    let draw = Edit::Write {
+        array: 6,
+        offset: 0,
+        values: vec![3],
+    };
+    assert_eq!(
+        edit(&instance, second.revision, draw.clone()),
+        Unavailable as u32
+    );
+    assert_eq!(
+        edit(&instance, second.revision, Edit::Action { id: 9999 }),
+        Invalid as u32
+    );
+
+    // A template also sets its lane's length and loop (Q-B); the echo raises the release ramp.
+    let major = komponist_pixel::actions::sequence_id(Lane::Arp, 0);
+    assert_eq!(
+        edit(&instance, second.revision, Edit::Action { id: major }),
+        Applied as u32
+    );
+    let state = save(&instance);
+    assert_eq!(saved_data(&state).sequence(Lane::Arp)[..3], [0, 4, 7]);
+    for (key, value) in [("arp_len", 3), ("arp_loop_start", 1), ("arp_loop_end", 3)] {
+        assert_eq!(state["params"][key]["i32"], value, "{key}");
+    }
+    let echo = komponist_pixel::actions::sequence_id(Lane::Vol, 4);
+    let third = snapshot(&instance);
+    assert_eq!(
+        edit(&instance, third.revision, Edit::Action { id: echo }),
+        Applied as u32
+    );
+    let state = save(&instance);
+    assert_eq!(state["params"]["vol_release"]["i32"], 5);
+    let release = PixelDevice::SPEC
+        .params()
+        .iter()
+        .find(|info| info.id.as_str() == "release")
+        .unwrap();
+    let expected = pinned_clap_state::parameter(release, 1.5).0;
+    let held = state["params"]["release"]["f32"].as_f64().unwrap();
+    assert!(
+        (held - expected["f32"].as_f64().unwrap()).abs() < 1e-6,
+        "{held}"
+    );
+
+    // With the custom shape the wave is the drawn one and takes strokes and templates.
+    let mut custom = save(&instance);
+    custom["params"]["shape"] = serde_json::json!({"string": "custom"});
+    load(&instance, &pinned_clap_state::encode_document(&custom));
+    let fourth = snapshot(&instance);
+    assert!(fourth.arrays[6].editable);
+    assert_eq!(fourth.arrays[6].values, init.wave.map(i16::from).to_vec());
+    assert_eq!(edit(&instance, fourth.revision, draw), Applied as u32);
+    let sine = komponist_pixel::actions::wave_id(1);
+    let fifth = snapshot(&instance);
+    assert_eq!(fifth.arrays[6].values[0], 3);
+    assert_eq!(
+        edit(&instance, fifth.revision, Edit::Action { id: sine }),
+        Applied as u32
+    );
+    assert_eq!(saved_data(&save(&instance)).wave, templates::SINE);
+}
+
+#[test]
+fn the_steps_tap_reports_no_playhead_for_a_silent_instrument() {
+    use komponist_native_clap_sdk::signal_taps::{
+        Descriptor, EXTENSION_ID, Extension, MAX_STEP_FRAME, STEP_POSITIONS, StepPositions,
+    };
+    let instance = Instance::new::<PixelPlugin>();
+    // SAFETY: The table and buffers outlive the calls; the instance is exclusive to this thread.
+    unsafe {
+        let taps = ((*instance.0).get_extension.unwrap())(instance.0, EXTENSION_ID.as_ptr())
+            .cast::<Extension>()
+            .as_ref()
+            .unwrap();
+        assert_eq!(taps.count.unwrap()(instance.0.cast()), 1);
+        let mut descriptor = Descriptor::EMPTY;
+        assert_eq!(taps.info.unwrap()(instance.0.cast(), 0, &mut descriptor), 1);
+        assert!(descriptor.valid());
+        assert_eq!(
+            (descriptor.kind, descriptor.key()),
+            (STEP_POSITIONS, Some("steps"))
+        );
+        let mut frame = [0.0; MAX_STEP_FRAME];
+        assert_eq!(
+            taps.read.unwrap()(instance.0.cast(), 0, frame.as_mut_ptr(), frame.len() as u32),
+            MAX_STEP_FRAME as u32
+        );
+        let lengths = [64, 64, 64, 64, 64, 64, 32];
+        let steps = StepPositions::decode(&frame, &lengths).unwrap();
+        assert_eq!((steps.voices, steps.arrays), (8, 7));
+        assert!(steps.positions.iter().all(Option::is_none));
+    }
+}
+
+#[test]
+fn the_layout_declares_the_arrays_the_menus_and_the_chip_settings() {
+    let layout = super::layout_contract::read_layout::<PixelPlugin>();
+    let ids = &layout["author_ids"];
+    let keys: Vec<&str> = layout["device_data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|array| array["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "seq.vol",
+            "seq.arp",
+            "seq.pitch",
+            "seq.fine",
+            "seq.shape",
+            "seq.pw",
+            "wave"
+        ]
+    );
+    let cells = |page: usize| layout["pages"][page]["cells"].as_array().unwrap().clone();
+    // Sound: the wave graph names the shape, the wave template dims unless the shape is custom.
+    let sound = cells(0);
+    let wave = sound
+        .iter()
+        .find(|cell| cell["graph"]["kind"] == "sample_grid")
+        .unwrap();
+    assert_eq!(wave["graph"]["title_params"][0], ids["shape"]);
+    assert_eq!(wave["graph"]["name"]["de"], "Welle");
+    let menu = sound
+        .iter()
+        .find(|cell| cell["widget"] == "action_menu")
+        .unwrap();
+    assert_eq!(menu["enabled_when"]["param_id"], ids["shape"]);
+    assert_eq!(menu["enabled_when"]["min"], 2.0);
+    assert_eq!(menu["actions"][0].as_array().unwrap().len(), 6);
+    assert_eq!(menu["actions"][0][0]["labels"]["de"], "Sägezahn");
+    // Choosing a chip character sets bits, rate, low pass and smooth.
+    let chip = sound
+        .iter()
+        .find(|cell| cell["param_id"] == ids["chip"])
+        .unwrap();
+    let console = &chip["choices"][1]["settings"];
+    assert_eq!(console.as_array().unwrap().len(), 4);
+    assert_eq!(console[0]["param_id"], ids["bits"]);
+    assert_eq!(
+        console[0]["value"], 2.0,
+        "4 bits, two steps above the lowest"
+    );
+    // Sequences: the step editor follows the switch; amount and mode are empty where a lane has
+    // none.
+    let sequences = cells(1);
+    let steps = sequences
+        .iter()
+        .find(|cell| cell["graph"]["kind"] == "steps")
+        .unwrap();
+    assert_eq!(steps["follows"], "seq_view");
+    assert_eq!(steps["graph"]["signal_taps"]["playheads"], "steps");
+    assert_eq!(steps["graph"]["variants"][1]["data"]["values"], "seq.arp");
+    assert_eq!(
+        steps["graph"]["variants"][0]["name"]["de"],
+        "Sequenz · Lautst."
+    );
+    let amount = sequences
+        .iter()
+        .find(|cell| cell["variants"][0]["param_id"] == ids["vol_amount"])
+        .unwrap();
+    assert_eq!(amount["variants"][1], serde_json::Value::Null);
+    assert_eq!(amount["variants"][2]["param_id"], ids["pitch_amount"]);
+    let mode = sequences
+        .iter()
+        .find(|cell| cell["variants"][1]["param_id"] == ids["arp_mode"])
+        .unwrap();
+    assert_eq!(mode["variants"][0], serde_json::Value::Null);
+    // Each tempo shows its note value while synced.
+    let alternates = &layout["parameter_alternates"];
+    let vol_rate = ids["vol_rate"].to_string();
+    assert_eq!(alternates[vol_rate.as_str()]["param_id"], ids["vol_div"]);
+    assert_eq!(alternates[vol_rate.as_str()]["when"], ids["vol_sync"]);
+}

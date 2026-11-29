@@ -15,9 +15,9 @@ use komponist_bundled_clap_adapter::{
 };
 use komponist_device_core::{Dsp, SAMPLE_RATES, Spec, dispatch_note, pinned_clap_state};
 use komponist_i18n::Lang;
-use komponist_model::params::ParamInfo;
-use komponist_model::params::layout::CellParam;
-use komponist_native_clap_sdk::{Labels, NativeClapLayout, Panel};
+use komponist_model::params::layout::{CellParam, GraphConfig};
+use komponist_model::params::{ParamId, ParamInfo};
+use komponist_native_clap_sdk::{DeviceData, GraphLabels, Labels, NativeClapLayout, Panel};
 use komponist_pixel::data::{SEQ_KEY, WAVE_KEY};
 use komponist_pixel::presets::{LIST, preset_data};
 use komponist_pixel::{Data, DataHandle, Pixel};
@@ -186,6 +186,8 @@ unsafe impl Params for PixelParams {
     }
 }
 
+mod device_data;
+
 /// The bundled Pixel instrument.
 struct PixelPlugin {
     params: Arc<PixelParams>,
@@ -311,13 +313,105 @@ impl ClapPlugin for PixelPlugin {
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = PixelDevice::FEATURES;
 
+    fn clap_custom_extension_data(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        Some(self.params.clone())
+    }
+
     unsafe fn clap_custom_extension(id: &CStr) -> *const c_void {
         let preset = embedded_load_extension::<Self>(id);
         if !preset.is_null() {
             return preset;
         }
+        if id == komponist_native_clap_sdk::device_data::EXTENSION_ID {
+            return komponist_native_clap_sdk::device_data::extension::<Self, PixelParams>(id);
+        }
+        if id == komponist_native_clap_sdk::signal_taps::EXTENSION_ID {
+            return device_data::signal_taps();
+        }
         komponist_native_clap_sdk::extension::<Self>(id)
     }
+}
+
+/// Labels in both languages from a catalog function.
+fn labels_of(text: impl Fn(Lang) -> String) -> Labels {
+    Lang::ALL
+        .into_iter()
+        .map(|lang| (lang.code().into(), text(lang)))
+        .collect()
+}
+
+/// The names, descriptions and value titles of Pixel's graphs.
+fn graph_labels(config: GraphConfig) -> GraphLabels {
+    let (name, description, title_params): (fn(Lang) -> String, fn(Lang) -> String, &[&str]) =
+        match config {
+            GraphConfig::SampleGrid => (
+                |t| t.graph_title_pixel_wave().into(),
+                |t| t.label_pixel_wave_description().into(),
+                &["shape"],
+            ),
+            GraphConfig::Quantize => (
+                |t| t.graph_title_pixel_chip().into(),
+                |t| t.label_pixel_chip_description().into(),
+                &["chip"],
+            ),
+            // The SDK puts the selected sequence's name in for `{selection}`.
+            GraphConfig::Steps => (
+                |t| t.graph_title_pixel_sequence("{selection}"),
+                |t| t.label_pixel_sequence_description().into(),
+                &[],
+            ),
+            GraphConfig::LfoShape => (
+                |t| t.graph_title_pixel_vibrato().into(),
+                |t| t.label_pixel_vibrato_description().into(),
+                &["vib_shape"],
+            ),
+            _ => unreachable!("Pixel graph"),
+        };
+    GraphLabels {
+        name: labels_of(name),
+        description: labels_of(description),
+        hide_title: false,
+        signal_taps: if config == GraphConfig::Steps {
+            [("playheads".into(), device_data::STEPS_TAP.into())].into()
+        } else {
+            Default::default()
+        },
+        asset_slot: None,
+        waveform_markers: false,
+        waveform_toolbar: false,
+        waveform_slice_controls: None,
+        audition_note: None,
+        trim_unit: None,
+        title_params: title_params.iter().map(|id| ParamId::new(*id)).collect(),
+    }
+}
+
+/// The parameters a chip character sets when it is chosen (Pixel proposal §3.5, Q6): bits,
+/// rate, low pass and smooth, as CLAP plain values.
+fn chip_settings() -> Vec<Vec<(ParamId, f64)>> {
+    let spec = PixelDevice::SPEC;
+    let clap = |id: &str, plain: f64| {
+        let info = spec
+            .params()
+            .iter()
+            .find(|info| info.id.as_str() == id)
+            .expect("a Pixel parameter");
+        (
+            ParamId::new(id),
+            komponist_device_core::pinned_clap_state::to_clap(info, plain),
+        )
+    };
+    komponist_pixel::params::CHIP_SETTINGS
+        .iter()
+        .map(|&(bits, rate, lowpass, smooth)| {
+            vec![
+                clap("bits", bits),
+                clap("rate", rate),
+                clap("lowpass", lowpass),
+                clap("smooth", f64::from(u8::from(smooth))),
+            ]
+        })
+        .collect()
 }
 
 impl NativeClapLayout for PixelPlugin {
@@ -333,37 +427,86 @@ impl NativeClapLayout for PixelPlugin {
         let labels = |en: &str, de: &str| -> Labels {
             [("en".into(), en.into()), ("de".into(), de.into())].into()
         };
-        // The sequence switch is a context selection: its name and entries come from the layout.
-        for (en, de) in english.pages.iter().zip(&german.pages) {
-            for (en, de) in en.cells.iter().zip(&de.cells) {
-                if let (
-                    CellParam::Choice {
-                        key,
-                        label: en_label,
-                        options: en_options,
-                    },
-                    CellParam::Choice {
-                        label: de_label,
-                        options: de_options,
-                        ..
-                    },
-                ) = (&en.param, &de.param)
-                {
-                    let key = komponist_model::params::ParamId::new(*key);
-                    panel
-                        .parameter_labels
-                        .insert(key.clone(), labels(en_label, de_label));
-                    panel.choice_labels.insert(
-                        key,
-                        en_options
-                            .iter()
-                            .zip(de_options)
-                            .map(|((_, en), (_, de))| labels(en, de))
-                            .collect(),
-                    );
+        let mut action_labels = BTreeMap::new();
+        for (page_index, (en, de)) in english.pages.iter().zip(&german.pages).enumerate() {
+            for (cell_index, (en, de)) in en.cells.iter().zip(&de.cells).enumerate() {
+                match (&en.param, &de.param) {
+                    // The sequence switch is a context selection: its name and entries come
+                    // from the layout.
+                    (
+                        CellParam::Choice {
+                            key,
+                            label: en_label,
+                            options: en_options,
+                        },
+                        CellParam::Choice {
+                            label: de_label,
+                            options: de_options,
+                            ..
+                        },
+                    ) => {
+                        let key = ParamId::new(*key);
+                        panel
+                            .parameter_labels
+                            .insert(key.clone(), labels(en_label, de_label));
+                        panel.choice_labels.insert(
+                            key,
+                            en_options
+                                .iter()
+                                .zip(de_options)
+                                .map(|((_, en), (_, de))| labels(en, de))
+                                .collect(),
+                        );
+                    }
+                    (
+                        CellParam::Actions {
+                            key,
+                            label: en_label,
+                            lists: en_lists,
+                            ..
+                        },
+                        CellParam::Actions {
+                            label: de_label,
+                            lists: de_lists,
+                            ..
+                        },
+                    ) => {
+                        panel
+                            .parameter_labels
+                            .insert(ParamId::new(*key), labels(en_label, de_label));
+                        for ((id, en), (_, de)) in
+                            en_lists.iter().flatten().zip(de_lists.iter().flatten())
+                        {
+                            action_labels.insert(*id, labels(en, de));
+                        }
+                    }
+                    (CellParam::Graph(graph), _) => {
+                        panel
+                            .graph_labels
+                            .insert((page_index, cell_index), graph_labels(graph.config));
+                    }
+                    _ => {}
                 }
             }
         }
+        panel.device_data = DeviceData {
+            arrays: device_data::arrays(),
+            action_labels,
+        };
+        panel
+            .parameter_alternates
+            .extend(device_data::tempo_alternates());
+        for (rate, div, sync) in [
+            ("chip_arp_rate", "chip_arp_div", "chip_arp_sync"),
+            ("vib_rate", "vib_div", "vib_sync"),
+        ] {
+            panel
+                .parameter_alternates
+                .insert(ParamId::new(rate), (ParamId::new(div), ParamId::new(sync)));
+        }
+        panel
+            .choice_settings
+            .insert(ParamId::new("chip"), chip_settings());
         panel.device_labels = Some(device_labels(&spec.catalog));
         panel
     }

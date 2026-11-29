@@ -908,3 +908,116 @@ page-pixel-sequences = Sequenzen
 
 # pixel: page with voice modes and vibrato.
 page-pixel-play = Spiel
+
+## pixel editor (#421): templates, step rows and graphs.
+
+# pixel: the menu that loads a ready-made sequence or wave (an action, not a parameter).
+label-pixel-template = Vorlage
+
+# pixel: volume template, a short pluck.
+choice-pixel-template-pluck = Zupfen
+
+# pixel: volume template, a long decay.
+choice-pixel-template-decay = Abklingen
+
+# pixel: volume template, an accent that holds.
+choice-pixel-template-hold = Halten
+
+# pixel: volume template, a looped tremolo.
+choice-pixel-template-tremolo = Tremolo
+
+# pixel: volume template, echoes after the key is released.
+choice-pixel-template-echo = Echo
+
+# pixel: volume template, a slow swell.
+choice-pixel-template-swell = Anschwellen
+
+# pixel: arpeggio template, a major triad.
+choice-pixel-template-major = Dur
+
+# pixel: arpeggio template, a minor triad.
+choice-pixel-template-minor = Moll
+
+# pixel: arpeggio template, a major seventh chord.
+choice-pixel-template-major-7 = Dur 7
+
+# pixel: arpeggio template, the note and its octave.
+choice-pixel-template-octave = Oktave
+
+# pixel: arpeggio template, the note and its fifth.
+choice-pixel-template-fifth = Quinte
+
+# pixel: pitch template, a falling sweep.
+choice-pixel-template-drop = Fallen
+
+# pixel: pitch template, a rising sweep.
+choice-pixel-template-rise = Steigen
+
+# pixel: fine template, a looped wobble.
+choice-pixel-template-wobble = Wackeln
+
+# pixel: shape template, noise then triangle.
+choice-pixel-template-kick = Kick
+
+# pixel: shape template, triangle then noise.
+choice-pixel-template-snare = Snare
+
+# pixel: pulse width template, a looped sweep through the widths.
+choice-pixel-template-sweep = Durchlauf
+
+# pixel: wave template.
+choice-pixel-template-saw = Sägezahn
+
+# pixel: wave template.
+choice-pixel-template-sine = Sinus
+
+# pixel: wave template, drawbar-like harmonics.
+choice-pixel-template-organ = Orgel
+
+# pixel: wave template.
+choice-pixel-template-bass = Bass
+
+# pixel: wave template.
+choice-pixel-template-bell = Glocke
+
+# pixel: wave template, a triangle in four steps.
+choice-pixel-template-steps = Stufen
+
+# pixel: row of the shape sequence (sheet 03), at most four characters.
+label-pixel-row-pulse = Puls
+
+# pixel: row of the shape sequence.
+label-pixel-row-triangle = Dre
+
+# pixel: row of the shape sequence, the drawn wave.
+label-pixel-row-custom = Eig
+
+# pixel: row of the shape sequence, long noise.
+label-pixel-row-noise-long = R L
+
+# pixel: row of the shape sequence, short noise.
+label-pixel-row-noise-short = R K
+
+# pixel: title of the wave graph; the host appends the shape („Welle · Puls“).
+graph-title-pixel-wave = Welle
+
+# pixel: title of the chip stage graph; the host appends the character.
+graph-title-pixel-chip = Chip
+
+# pixel: title of the step editor, $seq is the selected sequence.
+graph-title-pixel-sequence = Sequenz · { $seq }
+
+# pixel: title of the vibrato graph; the host appends the shape.
+graph-title-pixel-vibrato = Vibrato
+
+# pixel: accessible description of the wave graph.
+label-pixel-wave-description = Eine Periode der Welle, 32 Proben mit 16 Stufen
+
+# pixel: accessible description of the chip stage graph.
+label-pixel-chip-description = Ein Sinus durch Bits und Rate der Chip-Stufe
+
+# pixel: accessible description of the step editor.
+label-pixel-sequence-description = Schrittwerte der gewählten Sequenz
+
+# pixel: accessible description of the vibrato graph.
+label-pixel-vibrato-description = Vibratoform mit Verzögerung und Einblenden

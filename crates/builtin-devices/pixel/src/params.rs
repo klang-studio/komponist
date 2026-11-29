@@ -621,9 +621,19 @@ pub fn params(t: Lang) -> Vec<ParamInfo> {
             names(&ARP_DIVS.map(|(label, _)| label)),
             ARP_DIV_DEFAULT as f64,
         ),
+        // 0 ct is one channel: "aus" like the glide (Pixel proposal, sheet 04).
         ParamInfo::new("duo", t.param_pixel_duo(), ParamKind::lin(0.0, 50.0), 0.0)
             .unit(Unit::Cents)
-            .formatted(cents_text)
+            .formatted({
+                let off = off.clone();
+                move |v| {
+                    if v.round() <= 0.0 {
+                        off.clone()
+                    } else {
+                        cents_text(v)
+                    }
+                }
+            })
             .flags(true, true),
         percent("duo_width", t.param_width(), 0.0, 1.0, 0.5),
         ParamInfo::new(

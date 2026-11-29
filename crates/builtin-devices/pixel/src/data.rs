@@ -18,7 +18,7 @@
 //! (0-based) into relaxed atomics, or [`IDLE`] for a silent voice or a lane that is off. Any thread
 //! may read them; they are a display value, at most one block old.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crossbeam_queue::ArrayQueue;
@@ -225,6 +225,9 @@ pub struct Template {
     pub looped: Option<(u8, u8)>,
     /// The release step (1-based), if the template has a release part.
     pub release: Option<u8>,
+    /// The shortest release ramp (`release`, milliseconds) the template needs to be heard: the
+    /// echo template's echoes come after note off.
+    pub release_ms: Option<u16>,
 }
 
 impl Template {
@@ -253,11 +256,23 @@ impl Template {
             ),
         ]
     }
+
+    /// The release ramp (`release`, seconds) to set with the template when the `current` one is
+    /// too short for it, else `None` (Pixel proposal: the echo template raises Release).
+    pub fn raised_release(&self, current: f64) -> Option<f64> {
+        self.release_ms
+            .map(|ms| f64::from(ms) / 1000.0)
+            .filter(|needed| current < *needed)
+    }
 }
 
 /// The built-in templates of the sequences and the drawn wave (Pixel proposal, sheets 03 and 05).
 pub mod templates {
     use super::{Template, WAVE_LEN};
+
+    /// The release ramp the echo template raises `release` to: long enough for its last echo at
+    /// the default 60 Hz (16 steps after the release step), the time „Echo Bell“ uses.
+    pub const ECHO_RELEASE_MS: u16 = 1500;
 
     /// Volume: a short pluck that ends the voice.
     pub const PLUCK: Template = Template {
@@ -265,6 +280,7 @@ pub mod templates {
         values: &[15, 13, 11, 9, 7, 5, 4, 3, 2, 1, 0],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// Volume: a long decay to silence.
     pub const DECAY: Template = Template {
@@ -275,6 +291,7 @@ pub mod templates {
         ],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// Volume: a short accent that holds its last value until the key is released.
     pub const HOLD: Template = Template {
@@ -282,6 +299,7 @@ pub mod templates {
         values: &[15, 13, 12, 11, 11],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// Volume: a looped tremolo.
     pub const TREMOLO: Template = Template {
@@ -289,6 +307,7 @@ pub mod templates {
         values: &[15, 12, 9, 12],
         looped: Some((1, 4)),
         release: None,
+        release_ms: None,
     };
     /// Volume: held, then echoes after the key is released.
     pub const ECHO: Template = Template {
@@ -298,6 +317,7 @@ pub mod templates {
         ],
         looped: None,
         release: Some(5),
+        release_ms: Some(ECHO_RELEASE_MS),
     };
     /// Volume: a slow swell to full volume.
     pub const SWELL: Template = Template {
@@ -305,6 +325,7 @@ pub mod templates {
         values: &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// The volume templates, in menu order.
     pub const VOLUME: [Template; 6] = [PLUCK, DECAY, HOLD, TREMOLO, ECHO, SWELL];
@@ -315,6 +336,7 @@ pub mod templates {
             values,
             looped: Some((1, values.len() as u8)),
             release: None,
+            release_ms: None,
         }
     }
     /// Arpeggio: a major triad.
@@ -336,6 +358,7 @@ pub mod templates {
         values: &[0, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// Pitch (cumulative): a rise of one semitone per step.
     pub const RISE: Template = Template {
@@ -343,6 +366,7 @@ pub mod templates {
         values: &[0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// The pitch templates, in menu order.
     pub const PITCH: [Template; 2] = [DROP, RISE];
@@ -353,6 +377,7 @@ pub mod templates {
         values: &[0, 10, 20, 10, 0, -10, -20, -10],
         looped: Some((1, 8)),
         release: None,
+        release_ms: None,
     };
     /// The fine templates, in menu order.
     pub const FINE: [Template; 1] = [WOBBLE];
@@ -363,6 +388,7 @@ pub mod templates {
         values: &[3, 1],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// Shape: one frame of triangle, then long noise (a snare).
     pub const SNARE: Template = Template {
@@ -370,6 +396,7 @@ pub mod templates {
         values: &[1, 3],
         looped: None,
         release: None,
+        release_ms: None,
     };
     /// The shape templates, in menu order.
     pub const SHAPE: [Template; 2] = [KICK, SNARE];
@@ -380,6 +407,7 @@ pub mod templates {
         values: &[0, 1, 2, 3, 2, 1],
         looped: Some((1, 6)),
         release: None,
+        release_ms: None,
     };
     /// The pulse-width templates, in menu order.
     pub const PW: [Template; 1] = [SWEEP];
@@ -433,6 +461,9 @@ struct Shared {
     pending: ArrayQueue<Data>,
     /// The playing step per voice and lane, [`IDLE`] if none.
     steps: [[AtomicU8; LANES]; VOICES],
+    /// Counts every change of `current` (changed under its lock), so an editor can tell whether
+    /// the values it showed are still the device's.
+    revision: AtomicU64,
 }
 
 /// The control thread's access to one processor's data and playheads (see the module docs).
@@ -448,6 +479,7 @@ impl DataHandle {
                 current: Mutex::new(data),
                 pending: ArrayQueue::new(1),
                 steps: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU8::new(IDLE))),
+                revision: AtomicU64::new(0),
             }),
         }
     }
@@ -459,6 +491,7 @@ impl DataHandle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         change(&mut current);
+        self.shared.revision.fetch_add(1, Ordering::Relaxed);
         // A replaced, untaken edit is dropped here, on the control thread (`Data` is `Copy`).
         let _ = self.shared.pending.force_push(*current);
     }
@@ -470,6 +503,17 @@ impl DataHandle {
             .current
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The current data with its revision, which changes with every edit (any of the setters
+    /// here, a loaded state or preset), read together.
+    pub fn snapshot(&self) -> (u64, Data) {
+        let current = self
+            .shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        (self.shared.revision.load(Ordering::Relaxed), *current)
     }
 
     /// Replaces all data (a loaded state or preset).
