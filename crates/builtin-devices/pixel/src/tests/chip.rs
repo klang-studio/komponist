@@ -118,15 +118,20 @@ fn alias_shares(x: &[f32], bin: usize) -> (f64, f64) {
 #[test]
 fn smooth_steps_do_not_fold_back_above_half_nyquist() {
     const N: usize = 8192;
-    // 1500 Hz is bin 256 of an 8192-point transform at 48 kHz: key 90 plus 23.62 cents.
+    const BIN: usize = 250;
+    // 1464.84 Hz is bin 250 of an 8192-point transform at 48 kHz: key 90 minus 17.79 cents. 8192
+    // is no multiple of 250, so harmonic k folds back to bin |8192 − 250 k| (or |16384 − 250 k|),
+    // at least 58 bins away from every harmonic and its mask. (A tone at 48 kHz / 32 would fold
+    // every harmonic onto another one, where the masks hide it.)
     let render = |smooth: f64| {
-        let (mut p, _) = pixel(&[("smooth", smooth), ("pulse_width", 1.0), ("fine", 23.62)]);
+        let (mut p, _) = pixel(&[("smooth", smooth), ("pulse_width", 1.0), ("fine", -17.79)]);
         p.note_on(90, 127);
         let out = run(&mut p, 4096 + N, 512);
         out[0][4096..].to_vec()
     };
-    let (raw_all, raw_high) = alias_shares(&render(0.0), 256);
-    let (smooth_all, smooth_high) = alias_shares(&render(1.0), 256);
+    let (raw, smooth) = (render(0.0), render(1.0));
+    let (raw_all, raw_high) = alias_shares(&raw, BIN);
+    let (smooth_all, smooth_high) = alias_shares(&smooth, BIN);
     assert!(raw_all > 1e-3, "the raw steps alias: {raw_all}");
     assert!(
         smooth_all < raw_all / 10.0,
@@ -135,6 +140,20 @@ fn smooth_steps_do_not_fold_back_above_half_nyquist() {
     assert!(
         smooth_high < raw_high / 10.0,
         "above Nyquist/2: smooth {smooth_high} vs raw {raw_high}"
+    );
+    // The 17th harmonic (24.9 kHz) folds back to 23.1 kHz, bin 3942, on its own. Right below
+    // Nyquist a two-sample polyBLEP damps least, but it still takes most of it away.
+    let fold = |x: &[f32]| {
+        let s = spectrum(x);
+        let total: f64 = s[8..].iter().sum();
+        let at = N - 17 * BIN;
+        s[at - 2..=at + 2].iter().sum::<f64>() / total
+    };
+    let (raw_fold, smooth_fold) = (fold(&raw), fold(&smooth));
+    assert!(raw_fold > 1e-3, "the fold is measured: {raw_fold}");
+    assert!(
+        smooth_fold < raw_fold / 4.0,
+        "fold of harmonic 17: smooth {smooth_fold} vs raw {raw_fold}"
     );
 }
 
