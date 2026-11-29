@@ -210,3 +210,68 @@ ui-graph-phase = Phase
 
 # Y binding of an LFO point.
 ui-graph-value = Wert
+
+# Title and accessible name of the quantize graph (a sine through bit depth and sample rate).
+ui-graph-quantize = Quantisierung
+
+# Y binding of the quantize handle: the bit depth.
+ui-graph-bits = Bits
+
+# X binding of the quantize handle: the sample rate.
+ui-graph-rate = Rate
+
+## Step-sequence editor and sample grid (`widgets/device/graph/steps.rs`, `sample_grid.rs`).
+
+# Accessible name of one step: its number from 1 and its value ("Schritt 7, 13").
+ui-steps-step = Schritt { $n }, { $value }
+
+# Tooltip of the step under the pointer.
+ui-steps-step-tip = Schritt { $n } · { $value }
+
+# Accessible name of one sample of a sample grid: its number from 1 and its value.
+ui-steps-sample = Probe { $n }, { $value }
+
+# Tooltip of the sample under the pointer.
+ui-steps-sample-tip = Probe { $n } · { $value }
+
+# Label of the loop bracket above the steps (after the ↻ sign).
+ui-steps-loop = Schleife
+
+# Accessible name of the loop bracket's left handle.
+ui-steps-loop-start = Schleifenanfang
+
+# Accessible name of the loop bracket's right handle.
+ui-steps-loop-end = Schleifenende
+
+# Label and accessible name of the release marker.
+ui-steps-release = Freigabe
+
+# Value of a loop or release handle: the step it marks.
+ui-steps-at = Schritt { $n }
+
+# Shown over a sequence that is switched off.
+ui-steps-off = Aus
+
+# Size note of a drawable sample grid: samples × levels ("32 × 16").
+ui-steps-size = { $columns } × { $rows }
+
+# Context menu of the step editor and the sample grid.
+ui-steps-copy = Kopieren
+
+# Context menu: pastes the copied values from the first step on.
+ui-steps-paste = Einfügen
+
+# Context menu: reverses the steps up to the length.
+ui-steps-reverse = Umkehren
+
+# Context menu: mirrors the values.
+ui-steps-flip = Spiegeln
+
+# Context menu: moves every value one step to the left (the first comes last).
+ui-steps-shift-left = Nach links schieben
+
+# Context menu: moves every value one step to the right.
+ui-steps-shift-right = Nach rechts schieben
+
+# Context menu: sets every step up to the length to the default value.
+ui-steps-clear = Leeren

@@ -11,7 +11,8 @@
 //! | meter_gr | 1 × 3 | [`meter_gr`] |
 //! | pad_grid | n × m | [`pad_grid`] |
 //! | fm_algorithm | n × m | [`fm_algorithm`] |
-//! | graph (envelope, eq, filter, transfer, waveform, xy, lfo) | min 2 × 1 | [`graph`] |
+//! | graph (envelope, eq, filter, transfer, waveform, xy, lfo, quantize) | min 2 × 1 | [`graph`] |
+//! | graph from device data (steps, sample grid) | min 2 × 1 | [`graph::steps`], [`graph::sample_grid`] |
 //!
 //! Base rules of the design system apply to all of them: hover one surface up, focus ring, Shift
 //! fine / Ctrl coarse drag, Alt-click and (knobs, faders) double-click the default, Enter or the

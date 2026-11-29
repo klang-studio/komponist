@@ -17,10 +17,17 @@
 //! **AccessKit**: a group named after the graph; every bound parameter of every visible handle is
 //! a `Slider` named „Band 2 Frequenz“ with the value as text; they take increment, decrement
 //! and set-value.
+//!
+//! **Device data** (#425): the step-sequence editor [`steps`] and the sample grid
+//! [`sample_grid`] draw a device-data array instead of a curve of parameters; [`data`] holds what
+//! they share (the array as plain data, the edits they report, stroke, menu and keys).
 
 pub mod configs;
+pub mod data;
 pub mod gallery;
+pub mod sample_grid;
 pub mod spec;
+pub mod steps;
 
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
@@ -848,6 +855,19 @@ impl<'a> Graph<'a> {
                     paint_trace(&painter, &plot, spec, *baseline, trace, curve_col)
                 }
                 Layer::Trace { .. } => {}
+                Layer::Reference(f) => paint_reference(&painter, &plot, spec, f, values),
+                Layer::Dashed(at) if at.at(values).0 > spec.x.min => {
+                    let x = px::snap(plot.x(&spec.x, at.at(values).0), ppp) + 0.5 / ppp;
+                    dashed(
+                        &painter,
+                        pos2(x, plot.ys.1),
+                        pos2(x, plot.ys.0),
+                        m::THRESHOLD_DASH,
+                        color32(color::TEXT_3),
+                        ppp,
+                    );
+                }
+                Layer::Dashed(_) => {}
                 Layer::Guide(g) => paint_guide(&painter, &plot, spec, *g, values, curve_col, ppp),
                 Layer::Marker(mk) => {
                     paint_marker(&painter, &plot, spec, *mk, values, playhead, level, ppp)
@@ -1499,6 +1519,27 @@ fn paint_curve(
     painter.add(Shape::line(
         line,
         Stroke::new(widget::graph::curve::STROKE, col),
+    ));
+}
+
+/// A [`Layer::Reference`] curve: 1 px `text.4`, sampled per pixel, no fill.
+fn paint_reference(painter: &Painter, plot: &Plot, spec: &GraphSpec, f: &CurveFn, values: &[f64]) {
+    let width = (plot.xs.1 - plot.xs.0).abs().max(1.0);
+    let n = width.ceil() as usize;
+    let line: Vec<Pos2> = (0..=n)
+        .map(|i| {
+            let x = spec.x.value(i as f64 / n as f64);
+            let y = f.at(x, values);
+            let y = if y.is_finite() { y } else { spec.y.min };
+            pos2(
+                plot.xs.0 + (plot.xs.1 - plot.xs.0) * i as f32 / n as f32,
+                plot.y(&spec.y, y),
+            )
+        })
+        .collect();
+    painter.add(Shape::line(
+        line,
+        Stroke::new(m::quantize::REFERENCE_STROKE, color32(color::TEXT_4)),
     ));
 }
 

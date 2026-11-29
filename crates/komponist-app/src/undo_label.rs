@@ -46,42 +46,27 @@ pub fn track_macro(name: &str, index: u8) -> String {
     }
 }
 
-/// What one device-data edit did (#424); the step graph names its stroke or command with it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataOp {
-    /// A drawn stroke or line.
-    Draw,
-    /// Alt+click: steps back to the array's default.
-    Reset,
-    /// An arrow key on one step.
-    Value,
-    Paste,
-    Reverse,
-    Flip,
-    ShiftLeft,
-    ShiftRight,
-    Clear,
-}
+/// What one device-data edit did (#424): the step and sample editors' own kind of edit, so the
+/// editor and the undo label share one list.
+pub use komponist_ui::widgets::device::graph::data::DataOp;
 
-impl DataOp {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Draw => "undo-device-data-draw",
-            Self::Reset => "undo-device-data-reset",
-            Self::Value => "undo-device-data-value",
-            Self::Paste => "undo-device-data-paste",
-            Self::Reverse => "undo-device-data-reverse",
-            Self::Flip => "undo-device-data-flip",
-            Self::ShiftLeft => "undo-device-data-shift-left",
-            Self::ShiftRight => "undo-device-data-shift-right",
-            Self::Clear => "undo-device-data-clear",
-        }
+fn data_op_id(op: DataOp) -> &'static str {
+    match op {
+        DataOp::Draw => "undo-device-data-draw",
+        DataOp::Reset => "undo-device-data-reset",
+        DataOp::Value => "undo-device-data-value",
+        DataOp::Paste => "undo-device-data-paste",
+        DataOp::Reverse => "undo-device-data-reverse",
+        DataOp::Flip => "undo-device-data-flip",
+        DataOp::ShiftLeft => "undo-device-data-shift-left",
+        DataOp::ShiftRight => "undo-device-data-shift-right",
+        DataOp::Clear => "undo-device-data-clear",
     }
 }
 
 /// A device-data edit of the graph named `target`: „Sequenz · Lautst.: Umkehren“.
 pub fn device_data(op: DataOp, target: &str) -> String {
-    with_arg(op.id(), target)
+    with_arg(data_op_id(op), target)
 }
 
 /// An action chosen from an action menu: „Vorlage: Zupfen“. Both names are the device's own

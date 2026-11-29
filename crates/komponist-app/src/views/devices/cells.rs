@@ -884,16 +884,29 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
     if r.changed()
         && let (Some(&(id, label)), Some(data)) = (list.get(chosen), card.data.as_ref())
     {
-        out.push(Action::Plugin(PluginAction::EditDeviceData {
-            device: card.device,
-            request: komponist_plugin_api::device_data::Request {
-                revision: data.revision,
-                edit: komponist_plugin_api::device_data::Edit::Action { id },
-            },
-            label: crate::undo_label::device_action(name, label),
-        }));
+        out.push(edit_device_data(
+            card,
+            data.revision,
+            komponist_plugin_api::device_data::Edit::Action { id },
+            crate::undo_label::device_action(name, label),
+        ));
     }
     true
+}
+
+/// One device-data edit (#424) of `card`'s device against the values at `revision`: one undo
+/// step named `label` (an action menu's entry, a step graph's stroke, command or template).
+pub(super) fn edit_device_data(
+    card: &Card,
+    revision: u64,
+    edit: komponist_plugin_api::device_data::Edit,
+    label: String,
+) -> Action {
+    Action::Plugin(PluginAction::EditDeviceData {
+        device: card.device,
+        request: komponist_plugin_api::device_data::Request { revision, edit },
+        label,
+    })
 }
 
 fn mini_fader(
@@ -1335,10 +1348,29 @@ fn spec_of<'c>(
         GraphConfig::Lfo { points } => configs::lfo(t, usize::from(points)),
         GraphConfig::FilterVa => configs::filter_va(t),
         GraphConfig::Signal => configs::signal(t),
-        GraphConfig::LfoShape => configs::lfo_shape(t),
+        // A device that binds a delay or a fade (Pixel's vibrato) gets them drawn, scaled by
+        // the longest time its parameters allow.
+        GraphConfig::LfoShape => {
+            let longest = |slot: &str| lookup(slot).map(|p| p.info.range().1);
+            match (longest("delay"), longest("fade")) {
+                (None, None) => configs::lfo_shape(t),
+                (delay, fade) => {
+                    configs::lfo_shape_timed(t, Some((delay.unwrap_or(0.0), fade.unwrap_or(0.0))))
+                }
+            }
+        }
         GraphConfig::Wavetable => configs::wavetable(t, osc),
-        // Drawn by #425; until then the cell shows the graph placeholder.
-        GraphConfig::Steps | GraphConfig::SampleGrid | GraphConfig::Quantize => return None,
+        // The axes span the ranges of the parameters behind `rate` (Hz) and `bits`.
+        GraphConfig::Quantize => {
+            let range = |slot: &str, default| lookup(slot).map_or(default, |p| p.info.range());
+            configs::quantize(
+                t,
+                range("rate", (1000.0, 48_000.0)),
+                range("bits", (2.0, 16.0)),
+            )
+        }
+        // Drawn from the device's data, not from a spec (`data_graph`).
+        GraphConfig::Steps | GraphConfig::SampleGrid => return None,
     };
     Some(if title.is_empty() {
         spec
@@ -1456,6 +1488,19 @@ fn graph(
         format!("{} · {name}", card.layout.pages[pad].name)
     });
     let title = pad_title.as_deref().unwrap_or(title);
+    if matches!(binding.config, GraphConfig::Steps | GraphConfig::SampleGrid) {
+        let graph = super::data_graph::GraphCell {
+            binding,
+            cell,
+            ctx,
+            native: native_graph,
+            variant,
+            title,
+            description,
+            lookup: &lookup,
+        };
+        return super::data_graph::show(cu, out, card, palette, &graph, rect);
+    }
     let Some(mut spec) = spec_of(
         komponist_ui::lang(cu.ctx()),
         binding,
@@ -1963,6 +2008,68 @@ mod tests {
     }
 
     #[test]
+    fn quantize_and_lfo_delay_take_their_parameters_ranges() {
+        let rate = param(1, "Rate", ParamKind::lin(500.0, 32_000.0), 32_000.0, 8000.0);
+        let bits = param(2, "Bits", ParamKind::lin(1.0, 12.0), 12.0, 4.0);
+        let delay = param(3, "Delay", ParamKind::lin(0.0, 4.0), 0.0, 1.0);
+        let lookup = |slot: &str| match slot {
+            "rate" => Some(&rate),
+            "bits" => Some(&bits),
+            "delay" => Some(&delay),
+            _ => None,
+        };
+        let spec_for = |config| {
+            spec_of(
+                Lang::En,
+                &GraphBinding::new(config),
+                0,
+                "",
+                None,
+                &lookup,
+                None,
+            )
+            .expect("a spec")
+        };
+        let quantize = spec_for(GraphConfig::Quantize);
+        assert_eq!((quantize.x.min, quantize.x.max), (500.0, 32_000.0));
+        assert_eq!((quantize.y.min, quantize.y.max), (1.0, 12.0));
+        assert_eq!(quantize.slots, ["bits", "rate"]);
+        let lfo = spec_for(GraphConfig::LfoShape);
+        assert!(
+            lfo.layers
+                .iter()
+                .any(|l| matches!(l, komponist_ui::widgets::device::graph::Layer::Dashed(_))),
+            "a bound delay draws the timed shape"
+        );
+        let none = |_: &str| None;
+        let plain = spec_of(
+            Lang::En,
+            &GraphBinding::new(GraphConfig::LfoShape),
+            0,
+            "",
+            None,
+            &none,
+            None,
+        )
+        .expect("a spec");
+        assert_eq!(plain.layers.len(), 1, "volt's LFO keeps its one cycle");
+        for config in [GraphConfig::Steps, GraphConfig::SampleGrid] {
+            assert!(
+                spec_of(
+                    Lang::En,
+                    &GraphBinding::new(config),
+                    0,
+                    "",
+                    None,
+                    &none,
+                    None
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
     fn percent_fallback_uses_the_displayed_suffix() {
         assert_eq!(parse_display_number("0.25", "", Unit::Percent), Some(0.25));
         assert_eq!(parse_display_number("25", "%", Unit::Percent), Some(0.25));
@@ -2387,6 +2494,8 @@ mod tests {
                 .collect(),
         });
         card.native_layout = Some(layout);
+        // No parameters behind the graphs' slots: the full lanes, no loop or release.
+        card.params.clear();
         let mut h = komponist_ui::snapshot::builder(1.0)
             .with_size(egui::vec2(620.0, 300.0))
             .build_ui_state(
@@ -2450,6 +2559,97 @@ mod tests {
             results.extend_harness(&mut h);
         }
         results.unwrap();
+    }
+
+    /// The device-data edits the harness sent: revision, edit and undo label.
+    fn device_edits(
+        h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>,
+    ) -> Vec<(u64, komponist_plugin_api::device_data::Edit, String)> {
+        h.state()
+            .1
+            .iter()
+            .filter_map(|action| match action {
+                Action::Plugin(PluginAction::EditDeviceData { request, label, .. }) => {
+                    Some((request.revision, request.edit.clone(), label.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_step_stroke_and_a_graph_template_become_device_edits() {
+        use egui::{Event, Modifiers, PointerButton, Pos2};
+        use komponist_plugin_api::device_data::Edit;
+
+        let mut h = device_data_harness(Lang::De);
+        let mut columns: Vec<egui::Rect> = h
+            .get_all_by_role(Role::Slider)
+            .filter(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with("Schritt "))
+            })
+            .map(|n| n.rect())
+            .collect();
+        columns.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert_eq!(columns.len(), 16);
+        // Lane A stacks 0 … 15: the centre of step `i` at the height of value `v`.
+        let at = |i: usize, v: f32| {
+            let c = columns[i];
+            Pos2::new(c.center().x, c.bottom() - v * c.height() / 15.0)
+        };
+        let press = |h: &mut egui_kittest::Harness<'_, (Card, Vec<Action>)>,
+                     pos: Pos2,
+                     button: PointerButton,
+                     pressed: bool| {
+            h.event(Event::PointerMoved(pos));
+            h.event(Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            h.step();
+        };
+        press(&mut h, at(2, 4.0), PointerButton::Primary, true);
+        h.event(Event::PointerMoved(at(5, 10.0)));
+        h.step();
+        press(&mut h, at(5, 10.0), PointerButton::Primary, false);
+        h.run();
+        assert_eq!(
+            device_edits(&h),
+            [(
+                7,
+                Edit::Write {
+                    array: 0,
+                    offset: 2,
+                    values: vec![4, 6, 8, 10],
+                },
+                crate::undo_label::device_data(crate::undo_label::DataOp::Draw, "Spur A"),
+            )]
+        );
+        // The device answers with the drawn values.
+        {
+            let data = h.state_mut().0.data.as_mut().unwrap();
+            data.revision = 8;
+            data.arrays[0].values[2..6].copy_from_slice(&[4, 6, 8, 10]);
+        }
+        h.state_mut().1.clear();
+        h.run();
+        // „Vorlage ▸ Zupfen“ in the graph's context menu: the action menu's action and label.
+        for pressed in [true, false] {
+            press(&mut h, at(8, 3.0), PointerButton::Secondary, pressed);
+        }
+        h.run_steps(8);
+        h.get_by_role_and_label(Role::MenuItem, "Vorlage").click();
+        h.run_steps(8);
+        h.get_by_role_and_label(Role::MenuItem, "Zupfen").click();
+        h.run_steps(8);
+        assert_eq!(
+            device_edits(&h),
+            [(8, Edit::Action { id: 1 }, "Vorlage: Zupfen".to_owned())]
+        );
     }
 
     #[test]
