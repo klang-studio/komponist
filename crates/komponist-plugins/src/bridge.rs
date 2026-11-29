@@ -61,9 +61,7 @@ use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugin_api::waveform_markers::{self, EditResult, EditStatus};
 
 use crate::external::{ExternalProcessor, RUN_ACTIVE, RUN_DEAD, RUN_LOADING, Shared};
-use crate::manager::{
-    DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup, STATE_LOG_PREFIX,
-};
+use crate::manager::{DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup};
 use crate::waveform_markers::{MarkerCache, MarkerParameters, WaveformMarkerEditResult};
 
 /// Watchdog and shutdown timing.
@@ -341,6 +339,7 @@ pub(crate) struct Bridge {
     sample_rate: f32,
     gui_open: bool,
     gui_closing: bool,
+    last_rt_outcome: Option<(bool, bool)>,
     /// Why the stored state could not be loaded (see the module docs).
     pub state_warning: Option<String>,
     /// The stored state failed to load and the user changed nothing yet: no snapshots, so the
@@ -503,6 +502,7 @@ impl Bridge {
             latency: 0,
             gui_open: false,
             gui_closing: false,
+            last_rt_outcome: None,
             state_warning: None,
             keep_stored_state: false,
         };
@@ -1988,9 +1988,22 @@ impl Bridge {
                     }
                 }
             }
-            BridgeMsg::RtPriority { .. } => {
-                // The bridge also logs the outcome as a `Log` line ("RT priority: …"), which the
-                // app shows as a status-bar warning when it is a warning.
+            BridgeMsg::RtPriority {
+                granted,
+                priority,
+                detail,
+                work_interval_error,
+            } => {
+                let outcome = (granted, work_interval_error.is_none());
+                if self.last_rt_outcome.replace(outcome) != Some(outcome) {
+                    events.push(PluginManagerEvent::RtPriorityChanged {
+                        device,
+                        granted,
+                        priority,
+                        detail,
+                        work_interval_error,
+                    });
+                }
             }
         }
     }
@@ -2259,24 +2272,18 @@ impl Bridge {
                 );
                 return;
             }
-            if self.shared.run.load(Ordering::Acquire) == RUN_LOADING
+            let retained = self.shared.run.load(Ordering::Acquire) == RUN_LOADING
                 && self.state_restores.is_empty()
-                && restore.later_edits.is_empty()
-            {
+                && restore.later_edits.is_empty();
+            if retained {
                 self.keep_stored_state = true;
-                events.push(PluginManagerEvent::Log {
-                    device: Some(device),
-                    level: LogLevel::Warning,
-                    message: format!("{STATE_LOG_PREFIX} {message}"),
-                });
-                self.state_warning = Some(message);
-            } else {
-                events.push(PluginManagerEvent::Log {
-                    device: Some(device),
-                    level: LogLevel::Error,
-                    message,
-                });
+                self.state_warning = Some(message.clone());
             }
+            events.push(PluginManagerEvent::StateRestoreFailed {
+                device,
+                message,
+                retained,
+            });
         }
         if !changed && let Some(source) = restore.report {
             if let Some(index) = self.document_restore_index() {

@@ -59,10 +59,6 @@ use crate::waveform_markers::WaveformMarkerEditResult;
 /// How long a released bridge may take for `Shutdown` before it is killed.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// Start of the `Log` line (level `Warning`) reporting that a device's stored state could not be
-/// loaded; the reason follows. See [`PluginManager::state_warning`].
-pub const STATE_LOG_PREFIX: &str = "state not loaded:";
-
 /// Runtime status of a device (not part of the document).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DeviceStatus {
@@ -120,6 +116,21 @@ pub enum PluginManagerEvent {
         device: DeviceId,
         /// New status.
         status: DeviceStatus,
+    },
+    /// A bridge's realtime scheduling or audio work-interval outcome changed.
+    RtPriorityChanged {
+        device: DeviceId,
+        granted: bool,
+        priority: u32,
+        detail: String,
+        work_interval_error: Option<i32>,
+    },
+    /// The plugin refused a restore of document state.
+    StateRestoreFailed {
+        device: DeviceId,
+        message: String,
+        /// The host kept the stored state and suppressed snapshots until the next edit.
+        retained: bool,
     },
     /// A fresh instance's state before it begins processing or reporting preset loads.
     StartupState {
@@ -2020,8 +2031,8 @@ impl PluginManager {
     /// „Zustand konnte nicht geladen werden“ on the device).
     ///
     /// When the plugin refuses the stored state, the device still starts (status `Ok`) with what
-    /// the plugin has, usually its defaults. The manager then reports one `Log` event at level
-    /// `Warning` whose message starts with [`STATE_LOG_PREFIX`], and keeps the stored blob: no
+    /// the plugin has, usually its defaults. The manager reports a
+    /// [`PluginManagerEvent::StateRestoreFailed`] and keeps the stored blob: no
     /// `StateSnapshot`, nothing from [`Self::snapshot_states`] or [`Self::request_state`] for this
     /// device, so the document keeps the blob for a later fix or another machine. The first change
     /// by the user ([`Self::set_param`], an edit in the plugin's GUI, "state dirty" from the

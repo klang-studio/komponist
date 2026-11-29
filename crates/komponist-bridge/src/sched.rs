@@ -12,31 +12,3 @@ pub const PRIORITY_RANGE: std::ops::RangeInclusive<i32> = 1..=99;
 /// Default priority of the bridge RT thread: below PipeWire's data loops (88 for the server, 83
 /// for clients on this machine), the value spike WP-15 measured with (`chrt -f 80`).
 pub const DEFAULT_PRIORITY: i32 = 80;
-
-/// The realtime scheduling this system gives the RT thread, for log lines.
-pub fn policy_name(priority: i32) -> String {
-    if cfg!(target_os = "macos") {
-        "the time-constraint policy".to_owned()
-    } else if cfg!(windows) {
-        "MMCSS (Pro Audio)".to_owned()
-    } else {
-        format!("SCHED_FIFO {priority}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_policy_is_named_per_system() {
-        let name = policy_name(DEFAULT_PRIORITY);
-        if cfg!(target_os = "macos") {
-            assert_eq!(name, "the time-constraint policy");
-        } else if cfg!(windows) {
-            assert_eq!(name, "MMCSS (Pro Audio)");
-        } else {
-            assert_eq!(name, "SCHED_FIFO 80");
-        }
-    }
-}

@@ -13,7 +13,6 @@ use komponist_ipc::GuiTarget;
 use komponist_ipc::LogLevel;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, TrackId};
-use komponist_plugins::manager::STATE_LOG_PREFIX;
 use komponist_plugins::{
     DeviceStatus, FailReason, MissingPlugin, PluginError, PluginManager, PluginManagerEvent,
     SaveSnapshots,
@@ -824,6 +823,51 @@ fn unmapping_a_persistent_macro_value_allows_saving_after_a_failed_restore() {
     assert_eq!(rig.manager.param_base(device, gain), Some(value));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_manager_emits_realtime_outcomes_only_when_they_change() {
+    let dir = scratch("rt-outcome");
+    let Some(manager) = scanned_manager(&dir) else {
+        return;
+    };
+    let project = project(vec![track(
+        1,
+        vec![device(10, DeviceRole::Instrument, clap_plugin(SYNTH), None)],
+    )]);
+    let mut rig = Rig::new(manager, project);
+    let outcomes = |events: &[PluginManagerEvent]| {
+        events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    PluginManagerEvent::RtPriorityChanged {
+                        device: DeviceId(10),
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    rig.wait_status(10, DeviceStatus::Ok);
+    assert_eq!(outcomes(&rig.events), 1);
+    let activation = rig.events.len();
+    rig.manager
+        .set_render_mode(komponist_ipc::RenderMode::Offline);
+    rig.run_until("device finished reactivation", |rig| {
+        rig.events[activation..].iter().any(|event| {
+            matches!(
+                event,
+                PluginManagerEvent::StatusChanged {
+                    device: DeviceId(10),
+                    status: DeviceStatus::Ok
+                }
+            )
+        })
+    });
+    assert_eq!(outcomes(&rig.events), 1);
+}
+
 #[test]
 fn a_state_that_fails_to_load_is_kept_until_the_user_changes_something() {
     let dir = scratch("bad-state");
@@ -858,8 +902,9 @@ fn a_state_that_fails_to_load_is_kept_until_the_user_changes_something() {
     assert_eq!(rig.manager.state_warning(DeviceId(20)), None);
     assert!(rig.events.iter().any(|e| matches!(
         e,
-        PluginManagerEvent::Log { device: Some(DeviceId(10)), level: LogLevel::Warning, message }
-            if message.starts_with(STATE_LOG_PREFIX)
+        PluginManagerEvent::StateRestoreFailed {
+            device: DeviceId(10), retained: true, message
+        } if Some(message) == warning.as_ref()
     )));
     assert!(!rig.events.iter().any(|e| matches!(
         e,

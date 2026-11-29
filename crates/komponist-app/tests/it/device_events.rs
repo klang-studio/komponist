@@ -22,7 +22,6 @@ use komponist_plugin_api::clap_presets::{
     ClapPreset, ClapPresetLocation, ClapPresetSource, DevicePreset,
 };
 use komponist_plugin_api::params::ParamInfo;
-use komponist_plugins::manager::STATE_LOG_PREFIX;
 use komponist_plugins::{
     Catalog, DeviceSnapshots, DeviceStatus, FailReason, PluginDirs, PluginError,
     PluginManagerEvent, ProcessorSetup, SaveSnapshots, ScanReport,
@@ -1672,25 +1671,35 @@ fn crashes_and_warnings_go_to_the_status_bar() {
         Some("Surge XT lässt sich nicht laden"),
         StatusKind::Error,
     );
-    expect(
-        log(
-            Some(surge),
-            LogLevel::Warning,
-            &format!("{STATE_LOG_PREFIX} version 2 expected"),
-        ),
-        Some("Surge XT: Zustand konnte nicht geladen werden"),
-        StatusKind::Error,
-    );
-    expect(
-        log(
-            Some(surge),
-            LogLevel::Warning,
-            "RT priority: SCHED_FIFO 98 refused (EPERM); the audio thread runs without realtime \
-             priority and may miss deadlines under load",
-        ),
-        Some("Surge XT läuft ohne Echtzeit-Priorität"),
-        StatusKind::Info,
-    );
+    for retained in [true, false] {
+        expect(
+            PluginManagerEvent::StateRestoreFailed {
+                device: surge,
+                message: "the plugin refused the stored state".into(),
+                retained,
+            },
+            retained.then_some("Surge XT: Zustand konnte nicht geladen werden"),
+            StatusKind::Error,
+        );
+    }
+    for (granted, detail, work_interval_error) in [
+        (false, "EPERM", None),
+        (true, "", Some(5)),
+        (true, "", None),
+    ] {
+        expect(
+            PluginManagerEvent::RtPriorityChanged {
+                device: surge,
+                granted,
+                priority: 80,
+                detail: detail.into(),
+                work_interval_error,
+            },
+            (!granted || work_interval_error.is_some())
+                .then_some("Surge XT läuft ohne Echtzeit-Priorität"),
+            StatusKind::Info,
+        );
+    }
     expect(
         log(Some(surge), LogLevel::Warning, "careful"),
         Some("Surge XT: careful"),
@@ -1712,7 +1721,7 @@ fn crashes_and_warnings_go_to_the_status_bar() {
         StatusKind::Info,
     );
     expect(
-        log(Some(surge), LogLevel::Info, "RT priority: SCHED_FIFO 98"),
+        log(Some(surge), LogLevel::Info, "device ready"),
         None,
         StatusKind::Info,
     );

@@ -18,10 +18,8 @@
 //!   (`Load`, `OpenGui`) delays it too; a plugin busy in `process` (RT thread) does not.
 //! - **RT thread:** started by `Activate` ([`RtThread`]), stopped by `Deactivate`, restarts, render
 //!   mode changes and shutdown. Its realtime outcome (`SCHED_FIFO` on Linux, the time-constraint
-//!   policy on macOS) goes to the app as `RtPriority` right before every `Activated`, and as a
-//!   `Log` line starting with [`RT_LOG_PREFIX`] when it is new or changed (`Info` on success,
-//!   `Warning` on failure; processing goes on either way). On macOS a work interval the thread
-//!   could not join is a `Warning` line too.
+//!   policy on macOS) goes to the app as `RtPriority` right before every `Activated`.
+//!   On macOS this report includes failures to join an audio work interval.
 //! - **Parameters:** `SetParam` reaches the plugin as an event at offset 0 of the next block while
 //!   active, through `flush_params` while inactive. Values the app set, values the plugin changed
 //!   outside processing (flush output, VST3 edits) and all values after a state load go back as
@@ -73,6 +71,7 @@ use rustix::event::{PollFd, PollFlags};
 use crate::cf_loop::{CfEventLoop as EventLoop, Owner};
 #[cfg(target_os = "linux")]
 use crate::event_loop::EventLoop;
+use crate::exit;
 use crate::notify::{BridgeNotify, CONTROLLER_VALUES_PENDING, LOG_PENDING};
 use crate::rt::{
     ControllerValues, DeliveredParams, Fallback, PauseTimeout, RtConfig, RtThread, StartReport,
@@ -80,11 +79,6 @@ use crate::rt::{
 };
 #[cfg(windows)]
 use crate::win_loop::{ControlReader, WinEventLoop as EventLoop};
-use crate::{exit, sched};
-
-/// Every `Log` line about the RT thread's scheduling starts with this, so the app can tell it
-/// apart from plugin output (it shows a status-bar warning when the level is `Warning`).
-pub const RT_LOG_PREFIX: &str = "RT priority:";
 
 /// At most one `ParamValues` message per interval (about 30 Hz).
 pub const VALUES_INTERVAL: Duration = Duration::from_millis(33);
@@ -211,9 +205,6 @@ struct Bridge {
     event_loop: Rc<EventLoop>,
     notify: Arc<BridgeNotify>,
     rt_priority: i32,
-    /// Outcome of the last realtime set-up that was reported (scheduling, work interval; reported
-    /// again on change).
-    rt_reported: Option<(bool, bool)>,
     /// Values for the next `ParamValues`, by id (latest wins).
     pending_values: BTreeMap<u32, f64>,
     values_due: Option<Instant>,
@@ -260,7 +251,6 @@ impl Bridge {
             event_loop: EventLoop::new()?,
             notify: Arc::new(BridgeNotify::new()?),
             rt_priority,
-            rt_reported: None,
             pending_values: BTreeMap::new(),
             values_due: None,
             values_sent: None,
@@ -1825,7 +1815,7 @@ impl Bridge {
             Ok(started) => started,
             Err(failure) => {
                 plugin.deactivate(failure.processor);
-                self.report_rt_priority(&failure.report);
+                self.send_rt_priority(failure.report);
                 return Err(failure.error);
             }
         };
@@ -1837,52 +1827,22 @@ impl Bridge {
         if let Some(state) = baseline {
             self.send(BridgeMsg::StartupState(state));
         }
-        self.report_rt_priority(&report);
         // Right before `Activated` (sent by the caller), on every activation.
-        let rt_status = BridgeMsg::RtPriority {
+        self.send_rt_priority(report);
+        Ok(latency)
+    }
+
+    fn send_rt_priority(&mut self, report: StartReport) {
+        self.send(BridgeMsg::RtPriority {
             granted: report.priority.is_ok(),
             priority: self.rt_priority as u32,
             detail: report
                 .priority
                 .err()
-                .map(|e| e.to_string())
+                .map(|error| error.to_string())
                 .unwrap_or_default(),
-        };
-        self.send(rt_status);
-        Ok(latency)
-    }
-
-    /// Logs the realtime outcome when it is new or changed.
-    fn report_rt_priority(&mut self, report: &StartReport) {
-        let interval_ok = report.work_interval.is_none_or(|joined| joined.is_ok());
-        let outcome = (report.priority.is_ok(), interval_ok);
-        if self.rt_reported == Some(outcome) {
-            return;
-        }
-        self.rt_reported = Some(outcome);
-        let policy = sched::policy_name(self.rt_priority);
-        match &report.priority {
-            Ok(()) => self.log(
-                LogLevel::Info,
-                format!("{RT_LOG_PREFIX} the audio thread runs at {policy}"),
-            ),
-            Err(e) => self.log(
-                LogLevel::Warning,
-                format!(
-                    "{RT_LOG_PREFIX} {policy} refused ({e}); the audio thread runs \
-                     without realtime priority and may miss deadlines under load"
-                ),
-            ),
-        }
-        if let Some(Err(errno)) = report.work_interval {
-            self.log(
-                LogLevel::Warning,
-                format!(
-                    "{RT_LOG_PREFIX} no audio work interval (errno {errno}); the audio thread \
-                     may run on slow cores and miss deadlines at light load"
-                ),
-            );
-        }
+            work_interval_error: report.work_interval.and_then(Result::err),
+        });
     }
 
     /// Stops the RT thread and deactivates; parameter values that never reached a block go in
