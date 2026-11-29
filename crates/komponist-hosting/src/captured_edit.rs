@@ -1,8 +1,24 @@
-//! Project-state capture for waveform marker edits on either hosting route.
+//! Project-state capture around one plugin-side edit (waveform markers, device data) on either
+//! hosting route: the states before and after the edit become one undo step.
 
+use komponist_plugin_api::device_data;
 use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, MAX_STATE_BYTES, Request};
 
 use crate::HostedPlugin;
+
+/// Whether the live parameter values are the persistent ones the host expects, so the captured
+/// states hold what the document will store.
+fn parameters_match(plugin: &mut dyn HostedPlugin, expected: &[(u32, f64)]) -> bool {
+    !plugin
+        .vst3_controller()
+        .is_some_and(|controller| controller.has_unapplied_edits())
+        && expected.iter().all(|&(id, value)| {
+            value.is_finite()
+                && plugin
+                    .param_value(id)
+                    .is_some_and(|actual| (actual - value).abs() <= 1e-6 * value.abs().max(1.0))
+        })
+}
 
 /// Run one revision-checked edit between two opaque project state captures. The host must
 /// exclude processing, and pass the persistent parameter values expected at the processor.
@@ -21,17 +37,7 @@ pub fn edit_waveform_marker_state(
     if snapshot.revision != request.revision {
         return EditResult::Rejected(EditStatus::Stale);
     }
-    if !snapshot.editable
-        || plugin
-            .vst3_controller()
-            .is_some_and(|controller| controller.has_unapplied_edits())
-        || expected.iter().any(|&(id, value)| {
-            !value.is_finite()
-                || !plugin
-                    .param_value(id)
-                    .is_some_and(|actual| (actual - value).abs() <= 1e-6 * value.abs().max(1.0))
-        })
-    {
+    if !snapshot.editable || !parameters_match(plugin, expected) {
         return EditResult::Rejected(EditStatus::Unavailable);
     }
     edit_and_capture(
@@ -47,6 +53,44 @@ pub fn edit_waveform_marker_state(
     )
 }
 
+/// Run one revision-checked device-data edit between two opaque project state captures. The
+/// host must exclude processing, and pass the persistent parameter values expected at the
+/// processor. A write needs an editable array; an action may also set the device's own
+/// parameters (owner decision Q-B), which the captured state covers.
+pub fn edit_device_data_state(
+    plugin: &mut dyn HostedPlugin,
+    request: &device_data::Request,
+    expected: &[(u32, f64)],
+) -> EditResult {
+    let Some(snapshot) = plugin.komponist().and_then(|komponist| komponist.device_data()) else {
+        return EditResult::Rejected(EditStatus::Unavailable);
+    };
+    if snapshot.revision != request.revision {
+        return EditResult::Rejected(EditStatus::Stale);
+    }
+    let writable = match &request.edit {
+        device_data::Edit::Write { array, .. } => snapshot
+            .arrays
+            .get(usize::from(*array))
+            .is_some_and(|array| array.editable),
+        device_data::Edit::Action { .. } => true,
+    };
+    if !writable || !parameters_match(plugin, expected) {
+        return EditResult::Rejected(EditStatus::Unavailable);
+    }
+    edit_and_capture(
+        plugin,
+        |plugin| plugin.save_state().map_err(|error| error.to_string()),
+        |plugin| {
+            plugin
+                .komponist_mut()
+                .and_then(|komponist| komponist.edit_device_data(request))
+                .unwrap_or(EditStatus::Unavailable)
+        },
+        |plugin, state| plugin.load_state(state).map_err(|error| error.to_string()),
+    )
+}
+
 fn edit_and_capture<T: ?Sized>(
     target: &mut T,
     mut save: impl FnMut(&mut T) -> Result<Vec<u8>, String>,
@@ -56,7 +100,7 @@ fn edit_and_capture<T: ?Sized>(
     let mut capture = |target: &mut T| {
         let state = save(target)?;
         if state.len() > MAX_STATE_BYTES {
-            return Err("Waveform marker state exceeds the capture limit".into());
+            return Err("The captured plugin state exceeds the capture limit".into());
         }
         Ok(state)
     };
@@ -80,7 +124,7 @@ fn edit_and_capture<T: ?Sized>(
                 state,
             };
         }
-        Ok(_) => "Plugin did not save the waveform marker edit".into(),
+        Ok(_) => "Plugin did not save the edit".into(),
         Err(message) => message,
     };
     match restore(target, &previous_state) {
