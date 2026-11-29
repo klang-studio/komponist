@@ -761,7 +761,7 @@ impl Pixel {
         for (v, voice) in self.voices.iter().enumerate() {
             for (l, runner) in voice.runners.iter().enumerate() {
                 let step = if voice.active && s.lanes[l].on {
-                    runner.step().min(usize::from(IDLE - 1)) as u8
+                    runner.position(&s.lanes[l]).min(usize::from(IDLE - 1)) as u8
                 } else {
                     IDLE
                 };

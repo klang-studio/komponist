@@ -110,9 +110,15 @@ impl Runner {
         self.done
     }
 
+    /// The 0-based step it plays: [`Runner::step`] within the lane's length, which an edit can
+    /// shorten under it (it moves to the end at its next step).
+    pub fn position(&self, settings: &LaneSettings) -> usize {
+        self.step.min(settings.len.max(1) - 1).min(STEPS - 1)
+    }
+
     /// The value of the step it plays.
     pub fn value(&self, values: &[i8; STEPS], settings: &LaneSettings) -> i8 {
-        values[self.step.min(settings.len.max(1) - 1).min(STEPS - 1)]
+        values[self.position(settings)]
     }
 
     /// The sum of the values of every step entered since the start.

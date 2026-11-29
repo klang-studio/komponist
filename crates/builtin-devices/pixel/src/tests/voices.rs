@@ -343,3 +343,15 @@ fn an_edit_sent_just_before_a_note_reaches_that_note() {
     let released = semitones(frequency(&out[0][2400..]), hz(57.0));
     assert!(released.abs() < 0.05, "note off: {released} semitones off");
 }
+
+#[test]
+fn the_playhead_stays_inside_a_shortened_lane() {
+    let (mut p, handle) = pixel_with(data_with(Lane::Vol, &[15; 16]), &[("vol_len", 16.0)]);
+    p.note_on(60, 127);
+    run(&mut p, 800 * 10 + 400, 400);
+    assert_eq!(handle.step(0, Lane::Vol), Some(10));
+    // The lane now ends at step 4: the voice plays its last step, and the playhead shows it.
+    p.set_param(wire("vol_len"), 4.0);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(0, Lane::Vol), Some(3));
+}
