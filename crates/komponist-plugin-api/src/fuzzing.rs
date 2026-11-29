@@ -134,8 +134,8 @@ pub fn plugin_messages(bytes: &[u8]) {
         .map(|i| (i % 16 + 1) as u16)
         .collect();
     if let Some(steps) = signal_taps::StepPositions::decode(&samples, &lengths) {
-        for array in 0..steps.arrays {
-            assert!(steps.steps(array).all(|step| step < lengths[array]));
+        for (array, &length) in lengths.iter().enumerate().take(steps.arrays) {
+            assert!(steps.steps(array).all(|step| step < length));
         }
     }
 }
