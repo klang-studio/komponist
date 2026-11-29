@@ -119,12 +119,14 @@ pub(crate) fn prepare(
             };
             if let Some(preset) = &preset {
                 plugin
-                    .load_clap_preset(preset)
+                    .clap_presets()
+                    .ok_or("the device has no CLAP presets")?
+                    .load(preset)
                     .map_err(|error| error.to_string())?;
             }
             let inventory = plugin.params();
             let mapper = |author: &str| {
-                let (_, layout) = plugin.native_layout()?;
+                let (_, layout) = plugin.komponist()?.native_layout()?;
                 let id = layout.author_ids()?.get(author)?;
                 inventory.iter().find(|param| param.id == *id)
             };
@@ -183,6 +185,9 @@ pub(crate) fn prepare(
 }
 
 fn place_markers(plugin: &mut dyn HostedPlugin, markers: InitialMarkers<'_>) -> Result<(), String> {
+    let plugin = plugin
+        .komponist_mut()
+        .ok_or("the device has no komponist extensions")?;
     let path = markers
         .file
         .to_str()

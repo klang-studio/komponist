@@ -154,82 +154,6 @@ pub trait HostedPlugin {
     /// The parameter list (may be long; call on load and after `ParamsChanged`).
     fn params(&self) -> Vec<ParamInfo>;
 
-    /// The immutable descriptor read once after plugin initialization. The bridge checks the
-    /// parameter bindings again whenever it publishes a parameter inventory.
-    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)> {
-        None
-    }
-
-    /// Immutable inventory of the plugin's named signal streams.
-    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor] {
-        &[]
-    }
-
-    fn supports_asset_slots(&self) -> bool {
-        false
-    }
-
-    /// Current inventory and loading status of the plugin’s declared file slots.
-    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot> {
-        None
-    }
-
-    fn set_asset_bindings(
-        &mut self,
-        _bindings: &komponist_plugin_api::device_assets::Bindings,
-    ) -> bool {
-        false
-    }
-
-    /// Optional, pure transformation of persisted state for a user file edit.
-    fn supports_asset_edit_state(&self) -> bool {
-        false
-    }
-
-    fn prepare_asset_edit_state(
-        &self,
-        _edits: &komponist_plugin_api::device_assets::edit_state::Edits,
-        _state: Option<&[u8]>,
-    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange {
-        Err(komponist_plugin_api::device_assets::edit_state::Rejected)
-    }
-
-    fn supports_offline_preparation(&self) -> bool {
-        false
-    }
-
-    fn prepare_offline(
-        &mut self,
-        _request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
-    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus> {
-        None
-    }
-
-    /// Reads the current waveform markers for an asset slot on the plugin's main thread.
-    fn waveform_markers(
-        &self,
-        _slot: u32,
-    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
-        None
-    }
-
-    /// Sends a revision-checked marker edit on the plugin's main thread.
-    fn edit_waveform_markers(
-        &mut self,
-        _slot: u32,
-        _request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus> {
-        None
-    }
-
-    /// Audition a source position in an audio asset slot, or release the active preview.
-    fn preview_waveform(&self, _slot: u32, _time: Option<f64>) {}
-
-    /// A bounded list of primitives for an authored canvas.
-    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        None
-    }
-
     /// Current plain value of parameter `id` (main-thread view; CLAP `params.get_value`, VST3
     /// controller).
     fn param_value(&self, id: u32) -> Option<f64>;
@@ -248,20 +172,10 @@ pub trait HostedPlugin {
     /// [`HostedPlugin::flush_params`].
     fn set_param(&mut self, id: u32, value: f64);
 
-    /// Syncs a value that the audio processor already received to its editor controller.
-    /// Controller-less formats need no separate update.
-    fn sync_controller_param(&mut self, _id: u32, _value: f64) {}
-
     /// Only while not processing: hands `input` events (parameter values) to the plugin and collects
     /// the parameter events it emits into `output` (CLAP `params.flush`; VST3 applies them to the
     /// processor and controller directly). Offsets are ignored.
     fn flush_params(&mut self, input: &[WireEvent], output: &mut Vec<WireEvent>);
-
-    /// Whether the controller has edits waiting for an active processor. Check while audio
-    /// processing is paused so that no edit can be in transit from the queue to the component.
-    fn has_unapplied_edits(&self) -> bool {
-        false
-    }
 
     /// The plugin state as one blob (CLAP `state.save`; VST3 component + controller states with a
     /// small header, format defined by WP-32).
@@ -269,27 +183,6 @@ pub trait HostedPlugin {
 
     /// Restores a blob from [`HostedPlugin::save_state`] (possibly from an earlier session).
     fn load_state(&mut self, state: &[u8]) -> Result<(), HostingError>;
-
-    /// Preset loads and failures the plugin reported on its own through the host side of CLAP
-    /// `preset-load` since the last call, in order ([`crate::HostNotification::PresetReported`]).
-    /// Reports made while the host's own [`HostedPlugin::load_clap_preset`] runs belong to that
-    /// load and are not returned.
-    fn take_preset_reports(&mut self) -> Vec<komponist_plugin_api::clap_presets::PresetReport> {
-        Vec::new()
-    }
-
-    /// Advances when this instance reports a successful load on the CLAP host's main thread.
-    fn preset_load_epoch(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
-        None
-    }
-
-    /// Loads a preset through the provider's opaque CLAP preset source on the main thread.
-    fn load_clap_preset(
-        &mut self,
-        _preset: &komponist_plugin_api::clap_presets::ClapPreset,
-    ) -> Result<(), HostingError> {
-        Err(HostingError::Unsupported("CLAP preset loading"))
-    }
 
     /// Loads a discovered preset and captures it in ordinary project-state format. The error
     /// includes whether the host can keep operating the instance after a failed rollback.
@@ -302,7 +195,10 @@ pub trait HostedPlugin {
             .save_state()
             .map_err(|error| (error.to_string(), true))?;
         let applied = match preset {
-            PresetLoad::Discovered(preset) => self.load_clap_preset(preset),
+            PresetLoad::Discovered(preset) => match self.clap_presets() {
+                Some(presets) => presets.load(preset),
+                None => Err(HostingError::Unsupported("CLAP preset loading")),
+            },
             PresetLoad::UserState(state) => self.load_preset_state(state),
         };
         match applied.and_then(|()| self.save_state()) {
@@ -364,6 +260,117 @@ pub trait HostedPlugin {
     /// VST3 `IEventHandler`). Unix only.
     #[cfg(unix)]
     fn on_fd(&mut self, fd: RawFd, events: FdEvents);
+
+    /// The VST3 edit controller, for the bridge's controller sync (`None` for other formats).
+    fn vst3_controller(&mut self) -> Option<&mut dyn Vst3Controller> {
+        None
+    }
+
+    /// CLAP `preset-load` (`None` for other formats).
+    fn clap_presets(&mut self) -> Option<&mut dyn ClapPresets> {
+        None
+    }
+
+    /// komponist's own CLAP extensions (`komponist-plugin-api`), for queries (`None` for other
+    /// formats). On a CLAP plugin each method says whether the plugin offers that extension.
+    fn komponist(&self) -> Option<&dyn KomponistExtensions> {
+        None
+    }
+
+    /// [`HostedPlugin::komponist`], for calls that change the plugin.
+    fn komponist_mut(&mut self) -> Option<&mut dyn KomponistExtensions> {
+        None
+    }
+}
+
+/// A VST3 plugin's edit controller, kept in step with its processor by the bridge
+/// ([`HostedPlugin::vst3_controller`]). Main thread.
+pub trait Vst3Controller {
+    /// Syncs a value that the audio processor already received to the edit controller.
+    fn sync_param(&mut self, id: u32, value: f64);
+
+    /// Whether the controller has edits waiting for an active processor. Check while audio
+    /// processing is paused so that no edit can be in transit from the queue to the component.
+    fn has_unapplied_edits(&self) -> bool;
+}
+
+/// CLAP `preset-load` on the host's side ([`HostedPlugin::clap_presets`]). Main thread.
+pub trait ClapPresets {
+    /// Loads a preset through the provider's opaque CLAP preset source.
+    fn load(
+        &mut self,
+        preset: &komponist_plugin_api::clap_presets::ClapPreset,
+    ) -> Result<(), HostingError>;
+
+    /// Preset loads and failures the plugin reported on its own since the last call, in order
+    /// ([`crate::HostNotification::PresetReported`]). Reports made while the host's own
+    /// [`ClapPresets::load`] runs belong to that load and are not returned.
+    fn take_reports(&mut self) -> Vec<komponist_plugin_api::clap_presets::PresetReport>;
+
+    /// Advances when this instance reports a successful load on the CLAP host's main thread.
+    fn load_epoch(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64>;
+}
+
+/// komponist's own CLAP extensions (`komponist-plugin-api`) that komponist's devices offer
+/// ([`HostedPlugin::komponist`]). Main thread.
+pub trait KomponistExtensions {
+    /// The immutable native layout descriptor (raw bytes and decoded), read once after plugin
+    /// initialization. The bridge checks the parameter bindings again whenever it publishes a
+    /// parameter inventory.
+    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)>;
+
+    /// Immutable inventory of the plugin's named signal streams (empty without the extension).
+    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor];
+
+    /// Whether the plugin declares file slots.
+    fn supports_asset_slots(&self) -> bool;
+
+    /// Current inventory and loading status of the plugin's declared file slots.
+    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot>;
+
+    /// Binds files to the slots; whether the plugin accepted them.
+    fn set_asset_bindings(
+        &mut self,
+        bindings: &komponist_plugin_api::device_assets::Bindings,
+    ) -> bool;
+
+    /// Whether the plugin offers the pure state transformation for user file edits.
+    fn supports_asset_edit_state(&self) -> bool;
+
+    /// The state transformation for a user file edit (rejected without the extension).
+    fn prepare_asset_edit_state(
+        &self,
+        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
+        state: Option<&[u8]>,
+    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange;
+
+    /// Whether the plugin prepares its assets for offline rendering.
+    fn supports_offline_preparation(&self) -> bool;
+
+    /// Starts, polls (`None`) or cancels the offline preparation.
+    fn prepare_offline(
+        &mut self,
+        request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
+    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus>;
+
+    /// Reads the current waveform markers for an asset slot.
+    fn waveform_markers(
+        &self,
+        slot: u32,
+    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot>;
+
+    /// Sends a revision-checked marker edit.
+    fn edit_waveform_markers(
+        &mut self,
+        slot: u32,
+        request: komponist_plugin_api::waveform_markers::Request,
+    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus>;
+
+    /// Auditions a source position in an audio asset slot, or releases the active preview.
+    fn preview_waveform(&self, slot: u32, time: Option<f64>);
+
+    /// A bounded list of primitives for an authored canvas.
+    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList>;
 }
 
 /// Audio-thread half of an active plugin instance, created by [`HostedPlugin::activate`].
@@ -380,29 +387,40 @@ pub trait HostedProcessor: Send {
     /// Processes one block.
     fn process(&mut self, block: &mut ProcessBlock<'_>) -> ProcessStatus;
 
-    /// Request the selected named streams for the next render block.
-    fn begin_signal_taps(&mut self, _mask: u32) {}
-
-    /// Read the requested streams into preallocated block storage.
-    fn read_signal_taps(
-        &mut self,
-        _mask: u32,
-        _out: &mut komponist_plugin_api::signal_taps::BlockTaps,
-    ) {
-    }
-
-    /// Routes VST3 controller updates through the host. Called before processing starts.
-    fn use_host_controller_sync(&mut self) {}
-
-    /// Last DSP output value per parameter, sorted by ID, when routed through the host.
-    /// GUI echo events are separate and still travel through the block's output event list.
-    fn controller_updates(&self) -> &[(u32, f64)] {
-        &[]
-    }
-
     /// Requests a processor reset. CLAP calls `reset` directly. VST3 toggles processing
     /// if it is running and sends note-offs for held notes in the next block.
     fn reset(&mut self);
+
+    /// The VST3 controller routing, for the bridge's controller sync (`None` for other formats).
+    fn vst3_controller(&mut self) -> Option<&mut dyn Vst3ControllerRouting> {
+        None
+    }
+
+    /// The plugin's named signal streams (komponist's `signal-taps` extension; `None` without it).
+    fn signal_taps(&mut self) -> Option<&mut dyn SignalTapReader> {
+        None
+    }
+}
+
+/// How a VST3 processor's parameter output reaches the edit controller
+/// ([`HostedProcessor::vst3_controller`]). RT thread: no allocation, locks, IO or blocking.
+pub trait Vst3ControllerRouting {
+    /// Routes controller updates through the host instead of the plugin's own connection. Call
+    /// before processing starts (it allocates).
+    fn route_through_host(&mut self);
+
+    /// Last DSP output value per parameter, sorted by ID, when routed through the host. GUI echo
+    /// events are separate and still travel through the block's output event list.
+    fn updates(&self) -> &[(u32, f64)];
+}
+
+/// Reads a plugin's named signal streams ([`HostedProcessor::signal_taps`]). RT thread.
+pub trait SignalTapReader {
+    /// Requests the selected streams for the next render block.
+    fn begin(&mut self, mask: u32);
+
+    /// Reads the requested streams into preallocated block storage.
+    fn read(&mut self, mask: u32, out: &mut komponist_plugin_api::signal_taps::BlockTaps);
 }
 
 /// Result of [`HostedProcessor::process`].

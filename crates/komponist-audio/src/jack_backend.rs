@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use jack::{AudioIn, AudioOut, Client, ClientOptions, Control, Port, PortFlags, PortSpec};
 
+use crate::chunk::Piece;
 use crate::input::MAX_INPUT_CHANNELS;
 use crate::{
     AudioError, AudioProcess, CallbackInfo, EngineSlot, HostKind, InputBuffer, JackCaptureChannel,
@@ -497,9 +498,9 @@ impl<P: AudioProcess> PeriodRenderer<P> {
     ) {
         let total = left.len();
         let channels = capture.len();
-        for offset in (0..total).step_by(self.prepared_frames) {
-            let frames = self.prepared_frames.min(total - offset);
-            let end = offset + frames;
+        for piece in crate::chunk::pieces(total, self.prepared_frames, self.rate, now) {
+            let Piece { offset, frames, .. } = piece;
+            let end = piece.end();
             let output = &mut self.output[..frames * 2];
             let samples = &mut self.input[..frames * channels];
             if channels != 0 {
@@ -542,9 +543,7 @@ impl<P: AudioProcess> PeriodRenderer<P> {
             let info = CallbackInfo {
                 sample_rate: self.rate,
                 frames: frames as u32,
-                now: now
-                    .checked_sub(frames_to_duration((total - end) as u64, self.rate))
-                    .unwrap_or(now),
+                now: piece.now,
                 // The same per-frame latency applies throughout a synchronous JACK period.
                 output_latency: timing.playback_latency,
             };

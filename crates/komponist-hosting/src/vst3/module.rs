@@ -22,9 +22,9 @@
 //! function and `dlclose` (see there why); loading the module again afterwards calls the entry
 //! function again.
 
+use std::ffi::CStr;
 #[cfg(unix)]
 use std::ffi::c_void;
-use std::ffi::{CStr, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -36,7 +36,7 @@ use vst3::Steinberg::{
     IPluginFactoryTrait, PClassInfo, PClassInfo2, PClassInfoW, PFactoryInfo, TUID,
 };
 
-use super::strings::{c_chars, utf16};
+use super::strings::{byte_char, c_chars, char_byte, utf16};
 use crate::library::Library;
 use crate::plugin::HostingError;
 
@@ -305,12 +305,12 @@ pub(crate) fn cid_hex(cid: &TUID) -> String {
 
 /// The bytes of a class id in the canonical order (see [`cid_hex`]).
 pub(crate) fn cid_to_canonical(cid: &TUID) -> [u8; 16] {
-    CANONICAL.map(|i| cid[i] as u8)
+    CANONICAL.map(|i| char_byte(cid[i]))
 }
 
 /// A class id from its bytes in the canonical order.
 pub(crate) fn cid_from_canonical(bytes: &[u8; 16]) -> TUID {
-    CANONICAL.map(|i| bytes[i] as c_char)
+    CANONICAL.map(|i| byte_char(bytes[i]))
 }
 
 /// Parses a plugin id from [`cid_hex`] (case-insensitive).
@@ -320,7 +320,7 @@ pub(crate) fn parse_cid(id: &str) -> Option<TUID> {
     }
     let mut cid: TUID = [0; 16];
     for (i, &at) in CANONICAL.iter().enumerate() {
-        cid[at] = u8::from_str_radix(&id[2 * i..2 * i + 2], 16).ok()? as c_char;
+        cid[at] = byte_char(u8::from_str_radix(&id[2 * i..2 * i + 2], 16).ok()?);
     }
     Some(cid)
 }
@@ -410,13 +410,14 @@ pub(crate) fn audio_classes(
 
 #[cfg(test)]
 mod tests {
+    use super::super::strings::tuid;
     use super::*;
 
     #[test]
     fn class_ids_round_trip_as_hex() {
         // The id the SDK's `uid` macro makes from "kpTe" "stSy" "nth0" "0001" (a COM GUID on
         // Windows).
-        let mut cid: TUID = b"kpTestSynth00001".map(|b| b as c_char);
+        let mut cid: TUID = tuid(*b"kpTestSynth00001");
         if cfg!(windows) {
             cid = CANONICAL.map(|i| cid[i]);
         }
@@ -424,7 +425,7 @@ mod tests {
         assert_eq!(hex, "6B705465737453796E74683030303031");
         assert_eq!(parse_cid(&hex), Some(cid));
         assert_eq!(parse_cid(&hex.to_lowercase()), Some(cid));
-        let high: TUID = [-1; 16];
+        let high: TUID = tuid([0xFF; 16]);
         assert_eq!(cid_hex(&high), "F".repeat(32));
         assert_eq!(parse_cid(&"F".repeat(32)), Some(high));
         for bad in [

@@ -2,13 +2,14 @@
 //! drive.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{BufferSize, SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
 
+use crate::input::InputDeviceInfo;
 use crate::process::{AudioProcess, CallbackInfo, OutputBuffer, StreamParams};
 use crate::slot::EngineSlot;
 use crate::system::{AudioError, DeviceId, DeviceInfo, HostKind, StreamConfig, StreamStats};
@@ -216,24 +217,23 @@ impl<P: AudioProcess> StreamCallback<P> {
             .store(output_latency.as_nanos() as u64, Ordering::Relaxed);
 
         let total = data.len() / channels;
-        let mut done = 0;
-        for chunk in data.chunks_mut(max_frames as usize * channels) {
-            let frames = chunk.len() / channels;
-            let offset = done;
-            done += frames;
-            // The callback covers the period before `now`; each piece covers its share of it.
-            let remaining = crate::frames_to_duration((total - done) as u64, sample_rate);
+        let (whole, rest) = data.split_at_mut(total * channels);
+        // A device never hands out a partial frame; should one come, it stays silent.
+        rest.fill(T::EQUILIBRIUM);
+        for piece in crate::chunk::pieces(total, max_frames as usize, sample_rate, now) {
+            let chunk = &mut whole[piece.offset * channels..piece.end() * channels];
             let info = CallbackInfo {
                 sample_rate,
-                frames: frames as u32,
-                now: now.checked_sub(remaining).unwrap_or(now),
+                frames: piece.frames as u32,
+                now: piece.now,
+                // `output_latency` is the first frame's: each later piece plays that much later.
                 output_latency: output_latency
-                    + crate::frames_to_duration(offset as u64, sample_rate),
+                    + crate::frames_to_duration(piece.offset as u64, sample_rate),
             };
             let scratch = &mut self.scratch[..chunk.len()];
             let input = match self.input.as_mut() {
                 Some((reader, data)) => {
-                    let n = frames * reader.channels();
+                    let n = piece.frames * reader.channels();
                     // Capture age and output latency must share callback entry as their
                     // reference. `info.now` is the end of this piece's MIDI window and
                     // predates entry for all but the last piece of a split callback.
@@ -389,8 +389,7 @@ pub(crate) fn map_err(err: cpal::Error) -> AudioError {
 }
 
 /// The output devices of `host` with their names. cpal's JACK host also lists its input device
-/// as an output; it is skipped. Names repeat on ALSA (`hw` and `plughw` of one card), so a repeated
-/// name gets " (2)", " (3)", … in enumeration order.
+/// as an output; it is skipped. Repeated names are numbered ([`crate::unique_name`]).
 fn output_devices(host: &cpal::Host) -> Result<Vec<(String, cpal::Device)>, AudioError> {
     let mut list: Vec<(String, cpal::Device)> = Vec::new();
     for device in host.output_devices().map_err(map_err)? {
@@ -400,13 +399,9 @@ fn output_devices(host: &cpal::Host) -> Result<Vec<(String, cpal::Device)>, Audi
         if description.direction() == cpal::DeviceDirection::Input {
             continue;
         }
-        let base = description.name().to_owned();
-        let mut name = base.clone();
-        let mut n = 1;
-        while list.iter().any(|(seen, _)| *seen == name) {
-            n += 1;
-            name = format!("{base} ({n})");
-        }
+        let name = crate::unique_name(description.name(), |name| {
+            list.iter().any(|(seen, _)| seen == name)
+        });
         list.push((name, device));
     }
     Ok(list)
@@ -418,24 +413,33 @@ pub(crate) fn find_device(
     host: &cpal::Host,
     config: &StreamConfig,
 ) -> Result<cpal::Device, AudioError> {
+    find_listed(host, config).map(|(device, _)| device)
+}
+
+/// [`find_device`], with the name [`devices`] lists the device under (`None` for the host's
+/// default, which is not looked up in the list).
+pub(crate) fn find_listed(
+    host: &cpal::Host,
+    config: &StreamConfig,
+) -> Result<(cpal::Device, Option<String>), AudioError> {
     if let Some(id) = &config.device_id {
         let found = output_devices(host)?
             .into_iter()
-            .map(|(_, device)| device)
-            .find(|device| device.id().is_ok_and(|own| own.to_string() == id.0));
-        if let Some(device) = found {
-            return Ok(device);
+            .find(|(_, device)| device.id().is_ok_and(|own| own.to_string() == id.0));
+        if let Some((name, device)) = found {
+            return Ok((device, Some(name)));
         }
     }
     match (&config.device, &config.device_id) {
         (Some(name), _) => output_devices(host)?
             .into_iter()
             .find(|(seen, _)| seen == name)
-            .map(|(_, device)| device)
+            .map(|(name, device)| (device, Some(name)))
             .ok_or_else(|| AudioError::NoDevice(format!("{name}: not found"))),
         (None, Some(id)) => Err(AudioError::NoDevice(format!("{id}: not found"))),
         (None, None) => host
             .default_output_device()
+            .map(|device| (device, None))
             .ok_or_else(|| AudioError::NoDevice("no default output device".to_owned())),
     }
 }
@@ -451,10 +455,10 @@ pub(crate) fn device_present(config: &StreamConfig) -> bool {
 /// ASIO loads one driver at a time per process, and cpal finds its devices by loading each driver in
 /// turn. While an ASIO stream runs, that enumeration stops at the first driver that is not the
 /// running one, so the list would be empty. Then (and only then) the list comes from the cache
-/// ([`asio_cache`]).
+/// ([`asio_cache`]), which every ASIO enumeration refills, the input side of each driver included.
 pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
     if kind == HostKind::Asio && asio_open() {
-        return Ok(asio_cache());
+        return Ok(asio_cache().outputs.clone());
     }
     if kind == HostKind::Null {
         return Ok(vec![DeviceInfo {
@@ -476,7 +480,18 @@ pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
         host.default_output_device()
     };
     let mut list = Vec::new();
+    let mut inputs = Vec::new();
     for (name, device) in output_devices(&host)? {
+        if kind == HostKind::Asio {
+            // The driver is loaded for its outputs now: read its inputs too, under the name the
+            // output list gives it.
+            inputs.extend(
+                crate::input::asio_input(&device).map(|input| InputDeviceInfo {
+                    name: name.clone(),
+                    ..input
+                }),
+            );
+        }
         let is_default =
             default.as_ref() == Some(&device) || (kind == HostKind::Asio && list.is_empty());
         if let Some(info) = device_info(kind, name, &device, is_default) {
@@ -484,7 +499,10 @@ pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
         }
     }
     if kind == HostKind::Asio {
-        *asio_cache_lock() = list.clone();
+        *asio_cache() = AsioCache {
+            outputs: list.clone(),
+            inputs,
+        };
     }
     Ok(list)
 }
@@ -496,9 +514,6 @@ fn device_info(
     device: &cpal::Device,
     is_default: bool,
 ) -> Option<DeviceInfo> {
-    if kind == HostKind::Asio {
-        crate::input::remember_asio(device);
-    }
     let config = device.default_output_config().ok()?;
     let ranges: Vec<SupportedStreamConfigRange> = device
         .supported_output_configs()
@@ -528,18 +543,26 @@ fn device_info(
     })
 }
 
-/// The device list of the last ASIO enumeration, plus the device a stream opened on.
-static ASIO_DEVICES: Mutex<Vec<DeviceInfo>> = Mutex::new(Vec::new());
+/// The ASIO devices of the last ASIO enumeration, plus the device a stream opened on. While an ASIO
+/// stream exists, the output list ([`devices`]) and the input list ([`crate::input_devices`]) come
+/// from here.
+#[derive(Debug)]
+pub(crate) struct AsioCache {
+    pub(crate) outputs: Vec<DeviceInfo>,
+    pub(crate) inputs: Vec<InputDeviceInfo>,
+}
+
+static ASIO_CACHE: Mutex<AsioCache> = Mutex::new(AsioCache {
+    outputs: Vec::new(),
+    inputs: Vec::new(),
+});
 
 /// The number of ASIO streams that exist (0 or 1 in practice: the process loads one driver).
 static ASIO_STREAMS: AtomicUsize = AtomicUsize::new(0);
 
-fn asio_cache_lock() -> std::sync::MutexGuard<'static, Vec<DeviceInfo>> {
-    ASIO_DEVICES.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn asio_cache() -> Vec<DeviceInfo> {
-    asio_cache_lock().clone()
+/// The ASIO cache. Never call a driver while holding it.
+pub(crate) fn asio_cache() -> MutexGuard<'static, AsioCache> {
+    ASIO_CACHE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) fn asio_open() -> bool {
@@ -551,18 +574,32 @@ pub(crate) fn asio_open() -> bool {
 pub(crate) struct AsioOpen(());
 
 impl AsioOpen {
-    /// For a stream just opened on `device`: counts it and makes sure the cache lists the device,
-    /// even when no enumeration ran before.
+    /// For a stream just opened on `device`: counts it and makes sure the cache lists the device
+    /// (its outputs and inputs), even when no enumeration ran before.
     pub(crate) fn new(device: &cpal::Device) -> AsioOpen {
         let name = device
             .description()
             .map(|d| d.name().to_owned())
             .unwrap_or_default();
-        let mut cache = asio_cache_lock();
-        if !cache.iter().any(|d| d.name == name)
-            && let Some(info) = device_info(HostKind::Asio, name, device, false)
-        {
-            cache.push(info);
+        let known = asio_cache().outputs.iter().any(|d| d.name == name);
+        if !known {
+            // Ask the driver before taking the lock.
+            let output = device_info(HostKind::Asio, name, device, false);
+            let input = crate::input::asio_input(device);
+            let mut cache = asio_cache();
+            if let Some(info) = output
+                && !cache.outputs.iter().any(|d| d.name == info.name)
+            {
+                cache.outputs.push(info);
+            }
+            if let Some(info) = input
+                && !cache
+                    .inputs
+                    .iter()
+                    .any(|d| d.id == info.id && d.name == info.name)
+            {
+                cache.inputs.push(info);
+            }
         }
         ASIO_STREAMS.fetch_add(1, Ordering::AcqRel);
         AsioOpen(())
@@ -1067,14 +1104,28 @@ mod lookup_tests {
             sample_rates: vec![48_000],
             buffer_range: Some((64, 2048)),
         };
-        *asio_cache_lock() = vec![info.clone()];
+        let input = InputDeviceInfo {
+            id: None,
+            name: "Test ASIO".to_owned(),
+            channels: 2,
+            is_default: false,
+            sample_rate: 48_000,
+        };
+        *asio_cache() = AsioCache {
+            outputs: vec![info.clone()],
+            inputs: vec![input.clone()],
+        };
         assert!(!asio_open());
         ASIO_STREAMS.fetch_add(1, Ordering::AcqRel);
         assert!(asio_open());
         assert_eq!(devices(HostKind::Asio).unwrap(), [info]);
+        assert_eq!(crate::input_devices(HostKind::Asio).unwrap(), [input]);
         drop(AsioOpen(()));
         assert!(!asio_open());
-        asio_cache_lock().clear();
+        *asio_cache() = AsioCache {
+            outputs: Vec::new(),
+            inputs: Vec::new(),
+        };
     }
 
     #[test]

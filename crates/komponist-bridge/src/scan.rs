@@ -48,7 +48,10 @@ pub fn run_preset_state(bundle: &Path, preset: &str) -> u8 {
             &plugin_id,
             bridge.context(),
         )?;
-        plugin.load_clap_preset(&ClapPreset {
+        let presets = plugin
+            .clap_presets()
+            .ok_or(HostingError::Unsupported("CLAP preset loading"))?;
+        presets.load(&ClapPreset {
             plugin_id,
             source,
             name: String::new(),

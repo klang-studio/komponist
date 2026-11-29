@@ -974,7 +974,7 @@ mod tests {
             assert_eq!(super::super::strings::utf16(&name), "komponist");
         }
         // createInstance(IMessage) → a message with an attribute list.
-        let mut cid: TUID = IMessage::IID.map(|b| b as std::ffi::c_char);
+        let mut cid: TUID = super::super::strings::tuid(IMessage::IID);
         let mut iid = cid;
         let mut obj = std::ptr::null_mut();
         assert_eq!(
@@ -1024,15 +1024,15 @@ mod tests {
             );
         }
         // Unknown classes are refused.
-        let mut other: TUID = IComponent::IID.map(|b| b as std::ffi::c_char);
+        let mut other: TUID = super::super::strings::tuid(IComponent::IID);
         assert_eq!(
             unsafe { host.createInstance(&mut other, &mut iid, &mut obj) },
             kNoInterface
         );
         assert!(obj.is_null());
         let support: ComPtr<IPlugInterfaceSupport> = host.cast().unwrap();
-        let midi: TUID = IMidiMapping::IID.map(|b| b as std::ffi::c_char);
-        let frame: TUID = IPlugFrame::IID.map(|b| b as std::ffi::c_char);
+        let midi: TUID = super::super::strings::tuid(IMidiMapping::IID);
+        let frame: TUID = super::super::strings::tuid(IPlugFrame::IID);
         unsafe {
             assert_eq!(support.isPlugInterfaceSupported(&midi), kResultTrue);
             assert_eq!(support.isPlugInterfaceSupported(&frame), kResultFalse);

@@ -81,8 +81,10 @@ impl DirectClap {
             bundle.plugin_id(),
             callbacks.context(),
         )?;
-        let signal_taps =
-            crate::signal_taps::SignalTaps::new(plugin.signal_taps(), 48_000.0).map(Arc::new);
+        let inventory = plugin
+            .komponist()
+            .map_or(&[][..], |komponist| komponist.signal_taps());
+        let signal_taps = crate::signal_taps::SignalTaps::new(inventory, 48_000.0).map(Arc::new);
         Ok(Self {
             plugin,
             callbacks,
@@ -145,22 +147,28 @@ impl DirectClap {
     pub(crate) fn device_display(
         &self,
     ) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        self.plugin.device_display()
+        self.plugin.komponist()?.device_display()
     }
 
     /// Host-side data only: the plugin is not called, so processing need not stop.
     pub(crate) fn take_preset_reports(
         &mut self,
     ) -> Vec<komponist_plugin_api::clap_presets::PresetReport> {
-        self.plugin.take_preset_reports()
+        self.plugin
+            .clap_presets()
+            .map(|presets| presets.take_reports())
+            .unwrap_or_default()
     }
 
     pub(crate) fn asset_slots(&self) -> (Option<Snapshot>, bool, bool, bool) {
+        let Some(komponist) = self.plugin.komponist() else {
+            return (None, false, false, false);
+        };
         (
-            self.plugin.asset_slots(),
-            self.plugin.supports_asset_slots(),
-            self.plugin.supports_offline_preparation(),
-            self.plugin.supports_asset_edit_state(),
+            komponist.asset_slots(),
+            komponist.supports_asset_slots(),
+            komponist.supports_offline_preparation(),
+            komponist.supports_asset_edit_state(),
         )
     }
 
@@ -169,18 +177,23 @@ impl DirectClap {
         edits: &edit_state::Edits,
         state: Option<&[u8]>,
     ) -> edit_state::PreparedChange {
-        self.plugin.prepare_asset_edit_state(edits, state)
+        self.plugin
+            .komponist()
+            .ok_or(edit_state::Rejected)
+            .and_then(|komponist| komponist.prepare_asset_edit_state(edits, state))
     }
 
     pub(crate) fn set_asset_bindings(&mut self, bindings: &Bindings) -> bool {
-        self.plugin.set_asset_bindings(bindings)
+        self.plugin
+            .komponist_mut()
+            .is_some_and(|komponist| komponist.set_asset_bindings(bindings))
     }
 
     pub(crate) fn prepare_offline(
         &mut self,
         request: Option<OfflineRequest>,
     ) -> Option<OfflineStatus> {
-        self.try_control(|plugin| plugin.prepare_offline(request))
+        self.try_control(|plugin| plugin.komponist_mut()?.prepare_offline(request))
             .unwrap_or(Some(OfflineStatus::Preparing))
     }
 
@@ -188,11 +201,13 @@ impl DirectClap {
         &self,
         slot: u32,
     ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
-        self.plugin.waveform_markers(slot)
+        self.plugin.komponist()?.waveform_markers(slot)
     }
 
     pub(crate) fn preview_waveform(&self, slot: u32, time: Option<f64>) {
-        self.plugin.preview_waveform(slot, time);
+        if let Some(komponist) = self.plugin.komponist() {
+            komponist.preview_waveform(slot, time);
+        }
     }
 
     pub(crate) fn activate(
@@ -226,7 +241,10 @@ impl DirectClap {
             audio,
             processing: self.processing.clone(),
             edit_delivery: self.edit_delivery.clone(),
-            preset_load_epoch: self.plugin.preset_load_epoch(),
+            preset_load_epoch: self
+                .plugin
+                .clap_presets()
+                .map(|presets| presets.load_epoch()),
             setup,
             role,
             latency,
@@ -437,8 +455,10 @@ impl DirectProcessor {
             .as_ref()
             .filter(|_| !ctx.offline)
             .map_or(0, |(taps, _)| taps.begin(ctx.frames as usize));
-        if tap_mask != 0 {
-            self.audio.begin_signal_taps(tap_mask);
+        if tap_mask != 0
+            && let Some(reader) = self.audio.signal_taps()
+        {
+            reader.begin(tap_mask);
         }
         let result = self.audio.process(&mut block);
         self.output_len = block.events_out.as_slice().len();
@@ -466,7 +486,9 @@ impl DirectProcessor {
             && let Some((taps, payload)) = &mut self.signal_taps
         {
             payload.clear();
-            self.audio.read_signal_taps(tap_mask, payload);
+            if let Some(reader) = self.audio.signal_taps() {
+                reader.read(tap_mask, payload);
+            }
             taps.record(payload, tap_mask, Some(io));
         }
         self.delivered = true;

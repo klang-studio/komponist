@@ -47,7 +47,9 @@ use super::host::{Edit, Edits, ParamChange, QueuedEdit};
 use super::module::Module;
 use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
 use crate::host::{HostNotification, HostNotify};
-use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus};
+use crate::plugin::{
+    HostedProcessor, HostingError, ProcessBlock, ProcessStatus, Vst3ControllerRouting,
+};
 
 /// Distinct parameters per block and points per parameter, input side.
 const PARAMS_IN: (usize, usize) = (512, 32);
@@ -467,14 +469,6 @@ impl Vst3Processor {
 }
 
 impl HostedProcessor for Vst3Processor {
-    fn use_host_controller_sync(&mut self) {
-        self.host_controller_updates = Some(Vec::with_capacity(PARAMS_OUT.0));
-    }
-
-    fn controller_updates(&self) -> &[(u32, f64)] {
-        self.host_controller_updates.as_deref().unwrap_or_default()
-    }
-
     fn start_processing(&mut self) -> Result<(), HostingError> {
         if !self.started {
             self.set_processing(true);
@@ -550,6 +544,20 @@ impl HostedProcessor for Vst3Processor {
             self.set_processing(true);
         }
         self.release_held = true;
+    }
+
+    fn vst3_controller(&mut self) -> Option<&mut dyn Vst3ControllerRouting> {
+        Some(self)
+    }
+}
+
+impl Vst3ControllerRouting for Vst3Processor {
+    fn route_through_host(&mut self) {
+        self.host_controller_updates = Some(Vec::with_capacity(PARAMS_OUT.0));
+    }
+
+    fn updates(&self) -> &[(u32, f64)] {
+        self.host_controller_updates.as_deref().unwrap_or_default()
     }
 }
 

@@ -630,8 +630,10 @@ impl RtThread {
     ) -> Result<(RtThread, StartReport), StartFailure> {
         let (params_tx, params_rx) = RingBuffer::new(PARAM_QUEUE_CAPACITY);
         let stop = Arc::new(AtomicBool::new(false));
-        if controller.is_some() {
-            processor.use_host_controller_sync();
+        if controller.is_some()
+            && let Some(routing) = processor.vst3_controller()
+        {
+            routing.route_through_host();
         }
         // Exactly one table is in flight, including the trip back for destruction.
         let (updates_tx, updates_rx) = RingBuffer::new(1);
@@ -1052,8 +1054,10 @@ fn serve(
     }
 
     let taps = request.signal_taps();
-    if taps != 0 {
-        processor.begin_signal_taps(taps);
+    if taps != 0
+        && let Some(reader) = processor.signal_taps()
+    {
+        reader.begin(taps);
     }
     let (status, produced, mut dropped) = {
         let (input, sidechain, output) = server.audio_with_sidechain(frames);
@@ -1112,7 +1116,9 @@ fn serve(
                 processing.update_delivery(id, |last| last.record_report(request.seq, value));
             }
         }
-        let controller_updates = processor.controller_updates();
+        let controller_updates = processor
+            .vst3_controller()
+            .map_or(&[][..], |routing| routing.updates());
         for &(id, value) in controller_updates {
             processing.update_delivery(id, |last| last.record_report(request.seq, value));
         }
@@ -1127,7 +1133,9 @@ fn serve(
     let wrote_signal_taps = taps != 0
         && status == BlockStatus::Ok
         && server.signal_taps_mut().is_some_and(|out| {
-            processor.read_signal_taps(taps, out);
+            if let Some(reader) = processor.signal_taps() {
+                reader.read(taps, out);
+            }
             true
         });
     server.finish_with_signal_taps(result(status, dropped), wrote_signal_taps);

@@ -123,10 +123,15 @@ fn synth_plays_notes() {
     assert_eq!(plugin.descriptor().id, id);
     assert_eq!(plugin.has_gui(), crate::GUI_EMBEDDING);
     assert!(!plugin.is_active());
+    // VST3 capabilities: the controller sync only.
+    assert!(plugin.clap_presets().is_none() && plugin.komponist().is_none());
+    assert!(!plugin.vst3_controller().unwrap().has_unapplied_edits());
 
     let mut processor = plugin.activate(CONFIG).unwrap();
     assert!(plugin.is_active());
     assert_eq!(plugin.latency(), 0);
+    assert!(processor.signal_taps().is_none());
+    assert!(processor.vst3_controller().unwrap().updates().is_empty());
     processor.start_processing().unwrap();
     let mut blocks = Blocks::new();
     blocks.transport = WireTransport {
@@ -308,7 +313,7 @@ fn controller_sync_updates_an_independent_vst3_controller() {
     assert!(blocks.peak(64..BLOCK) < reference * 0.1);
     assert_eq!(component.param_value(gain), Some(before));
 
-    component.sync_controller_param(gain, 0.25);
+    component.vst3_controller().unwrap().sync_param(gain, 0.25);
     assert_eq!(component.param_value(gain), Some(0.25));
 
     processor.stop_processing();
@@ -616,13 +621,13 @@ fn gui_edits_reach_the_processor_and_the_output_events() {
     assert_eq!(host_loop.notify().param_edits(), (1, Some((gain, 0.5))));
     let mut processor = plugin.activate(CONFIG).unwrap();
     assert!(
-        plugin.has_unapplied_edits(),
+        plugin.vst3_controller().unwrap().has_unapplied_edits(),
         "activation still owes the initial edit"
     );
     processor.start_processing().unwrap();
     let mut blocks = Blocks::new();
     blocks.run(processor.as_mut(), &[note_on(0, 0, 69)]);
-    assert!(!plugin.has_unapplied_edits());
+    assert!(!plugin.vst3_controller().unwrap().has_unapplied_edits());
     let level = blocks.peak(0..BLOCK);
     assert!(
         (0.025..0.04).contains(&level),
@@ -641,11 +646,11 @@ fn gui_edits_reach_the_processor_and_the_output_events() {
         handler.endEdit(gain);
     }
     assert!(
-        plugin.has_unapplied_edits(),
+        plugin.vst3_controller().unwrap().has_unapplied_edits(),
         "the active GUI edit is still queued"
     );
     blocks.run(processor.as_mut(), &[]);
-    assert!(!plugin.has_unapplied_edits());
+    assert!(!plugin.vst3_controller().unwrap().has_unapplied_edits());
     assert!(
         blocks.peak(0..BLOCK) < level * 0.05,
         "{}",
