@@ -211,8 +211,9 @@ pub(crate) struct PendingSave {
     collector: Option<Collector>,
     /// Plug-in edits after this revision are newer than the requested states.
     edit_revision: u64,
-    /// Devices that reported a preset load while their state was collected.
-    preset_reports: BTreeSet<DeviceId>,
+    /// Devices that committed a state change (a preset load, a marker or device data edit)
+    /// while their state was collected: the collected bytes may predate it.
+    state_commits: BTreeSet<DeviceId>,
     then: Vec<AfterSave>,
 }
 
@@ -646,7 +647,7 @@ impl App {
             path,
             collector,
             edit_revision,
-            preset_reports: BTreeSet::new(),
+            state_commits: BTreeSet::new(),
             then,
         });
         let done = self.finish_pending_save();
@@ -662,22 +663,34 @@ impl App {
         let _ = self.finish_pending_save();
     }
 
-    /// Whether a save waits for plug-in states.
-    pub(crate) fn is_saving(&self) -> bool {
+    /// Whether a save waits for the plug-ins' states; it writes the file in a later frame.
+    pub fn is_saving(&self) -> bool {
         self.dialogs.saving.is_some()
     }
 
-    /// Notes a device event that arrives while a save collects states.
+    /// Notes a device event that arrives while a save collects states: a committed state
+    /// change keeps that device's collected state out of the file, as the plug-in manager does
+    /// for commits that have not reached the app yet.
     pub(crate) fn note_device_event_for_save(&mut self, event: &PluginManagerEvent) {
+        use komponist_plugins::CapturedEditResult;
         if let Some(save) = &mut self.dialogs.saving
             && let PluginManagerEvent::ClapPresetLoaded { device, .. }
             | PluginManagerEvent::ClapPresetReported {
                 device,
                 startup: false,
                 ..
+            }
+            | PluginManagerEvent::WaveformMarkersEdited {
+                device,
+                result: CapturedEditResult::Applied { .. },
+                ..
+            }
+            | PluginManagerEvent::DeviceDataEdited {
+                device,
+                result: CapturedEditResult::Applied { .. },
             } = event
         {
-            save.preset_reports.insert(*device);
+            save.state_commits.insert(*device);
         }
     }
 
@@ -698,21 +711,21 @@ impl App {
             .engine_mut()
             .host_mut()
             .poll_snapshot_for_save()?;
-        // Events can arrive between the host's last capture poll and this drain; a preset
-        // report among them is noted in the pending save.
+        // Events can arrive between the host's last capture poll and this drain; a state commit
+        // among them is noted in the pending save.
         self.drain_events();
         let PendingSave {
             path,
             mut collector,
             edit_revision,
-            preset_reports,
+            state_commits,
             then,
         } = self.dialogs.saving.take().expect("pending save");
         let saved = self.write_project(
             &path,
             collector.as_mut(),
             edit_revision,
-            &preset_reports,
+            &state_commits,
             outcome,
         );
         if saved {
@@ -764,16 +777,17 @@ impl App {
         path: &Path,
         mut collector: Option<&mut Collector>,
         edit_revision: u64,
-        preset_reports: &BTreeSet<DeviceId>,
+        state_commits: &BTreeSet<DeviceId>,
         mut outcome: SaveSnapshots,
     ) -> bool {
         let path = path.to_path_buf();
-        // Keep a newer committed edit or preset report from being overwritten by older bytes.
+        // Keep a newer committed edit, preset report or state change from being overwritten by
+        // older bytes.
         outcome
             .blocked
             .extend(self.param_undo.devices_edited_after(edit_revision));
         for (device, _) in &outcome.captured {
-            if preset_reports.contains(device) {
+            if state_commits.contains(device) {
                 outcome.blocked.push(*device);
             }
         }
