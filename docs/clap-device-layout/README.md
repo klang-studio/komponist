@@ -7,7 +7,8 @@ and a canvas. The [C control fixture](../../test-plugins/native-layout/c-fixture
 binds a continuous Gain at CLAP ID `42` and a stepped Mode enum at CLAP ID `7`.
 
 Plugins can also publish [device assets](device-assets.md) for linked files and offline
-preparation, and [sidechain fallback](sidechain-fallback.md) for disconnected inputs.
+preparation, [device data](device-data.md) for small arrays of state that layout graphs show and
+edit, and [sidechain fallback](sidechain-fallback.md) for disconnected inputs.
 
 ## Discovery and lifetime
 
