@@ -2418,7 +2418,7 @@ mod tests {
             let menu = h.get_by_role_and_label(Role::ComboBox, name);
             assert_eq!(menu.value().as_deref(), Some(choose));
             h.snapshot_options(
-                &format!("device-action-menu-1x{suffix}"),
+                format!("device-action-menu-1x{suffix}"),
                 &egui_kittest::SnapshotOptions::new(),
             );
             // The second lane's list: its menu shows the arpeggio template.
@@ -2427,7 +2427,7 @@ mod tests {
             h.get_by_role_and_label(Role::ComboBox, name).click();
             h.run();
             h.snapshot_options(
-                &format!("device-action-menu-open-1x{suffix}"),
+                format!("device-action-menu-open-1x{suffix}"),
                 &egui_kittest::SnapshotOptions::new(),
             );
             h.get_by_role_and_label(Role::ListBoxOption, entry).click();

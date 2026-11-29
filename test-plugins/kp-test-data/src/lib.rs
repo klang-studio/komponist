@@ -298,15 +298,17 @@ impl Plugin {
             let (values, tail) = arrays.split_at(len * 2);
             arrays = tail;
             loaded[index] = values
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b))
                 .collect();
             if loaded[index].iter().any(|v| !(min..=max).contains(v)) {
                 return false;
             }
         }
-        for ((id, ..), bytes) in PARAMS.iter().zip(params.chunks_exact(8)) {
-            let value = f64::from_le_bytes(bytes.try_into().expect("eight bytes"));
+        for ((id, ..), bytes) in PARAMS.iter().zip(params.as_chunks::<8>().0) {
+            let value = f64::from_le_bytes(*bytes);
             if !value.is_finite() {
                 return false;
             }
