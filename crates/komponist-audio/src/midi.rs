@@ -738,14 +738,10 @@ impl MidiInputHub {
             let Ok(raw) = self.probe.port_name(&port) else {
                 continue; // vanished during enumeration
             };
-            let base = port_name(&raw);
             // Two identical devices: the second one is "Name (2)".
-            let mut name = base.clone();
-            let mut n = 1;
-            while present.iter().any(|(seen, _)| *seen == name) {
-                n += 1;
-                name = format!("{base} ({n})");
-            }
+            let name = crate::unique_name(&port_name(&raw), |name| {
+                present.iter().any(|(seen, _)| seen == name)
+            });
             present.push((name, port));
         }
 
