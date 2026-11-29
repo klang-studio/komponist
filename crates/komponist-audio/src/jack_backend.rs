@@ -1,8 +1,10 @@
 //! Explicit JACK routes use a single duplex client and the server's sample clock.
 
 mod active;
+mod graph_worker;
 
 use self::active::ActiveClient;
+use self::graph_worker::{GraphSource, GraphWorker};
 use std::ffi::{CStr, c_char};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, OnceLock};
@@ -752,16 +754,30 @@ impl<P: AudioProcess> Duplex<P> {
 }
 
 pub(crate) struct JackStream<P: AudioProcess + 'static> {
+    // Owns the client: graph queries and link changes never run on the control thread (#279).
+    graph: GraphWorker<JackGraph<P>>,
+    signals: Arc<Signals>,
+    capture_channels: u16,
+    capture_sources: Vec<JackCaptureChannel>,
+    playback_connected: [bool; 2],
+    next_check: Instant,
+}
+
+/// The client and the links it manages, owned by the graph worker.
+struct JackGraph<P: AudioProcess + 'static> {
     client: ActiveClient<P>,
     signals: Arc<Signals>,
     route: Route,
     capture: Vec<String>,
-    capture_sources: Vec<JackCaptureChannel>,
     managed_capture: Vec<Option<String>>,
     playback: [String; 2],
-    playback_connected: [bool; 2],
     managed_playback: [Option<String>; 2],
-    next_check: Instant,
+}
+
+/// What a graph run reports to the control thread.
+struct GraphState {
+    capture_sources: Vec<JackCaptureChannel>,
+    playback_connected: [bool; 2],
 }
 
 impl<P: AudioProcess + 'static> JackStream<P> {
@@ -858,136 +874,36 @@ impl<P: AudioProcess + 'static> JackStream<P> {
                 xrun_scope,
             },
         )?;
-        let managed_capture = vec![None; route.capture_channels];
-        let mut stream = Self {
+        let capture_channels = route.capture_channels as u16;
+        let mut graph = JackGraph {
             client,
-            signals,
+            managed_capture: vec![None; route.capture_channels],
+            signals: Arc::clone(&signals),
             route,
             capture,
-            capture_sources: Vec::new(),
-            managed_capture,
             playback,
-            playback_connected: [false; 2],
             managed_playback: [None, None],
-            next_check: Instant::now(),
         };
-        stream.reconcile();
-        Ok(stream)
-    }
-
-    // All graph enumeration and link mutations take place on the control thread.
-    fn reconcile(&mut self) {
-        let client = self.client.as_client();
-        let graph = graph(client);
-        let desired = self.route.targets(&default_targets(client, &self.route));
-        self.capture_sources.clear();
-        let mut pending = [(0, None); MAX_INPUT_CHANNELS];
-        for (index, (local, lane)) in self.capture.iter().zip(&self.signals.capture).enumerate() {
-            let target = desired.capture.get(index).map(String::as_str);
-            let automatic = self.route.capture.is_none();
-            let mut before = lane.snapshot();
-            let invalidate = |before: &mut u64| {
-                if *before & CAPTURE_READY != 0 {
-                    lane.changed();
-                    *before = lane.snapshot();
-                    if let Some(trace) = &self.signals.trace {
-                        trace.note(TRACE_LINK_REPAIR);
-                    }
-                }
-            };
-            let local_port = automatic.then(|| canonical_port(client, local)).flatten();
-            let connections = local_port.as_ref().map(|port| {
-                let default = canonical_peer(client, target, JackDirection::Capture, &graph);
-                automatic_capture(
-                    client,
-                    local,
-                    port,
-                    default.as_ref(),
-                    &mut self.managed_capture[index],
-                    || invalidate(&mut before),
-                )
-            });
-            let target = match connections.as_deref() {
-                Some(connections) if !connections.is_empty() => single_connection(connections),
-                _ => target,
-            };
-            let peer = canonical_peer(client, target, JackDirection::Capture, &graph)
-                .and_then(|port| port_id(client, &port).map(|id| (port, id)));
-            let new_peer = peer.as_ref().map_or(u32::MAX, |(_, id)| *id);
-            if lane.peer.swap(new_peer, Ordering::AcqRel) != new_peer {
-                invalidate(&mut before);
-            }
-            let peer = peer.as_ref().map(|(port, _)| port);
-            let latency = if automatic {
-                // The actual sole connection may be manual. A mix remains untouched and is
-                // unavailable to the recorder, even if one of the links is the default.
-                local_port.as_ref().zip(peer).and_then(|(port, peer)| {
-                    let name = peer.name().ok()?;
-                    (sole_peer(&port.get_connections(), Some(&name))
-                        && canonical_port(client, &name)?.raw() == peer.raw())
-                    .then(|| port.get_latency_range(jack::LatencyType::Capture).1)
-                })
-            } else {
-                exclusive_port(client, local, peer, JackDirection::Capture, || {
-                    invalidate(&mut before);
-                })
-            };
-            pending[index] = (before, latency);
-            let entry = target.map_or_else(
-                || JackCaptureChannel::missing(local),
-                |name| capture_channel(name, &graph, false),
-            );
-            self.capture_sources.push(entry);
-        }
-        // Publish related port latencies together. Graph queries and mutations above can
-        // block, so this odd revision covers just the bounded series of atomic updates.
-        self.signals.capture_revision.fetch_add(1, Ordering::AcqRel);
-        for (index, lane) in self.signals.capture.iter().enumerate() {
-            let (before, latency) = pending[index];
-            if !lane.publish(before, latency) {
-                self.signals.graph_changed.store(true, Ordering::Release);
-            } else if let Some(trace) = &self.signals.trace
-                && (before & CAPTURE_READY != 0) != latency.is_some()
-            {
-                trace.note(if latency.is_some() {
-                    TRACE_ROUTE_READY
-                } else {
-                    TRACE_ROUTE_UNAVAILABLE
-                });
-            }
-            self.capture_sources[index].connected = lane.snapshot() & CAPTURE_READY != 0;
-        }
-        self.signals
-            .capture_revision
-            .fetch_add(1, Ordering::Release);
-        let mut playback_latency = 0;
-        let automatic = self.route.playback.iter().all(Option::is_none);
-        for (index, (local, target)) in self.playback.iter().zip(&desired.playback).enumerate() {
-            let peer = canonical_peer(client, target.as_deref(), JackDirection::Playback, &graph);
-            let latency = if automatic {
-                automatic_playback(
-                    client,
-                    local,
-                    peer.as_ref(),
-                    &mut self.managed_playback[index],
-                )
-            } else {
-                exclusive_port(client, local, peer.as_ref(), JackDirection::Playback, || {})
-            };
-            self.playback_connected[index] = latency.is_some();
-            playback_latency = playback_latency.max(latency.unwrap_or(0));
-        }
-        self.signals
-            .playback_latency
-            .store(playback_latency, Ordering::Release);
-        self.next_check = Instant::now() + ROUTE_RECHECK;
+        // The first routing runs here, where the client was opened. Graph events run on the worker.
+        let initial = graph.reconcile();
+        let graph = GraphWorker::spawn(graph).map_err(|error| {
+            AudioError::Backend(format!("JACK: graph worker could not start: {error}"))
+        })?;
+        Ok(Self {
+            graph,
+            signals,
+            capture_channels,
+            capture_sources: initial.capture_sources,
+            playback_connected: initial.playback_connected,
+            next_check: Instant::now() + ROUTE_RECHECK,
+        })
     }
 
     pub(crate) fn channels(&self) -> u16 {
         if self.available_channels() == 0 {
             0
         } else {
-            self.capture.len() as u16
+            self.capture_channels
         }
     }
 
@@ -1058,12 +974,135 @@ impl<P: AudioProcess + 'static> JackStream<P> {
             && (self.signals.graph_changed.swap(false, Ordering::AcqRel)
                 || Instant::now() >= self.next_check)
         {
-            self.reconcile();
+            // Never waits for the server: a run in progress is followed by one more.
+            self.graph.request();
+            self.next_check = Instant::now() + ROUTE_RECHECK;
+        }
+        if let Some(state) = self.graph.take_result() {
+            self.capture_sources = state.capture_sources;
+            self.playback_connected = state.playback_connected;
         }
         if let Some(trace) = &self.signals.trace {
             trace.report(self.period(), self.sample_rate(), self.channels() != 0);
         }
         running
+    }
+}
+
+impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
+    type Output = GraphState;
+
+    // All graph enumeration and link mutations take place on the graph worker (and once in
+    // `JackStream::start`, before it exists).
+    fn reconcile(&mut self) -> GraphState {
+        let client = self.client.as_client();
+        let graph = graph(client);
+        let desired = self.route.targets(&default_targets(client, &self.route));
+        let mut capture_sources = Vec::with_capacity(self.capture.len());
+        let mut playback_connected = [false; 2];
+        let mut pending = [(0, None); MAX_INPUT_CHANNELS];
+        for (index, (local, lane)) in self.capture.iter().zip(&self.signals.capture).enumerate() {
+            let target = desired.capture.get(index).map(String::as_str);
+            let automatic = self.route.capture.is_none();
+            let mut before = lane.snapshot();
+            let invalidate = |before: &mut u64| {
+                if *before & CAPTURE_READY != 0 {
+                    lane.changed();
+                    *before = lane.snapshot();
+                    if let Some(trace) = &self.signals.trace {
+                        trace.note(TRACE_LINK_REPAIR);
+                    }
+                }
+            };
+            let local_port = automatic.then(|| canonical_port(client, local)).flatten();
+            let connections = local_port.as_ref().map(|port| {
+                let default = canonical_peer(client, target, JackDirection::Capture, &graph);
+                automatic_capture(
+                    client,
+                    local,
+                    port,
+                    default.as_ref(),
+                    &mut self.managed_capture[index],
+                    || invalidate(&mut before),
+                )
+            });
+            let target = match connections.as_deref() {
+                Some(connections) if !connections.is_empty() => single_connection(connections),
+                _ => target,
+            };
+            let peer = canonical_peer(client, target, JackDirection::Capture, &graph)
+                .and_then(|port| port_id(client, &port).map(|id| (port, id)));
+            let new_peer = peer.as_ref().map_or(u32::MAX, |(_, id)| *id);
+            if lane.peer.swap(new_peer, Ordering::AcqRel) != new_peer {
+                invalidate(&mut before);
+            }
+            let peer = peer.as_ref().map(|(port, _)| port);
+            let latency = if automatic {
+                // The actual sole connection may be manual. A mix remains untouched and is
+                // unavailable to the recorder, even if one of the links is the default.
+                local_port.as_ref().zip(peer).and_then(|(port, peer)| {
+                    let name = peer.name().ok()?;
+                    (sole_peer(&port.get_connections(), Some(&name))
+                        && canonical_port(client, &name)?.raw() == peer.raw())
+                    .then(|| port.get_latency_range(jack::LatencyType::Capture).1)
+                })
+            } else {
+                exclusive_port(client, local, peer, JackDirection::Capture, || {
+                    invalidate(&mut before);
+                })
+            };
+            pending[index] = (before, latency);
+            let entry = target.map_or_else(
+                || JackCaptureChannel::missing(local),
+                |name| capture_channel(name, &graph, false),
+            );
+            capture_sources.push(entry);
+        }
+        // Publish related port latencies together. Graph queries and mutations above can
+        // block, so this odd revision covers just the bounded series of atomic updates.
+        self.signals.capture_revision.fetch_add(1, Ordering::AcqRel);
+        for (index, lane) in self.signals.capture.iter().enumerate() {
+            let (before, latency) = pending[index];
+            if !lane.publish(before, latency) {
+                self.signals.graph_changed.store(true, Ordering::Release);
+            } else if let Some(trace) = &self.signals.trace
+                && (before & CAPTURE_READY != 0) != latency.is_some()
+            {
+                trace.note(if latency.is_some() {
+                    TRACE_ROUTE_READY
+                } else {
+                    TRACE_ROUTE_UNAVAILABLE
+                });
+            }
+            capture_sources[index].connected = lane.snapshot() & CAPTURE_READY != 0;
+        }
+        self.signals
+            .capture_revision
+            .fetch_add(1, Ordering::Release);
+        let mut playback_latency = 0;
+        let automatic = self.route.playback.iter().all(Option::is_none);
+        for (index, (local, target)) in self.playback.iter().zip(&desired.playback).enumerate() {
+            let peer = canonical_peer(client, target.as_deref(), JackDirection::Playback, &graph);
+            let latency = if automatic {
+                automatic_playback(
+                    client,
+                    local,
+                    peer.as_ref(),
+                    &mut self.managed_playback[index],
+                )
+            } else {
+                exclusive_port(client, local, peer.as_ref(), JackDirection::Playback, || {})
+            };
+            playback_connected[index] = latency.is_some();
+            playback_latency = playback_latency.max(latency.unwrap_or(0));
+        }
+        self.signals
+            .playback_latency
+            .store(playback_latency, Ordering::Release);
+        GraphState {
+            capture_sources,
+            playback_connected,
+        }
     }
 }
 
