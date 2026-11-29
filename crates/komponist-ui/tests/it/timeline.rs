@@ -512,7 +512,7 @@ fn audio_clip_states_in_both_languages() {
             // fourth (English 2×) render can lose earlier glyph/white-pixel atlas regions.
             let mut h = snapshot::builder(ppp)
                 .with_size(vec2(600.0, 420.0))
-                .wgpu()
+                .renderer(snapshot::renderer())
                 .build_ui(|ui| {
                     snapshot::padded(ui, paint);
                 });
