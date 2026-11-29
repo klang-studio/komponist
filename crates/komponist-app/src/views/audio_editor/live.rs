@@ -542,7 +542,7 @@ mod tests {
                         ),
                     )
                     .with_render_every_step(true)
-                    .wgpu()
+                    .renderer(komponist_ui::snapshot::renderer())
                     .build_ui_state(
                         |ui, state: &mut (App, AudioRecording)| show(ui, &mut state.0, &state.1),
                         (app, rec),

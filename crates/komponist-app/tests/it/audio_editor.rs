@@ -498,7 +498,7 @@ fn audio_editor_snapshots() {
                     .with_options(SnapshotOptions::new().output_path(
                         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots"),
                     ))
-                    .wgpu()
+                    .renderer(komponist_ui::snapshot::renderer())
                     .build_ui_state(|ui, app: &mut App| app.show(ui), app);
                 h.run_steps(3);
                 wait_peaks(&mut h, lang);
