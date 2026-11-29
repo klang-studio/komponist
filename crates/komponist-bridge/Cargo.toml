@@ -20,6 +20,7 @@ komponist-rt.workspace = true
 # Windows: the C runtime's descriptors 0–2 (`_dup2`, `_open_osfhandle`), which plugins print
 # through.
 libc.workspace = true
+log.workspace = true
 # Scan mode: descriptors as JSON on stdout.
 serde_json.workspace = true
 # SetParam values from the main thread to the RT thread.
