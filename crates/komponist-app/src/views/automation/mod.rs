@@ -6,8 +6,8 @@ mod curve;
 mod metrics;
 
 pub(crate) use chooser::{
-    Catalog, Choice, Chooser, Target, chooser_button, macro_label, mode_chip, mode_chip_width,
-    mode_names, percentage, toggle,
+    Catalog, Choice, Chooser, Target, TargetResolveError, chooser_button, macro_label, mode_chip,
+    mode_chip_width, mode_names, percentage, toggle,
 };
 pub(crate) use clip::{ClipEditor, toolbar_button};
 pub(crate) use curve::{Editor, LaneFrame, Override, Paint};

@@ -61,8 +61,8 @@ pub use komponist_ipc::{
 };
 pub use komponist_plugin_api::params::ParamInfo;
 pub use plugin::{
-    ActivateConfig, ClapPresets, EventOut, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin,
-    HostedProcessor, HostingError, KomponistExtensions, ProcessBlock, ProcessStatus,
+    ActivateConfig, ClapPresetApplyError, ClapPresets, EventOut, GUI_EMBEDDING, GuiInfo, GuiParent,
+    HostedPlugin, HostedProcessor, HostingError, KomponistExtensions, ProcessBlock, ProcessStatus,
     SignalTapReader, Vst3Controller, Vst3ControllerRouting,
 };
 

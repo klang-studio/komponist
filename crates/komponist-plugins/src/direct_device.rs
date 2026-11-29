@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use komponist_hosting::ClapPresetApplyError;
 use komponist_hosting::host_loop::notification_bits;
 use komponist_hosting::{HostedPlugin, HostingError};
 use komponist_ipc::control::MAX_STATE_PARAMETER_BASES;
@@ -855,49 +856,50 @@ impl DirectDevice {
         let Some((preset, deadline)) = self.pending_preset.as_ref() else {
             return;
         };
-        let result = if Instant::now() >= *deadline {
-            Err((
-                "timed out waiting for preceding parameter edits".into(),
-                true,
-            ))
-        } else {
-            if self.status != DeviceStatus::Ok || !self.pending_writes.is_empty() {
-                return;
-            }
-            let base = &self.base;
-            let automated = &self.automated_params;
-            let macros = &self.macro_params;
-            let unconfirmed = &self.unconfirmed_writes;
-            let Some(Some(result)) = self.session.replace_state(|plugin| {
-                // Check delivery and capture under the same processing guard.
-                if unconfirmed.iter().any(|id| {
-                    let expected = automated
-                        .get(id)
-                        .copied()
-                        .flatten()
-                        .or_else(|| macros.get(id).copied())
-                        .or_else(|| base.get(id).copied());
-                    expected.is_some_and(|expected| {
-                        !plugin.param_value(*id).is_some_and(|actual| {
-                            (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0)
-                        })
+        if Instant::now() >= *deadline {
+            self.pending_preset = None;
+            self.assets.finish_restore();
+            events.push(PluginManagerEvent::ClapPresetFailed {
+                device,
+                message: "timed out waiting for preceding parameter edits".into(),
+            });
+            return;
+        }
+        if self.status != DeviceStatus::Ok || !self.pending_writes.is_empty() {
+            return;
+        }
+        let base = &self.base;
+        let automated = &self.automated_params;
+        let macros = &self.macro_params;
+        let unconfirmed = &self.unconfirmed_writes;
+        let Some(Some(result)) = self.session.replace_state(|plugin| {
+            // Check delivery and capture under the same processing guard.
+            if unconfirmed.iter().any(|id| {
+                let expected = automated
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .or_else(|| macros.get(id).copied())
+                    .or_else(|| base.get(id).copied());
+                expected.is_some_and(|expected| {
+                    !plugin.param_value(*id).is_some_and(|actual| {
+                        (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0)
                     })
-                }) {
-                    return (None, false);
-                }
-                let result = plugin.apply_clap_preset(preset);
-                let replaced = match &result {
-                    Ok(_) => true,
-                    Err((_, recovered)) => !recovered,
-                };
-                (
-                    Some(result.map(|state| (state, Inventory::read(plugin)))),
-                    replaced,
-                )
-            }) else {
-                return;
-            };
-            result
+                })
+            }) {
+                return (None, false);
+            }
+            let result = plugin.apply_clap_preset(preset);
+            let replaced = matches!(
+                &result,
+                Ok(_) | Err(ClapPresetApplyError::RollbackFailed { .. })
+            );
+            (
+                Some(result.map(|state| (state, Inventory::read(plugin)))),
+                replaced,
+            )
+        }) else {
+            return;
         };
         let source = match self.pending_preset.take() {
             Some((PresetLoad::Discovered(preset), _)) => Some(preset.source),
@@ -924,8 +926,9 @@ impl DirectDevice {
                     state,
                 });
             }
-            Err((message, recovered)) => {
-                if !recovered {
+            Err(error) => {
+                let message = error.to_string();
+                if matches!(error, ClapPresetApplyError::RollbackFailed { .. }) {
                     self.fail_after_rollback(device, &message, events);
                 }
                 events.push(PluginManagerEvent::ClapPresetFailed { device, message });

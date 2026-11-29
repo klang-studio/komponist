@@ -281,7 +281,7 @@ impl State {
         let driven = catalog.driven(&lane.target);
         let (target, warning) = match catalog.resolve(&lane.target) {
             Ok(target) => (Some(target), None),
-            Err(warning) => (None, warning),
+            Err(error) => (None, error.warning(t)),
         };
         let label = target
             .as_ref()

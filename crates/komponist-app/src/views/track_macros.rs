@@ -687,9 +687,11 @@ pub(super) fn dial(
         .mappings
         .iter()
         .filter(|m| {
-            catalog
-                .as_ref()
-                .is_some_and(|catalog| matches!(catalog.resolve(&m.target), Err(Some(_))))
+            catalog.as_ref().is_some_and(|catalog| {
+                catalog.resolve(&m.target).is_err_and(|error| {
+                    !matches!(error, super::automation::TargetResolveError::Loading)
+                })
+            })
         })
         .count();
     let automation = track.automation.lane(&AutomationTarget::Macro { index });

@@ -51,8 +51,8 @@ use komponist_hosting::FdEvents;
 use komponist_hosting::GuiParent;
 use komponist_hosting::host_loop::notification_bits as bits;
 use komponist_hosting::{
-    ActivateConfig, HostContext, HostNotify, HostedPlugin, HostingError, PluginKind, RenderMode,
-    TimerId,
+    ActivateConfig, ClapPresetApplyError, HostContext, HostNotify, HostedPlugin, HostingError,
+    PluginKind, RenderMode, TimerId,
 };
 use komponist_plugin_api::clap_presets::PresetReport;
 use std::num::NonZeroU32;
@@ -1474,7 +1474,7 @@ impl Bridge {
                     assert!(active.rt.set_param(id, value));
                 }
                 self.region.set_bridge_state(BridgeState::Active);
-                result.map_err(untouched)?
+                result.map_err(|error| untouched(error.to_string()))?
             } else {
                 load()
             };
@@ -1504,16 +1504,9 @@ impl Bridge {
             ));
             return;
         };
-        let mut rollback_failed = false;
         let load = || {
             let result = (|| {
-                let (previous_state, state) =
-                    plugin
-                        .apply_clap_preset(preset)
-                        .map_err(|(error, recovered)| {
-                            rollback_failed = !recovered;
-                            error
-                        })?;
+                let (previous_state, state) = plugin.apply_clap_preset(preset)?;
                 let values = plugin
                     .params()
                     .into_iter()
@@ -1532,25 +1525,36 @@ impl Bridge {
                     values,
                 })
             })();
-            let superseded = result.is_ok() || rollback_failed;
+            let superseded = matches!(
+                &result,
+                Ok(_) | Err(ClapPresetApplyError::RollbackFailed { .. })
+            );
             (result, superseded)
         };
         let result = if let Some(active) = self.active.as_mut() {
             self.region.set_bridge_state(BridgeState::Loaded);
-            let result = active.rt.restore(load).and_then(|(result, _)| result);
+            let result = active.rt.restore(load).map(|(result, _)| result);
             self.region.set_bridge_state(BridgeState::Active);
             result
         } else {
             let mut load = load;
-            load().0
+            Ok(load().0)
         };
-        if result.is_ok() {
+        if matches!(&result, Ok(Ok(_))) {
             self.durable_edits.clear();
             self.pending_preset_values = None;
             // Values coalesced before the load must not overwrite the preset's reported values.
             self.pending_values.clear();
             self.values_due = None;
         }
+        let rollback_failed = matches!(
+            &result,
+            Ok(Err(ClapPresetApplyError::RollbackFailed { .. }))
+        );
+        let result = match result {
+            Ok(result) => result.map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
         self.send(BridgeMsg::ClapPresetApplied(request, result));
         if rollback_failed {
             self.shutdown = true;
@@ -1674,10 +1678,10 @@ impl Bridge {
                         }
                         result
                     }
-                    Err(message) => {
+                    Err(error) => {
                         self.region.set_bridge_state(BridgeState::Active);
                         EditResult::Failed {
-                            message,
+                            message: error.to_string(),
                             rollback_failed: false,
                         }
                     }
