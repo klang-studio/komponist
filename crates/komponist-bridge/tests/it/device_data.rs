@@ -88,13 +88,20 @@ fn round_trip(bridge: &mut Bridge) {
         edit: Edit::Action { id },
     };
     let (result, _) = edit(bridge, 6, &action(3));
-    assert_eq!(result, EditResult::Rejected(EditStatus::Invalid), "no such action");
+    assert_eq!(
+        result,
+        EditResult::Rejected(EditStatus::Invalid),
+        "no such action"
+    );
 
     // An action may set the device's own parameter; the captured state holds it.
     let (result, shortened) = edit(bridge, 7, &action(2));
     let (before_action, after_action) = applied(result);
     assert_eq!(shortened.arrays[0].values[..4], [15, 10, 5, 0]);
-    assert_eq!(before_action, state, "the step before the action is the write's");
+    assert_eq!(
+        before_action, state,
+        "the step before the action is the write's"
+    );
 
     // Undo hands the device its earlier state; the values and the length come back.
     bridge.send(ControlMsg::SetState {

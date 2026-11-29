@@ -185,7 +185,12 @@ fn valid_position(seconds: f64) -> bool {
     seconds.is_finite() && seconds > 0.0
 }
 
-pub(crate) fn encode<T: Serialize>(value: &T, valid: bool, max: usize, out: &mut [u8]) -> Option<usize> {
+pub(crate) fn encode<T: Serialize>(
+    value: &T,
+    valid: bool,
+    max: usize,
+    out: &mut [u8],
+) -> Option<usize> {
     if !valid {
         return None;
     }

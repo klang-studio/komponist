@@ -64,8 +64,12 @@ pub const ARRAYS: [(usize, i16, i16, i16); 3] = [(16, 0, 15, 0), (16, -8, 7, 0),
 pub const ACTIONS: [u32; 3] = [1, 2, 10];
 
 const STATE_MAGIC: &[u8; 4] = b"KPTD";
-const TAP: Descriptor =
-    Descriptor::new("steps", signal_taps::STEP_POSITIONS, 1, 4 * MAX_STEP_FRAME as u32);
+const TAP: Descriptor = Descriptor::new(
+    "steps",
+    signal_taps::STEP_POSITIONS,
+    1,
+    4 * MAX_STEP_FRAME as u32,
+);
 
 /// The native layout (`org.klang-studio.komponist.device-layout`).
 pub const LAYOUT: &str = r#"{
@@ -144,7 +148,9 @@ impl Plugin {
     }
 
     fn value(&self, id: u32) -> f64 {
-        param_index(id).map_or(0.0, |i| f64::from_bits(self.params[i].load(Ordering::Relaxed)))
+        param_index(id).map_or(0.0, |i| {
+            f64::from_bits(self.params[i].load(Ordering::Relaxed))
+        })
     }
 
     fn set_value(&self, id: u32, value: f64) {
@@ -246,7 +252,8 @@ impl Plugin {
                 main.arrays[0] = [15, 10, 5, 0].into_iter().chain([0; 12]).collect();
                 if self.value(A_LEN) != 4.0 {
                     self.set_value(A_LEN, 4.0);
-                    self.changed.fetch_or(1 << param_index(A_LEN).unwrap(), Ordering::Relaxed);
+                    self.changed
+                        .fetch_or(1 << param_index(A_LEN).unwrap(), Ordering::Relaxed);
                     self.request_flush();
                 }
             }
@@ -342,15 +349,24 @@ unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     drop(unsafe { Box::from_raw((*plugin).plugin_data as *mut Plugin) });
 }
 
-unsafe extern "C" fn activate(plugin: *const clap_plugin, _rate: f64, _min: u32, _max: u32) -> bool {
+unsafe extern "C" fn activate(
+    plugin: *const clap_plugin,
+    _rate: f64,
+    _min: u32,
+    _max: u32,
+) -> bool {
     // SAFETY: A live instance.
-    unsafe { Plugin::get(plugin) }.active.store(true, Ordering::Relaxed);
+    unsafe { Plugin::get(plugin) }
+        .active
+        .store(true, Ordering::Relaxed);
     true
 }
 
 unsafe extern "C" fn deactivate(plugin: *const clap_plugin) {
     // SAFETY: A live instance.
-    unsafe { Plugin::get(plugin) }.active.store(false, Ordering::Relaxed);
+    unsafe { Plugin::get(plugin) }
+        .active
+        .store(false, Ordering::Relaxed);
 }
 
 unsafe extern "C" fn start_processing(_plugin: *const clap_plugin) -> bool {
@@ -697,7 +713,11 @@ unsafe extern "C" fn get_layout(
 
 static LAYOUT_EXT: LayoutExtension = LayoutExtension { get_layout };
 
-unsafe extern "C" fn data_snapshot(plugin: *const c_void, destination: *mut u8, capacity: u32) -> u32 {
+unsafe extern "C" fn data_snapshot(
+    plugin: *const c_void,
+    destination: *mut u8,
+    capacity: u32,
+) -> u32 {
     // SAFETY: A live instance on its main thread; the destination holds `capacity` bytes.
     unsafe {
         let plugin = Plugin::get(plugin.cast());
@@ -746,7 +766,12 @@ unsafe extern "C" fn taps_begin(plugin: *const c_void, mask: u32) {
     }
 }
 
-unsafe extern "C" fn taps_read(plugin: *const c_void, index: u32, out: *mut f32, capacity: u32) -> u32 {
+unsafe extern "C" fn taps_read(
+    plugin: *const c_void,
+    index: u32,
+    out: *mut f32,
+    capacity: u32,
+) -> u32 {
     // SAFETY: A live instance on its audio thread; the output holds `capacity` samples.
     unsafe {
         let audio = Plugin::get(plugin.cast()).audio();
@@ -765,7 +790,10 @@ static TAPS_EXT: signal_taps::Extension = signal_taps::Extension {
     read: Some(taps_read),
 };
 
-unsafe extern "C" fn get_extension(_plugin: *const clap_plugin, id: *const c_char) -> *const c_void {
+unsafe extern "C" fn get_extension(
+    _plugin: *const clap_plugin,
+    id: *const c_char,
+) -> *const c_void {
     // SAFETY: The host passes a NUL-terminated ID.
     let id = unsafe { CStr::from_ptr(id) };
     let table: *const c_void = if id == CLAP_EXT_PARAMS {
@@ -798,11 +826,8 @@ struct Features([*const c_char; 3]);
 // SAFETY: Static, immutable C strings.
 unsafe impl Sync for Features {}
 
-static FEATURES: Features = Features([
-    c"instrument".as_ptr(),
-    c"synthesizer".as_ptr(),
-    ptr::null(),
-]);
+static FEATURES: Features =
+    Features([c"instrument".as_ptr(), c"synthesizer".as_ptr(), ptr::null()]);
 
 static DESCRIPTOR: Descriptor_ = Descriptor_(clap_plugin_descriptor {
     clap_version: CLAP_VERSION,
@@ -825,7 +850,11 @@ unsafe extern "C" fn factory_descriptor(
     _factory: *const clap_plugin_factory,
     index: u32,
 ) -> *const clap_plugin_descriptor {
-    if index == 0 { &DESCRIPTOR.0 } else { ptr::null() }
+    if index == 0 {
+        &DESCRIPTOR.0
+    } else {
+        ptr::null()
+    }
 }
 
 unsafe extern "C" fn factory_create(

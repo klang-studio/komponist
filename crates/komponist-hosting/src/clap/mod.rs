@@ -15,6 +15,7 @@
 
 mod device_assets;
 mod device_canvas;
+mod device_data;
 mod events;
 mod host;
 mod native_layout;
@@ -22,7 +23,6 @@ mod presets;
 mod processor;
 mod sidechain_fallback;
 mod signal_taps;
-mod device_data;
 mod waveform_markers;
 
 #[cfg(test)]

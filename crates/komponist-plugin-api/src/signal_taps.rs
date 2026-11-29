@@ -98,8 +98,11 @@ impl StepPositions {
             .enumerate()
             .map(|(index, &value)| match value {
                 -1.0 => Some(None),
-                value => count(value, usize::from(lengths[index / voices]).saturating_sub(1))
-                    .map(|step| Some(step as u16)),
+                value => count(
+                    value,
+                    usize::from(lengths[index / voices]).saturating_sub(1),
+                )
+                .map(|step| Some(step as u16)),
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Self {
@@ -403,9 +406,15 @@ mod tests {
         assert_eq!((steps.voices, steps.arrays), (2, 3));
         assert_eq!(steps.steps(2).collect::<Vec<_>>(), [6]);
         assert_eq!(steps.steps(3).count(), 0);
-        assert!(StepPositions::decode(&frame, &lengths[..2]).is_none(), "array count");
+        assert!(
+            StepPositions::decode(&frame, &lengths[..2]).is_none(),
+            "array count"
+        );
         assert!(StepPositions::decode(&frame[..MAX_STEP_FRAME - 1], &lengths).is_none());
-        assert!(StepPositions::decode(&frame, &[16, 16, 6]).is_none(), "past the length");
+        assert!(
+            StepPositions::decode(&frame, &[16, 16, 6]).is_none(),
+            "past the length"
+        );
         frame[STEP_POSITIONS_HEADER + 1] = 0.5;
         assert!(StepPositions::decode(&frame, &lengths).is_none());
         frame[STEP_POSITIONS_HEADER + 1] = -1.0;
@@ -413,7 +422,10 @@ mod tests {
         assert!(StepPositions::decode(&frame, &lengths).is_none(), "padding");
         frame[MAX_STEP_FRAME - 1] = -1.0;
         frame[0] = 17.0;
-        assert!(StepPositions::decode(&frame, &lengths).is_none(), "too many voices");
+        assert!(
+            StepPositions::decode(&frame, &lengths).is_none(),
+            "too many voices"
+        );
         let mut short = [0.0; 4];
         assert_eq!(StepPositions::write(&mut short, 1, 1, |_, _| None), 0);
         let mut descriptor = Descriptor::new("steps", STEP_POSITIONS, 1, 2 * MAX_STEP_FRAME as u32);

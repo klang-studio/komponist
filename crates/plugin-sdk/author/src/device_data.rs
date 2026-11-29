@@ -56,9 +56,8 @@ unsafe extern "C" fn snapshot<P: ClapPlugin, D: DataSource>(
         return 0;
     }
     // SAFETY: This table is registered for the initialized instance of Wrapper<P>.
-    let snapshot = unsafe {
-        Wrapper::<P>::with_custom_extension_data::<D, _>(plugin, |data| data.snapshot())
-    };
+    let snapshot =
+        unsafe { Wrapper::<P>::with_custom_extension_data::<D, _>(plugin, |data| data.snapshot()) };
     let Some(snapshot) = snapshot else {
         return 0;
     };
