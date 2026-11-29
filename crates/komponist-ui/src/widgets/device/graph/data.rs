@@ -459,6 +459,9 @@ struct Stroke {
     revision: u64,
     /// The display range and format the points were taken in.
     mode: ((i16, i16), DataFormat),
+    /// The pass that ran it last: a stroke whose editor missed a pass (not drawn while another
+    /// array was shown) may have missed its release.
+    pass: u64,
     base: Vec<i16>,
     now: Vec<i16>,
     anchor: (usize, i16),
@@ -537,9 +540,12 @@ pub(super) fn run(
         ));
     }
     // A stroke drawn over values that changed underneath it, in a display mode that changed
-    // under it, or over an array that turned read-only, is dropped instead of written.
+    // under it, over an array that turned read-only, or by an editor that was not drawn in the
+    // pass before, is dropped instead of written.
+    let pass = ctx.cumulative_pass_nr();
     if st.stroke.as_ref().is_some_and(|s| {
         s.revision != view.revision
+            || s.pass + 1 != pass
             || s.mode != (view.range, view.format)
             || !(input.live && view.editable)
     }) {
@@ -578,6 +584,7 @@ pub(super) fn run(
             st.stroke = Some(Stroke {
                 revision: view.revision,
                 mode: (view.range, view.format),
+                pass,
                 base: view.values.to_vec(),
                 now: values,
                 anchor: (i, v),
@@ -620,6 +627,10 @@ pub(super) fn run(
                 });
             }
         }
+    }
+
+    if let Some(stroke) = &mut st.stroke {
+        stroke.pass = pass;
     }
 
     // Keys, AccessKit requests and the menu edit only while no stroke owns the editor and no
