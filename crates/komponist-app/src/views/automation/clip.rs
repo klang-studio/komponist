@@ -181,7 +181,7 @@ impl ClipEditor {
         let result = catalog.map(|catalog| catalog.resolve(&envelope.target));
         let (target, warning) = match result {
             Some(Ok(target)) => (Some(target), None),
-            Some(Err(warning)) => (None, warning),
+            Some(Err(error)) => (None, error.warning(lang)),
             None => (None, None),
         };
         let label = target

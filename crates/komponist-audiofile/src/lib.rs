@@ -29,7 +29,7 @@ mod resample;
 mod tempo;
 
 pub use decode::{AudioFile, AudioInfo, Decoded, Format, decode_all};
-pub use error::AudioError;
+pub use error::AudioFileError;
 pub use peaks::{Peak, PeakBuilder, PeakData};
 pub use pool::{FileId, FilePool, PeakState, PoolFile, TempoState};
 pub use resample::{StreamResampler, resample};

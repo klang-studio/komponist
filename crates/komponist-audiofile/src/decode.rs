@@ -23,7 +23,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Duration, Time, TimeBase, Timestamp};
 
-use crate::{AudioError, MAX_CHANNELS};
+use crate::{AudioFileError, MAX_CHANNELS};
 
 /// Highest sample rate accepted; a header claiming more is damaged or hostile.
 pub const MAX_SAMPLE_RATE: u32 = 768_000;
@@ -104,7 +104,7 @@ enum Backend {
 
 impl AudioFile {
     /// Opens `path` and reads its header. The position is frame 0.
-    pub fn open(path: &Path) -> Result<AudioFile, AudioError> {
+    pub fn open(path: &Path) -> Result<AudioFile, AudioFileError> {
         let mut file = File::open(path)?;
         let mut magic = [0u8; 12];
         let n = read_up_to(&mut file, &mut magic)?;
@@ -121,7 +121,7 @@ impl AudioFile {
             }
         };
         if info.frames == 0 {
-            return Err(AudioError::Empty);
+            return Err(AudioFileError::Empty);
         }
         Ok(AudioFile {
             info,
@@ -148,7 +148,7 @@ impl AudioFile {
     }
 
     /// Moves to `frame`; a frame at or past the declared end puts the position there (reads give 0).
-    pub fn seek(&mut self, frame: u64) -> Result<(), AudioError> {
+    pub fn seek(&mut self, frame: u64) -> Result<(), AudioFileError> {
         let frame = frame.min(self.declared_end());
         match &mut self.backend {
             Backend::Wav(w) => w.seek(frame)?,
@@ -161,7 +161,7 @@ impl AudioFile {
     /// Reads up to `out.len() / channels` frames into `out` (interleaved, `info().channels`
     /// channels) and returns the number of frames written; 0 at the end of the file. A short
     /// count before the end is possible for the compressed formats (a packet boundary).
-    pub fn read(&mut self, out: &mut [f32]) -> Result<usize, AudioError> {
+    pub fn read(&mut self, out: &mut [f32]) -> Result<usize, AudioFileError> {
         let channels = self.info.channels;
         let usable = out.len() / channels * channels;
         let out = &mut out[..usable];
@@ -176,7 +176,7 @@ impl AudioFile {
                 if n == 0
                     && let Some(end) = s.declared_frames.filter(|&end| self.position < end)
                 {
-                    return Err(AudioError::Malformed(format!(
+                    return Err(AudioFileError::Malformed(format!(
                         "stream ended at frame {} before the declared end at frame {end}",
                         self.position,
                     )));
@@ -189,7 +189,7 @@ impl AudioFile {
     }
 
     /// Like [`AudioFile::read`], but keeps reading until `out` is full or the file ends.
-    pub fn read_full(&mut self, out: &mut [f32]) -> Result<usize, AudioError> {
+    pub fn read_full(&mut self, out: &mut [f32]) -> Result<usize, AudioFileError> {
         let channels = self.info.channels;
         let mut frames = 0;
         while (frames + 1) * channels <= out.len() {
@@ -212,7 +212,7 @@ impl std::fmt::Debug for AudioFile {
     }
 }
 
-fn read_up_to(file: &mut File, buf: &mut [u8]) -> Result<usize, AudioError> {
+fn read_up_to(file: &mut File, buf: &mut [u8]) -> Result<usize, AudioFileError> {
     let mut n = 0;
     while n < buf.len() {
         match file.read(&mut buf[n..])? {
@@ -251,30 +251,35 @@ struct Wav {
     failed_file: Option<File>,
 }
 
-fn wav_error(error: hound::Error) -> AudioError {
+fn wav_error(error: hound::Error) -> AudioFileError {
     match error {
-        hound::Error::IoError(e) => AudioError::Io(e.to_string()),
-        hound::Error::Unsupported => AudioError::Unsupported("WAV variant".into()),
-        e => AudioError::Malformed(e.to_string()),
+        hound::Error::IoError(e) => AudioFileError::Io(e.to_string()),
+        hound::Error::Unsupported => AudioFileError::Unsupported("WAV variant".into()),
+        e => AudioFileError::Malformed(e.to_string()),
     }
 }
 
 impl Wav {
-    fn open(file: File) -> Result<(AudioInfo, Wav), AudioError> {
+    fn open(file: File) -> Result<(AudioInfo, Wav), AudioFileError> {
         let file_len = file.metadata()?.len();
         let reader = hound::WavReader::new(BufReader::new(file)).map_err(wav_error)?;
         let spec = reader.spec();
         match (spec.sample_format, spec.bits_per_sample) {
             (hound::SampleFormat::Float, 32) | (hound::SampleFormat::Int, 8 | 16 | 24 | 32) => {}
             (_, bits) => {
-                return Err(AudioError::Unsupported(format!("{bits}-bit WAV")));
+                return Err(AudioFileError::Unsupported(format!("{bits}-bit WAV")));
             }
         }
         if spec.sample_rate == 0 || spec.channels == 0 {
-            return Err(AudioError::Malformed("no sample rate or channels".into()));
+            return Err(AudioFileError::Malformed(
+                "no sample rate or channels".into(),
+            ));
         }
         if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&spec.sample_rate) {
-            return Err(AudioError::Unsupported(format!("{} Hz", spec.sample_rate)));
+            return Err(AudioFileError::Unsupported(format!(
+                "{} Hz",
+                spec.sample_rate
+            )));
         }
         let declared_frames = u64::from(reader.duration());
         let bytes_per_frame = u64::from(spec.channels) * u64::from(spec.bits_per_sample / 8);
@@ -300,8 +305,8 @@ impl Wav {
         ))
     }
 
-    fn seek(&mut self, frame: u64) -> Result<(), AudioError> {
-        let frame = u32::try_from(frame).map_err(|_| AudioError::TooLong)?;
+    fn seek(&mut self, frame: u64) -> Result<(), AudioFileError> {
+        let frame = u32::try_from(frame).map_err(|_| AudioFileError::TooLong)?;
         if let Some(file) = &self.failed_file {
             // Hound advances its sample count even if a read fails. Rebuild with a temporary
             // duplicate of the same file handle, keeping the original if the header is unreadable.
@@ -309,7 +314,7 @@ impl Wav {
             candidate.rewind()?;
             let reader = hound::WavReader::new(BufReader::new(candidate)).map_err(wav_error)?;
             if reader.spec() != self.spec {
-                return Err(AudioError::Malformed(
+                return Err(AudioFileError::Malformed(
                     "WAV format changed while reading".into(),
                 ));
             }
@@ -317,7 +322,7 @@ impl Wav {
             self.failed_file = None;
         }
         let reader = self.reader.as_mut().ok_or_else(wav_decoder_unavailable)?;
-        let result = reader.seek(frame).map_err(AudioError::from);
+        let result = reader.seek(frame).map_err(AudioFileError::from);
         if result.is_err() {
             self.discard_cursor();
         }
@@ -325,7 +330,7 @@ impl Wav {
     }
 
     /// Reads at most `remaining` frames.
-    fn read(&mut self, out: &mut [f32], remaining: u64) -> Result<usize, AudioError> {
+    fn read(&mut self, out: &mut [f32], remaining: u64) -> Result<usize, AudioFileError> {
         let reader = self.reader.as_mut().ok_or_else(wav_decoder_unavailable)?;
         let source = usize::from(self.spec.channels);
         let channels = source.min(MAX_CHANNELS);
@@ -373,8 +378,8 @@ impl Wav {
     }
 }
 
-fn wav_decoder_unavailable() -> AudioError {
-    AudioError::Malformed("seek required after a failed WAV read".into())
+fn wav_decoder_unavailable() -> AudioFileError {
+    AudioFileError::Malformed("seek required after a failed WAV read".into())
 }
 
 // ----------------------------------------------------------------------------------- symphonia
@@ -399,19 +404,23 @@ struct Sym {
     declared_frames: Option<u64>,
 }
 
-fn map_sym(e: SymError) -> AudioError {
+fn map_sym(e: SymError) -> AudioFileError {
     match e {
-        SymError::IoError(e) => AudioError::Io(e.to_string()),
-        SymError::Unsupported(s) => AudioError::Unsupported(s.into()),
-        SymError::DecodeError(s) | SymError::LimitError(s) => AudioError::Malformed(s.into()),
-        SymError::SeekError(k) => AudioError::Malformed(format!("seek: {k:?}")),
-        SymError::ResetRequired => AudioError::Unsupported("chained stream".into()),
-        e => AudioError::Malformed(e.to_string()),
+        SymError::IoError(e) => AudioFileError::Io(e.to_string()),
+        SymError::Unsupported(s) => AudioFileError::Unsupported(s.into()),
+        SymError::DecodeError(s) | SymError::LimitError(s) => AudioFileError::Malformed(s.into()),
+        SymError::SeekError(k) => AudioFileError::Malformed(format!("seek: {k:?}")),
+        SymError::ResetRequired => AudioFileError::Unsupported("chained stream".into()),
+        e => AudioFileError::Malformed(e.to_string()),
     }
 }
 
 impl Sym {
-    fn open(path: &Path, mut file: File, expected: Format) -> Result<(AudioInfo, Sym), AudioError> {
+    fn open(
+        path: &Path,
+        mut file: File,
+        expected: Format,
+    ) -> Result<(AudioInfo, Sym), AudioFileError> {
         let mp3_declared = if expected == Format::Mp3 {
             // Symphonia estimates the duration of seekable MP3s without a duration tag. Inspect
             // the same file as a stream to find out which length is declared in its metadata.
@@ -432,13 +441,13 @@ impl Sym {
             .tracks()
             .iter()
             .find(|t| t.id == track_id)
-            .ok_or_else(|| AudioError::Unsupported("no audio track".into()))?;
+            .ok_or_else(|| AudioFileError::Unsupported("no audio track".into()))?;
         let time_base = track.time_base;
         let params = track
             .codec_params
             .as_ref()
             .and_then(|p| p.audio())
-            .ok_or_else(|| AudioError::Unsupported("no audio codec parameters".into()))?;
+            .ok_or_else(|| AudioFileError::Unsupported("no audio codec parameters".into()))?;
         let mut sample_rate = params.sample_rate;
         let mut source_channels = params.channels.as_ref().map(|c| c.count());
         let frames = track.num_frames;
@@ -462,13 +471,17 @@ impl Sym {
             }
         }
         let (Some(sample_rate), Some(source_channels)) = (sample_rate, source_channels) else {
-            return Err(AudioError::Malformed("no sample rate or channels".into()));
+            return Err(AudioFileError::Malformed(
+                "no sample rate or channels".into(),
+            ));
         };
         if sample_rate == 0 || source_channels == 0 {
-            return Err(AudioError::Malformed("no sample rate or channels".into()));
+            return Err(AudioFileError::Malformed(
+                "no sample rate or channels".into(),
+            ));
         }
         if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
-            return Err(AudioError::Unsupported(format!("{sample_rate} Hz")));
+            return Err(AudioFileError::Unsupported(format!("{sample_rate} Hz")));
         }
         let mut sym = Sym {
             format,
@@ -508,21 +521,21 @@ impl Sym {
     fn probe(
         path: &Path,
         file: File,
-    ) -> Result<(Box<dyn FormatReader>, Box<dyn AudioDecoder>, u32), AudioError> {
+    ) -> Result<(Box<dyn FormatReader>, Box<dyn AudioDecoder>, u32), AudioFileError> {
         let format = Self::probe_format(path, Box::new(file))?;
         let track = format
             .default_track(TrackType::Audio)
-            .ok_or_else(|| AudioError::Unsupported("no audio track".into()))?;
+            .ok_or_else(|| AudioFileError::Unsupported("no audio track".into()))?;
         let track_id = track.id;
         let params = track
             .codec_params
             .as_ref()
             .and_then(|p| p.audio())
-            .ok_or_else(|| AudioError::Unsupported("no audio codec parameters".into()))?;
+            .ok_or_else(|| AudioFileError::Unsupported("no audio codec parameters".into()))?;
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| match e {
-                SymError::Unsupported(s) => AudioError::Unsupported(s.into()),
+                SymError::Unsupported(s) => AudioFileError::Unsupported(s.into()),
                 e => map_sym(e),
             })?;
         Ok((format, decoder, track_id))
@@ -531,7 +544,7 @@ impl Sym {
     fn probe_format<'a>(
         path: &Path,
         media: Box<dyn MediaSource + 'a>,
-    ) -> Result<Box<dyn FormatReader + 'a>, AudioError> {
+    ) -> Result<Box<dyn FormatReader + 'a>, AudioFileError> {
         let mss = MediaSourceStream::new(media, Default::default());
         let mut hint = Hint::new();
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
@@ -545,13 +558,15 @@ impl Sym {
                 MetadataOptions::default(),
             )
             .map_err(|e| match e {
-                SymError::Unsupported(_) => AudioError::Unsupported("unknown audio format".into()),
+                SymError::Unsupported(_) => {
+                    AudioFileError::Unsupported("unknown audio format".into())
+                }
                 e => map_sym(e),
             })
     }
 
     /// Length in frames from the packet durations, reading the file once without decoding.
-    fn sum_packets(&mut self) -> Result<u64, AudioError> {
+    fn sum_packets(&mut self) -> Result<u64, AudioFileError> {
         let mut ticks = 0u64;
         while let Some(packet) = self.format.next_packet().map_err(map_sym)? {
             if packet.track_id == self.track_id {
@@ -562,17 +577,17 @@ impl Sym {
                 ticks = ticks
                     .checked_add(dur.get())
                     .filter(|t| *t <= MAX_TICKS)
-                    .ok_or_else(|| AudioError::Malformed("implausible length".into()))?;
+                    .ok_or_else(|| AudioFileError::Malformed("implausible length".into()))?;
             }
         }
         Ok(ticks_to_frames(self.time_base, ticks, self.sample_rate))
     }
 
-    fn rewind(&mut self) -> Result<(), AudioError> {
+    fn rewind(&mut self) -> Result<(), AudioFileError> {
         self.seek(0, u64::MAX)
     }
 
-    fn seek(&mut self, frame: u64, total_frames: u64) -> Result<(), AudioError> {
+    fn seek(&mut self, frame: u64, total_frames: u64) -> Result<(), AudioFileError> {
         self.pending.clear();
         self.pending_pos = 0;
         self.target = frame;
@@ -599,7 +614,7 @@ impl Sym {
         Ok(())
     }
 
-    fn read(&mut self, out: &mut [f32]) -> Result<usize, AudioError> {
+    fn read(&mut self, out: &mut [f32]) -> Result<usize, AudioFileError> {
         while self.pending_pos >= self.pending.len() {
             if self.ended || !self.fill()? {
                 self.ended = true;
@@ -613,7 +628,7 @@ impl Sym {
     }
 
     /// Decodes packets until one gives frames past `skip`; `false` at the end of the stream.
-    fn fill(&mut self) -> Result<bool, AudioError> {
+    fn fill(&mut self) -> Result<bool, AudioFileError> {
         loop {
             let packet = match self.format.next_packet() {
                 Ok(Some(p)) => p,
@@ -627,7 +642,7 @@ impl Sym {
                 continue;
             }
             if packet.pts.get().unsigned_abs() > MAX_TICKS || packet.dur.get() > MAX_TICKS {
-                return Err(AudioError::Malformed("implausible timestamp".into()));
+                return Err(AudioFileError::Malformed("implausible timestamp".into()));
             }
             let buf = match self.decoder.decode(&packet) {
                 Ok(buf) => buf,
@@ -745,7 +760,7 @@ impl Decoded {
     }
 
     /// The same audio at `rate` (see [`crate::resample`]); a clone when the rate is the same.
-    pub fn resampled(&self, rate: u32) -> Result<Decoded, AudioError> {
+    pub fn resampled(&self, rate: u32) -> Result<Decoded, AudioFileError> {
         Ok(Decoded {
             sample_rate: rate,
             channels: crate::resample(&self.channels, self.sample_rate, rate)?,
@@ -754,15 +769,15 @@ impl Decoded {
 }
 
 /// Decodes the whole file at `path`. `max_seconds` refuses longer files before decoding them
-/// ([`AudioError::TooLong`]).
-pub fn decode_all(path: &Path, max_seconds: Option<f64>) -> Result<Decoded, AudioError> {
+/// ([`AudioFileError::TooLong`]).
+pub fn decode_all(path: &Path, max_seconds: Option<f64>) -> Result<Decoded, AudioFileError> {
     let mut file = AudioFile::open(path)?;
     let info = *file.info();
     if max_seconds.is_some_and(|max| info.duration_secs() > max) {
-        return Err(AudioError::TooLong);
+        return Err(AudioFileError::TooLong);
     }
     if info.frames > MAX_DECODE_FRAMES {
-        return Err(AudioError::TooLong);
+        return Err(AudioFileError::TooLong);
     }
     // The header's length is a hint, not a promise: reserve a bounded amount and grow.
     let cap = usize::try_from(info.frames)
@@ -784,16 +799,16 @@ pub fn decode_all(path: &Path, max_seconds: Option<f64>) -> Result<Decoded, Audi
         }
         // A container that understates its length must not grow without bound.
         if channels[0].len() as u64 > MAX_DECODE_FRAMES {
-            return Err(AudioError::TooLong);
+            return Err(AudioFileError::TooLong);
         }
         if max_seconds
             .is_some_and(|max| channels[0].len() as f64 > max * f64::from(info.sample_rate))
         {
-            return Err(AudioError::TooLong);
+            return Err(AudioFileError::TooLong);
         }
     }
     if channels[0].is_empty() {
-        return Err(AudioError::Empty);
+        return Err(AudioFileError::Empty);
     }
     Ok(Decoded {
         sample_rate: info.sample_rate,

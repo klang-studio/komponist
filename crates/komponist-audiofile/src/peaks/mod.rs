@@ -22,7 +22,7 @@
 
 pub mod cache;
 
-use crate::AudioError;
+use crate::AudioFileError;
 use crate::decode::{AudioFile, Decoded};
 
 /// Minimum and maximum sample value of a range of frames.
@@ -114,7 +114,7 @@ impl PeakData {
 
     /// Peaks of the file `file` is open on, decoded in chunks from its current position to the end (so
     /// open it fresh, or seek to 0); never holds the whole file in memory.
-    pub fn from_file(file: &mut AudioFile) -> Result<PeakData, AudioError> {
+    pub fn from_file(file: &mut AudioFile) -> Result<PeakData, AudioFileError> {
         let info = *file.info();
         let mut b = PeakBuilder::new(info.sample_rate, info.channels);
         let mut chunk = vec![0.0f32; 16 * 1024 * info.channels];

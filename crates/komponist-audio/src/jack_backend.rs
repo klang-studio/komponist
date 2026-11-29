@@ -13,22 +13,22 @@ use jack::{AudioIn, AudioOut, Client, ClientOptions, Control, Port, PortFlags, P
 use crate::chunk::Piece;
 use crate::input::MAX_INPUT_CHANNELS;
 use crate::{
-    AudioError, AudioProcess, CallbackInfo, EngineSlot, HostKind, InputBuffer, JackCaptureChannel,
-    JackDirection, JackPort, JackRoutes, OutputBuffer, RoutedInput, StreamParams, StreamStats,
-    frames_to_duration,
+    AudioProcess, AudioSystemError, CallbackInfo, EngineSlot, HostKind, InputBuffer,
+    JackCaptureChannel, JackDirection, JackPort, JackRoutes, OutputBuffer, RoutedInput,
+    StreamParams, StreamStats, frames_to_duration,
 };
 
 // Bounded history for aligning two differently delayed JACK ports, in frames.
 pub(crate) const CAPTURE_HISTORY_FRAMES: usize = 8192;
 const ROUTE_RECHECK: Duration = Duration::from_secs(1);
 
-fn open(name: &str) -> Result<Client, AudioError> {
+fn open(name: &str) -> Result<Client, AudioSystemError> {
     Client::new(name, ClientOptions::NO_START_SERVER)
         .map(|(client, _)| client)
-        .map_err(|_| AudioError::HostUnavailable(HostKind::Jack))
+        .map_err(|_| AudioSystemError::HostUnavailable(HostKind::Jack))
 }
 
-pub(crate) fn ports() -> Result<Vec<JackPort>, AudioError> {
+pub(crate) fn ports() -> Result<Vec<JackPort>, AudioSystemError> {
     let mut ports = graph(&open("komponist-port-list")?);
     ports.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(ports)
@@ -90,7 +90,7 @@ struct Route {
 }
 
 impl Route {
-    fn new(routes: &JackRoutes, automatic_capture: bool) -> Result<Self, AudioError> {
+    fn new(routes: &JackRoutes, automatic_capture: bool) -> Result<Self, AudioSystemError> {
         let capture_channels = routes
             .capture
             .as_ref()
@@ -107,7 +107,7 @@ impl Route {
                         .is_some_and(|(client, port)| !client.is_empty() && !port.is_empty())
             })
         {
-            return Err(AudioError::UnsupportedConfig(
+            return Err(AudioSystemError::UnsupportedConfig(
                 "invalid JACK audio route".into(),
             ));
         }
@@ -767,7 +767,7 @@ pub(crate) struct JackStream<P: AudioProcess + 'static> {
 impl<P: AudioProcess + 'static> JackStream<P> {
     pub(crate) fn open(
         active_rate: Option<u32>,
-    ) -> Result<(Client, StreamParams, u32), AudioError> {
+    ) -> Result<(Client, StreamParams, u32), AudioSystemError> {
         let client = open(&client_name())?;
         let inactive_rate = client.sample_rate();
         let params = StreamParams {
@@ -777,7 +777,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
             workgroup: None,
         };
         if !crate::backend::valid_buffer_frames(params.max_frames) {
-            return Err(AudioError::UnsupportedConfig(
+            return Err(AudioSystemError::UnsupportedConfig(
                 "invalid JACK server period".into(),
             ));
         }
@@ -792,7 +792,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
         automatic_capture: bool,
         slot: EngineSlot<P>,
         stats: Arc<StreamStats>,
-    ) -> Result<Self, AudioError> {
+    ) -> Result<Self, AudioSystemError> {
         let route = Route::new(routes, automatic_capture)?;
         let input: Vec<_> = (0..route.capture_channels)
             .map(|i| client.register_port(&format!("capture_{}", i + 1), AudioIn::default()))
@@ -811,7 +811,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
             .map(|port| port_id(&client, port))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| {
-                AudioError::Backend("JACK: could not resolve capture port IDs".into())
+                AudioSystemError::Backend("JACK: could not resolve capture port IDs".into())
             })?;
         let capture = input
             .iter()
@@ -1067,12 +1067,12 @@ impl<P: AudioProcess + 'static> JackStream<P> {
     }
 }
 
-fn prepared_rate(inactive: u32, active: Option<u32>) -> Result<u32, AudioError> {
+fn prepared_rate(inactive: u32, active: Option<u32>) -> Result<u32, AudioSystemError> {
     let rate = active.unwrap_or(inactive);
     if crate::backend::valid_sample_rate(rate) {
         Ok(rate)
     } else {
-        Err(AudioError::UnsupportedConfig(
+        Err(AudioSystemError::UnsupportedConfig(
             "invalid JACK server rate".into(),
         ))
     }
@@ -1268,8 +1268,8 @@ fn edge<'a>(direction: JackDirection, local: &'a str, remote: &'a str) -> (&'a s
     }
 }
 
-fn jack_error(error: jack::Error) -> AudioError {
-    AudioError::Backend(format!("JACK: {error}"))
+fn jack_error(error: jack::Error) -> AudioSystemError {
+    AudioSystemError::Backend(format!("JACK: {error}"))
 }
 
 #[cfg(test)]
@@ -1290,7 +1290,7 @@ mod tests {
         assert_eq!(prepared_rate(48_000, None).unwrap(), 48_000);
         assert_eq!(prepared_rate(48_000, Some(44_100)).unwrap(), 44_100);
         assert!(
-            matches!(prepared_rate(48_000, Some(0)), Err(AudioError::UnsupportedConfig(m)) if m == "invalid JACK server rate")
+            matches!(prepared_rate(48_000, Some(0)), Err(AudioSystemError::UnsupportedConfig(m)) if m == "invalid JACK server rate")
         );
     }
 
@@ -1302,7 +1302,7 @@ mod tests {
         };
         let port = "Speaker:left".to_owned();
         assert!(
-            matches!(Route::new(&routes([Some(port.clone()), Some(port.clone())]), true), Err(AudioError::UnsupportedConfig(m)) if m == "invalid JACK audio route")
+            matches!(Route::new(&routes([Some(port.clone()), Some(port.clone())]), true), Err(AudioSystemError::UnsupportedConfig(m)) if m == "invalid JACK audio route")
         );
         assert!(Route::new(&routes([Some(port.clone()), None]), true).is_ok());
         assert!(Route::new(&routes([Some(port), Some("Speaker:right".into())]), true).is_ok());

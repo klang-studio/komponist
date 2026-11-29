@@ -9,7 +9,7 @@ use komponist_processor::{
 };
 
 use crate::device::Field;
-use crate::state::{self, StateError};
+use crate::state::{self, HexaStateError};
 
 /// hexa as an instrument in a komponist chain (ARCHITECTURE §8.5).
 ///
@@ -60,7 +60,7 @@ impl HexaProcessor {
 
     /// A processor playing the patch in device state `state` (`None`: "Init"); see
     /// [`crate::decode_state`].
-    pub fn from_state(state: Option<&[u8]>) -> Result<HexaProcessor, StateError> {
+    pub fn from_state(state: Option<&[u8]>) -> Result<HexaProcessor, HexaStateError> {
         state::decode_state(state).map(HexaProcessor::new)
     }
 

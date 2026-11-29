@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioError, DeviceId, HostKind, StreamStats};
+use crate::{AudioSystemError, DeviceId, HostKind, StreamStats};
 
 /// Maximum channels accepted from a capture device (bounds callback memory and work).
 pub const MAX_INPUT_CHANNELS: usize = 64;
@@ -366,9 +366,9 @@ pub fn test_input(
     channels: u16,
     rate: u32,
     capacity: usize,
-) -> Result<(TestAudioSource, InputReader), AudioError> {
+) -> Result<(TestAudioSource, InputReader), AudioSystemError> {
     if !capture_dimensions_valid(channels, rate) || !(2..=MAX_QUEUE_FRAMES).contains(&capacity) {
-        return Err(AudioError::UnsupportedConfig(
+        return Err(AudioSystemError::UnsupportedConfig(
             "invalid capture dimensions".into(),
         ));
     }
@@ -582,10 +582,14 @@ impl CaptureTransfer {
         !self.pending.is_full()
     }
 
-    pub(crate) fn install(&mut self, reader: InputReader, frames: u32) -> Result<(), AudioError> {
+    pub(crate) fn install(
+        &mut self,
+        reader: InputReader,
+        frames: u32,
+    ) -> Result<(), AudioSystemError> {
         self.pending
             .push(callback_input(reader, frames))
-            .map_err(|_| AudioError::Backend("capture reader update is still pending".into()))
+            .map_err(|_| AudioSystemError::Backend("capture reader update is still pending".into()))
     }
 }
 
@@ -603,7 +607,7 @@ impl CaptureUpdates {
 }
 
 /// Lists input devices without starting capture. Null intentionally exposes no hardware.
-pub fn input_devices(kind: HostKind) -> Result<Vec<InputDeviceInfo>, AudioError> {
+pub fn input_devices(kind: HostKind) -> Result<Vec<InputDeviceInfo>, AudioSystemError> {
     if kind == HostKind::Null {
         return Ok(Vec::new());
     }
@@ -627,7 +631,7 @@ type InputEntry = (cpal::Device, InputDeviceInfo, cpal::SupportedStreamConfig);
 /// The input devices of `host` that can capture. A name that repeats within one role
 /// ([`InputDeviceInfo::role`]) is numbered like the output devices' ([`crate::unique_name`]); an input
 /// and the monitor of an output keep their shared name, the chooser tells them apart by role.
-fn usable_inputs(host: &cpal::Host) -> Result<Vec<InputEntry>, AudioError> {
+fn usable_inputs(host: &cpal::Host) -> Result<Vec<InputEntry>, AudioSystemError> {
     let mut list: Vec<InputEntry> = Vec::new();
     for device in host.input_devices().map_err(crate::backend::map_err)? {
         let Some((mut info, config)) = describe_input(&device) else {
@@ -661,7 +665,7 @@ fn describe_input(device: &cpal::Device) -> Option<(InputDeviceInfo, cpal::Suppo
 
 fn default_capture_config(
     device: &cpal::Device,
-) -> Result<cpal::SupportedStreamConfig, AudioError> {
+) -> Result<cpal::SupportedStreamConfig, AudioSystemError> {
     capture_default(
         device
             .default_input_config()
@@ -675,9 +679,9 @@ fn default_capture_config(
 }
 
 fn capture_default<R>(
-    native: Result<cpal::SupportedStreamConfig, AudioError>,
-    supported_ranges: impl FnOnce() -> Result<R, AudioError>,
-) -> Result<cpal::SupportedStreamConfig, AudioError>
+    native: Result<cpal::SupportedStreamConfig, AudioSystemError>,
+    supported_ranges: impl FnOnce() -> Result<R, AudioSystemError>,
+) -> Result<cpal::SupportedStreamConfig, AudioSystemError>
 where
     R: IntoIterator<Item = cpal::SupportedStreamConfigRange>,
 {
@@ -692,8 +696,9 @@ where
         Err(error) => (None, Some(error)),
     };
     fallback_capture_config(native.as_ref(), supported_ranges()?).ok_or_else(|| {
-        native_error
-            .unwrap_or_else(|| AudioError::UnsupportedConfig("no supported capture format".into()))
+        native_error.unwrap_or_else(|| {
+            AudioSystemError::UnsupportedConfig("no supported capture format".into())
+        })
     })
 }
 
@@ -739,7 +744,7 @@ fn capture_at_output_rate(
     device: &cpal::Device,
     native: cpal::SupportedStreamConfig,
     output_rate: u32,
-) -> Result<cpal::SupportedStreamConfig, AudioError> {
+) -> Result<cpal::SupportedStreamConfig, AudioSystemError> {
     let ranges: Vec<_> = device
         .supported_input_configs()
         .map_err(crate::backend::map_err)?
@@ -805,9 +810,12 @@ impl CaptureTarget {
         })
     }
 
-    pub(crate) fn missing_at_start(selection: &InputConfig, error: &AudioError) -> Option<Self> {
+    pub(crate) fn missing_at_start(
+        selection: &InputConfig,
+        error: &AudioSystemError,
+    ) -> Option<Self> {
         let id = selection.device_id.as_ref()?;
-        (matches!(error, AudioError::NoDevice(_)) && !Self::is_backend_alias(id))
+        (matches!(error, AudioSystemError::NoDevice(_)) && !Self::is_backend_alias(id))
             .then(|| Self::Exact(id.clone()))
     }
 
@@ -845,7 +853,7 @@ impl CaptureStream {
         self.target.as_ref()
     }
 
-    pub(crate) fn play(&self) -> Result<(), AudioError> {
+    pub(crate) fn play(&self) -> Result<(), AudioSystemError> {
         self.stream.play().map_err(crate::backend::map_err)
     }
 
@@ -862,7 +870,7 @@ impl CaptureStream {
         buffer: u32,
         duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
-    ) -> Result<(Self, InputReader), AudioError> {
+    ) -> Result<(Self, InputReader), AudioSystemError> {
         let (capture, reader) = Self::prepare(kind, selection, output_rate, buffer, duplex, stats)?;
         capture.enable();
         capture.play()?;
@@ -876,16 +884,16 @@ impl CaptureStream {
         buffer: u32,
         duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
-    ) -> Result<(Self, InputReader), AudioError> {
+    ) -> Result<(Self, InputReader), AudioSystemError> {
         let host = crate::backend::host(kind)?;
-        let open_default = |device: cpal::Device| -> Result<_, AudioError> {
+        let open_default = |device: cpal::Device| -> Result<_, AudioSystemError> {
             let config = default_capture_config(&device)?;
             Ok((device, config))
         };
         let (device, native) = if kind == HostKind::Asio {
             // ASIO can load only one driver: capture must use the already selected output.
             let DuplexOutput { device, listed } =
-                duplex.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
+                duplex.ok_or_else(|| AudioSystemError::NoDevice("ASIO output missing".into()))?;
             // A matching ID is the driver. Without one, the name must be the one the device
             // lists give the running driver (numbered when two drivers share a name), or its own
             // name when it runs as the default and was not looked up in the list.
@@ -898,7 +906,7 @@ impl CaptureStream {
                 (None, None) => true,
             };
             if !same_driver {
-                return Err(AudioError::UnsupportedConfig(
+                return Err(AudioSystemError::UnsupportedConfig(
                     "ASIO input and output must use the same driver".into(),
                 ));
             }
@@ -906,7 +914,7 @@ impl CaptureStream {
         } else if selection.device.is_none() && selection.device_id.is_none() {
             open_default(
                 host.default_input_device()
-                    .ok_or_else(|| AudioError::NoDevice("no default capture input".into()))?,
+                    .ok_or_else(|| AudioSystemError::NoDevice("no default capture input".into()))?,
             )?
         } else {
             let devices = usable_inputs(&host)?;
@@ -914,7 +922,7 @@ impl CaptureStream {
                 .match_device(devices.iter().map(|(_, info, _)| info))
                 .and_then(|index| devices.into_iter().nth(index))
                 .map(|(device, _, native)| (device, native))
-                .ok_or_else(|| AudioError::NoDevice("capture input unavailable".into()))?
+                .ok_or_else(|| AudioSystemError::NoDevice("capture input unavailable".into()))?
         };
         let config = capture_at_output_rate(&device, native, output_rate)?;
         let device_id = device.id().ok().map(|id| DeviceId(id.to_string()));
@@ -933,7 +941,7 @@ impl CaptureStream {
             cpal::SampleFormat::I32 => build::<i32>(&device, stream_config, callback, errors),
             cpal::SampleFormat::I16 => build::<i16>(&device, stream_config, callback, errors),
             _ => {
-                return Err(AudioError::UnsupportedConfig(format!(
+                return Err(AudioSystemError::UnsupportedConfig(format!(
                     "capture sample format {format}"
                 )));
             }
@@ -993,7 +1001,7 @@ fn build<T>(
     config: cpal::StreamConfig,
     mut callback: CaptureCallback,
     (shared, stats): (Arc<Shared>, Arc<StreamStats>),
-) -> Result<cpal::Stream, AudioError>
+) -> Result<cpal::Stream, AudioSystemError>
 where
     T: cpal::SizedSample + Copy,
     f32: cpal::FromSample<T>,
@@ -1532,7 +1540,7 @@ mod tests {
             )
         };
         let fallback = capture_default(
-            Err(AudioError::UnsupportedConfig(
+            Err(AudioSystemError::UnsupportedConfig(
                 "native format is not supported".into(),
             )),
             || {
@@ -1558,8 +1566,8 @@ mod tests {
             device: Some("Shared label".into()),
             device_id: id,
         };
-        let missing = AudioError::NoDevice("gone".into());
-        let disabled = AudioError::UnsupportedConfig("permanent failure".into());
+        let missing = AudioSystemError::NoDevice("gone".into());
+        let disabled = AudioSystemError::UnsupportedConfig("permanent failure".into());
 
         let target = CaptureTarget::opened(
             HostKind::PipeWire,

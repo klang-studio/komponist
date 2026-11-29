@@ -68,8 +68,8 @@ pub use hexa_core::Patch;
 pub use macros::Macro;
 pub use processor::HexaProcessor;
 pub use state::{
-    PRESET_COUNT, PresetInfo, StateError, categories, decode_state, default_patch, encode_state,
-    preset_patch, presets,
+    HexaStateError, PRESET_COUNT, PresetInfo, categories, decode_state, default_patch,
+    encode_state, preset_patch, presets,
 };
 
 /// Hexa's entry in the built-in device catalog.

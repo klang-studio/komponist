@@ -65,6 +65,40 @@ impl core::fmt::Display for HostingError {
 
 impl std::error::Error for HostingError {}
 
+/// Failure to apply a preset, with the condition of the previous plugin state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClapPresetApplyError {
+    /// The previous state was left intact or restored.
+    StatePreserved(HostingError),
+    /// The load failed and the instance may contain partially applied state.
+    RollbackFailed {
+        error: HostingError,
+        rollback: HostingError,
+    },
+}
+
+impl core::fmt::Display for ClapPresetApplyError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::StatePreserved(error) => error.fmt(f),
+            Self::RollbackFailed { error, rollback } => {
+                write!(
+                    f,
+                    "{error}; restoring the previous state failed: {rollback}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for ClapPresetApplyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::StatePreserved(error) | Self::RollbackFailed { error, .. } => Some(error),
+        }
+    }
+}
+
 /// Audio configuration for [`HostedPlugin::activate`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActivateConfig {
@@ -185,15 +219,15 @@ pub trait HostedPlugin {
     fn load_state(&mut self, state: &[u8]) -> Result<(), HostingError>;
 
     /// Loads a discovered preset and captures it in ordinary project-state format. The error
-    /// includes whether the host can keep operating the instance after a failed rollback.
+    /// distinguishes a preserved previous state from an instance whose rollback failed.
     fn apply_clap_preset(
         &mut self,
         preset: &komponist_plugin_api::clap_presets::PresetLoad,
-    ) -> Result<(Vec<u8>, Vec<u8>), (String, bool)> {
+    ) -> Result<(Vec<u8>, Vec<u8>), ClapPresetApplyError> {
         use komponist_plugin_api::clap_presets::PresetLoad;
         let before = self
             .save_state()
-            .map_err(|error| (error.to_string(), true))?;
+            .map_err(ClapPresetApplyError::StatePreserved)?;
         let applied = match preset {
             PresetLoad::Discovered(preset) => match self.clap_presets() {
                 Some(presets) => presets.load(preset),
@@ -204,11 +238,8 @@ pub trait HostedPlugin {
         match applied.and_then(|()| self.save_state()) {
             Ok(after) => Ok((before, after)),
             Err(error) => match self.load_state(&before) {
-                Ok(()) => Err((error.to_string(), true)),
-                Err(rollback) => Err((
-                    format!("{error}; restoring the previous state failed: {rollback}"),
-                    false,
-                )),
+                Ok(()) => Err(ClapPresetApplyError::StatePreserved(error)),
+                Err(rollback) => Err(ClapPresetApplyError::RollbackFailed { error, rollback }),
             },
         }
     }

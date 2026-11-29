@@ -5,7 +5,7 @@ use std::fmt;
 /// Why an audio file could not be read. The texts are English and technical; the UI maps the
 /// variants to its own catalog texts.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AudioError {
+pub enum AudioFileError {
     /// The file could not be opened or read (the OS message).
     Io(String),
     /// Not a format this crate decodes (WAV, FLAC, OGG Vorbis, MP3), or a variant of one it does not.
@@ -20,23 +20,23 @@ pub enum AudioError {
     Resample(String),
 }
 
-impl fmt::Display for AudioError {
+impl fmt::Display for AudioFileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AudioError::Io(e) => write!(f, "cannot read the file: {e}"),
-            AudioError::Unsupported(e) => write!(f, "unsupported audio format: {e}"),
-            AudioError::Malformed(e) => write!(f, "damaged audio file: {e}"),
-            AudioError::Empty => f.write_str("the file has no audio"),
-            AudioError::TooLong => f.write_str("the file is longer than the limit"),
-            AudioError::Resample(e) => write!(f, "sample-rate conversion failed: {e}"),
+            AudioFileError::Io(e) => write!(f, "cannot read the file: {e}"),
+            AudioFileError::Unsupported(e) => write!(f, "unsupported audio format: {e}"),
+            AudioFileError::Malformed(e) => write!(f, "damaged audio file: {e}"),
+            AudioFileError::Empty => f.write_str("the file has no audio"),
+            AudioFileError::TooLong => f.write_str("the file is longer than the limit"),
+            AudioFileError::Resample(e) => write!(f, "sample-rate conversion failed: {e}"),
         }
     }
 }
 
-impl std::error::Error for AudioError {}
+impl std::error::Error for AudioFileError {}
 
-impl From<std::io::Error> for AudioError {
+impl From<std::io::Error> for AudioFileError {
     fn from(e: std::io::Error) -> Self {
-        AudioError::Io(e.to_string())
+        AudioFileError::Io(e.to_string())
     }
 }

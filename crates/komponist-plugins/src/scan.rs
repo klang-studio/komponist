@@ -144,26 +144,73 @@ struct Found {
     mtime_secs: u64,
 }
 
+/// The scan outcome decides whether the cache should retain a diagnostic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ScanFailure {
+    NoPlugins,
+    InvalidOutput(String),
+    Unsupported(String),
+    Exited { code: i32, diagnostic: String },
+    Crashed(i32),
+    MissingStatus,
+    Command(String),
+    TimedOut(Duration),
+}
+
+impl ScanFailure {
+    fn cacheable(&self) -> bool {
+        matches!(
+            self,
+            Self::NoPlugins
+                | Self::Crashed(_)
+                | Self::Exited {
+                    code: EXIT_FAILURE,
+                    ..
+                }
+        )
+    }
+}
+
+impl std::fmt::Display for ScanFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoPlugins => f.write_str("no plugins in the bundle"),
+            Self::InvalidOutput(error) => write!(f, "unreadable scan output: {error}"),
+            Self::Unsupported(diagnostic) => write!(f, "format not supported yet: {diagnostic}"),
+            Self::Exited { code, diagnostic } if diagnostic.is_empty() => {
+                write!(f, "scan failed (exit code {code})")
+            }
+            Self::Exited { diagnostic, .. } | Self::Command(diagnostic) => f.write_str(diagnostic),
+            Self::Crashed(signal) => f.write_str(&crash_reason(*signal)),
+            Self::MissingStatus => f.write_str("scan ended without a status"),
+            Self::TimedOut(timeout) => write!(f, "timed out after {} s", timeout.as_secs_f32()),
+        }
+    }
+}
+
+impl std::error::Error for ScanFailure {}
+
 /// Result of scanning one bundle.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Scanned {
     pub descriptors: Vec<PluginDescriptor>,
     pub clap_presets: Vec<ClapPreset>,
     pub preset_discovery_complete: bool,
-    pub error: Option<String>,
-    /// Whether the result goes into the cache.
-    pub cacheable: bool,
+    pub error: Option<ScanFailure>,
 }
 
 impl Scanned {
-    fn failed(error: impl Into<String>, cacheable: bool) -> Scanned {
-        Scanned {
+    fn failed(error: ScanFailure) -> Self {
+        Self {
             descriptors: Vec::new(),
             clap_presets: Vec::new(),
             preset_discovery_complete: true,
-            error: Some(error.into()),
-            cacheable,
+            error: Some(error),
         }
+    }
+
+    fn cacheable(&self) -> bool {
+        self.error.as_ref().is_none_or(ScanFailure::cacheable)
     }
 }
 
@@ -215,8 +262,7 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
                             .descriptors
                             .iter()
                             .any(|d| d.format == PluginFormat::Clap),
-                    error: cached.error.clone(),
-                    cacheable: true,
+                    error: None,
                 })
         })
         .collect();
@@ -313,13 +359,14 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
             .iter()
             .filter(|d| d.kind != PluginKind::Other)
             .count();
-        if let Some(reason) = &result.error {
+        let error = result.error.as_ref().map(ToString::to_string);
+        if let Some(reason) = &error {
             skipped.push(SkippedBundle {
                 path: bundle.path.clone(),
                 reason: reason.clone(),
             });
         }
-        if result.cacheable {
+        if result.cacheable() {
             cache.bundles.push(CachedBundle {
                 path: bundle.path.clone(),
                 mtime_secs: bundle.mtime_secs,
@@ -327,7 +374,7 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
                 descriptor_revision: crate::catalog::CLAP_DESCRIPTOR_REVISION,
                 clap_presets: result.clap_presets,
                 preset_discovery_complete: result.preset_discovery_complete,
-                error: result.error,
+                error,
             });
         }
     }
@@ -489,7 +536,7 @@ pub(crate) fn scan_bundle(
     )
     .map(|result| match result {
         Ok(output) => interpret(output.exit, &output.stdout, &output.stderr, bundle),
-        Err(error) => Scanned::failed(error, false),
+        Err(error) => Scanned::failed(error),
     })
 }
 
@@ -550,16 +597,18 @@ impl PresetPreparation {
                     &flag,
                 )
                 .map(|output| {
-                    output.and_then(|output| {
-                        if output.exit.code == Some(0) && output.stdout.len() < MAX_STDOUT {
-                            Ok(output.stdout)
-                        } else {
-                            Err(format!(
-                                "preset initialization failed: {}",
-                                String::from_utf8_lossy(&output.stderr).trim()
-                            ))
-                        }
-                    })
+                    output
+                        .map_err(|error| error.to_string())
+                        .and_then(|output| {
+                            if output.exit.code == Some(0) && output.stdout.len() < MAX_STDOUT {
+                                Ok(output.stdout)
+                            } else {
+                                Err(format!(
+                                    "preset initialization failed: {}",
+                                    String::from_utf8_lossy(&output.stderr).trim()
+                                ))
+                            }
+                        })
                 });
                 if let Some(result) = result {
                     let _ = send.send(result);
@@ -599,7 +648,7 @@ fn run_scan_command(
     argument: Option<&OsStr>,
     timeout: Duration,
     cancel: &AtomicBool,
-) -> Option<Result<ScanOutput, String>> {
+) -> Option<Result<ScanOutput, ScanFailure>> {
     if cancel.load(Ordering::Acquire) {
         return None;
     }
@@ -617,7 +666,10 @@ fn run_scan_command(
     let (mut child, group) = match ProcessGroup::spawn(&mut command) {
         Ok(spawned) => spawned,
         Err(e) => {
-            return Some(Err(format!("cannot start {}: {e}", bridge_exe.display())));
+            return Some(Err(ScanFailure::Command(format!(
+                "cannot start {}: {e}",
+                bridge_exe.display()
+            ))));
         }
     };
     let mut watcher = match ProcessWatcher::new(child.id()) {
@@ -631,7 +683,9 @@ fn run_scan_command(
                 let _ = child.kill();
                 let _ = child.wait();
             }
-            return Some(Err(format!("cannot watch the scan: {e}")));
+            return Some(Err(ScanFailure::Command(format!(
+                "cannot watch the scan: {e}"
+            ))));
         }
     };
     let mut pipes = Pipes {
@@ -657,14 +711,14 @@ fn run_scan_command(
             let _ = group.kill(&watcher);
             let _ = watcher.kill();
             let _ = watcher.wait_exit(Some(Duration::from_secs(1)));
-            return Some(Err(format!("timed out after {} s", timeout.as_secs_f32())));
+            return Some(Err(ScanFailure::TimedOut(timeout)));
         }
         pipes.wait(&watcher, (deadline - now).min(CANCEL_POLL));
         pipes.read_ready();
         match watcher.try_exit() {
             Ok(Some(exit)) => break exit,
             Ok(None) => {}
-            Err(e) => return Some(Err(format!("scan process: {e}"))),
+            Err(e) => return Some(Err(ScanFailure::Command(format!("scan process: {e}")))),
         }
     };
     // A helper process the plugin started may hold the pipes open: take what is there.
@@ -680,33 +734,24 @@ fn run_scan_command(
 pub(crate) fn interpret(exit: ProcessExit, stdout: &[u8], stderr: &[u8], bundle: &Path) -> Scanned {
     match (exit.code, exit.signal) {
         (Some(0), _) => match serde_json::from_slice::<Vec<PluginDescriptor>>(stdout) {
-            Ok(descriptors) if descriptors.is_empty() => {
-                Scanned::failed("no plugins in the bundle", true)
-            }
+            Ok(descriptors) if descriptors.is_empty() => Scanned::failed(ScanFailure::NoPlugins),
             Ok(descriptors) => Scanned {
                 descriptors,
                 clap_presets: Vec::new(),
                 preset_discovery_complete: true,
                 error: None,
-                cacheable: true,
             },
-            Err(e) => Scanned::failed(format!("unreadable scan output: {e}"), false),
+            Err(e) => Scanned::failed(ScanFailure::InvalidOutput(e.to_string())),
         },
-        (Some(EXIT_UNSUPPORTED), _) => Scanned::failed(
-            format!("format not supported yet: {}", last_line(stderr, bundle)),
-            false,
-        ),
-        (Some(code), _) => {
-            let line = last_line(stderr, bundle);
-            let message = if line.is_empty() {
-                format!("scan failed (exit code {code})")
-            } else {
-                line
-            };
-            Scanned::failed(message, code == EXIT_FAILURE)
+        (Some(EXIT_UNSUPPORTED), _) => {
+            Scanned::failed(ScanFailure::Unsupported(last_line(stderr, bundle)))
         }
-        (None, Some(signal)) => Scanned::failed(crash_reason(signal), true),
-        (None, None) => Scanned::failed("scan ended without a status", false),
+        (Some(code), _) => Scanned::failed(ScanFailure::Exited {
+            code,
+            diagnostic: last_line(stderr, bundle),
+        }),
+        (None, Some(signal)) => Scanned::failed(ScanFailure::Crashed(signal)),
+        (None, None) => Scanned::failed(ScanFailure::MissingStatus),
     }
 }
 
@@ -893,16 +938,16 @@ mod tests {
             "kind":"effect","features":["audio-effect","reverb"],"bundle":"/a/Y.clap"}]"#;
         let ok = interpret(exit(Some(0), None), json, b"", Path::new(BUNDLE));
         assert_eq!(ok.error, None);
-        assert!(ok.cacheable);
+        assert!(ok.cacheable());
         assert_eq!(ok.descriptors[0].id, "x.y");
 
         let empty = interpret(exit(Some(0), None), b"[]\n", b"", Path::new(BUNDLE));
-        assert_eq!(empty.error.as_deref(), Some("no plugins in the bundle"));
-        assert!(empty.cacheable);
+        assert_eq!(empty.error, Some(ScanFailure::NoPlugins));
+        assert!(empty.cacheable());
 
         let garbage = interpret(exit(Some(0), None), b"[{", b"", Path::new(BUNDLE));
-        assert!(garbage.error.unwrap().starts_with("unreadable scan output"));
-        assert!(!garbage.cacheable);
+        assert!(matches!(garbage.error, Some(ScanFailure::InvalidOutput(_))));
+        assert!(!garbage.cacheable());
 
         let failed = interpret(
             exit(Some(1), None),
@@ -910,8 +955,14 @@ mod tests {
             b"plugin noise\nkomponist-bridge: /a/Y.clap: no entry point\nmore noise\n",
             Path::new(BUNDLE),
         );
-        assert_eq!(failed.error.as_deref(), Some("no entry point"));
-        assert!(failed.cacheable);
+        assert_eq!(
+            failed.error,
+            Some(ScanFailure::Exited {
+                code: 1,
+                diagnostic: "no entry point".into()
+            })
+        );
+        assert!(failed.cacheable());
 
         let unsupported = interpret(
             exit(Some(3), None),
@@ -920,28 +971,34 @@ mod tests {
             Path::new("/a/Y.vst3"),
         );
         assert_eq!(
-            unsupported.error.as_deref(),
-            Some("format not supported yet: unsupported: VST3")
+            unsupported.error,
+            Some(ScanFailure::Unsupported("unsupported: VST3".into()))
         );
-        assert!(!unsupported.cacheable);
+        assert!(!unsupported.cacheable());
 
         let crashed = interpret(exit(None, Some(11)), b"", b"", Path::new(BUNDLE));
-        assert_eq!(crashed.error.as_deref(), Some("crashed (signal 11)"));
-        assert!(crashed.cacheable);
+        assert_eq!(crashed.error, Some(ScanFailure::Crashed(11)));
+        assert!(crashed.cacheable());
         // Windows: an NTSTATUS crash code reads as the exception.
         #[cfg(windows)]
         {
             let violation = 0xC000_0005_u32 as i32;
             let crashed = interpret(exit(None, Some(violation)), b"", b"", Path::new(BUNDLE));
             assert_eq!(
-                crashed.error.as_deref(),
-                Some("crashed (exception 0xC0000005)")
+                crashed.error.unwrap().to_string(),
+                "crashed (exception 0xC0000005)"
             );
         }
 
         let usage = interpret(exit(Some(2), None), b"", b"", Path::new(BUNDLE));
-        assert_eq!(usage.error.as_deref(), Some("scan failed (exit code 2)"));
-        assert!(!usage.cacheable);
+        assert_eq!(
+            usage.error,
+            Some(ScanFailure::Exited {
+                code: 2,
+                diagnostic: String::new()
+            })
+        );
+        assert!(!usage.cacheable());
     }
 
     #[cfg(unix)]
@@ -1210,9 +1267,8 @@ mod tests {
         let timeout = Duration::from_millis(500);
         let scanned = scan_bundle(Path::new("sh"), &args, Path::new(BUNDLE), timeout, &cancel)
             .expect("not cancelled");
-        let error = scanned.error.unwrap_or_default();
-        assert!(error.starts_with("timed out"), "{error}");
-        assert!(!scanned.cacheable);
+        assert_eq!(scanned.error, Some(ScanFailure::TimedOut(timeout)));
+        assert!(!scanned.cacheable());
         let helper: u32 = std::fs::read_to_string(&marker)
             .expect("the scan process named its helper")
             .trim()

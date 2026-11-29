@@ -262,6 +262,14 @@ impl ControllerValues {
 #[derive(Debug)]
 pub(crate) struct PauseTimeout;
 
+impl std::fmt::Display for PauseTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("timed out waiting for the current audio block")
+    }
+}
+
+impl std::error::Error for PauseTimeout {}
+
 /// A running RT thread with its processor.
 #[derive(Debug)]
 pub struct RtThread {
@@ -782,11 +790,11 @@ impl RtThread {
     }
 
     /// Serializes a state load with processing. A new parameter state supersedes queued edits.
-    pub fn restore<T>(&mut self, load: impl FnOnce() -> (T, bool)) -> Result<(T, bool), String> {
-        let mut pause = self
-            .sync
-            .pause_for_restore()
-            .ok_or_else(|| "timed out waiting for the current audio block".to_owned())?;
+    pub fn restore<T>(
+        &mut self,
+        load: impl FnOnce() -> (T, bool),
+    ) -> Result<(T, bool), PauseTimeout> {
+        let mut pause = self.sync.pause_for_restore().ok_or(PauseTimeout)?;
         pause.install_parameter_update();
         let result = load();
         if result.1 {

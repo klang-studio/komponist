@@ -20,19 +20,25 @@
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
-use crate::AudioError;
+use crate::AudioFileError;
 use crate::decode::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
 
 /// Input frames per converter call.
 const CHUNK: usize = 1024;
 
 /// Converts planar audio from `from` Hz to `to` Hz. Equal rates give a copy.
-pub fn resample(channels: &[Vec<f32>], from: u32, to: u32) -> Result<Vec<Vec<f32>>, AudioError> {
+pub fn resample(
+    channels: &[Vec<f32>],
+    from: u32,
+    to: u32,
+) -> Result<Vec<Vec<f32>>, AudioFileError> {
     if channels
         .windows(2)
         .any(|pair| pair[0].len() != pair[1].len())
     {
-        return Err(AudioError::Resample("channels of unequal length".into()));
+        return Err(AudioFileError::Resample(
+            "channels of unequal length".into(),
+        ));
     }
     if from == to || channels.is_empty() {
         return Ok(channels.to_vec());
@@ -70,10 +76,10 @@ pub struct StreamResampler {
 impl StreamResampler {
     /// A converter from `from` Hz to `to` Hz for `channels` channels. Both rates must be ones the
     /// decoders accept ([`MIN_SAMPLE_RATE`] ..= [`MAX_SAMPLE_RATE`]).
-    pub fn new(from: u32, to: u32, channels: usize) -> Result<StreamResampler, AudioError> {
+    pub fn new(from: u32, to: u32, channels: usize) -> Result<StreamResampler, AudioFileError> {
         let rates = MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE;
         if !rates.contains(&from) || !rates.contains(&to) || channels == 0 {
-            return Err(AudioError::Resample(format!(
+            return Err(AudioFileError::Resample(format!(
                 "{from} Hz to {to} Hz with {channels} channels"
             )));
         }
@@ -88,7 +94,7 @@ impl StreamResampler {
                     channels,
                     FixedSync::Input,
                 )
-                .map_err(|e| AudioError::Resample(e.to_string()))?,
+                .map_err(|e| AudioFileError::Resample(e.to_string()))?,
             )
         };
         let mut s = StreamResampler {
@@ -139,15 +145,17 @@ impl StreamResampler {
         &mut self,
         input: &[V],
         out: &mut [Vec<f32>],
-    ) -> Result<(), AudioError> {
+    ) -> Result<(), AudioFileError> {
         if input.len() != self.channels || out.len() != self.channels {
-            return Err(AudioError::Resample("channel count".into()));
+            return Err(AudioFileError::Resample("channel count".into()));
         }
         let frames = input[0].as_ref().len();
         // Unequal channels would leave the pending planes out of step (a slice past the end of
         // the shorter one in `run`).
         if input.iter().any(|channel| channel.as_ref().len() != frames) {
-            return Err(AudioError::Resample("channels of unequal length".into()));
+            return Err(AudioFileError::Resample(
+                "channels of unequal length".into(),
+            ));
         }
         self.frames_in += frames as u64;
         if self.inner.is_none() {
@@ -169,7 +177,7 @@ impl StreamResampler {
     /// Flushes the converter at the end of the stream: converts the pending input and the filter's
     /// tail, so that exactly [`StreamResampler::expected_frames`] of everything pushed since the
     /// last reset have been delivered. The converter is reset afterwards.
-    pub fn finish(&mut self, out: &mut [Vec<f32>]) -> Result<(), AudioError> {
+    pub fn finish(&mut self, out: &mut [Vec<f32>]) -> Result<(), AudioFileError> {
         if self.inner.is_some() {
             let expected = self.expected_frames(self.frames_in);
             if !self.pending[0].is_empty() {
@@ -200,7 +208,7 @@ impl StreamResampler {
 
     /// One converter call. `partial`: `Some(n)` uses the first `n` pending frames and zero-fills
     /// the chunk; `None` uses a full chunk.
-    fn run(&mut self, partial: Option<usize>, out: &mut [Vec<f32>]) -> Result<(), AudioError> {
+    fn run(&mut self, partial: Option<usize>, out: &mut [Vec<f32>]) -> Result<(), AudioFileError> {
         let inner = self.inner.as_mut().expect("run is for a converter");
         let need = inner.input_frames_next();
         let max_out = inner.output_frames_max();
@@ -219,7 +227,7 @@ impl StreamResampler {
             partial_len: partial,
             ..Indexing::default()
         };
-        let adapter_err = |e: &dyn std::fmt::Display| AudioError::Resample(e.to_string());
+        let adapter_err = |e: &dyn std::fmt::Display| AudioFileError::Resample(e.to_string());
         let input = SequentialSliceOfVecs::new(&self.chunk_in, self.channels, need)
             .map_err(|e| adapter_err(&e))?;
         let mut output =

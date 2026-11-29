@@ -1099,6 +1099,7 @@ mod tests {
         descriptor: PluginDescriptor,
         calls: Vec<Call>,
         on_call: Option<OnCall>,
+        state_load_error: Option<HostingError>,
     }
 
     impl FakePlugin {
@@ -1118,6 +1119,7 @@ mod tests {
                 },
                 calls: Vec::new(),
                 on_call: None,
+                state_load_error: None,
             }
         }
 
@@ -1176,7 +1178,10 @@ mod tests {
             Ok(Vec::new())
         }
         fn load_state(&mut self, _: &[u8]) -> Result<(), HostingError> {
-            Ok(())
+            self.state_load_error.clone().map_or(Ok(()), Err)
+        }
+        fn load_preset_state(&mut self, _: &[u8]) -> Result<(), HostingError> {
+            Err(HostingError::State("invalid preset".into()))
         }
         fn latency(&self) -> u32 {
             0
@@ -1201,6 +1206,26 @@ mod tests {
         fn on_fd(&mut self, fd: RawFd, events: FdEvents) {
             self.record(Call::Fd(fd, events));
         }
+    }
+
+    #[test]
+    fn preset_failure_distinguishes_restored_state_and_failed_rollback() {
+        use crate::ClapPresetApplyError;
+        use komponist_plugin_api::clap_presets::PresetLoad;
+
+        let mut plugin = FakePlugin::new();
+        let preset = PresetLoad::UserState(vec![1]);
+        let error = HostingError::State("invalid preset".into());
+        assert_eq!(
+            plugin.apply_clap_preset(&preset),
+            Err(ClapPresetApplyError::StatePreserved(error.clone()))
+        );
+        let rollback = HostingError::State("rollback rejected".into());
+        plugin.state_load_error = Some(rollback.clone());
+        assert_eq!(
+            plugin.apply_clap_preset(&preset),
+            Err(ClapPresetApplyError::RollbackFailed { error, rollback })
+        );
     }
 
     #[test]

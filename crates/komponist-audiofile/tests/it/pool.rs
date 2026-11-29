@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use komponist_audiofile::peaks::cache;
-use komponist_audiofile::{AudioError, AudioFile, Decoded, FilePool, PeakData, PeakState};
+use komponist_audiofile::{AudioFile, AudioFileError, Decoded, FilePool, PeakData, PeakState};
 
 use crate::common::*;
 
@@ -88,12 +88,12 @@ fn opening_what_is_not_audio_is_an_error() {
     let pool = FilePool::new();
     assert!(matches!(
         pool.open(&dir.path("nope.wav")),
-        Err(AudioError::Io(_))
+        Err(AudioFileError::Io(_))
     ));
     let junk = dir.path("junk.flac");
     std::fs::write(&junk, b"not audio at all, just text").unwrap();
     assert!(
-        matches!(pool.open(&junk), Err(AudioError::Unsupported(m)) if m == "unknown audio format")
+        matches!(pool.open(&junk), Err(AudioFileError::Unsupported(m)) if m == "unknown audio format")
     );
     assert_eq!(pool.live_files(), 0);
 }
@@ -127,7 +127,10 @@ fn the_decode_limit_applies_to_cached_audio_too() {
         .open(&wav(&dir, "a.wav", 44100 * 2))
         .unwrap(); // 2 s
     let held = file.decoded(None).unwrap();
-    assert_eq!(file.decoded(Some(1.0)).unwrap_err(), AudioError::TooLong);
+    assert_eq!(
+        file.decoded(Some(1.0)).unwrap_err(),
+        AudioFileError::TooLong
+    );
     drop(held);
 }
 
@@ -165,7 +168,7 @@ fn derived_errors_are_not_cached() {
         .unwrap();
     assert!(matches!(
         file.derived(Some(1.0), |_| Marker),
-        Err(AudioError::TooLong)
+        Err(AudioFileError::TooLong)
     ));
     assert!(file.derived(None, |_| Marker).is_ok());
 }
@@ -215,9 +218,9 @@ fn failed_peaks_are_reported_not_retried_forever() {
     wait(&rx);
     assert!(matches!(
         file.peaks_state(),
-        PeakState::Failed(AudioError::Io(_))
+        PeakState::Failed(AudioFileError::Io(_))
     ));
-    assert!(matches!(file.peaks(), Err(AudioError::Io(_))));
+    assert!(matches!(file.peaks(), Err(AudioFileError::Io(_))));
 }
 
 #[test]
@@ -297,7 +300,7 @@ fn a_panicking_peak_computation_does_not_kill_the_worker() {
     wait(&rx);
     assert!(matches!(
         a.peaks_state(),
-        PeakState::Failed(AudioError::Malformed(ref why)) if why.contains("panicked")
+        PeakState::Failed(AudioFileError::Malformed(ref why)) if why.contains("panicked")
     ));
     // The same worker still serves the next file.
     b.request_peaks(move || tx2.send(()).unwrap());
