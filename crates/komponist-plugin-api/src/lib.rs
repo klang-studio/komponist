@@ -3,6 +3,7 @@
 pub mod clap_presets;
 pub mod device_assets;
 pub mod device_canvas;
+pub mod device_data;
 pub mod effect_meter;
 pub mod frame;
 #[doc(hidden)]

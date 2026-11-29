@@ -4,7 +4,7 @@
 
 use crate::native_layout::NativeLayout;
 use crate::params::ParamInfo;
-use crate::{device_assets, device_canvas, sampler_ui, signal_taps, waveform_markers};
+use crate::{device_assets, device_canvas, device_data, sampler_ui, signal_taps, waveform_markers};
 
 /// Parses `bytes` as a native layout. A layout that parses answers every query, parses the same
 /// way again, and can be checked against an inventory of its own parameters.
@@ -54,8 +54,8 @@ pub fn native_layout(bytes: &[u8]) {
 }
 
 /// Decodes `bytes` as each of the plugin-supplied postcard and JSON messages of this crate (sampler
-/// snapshot, waveform markers, device assets, asset edits, device canvas) and as a pad activity
-/// frame. Whatever decodes is valid: it encodes again, to bytes that decode to the same encoding.
+/// snapshot, waveform markers, device data, device assets, asset edits, device canvas) and as a
+/// pad activity and a step-positions frame. Whatever decodes is valid: it encodes again, to bytes that decode to the same encoding.
 pub fn plugin_messages(bytes: &[u8]) {
     postcard_round_trip(
         bytes,
@@ -73,6 +73,18 @@ pub fn plugin_messages(bytes: &[u8]) {
         bytes,
         waveform_markers::MAX_EDIT_BYTES,
         waveform_markers::Request::decode,
+        |v, out| v.encode(out),
+    );
+    postcard_round_trip(
+        bytes,
+        device_data::MAX_SNAPSHOT_BYTES,
+        device_data::Snapshot::decode,
+        |v, out| v.encode(out),
+    );
+    postcard_round_trip(
+        bytes,
+        device_data::MAX_EDIT_BYTES,
+        device_data::Request::decode,
         |v, out| v.encode(out),
     );
     postcard_round_trip(
@@ -116,6 +128,15 @@ pub fn plugin_messages(bytes: &[u8]) {
                 .flatten()
                 .all(|p| (0.0..=1.0).contains(p))
         );
+    }
+    // A step frame against arrays of 1…16 steps, as many as the second byte says.
+    let lengths: Vec<u16> = (0..usize::from(bytes.get(1).copied().unwrap_or(0) % 17))
+        .map(|i| (i % 16 + 1) as u16)
+        .collect();
+    if let Some(steps) = signal_taps::StepPositions::decode(&samples, &lengths) {
+        for array in 0..steps.arrays {
+            assert!(steps.steps(array).all(|step| step < lengths[array]));
+        }
     }
 }
 
@@ -203,6 +224,21 @@ mod tests {
                 reload: true,
             }],
         };
+        let data = device_data::Snapshot {
+            revision: 3,
+            arrays: vec![device_data::Array {
+                editable: true,
+                values: vec![-8, 0, 7],
+            }],
+        };
+        let data_edit = device_data::Request {
+            revision: 3,
+            edit: device_data::Edit::Write {
+                array: 0,
+                offset: 1,
+                values: vec![4, -4],
+            },
+        };
         let edits = device_assets::edit_state::Edits {
             slots: vec![device_assets::edit_state::Edit {
                 slot: 1,
@@ -217,6 +253,8 @@ mod tests {
             postcard::to_stdvec(&bindings).unwrap(),
             postcard::to_stdvec(&edits).unwrap(),
             br#"{"frames":[{"key":"env","primitives":[{"kind":"line","from":[0,0],"to":[1,1],"tone":"accent"}]}]}"#.to_vec(),
+            postcard::to_stdvec(&data).unwrap(),
+            postcard::to_stdvec(&data_edit).unwrap(),
         ]
     }
 
@@ -231,6 +269,8 @@ mod tests {
         assert!(device_assets::Bindings::decode(&seeds[4]).is_some());
         assert!(device_assets::edit_state::Edits::decode(&seeds[5]).is_some());
         assert!(device_canvas::DisplayList::decode(&seeds[6]).is_some());
+        assert!(device_data::Snapshot::decode(&seeds[7]).is_some());
+        assert!(device_data::Request::decode(&seeds[8]).is_some());
         for layout in LAYOUTS {
             assert!(NativeLayout::parse(layout).is_ok());
         }
