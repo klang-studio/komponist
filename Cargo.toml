@@ -60,6 +60,7 @@ komponist-general-sampler = { path = "crates/builtin-devices/general-sampler" }
 komponist-hexa = { path = "crates/builtin-devices/hexa" }
 komponist-limiter = { path = "crates/builtin-devices/limiter" }
 komponist-native-clap-sdk = { path = "crates/plugin-sdk/author" }
+komponist-pixel = { path = "crates/builtin-devices/pixel" }
 komponist-presse = { path = "crates/builtin-devices/presse" }
 komponist-reverb = { path = "crates/builtin-devices/reverb" }
 komponist-sampler = { path = "crates/builtin-devices/sampler" }

@@ -1,0 +1,278 @@
+//! The voices: chip arpeggio order and legato, Duo, mono legato, poly stealing, the hand-over of
+//! new data while voices sound, playheads and block-size independence.
+
+use komponist_device_core::InternalProcessor;
+use komponist_device_core::testing::render_processor;
+use komponist_processor::{EventKind, NOTE_ID_NONE, Processor};
+
+use super::*;
+use crate::params::{order, voice_mode};
+use crate::presets::{LIST, preset_data};
+
+fn on(key: u8) -> EventKind {
+    EventKind::NoteOn {
+        key,
+        velocity: 100,
+        channel: 0,
+        note_id: NOTE_ID_NONE,
+    }
+}
+
+fn off(key: u8) -> EventKind {
+    EventKind::NoteOff {
+        key,
+        channel: 0,
+        note_id: NOTE_ID_NONE,
+    }
+}
+
+/// The notes a chip arpeggio of `order` plays over four 2400-sample steps (20 Hz) when the keys
+/// 64, 60 and 67 go down in that order at the same time.
+fn arpeggio(order: usize) -> Vec<f64> {
+    let (mut p, _) = pixel(&[
+        ("voice_mode", voice_mode::CHIP_ARP as f64),
+        ("chip_arp_order", order as f64),
+        ("chip_arp_rate", 20.0),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    for key in [64, 60, 67] {
+        p.note_on(key, 127);
+    }
+    let out = run(&mut p, 2400 * 4, 600);
+    (0..4)
+        .map(|n| {
+            let f = frequency(&out[0][2400 * n + 300..2400 * (n + 1)]);
+            (60.0 + semitones(f, hz(60.0))).round()
+        })
+        .collect()
+}
+
+#[test]
+fn the_chip_arpeggio_cycles_through_the_held_keys_in_its_order() {
+    assert_eq!(arpeggio(order::UP), [60.0, 64.0, 67.0, 60.0]);
+    assert_eq!(arpeggio(order::DOWN), [67.0, 64.0, 60.0, 67.0]);
+    assert_eq!(arpeggio(order::PLAYED), [64.0, 60.0, 67.0, 64.0]);
+}
+
+#[test]
+fn the_chip_arpeggio_is_legato_and_one_channel() {
+    let values: Vec<i8> = (0..16).map(|i| 15 - i / 2).collect();
+    let (mut p, handle) = pixel_with(
+        data_with(Lane::Vol, &values),
+        &[
+            ("voice_mode", voice_mode::CHIP_ARP as f64),
+            ("chip_arp_rate", 30.0),
+            ("vol_len", 16.0),
+        ],
+    );
+    p.note_on(60, 127);
+    run(&mut p, 2000, 500);
+    assert_eq!(handle.step(0, Lane::Vol), Some(2));
+    // A key that joins later neither restarts the sequences nor takes another voice.
+    p.note_on(67, 127);
+    run(&mut p, 1000, 500);
+    assert_eq!(handle.step(0, Lane::Vol), Some(3));
+    assert_eq!(handle.step(1, Lane::Vol), None);
+    // Releasing one key keeps the voice; releasing the last starts the release.
+    p.note_off(60);
+    run(&mut p, 800, 400);
+    assert_eq!(handle.step(0, Lane::Vol), Some(4));
+    p.note_off(67);
+    run(&mut p, 4800, 480);
+    assert_eq!(handle.step(0, Lane::Vol), None, "released (5 ms)");
+}
+
+#[test]
+fn duo_detunes_a_second_channel_and_spreads_it() {
+    // Without Duo both sides are the same.
+    let (mut p, _) = pixel(&[("smooth", 0.0)]);
+    p.note_on(69, 127);
+    let out = run(&mut p, 4800, 480);
+    assert_eq!(out[0], out[1]);
+    // Duo 20 ct at full width: one channel 10 ct low on the left, one 10 ct high on the right.
+    let (mut p, _) = pixel(&[
+        ("duo", 20.0),
+        ("duo_width", 1.0),
+        ("smooth", 0.0),
+        ("pulse_width", 2.0),
+    ]);
+    p.note_on(69, 127);
+    let out = run(&mut p, 48_000, 512);
+    let left = semitones(frequency(&out[0][4800..]), 440.0) * 100.0;
+    let right = semitones(frequency(&out[1][4800..]), 440.0) * 100.0;
+    assert!((left + 10.0).abs() < 1.0, "left {left} ct");
+    assert!((right - 10.0).abs() < 1.0, "right {right} ct");
+    // At width 0 both channels sound on both sides: the sides are equal and beat.
+    let (mut p, _) = pixel(&[("duo", 20.0), ("duo_width", 0.0)]);
+    p.note_on(69, 127);
+    let out = run(&mut p, 9600, 512);
+    assert_eq!(out[0], out[1]);
+}
+
+#[test]
+fn mono_legato_runs_on_and_retrigger_restarts() {
+    let values: Vec<i8> = vec![15; 16];
+    let setup = |legato: f64, retrigger: f64| {
+        pixel_with(
+            data_with(Lane::Vol, &values),
+            &[
+                ("voice_mode", voice_mode::MONO as f64),
+                ("legato", legato),
+                ("retrigger", retrigger),
+                ("vol_len", 16.0),
+            ],
+        )
+    };
+    for (legato, retrigger, expected) in [
+        (1.0, 1.0, Some(3)),
+        (0.0, 1.0, Some(1)),
+        (0.0, 0.0, Some(3)),
+    ] {
+        let (mut p, handle) = setup(legato, retrigger);
+        p.note_on(60, 127);
+        run(&mut p, 1700, 100);
+        p.note_on(64, 127);
+        run(&mut p, 800, 100);
+        assert_eq!(
+            handle.step(0, Lane::Vol),
+            expected,
+            "legato {legato}, retrigger {retrigger}"
+        );
+        assert_eq!(handle.step(1, Lane::Vol), None, "one channel");
+    }
+    // Releasing the newer key returns to the older one without a release.
+    let (mut p, handle) = setup(1.0, 1.0);
+    p.note_on(60, 127);
+    p.note_on(64, 127);
+    p.note_off(64);
+    let out = run(&mut p, 9600, 512);
+    assert!(handle.step(0, Lane::Vol).is_some());
+    assert!(semitones(frequency(&out[0][2400..]), hz(60.0)).abs() < 0.05);
+}
+
+#[test]
+fn poly_takes_free_voices_and_steals_the_oldest() {
+    let (mut p, handle) = pixel(&[("voices", 2.0), ("vol_len", 16.0)]);
+    p.note_on(60, 127);
+    run(&mut p, 1000, 100);
+    p.note_on(64, 127);
+    run(&mut p, 1000, 100);
+    assert_eq!(handle.step(0, Lane::Vol), Some(2));
+    assert_eq!(handle.step(1, Lane::Vol), Some(1));
+    // The third note takes the oldest voice (0) and restarts its sequences.
+    p.note_on(67, 127);
+    run(&mut p, 100, 100);
+    assert_eq!(handle.step(0, Lane::Vol), Some(0));
+    assert_eq!(handle.step(1, Lane::Vol), Some(1));
+    assert_eq!(handle.step(2, Lane::Vol), None);
+    // Note off releases only that key's voice.
+    p.note_off(64);
+    run(&mut p, 4800, 480);
+    assert_eq!(handle.step(1, Lane::Vol), None);
+    assert!(handle.step(0, Lane::Vol).is_some());
+}
+
+#[test]
+fn new_data_reaches_sounding_voices_without_cutting_them() {
+    let (mut p, handle) = pixel_with(
+        data_with(Lane::Vol, &[15; 16]),
+        &[
+            ("vol_len", 16.0),
+            ("vol_loop_start", 1.0),
+            ("vol_loop_end", 16.0),
+            ("smooth", 0.0),
+        ],
+    );
+    p.note_on(57, 127);
+    let before = run(&mut p, 4000, 400);
+    let step = handle.step(0, Lane::Vol);
+    assert_eq!(step, Some(5));
+    // An undo restores a whole state: new values for every step, applied at the next block.
+    let mut data = Data::default();
+    data.set_sequence(Lane::Vol, &[5; 16]);
+    data.set_wave(&[0; 32]);
+    handle.set_data(data);
+    assert_eq!(handle.data(), data);
+    let after = run(&mut p, 2400, 400);
+    assert_eq!(*p.data(), data, "taken at the start of the block");
+    assert_eq!(handle.step(0, Lane::Vol), Some(8), "the voice played on");
+    let ratio = peak(&after[0][400..]) / peak(&before[0][2000..]);
+    assert!((ratio - 1.0 / 3.0).abs() < 0.02, "{ratio}");
+    // Edits of single steps and lanes are handed over the same way.
+    handle.set_step(Lane::Vol, 9, 15);
+    handle.set_sequence(Lane::Arp, &[0, 12]);
+    run(&mut p, 1, 1);
+    assert_eq!(p.data().seq[Lane::Vol.index()][9], 15);
+    assert_eq!(p.data().seq[Lane::Arp.index()][..3], [0, 12, 0]);
+    // A newer edit replaces one the processor has not taken yet.
+    handle.set_step(Lane::Vol, 0, 1);
+    handle.set_step(Lane::Vol, 0, 2);
+    run(&mut p, 1, 1);
+    assert_eq!(p.data().seq[Lane::Vol.index()][0], 2);
+}
+
+#[test]
+fn playheads_show_each_voice_and_lane_that_plays() {
+    let (mut p, handle) = pixel(&[("vol_len", 16.0), ("arp_on", 1.0), ("arp_rate", 120.0)]);
+    assert_eq!(handle.step(0, Lane::Vol), None);
+    p.note_on(60, 127);
+    run(&mut p, 1600, 64);
+    assert_eq!(handle.step(0, Lane::Vol), Some(2));
+    assert_eq!(handle.step(0, Lane::Arp), Some(4));
+    assert_eq!(handle.step(0, Lane::Pitch), None, "a lane that is off");
+    assert_eq!(handle.step(8, Lane::Vol), None, "beyond the voices");
+    p.reset();
+    assert_eq!(handle.step(0, Lane::Vol), None);
+}
+
+#[test]
+fn the_output_does_not_depend_on_the_block_size() {
+    let events = [
+        (0, on(48)),
+        (0, on(55)),
+        (3001, on(60)),
+        (7777, on(64)),
+        (12_000, off(48)),
+        (14_000, off(55)),
+        (16_001, off(60)),
+        (17_000, off(64)),
+    ];
+    for name in ["Kick", "Chip Chord", "Duo Pad", "Minor Arp", "Pulse Bass"] {
+        let index = LIST.iter().position(|p| p.name == name).unwrap();
+        let render = |block: usize| {
+            let values = SPEC.preset_values(index).unwrap();
+            let data = preset_data(index).unwrap();
+            let mut p =
+                InternalProcessor::from_dsp(&SPEC, &values, Box::new(Pixel::with_data(data)));
+            p.activate(RATE, 4096).unwrap();
+            render_processor(&mut p, RATE, 24_000, block, &events)
+        };
+        let reference = render(4096);
+        assert!(peak(&reference[0]) > 0.01, "{name} plays");
+        for block in [1, 31, 256, 1000] {
+            komponist_device_core::testing::assert_same(
+                &render(block),
+                &reference,
+                &format!("{name}, block {block}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn every_parameter_at_its_extremes_stays_finite_and_bounded() {
+    for pick in [0usize, 1] {
+        let (mut p, _) = pixel(&[]);
+        for (wire, info) in SPEC.params().iter().enumerate() {
+            let (lo, hi) = info.range();
+            p.set_param(wire, info.snap(if pick == 0 { lo } else { hi }));
+        }
+        for key in [0, 36, 60, 96, 127] {
+            p.note_on(key, 127);
+        }
+        let out = run(&mut p, 48_000, 256);
+        assert!(out[0].iter().chain(&out[1]).all(|s| s.is_finite()));
+        assert!(peak(&out[0]).max(peak(&out[1])) < 4.0, "pick {pick}");
+    }
+}

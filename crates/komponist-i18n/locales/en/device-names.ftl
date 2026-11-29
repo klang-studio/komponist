@@ -12,6 +12,10 @@ device-description-volt = Virtual analog synthesizer with two oscillators.
 device-name-surf = Surf
 device-description-surf = Wavetable synthesizer with two oscillators.
 
+# Name of the chiptune synthesizer (brand).
+device-name-pixel = Pixel
+device-description-pixel = Chiptune synthesizer with step sequences.
+
 # Name of the drum sampler.
 device-name-sampler = Klopfer
 device-description-sampler = Eight-pad drum sampler.
