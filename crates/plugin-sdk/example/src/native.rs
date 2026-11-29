@@ -76,6 +76,7 @@ impl NativeClapLayout for NativeGain {
         Panel {
             parameter_display: Default::default(),
             full_band_choice_labels: Default::default(),
+            device_data: Default::default(),
             graph_labels: [(
                 (1, 0),
                 GraphLabels {

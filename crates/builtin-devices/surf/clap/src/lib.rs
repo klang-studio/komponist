@@ -230,6 +230,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Surf {
             headings: Default::default(),
             pad_bank: None,
             full_band_choice_labels: Default::default(),
+            device_data: Default::default(),
             ..panel
         })
     }
