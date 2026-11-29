@@ -209,7 +209,9 @@ mod tests {
                     "undo-macro-value",
                     "undo-macro-value-slot",
                 ]
-                .contains(&id.as_str());
+                .contains(&id.as_str())
+                || id.starts_with("undo-device-data-")
+                    && text(Lang::De, &with_arg(&id, "x")) != with_arg(&id, "x");
             assert!(known, "{file}: unknown undo id {id}");
         }
     }
