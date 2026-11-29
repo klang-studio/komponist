@@ -554,3 +554,19 @@ fn the_chip_arpeggio_keeps_its_next_key_when_keys_go_up_one_after_the_other() {
     let f = frequency(&out[0][1200 + 300..]);
     assert_eq!((60.0 + semitones(f, hz(60.0))).round(), 67.0);
 }
+
+#[test]
+fn a_key_choke_stops_a_release_tail_the_one_voice_does_not_play() {
+    // Poly notes with a long release; the switch to Mono releases them. A choke of 64 stops
+    // its tail, 60's tail rings on.
+    let (mut p, handle) = pixel(&[("release", 2.0)]);
+    p.note_on(60, 127);
+    p.note_on(64, 127);
+    run(&mut p, 480, 480);
+    p.set_param(wire("voice_mode"), voice_mode::MONO as f64);
+    run(&mut p, 480, 480);
+    p.choke_note(Some(64), None, None);
+    run(&mut p, 1, 1);
+    assert_eq!(handle.step(1, Lane::Vol), None, "64 is choked");
+    assert!(handle.step(0, Lane::Vol).is_some(), "60 rings on");
+}
