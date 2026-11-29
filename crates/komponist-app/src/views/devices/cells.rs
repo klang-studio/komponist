@@ -2361,6 +2361,106 @@ mod tests {
         }
     }
 
+    /// The device-data example's page (#424) with the device's values.
+    fn device_data_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        use komponist_plugin_api::device_data::{Array, Snapshot};
+        use komponist_plugin_api::native_layout::NativeLayout;
+        use std::sync::Arc;
+
+        let layout = Arc::new(
+            NativeLayout::parse(include_bytes!(
+                "../../../../../docs/clap-device-layout/device-data-example.json"
+            ))
+            .unwrap(),
+        );
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, lang);
+        card.data = Some(Snapshot {
+            revision: 7,
+            arrays: layout
+                .device_data()
+                .iter()
+                .map(|array| Array {
+                    editable: true,
+                    values: vec![array.default; usize::from(array.len)],
+                })
+                .collect(),
+        });
+        card.native_layout = Some(layout);
+        let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_size(egui::vec2(620.0, 300.0))
+            .build_ui_state(
+                move |ui, (card, out): &mut (Card, Vec<Action>)| {
+                    komponist_ui::set_lang(ui.ctx(), lang);
+                    let palette = TrackPalette::new(150);
+                    let page = card.current_page().unwrap();
+                    for cell in &page.cells {
+                        let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
+                        draw_test_cell(ui, out, card, &palette, cell, rect);
+                    }
+                },
+                (card, Vec::new()),
+            );
+        h.run();
+        h
+    }
+
+    #[test]
+    fn an_action_menu_runs_the_chosen_action_of_the_selected_list() {
+        use komponist_plugin_api::device_data::Edit;
+
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (lang, name, choose, lane, entry, suffix) in [
+            (Lang::De, "Vorlage", "Auswählen …", "Spur: B", "Dur", ""),
+            (Lang::En, "Template", "Choose …", "Lane: B", "Major", "-en"),
+        ] {
+            let mut h = device_data_harness(lang);
+            let menu = h.get_by_role_and_label(Role::ComboBox, name);
+            assert_eq!(menu.value().as_deref(), Some(choose));
+            h.snapshot_options(
+                &format!("device-action-menu-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            // The second lane's list: its menu shows the arpeggio template.
+            h.get_by_role_and_label(Role::RadioButton, lane).click();
+            h.run();
+            h.get_by_role_and_label(Role::ComboBox, name).click();
+            h.run();
+            h.snapshot_options(
+                &format!("device-action-menu-open-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            h.get_by_role_and_label(Role::ListBoxOption, entry).click();
+            h.run();
+            let sent: Vec<_> = h
+                .state()
+                .1
+                .iter()
+                .filter_map(|action| match action {
+                    Action::Plugin(PluginAction::EditDeviceData { request, label, .. }) => {
+                        Some((request.revision, request.edit.clone(), label.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                sent,
+                [(7, Edit::Action { id: 20 }, format!("{name}: {entry}"))]
+            );
+            results.extend_harness(&mut h);
+        }
+        results.unwrap();
+    }
+
+    #[test]
+    fn an_action_menu_without_device_data_is_disabled() {
+        let mut h = device_data_harness(Lang::De);
+        h.state_mut().0.data = None;
+        h.run();
+        let menu = h.get_by_role_and_label(Role::ComboBox, "Vorlage");
+        assert!(menu.accesskit_node().is_disabled());
+    }
+
     #[test]
     fn a_native_pad_bank_selects_and_auditions_its_authored_notes() {
         use komponist_plugin_api::device_assets::Slot;
