@@ -302,9 +302,21 @@ impl RecoveryMeta {
     }
 
     fn read(path: &Path) -> Option<RecoveryMeta> {
-        let text = fs::read_to_string(path).ok()?;
-        let meta: RecoveryMeta = serde_json::from_str(&text).ok()?;
-        (meta.version <= META_VERSION).then_some(meta)
+        Self::read_with(path, read_file).ok().flatten()
+    }
+
+    /// The meta at `path`, read with `read`: `Ok(None)` when there is none or it cannot be parsed,
+    /// `Err` when the file is there but could not be read (it may be the meta of a copy).
+    fn read_with(
+        path: &Path,
+        read: impl Fn(&Path) -> io::Result<Vec<u8>>,
+    ) -> io::Result<Option<RecoveryMeta>> {
+        let Some(bytes) = read_if_present(path, read)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<RecoveryMeta>(&bytes)
+            .ok()
+            .filter(|meta| meta.version <= META_VERSION))
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
@@ -395,20 +407,63 @@ fn write_published(path: &Path, text: &str) -> io::Result<()> {
 /// `<id>.json.next` ([`Store::scan`]). A copy is never read with the meta of another generation, so
 /// its link base (the original path) is always its own, also after Save As moved the document.
 fn write_entry(paths: &EntryPaths, project: &Project, meta: &RecoveryMeta) -> io::Result<()> {
+    write_entry_with(paths, project, meta, read_file)
+}
+
+/// [`write_entry`] with the read of the files on disk (tests make it fail).
+///
+/// A copy or pending meta that is there but cannot be read stops the write before anything
+/// changes: the pending meta may be the copy's only one, so it must not be replaced unseen. The
+/// writer tries again after its backoff ([`Recovery::update`]).
+fn write_entry_with(
+    paths: &EntryPaths,
+    project: &Project,
+    meta: &RecoveryMeta,
+    read: impl Fn(&Path) -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
     let json = persist::to_json(project).map_err(io::Error::other)?;
     let mut meta = meta.clone();
     meta.copy = Some(CopyCheck::of(json.as_bytes()));
     // A pending meta of the copy on disk (its commit failed last time) is that copy's only meta:
     // commit it before the new generation's meta takes its name, or write nothing.
-    if let Ok(bytes) = fs::read(&paths.copy) {
-        let check = CopyCheck::of(&bytes);
-        if RecoveryMeta::read(&paths.next_meta).is_some_and(|m| m.copy.as_ref() == Some(&check)) {
-            commit_meta(paths)?;
-        }
+    if pending_meta_of_copy(paths, &read)? {
+        commit_meta(paths)?;
     }
     meta.write(&paths.next_meta)?;
     write_published(&paths.copy, &json)?;
     commit_meta(paths)
+}
+
+/// Whether `<id>.json.next` was written for the copy on disk (an interrupted [`write_entry`]).
+/// `Ok(false)` when either file is missing; a file that is there but cannot be read is an error,
+/// never taken for a missing one.
+fn pending_meta_of_copy(
+    paths: &EntryPaths,
+    read: &impl Fn(&Path) -> io::Result<Vec<u8>>,
+) -> io::Result<bool> {
+    let Some(bytes) = read_if_present(&paths.copy, read)? else {
+        return Ok(false);
+    };
+    let check = CopyCheck::of(&bytes);
+    Ok(RecoveryMeta::read_with(&paths.next_meta, read)?
+        .is_some_and(|meta| meta.copy.as_ref() == Some(&check)))
+}
+
+/// `fs::read` for one path type, so it can be passed where a read is injected.
+fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
+/// `read(path)`; `Ok(None)` if `path` is not there.
+fn read_if_present(
+    path: &Path,
+    read: impl Fn(&Path) -> io::Result<Vec<u8>>,
+) -> io::Result<Option<Vec<u8>>> {
+    match read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// The last step of [`write_entry`]: `<id>.json.next` becomes `<id>.json`.
@@ -706,10 +761,17 @@ fn pair_meta(paths: &EntryPaths, bytes: &[u8]) -> Option<RecoveryMeta> {
 /// Moves copy and meta of `paths` to `copy_to` and `meta_to`; rolls the copy back if the meta
 /// cannot follow.
 fn discard_to(paths: &EntryPaths, copy_to: &Path, meta_to: &Path) -> io::Result<()> {
-    discard_with(paths, copy_to, meta_to, |from, to| fs::rename(from, to))
+    discard_with(paths, copy_to, meta_to, read_file, |from, to| {
+        fs::rename(from, to)
+    })
 }
 
-/// [`discard_to`] with the rename the copy is rolled back with (tests make it fail).
+/// [`discard_to`] with the read of copy and pending meta and the rename the copy is rolled back
+/// with (tests make them fail).
+///
+/// Which meta goes with the copy is decided before anything moves: if the copy or the pending meta
+/// is there but cannot be read, the discard fails and the pair stays as it was, so a pending meta
+/// is never dropped because it could not be checked.
 ///
 /// If the meta cannot follow and the copy cannot go back either, the discard has happened for the
 /// copy (it is in `discarded/`, as the user asked): the meta left behind is deleted, so no later
@@ -720,19 +782,17 @@ fn discard_with(
     paths: &EntryPaths,
     copy_to: &Path,
     meta_to: &Path,
+    read: impl Fn(&Path) -> io::Result<Vec<u8>>,
     roll_back: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    // The meta that belongs to the copy: the pending one if it was written for these bytes (its
+    // commit failed), else the committed one. The other one is stale. The candidate holds the
+    // entry's lock, so the copy does not change between this read and the move.
+    let pending = pending_meta_of_copy(paths, &read)?;
     // Nothing changes before the copy has moved: a failed move leaves the pair as it was, also a
     // pending meta the scan could not commit ([`pair_meta`]).
     let moved = rename_if_present(&paths.copy, copy_to)?;
-    // The meta that belongs to the copy: the pending one if it was written for these bytes (its
-    // commit failed), else the committed one. The other one is stale.
-    let pending = moved
-        && fs::read(copy_to).is_ok_and(|bytes| {
-            let check = CopyCheck::of(&bytes);
-            RecoveryMeta::read(&paths.next_meta).is_some_and(|m| m.copy.as_ref() == Some(&check))
-        });
-    let (own, stale) = if pending {
+    let (own, stale) = if moved && pending {
         (&paths.next_meta, &paths.meta)
     } else {
         (&paths.meta, &paths.next_meta)
@@ -2534,7 +2594,7 @@ mod tests {
         // The meta cannot follow (a non-empty folder in its way), the copy cannot go back.
         let meta_to = dir.join("blocked");
         fs::create_dir_all(meta_to.join("inside")).unwrap();
-        let result = discard_with(&paths, &copy_to, &meta_to, |_, _| {
+        let result = discard_with(&paths, &copy_to, &meta_to, read_file, |_, _| {
             Err(io::Error::other("test: no way back"))
         });
         assert!(result.is_ok(), "the copy is discarded");
@@ -2599,6 +2659,120 @@ mod tests {
             Some(b.clone())
         );
         assert!(!paths.copy.exists() && !paths.next_meta.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// An entry whose generation A is committed and whose generation B is interrupted after its
+    /// copy: `<id>.json` is A's, `<id>.json.next` is B's (the copy's only meta). Returns the
+    /// entry and B's project path.
+    fn pending_generation(dir: &Path) -> (Entry, PathBuf) {
+        let entry = Store::new(dir).create_entry().unwrap();
+        let base = |path: &str| MetaBase {
+            project_path: Some(dir.join(path)),
+            name: "Night Drive".into(),
+        };
+        write_entry(
+            &entry.paths,
+            &Project::new("Night Drive"),
+            &RecoveryMeta::at(&base("a/Night Drive.komponist"), SystemTime::now()),
+        )
+        .unwrap();
+        let mut b = Project::new("Night Drive");
+        b.tempo.bpm = 110.0;
+        let json = persist::to_json(&b).unwrap();
+        let mut meta = RecoveryMeta::at(&base("b/Night Drive.komponist"), SystemTime::now());
+        meta.copy = Some(CopyCheck::of(json.as_bytes()));
+        meta.write(&entry.paths.next_meta).unwrap();
+        write_published(&entry.paths.copy, &json).unwrap();
+        (entry, dir.join("b/Night Drive.komponist"))
+    }
+
+    /// `fs::read`, except that `unreadable` is there but cannot be read.
+    fn failing_read(unreadable: &Path) -> impl Fn(&Path) -> io::Result<Vec<u8>> + use<> {
+        let unreadable = unreadable.to_path_buf();
+        move |path| {
+            if path == unreadable {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                fs::read(path)
+            }
+        }
+    }
+
+    fn copy_bpm(paths: &EntryPaths) -> f64 {
+        let text = fs::read_to_string(&paths.copy).unwrap();
+        persist::load(&text).unwrap().project.tempo.bpm
+    }
+
+    /// #280: a copy or pending meta that cannot be read is not taken for a missing one: the write
+    /// stops (and is retried later) instead of replacing the pending meta of the copy on disk.
+    #[test]
+    fn a_write_that_cannot_read_the_copy_or_its_pending_meta_keeps_the_pending_meta() {
+        let dir = scratch("write-read-fails");
+        let (entry, b) = pending_generation(&dir);
+        let paths = entry.paths.clone();
+        let mut c = Project::new("Night Drive");
+        c.tempo.bpm = 120.0;
+        let c_path = dir.join("c/Night Drive.komponist");
+        let meta_c = RecoveryMeta::at(
+            &MetaBase {
+                project_path: Some(c_path.clone()),
+                name: "Night Drive".into(),
+            },
+            SystemTime::now(),
+        );
+        for unreadable in [&paths.copy, &paths.next_meta] {
+            let error =
+                write_entry_with(&paths, &c, &meta_c, failing_read(unreadable)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                RecoveryMeta::read(&paths.next_meta).unwrap().project_path,
+                Some(b.clone()),
+                "B's pending meta is kept ({} unreadable)",
+                unreadable.display()
+            );
+            assert_eq!(copy_bpm(&paths), 110.0, "B's copy is kept");
+        }
+        // Readable again: B's meta is committed first, then C is written as a complete pair.
+        write_entry_with(&paths, &c, &meta_c, read_file).unwrap();
+        assert!(!paths.next_meta.exists());
+        assert_eq!(
+            RecoveryMeta::read(&paths.meta).unwrap().project_path,
+            Some(c_path)
+        );
+        assert_eq!(copy_bpm(&paths), 120.0);
+        drop(entry);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// #280: a discard that cannot read the copy or its pending meta cannot tell which meta is the
+    /// copy's: it moves nothing, so the pending meta is never dropped.
+    #[test]
+    fn a_discard_that_cannot_read_the_copy_or_its_pending_meta_moves_nothing() {
+        let dir = scratch("discard-read-fails");
+        let (entry, b) = pending_generation(&dir);
+        let paths = entry.paths.clone();
+        drop(entry);
+        let discarded = dir.join("gone");
+        fs::create_dir_all(&discarded).unwrap();
+        let (copy_to, meta_to) = (discarded.join("c.komponist"), discarded.join("c.json"));
+        for unreadable in [&paths.copy, &paths.next_meta] {
+            let error = discard_with(
+                &paths,
+                &copy_to,
+                &meta_to,
+                failing_read(unreadable),
+                |from, to| fs::rename(from, to),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert!(paths.copy.exists() && paths.next_meta.exists() && paths.meta.exists());
+            assert!(!copy_to.exists() && !meta_to.exists());
+        }
+        // Readable again: the pending meta goes along with its copy, the stale one is deleted.
+        discard_to(&paths, &copy_to, &meta_to).unwrap();
+        assert_eq!(RecoveryMeta::read(&meta_to).unwrap().project_path, Some(b));
+        assert!(!paths.copy.exists() && !paths.next_meta.exists() && !paths.meta.exists());
         let _ = fs::remove_dir_all(dir);
     }
 
