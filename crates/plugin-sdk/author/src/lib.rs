@@ -300,6 +300,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     || cell.half.is_some()
                     || cell.carrier.is_some()
                     || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
                     || cell.param != CellParam::None
                 {
                     return Err(error(
@@ -320,6 +321,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                 if cell.half.is_some()
                     || cell.carrier.is_some()
                     || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
                     || cell.param != CellParam::None
                 {
                     return Err(error(
@@ -340,6 +342,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                 if cell.half.is_some()
                     || cell.carrier.is_some()
                     || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
                     || cell.param != CellParam::None
                 {
                     return Err(error(
@@ -405,7 +408,10 @@ pub unsafe fn compile<P: ClapPlugin>(
                 continue;
             }
             if let Some((key, options)) = selector_options(&cell.param) {
-                if cell.carrier.is_some() || cell.disabled_by.is_some() {
+                if cell.carrier.is_some()
+                    || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
+                {
                     return Err(error("native selectors require an unbound cell"));
                 }
                 let widget = match (cell.widget, cell.half) {
@@ -792,6 +798,7 @@ fn compile_graph(
         || cell.half == Some(Half::Bottom)
         || cell.carrier.is_some()
         || cell.disabled_by.is_some()
+        || cell.enabled_when.is_some()
         || binding
             .select
             .is_some_and(|key| key != BAND || !matches!(binding.config, GraphConfig::Eq { .. }))

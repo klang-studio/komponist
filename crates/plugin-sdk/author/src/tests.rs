@@ -633,6 +633,14 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
     let layout = NativeLayout::parse(&bytes).unwrap();
     assert_eq!(layout.data_array("grid").map(|(index, _)| index), Some(2));
 
+    // A graph takes no condition: the layout would drop it.
+    let graph = &mut panel.grid.pages[0].cells[2];
+    let unconditional = graph.clone();
+    *graph = graph.clone().enabled_when(ParamId::new("a_len"), 0.0, 0.0);
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
+    panel.grid.pages[0].cells[2] = unconditional;
+
     // One list per selector option.
     let Some(CellParam::Actions { lists, .. }) = panel.grid.pages[0]
         .cells

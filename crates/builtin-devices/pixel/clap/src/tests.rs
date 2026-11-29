@@ -551,6 +551,10 @@ fn the_layout_declares_the_arrays_the_menus_and_the_chip_settings() {
         .unwrap();
     assert_eq!(wave["graph"]["title_params"][0], ids["shape"]);
     assert_eq!(wave["graph"]["name"]["de"], "Welle");
+    assert_eq!(
+        wave["graph"]["actions"], "wave_template",
+        "the templates in its menu"
+    );
     let menu = sound
         .iter()
         .find(|cell| cell["widget"] == "action_menu")

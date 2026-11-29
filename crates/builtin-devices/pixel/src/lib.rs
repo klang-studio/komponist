@@ -192,7 +192,9 @@ pub fn sequence_array(lane: Lane) -> String {
 /// pulse width, noise mode and wave template; the chip stage; pitch, attack and release, output.
 fn page_sound(t: Lang) -> Page {
     use WidgetKind::{ActionMenu, Dropdown, Number, Segment, ToggleButton};
-    let wave = GraphBinding::new(GraphConfig::SampleGrid).data("values", WAVE_ARRAY);
+    let wave = GraphBinding::new(GraphConfig::SampleGrid)
+        .data("values", WAVE_ARRAY)
+        .actions(WAVE_TEMPLATES);
     let chip = GraphBinding::new(GraphConfig::Quantize)
         .bind("bits", "bits")
         .bind("rate", "rate");
