@@ -150,6 +150,9 @@ sys-locale = "0.3.2"
 # Portable C++17 compilation for the vendored worker-only Signalsmith wrapper (MIT OR Apache-2.0).
 cc = "1.11.2"
 
+# Diagnostics on control and background threads (MIT OR Apache-2.0).
+log = { version = "0.4.35", features = ["std"] }
+
 # Serialization and files.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

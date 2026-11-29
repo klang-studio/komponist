@@ -107,6 +107,14 @@ The UI and background threads can allocate and perform file IO. Realtime process
 allocate, free, lock, log or perform file/socket IO. Synchronization waits follow the bounded
 bridge and worker protocols described below.
 
+The app executable writes control-thread diagnostics at info level and above to
+`komponist.log` in its cache directory. The active file and one rotated copy
+(`komponist.log.1`) are limited to 1 MiB each. A file lock serializes writes and
+rotation across app instances and their instance bridges. Instance control
+failures can be written even if the control channel fails. Plugin and scan
+diagnostics use the existing control path to the app logger. The scan modes
+keep their stdout and stderr protocols.
+
 ## 4. Workspace and crates
 
 The Cargo workspace uses Rust edition 2024 and resolver 3. The [Plugin SDK](../crates/plugin-sdk/README.md)

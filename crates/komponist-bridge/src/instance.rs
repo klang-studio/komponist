@@ -103,12 +103,21 @@ pub struct Options {
     pub rt_priority: i32,
 }
 
+/// Instance control errors must survive a failed channel and a GUI process without stderr.
+fn report_control_error(message: std::fmt::Arguments<'_>) {
+    if log::log_enabled!(log::Level::Error) {
+        log::error!("{message}");
+    } else {
+        eprintln!("komponist-bridge: {message}");
+    }
+}
+
 /// Runs instance mode until shutdown; the process exit code ([`crate::exit`]).
 pub fn run(options: Options) -> u8 {
     let channel = match open_channel(&options) {
         Ok(channel) => channel,
         Err(message) => {
-            eprintln!("komponist-bridge: {message}");
+            report_control_error(format_args!("{message}"));
             return exit::FAILURE;
         }
     };
@@ -117,7 +126,7 @@ pub fn run(options: Options) -> u8 {
         pid: std::process::id(),
     };
     if let Err(e) = channel.send(&hello) {
-        eprintln!("komponist-bridge: control channel: {e}");
+        report_control_error(format_args!("control channel: {e}"));
         return exit::FAILURE;
     }
     let region = match receive_region(&channel) {
@@ -128,14 +137,14 @@ pub fn run(options: Options) -> u8 {
                 message: format!("shared memory: {message}"),
                 fatal: true,
             });
-            eprintln!("komponist-bridge: shared memory: {message}");
+            report_control_error(format_args!("shared memory: {message}"));
             return exit::FAILURE;
         }
     };
     match Bridge::new(channel, region, options.rt_priority) {
         Ok(bridge) => bridge.run(),
         Err(e) => {
-            eprintln!("komponist-bridge: {e}");
+            report_control_error(format_args!("{e}"));
             exit::FAILURE
         }
     }
@@ -312,7 +321,7 @@ impl Bridge {
         // Before the first window of the process (the relay's wake window).
         crate::win_loop::per_monitor_dpi();
         if let Err(e) = event_loop.start_relay(&[self.control.event(), self.notify.wake_handle()]) {
-            eprintln!("komponist-bridge: wake relay: {e}");
+            report_control_error(format_args!("wake relay: {e}"));
             return exit::FAILURE;
         }
         let bridge = Rc::new(RefCell::new(self));
@@ -401,7 +410,7 @@ impl Bridge {
             .watch(self.channel.as_fd(), Owner::Control)
             .and_then(|()| event_loop.watch(self.notify.wake_fd(), Owner::Wake));
         if let Err(e) = watched {
-            eprintln!("komponist-bridge: {e}");
+            report_control_error(format_args!("{e}"));
             return exit::FAILURE;
         }
         let bridge = Rc::new(RefCell::new(self));
@@ -495,7 +504,7 @@ impl Bridge {
     fn send(&mut self, msg: BridgeMsg) {
         if let Err(e) = self.channel.send(&msg) {
             if e != ChannelError::Closed {
-                eprintln!("komponist-bridge: send: {e}");
+                report_control_error(format_args!("send: {e}"));
             }
             self.shutdown = true;
         }
@@ -858,7 +867,7 @@ impl Bridge {
                 }
                 Err(e) => {
                     if e != ChannelError::Closed {
-                        eprintln!("komponist-bridge: receive: {e}");
+                        report_control_error(format_args!("receive: {e}"));
                     }
                     self.shutdown = true;
                     return;
