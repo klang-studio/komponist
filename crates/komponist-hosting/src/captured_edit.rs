@@ -62,7 +62,10 @@ pub fn edit_device_data_state(
     request: &device_data::Request,
     expected: &[(u32, f64)],
 ) -> EditResult {
-    let Some(snapshot) = plugin.komponist().and_then(|komponist| komponist.device_data()) else {
+    let Some(snapshot) = plugin
+        .komponist()
+        .and_then(|komponist| komponist.device_data())
+    else {
         return EditResult::Rejected(EditStatus::Unavailable);
     };
     if snapshot.revision != request.revision {

@@ -37,7 +37,13 @@ pub(super) fn edit(plugin: &clap_plugin, request: &Request) -> Option<EditStatus
     let len = request.encode(&mut bytes)?;
     // SAFETY: This is the live originating plugin and the buffer contains one complete request
     // of the stated length until the synchronous callback returns.
-    let status = unsafe { edit(std::ptr::from_ref(plugin).cast(), bytes.as_ptr(), len as u32) };
+    let status = unsafe {
+        edit(
+            std::ptr::from_ref(plugin).cast(),
+            bytes.as_ptr(),
+            len as u32,
+        )
+    };
     EditStatus::from_raw(status)
 }
 
@@ -172,6 +178,10 @@ mod tests {
                 values: vec![],
             },
         };
-        assert_eq!(edit(&plugin, &empty), None, "an unencodable request never reaches it");
+        assert_eq!(
+            edit(&plugin, &empty),
+            None,
+            "an unencodable request never reaches it"
+        );
     }
 }

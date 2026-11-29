@@ -46,6 +46,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod adapter;
 #[cfg(target_os = "macos")]
 mod bundle;
+mod captured_edit;
 mod clap;
 pub mod host;
 pub mod host_loop;
@@ -53,7 +54,6 @@ mod library;
 pub mod plugin;
 mod scan;
 mod vst3;
-mod captured_edit;
 
 pub use host::{FdEvents, HostContext, HostLoop, HostNotification, HostNotify, TimerId};
 pub use komponist_ipc::{

@@ -72,7 +72,10 @@ pub enum Edit {
 impl Snapshot {
     fn bounded(&self) -> bool {
         self.arrays.len() <= MAX_DATA_ARRAYS
-            && self.arrays.iter().all(|a| a.values.len() <= MAX_DATA_VALUES)
+            && self
+                .arrays
+                .iter()
+                .all(|a| a.values.len() <= MAX_DATA_VALUES)
             && self.arrays.iter().map(|a| a.values.len()).sum::<usize>() <= MAX_DATA_TOTAL_VALUES
     }
 
@@ -154,7 +157,8 @@ impl Request {
 mod tests {
     use super::*;
 
-    const LAYOUT: &[u8] = include_bytes!("../../../docs/clap-device-layout/device-data-example.json");
+    const LAYOUT: &[u8] =
+        include_bytes!("../../../docs/clap-device-layout/device-data-example.json");
 
     fn full() -> Snapshot {
         // Every array at the maximum length, every value at its widest encoding.
@@ -255,7 +259,10 @@ mod tests {
         assert!(!snapshot.matches(layout.device_data()), "outside −8…7");
         snapshot.arrays[1].values[0] = 0;
         snapshot.arrays[2].values.pop();
-        assert!(!snapshot.matches(layout.device_data()), "shorter than declared");
+        assert!(
+            !snapshot.matches(layout.device_data()),
+            "shorter than declared"
+        );
         snapshot.arrays.truncate(2);
         assert!(!snapshot.matches(layout.device_data()), "fewer arrays");
 
@@ -268,8 +275,14 @@ mod tests {
             },
         };
         assert!(write(0, 14, vec![15, 0]).matches(&layout));
-        assert!(!write(0, 15, vec![15, 0]).matches(&layout), "past the length");
-        assert!(!write(0, 0, vec![16]).matches(&layout), "outside the domain");
+        assert!(
+            !write(0, 15, vec![15, 0]).matches(&layout),
+            "past the length"
+        );
+        assert!(
+            !write(0, 0, vec![16]).matches(&layout),
+            "outside the domain"
+        );
         assert!(!write(4, 0, vec![0]).matches(&layout), "no fifth array");
         let action = |id| Request {
             revision: 3,

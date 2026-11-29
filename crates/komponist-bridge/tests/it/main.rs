@@ -4,13 +4,13 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod device_data;
 #[cfg(target_os = "macos")]
 mod frame_mac;
 #[cfg(windows)]
 mod frame_win;
 #[cfg(x11_embed)]
 mod gui;
-mod device_data;
 mod installed;
 mod instance;
 mod scan;

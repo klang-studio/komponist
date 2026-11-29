@@ -118,7 +118,12 @@ impl Plugin for KpTestSlow {
                         if self.params.drift.load(Ordering::Relaxed) {
                             // The new attempt starts from rest.
                             // SAFETY: the pointer is valid; the value is atomic.
-                            unsafe { self.params.gain.as_ptr()._internal_set_normalized_value(0.5) };
+                            unsafe {
+                                self.params
+                                    .gain
+                                    .as_ptr()
+                                    ._internal_set_normalized_value(0.5)
+                            };
                         }
                     }
                     DRIFT_KEY => self.params.drift.store(true, Ordering::Relaxed),
@@ -127,12 +132,16 @@ impl Plugin for KpTestSlow {
                 }
             }
         }
-        if self.params.drift.load(Ordering::Relaxed) && self.params.saving.load(Ordering::Relaxed)
-        {
+        if self.params.drift.load(Ordering::Relaxed) && self.params.saving.load(Ordering::Relaxed) {
             self.blocks = self.blocks.wrapping_add(1);
             let value = if self.blocks % 2 == 0 { 0.2 } else { 0.8 };
             // SAFETY: the pointer is valid; the value is atomic.
-            unsafe { self.params.gain.as_ptr()._internal_set_normalized_value(value) };
+            unsafe {
+                self.params
+                    .gain
+                    .as_ptr()
+                    ._internal_set_normalized_value(value)
+            };
         }
         // The audio passes through: the wrapper has copied the input to the output.
         ProcessStatus::Normal
