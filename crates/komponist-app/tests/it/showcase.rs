@@ -43,6 +43,7 @@ pub(super) fn assert_packaged_showcase(
     check_warp(project);
     check_automation(project, host);
     check_surf(project, host);
+    check_pixel(project);
     check_sampler_assets(app, project);
 }
 
@@ -102,16 +103,16 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(host.state_warning(device.id).is_none());
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
-    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Reverb bus 1,
-    // master 1.
-    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 1);
-    // Packaging acceptance: the demo uses all twelve shipped devices.
+    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Reverb
+    // bus 1, master 1.
+    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 1 + 1);
+    // Packaging acceptance: the demo uses all thirteen shipped devices.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
         .filter_map(|device| device.plugin.id.strip_prefix(DEVICE_PREFIX))
         .collect();
     assert_eq!(
         slugs.len(),
-        12,
+        13,
         "the demo must use every bundled device: {slugs:?}"
     );
     // The Arp's MIDI effects come first, the Limiter is on the master.
@@ -151,6 +152,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ),
         ("Reverb", &[(0, "Large Hall")]),
         ("Vowel Pad", &[(0, "Vowel Pad")]),
+        ("Chip", &[(0, "Chip Chord")]),
     ] {
         for &(index, expected) in presets {
             let device = &track_named(project, track).channel.devices[index];
@@ -189,12 +191,15 @@ fn check_song(showcase: &Project) {
                 && !t.is_audio()
                 && !matches!(
                     t.name.as_str(),
-                    "Glass Pluck" | "Glass Slices" | komponist_app::showcase::surf::TRACK
+                    "Glass Pluck"
+                        | "Glass Slices"
+                        | komponist_app::showcase::surf::TRACK
+                        | komponist_app::showcase::pixel::TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 8);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 9);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -691,4 +696,33 @@ fn check_surf(project: &Project, host: &dyn DeviceHost) {
     let at = |bar: i64| effective_value_at(track, &a, Tick::from_steps(bar * 16)).unwrap();
     assert_eq!((at(8), at(12)), (0.0, 1.0));
     assert!(at(10) > 0.2 && at(10) < 0.8 && at(16) < 0.5);
+}
+
+/// Pixel's track (#421): a countermelody of held octaves in the second half, so the chip
+/// arpeggio alternates the two notes of each.
+fn check_pixel(project: &Project) {
+    let track = track_named(project, komponist_app::showcase::pixel::TRACK);
+    assert!(device_id_is(&track.channel.devices[0], "pixel"));
+    assert_eq!(track.channel.devices.len(), 1);
+    let clip = &track.clips[0];
+    assert_eq!(clip.start, komponist_model::Tick(8 * BAR));
+    let index = project
+        .tracks
+        .iter()
+        .position(|t| t.id == track.id)
+        .unwrap();
+    let notes = &notes_of(project, index)[0];
+    assert_eq!(notes.len(), 36);
+    for pair in notes.chunks(2) {
+        let [(start, length, high, _), (low_start, low_length, low, _)] = pair else {
+            unreachable!("pairs");
+        };
+        assert_eq!((start, length, *high), (low_start, low_length, low + 12));
+    }
+    // Every upper note is in A minor pentatonic.
+    assert!(
+        notes
+            .iter()
+            .all(|(_, _, pitch, _)| [0, 2, 4, 7, 9].contains(&(pitch % 12)))
+    );
 }
