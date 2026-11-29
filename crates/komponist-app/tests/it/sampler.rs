@@ -543,6 +543,7 @@ fn collect_and_save_also_copies_the_files_of_audio_clips() {
     let mut app = App::headless(Project::new("leer"));
     app.dispatch(Action::Project(ProjectAction::OpenPath(file.clone())));
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+    crate::common::finish_save(&mut app);
     let folder = home.join("Aufnahme Samples");
     assert!(folder.join("take 1.wav").is_file());
     assert!(

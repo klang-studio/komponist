@@ -83,8 +83,13 @@ struct Shared<P> {
     detached: Mailbox<P>,
     /// UI → callback: the MIDI receiver of a slot created without one.
     midi: Mailbox<MidiReceiver>,
+    /// Callback → UI: the MIDI receiver handed out by a release.
+    released_midi: Mailbox<MidiReceiver>,
     /// Set by the UI, cleared by the callback once the engine is out.
     detach_requested: AtomicBool,
+    /// Set by the UI for a slot whose stream was torn down but whose callback still runs: the
+    /// callback hands out the engine and the MIDI receiver at its next run (#279).
+    release_requested: AtomicBool,
     /// The slot holds an engine or one is on its way in. Set by `attach`, cleared by a detach.
     occupied: AtomicBool,
     /// Set first in the slot's drop: a concurrent `attach` takes its engine back.
@@ -148,7 +153,9 @@ impl<P: AudioProcess> EngineSlot<P> {
             attach: Mailbox::new(),
             detached: Mailbox::new(),
             midi: Mailbox::new(),
+            released_midi: Mailbox::new(),
             detach_requested: AtomicBool::new(false),
+            release_requested: AtomicBool::new(false),
             occupied: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
@@ -224,6 +231,12 @@ impl<P: AudioProcess> EngineSlot<P> {
                 midi.mark_attached();
             }
         }
+        if shared.release_requested.load(Ordering::SeqCst)
+            && let Some(midi) = self.midi.take()
+            && let Err(midi) = shared.released_midi.put(midi)
+        {
+            self.midi = Some(midi);
+        }
         if !shared.detach_requested.load(Ordering::SeqCst) {
             return;
         }
@@ -286,6 +299,15 @@ impl<P: AudioProcess> SlotHandle<P> {
         self.shared.detach_requested.store(true, Ordering::SeqCst);
     }
 
+    /// For a torn-down stream whose callback may still run for a while (a JACK client that closes
+    /// once its graph worker returns): the callback hands the engine and the MIDI receiver out at
+    /// its next run, so the next stream need not wait for the slot's drop. Nothing is attached to
+    /// a released slot again.
+    pub fn release(&self) {
+        self.shared.release_requested.store(true, Ordering::SeqCst);
+        self.request_detach();
+    }
+
     /// The engine, once handed out by a detach or by the slot's drop at stream teardown.
     pub fn try_take_engine(&mut self) -> Option<Box<P>> {
         self.shared.detached.take().or_else(|| {
@@ -320,9 +342,13 @@ impl<P: AudioProcess> SlotHandle<P> {
         }
     }
 
-    /// The MIDI receiver, once the slot was dropped at stream teardown.
+    /// The MIDI receiver, once handed out by a release or by the slot's drop at stream teardown.
     pub fn try_take_midi(&mut self) -> Option<MidiReceiver> {
-        self.returned().midi.take()
+        self.shared
+            .released_midi
+            .take()
+            .map(|midi| *midi)
+            .or_else(|| self.returned().midi.take())
     }
 
     /// Hands a prepared engine to the running slot; returns it if the slot already holds one or is
@@ -542,6 +568,38 @@ mod tests {
         assert!(midi.pop_before(Instant::now()).is_some());
         let engine = handle.attach(engine).expect_err("slot is gone");
         assert_eq!(address(&engine), original);
+    }
+
+    /// #279: a torn-down stream whose callback still runs hands engine and MIDI back at its next
+    /// run, without waiting for the slot's drop.
+    #[test]
+    fn a_released_slot_hands_out_engine_and_midi_while_its_callback_runs() {
+        let (engine, probe) = TestEngine::boxed(0.5);
+        let original = address(&engine);
+        let (sender, receiver) = queue(4);
+        let (mut slot, mut handle) =
+            EngineSlot::new(engine, receiver, Arc::new(StreamStats::new()));
+        run(&mut slot);
+        handle.release();
+        assert!(
+            handle.try_take_engine().is_none(),
+            "not before the callback"
+        );
+        assert!(handle.try_take_midi().is_none());
+        assert!(
+            run(&mut slot).iter().all(|&s| s == 0.0),
+            "silent from now on"
+        );
+        assert!(!handle.is_closed(), "the callback still runs");
+        assert_eq!(address(&handle.try_take_engine().unwrap()), original);
+        let mut midi = handle.try_take_midi().expect("handed out");
+        assert!(sender.push(MidiPortId(0), [0x90, 1, 1]));
+        assert!(midi.pop_before(Instant::now()).is_some(), "the same queue");
+        assert!(run(&mut slot).iter().all(|&s| s == 0.0));
+        assert_eq!(probe.calls(), 1);
+        drop(slot);
+        assert!(handle.try_take_engine().is_none());
+        assert!(handle.try_take_midi().is_none());
     }
 
     #[test]

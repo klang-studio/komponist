@@ -1534,6 +1534,10 @@ impl<P: AudioProcess> AudioSystem<P> {
         let closed = handle.is_closed();
         self.reclaim(&mut handle);
         if !closed {
+            // A callback that still runs (a JACK client closing once its graph worker returns,
+            // #279) hands engine and MIDI out at its next period, so the next stream gets them
+            // within a period, not when the old client finally closes.
+            handle.release();
             self.retired.push(handle);
         }
     }
@@ -1913,6 +1917,34 @@ mod tests {
         assert_eq!(stats.callback_percentiles(), Some([150, 400]));
         stats.start_callback_timing();
         assert_eq!(stats.callback_percentiles(), None);
+    }
+
+    /// #279: a torn-down stream whose callback keeps running (a JACK client that closes only
+    /// when its graph worker returns from a slow server call) hands the engine to the next stream
+    /// within a period, not when it finally closes.
+    #[test]
+    fn a_callback_that_outlives_teardown_hands_the_engine_to_the_next_stream() {
+        let (mut system, probe, _sender) = system(0.5);
+        system.start(&null(64)).unwrap();
+        assert!(runs(&probe, 2));
+        // Keep the running stream alive past the teardown: the system drops a fresh null stream
+        // instead, and the original callback with the engine goes on running here.
+        let mut lingering = open_null::<TestEngine>(&null(64), None, system.stats()).unwrap();
+        std::mem::swap(
+            &mut system.current.as_mut().unwrap().backend,
+            &mut lingering.current.backend,
+        );
+        system.start(&null(128)).unwrap();
+        let before = probe.calls();
+        assert!(
+            wait_until(WAIT, || {
+                system.poll();
+                probe.calls() > before + 2 && probe.params().max_frames == 128
+            }),
+            "the engine runs in the new stream while the old callback still runs"
+        );
+        drop(lingering);
+        system.stop();
     }
 
     #[test]

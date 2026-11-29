@@ -32,6 +32,9 @@ project-opened-repaired = { $name } geöffnet · { $repairs }
 # The project was saved; `$path` is the shortened path.
 project-saved = Gespeichert · { $path }
 
+# A save waits for the plug-ins' current states before it writes the file.
+project-saving = Speichert …
+
 # Saving failed; `$reason` is one of the `project-reason-*` texts.
 project-save-failed = Speichern fehlgeschlagen: { $reason }
 project-save-plugin-pending = Zustand von { $device } ist noch nicht verfügbar. Beende gegebenenfalls den temporären Automations-Eingriff und speichere erneut.

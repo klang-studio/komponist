@@ -214,12 +214,20 @@ pub trait DeviceStateHost {
         false
     }
 
-    /// Snapshots external devices and rejects a save that would omit a persistent plugin edit.
-    fn snapshot_for_save(&mut self, timeout: Duration) -> SaveSnapshots {
-        SaveSnapshots {
-            captured: self.snapshot_states(timeout),
+    /// Starts collecting the states a project save writes, and never waits (#279):
+    /// [`Self::poll_snapshot_for_save`] gives the outcome once every device answered or `timeout`
+    /// passed. The outcome rejects a save that would omit a persistent plugin edit.
+    fn begin_snapshot_for_save(&mut self, timeout: Duration) {
+        let _ = timeout;
+    }
+
+    /// One non-blocking pass over the collection [`Self::begin_snapshot_for_save`] started: the
+    /// outcome once it is complete, `None` while devices are still expected to answer.
+    fn poll_snapshot_for_save(&mut self) -> Option<SaveSnapshots> {
+        Some(SaveSnapshots {
+            captured: self.snapshot_states(Duration::ZERO),
             ..Default::default()
-        }
+        })
     }
 
     /// Collects states of selected running devices and reports those still pending at the deadline.
@@ -886,8 +894,12 @@ impl DeviceStateHost for PluginHost {
         self.manager.has_pending_state_edits()
     }
 
-    fn snapshot_for_save(&mut self, timeout: Duration) -> SaveSnapshots {
-        self.manager.snapshot_for_save(timeout)
+    fn begin_snapshot_for_save(&mut self, timeout: Duration) {
+        self.manager.begin_snapshot_for_save(timeout);
+    }
+
+    fn poll_snapshot_for_save(&mut self) -> Option<SaveSnapshots> {
+        self.manager.poll_snapshot_for_save()
     }
 
     fn snapshot_available_states(

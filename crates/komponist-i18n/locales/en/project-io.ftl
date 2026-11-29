@@ -32,6 +32,9 @@ project-opened-repaired = { $name } opened · { $repairs }
 # The project was saved; `$path` is the shortened path.
 project-saved = Saved · { $path }
 
+# A save waits for the plug-ins' current states before it writes the file.
+project-saving = Saving…
+
 # Saving failed; `$reason` is one of the `project-reason-*` texts.
 project-save-failed = Saving failed: { $reason }
 project-save-plugin-pending = The state of { $device } is still pending. End any temporary automation override and save again.
