@@ -268,6 +268,67 @@ fn durable_rename(
     }
 }
 
+/// Renames `from` to `to` unless `to` exists, in one metadata operation: an existing `to` is never
+/// replaced and comes back as [`std::io::ErrorKind::AlreadyExists`] (#281). A filesystem without
+/// the operation fails with its error (Linux: `EINVAL`).
+#[cfg(target_os = "linux")]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+    let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let renamed = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if renamed == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// See the Linux variant: `renamex_np(RENAME_EXCL)`.
+#[cfg(target_os = "macos")]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+    let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let renamed = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if renamed == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// See the Linux variant: `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`.
+#[cfg(windows)]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let (from, to) = (windows_wide(from)?, windows_wide(to)?);
+    // SAFETY: both buffers are NUL-terminated and outlive the call.
+    let moved = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+    if moved == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Other systems have no rename that refuses to replace: publishing fails there, and the caller
+/// keeps what it had.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(crate) fn rename_no_replace(_from: &Path, _to: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
 /// `path` as a NUL-terminated UTF-16 string for a Win32 call. Like `std::fs`, a path that does not
 /// fit `MAX_PATH` becomes absolute and verbatim (`\\?\` or `\\?\UNC\`), which the raw API needs
 /// without the long-path opt-in.
