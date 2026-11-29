@@ -974,22 +974,21 @@ impl Dsp for Pixel {
             self.reset();
             return;
         }
-        if key.is_none()
+        let mode = self.settings.mode;
+        if mode == voice_mode::POLY
             && let Some(id) = note_id
         {
-            // Poly knows the id of each voice: overlapping notes on one key stay apart.
-            let mut found = false;
+            // Poly knows the id of each voice: the id (and the key, if given) names one note, so
+            // overlapping notes on one key stay apart and an id whose note ended stops nothing.
             for voice in self.voices.iter_mut().filter(|v| v.active) {
-                if voice.note_id == Some(id) {
+                if voice.note_id == Some(id) && key.is_none_or(|k| k == voice.key) {
                     voice.active = false;
-                    found = true;
                 }
             }
-            if found {
-                return;
-            }
+            return;
         }
-        // Otherwise a note addressed by its id alone is the key whose latest note has that id.
+        // Mono and Chip-Arp: a note addressed by its id alone is the key whose latest note has
+        // that id.
         let key = key.or_else(|| {
             let id = note_id?;
             (0..128u8).find(|k| self.note_ids[usize::from(*k)] == Some(id))
@@ -997,7 +996,6 @@ impl Dsp for Pixel {
         let Some(key) = key else {
             return;
         };
-        let mode = self.settings.mode;
         let voice = self.voices[0];
         let others = self.held[..self.held_len].iter().any(|(k, _)| *k != key);
         if matches!(mode, voice_mode::MONO | voice_mode::CHIP_ARP)

@@ -463,6 +463,18 @@ fn a_choke_tells_overlapping_notes_on_one_key_apart() {
     p.choke_note(None, Some(8), None);
     run(&mut p, 1, 1);
     assert_eq!(handle.step(1, Lane::Vol), None);
+    // Key and id together name one note; an id whose note ended stops nothing.
+    let (mut p, handle) = pixel(&[]);
+    p.note_on_with_id(60, 127, Some(7), None);
+    p.note_on_with_id(60, 127, Some(8), None);
+    run(&mut p, 480, 480);
+    p.choke_note(Some(60), Some(8), None);
+    run(&mut p, 1, 1);
+    assert!(handle.step(0, Lane::Vol).is_some(), "key 60 with id 7");
+    assert_eq!(handle.step(1, Lane::Vol), None, "key 60 with id 8");
+    p.choke_note(None, Some(8), None);
+    run(&mut p, 1, 1);
+    assert!(handle.step(0, Lane::Vol).is_some(), "id 8 again");
 }
 
 #[test]
