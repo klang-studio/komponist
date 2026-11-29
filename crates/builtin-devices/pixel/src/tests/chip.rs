@@ -120,9 +120,10 @@ fn smooth_steps_do_not_fold_back_above_half_nyquist() {
     const N: usize = 8192;
     const BIN: usize = 250;
     // 1464.84 Hz is bin 250 of an 8192-point transform at 48 kHz: key 90 minus 17.79 cents. 8192
-    // is no multiple of 250, so harmonic k folds back to bin |8192 − 250 k| (or |16384 − 250 k|),
-    // at least 58 bins away from every harmonic and its mask. (A tone at 48 kHz / 32 would fold
-    // every harmonic onto another one, where the masks hide it.)
+    // is no multiple of 250, so the harmonics up to twice the sample rate fold back to bin
+    // |8192 − 250 k| or |16384 − 250 k|, at least 58 bins away from every harmonic and its mask
+    // (higher, much weaker ones can land closer). A tone at 48 kHz / 32 would fold every harmonic
+    // onto another one, where the masks hide it.
     let render = |smooth: f64| {
         let (mut p, _) = pixel(&[("smooth", smooth), ("pulse_width", 1.0), ("fine", -17.79)]);
         p.note_on(90, 127);
