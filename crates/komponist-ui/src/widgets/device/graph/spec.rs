@@ -766,17 +766,25 @@ pub enum Layer {
         /// The y value the fill runs to.
         baseline: f64,
     },
+    /// A reference curve under the curves: 1 px `text.4`, no fill, also while bypassed (the
+    /// unquantized sine of `graph::quantize`).
+    Reference(CurveFn),
+    /// A dashed vertical guide (`text.3`, dash 2 2) at the x the function returns for the slots
+    /// (the end of the LFO delay).
+    Dashed(PosFn),
 }
 
 impl Layer {
-    /// The position in the drawing order (handles are 6).
+    /// The position in the drawing order (handles come after all layers).
     pub fn order(&self) -> u8 {
         match self {
             Layer::Data(_) => 1,
             Layer::Region(_) => 2,
-            Layer::Curve(_) | Layer::Stack(_) | Layer::Trace { .. } => 3,
-            Layer::Guide(_) => 4,
-            Layer::Marker(_) => 5,
+            // Under the curves whatever order the configuration lists them in.
+            Layer::Reference(_) => 3,
+            Layer::Curve(_) | Layer::Stack(_) | Layer::Trace { .. } => 4,
+            Layer::Guide(_) | Layer::Dashed(_) => 5,
+            Layer::Marker(_) => 6,
         }
     }
 }
@@ -912,6 +920,20 @@ mod tests {
             .grid(Grid::Divisions(8))
             .ticks();
         assert_eq!(t.len(), 7);
+    }
+
+    #[test]
+    fn a_reference_curve_draws_under_the_curves_in_any_order() {
+        let reference = Layer::Reference(CurveFn::new(|_, _| 0.0));
+        let curve = Layer::Curve(Curve {
+            f: CurveFn::new(|_, _| 0.0),
+            baseline: None,
+            fill: false,
+        });
+        assert!(reference.order() < curve.order());
+        let mut layers = [curve, reference];
+        layers.sort_by_key(Layer::order);
+        assert!(matches!(layers[0], Layer::Reference(_)));
     }
 
     #[test]

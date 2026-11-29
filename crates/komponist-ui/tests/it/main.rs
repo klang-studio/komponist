@@ -6,6 +6,7 @@ mod graph;
 mod harness;
 mod i18n;
 mod rename_field;
+mod step_editors;
 mod timeline;
 mod value_controls;
 mod widget_variants;

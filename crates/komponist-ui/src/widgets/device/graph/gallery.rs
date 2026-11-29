@@ -9,7 +9,10 @@ use komponist_tokens::TrackPalette;
 use komponist_tokens::egui_support::color32;
 
 use super::configs::{self, band};
+use super::data::{DataEdit, DataFormat, DataStyle, DataView, Templates};
+use super::sample_grid::SampleGrid;
 use super::spec::{Axis, AxisKind, GraphSpec, Layer};
+use super::steps::Steps;
 use super::{Graph, GraphOutput, Look, SlotInfo};
 use crate::Lang;
 use crate::gallery_shell::Card;
@@ -505,6 +508,372 @@ fn layers_card(ui: &mut Ui) {
     });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Device data (#425): step sequences, the sample grid, quantize, the timed LFO shape
+
+/// Hue of the Pixel proposal's "Chip" track (magenta).
+const CHIP: u16 = 325;
+
+/// The volume sequence of the proposal's "Puls-Lead" (`pixel.js` `VOL`).
+pub const DEMO_VOLUME: [i16; 24] = [
+    15, 13, 12, 11, 10, 10, 9, 9, 8, 8, 8, 7, 8, 7, 6, 5, 4, 3, 3, 2, 2, 1, 1, 0,
+];
+/// The proposal's drawn custom wave (`pixel.js` `CUSTOM`).
+pub const DEMO_WAVE: [i16; 32] = [
+    8, 11, 13, 14, 15, 15, 14, 13, 12, 12, 13, 13, 12, 10, 8, 7, 7, 6, 4, 3, 2, 2, 3, 4, 3, 2, 1,
+    0, 0, 1, 3, 5,
+];
+
+/// A 64-step array starting with `head`, the rest `fill`.
+fn padded_64(head: &[i16], fill: i16) -> Vec<i16> {
+    let mut v = vec![fill; 64];
+    v[..head.len()].copy_from_slice(head);
+    v
+}
+
+/// A pulse wave of `duty` (0–1) over 32 samples, 0 … 15.
+fn pulse(duty: f64) -> Vec<i16> {
+    (0..32)
+        .map(|i| if f64::from(i) < 32.0 * duty { 15 } else { 0 })
+        .collect()
+}
+
+/// The 4-bit triangle: 16 up, 16 down.
+fn triangle() -> Vec<i16> {
+    (0..32).map(|i| if i < 16 { i } else { 31 - i }).collect()
+}
+
+/// One period of short LFSR noise, as the mockup shows it.
+const NOISE: [i16; 32] = [
+    15, 15, 0, 15, 0, 0, 0, 15, 15, 0, 15, 15, 0, 15, 0, 0, 15, 15, 0, 15, 0, 0, 0, 15, 15, 0, 15,
+    15, 0, 15, 0, 0,
+];
+
+fn shape_rows() -> Vec<String> {
+    ["Puls", "Dre", "Eig", "R L", "R K"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+fn volume_templates() -> Vec<(u32, String)> {
+    [
+        "Zupfen",
+        "Abklingen",
+        "Halten",
+        "Tremolo",
+        "Echo",
+        "Anschwellen",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, l)| (i as u32 + 1, (*l).to_owned()))
+    .collect()
+}
+
+/// The live step editor's values, revision, loop and release.
+type LiveSteps = (Vec<i16>, u64, (u16, u16), u16);
+
+fn steps_card(ui: &mut Ui) {
+    let pal = TrackPalette::new(CHIP);
+    let size = vec2(cell_width(8), 166.0);
+    let vol = padded_64(&DEMO_VOLUME, 0);
+    let arp = padded_64(&[0, 4, 7, 0, 4, 7], 0);
+    let pitch = padded_64(
+        &[0, -8, -16, -24, -32, -32, -40, -40, -48, -48, -56, -56],
+        0,
+    );
+    let shape = padded_64(&[3, 1, 1, 1, 1, 1, 1, 1], 1);
+    let rows = shape_rows();
+    let long: Vec<i16> = (0..64).map(|i| (15 - i / 4).max(0) as i16).collect();
+    let volume = DataView::new(&vol, 0, 15);
+    demo(ui, |ui| {
+        sample(
+            ui,
+            "Lautstärke · Schleife, Freigabe, eine Stimme",
+            size.x,
+            |ui| {
+                Steps::new(volume, "Sequenz · Lautstärke", size, &pal)
+                    .len(24)
+                    .looped(Some((11, 14)))
+                    .release(Some(15))
+                    .playheads(&[11])
+                    .show(ui);
+            },
+        );
+        sample(ui, "Arpeggio · Wert, drei Stimmen", size.x, |ui| {
+            let view = DataView::new(&arp, -12, 127)
+                .style(DataStyle::Value)
+                .mode((-12, 24), DataFormat::Number)
+                .default_value(0);
+            Steps::new(view, "Sequenz · Arpeggio · Versatz", size, &pal)
+                .len(6)
+                .looped(Some((1, 6)))
+                .playheads(&[1, 3, 4])
+                .show(ui);
+        });
+        sample(ui, "Tonhöhe · bipolar", size.x, |ui| {
+            let view = DataView::new(&pitch, -64, 63)
+                .style(DataStyle::Bipolar)
+                .default_value(0);
+            Steps::new(view, "Sequenz · Tonhöhe · Summiert", size, &pal)
+                .len(12)
+                .show(ui);
+        });
+        sample(ui, "Form · Zeilen, Hover", size.x, |ui| {
+            let view = DataView::new(&shape, 0, 4)
+                .style(DataStyle::Rows)
+                .rows(&rows);
+            Steps::new(view, "Sequenz · Form", size, &pal)
+                .len(8)
+                .hovered(Some(0))
+                .show(ui);
+        });
+        sample(ui, "64 Schritte · Hover", size.x, |ui| {
+            let view = DataView::new(&long, 0, 15);
+            Steps::new(view, "Sequenz · Lautstärke · 64", size, &pal)
+                .len(58)
+                .hovered(Some(6))
+                .show(ui);
+        });
+        sample(ui, "aus", size.x, |ui| {
+            let view = DataView::new(&pitch, -64, 63).style(DataStyle::Bipolar);
+            Steps::new(view, "Sequenz · Tonhöhe", size, &pal)
+                .len(16)
+                .on(false)
+                .show(ui);
+        });
+        sample(ui, "Bypass", size.x, |ui| {
+            Steps::new(volume, "Sequenz · Lautstärke", size, &pal)
+                .len(24)
+                .looped(Some((11, 14)))
+                .release(Some(15))
+                .look(Look::Bypass)
+                .show(ui);
+        });
+        let templates = volume_templates();
+        sample(ui, "Kontextmenü", size.x, |ui| {
+            super::data::menu_still(
+                ui,
+                "Sequenz · Lautstärke",
+                Some(Templates {
+                    label: "Vorlage",
+                    entries: &templates,
+                }),
+                Some(0),
+                Some(0),
+            );
+        });
+    });
+    live_caption(
+        ui,
+        "live · Ziehen zeichnet, Shift-Ziehen Linie, Alt-Klick Standard, Rechtsklick Menü, Pfeile, Griffe der Schleife und Freigabe",
+    );
+    demo(ui, |ui| {
+        let (id, stored): (_, LiveSteps) = live_state(ui, "graph_steps");
+        let (mut values, mut revision, mut looped, mut release) = if stored.0.len() == 64 {
+            stored
+        } else {
+            (vol.clone(), 0, (11, 14), 15)
+        };
+        let templates = volume_templates();
+        let out = Steps::new(
+            DataView::new(&values, 0, 15).revision(revision),
+            "Sequenz · Lautstärke",
+            size,
+            &pal,
+        )
+        .len(24)
+        .looped(Some(looped))
+        .release(Some(release))
+        .templates(Some(Templates {
+            label: "Vorlage",
+            entries: &templates,
+        }))
+        .id(ui.scope_id().with("komponist_graph_steps_live"))
+        .show(ui);
+        if let Some(edit) = out.edit {
+            match edit {
+                DataEdit::Action { id, .. } => {
+                    // A template: a falling pluck that gets shorter with the id.
+                    for (i, v) in values.iter_mut().enumerate() {
+                        *v = (15 - (i as i16) * (id as i16)).max(0);
+                    }
+                    revision += 1;
+                }
+                write => {
+                    if write.apply_to(&mut values) {
+                        revision += 1;
+                    }
+                }
+            }
+        }
+        for (marker, step) in out.markers {
+            match marker {
+                super::steps::StepMarker::LoopStart => looped.0 = step,
+                super::steps::StepMarker::LoopEnd => looped.1 = step,
+                super::steps::StepMarker::Release => release = step,
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(id, (values, revision, looped, release)));
+    });
+}
+
+fn sample_grid_card(ui: &mut Ui) {
+    let pal = TrackPalette::new(CHIP);
+    let size = vec2(cell_width(4), 98.0);
+    let samples: [(&str, &str, Vec<i16>); 5] = [
+        ("Puls 12,5 %", "Welle · Puls 12.5 %", pulse(0.125)),
+        ("Puls 50 %", "Welle · Puls 50 %", pulse(0.5)),
+        ("Dreieck", "Welle · Dreieck", triangle()),
+        ("Rauschen kurz", "Welle · Rauschen kurz", NOISE.to_vec()),
+        ("Bypass", "Welle · Dreieck", triangle()),
+    ];
+    demo(ui, |ui| {
+        for (caption, title, values) in &samples {
+            sample(ui, caption, size.x, |ui| {
+                let look = if *caption == "Bypass" {
+                    Look::Bypass
+                } else {
+                    Look::Normal
+                };
+                SampleGrid::new(
+                    DataView::new(values, 0, 15).editable(false),
+                    title,
+                    size,
+                    &pal,
+                )
+                .look(look)
+                .show(ui);
+            });
+        }
+        sample(ui, "Eigene · zeichenbar, Hover", size.x, |ui| {
+            SampleGrid::new(
+                DataView::new(&DEMO_WAVE, 0, 15),
+                "Welle · Eigene",
+                size,
+                &pal,
+            )
+            .hovered(Some(11))
+            .show(ui);
+        });
+    });
+    live_caption(
+        ui,
+        "live · Ziehen zeichnet, Shift-Ziehen Linie, Alt-Klick Mitte, Rechtsklick Menü, Pfeile",
+    );
+    demo(ui, |ui| {
+        let (id, stored): (_, (Vec<i16>, u64)) = live_state(ui, "graph_sample_grid");
+        let (mut values, mut revision) = if stored.0.len() == 32 {
+            stored
+        } else {
+            (DEMO_WAVE.to_vec(), 0)
+        };
+        let out = SampleGrid::new(
+            DataView::new(&values, 0, 15)
+                .default_value(8)
+                .revision(revision),
+            "Welle · Eigene",
+            size,
+            &pal,
+        )
+        .id(ui.scope_id().with("komponist_graph_sample_grid_live"))
+        .show(ui);
+        if let Some(edit) = out.edit
+            && edit.apply_to(&mut values)
+        {
+            revision += 1;
+        }
+        ui.data_mut(|d| d.insert_temp(id, (values, revision)));
+    });
+}
+
+/// The quantize graph at the proposal's four chip characters.
+fn quantize_demo(bits: f64, rate_hz: f64, title: &str) -> Demo {
+    let rate = param(
+        "rate",
+        "Rate",
+        ParamKind::scaled(1000.0, 48_000.0, Scale::Log),
+        48_000.0,
+        Unit::Hz,
+    );
+    let bits_param = param("bits", "Bits", ParamKind::lin(2.0, 16.0), 16.0, Unit::None);
+    Demo {
+        spec: configs::quantize(Lang::De, (1000.0, 48_000.0), (2.0, 16.0)).titled(title),
+        values: vec![bits, rate_hz],
+        infos: vec![
+            SlotInfo::from_param(&bits_param, false),
+            SlotInfo::from_param(&rate, false),
+        ],
+        data: Vec::new(),
+        trace: Vec::new(),
+        size: vec2(cell_width(3), 98.0),
+        hue: CHIP,
+        playhead: None,
+        level: None,
+        pick: 0,
+    }
+}
+
+fn quantize_card(ui: &mut Ui) {
+    let characters = [
+        (16.0, 48_000.0, "Chip · Rein"),
+        (4.0, 16_000.0, "Chip · Konsole"),
+        (4.0, 8_000.0, "Chip · Handheld"),
+        (8.0, 22_000.0, "Chip · Heimcomputer"),
+    ];
+    demo(ui, |ui| {
+        for (bits, rate, title) in characters {
+            let d = quantize_demo(bits, rate, title);
+            sample(ui, title, d.size.x, |ui| d.still(ui, Look::Normal, None));
+        }
+    });
+    config_card(
+        ui,
+        "graph_quantize",
+        &quantize_demo(4.0, 16_000.0, "Chip · Konsole"),
+        None,
+    );
+}
+
+/// Pixel's vibrato: the LFO shape with a delay of 250 ms and a fade of 120 ms of at most 2 s.
+fn lfo_timed_demo(delay: f64, fade: f64) -> Demo {
+    let seconds = |id: &str, name: &str, v: f64| {
+        SlotInfo::from_param(
+            &param(id, name, ParamKind::lin(0.0, 2.0), v, Unit::S),
+            false,
+        )
+    };
+    Demo {
+        spec: configs::lfo_shape_timed(Lang::De, Some((2.0, 2.0))).titled("Vibrato · Dreieck"),
+        values: vec![1.0, delay, fade],
+        infos: vec![
+            SlotInfo::new(0.0, 5.0, 1.0),
+            seconds("delay", "Verzögerung", delay),
+            seconds("fade", "Fade", fade),
+        ],
+        data: Vec::new(),
+        trace: Vec::new(),
+        size: size_of(4),
+        hue: CHIP,
+        playhead: None,
+        level: None,
+        pick: 0,
+    }
+}
+
+fn lfo_timed_card(ui: &mut Ui) {
+    demo(ui, |ui| {
+        for (caption, delay, fade) in [
+            ("Verzögerung 250 ms, Fade 120 ms", 0.25, 0.12),
+            ("Verzögerung 1 s, Fade 1 s", 1.0, 1.0),
+            ("ohne", 0.0, 0.0),
+        ] {
+            let d = lfo_timed_demo(delay, fade);
+            sample(ui, caption, d.size.x, |ui| d.still(ui, Look::Normal, None));
+        }
+    });
+}
+
 /// The cards: the layers, then the seven configurations.
 pub fn cards() -> Vec<Card> {
     vec![
@@ -605,5 +974,41 @@ pub fn cards() -> Vec<Card> {
                 ("Griffe", "Punkte ↔↕, Doppelklick neu, Entf löscht"),
             ])
             .content(lfo_card),
+        Card::new("LFO-Form mit Verzögerung")
+            .spec("graph::lfo_shape · delay, fade")
+            .ix(&[
+                ("X", "Zeit: Verzögerung und Fade anteilig bis je 30 %, danach Zyklen zu je 25 %"),
+                ("Y", "bipolar −1 bis 1"),
+                ("Ebenen", "Kurve, Ende der Verzögerung gestrichelt"),
+                ("Griffe", "keine, nur Anzeige"),
+            ])
+            .content(lfo_timed_card),
+        Card::new("Quantisierung")
+            .spec("graph::quantize")
+            .ix(&[
+                ("X", "Rate, log"),
+                ("Y", "Bits, linear"),
+                ("Ebenen", "Sinus text.4, Treppe aus Bits und Rate in Spurfarbe"),
+                ("Griffe", "ein Griff: Rate ↔, Bits ↕"),
+            ])
+            .content(quantize_card),
+        Card::new("Schrittsequenz")
+            .spec("graph::steps · Gerätedaten")
+            .ix(&[
+                ("Werte", "Pixelblöcke je Schritt: gestapelt, bipolar, ein Wert mit Zahl, eine Zeile je Wert."),
+                ("Länge", "Schritte nach der Länge schraffiert, ihre Werte bleiben."),
+                ("Schleife, Freigabe", "Klammer und gestrichelte Linie mit Griffen in der Markerleiste."),
+                ("Zeichnen", "Ziehen zeichnet, Shift-Ziehen Linie, Alt-Klick Standardwert. Ein Rückgängig-Schritt je Strich."),
+                ("Menü", "Vorlage (Untermenü), Kopieren, Einfügen, Umkehren, Spiegeln, Schieben, Leeren."),
+                ("Tastatur", "↑ ↓ ändern den Schritt, ← → wechseln ihn."),
+            ])
+            .content(steps_card),
+        Card::new("Probenraster")
+            .spec("graph::sample_grid · Gerätedaten")
+            .ix(&[
+                ("Raster", "n Proben × m Stufen, eine Periode."),
+                ("Zeichnen", "Nur wenn das Gerät die Werte freigibt; sonst Anzeige."),
+            ])
+            .content(sample_grid_card),
     ]
 }
