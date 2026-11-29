@@ -884,16 +884,29 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
     if r.changed()
         && let (Some(&(id, label)), Some(data)) = (list.get(chosen), card.data.as_ref())
     {
-        out.push(Action::Plugin(PluginAction::EditDeviceData {
-            device: card.device,
-            request: komponist_plugin_api::device_data::Request {
-                revision: data.revision,
-                edit: komponist_plugin_api::device_data::Edit::Action { id },
-            },
-            label: crate::undo_label::device_action(name, label),
-        }));
+        out.push(edit_device_data(
+            card,
+            data.revision,
+            komponist_plugin_api::device_data::Edit::Action { id },
+            crate::undo_label::device_action(name, label),
+        ));
     }
     true
+}
+
+/// One device-data edit (#424) of `card`'s device against the values at `revision`: one undo
+/// step named `label` (an action menu's entry, a step graph's stroke, command or template).
+pub(super) fn edit_device_data(
+    card: &Card,
+    revision: u64,
+    edit: komponist_plugin_api::device_data::Edit,
+    label: String,
+) -> Action {
+    Action::Plugin(PluginAction::EditDeviceData {
+        device: card.device,
+        request: komponist_plugin_api::device_data::Request { revision, edit },
+        label,
+    })
 }
 
 fn mini_fader(
@@ -2481,6 +2494,8 @@ mod tests {
                 .collect(),
         });
         card.native_layout = Some(layout);
+        // No parameters behind the graphs' slots: the full lanes, no loop or release.
+        card.params.clear();
         let mut h = komponist_ui::snapshot::builder(1.0)
             .with_size(egui::vec2(620.0, 300.0))
             .build_ui_state(
@@ -2544,6 +2559,97 @@ mod tests {
             results.extend_harness(&mut h);
         }
         results.unwrap();
+    }
+
+    /// The device-data edits the harness sent: revision, edit and undo label.
+    fn device_edits(
+        h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>,
+    ) -> Vec<(u64, komponist_plugin_api::device_data::Edit, String)> {
+        h.state()
+            .1
+            .iter()
+            .filter_map(|action| match action {
+                Action::Plugin(PluginAction::EditDeviceData { request, label, .. }) => {
+                    Some((request.revision, request.edit.clone(), label.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_step_stroke_and_a_graph_template_become_device_edits() {
+        use egui::{Event, Modifiers, PointerButton, Pos2};
+        use komponist_plugin_api::device_data::Edit;
+
+        let mut h = device_data_harness(Lang::De);
+        let mut columns: Vec<egui::Rect> = h
+            .get_all_by_role(Role::Slider)
+            .filter(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with("Schritt "))
+            })
+            .map(|n| n.rect())
+            .collect();
+        columns.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert_eq!(columns.len(), 16);
+        // Lane A stacks 0 … 15: the centre of step `i` at the height of value `v`.
+        let at = |i: usize, v: f32| {
+            let c = columns[i];
+            Pos2::new(c.center().x, c.bottom() - v * c.height() / 15.0)
+        };
+        let press = |h: &mut egui_kittest::Harness<'_, (Card, Vec<Action>)>,
+                     pos: Pos2,
+                     button: PointerButton,
+                     pressed: bool| {
+            h.event(Event::PointerMoved(pos));
+            h.event(Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            h.step();
+        };
+        press(&mut h, at(2, 4.0), PointerButton::Primary, true);
+        h.event(Event::PointerMoved(at(5, 10.0)));
+        h.step();
+        press(&mut h, at(5, 10.0), PointerButton::Primary, false);
+        h.run();
+        assert_eq!(
+            device_edits(&h),
+            [(
+                7,
+                Edit::Write {
+                    array: 0,
+                    offset: 2,
+                    values: vec![4, 6, 8, 10],
+                },
+                crate::undo_label::device_data(crate::undo_label::DataOp::Draw, "Spur A"),
+            )]
+        );
+        // The device answers with the drawn values.
+        {
+            let data = h.state_mut().0.data.as_mut().unwrap();
+            data.revision = 8;
+            data.arrays[0].values[2..6].copy_from_slice(&[4, 6, 8, 10]);
+        }
+        h.state_mut().1.clear();
+        h.run();
+        // „Vorlage ▸ Zupfen“ in the graph's context menu: the action menu's action and label.
+        for pressed in [true, false] {
+            press(&mut h, at(8, 3.0), PointerButton::Secondary, pressed);
+        }
+        h.run_steps(8);
+        h.get_by_role_and_label(Role::MenuItem, "Vorlage").click();
+        h.run_steps(8);
+        h.get_by_role_and_label(Role::MenuItem, "Zupfen").click();
+        h.run_steps(8);
+        assert_eq!(
+            device_edits(&h),
+            [(8, Edit::Action { id: 1 }, "Vorlage: Zupfen".to_owned())]
+        );
     }
 
     #[test]
