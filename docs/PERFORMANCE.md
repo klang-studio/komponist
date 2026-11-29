@@ -339,8 +339,8 @@ the other in the same call, as one worker of the engine would.
 All effects together on one track cost about 0.7 % of the period; the Hall is the largest; a Hall per
 track (16 tracks: 5 % of the period) fits the budget without sends. The worst cases are scheduler noise on a loaded machine (no effect allocates, locks or loops
 data-dependently); every effect runs inside `assert_no_alloc` in the unit tests, and the engine test
-`internal_effects_are_bit_exact_with_workers` (8 tracks × 4 effects, 0/2/4 workers, realtime and
-offline) is bit-exact.
+`parallel::bundled_effects_are_bit_exact_with_workers` (`komponist-engine`: the bundled CLAP effects
+as komponist hosts them, 0/2/4 workers, realtime and offline) is bit-exact.
 
 **Presse, the compressor (WP-93)**, measured 2026-11-15 on `wp/WP-93` the same way (release, 48 kHz,
 256 frames, white noise, threshold −30 dB so it compresses all the time). The proposal estimated
@@ -355,8 +355,8 @@ offline) is bit-exact.
 
 The tap that feeds the level point and the reduction history copies one pair of floats per 32 frames,
 and only while the card is on screen; it is not in these numbers (a few atomic stores per block). The
-engine test `internal_effects_are_bit_exact_with_workers` now runs 8 tracks × 5 effects with a
-lookahead `Presse` on every track.
+engine test `bundled_effects_are_bit_exact_with_workers` runs 8 tracks × 5 effects with a lookahead
+`Presse` on every track.
 
 ```bash
 cargo test --release -p komponist-eq -p komponist-delay -p komponist-reverb -p komponist-limiter \
