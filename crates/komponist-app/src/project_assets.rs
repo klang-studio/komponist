@@ -8,26 +8,37 @@ use komponist_model::{AudioFile, ClipContent, Project};
 
 use crate::app::App;
 use crate::dialogs::file::Purpose;
+use crate::project_io::AfterSave;
 use crate::ui_state::StatusKind;
 
 impl App {
     /// "Sammeln und speichern": collects into the samples folder of the project file, then saves.
     pub(crate) fn collect_and_save(&mut self) {
+        self.collect_and_save_then(Vec::new());
+    }
+
+    /// [`App::collect_and_save`], then `then` once the file is written.
+    pub(crate) fn collect_and_save_then(&mut self, then: Vec<AfterSave>) {
         // A recovered copy whose file is gone has no file to collect next to (as Ctrl S).
         let file = self
             .project_path()
             .map(Path::to_path_buf)
             .filter(|_| !self.recovery_ui.save_asks);
         let Some(file) = file else {
-            // The folder of the samples depends on the file: ask for it, then collect.
+            // The folder of the samples depends on the file: ask for it, then collect. (A save
+            // that collects after it has given the project a file, so `then` is empty here.)
             self.dialogs.samples.collect_after_save = true;
             self.open_file_browser(Purpose::Save);
             return;
         };
-        let mut collector = Collector::new(&file);
-        if !self.save_to_collected(&file, &mut collector) {
-            return;
-        }
+        let collector = Collector::new(&file);
+        let mut steps = vec![AfterSave::ReportCollected];
+        steps.extend(then);
+        let _ = self.start_save(&file, Some(collector), steps);
+    }
+
+    /// Says what "Sammeln und speichern" collected into the samples folder of `file`.
+    pub(crate) fn report_collected(&mut self, file: &Path, collector: &Collector) {
         for path in &collector.skipped {
             eprintln!(
                 "komponist: not collected, not an audio file: {}",
@@ -41,7 +52,7 @@ impl App {
             .filter(|status| status.kind == StatusKind::Error)
             .map(|status| status.text.clone());
         let copied = collector.log.iter().filter(|c| c.copied).count();
-        let folder = samples_folder_name(&file);
+        let folder = samples_folder_name(file);
         let text = match copied {
             0 => self.lang.status_collected_none(&folder),
             n => self.lang.status_collected(n, &folder),

@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,6 +50,10 @@ struct Script {
     snapshot_unavailable: Vec<DeviceId>,
     snapshot_blocked: Vec<DeviceId>,
     events_during_capture: Vec<PluginManagerEvent>,
+    /// While set, a save's states have not arrived yet: its polls return `None`.
+    save_waits: bool,
+    /// A save collection was begun and not yet reported.
+    save_collecting: bool,
     retiring_snapshots: SaveSnapshots,
     retiring_snapshot_pending: Option<DeviceId>,
     // Observed:
@@ -60,6 +65,8 @@ struct Script {
     gui_previews: Vec<(DeviceId, u32, f64)>,
     closed_guis: Vec<DeviceId>,
     snapshot_calls: usize,
+    /// How many saves began collecting states.
+    save_begins: usize,
     presets: Vec<(DeviceId, ClapPresetSource)>,
     restores: Vec<(DeviceId, Arc<[u8]>)>,
     restored_bases: Vec<(DeviceId, u32, f64)>,
@@ -294,16 +301,29 @@ impl DeviceStateHost for FakeHost {
         script.snapshot.clone()
     }
 
-    fn snapshot_for_save(&mut self, timeout: Duration) -> SaveSnapshots {
-        let captured = self.snapshot_states(timeout);
+    fn begin_snapshot_for_save(&mut self, _timeout: Duration) {
         let mut script = self.script.borrow_mut();
+        script.save_begins += 1;
+        script.save_collecting = true;
+    }
+
+    fn poll_snapshot_for_save(&mut self) -> Option<SaveSnapshots> {
+        {
+            let script = self.script.borrow();
+            if !script.save_collecting || script.save_waits {
+                return None;
+            }
+        }
+        let captured = self.snapshot_states(Duration::ZERO);
+        let mut script = self.script.borrow_mut();
+        script.save_collecting = false;
         let events = std::mem::take(&mut script.events_during_capture);
         script.events.extend(events);
-        SaveSnapshots {
+        Some(SaveSnapshots {
             captured,
             unavailable: script.snapshot_unavailable.clone(),
             blocked: script.snapshot_blocked.clone(),
-        }
+        })
     }
 
     fn snapshot_available_states(
@@ -2313,4 +2333,120 @@ fn native_macro_learning_observes_a_touch_release_before_the_next_gesture() {
             .any(|point| (point.value - 0.53).abs() < 1e-6)
     );
     assert!(points.as_slice().iter().all(|point| point.value < 0.9));
+}
+
+/// #279: an app with a project file whose plug-in states do not arrive until the test says so.
+fn app_with_waiting_save(name: &str) -> (App, Rc<RefCell<Script>>, tempfile::TempDir, PathBuf) {
+    let (mut app, script) = app();
+    let scratch = tempfile::tempdir().unwrap();
+    let file = scratch.path().join(format!("{name}.komponist"));
+    std::fs::write(&file, persist::to_json(app.project()).unwrap()).unwrap();
+    app.dispatch(Action::Project(ProjectAction::OpenPath(file.clone())));
+    script.borrow_mut().save_waits = true;
+    (app, script, scratch, file)
+}
+
+fn saved_project(file: &Path) -> komponist_model::Project {
+    persist::from_json(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// The plug-in states arrive: `device` answers with `bytes`.
+fn answer_save(script: &Rc<RefCell<Script>>, device: DeviceId, bytes: &[u8]) {
+    let mut script = script.borrow_mut();
+    script.snapshot = vec![(device, Arc::<[u8]>::from(bytes).into())];
+    script.save_waits = false;
+}
+
+#[test]
+fn a_save_waits_for_plugin_states_without_blocking_and_writes_what_arrived() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Waiting");
+    let device = device(&app, "Surge XT");
+    let before = std::fs::read_to_string(&file).unwrap();
+    app.dispatch(Action::Project(ProjectAction::Save));
+    // The dispatch returned while the plug-in has not answered; frames go on, nothing is written.
+    assert_eq!(
+        status_text(&app).unwrap().0,
+        app.lang().project_saving().to_owned()
+    );
+    for _ in 0..3 {
+        app.step();
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    answer_save(&script, device, &[7]);
+    app.step();
+    let saved = saved_project(&file);
+    assert_eq!(
+        saved.find_device(device).unwrap().2.state.as_deref(),
+        Some(&[7][..])
+    );
+    assert_eq!(status_text(&app).unwrap().1, StatusKind::Success);
+    assert_eq!(script.borrow().save_begins, 1);
+}
+
+#[test]
+fn a_save_asked_for_while_another_waits_runs_after_it_with_the_newer_edits() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Twice");
+    let device = device(&app, "Surge XT");
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.dispatch(Action::Edit(EditAction::SetProjectProp(ProjectProp::Name(
+        "Later".into(),
+    ))));
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.dispatch(Action::Project(ProjectAction::Save));
+    app.step();
+    assert_eq!(script.borrow().save_begins, 1, "the second save waits");
+    answer_save(&script, device, &[8]);
+    app.step();
+    // The first save wrote, then the waiting one (once) with the edit made meanwhile.
+    assert_eq!(script.borrow().save_begins, 2);
+    let saved = saved_project(&file);
+    assert_eq!(saved.name, "Later");
+    assert_eq!(
+        saved.find_device(device).unwrap().2.state.as_deref(),
+        Some(&[8][..])
+    );
+    assert!(!app.doc().is_dirty());
+}
+
+#[test]
+fn closing_the_window_while_a_save_waits_closes_after_the_write() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Closing");
+    let device = device(&app, "Surge XT");
+    app.dispatch(Action::Edit(EditAction::SetProjectProp(ProjectProp::Name(
+        "Closing late".into(),
+    ))));
+    app.dispatch(Action::Project(ProjectAction::Save));
+    assert!(!app.close_requested(), "the save finishes first");
+    assert!(!app.close_requested());
+    app.step();
+    answer_save(&script, device, &[9]);
+    app.step();
+    assert_eq!(saved_project(&file).name, "Closing late");
+    // The quit that waited found nothing unsaved and confirmed the close.
+    assert!(app.close_requested());
+}
+
+#[test]
+fn save_and_quit_from_the_prompt_writes_the_file_before_the_window_closes() {
+    let (mut app, script, _scratch, file) = app_with_waiting_save("Prompt");
+    let device = device(&app, "Surge XT");
+    app.dispatch(Action::Edit(EditAction::SetProjectProp(ProjectProp::Name(
+        "Saved on quit".into(),
+    ))));
+    assert!(!app.close_requested(), "a dirty project asks first");
+    use egui_kittest::kittest::Queryable;
+    let mut h = super::common::ui::harness(app);
+    h.get_by_label("Speichern").click();
+    h.run_steps(3);
+    assert_ne!(saved_project(&file).name, "Saved on quit");
+    assert!(!h.state_mut().close_requested(), "still waiting");
+    answer_save(&script, device, &[10]);
+    h.run_steps(2);
+    let saved = saved_project(&file);
+    assert_eq!(saved.name, "Saved on quit");
+    assert_eq!(
+        saved.find_device(device).unwrap().2.state.as_deref(),
+        Some(&[10][..])
+    );
+    assert!(h.state_mut().close_requested());
 }

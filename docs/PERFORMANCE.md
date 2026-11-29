@@ -168,6 +168,9 @@ only in the first call after the event (10 000 notes scan inside `assert_no_allo
   `READY_TIMEOUT` (5 s). The `export` docs (engine and app) say so.
 - After an export at another rate, playback started at once is still briefly silent while the
   bridges re-activate back, but the devices now read „Lädt“ meanwhile.
+- Saving no longer blocks the UI on the plug-in state snapshots (up to 2 s, #279): the save sends the
+  requests, the UI takes one non-blocking look per frame (`PluginManager::poll_snapshot_for_save`)
+  and writes the file once every state arrived or the timeout passed.
 
 ### 4.4 Optional futex spin (WP-16): not implemented
 

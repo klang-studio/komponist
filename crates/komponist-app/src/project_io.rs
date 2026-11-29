@@ -23,8 +23,15 @@
 //! - Saving under a new path renames the project after the file ("Unbenannt" saved as
 //!   `Hafenlicht.komponist` becomes "Hafenlicht"), outside the undo history.
 //!
+//! - A save asks the running plug-ins for their states first and waits for them without blocking
+//!   the UI (#279): the file is written in a later frame, once every state arrived or
+//!   [`crate::app::SNAPSHOT_TIMEOUT`] passed. What the save was to do next (leave the project,
+//!   quit, collect) runs after the write. Project actions that arrive meanwhile (another save, open,
+//!   quit) wait and run in order after it.
+//!
 //! Explicit opens and writes run on the UI thread. The start screen reads summaries on a worker.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -34,8 +41,8 @@ use komponist_i18n::Lang;
 use komponist_model::asset_collection::Collector;
 use komponist_model::edits::ProjectProp;
 use komponist_model::persist::{FILE_EXTENSION, FORMAT_VERSION, PersistError};
-use komponist_model::{Document, Project};
-use komponist_plugins::PluginManagerEvent;
+use komponist_model::{DeviceId, Document, Project};
+use komponist_plugins::{PluginManagerEvent, SaveSnapshots};
 use komponist_session::project_io::{
     ProjectIoError, load_project, load_project_repaired, name_from_path, resolve_project_parent,
     save_project_reporting, with_extension, write_atomic,
@@ -186,6 +193,41 @@ pub fn fmt_bpm(bpm: f64) -> String {
 // The app's lifecycle
 // ------------------------------------------------------------------------------------------------
 
+/// What a save does after it wrote the file.
+#[derive(Debug, PartialEq)]
+pub(crate) enum AfterSave {
+    /// "Sammeln und speichern": say what was collected.
+    ReportCollected,
+    /// "Sammeln und speichern" of a project that had no file yet: now it has one.
+    CollectAndSave,
+    /// The step the unsaved-changes prompt or the file browser let through.
+    Proceed(Pending),
+}
+
+/// A save waiting for the plug-ins' states (module docs).
+pub(crate) struct PendingSave {
+    /// The project file, resolved.
+    path: PathBuf,
+    collector: Option<Collector>,
+    /// Plug-in edits after this revision are newer than the requested states.
+    edit_revision: u64,
+    /// Devices that reported a preset load while their state was collected.
+    preset_reports: BTreeSet<DeviceId>,
+    then: Vec<AfterSave>,
+}
+
+/// What arrived while a save waited; it runs after the save, in order.
+pub(crate) enum Deferred {
+    /// A project action (another save, open, quit …).
+    Action(ProjectAction),
+    /// A save that started from a dialog meanwhile.
+    Save {
+        path: PathBuf,
+        collector: Option<Box<Collector>>,
+        then: Vec<AfterSave>,
+    },
+}
+
 #[derive(Debug)]
 pub(crate) enum AfterParamText {
     Save(ProjectAction),
@@ -217,6 +259,22 @@ impl App {
             self.dialogs.after_param_text = Some(AfterParamText::Save(action));
             return;
         }
+        if self.dialogs.saving.is_some()
+            && matches!(
+                action,
+                ProjectAction::New
+                    | ProjectAction::Open
+                    | ProjectAction::OpenPath(_)
+                    | ProjectAction::Save
+                    | ProjectAction::SaveAs
+                    | ProjectAction::CollectAndSave
+                    | ProjectAction::ShowStartScreen
+                    | ProjectAction::Quit
+            )
+        {
+            self.defer_until_saved(action);
+            return;
+        }
         match action {
             ProjectAction::New => self.guard(Pending::New),
             ProjectAction::Open => self.guard(Pending::Open),
@@ -225,7 +283,7 @@ impl App {
             ProjectAction::Save => match self.project_path().map(Path::to_path_buf) {
                 // A recovered copy whose file is gone asks for a place (crash recovery, variant d).
                 Some(path) if !self.recovery_ui.save_asks => {
-                    self.save_to(&path);
+                    self.save_then(&path, Vec::new());
                 }
                 _ => self.open_file_browser(Purpose::Save),
             },
@@ -369,6 +427,13 @@ impl App {
     /// project with unsaved changes or a running take asks first (save, discard, cancel); after
     /// "Speichern" or "Nicht speichern" the window closes by itself.
     pub fn close_requested(&mut self) -> bool {
+        // A save waiting for plug-in states finishes first; then the quit asks as usual.
+        if let Some(save) = &self.dialogs.saving {
+            if !save.then.contains(&AfterSave::Proceed(Pending::Quit)) {
+                self.defer_until_saved(ProjectAction::Quit);
+            }
+            return false;
+        }
         if self.dialogs.quit_confirmed || self.ui.screen != Screen::Project || !self.has_unsaved() {
             if self.export.is_flattening() {
                 self.cancel_export();
@@ -501,51 +566,214 @@ impl App {
         }
     }
 
-    /// Saves the project to `path` (`.komponist` added): takes the bridged plugins' states first,
-    /// renames the project after a new file, remembers the file. A running take goes into the
-    /// file without ending (module docs). `false` if writing failed (the status bar says why).
+    /// Saves the project to `path` (`.komponist` added): takes the plug-ins' states first,
+    /// renames the project after a new file, remembers the file, then runs `then`. A running take
+    /// goes into the file without ending (module docs). A failure says why in the status bar and
+    /// skips `then`.
+    pub(crate) fn save_then(&mut self, path: &Path, then: Vec<AfterSave>) {
+        let _ = self.start_save(path, None, then);
+    }
+
+    /// [`App::save_then`] that waits for the write, for tests: `false` if writing failed.
+    #[cfg(test)]
     pub(crate) fn save_to(&mut self, path: &Path) -> bool {
-        self.save_project_to(path, None)
+        self.save_and_wait(path, None).0
     }
 
+    /// [`App::save_to`] collecting into `collector`.
+    #[cfg(test)]
     pub(crate) fn save_to_collected(&mut self, path: &Path, collector: &mut Collector) -> bool {
-        self.save_project_to(path, Some(collector))
+        let given = std::mem::replace(collector, Collector::new(path));
+        let (saved, back) = self.save_and_wait(path, Some(given));
+        if let Some(back) = back {
+            *collector = back;
+        }
+        saved
     }
 
-    fn save_project_to(&mut self, path: &Path, mut collector: Option<&mut Collector>) -> bool {
+    #[cfg(test)]
+    fn save_and_wait(
+        &mut self,
+        path: &Path,
+        collector: Option<Collector>,
+    ) -> (bool, Option<Collector>) {
+        if let Some(done) = self.start_save(path, collector, Vec::new()) {
+            return done;
+        }
+        loop {
+            if let Some(done) = self.finish_pending_save() {
+                return done;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// Starts a save: asks the plug-ins for their states and writes the file at once if they are
+    /// all in, else in a later [`App::poll_pending_save`]. `Some((saved, collector))` if it is
+    /// done (written or failed), `None` while it waits.
+    pub(crate) fn start_save(
+        &mut self,
+        path: &Path,
+        collector: Option<Collector>,
+        then: Vec<AfterSave>,
+    ) -> Option<(bool, Option<Collector>)> {
+        if self.dialogs.saving.is_some() {
+            // One save at a time: this one writes after the waiting one.
+            self.dialogs.after_save.push_back(Deferred::Save {
+                path: path.to_path_buf(),
+                collector: collector.map(Box::new),
+                then,
+            });
+            return None;
+        }
         let path = match resolve_project_parent(with_extension(path)) {
             Ok(path) => path,
-            Err(error) => return self.report_project_save_error(error),
+            Err(error) => return Some((self.report_project_save_error(error), collector)),
         };
         if !self.await_audio_take() {
-            return false;
+            return Some((false, collector));
         }
         // Route queued GUI edits before requesting state, so a temporary parameter cannot be
         // mistaken for a persisted plugin value.
         self.drain_events();
         self.session.refresh_snapshot_automation();
         let edit_revision = self.param_undo.live_edit_revision();
-        let mut outcome = self
+        self.session
+            .engine_mut()
+            .host_mut()
+            .begin_snapshot_for_save(crate::app::SNAPSHOT_TIMEOUT);
+        self.dialogs.saving = Some(PendingSave {
+            path,
+            collector,
+            edit_revision,
+            preset_reports: BTreeSet::new(),
+            then,
+        });
+        let done = self.finish_pending_save();
+        if done.is_none() {
+            self.set_status(self.lang.project_saving().to_owned(), StatusKind::Info);
+        }
+        done
+    }
+
+    /// Every frame: writes the waiting save once the plug-ins' states are in (or the timeout
+    /// passed), runs what it was to do next, then the project actions that waited for it.
+    pub(crate) fn poll_pending_save(&mut self) {
+        let _ = self.finish_pending_save();
+    }
+
+    /// Whether a save waits for plug-in states.
+    pub(crate) fn is_saving(&self) -> bool {
+        self.dialogs.saving.is_some()
+    }
+
+    /// Notes a device event that arrives while a save collects states.
+    pub(crate) fn note_device_event_for_save(&mut self, event: &PluginManagerEvent) {
+        if let Some(save) = &mut self.dialogs.saving
+            && let PluginManagerEvent::ClapPresetLoaded { device, .. }
+            | PluginManagerEvent::ClapPresetReported {
+                device,
+                startup: false,
+                ..
+            } = event
+        {
+            save.preset_reports.insert(*device);
+        }
+    }
+
+    /// A project action that arrived while a save waits: it runs after the save (once, if it
+    /// repeats the last one).
+    fn defer_until_saved(&mut self, action: ProjectAction) {
+        if !matches!(self.dialogs.after_save.back(), Some(Deferred::Action(last)) if *last == action)
+        {
+            self.dialogs.after_save.push_back(Deferred::Action(action));
+        }
+    }
+
+    /// `Some((saved, collector))` once the waiting save wrote the file or failed.
+    fn finish_pending_save(&mut self) -> Option<(bool, Option<Collector>)> {
+        self.dialogs.saving.as_ref()?;
+        let outcome = self
             .session
             .engine_mut()
             .host_mut()
-            .snapshot_for_save(crate::app::SNAPSHOT_TIMEOUT);
-        let before_capture_events = self.device_events().len();
+            .poll_snapshot_for_save()?;
+        // Events can arrive between the host's last capture poll and this drain; a preset
+        // report among them is noted in the pending save.
         self.drain_events();
-        // Events can arrive between the host's last capture poll and this drain. Keep a
-        // newer committed edit or preset report from being overwritten by older bytes.
+        let PendingSave {
+            path,
+            mut collector,
+            edit_revision,
+            preset_reports,
+            then,
+        } = self.dialogs.saving.take().expect("pending save");
+        let saved = self.write_project(
+            &path,
+            collector.as_mut(),
+            edit_revision,
+            &preset_reports,
+            outcome,
+        );
+        if saved {
+            self.run_after_save(then, &path, collector.as_ref());
+        } else if then.contains(&AfterSave::CollectAndSave) {
+            // The next save from the file browser collects, as this one should have.
+            self.dialogs.samples.collect_after_save = true;
+        }
+        while self.dialogs.saving.is_none()
+            && let Some(deferred) = self.dialogs.after_save.pop_front()
+        {
+            match deferred {
+                Deferred::Action(action) => self.lifecycle_action(action),
+                Deferred::Save {
+                    path,
+                    collector,
+                    then,
+                } => {
+                    let _ = self.start_save(&path, collector.map(|c| *c), then);
+                }
+            }
+        }
+        Some((saved, collector))
+    }
+
+    fn run_after_save(&mut self, then: Vec<AfterSave>, path: &Path, collector: Option<&Collector>) {
+        let mut steps = then.into_iter();
+        while let Some(step) = steps.next() {
+            match step {
+                AfterSave::ReportCollected => {
+                    if let Some(collector) = collector {
+                        self.report_collected(path, collector);
+                    }
+                }
+                // Starts the next save; the steps left run after it.
+                AfterSave::CollectAndSave => {
+                    self.collect_and_save_then(steps.collect());
+                    return;
+                }
+                AfterSave::Proceed(next) => self.proceed(next),
+            }
+        }
+    }
+
+    /// Writes the project with the plug-in states `outcome` collected: `false` if a plug-in
+    /// edit is still pending or writing failed (the status bar says why).
+    fn write_project(
+        &mut self,
+        path: &Path,
+        mut collector: Option<&mut Collector>,
+        edit_revision: u64,
+        preset_reports: &BTreeSet<DeviceId>,
+        mut outcome: SaveSnapshots,
+    ) -> bool {
+        let path = path.to_path_buf();
+        // Keep a newer committed edit or preset report from being overwritten by older bytes.
         outcome
             .blocked
             .extend(self.param_undo.devices_edited_after(edit_revision));
         for (device, _) in &outcome.captured {
-            let reported = self.device_events()[before_capture_events..].iter().any(|event| {
-                matches!(event,
-                    PluginManagerEvent::ClapPresetLoaded { device: loaded, .. }
-                    | PluginManagerEvent::ClapPresetReported { device: loaded, startup: false, .. }
-                    if loaded == device
-                )
-            });
-            if reported {
+            if preset_reports.contains(device) {
                 outcome.blocked.push(*device);
             }
         }
@@ -876,9 +1104,7 @@ impl App {
                 match self.project_path().map(Path::to_path_buf) {
                     // As Ctrl S: a recovered copy whose file is gone asks for a place first.
                     Some(path) if !self.recovery_ui.save_asks => {
-                        if self.save_to(&path) {
-                            self.proceed(next);
-                        }
+                        self.save_then(&path, vec![AfterSave::Proceed(next)]);
                     }
                     _ => {
                         self.open_file_browser(Purpose::Save);
@@ -903,14 +1129,12 @@ impl App {
         match purpose {
             Purpose::Open => self.open_path(path),
             Purpose::Save => {
-                let saved = self.save_to(&path);
-                // "Sammeln und speichern" of a project that had no file yet: now it has one.
-                if saved && std::mem::take(&mut self.dialogs.samples.collect_after_save) {
-                    self.collect_and_save();
+                let mut then = Vec::new();
+                if std::mem::take(&mut self.dialogs.samples.collect_after_save) {
+                    then.push(AfterSave::CollectAndSave);
                 }
-                if saved && let Some(next) = pending {
-                    self.proceed(next);
-                }
+                then.extend(pending.map(AfterSave::Proceed));
+                self.save_then(&path, then);
             }
             Purpose::OpenPreset(device) => self.load_user_preset_file(device, path),
             Purpose::SavePreset(device) => self.save_user_preset_file(device, path),

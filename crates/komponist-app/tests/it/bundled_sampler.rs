@@ -312,7 +312,14 @@ fn bundled_sampler_restores_saved_parameter_bases() {
         assert!(app.engine().host().bridge_pid(device).is_none());
     };
     let snapshot = |app: &mut App| {
-        let result = app.engine_mut().host_mut().snapshot_for_save(PATIENCE);
+        let host = app.engine_mut().host_mut();
+        host.begin_snapshot_for_save(PATIENCE);
+        let result = loop {
+            if let Some(result) = host.poll_snapshot_for_save() {
+                break result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
         assert!(result.blocked.is_empty());
         result
             .captured
