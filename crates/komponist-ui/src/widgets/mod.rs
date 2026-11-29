@@ -489,9 +489,15 @@ pub mod metrics {
                 /// Value style: the numbers above the blocks need steps this wide (`sw ≥ 14`)
                 /// and sit this far above (or below) the block.
                 pub const VALUE_LABEL: [f32; 2] = [14.0, 2.0];
-                /// Value style: rows shown at most; a wider range scrolls with the values
-                /// (proposal: ±12 shown, "view scrolls past ±12").
+                /// Value style: rows shown of a wider range; the window scrolls with the values
+                /// (proposal: ±12 shown, "view scrolls past ±12") and grows to hold all shown
+                /// values when they span more (komponist, review of #434).
                 pub const VALUE_WINDOW: i16 = 25;
+                /// Value style: the lowest row height that draws a value's block in its row
+                /// (a 2 px block and the 1 px gap; the mockup's 25 rows have 4.7 px). A window
+                /// with lower rows draws each block this high on its value's row centre
+                /// (komponist, review of #434).
+                pub const VALUE_ROW_MIN: f32 = 3.0;
                 /// Bipolar style: blocks per half at most (the mockup's 8 for ±64).
                 pub const BIPOLAR_BLOCKS: i16 = 8;
                 /// The column under the pointer: a 1 px outline in `text.1` at 60 %.

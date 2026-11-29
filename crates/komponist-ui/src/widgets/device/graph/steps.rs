@@ -6,7 +6,10 @@
 //! column; the first 4 of every 8 are shaded. The values in the array's style
 //! ([`DataStyle`]): `Stack` blocks from the bottom up to the value, `Bipolar` blocks from the zero
 //! line up or down, `Value` one block at the value with its number above (steps ≥ 14 px) and a
-//! stem to the zero row, `Rows` one block in the value's labelled row. The top block is the
+//! stem to the zero row, `Rows` one block in the value's labelled row. The value style shows a
+//! window of 25 rows of a wider range that follows the visible values and grows to hold them all
+//! ([`value_window`]); below [`m::VALUE_ROW_MIN`] per row the blocks keep that height, centred on
+//! their rows. The top block is the
 //! track's `ink`, the others its `base` at 55 %. The loop is a bracket in the strip over a column
 //! band in the track's `body`, the release step a dashed line with its label, every sounding voice
 //! a `note-playing` column tint with a triangle, and the steps past the length are hatched (their
@@ -639,7 +642,8 @@ fn blocks_of(v: i16, unit: i32) -> i32 {
 }
 
 /// The rows the value style shows: the whole range when it fits [`m::VALUE_WINDOW`], else a
-/// window around zero (around C3 for notes) that moves to hold every shown value.
+/// window of that many rows around zero (around C3 for notes) that moves to hold the shown
+/// values, and grows to span them all when they lie further apart (36 and 72 show 36 … 72).
 pub fn value_window(range: (i16, i16), values: &[i16], format: data::DataFormat) -> (i16, i16) {
     // In i32: the range may span all of i16.
     let (lo, hi) = (i32::from(range.0), i32::from(range.1));
@@ -657,18 +661,21 @@ pub fn value_window(range: (i16, i16), values: &[i16], format: data::DataFormat)
         lo
     }
     .clamp(lo, last_lo);
-    if let Some(max) = values.iter().max().map(|v| i32::from(*v))
+    let span = values.iter().map(|v| i32::from(*v).clamp(lo, hi));
+    let (min, max) = (span.clone().min(), span.max());
+    if let Some(max) = max
         && max > start + rows - 1
     {
         start = max - rows + 1;
     }
-    if let Some(min) = values.iter().min().map(|v| i32::from(*v))
+    if let Some(min) = min
         && min < start
     {
         start = min;
     }
     let start = start.clamp(lo, last_lo);
-    (start as i16, (start + rows - 1) as i16)
+    let end = max.map_or(start + rows - 1, |max| max.max(start + rows - 1));
+    (start as i16, end.min(hi) as i16)
 }
 
 /// The colours of the editor in its look.
@@ -845,33 +852,45 @@ fn paint_values(
         }
         DataStyle::Value => {
             let rh = geo.row_h();
-            let zero_in = lo <= 0 && hi >= 0;
+            // Notes have no zero to stand on (0 is C−1): no zero row, no stems.
+            let zero_in = lo <= 0 && hi >= 0 && view.format != data::DataFormat::Note;
             if zero_in {
                 painter.rect_filled(
                     Rect::from_min_size(
                         pos2(geo.x0, geo.row_top(0)),
-                        vec2(geo.sx(geo.visible) - geo.x0, rh),
+                        vec2(geo.sx(geo.visible) - geo.x0, rh.max(1.0)),
                     ),
                     0.0,
                     colors.at(color32(color::TEXT_1), m::ZERO_ROW_OPACITY),
                 );
             }
             let [label_w, label_gap] = m::VALUE_LABEL;
+            // Rows lower than the minimum: each block keeps that height on its row's centre.
+            let compressed = rh < m::VALUE_ROW_MIN;
             for (i, &v) in values.iter().enumerate().take(geo.visible) {
                 if v < lo || v > hi {
                     continue;
                 }
-                let y = geo.row_top(v);
+                let (y, bh) = if compressed {
+                    let bh = m::VALUE_ROW_MIN;
+                    let centre = geo.row_top(v) + rh / 2.0;
+                    ((centre - bh / 2.0).clamp(geo.py0, geo.py1 - bh), bh)
+                } else {
+                    (geo.row_top(v), rh)
+                };
                 let cx = geo.sx(i) + geo.sw / 2.0;
                 if zero_in && v != 0 {
                     let (a, b) = if v > 0 {
-                        (y + rh, geo.row_top(0))
+                        (y + bh, geo.row_top(0))
                     } else {
                         (geo.row_top(0) + rh, y)
                     };
-                    px::vline(painter, cx, a..=b, colors.at(colors.dim, 1.0));
+                    // A compressed block may reach into the zero row: no stem then.
+                    if a <= b {
+                        px::vline(painter, cx, a..=b, colors.at(colors.dim, 1.0));
+                    }
                 }
-                painter.rect_filled(block(geo, i, y + g / 2.0, rh - g, ppp), 0.0, top);
+                painter.rect_filled(block(geo, i, y + g / 2.0, bh - g, ppp), 0.0, top);
                 if geo.sw >= label_w {
                     let label = text(
                         painter,
@@ -882,7 +901,7 @@ fn paint_values(
                     let ly = if v >= 0 || !zero_in {
                         y - label_gap - label.size().y
                     } else {
-                        y + rh + label_gap
+                        y + bh + label_gap
                     };
                     let at = pos2(cx - label.size().x / 2.0, ly);
                     painter.galley(
@@ -1226,6 +1245,47 @@ mod tests {
         assert_eq!(value_window((-12, 24), &[0, 19], Number), (-5, 19));
         assert_eq!(value_window((0, 127), &[60, 64], Note), (48, 72));
         assert_eq!(value_window((0, 127), &[36], Note), (36, 60));
+    }
+
+    #[test]
+    fn the_value_window_grows_to_hold_every_visible_value() {
+        use DataFormat::{Note, Number};
+        // Review of #434: 36 and 72 are 36 apart; a 25-row window would lose one of them.
+        assert_eq!(value_window((0, 127), &[36, 72], Note), (36, 72));
+        assert_eq!(value_window((0, 127), &[0, 127], Note), (0, 127));
+        assert_eq!(value_window((-12, 127), &[-12, 40], Number), (-12, 40));
+        // Values outside the domain do not widen it.
+        assert_eq!(value_window((0, 127), &[-5, 200], Note), (0, 127));
+        let mut values = [60; 16];
+        values[3] = 36;
+        values[9] = 72;
+        let view = DataView::new(&values, -12, 127)
+            .style(DataStyle::Value)
+            .mode((0, 127), Note);
+        let g = geo(&view, 16);
+        assert_eq!(g.window, (36, 72));
+        // Painting, hit testing and tooltips share the window: every value's row is a pointer
+        // target that reads back that value, and its tooltip sits on that row.
+        for &v in &[36, 60, 72] {
+            let y = g.row_top(v) + g.row_h() / 2.0;
+            assert_eq!(g.at(pos2(g.sx(3) + 1.0, y)), (3, v));
+            assert_eq!(g.tip_anchor(3, v).top(), g.row_top(v));
+        }
+        assert!(g.row_h() >= m::VALUE_ROW_MIN, "{}", g.row_h());
+        // The whole MIDI range: rows below the minimum, still one target per value's centre.
+        let mut wide = [60; 16];
+        wide[0] = 0;
+        wide[1] = 127;
+        let view = DataView::new(&wide, 0, 127)
+            .style(DataStyle::Value)
+            .mode((0, 127), Note);
+        let g = geo(&view, 16);
+        assert_eq!(g.window, (0, 127));
+        assert!(g.row_h() < m::VALUE_ROW_MIN);
+        for &v in &[0, 60, 127] {
+            let y = g.row_top(v) + g.row_h() / 2.0;
+            assert_eq!(g.at(pos2(g.x0 + 1.0, y)).1, v);
+        }
     }
 
     #[test]
