@@ -1335,10 +1335,29 @@ fn spec_of<'c>(
         GraphConfig::Lfo { points } => configs::lfo(t, usize::from(points)),
         GraphConfig::FilterVa => configs::filter_va(t),
         GraphConfig::Signal => configs::signal(t),
-        GraphConfig::LfoShape => configs::lfo_shape(t),
+        // A device that binds a delay or a fade (Pixel's vibrato) gets them drawn, scaled by
+        // the longest time its parameters allow.
+        GraphConfig::LfoShape => {
+            let longest = |slot: &str| lookup(slot).map(|p| p.info.range().1);
+            match (longest("delay"), longest("fade")) {
+                (None, None) => configs::lfo_shape(t),
+                (delay, fade) => {
+                    configs::lfo_shape_timed(t, Some((delay.unwrap_or(0.0), fade.unwrap_or(0.0))))
+                }
+            }
+        }
         GraphConfig::Wavetable => configs::wavetable(t, osc),
-        // Drawn by #425; until then the cell shows the graph placeholder.
-        GraphConfig::Steps | GraphConfig::SampleGrid | GraphConfig::Quantize => return None,
+        // The axes span the ranges of the parameters behind `rate` (Hz) and `bits`.
+        GraphConfig::Quantize => {
+            let range = |slot: &str, default| lookup(slot).map_or(default, |p| p.info.range());
+            configs::quantize(
+                t,
+                range("rate", (1000.0, 48_000.0)),
+                range("bits", (2.0, 16.0)),
+            )
+        }
+        // Drawn from the device's data, not from a spec (`data_graph`).
+        GraphConfig::Steps | GraphConfig::SampleGrid => return None,
     };
     Some(if title.is_empty() {
         spec
@@ -1456,6 +1475,19 @@ fn graph(
         format!("{} · {name}", card.layout.pages[pad].name)
     });
     let title = pad_title.as_deref().unwrap_or(title);
+    if matches!(binding.config, GraphConfig::Steps | GraphConfig::SampleGrid) {
+        let graph = super::data_graph::GraphCell {
+            binding,
+            cell,
+            ctx,
+            native: native_graph,
+            variant,
+            title,
+            description,
+            lookup: &lookup,
+        };
+        return super::data_graph::show(cu, out, card, palette, &graph, rect);
+    }
     let Some(mut spec) = spec_of(
         komponist_ui::lang(cu.ctx()),
         binding,
@@ -1960,6 +1992,68 @@ mod tests {
             rect,
             &choice_defaults(&card.layout),
         );
+    }
+
+    #[test]
+    fn quantize_and_lfo_delay_take_their_parameters_ranges() {
+        let rate = param(1, "Rate", ParamKind::lin(500.0, 32_000.0), 32_000.0, 8000.0);
+        let bits = param(2, "Bits", ParamKind::lin(1.0, 12.0), 12.0, 4.0);
+        let delay = param(3, "Delay", ParamKind::lin(0.0, 4.0), 0.0, 1.0);
+        let lookup = |slot: &str| match slot {
+            "rate" => Some(&rate),
+            "bits" => Some(&bits),
+            "delay" => Some(&delay),
+            _ => None,
+        };
+        let spec_for = |config| {
+            spec_of(
+                Lang::En,
+                &GraphBinding::new(config),
+                0,
+                "",
+                None,
+                &lookup,
+                None,
+            )
+            .expect("a spec")
+        };
+        let quantize = spec_for(GraphConfig::Quantize);
+        assert_eq!((quantize.x.min, quantize.x.max), (500.0, 32_000.0));
+        assert_eq!((quantize.y.min, quantize.y.max), (1.0, 12.0));
+        assert_eq!(quantize.slots, ["bits", "rate"]);
+        let lfo = spec_for(GraphConfig::LfoShape);
+        assert!(
+            lfo.layers
+                .iter()
+                .any(|l| matches!(l, komponist_ui::widgets::device::graph::Layer::Dashed(_))),
+            "a bound delay draws the timed shape"
+        );
+        let none = |_: &str| None;
+        let plain = spec_of(
+            Lang::En,
+            &GraphBinding::new(GraphConfig::LfoShape),
+            0,
+            "",
+            None,
+            &none,
+            None,
+        )
+        .expect("a spec");
+        assert_eq!(plain.layers.len(), 1, "volt's LFO keeps its one cycle");
+        for config in [GraphConfig::Steps, GraphConfig::SampleGrid] {
+            assert!(
+                spec_of(
+                    Lang::En,
+                    &GraphBinding::new(config),
+                    0,
+                    "",
+                    None,
+                    &none,
+                    None
+                )
+                .is_none()
+            );
+        }
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod asset_waveform;
 mod canvas;
 pub(crate) mod cells;
 pub(crate) use cells::{select_pad, selected_pad};
+mod data_graph;
 pub mod frame;
 pub mod layout;
 pub mod metrics;
