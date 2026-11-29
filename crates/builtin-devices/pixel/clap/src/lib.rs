@@ -340,33 +340,39 @@ fn labels_of(text: impl Fn(Lang) -> String) -> Labels {
         .collect()
 }
 
+/// A graph's name and description in a language, and the parameters its title names.
+type GraphTexts = (
+    fn(Lang) -> String,
+    fn(Lang) -> String,
+    &'static [&'static str],
+);
+
 /// The names, descriptions and value titles of Pixel's graphs.
 fn graph_labels(config: GraphConfig) -> GraphLabels {
-    let (name, description, title_params): (fn(Lang) -> String, fn(Lang) -> String, &[&str]) =
-        match config {
-            GraphConfig::SampleGrid => (
-                |t| t.graph_title_pixel_wave().into(),
-                |t| t.label_pixel_wave_description().into(),
-                &["shape"],
-            ),
-            GraphConfig::Quantize => (
-                |t| t.graph_title_pixel_chip().into(),
-                |t| t.label_pixel_chip_description().into(),
-                &["chip"],
-            ),
-            // The SDK puts the selected sequence's name in for `{selection}`.
-            GraphConfig::Steps => (
-                |t| t.graph_title_pixel_sequence("{selection}"),
-                |t| t.label_pixel_sequence_description().into(),
-                &[],
-            ),
-            GraphConfig::LfoShape => (
-                |t| t.graph_title_pixel_vibrato().into(),
-                |t| t.label_pixel_vibrato_description().into(),
-                &["vib_shape"],
-            ),
-            _ => unreachable!("Pixel graph"),
-        };
+    let (name, description, title_params): GraphTexts = match config {
+        GraphConfig::SampleGrid => (
+            |t| t.graph_title_pixel_wave().into(),
+            |t| t.label_pixel_wave_description().into(),
+            &["shape"],
+        ),
+        GraphConfig::Quantize => (
+            |t| t.graph_title_pixel_chip().into(),
+            |t| t.label_pixel_chip_description().into(),
+            &["chip"],
+        ),
+        // The SDK puts the selected sequence's name in for `{selection}`.
+        GraphConfig::Steps => (
+            |t| t.graph_title_pixel_sequence("{selection}"),
+            |t| t.label_pixel_sequence_description().into(),
+            &[],
+        ),
+        GraphConfig::LfoShape => (
+            |t| t.graph_title_pixel_vibrato().into(),
+            |t| t.label_pixel_vibrato_description().into(),
+            &["vib_shape"],
+        ),
+        _ => unreachable!("Pixel graph"),
+    };
     GraphLabels {
         name: labels_of(name),
         description: labels_of(description),
