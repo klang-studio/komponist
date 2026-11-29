@@ -880,7 +880,7 @@ param-pixel-wheel-vib = Rad→Vib.
 param-pixel-press-vib = Druck→Vib.
 
 # pixel: pressure to volume.
-param-pixel-press-vol = Druck→Lautst.
+param-pixel-press-vol = Druck→Vol.
 
 # pixel: mod wheel to chip arpeggio rate.
 param-pixel-wheel-arp = Rad→Arp
@@ -898,7 +898,7 @@ choice-pixel-vib-steps = Stufen
 param-pixel-depth = Tiefe
 
 # pixel: vibrato delay after the note starts.
-param-pixel-delay = Verzögerung
+param-pixel-delay = Verzög.
 
 # pixel: page with oscillator, chip stage and output.
 page-pixel-sound = Klang
