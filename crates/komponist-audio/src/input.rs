@@ -879,15 +879,17 @@ impl CaptureStream {
             // ASIO can load only one driver: capture must use the already selected output.
             let device =
                 duplex_device.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
-            let id_matches = selection
-                .device_id
-                .as_ref()
-                .is_none_or(|id| device.id().is_ok_and(|own| own.to_string() == id.0));
-            let name_matches = selection
-                .device
-                .as_ref()
-                .is_none_or(|name| device.description().is_ok_and(|d| d.name() == name));
-            if !id_matches || !name_matches {
+            // A matching ID is the driver. Without one, the name must be one the device lists
+            // give this driver: its own, or a numbered repeat of it (`crate::unique_name`; the
+            // lists cannot be enumerated again while this driver is loaded).
+            let same_driver = match (&selection.device_id, &selection.device) {
+                (Some(id), _) => device.id().is_ok_and(|own| own.to_string() == id.0),
+                (None, Some(name)) => device
+                    .description()
+                    .is_ok_and(|d| crate::may_name(name, d.name())),
+                (None, None) => true,
+            };
+            if !same_driver {
                 return Err(AudioError::UnsupportedConfig(
                     "ASIO input and output must use the same driver".into(),
                 ));

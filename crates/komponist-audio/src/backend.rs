@@ -474,8 +474,14 @@ pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
     let mut inputs = Vec::new();
     for (name, device) in output_devices(&host)? {
         if kind == HostKind::Asio {
-            // The driver is loaded for its outputs now: read its inputs too.
-            inputs.extend(crate::input::asio_input(&device));
+            // The driver is loaded for its outputs now: read its inputs too, under the name the
+            // output list gives it.
+            inputs.extend(
+                crate::input::asio_input(&device).map(|input| InputDeviceInfo {
+                    name: name.clone(),
+                    ..input
+                }),
+            );
         }
         let is_default =
             default.as_ref() == Some(&device) || (kind == HostKind::Asio && list.is_empty());

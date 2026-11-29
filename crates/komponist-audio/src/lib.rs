@@ -112,6 +112,21 @@ pub(crate) fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     name
 }
 
+/// Whether `listed` is a name [`unique_name`] can give an entry called `base`: `base` itself or
+/// one of its numbered repeats ("base (2)", …). For lookups that cannot enumerate the whole list
+/// again, such as the ASIO driver a stream already runs on.
+pub(crate) fn may_name(listed: &str, base: &str) -> bool {
+    let Some(rest) = listed.strip_prefix(base) else {
+        return false;
+    };
+    rest.is_empty()
+        || rest
+            .strip_prefix(" (")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n >= 2)
+}
+
 /// Duration of `frames` frames at `sample_rate` Hz, in nanoseconds (0 for a zero rate).
 pub(crate) fn frames_to_nanos(frames: u64, sample_rate: u32) -> u64 {
     if sample_rate == 0 {
@@ -157,6 +172,22 @@ mod tests {
             listed,
             ["Card", "Card (2)", "Other", "Card (3)", "Card (2) (2)"]
         );
+        for (name, base) in [
+            ("Card", "Card"),
+            ("Card (3)", "Card"),
+            ("Card (2) (2)", "Card (2)"),
+        ] {
+            assert!(may_name(name, base), "{name} / {base}");
+        }
+        for (name, base) in [
+            ("Card (1)", "Card"),
+            ("Card (x)", "Card"),
+            ("Cards", "Card"),
+            ("Card (2", "Card"),
+            ("Other", "Card"),
+        ] {
+            assert!(!may_name(name, base), "{name} / {base}");
+        }
     }
 
     #[test]
