@@ -148,7 +148,7 @@ fn project_replacement_waits_for_engine_return_and_discards_old_loop_events() {
     session.start_export(output, None).unwrap();
     assert!(matches!(
         session.replace_project(next.clone(), Some(path.clone())),
-        Err(AudioError::Detached)
+        Err(AudioSystemError::Detached)
     ));
     assert_eq!(session.document().project().name, "Looping");
     assert!(session.project_path().is_none());

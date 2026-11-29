@@ -31,7 +31,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::AudioError;
+use crate::AudioFileError;
 use crate::decode::{AudioFile, AudioInfo, Decoded, decode_all};
 use crate::peaks::{PeakData, cache};
 use crate::tempo::{self, TempoEstimate};
@@ -53,7 +53,7 @@ pub struct FileId {
 
 impl FileId {
     /// The identity of the file at `path`.
-    pub fn of(path: &Path) -> Result<FileId, AudioError> {
+    pub fn of(path: &Path) -> Result<FileId, AudioFileError> {
         let path = std::fs::canonicalize(path)?;
         let meta = std::fs::metadata(&path)?;
         let mtime_ns = meta.modified().ok().map(signed_nanos);
@@ -120,7 +120,7 @@ pub enum PeakState {
     /// Done.
     Ready(Arc<PeakData>),
     /// Could not be computed.
-    Failed(AudioError),
+    Failed(AudioFileError),
 }
 
 type Callback = Box<dyn FnOnce() + Send>;
@@ -129,7 +129,7 @@ enum PeakSlot {
     Idle,
     Pending(Vec<Callback>),
     Ready(Arc<PeakData>),
-    Failed(AudioError),
+    Failed(AudioFileError),
 }
 
 /// State of off-thread tempo analysis. A ready result can have no credible beat period.
@@ -138,13 +138,13 @@ pub enum TempoState {
     Idle,
     Pending,
     Ready(Option<TempoEstimate>),
-    Failed(AudioError),
+    Failed(AudioFileError),
 }
 
 enum TempoSlot {
     Idle,
     Pending(Vec<Callback>),
-    Done(Result<Option<TempoEstimate>, AudioError>),
+    Done(Result<Option<TempoEstimate>, AudioFileError>),
 }
 
 struct PoolInner {
@@ -176,7 +176,7 @@ impl Worker {
         }
     }
 
-    fn enqueue(&self, mut file: Arc<PoolFile>) -> Result<(), AudioError> {
+    fn enqueue(&self, mut file: Arc<PoolFile>) -> Result<(), AudioFileError> {
         let mut sender = lock(&self.sender);
         // If a receiver has gone away, replace it once and retry the rejected send.
         for _ in 0..2 {
@@ -192,13 +192,16 @@ impl Worker {
                 }
             }
         }
-        Err(AudioError::Io(format!("{} worker unavailable", self.name)))
+        Err(AudioFileError::Io(format!(
+            "{} worker unavailable",
+            self.name
+        )))
     }
 
-    fn spawn(&self) -> Result<Sender<Arc<PoolFile>>, AudioError> {
+    fn spawn(&self) -> Result<Sender<Arc<PoolFile>>, AudioFileError> {
         #[cfg(test)]
         if self.fail_next_spawn.swap(false, Ordering::SeqCst) {
-            return Err(AudioError::Io("injected worker startup failure".into()));
+            return Err(AudioFileError::Io("injected worker startup failure".into()));
         }
 
         let compute = self.compute;
@@ -210,7 +213,7 @@ impl Worker {
                     compute(&file);
                 }
             })
-            .map_err(|err| AudioError::Io(format!("could not start {}: {err}", self.name)))?;
+            .map_err(|err| AudioFileError::Io(format!("could not start {}: {err}", self.name)))?;
         Ok(tx)
     }
 }
@@ -280,7 +283,7 @@ impl FilePool {
 
     /// The entry for the file at `path`: the existing one if somebody holds it, else a new one
     /// whose header is read now (cheap). Errors for a file that is missing or not audio.
-    pub fn open(&self, path: &Path) -> Result<Arc<PoolFile>, AudioError> {
+    pub fn open(&self, path: &Path) -> Result<Arc<PoolFile>, AudioFileError> {
         let id = FileId::of(path)?;
         if let Some(file) = self.live(&id) {
             return Ok(file);
@@ -362,10 +365,10 @@ impl PoolFile {
     }
 
     /// The whole file, decoded at its own sample rate. Shared while somebody holds the `Arc`;
-    /// otherwise decoded again. `max_seconds` refuses longer files ([`AudioError::TooLong`]).
-    pub fn decoded(&self, max_seconds: Option<f64>) -> Result<Arc<Decoded>, AudioError> {
+    /// otherwise decoded again. `max_seconds` refuses longer files ([`AudioFileError::TooLong`]).
+    pub fn decoded(&self, max_seconds: Option<f64>) -> Result<Arc<Decoded>, AudioFileError> {
         if max_seconds.is_some_and(|m| self.info.duration_secs() > m) {
-            return Err(AudioError::TooLong);
+            return Err(AudioFileError::TooLong);
         }
         let mut slot = lock(&self.decoded);
         if let Some(d) = slot.upgrade() {
@@ -386,7 +389,7 @@ impl PoolFile {
         &self,
         max_seconds: Option<f64>,
         build: impl FnOnce(Arc<Decoded>) -> T,
-    ) -> Result<Arc<T>, AudioError> {
+    ) -> Result<Arc<T>, AudioFileError> {
         let mut map = lock(&self.derived);
         if let Some(any) = map.get(&TypeId::of::<T>())
             && let Ok(t) = Arc::clone(any).downcast::<T>()
@@ -490,7 +493,7 @@ impl PoolFile {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let dir = lock(&self.pool.cache_dir).clone();
             if FileId::of(self.path())? != self.id {
-                return Err(AudioError::Io(
+                return Err(AudioFileError::Io(
                     "audio source changed before tempo analysis".into(),
                 ));
             }
@@ -503,11 +506,11 @@ impl PoolFile {
             }
             Ok(estimate)
         }))
-        .unwrap_or_else(|_| Err(AudioError::Malformed("tempo analysis panicked".into())));
+        .unwrap_or_else(|_| Err(AudioFileError::Malformed("tempo analysis panicked".into())));
         self.finish_tempo(result);
     }
 
-    fn finish_tempo(&self, result: Result<Option<TempoEstimate>, AudioError>) {
+    fn finish_tempo(&self, result: Result<Option<TempoEstimate>, AudioFileError>) {
         let old = std::mem::replace(&mut *lock(&self.tempo), TempoSlot::Done(result));
         if let TempoSlot::Pending(callbacks) = old {
             notify(callbacks);
@@ -516,7 +519,7 @@ impl PoolFile {
 
     /// The peaks, waiting for them (computes them on the calling thread if nobody did). For
     /// worker threads and tests; the UI uses [`PoolFile::request_peaks`].
-    pub fn peaks(&self) -> Result<Arc<PeakData>, AudioError> {
+    pub fn peaks(&self) -> Result<Arc<PeakData>, AudioFileError> {
         match self.peaks_state() {
             PeakState::Ready(p) => return Ok(p),
             PeakState::Failed(e) => return Err(e),
@@ -535,11 +538,11 @@ impl PoolFile {
             }
             self.build_peaks()
         }))
-        .unwrap_or_else(|_| Err(AudioError::Malformed("decoder panicked".into())));
+        .unwrap_or_else(|_| Err(AudioFileError::Malformed("decoder panicked".into())));
         self.finish_peaks(result);
     }
 
-    fn finish_peaks(&self, result: Result<Arc<PeakData>, AudioError>) {
+    fn finish_peaks(&self, result: Result<Arc<PeakData>, AudioFileError>) {
         let callbacks = {
             let mut slot = lock(&self.peaks);
             let new = match result {
@@ -554,7 +557,7 @@ impl PoolFile {
         notify(callbacks);
     }
 
-    fn build_peaks(&self) -> Result<Arc<PeakData>, AudioError> {
+    fn build_peaks(&self) -> Result<Arc<PeakData>, AudioFileError> {
         let dir = lock(&self.pool.cache_dir).clone();
         if let Some(dir) = &dir
             && let Some(p) = cache::read(dir, &self.id)
@@ -653,13 +656,13 @@ mod tests {
             .store(true, Ordering::SeqCst);
         assert!(matches!(
             file.request_peaks(move || notify_peaks.send("peaks failed").unwrap()),
-            PeakState::Failed(AudioError::Io(why)) if why.contains("startup failure")
+            PeakState::Failed(AudioFileError::Io(why)) if why.contains("startup failure")
         ));
         assert_eq!(rx.try_recv().unwrap(), "peaks failed");
         assert!(matches!(file.peaks_state(), PeakState::Failed(_)));
         assert!(matches!(
             file.request_tempo(move || notify_tempo.send("tempo failed").unwrap()),
-            TempoState::Failed(AudioError::Io(why)) if why.contains("startup failure")
+            TempoState::Failed(AudioFileError::Io(why)) if why.contains("startup failure")
         ));
         assert_eq!(rx.try_recv().unwrap(), "tempo failed");
         assert!(matches!(file.tempo_state(), TempoState::Failed(_)));

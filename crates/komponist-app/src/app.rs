@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{Context, Event, FocusDirection, Ui};
-use komponist_audio::{AudioError, AudioState, InputConfig};
+use komponist_audio::{AudioState, AudioSystemError, InputConfig};
 #[cfg(test)]
 use komponist_engine::EngineEvent;
 use komponist_engine::{Command, TransportState};
@@ -419,7 +419,7 @@ impl App {
 
     /// Tells in the status bar that the saved audio input could not be started (at startup), with
     /// the shortcut of the settings, and logs the reason.
-    pub fn report_audio_input_failed(&mut self, error: &AudioError) {
+    pub fn report_audio_input_failed(&mut self, error: &AudioSystemError) {
         log::warn!("audio input not started: {error}");
         let shortcut = self
             .keymap
@@ -3077,7 +3077,7 @@ impl App {
         track: TrackId,
         input: AudioInput,
         device: InputConfig,
-        mut set_input: impl FnMut(&mut EngineSync, Option<InputConfig>) -> Result<(), AudioError>,
+        mut set_input: impl FnMut(&mut EngineSync, Option<InputConfig>) -> Result<(), AudioSystemError>,
     ) {
         use crate::views::audio_inputs::input_label;
 
@@ -3755,7 +3755,7 @@ mod tests {
     #[test]
     fn a_failed_audio_input_stays_in_the_status_bar_after_the_first_frame() {
         let mut app = App::headless(empty_project());
-        app.report_audio_input_failed(&AudioError::NoDevice("gone".into()));
+        app.report_audio_input_failed(&AudioSystemError::NoDevice("gone".into()));
         let shown = app.ui.status.as_ref().map(|s| s.text.clone());
         app.step();
         let after = app.ui.status.as_ref().expect("status kept");
@@ -3837,7 +3837,9 @@ mod tests {
             engine.set_audio_input(input)?;
             assert!(matches!(engine.audio_state(), AudioState::Running { .. }));
             if capture_rejected {
-                return Err(AudioError::NoDevice("test capture open failed".into()));
+                return Err(AudioSystemError::NoDevice(
+                    "test capture open failed".into(),
+                ));
             }
             Ok(())
         });

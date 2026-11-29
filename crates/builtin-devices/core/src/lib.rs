@@ -22,7 +22,7 @@ pub mod testing;
 
 pub use note::{DeviceNote, dispatch_note, pitch_bend_bytes};
 pub use processor::{Dsp, INITIAL_RATE, InternalProcessor, SAMPLE_RATES};
-pub use spec::{CatalogSpec, Preset, Spec, SpecCache, StateError, StateParams, no_presets};
+pub use spec::{CatalogSpec, DeviceStateError, Preset, Spec, SpecCache, StateParams, no_presets};
 
 /// The localized switch values and percent suffix for device parameters.
 pub fn value_texts(lang: Lang) -> ValueTexts {

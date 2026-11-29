@@ -203,7 +203,7 @@ impl Cache {
                         && (source.file.is_none() && source.checked.is_some()
                             || matches!(
                                 current.peaks_state(),
-                                PeakState::Failed(komponist_audiofile::AudioError::Io(_))
+                                PeakState::Failed(komponist_audiofile::AudioFileError::Io(_))
                             ))
                     {
                         current.allow_peak_retry();

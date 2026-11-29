@@ -182,16 +182,16 @@ impl Spec {
     /// Decodes a device state into plain values by wire id; `None` (a device without state) gives
     /// the defaults. Persisted state stores a JSON object with a `"params"` map keyed by stable
     /// model IDs. Missing values default, unknown IDs are ignored and values are snapped.
-    pub fn decode_state(&'static self, state: Option<&[u8]>) -> Result<Vec<f64>, StateError> {
+    pub fn decode_state(&'static self, state: Option<&[u8]>) -> Result<Vec<f64>, DeviceStateError> {
         let Some(bytes) = state else {
             return Ok(self.defaults());
         };
         let mut value: serde_json::Value =
-            serde_json::from_slice(bytes).map_err(StateError::Json)?;
+            serde_json::from_slice(bytes).map_err(DeviceStateError::Json)?;
         let params = value
             .get_mut("params")
             .and_then(serde_json::Value::as_object_mut)
-            .ok_or(StateError::NoParams)?;
+            .ok_or(DeviceStateError::NoParams)?;
         Ok(self
             .params()
             .iter()
@@ -225,13 +225,13 @@ impl Spec {
     /// (a corrupted state, or one written by a newer build). `None` for a readable state, one
     /// without `params` included (the sampler's sample links alone mean default values) and for no
     /// state at all.
-    pub fn state_error(&'static self, state: Option<&[u8]>) -> Option<StateError> {
+    pub fn state_error(&'static self, state: Option<&[u8]>) -> Option<DeviceStateError> {
         match self.decode_state(state) {
             Ok(_) => None,
-            Err(StateError::NoParams) => {
+            Err(DeviceStateError::NoParams) => {
                 let value: serde_json::Value = serde_json::from_slice(state?).ok()?;
                 (!value.as_object().is_some_and(|o| !o.contains_key("params")))
-                    .then_some(StateError::NoParams)
+                    .then_some(DeviceStateError::NoParams)
             }
             Err(e) => Some(e),
         }
@@ -276,23 +276,23 @@ impl Spec {
 
 /// A device state that is not an internal device's.
 #[derive(Debug)]
-pub enum StateError {
+pub enum DeviceStateError {
     /// Not JSON.
     Json(serde_json::Error),
     /// JSON without a `params` object.
     NoParams,
 }
 
-impl core::fmt::Display for StateError {
+impl core::fmt::Display for DeviceStateError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            StateError::Json(e) => write!(f, "invalid device state: {e}"),
-            StateError::NoParams => f.write_str("invalid device state: no params"),
+            DeviceStateError::Json(e) => write!(f, "invalid device state: {e}"),
+            DeviceStateError::NoParams => f.write_str("invalid device state: no params"),
         }
     }
 }
 
-impl std::error::Error for StateError {}
+impl std::error::Error for DeviceStateError {}
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,5 @@
 //! Background file lookups and cached waveform meshes for visible audio clips.
-use komponist_audiofile::{AudioError, FilePool, PeakData, PeakState, PoolFile};
+use komponist_audiofile::{AudioFileError, FilePool, PeakData, PeakState, PoolFile};
 use komponist_model::{AudioFile, Clip, ClipContent, Tempo};
 use komponist_ui::timeline::{AudioFileState, WaveMesh, WaveSpec};
 use std::{
@@ -35,7 +35,7 @@ impl FileEntry {
                 let reappeared = self.checked.is_some() && self.file.is_none();
                 if let Some(file) = &file
                     && (reappeared
-                        || matches!(file.peaks_state(), PeakState::Failed(AudioError::Io(_))))
+                        || matches!(file.peaks_state(), PeakState::Failed(AudioFileError::Io(_))))
                 {
                     file.allow_peak_retry();
                 }
@@ -405,7 +405,7 @@ mod tests {
         let pool = FilePool::new();
         let held_file = pool.open(&path).unwrap();
         std::fs::rename(&path, &moved).unwrap();
-        assert!(matches!(held_file.peaks(), Err(AudioError::Io(_))));
+        assert!(matches!(held_file.peaks(), Err(AudioFileError::Io(_))));
 
         let lookup_pool = pool.clone();
         let mut cache = AudioCache::default();

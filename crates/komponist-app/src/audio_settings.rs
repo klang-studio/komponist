@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use komponist_audio::{AudioError, AudioSystem, DeviceInfo, HostKind, InputDeviceInfo, JackPort};
+use komponist_audio::{
+    AudioSystem, AudioSystemError, DeviceInfo, HostKind, InputDeviceInfo, JackPort,
+};
 
 use komponist_session::engine_sync::EngineProcess;
 
@@ -20,7 +22,7 @@ pub trait AudioDevices: Send + Sync {
     fn devices(&self, host: HostKind) -> Vec<DeviceInfo>;
     /// [`AudioDevices::devices`], telling why a list is empty when the driver failed. The dialog
     /// shows the reason; providers that cannot fail keep the default.
-    fn try_devices(&self, host: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
+    fn try_devices(&self, host: HostKind) -> Result<Vec<DeviceInfo>, AudioSystemError> {
         Ok(self.devices(host))
     }
     /// Capture devices; providers used by headless tests expose none unless explicitly set.
@@ -31,11 +33,11 @@ pub trait AudioDevices: Send + Sync {
     fn try_input_devices(
         &self,
         host: HostKind,
-    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioError> {
+    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioSystemError> {
         Ok(self.input_devices(host))
     }
     /// JACK graph metadata; the fixed/headless provider never contacts a real JACK server.
-    fn jack_ports(&self) -> Result<Vec<JackPort>, AudioError> {
+    fn jack_ports(&self) -> Result<Vec<JackPort>, AudioSystemError> {
         Ok(Vec::new())
     }
     /// Whether enumeration may take long enough to stall a frame, so the dialog runs it on a
@@ -59,7 +61,7 @@ impl AudioDevices for SystemDevices {
         self.try_devices(host).unwrap_or_default()
     }
 
-    fn try_devices(&self, host: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
+    fn try_devices(&self, host: HostKind) -> Result<Vec<DeviceInfo>, AudioSystemError> {
         AudioSystem::<EngineProcess>::devices(host)
     }
 
@@ -70,11 +72,11 @@ impl AudioDevices for SystemDevices {
     fn try_input_devices(
         &self,
         host: HostKind,
-    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioError> {
+    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioSystemError> {
         AudioSystem::<EngineProcess>::input_devices(host)
     }
 
-    fn jack_ports(&self) -> Result<Vec<JackPort>, AudioError> {
+    fn jack_ports(&self) -> Result<Vec<JackPort>, AudioSystemError> {
         komponist_audio::jack_ports()
     }
 
@@ -130,7 +132,7 @@ impl AudioDevices for FixedDevices {
     }
 }
 
-type Pending<T> = Receiver<Result<Vec<T>, AudioError>>;
+type Pending<T> = Receiver<Result<Vec<T>, AudioSystemError>>;
 
 #[derive(Default)]
 pub(crate) struct AudioInventory {
@@ -334,7 +336,7 @@ mod tests {
             (Some(vec![port.clone()]), false)
         );
         assert_eq!(
-            complete(Err(AudioError::Backend("scan unavailable".into()))),
+            complete(Err(AudioSystemError::Backend("scan unavailable".into()))),
             (Some(vec![port]), true),
         );
         assert_eq!(complete(Ok(Vec::new())), (Some(Vec::new()), false));

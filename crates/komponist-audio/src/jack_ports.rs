@@ -73,14 +73,16 @@ impl JackCaptureChannel {
 }
 
 /// Enumerates audio ports without activating a stream or starting a JACK server.
-pub fn jack_ports() -> Result<Vec<JackPort>, crate::AudioError> {
+pub fn jack_ports() -> Result<Vec<JackPort>, crate::AudioSystemError> {
     #[cfg(target_os = "linux")]
     {
         crate::jack_backend::ports()
     }
     #[cfg(not(target_os = "linux"))]
     {
-        Err(crate::AudioError::HostUnavailable(crate::HostKind::Jack))
+        Err(crate::AudioSystemError::HostUnavailable(
+            crate::HostKind::Jack,
+        ))
     }
 }
 

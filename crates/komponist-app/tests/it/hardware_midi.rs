@@ -11,7 +11,7 @@ use std::time::Duration;
 use egui::Key;
 use egui_kittest::Harness;
 use komponist_app::{Action, App, EditAction};
-use komponist_audio::{AudioError, HostKind, MidiInputHub, StreamConfig};
+use komponist_audio::{AudioSystemError, HostKind, MidiInputHub, StreamConfig};
 use komponist_i18n::de;
 use komponist_model::edits::TrackProp;
 use komponist_model::{MidiInputSel, TrackId};
@@ -64,7 +64,7 @@ fn unique(test: &str) -> String {
     format!("{test}-{}", std::process::id())
 }
 
-fn sync_on(config: &StreamConfig, port: &str) -> (EngineSync, Result<(), AudioError>) {
+fn sync_on(config: &StreamConfig, port: &str) -> (EngineSync, Result<(), AudioSystemError>) {
     let (mut hub, receiver) = MidiInputHub::new().expect("MIDI backend");
     hub.only_connect_to(&port_name(port));
     let _ = hub.refresh();

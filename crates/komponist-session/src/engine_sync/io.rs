@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use komponist_audio::{
-    AudioError, AudioProcess, AudioState, AudioSystem, CallbackInfo, HostKind, MidiIn,
+    AudioProcess, AudioState, AudioSystem, AudioSystemError, CallbackInfo, HostKind, MidiIn,
     MidiInputHub, MidiPortInfo, MidiReceiver, OutputBuffer, StreamConfig, StreamParams,
     StreamStats,
 };
@@ -289,7 +289,10 @@ pub(super) struct EngineIo {
 }
 
 impl EngineIo {
-    pub(super) fn open(config: &StreamConfig, midi: MidiSetup) -> (Self, Result<(), AudioError>) {
+    pub(super) fn open(
+        config: &StreamConfig,
+        midi: MidiSetup,
+    ) -> (Self, Result<(), AudioSystemError>) {
         let (hub, receiver) = match midi {
             MidiSetup::System => match MidiInputHub::new() {
                 Ok((mut hub, receiver)) => {
@@ -307,7 +310,7 @@ impl EngineIo {
         config: &StreamConfig,
         hub: Option<MidiInputHub>,
         receiver: MidiReceiver,
-    ) -> (Self, Result<(), AudioError>) {
+    ) -> (Self, Result<(), AudioSystemError>) {
         let (engine, handle) = Engine::new(EngineConfig {
             sample_rate: config.sample_rate as f32,
             ..EngineConfig::default()
@@ -432,7 +435,7 @@ impl EngineIo {
         changed
     }
 
-    pub(super) fn set_audio(&mut self, config: &StreamConfig) -> Result<(), AudioError> {
+    pub(super) fn set_audio(&mut self, config: &StreamConfig) -> Result<(), AudioSystemError> {
         let changed = match self.audio.state() {
             AudioState::Running { config: old, .. } | AudioState::NoDevice { config: old, .. } => {
                 old != config
@@ -448,7 +451,7 @@ impl EngineIo {
     pub(super) fn set_audio_input(
         &mut self,
         config: Option<komponist_audio::InputConfig>,
-    ) -> Result<(), AudioError> {
+    ) -> Result<(), AudioSystemError> {
         if self.audio.input() != config.as_ref() {
             self.send(Command::AbortAudioRecording);
         }
@@ -459,7 +462,7 @@ impl EngineIo {
         &mut self,
         channels: u16,
         rate: u32,
-    ) -> Result<komponist_audio::TestAudioSource, AudioError> {
+    ) -> Result<komponist_audio::TestAudioSource, AudioSystemError> {
         self.send(Command::AbortAudioRecording);
         self.audio.set_test_input(channels, rate)
     }
@@ -468,7 +471,7 @@ impl EngineIo {
         self.audio.input()
     }
 
-    pub(super) fn audio_input_error(&self) -> Option<&AudioError> {
+    pub(super) fn audio_input_error(&self) -> Option<&AudioSystemError> {
         self.audio.input_error()
     }
 
@@ -510,7 +513,7 @@ impl EngineIo {
 
     pub(super) fn audio_input_devices(
         &self,
-    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioError> {
+    ) -> Result<Vec<komponist_audio::InputDeviceInfo>, AudioSystemError> {
         let host = match self.audio.state() {
             AudioState::Running { config, .. } | AudioState::NoDevice { config, .. } => config.host,
             AudioState::Stopped => HostKind::Null,
@@ -521,7 +524,7 @@ impl EngineIo {
     pub(super) fn set_workers(
         &mut self,
         setting: Option<u32>,
-    ) -> Result<Option<WorkerStatus>, AudioError> {
+    ) -> Result<Option<WorkerStatus>, AudioSystemError> {
         self.worker_setting = setting;
         if self.handle.is_none() {
             self.workers_after_export = Some(setting);
@@ -626,9 +629,9 @@ impl EngineIo {
         self.pending.len()
     }
 
-    pub(super) fn hold_engine(&mut self) -> Result<(), AudioError> {
+    pub(super) fn hold_engine(&mut self) -> Result<(), AudioSystemError> {
         if self.handle.is_none() {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         if self.held.is_none() {
             self.held = Some(self.audio.detach(HOLD_TIMEOUT)?);
@@ -707,9 +710,9 @@ impl EngineIo {
         }
     }
 
-    pub(super) fn detach(&mut self) -> Result<DetachedEngine, AudioError> {
+    pub(super) fn detach(&mut self) -> Result<DetachedEngine, AudioSystemError> {
         if self.handle.is_none() {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         self.flush_pending();
         let (process, held) = match self.held.take() {

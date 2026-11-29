@@ -12,7 +12,7 @@ use cpal::{BufferSize, SampleFormat, SupportedBufferSize, SupportedStreamConfigR
 use crate::input::InputDeviceInfo;
 use crate::process::{AudioProcess, CallbackInfo, OutputBuffer, StreamParams};
 use crate::slot::EngineSlot;
-use crate::system::{AudioError, DeviceId, DeviceInfo, HostKind, StreamConfig, StreamStats};
+use crate::system::{AudioSystemError, DeviceId, DeviceInfo, HostKind, StreamConfig, StreamStats};
 
 /// Sample rates offered in S07.
 const STANDARD_RATES: [u32; 5] = [44_100, 48_000, 88_200, 96_000, 192_000];
@@ -64,15 +64,15 @@ pub(crate) fn valid_buffer_frames(frames: u32) -> bool {
 }
 
 /// Rejects configurations no backend can run.
-pub(crate) fn validate(config: &StreamConfig) -> Result<(), AudioError> {
+pub(crate) fn validate(config: &StreamConfig) -> Result<(), AudioSystemError> {
     if !valid_sample_rate(config.sample_rate) {
-        return Err(AudioError::UnsupportedConfig(format!(
+        return Err(AudioSystemError::UnsupportedConfig(format!(
             "sample rate {} Hz",
             config.sample_rate
         )));
     }
     if !valid_buffer_frames(config.buffer_frames) {
-        return Err(AudioError::UnsupportedConfig(format!(
+        return Err(AudioSystemError::UnsupportedConfig(format!(
             "buffer size {} frames",
             config.buffer_frames
         )));
@@ -260,7 +260,7 @@ impl NullStream {
     /// Starts the timer thread.
     pub(crate) fn start<P: AudioProcess>(
         mut callback: StreamCallback<P>,
-    ) -> Result<NullStream, AudioError> {
+    ) -> Result<NullStream, AudioSystemError> {
         let StreamParams {
             sample_rate,
             max_frames,
@@ -290,7 +290,7 @@ impl NullStream {
                 }
                 // `callback` drops here, on this thread: the slot hands the engine back.
             })
-            .map_err(|e| AudioError::Backend(format!("null audio thread: {e}")))?;
+            .map_err(|e| AudioSystemError::Backend(format!("null audio thread: {e}")))?;
         Ok(NullStream {
             stop,
             thread: Some(thread),
@@ -330,12 +330,12 @@ fn host_id(kind: HostKind) -> Option<cpal::HostId> {
 }
 
 /// Opens a cpal host.
-pub(crate) fn host(kind: HostKind) -> Result<cpal::Host, AudioError> {
-    let id = host_id(kind).ok_or(AudioError::HostUnavailable(kind))?;
+pub(crate) fn host(kind: HostKind) -> Result<cpal::Host, AudioSystemError> {
+    let id = host_id(kind).ok_or(AudioSystemError::HostUnavailable(kind))?;
     if !cpal::available_hosts().contains(&id) {
-        return Err(AudioError::HostUnavailable(kind));
+        return Err(AudioSystemError::HostUnavailable(kind));
     }
-    cpal::host_from_id(id).map_err(|_| AudioError::HostUnavailable(kind))
+    cpal::host_from_id(id).map_err(|_| AudioSystemError::HostUnavailable(kind))
 }
 
 /// Whether an ASIO driver is registered (Windows registry, read-only, nothing loaded). Never true off
@@ -374,23 +374,23 @@ pub(crate) fn available_hosts() -> Vec<HostKind> {
 }
 
 /// Maps a cpal error onto the contract's error type.
-pub(crate) fn map_err(err: cpal::Error) -> AudioError {
+pub(crate) fn map_err(err: cpal::Error) -> AudioSystemError {
     use cpal::ErrorKind as K;
     let message = err.to_string();
     match err.kind() {
         K::DeviceNotAvailable | K::DeviceBusy | K::PermissionDenied => {
-            AudioError::NoDevice(message)
+            AudioSystemError::NoDevice(message)
         }
         K::UnsupportedConfig | K::InvalidInput | K::UnsupportedOperation => {
-            AudioError::UnsupportedConfig(message)
+            AudioSystemError::UnsupportedConfig(message)
         }
-        _ => AudioError::Backend(message),
+        _ => AudioSystemError::Backend(message),
     }
 }
 
 /// The output devices of `host` with their names. cpal's JACK host also lists its input device
 /// as an output; it is skipped. Repeated names are numbered ([`crate::unique_name`]).
-fn output_devices(host: &cpal::Host) -> Result<Vec<(String, cpal::Device)>, AudioError> {
+fn output_devices(host: &cpal::Host) -> Result<Vec<(String, cpal::Device)>, AudioSystemError> {
     let mut list: Vec<(String, cpal::Device)> = Vec::new();
     for device in host.output_devices().map_err(map_err)? {
         let Ok(description) = device.description() else {
@@ -412,7 +412,7 @@ fn output_devices(host: &cpal::Host) -> Result<Vec<(String, cpal::Device)>, Audi
 pub(crate) fn find_device(
     host: &cpal::Host,
     config: &StreamConfig,
-) -> Result<cpal::Device, AudioError> {
+) -> Result<cpal::Device, AudioSystemError> {
     find_listed(host, config).map(|(device, _)| device)
 }
 
@@ -421,7 +421,7 @@ pub(crate) fn find_device(
 pub(crate) fn find_listed(
     host: &cpal::Host,
     config: &StreamConfig,
-) -> Result<(cpal::Device, Option<String>), AudioError> {
+) -> Result<(cpal::Device, Option<String>), AudioSystemError> {
     if let Some(id) = &config.device_id {
         let found = output_devices(host)?
             .into_iter()
@@ -435,12 +435,12 @@ pub(crate) fn find_listed(
             .into_iter()
             .find(|(seen, _)| seen == name)
             .map(|(name, device)| (device, Some(name)))
-            .ok_or_else(|| AudioError::NoDevice(format!("{name}: not found"))),
-        (None, Some(id)) => Err(AudioError::NoDevice(format!("{id}: not found"))),
+            .ok_or_else(|| AudioSystemError::NoDevice(format!("{name}: not found"))),
+        (None, Some(id)) => Err(AudioSystemError::NoDevice(format!("{id}: not found"))),
         (None, None) => host
             .default_output_device()
             .map(|device| (device, None))
-            .ok_or_else(|| AudioError::NoDevice("no default output device".to_owned())),
+            .ok_or_else(|| AudioSystemError::NoDevice("no default output device".to_owned())),
     }
 }
 
@@ -456,7 +456,7 @@ pub(crate) fn device_present(config: &StreamConfig) -> bool {
 /// turn. While an ASIO stream runs, that enumeration stops at the first driver that is not the
 /// running one, so the list would be empty. Then (and only then) the list comes from the cache
 /// ([`asio_cache`]), which every ASIO enumeration refills, the input side of each driver included.
-pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
+pub(crate) fn devices(kind: HostKind) -> Result<Vec<DeviceInfo>, AudioSystemError> {
     if kind == HostKind::Asio && asio_open() {
         return Ok(asio_cache().outputs.clone());
     }
@@ -630,7 +630,7 @@ fn pick_buffer(
     kind: HostKind,
     supported: SupportedBufferSize,
     requested: u32,
-) -> Result<(BufferSize, u32), AudioError> {
+) -> Result<(BufferSize, u32), AudioSystemError> {
     Ok(match supported {
         // JACK's buffer is the server's (min == max); it may change while the stream runs, so let
         // cpal follow it instead of pinning it.
@@ -646,7 +646,7 @@ fn pick_buffer(
             (BufferSize::Default, min)
         }
         SupportedBufferSize::Range { min, max } if !(min..=max).contains(&requested) => {
-            return Err(AudioError::UnsupportedConfig(format!(
+            return Err(AudioSystemError::UnsupportedConfig(format!(
                 "buffer size {requested} not in {min}..={max}"
             )));
         }
@@ -677,7 +677,7 @@ pub(crate) fn negotiate(
     kind: HostKind,
     device: &cpal::Device,
     requested: &StreamConfig,
-) -> Result<Negotiated, AudioError> {
+) -> Result<Negotiated, AudioSystemError> {
     let default = device.default_output_config().map_err(map_err)?;
     let ranges: Vec<SupportedStreamConfigRange> = device
         .supported_output_configs()
@@ -700,8 +700,9 @@ pub(crate) fn negotiate(
             .min_by_key(|(rank, _)| *rank)
             .map(|(_, r)| r)
     };
-    let unsupported_rate =
-        || AudioError::UnsupportedConfig(format!("{} Hz not supported", requested.sample_rate));
+    let unsupported_rate = || {
+        AudioSystemError::UnsupportedConfig(format!("{} Hz not supported", requested.sample_rate))
+    };
     let (range, sample_rate) = match best(Some(requested.sample_rate)) {
         Some(range) => (range, requested.sample_rate),
         None => match kind {
@@ -742,7 +743,7 @@ pub(crate) fn build_stream<P: AudioProcess>(
     negotiated: &Negotiated,
     callback: StreamCallback<P>,
     stats: Arc<StreamStats>,
-) -> Result<cpal::Stream, AudioError> {
+) -> Result<cpal::Stream, AudioSystemError> {
     let config = negotiated.config;
     match negotiated.format {
         SampleFormat::F32 => build_typed::<f32, P>(device, config, callback, stats),
@@ -750,7 +751,7 @@ pub(crate) fn build_stream<P: AudioProcess>(
         SampleFormat::I16 => build_typed::<i16, P>(device, config, callback, stats),
         // ASIO only (see `ASIO_FORMATS`).
         SampleFormat::I24 => build_typed::<cpal::I24, P>(device, config, callback, stats),
-        other => Err(AudioError::UnsupportedConfig(format!(
+        other => Err(AudioSystemError::UnsupportedConfig(format!(
             "sample format {other}"
         ))),
     }
@@ -761,7 +762,7 @@ fn build_typed<T, P>(
     config: cpal::StreamConfig,
     mut callback: StreamCallback<P>,
     stats: Arc<StreamStats>,
-) -> Result<cpal::Stream, AudioError>
+) -> Result<cpal::Stream, AudioSystemError>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
     P: AudioProcess,
@@ -1038,7 +1039,7 @@ mod lookup_tests {
         assert_eq!(id_of(&other_host.unwrap()), id);
         assert!(matches!(
             find_device(&host, &config(None, Some(missing))),
-            Err(AudioError::NoDevice(_))
+            Err(AudioSystemError::NoDevice(_))
         ));
         assert!(device_present(&config(None, Some(id))));
         assert!(!device_present(&config(None, Some(missing))));
@@ -1056,7 +1057,7 @@ mod lookup_tests {
         for requested in [32, 4096] {
             assert!(matches!(
                 pick_buffer(HostKind::Asio, range, requested),
-                Err(AudioError::UnsupportedConfig(_))
+                Err(AudioSystemError::UnsupportedConfig(_))
             ));
         }
         // A driver with one fixed size (min == max) runs on it or is rejected, unlike WASAPI.
@@ -1066,7 +1067,7 @@ mod lookup_tests {
             (BufferSize::Fixed(480), 480)
         );
         assert!(
-            matches!(pick_buffer(HostKind::Asio, fixed, 256), Err(AudioError::UnsupportedConfig(m)) if m == "buffer size 256 not in 480..=480")
+            matches!(pick_buffer(HostKind::Asio, fixed, 256), Err(AudioSystemError::UnsupportedConfig(m)) if m == "buffer size 256 not in 480..=480")
         );
     }
 
@@ -1157,7 +1158,7 @@ mod lookup_tests {
         );
         assert!(matches!(
             pick_buffer(HostKind::CoreAudio, period, 256),
-            Err(AudioError::UnsupportedConfig(_))
+            Err(AudioSystemError::UnsupportedConfig(_))
         ));
     }
 
@@ -1173,8 +1174,11 @@ mod lookup_tests {
             if kind.is_supported_here() {
                 continue;
             }
-            assert!(matches!(host(kind), Err(AudioError::HostUnavailable(k)) if k == kind));
-            assert!(matches!(devices(kind), Err(AudioError::HostUnavailable(_))));
+            assert!(matches!(host(kind), Err(AudioSystemError::HostUnavailable(k)) if k == kind));
+            assert!(matches!(
+                devices(kind),
+                Err(AudioSystemError::HostUnavailable(_))
+            ));
             assert!(!available_hosts().contains(&kind));
         }
         assert_eq!(available_hosts().last(), Some(&HostKind::Null));

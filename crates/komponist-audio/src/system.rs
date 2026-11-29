@@ -228,7 +228,7 @@ pub enum AudioState {
 
 /// Why an audio operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AudioError {
+pub enum AudioSystemError {
     /// The host is not available on this system.
     HostUnavailable(HostKind),
     /// No device with that name, or it could not be opened.
@@ -243,20 +243,20 @@ pub enum AudioError {
     Detached,
 }
 
-impl core::fmt::Display for AudioError {
+impl core::fmt::Display for AudioSystemError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            AudioError::HostUnavailable(h) => write!(f, "audio host {h:?} not available"),
-            AudioError::NoDevice(m) => write!(f, "no audio device: {m}"),
-            AudioError::UnsupportedConfig(m) => write!(f, "unsupported configuration: {m}"),
-            AudioError::Backend(m) => write!(f, "audio backend error: {m}"),
-            AudioError::Timeout => write!(f, "engine did not return in time"),
-            AudioError::Detached => write!(f, "engine is detached"),
+            AudioSystemError::HostUnavailable(h) => write!(f, "audio host {h:?} not available"),
+            AudioSystemError::NoDevice(m) => write!(f, "no audio device: {m}"),
+            AudioSystemError::UnsupportedConfig(m) => write!(f, "unsupported configuration: {m}"),
+            AudioSystemError::Backend(m) => write!(f, "audio backend error: {m}"),
+            AudioSystemError::Timeout => write!(f, "engine did not return in time"),
+            AudioSystemError::Detached => write!(f, "engine is detached"),
         }
     }
 }
 
-impl std::error::Error for AudioError {}
+impl std::error::Error for AudioSystemError {}
 
 /// Stream statistics, written by the audio callback, read by the UI every frame.
 #[derive(Debug, Default)]
@@ -476,7 +476,7 @@ pub struct AudioSystem<P: AudioProcess> {
     superseded: Vec<JoinHandle<()>>,
     retry_interval: Duration,
     input: Option<crate::InputConfig>,
-    input_error: Option<AudioError>,
+    input_error: Option<AudioSystemError>,
     input_channels: u16,
     synthetic_input: Option<crate::InputReader>,
     requested_jack_capture: Option<Vec<JackCaptureChannel>>,
@@ -531,7 +531,7 @@ impl<T: Clone + Send + 'static, R: Send + 'static> Retry<T, R> {
     }
 }
 
-type CaptureOpenResult = Result<(CaptureStream, crate::InputReader), AudioError>;
+type CaptureOpenResult = Result<(CaptureStream, crate::InputReader), AudioSystemError>;
 
 /// Owned by one output generation. Cancelling it prevents a delayed open from starting capture.
 struct CaptureRetry {
@@ -584,7 +584,7 @@ struct Opened<P: AudioProcess> {
     /// The configuration the stream runs with.
     effective: StreamConfig,
     input_channels: u16,
-    input_error: Option<AudioError>,
+    input_error: Option<AudioSystemError>,
     /// Tests: notes the thread this stream is dropped on.
     #[cfg(test)]
     drop_probe: Option<tests::DropProbe>,
@@ -595,13 +595,13 @@ struct OpenedInput<C> {
     capture: Option<C>,
     reader: Option<crate::InputReader>,
     channels: u16,
-    error: Option<AudioError>,
+    error: Option<AudioSystemError>,
 }
 
 /// Opens capture independently of playback. A failed input never vetoes a working output.
 fn open_input<C>(
     input: Option<&crate::InputConfig>,
-    open: impl FnOnce(&crate::InputConfig) -> Result<(C, crate::InputReader), AudioError>,
+    open: impl FnOnce(&crate::InputConfig) -> Result<(C, crate::InputReader), AudioSystemError>,
 ) -> OpenedInput<C> {
     match input.map(open) {
         Some(Ok((capture, reader))) => OpenedInput {
@@ -632,7 +632,7 @@ enum Reopen<P: AudioProcess> {
     /// The device is back; the control thread opens it ([`opens_on_control_thread`]).
     Present,
     /// The device is back and the worker opened its stream (or failed to).
-    Opened(Result<Box<Opened<P>>, AudioError>),
+    Opened(Result<Box<Opened<P>>, AudioSystemError>),
 }
 
 /// What a reconnection worker needs to open the stream on its own.
@@ -726,7 +726,7 @@ fn open_device<P: AudioProcess>(
     input: Option<&crate::InputConfig>,
     stats: &Arc<StreamStats>,
     retry_interval: Duration,
-) -> Result<Opened<P>, AudioError> {
+) -> Result<Opened<P>, AudioSystemError> {
     backend::validate(config)?;
     let host = backend::host(config.host)?;
     let (device, listed) = backend::find_listed(&host, config)?;
@@ -796,7 +796,7 @@ fn open_null<P: AudioProcess>(
     config: &StreamConfig,
     reader: Option<crate::InputReader>,
     stats: &Arc<StreamStats>,
-) -> Result<Opened<P>, AudioError> {
+) -> Result<Opened<P>, AudioSystemError> {
     backend::validate(config)?;
     let params = StreamParams {
         sample_rate: config.sample_rate,
@@ -830,11 +830,13 @@ fn open_null<P: AudioProcess>(
     })
 }
 
-fn check_current_capture(current: &AtomicBool) -> Result<(), AudioError> {
+fn check_current_capture(current: &AtomicBool) -> Result<(), AudioSystemError> {
     if current.load(Ordering::Acquire) {
         Ok(())
     } else {
-        Err(AudioError::NoDevice("capture reconnect superseded".into()))
+        Err(AudioSystemError::NoDevice(
+            "capture reconnect superseded".into(),
+        ))
     }
 }
 
@@ -887,11 +889,11 @@ impl DeviceStreams {
         params: &StreamParams,
         interval: Duration,
         stats: &Arc<StreamStats>,
-    ) -> Option<Result<u16, AudioError>> {
+    ) -> Option<Result<u16, AudioSystemError>> {
         let transfer_ready = self.capture_transfer.ready();
         if let Some(lost) = self.capture.take_if(|capture| capture.lost()) {
             self.capture_retry = CaptureRetry::for_output(host, lost.target().cloned(), interval);
-            return Some(Err(AudioError::NoDevice("capture input lost".into())));
+            return Some(Err(AudioSystemError::NoDevice("capture input lost".into())));
         }
         let retry = self.capture_retry.as_mut()?;
         if !transfer_ready {
@@ -976,29 +978,29 @@ impl<P: AudioProcess> AudioSystem<P> {
     /// `Null` lists one device, `"null"`. PipeWire lists the graph's allowed rates as
     /// `sample_rates`; other rates still open (PipeWire converts). CoreAudio lists the rates and
     /// the buffer range the device reports; starting a stream sets the device's nominal rate.
-    pub fn devices(host: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
+    pub fn devices(host: HostKind) -> Result<Vec<DeviceInfo>, AudioSystemError> {
         backend::devices(host)
     }
 
     /// Input devices of this host. Does not open any input stream.
-    pub fn input_devices(host: HostKind) -> Result<Vec<crate::InputDeviceInfo>, AudioError> {
+    pub fn input_devices(host: HostKind) -> Result<Vec<crate::InputDeviceInfo>, AudioSystemError> {
         crate::input_devices(host)
     }
 
     /// Configures capture explicitly. `None` disables it; a default configuration selects
     /// the host's default input. A capture error leaves playback running and keeps the requested
     /// selection so the UI can show it and the user can retry it.
-    pub fn set_input(&mut self, input: Option<crate::InputConfig>) -> Result<(), AudioError> {
+    pub fn set_input(&mut self, input: Option<crate::InputConfig>) -> Result<(), AudioSystemError> {
         self.set_input_with(input, Self::start)
     }
 
     fn set_input_with(
         &mut self,
         input: Option<crate::InputConfig>,
-        start: impl FnOnce(&mut Self, &StreamConfig) -> Result<(), AudioError>,
-    ) -> Result<(), AudioError> {
+        start: impl FnOnce(&mut Self, &StreamConfig) -> Result<(), AudioSystemError>,
+    ) -> Result<(), AudioSystemError> {
         if self.detached {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         if self.input == input && self.input_error.is_none() {
             return Ok(());
@@ -1027,7 +1029,7 @@ impl<P: AudioProcess> AudioSystem<P> {
     }
 
     /// Why requested capture is unavailable while playback is running.
-    pub fn input_error(&self) -> Option<&AudioError> {
+    pub fn input_error(&self) -> Option<&AudioSystemError> {
         self.input_error.as_ref()
     }
 
@@ -1099,9 +1101,9 @@ impl<P: AudioProcess> AudioSystem<P> {
         &mut self,
         channels: u16,
         sample_rate: u32,
-    ) -> Result<crate::TestAudioSource, AudioError> {
+    ) -> Result<crate::TestAudioSource, AudioSystemError> {
         if self.detached {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         let config = self
             .current
@@ -1112,7 +1114,7 @@ impl<P: AudioProcess> AudioSystem<P> {
                 ..StreamConfig::default()
             });
         if config.host != HostKind::Null {
-            return Err(AudioError::UnsupportedConfig(
+            return Err(AudioSystemError::UnsupportedConfig(
                 "synthetic input requires the null backend".into(),
             ));
         }
@@ -1137,7 +1139,7 @@ impl<P: AudioProcess> AudioSystem<P> {
     ///
     /// An unavailable capture input is reported by [`AudioSystem::input_error`]; it does not fail
     /// playback or trigger an output reconnect.
-    pub fn start(&mut self, config: &StreamConfig) -> Result<(), AudioError> {
+    pub fn start(&mut self, config: &StreamConfig) -> Result<(), AudioSystemError> {
         self.start_with(config, |system, config| match config.host {
             HostKind::Null => system.start_null(config).map(|()| config.clone()),
             #[cfg(target_os = "linux")]
@@ -1151,8 +1153,8 @@ impl<P: AudioProcess> AudioSystem<P> {
     fn start_with(
         &mut self,
         config: &StreamConfig,
-        start_output: impl FnOnce(&mut Self, &StreamConfig) -> Result<StreamConfig, AudioError>,
-    ) -> Result<(), AudioError> {
+        start_output: impl FnOnce(&mut Self, &StreamConfig) -> Result<StreamConfig, AudioSystemError>,
+    ) -> Result<(), AudioSystemError> {
         self.cancel_retry();
         self.input_error = None;
         self.teardown();
@@ -1318,9 +1320,9 @@ impl<P: AudioProcess> AudioSystem<P> {
     /// Without a stream the engine comes straight out of the system. After `Timeout` the request
     /// stays pending; an engine handed out later goes back into the stream at the next
     /// [`AudioSystem::poll`].
-    pub fn detach(&mut self, timeout: Duration) -> Result<Box<P>, AudioError> {
+    pub fn detach(&mut self, timeout: Duration) -> Result<Box<P>, AudioSystemError> {
         if self.detached {
-            return Err(AudioError::Detached);
+            return Err(AudioSystemError::Detached);
         }
         let deadline = Instant::now() + timeout;
         loop {
@@ -1339,10 +1341,10 @@ impl<P: AudioProcess> AudioSystem<P> {
             }
             let pending = slot_pending || !self.retired.is_empty();
             if !pending {
-                return Err(AudioError::Detached);
+                return Err(AudioSystemError::Detached);
             }
             if Instant::now() >= deadline {
-                return Err(AudioError::Timeout);
+                return Err(AudioSystemError::Timeout);
             }
             thread::sleep(DETACH_POLL);
         }
@@ -1359,7 +1361,7 @@ impl<P: AudioProcess> AudioSystem<P> {
     }
 
     /// Opens a cpal stream for `config`; returns the effective configuration.
-    fn start_device(&mut self, config: &StreamConfig) -> Result<StreamConfig, AudioError> {
+    fn start_device(&mut self, config: &StreamConfig) -> Result<StreamConfig, AudioSystemError> {
         let opened = open_device(
             config,
             self.input.as_ref(),
@@ -1383,7 +1385,7 @@ impl<P: AudioProcess> AudioSystem<P> {
         &mut self,
         config: &StreamConfig,
         active_rate: Option<u32>,
-    ) -> Result<StreamConfig, AudioError> {
+    ) -> Result<StreamConfig, AudioSystemError> {
         use crate::jack_backend::JackStream;
 
         if uses_saved_jack_output(config) {
@@ -1431,7 +1433,7 @@ impl<P: AudioProcess> AudioSystem<P> {
     #[cfg(test)]
     fn open_capture<C>(
         &mut self,
-        open: impl FnOnce(&crate::InputConfig) -> Result<(C, crate::InputReader), AudioError>,
+        open: impl FnOnce(&crate::InputConfig) -> Result<(C, crate::InputReader), AudioSystemError>,
     ) -> (Option<C>, Option<crate::InputReader>) {
         let opened = open_input(self.input.as_ref(), open);
         if opened.error.is_some() {
@@ -1443,7 +1445,7 @@ impl<P: AudioProcess> AudioSystem<P> {
     }
 
     /// Starts the null backend with `config`'s rate and buffer size (stereo).
-    fn start_null(&mut self, config: &StreamConfig) -> Result<(), AudioError> {
+    fn start_null(&mut self, config: &StreamConfig) -> Result<(), AudioSystemError> {
         backend::validate(config)?;
         let reader = self.synthetic_input.take();
         let opened = open_null(config, reader, &self.stats)?;
@@ -1698,10 +1700,12 @@ impl<P: AudioProcess> Drop for AudioSystem<P> {
 
 /// Whether a failed output start is worth looking for again: the device is missing or the backend
 /// failed, not a configuration the device cannot run.
-fn retries(error: &AudioError) -> bool {
+fn retries(error: &AudioSystemError) -> bool {
     matches!(
         error,
-        AudioError::NoDevice(_) | AudioError::HostUnavailable(_) | AudioError::Backend(_)
+        AudioSystemError::NoDevice(_)
+            | AudioSystemError::HostUnavailable(_)
+            | AudioSystemError::Backend(_)
     )
 }
 
@@ -1732,8 +1736,8 @@ fn uses_saved_jack_output(config: &StreamConfig) -> bool {
 #[cfg(target_os = "linux")]
 fn jack_capture_enabled(
     input: Option<&crate::InputConfig>,
-    devices: impl FnOnce() -> Result<Vec<crate::InputDeviceInfo>, AudioError>,
-) -> Result<bool, AudioError> {
+    devices: impl FnOnce() -> Result<Vec<crate::InputDeviceInfo>, AudioSystemError>,
+) -> Result<bool, AudioSystemError> {
     let Some(input) = input else { return Ok(false) };
     if input == &crate::InputConfig::default() || input.device_index(&devices()?).is_some() {
         return Ok(true);
@@ -1742,7 +1746,7 @@ fn jack_capture_enabled(
         .device
         .clone()
         .or_else(|| input.device_id.as_ref().map(|id| id.0.clone()));
-    Err(AudioError::NoDevice(name.unwrap_or_default()))
+    Err(AudioSystemError::NoDevice(name.unwrap_or_default()))
 }
 
 /// The null backend's configuration for a stream that could not open: the requested rate and
@@ -1918,7 +1922,7 @@ mod tests {
             &*engine as *const TestEngine as usize,
             probe.address.load(Ordering::SeqCst)
         );
-        assert_eq!(system.detach(WAIT).unwrap_err(), AudioError::Detached);
+        assert_eq!(system.detach(WAIT).unwrap_err(), AudioSystemError::Detached);
         // The stream keeps running (silence) without the engine.
         let (calls, callbacks) = (probe.calls(), system.stats().callbacks());
         assert!(wait_until(WAIT, || system.stats().callbacks() > callbacks + 3));
@@ -1953,7 +1957,7 @@ mod tests {
         assert_eq!(probe.prepares.load(Ordering::SeqCst), 1);
         assert_eq!(
             system.detach(Duration::ZERO).unwrap_err(),
-            AudioError::Detached
+            AudioSystemError::Detached
         );
         let poisoned = system.take_poisoned().expect("kept apart for the owner");
         assert_eq!(
@@ -1978,7 +1982,7 @@ mod tests {
         let engine = system.detach(Duration::ZERO).unwrap();
         assert_eq!(
             system.detach(Duration::ZERO).unwrap_err(),
-            AudioError::Detached
+            AudioSystemError::Detached
         );
         system.attach(engine);
         assert_eq!(
@@ -2025,7 +2029,7 @@ mod tests {
         assert!(
             matches!(
                 err,
-                AudioError::NoDevice(_) | AudioError::HostUnavailable(_)
+                AudioSystemError::NoDevice(_) | AudioSystemError::HostUnavailable(_)
             ),
             "{err:?}"
         );
@@ -2056,7 +2060,10 @@ mod tests {
     fn invalid_config_is_rejected_and_the_engine_keeps_running() {
         let (mut system, probe, _sender) = system(0.0);
         let err = system.start(&null(0)).unwrap_err();
-        assert!(matches!(err, AudioError::UnsupportedConfig(_)), "{err:?}");
+        assert!(
+            matches!(err, AudioSystemError::UnsupportedConfig(_)),
+            "{err:?}"
+        );
         assert!(matches!(system.state(), AudioState::NoDevice { .. }));
         assert!(runs(&probe, 3));
         assert_eq!(
@@ -2386,8 +2393,11 @@ mod tests {
     #[test]
     fn a_reopen_that_fails_reports_why_and_retries_only_transient_failures() {
         for (error, again) in [
-            (AudioError::UnsupportedConfig("96000 Hz".into()), false),
-            (AudioError::Backend("busy".into()), true),
+            (
+                AudioSystemError::UnsupportedConfig("96000 Hz".into()),
+                false,
+            ),
+            (AudioSystemError::Backend("busy".into()), true),
         ] {
             let (mut system, probe, _sender) = system(0.0);
             system.set_retry_interval(Duration::from_millis(5));
@@ -2498,7 +2508,7 @@ mod tests {
         assert!(jack_capture_enabled(Some(&saved("JACK Input")), inventory).unwrap());
         assert!(matches!(
             jack_capture_enabled(Some(&saved("Retired JACK Input")), inventory),
-            Err(AudioError::NoDevice(_))
+            Err(AudioSystemError::NoDevice(_))
         ));
     }
 
@@ -2509,10 +2519,10 @@ mod tests {
         config.host = HostKind::Jack;
         config.jack_routes.capture = Some(vec!["USB:right".into(), "USB:left".into()]);
         assert!(matches!(
-            system.start_with(&config, |_, _| Err(AudioError::HostUnavailable(
+            system.start_with(&config, |_, _| Err(AudioSystemError::HostUnavailable(
                 HostKind::Jack
             ))),
-            Err(AudioError::HostUnavailable(HostKind::Jack))
+            Err(AudioSystemError::HostUnavailable(HostKind::Jack))
         ));
         let sources = system.jack_capture_sources().unwrap();
         assert_eq!(sources[0].port.name, "USB:right");
@@ -2557,7 +2567,7 @@ mod tests {
         drop(retry);
         resume.send(()).unwrap();
         assert!(
-            matches!(finished.recv_timeout(WAIT).unwrap(), Err(AudioError::NoDevice(m)) if m == "capture reconnect superseded")
+            matches!(finished.recv_timeout(WAIT).unwrap(), Err(AudioSystemError::NoDevice(m)) if m == "capture reconnect superseded")
         );
     }
 
@@ -2566,11 +2576,11 @@ mod tests {
         fn launch(
             system: &mut AudioSystem<TestEngine>,
             config: &StreamConfig,
-        ) -> Result<(), AudioError> {
+        ) -> Result<(), AudioSystemError> {
             system.start_with(config, |system, config| {
                 let (_, input) = system.open_capture(|selected| {
                     if selected.device_id.is_none() {
-                        return Err(AudioError::NoDevice("ambiguous test input".into()));
+                        return Err(AudioSystemError::NoDevice("ambiguous test input".into()));
                     }
                     let (_, reader) = crate::test_input(2, 48_000, 256)?;
                     Ok(((), reader))
@@ -2596,7 +2606,7 @@ mod tests {
         assert_eq!(system.input_channels(), 0);
         assert!(matches!(
             system.input_error(),
-            Some(AudioError::NoDevice(_))
+            Some(AudioSystemError::NoDevice(_))
         ));
         assert!(
             matches!(system.state(), AudioState::Running { config: active, .. } if active == &config)
@@ -2606,7 +2616,7 @@ mod tests {
 
         // A failed choice can be attempted again. A stable ID resolves the ambiguity.
         assert!(
-            matches!(system.set_input_with(Some(legacy.clone()), launch), Err(AudioError::NoDevice(m)) if m == "ambiguous test input")
+            matches!(system.set_input_with(Some(legacy.clone()), launch), Err(AudioSystemError::NoDevice(m)) if m == "ambiguous test input")
         );
         let source = crate::InputConfig {
             device_id: Some(DeviceId("pipewire:test-capture".into())),
@@ -2641,9 +2651,12 @@ mod tests {
         // Windows has no enumerate-only test host: ALSA is unavailable there (see `test_host`).
         let err = system.start(&config).unwrap_err();
         if cfg!(windows) {
-            assert!(matches!(err, AudioError::HostUnavailable(_)), "{err:?}");
+            assert!(
+                matches!(err, AudioSystemError::HostUnavailable(_)),
+                "{err:?}"
+            );
         } else {
-            assert!(matches!(err, AudioError::NoDevice(_)), "{err:?}");
+            assert!(matches!(err, AudioSystemError::NoDevice(_)), "{err:?}");
         }
         assert!(system.is_retrying());
         let deadline = Instant::now() + Duration::from_millis(200);
@@ -2662,7 +2675,7 @@ mod tests {
 
         // An unsupported configuration is not retried.
         assert!(
-            matches!(system.start(&null(0)), Err(AudioError::UnsupportedConfig(m)) if m == "buffer size 0 frames")
+            matches!(system.start(&null(0)), Err(AudioSystemError::UnsupportedConfig(m)) if m == "buffer size 0 frames")
         );
         assert!(!system.is_retrying());
     }

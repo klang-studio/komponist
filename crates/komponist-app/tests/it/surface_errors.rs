@@ -9,7 +9,7 @@ use komponist_app::actions::SettingsAction;
 use komponist_app::audio_settings::AudioDevices;
 use komponist_app::ui_state::{SettingsSection, StatusKind};
 use komponist_app::{Action, App, EditAction, UiAction};
-use komponist_audio::{AudioError, DeviceInfo, HostKind, MidiInputHub, StreamConfig};
+use komponist_audio::{AudioSystemError, DeviceInfo, HostKind, MidiInputHub, StreamConfig};
 use komponist_i18n::Lang;
 use komponist_model::edits::{self, EditError, NewBus};
 use komponist_model::fixtures::demo_project;
@@ -189,7 +189,7 @@ fn a_midi_input_that_cannot_be_opened_shows_a_status() {
 fn a_saved_audio_input_that_does_not_start_shows_a_status_with_the_settings_shortcut() {
     for lang in LANGS {
         let mut app = App::headless(demo_project()).with_lang(lang);
-        app.report_audio_input_failed(&AudioError::NoDevice("gone".into()));
+        app.report_audio_input_failed(&AudioSystemError::NoDevice("gone".into()));
         let (text, kind) = status(&app);
         assert_eq!(kind, StatusKind::Error);
         let shortcut = app
@@ -214,8 +214,8 @@ impl AudioDevices for BrokenDevices {
     fn devices(&self, _: HostKind) -> Vec<DeviceInfo> {
         Vec::new()
     }
-    fn try_devices(&self, _: HostKind) -> Result<Vec<DeviceInfo>, AudioError> {
-        Err(AudioError::Backend("no daemon".into()))
+    fn try_devices(&self, _: HostKind) -> Result<Vec<DeviceInfo>, AudioSystemError> {
+        Err(AudioSystemError::Backend("no daemon".into()))
     }
 }
 
@@ -238,7 +238,7 @@ fn a_device_list_that_cannot_be_read_is_named_in_the_settings_notice() {
             .with_lang(lang)
             .with_audio_devices(Box::new(BrokenDevices));
         let h = settings_harness(app);
-        let reason = AudioError::Backend("no daemon".into()).to_string();
+        let reason = AudioSystemError::Backend("no daemon".into()).to_string();
         let text = lang.settings_devices_unavailable(&reason);
         assert!(
             h.query_by_label(&text).is_some(),

@@ -58,12 +58,12 @@ pub fn encode_state(patch: &Patch) -> Vec<u8> {
 
 /// Decodes device state; `None` (a device without state) gives [`default_patch`]. The patch is
 /// sanitized.
-pub fn decode_state(state: Option<&[u8]>) -> Result<Patch, StateError> {
+pub fn decode_state(state: Option<&[u8]>) -> Result<Patch, HexaStateError> {
     match state {
         None => Ok(default_patch()),
         Some(bytes) => serde_json::from_slice::<Patch>(bytes)
             .map(Patch::sanitized)
-            .map_err(StateError),
+            .map_err(HexaStateError),
     }
 }
 
@@ -104,15 +104,15 @@ pub fn encode_clap_patch(patch: Patch, version: &str) -> Vec<u8> {
 
 /// A device state that is not a hexa patch.
 #[derive(Debug)]
-pub struct StateError(serde_json::Error);
+pub struct HexaStateError(serde_json::Error);
 
-impl core::fmt::Display for StateError {
+impl core::fmt::Display for HexaStateError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "invalid hexa state: {}", self.0)
     }
 }
 
-impl std::error::Error for StateError {
+impl std::error::Error for HexaStateError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.0)
     }

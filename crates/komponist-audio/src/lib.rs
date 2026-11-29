@@ -58,7 +58,8 @@ pub use midi::{
 pub use process::{AudioProcess, CallbackInfo, MidiIn, OutputBuffer, StreamParams};
 pub use slot::{EngineSlot, SlotHandle};
 pub use system::{
-    AudioError, AudioState, AudioSystem, DeviceId, DeviceInfo, HostKind, StreamConfig, StreamStats,
+    AudioState, AudioSystem, AudioSystemError, DeviceId, DeviceInfo, HostKind, StreamConfig,
+    StreamStats,
 };
 
 /// RT-safe. Sets flush-to-zero and denormals-are-zero for the calling thread (MXCSR on x86_64,
