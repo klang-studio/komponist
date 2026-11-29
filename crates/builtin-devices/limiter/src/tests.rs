@@ -5,10 +5,11 @@
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_same, assert_wire_ids, features, max_step, noise, peak, play,
-    silence, sine,
+    Effect, RATE, Stereo, assert_every_param_on_the_card, assert_processor_does_not_allocate,
+    assert_same, assert_spec_contract, assert_wire_ids, context, features, max_step, noise, peak,
+    play, silence, sine,
 };
-use komponist_processor::Processor;
+use komponist_processor::{Event, EventKind, Processor, StereoIo};
 
 use super::*;
 
@@ -293,6 +294,97 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    assert_spec_contract(&SPEC, 1);
+    assert_every_param_on_the_card(&SPEC);
+    assert!((3..=6).contains(&SPEC.presets().len()), "the starter set");
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+}
+
+const BLOCK: usize = 256;
+
+/// One block of `input` through `p` inside `assert_no_alloc`.
+fn run(p: &mut InternalProcessor, events: &[Event], input: &Stereo) -> Stereo {
+    let frames = input[0].len();
+    let mut out = silence(frames);
+    let [ol, or] = &mut out;
+    let mut io = StereoIo {
+        input: [&input[0], &input[1]],
+        output: [ol, or],
+    };
+    let ctx = context(frames, RATE, 120.0);
+    assert_no_alloc::assert_no_alloc(|| p.process(&ctx, events, &mut io));
+    out
+}
+
+fn limiter() -> InternalProcessor {
+    let mut p = InternalProcessor::from_dsp(&SPEC, &SPEC.defaults(), dsp());
+    p.activate(RATE, BLOCK).unwrap();
+    p
+}
+
+#[test]
+fn the_meter_feed_reports_input_reduction_and_output_without_allocating() {
+    let mut p = limiter();
+    let meter = p.meter();
+    // Quiet signal: no reduction, the output equals the input.
+    let quiet: Stereo = [vec![0.25; BLOCK], vec![0.1; BLOCK]];
+    run(&mut p, &[], &quiet);
+    assert_eq!(meter.take(), (0.25, 0.0, 0.25));
+    // Taken: the next take is empty.
+    assert_eq!(meter.take(), (0.0, 0.0, 0.0));
+    // Twice the ceiling is about 6 dB over it.
+    let ceiling = db_to_gain(-0.3);
+    let loud: Stereo = [vec![2.0 * ceiling; BLOCK], vec![0.0; BLOCK]];
+    let out = run(&mut p, &[], &loud);
+    let (input, reduction, output) = meter.take();
+    assert!((input - 2.0 * ceiling).abs() < 1e-6, "{input}");
+    assert!((reduction - 6.02).abs() < 0.01, "{reduction}");
+    assert!((output - ceiling).abs() < 1e-6 && out[0][0] <= ceiling + 1e-6);
+}
+
+/// Typical limiting is 1–6 dB, so the limiter's bar is full at 12 dB (the default is 24 dB).
+#[test]
+fn the_limiter_meter_is_full_at_12_db() {
+    assert_eq!(limiter().meter().gr_range_db(), 12.0);
+}
+
+#[test]
+fn a_param_that_changes_the_latency_publishes_it_in_the_meter() {
+    let mut p = limiter();
+    let meter = p.meter();
+    let on = meter.latency();
+    assert!(on > 0 && on == p.latency());
+    let param = |value| Event {
+        offset: 0,
+        kind: EventKind::Param {
+            id: LOOKAHEAD as u32,
+            value,
+        },
+    };
+    let silent = silence(BLOCK);
+    run(&mut p, &[param(0.0)], &silent);
+    assert_eq!(meter.latency(), 0);
+    run(&mut p, &[param(1.0)], &silent);
+    assert_eq!(meter.latency(), on);
+}
+
+#[test]
+fn loading_a_preset_keeps_the_other_keys_of_the_state() {
+    let old = br#"{"params":{},"links":[1,2]}"#;
+    let state = SPEC.preset_state(Some(old), 0).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&state).unwrap();
+    assert_eq!(json["links"], serde_json::json!([1, 2]));
+    assert_eq!(json["preset"], SPEC.presets()[0].name);
 }
 
 #[test]

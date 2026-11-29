@@ -18,3 +18,5 @@ komponist-model.workspace = true
 assert_no_alloc.workspace = true
 komponist-device-core = { workspace = true, features = ["testing"] }
 komponist-processor.workspace = true
+# Reads a preset state back in `tests.rs`.
+serde_json.workspace = true

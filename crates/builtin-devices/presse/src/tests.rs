@@ -6,12 +6,13 @@
 #![allow(clippy::needless_range_loop)]
 
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_same, assert_wire_ids, features, impulse, noise, peak, play,
-    play_sidechain, rms, silence, sine,
+    Effect, RATE, Stereo, assert_processor_does_not_allocate, assert_same, assert_spec_contract,
+    assert_wire_ids, context, features, impulse, noise, peak, play, play_sidechain, rms, silence,
+    sine,
 };
 use komponist_device_core::{Dsp, InternalProcessor};
 use komponist_device_dsp::comp_curve;
-use komponist_processor::Processor;
+use komponist_processor::{Event, EventKind, Processor, StereoIo};
 
 use super::*;
 
@@ -479,6 +480,18 @@ fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
 }
 
+#[test]
+fn the_spec_meets_the_device_contract() {
+    assert_spec_contract(&SPEC, 1);
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+}
+
 // ------------------------------------------------------------------------------------------------
 // External sidechain (WP-104)
 
@@ -547,6 +560,37 @@ fn the_ducking_preset_pushes_a_pad_down_by_a_kick() {
     let mut d = FX.preset(RATE, index);
     let y = play_sidechain(&mut *d, &dc(-20.0, 24_000), &dc(-3.0, 24_000), 256);
     assert!(db(y[0][23_999]) < -20.0 - 12.0, "ducks by more than 12 dB");
+}
+
+/// Through the processor: a parameter event in the middle of the block splits the sidechain call
+/// in two, and nothing allocates.
+#[test]
+fn process_sidechain_does_not_allocate() {
+    const BLOCK: usize = 256;
+    let mut p = InternalProcessor::from_dsp(&SPEC, &SPEC.defaults(), dsp());
+    p.activate(RATE, BLOCK).unwrap();
+    let audio = noise(BLOCK, 3);
+    let sc = noise(BLOCK, 4);
+    let events = [Event {
+        offset: 100,
+        kind: EventKind::Param {
+            id: THRESHOLD as u32,
+            value: -30.0,
+        },
+    }];
+    let ctx = context(BLOCK, RATE, 120.0);
+    let mut out = silence(BLOCK);
+    for _ in 0..4 {
+        let [ol, or] = &mut out;
+        let mut io = StereoIo {
+            input: [&audio[0], &audio[1]],
+            output: [ol, or],
+        };
+        assert_no_alloc::assert_no_alloc(|| {
+            p.process_sidechain(&ctx, &events, &mut io, [&sc[0][..], &sc[1][..]])
+        });
+    }
+    assert!(out.iter().flatten().all(|x| x.is_finite()));
 }
 
 // ------------------------------------------------------------------------------------------------

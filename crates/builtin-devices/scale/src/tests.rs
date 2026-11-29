@@ -308,3 +308,21 @@ fn the_wire_ids_match_the_parameter_table() {
     );
     assert_eq!(SPEC.params().len(), 3, "every parameter has a constant");
 }
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    use komponist_device_core::testing::{assert_every_param_on_the_card, assert_spec_contract};
+    assert_spec_contract(&SPEC, 1);
+    assert_every_param_on_the_card(&SPEC);
+    assert!((3..=6).contains(&SPEC.presets().len()), "the starter set");
+    // A MIDI effect: its processor has an event stage in front of the instrument.
+    assert_eq!(SPEC.catalog.role, komponist_model::DeviceRole::MidiEffect);
+    assert!(processor(&[]).event_processor().is_some());
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    komponist_device_core::testing::assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_event_stage(&SPEC, values, crate::stage())
+    });
+}
