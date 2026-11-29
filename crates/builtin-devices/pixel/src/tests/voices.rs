@@ -355,3 +355,33 @@ fn the_playhead_stays_inside_a_shortened_lane() {
     run(&mut p, 1, 1);
     assert_eq!(handle.step(0, Lane::Vol), Some(3));
 }
+
+#[test]
+fn changing_the_voice_mode_releases_the_notes_of_the_old_one() {
+    // Init's volume sequence holds its 15: a voice sounds until it is released.
+    for to in [voice_mode::MONO, voice_mode::CHIP_ARP] {
+        let (mut p, handle) = pixel(&[("voice_mode", voice_mode::POLY as f64)]);
+        p.note_on(60, 127);
+        p.note_on(64, 127);
+        run(&mut p, 480, 480);
+        // The same mode again, or another parameter, changes nothing.
+        p.set_param(wire("voice_mode"), voice_mode::POLY as f64);
+        p.set_param(wire("duo"), 0.0);
+        run(&mut p, 480, 480);
+        assert!(handle.step(0, Lane::Vol).is_some() && handle.step(1, Lane::Vol).is_some());
+        p.set_param(wire("voice_mode"), to as f64);
+        p.note_off(60);
+        p.note_off(64);
+        let out = run(&mut p, 4800, 480);
+        assert_eq!(handle.step(0, Lane::Vol), None, "mode {to}: voice 0 ended");
+        assert_eq!(handle.step(1, Lane::Vol), None, "mode {to}: voice 1 ended");
+        assert!(activity(&out[0][2400..]) < 1e-3, "mode {to}: silent");
+        // The new mode starts from no held keys: one note plays and its note off ends it.
+        p.note_on(67, 127);
+        run(&mut p, 480, 480);
+        assert!(handle.step(0, Lane::Vol).is_some(), "mode {to}: plays");
+        p.note_off(67);
+        run(&mut p, 4800, 480);
+        assert_eq!(handle.step(0, Lane::Vol), None, "mode {to}: released");
+    }
+}
