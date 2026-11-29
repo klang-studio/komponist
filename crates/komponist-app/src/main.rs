@@ -42,6 +42,10 @@ use komponist_session::device_host::{PluginCatalogHost, PluginHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 use komponist_ui::RunOptions;
 
+mod logging;
+
+const BRIDGE_LOG_CACHE: &str = "--log-cache";
+
 // Debug builds abort on any allocation inside the audio callback (ARCHITECTURE §6.1).
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -122,6 +126,12 @@ fn main() -> ExitCode {
     let mut argv = std::env::args_os().skip(1).peekable();
     if argv.peek().is_some_and(|a| a == BRIDGE_FLAG) {
         argv.next();
+        if argv.next_if(|arg| arg == BRIDGE_LOG_CACHE).is_some()
+            && let Some(cache) = argv.next()
+            && argv.peek().is_some_and(|arg| arg == "--instance")
+        {
+            logging::init(&PathBuf::from(cache));
+        }
         return komponist_bridge::run(argv);
     }
     if argv.next_if(|arg| arg == "--verify-bundled-clap").is_some() {
@@ -140,7 +150,7 @@ fn main() -> ExitCode {
     match run_app() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Error: {e:?}");
+            log::error!("application startup or window failed: {e:?}");
             ExitCode::FAILURE
         }
     }
@@ -158,6 +168,8 @@ fn run_app() -> eframe::Result {
             std::process::exit(2);
         }
     };
+    let cache = settings::cache_dir_or_temp();
+    logging::init(&cache);
     komponist_audiofile::FilePool::global()
         .set_cache_dir(settings::cache_dir().map(|dir| dir.join("peaks")));
     // An unreadable settings file is reported and left alone: this session runs on the
@@ -166,7 +178,7 @@ fn run_app() -> eframe::Result {
     let (settings, settings_path) = match path.as_deref().map(Settings::load) {
         Some(Ok(s)) => (s, path),
         Some(Err(e)) => {
-            eprintln!("komponist: settings not loaded, using defaults: {e}");
+            log::warn!("settings not loaded, using defaults: {e}");
             (Settings::default(), None)
         }
         None => (Settings::default(), None),
@@ -184,13 +196,19 @@ fn run_app() -> eframe::Result {
         (settings.audio.clone(), MidiSetup::System)
     };
     // The plugin bridge is this executable with `--bridge` (see `main`).
-    let mut host = PluginHost::new(PluginManagerConfig::defaults(&settings::cache_dir_or_temp()));
+    let mut plugin_config = PluginManagerConfig::defaults(&cache);
+    // The executable consumes this prefix. Only the instance bridge opens the sink; scans
+    // continue to send their result and diagnostics through the existing pipes.
+    plugin_config
+        .bridge_args
+        .extend([BRIDGE_LOG_CACHE.into(), cache.into_os_string()]);
+    let mut host = PluginHost::new(plugin_config);
     let demo = if args.demo {
         let kit_dir = std::env::temp_dir().join("komponist-demo-kit");
         match komponist_app::showcase::bundled_demo(&host, &kit_dir) {
             Ok(project) => Some(project),
             Err(error) => {
-                eprintln!("komponist: demo could not be loaded: {error}");
+                log::error!("demo could not be loaded: {error}");
                 None
             }
         }
@@ -205,22 +223,22 @@ fn run_app() -> eframe::Result {
     }
     let (mut engine, started) = EngineSync::new(&config, midi, Box::new(host));
     if let Err(e) = started {
-        eprintln!("komponist: audio output not available ({e}); running without device");
+        log::warn!("audio output not available ({e}); running without device");
     }
     if settings.worker_threads.is_some()
         && let Err(e) = engine.set_workers(settings.worker_threads)
     {
-        eprintln!("komponist: worker threads not changed ({e})");
+        log::warn!("worker threads not changed ({e})");
     }
     if let Some(status) = engine.worker_status() {
         if let Some(e) = &status.spawn_error {
-            eprintln!("komponist: {} worker threads started ({e})", status.threads);
+            log::warn!("{} worker threads started ({e})", status.threads);
         }
         if let Some(e) = &status.realtime_error {
-            eprintln!("komponist: worker threads run without realtime priority ({e})");
+            log::warn!("worker threads run without realtime priority ({e})");
         }
         if let Some(e) = &status.workgroup_error {
-            eprintln!("komponist: worker threads did not join the audio workgroup ({e})");
+            log::warn!("worker threads did not join the audio workgroup ({e})");
         }
     }
     // The one place that reads the desktop's language; `App::new` stays German for the tests.
@@ -239,7 +257,7 @@ fn run_app() -> eframe::Result {
     // hook that writes the last one when the UI thread panics.
     match komponist_app::recovery::default_root() {
         Some(root) => app = app.with_recovery(root),
-        None => eprintln!("komponist: no home folder: recovery copies are off"),
+        None => log::warn!("no home folder: recovery copies are off"),
     }
     if let Some(handle) = app.recovery_panic_handle() {
         komponist_app::recovery::install_panic_hook(handle);

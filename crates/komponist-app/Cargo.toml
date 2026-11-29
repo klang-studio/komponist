@@ -37,6 +37,7 @@ komponist-tokens = { workspace = true, features = ["egui"] }
 klang-dsp.workspace = true
 egui.workspace = true
 eframe.workspace = true
+log.workspace = true
 serde.workspace = true
 # settings.json, recent.json.
 serde_json.workspace = true

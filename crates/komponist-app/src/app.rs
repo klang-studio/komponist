@@ -214,8 +214,8 @@ impl App {
         {
             Some((_, Ok(list))) => list,
             Some((path, Err(e))) => {
-                eprintln!(
-                    "komponist: recent projects not loaded, keeping the file: {}: {e}",
+                log::warn!(
+                    "recent projects not loaded, keeping the file: {}: {e}",
                     path.display()
                 );
                 recent_path = None;
@@ -420,7 +420,7 @@ impl App {
     /// Tells in the status bar that the saved audio input could not be started (at startup), with
     /// the shortcut of the settings, and logs the reason.
     pub fn report_audio_input_failed(&mut self, error: &AudioError) {
-        eprintln!("komponist: audio input not started: {error}");
+        log::warn!("audio input not started: {error}");
         let shortcut = self
             .keymap
             .label_for(
@@ -952,7 +952,7 @@ impl App {
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
                     }
                     WaveformMarkerEditResult::Failed(message) => {
-                        eprintln!("komponist: marker edit for device {}: {message}", device.0);
+                        log::error!("marker edit for device {}: {message}", device.0);
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
                     }
                 }
@@ -985,7 +985,7 @@ impl App {
             }
             PluginManagerEvent::ClapPresetFailed { device, message } => {
                 self.frame_preset_finished(*device, false);
-                eprintln!("komponist: preset load for device {}: {message}", device.0);
+                log::error!("preset load for device {}: {message}", device.0);
                 self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
             }
             PluginManagerEvent::StatusChanged {
@@ -1003,7 +1003,7 @@ impl App {
             } => {
                 self.cancel_frame_preset_requests(*device);
                 let name = self.device_name(*device);
-                eprintln!("komponist: device {} ({name}): {reason:?}", device.0);
+                log::error!("device {} ({name}): {reason:?}", device.0);
                 let text = match reason {
                     FailReason::Exited { .. } => self.lang.status_device_crashed(&name),
                     FailReason::Unresponsive => self.lang.status_device_unresponsive(&name),
@@ -1032,8 +1032,8 @@ impl App {
             } => {
                 if !granted || work_interval_error.is_some() {
                     let name = self.device_name(*device);
-                    eprintln!(
-                        "komponist: {name}: realtime scheduling granted={granted}, priority={priority}, detail={detail}, work interval error={work_interval_error:?}"
+                    log::warn!(
+                        "{name}: realtime scheduling granted={granted}, priority={priority}, detail={detail}, work interval error={work_interval_error:?}"
                     );
                     let text = self.lang.status_plugin_no_realtime(&name);
                     self.set_status(text, StatusKind::Info);
@@ -1045,7 +1045,7 @@ impl App {
                 retained,
             } => {
                 let name = self.device_name(*device);
-                eprintln!("komponist: {name}: state not loaded: {message}");
+                log::warn!("{name}: state not loaded: {message}");
                 if *retained {
                     let text = self.lang.status_state_load_failed(&name);
                     self.set_status(text, StatusKind::Error);
@@ -1053,7 +1053,7 @@ impl App {
             }
             PluginManagerEvent::Log {
                 device,
-                level: level @ (LogLevel::Warning | LogLevel::Error),
+                level,
                 message,
             } => {
                 // Lines without device come from the scan.
@@ -1061,12 +1061,17 @@ impl App {
                     || self.lang.status_plugin_scan().to_owned(),
                     |d| self.device_name(d),
                 );
-                eprintln!("komponist: {name}: {level:?}: {message}");
-                if *level != LogLevel::Warning {
-                    // Errors come with a failure the device status already shows.
-                    return;
+                let severity = match level {
+                    LogLevel::Debug => log::Level::Debug,
+                    LogLevel::Info => log::Level::Info,
+                    LogLevel::Warning => log::Level::Warn,
+                    LogLevel::Error => log::Level::Error,
+                };
+                log::log!(severity, "{name}: {message}");
+                // Errors come with a failure the device status already shows.
+                if *level == LogLevel::Warning {
+                    self.set_status(format!("{name}: {message}"), StatusKind::Info);
                 }
-                self.set_status(format!("{name}: {message}"), StatusKind::Info);
             }
             _ => {}
         }
@@ -1919,7 +1924,7 @@ impl App {
             | EditError::WrongClipKind { .. }
             | EditError::IndexOutOfRange { .. }
             | EditError::Invalid(_) => {
-                eprintln!("komponist: edit rejected: {error}");
+                log::warn!("edit rejected: {error}");
                 t.status_edit_failed().to_owned()
             }
         };
@@ -3208,7 +3213,7 @@ impl App {
                 if let Some(hub) = self.session.engine_mut().midi_mut()
                     && let Err(error) = hub.set_enabled(&name, enabled)
                 {
-                    eprintln!("komponist: MIDI input {name}: {error}");
+                    log::warn!("MIDI input {name}: {error}");
                     self.set_status(
                         self.lang.status_midi_enable_failed(&name),
                         StatusKind::Error,

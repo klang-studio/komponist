@@ -59,3 +59,38 @@ fn scan_mode_exit_codes_of_the_bridge_are_kept() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("usage: komponist-bridge"));
 }
+
+#[test]
+fn instance_bootstrap_error_is_logged_when_the_control_channel_is_unavailable() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut command = Command::new(KOMPONIST);
+    command
+        .args(["--bridge", "--log-cache"])
+        .arg(cache.path())
+        .arg("--instance")
+        .stdin(Stdio::null());
+    // stdin is open but is not a socket, so sending the greeting must fail.
+    #[cfg(unix)]
+    command.args(["--control-fd", "0"]);
+    let out = command.output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let text = std::fs::read_to_string(cache.path().join("komponist.log")).unwrap();
+    assert!(text.contains("ERROR komponist_bridge::instance"));
+    assert!(text.contains("control channel") || text.contains("control pipe"));
+}
+
+#[test]
+fn scan_diagnostics_stay_on_stderr_with_the_app_log_prefix() {
+    let cache = tempfile::tempdir().unwrap();
+    let out = Command::new(KOMPONIST)
+        .args(["--bridge", "--log-cache"])
+        .arg(cache.path())
+        .args(["--scan", "/nonexistent/none.clap"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("komponist-bridge:"));
+    assert!(!cache.path().join("komponist.log").exists());
+}
