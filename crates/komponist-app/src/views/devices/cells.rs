@@ -2412,7 +2412,7 @@ mod tests {
         let mut results = egui_kittest::SnapshotResults::new();
         for (lang, name, choose, lane, entry, suffix) in [
             (Lang::De, "Vorlage", "Auswählen …", "Spur: B", "Dur", ""),
-            (Lang::En, "Template", "Choose …", "Lane: B", "Major", "-en"),
+            (Lang::En, "Template", "Choose…", "Lane: B", "Major", "-en"),
         ] {
             let mut h = device_data_harness(lang);
             let menu = h.get_by_role_and_label(Role::ComboBox, name);

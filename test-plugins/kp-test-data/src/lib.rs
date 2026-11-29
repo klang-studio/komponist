@@ -10,15 +10,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
-    clap_event_header, clap_event_param_value, clap_input_events, clap_output_events,
+    clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
+    clap_output_events,
 };
 use clap_sys::ext::audio_ports::{
     CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS, CLAP_PORT_STEREO, clap_audio_port_info,
     clap_plugin_audio_ports,
 };
 use clap_sys::ext::note_ports::{
-    CLAP_EXT_NOTE_PORTS, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI, clap_note_port_info,
-    clap_plugin_note_ports,
+    CLAP_EXT_NOTE_PORTS, CLAP_NOTE_DIALECT_CLAP, clap_note_port_info, clap_plugin_note_ports,
 };
 use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_STEPPED, clap_host_params,
@@ -154,7 +154,7 @@ impl Plugin {
     }
 
     fn set_value(&self, id: u32, value: f64) {
-        if let Some(i) = param_index(id) {
+        if let Some(i) = param_index(id).filter(|_| value.is_finite()) {
             let (_, _, min, max, _) = PARAMS[i];
             self.params[i].store(value.clamp(min, max).to_bits(), Ordering::Relaxed);
         }
@@ -223,6 +223,7 @@ impl Plugin {
             return EditStatus::Stale;
         }
         let before = main.arrays.clone();
+        let mut parameters_changed = false;
         match &request.edit {
             Edit::Write {
                 array,
@@ -251,6 +252,7 @@ impl Plugin {
             Edit::Action { id: 2 } => {
                 main.arrays[0] = [15, 10, 5, 0].into_iter().chain([0; 12]).collect();
                 if self.value(A_LEN) != 4.0 {
+                    parameters_changed = true;
                     self.set_value(A_LEN, 4.0);
                     self.changed
                         .fetch_or(1 << param_index(A_LEN).unwrap(), Ordering::Relaxed);
@@ -262,7 +264,6 @@ impl Plugin {
             }
             Edit::Action { .. } => return EditStatus::Invalid,
         }
-        let parameters_changed = self.changed.load(Ordering::Relaxed) != 0;
         if main.arrays == before && !parameters_changed {
             return EditStatus::Unchanged;
         }
@@ -307,11 +308,16 @@ impl Plugin {
                 return false;
             }
         }
-        for ((id, ..), bytes) in PARAMS.iter().zip(params.as_chunks::<8>().0) {
-            let value = f64::from_le_bytes(*bytes);
-            if !value.is_finite() {
-                return false;
-            }
+        let values: Vec<f64> = params
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|bytes| f64::from_le_bytes(*bytes))
+            .collect();
+        if values.iter().any(|value| !value.is_finite()) {
+            return false;
+        }
+        for ((id, ..), value) in PARAMS.iter().zip(values) {
             self.set_value(*id, value);
         }
         main.arrays = loaded;
@@ -377,7 +383,13 @@ unsafe extern "C" fn start_processing(_plugin: *const clap_plugin) -> bool {
 
 unsafe extern "C" fn stop_processing(_plugin: *const clap_plugin) {}
 
-unsafe extern "C" fn reset(_plugin: *const clap_plugin) {}
+unsafe extern "C" fn reset(plugin: *const clap_plugin) {
+    // SAFETY: A live instance on its audio thread.
+    let audio = unsafe { Plugin::get(plugin).audio() };
+    audio.held = 0;
+    audio.step = 0;
+    audio.frame_written = false;
+}
 
 /// Applies input events (notes, parameter values) and reports parameters an action changed.
 unsafe fn handle_events(
@@ -404,8 +416,14 @@ unsafe fn handle_events(
                         }
                     }
                     CLAP_EVENT_NOTE_OFF => {
+                        let note = &*(header as *const clap_event_note);
                         if let Some(audio) = audio.as_deref_mut() {
-                            audio.held = audio.held.saturating_sub(1);
+                            // A wildcard note-off releases every held note.
+                            audio.held = if note.key < 0 {
+                                0
+                            } else {
+                                audio.held.saturating_sub(1)
+                            };
                         }
                     }
                     CLAP_EVENT_PARAM_VALUE => {
@@ -440,7 +458,10 @@ unsafe fn handle_events(
                     key: -1,
                     value: plugin.value(id),
                 };
-                push(output, &event.header);
+                if !push(output, &event.header) {
+                    // Report it with the next flush or block.
+                    plugin.changed.fetch_or(1 << index, Ordering::Relaxed);
+                }
             }
         }
     }
@@ -549,7 +570,7 @@ unsafe extern "C" fn params_from_text(
         else {
             return false;
         };
-        if param_index(id).is_none() {
+        if param_index(id).is_none() || !value.is_finite() {
             return false;
         }
         *out = value;
@@ -639,7 +660,7 @@ unsafe extern "C" fn note_ports_get(
     // SAFETY: Writable storage for one info.
     let info = unsafe { &mut *info };
     info.id = 0;
-    info.supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+    info.supported_dialects = CLAP_NOTE_DIALECT_CLAP;
     info.preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
     info.name = [0; clap_sys::string_sizes::CLAP_NAME_SIZE];
     write_cstr(&mut info.name, c"Notes");
