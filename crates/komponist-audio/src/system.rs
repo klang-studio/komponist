@@ -729,7 +729,7 @@ fn open_device<P: AudioProcess>(
 ) -> Result<Opened<P>, AudioError> {
     backend::validate(config)?;
     let host = backend::host(config.host)?;
-    let device = backend::find_device(&host, config)?;
+    let (device, listed) = backend::find_listed(&host, config)?;
     let negotiated = backend::negotiate(config.host, &device, config)?;
     let params = StreamParams {
         sample_rate: negotiated.effective.sample_rate,
@@ -751,7 +751,10 @@ fn open_device<P: AudioProcess>(
             input,
             negotiated.effective.sample_rate,
             negotiated.effective.buffer_frames,
-            Some(&device),
+            Some(crate::input::DuplexOutput {
+                device: &device,
+                listed: listed.as_deref(),
+            }),
             capture_stats,
         )
     });

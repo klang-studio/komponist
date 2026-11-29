@@ -413,24 +413,33 @@ pub(crate) fn find_device(
     host: &cpal::Host,
     config: &StreamConfig,
 ) -> Result<cpal::Device, AudioError> {
+    find_listed(host, config).map(|(device, _)| device)
+}
+
+/// [`find_device`], with the name [`devices`] lists the device under (`None` for the host's
+/// default, which is not looked up in the list).
+pub(crate) fn find_listed(
+    host: &cpal::Host,
+    config: &StreamConfig,
+) -> Result<(cpal::Device, Option<String>), AudioError> {
     if let Some(id) = &config.device_id {
         let found = output_devices(host)?
             .into_iter()
-            .map(|(_, device)| device)
-            .find(|device| device.id().is_ok_and(|own| own.to_string() == id.0));
-        if let Some(device) = found {
-            return Ok(device);
+            .find(|(_, device)| device.id().is_ok_and(|own| own.to_string() == id.0));
+        if let Some((name, device)) = found {
+            return Ok((device, Some(name)));
         }
     }
     match (&config.device, &config.device_id) {
         (Some(name), _) => output_devices(host)?
             .into_iter()
             .find(|(seen, _)| seen == name)
-            .map(|(_, device)| device)
+            .map(|(name, device)| (device, Some(name)))
             .ok_or_else(|| AudioError::NoDevice(format!("{name}: not found"))),
         (None, Some(id)) => Err(AudioError::NoDevice(format!("{id}: not found"))),
         (None, None) => host
             .default_output_device()
+            .map(|device| (device, None))
             .ok_or_else(|| AudioError::NoDevice("no default output device".to_owned())),
     }
 }

@@ -822,6 +822,14 @@ impl CaptureTarget {
     }
 }
 
+/// The output device a capture runs beside (ASIO, which loads one driver at a time), with the name
+/// the output list gives it (`None` when it runs as the host's default).
+#[derive(Clone, Copy)]
+pub(crate) struct DuplexOutput<'a> {
+    pub(crate) device: &'a cpal::Device,
+    pub(crate) listed: Option<&'a str>,
+}
+
 pub(crate) struct CaptureStream {
     stream: cpal::Stream,
     shared: Arc<Shared>,
@@ -852,11 +860,10 @@ impl CaptureStream {
         selection: &InputConfig,
         output_rate: u32,
         buffer: u32,
-        duplex_device: Option<&cpal::Device>,
+        duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
     ) -> Result<(Self, InputReader), AudioError> {
-        let (capture, reader) =
-            Self::prepare(kind, selection, output_rate, buffer, duplex_device, stats)?;
+        let (capture, reader) = Self::prepare(kind, selection, output_rate, buffer, duplex, stats)?;
         capture.enable();
         capture.play()?;
         Ok((capture, reader))
@@ -867,7 +874,7 @@ impl CaptureStream {
         selection: &InputConfig,
         output_rate: u32,
         buffer: u32,
-        duplex_device: Option<&cpal::Device>,
+        duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
     ) -> Result<(Self, InputReader), AudioError> {
         let host = crate::backend::host(kind)?;
@@ -877,16 +884,17 @@ impl CaptureStream {
         };
         let (device, native) = if kind == HostKind::Asio {
             // ASIO can load only one driver: capture must use the already selected output.
-            let device =
-                duplex_device.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
-            // A matching ID is the driver. Without one, the name must be one the device lists
-            // give this driver: its own, or a numbered repeat of it (`crate::unique_name`; the
-            // lists cannot be enumerated again while this driver is loaded).
+            let DuplexOutput { device, listed } =
+                duplex.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
+            // A matching ID is the driver. Without one, the name must be the one the device
+            // lists give the running driver (numbered when two drivers share a name), or its own
+            // name when it runs as the default and was not looked up in the list.
             let same_driver = match (&selection.device_id, &selection.device) {
                 (Some(id), _) => device.id().is_ok_and(|own| own.to_string() == id.0),
-                (None, Some(name)) => device
-                    .description()
-                    .is_ok_and(|d| crate::may_name(name, d.name())),
+                (None, Some(name)) => match listed {
+                    Some(listed) => listed == name,
+                    None => device.description().is_ok_and(|d| d.name() == name),
+                },
                 (None, None) => true,
             };
             if !same_driver {
