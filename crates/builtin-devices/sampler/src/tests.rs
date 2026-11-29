@@ -673,3 +673,15 @@ fn a_knob_turn_keeps_the_links_in_the_state() {
     let values = SPEC.decode_state(Some(&turned)).unwrap();
     assert_eq!(values[wire as usize], 3.0);
 }
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    komponist_device_core::testing::assert_spec_contract(&SPEC, 8);
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    komponist_device_core::testing::assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, crate::dsp())
+    });
+}

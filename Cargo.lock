@@ -3107,6 +3107,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+ "serde_json",
 ]
 
 [[package]]
