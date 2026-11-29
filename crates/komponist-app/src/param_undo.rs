@@ -932,6 +932,13 @@ impl App {
             return;
         };
         let label = label.unwrap_or_else(|| crate::undo_label::plugin_state(&target.plugin.name));
+        if self.session.document().in_gesture() {
+            self.end_gesture();
+        }
+        // Read the preset after the gesture flushed any deferred load into the document.
+        let Some((_, _, target)) = self.project().find_device(device) else {
+            return;
+        };
         let preset = target
             .preset
             .as_ref()
@@ -942,9 +949,6 @@ impl App {
                     ..preset.clone()
                 })
             });
-        if self.session.document().in_gesture() {
-            self.end_gesture();
-        }
         if self.reconcile_previous_live_state(device, previous_state) {
             self.record_live_state_edit(device, previous_state, state, &label, preset);
             if self.has_saved_state(device, state) {

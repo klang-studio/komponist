@@ -302,7 +302,7 @@ devices-marker-edit-failed = The slice marker could not be edited.
 devices-data-edit-failed = The device data could not be changed.
 
 # The closed action menu (#424): it runs an action and shows no current value.
-devices-action-menu-choose = Choose …
+devices-action-menu-choose = Choose…
 
 # Discovered CLAP presets in a device’s context menu.
 
