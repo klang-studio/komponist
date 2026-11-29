@@ -451,6 +451,8 @@ struct World {
     release: u16,
     /// Apply writes like a device (new revision) or keep them unanswered.
     answer: bool,
+    /// The display mode the view takes, if any (the host's `mode` slot).
+    mode: Option<((i16, i16), DataFormat)>,
 }
 
 fn world(values: Vec<i16>) -> World {
@@ -463,6 +465,7 @@ fn world(values: Vec<i16>) -> World {
         looped: (3, 6),
         release: 9,
         answer: true,
+        mode: None,
     }
 }
 
@@ -487,8 +490,12 @@ fn steps_harness_with(
                 snapshot::padded(ui, |ui| {
                     let pal = TrackPalette::new(CHIP);
                     let templates = templates(lang);
+                    let mut shown = view(&w.values).revision(w.revision).editable(w.editable);
+                    if let Some((range, format)) = w.mode {
+                        shown = shown.mode(range, format);
+                    }
                     let out = Steps::new(
-                        view(&w.values).revision(w.revision).editable(w.editable),
+                        shown,
                         tr(lang, "Sequenz · Lautstärke", "Sequence · Volume"),
                         size,
                         &pal,
@@ -1160,6 +1167,104 @@ fn values_further_apart_than_the_window_are_all_targets() {
         })
         .collect();
     assert_eq!(written, [(2, vec![72]), (3, vec![36])]);
+}
+
+#[test]
+fn a_mode_change_drops_a_held_stroke() {
+    let mut h = steps_harness_with(Lang::De, world(vec![0; 64]), STEPS, |v| {
+        DataView::new(v, -12, 127)
+            .style(DataStyle::Value)
+            .mode((-12, 24), DataFormat::Number)
+    });
+    let r = h
+        .get_all_by_role(Role::Slider)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with("Schritt 2,"))
+        })
+        .expect("a step node")
+        .rect();
+    hold(&mut h, egui::pos2(r.center().x, r.top() + 2.0));
+    // The host's `mode` slot switches to notes while the button is down.
+    h.state_mut().mode = Some(((0, 127), DataFormat::Note));
+    h.step();
+    h.event(Event::PointerMoved(egui::pos2(
+        r.center().x + r.width(),
+        r.center().y,
+    )));
+    h.step();
+    press(
+        &mut h,
+        egui::pos2(r.center().x + r.width(), r.center().y),
+        Modifiers::NONE,
+        false,
+    );
+    h.run();
+    assert!(h.state().edits.is_empty(), "{:?}", h.state().edits);
+    assert_eq!(h.state().values, vec![0; 64]);
+}
+
+#[test]
+fn setting_a_hidden_loop_end_on_the_last_step_moves_it() {
+    // 16 visible steps, the loop ends at 24: its handle sits on step 16.
+    let mut w = world(vec![0; 64]);
+    w.looped = (3, 24);
+    let mut h = steps_harness(Lang::De, w);
+    set_value(&mut h, "Schleifenende", 16.0);
+    h.step();
+    h.run();
+    assert_eq!(h.state().looped, (3, 16), "{:?}", h.state().markers);
+}
+
+#[test]
+fn a_release_label_keeps_its_grab_offset() {
+    let mut h = steps_harness(Lang::De, world(vec![0; 64]));
+    // The release's hit area takes its label right of the line; grab it near its far end.
+    let hit = h.get_by_role_and_label(Role::Slider, "Freigabe").rect();
+    let from = egui::pos2(hit.right() - 3.0, hit.center().y);
+    pause(&mut h);
+    press(&mut h, from, Modifiers::NONE, true);
+    for k in 1..=4 {
+        h.event(Event::PointerMoved(from + egui::vec2(2.0 * k as f32, 0.0)));
+        h.step();
+    }
+    press(&mut h, from + egui::vec2(8.0, 0.0), Modifiers::NONE, false);
+    h.run();
+    // 8 px of a 28 px step: the line stays on step 9 instead of jumping to the pointer.
+    assert_eq!(h.state().release, 9, "{:?}", h.state().markers);
+}
+
+#[test]
+fn a_value_outside_the_display_mode_keeps_a_mark() {
+    // 72 pasted into an offset lane that shows −12 … +24: marked on the top row with its number.
+    let h = steps_harness_with(Lang::De, world(padded_64(&[72, 0, 4], 0)), STEPS, |v| {
+        DataView::new(v, -12, 127)
+            .style(DataStyle::Value)
+            .mode((-12, 24), DataFormat::Number)
+    });
+    let painted = |label: &str| {
+        h.output().shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label),
+        )
+    };
+    assert!(painted("+72"));
+}
+
+#[test]
+fn a_value_lane_too_short_for_a_plot_draws_without_panicking() {
+    let mut h = steps_harness_with(
+        Lang::De,
+        world(padded_64(&[36, 72], 60)),
+        vec2(476.0, 18.0),
+        |v| {
+            DataView::new(v, -12, 127)
+                .style(DataStyle::Value)
+                .mode((0, 127), DataFormat::Note)
+        },
+    );
+    h.run();
+    h.get_by_role_and_label(Role::Group, "Sequenz · Lautstärke");
 }
 
 #[test]

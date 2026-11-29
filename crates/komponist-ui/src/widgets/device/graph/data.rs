@@ -457,6 +457,8 @@ pub(super) trait Geometry {
 #[derive(Clone, Debug)]
 struct Stroke {
     revision: u64,
+    /// The display range and format the points were taken in.
+    mode: ((i16, i16), DataFormat),
     base: Vec<i16>,
     now: Vec<i16>,
     anchor: (usize, i16),
@@ -534,13 +536,13 @@ pub(super) fn run(
             (m::PENDING_SECONDS - (now - p.since)).max(0.0),
         ));
     }
-    // A stroke drawn over values that changed underneath it, or over an array that turned
-    // read-only, is dropped instead of written.
-    if st
-        .stroke
-        .as_ref()
-        .is_some_and(|s| s.revision != view.revision || !(input.live && view.editable))
-    {
+    // A stroke drawn over values that changed underneath it, in a display mode that changed
+    // under it, or over an array that turned read-only, is dropped instead of written.
+    if st.stroke.as_ref().is_some_and(|s| {
+        s.revision != view.revision
+            || s.mode != (view.range, view.format)
+            || !(input.live && view.editable)
+    }) {
         st.stroke = None;
         st.focus_after = None;
     }
@@ -558,6 +560,8 @@ pub(super) fn run(
         // A press and release in one pass (a fast tap) leaves no press origin.
         && let Some(pos) = pointer.press_origin().or_else(|| pointer.latest_pos())
         && geo.plot().contains(pos)
+        // Not where a scrolled plot lies hidden under the chain's header.
+        && ui.clip_rect().contains(pos)
         && ctx.layer_id_at(pos) == Some(area.layer_id)
     {
         let (i, v) = geo.at(pos);
@@ -573,6 +577,7 @@ pub(super) fn run(
             values[i] = v;
             st.stroke = Some(Stroke {
                 revision: view.revision,
+                mode: (view.range, view.format),
                 base: view.values.to_vec(),
                 now: values,
                 anchor: (i, v),
