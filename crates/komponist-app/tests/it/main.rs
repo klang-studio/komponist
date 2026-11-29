@@ -29,6 +29,7 @@ mod browser;
 mod bundled_current;
 mod bundled_sampler;
 mod bundled_synth_ui;
+mod device_data;
 mod device_events;
 mod device_frame;
 mod device_integration;
