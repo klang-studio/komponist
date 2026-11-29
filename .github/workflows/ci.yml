@@ -342,17 +342,13 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins
         run: cargo test --workspace --locked --no-fail-fast
 
-      # DX12/WARP can terminate concurrent kittest renderings (exit 2173, no Rust panic). The app suite runs
-      # in parallel since #251 (1028 s → 489 s; three trial runs passed); the UI suite crashed that way again
-      # on 2026-11-23, so it runs one test at a time (#260, about 90 s more). Every suite runs either way.
+      # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
+      # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
+      # device per test process (komponist_ui::snapshot::renderer), and every suite runs in parallel again.
       - name: Test
         timeout-minutes: 45
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: |
-          test_status=0
-          cargo test --locked --workspace --exclude komponist-ui --no-fail-fast || test_status=$?
-          cargo test --locked -p komponist-ui --no-fail-fast -- --test-threads=1 || test_status=$?
-          exit "$test_status"
+        run: cargo test --locked --workspace --no-fail-fast
 
       # ASIO (W8, cargo feature `asio`): off in the steps above, so the plain build needs no LLVM. These two build
       # komponist-audio with it. bindgen needs libclang: the windows-2025 image has LLVM 20 (per the runner-images

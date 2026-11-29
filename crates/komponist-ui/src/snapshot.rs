@@ -26,9 +26,13 @@
 //! them. Look at the PNGs before committing them (rule 7).
 
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
+use eframe::egui_wgpu::{RenderState, Renderer, RendererOptions};
+use egui::mutex::RwLock;
 use egui::{ColorImage, Frame, Margin, Ui, Vec2};
-use egui_kittest::{Harness, HarnessBuilder, SnapshotOptions, SnapshotResults};
+use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
+use egui_kittest::{Harness, HarnessBuilder, LazyRenderer, SnapshotOptions, SnapshotResults};
 use komponist_tokens::space;
 
 use crate::state::{self, State};
@@ -53,14 +57,52 @@ pub fn file_stem(name: &str, pixels_per_point: f32) -> String {
     format!("{name}-{pixels_per_point}x")
 }
 
+/// The wgpu instance, adapter, device and queue every [`renderer`] of this test process shares,
+/// created on first use with kittest's default setup (software rasterizer preferred).
+fn shared_render_state() -> &'static RenderState {
+    static STATE: OnceLock<RenderState> = OnceLock::new();
+    STATE.get_or_init(|| create_render_state(default_wgpu_setup(), RendererOptions::PREDICTABLE))
+}
+
+/// A wgpu test renderer on the process-wide device ([`shared_render_state`]), with an egui
+/// renderer (pipelines, textures) of its own.
+///
+/// kittest's default renderer creates a new wgpu instance, adapter and device for every harness,
+/// and every snapshot here is a harness per scale. Hundreds of software devices created and
+/// dropped by parallel tests made the suites slow, and on Windows CI the DX12 WARP driver ended
+/// the test process (exit 2173) under that load, so the UI suite ran one test at a time (#260).
+/// The renderer is built from the shared parts directly: `RenderState::create` would enumerate
+/// the adapters again, which probes a device per adapter on DX12.
+pub fn renderer() -> WgpuTestRenderer {
+    let shared = shared_render_state();
+    let options = RendererOptions::PREDICTABLE;
+    WgpuTestRenderer::from_render_state(RenderState {
+        adapter: shared.adapter.clone(),
+        available_adapters: Vec::new(),
+        instance: shared.instance.clone(),
+        device: shared.device.clone(),
+        queue: shared.queue.clone(),
+        target_format: shared.target_format,
+        renderer: Arc::new(RwLock::new(Renderer::new(
+            &shared.device,
+            shared.target_format,
+            options,
+        ))),
+    })
+}
+
 /// A harness builder with the komponist setup at `pixels_per_point`: komponist installed, wgpu
-/// renderer, no cursor in the image, snapshots in [`snapshot_dir`].
+/// renderer on the shared device ([`renderer`], created on the first render, as kittest's
+/// default), no cursor in the image, snapshots in [`snapshot_dir`]. Harnesses that need the
+/// renderer from the first pass on set `.renderer(snapshot::renderer())` instead of kittest's
+/// `.wgpu()`, which would create a device of its own.
 pub fn builder<S>(pixels_per_point: f32) -> HarnessBuilder<S> {
     HarnessBuilder::default()
         .with_pixels_per_point(pixels_per_point)
         .with_context_setup(crate::install)
         .with_render_cursor(false)
         .with_options(options())
+        .renderer(LazyRenderer::new(renderer))
 }
 
 /// A harness running `app` at `pixels_per_point`; `size` in points, or `None` to fit the

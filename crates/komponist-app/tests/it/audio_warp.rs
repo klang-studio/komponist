@@ -461,7 +461,7 @@ fn scene(p: Project, c: ClipId, t: Lang, width: f32, ppp: f32) -> Harness<'stati
             SnapshotOptions::new()
                 .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
         )
-        .wgpu()
+        .renderer(komponist_ui::snapshot::renderer())
         .build_ui_state(|ui, s: &mut Scene| s.show(ui), Scene::new(p, c, t))
 }
 fn peaks(h: &mut Harness<'_, Scene>) {
