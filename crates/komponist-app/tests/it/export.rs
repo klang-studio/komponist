@@ -6,7 +6,7 @@
 //! Exports and settings go to scratch folders under `CARGO_TARGET_TMPDIR`, never to the real
 //! home; "Im Ordner zeigen" records the folder instead of running `xdg-open`.
 
-use crate::common::ui::{H, W, harness, harness_at, run_until, run_until_within, snapshot_dir};
+use crate::common::ui::{H, W, harness, harness_at, run_until_within, snapshot_dir};
 use crate::common::{step_until, step_until_within};
 use crate::fake_host;
 
@@ -771,7 +771,7 @@ fn cancel_leaves_no_file_and_the_engine_plays_again() {
     app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
     let settings = export_settings(&dir, ExportRange::Song);
     app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    step_until(&mut app, "progress", |a| {
+    step_until_within(&mut app, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.02))
     });
@@ -1417,7 +1417,7 @@ fn esc_and_the_cancel_button_end_a_running_export() {
         .dispatch(Action::Project(ProjectAction::StartExport(
             settings.clone(),
         )));
-    run_until(&mut h, "progress", |a| {
+    run_until_within(&mut h, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.0))
     });
@@ -1432,7 +1432,7 @@ fn esc_and_the_cancel_button_end_a_running_export() {
     // The button does the same.
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    run_until(&mut h, "progress", |a| {
+    run_until_within(&mut h, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.0))
     });
