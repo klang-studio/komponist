@@ -18,8 +18,8 @@ use komponist_model::{AudioClip, Clip, ClipContent, ClipId, PPQ, Project, Tick, 
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, size, space, typography};
 use komponist_ui::timeline::{
-    Access, GridSpec, RulerKind, RulerModel, TimeAxis, WaveMesh, WaveSpec, audio_parts, grid_lines,
-    paint_grid, paint_playhead, paint_ruler,
+    Access, GridSpec, RulerKind, RulerModel, TimeAxis, WaveMesh, WaveSpec, Wheel, audio_parts,
+    grid_lines, paint_grid, paint_playhead, paint_ruler, wheel,
 };
 use komponist_ui::{fonts, px};
 use std::sync::Arc;
@@ -129,10 +129,11 @@ impl View for AudioEditor {
         if let Some(previous) = self.last_ppb
             && previous != ctx.ui.waveform.px_per_bar
         {
-            let old = previous / project.meter.ticks_per_bar() as f32;
-            let new = ctx.ui.waveform.px_per_bar / project.meter.ticks_per_bar() as f32;
-            let anchor = ctx.ui.waveform.scroll_tick + f64::from(canvas.width() / 2.0 / old);
-            ctx.ui.waveform.scroll_tick = anchor - f64::from(canvas.width() / 2.0 / new);
+            let left = canvas.left();
+            let old = TimeAxis::per_bar(left, previous, project.meter);
+            let scale =
+                TimeAxis::per_bar(left, ctx.ui.waveform.px_per_bar, project.meter).px_per_tick;
+            ctx.ui.waveform.scroll_tick += old.zoom_around(canvas.center().x, scale).tick_at(left);
         }
         self.wheel(ui, ctx, canvas, mapping, &project);
         self.last_ppb = Some(ctx.ui.waveform.px_per_bar);
@@ -590,28 +591,24 @@ impl AudioEditor {
         mapping: mapping::Mapping<'_>,
         project: &Project,
     ) {
-        if !ui.rect_contains_pointer(canvas) {
+        let Some(input) = wheel(ui, canvas) else {
             return;
-        }
-        let (delta, zoom, pointer) =
-            ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
-        if delta == egui::Vec2::ZERO && zoom == 1.0 {
-            return;
-        }
+        };
         let view = &mut ctx.ui.waveform;
-        if zoom != 1.0 {
-            let x = pointer.map_or(canvas.center().x, |p| p.x) - canvas.left();
-            let old = view.px_per_bar / project.meter.ticks_per_bar() as f32;
-            let anchor = view.scroll_tick + f64::from(x / old);
-            view.px_per_bar = (view.px_per_bar * zoom).clamp(m::PPB_MIN, m::PPB_MAX);
-            let next = view.px_per_bar / project.meter.ticks_per_bar() as f32;
-            view.scroll_tick = anchor - f64::from(x / next);
-        } else {
-            let ppt = view.px_per_bar / project.meter.ticks_per_bar() as f32;
-            view.scroll_tick = (view.scroll_tick - f64::from((delta.x + delta.y) / ppt))
-                .clamp(mapping.bounds().start, mapping.bounds().end);
+        let left = canvas.left();
+        let old = TimeAxis::per_bar(left, view.px_per_bar, project.meter);
+        match input {
+            Wheel::Zoom { x, factor } => {
+                view.px_per_bar = (view.px_per_bar * factor).clamp(m::PPB_MIN, m::PPB_MAX);
+                let scale = TimeAxis::per_bar(left, view.px_per_bar, project.meter).px_per_tick;
+                view.scroll_tick += old.zoom_around(x, scale).tick_at(left);
+            }
+            Wheel::Pan(delta) => {
+                view.scroll_tick = (view.scroll_tick - old.tick_at(left + delta.x + delta.y))
+                    .clamp(mapping.bounds().start, mapping.bounds().end);
+            }
         }
-        ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+        input.consume(ui);
     }
     fn input(
         &mut self,

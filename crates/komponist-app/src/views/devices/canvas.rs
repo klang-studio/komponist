@@ -3,6 +3,7 @@ use komponist_plugin_api::device_canvas::{Alignment, FmFrame, Point, Primitive, 
 use komponist_plugin_api::native_layout::{Canvas, FmDiagram};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography, widget};
+use komponist_ui::timeline::wheel;
 use komponist_ui::widgets::device::fm_algorithm::{FmAlgorithm, Topology};
 use komponist_ui::{fonts, px};
 
@@ -95,10 +96,11 @@ pub(super) fn draw(
             if response.double_clicked() {
                 view = Viewport::fit(1.0);
             } else if response.hovered()
-                && let Some(next) = view.wheel(ui, rect, 1.0, MIN_CANVAS_WIDTH)
+                && let Some(input) = wheel(ui, rect)
+                && let Some(next) = view.wheel(input, rect, 1.0, MIN_CANVAS_WIDTH)
             {
                 view = next;
-                ui.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
+                input.consume(ui);
             }
             let width = rect.width() / view.width() as f32;
             let left = rect.left() - width * view.start as f32;

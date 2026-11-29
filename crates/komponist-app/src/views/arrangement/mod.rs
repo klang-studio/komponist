@@ -64,6 +64,7 @@ use super::{View, ViewCtx};
 use crate::actions::{Action, DropTarget, EditAction, PluginAction};
 use crate::metrics::arrangement::{PX_PER_BAR_MAX, PX_PER_BAR_MIN, V_ZOOM};
 use crate::ui_state::ArrangementView;
+use komponist_ui::timeline::{TimeAxis, Wheel, wheel};
 use komponist_ui::widgets::rename_field::RenameState;
 
 /// The count box: "6 Spuren", with buses "8 Spuren · 1 Gruppe · 2 Busse" (`05-arrangement`).
@@ -392,15 +393,14 @@ impl Arrangement {
                 }
             }
         } else if v.px_per_bar != m.px_per_bar {
-            let bar = project.meter.ticks_per_bar() as f64;
-            let (old, new) = (f64::from(m.px_per_bar) / bar, f64::from(v.px_per_bar) / bar);
-            let left = f64::from(g.lane_x.min);
-            let x = match pointer.filter(|p| g.lanes().contains(*p)) {
-                Some(p) => f64::from(p.x),
-                None => left + (playhead.0 as f64 - m.scroll_tick) * old,
-            };
-            let tick = m.scroll_tick + (x - left) / old;
-            v.scroll_tick = (tick - (x - left) / new).max(0.0);
+            let left = g.lane_x.min;
+            let old = TimeAxis::per_bar(left, m.px_per_bar, project.meter);
+            let x = pointer.filter(|p| g.lanes().contains(*p)).map_or_else(
+                || left + ((playhead.0 as f64 - m.scroll_tick) * f64::from(old.px_per_tick)) as f32,
+                |p| p.x,
+            );
+            let new = old.zoom_around(x, g.axis.px_per_tick);
+            v.scroll_tick = (m.scroll_tick + new.tick_at(left)).max(0.0);
         }
         if v.v_zoom != m.v_zoom && v.scroll_y == m.scroll_y {
             let anchor = pointer
@@ -414,27 +414,27 @@ impl Arrangement {
     /// Wheel over the view: scrolls (Shift: horizontally); Strg + wheel or a pinch zooms
     /// horizontally around the mouse.
     fn wheel(&self, ui: &Ui, ctx: &mut ViewCtx<'_>, project: &Project, body: Rect) {
-        if !ui.rect_contains_pointer(body) {
+        let Some(input) = wheel(ui, body) else {
             return;
-        }
-        let (scroll, zoom, pointer) =
-            ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+        };
         let v = &mut ctx.ui.arrangement;
-        let bar = project.meter.ticks_per_bar() as f64;
-        if zoom != 1.0 {
-            let g = Geometry::with_hidden(body, project, v, &ctx.ui.hidden_automation_lanes);
-            let old = f64::from(v.px_per_bar) / bar;
-            let left = f64::from(g.lane_x.min);
-            let x = pointer.map_or(left, |p| f64::from(p.x).max(left));
-            let tick = v.scroll_tick + (x - left) / old;
-            v.px_per_bar = (v.px_per_bar * zoom).clamp(PX_PER_BAR_MIN, PX_PER_BAR_MAX);
-            let new = f64::from(v.px_per_bar) / bar;
-            v.scroll_tick = (tick - (x - left) / new).max(0.0);
-        } else if scroll != egui::Vec2::ZERO {
-            v.scroll_y -= scroll.y;
-            let ppt = f64::from(v.px_per_bar) / bar;
-            v.scroll_tick = (v.scroll_tick - f64::from(scroll.x) / ppt).max(0.0);
+        match input {
+            Wheel::Zoom { x, factor } => {
+                let g = Geometry::with_hidden(body, project, v, &ctx.ui.hidden_automation_lanes);
+                let left = g.lane_x.min;
+                let old = TimeAxis::per_bar(left, v.px_per_bar, project.meter);
+                v.px_per_bar = (v.px_per_bar * factor).clamp(PX_PER_BAR_MIN, PX_PER_BAR_MAX);
+                let scale = TimeAxis::per_bar(left, v.px_per_bar, project.meter).px_per_tick;
+                let zoomed = old.zoom_around(x.max(left), scale);
+                v.scroll_tick = (v.scroll_tick + zoomed.tick_at(left)).max(0.0);
+            }
+            Wheel::Pan(scroll) => {
+                v.scroll_y -= scroll.y;
+                let axis = TimeAxis::per_bar(0.0, v.px_per_bar, project.meter);
+                v.scroll_tick = (v.scroll_tick - axis.tick_at(scroll.x)).max(0.0);
+            }
         }
+        input.consume(ui);
     }
 
     /// Esc during a drag: undo what it did so far.
