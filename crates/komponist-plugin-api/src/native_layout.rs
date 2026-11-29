@@ -2199,6 +2199,14 @@ impl NativeLayout {
                 }
                 if let Some(choices) = choices {
                     check((2..=16).contains(&choices.len()), "choice count")?;
+                    check(
+                        choices.iter().all(|choice| {
+                            choice.settings.iter().all(|setting| {
+                                setting.param_id != id || f64::from(choice.value) == setting.value
+                            })
+                        }),
+                        "choice setting changes its own parameter",
+                    )?;
                     let steps = choices.len() as u32 - 1;
                     check(
                         p.flags & (param_flags::STEPPED | param_flags::ENUM)
@@ -2962,6 +2970,17 @@ mod tests {
             value["pages"][0]["cells"][0]["enabled_when"] = invalid;
             assert_eq!(parse(&value).unwrap_err(), LayoutError::Invalid(message));
         }
+        let mut own = value.clone();
+        own["pages"][0]["cells"][1]["choices"][1]["settings"][0]["param_id"] = json!(7);
+        own["pages"][0]["cells"][1]["choices"][1]["settings"][0]["value"] = json!(0.0);
+        assert_eq!(
+            parse(&own)
+                .unwrap()
+                .validate_params(&[choice(42), choice(7), parameter(9, 1.0, 0, 0)])
+                .unwrap_err(),
+            LayoutError::Invalid("choice setting changes its own parameter"),
+            "picking the choice would undo itself"
+        );
         let mut segment = value.clone();
         segment["pages"][0]["cells"][1]["widget"] = json!("segment");
         assert_eq!(

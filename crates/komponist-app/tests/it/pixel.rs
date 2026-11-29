@@ -26,7 +26,13 @@ const CARD: &str = "Pixel";
 
 fn app_with_pixel(lang: Lang) -> Option<(App, DeviceId)> {
     let mut app = App::headless(Project::new("Pixel")).with_lang(lang);
-    let plugin = shipped_plugin(app.engine().host(), PLUGIN)?;
+    let Some(plugin) = shipped_plugin(app.engine().host(), PLUGIN) else {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "required bundled fixture {PLUGIN} is missing from the catalog"
+        );
+        return None;
+    };
     app.dispatch(Action::Plugin(PluginAction::Add {
         plugin,
         target: DropTarget::NewTrack { index: None },
