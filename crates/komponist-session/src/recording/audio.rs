@@ -121,9 +121,9 @@ struct Staging {
 /// Copies a staging worker made. Until the take that uses them is committed, this value is
 /// their only owner: dropping it (a discarded take, a result nobody received) deletes them.
 /// They live in a private folder in `Takes` under no final name, so nothing (an audio import, a
-/// file browser) can link them before the take does.
+/// file browser) can link them before the take does. Dropping the private folder deletes it.
 struct StagedCopies {
-    private: PathBuf,
+    _private: files::PrivateFolder,
     copies: BTreeMap<PathBuf, PathBuf>,
 }
 
@@ -141,12 +141,6 @@ impl StagedCopies {
             return Err(error);
         }
         Ok(published)
-    }
-}
-
-impl Drop for StagedCopies {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.private);
     }
 }
 
@@ -184,8 +178,11 @@ fn stage_in_background(
     let spawned = std::thread::Builder::new()
         .name("komponist-take-staging".into())
         .spawn(move || {
-            let staged = files::stage_private(&paths, &target)
-                .map(|(private, copies)| StagedCopies { private, copies });
+            let staged =
+                files::stage_private(&paths, &target).map(|(private, copies)| StagedCopies {
+                    _private: private,
+                    copies,
+                });
             #[cfg(any(test, feature = "test-support"))]
             if let Some(gate) = &gate {
                 if let Some(ready) = &gate.ready {
@@ -842,7 +839,8 @@ impl AudioCapture {
             staged.warnings.move_failed = Some(failed.error);
         }
         if !paths.is_empty() {
-            match files::stage(&paths, &staged.target) {
+            // Flushed: `saved` deletes the originals once the project is written.
+            match files::stage_durably(&paths, &staged.target) {
                 Ok(mapping) => {
                     staged.copied_files = files::canonical_copies(&mapping);
                     staged.mapping = mapping;

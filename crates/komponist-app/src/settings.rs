@@ -696,6 +696,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Two writers race on one file: the last one wins, neither fails. On Windows the losing
+    /// rename meets the other one's open target and is retried (#412).
     #[test]
     fn concurrent_settings_writers_each_publish_a_complete_file() {
         let dir = tempfile::tempdir().unwrap();

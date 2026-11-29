@@ -1334,7 +1334,7 @@ mod tests {
         assert!(app.project().track(track).unwrap().clips.is_empty());
         assert!(visible(&root.join("Takes")).is_empty());
         let deadline = Instant::now() + Duration::from_secs(5);
-        while hidden(&root.join("Takes"))
+        while private_folders(&root.join("Takes"))
             .first()
             .is_none_or(|private| visible(&root.join("Takes").join(private)).is_empty())
         {
@@ -1372,11 +1372,19 @@ mod tests {
             .collect()
     }
 
-    /// The hidden names in `folder`.
+    /// The hidden names in `folder`: private staging folders and their lock files.
     fn hidden(folder: &Path) -> Vec<String> {
         entries(folder)
             .into_iter()
             .filter(|name| name.starts_with('.'))
+            .collect()
+    }
+
+    /// The private staging folders in `folder` (hidden, without their lock files).
+    fn private_folders(folder: &Path) -> Vec<String> {
+        hidden(folder)
+            .into_iter()
+            .filter(|name| folder.join(name).is_dir())
             .collect()
     }
 
@@ -1446,7 +1454,7 @@ mod tests {
         release.send(()).unwrap();
         done.recv_timeout(Duration::from_secs(5)).unwrap();
         // The worker has ended; its private copy waits in the channel for the next frame.
-        assert_eq!(hidden(&root.join("Takes")).len(), 1);
+        assert_eq!(private_folders(&root.join("Takes")).len(), 1);
         app.dispatch(Action::Transport(TransportAction::DiscardTake));
         assert!(!app.recording.audio.is_active());
         assert_eq!(std::fs::read_dir(root.join("Takes")).unwrap().count(), 0);
@@ -1533,28 +1541,44 @@ mod tests {
         assert_ne!(status.text, app.lang.audio_record_complete(1));
     }
 
-    /// #221: a staging worker held past the shutdown deadline leaves its private copies when the
-    /// app ends; the next Save to that folder, or opening the project, deletes them.
+    /// #221, #281: a Save spares the private copies of a staging worker that is still at work
+    /// (here held past the shutdown deadline; in another komponist instance alike), and the
+    /// worker deletes them when it ends. Copies left by an app that ended without cleaning up
+    /// (the worker's lock is no longer held) are deleted by the next Save to that folder, or when
+    /// the project opens.
     #[test]
-    fn copies_left_by_a_worker_past_the_deadline_are_reclaimed() {
+    fn copies_left_by_an_ended_worker_are_reclaimed_and_an_active_one_is_spared() {
         let (root, mut app, track) = rig();
         begin(&mut app, track);
-        let (release, _done) = staging_held(&mut app, &root);
+        let (release, done) = staging_held(&mut app, &root);
         let takes = root.join("Takes");
         app.dispatch(Action::Transport(TransportAction::DiscardTake));
         let started = Instant::now();
         app.recording.audio.shutdown(Duration::from_millis(20));
         assert!(started.elapsed() < Duration::from_secs(1));
-        // The app "ended" here: the worker still holds its private copy.
-        assert_eq!(hidden(&takes).len(), 1);
+        // The worker still holds its private copy and its lock.
+        let active = private_folders(&takes);
+        assert_eq!(active.len(), 1);
+        assert!(app.save_to(&root.join("Song.komponist")));
+        assert_eq!(
+            private_folders(&takes),
+            active,
+            "Save spares the folder of a worker at work"
+        );
+        drop(release);
+        done.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(hidden(&takes).is_empty(), "the worker cleaned up");
+
+        // An app that ended (its lock is released) and one that crashed before it had a lock.
+        let ended = takes.join(".komponist-staging-ended");
+        std::fs::create_dir_all(&ended).unwrap();
+        std::fs::write(ended.join("Take.wav"), b"RIFF").unwrap();
+        std::fs::write(takes.join(".komponist-staging-ended.lock"), b"").unwrap();
         assert!(app.save_to(&root.join("Song.komponist")));
         assert!(
             hidden(&takes).is_empty(),
             "Save reclaims the abandoned copy"
         );
-        drop(release);
-
-        // The same after a crash, found when the project opens.
         let abandoned = takes.join(".komponist-staging-crashed");
         std::fs::create_dir_all(&abandoned).unwrap();
         std::fs::write(abandoned.join("Take.wav"), b"RIFF").unwrap();
