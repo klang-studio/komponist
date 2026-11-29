@@ -75,6 +75,10 @@ pub(crate) struct DirectDevice {
     edit_serials: BTreeMap<u32, NonZeroU32>,
     pending_restore: Option<SavedPluginState>,
     pending_marker_edit: Option<PendingMarkerEdit>,
+    /// An applied device-data edit may have set the device's own parameters (a template that
+    /// sets a lane's length, #421): the next inventory read takes the device's values as the
+    /// bases of the parameters the host does not drive.
+    adopt_values: bool,
     pending_preset: Option<(PresetLoad, Instant)>,
     /// Edits made after the request must reach the replacement control epoch.
     after_preset_writes: BTreeMap<u32, (f64, NonZeroU32)>,
@@ -254,6 +258,7 @@ impl DirectDevice {
             edit_serials: BTreeMap::new(),
             pending_restore: None,
             pending_marker_edit: None,
+            adopt_values: false,
             pending_preset: None,
             after_preset_writes: BTreeMap::new(),
             capture_preset: false,
@@ -277,6 +282,11 @@ impl DirectDevice {
         for (&id, value) in &inventory.values {
             let plain = if restored {
                 self.pending_writes.get(&id).copied().unwrap_or(value.value)
+            } else if self.adopt_values
+                && !self.automated_params.contains_key(&id)
+                && !self.macro_params.contains_key(&id)
+            {
+                value.value
             } else {
                 self.base.get(&id).copied().unwrap_or(value.value)
             };
@@ -288,6 +298,7 @@ impl DirectDevice {
             .retain(|id| next_base.contains_key(id));
         self.edit_serials.retain(|id, _| next_base.contains_key(id));
         self.base = next_base;
+        self.adopt_values = false;
         self.values = inventory.values;
         self.params = inventory.params;
         self.layout = inventory.layout;
@@ -506,6 +517,7 @@ impl DirectDevice {
         if matches!(result, EditResult::Applied { .. }) {
             self.user_edit = false;
             self.snapshot_due = None;
+            self.adopt_values |= matches!(edit.target, CaptureTarget::Data(_));
         }
         let mut last_state = None;
         let result = CapturedEditResult::from_wire(result, edit.params.bases(), &mut last_state);
@@ -1178,6 +1190,7 @@ impl DirectDevice {
 
     pub(crate) fn set_state(&mut self, state: SavedPluginState) -> Option<CaptureScope> {
         let canceled = self.invalidate_waveform_markers();
+        self.adopt_values = false;
         self.assets.begin_restore();
         self.pending_preset = None;
         self.after_preset_writes.clear();
