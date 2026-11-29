@@ -1619,6 +1619,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     let app = h.state_mut();
+    finish_save(app);
     assert_eq!(app.project_path(), Some(moved.as_path()));
     assert_eq!(
         app.project().find_device(device).unwrap().2.asset_links[&42].resolve(Some(&destination)),
@@ -1628,6 +1629,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
     let collected = destination.join("Saved Samples/Reference.txt");
     // Copying a restored non-audio file requires a fresh selection.
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+    finish_save(app);
     assert!(!collected.exists());
     let unapproved = persist::from_json(&std::fs::read_to_string(&moved).unwrap()).unwrap();
     assert_eq!(
@@ -1641,6 +1643,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
         path: Some(reference.clone()),
     }));
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+    finish_save(app);
     assert_eq!(std::fs::read(&collected).unwrap(), b"fixture reference");
     assert_eq!(
         app.project().find_device(device).unwrap().2.asset_links[&42].resolve(Some(&destination)),

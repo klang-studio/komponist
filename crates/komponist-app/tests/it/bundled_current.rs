@@ -437,6 +437,7 @@ fn current_project_round_trip_and_offline_render() {
         app.engine().host().param_base(fixture.scale, scale_mode) == Some(3.0)
     });
     app.dispatch(Action::Project(ProjectAction::Save));
+    crate::common::finish_save(&mut app);
     let saved = load_project(&path).unwrap();
     let (_, _, scale) = saved.find_device(fixture.scale).unwrap();
     assert_ne!(
@@ -1036,6 +1037,7 @@ fn saves_manual_eq_edit_during_automation_and_renders_the_reopened_curve() {
         value: HIGH_SHELF,
     }));
     app.dispatch(Action::Project(ProjectAction::Save));
+    crate::common::finish_save(&mut app);
 
     let saved = load_project(&path).unwrap();
     let saved_device = saved.find_device(eq).unwrap().2;

@@ -388,6 +388,15 @@ pub fn step_until(
     step_until_within(app, what, PATIENCE, done)
 }
 
+/// Steps until a save that waits for the plug-ins' states has written the file (#279). A save
+/// with nothing to wait for wrote it before the dispatch returned.
+#[track_caller]
+pub fn finish_save(app: &mut App) {
+    if app.is_saving() {
+        step_until(app, "the save", |app| !app.is_saving());
+    }
+}
+
 /// [`step_until`] with a `patience` of its own, for what takes long in a debug build (an export).
 #[track_caller]
 pub fn step_until_within(

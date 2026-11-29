@@ -351,6 +351,7 @@ fn hexa_shows_its_card_and_turning_a_knob_is_saved() {
     // Saved and loaded again: the value is in the file.
     h.state_mut()
         .dispatch(Action::Project(komponist_app::ProjectAction::Save));
+    common::finish_save(h.state_mut());
     let loaded =
         komponist_model::persist::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut reopened = App::headless(loaded);

@@ -139,6 +139,7 @@ fn save_as_asks_before_replacing_a_file() {
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "{}");
     h.get_by_label("Ersetzen").click();
     h.run_steps(3);
+    crate::common::finish_save(h.state_mut());
     assert_eq!(
         project_io::load_project(&existing).unwrap().tracks.len(),
         demo_project().tracks.len()
@@ -809,6 +810,7 @@ fn a_missing_plugin_opens_s06_and_keeps_its_state() {
     h.run_steps(2);
     type_into(&mut h, "Dateiname", again.to_str().unwrap());
     key_with(&mut h, Modifiers::NONE, Key::Enter);
+    crate::common::finish_save(h.state_mut());
     let reloaded = project_io::load_project(&again).unwrap();
     assert_eq!(
         reloaded.tracks[0].channel.devices[0].state.as_deref(),

@@ -674,6 +674,7 @@ fn undo_after_save_as_into_another_folder_resolves_the_old_steps_links_from_ther
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     let app = h.state_mut();
+    crate::common::finish_save(app);
     assert_eq!(
         app.project_path(),
         Some(two.join("Kopie.komponist").as_path())
@@ -721,6 +722,7 @@ fn undo_after_collect_and_save_keeps_each_steps_samples_and_copies_only_the_curr
     tune_and_relink(&mut app, drums, tune, &other);
 
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+    crate::common::finish_save(&mut app);
     assert!(!app.doc().is_dirty());
     let folder = home.join("Song Samples");
     let mut copied: Vec<String> = std::fs::read_dir(&folder)

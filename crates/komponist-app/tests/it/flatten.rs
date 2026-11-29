@@ -1019,6 +1019,7 @@ fn first_save_moves_a_render_even_when_it_is_only_in_redo_history() {
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     let app = h.state_mut();
+    crate::common::finish_save(app);
     assert_eq!(app.project_path(), Some(path.as_path()));
     assert_eq!(app.project().track(track).unwrap().kind, TrackKind::Midi);
     assert!(!file.exists());
