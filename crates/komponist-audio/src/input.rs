@@ -1,8 +1,8 @@
 //! Timestamped audio capture, independent of the engine. Device and synthetic inputs share
 //! the same bounded SPSC bridge. All allocation happens before either callback starts.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -608,23 +608,42 @@ pub fn input_devices(kind: HostKind) -> Result<Vec<InputDeviceInfo>, AudioError>
         return Ok(Vec::new());
     }
     if kind == HostKind::Asio && crate::backend::asio_open() {
-        return Ok(ASIO_INPUTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone());
+        return Ok(crate::backend::asio_cache().inputs.clone());
     }
     let host = crate::backend::host(kind)?;
     let default = host.default_input_device();
-    let entries = host
-        .input_devices()
-        .map_err(crate::backend::map_err)?
-        .filter_map(|device| {
-            let (mut info, _) = describe_input(&device)?;
+    Ok(usable_inputs(&host)?
+        .into_iter()
+        .map(|(device, mut info, _)| {
             info.is_default = default.as_ref() == Some(&device);
-            info.is_usable().then_some(info)
+            info
         })
-        .collect();
-    Ok(entries)
+        .collect())
+}
+
+/// An input device as [`usable_inputs`] lists it, with its default capture configuration.
+type InputEntry = (cpal::Device, InputDeviceInfo, cpal::SupportedStreamConfig);
+
+/// The input devices of `host` that can capture. A name that repeats within one role
+/// ([`InputDeviceInfo::role`]) is numbered like the output devices' ([`crate::unique_name`]); an input
+/// and the monitor of an output keep their shared name, the chooser tells them apart by role.
+fn usable_inputs(host: &cpal::Host) -> Result<Vec<InputEntry>, AudioError> {
+    let mut list: Vec<InputEntry> = Vec::new();
+    for device in host.input_devices().map_err(crate::backend::map_err)? {
+        let Some((mut info, config)) = describe_input(&device) else {
+            continue;
+        };
+        if !info.is_usable() {
+            continue;
+        }
+        let role = info.role();
+        info.name = crate::unique_name(&info.name, |name| {
+            list.iter()
+                .any(|(_, seen, _)| seen.name == name && seen.role() == role)
+        });
+        list.push((device, info, config));
+    }
+    Ok(list)
 }
 
 fn describe_input(device: &cpal::Device) -> Option<(InputDeviceInfo, cpal::SupportedStreamConfig)> {
@@ -738,26 +757,12 @@ fn capture_at_output_rate(
         .unwrap_or(native))
 }
 
-static ASIO_INPUTS: Mutex<Vec<InputDeviceInfo>> = Mutex::new(Vec::new());
-
-/// Called while the output enumeration already has this ASIO driver loaded, so opening the
-/// input chooser never enumerates other drivers while an ASIO stream is running.
-pub(crate) fn remember_asio(device: &cpal::Device) {
-    let Some((info, _)) = describe_input(device) else {
-        return;
-    };
-    if !info.is_usable() {
-        return;
-    }
-    let mut cache = ASIO_INPUTS.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(old) = cache
-        .iter_mut()
-        .find(|old| old.id == info.id && old.name == info.name)
-    {
-        *old = info;
-    } else {
-        cache.push(info);
-    }
+/// The input side of an ASIO driver, for the ASIO cache ([`crate::backend::asio_cache`]). Called
+/// while the output enumeration already has this driver loaded, so opening the input chooser never
+/// enumerates other drivers while an ASIO stream is running.
+pub(crate) fn asio_input(device: &cpal::Device) -> Option<InputDeviceInfo> {
+    let (info, _) = describe_input(device)?;
+    info.is_usable().then_some(info)
 }
 
 /// Reopening an identified input pins its backend ID. The default routes deliberately follow the
@@ -817,6 +822,14 @@ impl CaptureTarget {
     }
 }
 
+/// The output device a capture runs beside (ASIO, which loads one driver at a time), with the name
+/// the output list gives it (`None` when it runs as the host's default).
+#[derive(Clone, Copy)]
+pub(crate) struct DuplexOutput<'a> {
+    pub(crate) device: &'a cpal::Device,
+    pub(crate) listed: Option<&'a str>,
+}
+
 pub(crate) struct CaptureStream {
     stream: cpal::Stream,
     shared: Arc<Shared>,
@@ -847,11 +860,10 @@ impl CaptureStream {
         selection: &InputConfig,
         output_rate: u32,
         buffer: u32,
-        duplex_device: Option<&cpal::Device>,
+        duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
     ) -> Result<(Self, InputReader), AudioError> {
-        let (capture, reader) =
-            Self::prepare(kind, selection, output_rate, buffer, duplex_device, stats)?;
+        let (capture, reader) = Self::prepare(kind, selection, output_rate, buffer, duplex, stats)?;
         capture.enable();
         capture.play()?;
         Ok((capture, reader))
@@ -862,7 +874,7 @@ impl CaptureStream {
         selection: &InputConfig,
         output_rate: u32,
         buffer: u32,
-        duplex_device: Option<&cpal::Device>,
+        duplex: Option<DuplexOutput<'_>>,
         stats: Arc<StreamStats>,
     ) -> Result<(Self, InputReader), AudioError> {
         let host = crate::backend::host(kind)?;
@@ -872,17 +884,20 @@ impl CaptureStream {
         };
         let (device, native) = if kind == HostKind::Asio {
             // ASIO can load only one driver: capture must use the already selected output.
-            let device =
-                duplex_device.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
-            let id_matches = selection
-                .device_id
-                .as_ref()
-                .is_none_or(|id| device.id().is_ok_and(|own| own.to_string() == id.0));
-            let name_matches = selection
-                .device
-                .as_ref()
-                .is_none_or(|name| device.description().is_ok_and(|d| d.name() == name));
-            if !id_matches || !name_matches {
+            let DuplexOutput { device, listed } =
+                duplex.ok_or_else(|| AudioError::NoDevice("ASIO output missing".into()))?;
+            // A matching ID is the driver. Without one, the name must be the one the device
+            // lists give the running driver (numbered when two drivers share a name), or its own
+            // name when it runs as the default and was not looked up in the list.
+            let same_driver = match (&selection.device_id, &selection.device) {
+                (Some(id), _) => device.id().is_ok_and(|own| own.to_string() == id.0),
+                (None, Some(name)) => match listed {
+                    Some(listed) => listed == name,
+                    None => device.description().is_ok_and(|d| d.name() == name),
+                },
+                (None, None) => true,
+            };
+            if !same_driver {
                 return Err(AudioError::UnsupportedConfig(
                     "ASIO input and output must use the same driver".into(),
                 ));
@@ -894,14 +909,7 @@ impl CaptureStream {
                     .ok_or_else(|| AudioError::NoDevice("no default capture input".into()))?,
             )?
         } else {
-            let devices: Vec<_> = host
-                .input_devices()
-                .map_err(crate::backend::map_err)?
-                .filter_map(|device| {
-                    let (info, native) = describe_input(&device)?;
-                    Some((device, info, native))
-                })
-                .collect();
+            let devices = usable_inputs(&host)?;
             selection
                 .match_device(devices.iter().map(|(_, info, _)| info))
                 .and_then(|index| devices.into_iter().nth(index))

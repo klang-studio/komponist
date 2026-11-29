@@ -372,7 +372,6 @@ pub(crate) fn exercise(initial: &[u8], ops: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::c_char;
     use vst3::ComPtr;
 
     #[test]
@@ -444,7 +443,7 @@ mod tests {
 
     #[test]
     fn state_blob_round_trip_and_errors() {
-        let cid: TUID = b"kpTestSynth00001".map(|b| b as c_char);
+        let cid: TUID = super::super::strings::tuid(*b"kpTestSynth00001");
         let blob = encode_state(&cid, b"component", b"ctl");
         assert_eq!(blob.len(), STATE_HEADER + 12);
         assert_eq!(&blob[..4], b"KPV3");
@@ -570,7 +569,7 @@ mod tests {
             controller in proptest::collection::vec(proptest::num::u8::ANY, 0..64),
             claimed in (proptest::num::u64::ANY, proptest::num::u64::ANY),
         ) {
-            let cid: TUID = b"kpTestSynth00001".map(|b| b as c_char);
+            let cid: TUID = super::super::strings::tuid(*b"kpTestSynth00001");
             let mut blob = encode_state(&cid, &component, &controller);
             blob[24..32].copy_from_slice(&claimed.0.to_le_bytes());
             blob[32..40].copy_from_slice(&claimed.1.to_le_bytes());

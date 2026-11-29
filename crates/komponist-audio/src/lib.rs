@@ -28,6 +28,7 @@
 #[cfg(windows)]
 mod asio_registry;
 mod backend;
+mod chunk;
 pub mod input;
 #[cfg(target_os = "linux")]
 mod jack_backend;
@@ -97,6 +98,20 @@ pub fn enable_flush_to_zero() {
     }
 }
 
+/// The name a device list shows for an entry called `base`, given whether a name is `taken` by an
+/// entry listed before it: `base` itself, else "base (2)", "base (3)", … in enumeration order (two
+/// identical interfaces, or `hw` and `plughw` of one ALSA card). Output devices, input devices and
+/// MIDI ports all name their repeats this way.
+pub(crate) fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut name = base.to_owned();
+    let mut n = 1;
+    while taken(&name) {
+        n += 1;
+        name = format!("{base} ({n})");
+    }
+    name
+}
+
 /// Duration of `frames` frames at `sample_rate` Hz, in nanoseconds (0 for a zero rate).
 pub(crate) fn frames_to_nanos(frames: u64, sample_rate: u32) -> u64 {
     if sample_rate == 0 {
@@ -129,6 +144,19 @@ mod tests {
         // Idempotent.
         enable_flush_to_zero();
         assert_eq!(std::hint::black_box(tiny) * half, 0.0);
+    }
+
+    #[test]
+    fn repeated_names_are_numbered_in_enumeration_order() {
+        let mut listed: Vec<String> = Vec::new();
+        for base in ["Card", "Card", "Other", "Card", "Card (2)"] {
+            let name = unique_name(base, |n| listed.iter().any(|seen| seen == n));
+            listed.push(name);
+        }
+        assert_eq!(
+            listed,
+            ["Card", "Card (2)", "Other", "Card (3)", "Card (2) (2)"]
+        );
     }
 
     #[test]

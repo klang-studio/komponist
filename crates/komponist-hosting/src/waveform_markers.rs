@@ -12,14 +12,19 @@ pub fn edit_waveform_marker_state(
     request: Request,
     expected: &[(u32, f64)],
 ) -> EditResult {
-    let Some(snapshot) = plugin.waveform_markers(slot) else {
+    let Some(snapshot) = plugin
+        .komponist()
+        .and_then(|komponist| komponist.waveform_markers(slot))
+    else {
         return EditResult::Rejected(EditStatus::Unavailable);
     };
     if snapshot.revision != request.revision {
         return EditResult::Rejected(EditStatus::Stale);
     }
     if !snapshot.editable
-        || plugin.has_unapplied_edits()
+        || plugin
+            .vst3_controller()
+            .is_some_and(|controller| controller.has_unapplied_edits())
         || expected.iter().any(|&(id, value)| {
             !value.is_finite()
                 || !plugin
@@ -34,7 +39,8 @@ pub fn edit_waveform_marker_state(
         |plugin| plugin.save_state().map_err(|error| error.to_string()),
         |plugin| {
             plugin
-                .edit_waveform_markers(slot, request)
+                .komponist_mut()
+                .and_then(|komponist| komponist.edit_waveform_markers(slot, request))
                 .unwrap_or(EditStatus::Unavailable)
         },
         |plugin, state| plugin.load_state(state).map_err(|error| error.to_string()),

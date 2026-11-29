@@ -147,6 +147,7 @@ use crate::host::FdEvents;
 use crate::host::{HostContext, TimerId};
 use crate::plugin::{
     ActivateConfig, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin, HostedProcessor, HostingError,
+    Vst3Controller,
 };
 
 /// The configuration of a parameter flush on a plugin that was never activated.
@@ -261,7 +262,7 @@ fn set_host_context(factory: &ComPtr<IPluginFactory>, context: &ComWrapper<HostA
 fn create<I: Interface>(factory: &ComPtr<IPluginFactory>, cid: &TUID) -> Option<ComPtr<I>> {
     #[cfg(all(test, windows))]
     let _fixture_creation = crate::lock_fixture_creation();
-    let iid: TUID = I::IID.map(|b| b as std::ffi::c_char);
+    let iid: TUID = strings::tuid(I::IID);
     let mut obj: *mut c_void = std::ptr::null_mut();
     // SAFETY: the factory's createInstance with valid ids and out-pointer.
     let result = unsafe { factory.createInstance(cid.as_ptr(), iid.as_ptr(), &mut obj) };
@@ -934,11 +935,6 @@ impl HostedPlugin for Vst3Plugin {
         }
     }
 
-    fn sync_controller_param(&mut self, id: u32, value: f64) {
-        self.edits.mark_controller_sync(id, value.clamp(0.0, 1.0));
-        self.set_param(id, value);
-    }
-
     fn flush_params(&mut self, input: &[WireEvent], _output: &mut Vec<WireEvent>) {
         // VST3 has no flush with output: the controller takes the values now, the processor in
         // the next processed block (see the module docs).
@@ -954,10 +950,6 @@ impl HostedPlugin for Vst3Plugin {
                 }
             }
         }
-    }
-
-    fn has_unapplied_edits(&self) -> bool {
-        self.active.is_some() && self.edits.has_unapplied_edits()
     }
 
     fn save_state(&mut self) -> Result<Vec<u8>, HostingError> {
@@ -1180,6 +1172,21 @@ impl HostedPlugin for Vst3Plugin {
         if self.run_loop.owns_fd(fd) {
             self.run_loop.dispatch_fd(fd, events);
         }
+    }
+
+    fn vst3_controller(&mut self) -> Option<&mut dyn Vst3Controller> {
+        Some(self)
+    }
+}
+
+impl Vst3Controller for Vst3Plugin {
+    fn sync_param(&mut self, id: u32, value: f64) {
+        self.edits.mark_controller_sync(id, value.clamp(0.0, 1.0));
+        self.set_param(id, value);
+    }
+
+    fn has_unapplied_edits(&self) -> bool {
+        self.active.is_some() && self.edits.has_unapplied_edits()
     }
 }
 

@@ -27,7 +27,7 @@ use super::events::{self, InEvent, InputEventList, WireSink};
 use super::host::{AudioThreadScope, KpHost};
 use super::signal_taps::SignalTaps;
 use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
-use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus};
+use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus, SignalTapReader};
 
 /// Reads the audio ports of one direction of `plugin` (main thread, inactive): channel counts, the
 /// main port and, for inputs, the sidechain port. `sidechain_from_main` is the caller's.
@@ -378,29 +378,35 @@ impl HostedProcessor for ClapProcessor {
         }
     }
 
-    fn begin_signal_taps(&mut self, mask: u32) {
+    fn reset(&mut self) {
+        let _audio = AudioThreadScope::enter();
+        self.audio.reset();
+        // CLAP's reset clears the plugin's voices itself: no note-offs.
+        self.held.clear();
+    }
+
+    fn signal_taps(&mut self) -> Option<&mut dyn SignalTapReader> {
+        if self.signal_taps.is_some() {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+impl SignalTapReader for ClapProcessor {
+    fn begin(&mut self, mask: u32) {
         if let Some(taps) = &self.signal_taps {
             let _audio = AudioThreadScope::enter();
             taps.begin(self.audio.plugin_handle().as_raw(), mask);
         }
     }
 
-    fn read_signal_taps(
-        &mut self,
-        mask: u32,
-        out: &mut komponist_plugin_api::signal_taps::BlockTaps,
-    ) {
+    fn read(&mut self, mask: u32, out: &mut komponist_plugin_api::signal_taps::BlockTaps) {
         if let Some(taps) = &self.signal_taps {
             let _audio = AudioThreadScope::enter();
             taps.read(self.audio.plugin_handle().as_raw(), mask, out);
         }
-    }
-
-    fn reset(&mut self) {
-        let _audio = AudioThreadScope::enter();
-        self.audio.reset();
-        // CLAP's reset clears the plugin's voices itself: no note-offs.
-        self.held.clear();
     }
 }
 
