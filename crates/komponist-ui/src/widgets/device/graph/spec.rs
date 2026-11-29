@@ -766,6 +766,12 @@ pub enum Layer {
         /// The y value the fill runs to.
         baseline: f64,
     },
+    /// A reference curve under the curves: 1 px `text.4`, no fill, also while bypassed (the
+    /// unquantized sine of `graph::quantize`).
+    Reference(CurveFn),
+    /// A dashed vertical guide (`text.3`, dash 2 2) at the x the function returns for the slots
+    /// (the end of the LFO delay).
+    Dashed(PosFn),
 }
 
 impl Layer {
@@ -774,8 +780,9 @@ impl Layer {
         match self {
             Layer::Data(_) => 1,
             Layer::Region(_) => 2,
+            Layer::Reference(_) => 3,
             Layer::Curve(_) | Layer::Stack(_) | Layer::Trace { .. } => 3,
-            Layer::Guide(_) => 4,
+            Layer::Guide(_) | Layer::Dashed(_) => 4,
             Layer::Marker(_) => 5,
         }
     }

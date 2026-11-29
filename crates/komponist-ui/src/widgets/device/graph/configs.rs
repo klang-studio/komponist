@@ -1,4 +1,4 @@
-//! The nine configurations of the graph (device handoff §5), constructors that return a
+//! The configurations of the graph (device handoff §5), constructors that return a
 //! [`GraphSpec`]. A device may adapt the result ([`GraphSpec::titled`], its public fields).
 //!
 //! Slot conventions (what the host puts into [`GraphSpec::slots`], in this order):
@@ -16,7 +16,8 @@
 //! | [`lfo`] | `x1`, `y1`, `x2`, `y2`, … | phase 0–1, −1…1 |
 //! | [`filter_va`] | `cutoff`, `resonance`, `type`, `mod1_src` … `lfo2_uni` | Hz, 0–1, volt's filter list (0 LP 24 · 1 LP 12 · 2 BP 12 · 3 HP 12 · 4 notch), the matrix |
 //! | [`signal`] | `wave_a`, `wave_b`, `pw_a`, `pw_b`, `b_oct`, `b_fine`, `mix`, `sub` | volt's oscillator parameters |
-//! | [`lfo_shape`] | `shape` | index of `va_curve::LFO_SHAPES` |
+//! | [`lfo_shape`], [`lfo_shape_timed`] | `shape`, `delay`, `fade` | index of `va_curve::LFO_SHAPES`, seconds, seconds |
+//! | [`quantize`] | `bits`, `rate` | bit depth, Hz |
 
 use super::spec::{
     AreaAction, Axis, AxisKind, Bind, Curve, CurveFn, DataKind, GraphSpec, Grid, Guide, Handle,
@@ -628,20 +629,133 @@ pub fn signal(t: Lang) -> GraphSpec {
 }
 
 /// One cycle of the LFO shape in slot `shape` (an index of `va_curve::LFO_SHAPES`), display
-/// only.
+/// only. Slots `shape`, `delay`, `fade`; the last two only count in [`lfo_shape_timed`].
 pub fn lfo_shape(t: Lang) -> GraphSpec {
+    lfo_shape_timed(t, None)
+}
+
+/// Where the delay ends and the fade-in is complete, as shares of the width, for `delay` and
+/// `fade` seconds of at most `max` = (longest delay, longest fade) seconds. The shares grow with
+/// the square root of the time, so short times stay visible (250 ms of 2 s take 11 %).
+pub fn lfo_timing(delay: f64, fade: f64, max: (f64, f64)) -> (f64, f64) {
+    let share = |v: f64, max: f64| {
+        if max > 0.0 {
+            m::LFO_TIME_SHARE * (v / max).clamp(0.0, 1.0).sqrt()
+        } else {
+            0.0
+        }
+    };
+    let delay_end = share(delay, max.0);
+    (delay_end, delay_end + share(fade, max.1))
+}
+
+/// The LFO shape with an optional delay and fade-in (Pixel proposal §6.4). Without `timing`,
+/// one cycle as [`lfo_shape`]. With `timing` = (longest delay, longest fade) in seconds (the
+/// ranges of the parameters behind the `delay` and `fade` slots), the curve stays at zero for
+/// the delay, then runs cycles of [`m::LFO_TIMED_CYCLE`] of the width whose amplitude rises from
+/// 0 to 1 over the fade; a dashed line marks the end of the delay. Display only.
+pub fn lfo_shape_timed(t: Lang, timing: Option<(f64, f64)>) -> GraphSpec {
     let (px, py) = m::pad::LFO;
     let mut spec = GraphSpec::new(
         t.ui_graph_lfo_shape(),
         padded(Axis::new(AxisKind::Lin, 0.0, 1.0), px).grid(Grid::Divisions(4)),
         padded(Axis::new(AxisKind::Lin, -1.0, 1.0), py).grid(Grid::Divisions(2)),
     );
-    spec.slots = slots(&["shape"]);
-    spec.layers = vec![Layer::Curve(Curve {
-        f: CurveFn::new(|x, p| va_curve::lfo_shape_at(p[0].round() as usize, x)),
-        baseline: Some(0.0),
-        fill: true,
-    })];
+    spec.slots = slots(&["shape", "delay", "fade"]);
+    let Some(max) = timing else {
+        spec.layers = vec![Layer::Curve(Curve {
+            f: CurveFn::new(|x, p| va_curve::lfo_shape_at(p[0].round() as usize, x)),
+            baseline: Some(0.0),
+            fill: true,
+        })];
+        return spec;
+    };
+    spec.layers = vec![
+        Layer::Curve(Curve {
+            f: CurveFn::new(move |x, p| lfo_timed_level(x, p, max)),
+            baseline: Some(0.0),
+            fill: true,
+        }),
+        Layer::Dashed(PosFn::new(move |p| (lfo_timing(p[1], p[2], max).0, 0.0))),
+    ];
+    spec
+}
+
+/// The level of [`lfo_shape_timed`] at `x` (0–1 of the width).
+pub fn lfo_timed_level(x: f64, p: &[f64], max: (f64, f64)) -> f64 {
+    let (delay_end, fade_end) = lfo_timing(p[1], p[2], max);
+    if x < delay_end {
+        return 0.0;
+    }
+    let gain = if fade_end > delay_end {
+        ((x - delay_end) / (fade_end - delay_end)).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let phase = ((x - delay_end) / m::LFO_TIMED_CYCLE).fract();
+    gain * va_curve::lfo_shape_at(p[0].round() as usize, phase)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Quantize (#425)
+
+/// Slot indices of [`quantize`].
+pub mod quantize_slots {
+    /// The bit depth.
+    pub const BITS: usize = 0;
+    /// The sample rate in Hz.
+    pub const RATE: usize = 1;
+}
+
+/// The sine of [`quantize`] through `bits` and a sample-and-hold at `rate` Hz, at `phase` 0–1 of
+/// one cycle of [`m::quantize::SINE_HZ`]: −1 … 1. 16 bits and 48 kHz leave it close to the sine.
+pub fn quantized_sine(phase: f64, bits: f64, rate: f64) -> f64 {
+    let holds = (rate / m::quantize::SINE_HZ).max(1.0);
+    let held = (phase * holds).floor() / holds;
+    let v = (std::f64::consts::TAU * held).sin();
+    let levels = (2f64.powf(bits.round().max(1.0) - 1.0) - 1.0).max(1.0);
+    (v * levels).round() / levels
+}
+
+/// `graph::quantize` (Pixel proposal §6.3): a sine (`text.4`) and what a bit depth and a
+/// sample rate make of it (a staircase in the track colour, filled to the zero line). The x axis
+/// is the sample rate over `rate` = (lowest, highest) Hz on a log scale, the y axis the bit depth
+/// over `bits` = (lowest, highest); one cycle spans the plot, and one handle moves the rate ↔ and
+/// the bits ↕. Slots `bits`, `rate`.
+pub fn quantize(t: Lang, rate: (f64, f64), bits: (f64, f64)) -> GraphSpec {
+    use quantize_slots::{BITS, RATE};
+    let (px, py) = m::quantize::PAD;
+    let (r0, r1) = (rate.0.max(1.0), rate.1.max(rate.0.max(1.0) + 1.0));
+    let (b0, b1) = (bits.0, bits.1.max(bits.0 + 1.0));
+    let x = padded(Axis::new(AxisKind::Log, r0, r1), px);
+    let mid = (b0 + b1) / 2.0;
+    let quarter = |f: f64| Tick::minor(r0 * (r1 / r0).powf(f));
+    let x = x.grid(Grid::Ticks(vec![
+        quarter(0.25),
+        quarter(0.5),
+        quarter(0.75),
+    ]));
+    let y = padded(Axis::new(AxisKind::Lin, b0, b1), py).grid(Grid::Ticks(vec![Tick::minor(mid)]));
+    let mut spec = GraphSpec::new(t.ui_graph_quantize(), x, y);
+    spec.slots = slots(&["bits", "rate"]);
+    let amp = (b1 - b0) / 2.0 * m::quantize::AMPLITUDE;
+    // The curves take the x axis' position (a sample rate) as the phase of the one cycle.
+    let phase = move |x: f64| ((x / r0).ln() / (r1 / r0).ln()).clamp(0.0, 1.0);
+    spec.layers = vec![
+        Layer::Reference(CurveFn::new(move |x, _| {
+            mid + amp * (std::f64::consts::TAU * phase(x)).sin()
+        })),
+        Layer::Curve(Curve {
+            f: CurveFn::new(move |x, p| mid + amp * quantized_sine(phase(x), p[BITS], p[RATE])),
+            baseline: Some(mid),
+            fill: true,
+        }),
+    ];
+    spec.handles = vec![
+        Handle::dot(t.ui_graph_quantize())
+            .x(Bind::axis(RATE, t.ui_graph_rate()))
+            .y(Bind::axis(BITS, t.ui_graph_bits())),
+    ];
     spec
 }
 
