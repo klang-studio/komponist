@@ -251,6 +251,7 @@ fn collect_reports_skipped_non_audio_sources_in_both_languages() {
         let mut app = App::headless(project()).with_lang(lang);
         app.dispatch(Action::Project(ProjectAction::OpenPath(file.clone())));
         app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+        crate::common::finish_save(&mut app);
         let status = app.ui().status.as_ref().unwrap();
         assert_eq!(status.kind, StatusKind::Error);
         assert!(

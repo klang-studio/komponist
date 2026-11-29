@@ -206,9 +206,11 @@ fn both_samplers_play_assets_after_the_project_moves() {
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     let app = h.state_mut();
+    crate::common::finish_save(app);
     assert_eq!(app.project_path(), Some(copy.as_path()));
     // Capture the live sampler state a second time, after adopting the new folder.
     app.dispatch(Action::Project(ProjectAction::Save));
+    crate::common::finish_save(app);
     let source = moved.join("tone.wav");
     assert_sample_sources(&load_project(&copy).unwrap(), &destination, &source);
 
@@ -241,6 +243,7 @@ fn both_samplers_play_assets_after_the_project_moves() {
     // Both CLAP instances still have the original source in their live state when
     // collection begins. Their next snapshots must adopt the collected file too.
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
+    crate::common::finish_save(app);
     let collected = destination.join("copy Samples/found.wav");
     assert!(collected.is_file());
     assert_eq!(
@@ -252,6 +255,7 @@ fn both_samplers_play_assets_after_the_project_moves() {
     assert_sample_sources(&load_project(&copy).unwrap(), &destination, &collected);
     std::fs::remove_file(&replacement).unwrap();
     app.dispatch(Action::Project(ProjectAction::Save));
+    crate::common::finish_save(app);
     assert_sample_sources(&load_project(&copy).unwrap(), &destination, &collected);
     for (track, key) in project.tracks.iter().zip([note_of_pad(0), 60]) {
         assert_audible(app, track.id, key);
@@ -312,7 +316,14 @@ fn bundled_sampler_restores_saved_parameter_bases() {
         assert!(app.engine().host().bridge_pid(device).is_none());
     };
     let snapshot = |app: &mut App| {
-        let result = app.engine_mut().host_mut().snapshot_for_save(PATIENCE);
+        let host = app.engine_mut().host_mut();
+        host.begin_snapshot_for_save(PATIENCE);
+        let result = loop {
+            if let Some(result) = host.poll_snapshot_for_save() {
+                break result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
         assert!(result.blocked.is_empty());
         result
             .captured

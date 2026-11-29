@@ -186,6 +186,7 @@ fn a_card_shows_its_parameters_and_a_turned_knob_is_saved_in_the_project() {
     )));
     // Save and reopen the project through the same verified receiver.
     h.state_mut().dispatch(Action::Project(ProjectAction::Save));
+    crate::common::finish_save(h.state_mut());
     let text = std::fs::read_to_string(&path).unwrap();
     let loaded = komponist_model::persist::from_json(&text).unwrap();
     let mut reopened = App::headless(loaded);

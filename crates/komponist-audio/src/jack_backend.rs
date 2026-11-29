@@ -1,8 +1,10 @@
 //! Explicit JACK routes use a single duplex client and the server's sample clock.
 
 mod active;
+mod graph_worker;
 
 use self::active::ActiveClient;
+use self::graph_worker::{GraphSource, GraphWorker};
 use std::ffi::{CStr, c_char};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, OnceLock};
@@ -752,16 +754,30 @@ impl<P: AudioProcess> Duplex<P> {
 }
 
 pub(crate) struct JackStream<P: AudioProcess + 'static> {
+    // Owns the client: graph queries and link changes never run on the control thread (#279).
+    graph: GraphWorker<JackGraph<P>>,
+    signals: Arc<Signals>,
+    capture_channels: u16,
+    capture_sources: Vec<JackCaptureChannel>,
+    playback_connected: [bool; 2],
+    next_check: Instant,
+}
+
+/// The client and the links it manages, owned by the graph worker.
+struct JackGraph<P: AudioProcess + 'static> {
     client: ActiveClient<P>,
     signals: Arc<Signals>,
     route: Route,
     capture: Vec<String>,
-    capture_sources: Vec<JackCaptureChannel>,
     managed_capture: Vec<Option<String>>,
     playback: [String; 2],
-    playback_connected: [bool; 2],
     managed_playback: [Option<String>; 2],
-    next_check: Instant,
+}
+
+/// What a graph run reports to the control thread.
+struct GraphState {
+    capture_sources: Vec<JackCaptureChannel>,
+    playback_connected: [bool; 2],
 }
 
 impl<P: AudioProcess + 'static> JackStream<P> {
@@ -858,29 +874,115 @@ impl<P: AudioProcess + 'static> JackStream<P> {
                 xrun_scope,
             },
         )?;
-        let managed_capture = vec![None; route.capture_channels];
-        let mut stream = Self {
+        let capture_channels = route.capture_channels as u16;
+        let mut graph = JackGraph {
             client,
-            signals,
+            managed_capture: vec![None; route.capture_channels],
+            signals: Arc::clone(&signals),
             route,
             capture,
-            capture_sources: Vec::new(),
-            managed_capture,
             playback,
-            playback_connected: [false; 2],
             managed_playback: [None, None],
-            next_check: Instant::now(),
         };
-        stream.reconcile();
-        Ok(stream)
+        // The first routing runs here, where the client was opened. Graph events run on the worker.
+        let initial = graph.reconcile();
+        let graph = GraphWorker::spawn(graph).map_err(|error| {
+            AudioError::Backend(format!("JACK: graph worker could not start: {error}"))
+        })?;
+        Ok(Self {
+            graph,
+            signals,
+            capture_channels,
+            capture_sources: initial.capture_sources,
+            playback_connected: initial.playback_connected,
+            next_check: Instant::now() + ROUTE_RECHECK,
+        })
     }
 
-    // All graph enumeration and link mutations take place on the control thread.
-    fn reconcile(&mut self) {
+    pub(crate) fn channels(&self) -> u16 {
+        if self.available_channels() == 0 {
+            0
+        } else {
+            self.capture_channels
+        }
+    }
+
+    pub(crate) fn available_channels(&self) -> u64 {
+        self.signals
+            .capture
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (index, lane)| {
+                mask | (u64::from(lane.snapshot() & CAPTURE_READY != 0) << index)
+            })
+    }
+
+    pub(crate) fn input_route_available(&self, first: u16, count: u16) -> bool {
+        route_available(&self.signals, first, count)
+    }
+
+    pub(crate) fn playback_connections(&self) -> [bool; 2] {
+        self.playback_connected
+    }
+
+    pub(crate) fn capture_sources(&self) -> &[JackCaptureChannel] {
+        &self.capture_sources
+    }
+
+    pub(crate) fn period(&self) -> u32 {
+        self.signals.period.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn latency(&self, rate: u32) -> Duration {
+        frames_to_duration(
+            u64::from(self.signals.playback_latency.load(Ordering::Acquire)),
+            rate,
+        )
+    }
+
+    pub(crate) fn sample_rate(&self) -> u32 {
+        self.signals.sample_rate.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn active_rate(&self) -> Option<u32> {
+        self.signals
+            .active_period
+            .load(Ordering::Acquire)
+            .then(|| self.sample_rate())
+    }
+
+    pub(crate) fn poll(&mut self) -> bool {
+        let running = !self.signals.shutdown.load(Ordering::Acquire);
+        if running
+            && (self.signals.graph_changed.swap(false, Ordering::AcqRel)
+                || Instant::now() >= self.next_check)
+        {
+            // Never waits for the server: a run in progress is followed by one more.
+            self.graph.request();
+            self.next_check = Instant::now() + ROUTE_RECHECK;
+        }
+        if let Some(state) = self.graph.take_result() {
+            self.capture_sources = state.capture_sources;
+            self.playback_connected = state.playback_connected;
+        }
+        if let Some(trace) = &self.signals.trace {
+            trace.report(self.period(), self.sample_rate(), self.channels() != 0);
+        }
+        running
+    }
+}
+
+impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
+    type Output = GraphState;
+
+    // All graph enumeration and link mutations take place on the graph worker (and once in
+    // `JackStream::start`, before it exists).
+    fn reconcile(&mut self) -> GraphState {
         let client = self.client.as_client();
         let graph = graph(client);
         let desired = self.route.targets(&default_targets(client, &self.route));
-        self.capture_sources.clear();
+        let mut capture_sources = Vec::with_capacity(self.capture.len());
+        let mut playback_connected = [false; 2];
         let mut pending = [(0, None); MAX_INPUT_CHANNELS];
         for (index, (local, lane)) in self.capture.iter().zip(&self.signals.capture).enumerate() {
             let target = desired.capture.get(index).map(String::as_str);
@@ -937,7 +1039,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
                 || JackCaptureChannel::missing(local),
                 |name| capture_channel(name, &graph, false),
             );
-            self.capture_sources.push(entry);
+            capture_sources.push(entry);
         }
         // Publish related port latencies together. Graph queries and mutations above can
         // block, so this odd revision covers just the bounded series of atomic updates.
@@ -955,7 +1057,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
                     TRACE_ROUTE_UNAVAILABLE
                 });
             }
-            self.capture_sources[index].connected = lane.snapshot() & CAPTURE_READY != 0;
+            capture_sources[index].connected = lane.snapshot() & CAPTURE_READY != 0;
         }
         self.signals
             .capture_revision
@@ -974,96 +1076,44 @@ impl<P: AudioProcess + 'static> JackStream<P> {
             } else {
                 exclusive_port(client, local, peer.as_ref(), JackDirection::Playback, || {})
             };
-            self.playback_connected[index] = latency.is_some();
+            playback_connected[index] = latency.is_some();
             playback_latency = playback_latency.max(latency.unwrap_or(0));
         }
         self.signals
             .playback_latency
             .store(playback_latency, Ordering::Release);
-        self.next_check = Instant::now() + ROUTE_RECHECK;
-    }
-
-    pub(crate) fn channels(&self) -> u16 {
-        if self.available_channels() == 0 {
-            0
-        } else {
-            self.capture.len() as u16
+        GraphState {
+            capture_sources,
+            playback_connected,
         }
     }
+}
 
-    pub(crate) fn available_channels(&self) -> u64 {
-        self.signals
-            .capture
-            .iter()
-            .enumerate()
-            .fold(0, |mask, (index, lane)| {
-                mask | (u64::from(lane.snapshot() & CAPTURE_READY != 0) << index)
-            })
+/// Whether capture lanes `first..first + count` form a usable route. The lanes come from one
+/// whole graph publication: the graph worker publishes them inside an odd `capture_revision`, so
+/// a read that overlaps it, or that a publication passed, says no (the next poll asks again),
+/// as the RT consumer does (#279).
+fn route_available(signals: &Signals, first: u16, count: u16) -> bool {
+    let first = usize::from(first);
+    let end = first + usize::from(count);
+    let Some(lanes) = signals.capture.get(first..end) else {
+        return false;
+    };
+    let revision = signals.capture_revision.load(Ordering::Acquire);
+    if !revision.is_multiple_of(2) {
+        return false;
     }
-
-    pub(crate) fn input_route_available(&self, first: u16, count: u16) -> bool {
-        let first = usize::from(first);
-        let end = first + usize::from(count);
-        let Some(lanes) = self.signals.capture.get(first..end) else {
-            return false;
-        };
-        let mut latencies = lanes.iter().map(|lane| {
-            let state = lane.snapshot();
-            (state & CAPTURE_READY != 0).then_some((state >> 32) as u32)
-        });
-        match (
-            count,
-            latencies.next().flatten(),
-            latencies.next().flatten(),
-        ) {
-            (1, Some(_), None) => true,
-            (2, Some(left), Some(right)) => left.abs_diff(right) as usize <= CAPTURE_HISTORY_FRAMES,
-            _ => false,
-        }
+    let states: [u64; 2] =
+        std::array::from_fn(|index| lanes.get(index).map_or(0, CaptureState::snapshot));
+    fence(Ordering::Acquire);
+    if signals.capture_revision.load(Ordering::Relaxed) != revision {
+        return false;
     }
-
-    pub(crate) fn playback_connections(&self) -> [bool; 2] {
-        self.playback_connected
-    }
-
-    pub(crate) fn capture_sources(&self) -> &[JackCaptureChannel] {
-        &self.capture_sources
-    }
-
-    pub(crate) fn period(&self) -> u32 {
-        self.signals.period.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn latency(&self, rate: u32) -> Duration {
-        frames_to_duration(
-            u64::from(self.signals.playback_latency.load(Ordering::Acquire)),
-            rate,
-        )
-    }
-
-    pub(crate) fn sample_rate(&self) -> u32 {
-        self.signals.sample_rate.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn active_rate(&self) -> Option<u32> {
-        self.signals
-            .active_period
-            .load(Ordering::Acquire)
-            .then(|| self.sample_rate())
-    }
-
-    pub(crate) fn poll(&mut self) -> bool {
-        let running = !self.signals.shutdown.load(Ordering::Acquire);
-        if running
-            && (self.signals.graph_changed.swap(false, Ordering::AcqRel)
-                || Instant::now() >= self.next_check)
-        {
-            self.reconcile();
-        }
-        if let Some(trace) = &self.signals.trace {
-            trace.report(self.period(), self.sample_rate(), self.channels() != 0);
-        }
-        running
+    let latency = |state: u64| (state & CAPTURE_READY != 0).then_some((state >> 32) as u32);
+    match (count, latency(states[0]), latency(states[1])) {
+        (1, Some(_), _) => true,
+        (2, Some(left), Some(right)) => left.abs_diff(right) as usize <= CAPTURE_HISTORY_FRAMES,
+        _ => false,
     }
 }
 
@@ -1591,6 +1641,34 @@ mod tests {
         assert!(pipewire.capture_gap(true, missed_period, false));
         assert!(pipewire.capture_gap(false, missed_period, false));
         assert!(pipewire.capture_gap(false, continuous, true));
+    }
+
+    /// #279: the graph worker publishes stereo latencies inside an odd revision. A control-thread
+    /// read during or across a publication must not combine one new and one old lane.
+    #[test]
+    fn a_stereo_route_reads_both_lanes_from_one_publication() {
+        let signals = Signals {
+            capture: (0..2).map(|_| CaptureState::default()).collect(),
+            ..Signals::default()
+        };
+        let publish = |left, right| {
+            for (lane, latency) in signals.capture.iter().zip([left, right]) {
+                assert!(lane.publish(lane.snapshot(), Some(latency)));
+            }
+        };
+        publish(64, 128);
+        assert!(route_available(&signals, 0, 2));
+        assert!(route_available(&signals, 1, 1));
+        assert!(!route_available(&signals, 1, 2), "no third lane");
+        // A publication in progress: the pair may be torn.
+        signals.capture_revision.fetch_add(1, Ordering::AcqRel);
+        publish(9000, 9000);
+        assert!(!route_available(&signals, 0, 2));
+        assert!(!route_available(&signals, 0, 1));
+        signals.capture_revision.fetch_add(1, Ordering::Release);
+        assert!(route_available(&signals, 0, 2));
+        publish(0, 9000);
+        assert!(!route_available(&signals, 0, 2), "too far apart");
     }
 
     #[test]

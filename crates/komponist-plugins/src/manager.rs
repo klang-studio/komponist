@@ -7,7 +7,8 @@
 //! watches every bridge's pidfd: a dead bridge turns the device `Crashed` (red edge, the track keeps
 //! running); "Neu laden" ([`PluginManager::reload`]) starts a new bridge with the last known state.
 //!
-//! State snapshots are taken on save ([`PluginManager::snapshot_for_save`]), on GUI close and,
+//! State snapshots are taken on save ([`PluginManager::begin_snapshot_for_save`], collected without
+//! blocking the UI, #279), on GUI close and,
 //! debounced, after "state dirty"; they arrive as [`PluginManagerEvent::StateSnapshot`] and the app
 //! stores them with `edits::set_device_state` as tracked, coalesced undo steps (`komponist-app`'s
 //! `param_undo`).
@@ -43,10 +44,8 @@ use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, HeaderEv
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugin_api::waveform_markers::{self, EditStatus};
 use komponist_processor::Processor;
-#[cfg(unix)]
-use rustix::event::{PollFd, PollFlags, Timespec};
 
-use crate::bridge::{Bridge, Collected, SpawnSetup, StatePurpose, Timing, kill_and_reap};
+use crate::bridge::{Bridge, SpawnSetup, StatePurpose, Timing, kill_and_reap};
 use crate::bundled_clap::{BundleVerificationError, BundledClap, VerifiedClap};
 use crate::captured_edit::{CaptureScope, CapturedEditResult};
 use crate::catalog::{
@@ -56,6 +55,8 @@ use crate::catalog::{
 use crate::device_assets::{AssetEditPreparation, AssetEditState, DeviceAssets};
 use crate::direct_device::DirectDevice;
 use crate::scan::{ScanJob, ScanSetup};
+
+mod save_collection;
 
 /// How long a released bridge may take for `Shutdown` before it is killed.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -424,6 +425,8 @@ pub struct PluginManager {
     pending: Vec<PluginManagerEvent>,
     render_mode: RenderMode,
     timing: Timing,
+    /// The state collection of a save in progress ([`Self::begin_snapshot_for_save`]).
+    save: Option<save_collection::SaveCollection>,
 }
 
 impl Drop for PluginManager {
@@ -544,6 +547,7 @@ impl PluginManager {
             pending,
             render_mode: RenderMode::Realtime,
             timing: Timing::default(),
+            save: None,
         };
         manager.refresh_catalog();
         manager
@@ -1025,9 +1029,14 @@ impl PluginManager {
             bridge.poll_display();
             bridge.poll_waveform_markers();
             bridge.poll_device_data();
-            // Answers to a `snapshot_states` that gave up waiting still belong in the document.
-            for (_, state) in collected.drain(..) {
-                events.push(PluginManagerEvent::StateSnapshot { device, state });
+            for (answer, state) in collected.drain(..) {
+                // An answer for the save in progress waits for its next pass. Answers to a
+                // `snapshot_states` that gave up waiting still belong in the document.
+                if let Err(state) =
+                    save_collection::accept_save_answer(self.save.as_mut(), device, answer, state)
+                {
+                    events.push(PluginManagerEvent::StateSnapshot { device, state });
+                }
             }
         }
         let mut ignored = Vec::new();
@@ -1818,95 +1827,11 @@ impl PluginManager {
         })
     }
 
-    /// Collects current plug-in states under one shared deadline. An unanswered request from an
+    /// Collects current plug-in states under one shared deadline, waiting for them (tools and
+    /// tests; the app uses [`Self::begin_snapshot_for_save`]). An unanswered request from an
     /// otherwise running bridge is reported separately from a known unsaved persistent edit.
     pub fn snapshot_for_save(&mut self, timeout: Duration) -> SaveSnapshots {
-        self.snapshot_for_save_if(timeout, |_| true)
-    }
-
-    fn snapshot_for_save_if(
-        &mut self,
-        timeout: Duration,
-        include: impl Fn(DeviceId) -> bool,
-    ) -> SaveSnapshots {
-        let deadline = Instant::now() + timeout;
-        let mut expected = BTreeSet::new();
-        let mut required = BTreeSet::new();
-        let mut state_change_pending: BTreeSet<_> = self
-            .pending_live_state_commits()
-            .filter(|&device| include(device))
-            .collect();
-        for (&device, bridge) in self.bridges.iter().filter(|&(&device, _)| include(device)) {
-            if bridge.is_editing_waveform_markers()
-                || bridge.is_loading_clap_preset()
-                || state_change_pending.contains(&device)
-            {
-                state_change_pending.insert(device);
-                continue;
-            }
-            if bridge.expects_snapshot_for_save() {
-                expected.insert(device);
-            }
-            if bridge.needs_snapshot_for_save() {
-                required.insert(device);
-            }
-        }
-        for (&device, direct) in self.direct.iter().filter(|&(&device, _)| include(device)) {
-            if direct.is_editing_waveform_markers()
-                || direct.is_loading_clap_preset()
-                || state_change_pending.contains(&device)
-            {
-                state_change_pending.insert(device);
-                continue;
-            }
-            if direct.can_snapshot() {
-                expected.insert(device);
-            }
-            if direct.needs_snapshot() {
-                required.insert(device);
-            }
-        }
-        let mut captured = self.snapshot_states_if(
-            deadline.saturating_duration_since(Instant::now()),
-            |device| include(device) && !state_change_pending.contains(&device),
-        );
-        loop {
-            for (device, _) in &captured {
-                expected.remove(device);
-                required.remove(device);
-            }
-            let now = Instant::now();
-            if now >= deadline
-                || !required.iter().any(|device| {
-                    self.bridges.get(device).is_some_and(Bridge::is_running)
-                        || self
-                            .direct
-                            .get(device)
-                            .is_some_and(DirectDevice::needs_snapshot)
-                })
-            {
-                break;
-            }
-            std::thread::sleep((deadline - now).min(Duration::from_millis(30)));
-            captured.extend(self.snapshot_states_if(
-                deadline.saturating_duration_since(Instant::now()),
-                |device| required.contains(&device),
-            ));
-        }
-        // A capture can service a plugin-side preset load or another state commit. Those
-        // events still await the app, so this capture cannot safely replace the document state.
-        state_change_pending.extend(
-            self.pending_live_state_commits()
-                .filter(|&device| include(device)),
-        );
-        captured.retain(|(device, _)| !state_change_pending.contains(device));
-        captured.sort_by_key(|(device, _)| *device);
-        required.append(&mut state_change_pending);
-        SaveSnapshots {
-            captured,
-            unavailable: expected.difference(&required).copied().collect(),
-            blocked: required.into_iter().collect(),
-        }
+        self.snapshot_for_save_if(timeout, None)
     }
 
     /// Captures states of selected devices and reports pending captures under one deadline.
@@ -1915,7 +1840,8 @@ impl PluginManager {
         devices: &[DeviceId],
         timeout: Duration,
     ) -> SaveSnapshots {
-        let mut snapshots = self.snapshot_for_save_if(timeout, |device| devices.contains(&device));
+        let mut snapshots =
+            self.snapshot_for_save_if(timeout, Some(devices.iter().copied().collect()));
         // A definitive bridge error (e.g. no state extension) only leaves the saved state.
         // In-flight requests and deferred retries can still deliver usable state.
         snapshots.unavailable.retain(|device| {
@@ -1976,95 +1902,6 @@ impl PluginManager {
             return Err(device);
         }
         Ok(states)
-    }
-
-    fn snapshot_states_if(
-        &mut self,
-        timeout: Duration,
-        include: impl Fn(DeviceId) -> bool,
-    ) -> DeviceSnapshots {
-        let deadline = Instant::now() + timeout;
-        let mut waiting: BTreeMap<DeviceId, u32> = self
-            .bridges
-            .iter_mut()
-            .filter(|&(&device, _)| include(device))
-            .filter_map(|(&device, b)| {
-                Some((
-                    device,
-                    b.request_state(StatePurpose::Collect, Some(deadline))?,
-                ))
-            })
-            .collect();
-        let mut direct_waiting: BTreeSet<_> = self
-            .direct
-            .iter()
-            .filter(|&(&device, direct)| include(device) && direct.awaits_snapshot())
-            .map(|(&device, _)| device)
-            .collect();
-        let mut states = Vec::new();
-        let mut collected: Vec<Collected> = Vec::new();
-        while !waiting.is_empty() || !direct_waiting.is_empty() {
-            direct_waiting.retain(|device| {
-                let Some(direct) = self.direct.get_mut(device) else {
-                    return false;
-                };
-                direct.service(*device, &mut self.pending);
-                if let Some(state) = direct.capture() {
-                    states.push((*device, state));
-                    false
-                } else {
-                    direct.awaits_snapshot()
-                }
-            });
-            for (&device, bridge) in &mut self.bridges {
-                let Some(&request) = waiting.get(&device) else {
-                    continue;
-                };
-                bridge.poll(&mut self.pending, &mut collected);
-                for (answer, state) in collected.drain(..) {
-                    if answer == request {
-                        states.push((device, state));
-                        waiting.remove(&device);
-                    } else {
-                        // An earlier `snapshot_states` gave up on this one.
-                        self.pending
-                            .push(PluginManagerEvent::StateSnapshot { device, state });
-                    }
-                }
-                if !bridge.is_running() || !bridge.state_request_pending(request) {
-                    waiting.remove(&device);
-                }
-            }
-            let now = Instant::now();
-            if (waiting.is_empty() && direct_waiting.is_empty()) || now >= deadline {
-                break;
-            }
-            #[cfg(unix)]
-            {
-                let mut fds: Vec<PollFd<'_>> = waiting
-                    .keys()
-                    .filter_map(|d| self.bridges.get(d))
-                    .map(|b| PollFd::from_borrowed_fd(b.socket(), PollFlags::IN))
-                    .collect();
-                let wait = (deadline - now).min(Duration::from_millis(50));
-                let ts = Timespec {
-                    tv_sec: wait.as_secs() as i64,
-                    tv_nsec: i64::from(wait.subsec_nanos()),
-                };
-                let _ = rustix::event::poll(&mut fds, Some(&ts));
-            }
-            // Windows: a pipe cannot be waited on for "readable"; look again shortly.
-            #[cfg(windows)]
-            std::thread::sleep((deadline - now).min(Duration::from_millis(1)));
-        }
-        for (device, request) in waiting {
-            if let Some(bridge) = self.bridges.get_mut(&device) {
-                // Report a late answer in wire order with any newer device state commits.
-                bridge.report_late_snapshot_as_event(request);
-            }
-        }
-        states.sort_by_key(|(device, _)| *device);
-        states
     }
 
     /// Note names of a device's plugin (empty if none or unknown).

@@ -65,6 +65,10 @@ pub(crate) struct DialogState {
     pub(crate) after_export: Option<Pending>,
     /// A project operation waiting for a committed plugin value entry.
     pub(crate) after_param_text: Option<crate::project_io::AfterParamText>,
+    /// A save waiting for the plug-ins' states (#279).
+    pub(crate) saving: Option<crate::project_io::PendingSave>,
+    /// Project actions and saves that arrived while a save waited: they run in order after it.
+    pub(crate) after_save: std::collections::VecDeque<crate::project_io::Deferred>,
     /// A dialog that arrived while an export ran: it opens when the export dialog closes
     /// (the export dialog stays on top while it renders).
     pub(crate) queued: Option<crate::ui_state::Dialog>,

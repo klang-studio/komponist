@@ -134,10 +134,15 @@ fn test_plugins_in_real_frames() {
     steps.push(gui_shown("synth-clap"));
     let before: Arc<Mutex<Option<FrameInfo>>> = Arc::default();
     let remembered = Arc::clone(&before);
-    steps.push(once("save, then a new project", move |w| {
+    steps.push(once("save", move |w| {
         *remembered.lock().unwrap() = w.frame("synth-clap");
         w.app.dispatch(Action::Project(ProjectAction::Save));
-        assert!(!w.app.doc().is_dirty(), "saved without a dialog");
+    }));
+    // The bridge answers in later frames (#279).
+    steps.push(until("saved without a dialog", |w| {
+        !w.app.is_saving() && !w.app.doc().is_dirty()
+    }));
+    steps.push(once("a new project", |w| {
         w.app.dispatch(Action::Project(ProjectAction::New));
     }));
     steps.push(step("frames, plugin areas and bridges gone", move |w| {

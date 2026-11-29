@@ -956,6 +956,11 @@ fn a_saved_render_reopens_from_the_project_takes_folder() {
     let control = app.project().tracks[0].id;
     app.dispatch(Action::Edit(EditAction::RemoveTracks(vec![control])));
     app.dispatch(Action::Project(ProjectAction::Save));
+    // Bridged devices answer in later frames (#279); the host gives up at its timeout.
+    while app.is_saving() {
+        app.step();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let loaded = load_project(&path).unwrap();
     let mut reopened = App::headless(loaded);
     reopened.engine_mut().hold_engine().unwrap();
@@ -1014,6 +1019,7 @@ fn first_save_moves_a_render_even_when_it_is_only_in_redo_history() {
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     let app = h.state_mut();
+    crate::common::finish_save(app);
     assert_eq!(app.project_path(), Some(path.as_path()));
     assert_eq!(app.project().track(track).unwrap().kind, TrackKind::Midi);
     assert!(!file.exists());

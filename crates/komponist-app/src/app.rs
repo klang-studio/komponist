@@ -95,6 +95,9 @@ const KEYBOARD_VELOCITY: u8 = 100;
 /// How often an idle app still polls a device host that has work (bridges loading, running or
 /// crashing, a scan): status changes show up within this time.
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// How often a save that waits for plug-in states looks for them (#279): short against the
+/// [`SNAPSHOT_TIMEOUT`], so the file is written soon after the last state arrived.
+const SAVE_POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// Check capture availability on an otherwise idle project.
 const CAPTURE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -646,6 +649,7 @@ impl App {
         self.shell.device_events.clear();
         self.drain_events();
         self.resume_after_param_text();
+        self.poll_pending_save();
     }
 
     /// Handles the events that arrived since the last drain; the device events are added to this
@@ -681,6 +685,7 @@ impl App {
                 SessionEvent::EngineRebuilt(at) => rebuilt = Some(app.end_take_after_rebuild(at)),
                 SessionEvent::Device(event) => {
                     app.handle_device_event(&event);
+                    app.note_device_event_for_save(&event);
                     app.shell.device_events.push(event);
                 }
                 SessionEvent::AdvanceTake(playhead) => app.advance_event_take(playhead),
@@ -1311,6 +1316,11 @@ impl App {
         {
             ctx.request_repaint_after(CAPTURE_POLL_INTERVAL);
         }
+        // A save waiting for plug-in states writes the file in the frame after they arrived;
+        // what waited for it runs in the frames after.
+        if self.is_saving() || self.has_actions_after_save() {
+            ctx.request_repaint_after(SAVE_POLL_INTERVAL);
+        }
         // A frame now and then looks for MIDI devices that were plugged in meanwhile.
         if self.session.engine().midi().is_some() {
             ctx.request_repaint_after(komponist_session::engine_sync::MIDI_SCAN_INTERVAL);
@@ -1363,6 +1373,15 @@ impl App {
     /// Stops the engine, shuts the plugin bridges down and saves the settings (window closed). A
     /// running export is cancelled first, so the engine is back.
     pub fn shutdown(&mut self) {
+        // A save that waits for plug-in states is written before anything shuts down. Project
+        // actions that waited for it are dropped: the app is leaving.
+        self.dialogs.after_save.clear();
+        while self.is_saving() {
+            self.poll_pending_save();
+            if self.is_saving() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         // Quitting normally: the recovery copy goes (§2.3 of the crash-recovery proposal).
         self.recovery.shutdown();
         self.shutdown_export();
