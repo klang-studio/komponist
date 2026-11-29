@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use common::*;
 use komponist_engine::Command;
 use komponist_ipc::GuiTarget;
-use komponist_ipc::LogLevel;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, TrackId};
 use komponist_plugins::{
@@ -1357,7 +1356,7 @@ fn fake_bridge_entry() {
                     // The frames `send` writes, captured, then written in slices with pauses:
                     // the `Pong` queues behind a message that takes several pong timeouts.
                     let wire = wire_of(&BridgeMsg::Log {
-                        level: LogLevel::Info,
+                        level: komponist_ipc::LogLevel::Info,
                         message: "x".repeat(SLOW_LOG_LEN),
                     });
                     let slices = 100;
