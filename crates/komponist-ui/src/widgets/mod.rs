@@ -34,6 +34,7 @@ pub mod knob;
 pub mod meter;
 pub mod number_field;
 pub mod panel_header;
+pub mod popover;
 pub mod rename_field;
 pub mod switch;
 pub mod tabs;
