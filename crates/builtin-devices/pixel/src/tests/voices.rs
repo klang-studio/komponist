@@ -314,3 +314,32 @@ fn a_note_on_a_releasing_voice_starts_its_sequences_again_without_retrigger() {
         assert_eq!(handle.step(0, Lane::Vol), None, "mode {mode}: ended");
     }
 }
+
+#[test]
+fn an_edit_sent_just_before_a_note_reaches_that_note() {
+    // A cumulative pitch lane adds a step's value when the voice enters it: at note on (step 1)
+    // and at note off (the release step). An edit queued in front of either, as for a note at
+    // the first sample of the next block, must count already.
+    let (mut p, handle) = pixel_with(
+        data_with(Lane::Pitch, &[0, 0]),
+        &[
+            ("pitch_on", 1.0),
+            ("pitch_len", 2.0),
+            ("pitch_release", 2.0),
+            ("pitch_mode", 1.0),
+            ("release", 2.0),
+            ("pulse_width", 2.0),
+            ("smooth", 0.0),
+        ],
+    );
+    handle.set_step(Lane::Pitch, 0, 12);
+    p.note_on(57, 127);
+    let out = run(&mut p, 9600, 512);
+    let held = semitones(frequency(&out[0][2400..]), hz(69.0));
+    assert!(held.abs() < 0.05, "note on: {held} semitones off");
+    handle.set_step(Lane::Pitch, 1, -12);
+    p.note_off(57);
+    let out = run(&mut p, 9600, 512);
+    let released = semitones(frequency(&out[0][2400..]), hz(57.0));
+    assert!(released.abs() < 0.05, "note off: {released} semitones off");
+}

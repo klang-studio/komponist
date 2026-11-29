@@ -583,10 +583,20 @@ impl Pixel {
         }
     }
 
+    /// Takes the newest edit of the data, if one is waiting. The sounding voices go on with the
+    /// new values from where they are. Note on and note off take it too, before the voice reads
+    /// the values: a note at the first sample of a block comes before its `render`.
+    fn adopt_data(&mut self) {
+        if let Some(data) = self.handle.take() {
+            self.data = data;
+        }
+    }
+
     /// Starts voice `index` on `key`; `keep` lets its sequences and oscillators run on (retrigger
     /// off on a voice whose key is still down). A voice in its release starts them again: its
     /// sequences have left their loop.
     fn start_voice(&mut self, index: usize, key: u8, velocity: u8, keep: bool) {
+        self.adopt_data();
         let glide = self.glide_samples();
         let from = self.last_note;
         let phases: [f64; LANES] =
@@ -623,6 +633,7 @@ impl Pixel {
     }
 
     fn release_voice(&mut self, index: usize) {
+        self.adopt_data();
         let (data, s, steps) = (&self.data, &self.settings, &self.step_samples);
         let voice = &mut self.voices[index];
         voice.held = false;
@@ -693,10 +704,7 @@ impl Pixel {
     }
 
     fn render(&mut self, out: [&mut [f32]; 2]) {
-        if let Some(data) = self.handle.take() {
-            // The sounding voices go on with the new values from where they are.
-            self.data = data;
-        }
+        self.adopt_data();
         let [left, right] = out;
         let s = self.settings;
         let sr = self.sample_rate;
