@@ -494,19 +494,12 @@ pub struct AudioSystem<P: AudioProcess> {
 enum Superseded<P: AudioProcess> {
     /// The reaper that joins the worker and drops its result.
     Reaper(JoinHandle<()>),
-    /// The worker itself, when its reaper could not start (#281): joining it drops its result
-    /// on the joining thread.
+    /// The worker itself, when its reaper could not start (#281). Only a hardware open joins it
+    /// (and drops its result) on the control thread; a poll hands it to a new reaper.
     Worker(JoinHandle<Reopen<P>>),
 }
 
 impl<P: AudioProcess> Superseded<P> {
-    fn is_finished(&self) -> bool {
-        match self {
-            Superseded::Reaper(reaper) => reaper.is_finished(),
-            Superseded::Worker(worker) => worker.is_finished(),
-        }
-    }
-
     /// Waits until the worker has dropped what it opened.
     fn join(self) {
         match self {
@@ -1602,22 +1595,27 @@ impl<P: AudioProcess> AudioSystem<P> {
         let Some(worker) = self.retry.take().and_then(OutputRetry::supersede) else {
             return;
         };
-        // The reaper gets the worker only once it runs: if it cannot start, the handle stays
-        // here, so the next hardware open still waits for the worker (#281).
+        let superseded = self.reap(worker);
+        self.superseded.push(superseded);
+    }
+
+    /// Hands `worker` to a new reaper thread that joins it and drops what it opened. The reaper
+    /// gets the worker only once it runs: if it cannot start, the bare worker comes back, so the
+    /// next hardware open still waits for it (#281).
+    fn reap(&self, worker: JoinHandle<Reopen<P>>) -> Superseded<P> {
         let (hand_over, handed) = mpsc::channel::<JoinHandle<Reopen<P>>>();
         let spawned = self.spawn_reaper(move || {
             if let Ok(worker) = handed.recv() {
                 drop(worker.join());
             }
         });
-        let superseded = match spawned {
+        match spawned {
             Ok(reaper) => match hand_over.send(worker) {
                 Ok(()) => Superseded::Reaper(reaper),
                 Err(mpsc::SendError(worker)) => Superseded::Worker(worker),
             },
             Err(_) => Superseded::Worker(worker),
-        };
-        self.superseded.push(superseded);
+        }
     }
 
     fn spawn_reaper(&self, reap: impl FnOnce() + Send + 'static) -> io::Result<JoinHandle<()>> {
@@ -1648,13 +1646,21 @@ impl<P: AudioProcess> AudioSystem<P> {
         };
         #[cfg(test)]
         let fake = self.fake_reopen.clone();
-        // A new worker starts only once superseded ones have released the device.
-        let (done, running): (Vec<_>, Vec<_>) = std::mem::take(&mut self.superseded)
-            .into_iter()
-            .partition(Superseded::is_finished);
-        self.superseded = running;
-        for superseded in done {
-            superseded.join();
+        // A new worker starts only once superseded ones have released the device. A finished
+        // reaper is joined here; a finished bare worker (its reaper could not start) may still
+        // hold a live stream, whose close can block: it goes to a reaper now, never dropped on
+        // this thread. While no reaper can start it stays and holds the retry back, which could
+        // not start its own worker thread then either.
+        for superseded in std::mem::take(&mut self.superseded) {
+            let kept = match superseded {
+                Superseded::Reaper(reaper) if reaper.is_finished() => {
+                    drop(reaper.join());
+                    None
+                }
+                Superseded::Worker(worker) if worker.is_finished() => Some(self.reap(worker)),
+                running => Some(running),
+            };
+            self.superseded.extend(kept);
         }
         if !self.superseded.is_empty() {
             return;
@@ -2475,6 +2481,79 @@ mod tests {
             dropped.lock().unwrap().as_deref(),
             Some("komponist-audio-reap")
         );
+    }
+
+    /// #281: a superseded worker whose reaper could not start has finished with a live stream.
+    /// `poll` never drops that stream on its own thread: it hands the worker to a reaper as soon
+    /// as one can start, and the automatic retry waits until then and runs afterwards.
+    #[test]
+    fn a_finished_bare_worker_is_reaped_later_and_the_retry_resumes() {
+        let (mut system, _probe, _sender) = system(0.0);
+        system.set_retry_interval(Duration::from_millis(5));
+        system.start(&null(64)).unwrap();
+        let dropped = Arc::new(std::sync::Mutex::new(None));
+        let noted = Arc::clone(&dropped);
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        let (began, opening) = std::sync::mpsc::channel();
+        system.set_fake_reopen(move |config, context| {
+            let _ = began.send(());
+            let _ = gate.lock().unwrap().recv_timeout(self::gate());
+            Reopen::Opened(open_null(config, None, &context.stats).map(|mut opened| {
+                opened.drop_probe = Some(DropProbe(Arc::clone(&noted)));
+                Box::new(opened)
+            }))
+        });
+        system.simulate_device_loss("device unplugged");
+        assert!(wait_until(WAIT, || {
+            system.poll();
+            opening.try_recv().is_ok()
+        }));
+        // The worker returns its stream (later reopens do not wait), but no poll collects it.
+        release.send(()).unwrap();
+        drop(release);
+        assert!(wait_until(WAIT, || {
+            let retry = system.retry.as_ref().unwrap();
+            retry.probe.worker.as_ref().unwrap().is_finished()
+        }));
+        system.reaper_spawn_fails = true;
+        system.stop();
+        // A new search for the device, on the null fallback.
+        system.start(&null(64)).unwrap();
+        system.simulate_device_loss("device unplugged again");
+        for _ in 0..20 {
+            system.poll();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            dropped.lock().unwrap().is_none(),
+            "the stream is never dropped on the polling thread"
+        );
+        assert!(matches!(
+            system.superseded.as_slice(),
+            [Superseded::Worker(_)]
+        ));
+        assert!(
+            opening.try_recv().is_err(),
+            "no reopen while the old stream may hold the device"
+        );
+        system.reaper_spawn_fails = false;
+        assert!(wait_until(WAIT, || {
+            system.poll();
+            dropped.lock().unwrap().is_some()
+        }));
+        assert_eq!(
+            dropped.lock().unwrap().as_deref(),
+            Some("komponist-audio-reap")
+        );
+        assert!(
+            wait_until(WAIT, || {
+                system.poll();
+                matches!(system.state(), AudioState::Running { .. })
+            }),
+            "the retry resumes"
+        );
+        assert!(system.superseded.is_empty());
     }
 
     /// A device that is back but cannot run the configuration: the reason says so and the
