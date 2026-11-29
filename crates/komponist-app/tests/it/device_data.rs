@@ -1,13 +1,22 @@
 //! Device data through the bridge with `kp-test-data` (#424): a stroke and an action are one
 //! undo step each, undo and redo hand the device its captured states, an edit marks a loaded
-//! preset as changed („*“) in the same step, and the values survive save and reopen.
+//! preset as changed („*“) in the same step, and the values survive save and reopen. The step
+//! graph of the card (#425) sends its strokes and context-menu templates the same way.
 //!
 //! Skipped with a note when the fixture is missing (`scripts/build-test-plugins.sh`).
 
+use crate::common::ui::{self, run_until, run_until_ui};
 use crate::common::*;
 
+use egui::accesskit::Role;
+use egui::{Modifiers, PointerButton, Pos2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+use komponist_app::actions::{SelectMode, SelectionChange};
+use komponist_app::ui_state::DockTab;
 use komponist_app::undo_label::{self, DataOp};
-use komponist_app::{Action, App, EditAction, PluginAction};
+use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_model::clap_preset::{ClapPresetLocation, ClapPresetSource, DevicePreset};
 use komponist_model::edits::{self, NewTrack};
 use komponist_model::{DeviceId, PluginFormat, Project};
@@ -238,4 +247,129 @@ fn a_stale_edit_changes_nothing_and_says_so() {
         data(&mut app, device, "unchanged values", |_| true).arrays,
         first.arrays
     );
+}
+
+/// The columns of the visible step graph's steps („Schritt 3, 0“), left to right.
+fn step_columns(h: &Harness<'_, App>) -> Vec<egui::Rect> {
+    let mut columns: Vec<egui::Rect> = h
+        .get_all_by_role(Role::Slider)
+        .filter(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with("Schritt "))
+        })
+        .map(|n| n.rect())
+        .collect();
+    columns.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    columns
+}
+
+/// Asks for the data as the visible card does until `done` holds for lane A's values.
+fn lane_a(h: &mut Harness<'_, App>, device: DeviceId, what: &str, done: impl Fn(&[i16]) -> bool) {
+    run_until(h, what, |app| {
+        app.engine()
+            .host()
+            .device_data(device)
+            .is_some_and(|s| done(&s.arrays[0].values))
+    });
+    // `run_until` steps only while waiting: ask once more so a later wait sees fresh values.
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::RequestDeviceData { device }));
+}
+
+#[test]
+fn the_step_graph_sends_a_stroke_and_a_template_as_one_undo_step_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((project, device, host)) = data_project(dir.path()) else {
+        return;
+    };
+    let track = project.tracks[0].id;
+    let mut app = app_with(project, host);
+    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+        tracks: vec![track],
+        mode: SelectMode::Replace,
+    })));
+    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    running(&mut app, device);
+    data(&mut app, device, "the first snapshot", |_| true);
+    // The device's own baseline snapshot may make the document state; let it settle.
+    for _ in 0..40 {
+        app.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let baseline = app.doc().undo_label().map(str::to_owned);
+    let mut h = ui::harness(app);
+    run_until_ui(&mut h, "lane A's step graph", |h| {
+        step_columns(h).len() == 16
+    });
+    let columns = step_columns(&h);
+    // Lane A stacks 0 … 15: the centre of step `i` at the height of value `v`.
+    let at = |i: usize, v: f32| {
+        let c = columns[i];
+        Pos2::new(c.center().x, c.bottom() - v * c.height() / 15.0)
+    };
+
+    // A stroke from step 3 at 4 to step 6 at 10: one write, one undo step.
+    ui::settle(&mut h);
+    h.hover_at(at(2, 4.0));
+    h.step();
+    ui::button(
+        &h,
+        at(2, 4.0),
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    );
+    h.step();
+    h.hover_at(at(5, 10.0));
+    h.step();
+    ui::button(
+        &h,
+        at(5, 10.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
+    h.run_steps(2);
+    lane_a(&mut h, device, "the drawn steps", |v| {
+        v[..7] == [0, 0, 4, 6, 8, 10, 0]
+    });
+    run_until(&mut h, "the stroke's undo step", |app| {
+        app.undo_text().as_deref() == Some("Spur A: Zeichnen")
+    });
+    assert_eq!(
+        h.state().doc().undo_label(),
+        Some(undo_label::device_data(DataOp::Draw, "Spur A").as_str())
+    );
+    // Undo: the first values, and no step of the stroke is left.
+    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+    lane_a(&mut h, device, "the first values after undo", |v| {
+        v == [0; 16]
+    });
+    assert_eq!(h.state().doc().undo_label().map(str::to_owned), baseline);
+
+    // „Vorlage ▸ Kurz“ from the graph's context menu: the device's action, one undo step.
+    ui::right_click(&mut h, at(8, 3.0));
+    h.get_by_role_and_label(Role::MenuItem, "Vorlage").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::MenuItem, "Kurz").click();
+    h.run_steps(2);
+    lane_a(&mut h, device, "the template", |v| v[..4] == [15, 10, 5, 0]);
+    run_until(&mut h, "the shortened lane", |app| {
+        length(app, device) == 4.0
+    });
+    run_until(&mut h, "the template's undo step", |app| {
+        app.undo_text().as_deref() == Some("Vorlage: Kurz")
+    });
+    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+    lane_a(
+        &mut h,
+        device,
+        "the values after undoing the template",
+        |v| v == [0; 16],
+    );
+    run_until(&mut h, "the length after undo", |app| {
+        length(app, device) == 16.0
+    });
+    assert_eq!(h.state().doc().undo_label().map(str::to_owned), baseline);
 }

@@ -2,14 +2,16 @@
 //! `komponist_ui::widgets::device::graph::{steps, sample_grid}` from the card's device-data array
 //! ([`Card::data_array`]) and the parameters behind the graph's slots.
 //!
-//! **Seam to #424.** The values come from [`Card::data_array`]; while it has none (the data path
-//! of #424 has not reported a snapshot, or has not landed), the cell keeps the graph placeholder.
-//! The widgets' edits ([`DataEdit`]: one write per stroke or command, or a template action) go to
-//! [`data_edit`], the one place #424 turns them into the captured, undoable device edit. The loop
-//! and release handles set their parameters like any graph handle (one undo gesture per drag).
+//! **Device data (#424).** The values come from [`Card::data_array`]; while it has none (the
+//! device has not reported a snapshot yet), the cell keeps the graph placeholder. The widgets'
+//! edits ([`DataEdit`]: one write per stroke or command, or a template action) become one
+//! [`crate::actions::PluginAction::EditDeviceData`] each in [`data_edit`]: the device applies
+//! it as one captured, undoable edit. The loop and release handles set their parameters like any graph handle (one
+//! undo gesture per drag).
 
 use egui::{Rect, Ui};
 use komponist_model::params::ParamContext;
+use komponist_plugin_api::device_data::Edit;
 use komponist_plugin_api::native_layout::{self, DataFormat, DataStyle, GraphVariant, Widget};
 use komponist_tokens::TrackPalette;
 use komponist_ui::widgets::device::graph::Look;
@@ -17,10 +19,11 @@ use komponist_ui::widgets::device::graph::data::{DataEdit, DataView, Templates};
 use komponist_ui::widgets::device::graph::sample_grid::SampleGrid;
 use komponist_ui::widgets::device::graph::steps::{StepMarker, Steps};
 
-use super::cells::{begin_param, native_selection, native_selection_id, set, touch_action};
+use super::cells::{action_menu_list, begin_param, edit_device_data, set, touch_action};
 use super::layout::{Cell, GraphBinding, GraphConfig};
 use super::model::{Card, DataArrayView, Param};
 use crate::actions::Action;
+use crate::undo_label;
 use crate::views::mixer::{Touch, gesture_touch};
 
 /// The data role of the values of a step or sample graph.
@@ -73,11 +76,15 @@ pub(super) fn show(
         .collect();
     let mode = (g.lookup)("mode").map(|p| p.value.round().max(0.0) as usize);
     let view = data_view(&data, &rows, mode);
-    let entries = templates(cu, card, g.binding);
-    let template_label = entries.as_ref().map(|(label, _)| label.as_str());
-    let templates = entries.as_ref().map(|(_, entries)| Templates {
-        label: template_label.unwrap_or_default(),
-        entries,
+    let menu = template_menu(cu.ctx(), card, g.binding);
+    let entries: Vec<(u32, String)> = menu.as_ref().map_or_else(Vec::new, |(_, list)| {
+        list.iter()
+            .map(|(id, label)| (*id, (*label).to_owned()))
+            .collect()
+    });
+    let templates = menu.as_ref().map(|(name, _)| Templates {
+        label: name,
+        entries: &entries,
     });
     let look = if card.bypass || card.macro_mapping {
         Look::Bypass
@@ -133,7 +140,7 @@ pub(super) fn show(
         }
     };
     if let Some(edit) = edit.filter(|_| !card.macro_mapping) {
-        data_edit(out, card, &key, edit);
+        data_edit(out, card, &key, edit, g.title, menu.as_ref());
     }
     true
 }
@@ -160,40 +167,20 @@ pub(super) fn data_view<'a>(
     view
 }
 
-/// The current list of the action menu the graph names (`actions`), with the menu's label:
-/// the list of the selector's option when the menu follows one.
-fn templates(cu: &Ui, card: &Card, binding: &GraphBinding) -> Option<(String, Vec<(u32, String)>)> {
+/// The action menu the graph names (`actions`) for its „Vorlage ▸“ submenu: the menu's name and
+/// the entries of its current list, read as the action-menu cell reads them.
+fn template_menu<'c>(
+    ctx: &egui::Context,
+    card: &'c Card,
+    binding: &GraphBinding,
+) -> Option<(&'c str, Vec<(u32, &'c str)>)> {
     let key = binding.actions.as_deref()?;
-    let layout = card.native_layout.as_ref()?;
     let menu = card
         .native_page()?
         .cells
         .iter()
         .find(|cell| cell.widget == Widget::ActionMenu && cell.key.as_deref() == Some(key))?;
-    let index = menu.follows.as_deref().map_or(0, |follows| {
-        native_selection(
-            cu.ctx(),
-            native_selection_id(card, follows),
-            menu.actions.len(),
-        )
-    });
-    let t = komponist_ui::lang(cu.ctx());
-    let label = menu
-        .labels
-        .as_ref()
-        .and_then(|labels| layout.label(labels, t.code()))
-        .unwrap_or_default()
-        .to_owned();
-    let entries = menu
-        .actions
-        .get(index)?
-        .iter()
-        .map(|action| {
-            let text = layout.label(&action.labels, t.code()).unwrap_or_default();
-            (action.id, text.to_owned())
-        })
-        .collect();
-    Some((label, entries))
+    action_menu_list(ctx, card, menu)
 }
 
 /// The loop and release handles: their parameters, one undo gesture per drag.
@@ -243,12 +230,49 @@ fn markers(
     }
 }
 
-/// The seam to #424: an edit of the device-data array `key` of the card's device, computed from
-/// the values at the edit's revision. #424 sends it through the captured edit of the device-data
-/// extension (one undo step named after `DataOp`, a template as `Edit::Action`); until then the
-/// edit has nowhere to go and is dropped (the editor shows its stroke until its timeout).
-fn data_edit(out: &mut Vec<Action>, card: &Card, key: &str, edit: DataEdit) {
-    let _ = (out, card.device, key, edit);
+/// An edit of the device-data array `key` of the card's device, computed from the values at the
+/// edit's revision, as one device edit and one undo step: a write named after its [`DataOp`] and
+/// the graph `title` („Spur A: Zeichnen“), a template after the action menu and its entry
+/// („Vorlage: Kurz“), the label the action-menu cell gives the same action. A template that is no
+/// longer in `menu` is dropped.
+///
+/// [`DataOp`]: undo_label::DataOp
+fn data_edit(
+    out: &mut Vec<Action>,
+    card: &Card,
+    key: &str,
+    edit: DataEdit,
+    title: &str,
+    menu: Option<&(&str, Vec<(u32, &str)>)>,
+) {
+    let (revision, edit, label) = match edit {
+        DataEdit::Write {
+            revision,
+            offset,
+            values,
+            op,
+        } => {
+            let Some(array) = card.data_index(key) else {
+                return;
+            };
+            let edit = Edit::Write {
+                array,
+                offset,
+                values,
+            };
+            (revision, edit, undo_label::device_data(op, title))
+        }
+        DataEdit::Action { revision, id } => {
+            let Some(label) = menu.and_then(|(name, list)| {
+                let (_, entry) = list.iter().find(|(entry, _)| *entry == id)?;
+                Some(undo_label::device_action(name, entry))
+            }) else {
+                return;
+            };
+            (revision, Edit::Action { id }, label)
+        }
+    };
+    out.push(edit_device_data(card, revision, edit, label));
 }
 
 #[cfg(test)]
