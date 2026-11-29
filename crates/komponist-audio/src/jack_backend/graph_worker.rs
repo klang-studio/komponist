@@ -6,7 +6,10 @@
 //!
 //! Dropping the worker never waits for a run. An idle worker exits at once and hands the source
 //! back, so the client closes on the dropping thread as before; a worker inside a run closes the
-//! source itself when the run ends.
+//! source itself when the run ends. The engine does not wait for that: the stream's callback
+//! keeps running until the client closes, and `AudioSystem::teardown` releases its slot
+//! (`SlotHandle::release`), so the callback hands engine and MIDI to the next stream within a
+//! period.
 
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
