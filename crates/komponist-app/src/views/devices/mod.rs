@@ -279,7 +279,9 @@ impl View for Devices {
                     .as_ref()
                     .is_some_and(|layout| layout.uses_device_data())
             {
-                ctx.send(Action::Plugin(PluginAction::RequestDeviceData { device: c.device }));
+                ctx.send(Action::Plugin(PluginAction::RequestDeviceData {
+                    device: c.device,
+                }));
             }
             c.step_positions = c.native_layout.clone().filter(|_| show).and_then(|layout| {
                 let tap = c
