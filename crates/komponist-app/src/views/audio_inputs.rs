@@ -476,8 +476,24 @@ fn chooser(
     let height = (rows.max(devices.len() + 2).min(MAX_ROWS) as f32)
         * (size::MENU_ROW + ui.spacing().item_spacing.y);
     let title = t.audio_input_title(&track.name);
-    Popover::new(anchor, id, &title).show(|ui, _| {
+    let spacing = ui.spacing().item_spacing.y;
+    let frame_height = w::menu_frame().total_margin().sum().y;
+    let footer_height = if devices.is_empty() {
+        w::styled_galley(ui, t.audio_input_no_device(), &typography::SMALL)
+            .size()
+            .y
+            + size::MENU_ROW
+            + 2.0 * spacing
+    } else {
+        0.0
+    };
+    let title_height = w::styled_galley(ui, &title, &typography::UI).size().y;
+    let preferred_height =
+        height + frame_height + title_height + size::MENU_ROW + 2.0 * spacing + footer_height;
+    let popup = Popover::new(anchor, id, &title).max_height(preferred_height, 0.0);
+    popup.show(|ui, available| {
         ui.set_width(width);
+        let start = ui.cursor().top();
         ui.label(fonts::rich_text(&title, &typography::UI));
         if menu_row(
             ui,
@@ -493,6 +509,11 @@ fn chooser(
             }));
             floating::close(ui.ctx(), id);
         }
+        let header_height = ui.cursor().top() - start;
+        let after_list = if devices.is_empty() { spacing } else { 0.0 };
+        let available_rows =
+            (available - header_height - frame_height - footer_height - after_list).max(0.0);
+        let height = height.min(available_rows);
         egui::ScrollArea::vertical()
             .max_height(height)
             .min_scrolled_height(height)
@@ -890,6 +911,32 @@ mod tests {
             source(EXTRA, None, true),
         ]);
         (app, track)
+    }
+
+    #[test]
+    fn a_long_audio_input_chooser_fits_in_a_short_window() {
+        let lang = Lang::En;
+        let (mut app, _) = fixture(lang);
+        app.ui_mut().layout.dock_open = false;
+        let mut sources = vec![source(LEFT, None, true)];
+        sources.extend((0..30).map(|index| source(&format!("Capture {index}"), None, true)));
+        app.engine_mut().set_test_jack_capture_sources(sources);
+        let mut h = komponist_ui::snapshot::builder::<App>(1.0)
+            .with_size(vec2(1280.0, 320.0))
+            .with_max_steps(64)
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, &lang.audio_input_tip(LEFT))
+            .click();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Menu, &lang.audio_input_title("Voice"));
+        let id = floating::current(&h.ctx).unwrap();
+        let menu = egui::AreaState::load(&h.ctx, id).unwrap().rect();
+        let screen = h.ctx.content_rect();
+        assert!(
+            menu.top() >= screen.top() && menu.bottom() <= screen.bottom(),
+            "{menu:?} in {screen:?}"
+        );
     }
 
     #[test]

@@ -829,6 +829,43 @@ pub mod floating {
         })
     }
 
+    fn shown_key(id: Id) -> Id {
+        id.with("komponist_ui::widgets::floating::shown")
+    }
+
+    pub(crate) fn mark_shown(ctx: &Context, id: Id) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| {
+            if d.get_temp::<Vec<Id>>(key())
+                .is_some_and(|stack| stack.contains(&id))
+            {
+                d.insert_temp(shown_key(id), pass);
+            }
+        });
+    }
+
+    /// Remove the child chain if its trigger did not render during the parent's contents.
+    pub(crate) fn prune_unshown_child(ctx: &Context, id: Id) -> bool {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| {
+            let Some(mut stack) = d.get_temp::<Vec<Id>>(key()) else {
+                return false;
+            };
+            let Some(at) = stack.iter().position(|&parent| parent == id) else {
+                return false;
+            };
+            let Some(&child) = stack.get(at + 1) else {
+                return false;
+            };
+            if d.get_temp(shown_key(child)) == Some(pass) {
+                return false;
+            }
+            stack.truncate(at + 1);
+            d.insert_temp(key(), stack);
+            true
+        })
+    }
+
     /// The active floating element, if any.
     pub fn current(ctx: &Context) -> Option<Id> {
         ctx.data(|d| {

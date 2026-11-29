@@ -108,14 +108,15 @@ impl<'a> Popover<'a> {
 
     pub fn show_with_dismissal<T>(self, contents: impl FnOnce(&mut Ui, f32) -> T) -> Outcome<T> {
         let ctx = &self.trigger.ctx;
+        let escape = || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let child_was_open = floating::has_child(ctx, self.id);
-        if !child_was_open && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
-        {
+        if !child_was_open && escape() {
             floating::close(ctx, self.id);
             self.trigger.request_focus();
             return Outcome::Escape;
         }
 
+        floating::mark_shown(ctx, self.id);
         let (pos, pivot, height) = self.placement();
         let area = Area::new(self.id)
             .order(Order::Foreground)
@@ -130,7 +131,13 @@ impl<'a> Popover<'a> {
                 self.frame.show(ui, |ui| contents(ui, height)).inner
             });
 
-        if !child_was_open
+        let child_was_pruned = floating::prune_unshown_child(ctx, self.id);
+        if child_was_pruned && escape() {
+            floating::close(ctx, self.id);
+            self.trigger.request_focus();
+            return Outcome::Escape;
+        }
+        if (!child_was_open || child_was_pruned)
             && !floating::has_child(ctx, self.id)
             && pressed_outside(ctx, &[area.response.rect, self.rect])
         {
@@ -269,5 +276,44 @@ mod tests {
         pass(vec![click_at(pos2(300.0, 200.0))], true);
         floating::open(&ctx, id);
         pass(vec![key(Key::Enter), key(Key::Escape)], true);
+    }
+    #[test]
+    fn a_removed_child_does_not_block_dismissal_of_its_parent() {
+        let ctx = Context::default();
+        let parent = Id::unique("remaining-popover-test-parent");
+        let child = Id::unique("remaining-popover-test-child");
+        let anchor_rect = Rect::from_min_size(pos2(32.0, 32.0), vec2(80.0, 24.0));
+        floating::open(&ctx, parent);
+        let frame = |events, render_child, expected_open| {
+            ctx.run_ui(input(events), |ui| {
+                let anchor = ui.interact(anchor_rect, parent.with("anchor"), Sense::click());
+                let rendered = popover(&anchor, parent, "Parent", Align::Min, |ui| {
+                    if render_child {
+                        let trigger = ui.button("Show child");
+                        floating::open_in(ui, child);
+                        popover(&trigger, child, "Child", Align::Min, |ui| {
+                            ui.label("A row");
+                        });
+                    }
+                });
+                assert_eq!(rendered.is_some(), expected_open);
+            })
+            .textures_delta
+            .clear();
+        };
+        frame(vec![], true, true);
+        assert!(floating::is_open(&ctx, child));
+        frame(
+            vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            false,
+            false,
+        );
+        assert!(floating::current(&ctx).is_none());
     }
 }

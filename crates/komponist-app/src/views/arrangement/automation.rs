@@ -451,10 +451,10 @@ impl State {
         let Some(catalog) = Catalog::new(ctx, row.owner) else {
             return;
         };
-        let Some(chooser) = chooser_response else {
-            return;
-        };
-        match self.chooser.show(&chooser, &catalog, last) {
+        match chooser_response
+            .as_ref()
+            .and_then(|chooser| self.chooser.show(chooser, &catalog, last))
+        {
             Some(Choice::Target { key, label }) => {
                 ctx.send(Action::Automation(Automation::ShowTarget {
                     owner: row.owner,
