@@ -14,7 +14,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-clap-sys = "=0.5.0"
+clap-sys = "=0.6.0"
 serde_json = "=1.0.154"
 komponist-device-core = { path = "../builtin-devices/core" }
 komponist-processor = { path = "../komponist-processor" }
