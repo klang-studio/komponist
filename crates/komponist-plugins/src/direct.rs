@@ -197,6 +197,10 @@ impl DirectClap {
             .unwrap_or(Some(OfflineStatus::Preparing))
     }
 
+    pub(crate) fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot> {
+        self.plugin.komponist()?.device_data()
+    }
+
     pub(crate) fn waveform_markers(
         &self,
         slot: u32,

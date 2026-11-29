@@ -300,6 +300,19 @@ impl Meters {
         reading.fresh(cursor, now).then_some(frame)
     }
 
+    /// The latest fresh step-positions frame of a device-data graph (#424).
+    pub(crate) fn named_step_positions(
+        &mut self,
+        device: DeviceId,
+        source: &SignalTap,
+        lengths: &[u16],
+        now: f64,
+    ) -> Option<komponist_plugin_api::signal_taps::StepPositions> {
+        let reading = self.playhead_reading(device, source, now)?;
+        let (cursor, frame) = source.step_positions(lengths)?;
+        reading.fresh(cursor, now).then_some(frame)
+    }
+
     fn playhead_reading(
         &mut self,
         device: DeviceId,

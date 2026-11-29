@@ -407,6 +407,7 @@ pub struct DropdownCell<'a> {
     selected: &'a mut usize,
     cols: u8,
     open_still: Option<Option<usize>>,
+    placeholder: Option<&'a str>,
 }
 
 impl<'a> DropdownCell<'a> {
@@ -418,7 +419,16 @@ impl<'a> DropdownCell<'a> {
             selected,
             cols: 2,
             open_still: None,
+            placeholder: None,
         }
+    }
+
+    /// An action menu (`WidgetKind::ActionMenu`, #424): the field shows `text` instead of a value
+    /// ([`Dropdown::placeholder`]).
+    #[must_use]
+    pub fn placeholder(mut self, text: &'a str) -> Self {
+        self.placeholder = Some(text);
+        self
     }
 
     /// Width in cells.
@@ -441,6 +451,7 @@ impl Widget for DropdownCell<'_> {
         let width = super::cell_width(self.cols);
         let name = self.label;
         let (items, selected, open_still) = (self.items, self.selected, self.open_still);
+        let placeholder = self.placeholder;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let (label, _) =
@@ -449,6 +460,9 @@ impl Widget for DropdownCell<'_> {
             let mut dd = Dropdown::new(name, selected, items).device().width(width);
             if let Some(h) = open_still {
                 dd = dd.open_still(h);
+            }
+            if let Some(text) = placeholder {
+                dd = dd.placeholder(text);
             }
             ui.add(dd)
         })

@@ -185,7 +185,12 @@ fn valid_position(seconds: f64) -> bool {
     seconds.is_finite() && seconds > 0.0
 }
 
-fn encode<T: Serialize>(value: &T, valid: bool, max: usize, out: &mut [u8]) -> Option<usize> {
+pub(crate) fn encode<T: Serialize>(
+    value: &T,
+    valid: bool,
+    max: usize,
+    out: &mut [u8],
+) -> Option<usize> {
     if !valid {
         return None;
     }
@@ -195,7 +200,7 @@ fn encode<T: Serialize>(value: &T, valid: bool, max: usize, out: &mut [u8]) -> O
         .map(|bytes| bytes.len())
 }
 
-fn decode<'de, T: Deserialize<'de>>(
+pub(crate) fn decode<'de, T: Deserialize<'de>>(
     bytes: &'de [u8],
     max: usize,
     valid: impl FnOnce(&T) -> bool,
@@ -218,7 +223,7 @@ fn bounded_slice_options<'de, D: Deserializer<'de>>(
     Option::<Options>::deserialize(deserializer).map(|options| options.map(|options| options.0))
 }
 
-fn bounded_list<'de, D, T, const MAX: usize>(deserializer: D) -> Result<Vec<T>, D::Error>
+pub(crate) fn bounded_list<'de, D, T, const MAX: usize>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

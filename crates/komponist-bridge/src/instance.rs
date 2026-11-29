@@ -1002,6 +1002,15 @@ impl Bridge {
                 edit,
                 expected,
             } => self.edit_waveform_markers(request, slot, &edit, &expected),
+            ControlMsg::GetDeviceData(request) => {
+                let bytes = self.device_data_bytes();
+                self.send(BridgeMsg::DeviceData(request, bytes));
+            }
+            ControlMsg::EditDeviceData {
+                request,
+                edit,
+                expected,
+            } => self.edit_device_data(request, &edit, &expected),
             ControlMsg::GetDeviceDisplay(request) => {
                 let bytes = self
                     .plugin
@@ -1641,63 +1650,101 @@ impl Bridge {
     ) {
         use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, Request};
 
-        let result = 'edit: {
-            let Some(edit) = Request::decode(encoded) else {
-                break 'edit EditResult::Rejected(EditStatus::Invalid);
-            };
-            let Some(plugin) = self.plugin.as_deref_mut() else {
-                break 'edit EditResult::Rejected(EditStatus::Unavailable);
-            };
-            if let Some(active) = self.active.as_mut() {
-                if active.rt.has_queued_params() {
-                    break 'edit EditResult::Rejected(EditStatus::Unavailable);
-                }
-                self.region.set_bridge_state(BridgeState::Loaded);
-                let result = active.rt.restore(|| {
-                    let result =
-                        komponist_hosting::edit_waveform_marker_state(plugin, slot, edit, expected);
-                    let broken = matches!(
-                        result,
-                        EditResult::Failed {
-                            rollback_failed: true,
-                            ..
-                        }
-                    );
-                    (result, broken)
-                });
-                match result {
-                    Ok((result, broken)) => {
-                        if broken {
-                            self.shutdown = true;
-                        } else {
-                            self.region.set_bridge_state(BridgeState::Active);
-                        }
-                        result
-                    }
-                    Err(message) => {
-                        self.region.set_bridge_state(BridgeState::Active);
-                        EditResult::Failed {
-                            message,
-                            rollback_failed: false,
-                        }
-                    }
-                }
-            } else {
-                let result =
-                    komponist_hosting::edit_waveform_marker_state(plugin, slot, edit, expected);
-                if matches!(
-                    result,
-                    EditResult::Failed {
-                        rollback_failed: true,
-                        ..
-                    }
-                ) {
-                    self.shutdown = true;
-                }
-                result
-            }
+        let result = match Request::decode(encoded) {
+            Some(edit) => self.captured_edit(|plugin| {
+                komponist_hosting::edit_waveform_marker_state(plugin, slot, edit, expected)
+            }),
+            None => EditResult::Rejected(EditStatus::Invalid),
         };
         self.send(BridgeMsg::WaveformMarkersEdited(request, result));
+    }
+
+    fn device_data_bytes(&self) -> Option<Vec<u8>> {
+        use komponist_plugin_api::device_data::MAX_SNAPSHOT_BYTES;
+
+        let snapshot = self.plugin.as_ref()?.komponist()?.device_data()?;
+        let mut bytes = vec![0; MAX_SNAPSHOT_BYTES];
+        let len = snapshot.encode(&mut bytes)?;
+        bytes.truncate(len);
+        Some(bytes)
+    }
+
+    fn edit_device_data(&mut self, request: u32, encoded: &[u8], expected: &[(u32, f64)]) {
+        use komponist_plugin_api::device_data::{EditResult, EditStatus, Request};
+
+        let declared = |edit: &Request| {
+            self.plugin
+                .as_ref()
+                .and_then(|plugin| plugin.komponist())
+                .and_then(|komponist| komponist.native_layout())
+                .is_some_and(|(_, layout)| edit.matches(layout))
+        };
+        let result = match Request::decode(encoded) {
+            Some(edit) if declared(&edit) => self.captured_edit(|plugin| {
+                komponist_hosting::edit_device_data_state(plugin, &edit, expected)
+            }),
+            _ => EditResult::Rejected(EditStatus::Invalid),
+        };
+        let snapshot = self.device_data_bytes();
+        self.send(BridgeMsg::DeviceDataEdited(request, result, snapshot));
+    }
+
+    /// Runs one captured plugin-side edit with processing paused (`rt.restore`), and shuts the
+    /// bridge down when the rollback after a failed capture failed too.
+    fn captured_edit(
+        &mut self,
+        edit: impl FnOnce(
+            &mut dyn komponist_hosting::HostedPlugin,
+        ) -> komponist_plugin_api::waveform_markers::EditResult,
+    ) -> komponist_plugin_api::waveform_markers::EditResult {
+        use komponist_plugin_api::waveform_markers::{EditResult, EditStatus};
+
+        let Some(plugin) = self.plugin.as_deref_mut() else {
+            return EditResult::Rejected(EditStatus::Unavailable);
+        };
+        let broken = |result: &EditResult| {
+            matches!(
+                result,
+                EditResult::Failed {
+                    rollback_failed: true,
+                    ..
+                }
+            )
+        };
+        if let Some(active) = self.active.as_mut() {
+            if active.rt.has_queued_params() {
+                return EditResult::Rejected(EditStatus::Unavailable);
+            }
+            self.region.set_bridge_state(BridgeState::Loaded);
+            let result = active.rt.restore(|| {
+                let result = edit(plugin);
+                let failed = broken(&result);
+                (result, failed)
+            });
+            match result {
+                Ok((result, failed)) => {
+                    if failed {
+                        self.shutdown = true;
+                    } else {
+                        self.region.set_bridge_state(BridgeState::Active);
+                    }
+                    result
+                }
+                Err(message) => {
+                    self.region.set_bridge_state(BridgeState::Active);
+                    EditResult::Failed {
+                        message,
+                        rollback_failed: false,
+                    }
+                }
+            }
+        } else {
+            let result = edit(plugin);
+            if broken(&result) {
+                self.shutdown = true;
+            }
+            result
+        }
     }
 
     fn set_param(&mut self, id: u32, value: f64, serial: Option<NonZeroU32>) {

@@ -232,3 +232,15 @@ undo-macro-clear = Remove All Mappings
 undo-macro-range = Change Mapping Range
 undo-macro-invert = Invert Mapping
 undo-macro-bend = Change Mapping Curve
+
+# Device data (#424): one edit of a step sequence or a wave; `$target` is the graph's name
+# ("Sequenz · Lautst.").
+undo-device-data-draw = { $target }: Draw
+undo-device-data-reset = { $target }: Reset
+undo-device-data-value = { $target }: Change Value
+undo-device-data-paste = { $target }: Paste
+undo-device-data-reverse = { $target }: Reverse
+undo-device-data-flip = { $target }: Flip
+undo-device-data-shift-left = { $target }: Shift Left
+undo-device-data-shift-right = { $target }: Shift Right
+undo-device-data-clear = { $target }: Clear

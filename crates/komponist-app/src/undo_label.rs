@@ -46,6 +46,50 @@ pub fn track_macro(name: &str, index: u8) -> String {
     }
 }
 
+/// What one device-data edit did (#424); the step graph names its stroke or command with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataOp {
+    /// A drawn stroke or line.
+    Draw,
+    /// Alt+click: steps back to the array's default.
+    Reset,
+    /// An arrow key on one step.
+    Value,
+    Paste,
+    Reverse,
+    Flip,
+    ShiftLeft,
+    ShiftRight,
+    Clear,
+}
+
+impl DataOp {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Draw => "undo-device-data-draw",
+            Self::Reset => "undo-device-data-reset",
+            Self::Value => "undo-device-data-value",
+            Self::Paste => "undo-device-data-paste",
+            Self::Reverse => "undo-device-data-reverse",
+            Self::Flip => "undo-device-data-flip",
+            Self::ShiftLeft => "undo-device-data-shift-left",
+            Self::ShiftRight => "undo-device-data-shift-right",
+            Self::Clear => "undo-device-data-clear",
+        }
+    }
+}
+
+/// A device-data edit of the graph named `target`: „Sequenz · Lautst.: Umkehren“.
+pub fn device_data(op: DataOp, target: &str) -> String {
+    with_arg(op.id(), target)
+}
+
+/// An action chosen from an action menu: „Vorlage: Zupfen“. Both names are the device's own
+/// texts in the UI language, so the label is content.
+pub fn device_action(menu: &str, action: &str) -> String {
+    format!("{menu}: {action}")
+}
+
 /// The text of a stored `label` in `lang` (module docs).
 pub fn text(lang: Lang, label: &str) -> String {
     if let Some((id, arg)) = label.split_once(SEP) {
@@ -55,6 +99,15 @@ pub fn text(lang: Lang, label: &str) -> String {
             "undo-plugin-state" => return lang.undo_plugin_state(arg),
             "undo-macro-value" => return lang.undo_macro_value(arg),
             "undo-macro-value-slot" => return lang.undo_macro_value_slot(arg),
+            "undo-device-data-draw" => return lang.undo_device_data_draw(arg),
+            "undo-device-data-reset" => return lang.undo_device_data_reset(arg),
+            "undo-device-data-value" => return lang.undo_device_data_value(arg),
+            "undo-device-data-paste" => return lang.undo_device_data_paste(arg),
+            "undo-device-data-reverse" => return lang.undo_device_data_reverse(arg),
+            "undo-device-data-flip" => return lang.undo_device_data_flip(arg),
+            "undo-device-data-shift-left" => return lang.undo_device_data_shift_left(arg),
+            "undo-device-data-shift-right" => return lang.undo_device_data_shift_right(arg),
+            "undo-device-data-clear" => return lang.undo_device_data_clear(arg),
             _ => {}
         }
     }
@@ -104,6 +157,21 @@ mod tests {
             text(Lang::En, &device_param("Hexa")),
             "Hexa: Change Parameter"
         );
+        assert_eq!(
+            text(Lang::De, &device_data(DataOp::Reverse, "Sequenz · Lautst.")),
+            "Sequenz · Lautst.: Umkehren"
+        );
+        assert_eq!(
+            text(
+                Lang::En,
+                &device_data(DataOp::ShiftLeft, "Sequence · Volume")
+            ),
+            "Sequence · Volume: Shift Left"
+        );
+        assert_eq!(
+            text(Lang::De, &device_action("Vorlage", "Zupfen")),
+            "Vorlage: Zupfen"
+        );
     }
 
     /// Every `"undo-…"` literal in the sources is a message (a typo would show the raw id).
@@ -141,7 +209,9 @@ mod tests {
                     "undo-macro-value",
                     "undo-macro-value-slot",
                 ]
-                .contains(&id.as_str());
+                .contains(&id.as_str())
+                || id.starts_with("undo-device-data-")
+                    && text(Lang::De, &with_arg(&id, "x")) != with_arg(&id, "x");
             assert!(known, "{file}: unknown undo id {id}");
         }
     }

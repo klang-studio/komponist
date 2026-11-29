@@ -299,6 +299,10 @@ devices-card = Gerät { $name }
 # The text of a parameter's range: "20 Hz bis 20 kHz".
 devices-range = { $min } bis { $max }
 devices-marker-edit-failed = Der Schnittmarker lässt sich gerade nicht ändern.
+devices-data-edit-failed = Die Gerätedaten lassen sich gerade nicht ändern.
+
+# The closed action menu (#424): it runs an action and shows no current value.
+devices-action-menu-choose = Auswählen …
 
 # Discovered CLAP presets in a device’s context menu.
 

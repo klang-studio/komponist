@@ -937,23 +937,49 @@ impl App {
             }
             PluginManagerEvent::WaveformMarkersEdited { device, result, .. } => {
                 use komponist_plugin_api::waveform_markers::EditStatus;
-                use komponist_plugins::WaveformMarkerEditResult;
+                use komponist_plugins::CapturedEditResult;
 
                 match result {
-                    WaveformMarkerEditResult::Applied {
+                    CapturedEditResult::Applied {
                         previous_state,
                         state,
                     } => {
                         self.invalidate_retiring_snapshot(*device);
                         self.record_waveform_marker_edit(*device, previous_state, state);
                     }
-                    WaveformMarkerEditResult::Rejected(EditStatus::Unchanged) => {}
-                    WaveformMarkerEditResult::Rejected(_) => {
+                    CapturedEditResult::Rejected(EditStatus::Unchanged) => {}
+                    CapturedEditResult::Rejected(_) => {
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
                     }
-                    WaveformMarkerEditResult::Failed(message) => {
+                    CapturedEditResult::Failed(message) => {
                         log::error!("marker edit for device {}: {message}", device.0);
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
+                    }
+                }
+            }
+            PluginManagerEvent::DeviceDataEdited { device, result } => {
+                use komponist_plugin_api::device_data::EditStatus;
+                use komponist_plugins::CapturedEditResult;
+
+                match result {
+                    CapturedEditResult::Applied {
+                        previous_state,
+                        state,
+                    } => {
+                        self.invalidate_retiring_snapshot(*device);
+                        self.record_device_data_edit(*device, previous_state, state);
+                    }
+                    CapturedEditResult::Rejected(EditStatus::Unchanged) => {
+                        self.param_undo.data_labels.remove(device);
+                    }
+                    CapturedEditResult::Rejected(_) => {
+                        self.param_undo.data_labels.remove(device);
+                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
+                    }
+                    CapturedEditResult::Failed(message) => {
+                        self.param_undo.data_labels.remove(device);
+                        log::error!("device-data edit for device {}: {message}", device.0);
+                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
                     }
                 }
             }
@@ -2793,6 +2819,29 @@ impl App {
                     .is_err()
                 {
                     self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
+                }
+            }
+            PluginAction::RequestDeviceData { device } => {
+                self.session
+                    .engine_mut()
+                    .host_mut()
+                    .request_device_data(device);
+            }
+            PluginAction::EditDeviceData {
+                device,
+                request,
+                label,
+            } => {
+                if self
+                    .session
+                    .engine_mut()
+                    .host_mut()
+                    .edit_device_data(device, request)
+                    .is_ok()
+                {
+                    self.param_undo.data_labels.insert(device, label);
+                } else {
+                    self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
                 }
             }
             PluginAction::ApplyClapPreset { device, source } => {

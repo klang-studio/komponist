@@ -34,6 +34,9 @@ for name in kp-test-synth kp-test-fx kp-test-crash kp-test-slow kp-test-sc; do
     echo "$out/clap/$name.clap"
     echo "$out/vst3/$name.vst3"
 done
+# A plain-CLAP plugin without a VST3 version (device data, #424).
+cp -R "$bundled/kp-test-data.clap" "$out/clap/"
+echo "$out/clap/kp-test-data.clap"
 
 # Keep isolated external fixtures and the verified headless inventory in separate directories.
 target="$(rustc -vV | sed -n 's/^host: //p')"
