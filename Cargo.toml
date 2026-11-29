@@ -14,6 +14,7 @@ members = [
     "crates/builtin-devices/general-sampler/clap",
     "crates/builtin-devices/hexa/clap",
     "crates/builtin-devices/limiter/clap",
+    "crates/builtin-devices/pixel/clap",
     "crates/builtin-devices/presse/clap",
     "crates/builtin-devices/reverb/clap",
     "crates/builtin-devices/sampler/clap",
@@ -60,6 +61,7 @@ komponist-general-sampler = { path = "crates/builtin-devices/general-sampler" }
 komponist-hexa = { path = "crates/builtin-devices/hexa" }
 komponist-limiter = { path = "crates/builtin-devices/limiter" }
 komponist-native-clap-sdk = { path = "crates/plugin-sdk/author" }
+komponist-pixel = { path = "crates/builtin-devices/pixel" }
 komponist-presse = { path = "crates/builtin-devices/presse" }
 komponist-reverb = { path = "crates/builtin-devices/reverb" }
 komponist-sampler = { path = "crates/builtin-devices/sampler" }
