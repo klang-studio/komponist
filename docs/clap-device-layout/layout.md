@@ -10,6 +10,8 @@ whole cells, spans up to three rows, and cannot overlap another cell. Its
 localized `name` is its title and accessible name. Its localized `description`
 is announced through accessibility APIs. Both include the default locale.
 Set `hide_title` to `true` to omit the painted title while retaining the accessible name.
+A graph can list up to two CLAP parameter IDs in `title_params`; the host appends the
+current value text of each to the painted title, separated by ` · ` („Welle · Puls“).
 A `mini_fader` is a parameter control one column wide that spans one to three
 full rows.
 
@@ -51,7 +53,9 @@ selected initially.
 Another cell on the same page can set `follows` to the selector's key.
 For a parameter control, `variants` replaces the fixed CLAP parameter
 binding. List one object per option, each with `param_id` and any
-localized `labels` or enum `choices`. An envelope, LFO shape, wavetable, steps or sample grid
+localized `labels` or enum `choices`. An entry may be `null` where the
+control has no parameter under that option; the host then shows the control
+in place, dimmed and without a value. At least one entry is an object. An envelope, LFO shape, wavetable, steps or sample grid
 graph instead declares `graph.variants`, which supplies the same slot
 names with potentially different numeric IDs and an optional `name` per
 option. The regular
@@ -308,7 +312,7 @@ declarative format. A text entry is converted with CLAP's
 a recognized numeric display value can still be entered. Localized
 step and endpoint labels take precedence over automatic text for those values.
 
-## Conditional knobs
+## Conditional controls
 
 A `knob` or `knob_large` can set `disabled_by` to the CLAP parameter ID of
 a separate Boolean toggle on the same page. Declare `conditional-controls`
@@ -317,8 +321,22 @@ the host disables its edits while the toggle is on. The condition changes
 the UI only. The plugin keeps both parameters and is responsible for how
 their values affect processing.
 
-With the same capability, `parameter_alternates` can give a knob a second
-parameter when an independent Boolean CLAP parameter is on. The map uses
+With the same capability, any control (`knob`, `knob_large`, `number`,
+`segment`, `toggle_button`, `dropdown`, `mini_fader` or `action_menu`) can set
+`enabled_when` to an object with a separate parameter's `param_id` and an
+inclusive range `min` … `max` of its CLAP plain values: an enum's index, a
+Boolean's 0 or 1, an integer's steps from its minimum, a continuous
+parameter's normalized value. Outside the range the host dims the control
+and ignores its input (a pulse width while the shape is no pulse); it stays
+visible and accessible.
+
+A `dropdown` choice can list `settings`, up to eight objects with a
+`param_id` and a CLAP plain `value`: picking the choice also sets them, in the
+same undo step (a character preset of an output stage). While one of them
+differs from its value, the closed dropdown marks the choice as changed.
+
+With the same capability, `parameter_alternates` can give a knob or number a
+second parameter when an independent Boolean CLAP parameter is on. The map uses
 the knob's primary CLAP ID. Each entry declares the Boolean ID in `when`
 and the replacement ID in `param_id`. It may include localized `labels`
 and enum `choices` using the same format as control bindings, with choices

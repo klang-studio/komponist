@@ -245,6 +245,7 @@ fn source_fraction_waveforms_declare_the_required_layout_capability() {
                 waveform_slice_controls: None,
                 audition_note: None,
                 trim_unit: Some(TrimUnit::SourceFraction),
+                title_params: Vec::new(),
                 signal_taps: BTreeMap::new(),
             },
         )]
@@ -519,6 +520,7 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
         waveform_slice_controls: None,
         audition_note: None,
         trim_unit: None,
+        title_params: Vec::new(),
     };
     let steps = GraphBinding::new(GraphConfig::Steps)
         .bind("len", "{lane}_len")
