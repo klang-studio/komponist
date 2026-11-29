@@ -49,6 +49,9 @@ pub enum WidgetKind {
     /// accent outline. It draws and takes clicks *below* the cells above it, so
     /// [`validate`] lets it share their grid slots.
     ColumnSelect,
+    /// `action_menu`, 2 × ½ (#424): a dropdown that runs a device action (loads a template)
+    /// instead of setting a parameter, bound by [`CellParam::Actions`].
+    ActionMenu,
 }
 
 /// Which half of a row a half cell takes.
@@ -90,6 +93,22 @@ pub enum CellParam {
         /// `(context value, label)` per entry; the first is the default. The value is a language-free
         /// id, the label a text of the device's language.
         options: Vec<(&'static str, &'static str)>,
+    },
+    /// The actions of a [`WidgetKind::ActionMenu`] (#424): choosing an entry asks the device to
+    /// run the action through the device-data extension. The ids are opaque to the host and
+    /// unique per device.
+    Actions {
+        /// The menu's key, unique per page; a graph names it in [`GraphBinding::actions`] to
+        /// offer the same list in its context menu („Vorlage ▸“).
+        key: &'static str,
+        /// The menu's name and accessible name („Vorlage“), a text of the device's language.
+        label: &'static str,
+        /// The placeholder of the [`CellParam::Choice`] or [`CellParam::Select`] whose
+        /// selection picks the list; `None` for a menu with one list.
+        follows: Option<&'static str>,
+        /// One list per option of `follows` (exactly one without it), each `(action id,
+        /// label)` in menu order.
+        lists: Vec<Vec<(u32, &'static str)>>,
     },
     /// A widget that edits no single parameter (a label, a meter).
     None,
@@ -137,6 +156,16 @@ pub enum GraphConfig {
     /// `graph::gr_history` (WP-93): the input level and the gain reduction of the last four
     /// seconds, display only (no slots, no handles).
     GrHistory,
+    /// `graph::steps` (#425): a step sequence of a device-data array (data role `values`) as
+    /// pixel blocks, with the loop and release handles. Slots `on`, `len`, `loop_start`,
+    /// `loop_end`, `release`, `mode`; signal tap role `playheads`.
+    Steps,
+    /// `graph::sample_grid` (#425): one period of a device-data array (data role `values`) as an
+    /// n × m grid, drawable while the device marks the array editable. No slots.
+    SampleGrid,
+    /// `graph::quantize` (#425): a sine through the bit depth and the sample rate, with a 2-D
+    /// handle. Slots `bits`, `rate`.
+    Quantize,
 }
 
 /// What a graph cell shows and edits: the configuration, its title, and for every slot of the
@@ -152,6 +181,12 @@ pub struct GraphBinding {
     pub bind: Vec<(String, String)>,
     /// A context placeholder the selected handle sets: `band` for the EQ (handle `n` is band `n + 1`).
     pub select: Option<&'static str>,
+    /// Data role → device-data array key template (#424): `values` → `seq.{seq_view}`. The
+    /// values come from the device state, not from parameters.
+    pub data: Vec<(String, String)>,
+    /// The key of the [`CellParam::Actions`] menu on the same page whose current list the graph
+    /// also offers in its context menu.
+    pub actions: Option<String>,
 }
 
 impl GraphBinding {
@@ -162,6 +197,8 @@ impl GraphBinding {
             title: String::new(),
             bind: Vec::new(),
             select: None,
+            data: Vec::new(),
+            actions: None,
         }
     }
 
@@ -184,6 +221,33 @@ impl GraphBinding {
     pub fn selecting(mut self, key: &'static str) -> Self {
         self.select = Some(key);
         self
+    }
+
+    /// Binds data role `role` to the device-data array (key template) `key`.
+    #[must_use]
+    pub fn data(mut self, role: impl Into<String>, key: impl Into<String>) -> Self {
+        self.data.push((role.into(), key.into()));
+        self
+    }
+
+    /// Offers the current list of the action menu `key` in the graph's context menu.
+    #[must_use]
+    pub fn actions(mut self, key: impl Into<String>) -> Self {
+        self.actions = Some(key.into());
+        self
+    }
+
+    /// The device-data array key behind data role `role` under `context`: `None` for an unbound
+    /// role.
+    pub fn resolved_data(
+        &self,
+        role: &str,
+        context: &ParamContext,
+    ) -> Result<Option<String>, ResolveError> {
+        match self.data.iter().find(|(r, _)| r == role) {
+            Some((_, template)) => resolve(template, context).map(|key| Some(key.as_str().into())),
+            None => Ok(None),
+        }
     }
 
     /// The parameter id behind slot `slot` under `context`: `None` for an unbound slot.
@@ -353,6 +417,7 @@ impl Cell {
             CellParam::Graph(_)
             | CellParam::Select { .. }
             | CellParam::Choice { .. }
+            | CellParam::Actions { .. }
             | CellParam::None => Ok(None),
         }
     }
@@ -599,6 +664,15 @@ pub fn validate(
                             error,
                         }),
                         _ => {}
+                    }
+                }
+                for (role, _) in &binding.data {
+                    if let Err(error) = binding.resolved_data(role, context) {
+                        errors.push(LayoutError::Unresolved {
+                            page: p,
+                            cell: c,
+                            error,
+                        });
                     }
                 }
             }
@@ -904,5 +978,44 @@ mod tests {
         let b = GraphBinding::new(GraphConfig::Envelope).bind("attack", "a");
         assert_eq!(b.resolved("curve", &ctx), Ok(None));
         assert_eq!(b.resolved("attack", &ctx), Ok(Some(id("a"))));
+    }
+
+    #[test]
+    fn a_data_binding_resolves_its_array_key_and_an_action_menu_binds_no_parameter() {
+        let binding = GraphBinding::new(GraphConfig::Steps)
+            .bind("len", "{lane}_len")
+            .data("values", "lane.{lane}")
+            .actions("template");
+        let menu = Cell::half(
+            4,
+            2,
+            2,
+            Half::Bottom,
+            WidgetKind::ActionMenu,
+            CellParam::Actions {
+                key: "template",
+                label: "Vorlage",
+                follows: Some("lane"),
+                lists: vec![vec![(1, "Zupfen")], vec![(2, "Dur")]],
+            },
+        );
+        let l = page(6, vec![Cell::graph(0, 0, 6, 2, binding.clone()), menu]);
+        let ctx = ParamContext::new().with("lane", "a");
+        assert_eq!(validate(&l, &ctx, &all), vec![]);
+        assert_eq!(l.pages[0].cells[1].resolved(&ctx), Ok(None));
+        assert_eq!(
+            binding.resolved_data("values", &ctx),
+            Ok(Some("lane.a".into()))
+        );
+        assert_eq!(binding.resolved_data("other", &ctx), Ok(None));
+        assert_eq!(binding.actions.as_deref(), Some("template"));
+        let errors = validate(&l, &ParamContext::new(), &all);
+        assert!(
+            errors
+                .iter()
+                .all(|e| matches!(e, LayoutError::Unresolved { cell: 0, .. })),
+            "{errors:?}"
+        );
+        assert_eq!(errors.len(), 2, "the slot and the data template");
     }
 }

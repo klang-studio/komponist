@@ -56,6 +56,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Limiter {
             .collect();
         Some(Panel {
             full_band_choice_labels: Default::default(),
+            device_data: Default::default(),
             graph_labels: Default::default(),
             canvases: Default::default(),
             headings: Default::default(),
