@@ -1275,6 +1275,8 @@ fn spec_of<'c>(
         GraphConfig::Signal => configs::signal(t),
         GraphConfig::LfoShape => configs::lfo_shape(t),
         GraphConfig::Wavetable => configs::wavetable(t, osc),
+        // Drawn by #425; until then the cell shows the graph placeholder.
+        GraphConfig::Steps | GraphConfig::SampleGrid | GraphConfig::Quantize => return None,
     };
     Some(if title.is_empty() {
         spec

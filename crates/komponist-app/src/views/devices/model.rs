@@ -43,7 +43,24 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::ColumnSelect => lang.devices_widget_column_select(),
         K::Graph => lang.devices_widget_graph(),
         K::Canvas => lang.devices_widget_canvas(),
+        K::ActionMenu => lang.devices_widget_action_menu(),
     }
+}
+
+/// One device-data array as a graph reads it (#424): its declaration in the native layout, the
+/// values the device reported last and the steps its sounding voices play.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataArrayView<'a> {
+    /// Key, length, domain, style, display modes and row labels.
+    pub array: &'a komponist_plugin_api::native_layout::DataArray,
+    /// Exactly `array.len` values inside the domain.
+    pub values: &'a [i16],
+    /// The device accepts writes to this array now (the wave only while its shape is custom).
+    pub editable: bool,
+    /// The device's revision of the values; an edit names the one it was computed from.
+    pub revision: u64,
+    /// The step each sounding voice plays in this array, at most one entry per voice.
+    pub playheads: Vec<u16>,
 }
 
 /// The runtime state a card shows.
@@ -234,6 +251,13 @@ pub(super) struct GraphSignals {
 impl Card {
     pub(super) fn pad_bank(&self) -> Option<&komponist_plugin_api::native_layout::PadBank> {
         self.native_layout.as_ref()?.pad_bank.as_ref()
+    }
+
+    /// The device-data array `key` with its current values: `None` while the device has not
+    /// reported a valid snapshot (the data path lands with #424; until then always `None`).
+    pub fn data_array(&self, key: &str) -> Option<DataArrayView<'_>> {
+        let _declared = self.native_layout.as_ref()?.data_array(key)?;
+        None
     }
 
     pub(super) fn has_page_switch(&self) -> bool {
@@ -599,6 +623,9 @@ pub(super) fn native_card_layout(
                                 GraphKind::LfoShape => GraphConfig::LfoShape,
                                 GraphKind::Wavetable => GraphConfig::Wavetable,
                                 GraphKind::Signal => GraphConfig::Signal,
+                                GraphKind::Steps => GraphConfig::Steps,
+                                GraphKind::SampleGrid => GraphConfig::SampleGrid,
+                                GraphKind::Quantize => GraphConfig::Quantize,
                             };
                             let mut binding = GraphBinding::new(config);
                             if graph.select_band {
@@ -611,6 +638,12 @@ pub(super) fn native_card_layout(
                                     (slot.clone(), ParamId::plugin(*id).as_str().to_owned())
                                 })
                                 .collect();
+                            binding.data = graph
+                                .data
+                                .iter()
+                                .map(|(role, key)| (role.clone(), key.clone()))
+                                .collect();
+                            binding.actions = graph.actions.clone();
                             return if cell.half.is_some() {
                                 Cell::graph_half(
                                     cell.col,
@@ -636,12 +669,14 @@ pub(super) fn native_card_layout(
                             | Widget::MeterGr
                             | Widget::PadGrid
                             | Widget::Selector
-                            | Widget::ColumnSelector => {
+                            | Widget::ColumnSelector
+                            | Widget::ActionMenu => {
                                 let widget = match cell.widget {
                                     Widget::Canvas => WidgetKind::Canvas,
                                     Widget::MeterGr => WidgetKind::MeterGr,
                                     Widget::Selector => WidgetKind::Segment,
                                     Widget::ColumnSelector => WidgetKind::ColumnSelect,
+                                    Widget::ActionMenu => WidgetKind::ActionMenu,
                                     _ => WidgetKind::PadGrid,
                                 };
                                 if let Some(half) = cell.half {
@@ -1231,6 +1266,57 @@ mod tests {
                 &native.cells[0],
             ));
         }
+    }
+
+    #[test]
+    fn device_data_cells_map_to_their_model_widgets_without_data_yet() {
+        use layout::{CellParam, GraphConfig, WidgetKind};
+        let project = demo_project();
+        let host = komponist_session::device_host::PluginHost::headless_fixture();
+        let mut card = cards(Lang::En, &project.tracks[2], &host, &[]).remove(0);
+        let native = komponist_plugin_api::native_layout::NativeLayout::parse(include_bytes!(
+            "../../../../../docs/clap-device-layout/device-data-example.json"
+        ))
+        .unwrap();
+        card.layout = native_card_layout(&native, Lang::De);
+        card.native_layout = Some(std::sync::Arc::new(native));
+        let cells = &card.layout.pages[0].cells;
+        let configs: Vec<_> = cells
+            .iter()
+            .filter_map(|cell| match &cell.param {
+                CellParam::Graph(binding) => Some(binding.config),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            configs,
+            [
+                GraphConfig::Steps,
+                GraphConfig::SampleGrid,
+                GraphConfig::Quantize
+            ]
+        );
+        let CellParam::Graph(steps) = &cells[0].param else {
+            unreachable!()
+        };
+        assert_eq!(steps.actions.as_deref(), Some("template"));
+        let CellParam::Graph(grid) = &cells[2].param else {
+            unreachable!()
+        };
+        assert_eq!(grid.data, [("values".to_owned(), "grid".to_owned())]);
+        assert_eq!(
+            (cells[4].widget, &cells[4].param),
+            (WidgetKind::ActionMenu, &CellParam::None)
+        );
+        assert!(
+            card.native_cell(&cells[4])
+                .is_some_and(|cell| cell.actions.len() == 2)
+        );
+        assert_eq!(card.layout.pages[0].name, "Schritte");
+        // The values arrive with the data path; the declared key is known, an unknown one is not.
+        assert_eq!(card.data_array("grid"), None);
+        assert_eq!(card.data_array("missing"), None);
+        assert_eq!(widget_name(Lang::De, WidgetKind::ActionMenu), "Aktionsmenü");
     }
 
     #[test]
