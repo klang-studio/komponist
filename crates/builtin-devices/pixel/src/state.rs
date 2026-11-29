@@ -2,7 +2,7 @@
 //! `seq` ([`crate::data`]). A preset carries its own data, and the modified flag („ *“) compares
 //! the data as well as the parameters. One format, no migration (`AGENTS.md` rule 16).
 
-use komponist_device_core::StateError;
+use komponist_device_core::DeviceStateError;
 use serde_json::Value;
 
 use crate::SPEC;
@@ -26,7 +26,7 @@ pub fn encode_state(values: &[f64], data: &Data) -> Vec<u8> {
 
 /// The plain values (by wire id) and the data of `state`; no state gives the defaults and „Init“'s
 /// data.
-pub fn decode_state(state: Option<&[u8]>) -> Result<(Vec<f64>, Data), StateError> {
+pub fn decode_state(state: Option<&[u8]>) -> Result<(Vec<f64>, Data), DeviceStateError> {
     let values = SPEC.decode_state(state)?;
     Ok((values, Data::from_state(state)))
 }
