@@ -37,6 +37,7 @@ use egui::Ui;
 use komponist_engine::TransportState;
 use komponist_model::{ClipContent, ClipId, NoteId, TrackId};
 use komponist_tokens::TrackPalette;
+use komponist_ui::timeline::{TimeAxis, Wheel, wheel};
 
 use self::canvas::{Frame, Gesture};
 use self::geometry::Geometry;
@@ -66,20 +67,19 @@ pub struct PianoRoll {
     automation: crate::views::automation::ClipEditor,
 }
 
-/// Zooms horizontally by `factor` so that the absolute tick `at` stays at screen x `x`.
-fn zoom_around(
+/// Zooms horizontally by `factor` while retaining the view's zoom and scroll limits.
+fn zoom_view(
     view: &mut crate::ui_state::PianoRollView,
-    geo: &Geometry,
+    left: f32,
     meter: komponist_model::Meter,
     factor: f32,
     x: f32,
-    at: f64,
 ) {
     use crate::metrics::arrangement::{PX_PER_BAR_MAX, PX_PER_BAR_MIN};
+    let old = TimeAxis::per_bar(left, view.px_per_bar, meter);
     view.px_per_bar = (view.px_per_bar * factor).clamp(PX_PER_BAR_MIN, PX_PER_BAR_MAX * 8.0);
-    let ppt = f64::from(view.px_per_bar) / meter.ticks_per_bar() as f64;
-    let left = at - f64::from(x - geo.grid.left()) / ppt;
-    view.scroll_tick = (left - geo.clip_start.0 as f64).max(0.0);
+    let scale = TimeAxis::per_bar(left, view.px_per_bar, meter).px_per_tick;
+    view.scroll_tick = (view.scroll_tick + old.zoom_around(x, scale).tick_at(left)).max(0.0);
 }
 
 impl PianoRoll {
@@ -115,12 +115,12 @@ impl PianoRoll {
                 .filter(|p| geo.grid.contains(*p));
             let playhead = ctx.engine.playhead();
             let head_x = geo.axis.x(playhead);
-            let (x, at) = match pointer {
-                Some(p) => (p.x, geo.tick_at(p.x)),
-                None if geo.grid.x_range().contains(head_x) => (head_x, playhead.0 as f64),
-                None => (geo.grid.left(), geo.tick_at(geo.grid.left())),
+            let x = match pointer {
+                Some(p) => p.x,
+                None if geo.grid.x_range().contains(head_x) => head_x,
+                None => geo.grid.left(),
             };
-            zoom_around(&mut ctx.ui.piano_roll, geo, meter, factor, x, at);
+            zoom_view(&mut ctx.ui.piano_roll, geo.grid.left(), meter, factor, x);
         }
     }
 
@@ -133,43 +133,32 @@ impl PianoRoll {
     /// pointer. Over the ruler, keyboard, grid and lane.
     fn scroll_and_zoom(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, geo: &Geometry) {
         let notes = egui::Rect::from_min_max(geo.ruler.min.min(geo.keys.min), geo.grid.max);
-        let over_velocity = geo
-            .lane_label
-            .zip(geo.lane)
-            .is_some_and(|(label, lane)| ui.rect_contains_pointer(label.union(lane)));
-        if !ui.rect_contains_pointer(notes) && !over_velocity {
-            return;
-        }
-        let (scroll, zoom, pointer) = ui.input(|i| {
-            (
-                i.smooth_scroll_delta,
-                i.zoom_delta(),
-                i.pointer.latest_pos(),
-            )
+        let input = wheel(ui, notes).or_else(|| {
+            let (label, lane) = geo.lane_label.zip(geo.lane)?;
+            wheel(ui, label.union(lane))
         });
+        let Some(input) = input else {
+            return;
+        };
         let pr = &mut ctx.ui.piano_roll;
-        if zoom != 1.0
-            && let Some(p) = pointer
-        {
-            let x = p.x.max(geo.grid.left());
-            zoom_around(pr, geo, ctx.project.meter, zoom, x, geo.tick_at(x));
-        }
-        if scroll.y != 0.0 {
-            self.wheel_rows += scroll.y / geo.key_height;
-            let whole = self.wheel_rows.trunc();
-            self.wheel_rows -= whole;
-            if whole != 0.0 {
-                let top = i32::from(pr.top_key) + whole as i32;
-                pr.top_key = edit::clamp_top_key(top, geo.full_rows());
+        match input {
+            Wheel::Zoom { x, factor } => {
+                let left = geo.grid.left();
+                zoom_view(pr, left, ctx.project.meter, factor, x.max(left));
+            }
+            Wheel::Pan(scroll) => {
+                self.wheel_rows += scroll.y / geo.key_height;
+                let whole = self.wheel_rows.trunc();
+                self.wheel_rows -= whole;
+                if whole != 0.0 {
+                    let top = i32::from(pr.top_key) + whole as i32;
+                    pr.top_key = edit::clamp_top_key(top, geo.full_rows());
+                }
+                let axis = TimeAxis::per_bar(0.0, pr.px_per_bar, ctx.project.meter);
+                pr.scroll_tick = (pr.scroll_tick - axis.tick_at(scroll.x)).max(0.0);
             }
         }
-        if scroll.x != 0.0 {
-            let ticks = f64::from(scroll.x) / f64::from(geo.axis.px_per_tick);
-            pr.scroll_tick = (pr.scroll_tick - ticks).max(0.0);
-        }
-        if scroll != egui::Vec2::ZERO {
-            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
-        }
+        input.consume(ui);
     }
 }
 

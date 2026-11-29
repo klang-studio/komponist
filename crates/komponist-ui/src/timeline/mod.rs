@@ -1,7 +1,7 @@
 //! Timeline elements: pure paint functions for the arrangement, the piano roll and the step grid
 //! (section 05 "Spur, Clip, Note" of the design system, ARCHITECTURE §9.2).
 //!
-//! Nothing here allocates widgets or reacts to input. The canvases of wave 4 (arrangement WP-40,
+//! The painters do not allocate widgets or handle input. The canvases of wave 4 (arrangement WP-40,
 //! piano roll WP-41, step sequencer WP-42) allocate one area, hit-test it themselves, compute the
 //! state of each visible object and call the painters below:
 //!
@@ -34,6 +34,7 @@ pub use audio_clip::{AudioFileState, AudioLook, AudioParts, audio_parts, gain_fr
 pub use wave::{WaveMesh, WaveSpec, WaveSummary};
 pub mod gallery;
 pub mod grid;
+mod input;
 mod mesh;
 pub mod note;
 pub mod ruler;
@@ -51,6 +52,7 @@ pub use clip::{
     paint_clip_ghost,
 };
 pub use grid::{GridSpec, LineWeight, display_step, grid_lines, paint_grid};
+pub use input::{Wheel, wheel};
 pub use note::{NoteBatch, NoteState, note_access, note_rect, paint_note};
 pub use ruler::{RulerKind, RulerModel, paint_playhead, paint_ruler, ruler_access};
 pub use track_header::{
@@ -100,6 +102,18 @@ impl TimeAxis {
     /// The (fractional) tick at screen x.
     pub fn tick_at(&self, x: f32) -> f64 {
         f64::from(x - self.x0) / f64::from(self.px_per_tick)
+    }
+
+    /// Changes the scale while keeping the fractional tick at screen position `x` fixed.
+    #[must_use]
+    pub fn zoom_around(self, x: f32, px_per_tick: f32) -> Self {
+        if px_per_tick == self.px_per_tick {
+            return self;
+        }
+        Self {
+            x0: (f64::from(x) - self.tick_at(x) * f64::from(px_per_tick)) as f32,
+            px_per_tick,
+        }
     }
 
     /// Points per bar of `meter`.

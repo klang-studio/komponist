@@ -7,9 +7,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
-use egui::{
-    Align, Id, Layout, Pos2, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
-};
+use egui::{Align, Id, Layout, Pos2, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_audiofile::{FileId, FilePool, PeakData, PeakState, PoolFile};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
@@ -21,6 +19,7 @@ use komponist_plugin_api::waveform_markers::{Edit, Preparation, Request, Snapsho
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, device, size, space, typography};
 use komponist_ui::fonts;
+use komponist_ui::timeline::{Wheel, wheel};
 use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::device::graph::{
@@ -369,13 +368,13 @@ struct ViewState {
 }
 
 impl ViewState {
-    fn wheel(&self, ui: &Ui, rect: Rect) -> Option<Viewport> {
+    fn wheel(&self, input: Wheel, rect: Rect) -> Option<Viewport> {
         let plot = Rect::from_min_max(
             pos2(rect.left() + self.padding[0], rect.top()),
             pos2(rect.right() - self.padding[1], rect.bottom()),
         );
         self.viewport
-            .wheel(ui, plot, self.duration, WAVEFORM_MIN_ZOOM)
+            .wheel(input, plot, self.duration, WAVEFORM_MIN_ZOOM)
     }
 }
 
@@ -766,11 +765,11 @@ pub(super) fn view(
     let mut state = view_state(ui, memory, source);
     state.padding = padding;
     if !ui.input(|input| input.pointer.primary_down())
-        && ui.rect_contains_pointer(rect)
-        && let Some(next) = state.wheel(ui, rect)
+        && let Some(input) = wheel(ui, rect)
+        && let Some(next) = state.wheel(input, rect)
     {
         state.viewport = next;
-        ui.input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
+        input.consume(ui);
     }
     let viewport = state.viewport.clone();
     ui.data_mut(|data| data.insert_temp(memory, state));
@@ -801,10 +800,11 @@ pub(super) fn takes_wheel(ui: &Ui, card: &Card, origin: Pos2, clip: Rect) -> boo
                 cell_rect(cell).translate(origin.to_vec2()),
                 graph.waveform_toolbar,
             );
-            ui.rect_contains_pointer(rect.intersect(clip))
-                && ui
-                    .data(|data| data.get_temp::<ViewState>(view_id(card, cell, slot)))
-                    .is_some_and(|state| state.wheel(ui, rect).is_some())
+            let Some(input) = wheel(ui, rect.intersect(clip)) else {
+                return false;
+            };
+            ui.data(|data| data.get_temp::<ViewState>(view_id(card, cell, slot)))
+                .is_some_and(|state| state.wheel(input, rect).is_some())
         })
 }
 

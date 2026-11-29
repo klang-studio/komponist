@@ -1037,6 +1037,31 @@ fn plus_zooms_around_the_mouse_and_alt_plus_vertically() {
 }
 
 #[test]
+fn ctrl_wheel_keeps_the_bar_under_the_arrangement_pointer() {
+    let mut h = harness(demo());
+    let tick = Tick(8 * BAR);
+    let anchor = pos2(x_of(&h, tick), lead_header(&h).center().y);
+    let before = h.state().ui().arrangement.px_per_bar;
+    let modifiers = Modifiers::CTRL;
+    h.hover_at(anchor);
+    h.step();
+    h.event_modifiers(
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 60.0),
+            modifiers,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        },
+        modifiers,
+    );
+    h.run_steps(20);
+
+    assert!(h.state().ui().arrangement.px_per_bar > before);
+    assert!((x_of(&h, tick) - anchor.x).abs() < 0.5);
+}
+
+#[test]
 fn buttons_zoom_around_the_playhead() {
     let mut h = harness(demo());
     h.state_mut()
