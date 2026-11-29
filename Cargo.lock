@@ -3275,6 +3275,7 @@ dependencies = [
  "komponist-plugin-api",
  "komponist-plugins",
  "komponist-processor",
+ "komponist-testkit",
  "libc",
  "realfft",
  "tempfile",
