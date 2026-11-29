@@ -490,6 +490,28 @@ fn headless_loads_a_shipped_device_from_the_verified_fixture_inventory() {
 /// `cargo test -p komponist-app --test it showcase::render_levels -- --ignored --nocapture`
 /// The test uses the locally built verified fixtures, or the verified package named by
 /// `KOMPONIST_CURRENT_BUNDLED_APP`.
+/// The demo built from the verified development fixtures has Pixel's countermelody (the packaged
+/// acceptance suite checks the rest against the release payload).
+#[test]
+fn the_fixture_demo_has_the_chip_countermelody() {
+    let host = komponist_session::device_host::PluginHost::headless_fixture();
+    if !host
+        .catalog()
+        .entries()
+        .iter()
+        .any(|entry| entry.plugin.id == format!("{DEVICE_PREFIX}pixel"))
+    {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "Pixel is missing from the fixture catalog"
+        );
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("chip-demo").join("kit")).unwrap();
+    check_pixel(&project);
+}
+
 #[test]
 #[ignore = "slow analysis, run by hand"]
 fn render_levels() {
@@ -713,11 +735,12 @@ fn check_pixel(project: &Project) {
         .unwrap();
     let notes = &notes_of(project, index)[0];
     assert_eq!(notes.len(), 36);
+    // Each note sounds with its octave below (the clip keeps them sorted by start and pitch).
     for pair in notes.chunks(2) {
-        let [(start, length, high, _), (low_start, low_length, low, _)] = pair else {
+        let [(start, length, low, _), (high_start, high_length, high, _)] = pair else {
             unreachable!("pairs");
         };
-        assert_eq!((start, length, *high), (low_start, low_length, low + 12));
+        assert_eq!((start, length, *low + 12), (high_start, high_length, *high));
     }
     // Every upper note is in A minor pentatonic.
     assert!(
