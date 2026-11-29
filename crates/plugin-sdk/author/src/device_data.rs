@@ -7,7 +7,7 @@ use std::ffi::{CStr, c_void};
 use std::ptr;
 
 use clap_sys::plugin::clap_plugin;
-use nice_plug::prelude::ClapPlugin;
+use nice_plug::prelude::{ClapPlugin, PluginState};
 use nice_plug::wrapper::clap::Wrapper;
 
 pub use komponist_plugin_api::device_data::{
@@ -25,8 +25,45 @@ pub trait DataSource: Send + Sync + 'static {
     /// Apply one decoded edit. Return [`EditStatus::Stale`] when `request.revision` is not the
     /// current revision, [`EditStatus::Applied`] after a change (change the revision and mark
     /// the state dirty), [`EditStatus::Unchanged`] when nothing changed. An action may also set
-    /// the device's own parameters.
-    fn edit(&self, request: &Request) -> EditStatus;
+    /// the device's own parameters through `state` (a template that sets its lane's length).
+    fn edit(&self, request: &Request, state: &dyn OwnState) -> EditStatus;
+}
+
+/// The whole state of the instance an edit runs on, for an action that sets the device's own
+/// parameters: change the parameters in [`OwnState::get`]'s object and hand it back to
+/// [`OwnState::set`]. The wrapper applies it like a state load (waiting for an audio block in
+/// flight) and asks the host to read the parameter values again, so the host's captured state
+/// after the edit and its controls both have them.
+pub trait OwnState {
+    /// The instance's state: its parameters and persisted fields.
+    fn get(&self) -> PluginState;
+    /// Applies `state`; false when the wrapper rejected it or could not get exclusive access.
+    fn set(&self, state: PluginState) -> bool;
+}
+
+/// [`OwnState`] of a live instance of the wrapper for `P`.
+struct InstanceState<P: ClapPlugin> {
+    plugin: *const clap_plugin,
+    plugin_type: std::marker::PhantomData<P>,
+}
+
+impl<P: ClapPlugin> InstanceState<P> {
+    fn wrapper(&self) -> &Wrapper<P> {
+        // SAFETY: `plugin` is the live instance of `Wrapper<P>` whose extension table the host
+        // called (checked non-null there); the wrapper stores itself as the instance's
+        // `plugin_data`, as `Wrapper::with_custom_extension_data` reads it.
+        unsafe { &*(*self.plugin).plugin_data.cast::<Wrapper<P>>() }
+    }
+}
+
+impl<P: ClapPlugin> OwnState for InstanceState<P> {
+    fn get(&self) -> PluginState {
+        self.wrapper().get_state_object()
+    }
+
+    fn set(&self, mut state: PluginState) -> bool {
+        self.wrapper().set_state_inner(&mut state)
+    }
 }
 
 #[repr(C)]
@@ -79,7 +116,13 @@ unsafe extern "C" fn edit<P: ClapPlugin, D: DataSource>(
     let Some(request) = Request::decode(bytes) else {
         return EditStatus::Invalid as u32;
     };
+    let state = InstanceState::<P> {
+        plugin,
+        plugin_type: std::marker::PhantomData,
+    };
     // SAFETY: This table is registered for the initialized instance of Wrapper<P>.
-    unsafe { Wrapper::<P>::with_custom_extension_data::<D, _>(plugin, |data| data.edit(&request)) }
-        .unwrap_or(EditStatus::Unavailable) as u32
+    unsafe {
+        Wrapper::<P>::with_custom_extension_data::<D, _>(plugin, |data| data.edit(&request, &state))
+    }
+    .unwrap_or(EditStatus::Unavailable) as u32
 }
