@@ -115,6 +115,10 @@ pub struct Panel {
     pub full_band_choice_labels: BTreeMap<ParamId, Vec<Labels>>,
     /// Device-data arrays and the translations of action menus.
     pub device_data: DeviceData,
+    /// Parameters a dropdown's choice sets when the user picks it, keyed by the dropdown's author
+    /// ID: one list per choice in CLAP plain-value order, each `(author ID, CLAP plain value)`.
+    /// The host sets them in the same undo step and marks the choice while one differs.
+    pub choice_settings: BTreeMap<ParamId, Vec<Vec<(ParamId, f64)>>>,
 }
 
 /// The device-data declarations of a panel. The values come through the device-data extension.
@@ -160,6 +164,9 @@ pub struct GraphLabels {
     pub audition_note: Option<ParamId>,
     /// Optional waveform trim units. The default is milliseconds.
     pub trim_unit: Option<TrimUnit>,
+    /// Parameters whose current value texts the host appends to the painted title, at most
+    /// two („Welle · Puls“).
+    pub title_params: Vec<ParamId>,
 }
 
 /// A pad-selected panel. Each entry corresponds to a page in the same order.
@@ -382,14 +389,17 @@ pub unsafe fn compile<P: ClapPlugin>(
                 lists,
             } = &cell.param
             {
-                cells.push(compile_action_menu(
-                    cell,
-                    panel,
-                    (key, label),
-                    *follows,
-                    lists,
-                    &selectors,
-                )?);
+                let mut menu =
+                    compile_action_menu(cell, panel, (key, label), *follows, lists, &selectors)?;
+                if let Some(condition) = &cell.enabled_when {
+                    menu["enabled_when"] = json!({
+                        "param_id": resolve_id(&condition.param)?,
+                        "min": condition.min,
+                        "max": condition.max,
+                    });
+                    conditional_controls = true;
+                }
+                cells.push(menu);
                 action_menus = true;
                 cell_selections |= follows.is_some();
                 continue;
@@ -450,6 +460,57 @@ pub unsafe fn compile<P: ClapPlugin>(
                 panel_selections |= shared || options.len() > 4 || widget == "column_selector";
                 continue;
             }
+            if let CellParam::PerOption { follows, ids } = &cell.param {
+                let options = selectors
+                    .get(follows)
+                    .ok_or_else(|| error(format!("cell follows unknown selector {follows}")))?;
+                if cell.carrier.is_some() || cell.disabled_by.is_some() {
+                    return Err(error("a per-option control has no fixed bindings"));
+                }
+                let variants = options
+                    .iter()
+                    .map(
+                        |(value, _)| match ids.iter().find(|(option, _)| option == value) {
+                            Some((_, Some(id))) => compile_control_binding(
+                                id,
+                                cell.widget,
+                                panel,
+                                None,
+                                &inventory,
+                                &mut resolve_id,
+                            )
+                            .map(Value::Object),
+                            Some((_, None)) => Ok(Value::Null),
+                            None => Err(error(format!("no binding for option {value}"))),
+                        },
+                    )
+                    .collect::<Result<Vec<_>, LayoutError>>()?;
+                if variants.iter().all(Value::is_null) {
+                    return Err(error("a per-option control needs one parameter"));
+                }
+                let mut wire_cell = json!({
+                    "widget": widget_name(cell.widget)?,
+                    "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
+                    "follows": follows, "variants": variants,
+                });
+                if let Some(half) = cell.half {
+                    wire_cell["half"] = json!(match half {
+                        Half::Top => "top",
+                        Half::Bottom => "bottom",
+                    });
+                }
+                if let Some(condition) = &cell.enabled_when {
+                    wire_cell["enabled_when"] = json!({
+                        "param_id": resolve_id(&condition.param)?,
+                        "min": condition.min,
+                        "max": condition.max,
+                    });
+                    conditional_controls = true;
+                }
+                cells.push(wire_cell);
+                cell_selections = true;
+                continue;
+            }
             let widget = widget_name(cell.widget)?;
             let mut wire_cell = json!({
                 "widget": widget,
@@ -460,6 +521,14 @@ pub unsafe fn compile<P: ClapPlugin>(
             });
             if let Some(driver) = &cell.disabled_by {
                 wire_cell["disabled_by"] = json!(resolve_id(driver)?);
+                conditional_controls = true;
+            }
+            if let Some(condition) = &cell.enabled_when {
+                wire_cell["enabled_when"] = json!({
+                    "param_id": resolve_id(&condition.param)?,
+                    "min": condition.min,
+                    "max": condition.max,
+                });
                 conditional_controls = true;
             }
             if let Some(half) = cell.half {
@@ -763,6 +832,14 @@ fn compile_graph(
     if let Some(unit) = labels.trim_unit {
         graph["trim_unit"] = json!(unit);
     }
+    if !labels.title_params.is_empty() {
+        let ids = labels
+            .title_params
+            .iter()
+            .map(&mut *resolve_id)
+            .collect::<Result<Vec<_>, _>>()?;
+        graph["title_params"] = json!(ids);
+    }
     if let Some(key) = &binding.actions {
         graph["actions"] = json!(key);
     }
@@ -971,6 +1048,22 @@ fn compile_control_binding(
             .get(id)
             .ok_or_else(|| error(format!("missing choice labels for {id}")))?;
         let mut choices = compile_choices(param, labels)?;
+        if let Some(settings) = panel.choice_settings.get(id) {
+            if widget != WidgetKind::Dropdown || settings.len() != choices.len() {
+                return Err(error(format!(
+                    "choice settings of {id} need a dropdown and one list per choice"
+                )));
+            }
+            for (choice, settings) in choices.iter_mut().zip(settings) {
+                let settings = settings
+                    .iter()
+                    .map(|(param, value)| {
+                        Ok(json!({"param_id": resolve_id(param)?, "value": value}))
+                    })
+                    .collect::<Result<Vec<_>, LayoutError>>()?;
+                choice["settings"] = Value::Array(settings);
+            }
+        }
         if let Some(glyphs) = panel.choice_glyphs.get(id) {
             if glyphs.len() > choices.len() {
                 return Err(error("choice glyph count exceeds choice count"));

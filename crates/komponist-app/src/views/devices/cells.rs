@@ -191,16 +191,42 @@ pub(crate) fn draw_cell(
         .get(BAND)
         .and_then(|band| band.parse::<usize>().ok())
         .unwrap_or(1);
+    // A control without a parameter under the selected option (#421) stays in place, dimmed.
+    let mut unused = false;
     let variant_control = native.and_then(|cell| {
         if let Some(key) = &cell.follows {
             let id = native_selection_id(card, key);
-            return cell
+            let variant = cell
                 .variants
-                .get(native_selection(cu.ctx(), id, cell.variants.len()));
+                .get(native_selection(cu.ctx(), id, cell.variants.len()))?;
+            unused = variant.is_none();
+            return variant.as_ref();
         }
         let last = cell.band_controls.len().checked_sub(1)?;
         cell.band_controls.get(band.saturating_sub(1).min(last))
     });
+    if unused {
+        let name = native
+            .and_then(|cell| cell.variant_bindings().next())
+            .and_then(|binding| {
+                let layout = card.native_layout.as_ref()?;
+                let labels = binding.labels.as_ref()?;
+                layout.label(labels, komponist_ui::lang(cu.ctx()).code())
+            })
+            .unwrap_or_default();
+        unused_control(cu, cell, name, rect);
+        return;
+    }
+    // A control whose value the device does not use now (pulse width without the pulse shape)
+    // is dimmed and takes no input.
+    if !enabled(card, cell) {
+        let mut inner = cell.clone();
+        inner.enabled_when = None;
+        cu.add_enabled_ui(false, |cu| {
+            draw_cell(cu, out, card, palette, &inner, rect, defaults);
+        });
+        return;
+    }
     let param = if let Some(binding) = variant_control {
         card.param(&ParamId::plugin(binding.param_id))
     } else {
@@ -259,6 +285,44 @@ pub(crate) fn draw_cell(
     if !drawn {
         placeholder(cu, cell, param, rect);
     }
+}
+
+/// Whether the parameter `cell` names in its condition has a value in which the cell's control is
+/// used (always without a condition or while the parameter is unknown).
+fn enabled(card: &Card, cell: &Cell) -> bool {
+    cell.enabled_when.as_ref().is_none_or(|condition| {
+        card.param(&condition.param).is_none_or(|driver| {
+            let wire = card.wire_value(driver, driver.value);
+            (condition.min..=condition.max).contains(&wire)
+        })
+    })
+}
+
+/// A control in place for a selection under which it has no parameter: its kind with an empty
+/// value („—“), dimmed.
+fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, rect: Rect) {
+    let empty = komponist_ui::lang(cu.ctx()).devices_unused_value();
+    cu.add_enabled_ui(false, |cu| match cell.widget {
+        WidgetKind::Dropdown | WidgetKind::ActionMenu => {
+            let mut none = usize::MAX;
+            cu.put(
+                rect,
+                DropdownCell::new(name, &[], &mut none)
+                    .cols(cell.cols)
+                    .placeholder(empty),
+            );
+        }
+        WidgetKind::Number => {
+            let mut value = 0.0;
+            cu.put(
+                rect,
+                Number::new(&mut value, name.to_owned())
+                    .cols(cell.cols)
+                    .format(|_| empty.to_owned()),
+            );
+        }
+        _ => placeholder(cu, cell, None, rect),
+    });
 }
 
 pub(super) fn set(out: &mut Vec<Action>, card: &Card, p: &Param, plain: f64) {
@@ -587,7 +651,8 @@ fn number(
     let steps = info.steps();
     let plain_step = match &info.kind {
         ParamKind::Int { .. } => Some(1.0),
-        ParamKind::Bool if card.native_layout.is_some() => Some(1.0),
+        // A note value in place of a rate while synced (a parameter alternate, #421).
+        ParamKind::Bool | ParamKind::Enum(_) if card.native_layout.is_some() => Some(1.0),
         ParamKind::Float { .. } if steps > 0 => Some((max - min) / f64::from(steps)),
         ParamKind::Float { .. } => None,
         _ => return false,
@@ -816,12 +881,53 @@ fn dropdown(
     let Some((names, first)) = choices(card, cell, p, komponist_ui::lang(cu.ctx())) else {
         return false;
     };
-    let items: Vec<Item<'_>> = names.iter().map(|n| Item::new(n)).collect();
-    let mut selected = index_of(p.value, first, names.len());
+    let authored = native_choices(card, cell, p.wire);
+    let settings = |index: usize| {
+        authored
+            .and_then(|choices| choices.get(index))
+            .map_or(&[][..], |choice| choice.settings.as_slice())
+    };
+    let current = index_of(p.value, first, names.len());
+    // A choice that set other parameters reads as changed once one of them moved (Pixel's chip
+    // character after a knob turn, proposal Q6), like a changed preset.
+    let changed = settings(current).iter().any(|setting| {
+        card.params
+            .iter()
+            .find(|param| param.wire == setting.param_id)
+            .is_some_and(|param| {
+                (card.wire_value(param, param.value) - setting.value).abs() > CHOICE_SETTING_EPSILON
+            })
+    });
+    let marked = changed.then(|| format!("{}{}", names[current], super::model::CHANGED));
+    let items: Vec<Item<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| match &marked {
+            Some(marked) if i == current => Item::new(marked),
+            _ => Item::new(n),
+        })
+        .collect();
+    let mut selected = current;
     let r = cu.put(
         rect,
         DropdownCell::new(p.name(), &items, &mut selected).cols(cell.cols),
     );
+    let chosen = r.changed().then_some(selected);
+    if let Some(index) = chosen.filter(|index| !settings(*index).is_empty()) {
+        // The choice and what it sets are one undo step, named after the choice's parameter.
+        out.push(begin_param(card, p.wire));
+        set(out, card, p, first + index as f64);
+        for setting in settings(index) {
+            out.push(Action::Plugin(PluginAction::SetParam {
+                device: card.device,
+                id: setting.param_id,
+                value: setting.value,
+            }));
+        }
+        out.push(Action::Edit(crate::actions::EditAction::EndGesture));
+        touch(cu, out, card, p, &r, None, false, None);
+        return true;
+    }
     touch(
         cu,
         out,
@@ -830,10 +936,14 @@ fn dropdown(
         &r,
         None,
         false,
-        r.changed().then_some(first + selected as f64),
+        chosen.map(|index| first + index as f64),
     );
     true
 }
+
+/// How far a parameter a choice set may be from the choice's value (CLAP plain values, a
+/// normalized value's `f32` precision) and still count as unchanged.
+const CHOICE_SETTING_EPSILON: f64 = 1e-4;
 
 /// The actions of an action menu (#424) under the current selection of the selector it follows:
 /// its native cell, its localized name and its `(id, label)` entries.
@@ -1481,6 +1591,19 @@ fn graph(
             (name, layout.label(&graph.description, t.code()))
         },
     );
+    // A native graph may name the current values of parameters after its title („Welle · Puls“).
+    let valued_title = native_graph
+        .filter(|graph| !graph.title_params.is_empty())
+        .map(|graph| {
+            graph
+                .title_params
+                .iter()
+                .filter_map(|&wire| card.param(&ParamId::plugin(wire)))
+                .fold(title.to_owned(), |title, p| {
+                    format!("{title} · {}", p.text_at(p.value))
+                })
+        });
+    let title = valued_title.as_deref().unwrap_or(title);
     let pad_title = card.pad_for_asset(asset_slot).map(|pad| {
         let name = asset_slot
             .and_then(|slot| card.asset_names.get(&slot))
