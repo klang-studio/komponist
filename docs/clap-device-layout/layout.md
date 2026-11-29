@@ -32,6 +32,10 @@ availability and range rules as for controls.
 | `xy` | `x` and `y`, both required |
 | `lfo` | `x1`, `y1` and the same pair for every point. Set `points` to 2–16. |
 | `gr_history` | No parameter slots |
+| `lfo_shape` | `shape`, and optionally `delay` and `fade` |
+| `steps` | `on`, `len`, `loop_start`, `loop_end`, `release`, `mode`. The values come from a [device-data array](#device-data-and-action-menus). |
+| `sample_grid` | No parameter slots. The values come from a device-data array. |
+| `quantize` | `bits`, `rate` |
 
 The [schema](schema.json) describes the structure and the
 [example](example.json) uses the layout from an independent C fixture.
@@ -47,7 +51,7 @@ selected initially.
 Another cell on the same page can set `follows` to the selector's key.
 For a parameter control, `variants` replaces the fixed CLAP parameter
 binding. List one object per option, each with `param_id` and any
-localized `labels` or enum `choices`. An envelope, LFO shape or wavetable
+localized `labels` or enum `choices`. An envelope, LFO shape, wavetable, steps or sample grid
 graph instead declares `graph.variants`, which supplies the same slot
 names with potentially different numeric IDs and an optional `name` per
 option. The regular
@@ -81,6 +85,59 @@ It uses `wave_a` and `wave_b` (sine, triangle, saw, square at indices 0–3),
 `pw_a` and `pw_b` (pulse widths), `b_oct` and `b_fine` (oscillator B pitch
 offsets in octaves and cents), and `mix` and `sub` (balance and sub level).
 The graph is read-only.
+
+## Device data and action menus
+
+List `device-data` in `required_capabilities` to show small arrays of device
+state in graphs and to run device actions from action menus. The capability is
+required whenever the document declares `device_data` or an `action_menu` cell
+and is rejected without either. The values and the edits travel through the
+device-data extension; the layout only declares them. The
+[device-data example](device-data-example.json) uses every field below.
+
+The top-level `device_data` array declares one to sixteen arrays. Their order is
+the order of the extension's snapshot. Each declaration contains:
+
+- `key`, unique, matching `[a-z][a-z0-9._-]{0,31}`, such as `seq.vol`;
+- `len`, the stored length from 1 to 256. All lengths together may not exceed
+  1024. The device always reports `len` values, also past a shorter current length;
+- `min`, `max` and `default`, 16-bit integers with `min < max` and the default
+  inside the range;
+- an optional `style` for a step graph: `stack` (blocks from the minimum up to
+  the value), `bipolar` (blocks from zero), `value` (one block with its number)
+  or `rows` (one row per value). A `rows` array lists one localized label per
+  value from `min` to `max` in `rows`, at most sixteen;
+- an optional `format`, `number` or `note` (a MIDI note name);
+- optional `modes`, two to eight display ranges inside the array's range, each
+  with `min`, `max` and an optional `format`. The graph's `mode` slot picks one
+  by its plain value, so a bound `mode` parameter must be stepped from 0 with one
+  step per mode.
+
+A `steps` or `sample_grid` graph binds the array it shows through its `data`
+object, which maps the role `values` to an array key. A graph that follows a
+selector can instead give every variant its own `data`, next to its `slots`; a
+variant then needs slots or data, and all variants use the same roles. A `steps`
+graph can bind the `playheads` role of `signal_taps` to a stream of the current
+step of each sounding voice.
+
+An `action_menu` cell is a two-column half cell that runs a device action
+instead of setting a parameter. It declares a `key` unique on its page,
+localized `labels` for its name and `actions`, a list of lists of entries. Each
+entry has a numeric `id` and localized `labels`. Without `follows` the menu has
+exactly one list. With `follows` it has one list per option of that selector,
+in option order, and shows the list of the selected option. Each list holds one
+to 32 entries, and every `id` is unique in the document. The host never
+interprets an ID. It sends it back to the device and records the change as one
+undo step. A `steps` or `sample_grid` graph can set `actions` to the key of
+an action menu on the same page that follows the same selector. The graph then
+offers the menu's current list in its context menu.
+
+```json
+{"widget": "action_menu", "col": 8, "row": 2, "cols": 2, "rows": 1, "half": "bottom",
+ "key": "template", "follows": "lane", "labels": {"en": "Template", "de": "Vorlage"},
+ "actions": [[{"id": 1, "labels": {"en": "Pluck", "de": "Zupfen"}}],
+             [{"id": 20, "labels": {"en": "Major", "de": "Dur"}}]]}
+```
 
 ## Sample waveforms
 
