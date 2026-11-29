@@ -2,8 +2,10 @@
 //! freeze and „nur Hall“, the level, stereo and width, the generic effect contract, the wire ids
 //! and the factory presets' rendered audio.
 
+use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, Stereo, assert_wire_ids, features, impulse, noise, play, rms,
+    Effect, RATE, Stereo, assert_every_param_on_the_card, assert_processor_does_not_allocate,
+    assert_spec_contract, assert_wire_ids, features, impulse, noise, play, rms,
 };
 
 use super::*;
@@ -203,6 +205,37 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    assert_spec_contract(&SPEC, 1);
+    assert_every_param_on_the_card(&SPEC);
+    assert!((3..=6).contains(&SPEC.presets().len()), "the starter set");
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+}
+
+/// No state, a state of parameters only, a preset name that does not exist, a name of the wrong
+/// type and a broken state name no preset; the parameters still load.
+#[test]
+fn states_without_a_known_preset_report_none() {
+    assert_eq!(SPEC.loaded_preset(None), None);
+    let params_only = SPEC.encode_state(&SPEC.defaults());
+    assert_eq!(SPEC.loaded_preset(Some(&params_only)), None);
+    let gone = br#"{"params":{},"preset":"Gibt es nicht"}"#;
+    assert_eq!(SPEC.loaded_preset(Some(gone)), None);
+    assert_eq!(SPEC.decode_state(Some(gone)).unwrap(), SPEC.defaults());
+    assert_eq!(
+        SPEC.loaded_preset(Some(br#"{"params":{},"preset":3}"#)),
+        None
+    );
+    assert_eq!(SPEC.loaded_preset(Some(b"nope")), None);
 }
 
 #[test]

@@ -14,7 +14,8 @@ use std::sync::Arc;
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::dsp::db_to_gain;
 use komponist_device_core::testing::{
-    Effect, RATE, assert_same, assert_wire_ids, features, max_step, noise, play, rms, sine,
+    Effect, RATE, assert_processor_does_not_allocate, assert_same, assert_spec_contract,
+    assert_wire_ids, features, max_step, noise, play, rms, sine,
 };
 use komponist_device_dsp::eq_curve;
 
@@ -323,6 +324,74 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    assert_spec_contract(&SPEC, BANDS);
+    assert!((3..=6).contains(&SPEC.presets().len()), "the starter set");
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+}
+
+/// A changed value survives the state; a missing id gets its default, an unknown one is ignored, a
+/// value outside the range is clamped, a stepped one snapped; an unreadable state is refused, so
+/// the stored bytes are not overwritten with defaults.
+#[test]
+fn the_state_tolerates_missing_unknown_and_wild_values() {
+    let freq = SPEC.wire(&ParamId::new("b3_freq")).unwrap() as usize;
+    let on = SPEC.wire(&ParamId::new("b6_on")).unwrap() as usize;
+    let mut values = SPEC.defaults();
+    values[freq] = 1234.0;
+    let state = SPEC.encode_state(&values);
+    assert_eq!(SPEC.decode_state(Some(&state)).unwrap()[freq], 1234.0);
+    let loaded = SPEC
+        .decode_state(Some(
+            br#"{"params": {"b3_freq": 99999, "b6_on": 0.7, "gone": 1}}"#,
+        ))
+        .unwrap();
+    assert_eq!(loaded[freq], 20_000.0);
+    assert_eq!(loaded[on], 1.0);
+    assert_eq!(loaded[0], SPEC.defaults()[0]);
+    assert!(SPEC.decode_state(Some(b"{\"params\": ")).is_err());
+    assert!(SPEC.decode_state(Some(b"[1]")).is_err());
+    assert!(SPEC.decode_state(Some(b"{}")).is_err());
+    // `with_value` edits one value and snaps it.
+    let state = SPEC.with_value(None, freq as u32, 500.0).unwrap();
+    assert_eq!(SPEC.decode_state(Some(&state)).unwrap()[freq], 500.0);
+    let state = SPEC.with_value(Some(&state), on as u32, 0.2).unwrap();
+    let values = SPEC.decode_state(Some(&state)).unwrap();
+    assert_eq!((values[freq], values[on]), (500.0, 0.0));
+    assert_eq!(SPEC.with_value(None, 999, 1.0), None);
+    // A state without `params` (sample links only) counts as the defaults plus the change …
+    let state = SPEC
+        .with_value(Some(br#"{"samples":{}}"#), freq as u32, 700.0)
+        .unwrap();
+    assert_eq!(SPEC.decode_state(Some(&state)).unwrap()[freq], 700.0);
+    // … but an unreadable one is refused.
+    for bad in [&b"junk"[..], b"[1]", br#"{"params": 3, "future": true}"#] {
+        assert!(SPEC.state_error(Some(bad)).is_some());
+        assert_eq!(SPEC.with_value(Some(bad), freq as u32, 700.0), None);
+    }
+    assert!(SPEC.state_error(None).is_none() && SPEC.state_error(Some(b"{}")).is_none());
+}
+
+/// A device that does not reduce feeds its meter its own peaks and 0 dB of reduction, and its gain
+/// reduction bar keeps the default range of 24 dB.
+#[test]
+fn the_meter_feed_reports_the_peaks_and_no_reduction() {
+    let mut p = InternalProcessor::from_dsp(&SPEC, &SPEC.defaults(), dsp());
+    p.activate(RATE, BLOCK).unwrap();
+    let meter = p.meter();
+    assert_eq!(meter.gr_range_db(), 24.0);
+    let _ = block(&mut p, RATE);
+    let (input, reduction, _) = meter.take();
+    assert_eq!((input, reduction), (0.75, 0.0));
 }
 
 #[test]

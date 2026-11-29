@@ -452,3 +452,15 @@ fn the_wire_ids_match_the_parameter_table() {
     assert_eq!(wires.len(), super::PARAM_COUNT);
     assert_eq!(SPEC.params().len(), super::PARAM_COUNT);
 }
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    komponist_device_core::testing::assert_spec_contract(&SPEC, 1);
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    komponist_device_core::testing::assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, crate::dsp())
+    });
+}

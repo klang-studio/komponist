@@ -1,14 +1,18 @@
 //! The MIDI effect stage (WP-88): events in front of the instrument, the note guard (no hanging
 //! notes on bypass, removal, stop, locate, panic and program swaps), live input and recording, and
-//! bit-exact output with and without workers.
+//! bit-exact output with and without workers; then the same with the bundled Arpeggiator and
+//! Tonleiter as komponist hosts them (#406).
 
 use komponist_engine::testing::{
     EventLog, TEST_TRANSPOSE_PARAM, TestMidiFx, TestMidiMode, TestSine,
 };
 use komponist_engine::{Command, EngineEvent, MidiInEvent, MidiPort, Program, SlotId};
-use komponist_model::{Tick, TickRange};
+use komponist_model::{DeviceId, Tempo, TempoMap, Tick, TickRange};
+use komponist_processor::Processor;
 
+use crate::bundled::Bundled;
 use crate::common::*;
+use crate::parallel_support::{Meeting, Rendezvous};
 
 fn rig_with(fx: TestMidiFx, p: &Program) -> (Rig, EventLog) {
     let mut rig = Rig::new(RATE, 512);
@@ -298,6 +302,307 @@ fn output_with_workers_is_bit_exact_with_the_single_threaded_engine() {
         let parallel = many(workers);
         assert_eq!(parallel.0.len(), single.0.len());
         let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+        assert!(same(&parallel.0, &single.0), "left, {workers} workers");
+        assert!(same(&parallel.1, &single.1), "right, {workers} workers");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// The bundled Arpeggiator and Tonleiter (#406)
+// ------------------------------------------------------------------------------------------------
+
+/// Device ids of the bundled MIDI effects: one per rig, so a host serves several rigs.
+static NEXT_DEVICE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A rig playing `p` with a logged `TestSine` in `SYNTH` and the bundled MIDI effect `slug` with
+/// the plain `values` in `FX`.
+fn bundled_rig(
+    bundled: &mut Bundled,
+    slug: &'static str,
+    values: &[(&str, f64)],
+    p: &Program,
+) -> (Rig, EventLog) {
+    let mut rig = Rig::new(RATE, 512);
+    let (sine, log) = TestSine::logged(1 << 16);
+    rig.insert(SYNTH, sine);
+    let id = DeviceId(NEXT_DEVICE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let (_, processor) = bundled.device(id, slug, None, values);
+    rig.send(Command::InsertProcessor {
+        slot: SlotId(FX),
+        processor,
+    });
+    bundled.wait_ready(&[id]);
+    rig.set_program(p);
+    rig.send(Command::Play);
+    (rig, log)
+}
+
+/// A chord C E G for four bars on a track with the MIDI effect in front of the instrument.
+fn chord_program() -> Program {
+    let notes = vec![
+        note(0, 4 * BAR, 60),
+        note(0, 4 * BAR, 64),
+        note(0, 4 * BAR, 67),
+    ];
+    program(120.0, vec![staged(1, notes)])
+}
+
+#[test]
+fn the_bundled_arpeggiator_plays_the_chord_on_the_sequencers_grid() {
+    let Some(mut bundled) = Bundled::open(RATE, 512) else {
+        return;
+    };
+    let (mut rig, mut log) = bundled_rig(&mut bundled, "arpeggiator", &[], &chord_program());
+    rig.process(5 * 6000, 777);
+    let got = notes(&drain(&mut log));
+    let ons: Vec<(u64, u8)> = got
+        .iter()
+        .filter(|n| n.1 == "on")
+        .map(|n| (n.0, n.2))
+        .collect();
+    // 1/16 at 120 bpm: every 6000 samples, up through the chord.
+    assert_eq!(
+        ons,
+        [
+            (0, 60),
+            (6000, 64),
+            (12_000, 67),
+            (18_000, 60),
+            (24_000, 64)
+        ]
+    );
+    // Gate 60 %: each note is 3600 samples long, one at a time.
+    let offs: Vec<u64> = got.iter().filter(|n| n.1 == "off").map(|n| n.0).collect();
+    assert_eq!(offs, [3600, 9600, 15_600, 21_600, 27_600]);
+}
+
+#[test]
+fn a_tempo_change_by_a_program_swap_keeps_the_bundled_arpeggiators_steps_on_the_tick_grid() {
+    let Some(mut bundled) = Bundled::open(RATE, 512) else {
+        return;
+    };
+    let p = chord_program();
+    let (mut rig, mut log) = bundled_rig(&mut bundled, "arpeggiator", &[], &p);
+    let before = 9_999;
+    rig.process(before, 777);
+    let mut fast = p.clone();
+    fast.tempo_map = TempoMap::constant(Tempo::new(240.0), p.tempo_map.meter);
+    rig.set_program(&fast);
+    rig.process(40_000, 513);
+    let got = notes(&drain(&mut log));
+    let ons: Vec<u64> = got.iter().filter(|n| n.1 == "on").map(|n| n.0).collect();
+    // Before the swap: steps at 0 and 6000. Tick at the swap: 9 999 / 25 = 399.96, so the next
+    // grid step is tick 480; after the rescale its sample is 480 × 12.5 = 6000 in song time.
+    let swap_tick = f64::from(before as u32) / 25.0;
+    let next = 240.0 * (swap_tick / 240.0).ceil();
+    let rescaled = (swap_tick * 12.5 + 0.5).floor() as i64;
+    let first_after = before as i64 + (next * 12.5) as i64 - rescaled;
+    assert_eq!(ons[..2], [0, 6000]);
+    assert_eq!(ons[2], first_after as u64, "{ons:?}");
+    // Then every 3000 samples (240 ticks at 240 bpm).
+    for pair in ons[2..].windows(2) {
+        assert_eq!(pair[1] - pair[0], 3000, "{ons:?}");
+    }
+}
+
+#[test]
+fn no_note_of_the_bundled_arpeggiator_hangs_on_bypass_removal_stop_locate_panic_or_loop_wrap() {
+    let Some(mut bundled) = Bundled::open(RATE, 512) else {
+        return;
+    };
+    let p = chord_program();
+    let mut looped = p.clone();
+    looped.loop_range = TickRange::new(Tick::ZERO, Tick(BAR));
+    looped.loop_on = true;
+    type Act = fn(&mut Rig, &Program);
+    let ways: [(&str, Act); 5] = [
+        ("stop", |rig, _| rig.send(Command::Stop)),
+        ("locate", |rig, _| rig.send(Command::Locate(Tick(BAR / 2)))),
+        ("panic", |rig, _| rig.send(Command::AllNotesOff)),
+        ("bypass", |rig, p| {
+            let mut q = p.clone();
+            let mut t = (*q.tracks[0]).clone();
+            t.chain[0].bypass = true;
+            q.tracks[0] = std::sync::Arc::new(t);
+            rig.set_program(&q);
+        }),
+        ("removal", |rig, p| {
+            let mut q = p.clone();
+            let mut t = (*q.tracks[0]).clone();
+            t.chain.remove(0);
+            q.tracks[0] = std::sync::Arc::new(t);
+            rig.set_program(&q);
+            rig.send(Command::RemoveProcessor { slot: SlotId(FX) });
+        }),
+    ];
+    // Several cut points, so a note is sounding or not, at a block's start, middle and end.
+    for cut in [3_000, 3_600, 3_601, 6_000, 11_999, 12_000, 20_001] {
+        for (name, act) in ways {
+            let (mut rig, mut log) = bundled_rig(&mut bundled, "arpeggiator", &[], &p);
+            rig.process(cut, 512);
+            act(&mut rig, &p);
+            // Locate: the arpeggiator plays on from the new position, so stop there as well
+            // before asking.
+            rig.process(1_000, 512);
+            if name == "locate" {
+                rig.send(Command::Stop);
+                rig.process(100, 100);
+            }
+            // Notes held across a swap do not start in the middle (no chasing on a program
+            // swap), so after bypass or removal the instrument holds nothing either.
+            let rest = held(&drain(&mut log));
+            assert!(rest.is_empty(), "{name} at {cut}: {rest:?}");
+        }
+    }
+    // The loop wrap, many laps, then stop: nothing left.
+    let (mut rig, mut log) = bundled_rig(
+        &mut bundled,
+        "arpeggiator",
+        &[("gate", 1.0), ("rate", 6.0)],
+        &looped,
+    );
+    rig.process(7 * 96_000 + 123, 4096);
+    rig.send(Command::Stop);
+    rig.process(100, 100);
+    assert!(held(&drain(&mut log)).is_empty());
+}
+
+#[test]
+fn the_bundled_tonleiter_maps_sequenced_notes_and_no_note_hangs_when_the_scale_changes() {
+    let Some(mut bundled) = Bundled::open(RATE, 512) else {
+        return;
+    };
+    let notes_in = vec![note(0, 2 * BAR, 61), note(BAR, BAR, 66)];
+    let p = program(120.0, vec![staged(1, notes_in)]);
+    let (mut rig, mut log) = bundled_rig(&mut bundled, "scale", &[("mode", 1.0)], &p);
+    rig.process(10_000, 512);
+    // Change the scale while the first note is held.
+    let (id, value) = bundled.param("scale", "root", 1.0);
+    rig.send(Command::SetParam {
+        slot: SlotId(FX),
+        id,
+        value,
+    });
+    rig.process(4 * 96_000, 512);
+    let got = notes(&drain(&mut log));
+    // C major, snapping up: C# becomes D (62) and ends as D at its own end (bar 3), although
+    // the root changed in between. F# (66) is in C# major and stays; both end at bar 3.
+    let ons: Vec<_> = got
+        .iter()
+        .filter(|n| n.1 == "on")
+        .map(|n| (n.2, n.0))
+        .collect();
+    assert_eq!(ons, [(62, 0), (66, 96_000)]);
+    let mut offs: Vec<_> = got
+        .iter()
+        .filter(|n| n.1 == "off")
+        .map(|n| (n.2, n.0))
+        .collect();
+    offs.sort_unstable();
+    assert_eq!(offs, [(62, 192_000), (66, 192_000)]);
+}
+
+/// 8 tracks, each with a bundled Arpeggiator (different modes and rates), a Tonleiter and an
+/// Arpeggiator, in front of a `TestSine`; live input, a locate, a tempo change and a stop on the
+/// way. With workers, the processors meet ([`Meeting`]) so that a worker surely takes part.
+fn bundled_arps(bundled: &mut Bundled, workers: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut rig = Rig::new(RATE, 256);
+    assert_eq!(rig.engine.set_workers(workers, None).threads, workers);
+    let meeting = Meeting::new();
+    let joined = |processor: Box<dyn Processor>| {
+        if workers > 0 {
+            Rendezvous::wrap(processor, &meeting)
+        } else {
+            processor
+        }
+    };
+    let mut tracks = Vec::new();
+    let mut ids = Vec::new();
+    let mut insert = |rig: &mut Rig, slot: u32, slug, values: &[(&str, f64)]| {
+        let id = DeviceId(NEXT_DEVICE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let (_, processor) = bundled.device(id, slug, None, values);
+        rig.send(Command::InsertProcessor {
+            slot: SlotId(slot),
+            processor: joined(processor),
+        });
+        ids.push(id);
+    };
+    for i in 0..8u32 {
+        let mut t = track(u64::from(i) + 1, i, crate::material::material(i));
+        let fx = 100 + 2 * i;
+        t.chain = if i % 4 == 3 {
+            vec![midi_effect(fx), midi_effect(fx + 1), instrument(i)]
+        } else {
+            vec![midi_effect(fx), instrument(i)]
+        };
+        t.monitor = i == 1;
+        tracks.push(t);
+        rig.send(Command::InsertProcessor {
+            slot: SlotId(i),
+            processor: joined(Box::new(TestSine::new())),
+        });
+        let arp = [
+            ("mode", f64::from(i % 5)),
+            ("rate", f64::from(i % 8)),
+            ("octaves", 2.0),
+        ];
+        if i % 4 == 3 {
+            insert(&mut rig, fx, "scale", &[("scale", 9.0), ("mode", 2.0)]);
+            insert(&mut rig, fx + 1, "arpeggiator", &arp);
+        } else {
+            insert(&mut rig, fx, "arpeggiator", &arp);
+        }
+    }
+    bundled.wait_ready(&ids);
+    let mut p = program(127.0, tracks);
+    p.loop_range = TickRange::new(Tick::ZERO, Tick(2 * BAR));
+    p.loop_on = true;
+    rig.set_program(&p);
+    rig.send(Command::Play);
+    let blocks = [256, 100, 512, 37, 2048, 3000, 64];
+    for call in 0..70usize {
+        let n = blocks[call % blocks.len()];
+        let midi = [MidiInEvent {
+            frame: (n / 2) as u32,
+            port: MidiPort(0),
+            data: [
+                if call % 2 == 0 { 0x90 } else { 0x80 },
+                60 + (call % 5) as u8,
+                100,
+            ],
+        }];
+        rig.process_with(n, &midi, 0);
+        match call {
+            20 => rig.send(Command::Locate(Tick(BAR / 3))),
+            35 => {
+                let mut q = p.clone();
+                q.tempo_map = TempoMap::constant(Tempo::new(150.0), p.tempo_map.meter);
+                rig.set_program(&q);
+            }
+            50 => rig.send(Command::Stop),
+            55 => rig.send(Command::Play),
+            _ => {}
+        }
+    }
+    rig.render(20_000, 333);
+    // Not vacuous: the workers took part (forced by the meeting).
+    let jobs = rig.engine.worker_stats().worker_jobs();
+    assert_eq!(jobs > 0, workers > 0, "{workers} workers ran {jobs} jobs");
+    (rig.l, rig.r)
+}
+
+#[test]
+fn the_bundled_midi_effects_are_bit_exact_with_and_without_workers() {
+    let Some(mut bundled) = Bundled::open(RATE, 256) else {
+        return;
+    };
+    let single = bundled_arps(&mut bundled, 0);
+    assert!(single.0.iter().any(|&s| s != 0.0));
+    for workers in [2, 4] {
+        let parallel = bundled_arps(&mut bundled, workers);
+        let same = |a: &[f32], b: &[f32]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+        };
         assert!(same(&parallel.0, &single.0), "left, {workers} workers");
         assert!(same(&parallel.1, &single.1), "right, {workers} workers");
     }

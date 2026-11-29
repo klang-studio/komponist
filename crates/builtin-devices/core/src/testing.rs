@@ -9,10 +9,14 @@
 //!   independence, NaN safety, extreme values, sample rates, no subnormal tail, valid presets).
 //! - [`assert_wire_ids`]: the hand-written wire-ID constants of a device against its parameter
 //!   table, so reordering a parameter cannot route a knob to the wrong DSP field.
+//! - [`assert_spec_contract`], [`assert_every_param_on_the_card`]: parameters, layout, state codec
+//!   and preset states of any device's spec; [`assert_processor_does_not_allocate`]: `process` and
+//!   `reset` of its [`crate::InternalProcessor`] with every parameter moved.
 //! - [`features`]: tolerance-based rendered-audio regression of factory presets against committed
 //!   reference features.
 //!
-//! [`play`] only checks allocations when the test binary installs
+//! [`play`] and [`assert_processor_does_not_allocate`] only check allocations when the test binary
+//! installs
 //! `assert_no_alloc::AllocDisabler` as its global allocator.
 
 use std::ops::Range;
@@ -58,6 +62,181 @@ pub fn assert_wire_ids(spec: &'static Spec, expected: &[(&str, usize)]) {
         "{}: wire ids differ from the parameter table:\n{}",
         spec.catalog.id,
         problems.join("\n")
+    );
+}
+
+/// The contract of a device's [`Spec`], whatever the device is: unique parameter ids with
+/// defaults inside their range and on their steps, names and value texts; a layout that validates
+/// for the first `selections` bands, pads and operator views; a state that round-trips through
+/// [`Spec::encode_state`] / [`Spec::decode_state`] as readable JSON keyed by parameter id; and
+/// factory presets whose stored state decodes to their values and names them unchanged.
+pub fn assert_spec_contract(spec: &'static Spec, selections: usize) {
+    use komponist_model::params::ParamContext;
+    use komponist_model::params::layout::{BAND, ENV_VIEW, LFO_VIEW, OSC_VIEW, SEL, validate};
+
+    let id = spec.catalog.id;
+    let params = spec.params();
+    assert!(!params.is_empty(), "{id}: no parameters");
+    for (n, p) in params.iter().enumerate() {
+        assert!(
+            params[..n].iter().all(|q| q.id != p.id),
+            "{id}: {} twice",
+            p.id
+        );
+        let (min, max) = p.range();
+        assert!(
+            (min..=max).contains(&p.default),
+            "{id} {}: default {} outside {min}..{max}",
+            p.id,
+            p.default
+        );
+        assert_eq!(
+            p.snap(p.default),
+            p.default,
+            "{id} {}: default off its steps",
+            p.id
+        );
+        assert!(!p.name.is_empty(), "{id} {}: no name", p.id);
+        assert!(
+            !p.format(p.default).is_empty(),
+            "{id} {}: no value text",
+            p.id
+        );
+    }
+
+    let known = |p: &ParamId| spec.wire(p).is_some();
+    for n in 1..=selections {
+        // `sel` is a sampler's selected pad, `band` the EQ's band.
+        let context = ParamContext::new()
+            .with(BAND, n)
+            .with(SEL, n)
+            .with(ENV_VIEW, "amp")
+            .with(LFO_VIEW, "1")
+            .with(OSC_VIEW, if n.is_multiple_of(2) { "b" } else { "a" });
+        let errors = validate(spec.layout(), &context, &known);
+        assert!(errors.is_empty(), "{id}, selection {n}: {errors:?}");
+    }
+
+    let defaults = spec.defaults();
+    assert_eq!(spec.decode_state(None).unwrap(), defaults, "{id}: no state");
+    let state = spec.encode_state(&defaults);
+    assert_eq!(spec.decode_state(Some(&state)).unwrap(), defaults, "{id}");
+    let json: serde_json::Value = serde_json::from_slice(&state).unwrap();
+    for p in params {
+        assert!(
+            json["params"][p.id.as_str()].is_number(),
+            "{id}: {} is not in the state",
+            p.id
+        );
+    }
+
+    let presets = spec.presets();
+    for (index, preset) in presets.iter().enumerate() {
+        let values = spec.preset_values(index).unwrap();
+        assert_eq!(values.len(), params.len(), "{id} / {}", preset.name);
+        let state = spec.preset_state(None, index).unwrap();
+        assert_eq!(
+            spec.decode_state(Some(&state)).unwrap(),
+            values,
+            "{id} / {}: the stored state",
+            preset.name
+        );
+        assert_eq!(
+            spec.loaded_preset(Some(&state)),
+            Some((index, false)),
+            "{id} / {}: the state names its preset",
+            preset.name
+        );
+    }
+    assert!(spec.preset_values(presets.len()).is_none());
+    assert!(spec.preset_state(None, presets.len()).is_none());
+}
+
+/// Every parameter of `spec` is on its card: a cell of the layout shows it, or a graph binds it.
+pub fn assert_every_param_on_the_card(spec: &'static Spec) {
+    use komponist_model::params::layout::CellParam;
+
+    let mut shown = std::collections::BTreeSet::new();
+    for cell in spec.layout().pages.iter().flat_map(|page| &page.cells) {
+        match &cell.param {
+            CellParam::Id(id) => {
+                shown.insert(id.as_str().to_owned());
+            }
+            CellParam::Graph(graph) => shown.extend(graph.bind.iter().map(|(_, id)| id.clone())),
+            _ => {}
+        }
+    }
+    for p in spec.params() {
+        assert!(
+            shown.contains(p.id.as_str()),
+            "{}: {} is not on the card",
+            spec.catalog.id,
+            p.id
+        );
+    }
+}
+
+/// A processor of `spec` made by `make` (from plain values by wire id) does not allocate in
+/// `process` and `reset`: activated at [`RATE`], every parameter goes to its maximum by an event
+/// spread over the first block, four blocks of a signal that is never 0 play, the processor is
+/// reset and plays once more. Every output sample is finite.
+pub fn assert_processor_does_not_allocate(
+    spec: &'static Spec,
+    make: impl Fn(&[f64]) -> crate::InternalProcessor,
+) {
+    const BLOCK: usize = 256;
+    let signal = |offset: usize| -> Stereo {
+        let wave = |phase: f32| {
+            (0..BLOCK)
+                .map(|i| 0.1 + 0.8 * ((i + offset) as f32 * phase).sin().abs())
+                .collect()
+        };
+        [wave(0.031), wave(0.047)]
+    };
+    let run = |p: &mut crate::InternalProcessor, events: &[Event], input: &Stereo| -> Stereo {
+        let mut out = silence(BLOCK);
+        let [ol, or] = &mut out;
+        let mut io = StereoIo {
+            input: [&input[0], &input[1]],
+            output: [ol, or],
+        };
+        let ctx = context(BLOCK, RATE, 120.0);
+        assert_no_alloc(|| p.process(&ctx, events, &mut io));
+        out
+    };
+    let mut p = make(&spec.defaults());
+    p.activate(RATE, BLOCK).unwrap();
+    let mut events: Vec<Event> = spec
+        .params()
+        .iter()
+        .enumerate()
+        .map(|(wire, info)| Event {
+            offset: (wire % BLOCK) as u32,
+            kind: EventKind::Param {
+                id: wire as u32,
+                value: info.range().1,
+            },
+        })
+        .collect();
+    events.sort_by_key(|event| event.offset);
+    for round in 0..4 {
+        let out = run(
+            &mut p,
+            if round == 0 { &events } else { &[] },
+            &signal(round * BLOCK),
+        );
+        assert!(
+            out.iter().flatten().all(|s| s.is_finite()),
+            "{}: round {round}",
+            spec.catalog.id
+        );
+    }
+    assert_no_alloc(|| p.reset());
+    let out = run(&mut p, &[], &signal(0));
+    assert!(
+        out.iter().flatten().all(|s| s.is_finite()),
+        "{}: after reset",
+        spec.catalog.id
     );
 }
 

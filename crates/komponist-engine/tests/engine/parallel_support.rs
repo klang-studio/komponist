@@ -130,11 +130,21 @@ impl Processor for Rendezvous {
 /// length (with live MIDI, a locate and a solo change on the way) and then an offline render; returns
 /// the output. With workers, the processors meet ([`Meeting`]) so that a worker surely takes part.
 pub fn play(workers: usize, frames: usize, make: fn() -> Setup) -> (Vec<f32>, Vec<f32>) {
+    play_with(workers, frames, make(), || {})
+}
+
+/// [`play`] of a built setup; `ready` runs once its processors are in the engine, before the first
+/// block (a device host waits for its devices there).
+pub fn play_with(
+    workers: usize,
+    frames: usize,
+    (program, processors): Setup,
+    ready: impl FnOnce(),
+) -> (Vec<f32>, Vec<f32>) {
     let mut rig = Rig::new(RATE, 256);
     let status = rig.engine.set_workers(workers, None);
     assert_eq!(status.threads, workers);
     assert_eq!(rig.engine.workers(), workers);
-    let (program, processors) = make();
     let meeting = Meeting::new();
     for (slot, processor) in processors {
         let processor = if workers > 0 {
@@ -147,6 +157,7 @@ pub fn play(workers: usize, frames: usize, make: fn() -> Setup) -> (Vec<f32>, Ve
             processor,
         });
     }
+    ready();
     rig.set_program(&program);
     rig.send(Command::Play);
     let blocks = [256, 256, 100, 512, 37, 2048, 3000];

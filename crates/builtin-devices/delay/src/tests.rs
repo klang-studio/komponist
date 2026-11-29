@@ -6,8 +6,9 @@
 
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{
-    Effect, RATE, assert_wire_ids, context, features, impulse, max_step, noise, play, rms, silence,
-    sine,
+    Effect, RATE, assert_every_param_on_the_card, assert_processor_does_not_allocate,
+    assert_spec_contract, assert_wire_ids, context, features, impulse, max_step, noise, play, rms,
+    silence, sine,
 };
 use komponist_processor::{Processor, StereoIo};
 
@@ -293,6 +294,64 @@ fn the_tail_never_goes_subnormal() {
 #[test]
 fn the_presets_are_valid_and_play() {
     FX.assert_presets_valid_and_play();
+}
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    assert_spec_contract(&SPEC, 1);
+    assert_every_param_on_the_card(&SPEC);
+    assert!((3..=6).contains(&SPEC.presets().len()), "the starter set");
+}
+
+#[test]
+fn processing_and_reset_do_not_allocate() {
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+}
+
+#[test]
+fn activation_checks_the_sample_rate_and_the_delay_keeps_its_time() {
+    let mut p = InternalProcessor::from_dsp(&SPEC, &SPEC.defaults(), dsp());
+    assert!(p.activate(100.0, 256).is_err());
+    p.activate(96_000.0, 256).unwrap();
+    assert_eq!(p.sample_rate(), 96_000.0);
+    assert_eq!(p.latency(), 0);
+    // A different rate keeps the time in milliseconds: the default 375 ms are 36 000 frames at
+    // 96 kHz.
+    assert_eq!(SPEC.params()[TIME].default, 375.0);
+    let mut values = SPEC.defaults();
+    values[MIX] = 1.0;
+    values[FEEDBACK] = 0.0;
+    values[PING_PONG] = 0.0;
+    let frames = 40_000;
+    let mut p = InternalProcessor::from_dsp(&SPEC, &values, dsp());
+    p.activate(96_000.0, frames).unwrap();
+    let input = impulse(frames);
+    let mut out = silence(frames);
+    let [ol, or] = &mut out;
+    let mut io = StereoIo {
+        input: [&input[0], &input[1]],
+        output: [ol, or],
+    };
+    let ctx = context(frames, 96_000.0, 120.0);
+    assert_no_alloc::assert_no_alloc(|| p.process(&ctx, &[], &mut io));
+    assert!((out[0][36_000] - 1.0).abs() < 1e-6, "{}", out[0][36_000]);
+}
+
+/// A knob turn keeps the loaded preset's name and marks the state changed; turning it back makes
+/// it match again.
+#[test]
+fn a_loaded_preset_is_changed_once_a_value_differs_and_plain_again_when_it_matches() {
+    let state = SPEC.preset_state(None, 1).unwrap();
+    assert_eq!(SPEC.loaded_preset(Some(&state)), Some((1, false)));
+    let original = SPEC.decode_state(Some(&state)).unwrap()[MIX];
+    let turned = SPEC.with_value(Some(&state), MIX as u32, 0.9).unwrap();
+    assert_eq!(SPEC.loaded_preset(Some(&turned)), Some((1, true)));
+    let back = SPEC
+        .with_value(Some(&turned), MIX as u32, original)
+        .unwrap();
+    assert_eq!(SPEC.loaded_preset(Some(&back)), Some((1, false)));
 }
 
 #[test]

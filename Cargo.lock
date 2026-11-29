@@ -3004,6 +3004,7 @@ dependencies = [
  "klang-dsp",
  "komponist-audiofile",
  "komponist-model",
+ "komponist-plugins",
  "komponist-processor",
  "komponist-rt",
  "komponist-session",
@@ -3107,6 +3108,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+ "serde_json",
 ]
 
 [[package]]
