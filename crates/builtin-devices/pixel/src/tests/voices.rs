@@ -533,3 +533,24 @@ fn choking_a_key_the_chip_arpeggio_does_not_play_keeps_the_order() {
     let f = frequency(&out[0][1200 + 300..]);
     assert_eq!((60.0 + semitones(f, hz(60.0))).round(), 67.0);
 }
+
+#[test]
+fn the_chip_arpeggio_keeps_its_next_key_when_keys_go_up_one_after_the_other() {
+    // Up: 60, 64, 67, 71 at 20 Hz. While 64 plays it goes up, then 71 is choked: 67 is next.
+    let (mut p, _) = pixel(&[
+        ("voice_mode", voice_mode::CHIP_ARP as f64),
+        ("chip_arp_order", order::UP as f64),
+        ("chip_arp_rate", 20.0),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    for key in [64, 60, 67, 71] {
+        p.note_on(key, 127);
+    }
+    run(&mut p, 2400 + 1200, 600);
+    p.note_off(64);
+    p.choke_note(Some(71), None, None);
+    let out = run(&mut p, 1200 + 2400, 600);
+    let f = frequency(&out[0][1200 + 300..]);
+    assert_eq!((60.0 + semitones(f, hz(60.0))).round(), 67.0);
+}
