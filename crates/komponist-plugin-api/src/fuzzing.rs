@@ -144,9 +144,10 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::Value;
 
-    const LAYOUTS: [&[u8]; 2] = [
+    const LAYOUTS: [&[u8]; 3] = [
         include_bytes!("../../../test-plugins/native-layout/c-fixture/controls.json"),
         include_bytes!("../../../docs/clap-device-layout/example.json"),
+        include_bytes!("../../../docs/clap-device-layout/device-data-example.json"),
     ];
 
     /// Valid messages of every kind `plugin_messages` decodes.
