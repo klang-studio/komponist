@@ -764,7 +764,12 @@ control message that has not arrived: each channel keeps the partial frame and t
 a large message between reads, and a message that has begun to arrive is read on for at most a
 short budget per poll, so a bridge frozen mid-message cannot hold up the UI thread or the
 watchdog. Snapshots are collected on
-save, GUI close and debounced dirty notifications. Bridge exit suppresses plugin teardown code
+save, GUI close and debounced dirty notifications. Waveform-marker and device-data edits are
+captured edits: the host (in-process under the control guard, bridged with processing paused)
+saves the state, applies the edit, saves again and rolls back when the second save fails, and the
+app records both states as one undo step. The device-data snapshot is cached per device and read
+again only while a view shows it and after something may have changed it (load, restore, preset,
+edit, parameter change, `mark_dirty`). Bridge exit suppresses plugin teardown code
 that could run after unloading. Scan stdout is isolated from plugin output to preserve JSON.
 
 ### 8.2 Hosting core (`komponist-hosting`)
@@ -773,7 +778,7 @@ that could run after unloading. Scan stdout is isolated from plugin output to pr
 What only one format or komponist's own devices have is a capability object the plugin hands out
 when it has it: `vst3_controller()` (the controller sync), `clap_presets()` (CLAP preset-load) and
 `komponist()`/`komponist_mut()` (komponist's CLAP extensions: native layout, signal taps, file
-slots, waveform markers, device display) on `HostedPlugin`; `vst3_controller()` (controller
+slots, waveform markers, device data, device display) on `HostedPlugin`; `vst3_controller()` (controller
 routing) and `signal_taps()` on `HostedProcessor`.
 `HostLoop` provides main-thread callbacks, timers and Unix fd services. Linux uses a poll loop,
 macOS integrates with CFRunLoop/AppKit, and Windows pumps messages with a wake relay, including

@@ -15,6 +15,7 @@
 
 mod device_assets;
 mod device_canvas;
+mod device_data;
 mod events;
 mod host;
 mod native_layout;
@@ -953,6 +954,17 @@ impl KomponistExtensions for ClapPlugin {
             slot,
             request,
         )
+    }
+
+    fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot> {
+        device_data::snapshot(self.instance.borrow_mut().plugin_handle().as_raw())
+    }
+
+    fn edit_device_data(
+        &mut self,
+        request: &komponist_plugin_api::device_data::Request,
+    ) -> Option<komponist_plugin_api::device_data::EditStatus> {
+        device_data::edit(self.instance.borrow_mut().plugin_handle().as_raw(), request)
     }
 
     fn preview_waveform(&self, slot: u32, time: Option<f64>) {

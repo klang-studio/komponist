@@ -128,7 +128,7 @@ exactly one list. With `follows` it has one list per option of that selector,
 in option order, and shows the list of the selected option. Each list holds one
 to 32 entries, and every `id` is unique in the document. The host never
 interprets an ID. It sends it back to the device and records the change as one
-undo step. A `steps` or `sample_grid` graph can set `actions` to the key of
+undo step ([device data](device-data.md)). A `steps` or `sample_grid` graph can set `actions` to the key of
 an action menu on the same page that follows the same selector. The graph then
 offers the menu's current list in its context menu.
 

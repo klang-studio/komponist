@@ -6,6 +6,7 @@
 #![deny(missing_docs)]
 
 pub mod assets;
+pub mod device_data;
 pub mod display;
 
 #[doc(hidden)]

@@ -57,12 +57,15 @@ use komponist_model::{DeviceId, DeviceRole};
 use komponist_plugin_api::device_assets::{
     MAX_BINDINGS_BYTES, OfflineRequest, Snapshot, edit_state,
 };
+use komponist_plugin_api::device_data;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugin_api::waveform_markers::{self, EditResult, EditStatus};
 
+use crate::captured_edit::{CaptureParameters, CaptureScope, CapturedEditResult};
+use crate::device_data::DataCache;
 use crate::external::{ExternalProcessor, RUN_ACTIVE, RUN_DEAD, RUN_LOADING, Shared};
 use crate::manager::{DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup};
-use crate::waveform_markers::{MarkerCache, MarkerParameters, WaveformMarkerEditResult};
+use crate::waveform_markers::MarkerCache;
 
 /// Watchdog and shutdown timing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,12 +223,34 @@ struct PendingAssetEdit {
 
 const ASSET_EDIT_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// What a captured edit changes, with the request as the view sent it and as the provider gets
+/// it (with the provider's revision).
+#[derive(Debug)]
+enum CaptureTarget {
+    Markers {
+        slot: u32,
+        view: waveform_markers::Request,
+        provider: waveform_markers::Request,
+    },
+    Data {
+        view: device_data::Request,
+        provider: device_data::Request,
+    },
+}
+
+impl CaptureTarget {
+    fn scope(&self) -> CaptureScope {
+        match self {
+            Self::Markers { slot, .. } => CaptureScope::Markers(*slot),
+            Self::Data { .. } => CaptureScope::DeviceData,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct MarkerEdit {
-    slot: u32,
-    view_request: waveform_markers::Request,
-    provider_request: waveform_markers::Request,
-    params: MarkerParameters,
+    target: CaptureTarget,
+    params: CaptureParameters,
     deadline: Instant,
     attempt: MarkerAttempt,
     superseded: bool,
@@ -311,6 +336,8 @@ pub(crate) struct Bridge {
     asset_offline_waiting: Option<(u32, Option<OfflineRequest>)>,
     pub(crate) markers: MarkerCache,
     marker_read: Option<(u32, u32)>,
+    pub(crate) data: DataCache,
+    data_read: Option<u32>,
     marker_edit: Option<MarkerEdit>,
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
     display_request: Option<u32>,
@@ -478,6 +505,8 @@ impl Bridge {
             asset_offline_waiting: None,
             markers: MarkerCache::default(),
             marker_read: None,
+            data: DataCache::default(),
+            data_read: None,
             marker_edit: None,
             display: None,
             display_request: None,
@@ -664,7 +693,37 @@ impl Bridge {
         if let Some((_, slot)) = self.marker_read.take() {
             self.markers.request(slot);
         }
+        if self.data_read.take().is_some() {
+            self.data.request();
+        }
         self.markers.invalidate();
+        self.data.invalidate();
+    }
+
+    /// Reads the device data when a view asked for it and it may have changed.
+    pub(crate) fn poll_device_data(&mut self) {
+        if self.status() == DeviceStatus::Ok
+            && self.state_restores.is_empty()
+            && !self.capturing_state_with_parameter_bases()
+            && self.marker_edit.is_none()
+            && self.data_read.is_none()
+            && self
+                .native_layout
+                .as_ref()
+                .is_some_and(|layout| layout.uses_device_data())
+            && self.data.due()
+        {
+            let request = self.seq();
+            self.data_read = Some(request);
+            self.send(ControlMsg::GetDeviceData(request));
+        }
+    }
+
+    fn report_device_data(&mut self, bytes: Option<&[u8]>) {
+        self.data.report(
+            bytes.and_then(device_data::Snapshot::decode),
+            self.native_layout.as_deref(),
+        );
     }
 
     pub(crate) fn poll_waveform_markers(&mut self) {
@@ -695,16 +754,40 @@ impl Bridge {
         if self.is_editing_waveform_markers() || !self.can_edit_waveform_markers() {
             return Err(EditStatus::Unavailable);
         }
-        let provider_request = self.markers.checked_edit(slot, edit)?;
+        let provider = self.markers.checked_edit(slot, edit)?;
+        self.start_capture(CaptureTarget::Markers {
+            slot,
+            view: edit,
+            provider,
+        })
+    }
+
+    /// Starts one captured device-data edit; its result arrives as
+    /// [`PluginManagerEvent::DeviceDataEdited`].
+    pub(crate) fn edit_device_data(
+        &mut self,
+        edit: device_data::Request,
+    ) -> Result<(), EditStatus> {
+        if self.is_editing_waveform_markers() || !self.can_edit_waveform_markers() {
+            return Err(EditStatus::Unavailable);
+        }
+        let provider = self
+            .data
+            .checked_edit(edit.clone(), self.native_layout.as_deref())?;
+        self.start_capture(CaptureTarget::Data {
+            view: edit,
+            provider,
+        })
+    }
+
+    fn start_capture(&mut self, target: CaptureTarget) -> Result<(), EditStatus> {
         let params = self
-            .marker_parameters(slot, &[])
+            .capture_parameters(target.scope(), &[])
             .ok_or(EditStatus::Unavailable)?;
         self.invalidate_state_requests();
         let now = Instant::now();
         self.send_marker_edit(MarkerEdit {
-            slot,
-            view_request: edit,
-            provider_request,
+            target,
             params,
             deadline: now + MARKER_EDIT_TIMEOUT,
             attempt: MarkerAttempt::RetryAt(now),
@@ -726,9 +809,9 @@ impl Bridge {
             && self.released_macro_params.is_empty()
     }
 
-    fn marker_parameters(&self, slot: u32, prior: &[u32]) -> Option<MarkerParameters> {
-        MarkerParameters::new(
-            slot,
+    fn capture_parameters(&self, scope: CaptureScope, prior: &[u32]) -> Option<CaptureParameters> {
+        CaptureParameters::new(
+            scope,
             &self.base_values,
             &self.automated_params,
             &self.macro_params,
@@ -739,18 +822,33 @@ impl Bridge {
     }
 
     fn send_marker_edit(&mut self, mut edit: MarkerEdit) {
-        let mut bytes = [0; waveform_markers::MAX_EDIT_BYTES];
-        let len = edit
-            .provider_request
-            .encode(&mut bytes)
-            .expect("validated waveform marker edit");
         let request = self.seq();
         self.long_call_since.get_or_insert_with(Instant::now);
-        self.send(ControlMsg::EditWaveformMarkers {
-            request,
-            slot: edit.slot,
-            edit: bytes[..len].to_vec(),
-            expected: edit.params.expected.clone(),
+        let expected = edit.params.expected.clone();
+        self.send(match &edit.target {
+            CaptureTarget::Markers { slot, provider, .. } => {
+                let mut bytes = [0; waveform_markers::MAX_EDIT_BYTES];
+                let len = provider
+                    .encode(&mut bytes)
+                    .expect("validated waveform marker edit");
+                ControlMsg::EditWaveformMarkers {
+                    request,
+                    slot: *slot,
+                    edit: bytes[..len].to_vec(),
+                    expected,
+                }
+            }
+            CaptureTarget::Data { provider, .. } => {
+                let mut bytes = [0; device_data::MAX_EDIT_BYTES];
+                let len = provider
+                    .encode(&mut bytes)
+                    .expect("validated device-data edit");
+                ControlMsg::EditDeviceData {
+                    request,
+                    edit: bytes[..len].to_vec(),
+                    expected,
+                }
+            }
         });
         edit.attempt = MarkerAttempt::InFlight(request);
         self.marker_edit = Some(edit);
@@ -762,12 +860,23 @@ impl Bridge {
         }
         if now >= edit.deadline
             || !self.can_edit_waveform_markers()
-            || self.marker_parameters(edit.slot, &[]).as_ref() != Some(&edit.params)
+            || self.capture_parameters(edit.target.scope(), &[]).as_ref() != Some(&edit.params)
         {
             return Err(EditStatus::Unavailable);
         }
-        let provider_request = self.markers.checked_edit(edit.slot, edit.view_request)?;
-        if provider_request != edit.provider_request {
+        let current = match &edit.target {
+            CaptureTarget::Markers {
+                slot,
+                view,
+                provider,
+            } => self.markers.checked_edit(*slot, *view)? == *provider,
+            CaptureTarget::Data { view, provider } => {
+                self.data
+                    .checked_edit(view.clone(), self.native_layout.as_deref())?
+                    == *provider
+            }
+        };
+        if !current {
             return Err(EditStatus::Stale);
         }
         Ok(())
@@ -837,18 +946,20 @@ impl Bridge {
         if !matches!(
             result,
             EditResult::Rejected(EditStatus::Invalid | EditStatus::Unchanged)
-        ) {
-            self.markers.refresh(edit.slot);
+        ) && let CaptureTarget::Markers { slot, .. } = edit.target
+        {
+            self.markers.refresh(slot);
         }
         let device = self.device;
         let latest = (!edit.superseded && matches!(result, EditResult::Applied { .. }))
-            .then(|| self.marker_parameters(edit.slot, &edit.params.persisted_ids()));
+            .then(|| self.capture_parameters(edit.target.scope(), &edit.params.persisted_ids()));
         let (result, bases) = match latest {
             Some(Some(latest)) => (result, latest.bases().clone()),
             Some(None) => (
                 EditResult::Failed {
-                    message: "could not determine persistent parameter values after editing waveform markers"
-                        .into(),
+                    message:
+                        "could not determine persistent parameter values after a captured edit"
+                            .into(),
                     rollback_failed: true,
                 },
                 BTreeMap::new(),
@@ -861,22 +972,18 @@ impl Bridge {
         } = result
         {
             self.fail(FailReason::LoadFailed(message.clone()), events);
-            WaveformMarkerEditResult::Failed(message)
+            CapturedEditResult::Failed(message)
         } else if edit.superseded {
-            WaveformMarkerEditResult::Rejected(EditStatus::Stale)
+            CapturedEditResult::Rejected(EditStatus::Stale)
         } else {
             let mut last_state = None;
-            let result = WaveformMarkerEditResult::from_wire(result, &bases, &mut last_state);
+            let result = CapturedEditResult::from_wire(result, &bases, &mut last_state);
             if let Some(state) = last_state {
                 self.last_state = Some(state);
             }
             result
         };
-        events.push(PluginManagerEvent::WaveformMarkersEdited {
-            device,
-            slot: edit.slot,
-            result,
-        });
+        events.push(capture_event(device, &edit.target, result));
     }
 
     pub(crate) fn poll_display(&mut self) {
@@ -1342,7 +1449,7 @@ impl Bridge {
             || self
                 .native_layout
                 .as_deref()
-                .is_some_and(crate::waveform_markers::has_marker_graph)
+                .is_some_and(crate::captured_edit::has_captured_edits)
     }
 
     /// Sends `OpenGui`; the watchdog waits while it is outstanding.
@@ -1427,13 +1534,11 @@ impl Bridge {
         }
         self.invalidate_waveform_markers();
         if let Some(edit) = self.marker_edit.take() {
-            events.push(PluginManagerEvent::WaveformMarkersEdited {
-                device: self.device,
-                slot: edit.slot,
-                result: WaveformMarkerEditResult::Failed(format!(
-                    "Plugin became unavailable: {reason:?}"
-                )),
-            });
+            events.push(capture_event(
+                self.device,
+                &edit.target,
+                CapturedEditResult::Failed(format!("Plugin became unavailable: {reason:?}")),
+            ));
         }
         if self.pending_clap_preset.take().is_some() {
             events.push(PluginManagerEvent::ClapPresetFailed {
@@ -1884,6 +1989,7 @@ impl Bridge {
                     self.plugin_state_dirty = true;
                     self.invalidate_state_requests();
                 }
+                self.data.mark_dirty();
                 self.snapshot_soon();
             }
             BridgeMsg::NoteNames(names) => {
@@ -1964,6 +2070,24 @@ impl Bridge {
                 }
             }
             BridgeMsg::WaveformMarkersEdited(request, result) => {
+                self.finish_waveform_marker_edit(request, result, events);
+            }
+            BridgeMsg::DeviceData(request, bytes) => {
+                if self.data_read == Some(request) {
+                    self.data_read = None;
+                    self.report_device_data(bytes.as_deref());
+                }
+            }
+            BridgeMsg::DeviceDataEdited(request, result, bytes) => {
+                let matched = self.marker_edit.as_ref().is_some_and(|edit| {
+                    !edit.superseded
+                        && matches!(edit.target, CaptureTarget::Data { .. })
+                        && matches!(edit.attempt, MarkerAttempt::InFlight(seq) if seq == request)
+                });
+                if matched {
+                    // The reply carries the values right after the edit.
+                    self.report_device_data(bytes.as_deref());
+                }
                 self.finish_waveform_marker_edit(request, result, events);
             }
             BridgeMsg::DeviceDisplay(request, bytes) => {
@@ -2499,4 +2623,20 @@ fn start_writer(channel: Arc<AppChannel>) -> mpsc::Sender<ControlMsg> {
         })
         .expect("spawn a bridge writer thread");
     tx
+}
+
+/// The event that reports a captured edit's result for its target.
+fn capture_event(
+    device: DeviceId,
+    target: &CaptureTarget,
+    result: CapturedEditResult,
+) -> PluginManagerEvent {
+    match target {
+        CaptureTarget::Markers { slot, .. } => PluginManagerEvent::WaveformMarkersEdited {
+            device,
+            slot: *slot,
+            result,
+        },
+        CaptureTarget::Data { .. } => PluginManagerEvent::DeviceDataEdited { device, result },
+    }
 }

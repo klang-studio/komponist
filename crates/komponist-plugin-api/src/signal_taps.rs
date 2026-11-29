@@ -27,6 +27,100 @@ pub const PAD_ACTIVITY: u32 = 5;
 pub const PAD_ACTIVITY_HEADER: usize = 3;
 /// Buffer size that can hold a pad activity frame of the maximum permitted size.
 pub const MAX_PAD_ACTIVITY_FRAME: usize = PAD_ACTIVITY_HEADER + crate::native_layout::MAX_PADS;
+/// One frame per process block with the step each voice plays in each device-data array.
+pub const STEP_POSITIONS: u32 = 6;
+/// Most voices a step frame reports.
+pub const MAX_STEP_VOICES: usize = 16;
+/// The voice and array counts before the positions in a step frame.
+pub const STEP_POSITIONS_HEADER: usize = 2;
+/// The fixed size of a step frame: header plus one position per voice and declared array.
+pub const MAX_STEP_FRAME: usize =
+    STEP_POSITIONS_HEADER + MAX_STEP_VOICES * crate::native_layout::MAX_DATA_ARRAYS;
+
+/// A step-positions frame: for each array (layout order) the step each voice plays, `None` for
+/// an idle voice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepPositions {
+    pub voices: usize,
+    pub arrays: usize,
+    /// `positions[array * voices + voice]`.
+    pub positions: Vec<Option<u16>>,
+}
+
+impl StepPositions {
+    /// Audio thread. Write one complete frame into `out` (at least [`MAX_STEP_FRAME`] long) for
+    /// `voices` voices and `arrays` arrays; `step(array, voice)` is the step or `None` when idle.
+    /// Allocation-free.
+    pub fn write(
+        out: &mut [f32],
+        voices: usize,
+        arrays: usize,
+        step: impl Fn(usize, usize) -> Option<u16>,
+    ) -> usize {
+        let voices = voices.min(MAX_STEP_VOICES);
+        let arrays = arrays.min(crate::native_layout::MAX_DATA_ARRAYS);
+        let Some(frame) = out.get_mut(..MAX_STEP_FRAME) else {
+            return 0;
+        };
+        frame.fill(-1.0);
+        frame[0] = voices as f32;
+        frame[1] = arrays as f32;
+        for array in 0..arrays {
+            for voice in 0..voices {
+                if let Some(index) = step(array, voice) {
+                    frame[STEP_POSITIONS_HEADER + array * voices + voice] = f32::from(index);
+                }
+            }
+        }
+        MAX_STEP_FRAME
+    }
+
+    /// Accept only a complete frame with `arrays` arrays (the layout's count), whole steps below
+    /// `lengths[array]` and −1 padding.
+    pub fn decode(samples: &[f32], lengths: &[u16]) -> Option<Self> {
+        let [voices, arrays, positions @ ..] = samples else {
+            return None;
+        };
+        let count = |value: f32, max: usize| {
+            ((0.0..=max as f32).contains(&value) && value.fract() == 0.0).then_some(value as usize)
+        };
+        let voices = count(*voices, MAX_STEP_VOICES)?;
+        let arrays = count(*arrays, crate::native_layout::MAX_DATA_ARRAYS)?;
+        if samples.len() != MAX_STEP_FRAME || arrays != lengths.len() {
+            return None;
+        }
+        let used = voices * arrays;
+        if positions[used..].iter().any(|&value| value != -1.0) {
+            return None;
+        }
+        let positions = positions[..used]
+            .iter()
+            .enumerate()
+            .map(|(index, &value)| match value {
+                -1.0 => Some(None),
+                value => count(
+                    value,
+                    usize::from(lengths[index / voices]).saturating_sub(1),
+                )
+                .map(|step| Some(step as u16)),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            voices,
+            arrays,
+            positions,
+        })
+    }
+
+    /// The steps of the sounding voices in `array`.
+    pub fn steps(&self, array: usize) -> impl Iterator<Item = u16> + '_ {
+        self.positions
+            .iter()
+            .skip(array * self.voices)
+            .take(if array < self.arrays { self.voices } else { 0 })
+            .filter_map(|step| *step)
+    }
+}
 
 /// A bounded activity frame for a pad-selected panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -172,12 +266,18 @@ impl Descriptor {
         self.key().is_some()
             && matches!(
                 self.kind,
-                SPECTRUM_SOURCE | LEVEL_HISTORY | REDUCTION | PLAYHEAD_POSITION | PAD_ACTIVITY
+                SPECTRUM_SOURCE
+                    | LEVEL_HISTORY
+                    | REDUCTION
+                    | PLAYHEAD_POSITION
+                    | PAD_ACTIVITY
+                    | STEP_POSITIONS
             )
             && (1..=MAX_BLOCK_SAMPLES as u32).contains(&self.audio_frames_per_sample)
             && (self.reference_rate == 0 || (8_000..=384_000).contains(&self.reference_rate))
             && (2..=MAX_CAPACITY).contains(&self.capacity)
             && (self.kind != PAD_ACTIVITY || self.capacity >= 2 * MAX_PAD_ACTIVITY_FRAME as u32)
+            && (self.kind != STEP_POSITIONS || self.capacity >= 2 * MAX_STEP_FRAME as u32)
     }
 }
 
@@ -292,6 +392,46 @@ mod tests {
         frame[4] = -1.0;
         frame[5] = 0.5;
         assert!(PadActivity::decode(&frame, 2).is_none());
+    }
+
+    #[test]
+    fn step_frames_carry_one_step_per_voice_and_array() {
+        let mut frame = [0.0; MAX_STEP_FRAME];
+        let written = StepPositions::write(&mut frame, 2, 3, |array, voice| {
+            (voice == 0).then_some(array as u16 + 4)
+        });
+        assert_eq!(written, MAX_STEP_FRAME);
+        let lengths = [16, 16, 8];
+        let steps = StepPositions::decode(&frame, &lengths).unwrap();
+        assert_eq!((steps.voices, steps.arrays), (2, 3));
+        assert_eq!(steps.steps(2).collect::<Vec<_>>(), [6]);
+        assert_eq!(steps.steps(3).count(), 0);
+        assert!(
+            StepPositions::decode(&frame, &lengths[..2]).is_none(),
+            "array count"
+        );
+        assert!(StepPositions::decode(&frame[..MAX_STEP_FRAME - 1], &lengths).is_none());
+        assert!(
+            StepPositions::decode(&frame, &[16, 16, 6]).is_none(),
+            "past the length"
+        );
+        frame[STEP_POSITIONS_HEADER + 1] = 0.5;
+        assert!(StepPositions::decode(&frame, &lengths).is_none());
+        frame[STEP_POSITIONS_HEADER + 1] = -1.0;
+        frame[MAX_STEP_FRAME - 1] = 0.0;
+        assert!(StepPositions::decode(&frame, &lengths).is_none(), "padding");
+        frame[MAX_STEP_FRAME - 1] = -1.0;
+        frame[0] = 17.0;
+        assert!(
+            StepPositions::decode(&frame, &lengths).is_none(),
+            "too many voices"
+        );
+        let mut short = [0.0; 4];
+        assert_eq!(StepPositions::write(&mut short, 1, 1, |_, _| None), 0);
+        let mut descriptor = Descriptor::new("steps", STEP_POSITIONS, 1, 2 * MAX_STEP_FRAME as u32);
+        assert!(descriptor.valid());
+        descriptor.capacity -= 1;
+        assert!(!descriptor.valid());
     }
 
     #[test]

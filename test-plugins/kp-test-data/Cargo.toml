@@ -1,0 +1,15 @@
+[package]
+name = "kp-test-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Test instrument for komponist: device-data arrays, an action menu and a step-positions tap through plain CLAP"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+clap-sys = "=0.5.0"
+# The device-data, layout and signal-tap codecs (precedent: the plugin SDK's path dependency).
+komponist-plugin-api = { path = "../../crates/komponist-plugin-api" }

@@ -46,6 +46,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod adapter;
 #[cfg(target_os = "macos")]
 mod bundle;
+mod captured_edit;
 mod clap;
 pub mod host;
 pub mod host_loop;
@@ -53,7 +54,6 @@ mod library;
 pub mod plugin;
 mod scan;
 mod vst3;
-mod waveform_markers;
 
 pub use host::{FdEvents, HostContext, HostLoop, HostNotification, HostNotify, TimerId};
 pub use komponist_ipc::{
@@ -66,7 +66,7 @@ pub use plugin::{
     SignalTapReader, Vst3Controller, Vst3ControllerRouting,
 };
 
-pub use waveform_markers::edit_waveform_marker_state;
+pub use captured_edit::{edit_device_data_state, edit_waveform_marker_state};
 
 /// Entry points of the fuzz targets in `fuzz/` (#230), for code that is private to this crate.
 /// Not an API: each one panics when it finds a broken invariant.

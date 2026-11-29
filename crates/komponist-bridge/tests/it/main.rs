@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod device_data;
 #[cfg(target_os = "macos")]
 mod frame_mac;
 #[cfg(windows)]

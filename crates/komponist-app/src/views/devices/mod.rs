@@ -274,6 +274,29 @@ impl View for Devices {
                 ctx.meters
                     .named_pad_activity(c.device, tap, bank.pads.len(), now)
             });
+            if expanded
+                && c.native_layout
+                    .as_ref()
+                    .is_some_and(|layout| layout.uses_device_data())
+            {
+                ctx.send(Action::Plugin(PluginAction::RequestDeviceData {
+                    device: c.device,
+                }));
+            }
+            c.step_positions = c.native_layout.clone().filter(|_| show).and_then(|layout| {
+                let tap = c
+                    .native_page()?
+                    .cells
+                    .iter()
+                    .filter_map(|cell| cell.graph.as_ref()?.signal_taps.get("playheads"))
+                    .next()?;
+                let tap = host.signal_tap(c.device, tap)?;
+                let lengths: Vec<u16> = layout.device_data().iter().map(|a| a.len).collect();
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(50));
+                ctx.meters
+                    .named_step_positions(c.device, tap, &lengths, now)
+            });
             c.native_meter_levels = c
                 .native_page()
                 .filter(|_| show)

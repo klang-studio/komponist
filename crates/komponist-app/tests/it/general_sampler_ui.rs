@@ -224,11 +224,11 @@ fn edit_markers(app: &mut App, device: DeviceId, count: usize, operation: Edit) 
 }
 
 fn marker_edit_persisted(app: &App, device: DeviceId) -> bool {
-    use komponist_plugins::WaveformMarkerEditResult;
+    use komponist_plugins::CapturedEditResult;
     app.device_events().iter().any(|event| {
         matches!(event, PluginManagerEvent::WaveformMarkersEdited {
             device: edited,
-            result: WaveformMarkerEditResult::Applied { state, .. },
+            result: CapturedEditResult::Applied { state, .. },
             ..
         } if *edited == device
             && saved_state(app, device).is_some_and(|recorded| recorded == *state))
