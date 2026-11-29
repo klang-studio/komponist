@@ -615,6 +615,7 @@ fn undo_after_save_restores_the_samplers_parameters_and_samples() {
 
     // Save rebases absolute-only fixture links in the current state and in undo history.
     app.dispatch(Action::Project(ProjectAction::Save));
+    step_until(&mut app, "the save", |app| !app.is_saving());
     assert!(!app.doc().is_dirty());
     let kick = Path::new("Kit").join(kit_file(0));
     let snare = Path::new("Kit").join(kit_file(1));

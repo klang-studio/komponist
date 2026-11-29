@@ -344,6 +344,8 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
 
     // Saving snapshots every bridged device into the file.
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(&mut app, "the save", |app| !app.is_saving());
     assert!(!app.doc().is_dirty());
     let saved = persist::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
     for (_, device) in devices(&saved) {
@@ -667,6 +669,8 @@ fn standalone_clap_preset_selection_follows_loads_reports_and_saving() {
 
     // A report that displaced an older Gain write can be saved without waiting on that write.
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(&mut app, "the save", |app| !app.is_saving());
     let saved = persist::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let saved = saved.find_device(device).unwrap().2;
     assert_eq!(
@@ -728,6 +732,8 @@ fn standalone_clap_preset_selection_follows_loads_reports_and_saving() {
         },
     );
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(&mut app, "the save", |app| !app.is_saving());
     let saved = persist::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let preset = saved.find_device(device).unwrap().2.preset.clone();
     assert_eq!(
@@ -1186,6 +1192,8 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
         app.engine().host().param_base(valid, 7) == Some(1.0)
     });
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(app, "the save", |app| !app.is_saving());
     app.dispatch(Action::Project(ProjectAction::OpenPath(file.clone())));
     step_until(app, "reopened native layout and state", |app| {
         let host = app.engine().host();
@@ -1202,6 +1210,8 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
         fallback: None,
     }));
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(app, "the save", |app| !app.is_saving());
     assert_eq!(std::fs::read(&file).unwrap(), saved_before);
     step_until(
         app,
@@ -1572,6 +1582,8 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             && app.project().find_device(device).unwrap().2.state.is_some()
     });
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(app, "the save", |app| !app.is_saving());
     let saved = persist::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert!(saved.find_device(device).unwrap().2.state.is_some());
     assert_eq!(
@@ -1846,6 +1858,8 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
         "both lanes attenuate the reference tone: {baseline} -> {automated}"
     );
     app.dispatch(Action::Project(ProjectAction::Save));
+    // The bridges answer in later frames (#279).
+    step_until(&mut app, "the save", |app| !app.is_saving());
 
     let saved = persist::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let base = |device, id| saved.find_device(device).unwrap().2.parameter_bases[&id];
