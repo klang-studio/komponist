@@ -221,28 +221,50 @@ fn directory_sync_unsupported(error: &std::io::Error) -> bool {
 
 /// Renames `from` over `to` and returns only once the move is flushed to disk
 /// (`MOVEFILE_WRITE_THROUGH`); `std::fs::rename` replaces the target but does not wait.
+///
+/// Two writers that replace the same file at the same moment do not get POSIX's "one rename
+/// wins" on Windows: the loser fails with `ERROR_ACCESS_DENIED` or `ERROR_SHARING_VIOLATION` while
+/// the other rename (or a reader) has the target open. Those two errors are retried a few times
+/// with a short, growing pause, so the last writer still wins (#412).
 #[cfg(windows)]
 fn durable_rename(
     from: &Path,
     to: &Path,
     _parent: &Path,
 ) -> std::io::Result<Option<std::io::Error>> {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
+    /// Pauses before the retries: about 60 ms in all, far longer than a competing rename takes.
+    const RETRY_PAUSES_MS: [u64; 6] = [1, 2, 4, 8, 16, 32];
     let (from, to) = (windows_wide(from)?, windows_wide(to)?);
-    // SAFETY: both buffers are NUL-terminated and outlive the call.
-    let moved = unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(None)
+    let mut pauses = RETRY_PAUSES_MS.iter();
+    loop {
+        // SAFETY: both buffers are NUL-terminated and outlive the call.
+        let moved = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if moved != 0 {
+            return Ok(None);
+        }
+        let error = std::io::Error::last_os_error();
+        let contended = matches!(
+            error
+                .raw_os_error()
+                .and_then(|code| u32::try_from(code).ok()),
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+        );
+        match pauses.next() {
+            Some(&pause) if contended => {
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
+            _ => return Err(error),
+        }
     }
 }
 
