@@ -42,12 +42,15 @@
 //! The factory presets ([`presets`]) carry their own wave and steps; „Init“ is the default.
 
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{Cell, CellParam, DeviceLayout, Half, Page, WidgetKind};
+use komponist_model::params::layout::{
+    Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig, Half, Page, WidgetKind,
+};
 use komponist_model::params::{ParamId, ParamInfo};
 
 use komponist_device_core::layout::{knob, knob_large, template};
 use komponist_device_core::{CatalogSpec, Dsp, Spec, SpecCache};
 
+pub mod actions;
 pub mod chip;
 pub mod data;
 pub mod engine;
@@ -112,6 +115,7 @@ fn half(col: u8, row: u8, cols: u8, half: Half, widget: WidgetKind, id: &str) ->
     )
 }
 
+/// A cell bound to setting `setting` of the lane the sequence switch shows (`{seq_view}_len`).
 fn seq(col: u8, row: u8, cols: u8, half: Half, widget: WidgetKind, setting: &str) -> Cell {
     Cell::half(
         col,
@@ -120,6 +124,30 @@ fn seq(col: u8, row: u8, cols: u8, half: Half, widget: WidgetKind, setting: &str
         half,
         widget,
         template(&format!("{{{SEQ_VIEW}}}_{setting}")),
+    )
+}
+
+/// A cell bound to `{lane}_{suffix}` for the lanes that have it, empty and dimmed for the others
+/// (amount and mode).
+fn per_lane(col: u8, row: u8, cols: u8, half: Half, widget: WidgetKind, suffix: &str) -> Cell {
+    let ids = Lane::ALL
+        .into_iter()
+        .map(|lane| {
+            let id = format!("{}_{suffix}", lane.key());
+            let exists = params::KEYS.contains(&id.as_str());
+            (lane.key(), exists.then(|| ParamId::new(id)))
+        })
+        .collect();
+    Cell::half(
+        col,
+        row,
+        cols,
+        half,
+        widget,
+        CellParam::PerOption {
+            follows: SEQ_VIEW,
+            ids,
+        },
     )
 }
 
@@ -132,47 +160,120 @@ pub fn sequence_choices(t: Lang) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Page 1, "Klang" ("Sound"): oscillator, chip stage, pitch and output. Provisional (#421 draws
-/// the proposal's pages with the wave and chip graphs).
+/// The CLAP plain value of parameter `key` at plain value `plain` (an enum's index stays).
+fn clap_value(key: &str, plain: f64) -> f64 {
+    let info = SPEC
+        .params()
+        .iter()
+        .find(|info| info.id.as_str() == key)
+        .expect("a Pixel parameter");
+    komponist_device_core::pinned_clap_state::to_clap(info, plain)
+}
+
+/// `cell`, used only while the oscillator shape is `shape` (pulse width, noise mode, the wave
+/// template).
+fn for_shape(cell: Cell, shape: usize) -> Cell {
+    cell.enabled_when(ParamId::new("shape"), shape as f64, shape as f64)
+}
+
+/// The key of the wave template menu on the sound page.
+pub const WAVE_TEMPLATES: &str = "wave_template";
+/// The key of the sequence template menu on the sequence page.
+pub const SEQUENCE_TEMPLATES: &str = "sequence_template";
+/// The device-data key of the drawn wave; the step values are `seq.{lane}`.
+pub const WAVE_ARRAY: &str = "wave";
+
+/// The device-data key of `lane`'s step values.
+pub fn sequence_array(lane: Lane) -> String {
+    format!("seq.{}", lane.key())
+}
+
+/// Page 1, "Klang" ("Sound"), 10 columns (Pixel proposal §5.1): the wave and the shape with its
+/// pulse width, noise mode and wave template; the chip stage; pitch, attack and release, output.
 fn page_sound(t: Lang) -> Page {
-    use WidgetKind::{Dropdown, Number, Segment, ToggleButton};
+    use WidgetKind::{ActionMenu, Dropdown, Number, Segment, ToggleButton};
+    let wave = GraphBinding::new(GraphConfig::SampleGrid).data("values", WAVE_ARRAY);
+    let chip = GraphBinding::new(GraphConfig::Quantize)
+        .bind("bits", "bits")
+        .bind("rate", "rate");
     let cells = vec![
-        half(0, 0, 4, Half::Top, Segment, "shape"),
-        half(0, 0, 4, Half::Bottom, Segment, "pulse_width"),
-        half(0, 1, 2, Half::Top, Segment, "noise_mode"),
-        half(2, 1, 2, Half::Top, ToggleButton, "smooth"),
-        half(0, 1, 2, Half::Bottom, Dropdown, "chip"),
-        knob(0, 2, "bits"),
-        knob(1, 2, "rate"),
-        knob(2, 2, "lowpass"),
-        knob(3, 2, "velocity"),
-        knob(4, 0, "attack"),
-        knob(5, 0, "release"),
-        knob(6, 0, "glide"),
-        half(4, 1, 1, Half::Top, Number, "octave"),
-        half(5, 1, 1, Half::Top, Number, "semitone"),
-        half(6, 1, 1, Half::Top, Number, "fine"),
-        half(4, 1, 1, Half::Bottom, Number, "bend"),
-        knob_large(4, 2, "volume"),
+        Cell::graph_half(0, 0, 4, 1, wave),
+        half(0, 1, 4, Half::Bottom, Segment, "shape"),
+        for_shape(
+            half(0, 2, 4, Half::Top, Segment, "pulse_width"),
+            params::shape::PULSE,
+        ),
+        for_shape(
+            half(0, 2, 2, Half::Bottom, Segment, "noise_mode"),
+            params::shape::NOISE,
+        ),
+        for_shape(
+            Cell::half(
+                2,
+                2,
+                2,
+                Half::Bottom,
+                ActionMenu,
+                CellParam::Actions {
+                    key: WAVE_TEMPLATES,
+                    label: t.label_pixel_template(),
+                    follows: None,
+                    lists: vec![actions::wave_menu(t)],
+                },
+            ),
+            params::shape::CUSTOM,
+        ),
+        Cell::graph_half(4, 0, 3, 1, chip),
+        half(4, 1, 2, Half::Bottom, Dropdown, "chip"),
+        half(6, 1, 1, Half::Bottom, ToggleButton, "smooth"),
+        knob(4, 2, "bits"),
+        knob(5, 2, "rate"),
+        knob(6, 2, "lowpass"),
+        half(7, 0, 1, Half::Top, Number, "octave"),
+        half(8, 0, 1, Half::Top, Number, "semitone"),
+        half(9, 0, 1, Half::Top, Number, "fine"),
+        half(7, 0, 1, Half::Bottom, Number, "bend"),
+        knob(7, 1, "attack"),
+        knob(8, 1, "release"),
+        knob(9, 1, "glide"),
+        knob_large(7, 2, "volume"),
+        knob(9, 2, "velocity"),
     ];
     Page {
         name: t.page_pixel_sound().into(),
-        cols: 7,
+        cols: 10,
         cells,
-        dividers: vec![3],
+        dividers: vec![3, 6],
     }
 }
 
-/// Page 2, "Sequenzen" ("Sequences"): the selected sequence's settings and the amounts and modes.
-/// Provisional: the step editor comes with #420 / #421.
+/// Page 2, "Sequenzen" ("Sequences"), 10 columns (§5.2): the step editor of the lane the switch
+/// shows, its amount, and the lane's settings, mode and templates beside it.
 fn page_sequences(t: Lang) -> Page {
-    use WidgetKind::{Dropdown, Number, Segment, ToggleButton};
+    use WidgetKind::{ActionMenu, Dropdown, Number, Segment, ToggleButton};
+    let setting = |name: &str| format!("{{{SEQ_VIEW}}}_{name}");
+    // Only the arpeggio's mode changes how its values read (offset or a fixed note); the pitch
+    // and fine modes change the sound, not the display.
+    let steps = GraphBinding::new(GraphConfig::Steps)
+        .bind("on", setting("on"))
+        .bind("len", setting("len"))
+        .bind("loop_start", setting("loop_start"))
+        .bind("loop_end", setting("loop_end"))
+        .bind("release", setting("release"))
+        .bind("mode", "arp_mode")
+        .data("values", format!("seq.{{{SEQ_VIEW}}}"))
+        .actions(SEQUENCE_TEMPLATES);
+    let lists = Lane::ALL
+        .into_iter()
+        .map(|lane| actions::sequence_menu(t, lane))
+        .collect();
     let cells = vec![
+        Cell::graph_half(0, 0, 8, 2, steps),
         Cell::half(
             0,
-            0,
-            6,
-            Half::Top,
+            2,
+            7,
+            Half::Bottom,
             Segment,
             CellParam::Choice {
                 key: SEQ_VIEW,
@@ -180,62 +281,74 @@ fn page_sequences(t: Lang) -> Page {
                 options: sequence_choices(t),
             },
         ),
-        seq(6, 0, 1, Half::Top, ToggleButton, "on"),
-        seq(7, 0, 1, Half::Top, ToggleButton, "sync"),
-        seq(0, 0, 1, Half::Bottom, Number, "len"),
-        seq(1, 0, 1, Half::Bottom, Number, "loop_start"),
-        seq(2, 0, 1, Half::Bottom, Number, "loop_end"),
-        seq(3, 0, 1, Half::Bottom, Number, "release"),
-        half(4, 0, 2, Half::Bottom, Dropdown, "arp_mode"),
-        half(6, 0, 2, Half::Bottom, Dropdown, "pitch_mode"),
-        Cell::span(
-            0,
-            1,
-            1,
-            1,
-            WidgetKind::Knob,
-            template(&format!("{{{SEQ_VIEW}}}_rate")),
+        per_lane(7, 2, 1, Half::Bottom, Number, "amount"),
+        seq(8, 0, 2, Half::Top, ToggleButton, "on"),
+        seq(8, 0, 1, Half::Bottom, Number, "len"),
+        seq(9, 0, 1, Half::Bottom, Number, "release"),
+        seq(8, 1, 1, Half::Top, Number, "loop_start"),
+        seq(9, 1, 1, Half::Top, Number, "loop_end"),
+        seq(8, 1, 1, Half::Bottom, Number, "rate"),
+        seq(9, 1, 1, Half::Bottom, ToggleButton, "sync"),
+        per_lane(8, 2, 2, Half::Top, Dropdown, "mode"),
+        Cell::half(
+            8,
+            2,
+            2,
+            Half::Bottom,
+            ActionMenu,
+            CellParam::Actions {
+                key: SEQUENCE_TEMPLATES,
+                label: t.label_pixel_template(),
+                follows: Some(SEQ_VIEW),
+                lists,
+            },
         ),
-        knob(1, 1, "vol_amount"),
-        knob(2, 1, "pitch_amount"),
-        knob(3, 1, "fine_amount"),
-        half(4, 1, 2, Half::Top, Dropdown, "fine_mode"),
-        seq(4, 1, 2, Half::Bottom, Dropdown, "div"),
     ];
     Page {
         name: t.page_pixel_sequences().into(),
-        cols: 8,
+        cols: 10,
         cells,
-        dividers: vec![3],
+        dividers: vec![7],
     }
 }
 
-/// Page 3, "Spiel" ("Play"): voice modes, chip arpeggio, Duo, the wheels and the vibrato.
+/// Page 3, "Spiel" ("Play"), 8 columns (§5.3): voice modes, chip arpeggio, Duo and the wheels;
+/// the vibrato.
 fn page_play(t: Lang) -> Page {
     use WidgetKind::{Dropdown, Number, ToggleButton};
+    let vibrato = GraphBinding::new(GraphConfig::LfoShape)
+        .bind("shape", "vib_shape")
+        .bind("delay", "vib_delay")
+        .bind("fade", "vib_fade");
+    // Breite only acts with a second channel: from the first Duo step shown above „aus“.
+    let duo_on = clap_value("duo", 0.5);
+    let poly = params::voice_mode::POLY as f64;
     let cells = vec![
         half(0, 0, 2, Half::Top, Dropdown, "voice_mode"),
         half(2, 0, 2, Half::Top, Dropdown, "chip_arp_order"),
-        half(0, 0, 2, Half::Bottom, Dropdown, "chip_arp_div"),
-        half(2, 0, 1, Half::Bottom, Number, "voices"),
-        half(3, 0, 1, Half::Bottom, ToggleButton, "legato"),
+        half(0, 0, 1, Half::Bottom, Number, "voices").enabled_when(
+            ParamId::new("voice_mode"),
+            poly,
+            poly,
+        ),
+        half(1, 0, 1, Half::Bottom, ToggleButton, "legato"),
+        half(2, 0, 2, Half::Bottom, ToggleButton, "retrigger"),
         knob(0, 1, "chip_arp_rate"),
         knob(1, 1, "duo"),
-        knob(2, 1, "duo_width"),
+        knob(2, 1, "duo_width").enabled_when(ParamId::new("duo"), duo_on, 1.0),
         knob(3, 1, "wheel_vib"),
         knob(0, 2, "press_vib"),
         knob(1, 2, "press_vol"),
         knob(2, 2, "wheel_arp"),
-        half(3, 2, 1, Half::Top, ToggleButton, "retrigger"),
-        half(3, 2, 1, Half::Bottom, ToggleButton, "chip_arp_sync"),
-        half(4, 0, 2, Half::Top, Dropdown, "vib_shape"),
-        half(6, 0, 2, Half::Top, Dropdown, "vib_div"),
-        half(4, 0, 1, Half::Bottom, ToggleButton, "vib_sync"),
-        half(5, 0, 1, Half::Bottom, ToggleButton, "vib_key"),
-        knob(4, 1, "vib_depth"),
-        knob(5, 1, "vib_rate"),
-        knob(6, 1, "vib_delay"),
-        knob(7, 1, "vib_fade"),
+        half(3, 2, 1, Half::Top, ToggleButton, "chip_arp_sync"),
+        Cell::graph_half(4, 0, 4, 1, vibrato),
+        half(4, 1, 2, Half::Bottom, Dropdown, "vib_shape"),
+        half(6, 1, 1, Half::Bottom, ToggleButton, "vib_sync"),
+        half(7, 1, 1, Half::Bottom, ToggleButton, "vib_key"),
+        knob(4, 2, "vib_depth"),
+        knob(5, 2, "vib_rate"),
+        knob(6, 2, "vib_delay"),
+        knob(7, 2, "vib_fade"),
     ];
     Page {
         name: t.page_pixel_play().into(),
