@@ -10,6 +10,7 @@ mod frame_mac;
 mod frame_win;
 #[cfg(x11_embed)]
 mod gui;
+mod device_data;
 mod installed;
 mod instance;
 mod scan;
