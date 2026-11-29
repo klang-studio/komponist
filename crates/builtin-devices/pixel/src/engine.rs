@@ -468,6 +468,8 @@ pub struct Pixel {
     /// Chip arpeggio steps since the voice started (keys that join before the first step make
     /// the chord start on its first note).
     arp_steps: u32,
+    /// The note id of the latest note on each key, for chokes that address a note by its id.
+    note_ids: [Option<u32>; 128],
     vib_phase: f64,
     step_samples: [f64; LANES],
 }
@@ -510,6 +512,7 @@ impl Pixel {
             arp_index: 0,
             arp_left: 0.0,
             arp_steps: 0,
+            note_ids: [None; 128],
             vib_phase: 0.0,
             step_samples: [1.0; LANES],
         };
@@ -809,6 +812,7 @@ impl Dsp for Pixel {
         self.arp_index = 0;
         self.arp_left = 0.0;
         self.arp_steps = 0;
+        self.note_ids = [None; 128];
         self.vib_phase = 0.0;
         self.last_note = None;
         self.bend = 0.0;
@@ -885,6 +889,17 @@ impl Dsp for Pixel {
         self.last_note = Some(f32::from(key));
     }
 
+    fn note_on_with_id(
+        &mut self,
+        key: u8,
+        velocity: u8,
+        note_id: Option<u32>,
+        _channel: Option<u8>,
+    ) {
+        self.note_ids[usize::from(key & 0x7F)] = note_id;
+        self.note_on(key, velocity);
+    }
+
     fn note_off(&mut self, key: u8) {
         match self.settings.mode {
             voice_mode::MONO => {
@@ -942,6 +957,12 @@ impl Dsp for Pixel {
             self.reset();
             return;
         }
+        // A note addressed by its id alone: the key whose latest note has that id (Pixel tells
+        // notes apart by key only).
+        let key = key.or_else(|| {
+            let id = note_id?;
+            (0..128u8).find(|k| self.note_ids[usize::from(*k)] == Some(id))
+        });
         if let Some(key) = key {
             self.unhold_key(key);
             for voice in &mut self.voices {
