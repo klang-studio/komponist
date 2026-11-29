@@ -210,3 +210,68 @@ ui-graph-phase = Phase
 
 # Y binding of an LFO point.
 ui-graph-value = Value
+
+# Title and accessible name of the quantize graph (a sine through bit depth and sample rate).
+ui-graph-quantize = Quantize
+
+# Y binding of the quantize handle: the bit depth.
+ui-graph-bits = Bits
+
+# X binding of the quantize handle: the sample rate.
+ui-graph-rate = Rate
+
+## Step-sequence editor and sample grid (`widgets/device/graph/steps.rs`, `sample_grid.rs`).
+
+# Accessible name of one step: its number from 1 and its value ("Schritt 7, 13").
+ui-steps-step = Step { $n }, { $value }
+
+# Tooltip of the step under the pointer.
+ui-steps-step-tip = Step { $n } · { $value }
+
+# Accessible name of one sample of a sample grid: its number from 1 and its value.
+ui-steps-sample = Sample { $n }, { $value }
+
+# Tooltip of the sample under the pointer.
+ui-steps-sample-tip = Sample { $n } · { $value }
+
+# Label of the loop bracket above the steps (after the ↻ sign).
+ui-steps-loop = Loop
+
+# Accessible name of the loop bracket's left handle.
+ui-steps-loop-start = Loop start
+
+# Accessible name of the loop bracket's right handle.
+ui-steps-loop-end = Loop end
+
+# Label and accessible name of the release marker.
+ui-steps-release = Release
+
+# Value of a loop or release handle: the step it marks.
+ui-steps-at = Step { $n }
+
+# Shown over a sequence that is switched off.
+ui-steps-off = Off
+
+# Size note of a drawable sample grid: samples × levels ("32 × 16").
+ui-steps-size = { $columns } × { $rows }
+
+# Context menu of the step editor and the sample grid.
+ui-steps-copy = Copy
+
+# Context menu: pastes the copied values from the first step on.
+ui-steps-paste = Paste
+
+# Context menu: reverses the steps up to the length.
+ui-steps-reverse = Reverse
+
+# Context menu: mirrors the values.
+ui-steps-flip = Flip
+
+# Context menu: moves every value one step to the left (the first comes last).
+ui-steps-shift-left = Shift Left
+
+# Context menu: moves every value one step to the right.
+ui-steps-shift-right = Shift Right
+
+# Context menu: sets every step up to the length to the default value.
+ui-steps-clear = Clear

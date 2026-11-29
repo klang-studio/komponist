@@ -412,6 +412,131 @@ pub mod metrics {
             /// (komponist: `W_env` takes fractions of the width directly; times of 0–1 would
             /// overlap, so the sum of the three plus the hold stays below 1).
             pub const ENVELOPE_SEGMENT: f64 = 0.26;
+
+            /// The LFO shape with delay and fade (Pixel proposal §6.4, mockup `vibSvg`, internal
+            /// notes): the longest delay takes this share of the width, the longest fade as much
+            /// again after it (the mockup draws 22 % and 18 %; komponist: shares grow with the
+            /// square root of the time, so 250 ms and 120 ms of 2 s take 11 % and 7 %).
+            pub const LFO_TIME_SHARE: f64 = 0.3;
+            /// Width of one LFO cycle after the delay as a share of the width (`vibSvg`: four
+            /// cycles over the plot).
+            pub const LFO_TIMED_CYCLE: f64 = 0.25;
+
+            /// The quantize graph `graph::quantize` (Pixel proposal §6.3, mockup `chipSvg`,
+            /// internal notes).
+            pub mod quantize {
+                /// Axis padding (x, y): `x0 = 6`, `pw = w − 12`; the sine from `y0 + 2 = 24` to
+                /// `y0 + ph − 2 = h − 10`.
+                pub const PAD: ([f32; 2], [f32; 2]) = ([6.0, 6.0], [10.0, 24.0]);
+                /// Share of the plot's half height the sine swings (the handle's bits axis is the
+                /// whole plot).
+                pub const AMPLITUDE: f64 = 0.92;
+                /// The reference sine: 1 px `text.4` (`stroke-width="1"`).
+                pub const REFERENCE_STROKE: f32 = 1.0;
+                /// The frequency of the sine the graph quantizes, in Hz: at 48 kHz one cycle
+                /// holds 64 samples (the mockup's `6 + 58` holds at full rate).
+                pub const SINE_HZ: f64 = 750.0;
+            }
+
+            /// The step-sequence editor `graph::steps` (Pixel proposal §6.1, mockups `02-steps`
+            /// and `03-sequences`, `pixel.js` `stepsSvg`, internal notes).
+            pub mod steps {
+                /// Left gutter for the value labels: number styles, row style (`gl = 24 | 30`).
+                pub const GUTTER: [f32; 2] = [24.0, 30.0];
+                /// Space right of the plot (`pw = w − gl − 6`).
+                pub const PAD_RIGHT: f32 = 6.0;
+                /// Top of the marker strip (`sy0 = 19`).
+                pub const STRIP_TOP: f32 = 19.0;
+                /// Height of the marker strip above the plot (`py0 − sy0`; proposal §6: 14 px).
+                pub const STRIP_H: f32 = 14.0;
+                /// Room below the plot for the ruler (`py1 = h − 16`).
+                pub const PAD_BOTTOM: f32 = 16.0;
+                /// Gap between blocks: 1 px on each side of a step and between stacked blocks
+                /// (`x + 1`, `w − 2`, `lh − 1`).
+                pub const BLOCK_GAP: f32 = 1.0;
+                /// Steps shown at least; more are shown in groups of [`STEP_GROUP`]
+                /// (`max(16, ceil(len / 8) · 8)`).
+                pub const MIN_STEPS: usize = 16;
+                /// See [`MIN_STEPS`].
+                pub const STEP_GROUP: usize = 8;
+                /// Beat shading: the first 4 of every 8 steps, `text.1` at 2 %.
+                pub const SHADE: (usize, f32) = (4, 0.02);
+                /// Past the length: `surface.0` at 55 %, hatching every 6 px in `text.1` at 4 %.
+                pub const HATCH: (f32, f32, f32) = (0.55, 6.0, 0.04);
+                /// The loop region: the track's `body` at 70 %.
+                pub const LOOP_OPACITY: f32 = 0.7;
+                /// The loop bracket: its line and its ends below the strip top (`sy0 + 6`,
+                /// `sy0 + 10`), stroke 1.5.
+                pub const BRACKET: [f32; 2] = [6.0, 10.0];
+                /// See [`BRACKET`].
+                pub const BRACKET_STROKE: f32 = 1.5;
+                /// Baseline of the strip labels below the strip top and their distance from
+                /// their line (`y = sy0 + 3`, `x + 3`).
+                pub const STRIP_LABEL: [f32; 2] = [3.0, 3.0];
+                /// The release line: dash 2 2 from `sy0 + 2` down.
+                pub const RELEASE_DASH: [f32; 2] = [2.0, 2.0];
+                /// See [`RELEASE_DASH`].
+                pub const RELEASE_TOP: f32 = 2.0;
+                /// A playing step: `note-playing` at 16 % over the column.
+                pub const PLAYHEAD_OPACITY: f32 = 0.16;
+                /// The playhead triangle above the plot: width, height and gap to the plot
+                /// (`M x−3 py0−5 h6 l−3 4`).
+                pub const PLAYHEAD_HEAD: [f32; 3] = [6.0, 4.0, 1.0];
+                /// Blocks below the top one: the track's `base` at 55 %.
+                pub const BODY_OPACITY: f32 = 0.55;
+                /// Value style: the zero row in `text.1` at 5 %.
+                pub const ZERO_ROW_OPACITY: f32 = 0.05;
+                /// Value style: the numbers above the blocks need steps this wide (`sw ≥ 14`)
+                /// and sit this far above (or below) the block.
+                pub const VALUE_LABEL: [f32; 2] = [14.0, 2.0];
+                /// Value style: rows shown at most; a wider range scrolls with the values
+                /// (proposal: ±12 shown, "view scrolls past ±12").
+                pub const VALUE_WINDOW: i16 = 25;
+                /// Bipolar style: blocks per half at most (the mockup's 8 for ±64).
+                pub const BIPOLAR_BLOCKS: i16 = 8;
+                /// The column under the pointer: a 1 px outline in `text.1` at 60 %.
+                pub const HOVER_OPACITY: f32 = 0.6;
+                /// Right edge of the gutter labels left of the plot (`gl − 4`).
+                pub const GUTTER_LABEL_GAP: f32 = 4.0;
+                /// The ruler: label left of its step, baseline above the bottom (`x + 2`,
+                /// `h − 4`).
+                pub const RULER: [f32; 2] = [2.0, 4.0];
+                /// Ruler labels every 4 steps, every 8 above 32 visible steps.
+                pub const RULER_EVERY: (usize, usize, usize) = (4, 8, 32);
+                /// A sequence that is off (`.off { opacity: .38 }`).
+                pub const OFF_OPACITY: f32 = 0.38;
+                /// Half width of the hit strip of the loop and release handles (interaction,
+                /// not in the mockup).
+                pub const HANDLE_HIT: f32 = 4.0;
+            }
+
+            /// The sample grid `graph::sample_grid` (Pixel proposal §6.2, mockup `05-wave-chip`,
+            /// `pixel.js` `waveSvg`, internal notes).
+            pub mod sample_grid {
+                /// Padding left, top, right, bottom (`x0 = 6`, `y0 = 20`, `pw = w − 12`,
+                /// `ph = h − 26`).
+                pub const PAD: [f32; 4] = [6.0, 20.0, 6.0, 6.0];
+                /// Gap between neighbouring cells (`+ 0.5`, `− 1`).
+                pub const CELL_GAP: f32 = 1.0;
+                /// Blocks below the top one: the track's `base` at 50 %.
+                pub const BODY_OPACITY: f32 = 0.5;
+                /// The column under the pointer: `text.1` at 7 %; the cell gets a 1 px
+                /// `text.1` outline.
+                pub const HOVER_OPACITY: f32 = 0.07;
+                /// Cells need this size for the 1 px grid dots in `line.1`.
+                pub const DOT_MIN_CELL: f32 = 3.0;
+                /// The size note of a drawable grid ("32 × 16"): right edge and baseline from
+                /// the top right corner (`x = w − 6`, `y = 13`).
+                pub const SIZE_NOTE: [f32; 2] = [6.0, 13.0];
+            }
+
+            /// What the step editor and the sample grid share.
+            pub mod data {
+                /// How long a drawn stroke stays on screen while the device's reply is due
+                /// (device-data note §3: the overlay stays until the new revision arrives; an
+                /// edit that changes nothing never brings one).
+                pub const PENDING_SECONDS: f64 = 1.0;
+            }
         }
     }
 
