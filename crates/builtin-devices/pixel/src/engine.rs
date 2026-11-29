@@ -785,7 +785,13 @@ impl Dsp for Pixel {
             return;
         };
         *slot = value;
+        let mode = self.settings.mode;
         self.derive();
+        if self.settings.mode != mode {
+            // Each mode keeps its own track of the keys (Poly in the voices, Mono and Chip-Arp in
+            // the held keys): the old mode's notes end, so none is left that no note off finds.
+            self.all_notes_off();
+        }
         if matches!(index, id::BITS | id::RATE | id::LOWPASS | id::CHIP) {
             self.update_stage();
         }
