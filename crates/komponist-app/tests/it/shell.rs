@@ -513,12 +513,7 @@ fn open_menu(h: &mut Harness<'_, App>) {
         .center();
     h.event(Event::PointerMoved(at));
     for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        crate::common::ui::button(h, at, PointerButton::Primary, pressed, Modifiers::NONE);
     }
     // Longer than the tooltip delay: the menu stays open.
     h.run_steps(60);
@@ -696,15 +691,7 @@ fn the_menu_lists_the_open_plugin_windows_under_fenster() {
             Lang::En => en::TRANSPORT_MENU,
         };
         let at = h.get_by_role_and_label(Role::Button, menu).rect().center();
-        h.event(Event::PointerMoved(at));
-        for pressed in [true, false] {
-            h.event(Event::PointerButton {
-                pos: at,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
+        click_at(&mut h, at);
         h.run_steps(60);
         h.get_by_label(lang.app_menu_window()).click();
         h.run_steps(3);

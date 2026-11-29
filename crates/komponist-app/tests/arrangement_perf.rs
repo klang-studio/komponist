@@ -29,7 +29,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 const TRACKS: usize = 16;
 const CLIPS: usize = 200;
 const NOTES_PER_CLIP: usize = 50;
-const BAR: i64 = 3840;
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 const FRAMES: usize = 60;
 const BUDGET: Duration = Duration::from_millis(8);
 

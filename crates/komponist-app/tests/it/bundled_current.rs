@@ -1329,18 +1329,7 @@ fn check_eq_panel(
     let axis = format!("{} {}", lang.ui_graph_band(2), lang.ui_graph_frequency());
     let handle = harness.get_by_role_and_label(Role::Slider, &axis);
     let pos = handle.rect().center();
-    harness.hover_at(pos);
-    harness.step();
-    for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-        harness.step();
-    }
-    harness.run_steps(3);
+    crate::common::ui::click_at(harness, pos);
     assert!(
         harness
             .query_by_role_and_label(Role::Slider, &lang.param_eq_band_freq(1))

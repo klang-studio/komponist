@@ -17,7 +17,7 @@ use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ClipId, PluginRef};
 
-use crate::common::ui::{click_at, double_click, drag, harness, harness_at, run_until_ui};
+use crate::common::ui::{click_at, double_click, drag, harness, harness_at, key, run_until_ui};
 use fake_host::{FakeHost, plugin, screens_catalog};
 
 /// The demo with the S01/S05 catalog; Dragonfly Hall Reverb starred as in S01.
@@ -115,11 +115,6 @@ fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
 
 // ------------------------------------------------------------------------------------------------
 // Pointer and key helpers
-
-fn key(h: &mut Harness<'_, App>, key: egui::Key) {
-    h.key_press(key);
-    h.run_steps(2);
-}
 
 fn row(h: &Harness<'_, App>, name: &str) -> egui::Rect {
     h.get_by_role_and_label(Role::ListItem, name).rect()

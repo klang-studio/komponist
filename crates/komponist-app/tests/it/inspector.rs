@@ -19,7 +19,7 @@ use komponist_model::{ClipId, Project, Tick, TrackId, edits};
 
 use fake_host::FakeHost;
 
-const BAR: i64 = 3840;
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
 /// The demo as S01 shows it: Lead A loops over 2.0.0.
 fn s01_project() -> Project {

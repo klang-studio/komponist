@@ -37,6 +37,9 @@ pub const SYNTH: &str = "de.klang-studio.kp-test-synth";
 pub const FX: &str = "de.klang-studio.kp-test-fx";
 pub const CRASH: &str = "de.klang-studio.kp-test-crash";
 
+/// One 4/4 bar in ticks.
+pub const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
+
 /// The null backend's buffer in the app tests: the largest block, so a bridge's deadline (60 % of
 /// the block) leaves room for unoptimised hexa in the same callback.
 pub const NULL_BUFFER: u32 = komponist_engine::MAX_BLOCK as u32;

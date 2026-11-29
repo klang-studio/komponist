@@ -4,9 +4,8 @@
 //! tests of each view and by the snapshots (zero diffs).
 
 use egui::accesskit::Role;
-use egui::vec2;
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::actions::SelectionChange;
 use komponist_app::ui_state::DockTab;
 use komponist_app::undo_label;
@@ -14,19 +13,11 @@ use komponist_app::{Action, App, UiAction};
 use komponist_i18n::{Lang, de, en};
 use komponist_model::fixtures::demo_project;
 
-fn harness_of(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(1920.0, 1080.0))
-        .with_options(SnapshotOptions::new())
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
+use crate::common::ui;
 
-fn harness(lang: Lang) -> Harness<'static, App> {
-    harness_of(App::headless(demo_project()).with_lang(lang))
+/// The demo in `lang` in the app's harness.
+fn demo_in(lang: Lang) -> Harness<'static, App> {
+    ui::harness(App::headless(demo_project()).with_lang(lang))
 }
 
 fn description(node: &egui_kittest::Node<'_>) -> String {
@@ -72,7 +63,7 @@ fn select_track(h: &mut Harness<'_, App>, index: usize) {
 
 #[test]
 fn the_arrangement_speaks_english() {
-    let h = harness(Lang::En);
+    let h = demo_in(Lang::En);
     // Header: grid dropdown, snap and zoom buttons.
     has!(h, en::VIEW_GRID);
     has_role!(h, Role::Button, en::VIEW_SNAP);
@@ -121,7 +112,7 @@ fn the_arrangement_speaks_english() {
 #[test]
 fn the_empty_project_hint_speaks_english() {
     let app = App::headless(komponist_model::Project::new("Empty")).with_lang(Lang::En);
-    let h = harness_of(app);
+    let h = ui::harness(app);
     has!(h, en::ARRANGEMENT_EMPTY_TITLE);
     has!(h, en::ARRANGEMENT_EMPTY_TEXT);
     has_role!(h, Role::Button, en::ARRANGEMENT_ADD_MIDI_TRACK);
@@ -134,7 +125,7 @@ fn the_piano_roll_speaks_english() {
     app.ui_mut().layout.dock_height = 500.0;
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     // Toolbar: tools, quantize button with its shortcut chip, grid.
     has!(h, en::PIANO_ROLL_PENCIL);
     has!(h, en::PIANO_ROLL_POINTER);
@@ -179,7 +170,7 @@ fn the_step_sequencer_speaks_english() {
         .unwrap()
         .id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     // Toolbar: the length field, the resolution dropdown, the swing field, the MIDI button.
     has!(h, en::STEP_SEQ_LENGTH);
     has!(h, en::STEP_SEQ_RESOLUTION);
@@ -214,7 +205,7 @@ fn the_step_sequencer_speaks_english() {
 
 #[test]
 fn the_browser_speaks_english() {
-    let h = harness(Lang::En);
+    let h = demo_in(Lang::En);
     // Search field, filter, list.
     has!(h, en::BROWSER_SEARCH);
     has!(h, en::BROWSER_SEGMENTS);
@@ -250,7 +241,7 @@ fn the_devices_speak_english() {
         tracks: vec![id],
         mode: komponist_app::actions::SelectMode::Replace,
     })));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     // Header button and the chain.
     has_role!(h, Role::Button, en::DEVICES_ADD);
     has!(h, en::DEVICES_CHAIN);
@@ -292,7 +283,7 @@ fn the_add_menu_speaks_english() {
         tracks: vec![id],
         mode: komponist_app::actions::SelectMode::Replace,
     })));
-    let mut h = harness_of(app);
+    let mut h = ui::harness(app);
     h.get_by_role_and_label(Role::Button, en::DEVICES_ADD)
         .click();
     h.run_steps(4);
@@ -304,7 +295,7 @@ fn the_mixer_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.ui_mut().layout.dock_maximized = true;
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     // The strip, its fader, its pan knob, the section labels.
     let strip = h.get_by_role_and_label(Role::Group, "Channel Lead");
     has_role!(strip, Role::Slider, "Volume Lead");
@@ -332,28 +323,14 @@ fn the_mixer_speaks_english() {
 
 #[test]
 fn renaming_a_track_speaks_english_in_the_mixer_the_menu_and_on_f2() {
-    use egui::{Event, Modifiers, PointerButton};
+    use egui::{Modifiers, PointerButton};
     let click = |h: &mut Harness<'_, App>, pos: egui::Pos2, button: PointerButton, times: usize| {
-        h.run_steps(30);
-        h.event(Event::PointerMoved(pos));
-        h.step();
-        for _ in 0..times {
-            for pressed in [true, false] {
-                h.event(Event::PointerButton {
-                    pos,
-                    button,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                });
-            }
-            h.step();
-        }
-        h.run_steps(3);
+        crate::common::ui::clicks(h, pos, button, Modifiers::NONE, times);
     };
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.ui_mut().layout.dock_maximized = true;
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
-    let mut h = harness_of(app);
+    let mut h = ui::harness(app);
     let name_at = |h: &Harness<'_, App>| {
         h.get_by_role_and_label(Role::Group, "Channel Lead")
             .get_by_role_and_label(Role::Button, "Lead")
@@ -365,7 +342,7 @@ fn renaming_a_track_speaks_english_in_the_mixer_the_menu_and_on_f2() {
     click(&mut h, at, PointerButton::Primary, 2);
     h.get_by_role_and_label(Role::TextInput, en::ARRANGEMENT_RENAME);
     assert_eq!(en::ARRANGEMENT_RENAME, "Track name");
-    h.event(Event::Text("Melody".into()));
+    h.event(egui::Event::Text("Melody".into()));
     h.run_steps(1);
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
@@ -396,7 +373,7 @@ fn renaming_a_track_speaks_english_in_the_mixer_the_menu_and_on_f2() {
 
 #[test]
 fn the_inspector_speaks_english() {
-    let mut h = harness(Lang::En);
+    let mut h = demo_in(Lang::En);
     // Nothing selected: the project and the hint.
     has!(h, en::INSPECTOR_SECTION_PROJECT);
     has!(h, en::INSPECTOR_NOTHING_SELECTED);
@@ -492,7 +469,7 @@ fn the_routing_ui_speaks_english() {
     let mut app = App::headless(p).with_lang(Lang::En);
     app.ui_mut().layout.dock_maximized = true;
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     has_role!(h, Role::Label, en::ROUTING_BUSES);
     has_role!(h, Role::Button, &Lang::En.routing_add_send_name("Pad"));
     has_role!(h, Role::Button, &Lang::En.routing_output_name("Master"));
@@ -538,7 +515,7 @@ fn english_chain() -> App {
 
 #[test]
 fn the_device_cards_show_english_names_parameters_and_value_words() {
-    let h = harness_of(english_chain());
+    let h = ui::harness(english_chain());
     // Names: Hexa stays, Hall is Reverb, and the format chip shows CLAP.
     for name in ["Hexa", "EQ", "Reverb"] {
         h.get_by_role_and_label(Role::Group, &Lang::En.devices_card(name));
@@ -609,7 +586,7 @@ fn bool_value_words_are_english_in_the_device_model() {
 fn the_browser_and_the_add_menu_show_english_names_and_categories() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
-    let h = harness_of(app);
+    let h = ui::harness(app);
     // A device name, a preset category and an effect category of the browser.
     has_role!(h, Role::ListItem, "Scale");
     assert!(h.query_all_by_label("Tonleiter").next().is_none());
@@ -624,7 +601,7 @@ fn the_browser_and_the_add_menu_show_english_names_and_categories() {
         tracks: vec![id],
         mode: komponist_app::actions::SelectMode::Replace,
     })));
-    let mut h = harness_of(app);
+    let mut h = ui::harness(app);
     h.get_by_role_and_label(Role::Button, en::DEVICES_ADD)
         .click();
     h.run_steps(4);

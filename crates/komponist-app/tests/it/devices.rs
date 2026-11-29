@@ -999,10 +999,7 @@ mod add_menu {
         h.run_steps(2);
     }
 
-    fn key(h: &mut Harness<'_, App>, key: Key) {
-        h.key_press(key);
-        h.run_steps(2);
-    }
+    use crate::common::ui::key;
 
     #[test]
     fn a_click_on_the_slot_opens_the_menu_with_the_search_field_focused() {

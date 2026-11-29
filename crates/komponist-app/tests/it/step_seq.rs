@@ -447,17 +447,7 @@ fn a_toolbar_field_takes_typed_values() {
     let (_, clip) = beat_b(h.state());
     let field = in_dock(&h, Role::SpinButton, de::STEP_SEQ_LENGTH);
     let at = field.rect().center();
-    h.run_steps(30);
-    h.event(Event::PointerMoved(at));
-    for pressed in [true, false, true, false] {
-        h.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(2);
+    double_click(&mut h, at);
     let entry = h.get_by_label("Länge Eingabe");
     assert!(entry.is_focused());
     h.event(Event::Text("8".to_owned()));

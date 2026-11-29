@@ -2,6 +2,7 @@
 //! Klick, Fader / Pan, Insert-Slot, Peak-Wert / LED, Sends), the fader gesture as one undo step
 //! with the fast path while it lasts, the normal-height dock, and snapshots next to S04.
 
+use crate::common::BAR;
 use crate::common::ui::{
     W, button, click_at, click_with, double_click, drag, harness, harness_at, press_and_move,
     release, right_click,
@@ -947,7 +948,7 @@ fn peak_value_and_led_reset_alt_for_all() {
     let mut h = harness(app);
     // Bars 9 …: Bass and Lead play.
     h.state_mut()
-        .dispatch(Action::Transport(TransportAction::Locate(Tick(8 * 3840))));
+        .dispatch(Action::Transport(TransportAction::Locate(Tick(8 * BAR))));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::TogglePlay));
     h.run_steps(1);
@@ -1201,7 +1202,7 @@ fn s04_playing_in(mut app: App, ppp: f32) -> Harness<'static, App> {
     let mut h = harness_at(app, ppp);
     h.run_steps(2);
     h.state_mut()
-        .dispatch(Action::Transport(TransportAction::Locate(Tick(9 * 3840))));
+        .dispatch(Action::Transport(TransportAction::Locate(Tick(9 * BAR))));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::TogglePlay));
     h.run_steps(1);

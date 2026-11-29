@@ -5,7 +5,7 @@
 
 use crate::common::ui::{click_at, harness};
 use egui::accesskit::Role;
-use egui::{Event, Key, Modifiers, PointerButton};
+use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
@@ -254,12 +254,7 @@ fn a_bridged_plugin_has_the_chip_only_with_a_sidechain_port() {
     // A scan fills the cache the app's host starts from.
     let mut scan = PluginHost::new(config(&dir));
     scan.start_scan(&dirs);
-    let deadline = std::time::Instant::now() + crate::common::PATIENCE;
-    while scan.is_scanning() {
-        assert!(std::time::Instant::now() < deadline, "scan");
-        scan.poll();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    crate::common::wait_for_scan(&mut scan, "the fixture scan");
     let plugin = |id: &str| {
         scan.catalog()
             .entries()
@@ -341,18 +336,7 @@ fn the_context_menu_of_the_chip_removes_the_source() {
     }));
     let mut h = harness(app);
     let rect = chip(&h, "Sidechain: Drums").rect();
-    h.run_steps(30);
-    h.hover_at(rect.center());
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos: rect.center(),
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
+    crate::common::ui::right_click(&mut h, rect.center());
     let item = h
         .get_by_role_and_label(Role::MenuItem, de::DEVICES_SC_REMOVE)
         .rect();

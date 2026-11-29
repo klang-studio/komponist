@@ -3,13 +3,14 @@
 //! new-track dialog's „Bus“ type. Snapshots next to the routing proposal's mockups (internal
 //! notes).
 
+use crate::common::BAR;
 use crate::common::ui::{
-    click_at, double_click, harness, press_and_move, release, right_click, settle,
+    click_at, click_with, double_click, harness, press_and_move, release, right_click,
 };
 use crate::fake_host;
 
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
+use egui::{Modifiers, Pos2, Rect, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use komponist_app::actions::{SelectMode, SelectionChange};
@@ -648,7 +649,7 @@ fn clips_are_refused_on_buses() {
             track: bus,
             clip: komponist_model::edits::NewClip {
                 start: komponist_model::Tick(0),
-                length: komponist_model::Tick(3840),
+                length: komponist_model::Tick(BAR),
                 name: "x".into(),
                 content: komponist_model::edits::NewClipContent::Midi {
                     notes: Vec::new(),
@@ -741,7 +742,7 @@ fn a_send_drag_is_one_undo_step_and_uses_the_fast_path() {
     let mut h = harness(app);
     h.state_mut()
         .dispatch(Action::Transport(komponist_app::TransportAction::Locate(
-            komponist_model::Tick(9 * 3840),
+            komponist_model::Tick(9 * BAR),
         )));
     h.state_mut().dispatch(Action::Transport(
         komponist_app::TransportAction::TogglePlay,
@@ -830,23 +831,7 @@ fn the_send_row_sets_the_default_with_alt_click_and_names_pre_and_post() {
         .get_by_role_and_label(Role::Slider, &label)
         .rect();
     // Alt-click: the default, −6 dB.
-    settle(&mut h);
-    h.event(Event::PointerMoved(slider.center()));
-    h.step();
-    h.event(Event::ModifiersChanged(Modifiers::ALT));
-    h.event(Event::PointerButton {
-        pos: slider.center(),
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::ALT,
-    });
-    h.event(Event::PointerButton {
-        pos: slider.center(),
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::ALT,
-    });
-    h.run_steps(3);
+    click_with(&mut h, slider.center(), Modifiers::ALT);
     let level = h
         .state()
         .project()

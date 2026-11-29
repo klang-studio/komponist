@@ -1,5 +1,6 @@
 //! Central dispatch without pixels: actions in, document / view state / engine out.
 
+use crate::common::BAR;
 use crate::common::step_until;
 
 use komponist_app::actions::{SelectMode, SelectionChange};
@@ -71,7 +72,7 @@ fn play_stop_and_go_to_start_drive_the_engine() {
 fn play_starts_with_a_loop_range_set_in_the_same_frame() {
     let mut a = app();
     a.engine_mut().hold_engine().expect("engine held");
-    let start = Tick(8 * 3840 + 4 * 240);
+    let start = Tick(8 * BAR + 4 * 240);
     let end = Tick(start.0 + 240);
     for t in [
         TransportAction::SetLoopRange(komponist_model::TickRange::new(start, end)),

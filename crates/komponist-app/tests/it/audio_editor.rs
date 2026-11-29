@@ -1,5 +1,5 @@
 //! Audio waveform dock, inspector and replacement through the headless app and AccessKit.
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Role, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
 use komponist_app::actions::ProjectAction;
@@ -445,17 +445,7 @@ fn arrangement_audio_context_menu_opens_file_replacement() {
         .get_by_role_and_label(Role::GridCell, &name)
         .rect()
         .center();
-    h.hover_at(at);
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(2);
+    crate::common::ui::right_click(&mut h, at);
     h.get_by_role_and_label(Role::MenuItem, Lang::De.audio_file_replace())
         .click();
     h.run_steps(5);

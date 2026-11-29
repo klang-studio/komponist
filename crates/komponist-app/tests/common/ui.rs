@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::App;
 use komponist_testkit::{PATIENCE, wait_until};
@@ -217,4 +217,15 @@ pub fn drag_with(h: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modi
 /// A primary drag from `from` to `to`.
 pub fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
     drag_with(h, from, to, Modifiers::NONE);
+}
+
+/// Presses `key` with `modifiers` held and runs two frames for the app to apply it.
+pub fn key_with(h: &mut Harness<'_, App>, modifiers: Modifiers, key: Key) {
+    h.key_press_modifiers(modifiers, key);
+    h.run_steps(2);
+}
+
+/// Presses `key` and runs two frames for the app to apply it.
+pub fn key(h: &mut Harness<'_, App>, key: Key) {
+    key_with(h, Modifiers::NONE, key);
 }

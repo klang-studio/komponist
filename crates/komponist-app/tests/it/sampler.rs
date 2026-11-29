@@ -4,14 +4,15 @@
 //! sequencer and the input.
 
 use crate::common;
+use crate::common::BAR;
 use crate::common::ui::{button, click_at, harness};
 use crate::export::wait_for_export;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::{PATIENCE, app_with, authored_project, scratch, step_until};
+use common::{Deadline, PATIENCE, app_with, authored_project, scratch, step_until};
 use egui::accesskit::Role;
 use egui::{Modifiers, PointerButton};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -197,7 +198,7 @@ fn the_general_sampler_exports_a_tempo_synced_note_from_the_first_beat() {
         track,
         NewClip {
             start: Tick::ZERO,
-            length: Tick(3840),
+            length: Tick(BAR),
             name: "Phrase".into(),
             content: NewClipContent::Midi {
                 notes: vec![edits::NewNote {
@@ -298,10 +299,10 @@ fn the_card_shows_the_pads_the_waveform_and_the_knobs_of_the_selected_pad() {
         let mut h = authored_snapshot_harness(app, lang);
         assert_kit_pad_controls(&h);
         let source = FilePool::global().open(&dir.join("Kick.wav")).unwrap();
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         while !matches!(source.peaks_state(), PeakState::Ready(_)) {
             h.step();
-            assert!(Instant::now() < deadline, "Klopfer waveform did not load");
+            assert!(!deadline.passed(), "Klopfer waveform did not load");
             std::thread::sleep(Duration::from_millis(5));
         }
         h.run_steps(3);
@@ -596,7 +597,7 @@ fn add_step_clip(p: Project, rows: Vec<StepRowSpec>) -> (Project, komponist_mode
     let track = p.tracks[0].id;
     let clip = NewClip {
         start: Tick::ZERO,
-        length: Tick(3840),
+        length: Tick(BAR),
         name: "Pattern 1".into(),
         content: NewClipContent::Step { rows },
     };
@@ -707,7 +708,7 @@ fn pad_folgt_eingang_selects_the_pad_a_note_hit() {
                 key,
                 velocity: 100,
             }));
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         loop {
             h.step();
             let seen = h
@@ -720,10 +721,7 @@ fn pad_folgt_eingang_selects_the_pad_a_note_hit() {
             if seen {
                 break;
             }
-            assert!(
-                Instant::now() < deadline,
-                "Klopfer did not report the pad hit"
-            );
+            assert!(!deadline.passed(), "Klopfer did not report the pad hit");
             std::thread::sleep(Duration::from_millis(5));
         }
         h.run_steps(3);

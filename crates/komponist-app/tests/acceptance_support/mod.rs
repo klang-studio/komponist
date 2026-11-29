@@ -10,7 +10,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use komponist_app::App;
 use std::path::{Path, PathBuf};
 
-pub use crate::common::ui::{H, W, click_at, double_click, drag, harness};
+pub use crate::common::ui::{H, W, click_at, double_click, drag, harness, key, key_with};
 
 /// A fresh scratch folder for one test, under the cargo target's tmp.
 pub fn scratch(name: &str) -> PathBuf {
@@ -21,19 +21,12 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-pub fn key(h: &mut Harness<'_, App>, key: egui::Key) {
-    h.key_press(key);
-    h.run_steps(2);
-}
-
 pub fn ctrl(h: &mut Harness<'_, App>, key: egui::Key) {
-    h.key_press_modifiers(Modifiers::COMMAND, key);
-    h.run_steps(2);
+    key_with(h, Modifiers::COMMAND, key);
 }
 
 pub fn ctrl_shift(h: &mut Harness<'_, App>, key: egui::Key) {
-    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, key);
-    h.run_steps(2);
+    key_with(h, Modifiers::COMMAND | Modifiers::SHIFT, key);
 }
 
 /// Rect of the first node with `role` whose label starts with `prefix`.

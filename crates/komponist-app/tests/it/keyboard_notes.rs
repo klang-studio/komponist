@@ -204,12 +204,9 @@ fn opening_a_project_that_reuses_ids_does_not_receive_old_key_releases() {
     key(&mut h, Key::A, true);
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::OpenPath(path)));
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while h.state().project().name != "Replacement" {
-        assert!(std::time::Instant::now() < until);
-        h.run_steps(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    crate::common::ui::run_until(&mut h, "the replacement project open", |app| {
+        app.project().name == "Replacement"
+    });
     h.state_mut().clear_dispatched();
     key(&mut h, Key::A, false);
     assert!(
