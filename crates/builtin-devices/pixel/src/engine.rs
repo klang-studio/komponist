@@ -1009,16 +1009,20 @@ impl Dsp for Pixel {
         let voice = self.voices[0];
         let plays = voice.active && voice.key == key;
         let others = self.held[..self.held_len].iter().any(|(k, _)| *k != key);
-        if matches!(mode, voice_mode::MONO | voice_mode::CHIP_ARP)
-            && (!plays || voice.held && others)
-        {
-            // A held key that does not play goes like a note off (the arpeggio keeps its order);
-            // from the key that plays, the keys still held take the voice over at once.
-            self.note_off(key);
-            if plays && mode == voice_mode::CHIP_ARP {
-                self.arp_step();
+        if matches!(mode, voice_mode::MONO | voice_mode::CHIP_ARP) {
+            if plays && voice.held && others {
+                // The key that plays: the keys still held take the voice over at once.
+                self.note_off(key);
+                if mode == voice_mode::CHIP_ARP {
+                    self.arp_step();
+                }
+                return;
             }
-            return;
+            if !plays {
+                // A held key that does not play goes like a note off (the arpeggio keeps its
+                // order); a voice still sounding it (a release tail) stops below.
+                self.note_off(key);
+            }
         }
         self.unhold_key(key);
         for voice in &mut self.voices {
