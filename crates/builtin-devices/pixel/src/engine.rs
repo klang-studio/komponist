@@ -940,22 +940,32 @@ impl Dsp for Pixel {
                 }
             }
             voice_mode::CHIP_ARP => {
-                if !self.unhold_key(key) {
+                let Some(removed) = self.arp_order()[..self.held_len]
+                    .iter()
+                    .position(|(k, _)| *k == key)
+                else {
                     return;
-                }
-                if self.held_len == 0 {
+                };
+                self.unhold_key(key);
+                let len = self.held_len;
+                if len == 0 {
                     if self.voices[0].active && self.voices[0].held {
                         self.release_voice(0);
                     }
                 } else {
                     let playing = self.voices[0].key;
                     let order = self.arp_order();
-                    self.arp_index = order[..self.held_len]
+                    // Without the playing key (it went up), the key that was to play next keeps
+                    // its turn: the keys from the removed one on moved one index down.
+                    let next = if removed <= self.arp_index {
+                        (self.arp_index + len - 1) % len
+                    } else {
+                        self.arp_index % len
+                    };
+                    self.arp_index = order[..len]
                         .iter()
                         .position(|(k, _)| *k == playing)
-                        // The playing key went up: the key after it moved to its index and plays
-                        // at the next step.
-                        .unwrap_or((self.arp_index + self.held_len - 1) % self.held_len);
+                        .unwrap_or(next);
                 }
             }
             _ => {
