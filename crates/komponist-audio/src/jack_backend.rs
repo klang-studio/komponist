@@ -887,7 +887,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
         // The first routing runs here, where the client was opened. Graph events run on the worker.
         let initial = graph.reconcile();
         let graph = GraphWorker::spawn(graph).map_err(|error| {
-            AudioError::Backend(format!("JACK: graph worker could not start: {error}"))
+            AudioSystemError::Backend(format!("JACK: graph worker could not start: {error}"))
         })?;
         Ok(Self {
             graph,
