@@ -18,6 +18,9 @@ value-end = End
 # volt glide and fade at their lowest value (lower case in the German UI).
 value-off-lower = off
 
+# pixel: a loop or release step that is not set (lower case like value-off-lower).
+value-none = none
+
 # volt octave offsets: the unit after the number.
 value-unit-octave = oct
 
@@ -711,3 +714,197 @@ choice-surf-table-resonance = Resonance
 
 # surf: factory wavetable.
 choice-surf-table-random = Random
+
+## pixel (`builtin-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
+
+# pixel: the oscillator's shape (also the vibrato's shape).
+param-pixel-shape = Shape
+
+# pixel: shape choice.
+choice-pixel-shape-pulse = Pulse
+
+# pixel: shape choice (also a vibrato shape).
+choice-pixel-shape-triangle = Triangle
+
+# pixel: shape choice, the drawn wave.
+choice-pixel-shape-custom = Custom
+
+# pixel: shape choice.
+choice-pixel-shape-noise = Noise
+
+# pixel: pulse width of the pulse shape.
+param-pixel-pulse-width = Pulse Width
+
+# pixel: noise mode.
+param-pixel-noise = Noise
+
+# pixel: noise mode choice, the long LFSR.
+choice-pixel-noise-long = Long
+
+# pixel: noise mode choice, the short LFSR loop.
+choice-pixel-noise-short = Short
+
+# pixel: the chip character of the output stage.
+param-pixel-chip = Chip
+
+# pixel: chip character.
+choice-pixel-chip-clean = Clean
+
+# pixel: chip character (a kind of machine, never a brand).
+choice-pixel-chip-console = Console
+
+# pixel: chip character (a kind of machine, never a brand).
+choice-pixel-chip-handheld = Handheld
+
+# pixel: chip character (a kind of machine, never a brand).
+choice-pixel-chip-home = Home Computer
+
+# pixel: band-limited steps on or off.
+param-pixel-smooth = Smooth
+
+# pixel: bit depth of the chip stage.
+param-pixel-bits = Bits
+
+# pixel: low pass of the chip stage.
+param-pixel-lowpass = Low Pass
+
+# pixel: octave offset.
+param-pixel-octave = Octave
+
+# pixel: semitone offset.
+param-pixel-semitone = Semitone
+
+# pixel: fine tuning in cents.
+param-pixel-fine = Fine
+
+# pixel: the sequence switch; also the name of one step sequence.
+label-pixel-sequence = Sequence
+
+# pixel: sequence switch entry, the volume sequence (short).
+choice-pixel-seq-vol = Volume
+
+# pixel: sequence switch entry, the arpeggio sequence.
+choice-pixel-seq-arp = Arp
+
+# pixel: sequence switch entry, the coarse pitch sequence.
+choice-pixel-seq-pitch = Pitch
+
+# pixel: sequence switch entry, the fine pitch sequence.
+choice-pixel-seq-fine = Fine
+
+# pixel: sequence switch entry, the shape sequence.
+choice-pixel-seq-shape = Shape
+
+# pixel: sequence switch entry, the pulse-width sequence (short).
+choice-pixel-seq-pw = PW
+
+# pixel: a sequence plays.
+param-pixel-seq-on = On
+
+# pixel: a sequence's length in steps.
+param-pixel-seq-length = Length
+
+# pixel: a sequence's loop start step.
+param-pixel-seq-loop = Loop
+
+# pixel: a sequence's loop end step (follows „Schleife“).
+param-pixel-seq-loop-end = to
+
+# pixel: a sequence's release step.
+param-pixel-seq-release = Release
+
+# pixel: a sequence's steps per second.
+param-pixel-seq-tempo = Tempo
+
+# pixel: the note value of a synced sequence step or vibrato cycle.
+param-pixel-div = Note Value
+
+# pixel: the amount of the volume, pitch and fine sequences.
+param-pixel-amount = Amount
+
+# pixel: sequence mode, values relative to the played note.
+choice-pixel-mode-offset = Offset
+
+# pixel: arpeggio mode, absolute notes (drums).
+choice-pixel-mode-fixed = Fixed
+
+# pixel: pitch and fine mode, the running sum of the steps.
+choice-pixel-mode-cumulative = Cumulative
+
+# pixel: voice mode.
+choice-pixel-voice-poly = Poly
+
+# pixel: voice mode.
+choice-pixel-voice-mono = Mono
+
+# pixel: voice mode, one channel cycling through the held notes.
+choice-pixel-voice-chip-arp = Chip Arp
+
+# pixel: number of voices in Poly mode.
+param-pixel-voices = Voices
+
+# pixel: legato in Mono mode.
+param-pixel-legato = Legato
+
+# pixel: a new note restarts the sequences.
+param-pixel-retrigger = Retrigger
+
+# pixel: order of the chip arpeggio.
+param-pixel-order = Order
+
+# pixel: chip arpeggio order choice.
+choice-pixel-order-up = Up
+
+# pixel: chip arpeggio order choice.
+choice-pixel-order-down = Down
+
+# pixel: chip arpeggio order choice, in the order the keys went down.
+choice-pixel-order-played = As Played
+
+# pixel: rate of the chip arpeggio.
+param-pixel-arp-rate = Arp Rate
+
+# pixel: the chip arpeggio follows the tempo.
+param-pixel-arp-sync = Arp Sync
+
+# pixel: note value of the synced chip arpeggio.
+param-pixel-arp-div = Arp Value
+
+# pixel: detune of the second channel (Duo).
+param-pixel-duo = Duo
+
+# pixel: mod wheel to vibrato depth.
+param-pixel-wheel-vib = Wheel→Vib.
+
+# pixel: pressure to vibrato depth.
+param-pixel-press-vib = Press→Vib.
+
+# pixel: pressure to volume.
+param-pixel-press-vol = Press→Vol.
+
+# pixel: mod wheel to chip arpeggio rate.
+param-pixel-wheel-arp = Wheel→Arp
+
+# pixel: vibrato shape choice.
+choice-pixel-vib-sine = Sine
+
+# pixel: vibrato shape choice.
+choice-pixel-vib-square = Square
+
+# pixel: vibrato shape choice, a triangle in steps.
+choice-pixel-vib-steps = Steps
+
+# pixel: vibrato depth.
+param-pixel-depth = Depth
+
+# pixel: vibrato delay after the note starts.
+param-pixel-delay = Delay
+
+# pixel: page with oscillator, chip stage and output.
+page-pixel-sound = Sound
+
+# pixel: page with the step sequences.
+page-pixel-sequences = Sequences
+
+# pixel: page with voice modes and vibrato.
+page-pixel-play = Play
