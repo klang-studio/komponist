@@ -241,18 +241,30 @@ fn durable_rename(
     let (from, to) = (windows_wide(from)?, windows_wide(to)?);
     let mut pauses = RETRY_PAUSES_MS.iter();
     loop {
-        // SAFETY: both buffers are NUL-terminated and outlive the call.
-        let moved = unsafe {
-            MoveFileExW(
-                from.as_ptr(),
-                to.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
+        #[cfg(test)]
+        let injected = tests::CONTENDED_RENAMES.with(|left| {
+            let contended = left.get() > 0;
+            left.set(left.get().saturating_sub(1));
+            contended
+        });
+        #[cfg(not(test))]
+        let injected = false;
+        let error = if injected {
+            std::io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32)
+        } else {
+            // SAFETY: both buffers are NUL-terminated and outlive the call.
+            let moved = unsafe {
+                MoveFileExW(
+                    from.as_ptr(),
+                    to.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            };
+            if moved != 0 {
+                return Ok(None);
+            }
+            std::io::Error::last_os_error()
         };
-        if moved != 0 {
-            return Ok(None);
-        }
-        let error = std::io::Error::last_os_error();
         let contended = matches!(
             error
                 .raw_os_error()
@@ -441,6 +453,39 @@ mod tests {
         // The folders this thread has flushed.
         pub(super) static SYNCED: std::cell::RefCell<Vec<PathBuf>> =
             const { std::cell::RefCell::new(Vec::new()) };
+        // Windows: the next this many replacing renames on this thread fail with
+        // `ERROR_SHARING_VIOLATION`, as if another writer had the target open (#412).
+        #[cfg(windows)]
+        pub(super) static CONTENDED_RENAMES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// #412: a replacing rename that meets a contended target (another writer's rename, a
+    /// reader) is retried, and the last writer's complete file is published.
+    #[cfg(windows)]
+    #[test]
+    fn a_contended_rename_is_retried_and_publishes_the_complete_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().join("settings.json");
+        write_atomic(&path, "first", false).unwrap();
+        CONTENDED_RENAMES.with(|left| left.set(2));
+        write_atomic(&path, "second, complete", false).unwrap();
+        assert_eq!(
+            CONTENDED_RENAMES.with(std::cell::Cell::get),
+            0,
+            "the retries ran"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second, complete");
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
+        // Contention that outlasts the retries comes back as the error; the old file stays.
+        CONTENDED_RENAMES.with(|left| left.set(u32::MAX));
+        let error = write_atomic(&path, "third", false).unwrap_err();
+        CONTENDED_RENAMES.with(|left| left.set(0));
+        assert_eq!(
+            error.raw_os_error(),
+            Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second, complete");
+        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 1);
     }
 
     #[test]
