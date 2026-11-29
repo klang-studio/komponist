@@ -15,12 +15,14 @@ use komponist_model::{DeviceId, Project, TrackId};
 use komponist_plugin_api::device_assets::AssetStatus;
 use komponist_plugin_api::waveform_markers::SliceOptions;
 use komponist_plugins::{DeviceStatus, PluginDirs, PluginManagerEvent};
-use komponist_session::device_host::{PluginCatalogHost, PluginHost, ProcessorHost};
+use komponist_session::device_host::{PluginCatalogHost, PluginHost};
 use komponist_session::project_io::{load_project, save_project};
 use serde_json::{Value, json};
 
 use crate::acceptance_support::harness;
-use crate::common::{NULL_BUFFER, PATIENCE, app_with, config, step_for, step_until};
+use crate::common::{
+    Deadline, NULL_BUFFER, PATIENCE, app_with, config, step_for, step_until, wait_for_scan,
+};
 
 const SAMPLE_FRAMES: u32 = 8192;
 
@@ -135,15 +137,7 @@ fn both_samplers_play_assets_after_the_project_moves() {
         clap: Vec::new(),
         vst3: Vec::new(),
     });
-    let deadline = Instant::now() + PATIENCE;
-    while !host
-        .poll()
-        .iter()
-        .any(|event| matches!(event, PluginManagerEvent::ScanFinished(_)))
-    {
-        assert!(Instant::now() < deadline, "bundled CLAP scan timed out");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_for_scan(&mut host, "the bundled CLAP scan");
     let mut app = app_with(Project::new("Empty"), host);
     app.dispatch(Action::Project(ProjectAction::OpenPath(reopened_path)));
     for (index, key) in [note_of_pad(0), 60].into_iter().enumerate() {
@@ -272,15 +266,7 @@ fn scanned_packaged_sampler_host(scratch: &Path, launcher: std::path::PathBuf) -
         clap: Vec::new(),
         vst3: Vec::new(),
     });
-    let deadline = Instant::now() + PATIENCE;
-    while !host
-        .poll()
-        .iter()
-        .any(|event| matches!(event, PluginManagerEvent::ScanFinished(_)))
-    {
-        assert!(Instant::now() < deadline, "bundled CLAP scan timed out");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_for_scan(&mut host, "the bundled CLAP scan");
 
     host
 }
@@ -485,7 +471,7 @@ fn general_sampler_file_edits_preserve_slice_history() {
                 },
             );
 
-            let deadline = Instant::now() + PATIENCE;
+            let deadline = Deadline::after(PATIENCE);
             loop {
                 app.dispatch(Action::Plugin(PluginAction::RequestWaveformMarkers {
                     device: sampler,
@@ -502,7 +488,7 @@ fn general_sampler_file_edits_preserve_slice_history() {
                     return markers.revision;
                 }
                 assert!(
-                    Instant::now() < deadline,
+                    !deadline.passed(),
                     "{case} {phase}: live marker state {live:?}"
                 );
                 std::thread::sleep(Duration::from_millis(5));
@@ -821,7 +807,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
     let settings = SliceFixture::from_markers([0.04, 0.10]);
     let slice_state = |app: &App| sampler_slice_settings(app, general);
     let edit_marker = |app: &mut App, prior: &[f64], operation, expected| {
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         let mut request_at = Instant::now();
         let revision = loop {
             let now = Instant::now();
@@ -840,7 +826,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
                 break markers.revision;
             }
             assert!(
-                Instant::now() < deadline,
+                !deadline.passed(),
                 "no editable waveform for {operation:?}; expected {prior:?}, latest {snapshot:?}, asset {:?}, device {:?}",
                 asset_status(app, general, 0),
                 app.engine().device_status(general),
@@ -927,10 +913,10 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
                            waveform: Option<&str>| {
         if let Some(folder) = std::env::var_os("KOMPONIST_SAMPLER_UI_SCREENSHOTS") {
             if let Some(label) = waveform {
-                let deadline = Instant::now() + PATIENCE;
+                let deadline = Deadline::after(PATIENCE);
                 while !has_waveform_peaks(h, label) {
                     h.run_steps(1);
-                    assert!(Instant::now() < deadline, "{device} waveform did not load");
+                    assert!(!deadline.passed(), "{device} waveform did not load");
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
@@ -968,16 +954,13 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
             komponist_model::format::note_name(61),
             lang.ui_graph_position()
         );
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         while h
             .query_by_role_and_label(Role::Slider, marker.as_str())
             .is_none()
         {
             h.run_steps(1);
-            assert!(
-                Instant::now() < deadline,
-                "Sampler marker was not accessible"
-            );
+            assert!(!deadline.passed(), "Sampler marker was not accessible");
             std::thread::sleep(Duration::from_millis(5));
         }
         save_screenshot(
@@ -996,7 +979,13 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
             let just_left = handle.center() - egui::vec2(2.0, 0.0);
             h.hover_at(just_left);
             h.step();
-            crate::acceptance_support::press(&mut h, just_left, egui::PointerButton::Primary, true);
+            crate::common::ui::button(
+                &h,
+                just_left,
+                egui::PointerButton::Primary,
+                true,
+                egui::Modifiers::NONE,
+            );
             h.step();
             let assignment =
                 h.get_by_role_and_label(Role::ComboBox, lang.devices_sampler_midi_assignment());
@@ -1007,11 +996,12 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
                     .is_some_and(|value| value.contains("100")),
                 "pressing the left edge of the 100 ms marker must select that marker immediately"
             );
-            crate::acceptance_support::press(
-                &mut h,
+            crate::common::ui::button(
+                &h,
                 just_left,
                 egui::PointerButton::Primary,
                 false,
+                egui::Modifiers::NONE,
             );
             h.step();
         }
@@ -1024,7 +1014,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         h.get_by_role_and_label(Role::Group, lang.devices_sampler_filter_envelope());
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_lfo());
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_velocity());
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         while !h
             .state()
             .engine()
@@ -1039,7 +1029,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         {
             h.run_steps(1);
             assert!(
-                Instant::now() < deadline,
+                !deadline.passed(),
                 "Sampler filter envelope display did not load"
             );
             std::thread::sleep(Duration::from_millis(5));
@@ -1073,13 +1063,10 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
     });
     let lang = komponist_i18n::Lang::En;
     let followed = lang.devices_waveform_title(4, lang.devices_no_sample());
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     while h.query_by_role_and_label(Role::Group, &followed).is_none() {
         h.run_steps(1);
-        assert!(
-            Instant::now() < deadline,
-            "pad did not follow the incoming note"
-        );
+        assert!(!deadline.passed(), "pad did not follow the incoming note");
         std::thread::sleep(Duration::from_millis(5));
     }
     h.state_mut().engine_mut().send(Command::LiveNote {
@@ -1337,7 +1324,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         app.engine().track_meter(general_track).unwrap().take();
         note_peak(app, general_track, 60)
     };
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     let base_peak = loop {
         let peak = sample_peak(h.state_mut());
         if peak > 1e-3 {
@@ -1345,7 +1332,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         }
         // The previous file's first slice is silent. A Ready inventory may still describe it.
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "the unautomated replacement sample is silent: peak {peak}"
         );
     };
@@ -1374,7 +1361,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         // Ready and StateApplied can precede the first sounding block after a bridge
         // restore. A silent probe cannot measure gain. Retry only silence, and check
         // the first audible probe so an incorrect automation value still fails at once.
-        let deadline = Instant::now() + PATIENCE;
+        let deadline = Deadline::after(PATIENCE);
         let late_at_start = app.engine().host().late_blocks(general);
         let mut silent_notes = 0;
         let peak = loop {
@@ -1384,7 +1371,7 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
             }
             silent_notes += 1;
             assert!(
-                Instant::now() < deadline,
+                !deadline.passed(),
                 "{phase}: sampler stayed silent after {silent_notes} notes; \
                  asset status {:?}, bridge late blocks {} (started at {late_at_start})",
                 asset_status(app, general, 0),
@@ -1518,7 +1505,7 @@ fn assert_audible(app: &mut App, track: TrackId, key: u8) {
 }
 
 fn audible_note_peak(app: &mut App, track: TrackId, key: u8) -> f32 {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         app.engine().track_meter(track).unwrap().take();
         let peak = note_peak(app, track, key);
@@ -1526,7 +1513,7 @@ fn audible_note_peak(app: &mut App, track: TrackId, key: u8) -> f32 {
             return peak;
         }
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "relocated sampler track {track:?} is silent"
         );
     }

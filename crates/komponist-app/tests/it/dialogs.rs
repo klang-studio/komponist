@@ -6,7 +6,7 @@
 //! real `~/.config`; the engine runs on the null backend.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, vec2};
@@ -33,12 +33,8 @@ use komponist_session::device_host::{
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::project_io;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
+use crate::common::ui::{H, W, harness, harness_at, run_until, snapshot_dir};
+use crate::common::{Deadline, PATIENCE, scaled};
 
 /// A fresh scratch folder for one test.
 fn scratch(name: &str) -> PathBuf {
@@ -47,21 +43,6 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(2);
-    h
 }
 
 /// The app on the null backend with settings (and so the recent list) in `dir`.
@@ -1021,7 +1002,7 @@ fn the_start_screen_opens_recent_projects_with_the_keyboard() {
     assert_eq!(h.state().ui().screen, Screen::Start);
     // The last project is preselected; the missing file is listed and says so.
     h.get_by_value("komponist");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Deadline::after(PATIENCE);
     loop {
         let rows: Vec<String> = h
             .get_all_by_role(Role::ListItem)
@@ -1032,7 +1013,7 @@ fn the_start_screen_opens_recent_projects_with_the_keyboard() {
             assert!(rows[0].starts_with("Night Drive, 124 BPM · 6 Spuren"));
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "{rows:?}");
+        assert!(!deadline.passed(), "{rows:?}");
         std::thread::sleep(std::time::Duration::from_millis(1));
         h.run_steps(1);
     }
@@ -2038,14 +2019,22 @@ fn s06_texts_match_the_screen() {
 }
 
 /// Drivers and devices that take long to enumerate, like ALSA's devices (WP-61 measured
-/// 170–200 ms) or the JACK probe; records the threads that asked.
+/// 170–200 ms) or the JACK probe: every enumeration waits until the test opens `gate` (at most the
+/// test patience), then records the thread that asked.
 struct SlowDevices {
+    gate: Arc<(Mutex<bool>, Condvar)>,
     threads: Arc<Mutex<Vec<String>>>,
 }
 
 impl SlowDevices {
     fn record(&self) {
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (open, opened) = &*self.gate;
+        let closed = open.lock().unwrap();
+        drop(
+            opened
+                .wait_timeout_while(closed, scaled(PATIENCE), |open| !*open)
+                .unwrap(),
+        );
         let name = std::thread::current().name().unwrap_or("").to_owned();
         self.threads.lock().unwrap().push(name);
     }
@@ -2071,32 +2060,29 @@ impl komponist_app::audio_settings::AudioDevices for SlowDevices {
 /// (WP-52 note, WP-61).
 #[test]
 fn s07_enumerates_devices_off_the_ui_thread() {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
     let threads = Arc::new(Mutex::new(Vec::new()));
     let app = App::headless(demo_project()).with_audio_devices(Box::new(SlowDevices {
+        gate: Arc::clone(&gate),
         threads: Arc::clone(&threads),
     }));
     let mut h = harness(app);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::OpenSettings(SettingsSection::Audio)));
-    let t0 = std::time::Instant::now();
     h.run_steps(2);
-    // On the UI thread the two enumerations would take at least 600 ms (2 × 300 ms); two
-    // debug-build frames on a loaded machine took up to 475 ms (2026-11-15). The thread names
-    // below are the exact check.
-    assert!(
-        t0.elapsed() < std::time::Duration::from_millis(590),
-        "opening S07 waited for the enumeration: {:?}",
-        t0.elapsed()
+    // The enumeration cannot end before the gate opens: frames that waited for it (on the UI
+    // thread or for a worker) would have returned only after the gate timed out, with a thread
+    // recorded. The thread names below show where it ran.
+    assert_eq!(
+        *threads.lock().unwrap(),
+        Vec::<String>::new(),
+        "opening S07 waited for the enumeration"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while threads.lock().unwrap().len() < 2 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "enumeration never ran"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    run_until(&mut h, "both enumerations", |_| {
+        threads.lock().unwrap().len() >= 2
+    });
     let threads = threads.lock().unwrap().clone();
     assert_eq!(threads, ["komponist-audio-devices"; 2]);
 }

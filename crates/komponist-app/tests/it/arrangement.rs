@@ -2,20 +2,20 @@
 //! design system's `ix.header` and `ix.clip` (and the ruler, zoom, S10 and drop rows), the
 //! snapshot of the demo project next to S01, and the frame time with 200 clips / 10 000 notes.
 
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::FocusArea;
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
-use komponist_model::{ClipId, Device, DeviceId, DeviceRole, PluginRef, Project, Tick, TrackId};
+use komponist_model::{
+    ClipId, Device, DeviceId, DeviceRole, Meter, PluginRef, Project, Tick, TrackId,
+};
 use komponist_processor::Processor;
 use komponist_session::device_host::{
     AssetHost, DevicePresentationHost, DeviceStateHost, OfflineRenderHost, ParameterHost,
@@ -23,14 +23,11 @@ use komponist_session::device_host::{
 };
 
 use crate::common::song_with_shipped_instruments;
+use crate::common::ui::{
+    button, click_at, click_with, double_click, drag, drag_with, harness, harness_at, right_click,
+    run_until,
+};
 use komponist_plugins::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
 
 /// The reference screens show external instruments as installed, even without those bundles.
 struct AllInstalled(PluginHost);
@@ -89,21 +86,6 @@ impl PluginWindowHost for AllInstalled {}
 
 impl DevicePresentationHost for AllInstalled {}
 
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(2);
-    h
-}
-
 fn hexa(app: &App) -> PluginRef {
     crate::common::shipped_plugin(app.engine().host(), "org.klang-studio.komponist.hexa")
         .expect("build the Hexa fixture with scripts/build-test-plugins.sh")
@@ -152,78 +134,15 @@ fn header_rect(h: &Harness<'_, App>, label: &str) -> Rect {
     rect_of(h, Role::Row, label)
 }
 
-fn press(pos: Pos2, pressed: bool, modifiers: Modifiers, h: &mut Harness<'_, App>) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-/// Half a second without input, so the next click is no double-click.
-fn settle(h: &mut Harness<'_, App>) {
-    h.run_steps(30);
-}
-
-fn click_with(pos: Pos2, modifiers: Modifiers, h: &mut Harness<'_, App>) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    h.event(Event::ModifiersChanged(modifiers));
-    press(pos, true, modifiers, h);
-    press(pos, false, modifiers, h);
-    h.run_steps(2);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-}
-
-fn click(pos: Pos2, h: &mut Harness<'_, App>) {
-    click_with(pos, Modifiers::NONE, h);
-}
-
-fn double_click(pos: Pos2, h: &mut Harness<'_, App>) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for _ in 0..2 {
-        press(pos, true, Modifiers::NONE, h);
-        press(pos, false, Modifiers::NONE, h);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-/// Press at `from`, move in steps to `to` with `modifiers` held, release.
-fn drag_with(from: Pos2, to: Pos2, modifiers: Modifiers, h: &mut Harness<'_, App>) {
-    h.event(Event::ModifiersChanged(modifiers));
-    h.event(Event::PointerMoved(from));
-    h.step();
-    press(from, true, modifiers, h);
-    h.step();
-    let steps = 8;
-    for i in 1..=steps {
-        let t = i as f32 / steps as f32;
-        h.event(Event::PointerMoved(from + (to - from) * t));
-        h.step();
-    }
-    press(to, false, modifiers, h);
-    h.run_steps(2);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-}
-
-fn drag(from: Pos2, to: Pos2, h: &mut Harness<'_, App>) {
-    drag_with(from, to, Modifiers::NONE, h);
-}
-
 /// Screen x of `tick` in the arrangement (from the ruler: bar 1 starts at its left edge).
 fn x_of(h: &Harness<'_, App>, tick: Tick) -> f32 {
     let ruler = rect_of(h, Role::Slider, de::A11Y_RULER);
     let v = h.state().ui().arrangement;
-    let ppt = v.px_per_bar / 3840.0;
+    let ppt = v.px_per_bar / BAR as f32;
     ruler.left() + ((tick.0 as f64 - v.scroll_tick) as f32) * ppt
 }
 
-const BAR: i64 = 3840;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 fn undo(h: &mut Harness<'_, App>) {
     h.state_mut().dispatch(Action::Edit(EditAction::Undo));
@@ -244,24 +163,14 @@ fn s01() -> App {
     app
 }
 
-fn step_until(h: &mut Harness<'_, App>, mut done: impl FnMut(&App) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        h.step();
-        if done(h.state()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
-}
-
 #[test]
 fn snapshot_of_the_demo_next_to_s01() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let mut h = harness_at(s01(), ppp);
-        assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(36_000)));
+        run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
         h.run_steps(2);
         // The CPU readout depends on the machine.
         let cpu = h
@@ -278,7 +187,9 @@ fn snapshot_of_the_demo_next_to_s01() {
 #[test]
 fn snapshot_of_the_demo_next_to_s01_in_english() {
     let mut h = harness_at(s01().with_lang(komponist_i18n::Lang::En), 1.0);
-    assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(36_000)));
+    run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
+        a.engine().playhead() == Tick(36_000)
+    });
     h.run_steps(2);
     let cpu = h
         .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
@@ -303,7 +214,8 @@ fn lead_header(h: &Harness<'_, App>) -> Rect {
 fn header_click_selects_the_track_for_the_inspector() {
     let mut h = harness(demo());
     let lead = track_id(&h, 2);
-    click(on_header(lead_header(&h)), &mut h);
+    let at = on_header(lead_header(&h));
+    click_at(&mut h, at);
     let sel = &h.state().ui().selection;
     assert_eq!(sel.tracks.iter().copied().collect::<Vec<_>>(), vec![lead]);
     assert!(sel.clips.is_empty());
@@ -316,34 +228,27 @@ fn header_click_selects_the_track_for_the_inspector() {
 fn shift_click_selects_a_range_and_ctrl_click_adds_one() {
     let mut h = harness(demo());
     let ids: Vec<TrackId> = (0..6).map(|i| track_id(&h, i)).collect();
-    click(on_header(header_rect(&h, "Spur Bass, Hexa")), &mut h);
-    click_with(
-        on_header(header_rect(&h, "Spur Pad, Plugin fehlt: Surge XT")),
-        Modifiers::SHIFT,
-        &mut h,
-    );
+    let at = on_header(header_rect(&h, "Spur Bass, Hexa"));
+    click_at(&mut h, at);
+    let at = on_header(header_rect(&h, "Spur Pad, Plugin fehlt: Surge XT"));
+    click_with(&mut h, at, Modifiers::SHIFT);
     let sel: Vec<TrackId> = h.state().ui().selection.tracks.iter().copied().collect();
     assert_eq!(sel, ids[1..=3].to_vec());
-    click_with(
-        on_header(header_rect(&h, "Spur Arp, Plugin fehlt: Vital")),
-        Modifiers::COMMAND,
-        &mut h,
-    );
+    let at = on_header(header_rect(&h, "Spur Arp, Plugin fehlt: Vital"));
+    click_with(&mut h, at, Modifiers::COMMAND);
     assert!(h.state().ui().selection.tracks.contains(&ids[5]));
     assert_eq!(h.state().ui().selection.tracks.len(), 4);
     // Strg-click again takes it out.
-    click_with(
-        on_header(header_rect(&h, "Spur Arp, Plugin fehlt: Vital")),
-        Modifiers::COMMAND,
-        &mut h,
-    );
+    let at = on_header(header_rect(&h, "Spur Arp, Plugin fehlt: Vital"));
+    click_with(&mut h, at, Modifiers::COMMAND);
     assert_eq!(h.state().ui().selection.tracks.len(), 3);
 }
 
 #[test]
 fn double_click_on_the_name_renames_enter_applies_esc_discards() {
     let mut h = harness(demo());
-    double_click(on_header(lead_header(&h)), &mut h);
+    let at = on_header(lead_header(&h));
+    double_click(&mut h, at);
     h.get_by_role_and_label(Role::TextInput, de::ARRANGEMENT_RENAME);
     h.event(Event::Text("Melodie".into()));
     h.key_press(egui::Key::Enter);
@@ -357,7 +262,8 @@ fn double_click_on_the_name_renames_enter_applies_esc_discards() {
     undo(&mut h);
     assert_eq!(h.state().project().tracks[2].name, "Lead");
     // Esc discards.
-    double_click(on_header(lead_header(&h)), &mut h);
+    let at = on_header(lead_header(&h));
+    double_click(&mut h, at);
     h.event(Event::Text("Weg".into()));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -383,20 +289,9 @@ fn name_field_is_open(h: &Harness<'_, App>) -> bool {
 }
 
 fn right_click_menu(pos: Pos2, label: &str, h: &mut Harness<'_, App>) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
+    right_click(h, pos);
     let item = h.get_by_role_and_label(Role::MenuItem, label).rect();
-    click(item.center(), h);
+    click_at(h, item.center());
     h.run_steps(2);
 }
 
@@ -437,7 +332,7 @@ fn double_click_renames_by_the_same_rules() {
     let mut h = harness(demo());
     rename_ends_by_the_rules(&mut h, |h| {
         let at = on_header(lead_header(h));
-        double_click(at, h);
+        double_click(h, at);
     });
 }
 
@@ -445,7 +340,8 @@ fn double_click_renames_by_the_same_rules() {
 fn f2_renames_the_selected_track_by_the_same_rules() {
     let mut h = harness(demo());
     let lead = track_id(&h, 2);
-    click(on_header(lead_header(&h)), &mut h);
+    let at = on_header(lead_header(&h));
+    click_at(&mut h, at);
     assert!(h.state().ui().selection.tracks.contains(&lead));
     rename_ends_by_the_rules(&mut h, |h| {
         h.key_press(egui::Key::F2);
@@ -490,11 +386,11 @@ fn dragging_a_header_reorders_tracks() {
     let ids: Vec<TrackId> = (0..6).map(|i| track_id(&h, i)).collect();
     let drums = header_rect(&h, "Spur Drums, Klopfer");
     // Lead above Drums: the insert line at the top of the first row.
-    drag(
+    let (from, to) = (
         on_header(lead_header(&h)),
         pos2(drums.left() + 40.0, drums.top() + 5.0),
-        &mut h,
     );
+    drag(&mut h, from, to);
     let order: Vec<TrackId> = h.state().project().tracks.iter().map(|t| t.id).collect();
     assert_eq!(order, vec![ids[2], ids[0], ids[1], ids[3], ids[4], ids[5]]);
     // The moved track is selected; one undo step.
@@ -512,7 +408,7 @@ fn bottom_edge_sets_the_height_alt_for_all_tracks() {
         Role::Splitter,
         &Lang::De.arrangement_height_grip("Drums"),
     );
-    drag(grip.center(), grip.center() + vec2(0.0, 40.0), &mut h);
+    drag(&mut h, grip.center(), grip.center() + vec2(0.0, 40.0));
     assert_eq!(h.state().project().tracks[0].height, 96);
     assert_eq!(h.state().project().tracks[1].height, 56);
     // Clamped to 160.
@@ -521,7 +417,7 @@ fn bottom_edge_sets_the_height_alt_for_all_tracks() {
         Role::Splitter,
         &Lang::De.arrangement_height_grip("Drums"),
     );
-    drag(grip.center(), grip.center() + vec2(0.0, 300.0), &mut h);
+    drag(&mut h, grip.center(), grip.center() + vec2(0.0, 300.0));
     assert_eq!(h.state().project().tracks[0].height, 160);
     // One undo step per drag.
     undo(&mut h);
@@ -533,10 +429,10 @@ fn bottom_edge_sets_the_height_alt_for_all_tracks() {
         &Lang::De.arrangement_height_grip("Bass"),
     );
     drag_with(
+        &mut h,
         grip.center(),
         grip.center() - vec2(0.0, 30.0),
         Modifiers::ALT,
-        &mut h,
     );
     for t in &h.state().project().tracks {
         assert_eq!(t.height, 32, "{}", t.name);
@@ -600,14 +496,14 @@ fn drop_plugin(plugin: komponist_model::PluginRef, at: Pos2, h: &mut Harness<'_,
     let from = pos2(1.0, 1.0);
     h.event(Event::PointerMoved(from));
     h.step();
-    press(from, true, Modifiers::NONE, h);
+    button(h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     egui::DragAndDrop::set_payload(&h.ctx, plugin);
     for i in 1..=4 {
         h.event(Event::PointerMoved(from + (at - from) * (i as f32 / 4.0)));
         h.step();
     }
-    press(at, false, Modifiers::NONE, h);
+    button(h, at, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
 }
 
@@ -617,16 +513,14 @@ fn drop_plugin(plugin: komponist_model::PluginRef, at: Pos2, h: &mut Harness<'_,
 #[test]
 fn toggles_switch_alt_is_exclusive_and_solo_mutes_the_others() {
     let mut h = harness(demo());
-    click(rect_of(&h, Role::Button, "Solo · Drums").center(), &mut h);
+    let at = rect_of(&h, Role::Button, "Solo · Drums").center();
+    click_at(&mut h, at);
     assert!(h.state().project().tracks[0].channel.solo);
     // The others show "stumm durch Solo".
     h.get_by_role_and_label(Role::Row, "Spur Bass, stumm durch Solo");
     // Alt-click on Bass: only Bass.
-    click_with(
-        rect_of(&h, Role::Button, "Solo · Bass").center(),
-        Modifiers::ALT,
-        &mut h,
-    );
+    let at = rect_of(&h, Role::Button, "Solo · Bass").center();
+    click_with(&mut h, at, Modifiers::ALT);
     let solos: Vec<bool> = h
         .state()
         .project()
@@ -636,23 +530,16 @@ fn toggles_switch_alt_is_exclusive_and_solo_mutes_the_others() {
         .collect();
     assert_eq!(solos, vec![false, true, false, false, false, false]);
     // R arms (and turns monitoring on); Alt-R arms only this track.
-    click(
-        rect_of(&h, Role::Button, "Record-Arm · Lead").center(),
-        &mut h,
-    );
-    click_with(
-        rect_of(&h, Role::Button, "Record-Arm · Pad").center(),
-        Modifiers::ALT,
-        &mut h,
-    );
+    let at = rect_of(&h, Role::Button, "Record-Arm · Lead").center();
+    click_at(&mut h, at);
+    let at = rect_of(&h, Role::Button, "Record-Arm · Pad").center();
+    click_with(&mut h, at, Modifiers::ALT);
     let armed: Vec<bool> = h.state().project().tracks.iter().map(|t| t.arm).collect();
     assert_eq!(armed, vec![false, false, false, true, false, false]);
     assert!(h.state().project().tracks[3].monitor);
     // I toggles monitoring.
-    click(
-        rect_of(&h, Role::Button, "Monitoring · Pad").center(),
-        &mut h,
-    );
+    let at = rect_of(&h, Role::Button, "Monitoring · Pad").center();
+    click_at(&mut h, at);
     assert!(!h.state().project().tracks[3].monitor);
     // Armed with I off, the track still monitors (auto-monitoring): I shows the implied look and
     // says why in its value; a track that is not armed says nothing.
@@ -676,7 +563,7 @@ fn dragging_across_toggles_sweeps_the_state_in_one_undo_step() {
     let mut h = harness(demo());
     let from = rect_of(&h, Role::Button, "Mute · Drums").center();
     let to = rect_of(&h, Role::Button, "Mute · Lead").center();
-    drag(from, to, &mut h);
+    drag(&mut h, from, to);
     let muted: Vec<bool> = h
         .state()
         .project()
@@ -706,7 +593,8 @@ const KEYS_1: &str = "Clip Keys, Takt 5\u{2013}8";
 fn click_selects_a_clip_and_its_track() {
     let mut h = harness(demo());
     let lead_a = clip_id(&h, 2, 0);
-    click(clip_rect(&h, LEAD_A).center(), &mut h);
+    let at = clip_rect(&h, LEAD_A).center();
+    click_at(&mut h, at);
     let sel = &h.state().ui().selection;
     assert_eq!(sel.clips.iter().copied().collect::<Vec<_>>(), vec![lead_a]);
     // Selection sync: the inspector and the mixer show the clip's track.
@@ -718,10 +606,11 @@ fn click_selects_a_clip_and_its_track() {
     assert_eq!(node.accesskit_node().is_selected(), Some(true));
     h.get_by_role_and_label(Role::Status, &Lang::De.status_clips_selected(1));
     // Strg-click adds another, a click on empty lane space clears and selects that track.
-    click_with(clip_rect(&h, KEYS_1).center(), Modifiers::COMMAND, &mut h);
+    let at = clip_rect(&h, KEYS_1).center();
+    click_with(&mut h, at, Modifiers::COMMAND);
     assert_eq!(h.state().ui().selection.clips.len(), 2);
     let empty = pos2(x_of(&h, Tick(BAR / 2)), lead_header(&h).center().y);
-    click(empty, &mut h);
+    click_at(&mut h, empty);
     assert!(h.state().ui().selection.clips.is_empty());
     assert!(h.state().ui().selection.tracks.contains(&track_id(&h, 2)));
 }
@@ -733,7 +622,7 @@ fn a_box_on_empty_space_selects_the_clips_it_touches() {
     let keys = header_rect(&h, "Spur Keys, Plugin fehlt: Dexed");
     let from = pos2(x_of(&h, Tick(BAR + BAR / 2)), lead.center().y);
     let to = pos2(x_of(&h, Tick(6 * BAR + BAR / 2)), keys.center().y);
-    drag(from, to, &mut h);
+    drag(&mut h, from, to);
     let mut want = vec![clip_id(&h, 3, 0), clip_id(&h, 4, 0)];
     want.sort();
     let got: Vec<ClipId> = h.state().ui().selection.clips.iter().copied().collect();
@@ -747,7 +636,7 @@ fn dragging_moves_on_the_grid_shift_without_snap() {
     let r = clip_rect(&h, KEYS_1);
     let px_per_bar = h.state().ui().arrangement.px_per_bar;
     // 4.3 bars right: snaps to 4 bars (start bar 9).
-    drag(r.center(), r.center() + vec2(4.3 * px_per_bar, 0.0), &mut h);
+    drag(&mut h, r.center(), r.center() + vec2(4.3 * px_per_bar, 0.0));
     let start = |h: &Harness<'_, App>| h.state().project().find_clip(keys).unwrap().1.start;
     assert_eq!(start(&h), Tick(8 * BAR));
     // One undo step.
@@ -756,10 +645,10 @@ fn dragging_moves_on_the_grid_shift_without_snap() {
     // Shift: off the grid.
     let r = clip_rect(&h, KEYS_1);
     drag_with(
+        &mut h,
         r.center(),
         r.center() + vec2(0.5 * px_per_bar, 0.0),
         Modifiers::SHIFT,
-        &mut h,
     );
     let s = start(&h).0;
     assert!((s - (4 * BAR + BAR / 2)).abs() < 100, "{s}");
@@ -771,7 +660,7 @@ fn dragging_to_another_track_moves_the_clip_there() {
     let lead_a = clip_id(&h, 2, 0);
     let r = clip_rect(&h, LEAD_A);
     // Two rows down: Keys, which is free in bars 9–10.
-    drag(r.center(), r.center() + vec2(0.0, 2.0 * 56.0), &mut h);
+    drag(&mut h, r.center(), r.center() + vec2(0.0, 2.0 * 56.0));
     let (track, clip) = h.state().project().find_clip(lead_a).unwrap();
     assert_eq!(track.name, "Keys");
     assert_eq!(clip.start, Tick(8 * BAR));
@@ -788,7 +677,7 @@ fn alt_drag_copies_and_the_original_stays() {
     h.event(Event::ModifiersChanged(Modifiers::ALT));
     h.event(Event::PointerMoved(from));
     h.step();
-    press(from, true, Modifiers::ALT, &mut h);
+    button(&h, from, PointerButton::Primary, true, Modifiers::ALT);
     h.step();
     for i in 1..=6 {
         h.event(Event::PointerMoved(from + (to - from) * (i as f32 / 6.0)));
@@ -798,7 +687,7 @@ fn alt_drag_copies_and_the_original_stays() {
         h.query_by_role_and_label(Role::GridCell, LEAD_A).is_some(),
         "the copy on Keys has the same name and bars"
     );
-    press(to, false, Modifiers::ALT, &mut h);
+    button(&h, to, PointerButton::Primary, false, Modifiers::ALT);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
     h.run_steps(2);
     let p = project(&h);
@@ -838,7 +727,7 @@ fn dragging_the_edge_trims_with_the_length_in_a_tooltip() {
     let to = from - vec2(1.4 * px_per_bar, 0.0);
     h.event(Event::PointerMoved(from));
     h.step();
-    press(from, true, Modifiers::NONE, &mut h);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for i in 1..=6 {
         h.event(Event::PointerMoved(from + (to - from) * (i as f32 / 6.0)));
@@ -846,7 +735,7 @@ fn dragging_the_edge_trims_with_the_length_in_a_tooltip() {
     }
     // 4 bars − 1.4 → the end snaps to bar 8: 3 bars, "3.0.0".
     h.get_by_label("3.0.0");
-    press(to, false, Modifiers::NONE, &mut h);
+    button(&h, to, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(
         h.state().project().find_clip(keys).unwrap().1.length,
@@ -862,7 +751,7 @@ fn the_top_right_corner_loops_the_clip() {
     let r = clip_rect(&h, KEYS_1);
     let px_per_bar = h.state().ui().arrangement.px_per_bar;
     let from = pos2(r.right() - 3.0, r.top() + 4.0);
-    drag(from, from + vec2(2.0 * px_per_bar, 0.0), &mut h);
+    drag(&mut h, from, from + vec2(2.0 * px_per_bar, 0.0));
     let c = h.state().project().find_clip(keys).unwrap().1.clone();
     assert_eq!(c.length, Tick(6 * BAR));
     assert_eq!(c.loop_length, Some(Tick(4 * BAR)));
@@ -874,7 +763,8 @@ fn the_top_right_corner_loops_the_clip() {
 fn double_click_opens_a_clip_or_makes_a_one_bar_clip() {
     let mut h = harness(demo());
     let lead_a = clip_id(&h, 2, 0);
-    double_click(clip_rect(&h, LEAD_A).center(), &mut h);
+    let at = clip_rect(&h, LEAD_A).center();
+    double_click(&mut h, at);
     assert_eq!(h.state().ui().editor.clip, Some(lead_a));
     assert_eq!(h.state().ui().focus, FocusArea::PianoRoll);
     // Empty space of Lead in bar 3: an empty MIDI clip, one bar, opened with the pencil.
@@ -882,7 +772,7 @@ fn double_click_opens_a_clip_or_makes_a_one_bar_clip() {
         x_of(&h, Tick(2 * BAR + BAR / 3)),
         lead_header(&h).center().y,
     );
-    double_click(at, &mut h);
+    double_click(&mut h, at);
     let p = project(&h);
     let new = p.tracks[2]
         .clips
@@ -902,7 +792,8 @@ fn double_click_opens_a_clip_or_makes_a_one_bar_clip() {
 fn ctrl_d_ctrl_e_and_0_act_on_the_selected_clip() {
     let mut h = harness(demo());
     let keys = clip_id(&h, 4, 0);
-    click(clip_rect(&h, KEYS_1).center(), &mut h);
+    let at = clip_rect(&h, KEYS_1).center();
+    click_at(&mut h, at);
     // Strg D: a copy right behind it.
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::D);
     h.run_steps(2);
@@ -920,13 +811,16 @@ fn ctrl_d_ctrl_e_and_0_act_on_the_selected_clip() {
     assert!(copy.mute);
     h.get_by_role_and_label(Role::GridCell, "Clip Keys, Takt 9\u{2013}12, stumm");
     // Strg E splits the selected clip at the playhead.
-    click(clip_rect(&h, KEYS_1).center(), &mut h);
+    let at = clip_rect(&h, KEYS_1).center();
+    click_at(&mut h, at);
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::Locate(Tick(6 * BAR))));
     // The engine counts in samples: the playhead lands within a tick of bar 7.
-    assert!(step_until(&mut h, |a| (a.engine().playhead().0 - 6 * BAR)
-        .abs()
-        <= 1));
+    run_until(
+        &mut h,
+        "(a.engine().playhead().0 - 6 * BAR) .abs() <= 1",
+        |a| (a.engine().playhead().0 - 6 * BAR).abs() <= 1,
+    );
     let at = h.state().engine().playhead();
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::E);
     h.run_steps(2);
@@ -944,7 +838,7 @@ fn esc_during_a_drag_cancels_it() {
     let to = from + vec2(200.0, 0.0);
     h.event(Event::PointerMoved(from));
     h.step();
-    press(from, true, Modifiers::NONE, &mut h);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for i in 1..=5 {
         h.event(Event::PointerMoved(from + (to - from) * (i as f32 / 5.0)));
@@ -959,7 +853,13 @@ fn esc_during_a_drag_cancels_it() {
     // Moving on after Esc changes nothing.
     h.event(Event::PointerMoved(to + vec2(150.0, 0.0)));
     h.run_steps(2);
-    press(to + vec2(150.0, 0.0), false, Modifiers::NONE, &mut h);
+    button(
+        &h,
+        to + vec2(150.0, 0.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(2);
     assert_eq!(
         h.state().project().find_clip(keys).unwrap().1.start,
@@ -979,8 +879,10 @@ fn ruler_sets_the_playhead_across_its_height() {
     let ruler = rect_of(&h, Role::Slider, de::A11Y_RULER);
     // Top half at bar 5 + a bit: on the beat.
     let x = x_of(&h, Tick(4 * BAR + 100));
-    click(pos2(x, ruler.top() + 4.0), &mut h);
-    assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(4 * BAR)));
+    click_at(&mut h, pos2(x, ruler.top() + 4.0));
+    run_until(&mut h, "a.engine().playhead() == Tick(4 * BAR)", |a| {
+        a.engine().playhead() == Tick(4 * BAR)
+    });
     // Telemetry may arrive after the previous frame painted its AccessKit tree. Paint a new
     // frame after observing the engine position before checking the ruler's accessible value.
     h.step();
@@ -997,12 +899,12 @@ fn ruler_sets_the_playhead_across_its_height() {
         .dispatch(Action::Transport(TransportAction::ToggleLoop));
     assert!(!h.state().project().loop_on);
     let loop_range = h.state().project().loop_range;
-    drag(from, to, &mut h);
+    drag(&mut h, from, to);
     // The tempo map rounds to a sample and floors back to a tick.
-    assert!(
-        step_until(&mut h, |a| a.engine().playhead().0.abs_diff(target.0) <= 1),
-        "playhead at {:?}, expected {target:?}",
-        h.state().engine().playhead()
+    run_until(
+        &mut h,
+        &format!("the playhead within a tick of {target:?}"),
+        |a| a.engine().playhead().0.abs_diff(target.0) <= 1,
     );
     let p = project(&h);
     assert!(!p.loop_on);
@@ -1041,7 +943,9 @@ fn buttons_zoom_around_the_playhead() {
     let mut h = harness(demo());
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::Locate(Tick(12 * BAR))));
-    assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(12 * BAR)));
+    run_until(&mut h, "a.engine().playhead() == Tick(12 * BAR)", |a| {
+        a.engine().playhead() == Tick(12 * BAR)
+    });
     let before = x_of(&h, Tick(12 * BAR));
     h.get_by_role_and_label(Role::Button, de::VIEW_ZOOM_IN)
         .click();
@@ -1057,10 +961,8 @@ fn buttons_zoom_around_the_playhead() {
 #[test]
 fn z_fits_the_selection() {
     let mut h = harness(demo());
-    click(
-        clip_rect(&h, "Clip Lead B, Takt 13\u{2013}16").center(),
-        &mut h,
-    );
+    let at = clip_rect(&h, "Clip Lead B, Takt 13\u{2013}16").center();
+    click_at(&mut h, at);
     h.key_press(egui::Key::Z);
     h.run_steps(2);
     let v = h.state().ui().arrangement;
@@ -1283,7 +1185,7 @@ fn an_empty_project_shows_the_hint_and_its_primary_action() {
     // A double-click into the new track makes a one-bar clip and opens it (S10 "Leere Spur").
     let r = header_rect(&h, &format!("Spur {}, Hexa", p.tracks[0].name));
     let at = pos2(x_of(&h, Tick(BAR / 2)), r.center().y);
-    double_click(at, &mut h);
+    double_click(&mut h, at);
     let p = project(&h);
     assert_eq!(p.tracks[0].clips.len(), 1);
     assert_eq!(h.state().ui().editor.clip, Some(p.tracks[0].clips[0].id));
@@ -1321,7 +1223,8 @@ mod new_track {
     }
 
     fn open_by_click(h: &mut Harness<'_, App>) {
-        click(new_track_box(h).center(), h);
+        let at = new_track_box(h).center();
+        click_at(h, at);
         h.run_steps(3);
         assert!(dialog_open(h));
     }
@@ -1432,11 +1335,12 @@ mod new_track {
     #[test]
     fn three_tracks_without_instrument_are_numbered_and_one_undo_removes_them() {
         let mut h = harness(App::headless(komponist_model::fixtures::empty_project()));
-        click(new_track_box(&h).center(), &mut h);
+        let at = new_track_box(&h).center();
+        click_at(&mut h, at);
         h.run_steps(3);
         assert!(dialog_open(&h));
         let none = option(&h, de::NEW_TRACK_NO_INSTRUMENT).center();
-        click(none, &mut h);
+        click_at(&mut h, none);
         h.get_by_role_and_label(Role::SpinButton, de::NEW_TRACK_COUNT)
             .set_value_accesskit(3.0);
         h.run_steps(2);
@@ -1466,7 +1370,8 @@ mod new_track {
         h.get_by_role_and_label(Role::SpinButton, de::NEW_TRACK_COUNT)
             .set_value_accesskit(2.0);
         h.run_steps(2);
-        click(option(&h, de::NEW_TRACK_NO_INSTRUMENT).center(), &mut h);
+        let at = option(&h, de::NEW_TRACK_NO_INSTRUMENT).center();
+        click_at(&mut h, at);
         h.get_by_role_and_label(Role::Button, de::NEW_TRACK_CREATE)
             .click();
         h.run_steps(3);
@@ -1620,9 +1525,9 @@ fn audio_gain_fades_and_source_trim_are_single_undo_steps() {
     // The grip at unity is one third below the header. Move it down by twelve dB.
     let parts = komponist_ui::timeline::audio_parts(r, 0.0, 0.0, 0.0);
     drag(
+        &mut h,
         parts.gain.center(),
         parts.gain.center() + vec2(0.0, 12.0),
-        &mut h,
     );
     assert!(
         (audio_data(&h, id).gain_db + 12.0).abs() < 0.1,
@@ -1633,18 +1538,18 @@ fn audio_gain_fades_and_source_trim_are_single_undo_steps() {
     assert_eq!(audio_data(&h, id).gain_db, 0.0);
     let parts = komponist_ui::timeline::audio_parts(audio_rect(&mut h, id), 0.0, 0.0, 0.0);
     drag(
+        &mut h,
         parts.fade_in.center(),
         parts.fade_in.center() + vec2(18.0, 0.0),
-        &mut h,
     );
     assert!(audio_data(&h, id).fade_in > Tick::ZERO);
     undo(&mut h);
     assert_eq!(audio_data(&h, id).fade_in, Tick::ZERO);
     let r = audio_rect(&mut h, id);
     drag(
+        &mut h,
         pos2(r.left() + 2.0, r.bottom() - 4.0),
         pos2(r.left() + 74.0, r.bottom() - 4.0),
-        &mut h,
     );
     let (_, c) = h.state().project().find_clip(id).unwrap();
     assert_eq!(c.start, Tick(2 * BAR));
@@ -1687,9 +1592,9 @@ fn audio_end_trim_never_loops_or_passes_the_source_end() {
     let mut h = harness(App::headless(p));
     let r = audio_rect(&mut h, id);
     drag(
+        &mut h,
         pos2(r.right() - 2.0, r.top() + 4.0),
         pos2(r.right() + 720.0, r.top() + 4.0),
-        &mut h,
     );
     let (_, c) = h.state().project().find_clip(id).unwrap();
     assert!(c.loop_length.is_none());
@@ -1798,7 +1703,9 @@ fn audio_split_and_duplicate_keep_file_windows() {
         })));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::Locate(Tick(2 * BAR))));
-    assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(2 * BAR)));
+    run_until(&mut h, "a.engine().playhead() == Tick(2 * BAR)", |a| {
+        a.engine().playhead() == Tick(2 * BAR)
+    });
     h.state_mut()
         .dispatch(Action::Edit(EditAction::SplitAtPlayhead));
     h.run_steps(2);
@@ -1859,9 +1766,9 @@ fn audio_mixed_selection_stays_on_grid_and_wrong_track_refuses() {
     let name = Lang::De.a11y_clip("MIDI", Lang::De.a11y_bars(1, 2));
     let r = clip_rect(&h, &name);
     drag(
+        &mut h,
         pos2(r.center().x, r.bottom() - 4.0),
         pos2(r.center().x + 43.0, r.bottom() - 4.0),
-        &mut h,
     );
     let (_, c) = h.state().project().find_clip(audio).unwrap();
     assert_eq!(c.start, Tick(2 * BAR));
@@ -1874,9 +1781,9 @@ fn audio_mixed_selection_stays_on_grid_and_wrong_track_refuses() {
     h.run_steps(2);
     let r = audio_rect(&mut h, audio);
     drag(
+        &mut h,
         pos2(r.center().x, r.bottom() - 4.0),
         pos2(r.center().x + 72.0, r.bottom() + 108.0),
-        &mut h,
     );
     let (track, c) = h.state().project().find_clip(audio).unwrap();
     assert_ne!(track.id, midi_track);
@@ -1898,9 +1805,9 @@ fn audio_move_and_both_trim_edges_honor_disabled_grid_snapping() {
         .0;
     let r = audio_rect(&mut h, id);
     drag(
+        &mut h,
         pos2(r.center().x, r.bottom() - 4.0),
         pos2(r.center().x + 19.0, r.bottom() - 4.0),
-        &mut h,
     );
     let start = h.state().project().find_clip(id).unwrap().1.start.0;
     assert!(start > BAR && start < 2 * BAR);
@@ -1912,9 +1819,9 @@ fn audio_move_and_both_trim_edges_honor_disabled_grid_snapping() {
     undo(&mut h);
     let r = audio_rect(&mut h, id);
     drag(
+        &mut h,
         pos2(r.left() + 2.0, r.bottom() - 4.0),
         pos2(r.left() + 21.0, r.bottom() - 4.0),
-        &mut h,
     );
     let start = h.state().project().find_clip(id).unwrap().1.start.0;
     assert!(start > BAR && start < 2 * BAR);
@@ -1927,9 +1834,9 @@ fn audio_move_and_both_trim_edges_honor_disabled_grid_snapping() {
     undo(&mut h);
     let r = audio_rect(&mut h, id);
     drag(
+        &mut h,
         pos2(r.right() - 2.0, r.top() + 3.0),
         pos2(r.right() - 21.0, r.top() + 3.0),
-        &mut h,
     );
     let length = h.state().project().find_clip(id).unwrap().1.length.0;
     assert!(length < 2 * BAR && length > BAR);
@@ -1975,7 +1882,7 @@ fn automation_lane_edits_and_undo_keep_the_arrangement_clip_selection() {
         .map(|node| node.rect())
         .max_by(|a, b| a.left().total_cmp(&b.left()))
         .unwrap();
-    double_click(pos2(group.left() + 25.0, group.center().y), &mut h);
+    double_click(&mut h, pos2(group.left() + 25.0, group.center().y));
     let points = &h.state().project().track(track).unwrap().automation.lanes[0].points;
     let [created] = *points.as_slice() else {
         panic!("expected exactly one automation point");
@@ -2168,12 +2075,9 @@ fn opening_a_document_clears_automation_selection_even_with_reused_ids() {
 
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::OpenPath(path)));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while h.state().project().name != replacement.name {
-        assert!(Instant::now() < deadline);
-        h.run_steps(1);
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    run_until(&mut h, "the replacement project open", |a| {
+        a.project().name == replacement.name
+    });
     h.run_steps(2);
 
     assert_eq!(point(&h).accesskit_node().is_selected(), Some(false));

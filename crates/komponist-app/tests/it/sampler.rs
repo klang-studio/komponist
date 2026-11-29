@@ -4,6 +4,8 @@
 //! sequencer and the input.
 
 use crate::common;
+use crate::common::ui::{button, click_at, harness};
+use crate::export::wait_for_export;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use common::{PATIENCE, app_with, authored_project, scratch, step_until};
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Modifiers, PointerButton};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange, TransportAction};
 use komponist_app::ui_state::{DockTab, StepCursor};
 use komponist_app::{Action, App, PluginAction, ProjectAction, UiAction};
@@ -33,23 +35,6 @@ const FIRST_PAD_NOTE: u8 = 36;
 
 fn note_of_pad(pad: usize) -> u8 {
     FIRST_PAD_NOTE + pad as u8
-}
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
 }
 
 /// The CPU read-out changes from run to run.
@@ -73,23 +58,6 @@ fn snapshot_authored_pad(h: &mut Harness<'_, App>, name: &str) {
     h.step();
     mask_cpu(h);
     h.snapshot(name);
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, button: PointerButton, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, PointerButton::Primary, true);
-    press(h, pos, PointerButton::Primary, false);
-    h.run_steps(3);
 }
 
 fn authored_app(dir: &Path, kit: bool) -> Option<App> {
@@ -372,7 +340,7 @@ fn select_snare(h: &mut Harness<'_, App>) {
         .rect()
         .center();
     h.state_mut().clear_dispatched();
-    click(h, snare);
+    click_at(h, snare);
     h.get_by_role_and_label(Role::Group, &lang.devices_waveform_title(2, "Snare"));
     h.get_by_role_and_label(Role::Slider, &lang.param_sampler_tune(2));
 }
@@ -409,8 +377,8 @@ fn assert_empty_pad_menu(h: &mut Harness<'_, App>, number: usize) {
         .center();
     h.hover_at(pad);
     h.step();
-    press(h, pad, PointerButton::Secondary, true);
-    press(h, pad, PointerButton::Secondary, false);
+    button(h, pad, PointerButton::Secondary, true, Modifiers::NONE);
+    button(h, pad, PointerButton::Secondary, false, Modifiers::NONE);
     h.run_steps(3);
     h.get_by_role_and_label(Role::MenuItem, lang.devices_load_sample());
     assert!(
@@ -497,7 +465,7 @@ fn the_file_browser_loads_a_sample_into_the_pad() {
         .get_by_role_and_label(Role::MenuItem, "Sample laden …")
         .rect()
         .center();
-    click(&mut h, load);
+    click_at(&mut h, load);
     h.get_by_role_and_label(Role::List, "Dateien");
     // Only folders and WAV files are listed.
     assert!(
@@ -508,7 +476,7 @@ fn the_file_browser_loads_a_sample_into_the_pad() {
         .get_by_role_and_label(Role::ListItem, "Klatsch.wav")
         .rect()
         .center();
-    click(&mut h, row);
+    click_at(&mut h, row);
     assert_eq!(
         h.get_by_role_and_label(Role::ListItem, "Klatsch.wav")
             .accesskit_node()
@@ -691,7 +659,7 @@ fn assert_pad_step_sync(
         .expect("pad Tom")
         .rect()
         .center();
-    click(&mut h, tom);
+    click_at(&mut h, tom);
     h.run_steps(4);
     assert_eq!(
         h.state().ui().selection.step,
@@ -824,7 +792,7 @@ fn render(project: Project, host: PluginHost, dir: &Path) -> (Vec<f32>, Vec<usiz
             ..komponist_app::settings::default_export("Beat", dir.join("out"))
         },
     )));
-    step_until(&mut app, "end of the export", |app| !app.is_exporting());
+    wait_for_export(&mut app, "end of the export");
     let mut wav = hound::WavReader::open(dir.join("out").join("beat.wav")).expect("wav");
     let spec = wav.spec();
     assert_eq!((spec.sample_rate, spec.channels), (RATE, 2));

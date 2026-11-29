@@ -1,13 +1,11 @@
 //! The step sequencer (WP-42) through `egui_kittest`: one test per row of the S03 notes, the
 //! toolbar, the lane, the accessibility tree, and the snapshot next to the S03 reference.
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
+use crate::common::ui::{self, H, W, button, click_with, double_click, harness_at, run_until};
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::SelectionChange;
 use komponist_app::ui_state::{FocusArea, Panel, StepLane};
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
@@ -15,31 +13,17 @@ use komponist_engine::TransportState;
 use komponist_i18n::de;
 use komponist_model::edits::{StepClipProp, StepProp};
 use komponist_model::fixtures::demo_project;
-use komponist_model::{ClipContent, ClipId, Project, StepClip, Tick, TickRange, TrackId};
+use komponist_model::{ClipContent, ClipId, Meter, Project, StepClip, Tick, TickRange, TrackId};
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
 /// Dock height of the screens (`ks-view.js` `geo`: 380); the app's default is 320.
 const S03_DOCK: f32 = 380.0;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 /// Start of "Beat B" (bar 9).
-const BEAT_B_START: Tick = Tick(8 * 3840);
+const BEAT_B_START: Tick = Tick(8 * BAR);
 
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(2);
+/// [`ui::harness`] with the actions of the first frames forgotten.
+fn step_harness(app: App) -> Harness<'static, App> {
+    let mut h = ui::harness(app);
     h.state_mut().clear_dispatched();
     h
 }
@@ -168,24 +152,13 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
     h.mask(cpu.expand(2.0));
 }
 
-/// Steps the harness until `done` holds (the null backend runs on its own thread).
-fn step_until(h: &mut Harness<'_, App>, mut done: impl FnMut(&App) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        h.step();
-        if done(h.state()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
-}
-
 /// The same screen in English (#5).
 #[test]
 fn snapshot_next_to_s03_in_english() {
     let mut h = harness_at(s03().with_lang(komponist_i18n::Lang::En), 1.0);
-    assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(36_000)));
+    run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
+        a.engine().playhead() == Tick(36_000)
+    });
     h.run_steps(2);
     let cpu = h
         .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
@@ -199,7 +172,9 @@ fn snapshots_next_to_s03() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let mut h = harness_at(s03(), ppp);
-        assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(36_000)));
+        run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
         h.run_steps(2);
         mask_cpu(&mut h);
         h.snapshot(format!("step-seq-s03-{ppp}x"));
@@ -219,9 +194,11 @@ fn snapshots_next_to_s03() {
         app.dispatch(Action::Transport(a));
     }
     let mut h = harness_at(app, 1.0);
-    assert!(step_until(&mut h, |a| a.transport()
-        == TransportState::Playing
-        && a.engine().playhead() > step5));
+    run_until(
+        &mut h,
+        "a.transport() == TransportState::Playing && a.engine().playhead() > step5",
+        |a| a.transport() == TransportState::Playing && a.engine().playhead() > step5,
+    );
     h.run_steps(2);
     let p = h.state().engine().playhead();
     assert!(p >= step5 && p.0 < step5.0 + 240, "{p:?}");
@@ -255,19 +232,10 @@ fn step_name(h: &Harness<'_, App>, row: &str, step: usize) -> String {
         .unwrap_or_default()
 }
 
-fn button(h: &Harness<'_, App>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
 /// Presses at `from`, moves through `path` one frame per point, releases at the last point.
-fn drag(h: &mut Harness<'_, App>, from: Pos2, path: &[Pos2], modifiers: Modifiers) {
+fn drag_along(h: &mut Harness<'_, App>, from: Pos2, path: &[Pos2], modifiers: Modifiers) {
     h.event(Event::PointerMoved(from));
-    button(h, from, true, modifiers);
+    button(h, from, PointerButton::Primary, true, modifiers);
     h.step();
     let mut last = from;
     for p in path {
@@ -275,16 +243,7 @@ fn drag(h: &mut Harness<'_, App>, from: Pos2, path: &[Pos2], modifiers: Modifier
         h.step();
         last = *p;
     }
-    button(h, last, false, modifiers);
-    h.run_steps(2);
-}
-
-/// A click at `pos` with `modifiers` (press and release in one frame, as kittest and egui-mcp
-/// click).
-fn click_at(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers) {
-    h.event(Event::PointerMoved(pos));
-    button(h, pos, true, modifiers);
-    button(h, pos, false, modifiers);
+    button(h, last, PointerButton::Primary, false, modifiers);
     h.run_steps(2);
 }
 
@@ -298,7 +257,7 @@ fn step_of(app: &App, clip: ClipId, row: usize, step: usize) -> komponist_model:
 /// "Klick / Ziehen ↔: Step an oder aus / mehrere Steps in einer Zeile malen."
 #[test]
 fn click_and_sideways_drag_paint_steps_in_one_row() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     // Click: Kick step 2 turns on (velocity 100), a second click turns it off.
     assert!(!step_of(h.state(), clip, 0, 1).on);
@@ -318,7 +277,7 @@ fn click_and_sideways_drag_paint_steps_in_one_row() {
         step_pos(&h, "Clap", 3),
         step_pos(&h, "Clap", 4),
     ];
-    drag(&mut h, from, &path, Modifiers::NONE);
+    drag_along(&mut h, from, &path, Modifiers::NONE);
     let snare = pattern(h.state(), clip).rows[1].steps;
     assert!((1..=4).all(|i| snare[i].on), "Snare 2–5 painted on");
     assert!(
@@ -345,7 +304,7 @@ fn click_and_sideways_drag_paint_steps_in_one_row() {
     assert!(step_of(h.state(), clip, 3, 0).on && step_of(h.state(), clip, 3, 2).on);
     let from = step_pos(&h, "Closed Hat", 0);
     let path = [step_pos(&h, "Closed Hat", 1), step_pos(&h, "Closed Hat", 2)];
-    drag(&mut h, from, &path, Modifiers::NONE);
+    drag_along(&mut h, from, &path, Modifiers::NONE);
     let hat = pattern(h.state(), clip).rows[3].steps;
     assert!(!hat[0].on && !hat[1].on && !hat[2].on);
     assert!(hat[4].on, "steps the pointer did not reach stay");
@@ -359,12 +318,12 @@ fn vertical_drag_on_a_step_sets_its_velocity_and_the_lane_shows_the_row() {
         panel: Panel::Dock,
         size: S03_DOCK,
     }));
-    let mut h = harness(app);
+    let mut h = step_harness(app);
     let (_, clip) = beat_b(h.state());
     // Snare step 5 has velocity 110; 30 px down in small moves: 80.
     let from = step_pos(&h, "Snare", 4);
     let path: Vec<Pos2> = (1..=6).map(|k| from + vec2(0.0, 5.0 * k as f32)).collect();
-    drag(&mut h, from, &path, Modifiers::NONE);
+    drag_along(&mut h, from, &path, Modifiers::NONE);
     let s = step_of(h.state(), clip, 1, 4);
     assert!(s.on, "a velocity drag keeps the step on");
     assert_eq!(s.velocity, 80);
@@ -372,7 +331,7 @@ fn vertical_drag_on_a_step_sets_its_velocity_and_the_lane_shows_the_row() {
     // Up past the top: clamped to 127.
     let from = step_pos(&h, "Snare", 4);
     let path: Vec<Pos2> = (1..=12).map(|k| from - vec2(0.0, 6.0 * k as f32)).collect();
-    drag(&mut h, from, &path, Modifiers::NONE);
+    drag_along(&mut h, from, &path, Modifiers::NONE);
     assert_eq!(step_of(h.state(), clip, 1, 4).velocity, 127);
 
     // The lane shows the pressed row: its name and its velocities.
@@ -390,12 +349,12 @@ fn vertical_drag_on_a_step_sets_its_velocity_and_the_lane_shows_the_row() {
 /// "Alt-Ziehen ↕: Wahrscheinlichkeit, Wert unten rechts im Step."
 #[test]
 fn alt_drag_sets_the_probability_and_alt_click_cycles_it() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     // Alt-drag 40 px down on Kick step 1: 100 → 60 %.
     let from = step_pos(&h, "Kick", 0);
     let path: Vec<Pos2> = (1..=8).map(|k| from + vec2(0.0, 5.0 * k as f32)).collect();
-    drag(&mut h, from, &path, Modifiers::ALT);
+    drag_along(&mut h, from, &path, Modifiers::ALT);
     let s = step_of(h.state(), clip, 0, 0);
     assert!(s.on);
     assert_eq!(s.probability, 60);
@@ -407,20 +366,20 @@ fn alt_drag_sets_the_probability_and_alt_click_cycles_it() {
     let at = step_pos(&h, "Kick", 0);
     let mut seen = Vec::new();
     for _ in 0..5 {
-        click_at(&mut h, at, Modifiers::ALT);
+        click_with(&mut h, at, Modifiers::ALT);
         seen.push(step_of(h.state(), clip, 0, 0).probability);
     }
     assert_eq!(seen, [100, 75, 50, 25, 100]);
     // Alt on an off step just sets it.
     let at = step_pos(&h, "Kick", 1);
-    click_at(&mut h, at, Modifiers::ALT);
+    click_with(&mut h, at, Modifiers::ALT);
     assert!(step_of(h.state(), clip, 0, 1).on);
 }
 
 /// "Shift-Klick: Ratchet 1 → 2 → 3 → 4, Step teilt sich sichtbar."
 #[test]
 fn shift_click_cycles_the_ratchet() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -447,7 +406,7 @@ fn shift_click_cycles_the_ratchet() {
 /// `sel.row`), so the toolbar shows the same step of the new row.
 #[test]
 fn a_header_click_keeps_the_step_column() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     h.get_by_label_contains(&step_label("Closed Hat", 10))
         .click_modifiers(Modifiers::SHIFT);
@@ -465,7 +424,7 @@ fn a_header_click_keeps_the_step_column() {
 /// bar like the prototype's `app.status`.
 #[test]
 fn step_edits_are_announced_in_the_status_bar() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     h.get_by_label_contains(&step_label("Kick", 0))
         .click_modifiers(Modifiers::SHIFT);
     h.run_steps(2);
@@ -484,7 +443,7 @@ fn step_edits_are_announced_in_the_status_bar() {
 /// text entry, which starts right of the key.
 #[test]
 fn a_toolbar_field_takes_typed_values() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     let field = in_dock(&h, Role::SpinButton, de::STEP_SEQ_LENGTH);
     let at = field.rect().center();
@@ -510,7 +469,7 @@ fn a_toolbar_field_takes_typed_values() {
 /// "Zeilen-Header: Klick spielt das Pad an und wählt die Zeile; Reihenfolge wie klopfer-Pads."
 #[test]
 fn a_row_header_sounds_its_pad_and_selects_the_row() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (drums, clip) = beat_b(h.state());
     h.get_by_role_and_label(Role::Button, "Zeile Snare").click();
     h.run_steps(2);
@@ -544,7 +503,7 @@ fn a_row_header_sounds_its_pad_and_selects_the_row() {
         .center();
     h.state_mut().clear_dispatched();
     h.event(Event::PointerMoved(at));
-    button(&h, at, true, Modifiers::NONE);
+    button(&h, at, PointerButton::Primary, true, Modifiers::NONE);
     h.run_steps(3);
     let kick = |velocity| {
         Action::Transport(TransportAction::LiveNote {
@@ -555,7 +514,7 @@ fn a_row_header_sounds_its_pad_and_selects_the_row() {
     };
     assert!(h.state().dispatched().any(|a| *a == kick(100)));
     assert!(!h.state().dispatched().any(|a| *a == kick(0)));
-    button(&h, at, false, Modifiers::NONE);
+    button(&h, at, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().dispatched().any(|a| *a == kick(0)));
 
@@ -591,7 +550,7 @@ fn a_row_header_sounds_its_pad_and_selects_the_row() {
 /// "stumm durch Solo".
 #[test]
 fn row_mute_and_solo() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     h.get_by_label("Mute · Kick").click();
     h.run_steps(2);
@@ -638,8 +597,10 @@ fn the_running_light_runs_without_editing() {
     ] {
         app.dispatch(Action::Transport(a));
     }
-    let mut h = harness(app);
-    assert!(step_until(&mut h, |a| a.transport() == TransportState::Playing));
+    let mut h = step_harness(app);
+    run_until(&mut h, "a.transport() == TransportState::Playing", |a| {
+        a.transport() == TransportState::Playing
+    });
     let revision = h.state().doc().revision();
     h.run_steps(10);
     assert_eq!(h.state().doc().revision(), revision);
@@ -649,9 +610,9 @@ fn the_running_light_runs_without_editing() {
 /// "Als MIDI-Clip: Wandelt das Pattern in einen normalen MIDI-Clip um."
 #[test]
 fn as_midi_clip_converts_the_pattern() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
-    let hits = pattern(h.state(), clip).hits(Tick(4 * 3840)).len();
+    let hits = pattern(h.state(), clip).hits(Tick(4 * BAR)).len();
     h.get_by_role_and_label(Role::Button, de::STEP_SEQ_TO_MIDI)
         .click();
     h.run_steps(3);
@@ -672,7 +633,7 @@ fn as_midi_clip_converts_the_pattern() {
 
 #[test]
 fn toolbar_fields_change_the_pattern_and_the_selected_step() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     // Länge 16 → 17, then 32 (the new steps show up as nodes).
     in_dock(&h, Role::SpinButton, de::STEP_SEQ_LENGTH).increment_accesskit();
@@ -732,7 +693,7 @@ fn lane_tabs_switch_and_a_drag_in_the_lane_sets_values() {
         panel: Panel::Dock,
         size: S03_DOCK,
     }));
-    let mut h = harness(app);
+    let mut h = step_harness(app);
     let (_, clip) = beat_b(h.state());
     // The lane shows the first row until a row is selected.
     h.get_by_role_and_label(Role::Label, "Zeile Kick");
@@ -740,7 +701,7 @@ fn lane_tabs_switch_and_a_drag_in_the_lane_sets_values() {
     let b1 = h.get_by_label("Vel Step 1").rect();
     let b5 = h.get_by_label("Vel Step 5").rect();
     let low = |r: Rect| pos2(r.center().x, r.bottom() - 4.0);
-    drag(&mut h, low(b1), &[low(b5)], Modifiers::NONE);
+    drag_along(&mut h, low(b1), &[low(b5)], Modifiers::NONE);
     let v1 = step_of(h.state(), clip, 0, 0).velocity;
     let v5 = step_of(h.state(), clip, 0, 4).velocity;
     assert!(v1 < 20 && v5 < 20, "{v1} {v5}");
@@ -769,12 +730,12 @@ fn lane_tabs_switch_and_a_drag_in_the_lane_sets_values() {
 
 #[test]
 fn esc_cancels_a_drag() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let (_, clip) = beat_b(h.state());
     let undo = h.state().doc().undo_label().map(str::to_owned);
     let from = step_pos(&h, "Snare", 4);
     h.event(Event::PointerMoved(from));
-    button(&h, from, true, Modifiers::NONE);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for k in 1..=4 {
         h.event(Event::PointerMoved(from + vec2(0.0, 5.0 * k as f32)));
@@ -785,7 +746,13 @@ fn esc_cancels_a_drag() {
     h.step();
     h.event(Event::PointerMoved(from + vec2(0.0, 40.0)));
     h.step();
-    button(&h, from + vec2(0.0, 40.0), false, Modifiers::NONE);
+    button(
+        &h,
+        from + vec2(0.0, 40.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(2);
     assert_eq!(
         step_of(h.state(), clip, 1, 4).velocity,
@@ -799,7 +766,7 @@ fn esc_cancels_a_drag() {
 /// dock only the visible rows have nodes, and the wheel scrolls the rows.
 #[test]
 fn visible_steps_are_accesskit_check_boxes() {
-    let mut h = harness(opened());
+    let mut h = step_harness(opened());
     let boxes = step_boxes(&h);
     assert_eq!(boxes, 8 * 16);
     assert_eq!(step_name(&h, "Kick", 4), "Step 5, Kick, an, Velocity 100");
@@ -841,15 +808,14 @@ fn step_clip_automation_uses_the_pattern_grid_and_preserves_the_pattern() {
         AutomationTarget::Pan,
         de::PARAM_PAN.into(),
     )));
-    let mut h = harness(app);
+    let mut h = step_harness(app);
     let lane = h
         .get_all_by_role_and_label(Role::Group, "Clip-Automation Pan")
         .map(|node| node.rect())
         .max_by(|a, b| a.left().total_cmp(&b.left()))
         .unwrap();
     let at = pos2(lane.left() + 123.0, lane.center().y);
-    click_at(&mut h, at, Modifiers::NONE);
-    click_at(&mut h, at, Modifiers::NONE);
+    double_click(&mut h, at);
     let points = &h.state().project().find_clip(clip).unwrap().1.automation[0].points;
     assert_eq!(points.as_slice().len(), 1);
     assert_eq!(points.as_slice()[0].tick.0 % before.resolution.ticks().0, 0);

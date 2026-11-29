@@ -8,6 +8,7 @@
 //! `komponist-audio` (debug builds).
 
 use crate::common;
+use crate::export::wait_for_export;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1634,7 +1635,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             && app.engine().host().offline_preparation_status(device)
                 == Some(OfflineStatus::Preparing)
     });
-    step_until(app, "SDK asset offline export", |app| !app.is_exporting());
+    wait_for_export(app, "SDK asset offline export");
     assert_eq!(app.exported().len(), 1);
     assert!(app.exported()[0].is_file());
     app.shutdown();

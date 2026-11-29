@@ -2064,12 +2064,9 @@ fn a_take_running_when_the_engine_panics_is_kept() {
         ))
     );
     // The new engine: stopped where the old one was.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while app.engine().playhead() != at {
-        assert!(std::time::Instant::now() < deadline, "not located");
-        std::thread::sleep(Duration::from_millis(5));
-        app.step();
-    }
+    crate::common::step_until(&mut app, "the new engine located", |app| {
+        app.engine().playhead() == at
+    });
     assert_eq!(app.transport(), TransportState::Stopped);
     assert!(app.recording().is_none());
 }

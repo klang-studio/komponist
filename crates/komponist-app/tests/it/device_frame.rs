@@ -3,12 +3,10 @@
 //! the chain head, the scrollbars and the vertical scroll below a 320 px dock, the mixer jump, and
 //! a snapshot of every frame state.
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{DockTab, FocusArea};
 use komponist_app::{Action, App, EditAction, UiAction};
@@ -17,24 +15,8 @@ use komponist_model::fixtures::demo_project;
 use komponist_model::{DeviceId, TrackId};
 use komponist_tokens::{device, size};
 
+use crate::common::ui::{button, clicks, harness};
 use crate::fake_host::FakeHost;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
 
 /// The demo's Lead track (hexa, EQ, TAL, Dragonfly) selected, the dock on „Geräte“.
 fn lead() -> (App, TrackId, Vec<DeviceId>) {
@@ -63,31 +45,6 @@ fn chain(app: &App, track: TrackId) -> Vec<DeviceId> {
 fn frame(h: &Harness<'_, App>, name: &str) -> Rect {
     h.get_by_role_and_label(Role::Group, &Lang::De.devices_card(name))
         .rect()
-}
-
-fn button(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-/// `times` clicks in one go. Waits first, so this does not count as another click of an earlier
-/// sequence (egui counts clicks within 0.3 s as a double or triple click).
-fn click(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers, times: usize) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    h.event(Event::ModifiersChanged(modifiers));
-    for _ in 0..times {
-        button(h, pos, true, modifiers);
-        button(h, pos, false, modifiers);
-    }
-    h.run_steps(3);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(1);
 }
 
 /// A point in the head of `name`'s frame that holds no control: right of its left edge, left of
@@ -155,7 +112,7 @@ fn double_click_collapses_alt_double_click_all_and_a_click_on_the_strip_expands(
     let (app, _, ids) = lead();
     let mut h = harness(app);
     let at = head_point(&h, "LSP Para EQ x8");
-    click(&mut h, at, Modifiers::NONE, 2);
+    clicks(&mut h, at, PointerButton::Primary, Modifiers::NONE, 2);
     assert_eq!(collapsed(h.state()), [ids[1]]);
     let strip = frame(&h, "LSP Para EQ x8");
     assert_eq!(
@@ -167,16 +124,17 @@ fn double_click_collapses_alt_double_click_all_and_a_click_on_the_strip_expands(
         &Lang::De.devices_expand_name("LSP Para EQ x8"),
     );
     // The strip's own click expands it again.
-    click(
+    clicks(
         &mut h,
         pos2(strip.center().x, strip.bottom() - 30.0),
+        PointerButton::Primary,
         Modifiers::NONE,
         1,
     );
     assert!(collapsed(h.state()).is_empty());
     // Alt-double-click: every device of the chain.
     let at = head_point(&h, "TAL-Chorus-LX");
-    click(&mut h, at, Modifiers::ALT, 2);
+    clicks(&mut h, at, PointerButton::Primary, Modifiers::ALT, 2);
     assert_eq!(collapsed(h.state()).len(), ids.len());
     assert_eq!(frame(&h, "Hexa").width(), device::frame::COLLAPSED_W);
     // And Alt-double-click on an expanded head of a collapsed chain expands them all: use the menu
@@ -203,7 +161,13 @@ fn bypass_dims_the_body_but_keeps_it_operable() {
         .get_by_role_and_label(Role::Group, &Lang::De.devices_card("TAL-Chorus-LX"))
         .get_by_role_and_label(Role::Switch, de::DEVICES_ACTIVE)
         .rect();
-    click(&mut h, power.center(), Modifiers::NONE, 1);
+    clicks(
+        &mut h,
+        power.center(),
+        PointerButton::Primary,
+        Modifiers::NONE,
+        1,
+    );
     assert!(!h.state().project().find_device(tal).unwrap().2.bypass);
 }
 
@@ -212,7 +176,7 @@ fn selection_and_the_keys_on_the_chain() {
     let (app, track, ids) = lead();
     let mut h = harness(app);
     let at = head_point(&h, "LSP Para EQ x8");
-    click(&mut h, at, Modifiers::NONE, 1);
+    clicks(&mut h, at, PointerButton::Primary, Modifiers::NONE, 1);
     assert!(h.state().ui().selection.devices.contains(&ids[1]));
     assert_eq!(h.state().ui().focus, FocusArea::Devices);
     // → selects the next device, ← the previous.
@@ -256,7 +220,7 @@ fn selection_and_the_keys_on_the_chain() {
     );
     // Strg D copies the selected effect behind itself; Strg C / V puts a copy behind another.
     let at = head_point(&h, "LSP Para EQ x8");
-    click(&mut h, at, Modifiers::NONE, 1);
+    clicks(&mut h, at, PointerButton::Primary, Modifiers::NONE, 1);
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::D);
     h.run_steps(2);
     let after = chain(h.state(), track);
@@ -305,13 +269,13 @@ fn alt_drag_on_a_head_copies_instead_of_moving() {
     h.hover_at(from);
     h.step();
     h.event(Event::ModifiersChanged(Modifiers::ALT));
-    button(&mut h, from, true, Modifiers::ALT);
+    button(&h, from, PointerButton::Primary, true, Modifiers::ALT);
     h.step();
     for i in 1..=8 {
         h.hover_at(from + (to - from) * (i as f32 / 8.0));
         h.step();
     }
-    button(&mut h, to, false, Modifiers::ALT);
+    button(&h, to, PointerButton::Primary, false, Modifiers::ALT);
     h.run_steps(3);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
     let after = chain(h.state(), track);
@@ -348,7 +312,13 @@ fn the_chain_head_lists_the_devices_and_a_click_scrolls_there() {
         .collect();
     assert_eq!(entries.len(), 4, "the EQ and its three copies");
     let last_entry = entries.last().unwrap();
-    click(&mut h, last_entry.center(), Modifiers::NONE, 1);
+    clicks(
+        &mut h,
+        last_entry.center(),
+        PointerButton::Primary,
+        Modifiers::NONE,
+        1,
+    );
     h.run_steps(3);
     assert!(h.state().ui().devices.scroll_x > 0.0);
     let _ = last;
@@ -409,7 +379,13 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
         .get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"))
         .get_by_role_and_label(Role::Button, &Lang::De.mixer_insert("Hexa"))
         .rect();
-    click(&mut h, slot.center(), Modifiers::NONE, 1);
+    clicks(
+        &mut h,
+        slot.center(),
+        PointerButton::Primary,
+        Modifiers::NONE,
+        1,
+    );
     h.run_steps(3);
     let ui = h.state().ui();
     assert_eq!(ui.layout.dock_tab, DockTab::Devices);
@@ -426,7 +402,13 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
         .get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"))
         .get_by_role_and_label(Role::Button, &Lang::De.mixer_insert("LSP Para EQ x8"))
         .rect();
-    click(&mut h, eq.center(), Modifiers::NONE, 1);
+    clicks(
+        &mut h,
+        eq.center(),
+        PointerButton::Primary,
+        Modifiers::NONE,
+        1,
+    );
     assert!(
         h.state()
             .ui()

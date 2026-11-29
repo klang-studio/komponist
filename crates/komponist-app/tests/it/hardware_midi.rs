@@ -6,7 +6,7 @@
 //! null backend (silent). It gets its time base like the device backends: `Instant::now()` at the
 //! start of the callback.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui::Key;
 use egui_kittest::Harness;
@@ -20,6 +20,8 @@ use midir::MidiOutput;
 use midir::os::unix::VirtualOutput;
 
 use crate::acceptance_support::{ctrl, harness, key};
+use crate::common::ui::{run_for, run_until};
+use crate::common::{PATIENCE, POLL, wait_for};
 
 /// Client name of the test's virtual ports (ALSA); on CoreMIDI the prefix of their names.
 const CLIENT: &str = "komponist-it";
@@ -90,27 +92,15 @@ fn app_on(config: &StreamConfig, port: &str) -> App {
     )
 }
 
-fn step_for(h: &mut Harness<'_, App>, ms: u64) {
-    let until = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(5));
-        h.step();
-    }
-}
-
-/// Steps the app until `track`'s meter shows signal; whether it did within `secs`.
-fn signal_within(h: &mut Harness<'_, App>, track: TrackId, secs: u64) -> bool {
-    let until = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < until {
-        step_for(h, 20);
-        if let Some(meter) = h.state().engine().track_meter(track) {
+/// Steps the app until `track`'s meter shows signal; panics naming `what` after the patience.
+#[track_caller]
+fn wait_for_signal(h: &mut Harness<'_, App>, track: TrackId, what: &str) {
+    run_until(h, what, |app| {
+        app.engine().track_meter(track).is_some_and(|meter| {
             let (l, r) = meter.take();
-            if l.max(r) > 0.0 {
-                return true;
-            }
-        }
-    }
-    false
+            l.max(r) > 0.0
+        })
+    });
 }
 
 /// A project with one monitoring hexa track, played from `config`'s stream through `out`.
@@ -127,13 +117,10 @@ fn plays_after(config: &StreamConfig, restarts: usize) {
         app.engine_mut().set_audio(config).unwrap();
     }
     let mut h = harness(app);
-    step_for(&mut h, 300);
+    run_for(&mut h, Duration::from_millis(300));
     h.state().engine().track_meter(track).map(|m| m.take());
     out.send(&[0x90, 60, 100]).unwrap();
-    assert!(
-        signal_within(&mut h, track, 3),
-        "no signal from the virtual port"
-    );
+    wait_for_signal(&mut h, track, "a signal from the virtual port");
     out.send(&[0x80, 60, 0]).unwrap();
 }
 
@@ -179,30 +166,26 @@ fn the_app_monitors_and_records_a_virtual_port() {
     let track = h.state().project().tracks[0].id;
     assert!(h.state().project().tracks[0].arm);
 
-    step_for(&mut h, 200);
+    run_for(&mut h, Duration::from_millis(200));
     h.state().engine().track_meter(track).map(|m| m.take());
     out.send(&[0x90, 60, 100]).unwrap();
-    assert!(signal_within(&mut h, track, 3), "monitoring: no signal");
+    wait_for_signal(&mut h, track, "a monitored signal");
     out.send(&[0x80, 60, 0]).unwrap();
 
     click(&mut h, Role::Button, de::TRANSPORT_COUNT_IN);
     key(&mut h, Key::R);
-    let until = Instant::now() + Duration::from_secs(10);
-    while h.state().transport() != TransportState::Recording {
-        assert!(Instant::now() < until, "not recording");
-        step_for(&mut h, 10);
-    }
-    step_for(&mut h, 100);
+    run_until(&mut h, "recording", |app| {
+        app.transport() == TransportState::Recording
+    });
+    run_for(&mut h, Duration::from_millis(100));
     out.send(&[0x90, 64, 90]).unwrap();
-    step_for(&mut h, 250);
+    run_for(&mut h, Duration::from_millis(250));
     out.send(&[0x80, 64, 0]).unwrap();
-    step_for(&mut h, 100);
+    run_for(&mut h, Duration::from_millis(100));
     key(&mut h, Key::Space);
-    let until = Instant::now() + Duration::from_secs(10);
-    while h.state().transport() != TransportState::Stopped {
-        assert!(Instant::now() < until, "not stopped");
-        step_for(&mut h, 10);
-    }
+    run_until(&mut h, "stopped", |app| {
+        app.transport() == TransportState::Stopped
+    });
     let p = h.state().project();
     let ClipContent::Midi(m) = &p.tracks[0].clips[0].content else {
         panic!("no MIDI clip")
@@ -229,7 +212,7 @@ fn a_port_plugged_in_later_reaches_a_track_that_names_it() {
             tracks: vec![track],
             prop: TrackProp::Input(MidiInputSel::Device(port_name(&port))),
         }));
-    step_for(&mut h, 200);
+    run_for(&mut h, Duration::from_millis(200));
     assert!(
         h.state()
             .engine()
@@ -241,39 +224,34 @@ fn a_port_plugged_in_later_reaches_a_track_that_names_it() {
 
     let mut out = virtual_output(&port).unwrap();
     // The scan runs every MIDI_SCAN_INTERVAL (2 s) from `poll`.
-    let until = Instant::now() + Duration::from_secs(6);
-    while h
-        .state()
-        .engine()
-        .midi()
-        .unwrap()
-        .port_id(&port_name(&port))
-        .is_none()
-    {
-        assert!(Instant::now() < until, "the port was never noticed");
-        step_for(&mut h, 50);
-    }
-    step_for(&mut h, 200);
+    run_until(&mut h, "the port noticed", |app| {
+        app.engine()
+            .midi()
+            .unwrap()
+            .port_id(&port_name(&port))
+            .is_some()
+    });
+    run_for(&mut h, Duration::from_millis(200));
     h.state().engine().track_meter(track).map(|m| m.take());
     out.send(&[0x90, 60, 100]).unwrap();
-    assert!(signal_within(&mut h, track, 3), "no signal after hot-plug");
+    wait_for_signal(&mut h, track, "a signal after the hot-plug");
     out.send(&[0x80, 60, 0]).unwrap();
 }
 
 /// Scans the MIDI ports and steps the app until the status bar shows text containing `needle`;
-/// the text, or `None` after `secs`.
-fn status_with(h: &mut Harness<'_, App>, needle: &str, secs: u64) -> Option<String> {
-    let until = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < until {
+/// the text. Panics naming `what` after the patience.
+#[track_caller]
+fn status_with(h: &mut Harness<'_, App>, needle: &str, what: &str) -> String {
+    wait_for(what, PATIENCE, POLL, || {
         h.state_mut().engine_mut().scan_midi();
-        step_for(h, 50);
-        if let Some(status) = h.state().ui().status.as_ref()
-            && status.text.contains(needle)
-        {
-            return Some(status.text.clone());
-        }
-    }
-    None
+        run_for(h, Duration::from_millis(50));
+        h.state()
+            .ui()
+            .status
+            .as_ref()
+            .filter(|status| status.text.contains(needle))
+            .map(|status| status.text.clone())
+    })
 }
 
 /// The changes of the next scan that concern `port`. Other tests of this binary create and drop
@@ -305,12 +283,12 @@ fn the_status_bar_tells_when_a_midi_device_appears_and_vanishes() {
     }
     let mut h = harness(app_on(&null_config(), &port));
     // The scan at start-up and a scan without a change say nothing about our port.
-    step_for(&mut h, 100);
+    run_for(&mut h, Duration::from_millis(100));
     assert!(changes_of(&mut h, &port).is_empty());
 
     let out = virtual_output(&port).unwrap();
     let appeared = format!("{} verbunden", port_name(&port));
-    let text = status_with(&mut h, &appeared, 6).expect("no notice for the new port");
+    let text = status_with(&mut h, &appeared, "a notice for the new port");
     assert!(text.contains(&appeared), "{text}");
     assert_eq!(
         h.state().ui().status.as_ref().unwrap().kind,
@@ -321,6 +299,6 @@ fn the_status_bar_tells_when_a_midi_device_appears_and_vanishes() {
 
     drop(out);
     let vanished = format!("{} getrennt", port_name(&port));
-    let text = status_with(&mut h, &vanished, 6).expect("no notice for the vanished port");
+    let text = status_with(&mut h, &vanished, "a notice for the vanished port");
     assert!(text.contains(&vanished), "{text}");
 }

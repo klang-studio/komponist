@@ -9,6 +9,7 @@ use crate::acceptance_support;
 use crate::common;
 
 use acceptance_support::*;
+use common::ui::run_until;
 use common::{app_with, config, fixture_dirs, scratch, step_until};
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
@@ -60,15 +61,11 @@ fn a_plugin_loads_by_double_click_and_by_drag_and_offers_its_gui() {
 
     // Both load in their bridges.
     let (a, b) = (synth.id, devices[1].id);
-    let until = std::time::Instant::now() + common::PATIENCE;
-    while ![a, b]
-        .iter()
-        .all(|&d| h.state().engine().device_status(d) == DeviceStatus::Ok)
-    {
-        assert!(std::time::Instant::now() < until, "bridges did not load");
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    run_until(&mut h, "both bridges loaded", |app| {
+        [a, b]
+            .iter()
+            .all(|&d| app.engine().device_status(d) == DeviceStatus::Ok)
+    });
 
     // "Öffnen" on the synth's card asks for its window (on macOS the bridge owns it, #52).
     assert_eq!(

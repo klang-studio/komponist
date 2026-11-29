@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::accesskit::Role;
-use egui::{Event as UiEvent, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Modifiers, PointerButton, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{SnapshotOptions, SnapshotResults};
 use komponist_app::ui_state::{FocusArea, StatusKind};
 use komponist_app::{Action, App, EditAction, ProjectAction};
 use komponist_engine::testing::{TestMidiFx, TestPanic};
@@ -32,11 +32,13 @@ use komponist_session::device_host::{
 };
 use komponist_session::project_io::{load_project, save_project};
 
+use crate::common::step_until;
+use crate::common::ui::clicks;
 use crate::common::{
     SYNTH, app_with, clap_plugin, fixture_dirs, instrument_project, native_fixture,
     scan_fixture_host,
 };
-use crate::export::{read, step_until};
+use crate::export::{read, wait_for_export};
 
 const FIRST: Tick = Tick(1920);
 const SECOND: Tick = Tick(4800);
@@ -450,7 +452,7 @@ fn app_with_host(project: Project, folder: &Path, host: Host) -> App {
 
 pub(super) fn flatten(app: &mut App, track: TrackId) {
     app.dispatch(Action::Edit(EditAction::FlattenMidiTrack(track)));
-    step_until(app, "flatten", |app| !app.is_exporting());
+    wait_for_export(app, "flatten");
 }
 
 fn audio_path(app: &App, track: TrackId) -> PathBuf {
@@ -726,9 +728,7 @@ fn flatten_checks_linked_audio_assets_without_an_authored_layout() {
                 app.dispatch(Action::Project(ProjectAction::CancelExport));
             }
             (AssetStatus::Missing | AssetStatus::Failed(_), false) => {
-                step_until(&mut app, "reject the unavailable asset", |app| {
-                    !app.is_exporting()
-                });
+                wait_for_export(&mut app, "reject the unavailable asset");
                 let lang = app.lang();
                 assert_eq!(
                     app.ui().status.as_ref().unwrap().text,
@@ -736,9 +736,7 @@ fn flatten_checks_linked_audio_assets_without_an_authored_layout() {
                 );
             }
             (AssetStatus::Ready, false) => {
-                step_until(&mut app, "flatten with the ready asset", |app| {
-                    !app.is_exporting()
-                });
+                wait_for_export(&mut app, "flatten with the ready asset");
                 assert!(audio_path(&app, track).is_file());
                 continue;
             }
@@ -919,9 +917,7 @@ fn finishing_flatten_keeps_the_quit_prompt_and_its_save_action() {
     app.dispatch(Action::Edit(EditAction::FlattenMidiTrack(track)));
     assert!(app.is_exporting());
     assert!(!app.close_requested());
-    step_until(&mut app, "flatten finished below quit prompt", |app| {
-        !app.is_exporting()
-    });
+    wait_for_export(&mut app, "flatten finished below quit prompt");
     assert_eq!(app.ui().focus, FocusArea::Dialog);
     assert!(app.ui().dialog.is_none());
     assert!(audio_path(&app, track).is_file());
@@ -981,21 +977,6 @@ fn a_saved_render_reopens_from_the_project_takes_folder() {
             .iter()
             .any(|sample| sample.abs() > 0.01)
     );
-}
-
-fn click_at(h: &mut Harness<'_, App>, pos: Pos2, button: PointerButton) {
-    h.event(UiEvent::PointerMoved(pos));
-    h.step();
-    for pressed in [true, false] {
-        h.event(UiEvent::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        h.step();
-    }
-    h.run_steps(3);
 }
 
 #[test]
@@ -1076,11 +1057,23 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
             })
             .unwrap()
             .rect();
-        click_at(&mut h, row.center(), PointerButton::Secondary);
+        clicks(
+            &mut h,
+            row.center(),
+            PointerButton::Secondary,
+            Modifiers::NONE,
+            1,
+        );
         let item = h
             .get_by_role_and_label(Role::MenuItem, lang.arrangement_flatten_track())
             .rect();
-        click_at(&mut h, item.center(), PointerButton::Primary);
+        clicks(
+            &mut h,
+            item.center(),
+            PointerButton::Primary,
+            Modifiers::NONE,
+            1,
+        );
         h.get_by_label(&lang.flatten_title("Lead"));
         h.get_by_label(lang.flatten_waiting());
         if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
@@ -1090,7 +1083,13 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
         let button = h
             .get_by_role_and_label(Role::Button, lang.dialog_cancel())
             .rect();
-        click_at(&mut h, button.center(), PointerButton::Primary);
+        clicks(
+            &mut h,
+            button.center(),
+            PointerButton::Primary,
+            Modifiers::NONE,
+            1,
+        );
         assert!(!h.state().is_exporting());
         assert_eq!(h.state().project().as_ref(), &project);
         assert!(h.state().project().track(track).unwrap().kind == TrackKind::Midi);

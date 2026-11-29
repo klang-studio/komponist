@@ -3,16 +3,14 @@
 //! placeholder (S06), the state warning, hexa's macros (saved with the project), and
 //! snapshots of every device state next to S05.
 
-use crate::common;
+use crate::common::{self, Deadline};
 use crate::fake_host;
 
-use std::path::PathBuf;
-
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Event, Modifiers, PointerButton, Rect, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::{BrowserSegment, DockTab, PluginView, PluginWindow};
 use komponist_app::{Action, App, EditAction, PluginAction, SettingsAction, UiAction};
@@ -22,29 +20,9 @@ use komponist_model::fixtures::demo_project;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
 use komponist_plugins::{DeviceStatus, FailReason};
 
+use common::PATIENCE;
+use common::ui::{button, click_at, drag, harness, harness_at, right_click};
 use fake_host::{FakeHost, param, plugin, screens_catalog};
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
-}
 
 /// The devices of the S05 chain on the Pad track.
 #[derive(Debug, Clone, Copy)]
@@ -205,37 +183,6 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
 
 // ------------------------------------------------------------------------------------------------
 // Pointer helpers
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, button: PointerButton, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click_at(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, PointerButton::Primary, true);
-    press(h, pos, PointerButton::Primary, false);
-    h.run_steps(2);
-}
-
-/// Press at `from`, move to `to` over several frames, release.
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    press(h, from, PointerButton::Primary, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, PointerButton::Primary, false);
-    h.run_steps(3);
-}
 
 fn chain_of(app: &App, track: TrackId) -> Vec<DeviceId> {
     app.project()
@@ -482,7 +429,7 @@ fn the_insert_line_shows_while_dragging() {
     let to = pos2(tal.left() + 20.0, tal.center().y);
     h.hover_at(start);
     h.step();
-    press(&mut h, start, PointerButton::Primary, true);
+    button(&h, start, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for i in 1..=8 {
         h.hover_at(start + (to - start) * (i as f32 / 8.0));
@@ -490,7 +437,7 @@ fn the_insert_line_shows_while_dragging() {
     }
     mask_cpu(&mut h);
     h.snapshot("devices-drag-1x");
-    press(&mut h, to, PointerButton::Primary, false);
+    button(&h, to, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
 }
 
@@ -528,14 +475,14 @@ fn a_browser_plugin_dropped_on_the_chain_goes_into_the_marked_slot() {
     let from = pos2(100.0, 600.0);
     h.hover_at(from);
     h.step();
-    press(&mut h, from, PointerButton::Primary, true);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     egui::DragAndDrop::set_payload(&h.ctx, p);
     for i in 1..=4 {
         h.hover_at(from + (mid - from) * (i as f32 / 4.0));
         h.step();
     }
-    press(&mut h, mid, PointerButton::Primary, false);
+    button(&h, mid, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(3);
     let first = chain_of(h.state(), c.pad)[0];
     let (_, _, d) = h.state().project().find_device(first).unwrap();
@@ -816,11 +763,7 @@ fn click_selects_and_the_context_menu_removes() {
     let at = pos2(head.left() + 90.0, head.center().y);
     click_at(&mut h, at);
     assert!(h.state().ui().selection.devices.contains(&c.eq));
-    h.hover_at(at);
-    h.step();
-    press(&mut h, at, PointerButton::Secondary, true);
-    press(&mut h, at, PointerButton::Secondary, false);
-    h.run_steps(2);
+    right_click(&mut h, at);
     let remove = h.get_by_label(de::DEVICES_REMOVE).rect();
     click_at(&mut h, remove.center());
     assert_eq!(chain_of(h.state(), c.pad), [c.surge, c.tal, c.hall, c.airw]);
@@ -903,7 +846,7 @@ fn a_test_plugin_added_from_the_browser_loads_and_shows_its_parameters() {
     // The test plugin loads within a frame or two, so the Lädt card itself is checked with the
     // fake host (`loading_shows_progress_then_the_knobs`) and live with Surge XT.
     let label = Lang::De.devices_card("kp-test-fx");
-    let deadline = std::time::Instant::now() + common::PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         h.step();
         let status = h.state().engine().device_status(device);
@@ -914,10 +857,7 @@ fn a_test_plugin_added_from_the_browser_loads_and_shows_its_parameters() {
         {
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "no Ok card; status {status:?}"
-        );
+        assert!(!deadline.passed(), "no Ok card; status {status:?}");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let gain = card(&h, &label).get_by_role_and_label(Role::Slider, "Gain");
@@ -1283,14 +1223,20 @@ mod add_menu {
         let from = pos2(100.0, 600.0);
         h.hover_at(from);
         h.step();
-        press(&mut h, from, PointerButton::Primary, true);
+        button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
         h.step();
         egui::DragAndDrop::set_payload(&h.ctx, eq);
         for i in 1..=4 {
             h.hover_at(from + (slot_rect.center() - from) * (i as f32 / 4.0));
             h.step();
         }
-        press(&mut h, slot_rect.center(), PointerButton::Primary, false);
+        button(
+            &h,
+            slot_rect.center(),
+            PointerButton::Primary,
+            false,
+            Modifiers::NONE,
+        );
         h.run_steps(3);
         assert!(search(&h).is_none(), "a drop is not a click");
         assert_eq!(names_of(h.state(), track), ["Hexa", "EQ"]);

@@ -1,5 +1,6 @@
 //! Approved Warp UI: real view snapshots and localized model/AccessKit interactions.
 use super::audio_editor::{data, enter, harness};
+use crate::common::{Deadline, PATIENCE, POLL, wait_for, wait_until};
 use egui::{Key, Role, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
@@ -10,14 +11,14 @@ use komponist_app::views::{
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{
-    AudioFile, AudioTake, ClipContent, ClipId, ClipTimeMode, Project, Tempo, Tick, edits,
+    AudioFile, AudioTake, ClipContent, ClipId, ClipTimeMode, Meter, Project, Tempo, Tick, edits,
 };
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
-const BAR: i64 = 3840;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 fn source(path: &Path, frames: usize, channels: u16) {
     let mut w = hound::WavWriter::create(
         path,
@@ -273,17 +274,14 @@ fn tempo_detection_uses_the_active_take_and_only_confirmed_tempo_is_undoable() {
         open(&mut h);
         h.get_by_role_and_label(Role::MenuItem, t.audio_tempo_detect())
             .click();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let result = loop {
+        let result = wait_for("a tempo estimate for Pulse 90", PATIENCE, POLL, || {
             h.run_steps(1);
             match active.tempo_state() {
-                TempoState::Idle | TempoState::Pending if Instant::now() < deadline => {
-                    std::thread::yield_now();
-                }
-                TempoState::Ready(Some(result)) => break result,
+                TempoState::Idle | TempoState::Pending => None,
+                TempoState::Ready(Some(result)) => Some(result),
                 state => panic!("no tempo estimate for Pulse 90: {state:?}"),
             }
-        };
+        });
         assert!((result.bpm - 90.0).abs() <= 1.0, "estimate: {result:?}");
         assert!(matches!(other.tempo_state(), TempoState::Idle));
         assert_eq!(data(&h, c), before);
@@ -371,17 +369,14 @@ fn failed_source_tempo_can_be_retried_for_the_same_open_file() {
         h.get_by_role_and_label(Role::MenuItem, t.audio_tempo_detect())
             .click();
         let wait_for_state = |h: &mut Harness<'_, App>, expected: fn(&TempoState) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Deadline::after(PATIENCE);
             loop {
                 h.run_steps(1);
                 let state = file.tempo_state();
                 if expected(&state) {
                     break;
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "unexpected tempo state {state:?}"
-                );
+                assert!(!deadline.passed(), "unexpected tempo state {state:?}");
                 std::thread::yield_now();
             }
             h.run_steps(3);
@@ -470,17 +465,16 @@ fn scene(p: Project, c: ClipId, t: Lang, width: f32, ppp: f32) -> Harness<'stati
         .build_ui_state(|ui, s: &mut Scene| s.show(ui), Scene::new(p, c, t))
 }
 fn peaks(h: &mut Harness<'_, Scene>) {
-    let start = Instant::now();
-    loop {
-        h.run_steps(2);
-        if h.query_by_role_and_label(Role::Label, h.state().lang.audio_waveform_pending())
-            .is_none()
-        {
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until(
+        "the source peaks",
+        PATIENCE,
+        Duration::from_millis(10),
+        || {
+            h.run_steps(2);
+            h.query_by_role_and_label(Role::Label, h.state().lang.audio_waveform_pending())
+                .is_none()
+        },
+    );
 }
 #[test]
 fn source_peaks_seek_in_song_time_and_zoom_keeps_the_same_native_source() {

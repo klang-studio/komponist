@@ -1,13 +1,11 @@
 //! The shell through `egui_kittest`: shortcuts, panels, edges, dock, focus, playback, the
 //! accessibility tree and the snapshot next to S01.
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
+use crate::common::ui::{H, W, click_at, double_click, drag, harness, harness_at, run_until};
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
+use egui::{Event, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::ProjectAction;
 use komponist_app::app::key_to_egui;
 use komponist_app::keymap::{KeyScope, Keymap};
@@ -19,44 +17,8 @@ use komponist_model::Tick;
 use komponist_model::fixtures::demo_project;
 use komponist_tokens::size;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        // Frames of a 60 Hz display, so two clicks fit egui's double-click window.
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(2);
-    h
-}
-
 fn demo() -> App {
     App::headless(demo_project())
-}
-
-/// Steps the harness until `done` holds (the null backend runs on its own thread).
-fn step_until(h: &mut Harness<'_, App>, mut done: impl FnMut(&App) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        h.step();
-        if done(h.state()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
 }
 
 fn egui_mods(m: komponist_app::Modifiers) -> Modifiers {
@@ -126,51 +88,6 @@ fn tab_toggles_the_mixer_only_from_a_canvas() {
     assert!(!h.state().ui().layout.dock_maximized);
 }
 
-fn click_at(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.hover_at(pos);
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(2);
-}
-
-fn double_click_at(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.hover_at(pos);
-    h.step();
-    for _ in 0..2 {
-        for pressed in [true, false] {
-            h.event(Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    h.drag_at(from);
-    h.step();
-    let steps = 6;
-    for i in 1..=steps {
-        let t = i as f32 / steps as f32;
-        h.hover_at(from + (to - from) * t);
-        h.step();
-    }
-    h.drop_at(to);
-    h.run_steps(2);
-}
-
 #[test]
 fn panels_collapse_and_open_again() {
     let mut h = harness(demo());
@@ -236,7 +153,7 @@ fn edges_resize_panels_and_double_click_resets() {
     assert_eq!(h.state().ui().layout.browser_width, 330.0);
     drag(&mut h, pos2(330.5, edge_y), pos2(900.0, edge_y));
     assert_eq!(h.state().ui().layout.browser_width, size::browser::MAX);
-    double_click_at(&mut h, pos2(size::browser::MAX + 0.5, edge_y));
+    double_click(&mut h, pos2(size::browser::MAX + 0.5, edge_y));
     assert_eq!(h.state().ui().layout.browser_width, size::browser::DEFAULT);
     // Inspector: left edge at 1920 − 280.
     drag(&mut h, pos2(1639.5, edge_y), pos2(1600.0, edge_y));
@@ -247,7 +164,7 @@ fn edges_resize_panels_and_double_click_resets() {
     assert_eq!(h.state().ui().layout.dock_height, 457.0);
     drag(&mut h, pos2(900.0, 599.5), pos2(900.0, 60.0));
     assert_eq!(h.state().ui().layout.dock_height, H * 0.7);
-    double_click_at(&mut h, pos2(900.0, 1057.0 - H * 0.7 - 0.5));
+    double_click(&mut h, pos2(900.0, 1057.0 - H * 0.7 - 0.5));
     assert_eq!(h.state().ui().layout.dock_height, size::dock::DEFAULT);
     // The edges are splitters with names.
     for name in [
@@ -269,14 +186,18 @@ fn space_plays_the_demo_through_the_null_backend() {
     };
     assert_eq!(position(&h), "1.1.000");
     h.key_press(egui::Key::Space);
-    assert!(step_until(&mut h, |a| a.engine().playhead() > Tick(960)));
+    run_until(&mut h, "a.engine().playhead() > Tick(960)", |a| {
+        a.engine().playhead() > Tick(960)
+    });
     assert_eq!(h.state().transport(), TransportState::Playing);
     h.step();
     assert_ne!(position(&h), "1.1.000", "the position advances");
     let play = h.get_by_role_and_label(Role::Button, de::TRANSPORT_PLAY);
     assert_eq!(play.accesskit_node().toggled(), Some(Toggled::True));
     h.key_press(egui::Key::Space);
-    assert!(step_until(&mut h, |a| a.transport() == TransportState::Stopped));
+    run_until(&mut h, "a.transport() == TransportState::Stopped", |a| {
+        a.transport() == TransportState::Stopped
+    });
 }
 
 #[test]
@@ -443,7 +364,9 @@ fn snapshots_of_the_shell() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let mut h = harness_at(s01(), ppp);
-        assert!(step_until(&mut h, |a| a.engine().playhead() == Tick(36_000)));
+        run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
         h.run_steps(2);
         mask_cpu(&mut h);
         h.snapshot(format!("shell-s01-{ppp}x"));

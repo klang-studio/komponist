@@ -5,12 +5,10 @@
 
 use crate::fake_host;
 
-use std::path::PathBuf;
-
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
+use egui::{Modifiers, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::settings::Settings;
 use komponist_app::ui_state::{BrowserSegment, DockTab, FocusArea};
@@ -19,29 +17,8 @@ use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ClipId, PluginRef};
 
+use crate::common::ui::{click_at, double_click, drag, harness, harness_at, run_until_ui};
 use fake_host::{FakeHost, plugin, screens_catalog};
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
-}
 
 /// The demo with the S01/S05 catalog; Dragonfly Hall Reverb starred as in S01.
 fn app() -> App {
@@ -138,50 +115,6 @@ fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
 
 // ------------------------------------------------------------------------------------------------
 // Pointer and key helpers
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, button: PointerButton, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click_at(h: &mut Harness<'_, App>, pos: Pos2) {
-    // Half a second apart, so two clicks are no double-click.
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, PointerButton::Primary, true);
-    press(h, pos, PointerButton::Primary, false);
-    h.run_steps(2);
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, PointerButton::Primary, true);
-        press(h, pos, PointerButton::Primary, false);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    press(h, from, PointerButton::Primary, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, PointerButton::Primary, false);
-    h.run_steps(3);
-}
 
 fn key(h: &mut Harness<'_, App>, key: egui::Key) {
     h.key_press(key);
@@ -283,15 +216,9 @@ fn large_file_browser_creates_visible_nodes_and_scrolls_to_a_keyboard_mark() {
     let mut h = harness(app);
     let first = folder_name(0);
     let last = folder_name(folder_count - 1);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while h.query_by_role_and_label(Role::ListItem, &first).is_none() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "directory was not listed"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        h.run_steps(2);
-    }
+    run_until_ui(&mut h, "the directory listed", |h| {
+        h.query_by_role_and_label(Role::ListItem, &first).is_some()
+    });
     assert!(h.query_by_role_and_label(Role::ListItem, &last).is_none());
 
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::F);

@@ -3,50 +3,17 @@
 //! choosing a source is one undo step, and an EQ has no chip. Copying, pasting and duplicating a
 //! device keep its source where it still fits (#7).
 
-use std::path::PathBuf;
-
+use crate::common::ui::{click_at, harness};
 use egui::accesskit::Role;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::edits::{self, NewBus, NewDevice, NewTrack};
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, Sidechain, Tap, TrackId};
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
-}
 
 fn key(h: &mut Harness<'_, App>, key: Key) {
     for pressed in [true, false] {
@@ -153,7 +120,7 @@ fn chip<'h>(h: &'h Harness<'_, App>, label: &'h str) -> egui_kittest::Node<'h> {
 
 fn open(h: &mut Harness<'_, App>) {
     let rect = chip(h, "Sidechain: aus").rect();
-    click(h, rect.center());
+    click_at(h, rect.center());
     h.run_steps(3);
 }
 
@@ -163,7 +130,7 @@ fn the_chip_opens_the_popover_and_choosing_a_source_sets_it_in_one_undo_step() {
     let mut h = harness(app(&s));
     open(&mut h);
     let rect = h.get_by_role_and_label(Role::MenuItemRadio, "Drums").rect();
-    click(&mut h, rect.center());
+    click_at(&mut h, rect.center());
     let want = Sidechain {
         source: s.drums,
         tap: Tap::Pre,
@@ -188,11 +155,11 @@ fn the_tap_segments_change_the_tap_and_keep_the_source() {
     }));
     let mut h = harness(app);
     let rect = chip(&h, "Sidechain: Drums").rect();
-    click(&mut h, rect.center());
+    click_at(&mut h, rect.center());
     let post = h
         .get_by_role_and_label(Role::RadioButton, de::ROUTING_POST)
         .rect();
-    click(&mut h, post.center());
+    click_at(&mut h, post.center());
     assert_eq!(
         sidechain_of(h.state(), s.presse),
         Some(Sidechain {
@@ -204,7 +171,7 @@ fn the_tap_segments_change_the_tap_and_keep_the_source() {
     let none = h
         .get_by_role_and_label(Role::MenuItemRadio, de::DEVICES_SC_INTERNAL)
         .rect();
-    click(&mut h, none.center());
+    click_at(&mut h, none.center());
     assert_eq!(sidechain_of(h.state(), s.presse), None);
 }
 
@@ -221,7 +188,7 @@ fn sources_that_close_a_loop_are_disabled_with_their_reason() {
         let row = h.get_by_role_and_label(Role::MenuItemRadio, name);
         assert!(row.accesskit_node().is_disabled(), "{name}");
         let rect = row.rect();
-        click(&mut h, rect.center());
+        click_at(&mut h, rect.center());
         assert_eq!(sidechain_of(h.state(), s.presse), None, "{name} clicked");
         // The popover stays open.
         h.get_by_role_and_label(Role::MenuItemRadio, "Drums");
@@ -389,7 +356,7 @@ fn the_context_menu_of_the_chip_removes_the_source() {
     let item = h
         .get_by_role_and_label(Role::MenuItem, de::DEVICES_SC_REMOVE)
         .rect();
-    click(&mut h, item.center());
+    click_at(&mut h, item.center());
     assert_eq!(sidechain_of(h.state(), s.presse), None);
 }
 
@@ -421,7 +388,7 @@ fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
     results.extend_harness(&mut h);
 
     let rect = chip(&h, "Sidechain: Drums").rect();
-    click(&mut h, rect.center());
+    click_at(&mut h, rect.center());
     h.run_steps(4);
     mask(&mut h);
     h.snapshot("devices-sidechain-popover-1x");
@@ -431,7 +398,7 @@ fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
     let post = h
         .get_by_role_and_label(Role::RadioButton, de::ROUTING_POST)
         .rect();
-    click(&mut h, post.center());
+    click_at(&mut h, post.center());
     h.run_steps(3);
     mask(&mut h);
     h.snapshot("devices-sidechain-popover-post-1x");
