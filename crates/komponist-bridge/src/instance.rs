@@ -586,8 +586,12 @@ impl Bridge {
     fn apply_controller_values(&mut self, controller: &ControllerValues) {
         self.controller_sent = Some(Instant::now());
         for (id, value) in controller.drain() {
-            if let Some(plugin) = self.plugin.as_mut() {
-                plugin.sync_controller_param(id, value);
+            if let Some(controller) = self
+                .plugin
+                .as_mut()
+                .and_then(|plugin| plugin.vst3_controller())
+            {
+                controller.sync_param(id, value);
             }
             self.queue_value(id, value);
         }
@@ -689,7 +693,8 @@ impl Bridge {
         let reports = self
             .plugin
             .as_mut()
-            .map(|plugin| plugin.take_preset_reports())
+            .and_then(|plugin| plugin.clap_presets())
+            .map(|presets| presets.take_reports())
             .unwrap_or_default();
         self.send_preset_reports(reports);
     }
@@ -887,9 +892,15 @@ impl Bridge {
                 state,
             } => {
                 use komponist_plugin_api::device_assets::edit_state::{Rejected, State};
-                let prepared = self.plugin.as_ref().ok_or(Rejected).and_then(|plugin| {
-                    plugin.prepare_asset_edit_state(&edits, state.as_ref().map(State::as_bytes))
-                });
+                let prepared = self
+                    .plugin
+                    .as_ref()
+                    .and_then(|plugin| plugin.komponist())
+                    .ok_or(Rejected)
+                    .and_then(|komponist| {
+                        komponist
+                            .prepare_asset_edit_state(&edits, state.as_ref().map(State::as_bytes))
+                    });
                 self.send(BridgeMsg::DeviceAssetEditPrepared(request, prepared));
             }
             ControlMsg::PrepareDeviceOffline(request, work) => {
@@ -976,7 +987,8 @@ impl Bridge {
                 let snapshot = self
                     .plugin
                     .as_ref()
-                    .and_then(|plugin| plugin.waveform_markers(slot));
+                    .and_then(|plugin| plugin.komponist())
+                    .and_then(|komponist| komponist.waveform_markers(slot));
                 let bytes = snapshot.and_then(|snapshot| {
                     let mut bytes = vec![0; MAX_SNAPSHOT_BYTES];
                     let len = snapshot.encode(&mut bytes)?;
@@ -995,13 +1007,15 @@ impl Bridge {
                 let bytes = self
                     .plugin
                     .as_ref()
-                    .and_then(|plugin| plugin.device_display())
+                    .and_then(|plugin| plugin.komponist())
+                    .and_then(|komponist| komponist.device_display())
                     .and_then(|display| display.encode());
                 self.send(BridgeMsg::DeviceDisplay(request, bytes));
             }
             ControlMsg::PreviewWaveform { slot, time } => {
-                if let Some(plugin) = &self.plugin {
-                    plugin.preview_waveform(slot, time);
+                if let Some(komponist) = self.plugin.as_ref().and_then(|plugin| plugin.komponist())
+                {
+                    komponist.preview_waveform(slot, time);
                 }
             }
             ControlMsg::ParseParamText { request, id, text } => {
@@ -1127,7 +1141,10 @@ impl Bridge {
             })
             .collect();
         let native_layout = self.layout_for_params(plugin.as_ref(), &params);
-        let taps = plugin.signal_taps().to_vec();
+        let taps = plugin
+            .komponist()
+            .map(|komponist| komponist.signal_taps().to_vec())
+            .unwrap_or_default();
         let info = LoadedInfo {
             descriptor: plugin.descriptor().clone(),
             params,
@@ -1151,7 +1168,7 @@ impl Bridge {
         plugin: &dyn HostedPlugin,
         params: &[ParamInfo],
     ) -> Option<Vec<u8>> {
-        let (bytes, layout) = plugin.native_layout()?;
+        let (bytes, layout) = plugin.komponist()?.native_layout()?;
         match layout.validate_params(params) {
             Ok(()) => Some(bytes.to_vec()),
             Err(error) => {
@@ -1331,7 +1348,8 @@ impl Bridge {
                     if self
                         .plugin
                         .as_ref()
-                        .and_then(|plugin| plugin.native_layout())
+                        .and_then(|plugin| plugin.komponist())
+                        .and_then(|komponist| komponist.native_layout())
                         .and_then(|(_, layout)| layout.parameter_display(id))
                         .is_some_and(|display| display.plugin_text)
                     {
@@ -1377,7 +1395,10 @@ impl Bridge {
             let mut apply_on_audio = BTreeMap::new();
             let mut load = || {
                 if active_restore {
-                    earlier_reports = plugin.take_preset_reports();
+                    earlier_reports = plugin
+                        .clap_presets()
+                        .map(|presets| presets.take_reports())
+                        .unwrap_or_default();
                 }
                 let before: BTreeMap<_, _> = plugin
                     .params()
@@ -1557,25 +1578,17 @@ impl Bridge {
     fn report_device_assets(&mut self, request: u32) {
         use komponist_plugin_api::device_assets::MAX_SNAPSHOT_BYTES;
 
-        let assets = self.plugin.as_ref().and_then(|plugin| plugin.asset_slots());
+        let komponist = self.plugin.as_ref().and_then(|plugin| plugin.komponist());
+        let assets = komponist.and_then(|komponist| komponist.asset_slots());
         let encoded = assets.and_then(|assets| {
             let mut bytes = vec![0; MAX_SNAPSHOT_BYTES];
             let len = assets.encode(&mut bytes)?;
             bytes.truncate(len);
             Some(bytes)
         });
-        let file_slots = self
-            .plugin
-            .as_ref()
-            .is_some_and(|plugin| plugin.supports_asset_slots());
-        let offline = self
-            .plugin
-            .as_ref()
-            .is_some_and(|plugin| plugin.supports_offline_preparation());
-        let edit_state = self
-            .plugin
-            .as_ref()
-            .is_some_and(|plugin| plugin.supports_asset_edit_state());
+        let file_slots = komponist.is_some_and(|komponist| komponist.supports_asset_slots());
+        let offline = komponist.is_some_and(|komponist| komponist.supports_offline_preparation());
+        let edit_state = komponist.is_some_and(|komponist| komponist.supports_asset_edit_state());
         self.send(BridgeMsg::DeviceAssets {
             request,
             snapshot: encoded,
@@ -1590,8 +1603,9 @@ impl Bridge {
         let accepted = self
             .plugin
             .as_mut()
+            .and_then(|plugin| plugin.komponist_mut())
             .zip(bindings)
-            .is_some_and(|(plugin, bindings)| plugin.set_asset_bindings(&bindings));
+            .is_some_and(|(komponist, bindings)| komponist.set_asset_bindings(&bindings));
         self.send(BridgeMsg::DeviceAssetsApplied(request, accepted));
     }
 
@@ -1602,14 +1616,18 @@ impl Bridge {
     ) {
         use komponist_plugin_api::device_assets::OfflineStatus;
 
-        let status = self.plugin.as_mut().and_then(|plugin| {
+        let komponist = self
+            .plugin
+            .as_mut()
+            .and_then(|plugin| plugin.komponist_mut());
+        let status = komponist.and_then(|komponist| {
             if let Some(active) = self.active.as_mut() {
                 active
                     .rt
-                    .snapshot(|_| plugin.prepare_offline(work))
+                    .snapshot(|_| komponist.prepare_offline(work))
                     .unwrap_or(Some(OfflineStatus::Preparing))
             } else {
-                plugin.prepare_offline(work)
+                komponist.prepare_offline(work)
             }
         });
         self.send(BridgeMsg::DeviceOfflineStatus(request, status));
@@ -1707,7 +1725,8 @@ impl Bridge {
                     &[WireEvent::new(0, WireEventKind::ParamValue { id, value })],
                     &mut out,
                 );
-                if let (Some(serial), Some(epoch)) = (serial, plugin.preset_load_epoch()) {
+                let epoch = plugin.clap_presets().map(|presets| presets.load_epoch());
+                if let (Some(serial), Some(epoch)) = (serial, epoch) {
                     self.durable_edits.insert(
                         id,
                         crate::rt::ParamEditStamp::new(
@@ -1820,7 +1839,7 @@ impl Bridge {
             rt_config,
             controller,
             param_ids,
-            plugin.preset_load_epoch(),
+            plugin.clap_presets().map(|presets| presets.load_epoch()),
         ) {
             Ok(started) => started,
             Err(failure) => {
@@ -1908,7 +1927,7 @@ impl Bridge {
         let mut out = Vec::new();
         if !stopped.queued.is_empty() {
             plugin.flush_params(&stopped.queued, &mut out);
-            if let Some(epoch) = plugin.preset_load_epoch() {
+            if let Some(epoch) = plugin.clap_presets().map(|presets| presets.load_epoch()) {
                 let epoch = epoch.load(std::sync::atomic::Ordering::Acquire);
                 for event in &stopped.queued {
                     if let Some(serial) = NonZeroU32::new(event.reserved) {
@@ -1957,8 +1976,10 @@ fn sync_controller(
     if let Some(controller) = controller {
         let first = updates.len();
         updates.extend(controller.drain());
-        for &(id, value) in &updates[first..] {
-            plugin.sync_controller_param(id, value);
+        if let Some(vst3) = plugin.vst3_controller() {
+            for &(id, value) in &updates[first..] {
+                vst3.sync_param(id, value);
+            }
         }
     }
 }
@@ -1993,7 +2014,7 @@ fn capture_verified(
     // Processing may have produced controller values after the caller's first check.
     sync_controller(plugin, controller, updates);
     // The VST3 editor can expose a new controller value before the component has processed it.
-    if plugin.has_unapplied_edits() {
+    if has_unapplied_edits(plugin) {
         return None;
     }
     let mut verified = Vec::with_capacity(expected.len());
@@ -2027,5 +2048,12 @@ fn is_stable(
             && plugin
                 .param_value(id)
                 .is_some_and(|actual| same_param_value(actual, value))
-    }) && !plugin.has_unapplied_edits()
+    }) && !has_unapplied_edits(plugin)
+}
+
+/// Whether a VST3 controller holds edits its processor has not taken yet.
+fn has_unapplied_edits(plugin: &mut dyn HostedPlugin) -> bool {
+    plugin
+        .vst3_controller()
+        .is_some_and(|controller| controller.has_unapplied_edits())
 }

@@ -118,7 +118,8 @@ impl Inventory {
             params,
             values,
             layout: plugin
-                .native_layout()
+                .komponist()
+                .and_then(|komponist| komponist.native_layout())
                 .map(|(_, layout)| Arc::new(layout.clone())),
             note_names: plugin.note_names(),
         }
@@ -604,7 +605,10 @@ impl DirectDevice {
         let mut earlier_reports = Vec::new();
         if let Some(state) = self.pending_restore.as_ref()
             && let Some((result, inventory)) = self.session.replace_state(|plugin| {
-                earlier_reports = plugin.take_preset_reports();
+                earlier_reports = plugin
+                    .clap_presets()
+                    .map(|presets| presets.take_reports())
+                    .unwrap_or_default();
                 // The document restore is newer than these reports. A failed plugin load can
                 // have changed opaque state and still leaves the document state authoritative.
                 earlier_reports.retain(|report| matches!(report, PresetReport::Failed { .. }));

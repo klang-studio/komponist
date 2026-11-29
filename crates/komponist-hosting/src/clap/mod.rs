@@ -68,7 +68,8 @@ use self::processor::{ClapProcessor, NoteTarget};
 use crate::host::FdEvents;
 use crate::host::{HostContext, TimerId};
 use crate::plugin::{
-    ActivateConfig, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin, HostedProcessor, HostingError,
+    ActivateConfig, ClapPresets, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin, HostedProcessor,
+    HostingError, KomponistExtensions,
 };
 
 /// Vendor reported to plugins in `clap_host.vendor`.
@@ -433,66 +434,6 @@ impl HostedPlugin for ClapPlugin {
         &self.descriptor
     }
 
-    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)> {
-        self.native_layout
-            .as_ref()
-            .map(|(bytes, layout)| (bytes.as_slice(), layout))
-    }
-
-    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor] {
-        self.ext
-            .signal_taps
-            .as_ref()
-            .map_or(&[], signal_taps::SignalTaps::inventory)
-    }
-
-    fn supports_asset_slots(&self) -> bool {
-        device_assets::supports_slots(self.instance.borrow_mut().plugin_handle().as_raw())
-    }
-
-    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot> {
-        device_assets::snapshot(self.instance.borrow_mut().plugin_handle().as_raw())
-    }
-
-    fn set_asset_bindings(
-        &mut self,
-        bindings: &komponist_plugin_api::device_assets::Bindings,
-    ) -> bool {
-        device_assets::set_bindings(
-            self.instance.borrow_mut().plugin_handle().as_raw(),
-            bindings,
-        )
-    }
-
-    fn supports_asset_edit_state(&self) -> bool {
-        device_assets::supports_edit_state(self.instance.borrow_mut().plugin_handle().as_raw())
-    }
-
-    fn prepare_asset_edit_state(
-        &self,
-        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
-        state: Option<&[u8]>,
-    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange {
-        device_assets::prepare_edit_state(
-            self.instance.borrow_mut().plugin_handle().as_raw(),
-            edits,
-            state,
-        )
-    }
-
-    fn supports_offline_preparation(&self) -> bool {
-        device_assets::supports_offline_preparation(
-            self.instance.borrow_mut().plugin_handle().as_raw(),
-        )
-    }
-
-    fn prepare_offline(
-        &mut self,
-        request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
-    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus> {
-        device_assets::prepare_offline(self.instance.borrow_mut().plugin_handle().as_raw(), request)
-    }
-
     fn has_gui(&self) -> bool {
         self.has_gui
     }
@@ -607,55 +548,6 @@ impl HostedPlugin for ClapPlugin {
             .collect()
     }
 
-    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        device_canvas::draw(self.instance.borrow_mut().plugin_handle().as_raw())
-    }
-
-    fn waveform_markers(
-        &self,
-        slot: u32,
-    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
-        waveform_markers::snapshot(self.instance.borrow_mut().plugin_handle().as_raw(), slot)
-    }
-
-    fn edit_waveform_markers(
-        &mut self,
-        slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus> {
-        waveform_markers::edit(
-            self.instance.borrow_mut().plugin_handle().as_raw(),
-            slot,
-            request,
-        )
-    }
-
-    fn preview_waveform(&self, slot: u32, time: Option<f64>) {
-        use komponist_plugin_api::waveform_preview::{EXTENSION_ID, Extension, encode_time};
-
-        let Some(time) = encode_time(time) else {
-            return;
-        };
-        let mut instance = self.instance.borrow_mut();
-        let handle = instance.plugin_handle();
-        let plugin = handle.as_raw();
-        // SAFETY: The live instance is borrowed on its main thread. Its extension table
-        // is immutable for the lifetime of the instance and queried by its exact ID.
-        unsafe {
-            if let Some(preview) = plugin
-                .get_extension
-                .and_then(|query| {
-                    query(plugin, EXTENSION_ID.as_ptr())
-                        .cast::<Extension>()
-                        .as_ref()
-                })
-                .and_then(|ext| ext.preview)
-            {
-                preview(std::ptr::from_ref(plugin).cast(), slot, time);
-            }
-        }
-    }
-
     fn param_value(&self, id: u32) -> Option<f64> {
         let params = self.ext.params?;
         let id = ClapId::from_raw(id)?;
@@ -740,81 +632,6 @@ impl HostedPlugin for ClapPlugin {
         let loaded = ext.load(&instance.plugin_handle(), &mut reader);
         instance.access_handler(|host| host.set_starting(false));
         loaded.map_err(|e| HostingError::State(e.to_string()))
-    }
-
-    fn load_clap_preset(&mut self, preset: &ClapPreset) -> Result<(), HostingError> {
-        if preset.plugin_id != self.descriptor.id {
-            return Err(HostingError::State(
-                "preset belongs to a different plug-in".into(),
-            ));
-        }
-        let ext = self.ext.preset_load.ok_or(HostingError::Unsupported(
-            "the plugin has no preset-load extension",
-        ))?;
-        let path = match &preset.source.location {
-            ClapPresetLocation::Plugin => {
-                if preset.source.load_key.as_ref().is_none_or(Vec::is_empty) {
-                    return Err(HostingError::State(
-                        "the embedded preset has no load key".into(),
-                    ));
-                }
-                None
-            }
-            ClapPresetLocation::File(path) if Path::new(path).is_absolute() => {
-                Some(path.as_bytes())
-            }
-            ClapPresetLocation::File(_) => {
-                return Err(HostingError::State("the preset path is relative".into()));
-            }
-        };
-        let to_c_string = |value: Option<&[u8]>| {
-            value
-                .map(CString::new)
-                .transpose()
-                .map_err(|error| HostingError::State(error.to_string()))
-        };
-        let path = to_c_string(path)?;
-        let key = to_c_string(preset.source.load_key.as_deref())?;
-        let mut instance = self.instance.borrow_mut();
-        let mut earlier = instance.access_handler(|host| host.take_preset_reports());
-        let result = ext.load_from_location(
-            &instance.plugin_handle(),
-            presets::location_arg(path.as_deref()),
-            key.as_deref(),
-        );
-        if result.is_ok() {
-            // Only a successful load supersedes a preset the plugin reported earlier.
-            earlier.retain(|report| matches!(report, PresetReport::Failed { .. }));
-        }
-        // What the plugin reports during the call describes this load: the result covers it.
-        let during = instance.access_handler(|host| {
-            let during = host.take_preset_reports();
-            host.restore_preset_reports(earlier);
-            during
-        });
-        result.map_err(|error| {
-            let reason = during.into_iter().rev().find_map(|report| match report {
-                PresetReport::Failed { message, .. } if !message.is_empty() => Some(message),
-                _ => None,
-            });
-            HostingError::State(
-                reason.map_or_else(|| error.to_string(), |reason| format!("{error}: {reason}")),
-            )
-        })
-    }
-
-    fn preset_load_epoch(&self) -> Option<Arc<AtomicU64>> {
-        Some(
-            self.instance
-                .borrow()
-                .access_shared_handler(|host| Arc::clone(&host.preset_load_epoch)),
-        )
-    }
-
-    fn take_preset_reports(&mut self) -> Vec<PresetReport> {
-        self.instance
-            .borrow()
-            .access_handler(|host| host.take_preset_reports())
     }
 
     fn save_preset_state(&mut self) -> Result<Vec<u8>, HostingError> {
@@ -1043,6 +860,204 @@ impl HostedPlugin for ClapPlugin {
         }
         let mut instance = self.instance.borrow_mut();
         ext.on_fd(&instance.plugin_handle(), fd, host::fd_flags(events));
+    }
+
+    fn clap_presets(&mut self) -> Option<&mut dyn ClapPresets> {
+        Some(self)
+    }
+
+    fn komponist(&self) -> Option<&dyn KomponistExtensions> {
+        Some(self)
+    }
+
+    fn komponist_mut(&mut self) -> Option<&mut dyn KomponistExtensions> {
+        Some(self)
+    }
+}
+
+impl KomponistExtensions for ClapPlugin {
+    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)> {
+        self.native_layout
+            .as_ref()
+            .map(|(bytes, layout)| (bytes.as_slice(), layout))
+    }
+
+    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor] {
+        self.ext
+            .signal_taps
+            .as_ref()
+            .map_or(&[], signal_taps::SignalTaps::inventory)
+    }
+
+    fn supports_asset_slots(&self) -> bool {
+        device_assets::supports_slots(self.instance.borrow_mut().plugin_handle().as_raw())
+    }
+
+    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot> {
+        device_assets::snapshot(self.instance.borrow_mut().plugin_handle().as_raw())
+    }
+
+    fn set_asset_bindings(
+        &mut self,
+        bindings: &komponist_plugin_api::device_assets::Bindings,
+    ) -> bool {
+        device_assets::set_bindings(
+            self.instance.borrow_mut().plugin_handle().as_raw(),
+            bindings,
+        )
+    }
+
+    fn supports_asset_edit_state(&self) -> bool {
+        device_assets::supports_edit_state(self.instance.borrow_mut().plugin_handle().as_raw())
+    }
+
+    fn prepare_asset_edit_state(
+        &self,
+        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
+        state: Option<&[u8]>,
+    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange {
+        device_assets::prepare_edit_state(
+            self.instance.borrow_mut().plugin_handle().as_raw(),
+            edits,
+            state,
+        )
+    }
+
+    fn supports_offline_preparation(&self) -> bool {
+        device_assets::supports_offline_preparation(
+            self.instance.borrow_mut().plugin_handle().as_raw(),
+        )
+    }
+
+    fn prepare_offline(
+        &mut self,
+        request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
+    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus> {
+        device_assets::prepare_offline(self.instance.borrow_mut().plugin_handle().as_raw(), request)
+    }
+
+    fn waveform_markers(
+        &self,
+        slot: u32,
+    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
+        waveform_markers::snapshot(self.instance.borrow_mut().plugin_handle().as_raw(), slot)
+    }
+
+    fn edit_waveform_markers(
+        &mut self,
+        slot: u32,
+        request: komponist_plugin_api::waveform_markers::Request,
+    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus> {
+        waveform_markers::edit(
+            self.instance.borrow_mut().plugin_handle().as_raw(),
+            slot,
+            request,
+        )
+    }
+
+    fn preview_waveform(&self, slot: u32, time: Option<f64>) {
+        use komponist_plugin_api::waveform_preview::{EXTENSION_ID, Extension, encode_time};
+
+        let Some(time) = encode_time(time) else {
+            return;
+        };
+        let mut instance = self.instance.borrow_mut();
+        let handle = instance.plugin_handle();
+        let plugin = handle.as_raw();
+        // SAFETY: The live instance is borrowed on its main thread. Its extension table
+        // is immutable for the lifetime of the instance and queried by its exact ID.
+        unsafe {
+            if let Some(preview) = plugin
+                .get_extension
+                .and_then(|query| {
+                    query(plugin, EXTENSION_ID.as_ptr())
+                        .cast::<Extension>()
+                        .as_ref()
+                })
+                .and_then(|ext| ext.preview)
+            {
+                preview(std::ptr::from_ref(plugin).cast(), slot, time);
+            }
+        }
+    }
+
+    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
+        device_canvas::draw(self.instance.borrow_mut().plugin_handle().as_raw())
+    }
+}
+
+impl ClapPresets for ClapPlugin {
+    fn load(&mut self, preset: &ClapPreset) -> Result<(), HostingError> {
+        if preset.plugin_id != self.descriptor.id {
+            return Err(HostingError::State(
+                "preset belongs to a different plug-in".into(),
+            ));
+        }
+        let ext = self.ext.preset_load.ok_or(HostingError::Unsupported(
+            "the plugin has no preset-load extension",
+        ))?;
+        let path = match &preset.source.location {
+            ClapPresetLocation::Plugin => {
+                if preset.source.load_key.as_ref().is_none_or(Vec::is_empty) {
+                    return Err(HostingError::State(
+                        "the embedded preset has no load key".into(),
+                    ));
+                }
+                None
+            }
+            ClapPresetLocation::File(path) if Path::new(path).is_absolute() => {
+                Some(path.as_bytes())
+            }
+            ClapPresetLocation::File(_) => {
+                return Err(HostingError::State("the preset path is relative".into()));
+            }
+        };
+        let to_c_string = |value: Option<&[u8]>| {
+            value
+                .map(CString::new)
+                .transpose()
+                .map_err(|error| HostingError::State(error.to_string()))
+        };
+        let path = to_c_string(path)?;
+        let key = to_c_string(preset.source.load_key.as_deref())?;
+        let mut instance = self.instance.borrow_mut();
+        let mut earlier = instance.access_handler(|host| host.take_preset_reports());
+        let result = ext.load_from_location(
+            &instance.plugin_handle(),
+            presets::location_arg(path.as_deref()),
+            key.as_deref(),
+        );
+        if result.is_ok() {
+            // Only a successful load supersedes a preset the plugin reported earlier.
+            earlier.retain(|report| matches!(report, PresetReport::Failed { .. }));
+        }
+        // What the plugin reports during the call describes this load: the result covers it.
+        let during = instance.access_handler(|host| {
+            let during = host.take_preset_reports();
+            host.restore_preset_reports(earlier);
+            during
+        });
+        result.map_err(|error| {
+            let reason = during.into_iter().rev().find_map(|report| match report {
+                PresetReport::Failed { message, .. } if !message.is_empty() => Some(message),
+                _ => None,
+            });
+            HostingError::State(
+                reason.map_or_else(|| error.to_string(), |reason| format!("{error}: {reason}")),
+            )
+        })
+    }
+
+    fn take_reports(&mut self) -> Vec<PresetReport> {
+        self.instance
+            .borrow()
+            .access_handler(|host| host.take_preset_reports())
+    }
+
+    fn load_epoch(&self) -> Arc<AtomicU64> {
+        self.instance
+            .borrow()
+            .access_shared_handler(|host| Arc::clone(&host.preset_load_epoch))
     }
 }
 

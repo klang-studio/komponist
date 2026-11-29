@@ -61,8 +61,9 @@ pub use komponist_ipc::{
 };
 pub use komponist_plugin_api::params::ParamInfo;
 pub use plugin::{
-    ActivateConfig, EventOut, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin, HostedProcessor,
-    HostingError, ProcessBlock, ProcessStatus,
+    ActivateConfig, ClapPresets, EventOut, GUI_EMBEDDING, GuiInfo, GuiParent, HostedPlugin,
+    HostedProcessor, HostingError, KomponistExtensions, ProcessBlock, ProcessStatus,
+    SignalTapReader, Vst3Controller, Vst3ControllerRouting,
 };
 
 pub use waveform_markers::edit_waveform_marker_state;

@@ -762,6 +762,11 @@ that could run after unloading. Scan stdout is isolated from plugin output to pr
 ### 8.2 Hosting core (`komponist-hosting`)
 
 `HostedPlugin` covers activation, audio/events, state, parameters, latency, GUI and render mode.
+What only one format or komponist's own devices have is a capability object the plugin hands out
+when it has it: `vst3_controller()` (the controller sync), `clap_presets()` (CLAP preset-load) and
+`komponist()`/`komponist_mut()` (komponist's CLAP extensions: native layout, signal taps, file
+slots, waveform markers, device display) on `HostedPlugin`; `vst3_controller()` (controller
+routing) and `signal_taps()` on `HostedProcessor`.
 `HostLoop` provides main-thread callbacks, timers and Unix fd services. Linux uses a poll loop,
 macOS integrates with CFRunLoop/AppKit, and Windows pumps messages with a wake relay, including
 while a frame or modal loop is active.

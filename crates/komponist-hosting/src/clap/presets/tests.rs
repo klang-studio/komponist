@@ -352,14 +352,14 @@ fn community_clap_discovers_loads_and_round_trips_a_preset() {
     .unwrap();
     // A report during creation and init names the preset the plug-in starts in.
     assert_eq!(
-        plugin.take_preset_reports(),
+        plugin.clap_presets().unwrap().take_reports(),
         [PresetReport::Loaded {
             source: preset.source.clone(),
             startup: true,
             epoch: 1,
         }]
     );
-    plugin.load_clap_preset(preset).unwrap();
+    plugin.clap_presets().unwrap().load(preset).unwrap();
     let saved = plugin.save_preset_state().unwrap();
     assert_eq!(saved, [42]);
     plugin.load_preset_state(&[17]).unwrap();
@@ -370,34 +370,41 @@ fn community_clap_discovers_loads_and_round_trips_a_preset() {
     let mut wrong_preset = preset.clone();
     wrong_preset.plugin_id = "org.example.unrelated".into();
     assert_eq!(
-        plugin.load_clap_preset(&wrong_preset).unwrap_err(),
+        plugin
+            .clap_presets()
+            .unwrap()
+            .load(&wrong_preset)
+            .unwrap_err(),
         HostingError::State("preset belongs to a different plug-in".into())
     );
     wrong_preset.plugin_id.clone_from(&preset.plugin_id);
     wrong_preset.source.load_key = Some(b"unknown".to_vec());
     let error = plugin
-        .load_clap_preset(&wrong_preset)
+        .clap_presets()
+        .unwrap()
+        .load(&wrong_preset)
         .unwrap_err()
         .to_string();
     assert!(error.contains("no such preset"), "{error}");
     assert_eq!(plugin.save_state().unwrap(), [42]);
     // Reports during the host's own loads belong to those loads.
-    assert_eq!(plugin.take_preset_reports(), []);
+    assert_eq!(plugin.clap_presets().unwrap().take_reports(), []);
 
     // A failed request leaves the earlier successful report and its loaded state in place.
     plugin.on_main_thread();
     assert!(matches!(
-        plugin.load_clap_preset(&wrong_preset),
+        plugin.clap_presets().unwrap().load(&wrong_preset),
         Err(HostingError::State(_))
     ));
     assert_eq!(
-        plugin.take_preset_reports(),
+        plugin.clap_presets().unwrap().take_reports(),
         [PresetReport::Loaded {
             source: preset.source.clone(),
             startup: false,
             epoch: plugin
-                .preset_load_epoch()
+                .clap_presets()
                 .unwrap()
+                .load_epoch()
                 .load(std::sync::atomic::Ordering::Acquire),
         }]
     );
@@ -405,24 +412,25 @@ fn community_clap_discovers_loads_and_round_trips_a_preset() {
 
     // A load the plug-in reported before a successful host load is superseded by it.
     plugin.on_main_thread();
-    plugin.load_clap_preset(preset).unwrap();
-    assert_eq!(plugin.take_preset_reports(), []);
+    plugin.clap_presets().unwrap().load(preset).unwrap();
+    assert_eq!(plugin.clap_presets().unwrap().take_reports(), []);
 
     // A load the plug-in starts itself reaches the host through preset-load.
     plugin.load_state(&[0]).unwrap();
     plugin.on_main_thread();
     assert_eq!(
-        plugin.take_preset_reports(),
+        plugin.clap_presets().unwrap().take_reports(),
         [PresetReport::Loaded {
             source: preset.source.clone(),
             startup: false,
             epoch: plugin
-                .preset_load_epoch()
+                .clap_presets()
                 .unwrap()
+                .load_epoch()
                 .load(std::sync::atomic::Ordering::Acquire),
         }]
     );
-    assert_eq!(plugin.take_preset_reports(), []);
+    assert_eq!(plugin.clap_presets().unwrap().take_reports(), []);
     assert_eq!(plugin.save_state().unwrap(), [42]);
 
     // Older plug-ins only expose the ordinary state extension.

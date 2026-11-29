@@ -310,8 +310,12 @@ fn smoke_direct(bundle: VerifiedClap, role: DeviceRole) -> Result<(), String> {
     let presse = bundle.plugin_id() == PRESSE_ID;
     let expected_taps = expected_signal_taps(bundle.plugin_id());
     let mut host = DirectClap::load(bundle).map_err(|error| error.to_string())?;
-    let can_render =
-        host.try_control(|plugin| plugin.native_layout().is_some() && !plugin.params().is_empty());
+    let can_render = host.try_control(|plugin| {
+        plugin
+            .komponist()
+            .is_some_and(|komponist| komponist.native_layout().is_some())
+            && !plugin.params().is_empty()
+    });
     if can_render != Some(true) {
         return Err("native layout or parameters unavailable".to_owned());
     }

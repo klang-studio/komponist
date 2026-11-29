@@ -119,10 +119,19 @@ fn synth_plays_notes() {
     assert_eq!(plugin.descriptor().kind, PluginKind::Instrument);
     assert_eq!(plugin.has_gui(), crate::GUI_EMBEDDING);
     assert!(!plugin.is_active());
+    // CLAP capabilities: presets and komponist's extensions (which this test plugin does not
+    // offer), no VST3 controller.
+    assert!(plugin.vst3_controller().is_none());
+    assert!(plugin.clap_presets().is_some());
+    let komponist = plugin.komponist().unwrap();
+    assert!(komponist.native_layout().is_none() && komponist.signal_taps().is_empty());
+    assert!(!komponist.supports_asset_slots());
 
     let mut processor = plugin.activate(CONFIG).unwrap();
     assert!(plugin.is_active());
     assert_eq!(plugin.latency(), 0);
+    assert!(processor.vst3_controller().is_none());
+    assert!(processor.signal_taps().is_none());
     processor.start_processing().unwrap();
     let mut blocks = Blocks::new();
 
