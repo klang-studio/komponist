@@ -1,0 +1,59 @@
+{
+  "default_locale": "en",
+  "locales": ["en", "de"],
+  "required_capabilities": ["device-data", "cell-selections"],
+  "device_data": [
+    {"key": "lane.a", "len": 16, "min": 0, "max": 15, "default": 0, "style": "stack"},
+    {"key": "lane.b", "len": 16, "min": -8, "max": 7, "default": 0, "style": "bipolar",
+     "modes": [{"min": -8, "max": 7}, {"min": 0, "max": 7, "format": "note"}]},
+    {"key": "grid", "len": 8, "min": 0, "max": 7, "default": 4},
+    {"key": "shape", "len": 4, "min": 0, "max": 2, "default": 0, "style": "rows",
+     "rows": [{"en": "Pulse", "de": "Puls"}, {"en": "Triangle", "de": "Dreieck"}, {"en": "Noise", "de": "Rauschen"}]}
+  ],
+  "pages": [
+    {
+      "key": "steps",
+      "labels": {"en": "Steps", "de": "Schritte"},
+      "columns": 10,
+      "cells": [
+        {"widget": "graph", "col": 0, "row": 0, "cols": 8, "rows": 3, "half": "top", "follows": "lane",
+         "graph": {"kind": "steps", "name": {"en": "Steps", "de": "Schritte"},
+                   "description": {"en": "Step values of the selected lane", "de": "Schrittwerte der gewählten Spur"},
+                   "signal_taps": {"playheads": "steps"}, "actions": "template",
+                   "variants": [
+                     {"name": {"en": "Lane A", "de": "Spur A"},
+                      "slots": {"on": 1, "len": 2, "loop_start": 3, "loop_end": 4, "release": 5, "mode": 6},
+                      "data": {"values": "lane.a"}},
+                     {"name": {"en": "Lane B", "de": "Spur B"},
+                      "slots": {"on": 11, "len": 12, "loop_start": 13, "loop_end": 14, "release": 15, "mode": 16},
+                      "data": {"values": "lane.b"}}]}},
+        {"widget": "selector", "col": 0, "row": 2, "cols": 8, "rows": 1, "half": "bottom",
+         "selector": {"key": "lane", "labels": {"en": "Lane", "de": "Spur"}, "options": [{"en": "A"}, {"en": "B"}]}},
+        {"widget": "graph", "col": 8, "row": 0, "cols": 2, "rows": 1,
+         "graph": {"kind": "sample_grid", "name": {"en": "Wave", "de": "Welle"},
+                   "description": {"en": "One period", "de": "Eine Periode"}, "data": {"values": "grid"}}},
+        {"widget": "graph", "col": 8, "row": 1, "cols": 2, "rows": 1,
+         "graph": {"kind": "quantize", "name": {"en": "Chip"}, "description": {"en": "Bits and rate", "de": "Bits und Rate"},
+                   "slots": {"bits": 30, "rate": 31}}},
+        {"widget": "action_menu", "col": 8, "row": 2, "cols": 2, "rows": 1, "half": "bottom",
+         "key": "template", "follows": "lane", "labels": {"en": "Template", "de": "Vorlage"},
+         "actions": [
+           [{"id": 1, "labels": {"en": "Pluck", "de": "Zupfen"}}, {"id": 2, "labels": {"en": "Swell", "de": "Anschwellen"}}],
+           [{"id": 20, "labels": {"en": "Major", "de": "Dur"}}]]}
+      ]
+    },
+    {
+      "key": "lfo",
+      "labels": {"en": "LFO"},
+      "columns": 4,
+      "cells": [
+        {"widget": "graph", "col": 0, "row": 0, "cols": 4, "rows": 2,
+         "graph": {"kind": "lfo_shape", "name": {"en": "LFO"}, "description": {"en": "LFO shape", "de": "LFO-Form"},
+                   "slots": {"shape": 40, "delay": 41, "fade": 42}}},
+        {"widget": "action_menu", "col": 0, "row": 2, "cols": 2, "rows": 1, "half": "top",
+         "key": "wave", "labels": {"en": "Wave template", "de": "Wellenvorlage"},
+         "actions": [[{"id": 100, "labels": {"en": "Saw", "de": "Sägezahn"}}]]}
+      ]
+    }
+  ]
+}

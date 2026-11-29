@@ -251,6 +251,9 @@ devices-widget-pad-grid = Pad Grid
 devices-widget-fm-algorithm = FM Algorithm
 
 # Placeholder: widget kind.
+devices-widget-action-menu = Action Menu
+
+# Placeholder: widget kind.
 devices-widget-column-select = Column Select
 
 # Placeholder: widget kind.
