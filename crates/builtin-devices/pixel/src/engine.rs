@@ -921,7 +921,9 @@ impl Dsp for Pixel {
                     self.arp_index = order[..self.held_len]
                         .iter()
                         .position(|(k, _)| *k == playing)
-                        .unwrap_or(self.arp_index % self.held_len);
+                        // The playing key went up: the key after it moved to its index and plays
+                        // at the next step.
+                        .unwrap_or((self.arp_index + self.held_len - 1) % self.held_len);
                 }
             }
             _ => {

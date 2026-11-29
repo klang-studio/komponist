@@ -385,3 +385,26 @@ fn changing_the_voice_mode_releases_the_notes_of_the_old_one() {
         assert_eq!(handle.step(0, Lane::Vol), None, "mode {to}: released");
     }
 }
+
+#[test]
+fn releasing_the_key_the_chip_arpeggio_plays_keeps_the_order() {
+    // Up: 60, 64, 67 at 20 Hz (2400 samples a step). 64 goes up while it plays.
+    let (mut p, _) = pixel(&[
+        ("voice_mode", voice_mode::CHIP_ARP as f64),
+        ("chip_arp_order", order::UP as f64),
+        ("chip_arp_rate", 20.0),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    for key in [64, 60, 67] {
+        p.note_on(key, 127);
+    }
+    run(&mut p, 2400 + 1200, 600);
+    p.note_off(64);
+    let out = run(&mut p, 1200 + 2400 * 2, 600);
+    let note = |from: usize| {
+        let f = frequency(&out[0][from + 300..from + 2400]);
+        (60.0 + semitones(f, hz(60.0))).round()
+    };
+    assert_eq!([note(1200), note(3600)], [67.0, 60.0]);
+}
