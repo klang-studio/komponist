@@ -14,6 +14,7 @@ members = [
     "crates/builtin-devices/general-sampler/clap",
     "crates/builtin-devices/hexa/clap",
     "crates/builtin-devices/limiter/clap",
+    "crates/builtin-devices/pixel/clap",
     "crates/builtin-devices/presse/clap",
     "crates/builtin-devices/reverb/clap",
     "crates/builtin-devices/sampler/clap",
