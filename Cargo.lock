@@ -2886,6 +2886,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-pixel"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-bundled-clap-adapter",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-native-clap-sdk",
+ "komponist-pixel",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-presse"
 version = "0.1.0"
 dependencies = [
@@ -3130,6 +3145,19 @@ dependencies = [
  "komponist-model",
  "komponist-plugin-api",
  "nice-plug",
+ "serde_json",
+]
+
+[[package]]
+name = "komponist-pixel"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "crossbeam-queue",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
  "serde_json",
 ]
 

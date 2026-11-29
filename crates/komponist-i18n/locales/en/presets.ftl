@@ -74,3 +74,18 @@ preset-category-brass = Brass
 
 # volt preset category: effects.
 preset-category-fx = FX
+
+# pixel preset category: basses.
+preset-category-basses = Basses
+
+# pixel preset category: arpeggios.
+preset-category-arpeggios = Arpeggios
+
+# pixel preset category: drums.
+preset-category-drums = Drums
+
+# pixel preset category: effects.
+preset-category-effects = Effects
+
+# pixel preset category: pads.
+preset-category-pads = Pads

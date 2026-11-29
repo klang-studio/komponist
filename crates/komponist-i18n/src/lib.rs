@@ -50,6 +50,11 @@ pub fn preset_category_text(lang: Lang, category: &str) -> &str {
         "Pluck" => lang.preset_category_pluck(),
         "Brass" => lang.preset_category_brass(),
         "FX" => lang.preset_category_fx(),
+        "Bässe" => lang.preset_category_basses(),
+        "Arpeggien" => lang.preset_category_arpeggios(),
+        "Schlagzeug" => lang.preset_category_drums(),
+        "Effekte" => lang.preset_category_effects(),
+        "Flächen" => lang.preset_category_pads(),
         other => other,
     }
 }
