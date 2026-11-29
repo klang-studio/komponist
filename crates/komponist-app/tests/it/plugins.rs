@@ -228,7 +228,8 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
     };
     assert!(bridged.iter().all(loading), "{events:?}");
     assert!(app.engine().host().needs_polling());
-    assert_eq!(app.engine().host().catalog().entries().len(), 5);
+    // The five WP-27 fixtures and kp-test-data (#424).
+    assert_eq!(app.engine().host().catalog().entries().len(), 6);
 
     // Latencies recompile the program. Lead is the longest chain (the synth and two 64-frame
     // effects; the third is bypassed), Pad has two effects after a synth without latency, Keys
