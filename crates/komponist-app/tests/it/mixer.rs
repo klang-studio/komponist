@@ -2,15 +2,19 @@
 //! Klick, Fader / Pan, Insert-Slot, Peak-Wert / LED, Sends), the fader gesture as one undo step
 //! with the fast path while it lasts, the normal-height dock, and snapshots next to S04.
 
+use crate::common::BAR;
+use crate::common::ui::{
+    W, button, click_at, click_with, double_click, drag, harness, harness_at, press_and_move,
+    release, right_click,
+};
 use crate::fake_host;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, Node, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, Node, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::{BrowserSegment, DockTab, FocusArea};
 use komponist_app::{Action, App, EditAction, PluginAction, TransportAction, UiAction};
@@ -24,28 +28,6 @@ use komponist_plugins::DeviceStatus;
 use fake_host::{FakeHost, plugin, screens_catalog};
 
 const ADD_SEARCH: &str = de::DEVICES_ADD_SEARCH;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
-}
 
 /// S04's project: the demo with "LSP Limiter" on the master, every plugin in the screens'
 /// catalog (so the inserts run).
@@ -94,64 +76,11 @@ fn strip<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Node<'h> {
     h.get_by_role_and_label(Role::Group, label)
 }
 
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-/// Half a second without input, so the next click is no double-click.
-fn settle(h: &mut Harness<'_, App>) {
-    h.run_steps(30);
-}
-
-fn click_with(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    h.event(Event::ModifiersChanged(modifiers));
-    press(h, pos, true, modifiers);
-    press(h, pos, false, modifiers);
-    h.run_steps(2);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(1);
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    click_with(h, pos, Modifiers::NONE);
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, true, Modifiers::NONE);
-        press(h, pos, false, Modifiers::NONE);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
 /// A right-click at `pos`, then a click on the menu entry `label`.
 fn menu_choice(h: &mut Harness<'_, App>, pos: Pos2, label: &str) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
+    right_click(h, pos);
     let item = h.get_by_role_and_label(Role::MenuItem, label).rect();
-    click(h, item.center());
+    click_at(h, item.center());
     h.run_steps(2);
 }
 
@@ -169,29 +98,6 @@ fn wheel(h: &mut Harness<'_, App>, pos: Pos2, notches: &[f32], modifiers: Modifi
         });
         h.run_steps(2);
     }
-}
-
-/// Press at `from` and move to `to` in eight frames, without releasing.
-fn drag_to(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    settle(h);
-    h.hover_at(from);
-    h.step();
-    press(h, from, true, Modifiers::NONE);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-}
-
-fn release(h: &mut Harness<'_, App>, at: Pos2) {
-    press(h, at, false, Modifiers::NONE);
-    h.run_steps(3);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    drag_to(h, from, to);
-    release(h, to);
 }
 
 /// The rect of the node `role` / `label` inside strip `strip`.
@@ -393,7 +299,7 @@ fn a_strip_click_selects_the_track_in_sync_with_the_arrangement() {
     assert_eq!(sel, [bass, keys]);
     // A selection made in the arrangement shows in the mixer.
     let lead_header = header(&h, "Lead").rect();
-    click(
+    click_at(
         &mut h,
         pos2(lead_header.left() + 60.0, lead_header.top() + 12.0),
     );
@@ -442,7 +348,7 @@ fn a_fader_drag_is_one_undo_step_and_sounds_at_once_through_the_fast_path() {
     let fader = in_strip(&h, "Bass", Role::Slider, &Lang::De.mixer_volume("Bass"));
     let from = fader.center();
     let to = pos2(from.x, fader.bottom() + 400.0);
-    drag_to(&mut h, from, to);
+    press_and_move(&mut h, from, to, Modifiers::NONE);
     assert!(h.state().doc().in_gesture());
     assert_eq!(
         h.state().project().tracks[1].channel.volume_db,
@@ -457,7 +363,7 @@ fn a_fader_drag_is_one_undo_step_and_sounds_at_once_through_the_fast_path() {
     let silent = peak_while(&mut h, bass, 9_600);
     assert!(silent < 1e-4, "fast path: {silent}");
 
-    release(&mut h, to);
+    release(&mut h, to, Modifiers::NONE);
     assert!(!h.state().doc().in_gesture());
     assert!(!Arc::ptr_eq(&compiled, &program_track(h.state())));
     let begins = edits_of(h.state(), |e| matches!(e, EditAction::BeginGesture { .. }));
@@ -573,12 +479,12 @@ fn space_toggles_playback_after_resetting_a_mixer_control() {
     let mut h = harness(s04());
     for name in [Lang::De.mixer_volume("Drums"), Lang::De.mixer_pan("Drums")] {
         let at = in_strip(&h, "Drums", Role::Slider, &name).center();
-        click(&mut h, at);
+        click_at(&mut h, at);
         assert!(h.ctx.egui_wants_keyboard_input(), "single click on {name}");
 
         h.state_mut().clear_dispatched();
-        press(&mut h, at, true, Modifiers::NONE);
-        press(&mut h, at, false, Modifiers::NONE);
+        button(&h, at, PointerButton::Primary, true, Modifiers::NONE);
+        button(&h, at, PointerButton::Primary, false, Modifiers::NONE);
         // The first Space can arrive in the same frame as the reset.
         for expected in 1..=2 {
             h.key_press(egui::Key::Space);
@@ -600,9 +506,9 @@ fn space_toggles_playback_after_dragging_a_mixer_control() {
         let control = in_strip(&h, "Drums", Role::Slider, &name);
         let from = control.center();
         let to = from - vec2(0.0, 30.0);
-        drag_to(&mut h, from, to);
+        press_and_move(&mut h, from, to, Modifiers::NONE);
         h.state_mut().clear_dispatched();
-        press(&mut h, to, false, Modifiers::NONE);
+        button(&h, to, PointerButton::Primary, false, Modifiers::NONE);
         // The first Space can arrive together with the mouse release.
         for expected in 1..=2 {
             h.key_press(egui::Key::Space);
@@ -615,7 +521,7 @@ fn space_toggles_playback_after_dragging_a_mixer_control() {
             assert_eq!(toggles, expected, "Space after dragging {name}");
         }
 
-        click(&mut h, from);
+        click_at(&mut h, from);
         h.key_press(egui::Key::Enter);
         h.run_steps(3);
         h.get_by_role_and_label(Role::TextInput, &format!("{name} Eingabe"));
@@ -661,7 +567,7 @@ fn vertical_arrows_adjust_the_hovered_mixer_control() {
         assert!(h.state().ui().layout.dock_maximized);
     }
 
-    click(&mut h, fader);
+    click_at(&mut h, fader);
     let pan = Lang::De.mixer_pan("Drums");
     let knob = in_strip(&h, "Drums", Role::Slider, &pan).center();
     let before_pan = h.state().project().tracks[0].channel.pan;
@@ -698,7 +604,7 @@ fn fader_menu_and_enter_reset_and_enter_values() {
     h.run_steps(3);
     assert_eq!(h.state().project().tracks[0].channel.volume_db, -9.0);
     // Enter on the focused fader opens the entry too.
-    click(&mut h, fader.center());
+    click_at(&mut h, fader.center());
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     h.get_by_role_and_label(Role::TextInput, &format!("{name} Eingabe"));
@@ -1042,7 +948,7 @@ fn peak_value_and_led_reset_alt_for_all() {
     let mut h = harness(app);
     // Bars 9 …: Bass and Lead play.
     h.state_mut()
-        .dispatch(Action::Transport(TransportAction::Locate(Tick(8 * 3840))));
+        .dispatch(Action::Transport(TransportAction::Locate(Tick(8 * BAR))));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::TogglePlay));
     h.run_steps(1);
@@ -1296,7 +1202,7 @@ fn s04_playing_in(mut app: App, ppp: f32) -> Harness<'static, App> {
     let mut h = harness_at(app, ppp);
     h.run_steps(2);
     h.state_mut()
-        .dispatch(Action::Transport(TransportAction::Locate(Tick(9 * 3840))));
+        .dispatch(Action::Transport(TransportAction::Locate(Tick(9 * BAR))));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::TogglePlay));
     h.run_steps(1);

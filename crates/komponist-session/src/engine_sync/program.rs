@@ -685,8 +685,9 @@ impl ProgramSync {
 mod tests {
     use super::*;
     use crate::device_host::PluginHost;
-    use crate::engine_sync::{EngineSync, tests::wait_until};
+    use crate::engine_sync::EngineSync;
     use komponist_model::edits;
+    use komponist_testkit::{PATIENCE, POLL, wait_until};
 
     #[test]
     fn compilation_only_needs_processor_and_parameter_capabilities() {
@@ -761,10 +762,10 @@ mod tests {
         let doc = Document::new(project);
         let mut sync = EngineSync::null(Box::new(host));
         sync.sync(&doc);
-        assert!(wait_until(|| {
+        wait_until("the device parameters", PATIENCE, POLL, || {
             sync.poll_device_events();
             sync.host().params(device).is_some()
-        }));
+        });
         let model = doc.project().find_device(device).unwrap().2;
         let env = Env {
             midi: None,

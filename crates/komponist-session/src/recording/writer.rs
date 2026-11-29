@@ -1178,6 +1178,7 @@ mod tests {
     use komponist_engine::recording::CaptureWindow;
     use komponist_model::{AudioInput, TempoMap, TickRange};
     use komponist_model::{HardwareInput, Meter, Tempo};
+    use komponist_testkit::{Deadline, PATIENCE, scaled, wait_for};
     #[test]
     fn progress_polling_uses_publication_lock_order_and_keeps_lap_metadata_together() {
         let progress = Arc::new(Progress {
@@ -1196,7 +1197,7 @@ mod tests {
         let (sent, received) = std::sync::mpsc::channel();
         let reader = progress.clone();
         let polling = std::thread::spawn(move || sent.send(reader.snapshot()).unwrap());
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = Deadline::after(PATIENCE);
         let ordered = loop {
             if matches!(
                 progress.wave.try_lock(),
@@ -1204,13 +1205,13 @@ mod tests {
             ) {
                 break true;
             }
-            if std::time::Instant::now() >= deadline {
+            if deadline.passed() {
                 break false;
             }
             std::thread::yield_now();
         };
         drop(path);
-        received.recv_timeout(Duration::from_secs(2)).unwrap();
+        received.recv_timeout(scaled(PATIENCE)).unwrap();
         polling.join().unwrap();
         assert!(ordered, "polling must acquire wave before waiting for path");
 
@@ -1251,8 +1252,8 @@ mod tests {
             }
             sent.send(()).unwrap();
         });
-        received.recv_timeout(Duration::from_secs(5)).unwrap();
-        snapshots.recv_timeout(Duration::from_secs(5)).unwrap();
+        received.recv_timeout(scaled(PATIENCE)).unwrap();
+        snapshots.recv_timeout(scaled(PATIENCE)).unwrap();
         publishing.join().unwrap();
         polling.join().unwrap();
     }
@@ -1374,17 +1375,12 @@ mod tests {
     fn completed_session(
         session: &mut RecordingSession,
     ) -> Result<RecordingResult, RecordingError> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            if let Some(result) = session.poll() {
-                return result;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the writer did not finish"
-            );
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        wait_for(
+            "the writer to finish",
+            PATIENCE,
+            Duration::from_millis(2),
+            || session.poll(),
+        )
     }
 
     fn assert_pcm24(path: &std::path::Path, channels: u16, frames: u64, captured: u64) {
@@ -1581,9 +1577,7 @@ mod tests {
             session.request(Control::Checkpoint(tx)).unwrap();
             drop(stalled);
             assert_eq!(
-                rx.recv_timeout(Duration::from_secs(2))
-                    .unwrap()
-                    .unwrap_err(),
+                rx.recv_timeout(scaled(PATIENCE)).unwrap().unwrap_err(),
                 RecordingError::Discontinuity
             );
             assert_eq!(
@@ -1598,10 +1592,11 @@ mod tests {
     #[test]
     fn a_cycle_take_keeps_exact_loop_ticks_and_pads_to_the_required_frame_count() {
         let map = TempoMap::constant(Tempo::new(122.0), Meter::FOUR_FOUR);
-        let loop_range = TickRange::new(Tick(3840), Tick(7680));
+        let bar = Meter::FOUR_FOUR.ticks_per_bar();
+        let loop_range = TickRange::new(Tick(bar), Tick(2 * bar));
         let at = map.tick_to_sample(loop_range.start, 48_000.0);
         let end = map.tick_to_sample(loop_range.end, 48_000.0);
-        assert_eq!(map.sample_to_tick(at, 48_000.0), Tick(3839));
+        assert_eq!(map.sample_to_tick(at, 48_000.0), Tick(bar - 1));
         assert_eq!(end - at, 94_426);
 
         let (_directory, mut recorder, mut session) = stalled_writer_fixture(1);
@@ -1642,7 +1637,7 @@ mod tests {
             recorder.finish_for_test();
             recorder
         });
-        let result = session.poll_timeout(Duration::from_secs(5));
+        let result = session.poll_timeout(scaled(PATIENCE));
         assert!(
             matches!(result, Some(Ok(_))),
             "{:?}",

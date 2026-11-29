@@ -40,7 +40,7 @@ use komponist_session::engine_sync::{EngineSync, MidiSetup};
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-const BAR: i64 = 3840;
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 const TRACKS: usize = 16;
 /// Tracks that get a kp-test-fx insert (one bridge each) in the second case.
 const BRIDGES: usize = 8;

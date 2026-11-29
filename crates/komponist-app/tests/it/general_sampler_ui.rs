@@ -1,7 +1,7 @@
 //! The sampler waveform, modes and modulation controls.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
@@ -19,8 +19,9 @@ use komponist_plugin_api::waveform_markers::{Edit, Request, SliceOptions};
 use komponist_plugins::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginHost;
 
+use crate::common::ui::{self, click_at, run_until_ui};
 use crate::common::{
-    FX, PATIENCE, app_with, clap_plugin, config, native_fixture, scratch, step_until,
+    Deadline, FX, PATIENCE, app_with, clap_plugin, config, native_fixture, scratch, step_until,
 };
 
 const CLAP_ID: &str = "org.klang-studio.komponist.general-sampler";
@@ -148,7 +149,7 @@ fn authored_harness(
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(|ui, app: &mut App| app.show(ui), app);
     harness.run_steps(3);
-    wait_for_ui(
+    run_until_ui(
         &mut harness,
         "the authored waveform to be ready",
         |harness| {
@@ -176,7 +177,7 @@ fn wait_for_sampler_state(app: &mut App, device: DeviceId) {
 }
 
 fn wait_for_editable_markers(app: &mut App, device: DeviceId, count: usize) -> u64 {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     loop {
         // Mode changes apply asynchronously on the bridge. Renew the same bounded request the
         // visible waveform uses until its snapshot describes the current playback mode.
@@ -193,7 +194,7 @@ fn wait_for_editable_markers(app: &mut App, device: DeviceId, count: usize) -> u
             return snapshot.revision;
         }
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "no editable marker snapshot with {count} positions; device status {:?}; snapshot {snapshot:?}; events {:?}",
             host.status(device),
             app.device_events()
@@ -252,20 +253,6 @@ fn snapshot(harness: &mut Harness<'_, App>, lang: Lang, name: String) {
     harness.snapshot(name);
 }
 
-fn click(harness: &mut Harness<'_, App>, at: Pos2) {
-    harness.hover_at(at);
-    harness.step();
-    for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    harness.run_steps(3);
-}
-
 fn wheel(harness: &mut Harness<'_, App>, at: Pos2, delta: f32, modifiers: Modifiers) {
     harness.hover_at(at);
     harness.step();
@@ -291,7 +278,7 @@ fn page(harness: &mut Harness<'_, App>, lang: Lang, index: usize) {
         .get_by_role_and_label(Role::RadioButton, page)
         .rect()
         .center();
-    click(harness, tab);
+    click_at(harness, tab);
     harness.hover_at(Pos2::ZERO);
     harness.run_steps(3);
 }
@@ -310,7 +297,7 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
             .get_by_role_and_label(Role::Button, lang.audio_zoom_in())
             .rect()
             .center();
-        click(&mut playback, zoom);
+        click_at(&mut playback, zoom);
         assert!(
             !playback
                 .get_by_role_and_label(Role::Button, lang.devices_sampler_fit())
@@ -321,7 +308,7 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
             .get_by_role_and_label(Role::Button, lang.devices_sampler_earlier())
             .rect()
             .center();
-        click(&mut playback, earlier);
+        click_at(&mut playback, earlier);
         playback.hover_at(Pos2::ZERO);
         playback.run_steps(3);
         snapshot(
@@ -333,7 +320,7 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
         playback.get_by_role_and_label(Role::Label, lang.devices_sampler_lfo());
         playback.get_by_role_and_label(Role::Label, lang.devices_sampler_velocity());
         playback.get_by_role_and_label(Role::Group, lang.devices_sampler_filter_envelope());
-        wait_for_ui(
+        run_until_ui(
             &mut playback,
             "the live filter envelope to be drawn",
             |harness| {
@@ -373,8 +360,8 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
             .rect()
             .center();
         let initial = saved_state(slices.state(), device);
-        click(&mut slices, add);
-        wait_for_ui(&mut slices, "the added marker to persist", |harness| {
+        click_at(&mut slices, add);
+        run_until_ui(&mut slices, "the added marker to persist", |harness| {
             saved_state(harness.state(), device) != initial
                 && live_markers(harness.state(), device)
                     .is_some_and(|snapshot| snapshot.positions.len() == 6)
@@ -394,7 +381,7 @@ fn check_lfo_shapes(harness: &mut Harness<'_, App>, lang: Lang, suffix: &str) {
         Some(lang.param_general_sampler_smooth_random())
     );
     let at = field.rect().center();
-    click(harness, at);
+    click_at(harness, at);
     let shapes = [
         lang.param_general_sampler_sine(),
         lang.param_general_sampler_triangle(),
@@ -441,7 +428,7 @@ fn wait_for_waveform_image(harness: &mut Harness<'_, App>, device: DeviceId) {
         .asset_links[&0]
         .abs;
     let file = FilePool::global().open(source).unwrap();
-    wait_for_ui(
+    run_until_ui(
         harness,
         "completed waveform peaks and sample preparation",
         |harness| {
@@ -492,12 +479,13 @@ fn check_waveform_trim_drag(
         .rect();
     harness.hover_at(start);
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: start,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        start,
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    );
     harness.step();
     harness.hover_at(start + vec2(12.0, 0.0));
     harness.step();
@@ -505,7 +493,7 @@ fn check_waveform_trim_drag(
     harness.event(Event::MouseMoved(vec2(3.0, 0.0)));
     harness.hover_at(start + vec2(49.0, 0.0));
     harness.run_steps(2);
-    wait_for_ui(
+    run_until_ui(
         harness,
         "the trim handle to follow the desktop pointer",
         |harness| {
@@ -521,12 +509,7 @@ fn check_waveform_trim_drag(
     let end = start + vec2(64.0, 0.0);
     harness.event(Event::MouseMoved(vec2(1.0, 0.0)));
     harness.hover_at(end);
-    harness.event(Event::PointerButton {
-        pos: end,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(harness, end, PointerButton::Primary, false, Modifiers::NONE);
     harness.run_steps(3);
     let [trim_start, trim_end] = playback_range(harness.state_mut());
     let span = waveform.width() - 2.0 * komponist_tokens::space::SPACE_1_5;
@@ -587,12 +570,13 @@ fn check_held_waveform_preview(
     let start = waveform.center();
     harness.hover_at(start);
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: start,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        start,
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    );
     harness.step();
     step_until(harness.state_mut(), "preview starts on press", &playing);
 
@@ -603,12 +587,13 @@ fn check_held_waveform_preview(
     harness.step();
     assert!(playing(harness.state()), "the note is still held");
 
-    harness.event(Event::PointerButton {
-        pos: outside,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        outside,
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     harness.step();
     step_until(harness.state_mut(), "preview releases outside", |app| {
         !playing(app)
@@ -627,7 +612,7 @@ fn authored_zoomed_waveform_previews_the_slice_at_that_source_position() {
 }
 
 fn check_zoomed_preview(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang) {
-    wait_for_ui(harness, "slice tools before preview", |harness| {
+    run_until_ui(harness, "slice tools before preview", |harness| {
         harness
             .query_by_role_and_label(Role::Button, lang.devices_sampler_add_slice())
             .is_some()
@@ -637,13 +622,13 @@ fn check_zoomed_preview(harness: &mut Harness<'_, App>, device: DeviceId, lang: 
             .get_by_role_and_label(Role::Button, label)
             .rect()
             .center();
-        click(harness, button);
+        click_at(harness, button);
     }
     let waveform = harness
         .get_by_role_and_label(Role::Group, lang.ui_graph_waveform())
         .rect();
     // The visible range is 2–4 s. Click just to the right of the marker at 3 s.
-    click(harness, waveform.center() + vec2(36.0, 0.0));
+    click_at(harness, waveform.center() + vec2(36.0, 0.0));
     let position = preview_times(harness.state(), device).next().flatten();
     assert!(
         position.is_some_and(|time| (3.0..3.5).contains(&time)),
@@ -676,7 +661,7 @@ fn authored_waveform_wheel_zooms_at_the_pointer_and_pans_without_scrolling_the_d
 fn check_waveform_wheel_routing(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang) {
     harness.set_size(vec2(1600.0, 1080.0));
     harness.run_steps(3);
-    wait_for_ui(harness, "the slice waveform to be ready", |harness| {
+    run_until_ui(harness, "the slice waveform to be ready", |harness| {
         harness
             .query_by_role_and_label(Role::Button, lang.devices_sampler_add_slice())
             .is_some()
@@ -697,7 +682,7 @@ fn check_waveform_wheel_routing(harness: &mut Harness<'_, App>, device: DeviceId
     let probe = |harness: &mut Harness<'_, App>| {
         let positions = |app: &App| preview_times(app, device).flatten().collect::<Vec<_>>();
         let before = positions(harness.state()).len();
-        click(harness, anchor);
+        click_at(harness, anchor);
         let values = positions(harness.state());
         assert_eq!(values.len(), before + 1);
         values[before]
@@ -744,7 +729,7 @@ fn check_slice_undo(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang
         Edit::Insert { seconds: 0.4 },
     );
     harness.run_steps(3);
-    wait_for_ui(harness, "slice controls after the insertion", |harness| {
+    run_until_ui(harness, "slice controls after the insertion", |harness| {
         harness
             .query_by_role_and_label(Role::ComboBox, lang.devices_sampler_midi_assignment())
             .is_some()
@@ -752,13 +737,13 @@ fn check_slice_undo(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang
     let wave = harness
         .get_by_role_and_label(Role::Group, lang.ui_graph_waveform())
         .rect();
-    click(
+    click_at(
         harness,
         pos2(wave.left() + wave.width() * 0.44, wave.center().y),
     );
     harness.state_mut().dispatch(Action::Edit(EditAction::Undo));
     harness.run_steps(3);
-    wait_for_ui(
+    run_until_ui(
         harness,
         "the original selected slice to survive undo",
         |harness| {
@@ -788,7 +773,7 @@ fn check_slice_undo(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang
         komponist_model::format::note_name(50),
         lang.ui_graph_position()
     );
-    wait_for_ui(
+    run_until_ui(
         harness,
         "the marker to return after the options edit",
         |harness| {
@@ -811,14 +796,15 @@ fn check_slice_undo(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang
     harness.state_mut().dispatch(Action::Edit(EditAction::Undo));
     harness.hover_at(moved + vec2(6.0, 0.0));
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: moved,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        moved,
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     harness.run_steps(3);
-    wait_for_ui(
+    run_until_ui(
         harness,
         "the host to finish restoring the marker options",
         |harness| {
@@ -847,7 +833,7 @@ fn authored_slice_click_shows_and_edits_only_that_slices_options() {
 }
 
 fn check_slice_options(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang) {
-    wait_for_ui(harness, "slice tools before editing options", |harness| {
+    run_until_ui(harness, "slice tools before editing options", |harness| {
         harness
             .query_by_role_and_label(Role::Button, lang.devices_sampler_add_slice())
             .is_some()
@@ -873,8 +859,8 @@ fn check_slice_options(harness: &mut Harness<'_, App>, device: DeviceId, lang: L
     let previews = |app: &App| preview_times(app, device).count();
 
     // The second slice occupies 0.75–1.5 s of this four-second sample.
-    click(harness, toggle);
-    click(harness, point(0.25));
+    click_at(harness, toggle);
+    click_at(harness, point(0.25));
     assert_eq!(previews(harness.state()), 0);
     let control_ready = |harness: &Harness<'_, App>, role, label| {
         harness
@@ -883,7 +869,7 @@ fn check_slice_options(harness: &mut Harness<'_, App>, device: DeviceId, lang: L
     };
     let choose = |harness: &mut Harness<'_, App>, field, option| {
         // An accepted edit can reach the project before the bridge re-enables the controls.
-        wait_for_ui(harness, field, |harness| {
+        run_until_ui(harness, field, |harness| {
             control_ready(harness, Role::ComboBox, field)
         });
         harness
@@ -922,7 +908,7 @@ fn check_slice_options(harness: &mut Harness<'_, App>, device: DeviceId, lang: L
         |options| options.reverse == Some(false),
     );
     let fade = |harness: &mut Harness<'_, App>, label| {
-        wait_for_ui(harness, label, |harness| {
+        run_until_ui(harness, label, |harness| {
             control_ready(harness, Role::SpinButton, label)
         });
         let field = harness
@@ -962,21 +948,21 @@ fn check_slice_options(harness: &mut Harness<'_, App>, device: DeviceId, lang: L
     assert_eq!(options.reverse, Some(false));
     assert!(options.fade_in_ms.is_some() && options.fade_out_ms.is_some());
 
-    click(harness, point(0.07));
+    click_at(harness, point(0.07));
     let gate = harness.get_by_role_and_label(Role::ComboBox, lang.devices_sampler_slice_trigger());
     assert_eq!(
         gate.accesskit_node().value().as_deref(),
         Some(lang.choice_sampler_mode_one_shot())
     );
-    click(harness, point(0.25));
+    click_at(harness, point(0.25));
     let gate = harness.get_by_role_and_label(Role::ComboBox, lang.devices_sampler_slice_trigger());
     assert_eq!(
         gate.accesskit_node().value().as_deref(),
         Some(lang.choice_sampler_mode_gate())
     );
     assert_eq!(previews(harness.state()), 0);
-    click(harness, toggle);
-    click(harness, point(0.25));
+    click_at(harness, toggle);
+    click_at(harness, point(0.25));
     assert_eq!(previews(harness.state()), 1);
 }
 
@@ -987,7 +973,7 @@ fn wait_for_slice_option(
     previous: Option<SavedPluginState>,
     matches: impl Fn(SliceOptions) -> bool,
 ) {
-    wait_for_ui(harness, what, |harness| {
+    run_until_ui(harness, what, |harness| {
         let app = harness.state();
         saved_state(app, device) != previous
             && live_markers(app, device)
@@ -1009,26 +995,13 @@ fn authored_slice_tools_and_markers_follow_the_mode_on_the_sample_page() {
     check_slice_modes(&mut harness, lang, device);
 }
 
-fn wait_for_ui(
-    harness: &mut Harness<'_, App>,
-    what: &str,
-    ready: impl Fn(&Harness<'_, App>) -> bool,
-) {
-    let deadline = Instant::now() + PATIENCE;
-    while !ready(harness) {
-        harness.run_steps(1);
-        assert!(Instant::now() < deadline, "no {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn check_slice_modes(harness: &mut Harness<'_, App>, lang: Lang, device: DeviceId) {
     let slice = format!(
         "{} {}",
         komponist_model::format::note_name(49),
         lang.ui_graph_position()
     );
-    wait_for_ui(harness, "the first slice marker", |harness| {
+    run_until_ui(harness, "the first slice marker", |harness| {
         harness
             .query_by_role_and_label(Role::Slider, &slice)
             .is_some()
@@ -1047,8 +1020,8 @@ fn check_slice_modes(harness: &mut Harness<'_, App>, lang: Lang, device: DeviceI
             .get_by_role_and_label(Role::RadioButton, &mode(name))
             .rect()
             .center();
-        click(harness, button);
-        wait_for_ui(harness, "the slice controls to hide", |harness| {
+        click_at(harness, button);
+        run_until_ui(harness, "the slice controls to hide", |harness| {
             harness
                 .query_by_role_and_label(Role::Slider, &slice)
                 .is_none()
@@ -1069,8 +1042,8 @@ fn check_slice_modes(harness: &mut Harness<'_, App>, lang: Lang, device: DeviceI
         )
         .rect()
         .center();
-    click(harness, button);
-    wait_for_ui(harness, "the slice marker and tools to return", |harness| {
+    click_at(harness, button);
+    run_until_ui(harness, "the slice marker and tools to return", |harness| {
         harness
             .query_by_role_and_label(Role::Slider, &slice)
             .is_some()
@@ -1093,22 +1066,24 @@ fn check_slice_modes(harness: &mut Harness<'_, App>, lang: Lang, device: DeviceI
     let previous = saved_state(harness.state(), device);
     harness.hover_at(marker);
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: marker,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        marker,
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    );
     harness.step();
     let moved = marker + vec2(28.0, 0.0);
     harness.hover_at(moved);
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: moved,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    ui::button(
+        harness,
+        moved,
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     harness.run_steps(1);
     let operations: Vec<_> = harness
         .state()
@@ -1126,7 +1101,7 @@ fn check_slice_modes(harness: &mut Harness<'_, App>, lang: Lang, device: DeviceI
         matches!(operations.as_slice(), [Edit::Move { index: 0, seconds }] if *seconds > original[0]),
         "the marker drag should emit one move on release: {operations:?}"
     );
-    wait_for_ui(harness, "the dragged marker to be persisted", |harness| {
+    run_until_ui(harness, "the dragged marker to be persisted", |harness| {
         let app = harness.state();
         saved_state(app, device) != previous
             && live_markers(app, device).is_some_and(|snapshot| {

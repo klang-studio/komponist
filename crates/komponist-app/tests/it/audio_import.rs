@@ -11,7 +11,11 @@ use komponist_app::ui_state::{BrowserSegment, StatusKind};
 use komponist_app::{Action, App, EditAction, ProjectAction};
 use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewAudioTrack};
-use komponist_model::{ClipContent, Project, Tempo, Tick};
+use komponist_model::{ClipContent, Meter, Project, Tempo, Tick};
+
+use crate::common::ui::{press_and_move, release, run_until_ui};
+
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 fn wav(dir: &Path, name: &str, rate: u32, seconds: u32) -> PathBuf {
     let path = dir.join(name);
@@ -98,7 +102,7 @@ fn existing_track_imports_in_sequence_with_grid_or_free_placement() {
         let clips = &app.project().track(track).unwrap().clips;
         assert_eq!(clips.len(), 2);
         assert_eq!(clips[0].start, Tick(if snapping { 0 } else { 17 }));
-        assert_eq!(clips[1].start, Tick(if snapping { 3840 } else { 1937 }));
+        assert_eq!(clips[1].start, Tick(if snapping { BAR } else { 1937 }));
     }
 }
 
@@ -110,9 +114,9 @@ fn import_cuts_overlap_but_refuses_midi_and_invalid_files_without_partial_edits(
     let mut app = App::headless(project());
     import(&mut app, vec![long], None, 0);
     let track = app.project().tracks[0].id;
-    import(&mut app, vec![short.clone()], Some(track), 3840);
+    import(&mut app, vec![short.clone()], Some(track), BAR);
     assert_eq!(app.project().tracks[0].clips.len(), 2);
-    assert_eq!(app.project().tracks[0].clips[0].length, Tick(3840));
+    assert_eq!(app.project().tracks[0].clips[0].length, Tick(BAR));
     let before = app.project().clone();
     import(
         &mut app,
@@ -279,32 +283,6 @@ fn mask_cpu<S>(h: &mut Harness<'_, S>, lang: Lang) {
     }
 }
 
-fn begin_drag(h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
-    h.hover_at(from);
-    h.step();
-    h.event(egui::Event::PointerButton {
-        pos: from,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-}
-
-fn release(h: &mut Harness<'_, App>, at: egui::Pos2) {
-    h.event(egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
-    h.run_steps(3);
-}
-
 #[test]
 fn audio_track_dialog_and_file_browser_render_in_both_languages() {
     let mut results = SnapshotResults::new();
@@ -353,15 +331,10 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         app.ui_mut().browser.segment = BrowserSegment::Files;
         app.ui_mut().browser.directory = Some(dir.clone());
         let mut h = harness(app);
-        for _ in 0..100 {
-            if h.query_by_role_and_label(Role::ListItem, "Shaker Loop.wav")
+        run_until_ui(&mut h, "the file in the browser", |h| {
+            h.query_by_role_and_label(Role::ListItem, "Shaker Loop.wav")
                 .is_some()
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            h.run_steps(2);
-        }
+        });
         let row = h.get_by_role_and_label(Role::ListItem, "Shaker Loop.wav");
         assert!(
             row.accesskit_node()
@@ -382,7 +355,7 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
             .rect()
             .center();
         let target = egui::pos2(650.0, 150.0);
-        begin_drag(&mut h, from, target);
+        press_and_move(&mut h, from, target, Modifiers::NONE);
         h.mask(path_rect);
         mask_cpu(&mut h, lang);
         h.snapshot(if lang == Lang::De {
@@ -390,7 +363,7 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         } else {
             "audio-import-drop-en-1x"
         });
-        release(&mut h, target);
+        release(&mut h, target, Modifiers::NONE);
         assert_eq!(h.state().project().tracks.len(), 1);
         assert!(h.state().project().tracks[0].is_audio());
         h.state_mut().dispatch(Action::Edit(EditAction::Undo));
@@ -402,7 +375,7 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
             .rect()
             .center();
         let target = egui::pos2(650.0, 124.0);
-        begin_drag(&mut h, from, target);
+        press_and_move(&mut h, from, target, Modifiers::NONE);
         h.mask(path_rect);
         mask_cpu(&mut h, lang);
         h.snapshot(if lang == Lang::De {
@@ -410,7 +383,7 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         } else {
             "audio-import-refused-en-1x"
         });
-        release(&mut h, target);
+        release(&mut h, target, Modifiers::NONE);
         assert!(h.state().project().tracks.iter().all(|t| !t.is_audio()));
         assert_eq!(
             h.state().ui().status.as_ref().unwrap().text,

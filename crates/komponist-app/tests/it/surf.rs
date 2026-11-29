@@ -1,59 +1,23 @@
 //! surf (#107) in the app: the catalog entry, the A/B switch and the wavetable graph, a project
 //! round trip, and snapshots of the pages in German and English.
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, DeviceRole, Project};
 
+use crate::common::ui::{button, click_at, harness};
 use crate::common::{
     assert_authored_plain, author_base, author_parameter, author_wire_value,
     set_authored_param as set, shipped_plugin, step_until, wait_for_layout,
 };
 
 const PLUGIN: &str = "org.klang-studio.komponist.surf";
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, true);
-    press(h, pos, false);
-    h.run_steps(3);
-}
 
 fn app_with_surf(lang: Lang) -> (App, DeviceId) {
     let mut app = App::headless(Project::new("Surf")).with_lang(lang);
@@ -218,7 +182,7 @@ fn the_switch_shows_oscillator_b_and_the_graph_names_the_table() {
         .get_by_role_and_label(Role::RadioButton, "Oszillator: B")
         .rect()
         .center();
-    click(&mut h, b);
+    click_at(&mut h, b);
     card(&h, Lang::De).get_by_role_and_label(Role::Group, "Osz B · Chor");
     assert_eq!(slider_value(&h, "Position B"), "40 %");
     assert_eq!(slider_value(&h, "B Fein"), "6 ct");
@@ -250,12 +214,12 @@ fn dragging_the_position_on_the_stack_moves_the_shown_oscillators_position() {
         .center();
     h.hover_at(handle);
     h.step();
-    press(&mut h, handle, true);
+    button(&h, handle, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     let to = handle + vec2(40.0, 0.0);
     h.hover_at(to);
     h.step();
-    press(&mut h, to, false);
+    button(&h, to, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(3);
     let id = author_parameter(h.state(), device, "osc_a_pos");
     let minimum = author_wire_value(h.state(), device, id, 0.3);

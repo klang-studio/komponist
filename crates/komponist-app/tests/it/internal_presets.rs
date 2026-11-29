@@ -2,55 +2,21 @@
 //! dropdown in its head, loading one is a single undo step that reaches the engine, „ *“ marks
 //! changed values, and the loaded preset's name is saved with the device state.
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, TransportAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::{DeviceId, Project, TrackId};
 
+use crate::common::ui::{click_at, harness};
 use crate::common::{
     author_base, author_parameter, author_wire_value, set_authored_param as set_param,
     shipped_plugin, step_for, step_until, wait_for_layout,
 };
 use komponist_plugin_api::clap_presets::ClapPreset;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
-}
 
 fn app_with(id: &str) -> (App, TrackId, DeviceId) {
     let mut app = App::headless(Project::new("Presets"));
@@ -140,12 +106,12 @@ fn preset_button<'h>(h: &'h Harness<'_, App>, name: &str) -> egui_kittest::Node<
 
 fn open_menu(h: &mut Harness<'_, App>, name: &str) {
     let rect = preset_button(h, name).rect();
-    click(h, rect.center());
+    click_at(h, rect.center());
 }
 
 fn pick(h: &mut Harness<'_, App>, name: &str) {
     let rect = h.get_by_role_and_label(Role::MenuItem, name).rect();
-    click(h, rect.center());
+    click_at(h, rect.center());
     h.run_steps(2);
 }
 

@@ -686,16 +686,10 @@ fn an_audio_track_routes_through_buses_and_delay_compensation() {
         s.project.track(direct).unwrap().output,
         TrackOutput::Bus(group)
     );
-    struct Latency(komponist_model::DeviceId);
-    impl compile::CompileEnv for Latency {
-        fn midi_port(&self, _: &str) -> Option<komponist_engine::MidiPort> {
-            None
-        }
-        fn device_latency(&self, device: komponist_model::DeviceId) -> u32 {
-            if device == self.0 { 200 } else { 0 }
-        }
-    }
-    let env = Latency(device);
+    let env = crate::common::TestEnv {
+        latencies: vec![(device, 200)],
+        ..crate::common::TestEnv::default()
+    };
     let program = compile::build(&s.project, None, &env);
     let mut rig = Rig::new(RATE, 512);
     for (_, slot) in compile::slot_changes(None, &program).added {

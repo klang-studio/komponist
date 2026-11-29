@@ -12,7 +12,8 @@ use crate::common;
 use std::time::Duration;
 
 use acceptance_support::{click_at, double_click, harness, key};
-use common::{PATIENCE, app_with, scratch, step_for, step_until};
+use common::ui::run_until;
+use common::{app_with, scratch, step_for, step_until};
 use egui::Key;
 use egui::accesskit::Role;
 use egui::pos2;
@@ -20,11 +21,11 @@ use egui_kittest::kittest::Queryable as _;
 use komponist_audiofile::fixtures as testkit;
 use komponist_engine::TransportState;
 use komponist_i18n::de;
-use komponist_model::{ClipContent, Tick};
+use komponist_model::{ClipContent, Meter, Tick};
 use komponist_plugin_api::device_assets::AssetStatus;
 use komponist_plugins::{DeviceStatus, PluginManagerEvent};
 
-const BAR: i64 = 3840;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 /// `(row, step)` hits: kick, snare, closed hat.
 const BEAT: [(usize, usize); 8] = [
@@ -125,33 +126,20 @@ fn a_drum_beat_built_in_the_step_sequencer_plays() {
     step_for(h.state_mut(), Duration::from_secs(1));
     h.state().engine().track_meter(track).unwrap().take();
     key(&mut h, Key::Space);
-    let until = std::time::Instant::now() + PATIENCE;
-    while h.state().transport() != TransportState::Playing {
-        assert!(std::time::Instant::now() < until, "not playing");
-        h.step();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    // One and a half bars (3 s at 120 bpm); the beat's hits fall in the first.
+    run_until(&mut h, "playing", |a| {
+        a.transport() == TransportState::Playing
+    });
+    // The playhead runs and the drums sound: the beat's hits fall in the first bar.
     let mut peak = 0.0f32;
-    let end = std::time::Instant::now() + Duration::from_millis(1500);
-    while std::time::Instant::now() < end {
-        h.step();
-        let (l, r) = h.state().engine().track_meter(track).unwrap().take();
+    run_until(&mut h, "the drums sounding while the playhead runs", |a| {
+        let (l, r) = a.engine().track_meter(track).unwrap().take();
         peak = peak.max(l).max(r);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(
-        h.state().engine().playhead() > Tick(BAR / 2),
-        "the playhead runs"
-    );
-    assert!(peak > 0.01, "the drums sound (peak {peak})");
+        a.engine().playhead() > Tick(BAR / 2) && peak > 0.01
+    });
     key(&mut h, Key::Space);
-    let until = std::time::Instant::now() + PATIENCE;
-    while h.state().transport() != TransportState::Stopped {
-        assert!(std::time::Instant::now() < until, "not stopped");
-        h.step();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    run_until(&mut h, "stopped", |a| {
+        a.transport() == TransportState::Stopped
+    });
     let events: Vec<PluginManagerEvent> = h.state().device_events().to_vec();
     assert!(
         !events.iter().any(|e| format!("{e:?}").contains("Crash")),

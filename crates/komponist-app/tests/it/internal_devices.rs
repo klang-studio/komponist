@@ -2,12 +2,10 @@
 //! INTERN, a double-click adds one, the card shows the layout and the parameters, a knob turn is
 //! saved in the project file, the mixer insert jumps to the device, and snapshots of the frames.
 
-use std::path::PathBuf;
-
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
+use egui::{pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::{BrowserSegment, DockTab};
 use komponist_app::{Action, App, PluginAction, ProjectAction, UiAction};
@@ -15,61 +13,11 @@ use komponist_i18n::Lang;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, PluginFormat, Project, TrackId};
 use komponist_plugins::DeviceStatus;
 
+use crate::common::ui::{click_at, double_click, drag, harness};
 use crate::common::{
     assert_authored_plain, author_base, author_parameter, project_with_snapshot,
     set_authored_param as set_param, shipped_plugin, step_until, wait_for_layout,
 };
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, true);
-        press(h, pos, false);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.hover_at(from);
-    h.step();
-    press(h, from, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, false);
-    h.run_steps(3);
-}
 
 fn select_track(app: &mut App, track: TrackId) {
     app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
@@ -263,20 +211,11 @@ fn a_mixer_insert_of_a_shipped_effect_jumps_to_its_card() {
         .get_by_role_and_label(Role::Group, &Lang::De.mixer_strip(&name))
         .get_by_role_and_label(Role::Button, &Lang::De.mixer_insert("EQ"))
         .rect();
-    double_click_or_click(&mut h, slot.center());
+    click_at(&mut h, slot.center());
     let ui = h.state().ui();
     assert_eq!(ui.layout.dock_tab, DockTab::Devices);
     assert!(ui.selection.devices.contains(&eq));
     assert!(ui.plugin_windows.is_empty());
-}
-
-fn double_click_or_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, true);
-    press(h, pos, false);
-    h.run_steps(3);
 }
 
 #[test]

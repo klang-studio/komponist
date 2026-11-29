@@ -15,7 +15,10 @@ unsafe extern "C" fn no_extension(_: *const clap_host, _: *const c_char) -> *con
     ptr::null()
 }
 
-static HOST: clap_host = clap_host {
+unsafe extern "C" fn ignore_request(_: *const clap_host) {}
+
+/// The host of the bundled plugins' tests: no extensions, requests ignored.
+pub(crate) static HOST: clap_host = clap_host {
     clap_version: CLAP_VERSION,
     host_data: ptr::null_mut(),
     name: c"Bundled CLAP test host".as_ptr(),
@@ -23,9 +26,9 @@ static HOST: clap_host = clap_host {
     url: c"https://github.com/klang-studio/komponist".as_ptr(),
     version: c"1".as_ptr(),
     get_extension: Some(no_extension),
-    request_restart: None,
-    request_process: None,
-    request_callback: None,
+    request_restart: Some(ignore_request),
+    request_process: Some(ignore_request),
+    request_callback: Some(ignore_request),
 };
 
 pub(crate) struct Instance(pub(crate) *const clap_plugin);

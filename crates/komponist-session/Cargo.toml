@@ -35,3 +35,5 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 [dev-dependencies]
 komponist-engine = { workspace = true, features = ["recording-test-support"] }
 assert_no_alloc.workspace = true
+# The scaled waits of the tests (#231).
+komponist-testkit.workspace = true

@@ -5,9 +5,8 @@
 use std::time::Instant;
 
 use egui::accesskit::Role;
-use egui::{Event, Modifiers, PointerButton, vec2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions};
 use komponist_app::actions::{EditAction, ProjectAction};
 use komponist_app::panels::statusbar;
 use komponist_app::platform::Platform;
@@ -17,18 +16,11 @@ use komponist_app::{Action, App, UiAction};
 use komponist_i18n::{Lang, de, en};
 use komponist_model::fixtures::demo_project;
 
-fn harness(lang: Lang) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(1920.0, 1080.0))
-        .with_options(SnapshotOptions::new())
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(
-            |ui, app: &mut App| app.show(ui),
-            App::headless(demo_project()).with_lang(lang),
-        );
-    h.run_steps(2);
-    h
+use crate::common::ui;
+
+/// The demo in `lang` in the app's harness.
+fn demo_in(lang: Lang) -> Harness<'static, App> {
+    ui::harness(App::headless(demo_project()).with_lang(lang))
 }
 
 fn status(h: &Harness<'_, App>) -> statusbar::StatusModel {
@@ -37,7 +29,7 @@ fn status(h: &Harness<'_, App>) -> statusbar::StatusModel {
 
 #[test]
 fn the_transport_bar_speaks_english() {
-    let h = harness(Lang::En);
+    let h = demo_in(Lang::En);
     for name in [en::TRANSPORT_PLAY, en::TRANSPORT_STOP, en::TRANSPORT_RECORD] {
         h.get_by_role_and_label(Role::Button, name);
     }
@@ -59,7 +51,7 @@ fn the_transport_bar_speaks_english() {
 /// A transport tooltip: the English name and the English shortcut ("Space").
 #[test]
 fn a_transport_tooltip_names_the_shortcut_in_english() {
-    let h = harness(Lang::En);
+    let h = demo_in(Lang::En);
     let play = h.get_by_role_and_label(Role::Button, en::TRANSPORT_PLAY);
     let description = play
         .accesskit_node()
@@ -67,7 +59,7 @@ fn a_transport_tooltip_names_the_shortcut_in_english() {
         .unwrap_or_default()
         .to_owned();
     assert_eq!(description, format!("{} · Space", en::TRANSPORT_PLAY));
-    let de_h = harness(Lang::De);
+    let de_h = demo_in(Lang::De);
     let play = de_h.get_by_role_and_label(Role::Button, de::TRANSPORT_PLAY);
     let description = play
         .accesskit_node()
@@ -79,20 +71,12 @@ fn a_transport_tooltip_names_the_shortcut_in_english() {
 
 #[test]
 fn the_menu_items_are_title_case_in_english() {
-    let mut h = harness(Lang::En);
+    let mut h = demo_in(Lang::En);
     let at = h
         .get_by_role_and_label(Role::Button, en::TRANSPORT_MENU)
         .rect()
         .center();
-    h.event(Event::PointerMoved(at));
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
+    crate::common::ui::click_at(&mut h, at);
     h.run_steps(4);
     for item in [
         "New Project",
@@ -118,7 +102,7 @@ fn the_menu_items_are_title_case_in_english() {
 
 #[test]
 fn the_panels_and_the_empty_dock_speak_english() {
-    let mut h = harness(Lang::En);
+    let mut h = demo_in(Lang::En);
     h.get_by_role_and_label(Role::Label, en::SHELL_ARRANGEMENT);
     h.get_by_role_and_label(Role::Splitter, en::SHELL_DOCK_EDGE);
     h.get_by_role_and_label(Role::Splitter, en::SHELL_BROWSER_EDGE);
@@ -132,7 +116,7 @@ fn the_panels_and_the_empty_dock_speak_english() {
 
 #[test]
 fn the_status_bar_follows_the_language() {
-    let mut h = harness(Lang::En);
+    let mut h = demo_in(Lang::En);
     let lead = h.state().project().tracks[2].clone();
     h.state_mut()
         .dispatch(Action::Ui(UiAction::OpenClip(lead.clips[0].id)));

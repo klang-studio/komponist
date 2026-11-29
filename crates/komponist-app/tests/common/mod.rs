@@ -12,10 +12,14 @@
 #[allow(dead_code)]
 #[path = "../../../../scripts/test-fixtures.rs"]
 mod test_fixtures;
+pub mod ui;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[allow(unused_imports)] // Not every test binary uses all of them.
+pub use komponist_testkit::{Deadline, PATIENCE, POLL, scaled, wait_for, wait_until};
 
 use komponist_app::App;
 use komponist_app::settings::Settings;
@@ -29,12 +33,12 @@ use komponist_plugins::{DeviceStatus, PluginDirs, PluginManagerConfig, PluginMan
 use komponist_session::device_host::{PluginCatalogHost, PluginHost, ProcessorHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 
-/// How long loading, scans and answers may take on a loaded machine.
-pub const PATIENCE: Duration = Duration::from_secs(30);
-
 pub const SYNTH: &str = "de.klang-studio.kp-test-synth";
 pub const FX: &str = "de.klang-studio.kp-test-fx";
 pub const CRASH: &str = "de.klang-studio.kp-test-crash";
+
+/// One 4/4 bar in ticks.
+pub const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
 /// The null backend's buffer in the app tests: the largest block, so a bridge's deadline (60 % of
 /// the block) leaves room for unoptimised hexa in the same callback.
@@ -78,20 +82,18 @@ pub fn clap_fixture_dirs(group: &str, bundle: &str) -> Option<PluginDirs> {
 pub fn scan_fixture_host(dir: &Path, dirs: &PluginDirs) -> PluginHost {
     let mut host = PluginHost::new(config(dir));
     host.start_scan(dirs);
-    let deadline = Instant::now() + PATIENCE;
-    while !host
-        .poll()
-        .iter()
-        .any(|event| matches!(event, PluginManagerEvent::ScanFinished(_)))
-    {
-        assert!(
-            Instant::now() < deadline,
-            "fixture scan timed out for {:?}",
-            dirs.clap
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_for_scan(&mut host, &format!("the fixture scan of {:?}", dirs.clap));
     host
+}
+
+/// Polls `host` until the scan it runs has finished.
+#[track_caller]
+pub fn wait_for_scan(host: &mut PluginHost, what: &str) {
+    wait_until(what, PATIENCE, Duration::from_millis(5), || {
+        host.poll()
+            .iter()
+            .any(|event| matches!(event, PluginManagerEvent::ScanFinished(_)))
+    });
 }
 
 /// Scan a real device fixture as an ordinary external CLAP.
@@ -376,13 +378,25 @@ pub fn app_with(project: Project, host: PluginHost) -> App {
 }
 
 /// Steps `app` (one headless frame every 5 ms) until `done` holds; returns the device events seen
-/// meanwhile. Panics after [`PATIENCE`].
+/// meanwhile. Panics after the (scaled) [`PATIENCE`].
+#[track_caller]
 pub fn step_until(
     app: &mut App,
     what: &str,
+    done: impl FnMut(&App) -> bool,
+) -> Vec<PluginManagerEvent> {
+    step_until_within(app, what, PATIENCE, done)
+}
+
+/// [`step_until`] with a `patience` of its own, for what takes long in a debug build (an export).
+#[track_caller]
+pub fn step_until_within(
+    app: &mut App,
+    what: &str,
+    patience: Duration,
     mut done: impl FnMut(&App) -> bool,
 ) -> Vec<PluginManagerEvent> {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(patience);
     let mut seen = Vec::new();
     loop {
         app.step();
@@ -391,7 +405,7 @@ pub fn step_until(
             return seen;
         }
         assert!(
-            Instant::now() < deadline,
+            !deadline.passed(),
             "no {what}; statuses {:?}; events {seen:?}",
             statuses(app)
         );

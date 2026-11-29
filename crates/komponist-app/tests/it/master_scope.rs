@@ -3,9 +3,9 @@
 //! settings remember it, AccessKit names it in German and English, and the snapshots show both
 //! pictures with a known signal.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::common::ui::{harness, snapshot_dir};
 use egui::accesskit::Role;
 use egui::{Key, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -26,21 +26,6 @@ use komponist_model::{Document, Project};
 use komponist_processor::{SampleTap, tap};
 use komponist_session::engine_sync::EngineSync;
 use komponist_tokens::{size, space};
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(1920.0, 1080.0))
-        .with_options(SnapshotOptions::new())
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(2);
-    h
-}
 
 /// The demo on the null backend, saving its settings to `path`.
 fn app_saving_to(path: &std::path::Path, settings: Settings) -> App {

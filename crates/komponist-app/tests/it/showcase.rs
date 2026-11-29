@@ -2,6 +2,7 @@
 //! acceptance suite calls these checks on both host routes. The level render also runs against
 //! the verified development fixtures.
 
+use crate::common::BAR;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -326,12 +327,12 @@ fn check_audio_tracks(project: &Project) {
     assert_eq!(shaker.clips.len(), 3);
     for (clip, (bar, bars, gain, fade_in, fade_out)) in shaker.clips.iter().zip([
         (0, 8, 0.0, 0, 0),
-        (8, 4, -3.0, 0, 3840),
+        (8, 4, -3.0, 0, BAR),
         (12, 4, -3.0, 1920, 0),
     ]) {
         assert_eq!(
             (clip.start, clip.length),
-            (Tick(bar * 3840), Tick(bars * 3840))
+            (Tick(bar * BAR), Tick(bars * BAR))
         );
         let ClipContent::Audio(audio) = &clip.content else {
             panic!("audio clip");
@@ -345,7 +346,7 @@ fn check_audio_tracks(project: &Project) {
         assert_eq!(audio.file.channels, 1);
     }
     let clip = &sweep.clips[0];
-    assert_eq!((clip.start, clip.length), (Tick(6 * 3840), Tick(2 * 3840)));
+    assert_eq!((clip.start, clip.length), (Tick(6 * BAR), Tick(2 * BAR)));
     let ClipContent::Audio(audio) = &clip.content else {
         panic!("audio clip");
     };
@@ -590,8 +591,8 @@ fn check_warp(project: &Project) {
     assert_eq!(
         (c.start, c.length),
         (
-            komponist_model::Tick(4 * 3840),
-            komponist_model::Tick(2 * 3840)
+            komponist_model::Tick(4 * BAR),
+            komponist_model::Tick(2 * BAR)
         )
     );
     assert!(a.warp_enabled());

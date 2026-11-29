@@ -68,12 +68,9 @@ fn shutdown_and_drop_leave_no_bridge_process() {
         PluginHost::new(config(&scratch("exit-loading"))),
     );
     app.engine_mut().host_mut().start_scan(&dirs);
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     while bridge_children().is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "no scan or bridge process started"
-        );
+        assert!(!deadline.passed(), "no scan or bridge process started");
         app.step();
         std::thread::sleep(Duration::from_millis(1));
     }

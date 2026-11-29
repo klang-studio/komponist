@@ -7,8 +7,9 @@
 
 use crate::acceptance_support;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::common::ui::{run_for, run_until};
 use acceptance_support::*;
 use egui::Key;
 use egui::accesskit::Role;
@@ -24,20 +25,7 @@ const PORT: MidiPortId = MidiPortId(1);
 
 /// Steps the app for `ms` of wall-clock time.
 fn wait(h: &mut Harness<'_, App>, ms: u64) {
-    let until = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(5));
-        h.step();
-    }
-}
-
-fn wait_for(h: &mut Harness<'_, App>, what: &str, mut done: impl FnMut(&App) -> bool) {
-    let until = Instant::now() + Duration::from_secs(30);
-    while !done(h.state()) {
-        assert!(Instant::now() < until, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(5));
-        h.step();
-    }
+    run_for(h, Duration::from_millis(ms));
 }
 
 #[test]
@@ -52,7 +40,7 @@ fn real_time_midi_input_records_the_played_notes() {
     assert_eq!(h.state().project().count_in_bars, 0, "count-in off");
 
     key(&mut h, Key::R);
-    wait_for(&mut h, "recording", |a| {
+    run_until(&mut h, "recording", |a| {
         a.transport() == TransportState::Recording
     });
     wait(&mut h, 100);
@@ -65,7 +53,7 @@ fn real_time_midi_input_records_the_played_notes() {
     assert!(midi.note_off(PORT, 64));
     wait(&mut h, 100);
     key(&mut h, Key::Space);
-    wait_for(&mut h, "stop", |a| a.transport() == TransportState::Stopped);
+    run_until(&mut h, "stop", |a| a.transport() == TransportState::Stopped);
 
     let p = h.state().project();
     assert_eq!(p.tracks[0].clips.len(), 1, "one clip for the take");

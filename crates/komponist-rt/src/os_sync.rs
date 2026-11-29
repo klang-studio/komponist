@@ -135,8 +135,8 @@ mod tests {
 
     // Under Miri (the nightly job, #229) only the tests that never reach the kernel wait run: rustix
     // passes `*const AtomicU32` through the C variadic `syscall(SYS_futex, …)`, which Miri reports
-    // as undefined behaviour (it expects `*mut u32`). The finding is rustix's (issue draft
-    // rustix-futex-miri); komponist's futex calls go through it.
+    // as undefined behaviour (it expects `*mut u32`). The finding is rustix's (#411);
+    // komponist's futex calls go through it.
     #[cfg(unix)]
     const SCOPES: [Scope; 2] = [Scope::Process, Scope::Shared];
     #[cfg(windows)]
@@ -200,10 +200,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn a_past_deadline_times_out_at_once() {
         for scope in SCOPES {
             let word = AtomicU32::new(1);
@@ -218,10 +215,7 @@ mod tests {
     /// on the coarse clock tick, up to ~16 ms more, spike S1) and on the machine's load, so no
     /// default test bounds it (#231).
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn times_out_at_the_deadline_never_before() {
         for scope in SCOPES {
             for ms in [1, 3, 20] {
@@ -245,10 +239,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn a_wake_from_another_thread_ends_the_wait_with_and_without_a_deadline() {
         for scope in SCOPES {
             for deadline in [Some(patience()), None] {
@@ -271,10 +262,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn wake_all_wakes_every_waiter() {
         for scope in SCOPES {
             let word = Arc::new(AtomicU32::new(0));
@@ -293,10 +281,7 @@ mod tests {
 
     /// Two of four waiters woken: (at least) two return long before the others' deadline.
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn a_wake_count_wakes_that_many() {
         for scope in SCOPES {
             let word = Arc::new(AtomicU32::new(0));
@@ -320,10 +305,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn a_wake_without_waiters_wakes_none() {
         let word = AtomicU32::new(0);
         for scope in SCOPES {
@@ -334,10 +316,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "rustix futex call is rejected by Miri (issue draft: rustix-futex-miri)"
-    )]
+    #[cfg_attr(miri, ignore = "rustix futex call is rejected by Miri (#411)")]
     fn waits_and_wakes_allocate_nothing() {
         for scope in SCOPES {
             let word = Arc::new(AtomicU32::new(0));

@@ -1,17 +1,23 @@
 //! Audio waveform dock, inspector and replacement through the headless app and AccessKit.
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Role, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
 use komponist_app::actions::ProjectAction;
 use komponist_app::ui_state::FocusArea;
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::Lang;
-use komponist_model::{AudioClip, AudioFile, ClipContent, ClipId, Project, Tempo, Tick, edits};
+use komponist_model::{
+    AudioClip, AudioFile, ClipContent, ClipId, Meter, Project, Tempo, Tick, edits,
+};
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
-const BAR: i64 = 3840;
+
+use crate::common::ui::{double_click, drag};
+use crate::common::{PATIENCE, wait_until};
+
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 fn wav(path: &Path, frames: usize, channels: u16) {
     let mut w = hound::WavWriter::create(
         path,
@@ -90,36 +96,19 @@ pub(super) fn data(h: &Harness<'_, App>, id: ClipId) -> AudioClip {
     a.clone()
 }
 pub(super) fn wait_peaks(h: &mut Harness<'_, App>, lang: Lang) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while h
-        .query_by_role_and_label(Role::Label, lang.audio_waveform_pending())
-        .is_some()
-        && Instant::now() < deadline
-    {
-        h.step();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    h.run_steps(3);
-}
-fn press(h: &mut Harness<'_, App>, p: Pos2, down: bool) {
-    h.event(Event::PointerButton {
-        pos: p,
-        button: PointerButton::Primary,
-        pressed: down,
-        modifiers: Modifiers::NONE,
-    });
-}
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    h.run_steps(30);
-    h.hover_at(from);
-    h.step();
-    press(h, from, true);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, false);
+    wait_until(
+        "the waveform peaks",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            h.query_by_role_and_label(Role::Label, lang.audio_waveform_pending())
+                .is_none()
+                || {
+                    h.step();
+                    false
+                }
+        },
+    );
     h.run_steps(3);
 }
 pub(super) fn enter(h: &mut Harness<'_, App>, lang: Lang, name: &str, text: &str) {
@@ -129,15 +118,7 @@ pub(super) fn enter(h: &mut Harness<'_, App>, lang: Lang, name: &str, text: &str
         .expect("audio field")
         .rect()
         .center();
-    h.run_steps(30);
-    h.hover_at(p);
-    h.step();
-    for _ in 0..2 {
-        press(h, p, true);
-        press(h, p, false);
-        h.step();
-    }
-    h.run_steps(2);
+    double_click(h, p);
     let label = lang.ui_number_entry(name);
     h.get_by_role_and_label(Role::TextInput, &label)
         .type_text(text);
@@ -464,17 +445,7 @@ fn arrangement_audio_context_menu_opens_file_replacement() {
         .get_by_role_and_label(Role::GridCell, &name)
         .rect()
         .center();
-    h.hover_at(at);
-    h.step();
-    for pressed in [true, false] {
-        h.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    h.run_steps(2);
+    crate::common::ui::right_click(&mut h, at);
     h.get_by_role_and_label(Role::MenuItem, Lang::De.audio_file_replace())
         .click();
     h.run_steps(5);

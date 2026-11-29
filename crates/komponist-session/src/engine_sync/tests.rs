@@ -4,7 +4,7 @@ use komponist_engine::MAX_SLOTS;
 use komponist_engine::workers::auto_workers;
 use komponist_model::edits::{self, ChannelProp, TrackProp};
 use komponist_model::fixtures::demo_project;
-use std::time::{Duration, Instant};
+use komponist_testkit::{PATIENCE, POLL, wait_until};
 
 fn test_song(host: &dyn PluginCatalogHost) -> Project {
     let mut project = demo_project();
@@ -23,17 +23,6 @@ fn test_song(host: &dyn PluginCatalogHost) -> Project {
         Arc::make_mut(device).plugin = instrument.plugin.clone();
     }
     project
-}
-
-pub(super) fn wait_until(mut f: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if f() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
 }
 
 #[test]
@@ -104,16 +93,16 @@ fn the_demo_plays_on_the_null_backend() {
     let program = sync.program().expect("sent");
     assert_eq!(program.tracks.len(), doc.project().tracks.len());
     sync.send(Command::Play);
-    assert!(wait_until(|| {
+    wait_until("the playhead to move", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.playhead() > Tick::ZERO
-    }));
+    });
     assert_eq!(sync.telemetry().transport(), TransportState::Playing);
     sync.send(Command::Stop);
-    assert!(wait_until(|| {
+    wait_until("the transport to stop", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.telemetry().transport() == TransportState::Stopped
-    }));
+    });
     sync.shutdown();
 }
 
@@ -167,17 +156,22 @@ fn a_poisoned_engine_is_rebuilt_from_the_document() {
     assert!(sync.program().unwrap().slots.slot(lead).is_some());
     assert_eq!(sync.program.rebuild_position(), None);
     // Stopped where the old engine was.
-    assert!(wait_until(|| {
-        sync.poll_engine_events();
-        sync.playhead() == at
-    }));
+    wait_until(
+        "the rebuilt engine at the old position",
+        PATIENCE,
+        POLL,
+        || {
+            sync.poll_engine_events();
+            sync.playhead() == at
+        },
+    );
     assert_eq!(sync.transport(), TransportState::Stopped);
     // The new engine runs in the stream and plays the document from there.
     sync.send(Command::Play);
-    assert!(wait_until(|| {
+    wait_until("the rebuilt engine to play on", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.playhead() > at
-    }));
+    });
     sync.hold_engine().unwrap();
     assert!(!sync.io.held_engine().is_poisoned());
     sync.release_engine();
@@ -207,10 +201,10 @@ fn a_lost_engine_is_rebuilt_and_the_waiting_commands_dropped() {
     sync.sync(&doc);
     sync.send(Command::Play);
     let at = sync.playhead();
-    assert!(wait_until(|| {
+    wait_until("the rebuilt engine to play on", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.playhead() > at
-    }));
+    });
     sync.shutdown();
 }
 
@@ -222,14 +216,24 @@ fn a_replacement_engine_keeps_the_worker_setting() {
     let detached = sync.detach().unwrap();
     drop(detached);
     sync.recover(None);
-    assert!(wait_until(|| sync.worker_status().is_some()));
+    wait_until(
+        "the worker status of the rebuilt engine",
+        PATIENCE,
+        POLL,
+        || sync.worker_status().is_some(),
+    );
     assert_eq!(sync.worker_status().unwrap().threads, 0);
     // A setting changed during the export wins.
     let detached = sync.detach().unwrap();
     sync.set_workers(Some(2)).unwrap();
     drop(detached);
     sync.recover(None);
-    assert!(wait_until(|| sync.worker_status().is_some()));
+    wait_until(
+        "the worker status of the rebuilt engine",
+        PATIENCE,
+        POLL,
+        || sync.worker_status().is_some(),
+    );
     assert_eq!(sync.worker_status().unwrap().threads, 2);
     sync.shutdown();
 }
@@ -242,10 +246,10 @@ fn a_newer_locate_beats_the_rebuild_position() {
     let doc = Document::new(test_song(sync.host()));
     sync.sync(&doc);
     sync.send(Command::Play);
-    assert!(wait_until(|| {
+    wait_until("the playhead past tick 2000", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.playhead() > Tick(2_000)
-    }));
+    });
     let detached = sync.detach().unwrap();
     drop(detached);
     sync.recover(None);
@@ -256,11 +260,11 @@ fn a_newer_locate_beats_the_rebuild_position() {
     assert_eq!(sync.program.rebuild_position(), Some(Tick(100)));
     sync.sync(&doc);
     assert_eq!(sync.program.rebuild_position(), None);
-    assert!(wait_until(|| {
+    wait_until("the playhead at the newer locate", PATIENCE, POLL, || {
         sync.poll_engine_events();
         // The position is rounded to a frame.
         (Tick(95)..=Tick(100)).contains(&sync.playhead())
-    }));
+    });
     sync.shutdown();
 }
 
@@ -348,7 +352,7 @@ fn attach_flushes_program_and_transport_commands_in_order() {
     sync.hold_engine().unwrap();
     let detached = sync.detach().unwrap();
     sync.sync(&doc);
-    let from = Tick(3840);
+    let from = Tick(komponist_model::Meter::FOUR_FOUR.ticks_per_bar());
     // Without the queued program, Record would start a bar earlier using the default count-in.
     sync.send(Command::Record { from });
     sync.send(Command::Stop);
@@ -403,10 +407,10 @@ fn worker_threads_follow_the_setting() {
     let doc = Document::new(test_song(sync.host()));
     sync.sync(&doc);
     sync.send(Command::Play);
-    assert!(wait_until(|| {
+    wait_until("a worker job", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.worker_stats().worker_jobs() > 0
-    }));
+    });
     assert_eq!(sync.set_workers(Some(0)).unwrap().unwrap().threads, 0);
     // Held engine: applied at once.
     sync.hold_engine().unwrap();
@@ -416,14 +420,14 @@ fn worker_threads_follow_the_setting() {
     let detached = sync.detach().unwrap();
     assert_eq!(sync.set_workers(Some(3)).unwrap(), None);
     sync.attach(detached);
-    assert!(wait_until(|| sync
-        .worker_status()
-        .is_some_and(|s| s.threads == 3)));
+    wait_until("three worker threads", PATIENCE, POLL, || {
+        sync.worker_status().is_some_and(|s| s.threads == 3)
+    });
     let before = sync.playhead();
-    assert!(wait_until(|| {
+    wait_until("the playhead to move", PATIENCE, POLL, || {
         sync.poll_engine_events();
         sync.playhead() > before
-    }));
+    });
     sync.shutdown();
 }
 
@@ -473,10 +477,10 @@ fn removed_devices_leave_the_host_and_new_ones_get_processors() {
     let mut doc = Document::new(test_song(sync.host()));
     sync.sync(&doc);
     let lead_synth = doc.project().tracks[2].channel.devices[0].id;
-    assert!(wait_until(|| {
+    wait_until("the lead synth to load", PATIENCE, POLL, || {
         sync.poll_device_events();
         sync.device_status(lead_synth) == DeviceStatus::Ok
-    }));
+    });
     let slot = sync.program().unwrap().slots.slot(lead_synth);
     assert!(slot.is_some());
     let lead = doc.project().tracks[2].id;
@@ -621,10 +625,10 @@ fn reset_starts_the_next_project_from_scratch() {
     assert_eq!(second.revision(), first.revision());
     sync.sync(&second);
     // The verified Sampler reloads in the new document.
-    assert!(wait_until(|| {
+    wait_until("the drums to load", PATIENCE, POLL, || {
         sync.poll_device_events();
         sync.device_status(drums) == DeviceStatus::Ok
-    }));
+    });
     // The compressor behind it is not installed: it stays missing.
     let compressor = second.project().tracks[0].channel.devices[1].id;
     assert_eq!(sync.device_status(compressor), DeviceStatus::Missing);

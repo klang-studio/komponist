@@ -3,14 +3,13 @@
 //! input, channel), the devices list (status, bypass, open, "zu spät"), the compact channel strip,
 //! the project with nothing selected, and snapshots next to the S01 inspector.
 
+use crate::common::ui::{click_at, click_with, double_click, drag, harness, harness_at};
 use crate::fake_host;
 
-use std::path::PathBuf;
-
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use egui::{Event, Modifiers, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, Node, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, Node, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{DockTab, Panel};
 use komponist_app::{Action, App, EditAction, UiAction};
@@ -20,28 +19,7 @@ use komponist_model::{ClipId, Project, Tick, TrackId, edits};
 
 use fake_host::FakeHost;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-const BAR: i64 = 3840;
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
-}
+const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
 /// The demo as S01 shows it: Lead A loops over 2.0.0.
 fn s01_project() -> Project {
@@ -70,61 +48,6 @@ fn section<'h>(h: &'h Harness<'_, App>, title: &'h str) -> Node<'h> {
     h.get_by_role_and_label(Role::Group, title)
 }
 
-fn press(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-fn settle(h: &mut Harness<'_, App>) {
-    h.run_steps(30);
-}
-
-fn click_with(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    h.event(Event::ModifiersChanged(modifiers));
-    press(h, pos, true, modifiers);
-    press(h, pos, false, modifiers);
-    h.run_steps(2);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(1);
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    click_with(h, pos, Modifiers::NONE);
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    settle(h);
-    h.event(Event::PointerMoved(pos));
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, true, Modifiers::NONE);
-        press(h, pos, false, Modifiers::NONE);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2) {
-    settle(h);
-    h.hover_at(from);
-    h.step();
-    press(h, from, true, Modifiers::NONE);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-    press(h, to, false, Modifiers::NONE);
-    h.run_steps(3);
-}
-
 /// The rect of node `role` / `label` in section `title`.
 fn in_section(h: &Harness<'_, App>, title: &str, role: Role, label: &str) -> egui::Rect {
     section(h, title).get_by_role_and_label(role, label).rect()
@@ -132,7 +55,7 @@ fn in_section(h: &Harness<'_, App>, title: &str, role: Role, label: &str) -> egu
 
 fn click_in(h: &mut Harness<'_, App>, title: &str, role: Role, label: &str) {
     let at = in_section(h, title, role, label).center();
-    click(h, at);
+    click_at(h, at);
 }
 
 fn double_click_in(h: &mut Harness<'_, App>, title: &str, role: Role, label: &str) {
@@ -161,9 +84,9 @@ fn enter(h: &mut Harness<'_, App>, title: &str, role: Role, label: &str, text: &
 /// Chooses `option` in dropdown `label` of section `title`.
 fn choose(h: &mut Harness<'_, App>, title: &str, label: &str, option: &str) {
     let at = in_section(h, title, Role::ComboBox, label).center();
-    click(h, at);
+    click_at(h, at);
     let item = h.get_by_role_and_label(Role::ListBoxOption, option).rect();
-    click(h, item.center());
+    click_at(h, item.center());
 }
 
 fn clip_of(app: &App, id: ClipId) -> komponist_model::Clip {
@@ -377,7 +300,7 @@ fn the_takes_of_a_loop_recording_are_listed_and_selectable() {
         .next()
         .unwrap()
         .rect();
-    click(&mut h, first.center());
+    click_at(&mut h, first.center());
     assert!(
         h.state()
             .dispatched()
@@ -545,7 +468,7 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
         .next()
         .unwrap()
         .rect();
-    click(&mut h, power.center());
+    click_at(&mut h, power.center());
     assert!(h.state().project().find_device(surge).unwrap().2.bypass);
     // Late blocks: "zu spät" for a while, then the format again.
     late.lock().unwrap().insert(surge, 0);

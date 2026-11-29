@@ -8,6 +8,8 @@
 //! `komponist-audio` (debug builds).
 
 use crate::common;
+use crate::common::BAR;
+use crate::export::wait_for_export;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,7 +58,7 @@ fn poll_until(
     what: &str,
     mut done: impl FnMut(&PluginManagerEvent) -> bool,
 ) {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Deadline::after(PATIENCE);
     let mut seen = Vec::new();
     loop {
         for event in host.poll() {
@@ -65,7 +67,7 @@ fn poll_until(
             }
             seen.push(event);
         }
-        assert!(Instant::now() < deadline, "no {what}; seen {seen:?}");
+        assert!(!deadline.passed(), "no {what}; seen {seen:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -106,12 +108,17 @@ fn the_demo_with_test_plugins_sounds_through_bridges_in_an_offline_render() {
     for &device in &bridged {
         assert_eq!(host.status(device), DeviceStatus::Loading);
     }
-    let deadline = Instant::now() + PATIENCE;
-    while !bridged.iter().all(|&d| host.status(d) == DeviceStatus::Ok) {
-        assert!(Instant::now() < deadline, "bridges did not load");
-        host.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the bridges loaded",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            bridged.iter().all(|&d| host.status(d) == DeviceStatus::Ok) || {
+                host.poll();
+                false
+            }
+        },
+    );
     // kp-test-fx delays by 64 frames: the compiler sees the bridges' latencies.
     let effect = project.tracks[0].channel.devices[1].id;
     assert_eq!(host.latency(effect), 64);
@@ -1441,7 +1448,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
         track,
         komponist_model::edits::NewClip {
             start: Tick::ZERO,
-            length: Tick(3840),
+            length: Tick(BAR),
             content: komponist_model::edits::NewClipContent::Midi {
                 notes: Vec::new(),
                 take_name: String::new(),
@@ -1634,7 +1641,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             && app.engine().host().offline_preparation_status(device)
                 == Some(OfflineStatus::Preparing)
     });
-    step_until(app, "SDK asset offline export", |app| !app.is_exporting());
+    wait_for_export(app, "SDK asset offline export");
     assert_eq!(app.exported().len(), 1);
     assert!(app.exported()[0].is_file());
     app.shutdown();

@@ -30,13 +30,9 @@ use komponist_session::device_host::PluginCatalogHost;
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::project_io;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-const WAIT: Duration = Duration::from_secs(10);
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
+use crate::common::ui::key_with;
+use crate::common::ui::{H, W, harness, snapshot_dir};
+use crate::common::{PATIENCE, scaled, wait_until};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -81,21 +77,6 @@ fn session(dir: &Path, project: Project, clock: &FakeClock) -> App {
     .with_recovery_clock(dir.join("recovery"), clock.clock())
 }
 
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(2);
-    h
-}
-
-fn press(h: &mut Harness<'_, App>, mods: Modifiers, key: Key) {
-    h.key_press_modifiers(mods, key);
-    h.run_steps(2);
-}
-
 fn edit(h: &mut Harness<'_, App>, action: EditAction) {
     h.state_mut().dispatch(Action::Edit(action));
     h.run_steps(2);
@@ -105,7 +86,7 @@ fn edit(h: &mut Harness<'_, App>, action: EditAction) {
 fn wait(h: &mut Harness<'_, App>, clock: &FakeClock, by: Duration) {
     clock.advance(by);
     h.run_steps(1);
-    assert!(h.state().flush_recovery(WAIT));
+    assert!(h.state().flush_recovery(scaled(PATIENCE)));
 }
 
 /// The copies (`*.komponist`) in the recovery folder of `dir`.
@@ -130,7 +111,7 @@ fn meta_of(copy: &Path) -> RecoveryMeta {
 fn type_into(h: &mut Harness<'_, App>, label: &str, text: &str) {
     h.get_by_label(label).focus();
     h.run_steps(1);
-    press(h, Modifiers::COMMAND, Key::A);
+    key_with(h, Modifiers::COMMAND, Key::A);
     h.get_by_label(label).type_text(text);
     h.run_steps(1);
 }
@@ -180,13 +161,13 @@ fn the_copy_follows_unsaved_changes_and_goes_when_they_are_saved_undone_or_disca
     assert_eq!(meta.ended_by, EndedBy::Unknown);
 
     // Saved (Ctrl S into a new file): the copy goes.
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     type_into(
         &mut h,
         de::FILE_NAME,
         dir.join("Gespeichert").to_str().unwrap(),
     );
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(!h.state().doc().is_dirty());
     wait(&mut h, &clock, Duration::ZERO);
     assert!(copies(&dir).is_empty(), "saved: no copy");
@@ -212,7 +193,7 @@ fn the_copy_follows_unsaved_changes_and_goes_when_they_are_saved_undone_or_disca
     edit(&mut h, EditAction::NewMidiTrack);
     wait(&mut h, &clock, recovery::QUIET);
     assert_eq!(copies(&dir).len(), 1);
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label(de::NEW_PROJECT_DISCARD).click();
     h.run_steps(2);
     wait(&mut h, &clock, Duration::ZERO);
@@ -282,7 +263,7 @@ fn recover_opens_the_copy_dirty_under_its_file_and_ctrl_s_writes_that_file() {
     h.get_by_role_and_label(Role::Button, de::RECOVERY_DISCARD);
     assert!(h.query_by_label(&Lang::De.recovery_counter(1, 1)).is_none());
     // Enter recovers.
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     let app = h.state();
     assert_eq!(app.ui().screen, Screen::Project);
     assert_eq!(app.project().name, "Night Drive");
@@ -308,7 +289,7 @@ fn recover_opens_the_copy_dirty_under_its_file_and_ctrl_s_writes_that_file() {
         "the same entry, kept"
     );
     // Ctrl S writes the original file (no file browser) and removes the copy.
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     assert!(h.query_by_value(de::FILE_SAVE_TITLE).is_none());
     assert!(!h.state().doc().is_dirty());
     assert_eq!(project_io::load_project(&file).unwrap().tracks.len(), 1);
@@ -333,18 +314,15 @@ fn a_copy_whose_file_is_gone_asks_where_to_save() {
     // A parallel Linux test can briefly inherit a recovery lock while spawning a child.
     // Check the fixture separately so waiting for the lock cannot hide a missing copy.
     assert_eq!(copies(&dir).len(), 1, "the crashed session wrote its copy");
-    let deadline = Instant::now() + WAIT;
-    loop {
-        app.offer_recovery(None);
-        if app.recovery_prompt_id().is_some() {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the recovery copy is still locked"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "the recovery copy unlocked",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            app.offer_recovery(None);
+            app.recovery_prompt_id().is_some()
+        },
+    );
     let mut h = harness(app);
     // Variant d: the file fact and the notice say so.
     let path = komponist_app::dialogs::format::tilde(&file);
@@ -356,13 +334,13 @@ fn a_copy_whose_file_is_gone_asks_where_to_save() {
     assert_eq!(h.state().project().name, "Night Drive");
     assert!(h.state().doc().is_dirty());
     // „Speichern“ before another project asks for a place too, and the new project waits for it.
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     h.get_by_label(de::NEW_PROJECT_SAVE).click();
     h.run_steps(3);
     h.get_by_value(de::FILE_SAVE_TITLE);
     assert!(!file.exists(), "nothing written to the old path");
     assert_eq!(h.state().project().name, "Night Drive");
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert_eq!(
         h.state().project().name,
         "Night Drive",
@@ -374,13 +352,13 @@ fn a_copy_whose_file_is_gone_asks_where_to_save() {
     h.run_steps(3);
     h.get_by_value(de::FILE_SAVE_TITLE);
     assert!(!file.exists(), "nothing written to the old path");
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     // Ctrl S asks for a place, in the old folder.
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     h.run_steps(1);
     h.get_by_value(de::FILE_SAVE_TITLE);
     // The browser shows the old folder: a bare name saves there.
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(
         file.exists(),
         "saved into the old folder under the old name"
@@ -410,19 +388,16 @@ fn later_and_discard_go_through_the_copies_and_then_open_the_project_argument() 
     crashed_session(&dir, Some(&night));
     assert_eq!(copies(&dir).len(), 2);
     let store = recovery::Store::new(dir.join("recovery"));
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (candidates, error) = store.scan();
-        assert!(error.is_none(), "{error:?}");
-        if candidates.len() == 2 {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "both crash copies must be available"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(
+        "both crash copies available",
+        PATIENCE,
+        Duration::from_millis(5),
+        || {
+            let (candidates, error) = store.scan();
+            assert!(error.is_none(), "{error:?}");
+            candidates.len() == 2
+        },
+    );
 
     let clock = FakeClock::new();
     let mut app = session(&dir, Project::new("Unbenannt"), &clock);
@@ -433,7 +408,7 @@ fn later_and_discard_go_through_the_copies_and_then_open_the_project_argument() 
     h.get_by_label(&Lang::De.recovery_text_saved("Night Drive"));
     h.get_by_label(&Lang::De.recovery_counter(1, 2));
     // Esc is „Später“: the next copy.
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     h.get_by_label(&Lang::De.recovery_text_untitled("Unbenannt"));
     h.get_by_label(&Lang::De.recovery_counter(2, 2));
     h.get_by_label(de::RECOVERY_FILE_NEVER);
@@ -467,8 +442,8 @@ fn the_start_screen_marks_rows_with_copies_and_opening_one_asks_first() {
     app.offer_recovery(None);
     let mut h = harness(app);
     // „Später“ for both.
-    press(&mut h, Modifiers::NONE, Key::Escape);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert!(!h.state().recovery_prompt_open());
     h.run_steps(2);
     // The untitled copy has its own row at the top; the recent row of Night Drive has the chip.
@@ -526,8 +501,8 @@ fn two_copies_of_one_project_get_the_chip_and_a_row_of_their_own() {
     let newest = app.recovery().candidates[0].id.clone();
     let older = app.recovery().candidates[1].id.clone();
     let mut h = harness(app);
-    press(&mut h, Modifiers::NONE, Key::Escape);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     h.run_steps(2);
     let rows: Vec<String> = h
         .get_all_by_role(Role::ListItem)
@@ -626,7 +601,7 @@ fn opens_that_arrive_behind_the_prompt_wait_and_the_first_one_stays() {
     app.show_start_screen();
     app.offer_recovery(None);
     let mut h = harness(app);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::OpenPath(a.clone())));
     h.run_steps(2);
@@ -669,7 +644,7 @@ fn a_file_dropped_on_the_start_screen_waits_behind_the_prompt() {
     h.run_steps(2);
     assert!(h.state().recovery_prompt_open(), "the prompt first");
     assert_eq!(h.state().ui().screen, Screen::Start);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert_eq!(h.state().project().name, "C", "then the dropped file");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -714,7 +689,7 @@ fn open_plugin_waits_for_the_document_the_prompt_opens() {
     assert!(app.recovery_prompt_open());
     assert!(!opened(&app), "not in the empty start document");
     let mut h = harness(app);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     assert_eq!(h.state().project().name, project.name);
     assert!(opened(h.state()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -735,7 +710,7 @@ fn the_prompt_comes_back_after_the_close_prompt_is_cancelled() {
     app.show_start_screen();
     app.offer_recovery(None);
     let mut h = harness(app);
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
     // A is open and dirty; opening B asks to save A, then for B's copy.
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::OpenPath(a.clone())));
@@ -821,12 +796,12 @@ fn a_take_a_copy_refers_to_survives_saves() {
     app.show_start_screen();
     app.offer_recovery(None);
     let mut h = harness(app);
-    press(&mut h, Modifiers::NONE, Key::Escape);
-    press(&mut h, Modifiers::COMMAND, Key::N);
+    key_with(&mut h, Modifiers::NONE, Key::Escape);
+    key_with(&mut h, Modifiers::COMMAND, Key::N);
     edit(&mut h, EditAction::NewMidiTrack);
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     type_into(&mut h, de::FILE_NAME, dir.join("Anderes").to_str().unwrap());
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(dir.join("Anderes.komponist").exists());
     assert!(take.exists(), "a save of another project keeps the take");
     // Recovering and saving the copy keeps it too.
@@ -843,20 +818,20 @@ fn a_take_a_copy_refers_to_survives_saves() {
         .unwrap();
     row.click();
     h.run_steps(2);
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!(
         h.state().project().tracks.len(),
         2,
         "the audio track and the new one"
     );
-    press(&mut h, Modifiers::COMMAND, Key::S);
+    key_with(&mut h, Modifiers::COMMAND, Key::S);
     h.run_steps(1);
     type_into(
         &mut h,
         de::FILE_NAME,
         dir.join("Mit Take").to_str().unwrap(),
     );
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    key_with(&mut h, Modifiers::NONE, Key::Enter);
     assert!(dir.join("Mit Take.komponist").exists());
     assert!(take.exists(), "saving the recovered project keeps the take");
     let _ = std::fs::remove_dir_all(&dir);

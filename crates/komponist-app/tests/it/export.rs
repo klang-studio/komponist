@@ -6,11 +6,13 @@
 //! Exports and settings go to scratch folders under `CARGO_TARGET_TMPDIR`, never to the real
 //! home; "Im Ordner zeigen" records the folder instead of running `xdg-open`.
 
+use crate::common::ui::{H, W, harness, harness_at, run_until_within, snapshot_dir};
+use crate::common::{step_until, step_until_within};
 use crate::fake_host;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, vec2};
@@ -29,8 +31,8 @@ use komponist_ipc::RenderMode;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{
-    ChannelRef, Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, Project, Tick,
-    TickRange,
+    ChannelRef, Device, DeviceId, DeviceRole, Document, Meter, PluginFormat, PluginRef, Project,
+    Tick, TickRange,
 };
 use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{
@@ -44,14 +46,11 @@ use komponist_session::engine_sync::EngineSync;
 
 use fake_host::FakeHost;
 
-/// How long an export may take in a debug build on a loaded machine.
-const PATIENCE: Duration = Duration::from_secs(120);
+/// How long an export (or a flatten) may take in a debug build on a loaded machine.
+pub(crate) const EXPORT_PATIENCE: Duration = Duration::from_secs(120);
 
 /// One bar at 4/4 in ticks.
-const BAR: i64 = 3840;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 /// A fresh scratch folder for one test.
 pub(crate) fn scratch(name: &str) -> PathBuf {
@@ -60,10 +59,6 @@ pub(crate) fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
 }
 
 /// The demo "Night Drive" with the shipped Hexa for every instrument and no effects, so that
@@ -169,23 +164,17 @@ pub(crate) fn export_settings(dir: &Path, range: ExportRange) -> ExportSettings 
     }
 }
 
-/// Steps `app` until `done` holds; panics after [`PATIENCE`].
-pub(crate) fn step_until(app: &mut App, what: &str, mut done: impl FnMut(&App) -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        app.step();
-        if done(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "no {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
 /// Starts the export of `settings` and steps until the engine is back.
 pub(crate) fn export(app: &mut App, settings: ExportSettings) {
     app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    step_until(app, "end of the export", |a| !a.is_exporting());
+    wait_for_export(app, "end of the export");
+}
+
+/// Steps `app` until its export (or flatten) has ended; panics naming `what` after
+/// [`EXPORT_PATIENCE`].
+#[track_caller]
+pub(crate) fn wait_for_export(app: &mut App, what: &str) {
+    step_until_within(app, what, EXPORT_PATIENCE, |a| !a.is_exporting());
 }
 
 #[test]
@@ -782,7 +771,7 @@ fn cancel_leaves_no_file_and_the_engine_plays_again() {
     app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
     let settings = export_settings(&dir, ExportRange::Song);
     app.dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    step_until(&mut app, "progress", |a| {
+    step_until_within(&mut app, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.02))
     });
@@ -792,7 +781,7 @@ fn cancel_leaves_no_file_and_the_engine_plays_again() {
     // Esc in the dialog cancels.
     assert_eq!(app.ui().focus, FocusArea::Dialog);
     app.dispatch(Action::Ui(UiAction::CloseDialog));
-    step_until(&mut app, "end of the export", |a| !a.is_exporting());
+    wait_for_export(&mut app, "end of the export");
     assert_eq!(files(&dir.join("out")), Vec::<String>::new());
     assert_eq!(
         status(&app),
@@ -845,9 +834,7 @@ fn a_new_open_supersedes_an_open_that_waited_behind_save_as() {
 
     app.open_files(std::slice::from_ref(&first));
     app.dispatch(Action::Project(ProjectAction::SaveAs));
-    step_until(&mut app, "the engine to return under Save As", |app| {
-        !app.is_exporting()
-    });
+    wait_for_export(&mut app, "the engine to return under Save As");
     assert_eq!(app.project().name, "Before");
 
     app.dispatch(Action::Ui(UiAction::CloseDialog));
@@ -886,7 +873,7 @@ fn the_export_waits_for_loading_devices() {
     assert!(!dir.join("out").exists() || files(&dir.join("out")).is_empty());
     // The device runs: the export goes on by itself.
     statuses.lock().unwrap().insert(hall, DeviceStatus::Ok);
-    step_until(&mut app, "end of the export", |a| !a.is_exporting());
+    wait_for_export(&mut app, "end of the export");
     assert_eq!(files(&dir.join("out")), ["Night Drive.wav"]);
     assert_eq!(status(&app).1, StatusKind::Success);
 }
@@ -919,33 +906,8 @@ fn another_dialog_waits_while_the_export_dialog_runs() {
     assert!(matches!(app.ui().dialog, Some(Dialog::Export(_))));
     // Cancelling closes it; the queued dialog opens in its place.
     app.dispatch(Action::Project(ProjectAction::CancelExport));
-    step_until(&mut app, "end of the export", |a| !a.is_exporting());
+    wait_for_export(&mut app, "end of the export");
     assert!(matches!(app.ui().dialog, Some(Dialog::Settings(_))));
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    harness_at(app, 1.0)
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(2);
-    h
-}
-
-/// Runs frames (with a little real time for the worker) until `done` holds.
-fn run_until(h: &mut Harness<'_, App>, what: &str, mut done: impl FnMut(&App) -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !done(h.state()) {
-        assert!(Instant::now() < deadline, "no {what}");
-        h.run_steps(1);
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 #[test]
@@ -987,7 +949,9 @@ fn missing_devices_are_listed_and_the_export_goes_on_without_them_or_not_at_all(
     h.run_steps(3);
     h.get_by_role_and_label(Role::Button, de::EXPORT_WITHOUT)
         .click();
-    run_until(&mut h, "end of the export", |a| !a.is_exporting());
+    run_until_within(&mut h, "end of the export", EXPORT_PATIENCE, |a| {
+        !a.is_exporting()
+    });
     assert_eq!(files(&dir.join("out")), ["Night Drive.wav"]);
     let wav = read(&dir.join("out/Night Drive.wav"));
     // Bass, Lead and the muted Arp's neighbours: hexa sounds.
@@ -1415,7 +1379,9 @@ fn the_dialog_exports_and_the_status_bar_link_opens_the_folder() {
     // Enter exports.
     h.key_press(Key::Enter);
     h.run_steps(1);
-    run_until(&mut h, "end of the export", |a| !a.is_exporting());
+    run_until_within(&mut h, "end of the export", EXPORT_PATIENCE, |a| {
+        !a.is_exporting()
+    });
     h.run_steps(2);
     assert_eq!(files(&target), ["Night Drive.wav"]);
     assert_eq!(
@@ -1451,7 +1417,7 @@ fn esc_and_the_cancel_button_end_a_running_export() {
         .dispatch(Action::Project(ProjectAction::StartExport(
             settings.clone(),
         )));
-    run_until(&mut h, "progress", |a| {
+    run_until_within(&mut h, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.0))
     });
@@ -1459,19 +1425,23 @@ fn esc_and_the_cancel_button_end_a_running_export() {
     h.get_by_label(&Lang::De.export_exporting("Night Drive.wav"));
     h.get_by_role(Role::ProgressIndicator);
     h.key_press(Key::Escape);
-    run_until(&mut h, "end of the export", |a| !a.is_exporting());
+    run_until_within(&mut h, "end of the export", EXPORT_PATIENCE, |a| {
+        !a.is_exporting()
+    });
     assert!(files(&dir.join("out")).is_empty());
     // The button does the same.
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::StartExport(settings)));
-    run_until(&mut h, "progress", |a| {
+    run_until_within(&mut h, "progress", EXPORT_PATIENCE, |a| {
         matches!(&a.ui().dialog, Some(Dialog::Export(d))
             if d.progress.is_some_and(|p| p.fraction > 0.0))
     });
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, de::DIALOG_CANCEL)
         .click();
-    run_until(&mut h, "end of the export", |a| !a.is_exporting());
+    run_until_within(&mut h, "end of the export", EXPORT_PATIENCE, |a| {
+        !a.is_exporting()
+    });
     h.run_steps(2);
     assert!(files(&dir.join("out")).is_empty());
     assert!(h.state().ui().dialog.is_none());
@@ -1510,7 +1480,7 @@ fn snapshot_next_to_s08_in_english() {
         .with_lang(komponist_i18n::Lang::En);
     app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
     let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
+    h.run_steps(5);
     if let Some(cpu) = h.query_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU) {
         let rect = cpu.rect();
         h.mask(rect.expand(2.0));
@@ -1533,7 +1503,7 @@ fn snapshots_next_to_s08() {
         let mut app = App::new(Document::new(demo_project()), engine, settings, None);
         app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
         let mut h = harness_at(app, ppp);
-        h.run_steps(3);
+        h.run_steps(5);
         mask_cpu(&mut h);
         h.snapshot(format!("export-s08-{ppp}x"));
         results.extend_harness(&mut h);

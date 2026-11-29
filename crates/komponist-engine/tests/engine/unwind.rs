@@ -30,6 +30,9 @@ struct Shared {
     worker_done: AtomicBool,
     /// `process` calls of both processors.
     calls: AtomicU32,
+    /// How long the dispatcher's job waits for the worker's (the scaled test patience): it can
+    /// only start on the worker while the dispatcher waits, so a worker surely takes part.
+    patience: Duration,
 }
 
 /// An instrument that, on a worker, works for a while; on the dispatcher, waits for a worker job
@@ -60,7 +63,7 @@ impl Processor for Meeting {
             shared.worker_done.store(true, Ordering::SeqCst);
             return ProcessStatus::Continue;
         }
-        let timeout = Instant::now() + Duration::from_secs(2);
+        let timeout = Instant::now() + shared.patience;
         while !shared.worker_started.load(Ordering::SeqCst) && Instant::now() < timeout {
             std::thread::yield_now();
         }
@@ -87,6 +90,7 @@ fn a_panic_on_the_dispatcher_waits_for_the_workers_and_poisons_the_engine() {
         worker_started: AtomicBool::new(false),
         worker_done: AtomicBool::new(false),
         calls: AtomicU32::new(0),
+        patience: komponist_testkit::scaled(komponist_testkit::PATIENCE),
     });
     rig.insert(0, Meeting(Arc::clone(&shared)));
     rig.insert(1, Meeting(Arc::clone(&shared)));

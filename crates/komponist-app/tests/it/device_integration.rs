@@ -3,13 +3,12 @@
 //! egui-winit delivers them (`Event::Copy` / `Event::Paste`), the level feed of the Limiter's
 //! meter, and the FM display with free routing.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::panels::statusbar;
 use komponist_app::ui_state::DockTab;
@@ -21,77 +20,11 @@ use komponist_model::params::ParamId;
 use komponist_model::{ChannelRef, DeviceId, Project, TrackId, edits};
 use komponist_tokens::device;
 
+use crate::common::ui::{button, click_at, harness, press_and_move, release, right_click};
 use crate::common::{
     author_base, author_parameter, set_authored_param, shipped_plugin, step_until, wait_for_layout,
 };
 use crate::fake_host::FakeHost;
-
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = komponist_ui::snapshot::builder::<App>(1.0)
-        .with_size(vec2(W, H))
-        .with_options(
-            SnapshotOptions::new()
-                .output_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")),
-        )
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-    h.run_steps(3);
-    h
-}
-
-fn button(h: &mut Harness<'_, App>, pos: Pos2, b: PointerButton, pressed: bool, m: Modifiers) {
-    h.event(Event::PointerButton {
-        pos,
-        button: b,
-        pressed,
-        modifiers: m,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    button(h, pos, PointerButton::Primary, true, Modifiers::NONE);
-    button(h, pos, PointerButton::Primary, false, Modifiers::NONE);
-    h.run_steps(3);
-}
-
-fn right_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.run_steps(30);
-    h.hover_at(pos);
-    h.step();
-    button(h, pos, PointerButton::Secondary, true, Modifiers::NONE);
-    button(h, pos, PointerButton::Secondary, false, Modifiers::NONE);
-    h.run_steps(3);
-}
-
-/// Presses at `from`, moves in 8 steps and returns without releasing.
-fn press_and_move(h: &mut Harness<'_, App>, from: Pos2, to: Pos2, m: Modifiers) {
-    h.run_steps(30);
-    h.hover_at(from);
-    h.step();
-    if m != Modifiers::NONE {
-        h.event(Event::ModifiersChanged(m));
-    }
-    button(h, from, PointerButton::Primary, true, m);
-    h.step();
-    for i in 1..=8 {
-        h.hover_at(from + (to - from) * (i as f32 / 8.0));
-        h.step();
-    }
-}
-
-fn release(h: &mut Harness<'_, App>, at: Pos2, m: Modifiers) {
-    button(h, at, PointerButton::Primary, false, m);
-    h.run_steps(3);
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(1);
-}
 
 fn chain(app: &App, track: TrackId) -> Vec<(DeviceId, String)> {
     app.project()
@@ -348,8 +281,8 @@ fn double_click_resets_a_knob_and_the_wheel_turns_it() {
     h.hover_at(at);
     h.step();
     for _ in 0..2 {
-        button(&mut h, at, PointerButton::Primary, true, Modifiers::NONE);
-        button(&mut h, at, PointerButton::Primary, false, Modifiers::NONE);
+        button(&h, at, PointerButton::Primary, true, Modifiers::NONE);
+        button(&h, at, PointerButton::Primary, false, Modifiers::NONE);
         h.step();
     }
     h.run_steps(3);
@@ -365,7 +298,7 @@ fn touching_another_parameter_replaces_the_selection() {
     h.run_steps(30);
     for name in ["Decay", "Mix"] {
         let k = knob(&h, name);
-        click(&mut h, k.center());
+        click_at(&mut h, k.center());
         let section = h.get_by_role_and_label(Role::Group, "Parameter");
         section.get_by_label(name);
     }
@@ -417,13 +350,13 @@ fn the_context_menu_of_a_parameter_offers_automation_alongside_value_edits() {
 
     // "Auf Standard" is the Alt-click: the default goes out as SetParam.
     let item = h.get_by_label(de::DEVICES_TO_DEFAULT).rect();
-    click(&mut h, item.center());
+    click_at(&mut h, item.center());
     assert!((decay_value(h.state(), hall) - default).abs() < 1e-6);
 
     // "Wert eingeben" opens the text entry over the knob.
     right_click(&mut h, decay.center());
     let item = h.get_by_label(de::DEVICES_ENTER_VALUE).rect();
-    click(&mut h, item.center());
+    click_at(&mut h, item.center());
     h.run_steps(2);
     assert!(
         h.query_by_label("Decay Eingabe").is_some(),
@@ -616,7 +549,7 @@ fn strg_c_and_v_work_as_copy_and_paste_events_of_the_desktop() {
     let mut h = harness(app);
     // Select the EQ and give the chain the focus.
     let head = head_point(&h, "LSP Para EQ x8");
-    click(&mut h, head);
+    click_at(&mut h, head);
     assert!(h.state().ui().selection.devices.contains(&ids[1]));
     // egui-winit sends `Event::Copy` / `Event::Paste` and no key event for Strg C / V.
     h.event(Event::Copy);
@@ -653,7 +586,7 @@ fn copying_devices_puts_a_marker_on_the_system_clipboard_so_strg_v_arrives() {
     let (app, track, ids) = lead();
     let mut h = harness(app);
     let head = head_point(&h, "LSP Para EQ x8");
-    click(&mut h, head);
+    click_at(&mut h, head);
     h.event(Event::Copy);
     assert_eq!(copied_texts(&mut h, 3), ["komponist-devices/1"]);
     // The desktop now has text on the clipboard and delivers it with Strg V: that marker.
@@ -785,7 +718,7 @@ fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     let mut h = harness(app);
     h.run_steps(30);
     let decay = knob(&h, "Decay");
-    click(&mut h, decay.center());
+    click_at(&mut h, decay.center());
     right_click(&mut h, decay.center());
     mask_cpu(&mut h);
     let mut results = SnapshotResults::new();
@@ -945,7 +878,7 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         .expect("macro map toggle")
         .rect()
         .center();
-    click(&mut h, map_button);
+    click_at(&mut h, map_button);
     assert_eq!(h.state().ui().track_macros.mapping, Some(track));
     let from = knob(&h, "Decay").center();
     let to = from - vec2(0.0, 40.0);
@@ -1153,7 +1086,7 @@ fn track_macro_mapping_range_inversion_and_bend_are_undoable() {
         .get_by_role_and_label(Role::Button, Lang::De.macros_invert())
         .rect()
         .center();
-    click(&mut h, invert);
+    click_at(&mut h, invert);
     let inverted = mapping(&h);
     assert!(inverted.invert);
     edit(&mut h, EditAction::Undo);
@@ -1183,9 +1116,9 @@ fn track_macro_mapping_range_inversion_and_bend_are_undoable() {
     h.hover_at(from);
     h.step();
     h.event(Event::ModifiersChanged(Modifiers::ALT));
-    button(&mut h, from, PointerButton::Primary, true, Modifiers::ALT);
+    button(&h, from, PointerButton::Primary, true, Modifiers::ALT);
     h.step();
-    button(&mut h, from, PointerButton::Primary, false, Modifiers::ALT);
+    button(&h, from, PointerButton::Primary, false, Modifiers::ALT);
     h.run_steps(3);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
     assert_eq!(mapping(&h), inverted);
@@ -1270,7 +1203,7 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
     assert_eq!(bounds(&h), (low, high));
 
     let min_handle = h.get_by_role_and_label(Role::Slider, &min).rect().center();
-    click(&mut h, min_handle);
+    click_at(&mut h, min_handle);
     for key in [egui::Key::Enter, egui::Key::Escape] {
         h.key_press(egui::Key::Enter);
         h.run_steps(4);
@@ -1345,7 +1278,7 @@ fn macro_automation_chooser_disables_driven_targets_and_retains_their_lanes() {
         .get_by_role_and_label(Role::ComboBox, Lang::De.a11y_automation_chooser())
         .rect()
         .center();
-    click(&mut h, chooser);
+    click_at(&mut h, chooser);
 
     let driven = format!("{} · {reason}", Lang::De.param_pan());
     let row = h.get_by_role_and_label(Role::ListBoxOption, &driven);
@@ -1354,7 +1287,7 @@ fn macro_automation_chooser_disables_driven_targets_and_retains_their_lanes() {
     let rect = h
         .get_by_role_and_label(Role::ListBoxOption, &macro_label)
         .rect();
-    click(&mut h, rect.center());
+    click_at(&mut h, rect.center());
     let track_state = h.state().project().track(track).unwrap();
     let target = AutomationTarget::Macro { index: 0 };
     assert_eq!(

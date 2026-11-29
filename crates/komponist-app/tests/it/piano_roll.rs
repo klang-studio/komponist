@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{FocusArea, Tool};
 use komponist_app::views::piano_roll::geometry::Geometry;
@@ -17,12 +17,16 @@ use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
 use komponist_i18n::de;
 use komponist_model::edits::{NewClip, NewClipContent, NewNote};
 use komponist_model::fixtures::demo_project;
-use komponist_model::{ClipContent, ClipId, Grid, Note, NoteId, Project, Tick};
+use komponist_model::{ClipContent, ClipId, Grid, Meter, Note, NoteId, Project, Tick};
+
+use crate::common::ui::{
+    H, W, button, click_with, double_click, drag_with, harness, harness_at, press_and_move_with,
+    release, run_until,
+};
+use crate::common::{PATIENCE, wait_until};
 use komponist_tokens::size;
 
-const W: f32 = 1920.0;
-const H: f32 = 1080.0;
-const BAR: i64 = 3840;
+const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
 /// The node with `role` and `label` in the dock: the arrangement above has its own ruler
 /// ("Lineal"), "Snap" and zoom buttons, so of several matches the piano roll's is the lowest.
@@ -30,25 +34,6 @@ fn dock_node<'h>(h: &'h Harness<'_, App>, role: Role, label: &'h str) -> egui_ki
     h.get_all_by_role_and_label(role, label)
         .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
         .expect("node")
-}
-
-fn snapshot_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots")
-}
-
-fn harness_at(app: App, ppp: f32) -> Harness<'static, App> {
-    komponist_ui::snapshot::builder::<App>(ppp)
-        .with_size(vec2(W, H))
-        .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
-        .with_max_steps(64)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), app)
-}
-
-fn harness(app: App) -> Harness<'static, App> {
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    h
 }
 
 /// The toolbar's field `label`: the inspector (WP-43) shows the clip's fields under the same
@@ -108,66 +93,6 @@ fn note_center(g: &Geometry, n: &Note) -> Pos2 {
     g.note_rect(n.start, n.length, n.pitch).center()
 }
 
-fn press(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers, pressed: bool) {
-    h.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-fn click(h: &mut Harness<'_, App>, pos: Pos2, modifiers: Modifiers) {
-    h.hover_at(pos);
-    h.step();
-    press(h, pos, modifiers, true);
-    press(h, pos, modifiers, false);
-    h.run_steps(2);
-}
-
-fn double_click(h: &mut Harness<'_, App>, pos: Pos2) {
-    h.hover_at(pos);
-    h.step();
-    for _ in 0..2 {
-        press(h, pos, Modifiers::NONE, true);
-        press(h, pos, Modifiers::NONE, false);
-        h.step();
-    }
-    h.run_steps(2);
-}
-
-/// Press at `from` with `modifiers` held, move to `to` in steps, release.
-fn drag(h: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    drag_with(h, from, to, modifiers, modifiers);
-}
-
-/// Press at `from` with `press` held, then hold `held` while moving to `to`, release.
-fn drag_with(
-    h: &mut Harness<'_, App>,
-    from: Pos2,
-    to: Pos2,
-    press_mods: Modifiers,
-    held: Modifiers,
-) {
-    let modifiers = held;
-    h.hover_at(from);
-    h.event(Event::ModifiersChanged(press_mods));
-    h.step();
-    press(h, from, press_mods, true);
-    h.step();
-    h.event(Event::ModifiersChanged(held));
-    let steps = 8;
-    for i in 1..=steps {
-        let t = i as f32 / steps as f32;
-        h.hover_at(from + (to - from) * t);
-        h.step();
-    }
-    press(h, to, modifiers, false);
-    h.step();
-    h.event(Event::ModifiersChanged(Modifiers::NONE));
-    h.run_steps(2);
-}
-
 fn select(app: &mut App, notes: Vec<NoteId>) {
     app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
         notes,
@@ -193,7 +118,7 @@ fn pencil_click_sets_a_grid_note_and_drag_pulls_its_length() {
     let before = notes_of(h.state(), clip).len();
     // An empty spot: key 75 (D#5) at the start of bar 10 + a bit.
     let at = pos2(g.x_of_local(Tick(BAR + 300)), g.row_top(75) + 4.0);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     let notes = notes_of(h.state(), clip);
     assert_eq!(notes.len(), before + 1);
     let new = notes.iter().find(|n| n.pitch == 75).expect("a note on D#5");
@@ -204,7 +129,7 @@ fn pencil_click_sets_a_grid_note_and_drag_pulls_its_length() {
     // Drag from an empty spot: the length follows in grid steps.
     let from = pos2(g.x_of_local(Tick(0)) + 2.0, g.row_top(76) + 4.0);
     let to = pos2(g.x_of_local(Tick(4 * 240)) + 3.0, from.y);
-    drag(&mut h, from, to, Modifiers::NONE);
+    drag_with(&mut h, from, to, Modifiers::NONE);
     let n = notes_of(h.state(), clip)
         .into_iter()
         .find(|n| n.pitch == 76)
@@ -247,7 +172,7 @@ fn dragging_moves_in_time_and_pitch() {
     let step = g.axis.width(Tick(240));
     // Two steps right (+ a bit, snapped away), two keys up.
     let to = from + vec2(2.0 * step + 4.0, -2.0 * g.key_height);
-    drag(&mut h, from, to, Modifiers::NONE);
+    drag_with(&mut h, from, to, Modifiers::NONE);
     let moved = *notes_of(h.state(), clip)
         .iter()
         .find(|q| q.id == n.id)
@@ -260,13 +185,14 @@ fn dragging_moves_in_time_and_pitch() {
 
     // Shift held while dragging: without snap (Shift on the press would toggle the selection).
     let from = note_center(&g, &n);
-    drag_with(
+    press_and_move_with(
         &mut h,
         from,
         from + vec2(step * 0.5, 0.0),
         Modifiers::NONE,
         Modifiers::SHIFT,
     );
+    release(&mut h, from + vec2(step * 0.5, 0.0), Modifiers::SHIFT);
     let moved = *notes_of(h.state(), clip)
         .iter()
         .find(|q| q.id == n.id)
@@ -281,7 +207,7 @@ fn dragging_moves_in_time_and_pitch() {
     undo(&mut h);
     let count = notes_of(h.state(), clip).len();
     let from = note_center(&g, &n);
-    drag(&mut h, from, from + vec2(4.0 * step, 0.0), Modifiers::ALT);
+    drag_with(&mut h, from, from + vec2(4.0 * step, 0.0), Modifiers::ALT);
     let notes = notes_of(h.state(), clip);
     assert_eq!(notes.len(), count + 1);
     assert!(notes.contains(&n), "original unchanged");
@@ -304,7 +230,7 @@ fn esc_during_a_drag_restores_the_notes() {
     let step = g.axis.width(Tick(240));
     h.hover_at(from);
     h.step();
-    press(&mut h, from, Modifiers::NONE, true);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for i in 1..=4 {
         h.hover_at(from + vec2(i as f32 * step, 0.0));
@@ -320,7 +246,13 @@ fn esc_during_a_drag_restores_the_notes() {
     // Moving on after Esc changes nothing.
     h.hover_at(from + vec2(6.0 * step, 0.0));
     h.step();
-    press(&mut h, from + vec2(6.0 * step, 0.0), Modifiers::NONE, false);
+    button(
+        &h,
+        from + vec2(6.0 * step, 0.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(2);
     assert!(notes_of(h.state(), clip).contains(&n), "back at the start");
     assert_eq!(h.state().doc().undo_label().map(str::to_owned), label);
@@ -338,7 +270,7 @@ fn edge_drag_resizes_all_selected() {
     let r = g.note_rect(a.start, a.length, a.pitch);
     let from = pos2(r.right() - 2.0, r.center().y);
     let step = g.axis.width(Tick(240));
-    drag(&mut h, from, from + vec2(-2.0 * step, 0.0), Modifiers::NONE);
+    drag_with(&mut h, from, from + vec2(-2.0 * step, 0.0), Modifiers::NONE);
     let after = notes_of(h.state(), clip);
     let get = |id| after.iter().find(|n| n.id == id).unwrap();
     assert_eq!(get(a.id).length, a.length - Tick(480));
@@ -373,7 +305,7 @@ fn check_ctrl_drag_velocity(lang: komponist_i18n::Lang) {
     h.hover_at(from);
     h.event(Event::ModifiersChanged(modifiers));
     h.step();
-    press(&mut h, from, modifiers, true);
+    button(&h, from, PointerButton::Primary, true, modifiers);
     h.step();
 
     for (dy, offset) in [(-9.0, 6), (-15.0, 10), (9.0, -6)] {
@@ -411,7 +343,13 @@ fn check_ctrl_drag_velocity(lang: komponist_i18n::Lang) {
         }
     }
 
-    press(&mut h, from + vec2(0.0, 9.0), modifiers, false);
+    button(
+        &h,
+        from + vec2(0.0, 9.0),
+        PointerButton::Primary,
+        false,
+        modifiers,
+    );
     h.event(Event::ModifiersChanged(Modifiers::NONE));
     h.run_steps(2);
     assert_eq!(h.state().undo_text().as_deref(), Some("Velocity"));
@@ -447,11 +385,16 @@ fn arrows_transpose_and_nudge_q_quantizes() {
     // Q: off-grid notes snap to the grid.
     let g = geometry(&h, clip);
     let from = note_center(&g, &get(&h));
-    drag_with(
+    press_and_move_with(
         &mut h,
         from,
         from + vec2(g.axis.width(Tick(100)), 0.0),
         Modifiers::NONE,
+        Modifiers::SHIFT,
+    );
+    release(
+        &mut h,
+        from + vec2(g.axis.width(Tick(100)), 0.0),
         Modifiers::SHIFT,
     );
     assert_eq!(get(&h).start, n.start + Tick(100));
@@ -516,24 +459,24 @@ fn click_shift_click_and_box_select() {
     let mut h = harness(app);
     let g = geometry(&h, clip);
     let notes = notes_of(h.state(), clip);
-    click(&mut h, note_center(&g, &notes[2]), Modifiers::NONE);
+    click_with(&mut h, note_center(&g, &notes[2]), Modifiers::NONE);
     assert_eq!(h.state().ui().selection.notes, [notes[2].id].into());
-    click(&mut h, note_center(&g, &notes[3]), Modifiers::SHIFT);
+    click_with(&mut h, note_center(&g, &notes[3]), Modifiers::SHIFT);
     assert_eq!(
         h.state().ui().selection.notes,
         [notes[2].id, notes[3].id].into()
     );
-    click(&mut h, note_center(&g, &notes[2]), Modifiers::SHIFT);
+    click_with(&mut h, note_center(&g, &notes[2]), Modifiers::SHIFT);
     assert_eq!(h.state().ui().selection.notes, [notes[3].id].into());
     // A box from an empty spot on G#4 down to C4 over the first 220 ticks takes C4, E4, G4
     // (A4 starts at 480).
     let a = pos2(g.x_of_local(Tick(220)), g.row_top(68) + 6.0);
     let b = pos2(g.x_of_local(Tick(0)) + 1.0, g.row_top(60) + 10.0);
-    drag(&mut h, a, b, Modifiers::NONE);
+    drag_with(&mut h, a, b, Modifiers::NONE);
     let want: std::collections::BTreeSet<NoteId> = [notes[0].id, notes[1].id, notes[2].id].into();
     assert_eq!(h.state().ui().selection.notes, want);
     // A click on empty space clears.
-    click(
+    click_with(
         &mut h,
         pos2(g.x_of_local(Tick(BAR + 3000)), g.row_top(75) + 3.0),
         Modifiers::NONE,
@@ -548,12 +491,12 @@ fn eraser_deletes_by_click_and_drag() {
     let mut h = harness(app);
     let g = geometry(&h, clip);
     let notes = notes_of(h.state(), clip);
-    click(&mut h, note_center(&g, &notes[2]), Modifiers::NONE);
+    click_with(&mut h, note_center(&g, &notes[2]), Modifiers::NONE);
     assert_eq!(notes_of(h.state(), clip).len(), notes.len() - 1);
     // Drag across the C4 and E4 rows at the clip start.
     let from = pos2(g.x_of_local(Tick(100)), g.row_top(64) + 5.0);
     let to = pos2(g.x_of_local(Tick(100)), g.row_top(60) + 5.0);
-    drag(&mut h, from, to, Modifiers::NONE);
+    drag_with(&mut h, from, to, Modifiers::NONE);
     let left = notes_of(h.state(), clip);
     assert!(
         left.iter()
@@ -613,7 +556,7 @@ fn toolbar_fields_change_the_selection() {
     assert_eq!(get(&h).length, n.length + Tick(240));
     // Drag ↑ on Vel: 10 px = +10, one undo step.
     let r = toolbar_field(&h, de::PIANO_ROLL_VELOCITY).rect();
-    drag(
+    drag_with(
         &mut h,
         r.center(),
         r.center() + vec2(0.0, -10.0),
@@ -633,7 +576,7 @@ fn keyboard_click_auditions_on_the_clip_track() {
     let at = key.rect().center();
     h.hover_at(at);
     h.step();
-    press(&mut h, at, Modifiers::NONE, true);
+    button(&h, at, PointerButton::Primary, true, Modifiers::NONE);
     h.run_steps(2);
     let on = Action::Transport(TransportAction::LiveNote {
         track: Some(track),
@@ -641,7 +584,7 @@ fn keyboard_click_auditions_on_the_clip_track() {
         velocity: 100,
     });
     assert!(h.state().dispatched().any(|a| *a == on));
-    press(&mut h, at, Modifiers::NONE, false);
+    button(&h, at, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
     let off = Action::Transport(TransportAction::LiveNote {
         track: Some(track),
@@ -702,7 +645,7 @@ fn dragging_clip_section_edges_resizes_without_editing_the_clip() {
             .get_by_role_and_label(Role::Splitter, &lang.dock_section_height(label))
             .rect()
             .center();
-        drag(h, from, from + vec2(0.0, dy), Modifiers::NONE);
+        drag_with(h, from, from + vec2(0.0, dy), Modifiers::NONE);
     };
     resize(&mut h, volume, -32.0);
     assert_eq!(group(&h, &volume_lane).height(), 128.0);
@@ -744,7 +687,7 @@ fn velocity_lane_sets_the_nearest_start() {
     // Step 4: B4 alone (velocity 112). Press at the stem's base + 26 px → 64.
     let b4 = notes.iter().find(|n| n.start == Tick(4 * 240)).unwrap();
     let at = pos2(g.x_of_local(b4.start) + 2.0, lane.bottom() - 4.0 - 26.0);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     let after = notes_of(h.state(), clip);
     assert_eq!(after.iter().find(|n| n.id == b4.id).unwrap().velocity, 64);
     assert_eq!(h.state().undo_text().as_deref(), Some("Velocity"));
@@ -766,7 +709,7 @@ fn velocity_lane_drag_keeps_the_grabbed_marker() {
 
     h.hover_at(from);
     h.step();
-    press(&mut h, from, Modifiers::NONE, true);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     h.hover_at(over_other);
     h.step();
@@ -777,7 +720,13 @@ fn velocity_lane_drag_keeps_the_grabbed_marker() {
 
     h.hover_at(past_lane);
     h.step();
-    press(&mut h, past_lane, Modifiers::NONE, false);
+    button(
+        &h,
+        past_lane,
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(2);
     expected[index].velocity = 95;
     assert_eq!(notes_of(h.state(), clip), expected);
@@ -796,7 +745,7 @@ fn notes_past_the_clip_end_lengthen_it() {
         Tick(2 * BAR)
     );
     let at = pos2(g.x_of_local(Tick(2 * BAR + 300)), g.row_top(72) + 4.0);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     assert_eq!(
         h.state().project().find_clip(clip).unwrap().1.length,
         Tick(3 * BAR)
@@ -860,7 +809,7 @@ fn an_empty_clip_opens_with_the_pencil() {
     h.get_by_role_and_label(Role::Button, "Taste C4");
     h.get_by_role_and_label(Role::Label, "0 Noten");
     let g = geometry(&h, clip);
-    click(
+    click_with(
         &mut h,
         pos2(g.x_of_local(Tick(10)), g.row_top(64) + 3.0),
         Modifiers::NONE,
@@ -908,11 +857,9 @@ fn notes_and_keys_light_up_while_playing() {
     app.dispatch(Action::Transport(TransportAction::Locate(Tick(8 * BAR))));
     let mut h = harness(app);
     h.key_press(egui::Key::Space);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline && h.state().engine().playhead() < Tick(8 * BAR + 100) {
-        h.step();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    run_until(&mut h, "the playhead in bar 9", |a| {
+        a.engine().playhead() >= Tick(8 * BAR + 100)
+    });
     h.step();
     let g = geometry(&h, clip);
     let image = h.render().expect("render");
@@ -955,10 +902,9 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
 #[test]
 fn snapshot_of_the_piano_roll_in_english() {
     let mut h = harness_at(s01().with_lang(komponist_i18n::Lang::En), 1.0);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline && h.state().engine().playhead() != Tick(36_000) {
-        h.step();
-    }
+    run_until(&mut h, "the playhead at 10.2.120", |a| {
+        a.engine().playhead() == Tick(36_000)
+    });
     h.state_mut().ui_mut().piano_roll.top_key = 74;
     h.run_steps(3);
     let cpu = h
@@ -973,10 +919,9 @@ fn snapshots_of_the_piano_roll() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let mut h = harness_at(s01(), ppp);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && h.state().engine().playhead() != Tick(36_000) {
-            h.step();
-        }
+        run_until(&mut h, "the playhead at 10.2.120", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
         // The screen's key range (`pianoRoll`: `TOP=74`); opening the clip fitted it to the top.
         h.state_mut().ui_mut().piano_roll.top_key = 74;
         h.run_steps(3);
@@ -1212,14 +1157,9 @@ fn zoom_without_a_pointer_keeps_the_playhead_in_place() {
     let mut h = harness(app);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::Focus(FocusArea::PianoRoll)));
-    for _ in 0..200 {
-        h.step();
-        if h.state().engine().playhead() == head {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(h.state().engine().playhead(), head);
+    run_until(&mut h, "the playhead at the locate", |a| {
+        a.engine().playhead() == head
+    });
     h.hover_at(pos2(2.0, 2.0));
     h.run_steps(2);
     let g = geometry(&h, clip);
@@ -1336,15 +1276,10 @@ fn held_midi_input_notes_light_their_keys() {
     let port = komponist_audio::MidiPortId(0);
     // The null backend takes the message within a few callbacks (real time).
     let wait = |h: &mut Harness<'_, App>, lit: bool, why: &str| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            std::thread::sleep(Duration::from_millis(10));
+        wait_until(why, PATIENCE, Duration::from_millis(10), || {
             h.run_steps(1);
-            if (sample(h) != before) == lit {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{why}");
-        }
+            (sample(h) != before) == lit
+        });
     };
     assert!(source.note_on(port, 60, 100));
     wait(&mut h, true, "the key lights up while held");
@@ -1364,7 +1299,7 @@ fn esc_cancels_a_toolbar_field_drag() {
     let from = r.center();
     h.hover_at(from);
     h.step();
-    press(&mut h, from, Modifiers::NONE, true);
+    button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
     h.step();
     for i in 1..=8 {
         h.hover_at(from + vec2(0.0, -(i as f32)));
@@ -1385,7 +1320,13 @@ fn esc_cancels_a_toolbar_field_drag() {
         h.hover_at(from + vec2(0.0, -(i as f32)));
         h.step();
     }
-    press(&mut h, from + vec2(0.0, -14.0), Modifiers::NONE, false);
+    button(
+        &h,
+        from + vec2(0.0, -14.0),
+        PointerButton::Primary,
+        false,
+        Modifiers::NONE,
+    );
     h.run_steps(2);
     assert_eq!(velocity(&h), n.velocity, "nothing changes after Esc");
 }
@@ -1400,7 +1341,7 @@ fn the_velocity_lane_announces_the_value() {
     let notes = notes_of(h.state(), clip);
     let b4 = notes.iter().find(|n| n.start == Tick(4 * 240)).unwrap();
     let at = pos2(g.x_of_local(b4.start) + 2.0, lane.bottom() - 4.0 - 26.0);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     assert_eq!(h.state().ui().status.clone().unwrap().text, "Velocity 64");
 }
 
@@ -1429,7 +1370,7 @@ fn midi_clip_automation_edits_local_content_time_without_changing_notes() {
     assert!(envelope.points.as_slice()[0].tick < clip_data.start);
     assert!(track.automation.lane(&AutomationTarget::Volume).is_some());
     let from = clip_automation_points(&h).next().unwrap().rect().center();
-    drag(&mut h, from, from - vec2(0.0, 12.0), Modifiers::NONE);
+    drag_with(&mut h, from, from - vec2(0.0, 12.0), Modifiers::NONE);
     let moved = clip_automation_points(&h).next().unwrap().rect().center();
     assert!(
         (from.y - moved.y - 12.0).abs() < 0.5,
@@ -1467,8 +1408,8 @@ fn removing_the_last_clip_envelope_turns_off_the_automation_button() {
     };
     let at = button(&h);
     // Opening the section again stores an explicit visibility preference.
-    click(&mut h, at, Modifiers::NONE);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     assert_eq!(
         h.get_by_role_and_label(Role::Button, lang.automation_clip())
             .accesskit_node()
@@ -1480,7 +1421,7 @@ fn removing_the_last_clip_envelope_turns_off_the_automation_button() {
         .get_by_role_and_label(Role::Button, lang.automation_clip_remove())
         .rect()
         .center();
-    click(&mut h, close, Modifiers::NONE);
+    click_with(&mut h, close, Modifiers::NONE);
     assert_eq!(
         h.get_by_role_and_label(Role::Button, lang.automation_clip())
             .accesskit_node()
@@ -1488,7 +1429,7 @@ fn removing_the_last_clip_envelope_turns_off_the_automation_button() {
         Some(Toggled::False)
     );
     let at = button(&h);
-    click(&mut h, at, Modifiers::NONE);
+    click_with(&mut h, at, Modifiers::NONE);
     h.get_by_role_and_label(Role::TextInput, lang.automation_search());
 }
 
@@ -1586,7 +1527,7 @@ fn trimmed_clip_automation_points_are_preserved_and_inactive_until_restored() {
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
     double_click(&mut h, at);
-    drag(&mut h, at, at + vec2(16.0, 10.0), Modifiers::COMMAND);
+    drag_with(&mut h, at, at + vec2(16.0, 10.0), Modifiers::COMMAND);
     let saved = |h: &Harness<'_, App>| {
         h.state().project().find_clip(clip).unwrap().1.automation[0]
             .points
@@ -1634,17 +1575,14 @@ fn reopening_a_clip_from_a_new_document_clears_automation_view_state() {
         Some(true)
     );
     let button = dock_node(&h, Role::Button, "Automation").rect().center();
-    click(&mut h, button, Modifiers::NONE);
+    click_with(&mut h, button, Modifiers::NONE);
     assert_eq!(clip_automation_points(&h).count(), 0);
 
     h.state_mut()
         .dispatch(Action::Project(ProjectAction::OpenPath(path)));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while h.state().project().name != replacement.name {
-        assert!(Instant::now() < deadline);
-        h.run_steps(1);
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    run_until(&mut h, "the replacement project open", |a| {
+        a.project().name == replacement.name
+    });
     h.state_mut().dispatch(Action::Ui(UiAction::OpenClip(clip)));
     h.run_steps(3);
 
@@ -1663,13 +1601,13 @@ fn the_clip_automation_chooser_adds_a_macro_envelope() {
         .get_by_role_and_label(Role::Button, Lang::De.automation_clip())
         .rect()
         .center();
-    click(&mut h, button, Modifiers::NONE);
+    click_with(&mut h, button, Modifiers::NONE);
     let label = Lang::De.macros_slot(1);
     let option = h
         .get_by_role_and_label(Role::ListBoxOption, &label)
         .rect()
         .center();
-    click(&mut h, option, Modifiers::NONE);
+    click_with(&mut h, option, Modifiers::NONE);
     let (track, clip) = h.state().project().find_clip(clip).unwrap();
     let target = AutomationTarget::Macro { index: 0 };
     assert_eq!(clip.automation[0].target, target);
