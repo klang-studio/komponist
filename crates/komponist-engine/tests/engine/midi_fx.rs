@@ -8,9 +8,11 @@ use komponist_engine::testing::{
 };
 use komponist_engine::{Command, EngineEvent, MidiInEvent, MidiPort, Program, SlotId};
 use komponist_model::{DeviceId, Tempo, TempoMap, Tick, TickRange};
+use komponist_processor::Processor;
 
 use crate::bundled::Bundled;
 use crate::common::*;
+use crate::parallel_support::{Meeting, Rendezvous};
 
 fn rig_with(fx: TestMidiFx, p: &Program) -> (Rig, EventLog) {
     let mut rig = Rig::new(RATE, 512);
@@ -502,10 +504,18 @@ fn the_bundled_tonleiter_maps_sequenced_notes_and_no_note_hangs_when_the_scale_c
 
 /// 8 tracks, each with a bundled Arpeggiator (different modes and rates), a Tonleiter and an
 /// Arpeggiator, in front of a `TestSine`; live input, a locate, a tempo change and a stop on the
-/// way.
+/// way. With workers, the processors meet ([`Meeting`]) so that a worker surely takes part.
 fn bundled_arps(bundled: &mut Bundled, workers: usize) -> (Vec<f32>, Vec<f32>) {
     let mut rig = Rig::new(RATE, 256);
     assert_eq!(rig.engine.set_workers(workers, None).threads, workers);
+    let meeting = Meeting::new();
+    let joined = |processor: Box<dyn Processor>| {
+        if workers > 0 {
+            Rendezvous::wrap(processor, &meeting)
+        } else {
+            processor
+        }
+    };
     let mut tracks = Vec::new();
     let mut ids = Vec::new();
     let mut insert = |rig: &mut Rig, slot: u32, slug, values: &[(&str, f64)]| {
@@ -513,7 +523,7 @@ fn bundled_arps(bundled: &mut Bundled, workers: usize) -> (Vec<f32>, Vec<f32>) {
         let (_, processor) = bundled.device(id, slug, None, values);
         rig.send(Command::InsertProcessor {
             slot: SlotId(slot),
-            processor,
+            processor: joined(processor),
         });
         ids.push(id);
     };
@@ -527,7 +537,10 @@ fn bundled_arps(bundled: &mut Bundled, workers: usize) -> (Vec<f32>, Vec<f32>) {
         };
         t.monitor = i == 1;
         tracks.push(t);
-        rig.insert(i, TestSine::new());
+        rig.send(Command::InsertProcessor {
+            slot: SlotId(i),
+            processor: joined(Box::new(TestSine::new())),
+        });
         let arp = [
             ("mode", f64::from(i % 5)),
             ("rate", f64::from(i % 8)),
@@ -572,6 +585,9 @@ fn bundled_arps(bundled: &mut Bundled, workers: usize) -> (Vec<f32>, Vec<f32>) {
         }
     }
     rig.render(20_000, 333);
+    // Not vacuous: the workers took part (forced by the meeting).
+    let jobs = rig.engine.worker_stats().worker_jobs();
+    assert_eq!(jobs > 0, workers > 0, "{workers} workers ran {jobs} jobs");
     (rig.l, rig.r)
 }
 

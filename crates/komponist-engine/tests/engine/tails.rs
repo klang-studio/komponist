@@ -351,9 +351,11 @@ fn the_bundled_arpeggiator_plays_nothing_after_stop() {
     rig.send(Command::Stop);
     rig.process(BLOCK, BLOCK);
     let stopped = rig.frames() as u64 - BLOCK as u64;
-    drain(&mut log);
+    // The first stopped block counts too; the drain above took everything before it.
+    let mut after = drain(&mut log);
     rig.process(100_000, BLOCK);
-    let late: Vec<_> = notes(&drain(&mut log))
+    after.extend(drain(&mut log));
+    let late: Vec<_> = notes(&after)
         .into_iter()
         .filter(|n| n.0 >= stopped && n.1 == "on")
         .collect();
