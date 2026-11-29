@@ -685,7 +685,7 @@ fn every_visible_step_is_a_node_and_the_arrows_change_it() {
             DataEdit::Action { .. } => panic!("no action"),
         })
         .collect();
-    assert_eq!(ops, [DataOp::Step, DataOp::Step]);
+    assert_eq!(ops, [DataOp::Value, DataOp::Value]);
 }
 
 #[test]

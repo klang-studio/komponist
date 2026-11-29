@@ -151,7 +151,7 @@ pub enum DataOp {
     /// Alt-click: one value back to the default.
     Reset,
     /// An arrow key or an AccessKit request on one value.
-    Step,
+    Value,
     /// Paste.
     Paste,
     /// Reverse.
@@ -694,7 +694,7 @@ pub(super) fn run(
         {
             let mut new = view.values.to_vec();
             new[i] = view.clamp(target);
-            edit = diff_write(view.values, &new, view.revision, DataOp::Step);
+            edit = diff_write(view.values, &new, view.revision, DataOp::Value);
         }
     }
 
