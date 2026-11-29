@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use komponist_hosting::host_loop::notification_bits;
 use komponist_hosting::{HostedPlugin, HostingError};
 use komponist_ipc::control::MAX_STATE_PARAMETER_BASES;
-use komponist_ipc::{LogLevel, NoteName, RenderMode, WireEvent, WireEventKind};
+use komponist_ipc::{NoteName, RenderMode, WireEvent, WireEventKind};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DeviceRole};
 use komponist_plugin_api::clap_presets::{PresetLoad, PresetReport};
@@ -20,9 +20,7 @@ use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, Request};
 use crate::bundled_clap::VerifiedClap;
 use crate::direct::DirectClap;
 use crate::direct_session::{DirectEngine, DirectSession};
-use crate::manager::{
-    DeviceStatus, FailReason, PluginManagerEvent, ProcessorSetup, STATE_LOG_PREFIX,
-};
+use crate::manager::{DeviceStatus, FailReason, PluginManagerEvent, ProcessorSetup};
 
 use crate::waveform_markers::{MarkerCache, MarkerParameters, WaveformMarkerEditResult};
 
@@ -282,10 +280,10 @@ impl DirectDevice {
 
     pub(crate) fn report_warning(&self, id: DeviceId, events: &mut Vec<PluginManagerEvent>) {
         if let Some(reason) = &self.state_warning {
-            events.push(PluginManagerEvent::Log {
-                device: Some(id),
-                level: LogLevel::Warning,
-                message: format!("{STATE_LOG_PREFIX} {reason}"),
+            events.push(PluginManagerEvent::StateRestoreFailed {
+                device: id,
+                message: reason.clone(),
+                retained: true,
             });
         }
     }

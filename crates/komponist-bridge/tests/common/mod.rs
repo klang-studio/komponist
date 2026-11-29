@@ -26,8 +26,8 @@ use komponist_ipc::control::{PROTOCOL_VERSION, socket_pair};
 use komponist_ipc::shm::MAX_BLOCK;
 use komponist_ipc::{
     AppChannel, BlockError, BlockResult, BlockSpec, BridgeClient, BridgeMonitor, BridgeMsg,
-    BridgeState, ControlMsg, LoadedInfo, LogLevel, PluginFormat, ProcessExit, ProcessWatcher,
-    ShmRegion, WireEvent, WireEventKind, WireTransport,
+    BridgeState, ControlMsg, LoadedInfo, PluginFormat, ProcessExit, ProcessWatcher, ShmRegion,
+    WireEvent, WireEventKind, WireTransport,
 };
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec};
@@ -50,9 +50,6 @@ pub fn generous() -> Duration {
 pub fn answer_timeout() -> Duration {
     komponist_testkit::scaled(komponist_testkit::PATIENCE)
 }
-
-/// The `Log` prefix of the bridge's RT priority report (`instance::RT_LOG_PREFIX`).
-pub const RT_LOG_PREFIX: &str = "RT priority:";
 
 pub const SYNTH: &str = "de.klang-studio.kp-test-synth";
 pub const FX: &str = "de.klang-studio.kp-test-fx";
@@ -383,8 +380,8 @@ impl Bridge {
         t0.elapsed()
     }
 
-    /// `RtPriority` messages seen so far: (granted, priority, detail).
-    pub fn rt_status(&self) -> Vec<(bool, u32, String)> {
+    /// `RtPriority` messages seen so far: (granted, priority, detail, work-interval error).
+    pub fn rt_status(&self) -> Vec<(bool, u32, String, Option<i32>)> {
         self.seen
             .iter()
             .filter_map(|m| match m {
@@ -392,7 +389,8 @@ impl Bridge {
                     granted,
                     priority,
                     detail,
-                } => Some((*granted, *priority, detail.clone())),
+                    work_interval_error,
+                } => Some((*granted, *priority, detail.clone(), *work_interval_error)),
                 _ => None,
             })
             .collect()
@@ -480,19 +478,6 @@ impl Bridge {
                 _ => None,
             },
         )
-    }
-
-    /// `RT priority` log lines seen so far.
-    pub fn rt_logs(&self) -> Vec<(LogLevel, String)> {
-        self.seen
-            .iter()
-            .filter_map(|m| match m {
-                BridgeMsg::Log { level, message } if message.starts_with(RT_LOG_PREFIX) => {
-                    Some((*level, message.clone()))
-                }
-                _ => None,
-            })
-            .collect()
     }
 
     /// Publishes one block of `BLOCK` frames with `events` and waits up to `timeout` for it.

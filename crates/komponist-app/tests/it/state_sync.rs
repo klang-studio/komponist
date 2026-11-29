@@ -436,10 +436,19 @@ fn invalid_clap_state_survives_until_a_deliberate_edit() {
         );
     }
     let mut app = App::headless(Arc::unwrap_or_clone(project));
+    let mut refused = std::collections::BTreeSet::new();
     crate::common::step_until(&mut app, "both CLAP restore warnings", |app| {
-        devices
-            .iter()
-            .all(|&device| app.engine().host().state_warning(device).is_some())
+        refused.extend(app.device_events().iter().filter_map(|event| match event {
+            PluginManagerEvent::StateRestoreFailed {
+                device,
+                message,
+                retained: true,
+            } if !message.is_empty() => Some(*device),
+            _ => None,
+        }));
+        devices.iter().all(|device| {
+            refused.contains(device) && app.engine().host().state_warning(*device).is_some()
+        })
     });
     // Outlast the one-second persistence debounce before checking the unreadable bytes.
     crate::common::step_for(&mut app, Duration::from_secs(2));

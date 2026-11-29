@@ -115,7 +115,8 @@ use komponist_plugin_api::{
 /// 25 (#336) carries layout descriptors for the single current CLAP layout contract.
 /// 27 (#344) forwards the plug-in's own preset loads reported through CLAP preset-load.
 /// 30 (#344) distinguishes overlapping writes settled by the final preset values.
-pub const PROTOCOL_VERSION: u32 = 30;
+/// 31 (#240) carries audio work-interval failures in `RtPriority`.
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// Maximum number of parameter bases that can follow an active state restore.
 pub const MAX_STATE_PARAMETER_BASES: usize = crate::shm::INPUT_EVENT_CAPACITY;
@@ -578,14 +579,15 @@ pub enum BridgeMsg {
     /// How the bridge's RT thread is scheduled; sent on every activation (also restarts and render
     /// mode changes), right before `Activated`. Without realtime priority the plugin may miss its
     /// deadlines under load (spike WP-15: up to 3 ms): the app shows a warning in the status bar.
-    /// The bridge also logs the outcome as a `Log` line starting with "RT priority:".
     RtPriority {
-        /// Whether the RT thread runs at `SCHED_FIFO`.
+        /// Whether the RT thread acquired realtime scheduling.
         granted: bool,
         /// The requested `SCHED_FIFO` priority (`--rt-priority`).
         priority: u32,
-        /// Why it was refused (the OS error); empty when granted.
+        /// Why scheduling was refused (the OS error), empty when granted.
         detail: String,
+        /// macOS audio work-interval error, or 0 if the system created no interval.
+        work_interval_error: Option<i32>,
     },
     /// Bounded display list encoded with the public display schema.
     DeviceDisplay(u32, Option<Vec<u8>>),
@@ -2279,6 +2281,7 @@ mod tests {
                 granted: false,
                 priority: 80,
                 detail: "Operation not permitted (os error 1)".into(),
+                work_interval_error: Some(13),
             },
         ]
     }

@@ -55,7 +55,6 @@ use komponist_model::{
     AudioInput, ChannelRef, ClipContent, DeviceId, DeviceRole, Document, EditError, PluginRef,
     Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::manager::STATE_LOG_PREFIX;
 use komponist_plugins::{DeviceStatus, FailReason, PluginManagerEvent, SaveSnapshots};
 
 use crate::actions::{
@@ -107,10 +106,6 @@ const HELD_KEYS_INTERVAL: Duration = Duration::from_millis(30);
 
 /// How long saving waits for the state snapshots of all bridged devices together.
 pub const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Start of the bridge's `Log` line about its realtime priority (`komponist-bridge`
-/// `instance::RT_LOG_PREFIX`); at level `Warning` the priority was refused.
-const RT_LOG_PREFIX: &str = "RT priority:";
 
 /// The application.
 pub struct App {
@@ -1028,6 +1023,34 @@ impl App {
                     self.check_missing_plugins();
                 }
             }
+            PluginManagerEvent::RtPriorityChanged {
+                device,
+                granted,
+                priority,
+                detail,
+                work_interval_error,
+            } => {
+                if !granted || work_interval_error.is_some() {
+                    let name = self.device_name(*device);
+                    eprintln!(
+                        "komponist: {name}: realtime scheduling granted={granted}, priority={priority}, detail={detail}, work interval error={work_interval_error:?}"
+                    );
+                    let text = self.lang.status_plugin_no_realtime(&name);
+                    self.set_status(text, StatusKind::Info);
+                }
+            }
+            PluginManagerEvent::StateRestoreFailed {
+                device,
+                message,
+                retained,
+            } => {
+                let name = self.device_name(*device);
+                eprintln!("komponist: {name}: state not loaded: {message}");
+                if *retained {
+                    let text = self.lang.status_state_load_failed(&name);
+                    self.set_status(text, StatusKind::Error);
+                }
+            }
             PluginManagerEvent::Log {
                 device,
                 level: level @ (LogLevel::Warning | LogLevel::Error),
@@ -1043,16 +1066,7 @@ impl App {
                     // Errors come with a failure the device status already shows.
                     return;
                 }
-                if message.starts_with(STATE_LOG_PREFIX) {
-                    let text = self.lang.status_state_load_failed(&name);
-                    self.set_status(text, StatusKind::Error);
-                } else if message.starts_with(RT_LOG_PREFIX) {
-                    let text = self.lang.status_plugin_no_realtime(&name);
-                    self.set_status(text, StatusKind::Info);
-                } else {
-                    // The plugin's or bridge's own words.
-                    self.set_status(format!("{name}: {message}"), StatusKind::Info);
-                }
+                self.set_status(format!("{name}: {message}"), StatusKind::Info);
             }
             _ => {}
         }
