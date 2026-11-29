@@ -307,3 +307,30 @@ fn chip_reads(h: &mut Harness<'_, App>, expected: &str) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
+
+#[test]
+fn arrow_keys_change_a_focused_step() {
+    let Some((app, device)) = app_with_pixel(Lang::De) else {
+        return;
+    };
+    let mut h = harness(app);
+    h.run_steps(5);
+    page_to(&mut h, device, 1);
+    card(&h, Lang::De).get_by_label("Schritt 1, 15").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    data(h.state_mut(), device, "the lowered step", |s| {
+        s.arrays[0].values[0] == 14
+    });
+    h.run_steps(5);
+    card(&h, Lang::De).get_by_label("Schritt 1, 14");
+    // Up again, after the device answered the first edit.
+    card(&h, Lang::De).get_by_label("Schritt 1, 14").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    data(h.state_mut(), device, "the raised step", |s| {
+        s.arrays[0].values[0] == 15
+    });
+}
