@@ -215,3 +215,34 @@ fn esc_with_a_modifier_cancels_a_move_and_closes_its_gesture() {
     assert!(!h.state().doc().in_gesture());
     assert_eq!(undo_label(&h), None);
 }
+
+#[test]
+fn the_point_value_editor_commits_with_enter_and_dismisses_with_escape() {
+    let (mut h, track) = harness();
+    let original = points(&h, track);
+    let point = point_positions(&h)[1];
+    ui::click_at(&mut h, point);
+
+    for key in [Key::Escape, Key::Enter] {
+        h.key_press(Key::Enter);
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::TextInput, komponist_i18n::de::DEVICES_ENTER_VALUE);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.event(Event::Text("0".into()));
+        h.run_steps(2);
+        h.key_press(key);
+        h.run_steps(2);
+        assert!(
+            h.query_by_role_and_label(Role::TextInput, komponist_i18n::de::DEVICES_ENTER_VALUE)
+                .is_none()
+        );
+        if key == Key::Escape {
+            assert_eq!(points(&h, track), original);
+            assert_eq!(undo_label(&h), None);
+        }
+    }
+    assert_ne!(points(&h, track)[1].value, original[1].value);
+    assert_eq!(points(&h, track)[1].tick, original[1].tick);
+    undo(&mut h);
+    assert_eq!(points(&h, track), original);
+}

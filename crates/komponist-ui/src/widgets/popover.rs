@@ -1,15 +1,14 @@
 //! An anchored menu with the shared floating-element dismissal behavior.
 
 use egui::{
-    Align, Align2, Area, AreaState, Id, Key, Modifiers, Order, Pos2, Rect, Response, Ui, UiKind,
+    Align, Align2, Area, AreaState, Frame, Id, Key, Modifiers, Order, Pos2, Rect, Response, Role,
+    Ui, UiKind,
 };
 use komponist_tokens::space;
 
 use super::{floating, menu_frame, pressed_outside};
 
 /// Render an open floating menu, aligning its edge with the trigger.
-/// Align::Min aligns left edges and Align::Max aligns right edges. Returns None and focuses
-/// the trigger on dismissal. Callers decide whether picking a row should close the menu.
 pub fn popover<T>(
     anchor: &Response,
     id: Id,
@@ -17,44 +16,170 @@ pub fn popover<T>(
     align: Align,
     contents: impl FnOnce(&mut Ui) -> T,
 ) -> Option<T> {
-    let ctx = &anchor.ctx;
-    if !ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
-        let height = AreaState::load(ctx, id)
-            .and_then(|state| state.size)
-            .map_or(0.0, |s| s.y);
-        let (pos, pivot) = placement(anchor.rect, ctx.content_rect(), height, align);
-        let area = Area::new(id)
+    Popover::new(anchor, id, name)
+        .aligned(align)
+        .show(|ui, _| contents(ui))
+}
+
+/// An anchored menu or editor. Its caller owns the contents and when to open it.
+pub struct Popover<'a> {
+    trigger: &'a Response,
+    rect: Rect,
+    id: Id,
+    name: &'a str,
+    align: Align,
+    gap: f32,
+    overlay: bool,
+    role: Role,
+    height: Option<(f32, f32)>,
+    frame: Frame,
+    focus_on_outside: bool,
+}
+
+/// Escape discards the contents result. An outside press may finish an editor's own blur action.
+pub enum Outcome<T> {
+    Shown(T),
+    Escape,
+    Outside(T),
+}
+
+impl<'a> Popover<'a> {
+    pub fn new(trigger: &'a Response, id: Id, name: &'a str) -> Self {
+        Self {
+            trigger,
+            rect: trigger.rect,
+            id,
+            name,
+            align: Align::Min,
+            gap: space::SPACE_1,
+            overlay: false,
+            role: Role::Menu,
+            height: None,
+            frame: menu_frame(),
+            focus_on_outside: true,
+        }
+    }
+
+    pub fn aligned(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Draw from the top of `rect`, for inline editors or replacement controls.
+    pub fn overlay(mut self, rect: Rect) -> Self {
+        self.rect = rect;
+        self.overlay = true;
+        self
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    pub fn role(mut self, role: Role) -> Self {
+        self.role = role;
+        self
+    }
+
+    /// Bound scrollable contents before the first frame so placement can use their preferred size.
+    pub fn max_height(mut self, height: f32, window_margin: f32) -> Self {
+        self.height = Some((height, window_margin));
+        self
+    }
+
+    pub fn frame(mut self, frame: Frame) -> Self {
+        self.frame = frame;
+        self
+    }
+
+    pub fn focus_on_outside(mut self, focus: bool) -> Self {
+        self.focus_on_outside = focus;
+        self
+    }
+
+    /// Returns the contents while open. Escape and outside presses dismiss the popover.
+    pub fn show<T>(self, contents: impl FnOnce(&mut Ui, f32) -> T) -> Option<T> {
+        match self.show_with_dismissal(contents) {
+            Outcome::Shown(value) => Some(value),
+            Outcome::Escape | Outcome::Outside(_) => None,
+        }
+    }
+
+    pub fn show_with_dismissal<T>(self, contents: impl FnOnce(&mut Ui, f32) -> T) -> Outcome<T> {
+        let ctx = &self.trigger.ctx;
+        let child_was_open = floating::has_child(ctx, self.id);
+        if !child_was_open && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            floating::close(ctx, self.id);
+            self.trigger.request_focus();
+            return Outcome::Escape;
+        }
+
+        let (pos, pivot, height) = self.placement();
+        let area = Area::new(self.id)
             .order(Order::Foreground)
-            .kind(UiKind::Menu)
+            .kind(UiKind::Popup)
             .pivot(pivot)
             .fixed_pos(pos)
             .constrain(true)
-            .accessibility_parent(anchor.id)
-            .accessible_name(name)
-            .show(ctx, |ui| menu_frame().show(ui, contents).inner);
-        if !pressed_outside(ctx, &[area.response.rect, anchor.rect]) {
-            return Some(area.inner);
+            .accessibility_parent(self.trigger.id)
+            .accessible_name(self.name)
+            .role(self.role)
+            .show(ctx, |ui| {
+                self.frame.show(ui, |ui| contents(ui, height)).inner
+            });
+
+        if !child_was_open
+            && !floating::has_child(ctx, self.id)
+            && pressed_outside(ctx, &[area.response.rect, self.rect])
+        {
+            floating::close(ctx, self.id);
+            if self.focus_on_outside {
+                self.trigger.request_focus();
+            }
+            Outcome::Outside(area.inner)
+        } else {
+            Outcome::Shown(area.inner)
         }
     }
-    floating::close(ctx, id);
-    anchor.request_focus();
-    None
-}
 
-fn placement(anchor: Rect, screen: Rect, height: f32, align: Align) -> (Pos2, Align2) {
-    let gap = space::SPACE_1;
-    let below = screen.bottom() - anchor.bottom() - gap;
-    let above = anchor.top() - gap - screen.top();
-    let (y, vertical) = if height > below && above > below {
-        (anchor.top() - gap, Align::Max)
-    } else {
-        (anchor.bottom() + gap, Align::Min)
-    };
-    let pivot = Align2::new(align, vertical);
-    (
-        egui::pos2(align.to_factor().mul_add(anchor.width(), anchor.left()), y),
-        pivot,
-    )
+    fn placement(&self) -> (Pos2, Align2, f32) {
+        let ctx = &self.trigger.ctx;
+        let (requested, margin) = self.height.unwrap_or((f32::INFINITY, 0.0));
+        let window = ctx.content_rect().shrink(margin);
+        let x = self
+            .align
+            .to_factor()
+            .mul_add(self.rect.width(), self.rect.left());
+        if self.overlay {
+            return (
+                egui::pos2(x, self.rect.top()),
+                Align2::new(self.align, Align::Min),
+                requested.min(window.height()).max(0.0),
+            );
+        }
+        let height = self.height.map_or_else(
+            || {
+                AreaState::load(ctx, self.id)
+                    .and_then(|state| state.size)
+                    .map_or(0.0, |s| s.y)
+            },
+            |(height, _)| height,
+        );
+        let below = window.bottom() - self.rect.bottom() - self.gap;
+        let above = self.rect.top() - self.gap - window.top();
+        let (y, vertical, room) = if height > below && above > below {
+            (self.rect.top() - self.gap, Align::Max, above)
+        } else {
+            (self.rect.bottom() + self.gap, Align::Min, below)
+        };
+        (
+            egui::pos2(x, y),
+            Align2::new(self.align, vertical),
+            requested.min(room).max(0.0),
+        )
+    }
 }
 
 #[cfg(test)]
