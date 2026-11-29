@@ -93,6 +93,7 @@ impl NativeClapLayout for NativeGain {
                     waveform_slice_controls: None,
                     audition_note: None,
                     trim_unit: None,
+                    title_params: Vec::new(),
                 },
             )]
             .into(),

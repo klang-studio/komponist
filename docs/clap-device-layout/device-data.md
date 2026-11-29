@@ -38,8 +38,9 @@ values it plays for every shape.
   a stroke once, when it is released.
 - `Action { id }` runs an action of one of the layout's action menus. The ID is the one the layout
   declares; the host never interprets it. An action may also set the device's own parameters,
-  for example a template that sets a sequence's length. Report those changes as CLAP parameter
-  output events, as an editor does.
+  for example a template that sets a sequence's length. Have the host see the new values before
+  the edit returns: report them as CLAP parameter output events, as an editor does, or apply them
+  as a state load and ask the host to rescan the parameter values.
 
 Answer `STALE` when the revision is not the current one, `INVALID` for a request outside the
 declarations, `UNAVAILABLE` when the array is not editable now, `UNCHANGED` when nothing
@@ -66,5 +67,7 @@ A `steps` graph can bind the `playheads` role of its `signal_taps` to a
 
 Devices written with the [plugin SDK](../../crates/plugin-sdk/README.md) implement
 `komponist_native_clap_sdk::device_data::DataSource` and register
-`device_data::extension::<Plugin, Data>`. The test instrument `test-plugins/kp-test-data` is an
-example in plain `clap-sys`.
+`device_data::extension::<Plugin, Data>`. An action that sets the device's own parameters changes
+them in the state object of the `OwnState` the edit receives and hands it back: the wrapper
+applies it as a state load and the host rescans the values. Pixel (`builtin-devices/pixel`) is an
+example; the test instrument `test-plugins/kp-test-data` is one in plain `clap-sys`.

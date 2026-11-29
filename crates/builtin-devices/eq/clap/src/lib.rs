@@ -99,6 +99,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Eq {
             waveform_slice_controls: None,
             audition_note: None,
             trim_unit: None,
+            title_params: Vec::new(),
         };
         let full_band_choice_labels = en
             .iter()

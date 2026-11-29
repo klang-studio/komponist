@@ -306,7 +306,7 @@ plugin instance in its own process** (the *bridge*), communicating through share
 crashed plugin only silences its own device; you can reload it. The price is the extra cost of
 moving audio between processes every block, which section 14 explains.
 
-komponist's twelve shipped instruments and effects each have a CLAP bundle. The app verifies the
+komponist's thirteen shipped instruments and effects each have a CLAP bundle. The app verifies the
 bundle inventory and loads each instance **in process** when the project needs it.
 
 ---
