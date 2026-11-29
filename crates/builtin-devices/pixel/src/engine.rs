@@ -994,12 +994,29 @@ impl Dsp for Pixel {
             let id = note_id?;
             (0..128u8).find(|k| self.note_ids[usize::from(*k)] == Some(id))
         });
-        if let Some(key) = key {
-            self.unhold_key(key);
-            for voice in &mut self.voices {
-                if voice.active && voice.key == key {
-                    voice.active = false;
-                }
+        let Some(key) = key else {
+            return;
+        };
+        let mode = self.settings.mode;
+        let voice = self.voices[0];
+        let others = self.held[..self.held_len].iter().any(|(k, _)| *k != key);
+        if matches!(mode, voice_mode::MONO | voice_mode::CHIP_ARP)
+            && voice.active
+            && voice.held
+            && voice.key == key
+            && others
+        {
+            // The choked key plays the one voice: the keys still held take it over at once.
+            self.note_off(key);
+            if mode == voice_mode::CHIP_ARP {
+                self.arp_step();
+            }
+            return;
+        }
+        self.unhold_key(key);
+        for voice in &mut self.voices {
+            if voice.active && voice.key == key {
+                voice.active = false;
             }
         }
     }

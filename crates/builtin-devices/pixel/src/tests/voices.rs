@@ -464,3 +464,40 @@ fn a_choke_tells_overlapping_notes_on_one_key_apart() {
     run(&mut p, 1, 1);
     assert_eq!(handle.step(1, Lane::Vol), None);
 }
+
+#[test]
+fn choking_the_key_that_plays_hands_the_voice_to_the_held_ones() {
+    let note = |out: &[f32]| (60.0 + semitones(frequency(out), hz(60.0))).round();
+    // Chip arpeggio, Up at 20 Hz: 60 plays and is choked; 64 takes over at once, then 67.
+    let (mut p, handle) = pixel(&[
+        ("voice_mode", voice_mode::CHIP_ARP as f64),
+        ("chip_arp_order", order::UP as f64),
+        ("chip_arp_rate", 20.0),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    for (key, id) in [(64, 2), (60, 1), (67, 3)] {
+        p.note_on_with_id(key, 127, Some(id), None);
+    }
+    run(&mut p, 1200, 600);
+    p.choke_note(None, Some(1), None);
+    let out = run(&mut p, 3600, 600);
+    assert!(handle.step(0, Lane::Vol).is_some(), "the arpeggio goes on");
+    assert_eq!(
+        [note(&out[0][200..1200]), note(&out[0][1500..3600])],
+        [64.0, 67.0]
+    );
+    // Mono: 64 plays over 60 and is choked; 60 takes over.
+    let (mut p, handle) = pixel(&[
+        ("voice_mode", voice_mode::MONO as f64),
+        ("pulse_width", 2.0),
+        ("smooth", 0.0),
+    ]);
+    p.note_on(60, 127);
+    p.note_on(64, 127);
+    run(&mut p, 1200, 600);
+    p.choke_note(Some(64), None, None);
+    let out = run(&mut p, 4800, 600);
+    assert!(handle.step(0, Lane::Vol).is_some(), "60 still sounds");
+    assert_eq!(note(&out[0][2400..]), 60.0);
+}
