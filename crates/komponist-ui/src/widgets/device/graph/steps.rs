@@ -263,20 +263,36 @@ impl<'a> Steps<'a> {
             }
             let (lo, hi) = self.marker_bounds(*marker, visible, &markers);
             let mut target: Option<i32> = None;
+            // A value set outright compares with the stored step: a loop end past the visible
+            // steps is shown on the last one, and setting that one must still move it.
+            let mut stored = *step;
             let (steps, set) = accesskit_requests(ui, hid);
             if steps != 0 {
                 target = Some(i32::from(*step) + steps);
             }
             if let Some(v) = set {
                 target = Some(v.round() as i32);
+                if let (StepMarker::LoopEnd, Some((_, end))) = (marker, self.looped) {
+                    stored = end;
+                }
             }
             if r.drag_started() || r.clicked() {
                 r.request_focus();
             }
+            // The handle keeps where it was grabbed: a press on the release's label beside its
+            // line moves the line by the pointer's way, not to the pointer.
+            let grab = hid.with("komponist_steps_grab");
+            if r.drag_started()
+                && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+            {
+                let offset = origin.x - geo.marker_x(*marker, *step);
+                ui.ctx().data_mut(|d| d.insert_temp(grab, offset));
+            }
             if r.dragged()
                 && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
             {
-                target = Some(geo.marker_step(*marker, pos.x));
+                let offset: f32 = ui.ctx().data(|d| d.get_temp(grab)).unwrap_or(0.0);
+                target = Some(geo.marker_step(*marker, pos.x - offset));
             }
             if r.has_focus() {
                 focused_marker = Some(*marker);
@@ -306,7 +322,7 @@ impl<'a> Steps<'a> {
             }
             if let Some(target) = target {
                 let new = target.clamp(i32::from(lo), i32::from(hi)) as u16;
-                if new != *step {
+                if new != stored {
                     markers.push((*marker, new));
                 }
             }
@@ -626,7 +642,10 @@ impl Geometry for StepGeo {
                     self.zero_y()
                 }
             }
-            DataStyle::Value | DataStyle::Rows => self.row_top(v),
+            // A value outside the window is marked on its edge row.
+            DataStyle::Value | DataStyle::Rows => {
+                self.row_top(v.clamp(self.window.0, self.window.1))
+            }
         };
         Rect::from_min_max(
             pos2(self.sx(i), top.min(self.py1)),
@@ -867,14 +886,21 @@ fn paint_values(
             let [label_w, label_gap] = m::VALUE_LABEL;
             // Rows lower than the minimum: each block keeps that height on its row's centre.
             let compressed = rh < m::VALUE_ROW_MIN;
-            for (i, &v) in values.iter().enumerate().take(geo.visible) {
-                if v < lo || v > hi {
-                    continue;
-                }
+            if geo.py1 <= geo.py0 {
+                // A graph too short for a plot draws no values.
+                return;
+            }
+            for (i, &value) in values.iter().enumerate().take(geo.visible) {
+                // A value outside the display mode's range (pasted from another mode) is marked
+                // on the window's edge row in the body colour, with its own number.
+                let outside = value < lo || value > hi;
+                let v = value.clamp(lo, hi);
+                let fill = if outside { body } else { top };
                 let (y, bh) = if compressed {
+                    // On its row's centre, so a press on the block edits its value; the plot
+                    // clips what lies past its edge.
                     let bh = m::VALUE_ROW_MIN;
-                    let centre = geo.row_top(v) + rh / 2.0;
-                    ((centre - bh / 2.0).clamp(geo.py0, geo.py1 - bh), bh)
+                    (geo.row_top(v) + rh / 2.0 - bh / 2.0, bh)
                 } else {
                     (geo.row_top(v), rh)
                 };
@@ -890,11 +916,17 @@ fn paint_values(
                         px::vline(painter, cx, a..=b, colors.at(colors.dim, 1.0));
                     }
                 }
-                painter.rect_filled(block(geo, i, y + g / 2.0, bh - g, ppp), 0.0, top);
+                let b = block(geo, i, y + g / 2.0, bh - g, ppp);
+                let b = if compressed {
+                    b.intersect(geo.plot())
+                } else {
+                    b
+                };
+                painter.rect_filled(b, 0.0, fill);
                 if geo.sw >= label_w {
                     let label = text(
                         painter,
-                        &view.text(v),
+                        &view.text(value),
                         &typography::MONO_XS,
                         color32(color::TEXT_2),
                     );
@@ -923,12 +955,11 @@ fn paint_values(
                     colors.at(color32(color::LINE_0), 1.0),
                 );
             }
-            for (i, &v) in values.iter().enumerate().take(geo.visible) {
-                if v < lo || v > hi {
-                    continue;
-                }
-                let y = geo.row_top(v);
-                painter.rect_filled(block(geo, i, y + g, rh - 2.0 * g, ppp), 0.0, top);
+            for (i, &value) in values.iter().enumerate().take(geo.visible) {
+                // Outside the rows: on the edge row in the body colour.
+                let fill = if value < lo || value > hi { body } else { top };
+                let y = geo.row_top(value.clamp(lo, hi));
+                painter.rect_filled(block(geo, i, y + g, rh - 2.0 * g, ppp), 0.0, fill);
             }
         }
     }
