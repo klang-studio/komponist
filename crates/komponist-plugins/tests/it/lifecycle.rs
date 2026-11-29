@@ -659,6 +659,82 @@ fn project_save_reports_a_slow_bridge_and_keeps_the_other_snapshot() {
     assert_eq!(retry, baseline);
 }
 
+/// #279: a save collects states in non-blocking passes. Frames that poll the manager meanwhile
+/// leave the answers to the save, and the slow bridge is reported once the timeout passed.
+#[test]
+fn project_save_collects_states_without_blocking_the_caller() {
+    let dir = scratch("save-without-blocking");
+    let Some(manager) = scanned_manager(&dir) else {
+        return;
+    };
+    let slow = DeviceId(10);
+    let healthy = DeviceId(20);
+    let mut rig = Rig::new(
+        manager,
+        project(vec![
+            track(
+                1,
+                vec![device(
+                    slow.0,
+                    DeviceRole::Instrument,
+                    clap_plugin(SLOW),
+                    None,
+                )],
+            ),
+            track(
+                2,
+                vec![device(
+                    healthy.0,
+                    DeviceRole::Instrument,
+                    clap_plugin(SYNTH),
+                    None,
+                )],
+            ),
+        ]),
+    );
+    rig.wait_status(slow.0, DeviceStatus::Ok);
+    rig.wait_status(healthy.0, DeviceStatus::Ok);
+    let baseline = rig.manager.snapshot_for_save(patience());
+    assert_eq!(baseline.captured.len(), 2);
+
+    // kp-test-slow delays its next state call by 600 ms.
+    rig.note(1, 125, 127);
+    rig.run(4);
+    let timeout = Duration::from_millis(300);
+    let started = Instant::now();
+    rig.manager.begin_snapshot_for_save(timeout);
+    let mut passes = 0;
+    let outcome = loop {
+        let pass = Instant::now();
+        let outcome = rig.manager.poll_snapshot_for_save();
+        assert!(pass.elapsed() < timeout / 2, "a pass waited");
+        if let Some(outcome) = outcome {
+            break outcome;
+        }
+        passes += 1;
+        assert!(rig.manager.snapshot_for_save_pending());
+        // A UI frame: the healthy bridge's answer must stay with the save.
+        let events = rig.manager.poll();
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, PluginManagerEvent::StateSnapshot { .. })),
+            "{events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(passes > 1, "the slow bridge kept the save waiting");
+    assert!(started.elapsed() >= timeout);
+    assert!(!rig.manager.snapshot_for_save_pending());
+    assert_eq!(outcome.unavailable, [slow]);
+    assert!(outcome.blocked.is_empty());
+    assert_eq!(outcome.captured, [baseline.captured[1].clone()]);
+    assert_eq!(rig.manager.poll_snapshot_for_save(), None, "reported once");
+
+    let retry = rig.manager.snapshot_for_save(patience());
+    assert_eq!(retry, baseline);
+}
+
 #[test]
 fn project_save_requires_persistent_edits_even_during_a_temporary_override() {
     let dir = scratch("save-with-temporary-param");
