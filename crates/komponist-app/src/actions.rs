@@ -475,6 +475,15 @@ pub enum PluginAction {
         slot: u32,
         request: komponist_plugin_api::waveform_markers::Request,
     },
+    /// A visible graph or action menu wants the device's data (#424).
+    RequestDeviceData { device: DeviceId },
+    /// Apply one device-data edit (a stroke, a command, an action) against the snapshot the view
+    /// showed. It becomes one undo step named `label` (an [`crate::undo_label`] label).
+    EditDeviceData {
+        device: DeviceId,
+        request: komponist_plugin_api::device_data::Request,
+        label: String,
+    },
     /// Load a discovered preset into the live CLAP instance.
     ApplyClapPreset {
         device: DeviceId,

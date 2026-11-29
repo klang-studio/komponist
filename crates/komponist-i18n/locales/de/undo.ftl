@@ -232,3 +232,15 @@ undo-macro-clear = Alle Zuordnungen entfernen
 undo-macro-range = Zuordnungsbereich ändern
 undo-macro-invert = Zuordnung umkehren
 undo-macro-bend = Zuordnungskurve ändern
+
+# Device data (#424): one edit of a step sequence or a wave; `$target` is the graph's name
+# ("Sequenz · Lautst.").
+undo-device-data-draw = { $target }: Zeichnen
+undo-device-data-reset = { $target }: Zurücksetzen
+undo-device-data-value = { $target }: Wert ändern
+undo-device-data-paste = { $target }: Einfügen
+undo-device-data-reverse = { $target }: Umkehren
+undo-device-data-flip = { $target }: Spiegeln
+undo-device-data-shift-left = { $target }: Nach links schieben
+undo-device-data-shift-right = { $target }: Nach rechts schieben
+undo-device-data-clear = { $target }: Leeren

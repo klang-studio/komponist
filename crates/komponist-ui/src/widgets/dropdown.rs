@@ -286,6 +286,7 @@ pub struct Dropdown<'a> {
     row_details: &'a [RowDetails<'a>],
     option_ids: Option<&'a [Option<&'a str>]>,
     field_tint: Option<(Option<Color32>, Color32)>,
+    placeholder: Option<&'a str>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -306,7 +307,16 @@ impl<'a> Dropdown<'a> {
             row_details: &[],
             option_ids: None,
             field_tint: None,
+            placeholder: None,
         }
+    }
+
+    /// An action menu (#424): the field shows `text` („Auswählen …“) instead of a value, no row
+    /// is current, and only a row chosen in the open list changes `selected` (no wheel or
+    /// type-ahead choice on the closed field). Pass a `selected` past the items.
+    pub fn placeholder(mut self, text: &'a str) -> Self {
+        self.placeholder = Some(text);
+        self
     }
 
     /// Identifies this field and its popup independently of other widgets inserted around it.
@@ -468,7 +478,15 @@ impl<'a> Dropdown<'a> {
     }
 
     fn current_label(&self) -> &'a str {
-        self.items.get(*self.selected).map_or("", |i| i.label)
+        match self.placeholder {
+            Some(text) => text,
+            None => self.items.get(*self.selected).map_or("", |i| i.label),
+        }
+    }
+
+    /// The selected row, if one is current (none in an action menu).
+    fn current(&self) -> Option<usize> {
+        (*self.selected < self.items.len() && self.placeholder.is_none()).then_some(*self.selected)
     }
 
     fn paint_field(&self, ui: &Ui, rect: Rect, response: &Response, mut l: FieldLook) {
@@ -725,9 +743,9 @@ impl Dropdown<'_> {
                 });
                 if down || up {
                     open = true;
-                    mem.highlight = Some(*self.selected);
+                    mem.highlight = self.current().or(Some(0));
                 }
-                if !typed.is_empty() {
+                if !typed.is_empty() && self.placeholder.is_none() {
                     let prefix = mem.type_ahead.push(typed, now).to_owned();
                     let start = if prefix.chars().count() == 1 {
                         *self.selected + 1
@@ -737,7 +755,7 @@ impl Dropdown<'_> {
                     choose = super::type_ahead(labels(), &prefix, start % flags.len().max(1));
                 }
             }
-            if !open && response.hovered() {
+            if !open && response.hovered() && self.placeholder.is_none() {
                 let steps = super::wheel_steps(ui, id.with("wheel"));
                 if steps != 0 {
                     // Wheel up = previous value.
@@ -752,7 +770,7 @@ impl Dropdown<'_> {
             if response.clicked() && !key_handled {
                 open = !open;
                 if open {
-                    mem.highlight = Some(*self.selected);
+                    mem.highlight = self.current();
                     mem.type_ahead = TypeAhead::default();
                 }
             }

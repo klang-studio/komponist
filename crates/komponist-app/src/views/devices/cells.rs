@@ -252,6 +252,7 @@ pub(crate) fn draw_cell(
             true
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
+        (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
         (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
         _ => false,
     };
@@ -831,6 +832,67 @@ fn dropdown(
         false,
         r.changed().then_some(first + selected as f64),
     );
+    true
+}
+
+/// The actions of an action menu (#424) under the current selection of the selector it follows:
+/// its native cell, its localized name and its `(id, label)` entries.
+pub(super) fn action_menu_list<'c>(
+    ctx: &egui::Context,
+    card: &'c Card,
+    cell: &'c komponist_plugin_api::native_layout::Cell,
+) -> Option<(&'c str, Vec<(u32, &'c str)>)> {
+    let layout = card.native_layout.as_ref()?;
+    let locale = komponist_ui::lang(ctx).code();
+    let index = match &cell.follows {
+        Some(key) => native_selection(ctx, native_selection_id(card, key), cell.actions.len()),
+        None => 0,
+    };
+    let list = cell.actions.get(index)?;
+    let name = layout.label(cell.labels.as_ref()?, locale)?;
+    Some((
+        name,
+        list.iter()
+            .filter_map(|action| Some((action.id, layout.label(&action.labels, locale)?)))
+            .collect(),
+    ))
+}
+
+/// An action menu (#424): a device dropdown whose closed field reads „Auswählen …“; choosing an
+/// entry runs the device's action as one undo step („Vorlage: Zupfen“).
+fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rect: Rect) -> bool {
+    let Some(native) = card.native_cell(cell) else {
+        return false;
+    };
+    let Some((name, list)) = action_menu_list(cu.ctx(), card, native) else {
+        return false;
+    };
+    let items: Vec<Item<'_>> = list.iter().map(|(_, label)| Item::new(label)).collect();
+    let mut chosen = usize::MAX;
+    let choose = komponist_ui::lang(cu.ctx()).devices_action_menu_choose();
+    let enabled = card.data.is_some() && !card.bypass && !card.macro_mapping;
+    let r = cu
+        .add_enabled_ui(enabled, |mu| {
+            mu.put(
+                rect,
+                DropdownCell::new(name, &items, &mut chosen)
+                    .cols(cell.cols)
+                    .placeholder(choose),
+            )
+        })
+        .inner;
+    if r.changed()
+        && let (Some(&(id, label)), Some(data)) = (list.get(chosen), card.data.as_ref())
+    {
+        out.push(Action::Plugin(PluginAction::EditDeviceData {
+            device: card.device,
+            request: komponist_plugin_api::device_data::Request {
+                revision: data.revision,
+                edit: komponist_plugin_api::device_data::Edit::Action { id },
+            },
+            label: crate::undo_label::device_action(name, label),
+        }));
+    }
     true
 }
 
@@ -1957,6 +2019,8 @@ mod tests {
             asset_waveforms: Default::default(),
             asset_names: Default::default(),
             pad_activity: None,
+            data: None,
+            step_positions: None,
             device: DeviceId(7),
             automation_owner: None,
             automation: Default::default(),

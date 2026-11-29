@@ -352,6 +352,26 @@ pub trait AssetHost {
         Err(komponist_plugin_api::waveform_markers::EditStatus::Unavailable)
     }
 
+    /// A visible view wants the device data (#424); may be called every frame.
+    fn request_device_data(&mut self, _device: DeviceId) {}
+
+    /// Latest device-data snapshot from the live device, when available.
+    fn device_data(
+        &self,
+        _device: DeviceId,
+    ) -> Option<&komponist_plugin_api::device_data::Snapshot> {
+        None
+    }
+
+    /// Queue an edit against the live device-data snapshot.
+    fn edit_device_data(
+        &mut self,
+        _device: DeviceId,
+        _request: komponist_plugin_api::device_data::Request,
+    ) -> Result<(), komponist_plugin_api::device_data::EditStatus> {
+        Err(komponist_plugin_api::device_data::EditStatus::Unavailable)
+    }
+
     /// Whether the file inventory or an asset is still being prepared for rendering.
     fn render_assets_pending(&self, device: &Device) -> bool {
         self.asset_inventory_pending(device.id)
@@ -984,6 +1004,25 @@ impl AssetHost for PluginHost {
         request: komponist_plugin_api::waveform_markers::Request,
     ) -> Result<(), komponist_plugin_api::waveform_markers::EditStatus> {
         self.manager.edit_waveform_markers(device, slot, request)
+    }
+
+    fn request_device_data(&mut self, device: DeviceId) {
+        self.manager.request_device_data(device);
+    }
+
+    fn device_data(
+        &self,
+        device: DeviceId,
+    ) -> Option<&komponist_plugin_api::device_data::Snapshot> {
+        self.manager.device_data(device)
+    }
+
+    fn edit_device_data(
+        &mut self,
+        device: DeviceId,
+        request: komponist_plugin_api::device_data::Request,
+    ) -> Result<(), komponist_plugin_api::device_data::EditStatus> {
+        self.manager.edit_device_data(device, request)
     }
 
     fn preview_waveform(&self, device: DeviceId, slot: u32, time: Option<f64>) {

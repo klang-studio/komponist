@@ -203,6 +203,10 @@ pub struct Card {
     pub(super) asset_waveforms: std::collections::BTreeMap<u32, super::asset_waveform::Waveform>,
     pub(super) asset_names: std::collections::BTreeMap<u32, String>,
     pub(super) pad_activity: Option<komponist_plugin_api::signal_taps::PadActivity>,
+    /// The device data the device reported last (#424), for layouts that declare it.
+    pub(super) data: Option<komponist_plugin_api::device_data::Snapshot>,
+    /// The latest step each sounding voice plays per array (set by the view from the tap).
+    pub(super) step_positions: Option<komponist_plugin_api::signal_taps::StepPositions>,
     /// The declarative layout of the body, with an automatic layout for generic plugins.
     pub layout: DeviceLayout,
     /// The page shown (set by the view from the view state).
@@ -254,10 +258,27 @@ impl Card {
     }
 
     /// The device-data array `key` with its current values: `None` while the device has not
-    /// reported a valid snapshot (the data path lands with #424; until then always `None`).
+    /// reported a valid snapshot.
     pub fn data_array(&self, key: &str) -> Option<DataArrayView<'_>> {
-        let _declared = self.native_layout.as_ref()?.data_array(key)?;
-        None
+        let (index, array) = self.native_layout.as_ref()?.data_array(key)?;
+        let data = self.data.as_ref()?;
+        let values = data.arrays.get(index)?;
+        Some(DataArrayView {
+            array,
+            values: &values.values,
+            editable: values.editable,
+            revision: data.revision,
+            playheads: self
+                .step_positions
+                .as_ref()
+                .map_or_else(Vec::new, |steps| steps.steps(index).collect()),
+        })
+    }
+
+    /// The wire index of the array `key` for an edit.
+    pub fn data_index(&self, key: &str) -> Option<u8> {
+        let (index, _) = self.native_layout.as_ref()?.data_array(key)?;
+        u8::try_from(index).ok()
     }
 
     pub(super) fn has_page_switch(&self) -> bool {
@@ -527,6 +548,10 @@ pub(crate) fn card(
             device.plugin.name
         );
     }
+    let data = native_layout
+        .as_ref()
+        .filter(|layout| layout.uses_device_data())
+        .and_then(|_| host.device_data(device.id).cloned());
     let preset_entries = host.clap_presets(device);
     let selected = komponist_session::device_host::selected_preset(device, preset_entries);
     Card {
@@ -562,6 +587,8 @@ pub(crate) fn card(
             .filter_map(|(&id, link)| Some((id, link.name()?.into_owned())))
             .collect(),
         pad_activity: None,
+        data,
+        step_positions: None,
         page: 0,
         collapsed: false,
         presets: !preset_entries.is_empty(),
