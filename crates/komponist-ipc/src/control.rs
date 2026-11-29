@@ -423,6 +423,16 @@ pub enum ControlMsg {
         /// Confirm the processor is using the host's persistent parameter values.
         expected: Vec<(u32, f64)>,
     },
+    /// Query the device-data snapshot (#424), with a request sequence.
+    GetDeviceData(u32),
+    /// Apply one revision-checked device-data edit and capture opaque project state.
+    EditDeviceData {
+        request: u32,
+        /// An encoded `device_data::Request`.
+        edit: Vec<u8>,
+        /// Confirm the processor is using the host's persistent parameter values.
+        expected: Vec<(u32, f64)>,
+    },
     /// Begin or release an ephemeral waveform preview for an audio asset slot.
     PreviewWaveform { slot: u32, time: Option<f64> },
     /// Restore the opaque CLAP state and then apply the host's saved parameter bases.
@@ -597,6 +607,10 @@ pub enum BridgeMsg {
     WaveformMarkers(u32, Option<Vec<u8>>),
     /// Result of editing the requested marker list.
     WaveformMarkersEdited(u32, waveform_markers::EditResult),
+    /// An encoded device-data snapshot; absent when the extension or a snapshot is unavailable.
+    DeviceData(u32, Option<Vec<u8>>),
+    /// Result of a device-data edit, with the snapshot read right after it.
+    DeviceDataEdited(u32, waveform_markers::EditResult, Option<Vec<u8>>),
     /// Answer to a preset load.
     ClapPresetApplied(u32, Result<AppliedClapPreset, String>),
     /// Answer to user preset state capture.
@@ -2054,6 +2068,12 @@ mod tests {
                 edit: vec![4, 2, 1],
                 expected: vec![(12, 0.5)],
             },
+            ControlMsg::GetDeviceData(9),
+            ControlMsg::EditDeviceData {
+                request: 10,
+                edit: vec![3, 0, 1],
+                expected: vec![(12, 0.5)],
+            },
             ControlMsg::PrepareDeviceAssetEdit {
                 request: 7,
                 edits: device_assets::edit_state::Edits {
@@ -2261,6 +2281,13 @@ mod tests {
                     previous_state: vec![4, 2],
                     state: vec![4, 2, 1],
                 },
+            ),
+            BridgeMsg::DeviceData(9, Some(vec![3, 1, 1])),
+            BridgeMsg::DeviceData(9, None),
+            BridgeMsg::DeviceDataEdited(
+                10,
+                waveform_markers::EditResult::Rejected(waveform_markers::EditStatus::Stale),
+                Some(vec![4, 1, 1]),
             ),
             BridgeMsg::FrameWindow(4711),
             BridgeMsg::LatencyChanged(128),

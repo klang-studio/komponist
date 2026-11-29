@@ -937,21 +937,21 @@ impl App {
             }
             PluginManagerEvent::WaveformMarkersEdited { device, result, .. } => {
                 use komponist_plugin_api::waveform_markers::EditStatus;
-                use komponist_plugins::WaveformMarkerEditResult;
+                use komponist_plugins::CapturedEditResult;
 
                 match result {
-                    WaveformMarkerEditResult::Applied {
+                    CapturedEditResult::Applied {
                         previous_state,
                         state,
                     } => {
                         self.invalidate_retiring_snapshot(*device);
                         self.record_waveform_marker_edit(*device, previous_state, state);
                     }
-                    WaveformMarkerEditResult::Rejected(EditStatus::Unchanged) => {}
-                    WaveformMarkerEditResult::Rejected(_) => {
+                    CapturedEditResult::Rejected(EditStatus::Unchanged) => {}
+                    CapturedEditResult::Rejected(_) => {
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
                     }
-                    WaveformMarkerEditResult::Failed(message) => {
+                    CapturedEditResult::Failed(message) => {
                         log::error!("marker edit for device {}: {message}", device.0);
                         self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
                     }

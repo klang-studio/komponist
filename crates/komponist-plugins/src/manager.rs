@@ -38,6 +38,7 @@ use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource, PresetLoa
 use komponist_plugin_api::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,
 };
+use komponist_plugin_api::device_data;
 use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, HeaderEvent, HeaderModel};
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugin_api::waveform_markers::{self, EditStatus};
@@ -47,6 +48,7 @@ use rustix::event::{PollFd, PollFlags, Timespec};
 
 use crate::bridge::{Bridge, Collected, SpawnSetup, StatePurpose, Timing, kill_and_reap};
 use crate::bundled_clap::{BundleVerificationError, BundledClap, VerifiedClap};
+use crate::captured_edit::{CaptureScope, CapturedEditResult};
 use crate::catalog::{
     Catalog, PluginDirs, PluginLocation, SCAN_CACHE_FILE, SCAN_TIMEOUT, ScanCache, ScanReport,
     requires_bundled,
@@ -54,7 +56,6 @@ use crate::catalog::{
 use crate::device_assets::{AssetEditPreparation, AssetEditState, DeviceAssets};
 use crate::direct_device::DirectDevice;
 use crate::scan::{ScanJob, ScanSetup};
-use crate::waveform_markers::WaveformMarkerEditResult;
 
 /// How long a released bridge may take for `Shutdown` before it is killed.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -148,7 +149,13 @@ pub enum PluginManagerEvent {
     WaveformMarkersEdited {
         device: DeviceId,
         slot: u32,
-        result: WaveformMarkerEditResult,
+        result: CapturedEditResult,
+    },
+    /// The outcome of one accepted device-data edit request (#424). An applied edit is one undo
+    /// step with both captured states.
+    DeviceDataEdited {
+        device: DeviceId,
+        result: CapturedEditResult,
     },
     /// A bridge completed a detached state preparation for one user file edit.
     AssetEditPrepared {
@@ -909,6 +916,7 @@ impl PluginManager {
                 PluginManagerEvent::StateSnapshot { device: old, .. }
                     | PluginManagerEvent::StartupState { device: old, .. }
                     | PluginManagerEvent::WaveformMarkersEdited { device: old, .. }
+                    | PluginManagerEvent::DeviceDataEdited { device: old, .. }
                 | PluginManagerEvent::ClapPresetLoaded { device: old, .. }
                 | PluginManagerEvent::ClapPresetReported { device: old, .. }
                 | PluginManagerEvent::ClapPresetFailed { device: old, .. }
@@ -1007,6 +1015,7 @@ impl PluginManager {
             direct.poll_assets(id, &mut events);
             direct.poll_display();
             direct.poll_waveform_markers();
+            direct.poll_device_data();
         }
         self.retiring_direct.retain_mut(|direct| !direct.retired());
         let mut collected = Vec::new();
@@ -1015,6 +1024,7 @@ impl PluginManager {
             bridge.poll_assets();
             bridge.poll_display();
             bridge.poll_waveform_markers();
+            bridge.poll_device_data();
             // Answers to a `snapshot_states` that gave up waiting still belong in the document.
             for (_, state) in collected.drain(..) {
                 events.push(PluginManagerEvent::StateSnapshot { device, state });
@@ -1051,6 +1061,16 @@ impl PluginManager {
                 });
             }
             _ => {}
+        }
+        // A changed parameter can change the device data (the wave follows the shape).
+        for event in &events {
+            if let PluginManagerEvent::ParamValuesChanged { device } = event {
+                if let Some(direct) = self.direct.get_mut(device) {
+                    direct.data.mark_dirty();
+                } else if let Some(bridge) = self.bridges.get_mut(device) {
+                    bridge.data.mark_dirty();
+                }
+            }
         }
         events
     }
@@ -1110,13 +1130,8 @@ impl PluginManager {
     pub fn set_asset_bindings(&mut self, device: DeviceId, bindings: &Bindings) -> bool {
         if let Some(direct) = self.direct.get_mut(&device) {
             let accepted = direct.assets.queue_bindings(bindings);
-            if accepted && let Some(slot) = direct.invalidate_waveform_markers() {
-                self.pending
-                    .push(PluginManagerEvent::WaveformMarkersEdited {
-                        device,
-                        slot,
-                        result: WaveformMarkerEditResult::Rejected(EditStatus::Stale),
-                    });
+            if accepted && let Some(scope) = direct.invalidate_waveform_markers() {
+                self.pending.push(canceled_capture(device, scope));
             }
             return accepted;
         }
@@ -1302,10 +1317,7 @@ impl PluginManager {
         slot: u32,
         request: waveform_markers::Request,
     ) -> Result<(), EditStatus> {
-        if self.pending.iter().any(|event| {
-            matches!(event,
-            PluginManagerEvent::WaveformMarkersEdited { device: pending, .. } if *pending == device)
-        }) {
+        if self.capture_pending(device) {
             return Err(EditStatus::Unavailable);
         }
         if let Some(direct) = self.direct.get_mut(&device) {
@@ -1315,6 +1327,57 @@ impl PluginManager {
             .get_mut(&device)
             .ok_or(EditStatus::Unavailable)?
             .edit_waveform_markers(slot, request)
+    }
+
+    /// A captured edit's result still waits in the queue for the app.
+    fn capture_pending(&self, device: DeviceId) -> bool {
+        self.pending.iter().any(|event| {
+            matches!(event,
+                PluginManagerEvent::WaveformMarkersEdited { device: pending, .. }
+                | PluginManagerEvent::DeviceDataEdited { device: pending, .. }
+                if *pending == device)
+        })
+    }
+
+    /// Ask for the device data of a running device (#424). A visible view can request on every
+    /// frame; the device is read only when something may have changed its values since.
+    pub fn request_device_data(&mut self, device: DeviceId) {
+        if let Some(direct) = self.direct.get_mut(&device) {
+            direct.data.request();
+        } else if let Some(bridge) = self.bridges.get_mut(&device) {
+            bridge.data.request();
+        }
+    }
+
+    /// The last valid device-data snapshot of a running device. Its revision is a host revision
+    /// for [`Self::edit_device_data`].
+    pub fn device_data(&self, device: DeviceId) -> Option<&device_data::Snapshot> {
+        if self.status(device) != DeviceStatus::Ok {
+            return None;
+        }
+        if let Some(direct) = self.direct.get(&device) {
+            return direct.data.snapshot();
+        }
+        self.bridges.get(&device)?.data.snapshot()
+    }
+
+    /// Request one device-data edit against the revision returned by [`Self::device_data`]. A
+    /// successful submission yields [`PluginManagerEvent::DeviceDataEdited`] on a later poll.
+    pub fn edit_device_data(
+        &mut self,
+        device: DeviceId,
+        request: device_data::Request,
+    ) -> Result<(), EditStatus> {
+        if self.capture_pending(device) {
+            return Err(EditStatus::Unavailable);
+        }
+        if let Some(direct) = self.direct.get_mut(&device) {
+            return direct.edit_device_data(device, request, &mut self.pending);
+        }
+        self.bridges
+            .get_mut(&device)
+            .ok_or(EditStatus::Unavailable)?
+            .edit_device_data(request)
     }
 
     /// Start or release an authored waveform preview through the live host route.
@@ -1547,13 +1610,8 @@ impl PluginManager {
                     message: "a document restore superseded the CLAP preset load".into(),
                 });
             }
-            if let Some(slot) = direct.set_state(state.clone()) {
-                self.pending
-                    .push(PluginManagerEvent::WaveformMarkersEdited {
-                        device,
-                        slot,
-                        result: WaveformMarkerEditResult::Rejected(EditStatus::Stale),
-                    });
+            if let Some(scope) = direct.set_state(state.clone()) {
+                self.pending.push(canceled_capture(device, scope));
             }
         } else if !self
             .bridges
@@ -1572,11 +1630,15 @@ impl PluginManager {
                 device: edited,
                 result,
                 ..
+            }
+            | PluginManagerEvent::DeviceDataEdited {
+                device: edited,
+                result,
             } = event
                 && *edited == device
-                && matches!(result, WaveformMarkerEditResult::Applied { .. })
+                && matches!(result, CapturedEditResult::Applied { .. })
             {
-                *result = WaveformMarkerEditResult::Rejected(EditStatus::Stale);
+                *result = CapturedEditResult::Rejected(EditStatus::Stale);
             }
         }
         true
@@ -1739,8 +1801,12 @@ impl PluginManager {
         self.pending.iter().filter_map(|event| match event {
             PluginManagerEvent::WaveformMarkersEdited {
                 device,
-                result: WaveformMarkerEditResult::Applied { .. },
+                result: CapturedEditResult::Applied { .. },
                 ..
+            }
+            | PluginManagerEvent::DeviceDataEdited {
+                device,
+                result: CapturedEditResult::Applied { .. },
             }
             | PluginManagerEvent::ClapPresetLoaded { device, .. }
             | PluginManagerEvent::ClapPresetReported {
@@ -2180,6 +2246,19 @@ impl PluginManager {
     }
 }
 
+/// The event that tells the app a captured edit was superseded before it ran.
+fn canceled_capture(device: DeviceId, scope: CaptureScope) -> PluginManagerEvent {
+    let result = CapturedEditResult::Rejected(EditStatus::Stale);
+    match scope {
+        CaptureScope::Markers(slot) => PluginManagerEvent::WaveformMarkersEdited {
+            device,
+            slot,
+            result,
+        },
+        CaptureScope::DeviceData => PluginManagerEvent::DeviceDataEdited { device, result },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2222,7 +2301,7 @@ mod tests {
             PluginManagerEvent::WaveformMarkersEdited {
                 device,
                 slot: 0,
-                result: WaveformMarkerEditResult::Applied {
+                result: CapturedEditResult::Applied {
                     previous_state: Arc::<[u8]>::from([1]).into(),
                     state: Arc::<[u8]>::from([2]).into(),
                 },
