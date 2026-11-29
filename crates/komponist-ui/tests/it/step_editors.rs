@@ -200,6 +200,40 @@ fn steps_states(ui: &mut Ui, lang: Lang) {
         });
 }
 
+/// Fixed-note arpeggios whose values lie further apart than the 25-row window: C2 … C5 in rows
+/// as high as the minimum allows and more, and the whole MIDI range in compressed rows (review
+/// of #434).
+fn steps_wide_values(ui: &mut Ui, lang: Lang) {
+    komponist_ui::set_lang(ui.ctx(), lang);
+    let pal = TrackPalette::new(CHIP);
+    let wide = padded_64(&[36, 72, 48, 60, 43, 67, 36, 72], 60);
+    let full = padded_64(&[0, 127, 60, 36, 96, 12, 120, 60], 60);
+    egui::Grid::new("wide")
+        .spacing(vec2(16.0, 16.0))
+        .show(ui, |ui| {
+            for (values, de, en) in [
+                (
+                    &wide,
+                    "Sequenz · Arpeggio · Fest",
+                    "Sequence · Arpeggio · Fixed",
+                ),
+                (&full, "Sequenz · Noten", "Sequence · Notes"),
+            ] {
+                Steps::new(
+                    DataView::new(values, -12, 127)
+                        .style(DataStyle::Value)
+                        .mode((0, 127), DataFormat::Note),
+                    tr(lang, de, en),
+                    STEPS,
+                    &pal,
+                )
+                .len(8)
+                .show(ui);
+            }
+            ui.end_row();
+        });
+}
+
 fn steps_menu(ui: &mut Ui, lang: Lang) {
     komponist_ui::set_lang(ui.ctx(), lang);
     let templates = templates(lang);
@@ -384,9 +418,10 @@ fn lfo_timed(ui: &mut Ui, lang: Lang) {
 fn snapshots_in_german_and_english() {
     let mut shots = Snapshots::new();
     type Scene = (&'static str, fn(&mut Ui, Lang));
-    let scenes: [Scene; 6] = [
+    let scenes: [Scene; 7] = [
         ("steps-kinds", steps_kinds),
         ("steps-states", steps_states),
+        ("steps-wide-values", steps_wide_values),
         ("steps-menu", steps_menu),
         ("sample-grid", sample_grids),
         ("quantize", quantize),
@@ -1079,6 +1114,52 @@ fn a_graph_too_short_for_its_labels_still_draws() {
     });
     h.run();
     h.get_by_role_and_label(Role::Group, "Sequenz · Lautstärke");
+}
+
+#[test]
+fn values_further_apart_than_the_window_are_all_targets() {
+    // Review of #434: C2 and C5 are 36 rows apart; the window grows to C2 … C5 (37 rows), so
+    // the top row of a step is C5, not C4 of a fixed 25-row window C2 … C4.
+    let mut values = vec![60; 64];
+    values[0] = 36;
+    values[1] = 72;
+    let mut h = steps_harness_with(Lang::De, world(values), STEPS, |v| {
+        DataView::new(v, -12, 127)
+            .style(DataStyle::Value)
+            .mode((0, 127), DataFormat::Note)
+    });
+    let step = |h: &Harness<'_, World>, n: usize| {
+        h.get_all_by_role(Role::Slider)
+            .find(|node| {
+                node.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with(&format!("Schritt {n},")))
+            })
+            .expect("a step node")
+            .rect()
+    };
+    let r = step(&h, 3);
+    let rh = r.height() / 37.0;
+    stroke(
+        &mut h,
+        &[egui::pos2(r.center().x, r.top() + rh / 2.0)],
+        Modifiers::NONE,
+    );
+    stroke(
+        &mut h,
+        &[egui::pos2(r.center().x + r.width(), r.bottom() - rh / 2.0)],
+        Modifiers::NONE,
+    );
+    let written: Vec<_> = h
+        .state()
+        .edits
+        .iter()
+        .map(|edit| match edit {
+            DataEdit::Write { offset, values, .. } => (*offset, values.clone()),
+            DataEdit::Action { .. } => panic!("a write"),
+        })
+        .collect();
+    assert_eq!(written, [(2, vec![72]), (3, vec![36])]);
 }
 
 #[test]
