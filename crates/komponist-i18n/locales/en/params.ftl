@@ -874,7 +874,7 @@ param-pixel-arp-div = Arp Value
 param-pixel-duo = Duo
 
 # pixel: mod wheel to vibrato depth.
-param-pixel-wheel-vib = Wheel→Vib.
+param-pixel-wheel-vib = Mod→Vib.
 
 # pixel: pressure to vibrato depth.
 param-pixel-press-vib = Press→Vib.
@@ -883,7 +883,7 @@ param-pixel-press-vib = Press→Vib.
 param-pixel-press-vol = Press→Vol.
 
 # pixel: mod wheel to chip arpeggio rate.
-param-pixel-wheel-arp = Wheel→Arp
+param-pixel-wheel-arp = Mod→Arp
 
 # pixel: vibrato shape choice.
 choice-pixel-vib-sine = Sine

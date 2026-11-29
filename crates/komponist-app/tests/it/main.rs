@@ -56,6 +56,7 @@ mod mixer;
 mod packaging;
 mod param_undo;
 mod piano_roll;
+mod pixel;
 mod plugin_frame;
 mod plugins;
 mod record;
