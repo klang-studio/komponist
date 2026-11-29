@@ -261,7 +261,7 @@ fn set_host_context(factory: &ComPtr<IPluginFactory>, context: &ComWrapper<HostA
 fn create<I: Interface>(factory: &ComPtr<IPluginFactory>, cid: &TUID) -> Option<ComPtr<I>> {
     #[cfg(all(test, windows))]
     let _fixture_creation = crate::lock_fixture_creation();
-    let iid: TUID = I::IID.map(|b| b as std::ffi::c_char);
+    let iid: TUID = strings::tuid(I::IID);
     let mut obj: *mut c_void = std::ptr::null_mut();
     // SAFETY: the factory's createInstance with valid ids and out-pointer.
     let result = unsafe { factory.createInstance(cid.as_ptr(), iid.as_ptr(), &mut obj) };

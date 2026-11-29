@@ -1,13 +1,36 @@
-//! VST3 string fields: fixed-size `char8` (C) and `char16` (UTF-16) arrays.
+//! VST3 string fields: fixed-size `char8` (C) and `char16` (UTF-16) arrays, and the bytes of
+//! `char8` arrays such as a `TUID`.
+//!
+//! `char8` is C's `char`, whose signedness depends on the target: `i8` on x86_64 and Apple arm64,
+//! `u8` on aarch64 Linux (#54). Bytes therefore go through [`char_byte`] and [`byte_char`], which
+//! keep the bit pattern on every target, never through `as i8`/`as u8` or negative literals.
 
 use std::ffi::c_char;
+
+use vst3::Steinberg::TUID;
+
+/// The byte a `char8` holds.
+pub(crate) fn char_byte(c: c_char) -> u8 {
+    let [byte] = c.to_ne_bytes();
+    byte
+}
+
+/// `byte` as a `char8`.
+pub(crate) fn byte_char(byte: u8) -> c_char {
+    c_char::from_ne_bytes([byte])
+}
+
+/// A `TUID` with these bytes in memory order.
+pub(crate) fn tuid(bytes: [u8; 16]) -> TUID {
+    bytes.map(byte_char)
+}
 
 /// A NUL-terminated `char8` array as UTF-8 (lossy), cut at the first NUL.
 pub(crate) fn c_chars(chars: &[c_char]) -> String {
     let bytes: Vec<u8> = chars
         .iter()
-        .take_while(|&&c| c != 0)
-        .map(|&c| c as u8)
+        .map(|&c| char_byte(c))
+        .take_while(|&byte| byte != 0)
         .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
@@ -60,14 +83,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn char8_bytes_round_trip_whatever_the_signedness_of_c_char() {
+        for byte in 0..=u8::MAX {
+            assert_eq!(char_byte(byte_char(byte)), byte);
+        }
+        assert_eq!(char_byte(byte_char(0xFF)), 0xFF);
+        assert_eq!(
+            tuid([0xFF; 16]).map(char_byte),
+            [0xFF; 16],
+            "an all-ones TUID (the old `[-1; 16]`)"
+        );
+        let cid = tuid(*b"kpTestSynth00001");
+        assert_eq!(c_chars(&cid), "kpTestSynth00001");
+        // `c_char` is either `i8` or `u8`: 0xFF is -1 or 255 then, the same bits.
+        assert_eq!(byte_char(0xFF).to_ne_bytes(), [0xFF]);
+    }
+
+    #[test]
     fn char8_and_utf16_fields() {
-        let mut field = [0 as c_char; 8];
-        for (slot, b) in field.iter_mut().zip(b"Fx|Delay") {
-            *slot = *b as c_char;
+        let mut field = [byte_char(0); 8];
+        for (slot, &b) in field.iter_mut().zip(b"Fx|Delay") {
+            *slot = byte_char(b);
         }
         assert_eq!(c_chars(&field), "Fx|Delay");
         field[2] = 0;
         assert_eq!(c_chars(&field), "Fx");
+        // Bytes above 0x7F (negative where `c_char` is signed) keep their value.
+        let field = [0xC3, 0xA4, 0x00].map(byte_char);
+        assert_eq!(c_chars(&field), "ä");
 
         let mut wide = [0xFFFFu16; 6];
         write_utf16("Gäin", &mut wide);
