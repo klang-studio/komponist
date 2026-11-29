@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use common::*;
 use komponist_ipc::shm::{BLOCK_FLAG_RESET, MAX_BLOCK};
 use komponist_ipc::{
-    BlockError, BlockStatus, BridgeMsg, BridgeState, ControlMsg, ErrorContext, LogLevel,
-    PluginFormat, PluginKind, ProcessExit, RenderMode, WireEvent,
+    BlockError, BlockStatus, BridgeMsg, BridgeState, ControlMsg, ErrorContext, PluginFormat,
+    PluginKind, ProcessExit, RenderMode, WireEvent,
 };
 
 #[cfg(x11_embed)]
@@ -1038,16 +1038,7 @@ fn rt_thread_runs_with_the_time_constraint_policy_and_a_work_interval() {
     let mut bridge = Bridge::spawn();
     bridge.load(&bundle, FX);
     bridge.activate();
-    let logs = bridge.rt_logs();
-    assert_eq!(
-        logs,
-        [(
-            LogLevel::Info,
-            "RT priority: the audio thread runs at the time-constraint policy".to_owned()
-        )],
-        "no work-interval warning either"
-    );
-    assert_eq!(bridge.rt_status(), [(true, 80, String::new())]);
+    assert_eq!(bridge.rt_status(), [(true, 80, String::new(), None)]);
     // The effect delays by its latency (64 frames).
     bridge.input[0][0] = 1.0;
     bridge.block(&[]);
@@ -1068,9 +1059,6 @@ fn rt_thread_runs_at_sched_fifo_or_says_why() {
     let mut bridge = Bridge::spawn();
     bridge.load(&bundle, FX);
     bridge.activate();
-    let logs = bridge.rt_logs();
-    assert_eq!(logs.len(), 1, "{:?}", bridge.seen);
-    let (level, message) = &logs[0];
     // The structured status comes right before `Activated`.
     assert!(
         matches!(bridge.seen.last(), Some(BridgeMsg::RtPriority { .. })),
@@ -1080,30 +1068,29 @@ fn rt_thread_runs_at_sched_fifo_or_says_why() {
     let status = bridge.rt_status();
     assert_eq!(status.len(), 1);
     let policy = rt_thread_policy(bridge.pid()).expect("the RT thread kp-bridge-rt");
-    match level {
-        LogLevel::Info => {
-            assert_eq!(policy, (1, 80), "{message}");
-            assert_eq!(status[0], (true, 80, String::new()));
-        }
-        // A machine without an RT rlimit: reported, and processing goes on.
-        LogLevel::Warning => {
-            assert_eq!(policy, (0, 0), "{message}");
-            assert!(!status[0].0 && !status[0].2.is_empty(), "{status:?}");
-        }
-        other => panic!("{other:?}: {message}"),
+    if status[0].0 {
+        assert_eq!(policy, (1, 80));
+        assert_eq!(status[0], (true, 80, String::new(), None));
+    } else {
+        // A machine without an RT rlimit still processes at normal priority.
+        assert_eq!(policy, (0, 0));
+        assert_eq!(status[0].1, 80);
+        assert!(
+            !status[0].2.is_empty() && status[0].3.is_none(),
+            "{status:?}"
+        );
     }
     bridge.block(&[]);
-    // A restart (render mode) sends the status again, but does not repeat an unchanged log line.
+    // A restart (render mode) sends the structured status again.
     bridge.send(ControlMsg::SetRenderMode(RenderMode::Offline));
     bridge.expect("Activated", |m| {
         matches!(m, BridgeMsg::Activated { .. }).then_some(())
     });
     bridge.sync();
-    assert_eq!(bridge.rt_logs().len(), 1);
     assert_eq!(bridge.rt_status().len(), 2);
     assert_eq!(bridge.rt_status()[1], status[0]);
     assert_eq!(bridge.shutdown(), EXIT_OK);
-    eprintln!("RT priority report: {level:?} {message:?}, thread (policy, priority) {policy:?}");
+    eprintln!("RT priority report: {status:?}, thread (policy, priority) {policy:?}");
 
     // `--rt-priority` picks another priority.
     let mut bridge = Bridge::spawn_with(SpawnOptions {
@@ -1137,13 +1124,10 @@ fn refused_rt_priority_is_reported_and_processing_goes_on() {
     });
     bridge.load(&bundle, FX);
     assert_eq!(bridge.activate(), 64);
-    let logs = bridge.rt_logs();
-    assert_eq!(logs.len(), 1, "{:?}", bridge.seen);
-    assert_eq!(logs[0].0, LogLevel::Warning, "{:?}", logs[0]);
-    assert!(logs[0].1.contains("SCHED_FIFO 80"), "{:?}", logs[0]);
     let status = bridge.rt_status();
     assert_eq!(status.len(), 1);
-    let (granted, priority, detail) = &status[0];
+    let (granted, priority, detail, work_interval_error) = &status[0];
+    assert_eq!(*work_interval_error, None);
     assert!(!granted);
     assert_eq!(*priority, 80);
     assert!(detail.contains("not permitted"), "{detail}");
@@ -1152,7 +1136,7 @@ fn refused_rt_priority_is_reported_and_processing_goes_on() {
     bridge.block(&[]);
     assert_eq!(bridge.output[0][64], 1.0);
     assert_eq!(bridge.shutdown(), EXIT_OK);
-    eprintln!("refused RT priority: {:?}, {:?}", status[0], logs[0]);
+    eprintln!("refused RT priority: {:?}", status[0]);
 }
 
 #[test]
@@ -1313,16 +1297,6 @@ fn rt_thread_runs_with_mmcss() {
         });
         bridge.load(&bundle, FX);
         bridge.activate();
-        let logs = bridge.rt_logs();
-        assert_eq!(
-            logs,
-            [(
-                LogLevel::Info,
-                "RT priority: the audio thread runs at MMCSS (Pro Audio)".to_owned()
-            )],
-            "{:?}",
-            bridge.seen
-        );
         let status = bridge.rt_status();
         assert_eq!(status.len(), 1);
         assert!(status[0].0 && status[0].2.is_empty(), "{status:?}");
