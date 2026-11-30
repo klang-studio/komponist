@@ -682,6 +682,86 @@ mod tests {
     }
 
     #[test]
+    fn cross_track_clip_move_creates_missing_lanes_and_prunes_only_unused_hidden_lanes() {
+        let p = automation_project();
+        let source = p.tracks[0].id;
+        let destination = p.tracks[1].id;
+        let clip = p.tracks[0].clips[0].id;
+        let source_owner = AutomationOwner::Track(source);
+        let target = AutomationTarget::Pan;
+        let (p, volume) =
+            add_lane(&p, source_owner, AutomationTarget::Volume, "Volume".into()).unwrap();
+        let p = set_lane_points(
+            &p,
+            source_owner,
+            volume,
+            Points::new(vec![Point::linear(Tick(10), 0.5)]),
+        )
+        .unwrap();
+        let p = set_shown(&p, source_owner, false).unwrap();
+        let (source_before, original) = p.find_clip(clip).unwrap();
+        assert!(source_before.automation.lane(&target).is_some());
+        assert!(
+            p.track(destination)
+                .unwrap()
+                .automation
+                .lane(&target)
+                .is_none()
+        );
+
+        let moved = edits::move_clips(&p, &[clip], Tick::ZERO, 1).unwrap();
+
+        let (track, moved_clip) = moved.find_clip(clip).unwrap();
+        assert_eq!(track.id, destination);
+        assert_eq!(moved_clip.automation, original.automation);
+        let lane = track.automation.lane(&target).unwrap();
+        assert_eq!(lane.mode, AutomationMode::Read);
+        assert!(lane.points.is_empty());
+        let source_after = moved.track(source).unwrap();
+        assert!(source_after.automation.lane(&target).is_none());
+        assert_eq!(
+            source_after.automation.lane(&AutomationTarget::Volume),
+            source_before.automation.lane(&AutomationTarget::Volume)
+        );
+    }
+
+    #[test]
+    fn cross_track_clip_copy_creates_lanes_and_preserves_originals() {
+        let p = automation_project();
+        let source = p.tracks[0].id;
+        let destination = p.tracks[1].id;
+        let clip = p.tracks[0].clips[0].id;
+        let target = AutomationTarget::Pan;
+        let (source_before, original) = p.find_clip(clip).unwrap();
+        let source_lane = source_before.automation.lane(&target).unwrap();
+        assert!(
+            p.track(destination)
+                .unwrap()
+                .automation
+                .lane(&target)
+                .is_none()
+        );
+
+        let (copied, ids) = edits::copy_clips(&p, &[clip, clip], Tick(480), 1).unwrap();
+
+        let [copy] = ids.as_slice() else {
+            panic!("duplicate selections should produce one copy");
+        };
+        assert_ne!(*copy, clip);
+        let (track, copied_clip) = copied.find_clip(*copy).unwrap();
+        assert_eq!(track.id, destination);
+        assert_eq!(copied_clip.start, original.start + Tick(480));
+        assert_eq!(copied_clip.automation, original.automation);
+        let destination_lane = track.automation.lane(&target).unwrap();
+        assert_ne!(destination_lane.id, source_lane.id);
+        assert_eq!(destination_lane.label, source_lane.label);
+        let (source_after, still_original) = copied.find_clip(clip).unwrap();
+        assert_eq!(source_after.id, source);
+        assert_eq!(still_original, original);
+        assert_eq!(source_after.automation.lane(&target), Some(source_lane));
+    }
+
+    #[test]
     fn cross_track_clip_move_preserves_unresolved_envelope_without_recreating_removed_device_lanes()
     {
         let p = automation_project();
