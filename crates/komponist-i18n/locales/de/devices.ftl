@@ -318,3 +318,6 @@ devices-preset-files-empty = Keine Preset-Dateien
 devices-preset-save-failed = Das Preset lässt sich nicht speichern.
 
 devices-preset-saved = Preset gespeichert.
+
+# Device card (#421): the value of a control that has no parameter under the selected option (Pixel's mode for the volume sequence).
+devices-unused-value = —

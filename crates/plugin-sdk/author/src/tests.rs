@@ -245,6 +245,7 @@ fn source_fraction_waveforms_declare_the_required_layout_capability() {
                 waveform_slice_controls: None,
                 audition_note: None,
                 trim_unit: Some(TrimUnit::SourceFraction),
+                title_params: Vec::new(),
                 signal_taps: BTreeMap::new(),
             },
         )]
@@ -519,6 +520,7 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
         waveform_slice_controls: None,
         audition_note: None,
         trim_unit: None,
+        title_params: Vec::new(),
     };
     let steps = GraphBinding::new(GraphConfig::Steps)
         .bind("len", "{lane}_len")
@@ -630,6 +632,14 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
     assert_eq!(menu["actions"][0][1]["labels"], json!({"en": "Swell"}));
     let layout = NativeLayout::parse(&bytes).unwrap();
     assert_eq!(layout.data_array("grid").map(|(index, _)| index), Some(2));
+
+    // A graph takes no condition: the layout would drop it.
+    let graph = &mut panel.grid.pages[0].cells[2];
+    let unconditional = graph.clone();
+    *graph = graph.clone().enabled_when(ParamId::new("a_len"), 0.0, 0.0);
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
+    panel.grid.pages[0].cells[2] = unconditional;
 
     // One list per selector option.
     let Some(CellParam::Actions { lists, .. }) = panel.grid.pages[0]

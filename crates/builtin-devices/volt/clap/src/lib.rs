@@ -203,6 +203,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Volt {
                                 waveform_slice_controls: None,
                                 audition_note: None,
                                 trim_unit: None,
+                                title_params: Vec::new(),
                             },
                         );
                     }

@@ -110,6 +110,15 @@ pub enum CellParam {
         /// label)` in menu order.
         lists: Vec<Vec<(u32, &'static str)>>,
     },
+    /// One parameter per option of the [`CellParam::Choice`] selection `follows` (#421): the
+    /// control edits the parameter of the selected option, and an option without one shows the
+    /// control dimmed and empty (Pixel's amount, which the arpeggio sequence does not have).
+    PerOption {
+        /// The placeholder of the selection.
+        follows: &'static str,
+        /// `(option value, parameter)` for every option of the selection, in its order.
+        ids: Vec<(&'static str, Option<ParamId>)>,
+    },
     /// A widget that edits no single parameter (a label, a meter).
     None,
 }
@@ -288,7 +297,26 @@ pub struct Cell {
     /// dimmed because the value is not used (makeup while auto-makeup is on). See
     /// [`Cell::disabled_by`].
     pub disabled_by: Option<ParamId>,
+    /// The values of another parameter in which this control is used (#421: Pixel's pulse width
+    /// only for the pulse shape); outside them it is dimmed and ignores input. See
+    /// [`Cell::enabled_when`].
+    pub enabled_when: Option<Condition>,
 }
+
+/// A range of a parameter's CLAP plain values (an enum's index, a Boolean's 0 or 1, an integer's
+/// steps from its minimum, a continuous parameter's normalized value), inclusive.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Condition {
+    /// The parameter.
+    pub param: ParamId,
+    /// The lowest value of the range.
+    pub min: f64,
+    /// The highest value of the range.
+    pub max: f64,
+}
+
+// Layouts use finite bounds only, so equality is reflexive.
+impl Eq for Condition {}
 
 impl Cell {
     /// A knob in one cell.
@@ -303,6 +331,7 @@ impl Cell {
             param: CellParam::Id(param),
             carrier: None,
             disabled_by: None,
+            enabled_when: None,
         }
     }
 
@@ -325,6 +354,7 @@ impl Cell {
             param,
             carrier: None,
             disabled_by: None,
+            enabled_when: None,
         }
     }
 
@@ -354,6 +384,7 @@ impl Cell {
             param: CellParam::Graph(binding),
             carrier: None,
             disabled_by: None,
+            enabled_when: None,
         }
     }
 
@@ -376,6 +407,7 @@ impl Cell {
             param,
             carrier: None,
             disabled_by: None,
+            enabled_when: None,
         }
     }
 
@@ -391,6 +423,14 @@ impl Cell {
     #[must_use]
     pub fn disabled_by(mut self, flag: ParamId) -> Cell {
         self.disabled_by = Some(flag);
+        self
+    }
+
+    /// The control of this cell is used only while the CLAP plain value of `param` lies in
+    /// `min ..= max`; outside it is dimmed and ignores input.
+    #[must_use]
+    pub fn enabled_when(mut self, param: ParamId, min: f64, max: f64) -> Cell {
+        self.enabled_when = Some(Condition { param, min, max });
         self
     }
 
@@ -414,6 +454,11 @@ impl Cell {
         match &self.param {
             CellParam::Id(id) => Ok(Some(id.clone())),
             CellParam::Template(t) => resolve(t, context).map(Some),
+            CellParam::PerOption { follows, ids } => Ok(context.get(follows).and_then(|value| {
+                ids.iter()
+                    .find(|(option, _)| *option == value)
+                    .and_then(|(_, id)| id.clone())
+            })),
             CellParam::Graph(_)
             | CellParam::Select { .. }
             | CellParam::Choice { .. }
@@ -641,7 +686,21 @@ pub fn validate(
                 }),
                 _ => {}
             }
-            for id in [&cell.carrier, &cell.disabled_by].into_iter().flatten() {
+            let per_option = match &cell.param {
+                CellParam::PerOption { ids, .. } => ids.as_slice(),
+                _ => &[],
+            }
+            .iter()
+            .filter_map(|(_, id)| id.as_ref());
+            for id in [
+                &cell.carrier,
+                &cell.disabled_by,
+                &cell.enabled_when.as_ref().map(|c| c.param.clone()),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(per_option)
+            {
                 if !exists(id) {
                     errors.push(LayoutError::UnknownParam {
                         page: p,
