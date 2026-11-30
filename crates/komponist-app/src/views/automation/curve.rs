@@ -17,6 +17,7 @@ use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, line, space};
 use komponist_ui::timeline::{GridSpec, TimeAxis, grid_lines, paint_grid, paint_playhead};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
+use komponist_ui::widgets::popover::Popover;
 use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::{px, widgets};
 
@@ -521,7 +522,7 @@ impl Editor {
         self.pointer(ui, ctx, lane, &response);
         self.keyboard(ui, ctx, lane, &response);
         self.point_menu(ui, ctx, lane, &response);
-        self.value_entry(ui, ctx, lane, id);
+        self.value_entry(ctx, lane, &response);
         self.draw_drag(ui, ctx, lane, &painter);
         let x = lane.axis.x(lane.head);
         if visible.x_range().contains(x) {
@@ -1016,7 +1017,7 @@ impl Editor {
         }
     }
 
-    fn value_entry(&mut self, ui: &Ui, ctx: &mut ViewCtx<'_>, lane: &LaneFrame<'_>, id: Id) {
+    fn value_entry(&mut self, ctx: &mut ViewCtx<'_>, lane: &LaneFrame<'_>, anchor: &Response) {
         let Some(entry) = self
             .entry
             .as_mut()
@@ -1029,56 +1030,49 @@ impl Editor {
             .get(entry.index)
             .filter(|_| editable_range(lane.points(), lane.end).contains(&entry.index))
         else {
-            ui.memory_mut(|mem| mem.surrender_focus(entry.text_id));
+            anchor
+                .ctx
+                .memory_mut(|mem| mem.surrender_focus(entry.text_id));
             self.entry = None;
             return;
         };
         entry.seen = true;
-        let mut value = None;
-        let mut cancel = false;
-        let popup = egui::Area::new(id.with("automation-value"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(lane.pos(point))
-            .constrain(true)
-            .show(ui.ctx(), |ui| {
-                widgets::menu_frame().show(ui, |ui| {
-                    let text = ui.add(
-                        egui::TextEdit::singleline(&mut entry.text)
-                            .id(entry.text_id)
-                            .desired_width(space::SPACE_8 * 2.0),
-                    );
-                    text.widget_info(|| {
-                        WidgetInfo::labeled(Role::TextInput, true, ctx.lang.devices_enter_value())
-                    });
-                    let commit = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
-                        || (text.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
-                    cancel = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-                    if commit && !cancel {
-                        value = lane.parse(&entry.text);
-                    }
-                    if value.is_none() && !cancel {
-                        text.request_focus();
-                    }
-                });
+        let at = lane.pos(point);
+        let popup = Popover::new(
+            anchor,
+            anchor.id.with("automation-value"),
+            ctx.lang.devices_enter_value(),
+        )
+        .overlay(Rect::from_min_max(at, at))
+        .role(Role::Dialog)
+        .focus_on_outside(false)
+        .show(|ui, _| {
+            let text = ui.add(
+                egui::TextEdit::singleline(&mut entry.text)
+                    .id(entry.text_id)
+                    .desired_width(space::SPACE_8 * 2.0),
+            );
+            text.widget_info(|| {
+                WidgetInfo::labeled(Role::TextInput, true, ctx.lang.devices_enter_value())
             });
-        let outside = ui.input(|i| {
-            i.pointer.any_pressed()
-                && i.pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !popup.response.rect.contains(pos))
+            let commit = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+                || (text.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
+            let value = commit.then(|| lane.parse(&entry.text)).flatten();
+            if value.is_none() {
+                text.request_focus();
+            }
+            value
         });
-        if !outside && let Some(value) = value {
+        if let Some(Some(value)) = popup {
             let mut points = lane.points().to_vec();
             points[entry.index].value = value;
             send_points(&mut self.basis, ctx, lane, points, "undo-automation-value");
+            anchor.request_focus();
         }
-        if value.is_some() || cancel || outside {
-            ui.memory_mut(|mem| {
-                mem.surrender_focus(entry.text_id);
-                if !outside {
-                    mem.request_focus(id);
-                }
-            });
+        if !matches!(popup, Some(None)) {
+            anchor
+                .ctx
+                .memory_mut(|mem| mem.surrender_focus(entry.text_id));
             self.entry = None;
         }
     }
