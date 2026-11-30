@@ -1104,7 +1104,25 @@ fn the_dock_strips_show_the_routing_chip_and_its_popover() {
     assert_eq!(outputs(&h), 2, "the popover is open");
     mask_cpu(&mut h);
     h.snapshot("routing-dock-popover-1x");
-    // Esc closes it.
+
+    // The output target list is a child of the dock popover. Escape dismisses it first.
+    let output = Lang::De.routing_output_name("Melodie");
+    let title = Lang::De.routing_popover_title("Lead");
+    let pick = h
+        .get_by_role_and_label(Role::Menu, &title)
+        .get_by_role_and_label(Role::Button, &output)
+        .rect();
+    click_at(&mut h, pick.center());
+    h.get_by_role_and_label(Role::MenuItemRadio, "Master");
+    assert_eq!(outputs(&h), 2, "the parent remains open");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(
+        h.query_by_role_and_label(Role::MenuItemRadio, "Master")
+            .is_none()
+    );
+    assert_eq!(outputs(&h), 2, "Escape dismissed only the child");
+
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert_eq!(outputs(&h), 1, "closed");

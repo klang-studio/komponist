@@ -15,6 +15,7 @@ use komponist_plugins::DeviceStatus;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, radius, size, space, typography};
 use komponist_ui::widgets::dropdown::{Dropdown, Item};
+use komponist_ui::widgets::popover::Popover;
 use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::{focus, icons, px, widgets};
 
@@ -653,149 +654,116 @@ impl Chooser {
         }
     }
 
-    pub fn show(
-        &mut self,
-        ui: &Ui,
-        id: Id,
-        anchor: Rect,
-        catalog: &Catalog<'_>,
-        add: bool,
-    ) -> Option<Choice> {
+    pub fn show(&mut self, anchor: &Response, catalog: &Catalog<'_>, add: bool) -> Option<Choice> {
+        let id = anchor.id;
         if self.active != Some(id) {
             return None;
         }
         let lang = catalog.lang;
-        let content = ui.ctx().content_rect();
-        let gap = space::SPACE_0_5;
-        let below = content.bottom() - anchor.bottom();
-        let above = anchor.top() - content.top();
-        let down = below >= m::CHOOSER_HEIGHT || below >= above;
-        let height = m::CHOOSER_HEIGHT.min(if down { below } else { above } - gap);
-        let pos = if down {
-            anchor.left_bottom() + vec2(0.0, gap)
-        } else {
-            anchor.left_top() - vec2(0.0, gap)
-        };
         let popup_id = id.with("automation-chooser");
-        let mut result = None;
-        let mut cancel = false;
-        let popup = egui::Area::new(popup_id)
-            .kind(egui::UiKind::Popup)
-            .accessibility_parent(id)
-            .accessible_name(lang.automation_title())
+        let search_id = popup_id.with("search");
+        let result = Popover::new(anchor, popup_id, lang.automation_title())
             .role(Role::ListBox)
-            .order(egui::Order::Foreground)
-            .pivot(if down {
-                egui::Align2::LEFT_TOP
-            } else {
-                egui::Align2::LEFT_BOTTOM
-            })
-            .fixed_pos(pos)
-            .constrain(true)
-            .show(ui.ctx(), |ui| {
-                widgets::menu_frame().show(ui, |ui| {
-                    ui.set_width(m::CHOOSER_WIDTH);
-                    let search_id = popup_id.with("search");
-                    let search = ui.add(
-                        egui::TextEdit::singleline(&mut self.query)
-                            .id(search_id)
-                            .hint_text(lang.automation_search())
-                            .desired_width(m::CHOOSER_WIDTH),
-                    );
-                    search.widget_info(|| {
-                        WidgetInfo::labeled(Role::TextInput, true, lang.automation_search())
-                    });
-                    if !ui.memory(|mem| mem.has_focus(search_id)) {
-                        search.request_focus();
-                    }
-                    if search.changed() {
-                        self.highlighted = Highlight::default();
-                    }
-                    let sections = catalog.sections(&self.query);
-                    let up = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp));
-                    let down = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown));
-                    let enter = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-                    cancel = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-                    let (highlighted, previous_missing) = {
-                        let rows = sections
-                            .iter()
-                            .flat_map(|(_, rows)| rows)
-                            .filter(|target| catalog.driven(&target.key).is_none())
-                            .map(|target| &target.key)
-                            .collect::<Vec<_>>();
-                        self.highlighted.update(&rows, add, up, down)
-                    };
-                    let enter = enter && !previous_missing;
-                    egui::ScrollArea::vertical()
-                        .max_height((height - search.rect.height()).max(0.0))
-                        .show(ui, |ui| {
-                            let mut index = 0;
-                            let mut row = 0;
-                            for (name, targets) in sections {
-                                let label_style = typography::LABEL;
-                                ui.label(
-                                    egui::RichText::new(name)
-                                        .font(komponist_ui::fonts::font_id(&label_style))
-                                        .color(color32(color::TEXT_3)),
-                                );
-                                if targets.is_empty() {
-                                    ui.label(lang.automation_no_params());
-                                }
-                                for target in targets {
-                                    let dot = catalog.already_automated(&target.key);
-                                    let driven = catalog.driven(&target.key);
-                                    let enabled = driven.is_none();
-                                    let label = driven.map_or_else(
-                                        || target.label.clone(),
-                                        |reason| format!("{} · {reason}", target.label),
-                                    );
-                                    let selected = enabled && highlighted == Some(index);
-                                    let response =
-                                        chooser_row(ui, row, &label, selected, dot, enabled);
-                                    if selected && (up || down) {
-                                        response.scroll_to_me(None);
-                                    }
-                                    if enabled && (response.clicked() || (enter && selected)) {
-                                        result = Some(Choice::Target {
-                                            key: target.key,
-                                            label: target.label,
-                                        });
-                                    }
-                                    index += usize::from(enabled);
-                                    row += 1;
-                                }
+            .gap(space::SPACE_0_5)
+            .max_height(m::CHOOSER_HEIGHT, 0.0)
+            .focus_on_outside(false)
+            .show(|ui, height| {
+                let mut result = None;
+                ui.set_width(m::CHOOSER_WIDTH);
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.query)
+                        .id(search_id)
+                        .hint_text(lang.automation_search())
+                        .desired_width(m::CHOOSER_WIDTH),
+                );
+                search.widget_info(|| {
+                    WidgetInfo::labeled(Role::TextInput, true, lang.automation_search())
+                });
+                if !ui.memory(|mem| mem.has_focus(search_id)) {
+                    search.request_focus();
+                }
+                if search.changed() {
+                    self.highlighted = Highlight::default();
+                }
+                let sections = catalog.sections(&self.query);
+                let up = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp));
+                let down = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown));
+                let enter = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+                let (highlighted, previous_missing) = {
+                    let rows = sections
+                        .iter()
+                        .flat_map(|(_, rows)| rows)
+                        .filter(|target| catalog.driven(&target.key).is_none())
+                        .map(|target| &target.key)
+                        .collect::<Vec<_>>();
+                    self.highlighted.update(&rows, add, up, down)
+                };
+                let enter = enter && !previous_missing;
+                egui::ScrollArea::vertical()
+                    .max_height((height - search.rect.height()).max(0.0))
+                    .show(ui, |ui| {
+                        let mut index = 0;
+                        let mut row = 0;
+                        for (name, targets) in sections {
+                            let label_style = typography::LABEL;
+                            ui.label(
+                                egui::RichText::new(name)
+                                    .font(komponist_ui::fonts::font_id(&label_style))
+                                    .color(color32(color::TEXT_3)),
+                            );
+                            if targets.is_empty() {
+                                ui.label(lang.automation_no_params());
                             }
-                            if add {
-                                let response = chooser_row(
-                                    ui,
-                                    row,
-                                    lang.automation_add_lane(),
-                                    highlighted == Some(index),
-                                    false,
-                                    true,
+                            for target in targets {
+                                let dot = catalog.already_automated(&target.key);
+                                let driven = catalog.driven(&target.key);
+                                let enabled = driven.is_none();
+                                let label = driven.map_or_else(
+                                    || target.label.clone(),
+                                    |reason| format!("{} · {reason}", target.label),
                                 );
-                                if highlighted == Some(index) && (up || down) {
+                                let selected = enabled && highlighted == Some(index);
+                                let response = chooser_row(ui, row, &label, selected, dot, enabled);
+                                if selected && (up || down) {
                                     response.scroll_to_me(None);
                                 }
-                                if response.clicked() || (enter && highlighted == Some(index)) {
-                                    result = Some(Choice::Add);
+                                if enabled && (response.clicked() || (enter && selected)) {
+                                    result = Some(Choice::Target {
+                                        key: target.key,
+                                        label: target.label,
+                                    });
                                 }
+                                index += usize::from(enabled);
+                                row += 1;
                             }
-                        });
-                });
+                        }
+                        if add {
+                            let response = chooser_row(
+                                ui,
+                                row,
+                                lang.automation_add_lane(),
+                                highlighted == Some(index),
+                                false,
+                                true,
+                            );
+                            if highlighted == Some(index) && (up || down) {
+                                response.scroll_to_me(None);
+                            }
+                            if response.clicked() || (enter && highlighted == Some(index)) {
+                                result = Some(Choice::Add);
+                            }
+                        }
+                    });
+                result
             });
-        let outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| !popup.response.rect.contains(at) && !anchor.contains(at))
-        });
-        if result.is_some() || cancel || outside {
-            self.active = None;
-            ui.memory_mut(|memory| memory.surrender_focus(popup_id.with("search")));
+        if matches!(result, Some(None)) {
+            return None;
         }
-        result
+        self.active = None;
+        anchor
+            .ctx
+            .memory_mut(|memory| memory.surrender_focus(search_id));
+        result.flatten()
     }
 }
 

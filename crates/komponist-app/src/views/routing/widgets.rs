@@ -2,8 +2,7 @@
 //! dock's routing chip. They send [`EditAction`]s; none changes the document itself.
 
 use egui::{
-    Align, Align2, Area, Context, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui,
-    UiKind, WidgetInfo, pos2, vec2,
+    Align, Context, Id, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2,
 };
 use komponist_i18n::Lang;
 use komponist_model::automation::{AutomationOwner, AutomationTarget};
@@ -18,7 +17,7 @@ use komponist_ui::state::{self, State};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry, row_look};
 use komponist_ui::widgets::popover::popover;
 use komponist_ui::widgets::tooltip::Tip;
-use komponist_ui::widgets::{self as w, accesskit, floating, menu_frame, pressed_outside};
+use komponist_ui::widgets::{self as w, accesskit, floating};
 use komponist_ui::{focus, fonts, icons, px};
 
 use super::metrics as m;
@@ -79,8 +78,9 @@ struct Open {
 }
 
 /// Opens the popover `id` below `anchor` with the row `current` highlighted for the keys.
-pub fn open_popover(ctx: &Context, id: Id, current: Option<usize>) {
-    floating::open(ctx, id);
+fn open_popover(ui: &Ui, id: Id, current: Option<usize>) {
+    let ctx = ui.ctx();
+    floating::open_in(ui, id);
     ctx.data_mut(|d| {
         d.insert_temp(
             id,
@@ -346,7 +346,7 @@ pub fn output_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Re
         } else {
             let rows = super::output_targets(t, &project, track.id);
             let current = rows.iter().position(|t| t.id == target.id);
-            open_popover(&egui_ctx, popover, current);
+            open_popover(ui, popover, current);
             egui_ctx.memory_mut(|mem| mem.surrender_focus(r.id));
         }
     }
@@ -538,7 +538,7 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
         } else {
             let rows = super::retarget_rows(t, ctx.project, info.track, info.target);
             let current = rows.iter().position(|t| t.id == Some(info.target));
-            open_popover(&egui_ctx, retarget, current);
+            open_popover(ui, retarget, current);
         }
     }
 
@@ -819,7 +819,7 @@ pub fn add_send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rec
         if floating::is_open(&egui_ctx, popover) {
             floating::close(&egui_ctx, popover);
         } else {
-            open_popover(&egui_ctx, popover, None);
+            open_popover(ui, popover, None);
             egui_ctx.memory_mut(|mem| mem.surrender_focus(r.id));
         }
     }
@@ -873,7 +873,7 @@ pub fn routing_chip(
     );
     let egui_ctx = ui.ctx().clone();
     let popover = r.id.with("komponist_routing_popover");
-    let open = floating::is_open(&egui_ctx, popover);
+    let open = floating::contains(&egui_ctx, popover);
     let t = ctx.lang;
     let out = super::output_of(t, &project, track);
     let name = t.routing_chip(track.sends.len(), &track.name, &out.label);
@@ -943,7 +943,7 @@ pub fn routing_chip(
             floating::open(&egui_ctx, popover);
         }
     }
-    if floating::is_open(&egui_ctx, popover) {
+    if floating::contains(&egui_ctx, popover) {
         show_popover(ctx, track, &r, popover);
     }
 }
@@ -955,56 +955,31 @@ fn ctx_command(ctx: &Context) -> bool {
 
 /// The routing popover of the dock: title, the output button, the send rows, „+“, a hint.
 fn show_popover(ctx: &mut ViewCtx<'_>, track: &Track, chip: &Response, id: Id) {
-    let egui_ctx = chip.ctx.clone();
     let project = std::sync::Arc::clone(ctx.project);
     let t = ctx.lang;
-    let area = Area::new(id)
-        .order(Order::Foreground)
-        .kind(UiKind::Menu)
-        .pivot(Align2::LEFT_TOP)
-        .fixed_pos(chip.rect.left_bottom() + vec2(0.0, space::SPACE_1))
-        .constrain(true)
-        .accessibility_parent(chip.id)
-        .accessible_name(t.routing_popover_title(&track.name))
-        .show(&egui_ctx, |ui| {
-            menu_frame()
-                .show(ui, |ui| {
-                    ui.set_width(m::POPOVER_WIDTH);
-                    ui.spacing_mut().item_spacing.y = space::SPACE_1;
-                    let pad = space::SPACE_1;
-                    let title = t.routing_popover_title(&track.name).to_uppercase();
-                    ui.add_space(pad);
-                    section_label(ui, &title);
-                    labelled_row(ui, t.routing_output(), |ui, rect| {
-                        output_button(ui, ctx, track, rect, "popover");
-                    });
-                    section_label(ui, t.routing_sends());
-                    let sends = super::sends_of(&project, track);
-                    let width = m::POPOVER_WIDTH - 2.0 * pad;
-                    for info in &sends {
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
-                        send_row(ui, ctx, info, rect, RowKind::Wide);
-                    }
-                    if !track.is_bus() {
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
-                        add_send_row(ui, ctx, track, rect, true);
-                    }
-                    ui.add_space(pad);
-                })
-                .inner
+    let title = t.routing_popover_title(&track.name);
+    popover(chip, id, &title, Align::Min, |ui| {
+        ui.set_width(m::POPOVER_WIDTH);
+        ui.spacing_mut().item_spacing.y = space::SPACE_1;
+        let pad = space::SPACE_1;
+        ui.add_space(pad);
+        section_label(ui, &title.to_uppercase());
+        labelled_row(ui, t.routing_output(), |ui, rect| {
+            output_button(ui, ctx, track, rect, "popover");
         });
-    let rect = area.response.rect;
-    // The output list and the send lists are floating areas of their own: a press on them is not
-    // a press outside.
-    let open_child = floating::current(&egui_ctx).is_some_and(|c| c != id);
-    if !open_child
-        && (pressed_outside(&egui_ctx, &[rect, chip.rect])
-            || egui_ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
-    {
-        floating::close(&egui_ctx, id);
-    }
+        section_label(ui, t.routing_sends());
+        let sends = super::sends_of(&project, track);
+        let width = m::POPOVER_WIDTH - 2.0 * pad;
+        for info in &sends {
+            let (rect, _) = ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
+            send_row(ui, ctx, info, rect, RowKind::Wide);
+        }
+        if !track.is_bus() {
+            let (rect, _) = ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
+            add_send_row(ui, ctx, track, rect, true);
+        }
+        ui.add_space(pad);
+    });
 }
 
 /// A small section label in the popover (`type.label`, `text.3`).

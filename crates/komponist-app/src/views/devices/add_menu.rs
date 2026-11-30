@@ -20,15 +20,13 @@
 
 use std::collections::BTreeSet;
 
-use egui::{
-    Area, Key, Modifiers, Order, Rect, Response, Role, ScrollArea, Sense, Ui, UiKind, WidgetInfo,
-    pos2, vec2,
-};
+use egui::{Key, Modifiers, Response, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_model::{ChannelRef, PluginRef};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{color, radius, size, space};
 use komponist_ui::widgets::dropdown::row_look;
+use komponist_ui::widgets::popover::Popover;
 use komponist_ui::widgets::text_field::TextField;
 use komponist_ui::widgets::{self as w, floating};
 use komponist_ui::{fonts, px};
@@ -45,37 +43,9 @@ use crate::views::browser::model::{Input, Row, RowKind, picker_rows};
 pub enum Anchor {
     /// Its top left on the trigger's top left (the drop slot).
     TopLeft,
-    /// Its top left [`metrics::ADD_MENU_ANCHOR_GAP`] below the trigger's bottom left (buttons); its
+    /// Its top left below the trigger's bottom left (buttons); its
     /// bottom left above the trigger's top left if there is more room there.
     Below,
-}
-
-impl Anchor {
-    /// The menu's anchor point, its pivot and the height it may take in `window`. A menu under a
-    /// button that does not fit below it in full goes above it instead when that leaves more
-    /// room (the devices dock sits at the bottom of the window); it never covers its button.
-    fn place(self, trigger: Rect, window: Rect) -> (egui::Pos2, egui::Align2, f32) {
-        let full = metrics::ADD_MENU_MAX_HEIGHT;
-        let margin = metrics::ADD_MENU_MARGIN;
-        match self {
-            Anchor::TopLeft => {
-                let h = full.min(window.height() - 2.0 * margin);
-                (trigger.left_top(), egui::Align2::LEFT_TOP, h)
-            }
-            Anchor::Below => {
-                let gap = metrics::ADD_MENU_ANCHOR_GAP;
-                let below = window.bottom() - margin - (trigger.bottom() + gap);
-                let above = trigger.top() - gap - margin - window.top();
-                if below >= full || below >= above {
-                    let pos = trigger.left_bottom() + vec2(0.0, gap);
-                    (pos, egui::Align2::LEFT_TOP, full.min(below))
-                } else {
-                    let pos = trigger.left_top() - vec2(0.0, gap);
-                    (pos, egui::Align2::LEFT_BOTTOM, full.min(above))
-                }
-            }
-        }
-    }
 }
 
 /// Where the menu adds to.
@@ -96,8 +66,6 @@ struct Memory {
     query: String,
     /// Index among the listed devices.
     highlight: usize,
-    /// Where the popup was drawn last frame (for the click outside).
-    rect: Option<Rect>,
 }
 
 fn rows(ctx: &ViewCtx<'_>, query: &str, effects_only: bool) -> Vec<Row> {
@@ -163,142 +131,100 @@ pub fn show(
     channel: ChannelRef,
     anchor: Anchor,
 ) {
-    let target = &Target { channel };
+    let target = Target { channel };
     let ectx = ui.ctx().clone();
     let id = trigger.id.with("add_menu");
     let was_open = floating::is_open(&ectx, id);
+    if trigger.clicked() {
+        if was_open {
+            floating::close(&ectx, id);
+            ui.data_mut(|d| d.remove_temp::<Memory>(id));
+            return;
+        }
+        floating::open(&ectx, id);
+    } else if !was_open {
+        return;
+    }
+
     let mut mem: Memory = if was_open {
         ui.data(|d| d.get_temp(id)).unwrap_or_default()
     } else {
         Memory::default()
     };
-    let mut open = was_open;
-    let mut choose: Option<PluginRef> = None;
-    let mut by_key = false;
-    let mut refocus = false;
-
-    if was_open {
-        let (down, up, enter, escape) = ui.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.consume_key(Modifiers::NONE, Key::Enter),
-                i.consume_key(Modifiers::NONE, Key::Escape),
-            )
-        });
-        let listed = plugins(&rows(ctx, &mem.query, target.master()));
-        if down && !listed.is_empty() {
-            mem.highlight = (mem.highlight + 1).min(listed.len() - 1);
-            by_key = true;
-        }
-        if up {
-            mem.highlight = mem.highlight.saturating_sub(1);
-            by_key = true;
-        }
-        if enter {
-            choose = listed.get(mem.highlight).cloned();
-            open = false;
-            refocus = true;
-        }
-        if escape {
-            open = false;
-            refocus = true;
-        }
-    }
-    if trigger.clicked() {
-        open = !was_open;
-    }
-    if open
-        && was_open
-        && w::pressed_outside(&ectx, &[mem.rect.unwrap_or(Rect::NOTHING), trigger.rect])
-    {
-        open = false;
-    }
-
-    if open {
-        floating::open(&ectx, id);
-        draw(
-            ui,
-            ctx,
-            trigger,
-            anchor,
-            target,
-            id,
-            &mut mem,
-            &mut choose,
-            by_key,
-        );
-        if choose.is_some() {
-            open = false;
-            refocus = true;
-        }
-    }
-    if open {
-        ui.data_mut(|d| d.insert_temp(id, mem));
-    } else {
-        floating::close(&ectx, id);
-        ui.data_mut(|d| d.remove_temp::<Memory>(id));
-    }
-    if refocus {
-        trigger.request_focus();
-    }
-    if let Some(plugin) = choose {
-        add(ctx, channel, plugin);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    ui: &Ui,
-    ctx: &ViewCtx<'_>,
-    trigger: &Response,
-    anchor: Anchor,
-    target: &Target,
-    id: egui::Id,
-    mem: &mut Memory,
-    choose: &mut Option<PluginRef>,
-    by_key: bool,
-) {
     let t = ctx.lang;
-    let ectx = ui.ctx().clone();
     let width = metrics::ADD_MENU_WIDTH.max(trigger.rect.width());
-    let (pos, pivot, max_h) = anchor.place(trigger.rect, ectx.content_rect());
-    let list_h = max_h - 2.0 * space::SPACE_1 - size::CONTROL - metrics::ADD_MENU_GAP;
     let field_id = id.with("search");
-    let out = Area::new(id)
-        .order(Order::Foreground)
-        .kind(UiKind::Popup)
-        .fixed_pos(pos)
-        .pivot(pivot)
-        .constrain(true)
-        .accessibility_parent(trigger.id)
-        .accessible_name(t.devices_add_device())
-        .role(Role::Menu)
-        .show(&ectx, |ui| {
-            w::menu_frame().show(ui, |ui| {
-                ui.set_width(width - 2.0 * space::SPACE_1);
-                ui.spacing_mut().item_spacing.y = metrics::ADD_MENU_GAP;
-                // The field keeps the keyboard while the menu is open.
-                ui.ctx().memory_mut(|m| m.request_focus(field_id));
-                let before = mem.query.clone();
-                ui.add(
-                    TextField::new(&mut mem.query, t.devices_add_search())
-                        .hint(t.devices_add_search())
-                        .id(field_id),
-                );
-                let listed = rows(ctx, &mem.query, target.master());
-                let count = plugins(&listed).len();
-                if mem.query != before {
-                    mem.highlight = 0;
-                }
-                mem.highlight = mem.highlight.min(count.saturating_sub(1));
-                ScrollArea::vertical()
-                    .max_height(list_h)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| list(ui, &listed, mem, choose, by_key));
+    let popup = Popover::new(trigger, id, t.devices_add_device())
+        .max_height(metrics::ADD_MENU_MAX_HEIGHT, metrics::ADD_MENU_MARGIN)
+        .focus_on_outside(false);
+    let popup = match anchor {
+        Anchor::TopLeft => popup.overlay(trigger.rect),
+        Anchor::Below => popup,
+    };
+    let result = popup.show(|ui, max_h| {
+        let mut by_key = false;
+        if was_open {
+            let (down, up, enter) = ui.input_mut(|i| {
+                (
+                    i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                    i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                    i.consume_key(Modifiers::NONE, Key::Enter),
+                )
             });
-        });
-    mem.rect = Some(out.response.rect);
+            if down || up || enter {
+                let listed = plugins(&rows(ctx, &mem.query, target.master()));
+                if down && !listed.is_empty() {
+                    mem.highlight = (mem.highlight + 1).min(listed.len() - 1);
+                }
+                if up {
+                    mem.highlight = mem.highlight.saturating_sub(1);
+                }
+                if enter {
+                    return (true, listed.get(mem.highlight).cloned());
+                }
+                by_key = down || up;
+            }
+        }
+        ui.set_width(width - 2.0 * space::SPACE_1);
+        ui.spacing_mut().item_spacing.y = metrics::ADD_MENU_GAP;
+        ui.ctx().memory_mut(|m| m.request_focus(field_id));
+        let before = mem.query.clone();
+        ui.add(
+            TextField::new(&mut mem.query, t.devices_add_search())
+                .hint(t.devices_add_search())
+                .id(field_id),
+        );
+        let listed = rows(ctx, &mem.query, target.master());
+        let count = plugins(&listed).len();
+        if mem.query != before {
+            mem.highlight = 0;
+        }
+        mem.highlight = mem.highlight.min(count.saturating_sub(1));
+        let mut choice = None;
+        let list_h = max_h - 2.0 * space::SPACE_1 - size::CONTROL - metrics::ADD_MENU_GAP;
+        ScrollArea::vertical()
+            .max_height(list_h.max(0.0))
+            .auto_shrink([false, true])
+            .show(ui, |ui| list(ui, &listed, &mut mem, &mut choice, by_key));
+        (choice.is_some(), choice)
+    });
+    match result {
+        Some((false, _)) => {
+            ui.data_mut(|d| d.insert_temp(id, mem));
+        }
+        Some((true, choice)) => {
+            floating::close(&ectx, id);
+            ui.data_mut(|d| d.remove_temp::<Memory>(id));
+            trigger.request_focus();
+            if let Some(plugin) = choice {
+                add(ctx, channel, plugin);
+            }
+        }
+        None => {
+            ui.data_mut(|d| d.remove_temp::<Memory>(id));
+            ectx.memory_mut(|m| m.surrender_focus(field_id));
+        }
+    }
 }
 
 fn list(ui: &mut Ui, rows: &[Row], mem: &mut Memory, choose: &mut Option<PluginRef>, by_key: bool) {

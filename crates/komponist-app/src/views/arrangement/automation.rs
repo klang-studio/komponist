@@ -108,8 +108,7 @@ impl State {
             self.request = None;
         }
         if let Some(catalog) = Catalog::new(ctx, owner)
-            && let Some(Choice::Target { key, label }) =
-                self.chooser.show(ui, id, r.rect, &catalog, false)
+            && let Some(Choice::Target { key, label }) = self.chooser.show(&r, &catalog, false)
         {
             ctx.send(Action::Automation(Automation::ShowTarget {
                 owner,
@@ -364,7 +363,7 @@ impl State {
         );
         let heading = child.interact(header, id.with("header-menu"), Sense::click());
         let choice_id = id.with("parameter");
-        if chooser.is_positive() {
+        let chooser_response = if chooser.is_positive() {
             let heading = if header.height() < f32::from(LANE_HEIGHT_DEFAULT) {
                 driven
                     .as_ref()
@@ -379,7 +378,10 @@ impl State {
             if response.clicked() {
                 self.chooser.open(choice_id);
             }
-        }
+            Some(response)
+        } else {
+            None
+        };
         if let Some(mode) = mode_chip(&mut child, chip, id.with("mode"), t, label, lane.mode) {
             ctx.send(Action::Automation(Automation::Mode(
                 row.owner, row.lane, mode,
@@ -449,9 +451,9 @@ impl State {
         let Some(catalog) = Catalog::new(ctx, row.owner) else {
             return;
         };
-        match self
-            .chooser
-            .show(&child, choice_id, chooser, &catalog, last)
+        match chooser_response
+            .as_ref()
+            .and_then(|chooser| self.chooser.show(chooser, &catalog, last))
         {
             Some(Choice::Target { key, label }) => {
                 ctx.send(Action::Automation(Automation::ShowTarget {
