@@ -90,7 +90,7 @@ pub(super) fn show(
                 take: i,
             }));
         }
-        if response.has_focus() {
+        if komponist_ui::focus::ring_visible(&response) {
             komponist_ui::focus::paint_ring(ui.painter(), rect, radius::S);
         }
         if response.double_clicked() {
