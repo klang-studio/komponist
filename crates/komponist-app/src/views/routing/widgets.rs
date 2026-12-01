@@ -327,7 +327,7 @@ pub fn output_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Re
         ),
         vec2(caret_width, caret_height),
     );
-    let style = crate::views::mixer::metrics::TEXT_10;
+    let style = typography::UI_XS;
     let g = elided_galley(
         ui,
         &target.label,
@@ -690,7 +690,7 @@ fn paint_row(ui: &Ui, r: &Response, rect: Rect, info: &SendInfo, compact: bool) 
     };
     let vpos = w::text_pos(rect, &vg, vx, ppp);
     ui.painter().galley(vpos, vg, color32(ink));
-    let style = crate::views::mixer::metrics::TEXT_10;
+    let style = typography::UI_XS;
     let ng = elided_galley(
         ui,
         &info.name,

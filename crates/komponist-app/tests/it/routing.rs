@@ -11,8 +11,8 @@ use crate::fake_host;
 
 use egui::accesskit::Role;
 use egui::{Modifiers, Pos2, Rect, pos2};
-use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
@@ -24,8 +24,9 @@ use std::sync::Arc;
 use fake_host::FakeHost;
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
+    let lang = h.state().lang();
     let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
+        .get_by_role_and_label(Role::Status, lang.transport_cpu())
         .rect();
     h.mask(cpu.expand(2.0));
 }
@@ -108,13 +109,21 @@ fn select(app: &mut App, t: TrackId) {
 
 #[test]
 fn the_full_mixer_with_groups_buses_and_sends() {
-    let mut app = app_with(routed());
-    let lead = id_of(app.project(), "Lead");
-    select(&mut app, lead);
-    app.dispatch(Action::Ui(UiAction::ToggleMixer));
-    let mut h = harness(app);
-    mask_cpu(&mut h);
-    h.snapshot("routing-mixer-full-1x");
+    let mut results = SnapshotResults::new();
+    for (lang, name) in [
+        (Lang::De, "routing-mixer-full-1x"),
+        (Lang::En, "routing-mixer-full-en-1x"),
+    ] {
+        let mut app = app_with(routed()).with_lang(lang);
+        let lead = id_of(app.project(), "Lead");
+        select(&mut app, lead);
+        app.dispatch(Action::Ui(UiAction::ToggleMixer));
+        let mut h = harness(app);
+        mask_cpu(&mut h);
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }
 
 #[test]

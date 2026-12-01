@@ -94,7 +94,10 @@ impl Rows {
         if tier.lean {
             return Rows::lean(rect, bar, name);
         }
-        let line = inner(name.bottom() + m::INSTRUMENT_TOP, m::TEXT_10.line_height);
+        let line = inner(
+            name.bottom() + m::INSTRUMENT_TOP,
+            typography::UI_XS.line_height,
+        );
         let mut y = line.bottom() + m::INSERTS_LABEL_TOP;
         let inserts_label = tier.inserts_label.then(|| {
             let r = inner(y, LABEL.line_height);
@@ -537,7 +540,7 @@ fn name_and_line(
         ui.ctx()
             .accesskit_node_builder(r.id, |n| n.set_description(line));
     }
-    let small = m::TEXT_10;
+    let small = typography::UI_XS;
     if !s.line.is_empty() && !tier.lean {
         text(
             ui,
@@ -675,7 +678,7 @@ fn inserts(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, tier: Tier
 }
 
 /// One insert slot: `surface.3` for the instrument (semibold), `surface.2` for effects, the
-/// plugin name in Sans 10 ([`m::TEXT_10`]); bypassed, loading and dim in `text.3`, crashed and missing in
+/// plugin name in Sans 10 ([`typography::UI_XS`]); bypassed, loading and dim in `text.3`, crashed and missing in
 /// `state.error`.
 fn slot_widget(ui: &mut Ui, s: &Strip, insert: &Insert, rect: Rect) -> Response {
     let sense = if insert.instrument {
@@ -697,7 +700,7 @@ fn slot_widget(ui: &mut Ui, s: &Strip, insert: &Insert, rect: Rect) -> Response 
         SlotState::Ok if insert.bypass || s.dim => color::TEXT_3,
         SlotState::Ok => color::TEXT_1,
     };
-    let style = m::TEXT_10;
+    let style = typography::UI_XS;
     let font = if insert.instrument {
         w::font_at(&style, wm::SEMIBOLD)
     } else {
@@ -933,7 +936,7 @@ fn sends_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, label: Rect, rows: 
         // A bus: what feeds it, as text in a quiet row.
         let rect = row_at(0);
         px::fill(ui.painter(), rect, radius::S, color32(color::SURFACE_2));
-        let style = m::TEXT_10;
+        let style = typography::UI_XS;
         text(
             ui,
             rect.shrink2(vec2(m::SLOT_PAD_X, 0.0)),
