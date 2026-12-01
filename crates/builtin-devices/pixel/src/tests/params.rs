@@ -4,7 +4,7 @@ use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{Effect, assert_wire_ids, features};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamContext;
-use komponist_model::params::layout::validate;
+use komponist_model::params::layout::{CellParam, validate};
 use komponist_processor::Processor;
 
 use super::*;
@@ -111,12 +111,20 @@ fn the_layout_validates_for_every_sequence_and_shows_every_parameter() {
                 if let Ok(Some(id)) = cell.resolved(&context) {
                     shown.insert(id.as_str().to_owned());
                 }
+                if let CellParam::Graph(binding) = &cell.param {
+                    for (slot, _) in &binding.bind {
+                        if let Ok(Some(id)) = binding.resolved(slot, &context) {
+                            shown.insert(id.as_str().to_owned());
+                        }
+                    }
+                }
             }
         }
     }
+    // The note values show in place of their rates while synced (the CLAP panel's alternates).
     for info in SPEC.params() {
         assert!(
-            shown.contains(info.id.as_str()),
+            shown.contains(info.id.as_str()) || info.id.as_str().ends_with("_div"),
             "{} is not on a page",
             info.id
         );
@@ -127,7 +135,7 @@ fn the_layout_validates_for_every_sequence_and_shows_every_parameter() {
         .iter()
         .map(|p| (p.name.as_str(), p.cols))
         .collect();
-    assert_eq!(pages, [("Klang", 7), ("Sequenzen", 8), ("Spiel", 8)]);
+    assert_eq!(pages, [("Klang", 10), ("Sequenzen", 10), ("Spiel", 8)]);
     let english: Vec<&str> = SPEC
         .layout_in(Lang::En)
         .pages

@@ -17,7 +17,7 @@ with the guided tour in [ARCHITECTURE-GUIDE.md](ARCHITECTURE-GUIDE.md).
   rebuild a stream or hand the engine to an offline render without rebuilding the document.
 - Each third-party plugin instance runs in its own bridge process. After a bridge failure,
   instruments produce silence and effects pass audio through while the rest of the project runs.
-- The twelve shipped devices load in the app process through the engine processor interface.
+- The thirteen shipped devices load in the app process through the engine processor interface.
   The [verified CLAP path](#verified-in-process-clap) authenticates the packaged bundles before loading.
 - Audio decoding, source analysis, sample-rate conversion, pitch-preserving stretch and recording
   file writes run outside the realtime callback.

@@ -10,6 +10,7 @@ use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::number_field::{
     NumberField, accesskit_requests, expose_value, format_number, parse_number,
 };
+use komponist_ui::widgets::popover::{Outcome, Popover};
 use komponist_ui::{fonts, px, widgets};
 
 use super::{Meta, frame, place};
@@ -671,21 +672,14 @@ fn range_entry(
     {
         return None;
     }
-    let started = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(state.with("started")))
-        .unwrap_or_default();
-    let (cancel, commit) = ui.input(|i| {
-        (
-            i.key_pressed(egui::Key::Escape),
-            i.key_pressed(egui::Key::Enter),
-        )
-    });
+    let started = ui.data(|d| d.get_temp::<egui::Id>(state.with("started")));
+    let commit = ui.input(|i| i.key_pressed(egui::Key::Enter));
     let mut value = current;
-    let result = egui::Area::new(state)
-        .order(egui::Order::Foreground)
-        .fixed_pos(response.rect.left_bottom())
-        .show(ui.ctx(), |ui| {
+    let popup = Popover::new(response, state, name)
+        .role(Role::Dialog)
+        .frame(egui::Frame::NONE)
+        .focus_on_outside(false)
+        .show_with_dismissal(|ui, _| {
             let edit = ui.add(
                 NumberField::new(&mut value, name)
                     .width(size::KNOB * 3.0)
@@ -697,29 +691,36 @@ fn range_entry(
                         None => parse_number(text, "%").map(|value| value / 100.0),
                     }),
             );
-            if !started {
+            if started.is_none() {
                 widgets::number_field::open_value_entry(ui.ctx(), edit.id, formatter(current));
                 ui.ctx().request_repaint();
-                ui.ctx()
-                    .data_mut(|d| d.insert_temp(state.with("started"), true));
+                ui.data_mut(|d| d.insert_temp(state.with("started"), edit.id));
             }
             (
                 edit.changed(),
                 widgets::number_field::value_entry_open(ui.ctx(), edit.id),
             )
         });
-    let (changed, entry_open) = result.inner;
-    let outside = started && result.response.clicked_elsewhere();
-    if cancel || changed || started && (!entry_open || outside) {
-        ui.ctx().data_mut(|d| {
+    let (changed, dismiss) = match popup {
+        Outcome::Shown((changed, entry_open)) => {
+            (changed, changed || started.is_some() && !entry_open)
+        }
+        Outcome::Outside((changed, _)) => (changed, true),
+        Outcome::Escape => (false, true),
+    };
+    if dismiss {
+        if let Some(id) = started {
+            widgets::number_field::close_value_entry(ui.ctx(), id);
+        }
+        ui.data_mut(|d| {
             d.remove::<bool>(state);
-            d.remove::<bool>(state.with("started"));
+            d.remove::<egui::Id>(state.with("started"));
         });
-        if started && (cancel || commit) && !outside {
+        if commit && !matches!(popup, Outcome::Outside(_)) {
             response.request_focus();
         }
     }
-    (changed && !cancel).then_some(value)
+    changed.then_some(value)
 }
 
 fn begin(label: &str) -> Action {

@@ -58,7 +58,6 @@ impl ClipEditor {
 
     pub fn toolbar(
         &mut self,
-        ui: &mut Ui,
         ctx: &mut ViewCtx<'_>,
         clip: &Clip,
         track: &Track,
@@ -73,7 +72,7 @@ impl ClipEditor {
                 self.shown.insert(clip.id, !shown);
             }
         }
-        self.choose(ui, ctx, clip, track, button);
+        self.choose(ctx, clip, track, button);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -257,7 +256,7 @@ impl ClipEditor {
             if trigger.clicked() {
                 self.chooser.open(trigger.id);
             }
-            self.choose(ui, ctx, clip, track, &trigger);
+            self.choose(ctx, clip, track, &trigger);
         }
 
         let end = automation::clip_content_length(clip);
@@ -366,21 +365,11 @@ impl ClipEditor {
         );
     }
 
-    fn choose(
-        &mut self,
-        ui: &Ui,
-        ctx: &mut ViewCtx<'_>,
-        clip: &Clip,
-        track: &Track,
-        trigger: &Response,
-    ) {
+    fn choose(&mut self, ctx: &mut ViewCtx<'_>, clip: &Clip, track: &Track, trigger: &Response) {
         let Some(catalog) = Catalog::new(ctx, AutomationOwner::Track(track.id)) else {
             return;
         };
-        match self
-            .chooser
-            .show(ui, trigger.id, trigger.rect, &catalog, false)
-        {
+        match self.chooser.show(trigger, &catalog, false) {
             Some(Choice::Target { key, label })
                 if clip.automation.iter().all(|a| a.target != key) =>
             {

@@ -461,7 +461,15 @@ pub struct Graph {
     pub data: BTreeMap<String, String>,
     /// The key of an action menu on the same page offered in the graph's context menu.
     pub actions: Option<String>,
+    /// Parameters whose current value texts the host appends to the title („Welle · Puls“).
+    #[serde(default)]
+    pub title_params: Vec<u32>,
 }
+
+/// The most parameters a graph title names.
+pub const MAX_TITLE_PARAMS: usize = 2;
+/// The most parameters one choice sets.
+pub const MAX_CHOICE_SETTINGS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct GraphVariant {
@@ -576,6 +584,40 @@ pub struct Choice {
     pub labels: Labels,
     pub full_labels: Option<Labels>,
     pub glyph: Option<ChoiceGlyph>,
+    /// Parameters the host sets together with this choice when the user picks it, in the same
+    /// undo step (a character preset of an output stage). While one of them differs, the
+    /// dropdown marks the choice as changed.
+    #[serde(default)]
+    pub settings: Vec<ChoiceSetting>,
+}
+
+/// One parameter a choice sets: its CLAP plain value.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct ChoiceSetting {
+    pub param_id: u32,
+    pub value: f64,
+}
+
+// The validator rejects non-finite values, so equality is reflexive.
+impl Eq for ChoiceSetting {}
+
+/// The range of CLAP plain values of a separate parameter in which a control is used. Outside
+/// it the host dims the control and ignores input (pulse width while the shape is no pulse).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct EnabledWhen {
+    pub param_id: u32,
+    pub min: f64,
+    pub max: f64,
+}
+
+// The validator rejects non-finite bounds, so equality is reflexive.
+impl Eq for EnabledWhen {}
+
+impl EnabledWhen {
+    /// Whether a control is used while its driver has the CLAP plain value `value`.
+    pub fn enabled_at(&self, value: f64) -> bool {
+        (self.min..=self.max).contains(&value)
+    }
 }
 
 /// A control's binding for one selection, in the selection's order.
@@ -608,14 +650,18 @@ pub struct Cell {
     pub param_id: Option<u32>,
     /// Boolean toggle on the same page that disables this knob when on.
     pub disabled_by: Option<u32>,
+    /// The values of another parameter in which this control is used; dimmed outside them.
+    pub enabled_when: Option<EnabledWhen>,
     pub labels: Option<Labels>,
     pub choices: Option<Vec<Choice>>,
     #[serde(default)]
     pub band_controls: Vec<ControlBinding>,
     pub selector: Option<Selector>,
     pub follows: Option<String>,
+    /// One binding per option of the followed selector; `null` where the control has no
+    /// parameter under that option (the host shows it dimmed and empty).
     #[serde(default)]
-    pub variants: Vec<ControlBinding>,
+    pub variants: Vec<Option<ControlBinding>>,
     pub graph: Option<Graph>,
     pub canvas: Option<Canvas>,
     /// Signal tap key providing the latest gain reduction in positive dB.
@@ -633,12 +679,24 @@ impl Cell {
         self.param_id
             .into_iter()
             .chain(self.disabled_by)
+            .chain(self.enabled_when.map(|condition| condition.param_id))
             .chain(self.variant_bindings().map(|binding| binding.param_id))
+            .chain(
+                self.choices
+                    .iter()
+                    .flatten()
+                    .chain(
+                        self.variant_bindings()
+                            .flat_map(|binding| binding.choices.iter().flatten()),
+                    )
+                    .flat_map(|choice| choice.settings.iter().map(|setting| setting.param_id)),
+            )
             .chain(self.graph.iter().flat_map(|graph| {
                 graph
                     .slots
                     .values()
                     .copied()
+                    .chain(graph.title_params.iter().copied())
                     .chain(graph.audition_note)
                     .chain(
                         graph
@@ -650,7 +708,9 @@ impl Cell {
     }
 
     pub fn variant_bindings(&self) -> impl Iterator<Item = &ControlBinding> {
-        self.band_controls.iter().chain(&self.variants)
+        self.band_controls
+            .iter()
+            .chain(self.variants.iter().flatten())
     }
 }
 
@@ -953,7 +1013,10 @@ impl NativeLayout {
                                 cell_selections_supported
                                     && bindings.as_array().is_some_and(|bindings| {
                                         (2..=max_selection_options).contains(&bindings.len())
-                                            && bindings.iter().all(control_binding_object)
+                                            && bindings.iter().all(|binding| {
+                                                binding.is_null() || control_binding_object(binding)
+                                            })
+                                            && bindings.iter().any(control_binding_object)
                                     })
                             }),
                             "cell selections",
@@ -1002,6 +1065,12 @@ impl NativeLayout {
                         check(
                             cell.get("disabled_by").is_none_or(|binding| {
                                 conditional_controls_supported && binding.is_u64()
+                            }) && cell.get("enabled_when").is_none_or(|condition| {
+                                conditional_controls_supported
+                                    && condition.is_object()
+                                    && condition["param_id"].is_u64()
+                                    && condition["min"].is_number()
+                                    && condition["max"].is_number()
                             }),
                             "conditional control binding",
                         )?;
@@ -1012,7 +1081,10 @@ impl NativeLayout {
                                     && graph["name"].is_object()
                                     && graph["description"].is_object()
                                     && graph.get("slots").is_none_or(Value::is_object)
-                                    && graph.get("signal_taps").is_none_or(Value::is_object),
+                                    && graph.get("signal_taps").is_none_or(Value::is_object)
+                                    && graph
+                                        .get("title_params")
+                                        .is_none_or(|ids| array_of(ids, Value::is_u64)),
                                 "graph object",
                             )?;
                             check(
@@ -1219,13 +1291,15 @@ impl NativeLayout {
                     && alternate.when != binding.param_id
                     && self.parameter_alternate(binding.param_id).is_none()
                     && self.pages.iter().flat_map(|page| &page.cells).any(|cell| {
-                        matches!(cell.widget, Widget::Knob | Widget::KnobLarge)
-                            && (cell.param_id == Some(id)
-                                || cell
-                                    .variant_bindings()
-                                    .any(|binding| binding.param_id == id))
+                        matches!(
+                            cell.widget,
+                            Widget::Knob | Widget::KnobLarge | Widget::Number
+                        ) && (cell.param_id == Some(id)
+                            || cell
+                                .variant_bindings()
+                                .any(|binding| binding.param_id == id))
                     }),
-                "alternate requires a distinct knob binding",
+                "alternate requires a distinct knob or number binding",
             )?;
             if let Some(labels) = &binding.labels {
                 self.validate_labels(labels, &locales, true)?;
@@ -1360,6 +1434,28 @@ impl NativeLayout {
                         "conditional control requires a separate toggle on the same page",
                     )?;
                 }
+                if let Some(condition) = cell.enabled_when {
+                    check(
+                        matches!(
+                            cell.widget,
+                            Widget::Knob
+                                | Widget::KnobLarge
+                                | Widget::Number
+                                | Widget::Segment
+                                | Widget::ToggleButton
+                                | Widget::Dropdown
+                                | Widget::MiniFader
+                                | Widget::ActionMenu
+                        ) && condition.min.is_finite()
+                            && condition.max.is_finite()
+                            && condition.min <= condition.max
+                            && cell.param_id != Some(condition.param_id)
+                            && cell
+                                .variant_bindings()
+                                .all(|binding| binding.param_id != condition.param_id),
+                        "conditional control range",
+                    )?;
+                }
                 if cell.widget == Widget::ColumnSelector {
                     check(
                         cell_index == 0
@@ -1437,7 +1533,8 @@ impl NativeLayout {
                     )?;
                     check(
                         (graph.kind != GraphKind::Xy || graph.slots.len() == 2)
-                            && graph.slots.keys().all(|slot| graph.has_slot(slot)),
+                            && graph.slots.keys().all(|slot| graph.has_slot(slot))
+                            && graph.title_params.len() <= MAX_TITLE_PARAMS,
                         "graph slots",
                     )?;
                     let values_bound = graph.data.contains_key("values")
@@ -1745,8 +1842,11 @@ impl NativeLayout {
             // The lists are checked with the menu.
             check(cell.variants.is_empty(), "control variants")?;
         } else {
-            check(cell.variants.len() == *count, "control variants")?;
-            for binding in &cell.variants {
+            check(
+                cell.variants.len() == *count && cell.variants.iter().any(Option::is_some),
+                "control variants",
+            )?;
+            for binding in cell.variants.iter().flatten() {
                 if let Some(labels) = &binding.labels {
                     self.validate_labels(labels, locales, false)?;
                 }
@@ -1766,6 +1866,15 @@ impl NativeLayout {
             let choices = choices.ok_or(LayoutError::Invalid("missing choices"))?;
             check((2..=16).contains(&choices.len()), "choice count")?;
             for choice in choices {
+                check(
+                    choice.settings.len() <= MAX_CHOICE_SETTINGS
+                        && choice
+                            .settings
+                            .iter()
+                            .all(|setting| setting.value.is_finite())
+                        && (widget == Widget::Dropdown || choice.settings.is_empty()),
+                    "choice settings",
+                )?;
                 self.validate_labels(&choice.labels, locales, true)?;
                 if let Some(labels) = &choice.full_labels {
                     self.validate_labels(labels, locales, true)?;
@@ -2052,6 +2161,29 @@ impl NativeLayout {
                     "conditional control requires a Boolean parameter",
                 )?;
             }
+            if let Some(condition) = cell.enabled_when {
+                let p = ids[&condition.param_id];
+                check(
+                    condition.max >= p.min && condition.min <= p.max,
+                    "conditional control range outside its parameter",
+                )?;
+            }
+            for setting in cell
+                .choices
+                .iter()
+                .flatten()
+                .chain(
+                    cell.variant_bindings()
+                        .flat_map(|binding| binding.choices.iter().flatten()),
+                )
+                .flat_map(|choice| &choice.settings)
+            {
+                let p = ids[&setting.param_id];
+                check(
+                    (p.min..=p.max).contains(&setting.value),
+                    "choice setting outside its parameter",
+                )?;
+            }
             let bindings = cell
                 .param_id
                 .into_iter()
@@ -2067,6 +2199,14 @@ impl NativeLayout {
                 }
                 if let Some(choices) = choices {
                     check((2..=16).contains(&choices.len()), "choice count")?;
+                    check(
+                        choices.iter().all(|choice| {
+                            choice.settings.iter().all(|setting| {
+                                setting.param_id != id || f64::from(choice.value) == setting.value
+                            })
+                        }),
+                        "choice setting changes its own parameter",
+                    )?;
                     let steps = choices.len() as u32 - 1;
                     check(
                         p.flags & (param_flags::STEPPED | param_flags::ENUM)
@@ -2102,9 +2242,18 @@ fn array_of(value: &Value, item: impl Fn(&Value) -> bool) -> bool {
 }
 
 fn choice_objects(value: &Value) -> bool {
-    value
-        .as_array()
-        .is_some_and(|choices| choices.iter().all(Value::is_object))
+    value.as_array().is_some_and(|choices| {
+        choices.iter().all(|choice| {
+            choice.is_object()
+                && choice.get("settings").is_none_or(|settings| {
+                    array_of(settings, |setting| {
+                        setting.is_object()
+                            && setting["param_id"].is_u64()
+                            && setting["value"].is_number()
+                    })
+                })
+        })
+    })
 }
 
 fn control_binding_object(value: &Value) -> bool {
@@ -2648,7 +2797,7 @@ mod tests {
         value["parameter_alternates"]["42"]["param_id"] = json!(42);
         assert_eq!(
             parse(&value).unwrap_err(),
-            LayoutError::Invalid("alternate requires a distinct knob binding"),
+            LayoutError::Invalid("alternate requires a distinct knob or number binding"),
             "the alternate uses a different ID"
         );
     }
@@ -2751,6 +2900,143 @@ mod tests {
             value["pages"][0]["cells"][0]["disabled_by"] = invalid;
             assert_eq!(parse(&value).unwrap_err(), LayoutError::Invalid(message));
         }
+    }
+
+    #[test]
+    fn a_control_can_be_enabled_by_a_range_of_another_parameter() {
+        use serde_json::json;
+
+        let mut value: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        let condition = json!({"param_id": 7, "min": 0, "max": 0});
+        value["pages"][0]["cells"] = json!([
+            {"widget":"segment","col":0,"row":0,"cols":2,"rows":1,"half":"top","param_id":42,
+             "enabled_when":condition,
+             "choices":[{"value":0,"labels":{"en":"A"}},{"value":1,"labels":{"en":"B"}}]},
+            {"widget":"dropdown","col":0,"row":0,"cols":2,"rows":1,"half":"bottom","param_id":7,
+             "choices":[{"value":0,"labels":{"en":"Pulse"}},
+                        {"value":1,"labels":{"en":"Noise"},
+                         "settings":[{"param_id":9,"value":0.25}]}]}
+        ]);
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("conditional control binding"),
+            "the capability must be declared"
+        );
+        value["required_capabilities"] = json!(["conditional-controls"]);
+        let layout = parse(&value).unwrap();
+        let enabled = layout.pages[0].cells[0].enabled_when.unwrap();
+        assert!(enabled.enabled_at(0.0) && !enabled.enabled_at(1.0));
+        let settings = &layout.pages[0].cells[1].choices.as_ref().unwrap()[1].settings;
+        assert_eq!(settings[0].param_id, 9);
+        let choice = |id| parameter(id, 1.0, 1, param_flags::STEPPED | param_flags::ENUM);
+        let level = parameter(9, 1.0, 0, 0);
+        assert!(
+            layout
+                .validate_params(&[choice(42), choice(7), level.clone()])
+                .is_ok(),
+            "the driver and the setting's parameter count as bound"
+        );
+        assert_eq!(
+            layout
+                .validate_params(&[choice(42), choice(7)])
+                .unwrap_err(),
+            LayoutError::Invalid("unknown parameter ID")
+        );
+        let mut far = value.clone();
+        far["pages"][0]["cells"][1]["choices"][1]["settings"][0]["value"] = json!(2.0);
+        assert_eq!(
+            parse(&far)
+                .unwrap()
+                .validate_params(&[choice(42), choice(7), level])
+                .unwrap_err(),
+            LayoutError::Invalid("choice setting outside its parameter")
+        );
+        for (invalid, message) in [
+            (
+                json!({"param_id": 42, "min": 0, "max": 0}),
+                "conditional control range",
+            ),
+            (
+                json!({"param_id": 7, "min": 1, "max": 0}),
+                "conditional control range",
+            ),
+            (
+                json!({"param_id": 7, "min": 0}),
+                "conditional control binding",
+            ),
+        ] {
+            let mut value = value.clone();
+            value["pages"][0]["cells"][0]["enabled_when"] = invalid;
+            assert_eq!(parse(&value).unwrap_err(), LayoutError::Invalid(message));
+        }
+        let mut own = value.clone();
+        own["pages"][0]["cells"][1]["choices"][1]["settings"][0]["param_id"] = json!(7);
+        own["pages"][0]["cells"][1]["choices"][1]["settings"][0]["value"] = json!(0.0);
+        assert_eq!(
+            parse(&own)
+                .unwrap()
+                .validate_params(&[choice(42), choice(7), parameter(9, 1.0, 0, 0)])
+                .unwrap_err(),
+            LayoutError::Invalid("choice setting changes its own parameter"),
+            "picking the choice would undo itself"
+        );
+        let mut segment = value.clone();
+        segment["pages"][0]["cells"][1]["widget"] = json!("segment");
+        assert_eq!(
+            parse(&segment).unwrap_err(),
+            LayoutError::Invalid("choice settings"),
+            "only a dropdown's choice sets other parameters"
+        );
+    }
+
+    #[test]
+    fn a_selected_control_may_have_no_parameter_under_an_option_and_a_graph_names_values() {
+        use serde_json::json;
+
+        let mut value: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        value["required_capabilities"] = json!(["cell-selections"]);
+        value["pages"][0]["cells"] = json!([
+            {"widget":"selector","col":0,"row":0,"cols":2,"rows":1,"half":"top",
+             "selector":{"key":"lane","labels":{"en":"Lane"},"options":[{"en":"A"},{"en":"B"}]}},
+            {"widget":"number","col":0,"row":0,"cols":1,"rows":1,"half":"bottom",
+             "follows":"lane","variants":[{"param_id":42}, null]},
+            {"widget":"graph","col":0,"row":1,"cols":2,"rows":1,
+             "graph":{"kind":"lfo_shape","name":{"en":"Vibrato"},"description":{"en":"Shape"},
+                      "slots":{"shape":7},"title_params":[7]}}
+        ]);
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&value).unwrap();
+        assert_eq!(layout.pages[0].cells[1].variants[1], None);
+        assert_eq!(
+            layout.pages[0].cells[1]
+                .variant_bindings()
+                .map(|binding| binding.param_id)
+                .collect::<Vec<_>>(),
+            [42]
+        );
+        assert_eq!(
+            layout.pages[0].cells[2]
+                .graph
+                .as_ref()
+                .unwrap()
+                .title_params,
+            [7]
+        );
+        assert!(layout.pages[0].cells[2].parameter_ids().any(|id| id == 7));
+        let mut empty = value.clone();
+        empty["pages"][0]["cells"][1]["variants"] = json!([null, null]);
+        assert_eq!(
+            parse(&empty).unwrap_err(),
+            LayoutError::Invalid("cell selections"),
+            "a control needs a parameter under one option"
+        );
+        let mut titled = value.clone();
+        titled["pages"][0]["cells"][2]["graph"]["title_params"] = json!([7, 7, 7]);
+        assert_eq!(
+            parse(&titled).unwrap_err(),
+            LayoutError::Invalid("graph slots")
+        );
     }
 
     #[test]

@@ -75,6 +75,10 @@ pub(crate) struct DirectDevice {
     edit_serials: BTreeMap<u32, NonZeroU32>,
     pending_restore: Option<SavedPluginState>,
     pending_marker_edit: Option<PendingMarkerEdit>,
+    /// An applied device-data edit may have set the device's own parameters (a template that
+    /// sets a lane's length, #421): the next inventory read takes the device's values as the
+    /// bases of the parameters the host does not drive.
+    adopt_values: bool,
     pending_preset: Option<(PresetLoad, Instant)>,
     /// Edits made after the request must reach the replacement control epoch.
     after_preset_writes: BTreeMap<u32, (f64, NonZeroU32)>,
@@ -254,6 +258,7 @@ impl DirectDevice {
             edit_serials: BTreeMap::new(),
             pending_restore: None,
             pending_marker_edit: None,
+            adopt_values: false,
             pending_preset: None,
             after_preset_writes: BTreeMap::new(),
             capture_preset: false,
@@ -277,6 +282,13 @@ impl DirectDevice {
         for (&id, value) in &inventory.values {
             let plain = if restored {
                 self.pending_writes.get(&id).copied().unwrap_or(value.value)
+            } else if self.adopt_values
+                && !self.automated_params.contains_key(&id)
+                && !self.macro_params.contains_key(&id)
+                && !self.unconfirmed_writes.contains(&id)
+                && !self.pending_writes.contains_key(&id)
+            {
+                value.value
             } else {
                 self.base.get(&id).copied().unwrap_or(value.value)
             };
@@ -288,6 +300,7 @@ impl DirectDevice {
             .retain(|id| next_base.contains_key(id));
         self.edit_serials.retain(|id, _| next_base.contains_key(id));
         self.base = next_base;
+        self.adopt_values = false;
         self.values = inventory.values;
         self.params = inventory.params;
         self.layout = inventory.layout;
@@ -506,6 +519,7 @@ impl DirectDevice {
         if matches!(result, EditResult::Applied { .. }) {
             self.user_edit = false;
             self.snapshot_due = None;
+            self.adopt_values |= matches!(edit.target, CaptureTarget::Data(_));
         }
         let mut last_state = None;
         let result = CapturedEditResult::from_wire(result, edit.params.bases(), &mut last_state);
@@ -1178,6 +1192,7 @@ impl DirectDevice {
 
     pub(crate) fn set_state(&mut self, state: SavedPluginState) -> Option<CaptureScope> {
         let canceled = self.invalidate_waveform_markers();
+        self.adopt_values = false;
         self.assets.begin_restore();
         self.pending_preset = None;
         self.after_preset_writes.clear();
@@ -1393,5 +1408,79 @@ mod tests {
         assert_eq!(device.pending_writes.get(&id), Some(&value));
         assert_eq!(device.base.get(&id), Some(&value));
         assert_eq!(device.edit_serials.get(&id), Some(&serial));
+    }
+
+    #[test]
+    fn adopted_values_keep_a_users_unconfirmed_edit() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-plugins")
+            .join(std::env::consts::OS)
+            .join("headless-bundles");
+        let digest_file = root.join("manifest.sha256");
+        if !digest_file.is_file() {
+            assert_ne!(
+                std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
+                Some(std::ffi::OsStr::new("1")),
+                "required bundled CLAP fixtures are missing"
+            );
+            eprintln!("build the bundled CLAP fixtures with scripts/build-test-plugins.sh");
+            return;
+        }
+        let cache = tempfile::tempdir().unwrap();
+        let digest = std::fs::read_to_string(digest_file).unwrap();
+        let bundles =
+            BundledClap::open_fixture(&root.join("bundled-clap"), cache.path(), digest.trim())
+                .unwrap();
+        let (path, id) = bundles
+            .bundle_entries()
+            .find(|(_, id)| *id == "org.klang-studio.komponist.eq")
+            .unwrap();
+        let proof = bundles.verify(path, id).unwrap().unwrap();
+        let (mut device, _engine, _) = DirectDevice::start(
+            proof,
+            DeviceRole::Effect,
+            ProcessorSetup {
+                sample_rate: 48_000.0,
+                max_block: 64,
+            },
+            None,
+            Duration::ZERO,
+        )
+        .unwrap();
+        let mut continuous = device
+            .params
+            .iter()
+            .filter(|param| param.step_count == 0 && param.min < param.max)
+            .map(|param| (param.id, param.min.midpoint(param.max)));
+        let (edited, edited_value) = continuous.next().unwrap();
+        let (owned, owned_value) = continuous.next().unwrap();
+        // A user edit the device has not confirmed yet, then a device-data edit that set the
+        // device's own parameters (#421).
+        device.set_param_edit(edited, edited_value, NonZeroU32::MIN);
+        device.adopt_values = true;
+        // The inventory read still has the device's value from before the user's edit.
+        let mut values = device.values.clone();
+        let stale = device.params.iter().find(|p| p.id == edited).unwrap().min;
+        assert_ne!(stale, edited_value);
+        values.get_mut(&edited).unwrap().value = stale;
+        values.get_mut(&owned).unwrap().value = owned_value;
+        let inventory = Inventory {
+            params: device.params.clone(),
+            values,
+            layout: device.layout.clone(),
+            note_names: Vec::new(),
+        };
+        device.accept_inventory(inventory, false);
+        assert_eq!(
+            device.base.get(&owned),
+            Some(&owned_value),
+            "the device's own value"
+        );
+        assert_eq!(
+            device.base.get(&edited),
+            Some(&edited_value),
+            "the user's edit stays"
+        );
+        assert!(!device.adopt_values);
     }
 }
