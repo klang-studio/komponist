@@ -15,23 +15,11 @@
 //! description). Pan is a small knob at the right end of the lean strip's name row (owner
 //! decision Q8, 2026-11-14), so it takes no fader height.
 
-use komponist_tokens::typography::{self, TypeStyle};
+use komponist_tokens::typography;
 use komponist_tokens::{line, size, space};
 use komponist_ui::widgets::fader::FaderSize;
 use komponist_ui::widgets::meter::Style as MeterStyle;
 use komponist_ui::widgets::metrics::meter as meter_metrics;
-
-/// The design's 10 px texts of a strip (instrument line `instS`, insert slots: `fontSize:10`)
-/// have no type token; this is `type.label` (Sans 10/12) without its case and tracking, at
-/// regular weight (insert slots of instruments use semibold).
-pub const TEXT_10: TypeStyle = TypeStyle {
-    weight: 400,
-    emphasis_weight: None,
-    uppercase: false,
-    tracking_em: 0.0,
-    color: None,
-    ..typography::LABEL
-};
 
 /// Width of a track strip (`size.mixer-strip`, `width:80`).
 pub const STRIP_WIDTH: f32 = size::MIXER_STRIP;
@@ -209,7 +197,7 @@ pub fn rows_height(n: usize) -> f32 {
 }
 
 /// Height of a strip without its fader area, given the line heights of the text styles: name
-/// `type.ui` (16), instrument and labels `type.small` / `type.label`, pan value and values.
+/// `type.ui` (16), instrument and labels `type.ui-xs` / `type.label`, pan value and values.
 pub fn fixed_height(tier: Tier) -> f32 {
     use komponist_tokens::typography::{LABEL, UI, VALUE_M};
     let mut h = COLOR_BAR + NAME_TOP + UI.line_height + NAME_BOTTOM;
@@ -222,7 +210,7 @@ pub fn fixed_height(tier: Tier) -> f32 {
             + VALUE_M.line_height
             + VALUES_BOTTOM;
     }
-    h += INSTRUMENT_TOP + TEXT_10.line_height;
+    h += INSTRUMENT_TOP + typography::UI_XS.line_height;
     if tier.inserts_label {
         h += INSERTS_LABEL_TOP + LABEL.line_height + LABEL_BOTTOM;
     } else {

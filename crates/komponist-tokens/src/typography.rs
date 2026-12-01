@@ -87,6 +87,22 @@ mod tests {
         assert!(ALL.iter().any(|(name, _)| *name == "body"));
     }
 
+    #[test]
+    fn compact_ui_text_matches_the_mixer_and_routing_contract() {
+        let expected = TypeStyle {
+            family: Family::Sans,
+            size: 10.0,
+            line_height: 12.0,
+            weight: 400,
+            emphasis_weight: None,
+            uppercase: false,
+            tracking_em: 0.0,
+            color: None,
+        };
+        assert_eq!(UI_XS, expected);
+        assert!(ALL.contains(&("ui-xs", expected)));
+    }
+
     /// The four device styles are komponist additions (`design/README.md`, owner decision
     /// 2026-11-14: 8 and 9 px text accepted): the device handoff's `lbl`, graph title and the two
     /// small mono sizes of axis labels, handle numbers and units.
