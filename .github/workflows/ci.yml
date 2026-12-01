@@ -275,7 +275,12 @@ jobs:
   # (scripts/check-gui.sh is Linux only). Snapshots render without a GPU (wgpu falls back to WARP on DX12) and are not
   # compared (kittest.toml [windows]). The gate passes locally on Windows 11 (with Vulkan, scripts/check.sh).
   windows-x86_64:
-    name: "Windows x86_64: clippy, tests"
+    name: >-
+      ${{ matrix.layout == 'parallel' && 'Windows x86_64: clippy, tests' || 'Windows x86_64: serial baseline' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [serial, parallel]
     runs-on: windows-2025
     timeout-minutes: 90
     # A required check for main, like the Linux and macOS jobs (repository ruleset).
@@ -347,6 +352,23 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo test --locked --workspace --no-run
 
+      # Measure scheduler latency before the workspace test groups run. Both layouts skip this
+      # test once below, so it still runs exactly once with the same test build and bounds.
+      - name: IPC timing test
+        timeout-minutes: 5
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: >-
+          cargo test --locked --workspace --lib signal::tests::exact_event_waits_end_at_their_deadline
+          -- --exact --nocapture
+
+      - name: Test (previous layout)
+        if: matrix.layout == 'serial'
+        timeout-minutes: 45
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: >-
+          cargo test --locked --workspace --no-fail-fast
+          -- --skip signal::tests::exact_event_waits_end_at_their_deadline
+
       # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
       # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
       # device per test process (komponist_ui::snapshot::renderer), and every suite runs in parallel again.
@@ -356,12 +378,11 @@ jobs:
       # (#179). Every invocation selects the whole workspace, so features and binaries are those of the build
       # step, and together they select exactly the targets of `cargo test --workspace`. The soak test measures
       # real-time callbacks and runs alone, last. Output lines carry the group's name.
-      - name: Test
+      - name: Test (parallel layout)
+        if: matrix.layout == 'parallel'
         timeout-minutes: 45
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
-          typeperf "\Processor(_Total)\% Processor Time" -si 5 -y -f CSV -o "$RUNNER_TEMP/cpu.csv" >/dev/null 2>&1 &
-          cpu=$!
           others=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '[.packages[].targets[]
             | select(.kind == ["test"] and .test and .name != "it" and .name != "soak") | "--test=\(.name)"]
             | unique | join(" ")')
@@ -375,23 +396,14 @@ jobs:
           group it cargo test --locked --workspace --no-fail-fast --test it &
           it=$!
           # shellcheck disable=SC2086 # one word per target option
-          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others || status=$?
+          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others \
+            -- --skip signal::tests::exact_event_waits_end_at_their_deadline || status=$?
           group doc cargo test --locked --workspace --no-fail-fast --doc || status=$?
           echo "[rest] done at $(date +%T)"
           wait "$it" || status=$?
           echo "[it] done at $(date +%T)"
           group soak cargo test --locked --workspace --no-fail-fast --test soak || status=$?
-          kill "$cpu" 2>/dev/null || true
           exit "$status"
-
-      # Diagnostic for #179 (removed before merge): CPU load of the Test step, one line per minute.
-      - name: CPU usage of the Test step
-        if: always()
-        shell: bash
-        run: |
-          taskkill //IM typeperf.exe //F >/dev/null 2>&1 || true
-          awk -F'","' 'NR > 1 { gsub(/"/, "", $2); m = substr($1, 13, 5); s[m] += $2; n[m]++ }
-            END { for (k in s) printf "%s %3.0f %%\n", k, s[k] / n[k] }' "$RUNNER_TEMP/cpu.csv" | sort
 
       # ASIO (W8, cargo feature `asio`): off in the steps above, so the plain build needs no LLVM. These two build
       # komponist-audio with it. bindgen needs libclang: the windows-2025 image has LLVM 20 (per the runner-images
