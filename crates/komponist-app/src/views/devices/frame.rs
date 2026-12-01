@@ -661,13 +661,14 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
         || t.devices_preset().to_owned(),
         |n| t.devices_preset_name(n),
     );
+    let [caret_width, caret_height] = w::metrics::DROPDOWN_CARET;
     let natural = w::galley(row, current, fonts::font_id(&style), style.line_height)
         .size()
         .x
         .ceil()
         + 2.0 * metrics::PRESET_PAD_X
         + metrics::HEAD_GAP
-        + CARET_WIDTH;
+        + caret_width;
     let width = natural.clamp(
         device::frame::preset_dropdown::MIN_W,
         device::frame::preset_dropdown::MAX_W,
@@ -694,7 +695,7 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
     if focus::ring_visible(&r) {
         focus::paint_ring(row.painter(), rect, metrics::HEAD_RADIUS);
     }
-    let text_room = rect.width() - 2.0 * metrics::PRESET_PAD_X - metrics::HEAD_GAP - CARET_WIDTH;
+    let text_room = rect.width() - 2.0 * metrics::PRESET_PAD_X - metrics::HEAD_GAP - caret_width;
     let g = elided_galley(
         row,
         current,
@@ -711,10 +712,10 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
     row.painter().galley(pos, g, color32(color::TEXT_1));
     let caret_rect = Rect::from_center_size(
         pos2(
-            rect.right() - metrics::PRESET_PAD_X - CARET_WIDTH / 2.0,
+            rect.right() - metrics::PRESET_PAD_X - caret_width / 2.0,
             rect.center().y,
         ),
-        vec2(CARET_WIDTH, CARET_HEIGHT),
+        vec2(caret_width, caret_height),
     );
     komponist_ui::icons::paint_caret(
         row.painter(),
@@ -770,11 +771,6 @@ fn preset_menu(
         .scrollable()
         .show_on(response)
 }
-
-/// The caret of the preset button (`border-left/right:3px`, `border-top:4px`): 6 × 4.
-const CARET_WIDTH: f32 = 6.0;
-/// … and its height.
-const CARET_HEIGHT: f32 = 4.0;
 
 /// The page switch (`h 20`, padding 1, `surface.1`, segments `h 18`, `padding:0 7px`, the page
 /// shown `surface.4` / `text.1`, the others `text.2`).

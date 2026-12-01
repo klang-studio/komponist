@@ -65,3 +65,21 @@ pub const PAN_KEY_GAP: f32 = space::SPACE_0_5;
 pub const TOGGLE: [f32; 2] = [28.0, 20.0];
 /// Gap between them (`gap:4px`).
 pub const TOGGLE_GAP: f32 = space::SPACE_1;
+
+/// Two rows of four small knob cells (Track Macros proposal §8.1).
+pub(super) const MACRO_CELL_HEIGHT: f32 = 50.0;
+/// Mapping range track (Track Macros proposal §8.1).
+pub(super) const MACRO_RANGE_TRACK: f32 = 4.0;
+/// Mapping range current-value marker (Track Macros proposal §8.1).
+pub(super) const MACRO_RANGE_MARK: [f32; 2] = [2.0, 8.0];
+/// Mapping range handle (Track Macros proposal §8.1).
+pub(super) const MACRO_RANGE_HANDLE: [f32; 2] = [6.0, 12.0];
+/// Mapping curve glyph (Track Macros proposal §8.1).
+pub(super) const MACRO_CURVE_SIZE: [f32; 2] = [28.0, 18.0];
+/// Leave room for the signed value and the standard NumberField text-entry padding.
+pub(super) const MACRO_CURVE_ENTRY_WIDTH: f32 = 56.0;
+
+/// Audio-take row with two text lines and a miniature waveform (audio proposal mockup 10).
+pub(super) const AUDIO_TAKE_ROW: f32 = 44.0;
+/// Height of the take's miniature waveform (audio proposal mockup 10).
+pub(super) const AUDIO_TAKE_WAVE: f32 = 18.0;

@@ -26,11 +26,8 @@ use crate::meters::Meters;
 use crate::views::ViewCtx;
 use crate::views::automation::{
     Action as Automation, CHIP_HEIGHT, Catalog, Choice, Chooser, Editor, LaneFrame, Override,
-    Paint, Source, TOGGLE_WIDTH, chooser_button, mode_chip, mode_chip_width, mode_names, toggle,
+    Paint, Source, chooser_button, mode_chip, mode_chip_width, mode_names, toggle,
 };
-
-/// Space for the spline toggle in the header, with its own group gap.
-pub(super) const HEADER_RESERVE: f32 = TOGGLE_WIDTH + widgets::metrics::TOGGLE_GROUP_GAP;
 
 #[derive(Debug, Default)]
 pub(super) struct State {

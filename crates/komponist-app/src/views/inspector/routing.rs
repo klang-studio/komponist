@@ -17,9 +17,9 @@ use komponist_ui::widgets as w;
 use super::{Col, Meta, access_label, field_key, frame, label, metrics as m};
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};
 use crate::views::ViewCtx;
-use crate::views::mixer::model::base_color;
 use crate::views::routing::widgets::{self as rw, RowKind};
 use crate::views::routing::{self as rt, metrics as rm};
+use komponist_tokens::track::base_color;
 
 /// The routing section of `track`.
 pub(super) fn section(

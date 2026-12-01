@@ -99,3 +99,7 @@ pub const MEMBER_INDENT: f32 = space::SPACE_3 + space::SPACE_0_5;
 pub const CLIP_AUTOMATION_ICON: f32 = 10.0;
 pub const CLIP_LOOP_ICON_INSET: f32 = 18.0;
 pub const CLIP_AUTOMATION_THRESHOLD: f32 = 48.0;
+
+/// Space for the spline toggle in the header, with its own group gap.
+pub(super) const AUTOMATION_HEADER_RESERVE: f32 =
+    crate::views::automation::TOGGLE_WIDTH + komponist_ui::widgets::metrics::TOGGLE_GROUP_GAP;

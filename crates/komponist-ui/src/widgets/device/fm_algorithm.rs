@@ -328,8 +328,9 @@ impl<'a> FmAlgorithm<'a> {
 
 fn paint_title(painter: &Painter, rect: Rect, title: &str) {
     let style = typography::GRAPH_TITLE;
-    let g = elided_galley(painter, title, &style, None, rect.width() - 12.0);
-    let pos = rect.min + vec2(6.0, 4.0);
+    let [dx, dy] = wm::device::graph::TITLE_POS;
+    let g = elided_galley(painter, title, &style, None, rect.width() - 2.0 * dx);
+    let pos = rect.min + vec2(dx, dy);
     painter.galley(pos, g, color32(color::TEXT_2));
 }
 

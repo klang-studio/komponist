@@ -1298,7 +1298,7 @@ fn jack_dropdown(
                 .id(id)
                 .width(width)
                 .fitting_list(
-                    size::MENU_ROW * crate::views::audio_inputs::MAX_ROWS as f32,
+                    size::MENU_ROW * crate::views::audio_inputs::metrics::MAX_ROWS as f32,
                     &[],
                 )
                 .option_ids(&ids),

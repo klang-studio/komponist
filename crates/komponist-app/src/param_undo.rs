@@ -13,7 +13,7 @@
 //!   change no card parameter reaches (most presets) gives hexa a fresh processor.
 //! - **Gestures:** the view brackets a drag or a burst of wheel notches in
 //!   `PluginAction::BeginParamGesture` … `Edit(EndGesture)`
-//!   ([`crate::views::mixer::gesture_actions`]), so it is one undo step named after the parameter
+//!   ([`crate::views::gesture::gesture_actions`]), so it is one undo step named after the parameter
 //!   („Cutoff ändern“); a click, a key step, a text entry, a reset or a dropdown choice is a
 //!   step of its own. Esc cancels the gesture and the device goes back to the value it had
 //!   ([`App::cancel_gesture`]). A sample load is one step as well, however many values it resets.
