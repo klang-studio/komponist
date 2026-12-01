@@ -342,13 +342,54 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins
         run: cargo test --workspace --locked --no-fail-fast
 
+      # A step of its own, so the Test step below times the test run alone (#179).
+      - name: Build tests
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: cargo test --locked --workspace --no-run
+
+      # Run the IPC deadline check before the two workspace test groups contend for the runner.
+      # The unit-test group skips this one case below; the same test build and bounds apply here.
+      - name: IPC timing test
+        timeout-minutes: 5
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: >-
+          cargo test --locked --workspace --lib signal::tests::exact_event_waits_end_at_their_deadline
+          -- --exact --nocapture
+
       # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
       # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
       # device per test process (komponist_ui::snapshot::renderer), and every suite runs in parallel again.
+      #
+      # `cargo test` runs one test binary after another, and a binary's slow last tests leave the 4 vCPUs idle,
+      # so the eight `it` suites (komponist-app's alone is 60 % of the test time) run next to the other targets
+      # (#179). Every invocation selects the whole workspace, so features and binaries are those of the build
+      # step, and together they select exactly the targets of `cargo test --workspace`. The soak test measures
+      # real-time callbacks and runs alone, last. Output lines carry the group's name.
       - name: Test
         timeout-minutes: 45
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: cargo test --locked --workspace --no-fail-fast
+        run: |
+          others=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '[.packages[].targets[]
+            | select(.kind == ["test"] and .test and .name != "it" and .name != "soak") | "--test=\(.name)"]
+            | unique | join(" ")')
+          group() {
+            local name=$1
+            shift
+            echo "[$name] started at $(date +%T)"
+            "$@" 2>&1 | sed -u "s/^/[$name] /"
+          }
+          status=0
+          group it cargo test --locked --workspace --no-fail-fast --test it &
+          it=$!
+          # shellcheck disable=SC2086 # one word per target option
+          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others \
+            -- --skip signal::tests::exact_event_waits_end_at_their_deadline || status=$?
+          group doc cargo test --locked --workspace --no-fail-fast --doc || status=$?
+          echo "[rest] done at $(date +%T)"
+          wait "$it" || status=$?
+          echo "[it] done at $(date +%T)"
+          group soak cargo test --locked --workspace --no-fail-fast --test soak || status=$?
+          exit "$status"
 
       # ASIO (W8, cargo feature `asio`): off in the steps above, so the plain build needs no LLVM. These two build
       # komponist-audio with it. bindgen needs libclang: the windows-2025 image has LLVM 20 (per the runner-images
