@@ -3,11 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Align, Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use komponist_audio::{
-    HostKind, InputConfig, InputDeviceInfo, InputDeviceRole, JackCaptureChannel,
-};
+use komponist_audio::{HostKind, InputDeviceInfo, InputDeviceRole, JackCaptureChannel};
 use komponist_i18n::Lang;
-use komponist_model::{AudioInput, HardwareInput, MonitorMode, Project, Track};
+use komponist_model::{AudioInput, HardwareInput, MonitorMode, Project, Track, TrackId};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, radius, size, space, typography};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
@@ -19,6 +17,10 @@ use komponist_ui::{fonts, icons, px};
 
 use crate::actions::{Action, EditAction, SettingsAction, UiAction};
 use crate::views::ViewCtx;
+
+mod chooser_model;
+
+use chooser_model::{ChooserModel, ChooserSource, Rows, channel_inputs, device_config};
 
 /// Approved D9B input chooser width, with equal source and channel columns.
 pub const WIDTH: f32 = 380.0;
@@ -391,13 +393,6 @@ fn input_columns(ui: &mut Ui, fit_names: bool, draw: impl FnOnce(&mut Ui, &mut U
     ui.advance_cursor_after_rect(Rect::from_min_size(top, vec2(ui.available_width(), height)));
 }
 
-#[derive(Clone)]
-enum ChooserSource {
-    Buses,
-    Jack,
-    Device(InputConfig),
-}
-
 fn chooser(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
@@ -420,7 +415,18 @@ fn chooser(
         }],
         None => inventory(ui, ctx),
     };
-    let width = jack_choices.as_ref().map_or(WIDTH, |groups| {
+    let selected_key = id.with("source");
+    let saved_source = ui
+        .ctx()
+        .data(|data| data.get_temp::<ChooserSource>(selected_key));
+    let model = ChooserModel::new(
+        devices,
+        jack_choices,
+        ctx.engine.audio_input_config(),
+        track.audio.input,
+        saved_source.as_ref(),
+    );
+    let width = model.jack_choices.as_ref().map_or(WIDTH, |groups| {
         let longest = groups
             .iter()
             .flatten()
@@ -435,50 +441,15 @@ fn chooser(
             (ui.ctx().content_rect().width() - 4.0 * space::SPACE_4).max(WIDTH),
         )
     });
-    let selected_key = id.with("source");
-    let configured_device = ctx
-        .engine
-        .audio_input_config()
-        .and_then(|config| config.device_index(&devices));
-    let initial = if matches!(track.audio.input, AudioInput::Bus(_)) {
-        devices.len()
-    } else {
-        configured_device
-            .or_else(|| InputConfig::default().device_index(&devices))
-            .unwrap_or(0)
-    };
-    let mut source = ui
-        .ctx()
-        .data(|data| data.get_temp::<ChooserSource>(selected_key))
-        .and_then(|source| match source {
-            ChooserSource::Buses => Some(devices.len()),
-            ChooserSource::Jack if jack_sources.is_some() && !devices.is_empty() => Some(0),
-            ChooserSource::Device(config) if jack_sources.is_none() => {
-                config.device_index(&devices)
-            }
-            _ => None,
-        })
-        .unwrap_or(initial);
+    let mut source = model.initial_source;
     let mut new_source = None;
-    let rows = if source == devices.len() {
-        project.tracks.iter().filter(|track| track.is_bus()).count()
-    } else if let Some(groups) = &jack_choices {
-        groups
-            .iter()
-            .filter(|group| !group.is_empty())
-            .map(|group| group.len() + 1)
-            .sum()
-    } else {
-        devices.get(source).map_or(0, |device| {
-            usize::from(device.channels) + usize::from(device.channels / 2)
-        })
-    };
-    let height = (rows.max(devices.len() + 2).min(MAX_ROWS) as f32)
+    let mut rows = model.rows(project, track.id, source);
+    let height = (rows.len().max(model.devices.len() + 2).min(MAX_ROWS) as f32)
         * (size::MENU_ROW + ui.spacing().item_spacing.y);
     let title = t.audio_input_title(&track.name);
     let spacing = ui.spacing().item_spacing.y;
     let frame_height = w::menu_frame().total_margin().sum().y;
-    let footer_height = if devices.is_empty() {
+    let footer_height = if model.devices.is_empty() {
         w::styled_galley(ui, t.audio_input_no_device(), &typography::SMALL)
             .size()
             .y
@@ -503,14 +474,14 @@ fn chooser(
         )
         .clicked()
         {
-            ctx.send(Action::Edit(EditAction::SetTrackProp {
-                tracks: vec![track.id],
-                prop: komponist_model::edits::TrackProp::AudioInput(AudioInput::None),
-            }));
-            floating::close(ui.ctx(), id);
+            choose_input(ui, ctx, id, track.id, AudioInput::None);
         }
         let header_height = ui.cursor().top() - start;
-        let after_list = if devices.is_empty() { spacing } else { 0.0 };
+        let after_list = if model.devices.is_empty() {
+            spacing
+        } else {
+            0.0
+        };
         let available_rows =
             (available - header_height - frame_height - footer_height - after_list).max(0.0);
         let height = height.min(available_rows);
@@ -518,148 +489,39 @@ fn chooser(
             .max_height(height)
             .min_scrolled_height(height)
             .show(ui, |ui| {
-                input_columns(ui, jack_choices.is_some(), |left, right| {
+                input_columns(ui, model.jack_choices.is_some(), |left, right| {
                     left.label(fonts::rich_text(
                         t.audio_input_sources(),
                         &typography::LABEL,
                     ));
-                    for (i, device) in devices.iter().enumerate() {
+                    for (i, device) in model.devices.iter().enumerate() {
                         let label = input_device_label(t, device);
                         let row = menu_row(left, &label, source == i, true);
                         w::accesskit(&row, |node| node.set_selected(source == i));
                         Tip::new(&label).attach(&row);
                         if row.clicked() {
                             source = i;
-                            new_source = Some(if jack_sources.is_some() {
-                                ChooserSource::Jack
-                            } else {
-                                ChooserSource::Device(InputConfig {
-                                    device: Some(device.name.clone()),
-                                    device_id: device.id.clone(),
-                                })
-                            });
+                            new_source = Some(model.source_at(i));
                         }
                     }
                     if menu_row(
                         left,
                         t.audio_input_section_bus(),
-                        source == devices.len(),
+                        source == model.bus_source_index(),
                         true,
                     )
                     .clicked()
                     {
-                        source = devices.len();
-                        new_source = Some(ChooserSource::Buses);
+                        source = model.bus_source_index();
+                        new_source = Some(model.source_at(source));
                     }
-                    if source == devices.len() {
-                        let allowed = komponist_model::routing::input_sources(project, track.id);
-                        for bus in project.tracks.iter().filter(|track| track.is_bus()) {
-                            let valid = allowed.contains(&bus.id);
-                            let label = if valid {
-                                bus.name.clone()
-                            } else {
-                                format!("{} · {}", bus.name, t.audio_input_loop())
-                            };
-                            if menu_row(
-                                right,
-                                &label,
-                                track.audio.input == AudioInput::Bus(bus.id),
-                                valid,
-                            )
-                            .clicked()
-                            {
-                                ctx.send(Action::Edit(EditAction::SetTrackProp {
-                                    tracks: vec![track.id],
-                                    prop: komponist_model::edits::TrackProp::AudioInput(
-                                        AudioInput::Bus(bus.id),
-                                    ),
-                                }));
-                                floating::close(right.ctx(), id);
-                            }
-                        }
-                    } else if let Some(groups) = &jack_choices {
-                        for (heading, choices) in
-                            [t.audio_input_section_mono(), t.audio_input_section_stereo()]
-                                .into_iter()
-                                .zip(groups)
-                                .filter(|(_, choices)| !choices.is_empty())
-                        {
-                            let group = UiBuilder::new()
-                                .accessibility_role(Role::Group)
-                                .accessibility_label(heading);
-                            right.scope_builder(group, |ui| {
-                                ui.label(fonts::rich_text(heading, &typography::LABEL));
-                                for choice in choices {
-                                    let value = AudioInput::Hardware(choice.input);
-                                    let available =
-                                        ctx.engine.hardware_input_available(choice.input);
-                                    let label = if available {
-                                        choice.name.clone()
-                                    } else {
-                                        t.audio_input_unavailable(&choice.name)
-                                    };
-                                    let row =
-                                        menu_row(ui, &label, track.audio.input == value, available);
-                                    let mut tip = Tip::new(&label);
-                                    if let Some(detail) = &choice.detail {
-                                        tip = tip.detail(detail);
-                                    }
-                                    tip.attach(&row);
-                                    if row.clicked() {
-                                        ctx.send(Action::Edit(EditAction::SetTrackProp {
-                                            tracks: vec![track.id],
-                                            prop: komponist_model::edits::TrackProp::AudioInput(
-                                                value,
-                                            ),
-                                        }));
-                                        floating::close(ui.ctx(), id);
-                                    }
-                                }
-                            });
-                        }
-                    } else if let Some(device) = devices.get(source) {
-                        let config = InputConfig {
-                            device: Some(device.name.clone()),
-                            device_id: device.id.clone(),
-                        };
-                        let current = configured_device == Some(source);
-                        let channels = (0..device.channels)
-                            .map(|first| HardwareInput {
-                                first,
-                                stereo: false,
-                            })
-                            .chain((0..device.channels.saturating_sub(1)).step_by(2).map(
-                                |first| HardwareInput {
-                                    first,
-                                    stereo: true,
-                                },
-                            ));
-                        for input in channels {
-                            let value = AudioInput::Hardware(input);
-                            let label = format!(
-                                "{} · {}",
-                                input_label(t, project, value),
-                                if input.stereo {
-                                    t.audio_channel_stereo()
-                                } else {
-                                    t.audio_channel_mono()
-                                }
-                            );
-                            if menu_row(right, &label, current && track.audio.input == value, true)
-                                .clicked()
-                            {
-                                ctx.send(Action::Settings(SettingsAction::ChooseTrackAudioInput {
-                                    track: track.id,
-                                    input: value,
-                                    device: config.clone(),
-                                }));
-                                floating::close(right.ctx(), id);
-                            }
-                        }
+                    if source != model.initial_source {
+                        rows = model.rows(project, track.id, source);
                     }
+                    draw_input_rows(right, ctx, project, track, id, &rows);
                 });
             });
-        if devices.is_empty() {
+        if model.devices.is_empty() {
             ui.label(fonts::rich_text(
                 t.audio_input_no_device(),
                 &typography::SMALL,
@@ -676,6 +538,94 @@ fn chooser(
         ui.ctx()
             .data_mut(|data| data.insert_temp(selected_key, source));
     }
+}
+
+fn draw_input_rows(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    project: &Project,
+    track: &Track,
+    id: Id,
+    rows: &Rows<'_>,
+) {
+    let t = ctx.lang;
+    match rows {
+        Rows::Buses(buses) => {
+            for row in buses {
+                let value = AudioInput::Bus(row.bus.id);
+                let label = if row.available {
+                    row.bus.name.clone()
+                } else {
+                    format!("{} · {}", row.bus.name, t.audio_input_loop())
+                };
+                if menu_row(ui, &label, track.audio.input == value, row.available).clicked() {
+                    choose_input(ui, ctx, id, track.id, value);
+                }
+            }
+        }
+        Rows::Jack(groups) => {
+            for (heading, choices) in [t.audio_input_section_mono(), t.audio_input_section_stereo()]
+                .into_iter()
+                .zip(*groups)
+                .filter(|(_, choices)| !choices.is_empty())
+            {
+                let group = UiBuilder::new()
+                    .accessibility_role(Role::Group)
+                    .accessibility_label(heading);
+                ui.scope_builder(group, |ui| {
+                    ui.label(fonts::rich_text(heading, &typography::LABEL));
+                    for choice in choices {
+                        let value = AudioInput::Hardware(choice.input);
+                        let available = ctx.engine.hardware_input_available(choice.input);
+                        let label = if available {
+                            choice.name.clone()
+                        } else {
+                            t.audio_input_unavailable(&choice.name)
+                        };
+                        let row = menu_row(ui, &label, track.audio.input == value, available);
+                        let mut tip = Tip::new(&label);
+                        if let Some(detail) = &choice.detail {
+                            tip = tip.detail(detail);
+                        }
+                        tip.attach(&row);
+                        if row.clicked() {
+                            choose_input(ui, ctx, id, track.id, value);
+                        }
+                    }
+                });
+            }
+        }
+        Rows::Device { device, current } => {
+            for input in channel_inputs(device.channels) {
+                let value = AudioInput::Hardware(input);
+                let label = format!(
+                    "{} · {}",
+                    input_label(t, project, value),
+                    if input.stereo {
+                        t.audio_channel_stereo()
+                    } else {
+                        t.audio_channel_mono()
+                    }
+                );
+                if menu_row(ui, &label, *current && track.audio.input == value, true).clicked() {
+                    ctx.send(Action::Settings(SettingsAction::ChooseTrackAudioInput {
+                        track: track.id,
+                        input: value,
+                        device: device_config(device),
+                    }));
+                    floating::close(ui.ctx(), id);
+                }
+            }
+        }
+    }
+}
+
+fn choose_input(ui: &Ui, ctx: &mut ViewCtx<'_>, id: Id, track: TrackId, input: AudioInput) {
+    ctx.send(Action::Edit(EditAction::SetTrackProp {
+        tracks: vec![track],
+        prop: komponist_model::edits::TrackProp::AudioInput(input),
+    }));
+    floating::close(ui.ctx(), id);
 }
 
 pub fn monitor_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect) {
