@@ -275,12 +275,7 @@ jobs:
   # (scripts/check-gui.sh is Linux only). Snapshots render without a GPU (wgpu falls back to WARP on DX12) and are not
   # compared (kittest.toml [windows]). The gate passes locally on Windows 11 (with Vulkan, scripts/check.sh).
   windows-x86_64:
-    name: >-
-      ${{ matrix.layout == 'parallel' && 'Windows x86_64: clippy, tests' || 'Windows x86_64: serial baseline' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        layout: [serial, parallel]
+    name: "Windows x86_64: clippy, tests"
     runs-on: windows-2025
     timeout-minutes: 90
     # A required check for main, like the Linux and macOS jobs (repository ruleset).
@@ -352,22 +347,14 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo test --locked --workspace --no-run
 
-      # Measure scheduler latency before the workspace test groups run. Both layouts skip this
-      # test once below, so it still runs exactly once with the same test build and bounds.
+      # Run the IPC deadline check before the two workspace test groups contend for the runner.
+      # The unit-test group skips this one case below; the same test build and bounds apply here.
       - name: IPC timing test
         timeout-minutes: 5
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: >-
           cargo test --locked --workspace --lib signal::tests::exact_event_waits_end_at_their_deadline
           -- --exact --nocapture
-
-      - name: Test (previous layout)
-        if: matrix.layout == 'serial'
-        timeout-minutes: 45
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: >-
-          cargo test --locked --workspace --no-fail-fast
-          -- --skip signal::tests::exact_event_waits_end_at_their_deadline
 
       # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
       # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
@@ -378,8 +365,7 @@ jobs:
       # (#179). Every invocation selects the whole workspace, so features and binaries are those of the build
       # step, and together they select exactly the targets of `cargo test --workspace`. The soak test measures
       # real-time callbacks and runs alone, last. Output lines carry the group's name.
-      - name: Test (parallel layout)
-        if: matrix.layout == 'parallel'
+      - name: Test
         timeout-minutes: 45
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
