@@ -565,7 +565,7 @@ block-rate fan-out. Timeline ramps may emit several values per block and are cov
 
 ## Bundled CLAP devices (#197, #295)
 
-The twelve shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
+The thirteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
 third-party plugins only, so there is no bridge comparison for bundles. The measurements below run
 the packaged app's verified payload through the existing release test runners.
 

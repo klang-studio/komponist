@@ -18,7 +18,7 @@
 //!   bad denominator) is an [`EditError`].
 //! - Snapping is the caller's job (grid helpers in [`crate::time::Grid`]); edits take exact ticks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -817,58 +817,26 @@ pub fn move_clips(
         return Ok(project.clone());
     }
     let mut p = project.clone();
-    for index in 0..p.tracks.len() {
-        if p.tracks[index]
+    let moved: Vec<_> = group.clips.iter().map(|(_, clip)| clip.id).collect();
+    let moved_ids: HashSet<_> = moved.iter().copied().collect();
+    for &index in &group.source_tracks {
+        track_mut(&mut p, index)
             .clips
-            .iter()
-            .any(|c| group.clips.iter().any(|(_, g)| g.id == c.id))
-        {
-            track_mut(&mut p, index)
-                .clips
-                .retain(|c| group.clips.iter().all(|(_, g)| g.id != c.id));
-        }
+            .retain(|clip| !moved_ids.contains(&clip.id));
     }
     for (track_index, clip) in &group.clips {
         let mut clip = Clip::clone(clip);
         clip.start += group.delta;
-        if group.delta != Tick::ZERO || group.track_delta != 0 {
-            for envelope in &mut clip.automation {
-                envelope.precedence = None;
-            }
+        for envelope in &mut clip.automation {
+            envelope.precedence = None;
         }
         insert_clip(
             track_mut(&mut p, group.target(*track_index)),
             Arc::new(clip),
         );
     }
-    let moved: Vec<ClipId> = group.clips.iter().map(|(_, c)| c.id).collect();
     audio::cut_below(&mut p, &moved)?;
-    if group.track_delta != 0
-        && group
-            .clips
-            .iter()
-            .any(|(_, clip)| !clip.automation.is_empty())
-    {
-        for index in unique(
-            &group
-                .clips
-                .iter()
-                .map(|(index, _)| group.target(*index))
-                .collect::<Vec<_>>(),
-        ) {
-            automation::ensure_clip_lanes(&mut p, index)?;
-        }
-        for index in unique(
-            &group
-                .clips
-                .iter()
-                .map(|(index, _)| *index)
-                .collect::<Vec<_>>(),
-        ) {
-            let track_id = p.tracks[index].id;
-            automation::prune_hidden_unused(&mut p, track_id)?;
-        }
-    }
+    group.maintain_lanes(&mut p, true)?;
     Ok(p)
 }
 
@@ -893,28 +861,19 @@ pub fn copy_clips(
         );
     }
     audio::cut_below(&mut p, &copies)?;
-    // A copy placed exactly on its source (the offset was clamped to nothing) must not swallow it.
-    if group.clips.iter().any(|(_, c)| p.find_clip(c.id).is_none()) {
+    // Overlap cutting can remove an original, including when a clamped copy lands on it.
+    let mut originals: HashSet<_> = group.clips.iter().map(|(_, clip)| clip.id).collect();
+    for &index in &group.source_tracks {
+        for clip in &p.tracks[index].clips {
+            originals.remove(&clip.id);
+        }
+    }
+    if !originals.is_empty() {
         return Err(EditError::Invalid(
             "the copy cannot be placed at the requested offset",
         ));
     }
-    if group.track_delta != 0
-        && group
-            .clips
-            .iter()
-            .any(|(_, clip)| !clip.automation.is_empty())
-    {
-        for index in unique(
-            &group
-                .clips
-                .iter()
-                .map(|(index, _)| group.target(*index))
-                .collect::<Vec<_>>(),
-        ) {
-            automation::ensure_clip_lanes(&mut p, index)?;
-        }
-    }
+    group.maintain_lanes(&mut p, false)?;
     Ok((p, copies))
 }
 
@@ -1942,6 +1901,8 @@ fn copy_clip(project: &mut Project, clip: &Clip) -> Result<Clip, EditError> {
 struct ClipGroup {
     /// Track index and clip, in the order of the request without repetitions.
     clips: Vec<(usize, Arc<Clip>)>,
+    /// Source track indices in first-seen request order.
+    source_tracks: Vec<usize>,
     /// Time delta, clamped so no clip starts before tick 0 or after [`MAX_DOC_TICK`].
     delta: Tick,
     /// Track delta, clamped so every clip stays on a track.
@@ -1955,13 +1916,34 @@ impl ClipGroup {
         delta: Tick,
         track_delta: i32,
     ) -> Result<ClipGroup, EditError> {
-        let clips = unique(ids)
+        let ids = unique(ids);
+        let mut missing: HashSet<_> = ids.iter().copied().collect();
+        let mut locations = HashMap::with_capacity(ids.len());
+        if !missing.is_empty() {
+            'tracks: for (index, track) in project.tracks.iter().enumerate() {
+                for clip in &track.clips {
+                    if missing.remove(&clip.id) {
+                        locations.insert(clip.id, (index, clip));
+                        if missing.is_empty() {
+                            break 'tracks;
+                        }
+                    }
+                }
+            }
+        }
+        let clips = ids
             .into_iter()
             .map(|id| {
-                let (t, c) = locate_clip(project, id)?;
-                Ok((t, Arc::clone(&project.tracks[t].clips[c])))
+                let &(index, clip) = locations.get(&id).ok_or(EditError::ClipNotFound(id))?;
+                Ok((index, Arc::clone(clip)))
             })
             .collect::<Result<Vec<_>, EditError>>()?;
+        let mut seen = HashSet::new();
+        let source_tracks = clips
+            .iter()
+            .map(|(index, _)| *index)
+            .filter(|index| seen.insert(*index))
+            .collect();
         let earliest = clips
             .iter()
             .map(|(_, c)| c.start)
@@ -1977,6 +1959,7 @@ impl ClipGroup {
         let last = project.tracks.len() as i64 - 1;
         let group = ClipGroup {
             clips,
+            source_tracks,
             delta: delta.clamp(-earliest.max(Tick::ZERO), room_after(latest)),
             track_delta: i64::from(track_delta).clamp(-top, (last - bottom).max(-top)),
         };
@@ -1993,6 +1976,27 @@ impl ClipGroup {
             }
         }
         Ok(group)
+    }
+
+    fn maintain_lanes(&self, project: &mut Project, prune_sources: bool) -> Result<(), EditError> {
+        if self.track_delta == 0
+            || self
+                .clips
+                .iter()
+                .all(|(_, clip)| clip.automation.is_empty())
+        {
+            return Ok(());
+        }
+        for &index in &self.source_tracks {
+            automation::ensure_clip_lanes(project, self.target(index))?;
+        }
+        if prune_sources {
+            for &index in &self.source_tracks {
+                let track_id = project.tracks[index].id;
+                automation::prune_hidden_unused(project, track_id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Track index a clip from `track_index` moves to.

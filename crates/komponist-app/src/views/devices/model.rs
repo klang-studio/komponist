@@ -611,6 +611,15 @@ pub(crate) fn card(
     }
 }
 
+/// The range of another parameter in which a native control is used.
+fn condition(cell: &komponist_plugin_api::native_layout::Cell) -> Option<layout::Condition> {
+    cell.enabled_when.map(|condition| layout::Condition {
+        param: ParamId::plugin(condition.param_id),
+        min: condition.min,
+        max: condition.max,
+    })
+}
+
 pub(super) fn native_card_layout(
     native: &komponist_plugin_api::native_layout::NativeLayout,
     lang: Lang,
@@ -711,7 +720,7 @@ pub(super) fn native_card_layout(
                                         Half::Top => layout::Half::Top,
                                         Half::Bottom => layout::Half::Bottom,
                                     };
-                                    return Cell::half(
+                                    let mut model_cell = Cell::half(
                                         cell.col,
                                         cell.row,
                                         cell.cols,
@@ -719,6 +728,8 @@ pub(super) fn native_card_layout(
                                         widget,
                                         CellParam::None,
                                     );
+                                    model_cell.enabled_when = condition(cell);
+                                    return model_cell;
                                 }
                                 return Cell::span(
                                     cell.col,
@@ -756,6 +767,7 @@ pub(super) fn native_card_layout(
                             }
                         };
                         model_cell.disabled_by = cell.disabled_by.map(ParamId::plugin);
+                        model_cell.enabled_when = condition(cell);
                         model_cell
                     })
                     .collect(),

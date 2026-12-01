@@ -245,7 +245,7 @@ impl View for StepSequencer {
             &mut self.toolbar,
             self.automation.shown(clip),
         );
-        self.automation.toolbar(ui, ctx, clip, track, &button);
+        self.automation.toolbar(ctx, clip, track, &button);
         grid::show(ui, &areas, &open, ctx, &mut self.grid, palette);
         lane::show(ui, areas.lane, &open, ctx, &mut self.lane, palette);
         let columns = grid::Columns::new(areas.rows, open.steps());

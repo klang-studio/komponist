@@ -761,9 +761,9 @@ impl TypeAhead {
     }
 }
 
-/// The one floating element (dropdown list, context menu) that is open, per context.
+/// The open floating element and any parent menus that contain it.
 pub mod floating {
-    use egui::{Context, Id};
+    use egui::{Context, Id, Ui};
 
     fn key() -> Id {
         Id::unique("komponist_ui::widgets::floating")
@@ -771,29 +771,107 @@ pub mod floating {
 
     /// Opens `id` and closes whatever else was open.
     pub fn open(ctx: &Context, id: Id) {
-        ctx.data_mut(|d| d.insert_temp(key(), Some(id)));
+        ctx.data_mut(|d| d.insert_temp(key(), vec![id]));
     }
 
-    /// Closes `id` if it is open.
+    /// Opens a child of the floating area that contains the trigger, or a root menu.
+    pub fn open_in(ui: &Ui, id: Id) {
+        let parent = ui.layer_id().id;
+        ui.ctx().data_mut(|d| {
+            let mut stack: Vec<Id> = d.get_temp(key()).unwrap_or_default();
+            stack.truncate(
+                stack
+                    .iter()
+                    .position(|&at| at == parent)
+                    .map_or(0, |at| at + 1),
+            );
+            stack.push(id);
+            d.insert_temp(key(), stack);
+        });
+    }
+
+    /// Closes `id` and all its descendants.
     pub fn close(ctx: &Context, id: Id) {
-        if is_open(ctx, id) {
-            close_all(ctx);
-        }
+        ctx.data_mut(|d| {
+            let mut stack: Vec<Id> = d.get_temp(key()).unwrap_or_default();
+            if let Some(at) = stack.iter().position(|&open| open == id) {
+                stack.truncate(at);
+                d.insert_temp(key(), stack);
+            }
+        });
     }
 
     /// Closes any floating element.
     pub fn close_all(ctx: &Context) {
-        ctx.data_mut(|d| d.insert_temp::<Option<Id>>(key(), None));
+        ctx.data_mut(|d| d.remove::<Vec<Id>>(key()));
     }
 
-    /// `true` if `id` is the open floating element.
+    /// Whether `id` is the active floating element.
     pub fn is_open(ctx: &Context, id: Id) -> bool {
         current(ctx) == Some(id)
     }
 
-    /// The open floating element, if any.
+    /// Whether this menu, or one of its children, is active.
+    pub fn contains(ctx: &Context, id: Id) -> bool {
+        ctx.data(|d| {
+            d.get_temp::<Vec<Id>>(key())
+                .is_some_and(|stack| stack.contains(&id))
+        })
+    }
+
+    pub(crate) fn has_child(ctx: &Context, id: Id) -> bool {
+        ctx.data(|d| {
+            d.get_temp::<Vec<Id>>(key()).is_some_and(|stack| {
+                stack
+                    .split_last()
+                    .is_some_and(|(_, parents)| parents.contains(&id))
+            })
+        })
+    }
+
+    fn shown_key(id: Id) -> Id {
+        id.with("komponist_ui::widgets::floating::shown")
+    }
+
+    pub(crate) fn mark_shown(ctx: &Context, id: Id) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| {
+            if d.get_temp::<Vec<Id>>(key())
+                .is_some_and(|stack| stack.contains(&id))
+            {
+                d.insert_temp(shown_key(id), pass);
+            }
+        });
+    }
+
+    /// Remove the child chain if its trigger did not render during the parent's contents.
+    pub(crate) fn prune_unshown_child(ctx: &Context, id: Id) -> bool {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| {
+            let Some(mut stack) = d.get_temp::<Vec<Id>>(key()) else {
+                return false;
+            };
+            let Some(at) = stack.iter().position(|&parent| parent == id) else {
+                return false;
+            };
+            let Some(&child) = stack.get(at + 1) else {
+                return false;
+            };
+            if d.get_temp(shown_key(child)) == Some(pass) {
+                return false;
+            }
+            stack.truncate(at + 1);
+            d.insert_temp(key(), stack);
+            true
+        })
+    }
+
+    /// The active floating element, if any.
     pub fn current(ctx: &Context) -> Option<Id> {
-        ctx.data(|d| d.get_temp::<Option<Id>>(key())).flatten()
+        ctx.data(|d| {
+            d.get_temp::<Vec<Id>>(key())
+                .and_then(|stack| stack.last().copied())
+        })
     }
 }
 

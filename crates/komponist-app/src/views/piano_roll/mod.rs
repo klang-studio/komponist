@@ -318,7 +318,7 @@ impl View for PianoRoll {
             &mut self.field_drag,
             self.automation.shown(clip),
         ) {
-            self.automation.toolbar(ui, ctx, clip, track, &button);
+            self.automation.toolbar(ctx, clip, track, &button);
         }
 
         let playhead = ctx.engine.playhead();

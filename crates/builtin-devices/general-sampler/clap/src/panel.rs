@@ -128,6 +128,7 @@ pub(super) fn panel() -> Panel {
         waveform_slice_controls: Some(["direction", "fade_in", "fade_out"].map(ParamId::new)),
         audition_note: Some(ParamId::new("root")),
         trim_unit: Some(TrimUnit::SourceFraction),
+        title_params: Vec::new(),
     };
     let envelope = GraphLabels {
         name: labels(Lang::devices_sampler_amp_envelope),
@@ -148,6 +149,7 @@ pub(super) fn panel() -> Panel {
         waveform_slice_controls: None,
         audition_note: None,
         trim_unit: None,
+        title_params: Vec::new(),
     };
     Panel {
         full_band_choice_labels: Default::default(),

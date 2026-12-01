@@ -1026,6 +1026,11 @@ pub fn open_value_entry(ctx: &Context, id: Id, text: String) {
     entry::open(ctx, id, text);
 }
 
+/// Discard the current text entry of a value control.
+pub fn close_value_entry(ctx: &Context, id: Id) {
+    entry::discard(ctx, id);
+}
+
 /// Whether the value control currently shows its text entry.
 pub fn value_entry_open(ctx: &Context, id: Id) -> bool {
     entry::is_open(ctx, id)

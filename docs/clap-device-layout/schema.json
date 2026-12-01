@@ -376,7 +376,28 @@
         },
         "full_labels": {
           "$ref": "#/$defs/labels"
+        },
+        "settings": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["param_id", "value"],
+            "properties": {
+              "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+              "value": { "type": "number" }
+            }
+          }
         }
+      }
+    },
+    "enabled_when": {
+      "type": "object",
+      "required": ["param_id", "min", "max"],
+      "properties": {
+        "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+        "min": { "type": "number" },
+        "max": { "type": "number" }
       }
     },
     "control_geometry": {
@@ -528,6 +549,7 @@
           "minimum": 0,
           "maximum": 4294967294
         },
+        "enabled_when": { "$ref": "#/$defs/enabled_when" },
         "labels": {
           "$ref": "#/$defs/labels"
         },
@@ -648,6 +670,11 @@
         "hide_title": {
           "type": "boolean",
           "default": false
+        },
+        "title_params": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
         },
         "slots": {
           "type": "object",
@@ -897,6 +924,7 @@
         "key": { "$ref": "#/$defs/selection_key" },
         "follows": { "$ref": "#/$defs/selection_key" },
         "labels": { "$ref": "#/$defs/labels" },
+        "enabled_when": { "$ref": "#/$defs/enabled_when" },
         "actions": {
           "type": "array",
           "minItems": 1,
@@ -1007,12 +1035,14 @@
         "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
         "half": { "enum": ["top", "bottom"] },
         "follows": { "$ref": "#/$defs/selection_key" },
+        "enabled_when": { "$ref": "#/$defs/enabled_when" },
         "variants": {
           "type": "array",
           "minItems": 2,
           "maxItems": 8,
+          "contains": { "type": "object" },
           "items": {
-            "type": "object",
+            "type": ["object", "null"],
             "required": ["param_id"],
             "properties": {
               "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
@@ -1030,7 +1060,7 @@
       "allOf": [{ "$ref": "#/$defs/control_geometry" }],
       "if": { "properties": { "widget": { "enum": ["segment", "dropdown"] } } },
       "then": {
-        "properties": { "variants": { "items": { "required": ["choices"] } } }
+        "properties": { "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } } }
       },
       "else": {
         "properties": { "variants": { "items": { "not": { "required": ["choices"] } } } }
