@@ -24,7 +24,7 @@ use super::layout::{Cell, GraphBinding, GraphConfig};
 use super::model::{Card, DataArrayView, Param};
 use crate::actions::Action;
 use crate::undo_label;
-use crate::views::mixer::{Touch, gesture_touch};
+use crate::views::gesture::{Touch, gesture_touch};
 
 /// The data role of the values of a step or sample graph.
 const VALUES: &str = "values";

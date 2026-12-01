@@ -16,7 +16,7 @@ use super::model;
 use super::{Meta, access_label, field_grid, field_key, frame, place, read_only_field};
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
-use crate::views::mixer::send_gesture;
+use crate::views::gesture::send_gesture;
 
 /// The project section: name, Tempo (drag, text entry), Taktart, Abtastrate, Spuren, Länge in
 /// bars.

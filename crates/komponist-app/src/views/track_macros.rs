@@ -1,5 +1,7 @@
 //! The track macro card and the controls shared by the devices, mixer and inspector.
 
+mod metrics;
+
 use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_i18n::Lang;
 use komponist_model::automation::{AutomationMode, AutomationOwner, AutomationTarget};
@@ -13,6 +15,7 @@ use komponist_ui::widgets::knob::{Knob, ModArc};
 use komponist_ui::widgets::number_field::{open_value_entry, parse_number, wheel_turned};
 use komponist_ui::{fonts, px, state, widgets};
 
+use self::metrics::{BADGE, BADGE_INSET, CARD_WIDTH, ERROR_DOT};
 use crate::actions::Action as AppAction;
 use crate::views::{ViewCtx, elided_galley, group_bounds};
 
@@ -87,14 +90,6 @@ pub enum Action {
         target: AutomationTarget,
     },
 }
-
-/// Width of the expanded device card (the proposal's four-column card).
-const CARD_WIDTH: f32 =
-    device::grid::PADDING * 2.0 + 4.0 * device::grid::CELL[0] + 3.0 * device::grid::GAP;
-/// Badge square and insets from Track Macros proposal §8.
-const BADGE: f32 = 12.0;
-const BADGE_INSET: f32 = 1.0;
-const ERROR_DOT: f32 = 6.0;
 
 /// Name shown for an unnamed slot.
 pub(super) fn name(lang: Lang, slot: &TrackMacro) -> &str {
@@ -442,7 +437,7 @@ pub(super) fn channel_control(
             return false;
         }
     }
-    super::mixer::send_gesture(ctx, response, undo, change);
+    super::gesture::send_gesture(ctx, response, undo, change);
     true
 }
 
@@ -832,7 +827,7 @@ pub(super) fn dial(
         ctx.ui.track_macros.hovered = None;
     }
     let mut actions = Vec::new();
-    super::mixer::gesture_actions(
+    super::gesture::gesture_actions(
         &response,
         response.changed(),
         || {

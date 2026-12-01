@@ -437,8 +437,8 @@ fn paint_frame(ui: &Ui, s: &Strip, rows: &Rows, rect: Rect) {
     };
     px::fill(painter, rect, 0.0, color32(ground));
     let bar = match s.hue {
-        Some(h) if s.dim => super::model::dim_color(h),
-        Some(h) => super::model::base_color(h),
+        Some(h) if s.dim => komponist_tokens::track::dim_color(h),
+        Some(h) => komponist_tokens::track::base_color(h),
         None => color::TEXT_2,
     };
     px::fill(painter, rows.bar, 0.0, color32(bar));
@@ -1245,7 +1245,7 @@ fn fader_and_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, mo
     {
         let input = Rect::from_x_y_ranges(
             meter_rect.left()
-                - crate::views::audio_inputs::INPUT_BAR
+                - crate::views::audio_inputs::metrics::INPUT_BAR
                 - komponist_tokens::space::SPACE_0_5
                 ..=meter_rect.left() - komponist_tokens::space::SPACE_0_5,
             meter_rect.y_range(),

@@ -13,21 +13,6 @@ use crate::platform::Platform;
 use crate::views::routing::{self, ChipInfo, SendInfo, Target};
 use komponist_session::device_host::DeviceHost;
 
-/// The `base` colour of track hue `hue` (colour bar, chips, swatches), without building a whole
-/// `TrackPalette` (which computes 256 note colours).
-pub fn base_color(hue: u16) -> komponist_tokens::Srgba {
-    track_color(hue, komponist_tokens::track::formula::BASE)
-}
-
-/// The `dim` colour of track hue `hue` (the bar of a muted strip).
-pub fn dim_color(hue: u16) -> komponist_tokens::Srgba {
-    track_color(hue, komponist_tokens::track::formula::DIM)
-}
-
-fn track_color(hue: u16, f: komponist_tokens::track::LightnessChroma) -> komponist_tokens::Srgba {
-    komponist_tokens::oklch_to_srgb(f.l, f.c, f64::from(hue))
-}
-
 /// The scroll that shows strip `index` whole in an area `width` wide (strips `pitch` apart, each
 /// `strip` wide), starting from `scroll`: the least change.
 pub fn scroll_to_strip(index: usize, pitch: f32, strip: f32, width: f32, scroll: f32) -> f32 {
@@ -482,15 +467,6 @@ mod tests {
         // Arp is muted itself, not by the solo.
         assert!(strips[5].dim && !strips[5].implied);
         assert!(!strips[6].dim, "the master is never dim");
-    }
-
-    #[test]
-    fn colours_are_the_palette_s() {
-        for hue in komponist_model::Hue::ALL {
-            let p = komponist_tokens::TrackPalette::new(hue.0);
-            assert_eq!(base_color(hue.0), p.base);
-            assert_eq!(dim_color(hue.0), p.dim);
-        }
     }
 
     #[test]

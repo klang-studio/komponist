@@ -24,7 +24,7 @@ use komponist_i18n::Lang;
 
 use super::cache::Palettes;
 use super::geometry::{Geometry, RowKind};
-use super::{Arrangement, Rename, automation, metrics};
+use super::{Arrangement, Rename, metrics};
 use crate::actions::{Action, EditAction};
 use crate::views::routing as rt;
 use crate::views::{ViewCtx, elided_galley};
@@ -43,7 +43,7 @@ struct BusLayout {
 }
 
 fn bus_layout(rect: Rect, ppp: f32, kind: RowKind) -> BusLayout {
-    let l = header_layout_with_reserve(rect, automation::HEADER_RESERVE);
+    let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
     let group = matches!(kind, RowKind::Group { .. });
     let mut x = l.color_bar.max.x + space::SPACE_1;
     let cy = l.body.center().y;
@@ -66,7 +66,7 @@ fn bus_layout(rect: Rect, ppp: f32, kind: RowKind) -> BusLayout {
     let right = if group {
         l.toggles[0].left() - space::SPACE_1
     } else {
-        l.toggles[2].left() - automation::HEADER_RESERVE
+        l.toggles[2].left() - metrics::AUTOMATION_HEADER_RESERVE
     };
     let name_h = typography::TRACK.line_height;
     let sub_h = typography::SMALL.line_height;
@@ -134,7 +134,7 @@ impl Arrangement {
         response: &Response,
     ) {
         let ppp = ui.pixels_per_point();
-        let l = header_layout_with_reserve(rect, automation::HEADER_RESERVE);
+        let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
         let lay = bus_layout(rect, ppp, kind);
         let dim = track.channel.mute || implied_mute;
         let palette = self.palettes.get(track.hue.0);
@@ -235,7 +235,7 @@ impl Arrangement {
             color::TEXT_2
         };
         let c = rect.center();
-        let (w, h) = (6.0, 4.0);
+        let [w, h] = komponist_ui::widgets::metrics::DROPDOWN_CARET;
         icons::paint_caret(
             ui.painter(),
             Rect::from_center_size(c, if folded { vec2(h, w) } else { vec2(w, h) }),
@@ -598,7 +598,7 @@ pub(super) fn paint_bus_lane(ui: &Ui, lang: Lang, project: &Project, g: &Geometr
 /// Diagonal hatching over a lane (`05-arrangement`: „schraffierte Lane“): 1 px lines in `line.0`.
 fn hatch(painter: &egui::Painter, rect: Rect) {
     let step = space::SPACE_2;
-    let stroke = egui::Stroke::new(1.0, color32(color::LINE_0));
+    let stroke = egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::LINE_0));
     let h = rect.height();
     let mut x = rect.left() - h;
     while x < rect.right() {

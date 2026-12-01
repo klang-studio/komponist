@@ -810,13 +810,10 @@ pub const HUE_NAMES: [&str; 14] = [
 
 /// The 14 track colours (`base`) as swatches, in hue order.
 pub fn track_swatches() -> [Swatch<'static>; 14] {
-    let f = komponist_tokens::track::formula::BASE;
+    use komponist_tokens::track::{HUES, base_color};
+
     std::array::from_fn(|i| Swatch {
-        color: color32(komponist_tokens::oklch_to_srgb(
-            f.l,
-            f.c,
-            f64::from(komponist_tokens::track::HUES[i].degrees),
-        )),
+        color: color32(base_color(HUES[i].degrees)),
         name: HUE_NAMES[i],
     })
 }

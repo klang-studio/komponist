@@ -13,13 +13,9 @@ use komponist_ui::widgets::rename_field::{RenameField, RenameOutcome, RenameStat
 use komponist_ui::widgets::{self as w};
 use komponist_ui::{fonts, icons, px};
 
-use super::Col;
+use super::{Col, metrics as m};
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
-
-/// Two lines and a miniature waveform (audio proposal mockup 10).
-const ROW: f32 = 44.0;
-const WAVE_HEIGHT: f32 = 18.0;
 
 #[derive(Debug, Default)]
 pub(super) struct State {
@@ -52,7 +48,7 @@ pub(super) fn show(
     let key = col.take(typography::SMALL.line_height);
     super::field_key(ui, key, t.inspector_clip_takes());
     for (i, take) in audio.takes.iter().enumerate() {
-        let rect = col.take(ROW);
+        let rect = col.take(m::AUDIO_TAKE_ROW);
         let active = audio.active_take == i;
         let response = ui.interact(
             rect,
@@ -162,11 +158,11 @@ pub(super) fn show(
         let wave = Rect::from_min_size(
             pos2(
                 name_rect.left(),
-                rect.bottom() - WAVE_HEIGHT - space::SPACE_1,
+                rect.bottom() - m::AUDIO_TAKE_WAVE - space::SPACE_1,
             ),
             vec2(
                 rect.right() - space::SPACE_2 - name_rect.left(),
-                WAVE_HEIGHT,
+                m::AUDIO_TAKE_WAVE,
             ),
         );
         let entry = state.files.entry(take.file.clone());

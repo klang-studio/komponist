@@ -528,7 +528,7 @@ pub fn show(ctx: &Context, s: &mut State, view: &View<'_>) -> Option<Output> {
                             ui.add(
                                 dropdown
                                     .fitting_list(
-                                        crate::views::audio_inputs::MAX_ROWS as f32
+                                        crate::views::audio_inputs::metrics::MAX_ROWS as f32
                                             * size::MENU_ROW,
                                         &details,
                                     )

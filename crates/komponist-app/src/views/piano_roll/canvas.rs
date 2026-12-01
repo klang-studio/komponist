@@ -1276,12 +1276,9 @@ fn node(ui: &mut Ui, id: Id, rect: Rect, role: Role, name: &str, selected: Optio
 fn empty_hint_pos(grid: Rect, size: egui::Vec2) -> Pos2 {
     pos2(
         grid.center().x - size.x / 2.0,
-        grid.top() + grid.height() * EMPTY_HINT_TOP,
+        grid.top() + grid.height() * m::EMPTY_HINT_TOP,
     )
 }
-
-/// `emptyS`: `top:'45%'`.
-const EMPTY_HINT_TOP: f32 = 0.45;
 
 fn ruler_model(f: &Frame<'_>) -> RulerModel {
     RulerModel {

@@ -66,6 +66,21 @@ pub struct PrecomputedColors {
     pub note_velocity: &'static [(u8, Srgba)],
 }
 
+/// The `base` colour of track hue `hue` (colour bar, chips, swatches), without building a whole
+/// `TrackPalette` (which computes 256 note colours).
+pub fn base_color(hue: u16) -> Srgba {
+    track_color(hue, formula::BASE)
+}
+
+/// The `dim` colour of track hue `hue` (the bar of a muted strip).
+pub fn dim_color(hue: u16) -> Srgba {
+    track_color(hue, formula::DIM)
+}
+
+fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
+    oklch_to_srgb(f.l, f.c, f64::from(hue))
+}
+
 /// All colours of one track hue, computed with [`oklch_to_srgb`] from [`formula`].
 ///
 /// Build one per hue at startup (`HUES.iter().map(|h| TrackPalette::new(h.degrees))`); `new`
@@ -108,7 +123,7 @@ impl TrackPalette {
     /// Computes the palette of `hue` (degrees).
     pub fn new(hue: u16) -> Self {
         let h = f64::from(hue);
-        let lc = |f: LightnessChroma| oklch_to_srgb(f.l, f.c, h);
+        let lc = |f| track_color(hue, f);
         let note = formula::NOTE;
         let notes = std::array::from_fn(|v| oklch_to_srgb(note.lightness(v as u8), note.c, h));
         let notes_hover = std::array::from_fn(|v| {
@@ -168,6 +183,15 @@ mod tests {
     /// Largest per-channel difference.
     fn diff(a: Srgba, b: Srgba) -> u8 {
         (0..4).map(|i| a[i].abs_diff(b[i])).max().unwrap()
+    }
+
+    #[test]
+    fn single_colours_match_the_full_palette() {
+        for hue in HUES {
+            let p = TrackPalette::new(hue.degrees);
+            assert_eq!(base_color(hue.degrees), p.base);
+            assert_eq!(dim_color(hue.degrees), p.dim);
+        }
     }
 
     #[test]

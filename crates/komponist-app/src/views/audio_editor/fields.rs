@@ -1,5 +1,5 @@
 //! Shared audio value controls for the dock toolbar and inspector.
-use crate::views::{ViewCtx, mixer::send_gesture};
+use crate::views::{ViewCtx, gesture::send_gesture};
 use crate::{Action, EditAction};
 use egui::{Response, Ui};
 use komponist_model::edits::AudioClipProp;

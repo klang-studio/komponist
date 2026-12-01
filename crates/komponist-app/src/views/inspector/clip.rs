@@ -19,7 +19,7 @@ use super::{
     read_only_field, switch_field,
 };
 use crate::actions::{Action, EditAction};
-use crate::views::mixer::send_gesture;
+use crate::views::gesture::send_gesture;
 use crate::views::step_seq::pattern::RESOLUTIONS;
 use crate::views::{ViewCtx, group_bounds};
 
@@ -45,7 +45,7 @@ pub(super) fn section(
         ClipContent::Step(_) => t.inspector_clip_step(),
         ClipContent::Audio(_) => t.inspector_clip_audio(),
     };
-    let chip = crate::views::mixer::model::base_color(track.hue.0);
+    let chip = komponist_tokens::track::base_color(track.hue.0);
     frame(
         ui,
         x,

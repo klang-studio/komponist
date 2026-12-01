@@ -23,7 +23,7 @@ use crate::views::devices::{
     cells::{choice_defaults, draw_cell},
     model::{Card, Param, failure_texts},
 };
-use crate::views::mixer::gesture_actions;
+use crate::views::gesture::gesture_actions;
 use crate::views::track_macros::{Control, Pick};
 use komponist_model::DeviceId;
 use komponist_plugins::FailReason;
