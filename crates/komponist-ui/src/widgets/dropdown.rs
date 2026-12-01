@@ -366,7 +366,7 @@ impl<'a> Dropdown<'a> {
 
     fn caret_size(&self) -> [f32; 2] {
         if self.device {
-            super::metrics::device::DROPDOWN_CARET
+            super::metrics::DROPDOWN_CARET
         } else {
             metrics::CARET
         }

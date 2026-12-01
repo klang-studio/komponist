@@ -46,7 +46,7 @@ use super::model::{self, Card, Param};
 use super::waveform_slices;
 use crate::actions::{Action, EditAction, PluginAction, UiAction};
 use crate::platform::Platform;
-use crate::views::mixer::{Touch, gesture_actions, gesture_touch};
+use crate::views::gesture::{Touch, gesture_actions, gesture_touch};
 use crate::views::track_macros::Pick as ParamMenu;
 use komponist_model::format::note_name;
 

@@ -65,6 +65,8 @@ pub mod metrics {
 
     /// Caret ▾ (CSS borders 4 / 4 / 5): width and height. ▸ is the same triangle turned.
     pub const CARET: [f32; 2] = [8.0, 5.0];
+    /// Compact dropdown and disclosure caret (`W_drop`: CSS borders 3 / 3 / 4).
+    pub const DROPDOWN_CARET: [f32; 2] = [6.0, 4.0];
     /// Horizontal padding of buttons and segments ("px 10").
     pub const BUTTON_PADDING_X: f32 = space::SPACE_2 + space::SPACE_0_5;
     /// Horizontal padding of a 24 px button in `type.small` (the piano roll toolbar's "Snap" and
@@ -185,8 +187,6 @@ pub mod metrics {
         pub const SEGMENT_RADIUS: f32 = radius::S;
         /// Horizontal padding of a dropdown field (`W_drop` `padding:0 6px`).
         pub const DROPDOWN_PADDING_X: f32 = space::SPACE_1_5;
-        /// The dropdown caret (`W_drop`: CSS borders 3 / 3 / 4): width and height.
-        pub const DROPDOWN_CARET: [f32; 2] = [6.0, 4.0];
         /// Space above the knob in a knob cell (`W_knob` `padding-top:2px`).
         pub const KNOB_CELL_PAD_TOP: f32 = space::SPACE_0_5;
         /// Gap between knob, name and value in a knob cell (`gap:2px`).

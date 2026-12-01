@@ -35,7 +35,7 @@ pub(super) fn section(
     // A track the engine leaves out says so instead of its position or kind (#92).
     let not_played = crate::diagnostics::for_track(ctx.engine.diagnostics(), index)
         .map(|d| crate::diagnostics::detail(t, d));
-    let chip = crate::views::mixer::model::base_color(track.hue.0);
+    let chip = komponist_tokens::track::base_color(track.hue.0);
     let (title, meta) = if track.is_bus() {
         (
             t.inspector_section_bus(),
@@ -96,7 +96,7 @@ fn swatches(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
             ui.painter(),
             rect,
             radius::S,
-            color32(crate::views::mixer::model::base_color(hue.0)),
+            color32(komponist_tokens::track::base_color(hue.0)),
         );
         let current = track.hue == hue;
         if current {
@@ -195,7 +195,7 @@ fn audio_fields(
                 .width(field.width()),
         )
     });
-    crate::views::mixer::send_gesture(ctx, &response, "undo-audio-input", || {
+    crate::views::gesture::send_gesture(ctx, &response, "undo-audio-input", || {
         Action::Edit(EditAction::SetTrackProp {
             tracks: vec![track.id],
             prop: TrackProp::InputGain((gain * 10.0).round() as i16),

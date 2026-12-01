@@ -34,7 +34,7 @@ use super::metrics;
 use super::model::Card;
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
-use crate::views::mixer::model::base_color;
+use komponist_tokens::track::base_color;
 
 /// One row of the source list.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +120,7 @@ pub(super) fn chip_width(ui: &Ui) -> f32 {
     2.0 * metrics::PRESET_PAD_X
         + text
         + metrics::SC_DOT
-        + metrics::SC_CARET[0]
+        + w::metrics::DROPDOWN_CARET[0]
         + 2.0 * metrics::HEAD_GAP
 }
 
@@ -215,12 +215,12 @@ pub(super) fn chip(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
             row.painter().circle_stroke(
                 dot,
                 metrics::SC_DOT / 2.0 - 0.5,
-                egui::Stroke::new(1.0, color32(color::TEXT_4)),
+                egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_4)),
             );
         }
     }
     x += metrics::SC_DOT + metrics::HEAD_GAP;
-    let [cw, ch] = metrics::SC_CARET;
+    let [cw, ch] = w::metrics::DROPDOWN_CARET;
     icons::paint_caret(
         row.painter(),
         Rect::from_min_size(pos2(x, rect.center().y - ch / 2.0), vec2(cw, ch)),

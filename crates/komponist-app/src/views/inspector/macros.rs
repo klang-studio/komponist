@@ -13,22 +13,13 @@ use komponist_ui::widgets::number_field::{
 use komponist_ui::widgets::popover::{Outcome, Popover};
 use komponist_ui::{fonts, px, widgets};
 
-use super::{Meta, frame, place};
+use super::{Meta, frame, metrics as m, place};
 use crate::actions::{Action, EditAction, UiAction};
 use crate::views::ViewCtx;
 use crate::views::automation::{Catalog, Target, TargetResolveError};
-use crate::views::mixer::gesture_actions;
+use crate::views::gesture::gesture_actions;
 use crate::views::track_macros::{self as macros, Action as Macro};
 
-/// Two rows of four small knob cells (Track Macros proposal §8.1).
-const CELL_HEIGHT: f32 = 50.0;
-/// Mapping range track and current-value marker (Track Macros proposal §8.1).
-const RANGE_TRACK: f32 = 4.0;
-const RANGE_MARK: [f32; 2] = [2.0, 8.0];
-const RANGE_HANDLE: [f32; 2] = [6.0, 12.0];
-const CURVE_SIZE: [f32; 2] = [28.0, 18.0];
-// Leave room for the signed value and the standard NumberField text-entry padding.
-const CURVE_ENTRY_WIDTH: f32 = 56.0;
 const NORMALIZED_STEP: f64 = 0.01;
 
 pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32, track: &Track) {
@@ -42,12 +33,15 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
         lang.macros_title(),
         Meta::Action(lang.macros_show_in_devices()),
         |ui, col| {
-            let grid = col.take(2.0 * CELL_HEIGHT);
+            let grid = col.take(2.0 * m::MACRO_CELL_HEIGHT);
             for index in 0..MACRO_COUNT {
                 let width = grid.width() / 4.0;
-                let min =
-                    grid.min + vec2((index % 4) as f32 * width, (index / 4) as f32 * CELL_HEIGHT);
-                let rect = Rect::from_min_size(min, vec2(width, CELL_HEIGHT));
+                let min = grid.min
+                    + vec2(
+                        (index % 4) as f32 * width,
+                        (index / 4) as f32 * m::MACRO_CELL_HEIGHT,
+                    );
+                let rect = Rect::from_min_size(min, vec2(width, m::MACRO_CELL_HEIGHT));
                 macros::dial(ui, ctx, track, index as u8, rect, true);
             }
             let view = &ctx.ui.track_macros;
@@ -132,7 +126,7 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
                     }
                     None => (None, None),
                 };
-                let details_height = RANGE_HANDLE[1] + 2.0 * typography::SMALL.line_height;
+                let details_height = m::MACRO_RANGE_HANDLE[1] + 2.0 * typography::SMALL.line_height;
                 let details_height = warning.as_ref().map_or(details_height, |warning| {
                     details_height.max(
                         ui.painter()
@@ -324,7 +318,7 @@ fn mapping_row(
     let mut bend = mapping.bend;
     let response = controls.add(
         NumberField::new(&mut bend, lang.macros_a11y_bend(param))
-            .width(CURVE_ENTRY_WIDTH)
+            .width(m::MACRO_CURVE_ENTRY_WIDTH)
             .range(-1.0..=1.0)
             .step(NORMALIZED_STEP)
             .default_value(0.0)
@@ -367,8 +361,10 @@ fn mapping_row(
             false,
         )
         .fill;
-        let plot =
-            Rect::from_center_size(response.rect.center(), vec2(CURVE_SIZE[0], CURVE_SIZE[1]));
+        let plot = Rect::from_center_size(
+            response.rect.center(),
+            vec2(m::MACRO_CURVE_SIZE[0], m::MACRO_CURVE_SIZE[1]),
+        );
         px::fill(ui.painter(), response.rect.shrink(1.5), radius::S, fill);
         let line = (0..=16)
             .map(|step| {
@@ -379,8 +375,10 @@ fn mapping_row(
                 )
             })
             .collect::<Vec<_>>();
-        ui.painter()
-            .add(egui::Shape::line(line, egui::Stroke::new(1.0, ink)));
+        ui.painter().add(egui::Shape::line(
+            line,
+            egui::Stroke::new(komponist_tokens::line::WIDTH, ink),
+        ));
     }
     let mut actions = Vec::new();
     gesture_actions(
@@ -431,8 +429,8 @@ fn mapping_row(
         return;
     }
     let bar = Rect::from_x_y_ranges(
-        row.left() + RANGE_HANDLE[0] / 2.0..=row.right() - RANGE_HANDLE[0] / 2.0,
-        line.bottom()..=line.bottom() + RANGE_HANDLE[1],
+        row.left() + m::MACRO_RANGE_HANDLE[0] / 2.0..=row.right() - m::MACRO_RANGE_HANDLE[0] / 2.0,
+        line.bottom()..=line.bottom() + m::MACRO_RANGE_HANDLE[1],
     );
     let effective = mapping.value_at(value);
     range_bar(
@@ -486,7 +484,7 @@ fn range_bar(
     ink: egui::Color32,
 ) {
     let lang = ctx.lang;
-    let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), RANGE_TRACK));
+    let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), m::MACRO_RANGE_TRACK));
     let pos = |value| egui::lerp(bar.x_range(), value);
     let cs = |value| pos2(pos(value), bar.center().y);
     let low = mapping.min;
@@ -496,7 +494,10 @@ fn range_bar(
     px::fill(ui.painter(), fill, radius::S, ink.gamma_multiply(0.5));
     px::fill(
         ui.painter(),
-        Rect::from_center_size(cs(value), vec2(RANGE_MARK[0], RANGE_MARK[1])),
+        Rect::from_center_size(
+            cs(value),
+            vec2(m::MACRO_RANGE_MARK[0], m::MACRO_RANGE_MARK[1]),
+        ),
         0.0,
         ink,
     );
@@ -532,7 +533,10 @@ fn range_bar(
         }
     }
     for (is_min, current) in [(true, low), (false, high)] {
-        let handle = Rect::from_center_size(cs(current), vec2(RANGE_HANDLE[0], RANGE_HANDLE[1]));
+        let handle = Rect::from_center_size(
+            cs(current),
+            vec2(m::MACRO_RANGE_HANDLE[0], m::MACRO_RANGE_HANDLE[1]),
+        );
         let name = if is_min {
             lang.macros_a11y_min(&mapping.label)
         } else {

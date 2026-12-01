@@ -25,6 +25,7 @@ pub mod automation;
 pub mod browser;
 mod clip_sections;
 pub mod devices;
+pub(crate) mod gesture;
 pub mod grid;
 pub mod inspector;
 pub mod late;

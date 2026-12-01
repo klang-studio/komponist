@@ -24,11 +24,11 @@ use komponist_ui::widgets::rename_field::{RenameField, RenameOutcome, RenameStat
 use komponist_ui::widgets::toggle::{ToggleEvent, ToggleKind, TrackToggle};
 use komponist_ui::{fonts, px};
 
+use super::buses;
 use super::geometry::{Geometry, RowKind, row_height, stored_height};
 use super::{
     Arrangement, Drag, Rename, click_mode, metrics, register, select_clips, select_tracks,
 };
-use super::{automation, buses};
 use crate::actions::{Action, EditAction, SelectMode, UiAction};
 use crate::meters::Meters;
 use crate::views::ViewCtx;
@@ -161,11 +161,11 @@ impl Arrangement {
         let implied_mute =
             gates.is_some_and(|g| !track.channel.solo && g.output(track.id).solo_muted);
         let compact_input =
-            track.is_audio() && rect.height() < crate::views::audio_inputs::INPUT_LINE_MIN;
+            track.is_audio() && rect.height() < crate::views::audio_inputs::metrics::INPUT_LINE_MIN;
         let reserve = if compact_input {
-            automation::HEADER_RESERVE + komponist_tokens::size::ICON
+            metrics::AUTOMATION_HEADER_RESERVE + komponist_tokens::size::ICON
         } else {
-            automation::HEADER_RESERVE
+            metrics::AUTOMATION_HEADER_RESERVE
         };
         let l = header_layout_with_reserve(rect, reserve);
         let name = if track.is_bus() {
@@ -220,7 +220,7 @@ impl Arrangement {
                     Rect::from_center_size(
                         pos2(
                             l.toggles[0].left()
-                                - automation::HEADER_RESERVE
+                                - metrics::AUTOMATION_HEADER_RESERVE
                                 - komponist_tokens::size::ICON / 2.0,
                             rect.center().y,
                         ),
@@ -235,8 +235,9 @@ impl Arrangement {
                             input.bottom() + komponist_tokens::space::SPACE_0_5,
                         ),
                         egui::vec2(
-                            crate::views::audio_inputs::HEADER_INPUT_WIDTH.min(input.width()),
-                            crate::views::audio_inputs::INPUT_BAR,
+                            crate::views::audio_inputs::metrics::HEADER_INPUT_WIDTH
+                                .min(input.width()),
+                            crate::views::audio_inputs::metrics::INPUT_BAR,
                         ),
                     );
                     crate::views::audio_inputs::input_meter(ui, ctx, track, bar);
@@ -571,7 +572,7 @@ mod tests {
     #[test]
     fn name_field_sits_on_the_name_line() {
         let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
-        let n = name_rect(r, 1.0, automation::HEADER_RESERVE);
+        let n = name_rect(r, 1.0, metrics::AUTOMATION_HEADER_RESERVE);
         assert_eq!(n.left(), 13.0);
         assert_eq!(n.height(), 16.0);
         // Block of 16 + 1 + 14 centred in the 55 px body: top at 12.

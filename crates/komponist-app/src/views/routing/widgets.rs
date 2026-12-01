@@ -24,9 +24,9 @@ use super::metrics as m;
 use super::{SendInfo, Target};
 use crate::actions::{Action, EditAction};
 use crate::platform::Platform;
-use crate::views::mixer::model::base_color;
 use crate::views::track_macros::{Control, Pick as MacroPick};
 use crate::views::{ViewCtx, elided_galley};
+use komponist_tokens::track::base_color;
 
 /// The undo label of a send level drag (`undo.ftl`).
 pub const UNDO_SEND_LEVEL: &str = "undo-send-level";
@@ -52,7 +52,7 @@ fn dot(ui: &Ui, center: egui::Pos2, hue: Option<u16>, enabled: bool) {
             painter.circle_stroke(
                 center,
                 m::DOT / 2.0 - 0.5,
-                egui::Stroke::new(1.0, color32(color::TEXT_3)),
+                egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_3)),
             );
         }
     }
@@ -319,9 +319,13 @@ pub fn output_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Re
         );
         x += m::DOT + m::DOT_GAP;
     }
+    let [caret_width, caret_height] = w::metrics::DROPDOWN_CARET;
     let caret = Rect::from_center_size(
-        pos2(rect.right() - m::ROW_PAD_X - 3.0, rect.center().y),
-        vec2(6.0, 4.0),
+        pos2(
+            rect.right() - m::ROW_PAD_X - caret_width / 2.0,
+            rect.center().y,
+        ),
+        vec2(caret_width, caret_height),
     );
     let style = crate::views::mixer::metrics::TEXT_10;
     let g = elided_galley(
@@ -911,7 +915,7 @@ pub fn routing_chip(
         Some(hue) => {
             // Arrow + dot.
             let a = pos2(rect.left() + 5.0, cy);
-            let stroke = egui::Stroke::new(1.0, color32(color::TEXT_2));
+            let stroke = egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_2));
             ui.painter().line_segment([a, a + vec2(5.0, 0.0)], stroke);
             ui.painter()
                 .line_segment([a + vec2(5.0, 0.0), a + vec2(3.0, -2.0)], stroke);
