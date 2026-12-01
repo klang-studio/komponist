@@ -731,6 +731,26 @@ fn take_rows_expose_selection_duration_and_delete_in_both_languages() {
         if let Some(path) = h.query_by_role_and_label(Role::Label, lang.audio_file_path()) {
             h.mask(path.rect());
         }
+        let take = h.get_by_role_and_label(Role::RadioButton, &first);
+        assert!(
+            take.is_focused(),
+            "{lang:?}: a pointer click retains take focus"
+        );
+        let expected = komponist_ui::px::snap_rect(
+            take.rect().expand(komponist_tokens::focus::OFFSET),
+            h.ctx.pixels_per_point(),
+        );
+        let has_ring = |h: &Harness<'_, App>| {
+            h.output().shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.rect == expected
+                    && shape.stroke.color == komponist_tokens::egui_support::color32(
+                        komponist_tokens::focus::OUTLINE_COLOR))
+            })
+        };
+        assert!(!has_ring(&h), "{lang:?}: pointer focus has no outline");
+        h.key_press(egui::Key::F12);
+        h.run_steps(3);
+        assert!(has_ring(&h), "{lang:?}: keyboard focus has an outline");
         snapshot(&mut h, &mut results, lang, "takes");
         h.key_press(egui::Key::Delete);
         h.run_steps(3);

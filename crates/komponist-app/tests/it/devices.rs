@@ -260,6 +260,46 @@ fn a_card_has_switch_name_format_open_and_knobs() {
 }
 
 #[test]
+fn the_device_power_ring_uses_keyboard_focus_and_the_token_offset() {
+    use komponist_tokens::{device, egui_support::color32, focus};
+
+    fn power<'h>(h: &'h Harness<'_, App>, label: &'h str, lang: Lang) -> Node<'h> {
+        card(h, label).get_by_role_and_label(Role::Switch, lang.devices_active())
+    }
+
+    for lang in [Lang::De, Lang::En] {
+        let (app, ..) = s05();
+        let mut h = harness(app.with_lang(lang));
+        let label = lang.devices_card("Surge XT");
+        let center = power(&h, &label, lang).rect().center();
+        let [width, height] = device::frame::POWER;
+        let square = Rect::from_center_size(center, vec2(width, height));
+        let expected =
+            komponist_ui::px::snap_rect(square.expand(focus::OFFSET), h.ctx.pixels_per_point());
+        let ring = |h: &Harness<'_, App>| {
+            h.output().shapes.iter().find_map(|clipped| {
+                let egui::Shape::Rect(shape) = &clipped.shape else {
+                    return None;
+                };
+                (shape.rect.center().distance(center) < 1.0
+                    && shape.stroke.color == color32(focus::OUTLINE_COLOR))
+                .then_some(shape.rect)
+            })
+        };
+
+        // Focus the control, then switch to keyboard modality without activating it.
+        power(&h, &label, lang).focus();
+        h.key_press(egui::Key::F12);
+        h.run_steps(3);
+        assert!(power(&h, &label, lang).is_focused());
+        assert_eq!(ring(&h), Some(expected), "{lang:?}: keyboard focus");
+        click_at(&mut h, center);
+        assert!(power(&h, &label, lang).is_focused());
+        assert_eq!(ring(&h), None, "{lang:?}: pointer focus");
+    }
+}
+
+#[test]
 fn hexa_shows_its_card_and_turning_a_knob_is_saved() {
     let dir = std::env::temp_dir().join(format!("komponist-wp44-macro-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
