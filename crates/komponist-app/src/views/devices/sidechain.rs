@@ -191,7 +191,7 @@ pub(super) fn chip(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
             color32(color::ACCENT),
         );
     }
-    if r.has_focus() {
+    if focus::ring_visible(&r) {
         focus::paint_ring(painter, rect, metrics::HEAD_RADIUS);
     }
     let ppp = row.pixels_per_point();

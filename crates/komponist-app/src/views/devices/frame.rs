@@ -456,8 +456,8 @@ fn power_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, square: Rect) {
         px::fill(cu.painter(), square, radius, color32(color::SURFACE_4));
         px::inner_border(cu.painter(), square, color32(color::TEXT_3));
     }
-    if r.has_focus() {
-        focus::paint_ring(cu.painter(), square.expand(2.0), radius);
+    if focus::ring_visible(&r) {
+        focus::paint_ring(cu.painter(), square, radius);
     }
     if r.clicked() {
         ctx.send(Action::Edit(EditAction::SetDeviceBypass {
@@ -590,7 +590,7 @@ fn more_button(row: &mut Ui) -> Response {
             color32(color::SURFACE_4),
         );
     }
-    if r.has_focus() {
+    if focus::ring_visible(&r) {
         focus::paint_ring(row.painter(), rect, metrics::HEAD_RADIUS);
     }
     let ink = if hovered {
@@ -691,7 +691,7 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
         base
     };
     px::fill(row.painter(), rect, metrics::HEAD_RADIUS, color32(fill));
-    if r.has_focus() {
+    if focus::ring_visible(&r) {
         focus::paint_ring(row.painter(), rect, metrics::HEAD_RADIUS);
     }
     let text_room = rect.width() - 2.0 * metrics::PRESET_PAD_X - metrics::HEAD_GAP - CARET_WIDTH;
@@ -828,7 +828,7 @@ fn page_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, rect: Rect) {
                 color32(color::SURFACE_3),
             );
         }
-        if r.has_focus() {
+        if focus::ring_visible(&r) {
             focus::paint_ring(group.painter(), seg, metrics::PAGE_SEGMENT_RADIUS);
         }
         let ink = if on { color::TEXT_1 } else { color::TEXT_2 };
