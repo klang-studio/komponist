@@ -241,7 +241,12 @@ fn the_wheel_over_a_handle_changes_q() {
     });
     // egui keeps smoothing the wheel for a few frames.
     h.run_steps(20);
-    assert!(h.state().values[3] > 1.0, "{}", h.state().values[3]);
+    let world = h.state();
+    assert!(world.values[3] > 1.0, "{}", world.values[3]);
+    assert_eq!(world.selected, Some(0));
+    assert_eq!(world.selected_slot, Some(3));
+    assert!(world.changed.iter().all(|&(slot, _)| slot == 3));
+    assert_eq!(world.changed.last(), Some(&(3, world.values[3])));
 }
 
 #[test]

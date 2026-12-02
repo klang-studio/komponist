@@ -553,65 +553,92 @@ impl<'a> Graph<'a> {
     }
 
     /// Draws the graph and handles input.
-    pub fn show(self, ui: &mut Ui) -> GraphOutput {
-        let Graph {
-            spec,
-            values,
-            infos,
-            size,
-            track,
-            look,
-            data,
-            trace,
-            playhead,
-            level,
-            note,
-            description,
-            selected: forced_selection,
-            salt,
-        } = self;
-        debug_assert_eq!(values.len(), spec.slots.len());
-        debug_assert_eq!(infos.len(), spec.slots.len());
-        let disabled = look == Look::Disabled;
+    pub fn show(mut self, ui: &mut Ui) -> GraphOutput {
+        debug_assert_eq!(self.values.len(), self.spec.slots.len());
+        debug_assert_eq!(self.infos.len(), self.spec.slots.len());
+        let disabled = self.look == Look::Disabled;
         let live = !disabled && !crate::widgets::is_still(ui);
-        let sense_area = if live { Sense::click() } else { Sense::hover() };
-        let (rect, area) = ui.allocate_exact_size(size, sense_area);
-        let id = salt.unwrap_or(area.id);
-        area.widget_info(|| WidgetInfo::labeled(Role::Group, !disabled, &spec.name));
-        if let Some(description) = description {
+        let sense = if live { Sense::click() } else { Sense::hover() };
+        let (rect, area) = ui.allocate_exact_size(self.size, sense);
+        let id = self.salt.unwrap_or(area.id);
+        area.widget_info(|| WidgetInfo::labeled(Role::Group, !disabled, &self.spec.name));
+        if let Some(description) = self.description {
             ui.ctx()
                 .accesskit_node_builder(area.id, |node| node.set_description(description));
         }
-        let plot = Plot::new(spec, rect);
+
+        let plot = Plot::new(self.spec, rect);
+        let input = self.read_input(ui, &area, &plot, id, live);
+        self.paint(ui, &plot, id, &input);
+
+        let selected_slot = input.selected.and_then(|i| {
+            let h = self.spec.handles.get(i)?;
+            let last_of = input
+                .last
+                .filter(|(j, _)| *j == i)
+                .and_then(|(_, w)| w.of(h));
+            last_of
+                .or(h.x.as_ref())
+                .or(h.y.as_ref())
+                .or(h.wheel.as_ref())
+                .map(|b| b.slot)
+        });
+        // Merge repeated entries of one slot: the last value counts.
+        let mut changed: Vec<(usize, f64)> = Vec::new();
+        for (slot, value) in input.changed {
+            if let Some(entry) = changed.iter_mut().find(|(s, _)| *s == slot) {
+                entry.1 = value;
+            } else {
+                changed.push((slot, value));
+            }
+        }
+        GraphOutput {
+            pointer_x: area
+                .interact_pointer_pos()
+                .map(|p| plot.value_at(self.spec, p).0),
+            response: area,
+            changed,
+            selected: input.selected,
+            selected_slot,
+            pressed_slot: input.pressed_slot,
+            events: input.events,
+            touch: input.touch,
+        }
+    }
+
+    fn read_input(
+        &mut self,
+        ui: &mut Ui,
+        area: &Response,
+        plot: &Plot,
+        id: Id,
+        live: bool,
+    ) -> FrameInput {
+        let spec = self.spec;
+        let infos = self.infos;
+        let values = &mut *self.values;
+        let disabled = self.look == Look::Disabled;
         let ctx = ui.ctx().clone();
         let mods = ui.input(|i| i.modifiers);
-
-        let mut changed: Vec<(usize, f64)> = Vec::new();
-        let mut events = Vec::new();
         let sel_key = id.with("komponist_graph_selected");
         let last_key = id.with("komponist_graph_last");
-        let mut selected: Option<usize> =
-            ctx.data(|d| d.get_temp::<Option<usize>>(sel_key)).flatten();
-        let mut last: Option<(usize, Which)> = ctx
-            .data(|d| d.get_temp::<Option<(usize, Which)>>(last_key))
-            .flatten();
-
-        // --- Input, handle by handle (before drawing, so the picture shows the new values).
-        let mut tips: Vec<(Rect, String)> = Vec::new();
-        let mut focused: Option<usize> = None;
-        let mut hits: Vec<(usize, Rect, Id)> = Vec::new();
-        let mut hot: Vec<(usize, bool, bool)> = Vec::new();
-        let mut touch = GraphTouch::default();
+        let mut input = FrameInput {
+            selected: ctx.data(|d| d.get_temp::<Option<usize>>(sel_key)).flatten(),
+            last: ctx
+                .data(|d| d.get_temp::<Option<(usize, Which)>>(last_key))
+                .flatten(),
+            ..FrameInput::default()
+        };
+        let mut hits = Vec::new();
         let primary_button = egui::PointerButton::Primary;
         let primary_pressed = ui.input(|input| input.pointer.button_pressed(primary_button));
-        let mut pressed_slot = None;
         for (i, h) in spec.handles.iter().enumerate() {
             if !is_visible(h, values) {
                 continue;
             }
             let (vx, vy) = handle_value(spec, h, values);
             let pos = plot.at(spec, vx, vy);
-            let hit = hit_rect(h, pos, rect);
+            let hit = hit_rect(h, pos, plot.rect);
             let hid = id.with(("handle", i));
             // The accessible parameters of a handle: the first binding is the handle's own widget
             // (focus, drag); the others sit below it, so the handle stays on top for the pointer.
@@ -624,7 +651,7 @@ impl<'a> Graph<'a> {
                 let eid = hid.with(w as u8);
                 let r = ui.interact(hit, eid, Sense::hover());
                 expose(&r, infos, values, h, w, !disabled);
-                accesskit_changes(ui, eid, spec, infos, values, i, w, &mut changed);
+                accesskit_changes(ui, eid, spec, infos, values, i, w, &mut input.changed);
             }
             let sense = if live {
                 Sense::click_and_drag()
@@ -635,37 +662,37 @@ impl<'a> Graph<'a> {
             match primary {
                 Some(w) => {
                     expose(&r, infos, values, h, w, !disabled);
-                    accesskit_changes(ui, hid, spec, infos, values, i, w, &mut changed);
+                    accesskit_changes(ui, hid, spec, infos, values, i, w, &mut input.changed);
                 }
                 None => r.widget_info(|| WidgetInfo::labeled(Role::Button, !disabled, &h.name)),
             }
-            hits.push((i, hit, hid));
+            hits.push(hit);
             if !live {
                 continue;
             }
-            hot.push((i, r.hovered() || r.dragged(), r.dragged()));
+            input.hot.push((i, r.hovered() || r.dragged(), r.dragged()));
             if primary_pressed && (r.is_pointer_button_down_on() || r.clicked_by(primary_button)) {
-                pressed_slot = primary.and_then(|binding| binding.of(h)).map(|b| b.slot);
+                input.pressed_slot = primary.and_then(|binding| binding.of(h)).map(|b| b.slot);
             }
-            touch.clicked |= r.clicked();
-            touch.drag_started |= r.drag_started();
-            touch.dragging |= r.dragged();
-            touch.drag_stopped |= r.drag_stopped();
+            input.touch.clicked |= r.clicked();
+            input.touch.drag_started |= r.drag_started();
+            input.touch.dragging |= r.dragged();
+            input.touch.drag_stopped |= r.drag_stopped();
             if r.has_focus() {
-                focused = Some(i);
+                input.focused = Some(i);
             }
             if r.clicked() || r.drag_started() {
                 r.request_focus();
-                selected = Some(i);
+                input.selected = Some(i);
             }
-            let start_values: Vec<f64> = values.to_vec();
+            let start_values = r.drag_started().then(|| values.to_vec());
             if r.clicked() && mods.alt {
                 for w in [Which::X, Which::Y] {
                     if let Some(b) = w.of(h) {
                         let info = &infos[b.slot];
                         if info.editable && b.active(values) && values[b.slot] != info.default {
                             values[b.slot] = info.default;
-                            changed.push((b.slot, info.default));
+                            input.changed.push((b.slot, info.default));
                         }
                     }
                 }
@@ -674,7 +701,7 @@ impl<'a> Graph<'a> {
             let dkey = hid.with("komponist_graph_drag");
             let follows_pointer = matches!(h.look, HandleLook::Marker(_));
             let finishing = follows_pointer && r.drag_stopped();
-            if r.drag_started() {
+            if let Some(start_values) = start_values {
                 if !follows_pointer {
                     drag::grab_pointer(&ctx);
                 }
@@ -690,7 +717,7 @@ impl<'a> Graph<'a> {
                         dkey,
                         DragState {
                             acc: Vec2::ZERO,
-                            start: start_values.clone(),
+                            start: start_values,
                         },
                     )
                 });
@@ -708,19 +735,15 @@ impl<'a> Graph<'a> {
                 && let Some(state) = ctx.data(|d| d.get_temp::<DragState>(dkey))
             {
                 let delta = Delta::drag(effective_acc(state.acc, spec, mods), plot.span());
-                let mut now = values.to_vec();
-                for w in [Which::X, Which::Y] {
-                    if let Some(v) = moved(spec, infos, &state.start, &now, i, w, delta) {
-                        let slot = w.of(h).map_or(0, |b| b.slot);
-                        if v != now[slot] {
-                            now[slot] = v;
-                            changed.push((slot, v));
-                            last = Some((i, w));
-                        }
-                    }
-                }
-                values.copy_from_slice(&now);
-                tips.push((
+                input.apply_delta(
+                    spec,
+                    infos,
+                    values,
+                    Some(&state.start),
+                    i,
+                    [(Which::X, delta), (Which::Y, delta)],
+                );
+                input.tips.push((
                     Rect::from_center_size(pos, Vec2::splat(2.0 * widget::graph::handle::R)),
                     tip_text(h, infos, values),
                 ));
@@ -734,33 +757,22 @@ impl<'a> Graph<'a> {
             // Wheel.
             if h.wheel.is_some() {
                 let steps = wheel_steps(ui, &r);
-                if steps != 0.0 {
-                    let cur = values.to_vec();
-                    if let Some(v) = moved(
+                if steps != 0.0
+                    && input.apply_delta(
                         spec,
                         infos,
-                        &cur,
-                        &cur,
+                        values,
+                        None,
                         i,
-                        Which::Wheel,
-                        Delta::wheel(steps),
-                    ) {
-                        let slot = h.wheel.as_ref().map_or(0, |b| b.slot);
-                        if v != values[slot] {
-                            values[slot] = v;
-                            changed.push((slot, v));
-                            touch.wheel = true;
-                            last = Some((i, Which::Wheel));
-                            selected = Some(i);
-                            tips.push((
-                                Rect::from_center_size(
-                                    pos,
-                                    Vec2::splat(2.0 * widget::graph::handle::R),
-                                ),
-                                tip_text(h, infos, values),
-                            ));
-                        }
-                    }
+                        [(Which::Wheel, Delta::wheel(steps))],
+                    )
+                {
+                    input.touch.wheel = true;
+                    input.selected = Some(i);
+                    input.tips.push((
+                        Rect::from_center_size(pos, Vec2::splat(2.0 * widget::graph::handle::R)),
+                        tip_text(h, infos, values),
+                    ));
                 }
             }
             // Keys.
@@ -777,22 +789,17 @@ impl<'a> Graph<'a> {
                 });
                 let (key_delta, delete) = key_input(ui, spec);
                 if let Some(delta) = key_delta {
-                    let cur = values.to_vec();
-                    let mut now = cur.clone();
-                    for w in [Which::X, Which::Y] {
-                        if let Some(v) = moved(spec, infos, &cur, &now, i, w, delta_for(w, delta)) {
-                            let slot = w.of(h).map_or(0, |b| b.slot);
-                            if v != now[slot] {
-                                now[slot] = v;
-                                changed.push((slot, v));
-                                last = Some((i, w));
-                            }
-                        }
-                    }
-                    values.copy_from_slice(&now);
+                    input.apply_delta(
+                        spec,
+                        infos,
+                        values,
+                        None,
+                        i,
+                        [Which::X, Which::Y].map(|which| (which, delta_for(which, delta))),
+                    );
                 }
                 if delete {
-                    events.push(GraphEvent::Delete(i));
+                    input.events.push(GraphEvent::Delete(i));
                 }
             }
             if r.hovered() || r.dragged() {
@@ -807,30 +814,37 @@ impl<'a> Graph<'a> {
         }
         if live
             && area.double_clicked()
-            && !hits.iter().any(|(_, hit, _)| {
-                ctx.input(|i| i.pointer.latest_pos().is_some_and(|p| hit.contains(p)))
-            })
+            && !hits
+                .iter()
+                .any(|hit| ctx.input(|i| i.pointer.latest_pos().is_some_and(|p| hit.contains(p))))
         {
             match spec.on_double_click {
                 AreaAction::NewPoint => {
                     if let Some(p) = area.interact_pointer_pos() {
                         let (x, y) = plot.value_at(spec, p);
-                        events.push(GraphEvent::AddPoint { x, y });
+                        input.events.push(GraphEvent::AddPoint { x, y });
                     }
                 }
-                AreaAction::ResetZoom => events.push(GraphEvent::ResetZoom),
+                AreaAction::ResetZoom => input.events.push(GraphEvent::ResetZoom),
                 AreaAction::None => {}
             }
         }
-        if let Some(forced) = forced_selection {
-            selected = forced;
+        if let Some(forced) = self.selected {
+            input.selected = forced;
         }
         ctx.data_mut(|d| {
-            d.insert_temp(sel_key, selected);
-            d.insert_temp(last_key, last);
+            d.insert_temp(sel_key, input.selected);
+            d.insert_temp(last_key, input.last);
         });
+        input
+    }
 
-        // --- Drawing.
+    fn paint(&self, ui: &Ui, plot: &Plot, id: Id, input: &FrameInput) {
+        let rect = plot.rect;
+        let spec = self.spec;
+        let values = &*self.values;
+        let look = self.look;
+        let track = self.track;
         let painter = ui.painter().with_clip_rect(rect);
         let ppp = ui.pixels_per_point();
         px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_1));
@@ -839,23 +853,23 @@ impl<'a> Graph<'a> {
         } else {
             color32(color::TEXT_4)
         };
-        paint_grid(&painter, spec, &plot);
+        paint_grid(&painter, spec, plot);
         let mut layers: Vec<&Layer> = spec.layers.iter().collect();
         layers.sort_by_key(|l| l.order());
         for layer in layers {
             match layer {
                 Layer::Data(kind) if look == Look::Normal => {
-                    paint_data(&painter, &plot, spec, *kind, data, track, values)
+                    paint_data(&painter, plot, spec, *kind, self.data, track, values)
                 }
                 Layer::Data(_) => {}
-                Layer::Region(r) => paint_region(&painter, &plot, spec, *r, values, curve_col, ppp),
-                Layer::Curve(c) => paint_curve(&painter, &plot, spec, c, values, curve_col),
-                Layer::Stack(s) => paint_stack(&painter, &plot, spec, s, values, curve_col),
+                Layer::Region(r) => paint_region(&painter, plot, spec, *r, values, curve_col, ppp),
+                Layer::Curve(c) => paint_curve(&painter, plot, spec, c, values, curve_col),
+                Layer::Stack(s) => paint_stack(&painter, plot, spec, s, values, curve_col),
                 Layer::Trace { baseline } if look == Look::Normal => {
-                    paint_trace(&painter, &plot, spec, *baseline, trace, curve_col)
+                    paint_trace(&painter, plot, spec, *baseline, self.trace, curve_col)
                 }
                 Layer::Trace { .. } => {}
-                Layer::Reference(f) => paint_reference(&painter, &plot, spec, f, values),
+                Layer::Reference(f) => paint_reference(&painter, plot, spec, f, values),
                 Layer::Dashed(at) if at.at(values).0 > spec.x.min => {
                     let x = px::snap(plot.x(&spec.x, at.at(values).0), ppp) + 0.5 / ppp;
                     dashed(
@@ -868,28 +882,36 @@ impl<'a> Graph<'a> {
                     );
                 }
                 Layer::Dashed(_) => {}
-                Layer::Guide(g) => paint_guide(&painter, &plot, spec, *g, values, curve_col, ppp),
-                Layer::Marker(mk) => {
-                    paint_marker(&painter, &plot, spec, *mk, values, playhead, level, ppp)
-                }
+                Layer::Guide(g) => paint_guide(&painter, plot, spec, *g, values, curve_col, ppp),
+                Layer::Marker(mk) => paint_marker(
+                    &painter,
+                    plot,
+                    spec,
+                    *mk,
+                    values,
+                    self.playhead,
+                    self.level,
+                    ppp,
+                ),
             }
         }
-        if let Some((name, value)) = note
+        if let Some((name, value)) = self.note
             && spec
                 .layers
                 .iter()
                 .any(|l| matches!(l, Layer::Marker(Marker::Levels)))
         {
-            paint_levels_note(&painter, &plot, name, value);
+            paint_levels_note(&painter, plot, name, value);
         }
-        let st_focus = |i: usize| focused == Some(i) && focus::is_visible(&ctx);
+        let keyboard_focus = input.focused.filter(|_| focus::is_visible(ui.ctx()));
         for (i, h) in spec.handles.iter().enumerate() {
             if !is_visible(h, values) {
                 continue;
             }
             let (vx, vy) = handle_value(spec, h, values);
             let pos = plot.at(spec, vx, vy);
-            let (hovered, pressed) = hot
+            let (hovered, pressed) = input
+                .hot
                 .iter()
                 .find(|(j, _, _)| *j == i)
                 .map_or((false, false), |(_, h, p)| (*h, *p));
@@ -898,67 +920,84 @@ impl<'a> Graph<'a> {
                 pressed,
                 ..State::REST
             };
-            let is_sel = selected == Some(i) && !disabled;
+            let is_sel = input.selected == Some(i) && look != Look::Disabled;
             paint_handle(
                 &painter,
-                &plot,
+                plot,
                 h,
                 pos,
                 is_sel,
                 st,
-                st_focus(i),
+                keyboard_focus == Some(i),
                 look,
                 track,
             );
         }
-        paint_labels(&painter, spec, &plot, ppp);
-        paint_readout(ui, &painter, &plot, spec, values, infos, rect);
+        paint_labels(&painter, spec, plot, ppp);
+        paint_readout(ui, &painter, plot, spec, values, self.infos, rect);
         paint_title(ui, &painter, spec, rect);
-        for (anchor, text) in tips {
+        for (anchor, text) in &input.tips {
             tooltip::show_value(
-                &ctx,
+                ui.ctx(),
                 id.with("tip"),
-                anchor,
+                *anchor,
                 tooltip::Placement::Above,
-                &text,
+                text,
             );
-        }
-
-        let selected_slot = selected.and_then(|i| {
-            let h = spec.handles.get(i)?;
-            let last_of = last.filter(|(j, _)| *j == i).and_then(|(_, w)| w.of(h));
-            last_of
-                .or(h.x.as_ref())
-                .or(h.y.as_ref())
-                .or(h.wheel.as_ref())
-                .map(|b| b.slot)
-        });
-        // Merge repeated entries of one slot: the last value counts.
-        let mut merged: Vec<(usize, f64)> = Vec::new();
-        for (slot, v) in changed {
-            if let Some(e) = merged.iter_mut().find(|(s, _)| *s == slot) {
-                e.1 = v;
-            } else {
-                merged.push((slot, v));
-            }
-        }
-        GraphOutput {
-            pointer_x: area
-                .interact_pointer_pos()
-                .map(|p| plot.value_at(spec, p).0),
-            response: area,
-            changed: merged,
-            selected,
-            selected_slot,
-            pressed_slot,
-            events,
-            touch,
         }
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Input helpers
+
+#[derive(Default)]
+struct FrameInput {
+    changed: Vec<(usize, f64)>,
+    events: Vec<GraphEvent>,
+    selected: Option<usize>,
+    last: Option<(usize, Which)>,
+    tips: Vec<(Rect, String)>,
+    focused: Option<usize>,
+    hot: Vec<(usize, bool, bool)>,
+    touch: GraphTouch,
+    pressed_slot: Option<usize>,
+}
+
+impl FrameInput {
+    /// Apply one input to the bindings in order. A drag computes from its captured start.
+    /// Wheel and key input compute from the current values before this input. Each binding
+    /// sees the values already written by the preceding binding.
+    fn apply_delta(
+        &mut self,
+        spec: &GraphSpec,
+        infos: &[SlotInfo<'_>],
+        values: &mut [f64],
+        drag_start: Option<&[f64]>,
+        handle: usize,
+        deltas: impl IntoIterator<Item = (Which, Delta)>,
+    ) -> bool {
+        let current_start;
+        let start = if let Some(start) = drag_start {
+            start
+        } else {
+            current_start = values.to_vec();
+            &current_start
+        };
+        let before = self.changed.len();
+        for (which, delta) in deltas {
+            if let Some(binding) = which.of(&spec.handles[handle])
+                && let Some(value) = moved(spec, infos, start, values, handle, which, delta)
+                && value != values[binding.slot]
+            {
+                values[binding.slot] = value;
+                self.changed.push((binding.slot, value));
+                self.last = Some((handle, which));
+            }
+        }
+        self.changed.len() != before
+    }
+}
 
 #[derive(Clone, Debug)]
 struct DragState {
