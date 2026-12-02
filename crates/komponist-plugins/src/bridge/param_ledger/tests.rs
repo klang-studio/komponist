@@ -342,3 +342,64 @@ fn removing_drives_and_rescanning_retain_only_applicable_edits() {
     assert_eq!(ledger.automated_params, BTreeMap::from([(2, Some(0.75))]));
     assert_eq!(ledger.macro_params, BTreeMap::from([(2, 0.75)]));
 }
+
+#[test]
+fn clap_snapshot_uses_reconciled_bases_for_pending_edits() {
+    let cases = [
+        ("captured bytes only", None, 0.625, 0.625, None),
+        ("temporary preview", Some(0.75), 0.625, 0.625, Some(0.625)),
+        ("within tolerance", Some(0.75), 0.500_000_1, 0.5, Some(0.5)),
+    ];
+    for (name, preview, verified, base, correction) in cases {
+        let mut ledger = loaded(PluginFormat::Clap);
+        ledger.record_edit(1, 0.5, NonZeroU32::new(1));
+        if let Some(preview) = preview {
+            ledger.preview_param(1, preview);
+        }
+
+        let update = ledger
+            .accept_snapshot(vec![42], vec![(1, verified)], true)
+            .unwrap();
+
+        assert_eq!(&*update.state.bytes, &[42], "{name}");
+        assert_eq!(
+            update.state.parameter_bases.get(&1).copied(),
+            correction,
+            "{name}"
+        );
+        assert_eq!(ledger.base_value(1), Some(base), "{name}");
+        assert_eq!(update.bases_changed, base != 0.5, "{name}");
+        assert!(!ledger.has_pending_base_edits(), "{name}");
+    }
+}
+
+#[test]
+fn rejected_clap_snapshot_leaves_verified_edits_pending() {
+    let mut ledger = ParamLedger::new(PluginFormat::Clap);
+    ledger.load(vec![info(1), info(2)], vec![value(1, 0.25)]);
+    let serial = NonZeroU32::new(1).unwrap();
+    ledger.record_edit(1, 0.5, Some(serial));
+    // The preview has no persistent base until the plug-in first reports one.
+    ledger.preview_param(2, 0.75);
+    ledger.mark_plugin_state_dirty();
+
+    assert!(
+        ledger
+            .accept_snapshot(vec![42], vec![(1, 0.625)], true)
+            .is_none()
+    );
+    assert_eq!(ledger.base_value(1), Some(0.5));
+    assert_eq!(ledger.value(1).unwrap().value, 0.5);
+    assert_eq!(ledger.pending_param_serials.get(&1), Some(&serial));
+    assert!(ledger.has_pending_base_edits());
+    assert!(ledger.plugin_state_dirty());
+
+    ledger.report_values(vec![value(2, 0.25)]);
+    assert!(
+        ledger
+            .accept_snapshot(vec![42], vec![(1, 0.625)], true)
+            .is_some()
+    );
+    assert_eq!(ledger.base_value(1), Some(0.625));
+    assert!(!ledger.has_pending_base_edits());
+}

@@ -197,7 +197,11 @@ impl ParamLedger {
     }
 
     /// Reinsert persistent values for controls whose live values may differ during automation.
-    fn snapshot_with_param_bases(&self, state: Vec<u8>) -> Option<SavedPluginState> {
+    fn snapshot_with_param_bases(
+        &self,
+        state: Vec<u8>,
+        base_changes: &BTreeMap<u32, f64>,
+    ) -> Option<SavedPluginState> {
         if !self.snapshots_preserve_bases() {
             return Some(Arc::<[u8]>::from(state).into());
         }
@@ -208,7 +212,10 @@ impl ParamLedger {
             .chain(&self.temporary_params);
         let mut corrections = BTreeMap::new();
         for &id in ids {
-            let base = self.base_values.get(&id).copied();
+            let base = base_changes
+                .get(&id)
+                .copied()
+                .or_else(|| self.base_value(id));
             let value = match self.automated_params.get(&id) {
                 Some(value) => value.or(base),
                 None => self.macro_params.get(&id).copied().or(base),
@@ -242,13 +249,29 @@ impl ParamLedger {
         {
             return None;
         }
-        let state = self.snapshot_with_param_bases(bytes)?;
+        // Resolve the bases first, but keep the pending edits until the sidecar is valid.
+        let base_changes = if checked {
+            self.verified_base_changes(verified)
+        } else {
+            BTreeMap::new()
+        };
+        let state = self.snapshot_with_param_bases(bytes, &base_changes)?;
         // A capture during automation can contain different opaque bytes even when
         // the parameter bases and the independent plugin state have not changed.
         let macro_snapshot = (self.macro_changed || !state.parameter_bases.is_empty())
             && !self.plugin_state_dirty
             && self.pending_params.is_empty();
-        let bases_changed = checked && self.reconcile_verified(verified);
+        let bases_changed = !base_changes.is_empty();
+        for (id, value) in base_changes {
+            self.base_values.insert(id, value);
+            self.update_live_param(id, value);
+        }
+        if checked {
+            if !self.snapshots_preserve_bases() {
+                self.temporary_params.clear();
+            }
+            self.clear_pending_edits();
+        }
         self.macro_changed = false;
         self.plugin_state_dirty = false;
         Some(SnapshotUpdate {
@@ -258,24 +281,18 @@ impl ParamLedger {
         })
     }
 
-    fn reconcile_verified(&mut self, verified: Vec<(u32, f64)>) -> bool {
-        let mut changed = false;
+    fn verified_base_changes(&self, verified: Vec<(u32, f64)>) -> BTreeMap<u32, f64> {
+        let mut changes = BTreeMap::<u32, f64>::new();
         for (id, value) in verified {
             if (self.pending_params.contains(&id) || self.released_macro_params.contains(&id))
                 && !self.macro_params.contains_key(&id)
-                && let Some(base) = self.base_values.get_mut(&id)
-                && (*base - value).abs() > 1e-6 * base.abs().max(1.0)
+                && let Some(base) = changes.get(&id).copied().or_else(|| self.base_value(id))
+                && (base - value).abs() > 1e-6 * base.abs().max(1.0)
             {
-                *base = value;
-                self.update_live_param(id, value);
-                changed = true;
+                changes.insert(id, value);
             }
         }
-        if !self.snapshots_preserve_bases() {
-            self.temporary_params.clear();
-        }
-        self.clear_pending_edits();
-        changed
+        changes
     }
 
     /// Updates the live cache without retaining a temporary value as a document edit.
