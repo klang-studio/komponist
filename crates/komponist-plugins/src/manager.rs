@@ -1089,7 +1089,7 @@ impl PluginManager {
         self.direct
             .get(&device)
             .map(|direct| direct.params.as_slice())
-            .or_else(|| self.bridges.get(&device).map(|b| b.params.as_slice()))
+            .or_else(|| self.bridges.get(&device).map(Bridge::params))
     }
 
     /// The last validated display list for a live device.
@@ -1439,7 +1439,7 @@ impl PluginManager {
         if let Some(direct) = self.direct.get(&device) {
             return direct.values.get(&id);
         }
-        self.bridges.get(&device)?.values.get(&id)
+        self.bridges.get(&device)?.param_value(id)
     }
 
     /// Value before any automation. The live cache may contain playback values.
@@ -1447,7 +1447,7 @@ impl PluginManager {
         if let Some(direct) = self.direct.get(&device) {
             return direct.base.get(&id).copied();
         }
-        self.bridges.get(&device)?.base_values.get(&id).copied()
+        self.bridges.get(&device)?.param_base_value(id)
     }
 
     /// Sets a parameter from the generic view or a device-card knob (sent over the control socket;

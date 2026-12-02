@@ -27,6 +27,8 @@
 //! the bridge answers only between two plugin calls; such a phase may last at most
 //! [`Timing::long_call_timeout`].
 
+mod param_ledger;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
@@ -66,6 +68,8 @@ use crate::device_data::DataCache;
 use crate::external::{ExternalProcessor, RUN_ACTIVE, RUN_DEAD, RUN_LOADING, Shared};
 use crate::manager::{DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup};
 use crate::waveform_markers::MarkerCache;
+
+use self::param_ledger::{ParamLedger, RecordedEdit};
 
 /// Watchdog and shutdown timing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,7 +332,7 @@ pub(crate) struct Bridge {
     snapshot_due: Option<Instant>,
     /// The latest state: the last snapshot, or the state the bridge was started with.
     pub last_state: Option<SavedPluginState>,
-    pub params: Vec<ParamInfo>,
+    param_ledger: ParamLedger,
     pub(crate) assets: crate::device_assets::DeviceAssets,
     asset_slots_waiting: Option<u32>,
     pending_asset_edit: Option<PendingAssetEdit>,
@@ -343,20 +347,7 @@ pub(crate) struct Bridge {
     display_request: Option<u32>,
     display_at: Instant,
     pub native_layout: Option<Arc<komponist_plugin_api::native_layout::NativeLayout>>,
-    pub values: BTreeMap<u32, ParamValue>,
-    pub base_values: BTreeMap<u32, f64>,
     bundle: PathBuf,
-    automated_params: BTreeMap<u32, Option<f64>>,
-    temporary_params: BTreeSet<u32>,
-    pending_params: BTreeSet<u32>,
-    pending_param_serials: BTreeMap<u32, NonZeroU32>,
-    /// Macro outputs expected at the processor. The native editor may show a preview meanwhile.
-    macro_params: BTreeMap<u32, f64>,
-    /// Last macro values that became the ordinary parameter base on unmapping.
-    released_macro_params: BTreeSet<u32>,
-    macro_changed: bool,
-    /// An explicit plugin state change is independent of the verified macro outputs.
-    plugin_state_dirty: bool,
     macro_snapshots: Vec<Weak<[u8]>>,
     pub note_names: Vec<NoteName>,
     pub has_gui: bool,
@@ -497,7 +488,7 @@ impl Bridge {
             superseded_preset_applied: false,
             snapshot_due: None,
             last_state: s.state,
-            params: Vec::new(),
+            param_ledger: ParamLedger::new(s.format),
             assets: crate::device_assets::DeviceAssets::new(),
             asset_slots_waiting: None,
             pending_asset_edit: None,
@@ -512,17 +503,7 @@ impl Bridge {
             display_request: None,
             display_at: Instant::now(),
             native_layout: None,
-            values: BTreeMap::new(),
-            base_values: BTreeMap::new(),
             bundle: s.catalog_bundle.to_path_buf(),
-            automated_params: BTreeMap::new(),
-            temporary_params: BTreeSet::new(),
-            pending_params: BTreeSet::new(),
-            pending_param_serials: BTreeMap::new(),
-            macro_params: BTreeMap::new(),
-            released_macro_params: BTreeSet::new(),
-            macro_changed: false,
-            plugin_state_dirty: false,
             macro_snapshots: Vec::new(),
             note_names: Vec::new(),
             has_gui: false,
@@ -617,7 +598,7 @@ impl Bridge {
 
     pub(crate) fn can_prepare_asset_edit(&self) -> bool {
         self.running()
-            && !self.plugin_state_dirty
+            && !self.param_ledger.plugin_state_dirty()
             && self.state_restores.is_empty()
             && !self.is_editing_waveform_markers()
             && !self.is_loading_clap_preset()
@@ -805,20 +786,12 @@ impl Bridge {
             && self.pending_preset_capture.is_none()
             && self.asset_bindings_waiting.is_none()
             && !self.assets.bindings_pending()
-            && self.pending_params.is_empty()
-            && self.released_macro_params.is_empty()
+            && !self.param_ledger.has_pending_base_edits()
     }
 
     fn capture_parameters(&self, scope: CaptureScope, prior: &[u32]) -> Option<CaptureParameters> {
-        CaptureParameters::new(
-            scope,
-            &self.base_values,
-            &self.automated_params,
-            &self.macro_params,
-            &self.params,
-            self.native_layout.as_deref(),
-            self.temporary_params.iter().chain(prior).copied(),
-        )
+        self.param_ledger
+            .capture_parameters(scope, self.native_layout.as_deref(), prior)
     }
 
     fn send_marker_edit(&mut self, mut edit: MarkerEdit) {
@@ -1047,10 +1020,10 @@ impl Bridge {
             }
             return None;
         }
-        let checked = self.snapshot_needs_verification();
+        let checked = self.param_ledger.snapshot_needs_verification();
         let request = self.seq();
         let message = if checked {
-            let expected = self.snapshot_expected()?;
+            let expected = self.param_ledger.snapshot_expected()?;
             ControlMsg::GetStateChecked {
                 request,
                 expected,
@@ -1073,97 +1046,15 @@ impl Bridge {
         Some(request)
     }
 
-    fn snapshot_needs_verification(&self) -> bool {
-        !self.automated_params.is_empty()
-            || !self.temporary_params.is_empty()
-            || !self.pending_params.is_empty()
-            || !self.macro_params.is_empty()
-            || !self.released_macro_params.is_empty()
-    }
-
-    fn snapshots_preserve_bases(&self) -> bool {
-        self.format == PluginFormat::Clap
-    }
-
-    fn snapshot_expected(&self) -> Option<Vec<(u32, f64, bool)>> {
-        if self.snapshots_preserve_bases() {
-            // Automation and macro outputs are written into the saved state from the host's
-            // persistent values. Independent user edits still need delivery verification.
-            return self
-                .pending_params
-                .union(&self.released_macro_params)
-                .filter(|id| {
-                    self.pending_params.contains(id)
-                        || (!self.macro_params.contains_key(id)
-                            && !self.automated_params.contains_key(id)
-                            && !self.temporary_params.contains(id))
-                })
-                .map(|&id| Some((id, *self.base_values.get(&id)?, true)))
-                .collect();
-        }
-        let ids: BTreeSet<_> = self
-            .temporary_params
-            .iter()
-            .chain(&self.pending_params)
-            .chain(self.macro_params.keys())
-            .chain(&self.released_macro_params)
-            .copied()
-            .collect();
-        ids.into_iter()
-            .map(|id| {
-                let value = self
-                    .macro_params
-                    .get(&id)
-                    .or_else(|| self.base_values.get(&id))?;
-                Some((id, *value, !self.temporary_params.contains(&id)))
-            })
-            .collect()
-    }
-
-    /// Reinsert persistent values for controls whose live values may differ during automation.
-    fn snapshot_with_param_bases(&self, state: Vec<u8>) -> Option<SavedPluginState> {
-        if !self.snapshots_preserve_bases() {
-            return Some(Arc::<[u8]>::from(state).into());
-        }
-        let ids = self
-            .automated_params
-            .keys()
-            .chain(self.macro_params.keys())
-            .chain(&self.temporary_params);
-        let mut corrections = BTreeMap::new();
-        for &id in ids {
-            let base = self.base_values.get(&id).copied();
-            let value = match self.automated_params.get(&id) {
-                Some(value) => value.or(base),
-                None => self.macro_params.get(&id).copied().or(base),
-            }?;
-            corrections.insert(id, value);
-        }
-        if corrections.is_empty() {
-            return Some(Arc::<[u8]>::from(state).into());
-        }
-        if corrections.len() > komponist_ipc::control::MAX_STATE_PARAMETER_BASES {
-            return None;
-        }
-        Some(SavedPluginState {
-            bytes: state.into(),
-            parameter_bases: corrections,
-        })
-    }
-
     /// A running device normally owes a fresh snapshot. An opaque plug-in state's temporary
     /// override may delay it. Failed restores preserve the original stored bytes.
     pub(crate) fn expects_snapshot_for_save(&self) -> bool {
-        self.is_running()
-            && !self.keep_stored_state
-            && (self.snapshots_preserve_bases() || self.temporary_params.is_empty())
+        self.is_running() && !self.keep_stored_state && self.param_ledger.allows_snapshot_for_save()
     }
 
     pub(crate) fn needs_snapshot_for_save(&self) -> bool {
         self.is_running()
-            && (self.is_editing_waveform_markers()
-                || !self.pending_params.is_empty()
-                || !self.released_macro_params.is_empty())
+            && (self.is_editing_waveform_markers() || self.param_ledger.has_pending_base_edits())
     }
 
     /// Whether this request still awaits a state reply or a state error.
@@ -1248,86 +1139,29 @@ impl Bridge {
 
     /// Updates the live cache without retaining a temporary value as a document edit.
     pub(crate) fn preview_param(&mut self, id: u32, value: f64) {
-        if !self.params.iter().any(|param| param.id == id) {
-            return;
+        if self.param_ledger.preview_param(id, value) {
+            self.invalidate_state_requests();
         }
-        let temporary = if let Some(&expected) = self.macro_params.get(&id) {
-            let temporary = (expected - value).abs() > 1e-6 * expected.abs().max(1.0);
-            self.macro_changed |= temporary;
-            temporary
-        } else {
-            self.base_values.get(&id) != Some(&value)
-        };
-        if temporary {
-            self.temporary_params.insert(id);
-            if !self.snapshots_preserve_bases() {
-                self.invalidate_state_requests();
-            }
-        }
-        self.update_live_param(id, value);
     }
 
-    pub(crate) fn set_automated_params(&mut self, mut params: BTreeMap<u32, Option<f64>>) {
-        if !self.snapshots_preserve_bases() {
-            return;
-        }
-        // A compiled program can still refer to a parameter removed by a rescan.
-        params.retain(|id, _| self.params.iter().any(|param| param.id == *id));
-        if self.automated_params != params {
-            // A program swap can remove a lane before audio restores the control. Keep
-            // correcting any captured transient value until an explicit edit replaces it.
-            self.temporary_params.extend(
-                self.automated_params
-                    .keys()
-                    .filter(|id| !params.contains_key(id))
-                    .copied(),
-            );
-            self.automated_params = params;
+    pub(crate) fn set_automated_params(&mut self, params: BTreeMap<u32, Option<f64>>) {
+        if self.param_ledger.set_automated_params(params) {
             self.invalidate_state_requests();
         }
     }
 
     pub(crate) fn set_macro_params(&mut self, values: BTreeMap<u32, f64>) {
-        if self.macro_params == values {
-            return;
-        }
-        let previous = std::mem::replace(&mut self.macro_params, values);
-        if self.snapshots_preserve_bases() {
-            if previous.keys().eq(self.macro_params.keys())
-                && previous.iter().all(|(id, value)| {
-                    self.macro_params.get(id) == Some(value)
-                        || self.automated_params.get(id).is_some_and(Option::is_some)
-                })
-            {
-                // Live macro motion cannot supersede a snapshot which uses the model's output.
-                return;
-            }
-            for id in self
-                .macro_params
-                .keys()
-                .filter(|id| !previous.contains_key(id))
-            {
-                // An explicit new mapping supersedes a manual write to the same target.
-                self.pending_params.remove(id);
-                self.pending_param_serials.remove(id);
-                self.released_macro_params.remove(id);
-            }
-        }
-        for (id, value) in previous {
-            if self.phase == Phase::Running
-                && !self.macro_params.contains_key(&id)
-                && self.base_values.insert(id, value) != Some(value)
-            {
-                for restore in &mut self.state_restores {
-                    restore.later_edits.insert(id);
-                }
-                self.released_macro_params.insert(id);
+        if let Some(released) = self
+            .param_ledger
+            .set_macro_params(values, self.phase == Phase::Running)
+        {
+            for id in released {
+                self.remember_param_edit(id);
                 self.user_changed();
                 self.snapshot_soon();
             }
+            self.invalidate_state_requests();
         }
-        self.macro_changed = true;
-        self.invalidate_state_requests();
     }
 
     pub(crate) fn is_macro_snapshot(&self, state: &Arc<[u8]>) -> bool {
@@ -1335,18 +1169,6 @@ impl Bridge {
         self.macro_snapshots
             .iter()
             .any(|snapshot| snapshot.ptr_eq(&state))
-    }
-
-    fn update_live_param(&mut self, id: u32, value: f64) {
-        let entry = self.values.entry(id).or_insert_with(|| ParamValue {
-            id,
-            value,
-            text: String::new(),
-        });
-        if entry.value != value {
-            entry.text.clear();
-            entry.value = value;
-        }
     }
 
     pub(crate) fn is_loading_clap_preset(&self) -> bool {
@@ -1429,9 +1251,7 @@ impl Bridge {
         self.user_changed();
         self.invalidate_waveform_markers();
         self.last_state = Some(state.clone());
-        self.pending_params.clear();
-        self.pending_param_serials.clear();
-        self.released_macro_params.clear();
+        self.param_ledger.clear_pending_edits();
         self.invalidate_state_requests();
         self.assets.begin_restore();
         // A reply sent before this restore cannot describe the restored state.
@@ -1564,7 +1384,7 @@ impl Bridge {
         self.native_layout = bytes.and_then(|bytes| {
             let layout = komponist_plugin_api::native_layout::NativeLayout::parse(&bytes).and_then(
                 |layout| {
-                    layout.validate_params(&self.params)?;
+                    layout.validate_params(self.param_ledger.params())?;
                     Ok(layout)
                 },
             );
@@ -1720,6 +1540,44 @@ impl Bridge {
         true
     }
 
+    fn accept_snapshot_reply(
+        &mut self,
+        request: u32,
+        bytes: Vec<u8>,
+        verified: Vec<(u32, f64)>,
+        events: &mut Vec<PluginManagerEvent>,
+        collected: &mut Vec<Collected>,
+    ) {
+        let pending = self.take_state_request(request);
+        if pending.as_ref().is_some_and(|pending| pending.superseded) {
+            self.snapshot_soon();
+            return;
+        }
+        let checked = pending.as_ref().is_some_and(|pending| pending.checked);
+        let Some(update) = self.param_ledger.accept_snapshot(bytes, verified, checked) else {
+            self.snapshot_soon();
+            return;
+        };
+        let device = self.device;
+        if update.bases_changed {
+            events.push(PluginManagerEvent::ParamsChanged { device });
+            events.push(PluginManagerEvent::ParamValuesChanged { device });
+        }
+        let state = update.state;
+        if update.macro_snapshot {
+            self.macro_snapshots
+                .retain(|snapshot| snapshot.strong_count() != 0);
+            self.macro_snapshots.push(Arc::downgrade(&state.bytes));
+        }
+        self.last_state = Some(state.clone());
+        match pending.map(|request| request.purpose) {
+            Some(StatePurpose::Collect) => collected.push((request, state)),
+            Some(StatePurpose::Event) | None => {
+                events.push(PluginManagerEvent::StateSnapshot { device, state });
+            }
+        }
+    }
+
     fn handle(
         &mut self,
         msg: BridgeMsg,
@@ -1744,10 +1602,8 @@ impl Bridge {
             }
             BridgeMsg::Loaded(info) => {
                 let info = *info;
-                self.params = info.params;
+                self.param_ledger.load(info.params, info.values);
                 self.update_native_layout(info.native_layout, events);
-                self.base_values = info.values.iter().map(|v| (v.id, v.value)).collect();
-                self.values = info.values.into_iter().map(|v| (v.id, v)).collect();
                 self.note_names = info.note_names;
                 self.has_gui = info.has_gui;
                 self.sidechain = info.descriptor.sidechain;
@@ -1783,75 +1639,7 @@ impl Bridge {
                 request,
                 state,
                 verified,
-            } => {
-                let pending = self.take_state_request(request);
-                if pending.as_ref().is_some_and(|pending| pending.superseded)
-                    || (self.snapshot_needs_verification()
-                        && !pending.as_ref().is_some_and(|pending| pending.checked))
-                {
-                    self.snapshot_soon();
-                    return;
-                }
-                if self.snapshots_preserve_bases()
-                    && self
-                        .pending_params
-                        .iter()
-                        .any(|id| !verified.iter().any(|(verified_id, _)| id == verified_id))
-                {
-                    self.snapshot_soon();
-                    return;
-                }
-                let Some(state) = self.snapshot_with_param_bases(state) else {
-                    self.snapshot_soon();
-                    return;
-                };
-                // A capture during automation can contain different opaque bytes even when
-                // the parameter bases and the independent plugin state have not changed.
-                let macro_snapshot = (self.macro_changed || !state.parameter_bases.is_empty())
-                    && !self.plugin_state_dirty
-                    && self.pending_params.is_empty();
-                if pending.as_ref().is_some_and(|pending| pending.checked) {
-                    let mut changed = false;
-                    for (id, value) in verified {
-                        if (self.pending_params.contains(&id)
-                            || self.released_macro_params.contains(&id))
-                            && !self.macro_params.contains_key(&id)
-                            && let Some(base) = self.base_values.get_mut(&id)
-                            && (*base - value).abs() > 1e-6 * base.abs().max(1.0)
-                        {
-                            *base = value;
-                            self.update_live_param(id, value);
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        events.push(PluginManagerEvent::ParamsChanged { device });
-                        events.push(PluginManagerEvent::ParamValuesChanged { device });
-                    }
-                    if !self.snapshots_preserve_bases() {
-                        self.temporary_params.clear();
-                    }
-                    self.pending_params.clear();
-                    self.pending_param_serials.clear();
-                    self.released_macro_params.clear();
-                }
-                self.macro_changed = false;
-                self.plugin_state_dirty = false;
-                if macro_snapshot {
-                    self.macro_snapshots
-                        .retain(|snapshot| snapshot.strong_count() != 0);
-                    self.macro_snapshots.push(Arc::downgrade(&state.bytes));
-                }
-                self.last_state = Some(state.clone());
-                match pending.map(|request| request.purpose) {
-                    Some(StatePurpose::Collect) => {
-                        collected.push((request, state));
-                    }
-                    Some(StatePurpose::Event) | None => {
-                        events.push(PluginManagerEvent::StateSnapshot { device, state });
-                    }
-                }
-            }
+            } => self.accept_snapshot_reply(request, state, verified, events, collected),
             BridgeMsg::StateDeferred { request } => {
                 let waiting_for_parameter_bases = self.capturing_state_with_parameter_bases();
                 if let Some(capture) = &mut self.pending_preset_capture
@@ -1870,21 +1658,12 @@ impl Bridge {
                 params,
                 native_layout,
             } => {
-                let ids: BTreeSet<_> = params.iter().map(|param| param.id).collect();
-                self.temporary_params.retain(|id| ids.contains(id));
-                self.pending_params.retain(|id| ids.contains(id));
-                self.pending_param_serials.retain(|id, _| ids.contains(id));
-                self.macro_params.retain(|id, _| ids.contains(id));
-                self.released_macro_params.retain(|id| ids.contains(id));
-                self.automated_params.retain(|id, _| ids.contains(id));
-                self.base_values.retain(|id, _| ids.contains(id));
-                self.values.retain(|id, _| ids.contains(id));
-                self.params = params;
+                self.param_ledger.replace_params(params);
                 self.update_native_layout(native_layout, events);
                 events.push(PluginManagerEvent::ParamsChanged { device });
             }
             BridgeMsg::ParamTextParsed { request, id, value } => {
-                if let Some(param) = self.params.iter().find(|param| param.id == id) {
+                if let Some(param) = self.param_ledger.param(id) {
                     let value = value.filter(|value| (param.min..=param.max).contains(value));
                     events.push(PluginManagerEvent::ParamTextParsed {
                         device,
@@ -1895,20 +1674,14 @@ impl Bridge {
                 }
             }
             BridgeMsg::ParamValues(values) => {
-                for value in values {
-                    if !self.params.iter().any(|param| param.id == value.id) {
-                        continue;
-                    }
-                    self.base_values.entry(value.id).or_insert(value.value);
-                    self.values.insert(value.id, value);
-                }
+                self.param_ledger.report_values(values);
                 events.push(PluginManagerEvent::ParamValuesChanged { device });
             }
             BridgeMsg::PresetValues(values) => self.accept_preset_values(values, events),
             BridgeMsg::PluginParamEdits(edits) => {
-                if self.snapshots_preserve_bases() && self.phase == Phase::Running {
+                if self.phase == Phase::Running {
                     for (id, value) in edits {
-                        if value.is_finite() && !self.automated_params.contains_key(&id) {
+                        if self.param_ledger.plugin_edit_allowed(id, value) {
                             self.edited_param(id, value);
                         }
                     }
@@ -1986,7 +1759,7 @@ impl Bridge {
                 // While loading, "dirty" comes from the plugin itself, not from the user.
                 if self.phase == Phase::Running {
                     self.user_changed();
-                    self.plugin_state_dirty = true;
+                    self.param_ledger.mark_plugin_state_dirty();
                     self.invalidate_state_requests();
                 }
                 self.data.mark_dirty();
@@ -2231,11 +2004,7 @@ impl Bridge {
                         .front()
                         .expect("pending preset")
                         .later_edits;
-                    self.pending_params.retain(|id| later_edits.contains(id));
-                    self.pending_param_serials
-                        .retain(|id, _| later_edits.contains(id));
-                    self.released_macro_params
-                        .retain(|id| later_edits.contains(id));
+                    self.param_ledger.retain_pending_edits(later_edits);
                     self.user_changed();
                     let state: Arc<[u8]> = applied.state.into();
                     self.last_state = Some(state.clone().into());
@@ -2283,7 +2052,7 @@ impl Bridge {
                 return;
             }
             self.user_changed();
-            self.plugin_state_dirty = true;
+            self.param_ledger.mark_plugin_state_dirty();
             self.invalidate_state_requests();
             self.snapshot_soon();
         }
@@ -2303,43 +2072,13 @@ impl Bridge {
             self.state_restores[index].preset_values = Some(reported);
             return;
         }
-        for (id, serial) in reported.superseded {
-            self.clear_pending_param_edit(id, serial);
-        }
-        let settled: BTreeMap<_, _> = reported.settled.into_iter().collect();
-        // Playback may have changed the values of controls it currently owns. A lane with
-        // no current value leaves its control at the reported preset's base.
-        for value in reported.values {
-            let id = value.id;
-            if !self.params.iter().any(|param| param.id == id) {
-                continue;
-            }
-            let driven = matches!(self.automated_params.get(&id), Some(Some(_)))
-                || self.macro_params.contains_key(&id);
-            if !driven && let Some(&serial) = settled.get(&id) {
-                self.clear_pending_param_edit(id, serial);
-            }
-            if self.pending_params.contains(&id) {
-                continue;
-            }
-            if !driven {
-                self.base_values.insert(id, value.value);
-            }
-            self.values.insert(id, value);
-        }
+        self.param_ledger.accept_preset_values(reported);
         events.push(PluginManagerEvent::ParamsChanged {
             device: self.device,
         });
         events.push(PluginManagerEvent::ParamValuesChanged {
             device: self.device,
         });
-    }
-
-    fn clear_pending_param_edit(&mut self, id: u32, serial: NonZeroU32) {
-        if self.pending_param_serials.get(&id) == Some(&serial) {
-            self.pending_params.remove(&id);
-            self.pending_param_serials.remove(&id);
-        }
     }
 
     fn finish_restore(
@@ -2367,12 +2106,8 @@ impl Bridge {
         };
         let changed = error.is_none() || !values.is_empty();
         if changed {
-            for value in values {
-                if !restore.later_edits.contains(&value.id) {
-                    self.base_values.insert(value.id, value.value);
-                    self.values.insert(value.id, value);
-                }
-            }
+            self.param_ledger
+                .restore_values(values, &restore.later_edits);
             // The compiler obtains the plugin's restored base by recompiling the program.
             events.push(PluginManagerEvent::ParamsChanged { device });
             events.push(PluginManagerEvent::ParamValuesChanged { device });
@@ -2469,32 +2204,39 @@ impl Bridge {
     }
 
     fn record_param_edit(&mut self, id: u32, value: f64, serial: Option<NonZeroU32>) {
-        if self.phase != Phase::Running || !self.params.iter().any(|param| param.id == id) {
+        if self.phase != Phase::Running {
             return;
         }
-        if self.macro_params.contains_key(&id) {
-            self.preview_param(id, value);
-            return;
+        match self.param_ledger.record_edit(id, value, serial) {
+            RecordedEdit::Ignored | RecordedEdit::Preview { invalidate: false } => {}
+            RecordedEdit::Preview { invalidate: true } => self.invalidate_state_requests(),
+            RecordedEdit::Persistent { invalidate } => {
+                self.remember_param_edit(id);
+                if invalidate {
+                    self.invalidate_state_requests();
+                }
+                self.user_changed();
+                self.snapshot_soon();
+            }
         }
+    }
+
+    fn remember_param_edit(&mut self, id: u32) {
         for restore in &mut self.state_restores {
             restore.later_edits.insert(id);
         }
-        // The engine reports a persistent edit only after ownership returns to the user.
-        // Keep verification pending while that edit replaces the previous override.
-        let replaced_override = self.temporary_params.remove(&id);
-        if serial.is_some() || replaced_override || self.base_values.get(&id) != Some(&value) {
-            self.pending_params.insert(id);
-            if let Some(serial) = serial {
-                self.pending_param_serials.insert(id, serial);
-            } else {
-                self.pending_param_serials.remove(&id);
-            }
-            self.invalidate_state_requests();
-        }
-        self.base_values.insert(id, value);
-        self.update_live_param(id, value);
-        self.user_changed();
-        self.snapshot_soon();
+    }
+
+    pub(crate) fn params(&self) -> &[ParamInfo] {
+        self.param_ledger.params()
+    }
+
+    pub(crate) fn param_value(&self, id: u32) -> Option<&ParamValue> {
+        self.param_ledger.value(id)
+    }
+
+    pub(crate) fn param_base_value(&self, id: u32) -> Option<f64> {
+        self.param_ledger.base_value(id)
     }
 
     pub(crate) fn running(&self) -> bool {
