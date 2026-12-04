@@ -22,6 +22,9 @@
 //! Inline rename (WP #37): [`rename_field`], the one field of the track header, the inspector and
 //! the mixer strip.
 //!
+//! Suggestions (#454): [`suggestion`], the chip and the row surface of a value the app found and
+//! offers to apply (the detected tempo of an audio source).
+//!
 //! Floating parts (dropdown list, context menu) are egui [`Area`](egui::Area)s on the
 //! foreground layer; at most one is open at a time ([`floating`]).
 
@@ -36,6 +39,7 @@ pub mod number_field;
 pub mod panel_header;
 pub mod popover;
 pub mod rename_field;
+pub mod suggestion;
 pub mod switch;
 pub mod tabs;
 pub mod text_field;
@@ -112,6 +116,23 @@ pub mod metrics {
     pub const MEDIUM: u16 = 500;
     /// CSS weight of IBM Plex semibold (bundled for Sans and Mono).
     pub const SEMIBOLD: u16 = 600;
+
+    /// Suggestion chip and row (#454): `.chip.sug` and `.sugrow` of the tempo-suggestion proposal's
+    /// mockups (variant A, internal notes).
+    pub mod suggestion {
+        use komponist_tokens::space;
+
+        /// Horizontal padding of the chip (`padding:0 7px`).
+        pub const PADDING_X: f32 = 7.0;
+        /// Gap between the chip's text and its caret (`gap:6px`).
+        pub const CARET_GAP: f32 = space::SPACE_1_5;
+        /// Opacity of `accent` for the border at rest: the mockup's `#2b4f6b` is `accent` at about
+        /// 25 % over `accent.surface`.
+        pub const BORDER_OPACITY: f32 = 0.25;
+        /// Padding of the inspector row: left before the text, right after the last button
+        /// (`.sugrow` `padding: 5px 6px 5px 8px`).
+        pub const ROW_PADDING_X: [f32; 2] = [space::SPACE_2, space::SPACE_1_5];
+    }
 
     /// Number field (WP-21): `nf` in `Designsystem.dc.html`.
     pub mod number_field {
