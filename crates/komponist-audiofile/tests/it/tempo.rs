@@ -3,7 +3,7 @@ use std::sync::{Arc, mpsc};
 
 use komponist_audiofile::{FilePool, PoolFile, TempoEstimate, TempoState};
 
-use super::common::{Scratch, patience, sine, write_wav_f32};
+use super::common::{Scratch, noise, patience, sine, write_wav_f32};
 
 fn analysis(file: &Arc<PoolFile>) -> Option<TempoEstimate> {
     let (tx, rx) = mpsc::channel();
@@ -92,6 +92,90 @@ fn estimates_synthetic_loops_at_four_sample_rates() {
         exact >= 20,
         "expected at least 20 direct matches on this synthetic set"
     );
+}
+
+/// A dense rock-style mix: kick and snare on the beats, hi-hat eighths, picked chords on every
+/// sixteenth with louder off-beat accents, and a loud noise bed with a slightly varying level.
+/// Unlike in the sparse loops, the spectral flux stays high between the beats, as in a real
+/// mix with guitars, cymbals and vocals (#453).
+fn dense_mix(rate: u32, bpm: f64, beats: usize) -> Vec<f32> {
+    use std::f32::consts::TAU;
+    let beat = f64::from(rate) * 60.0 / bpm;
+    let len = (beat * beats as f64).round() as usize;
+    let mut data = vec![0.0f32; len];
+    let hits = noise(len, 7);
+    let at = |position: f64| (position * beat).round() as usize;
+    let add = |data: &mut [f32], start: usize, frames: usize, f: &dyn Fn(f32, usize) -> f32| {
+        let end = (start + frames).min(len);
+        for (n, sample) in data[start.min(end)..end].iter_mut().enumerate() {
+            *sample += f(n as f32 / rate as f32, start + n);
+        }
+    };
+    let ring = (rate / 5) as usize;
+    for i in 0..beats {
+        if i % 2 == 0 {
+            add(&mut data, at(i as f64), ring, &|t, n| {
+                let kick = 0.55 * (TAU * (83.0 - 210.0 * t) * t).sin() * (-t / 0.05).exp();
+                (t / 0.002).min(1.0) * (kick + 0.5 * hits[n] * (-t / 0.03).exp())
+            });
+        } else {
+            add(&mut data, at(i as f64), ring, &|t, n| {
+                let body = 0.25 * (TAU * 190.0 * t).sin();
+                (t / 0.001).min(1.0) * (body + 0.5 * hits[n]) * (-t / 0.06).exp()
+            });
+        }
+        for half in [0.0, 0.5] {
+            add(&mut data, at(i as f64 + half), ring, &|t, n| {
+                0.06 * (t / 0.0005).min(1.0) * hits[(n * 7) % len] * (-t / 0.02).exp()
+            });
+        }
+    }
+    let levels = noise(4 * beats, 3);
+    for (s, level) in levels.iter().enumerate() {
+        let accent = if s % 4 != 0 && s % 7 == 3 { 1.6 } else { 1.0 };
+        let gain = accent * (1.0 + 0.2 * level);
+        let root = [110.0, 146.8, 123.5][(s / 16) % 3];
+        add(&mut data, at(s as f64 / 4.0), 2 * ring, &|t, n| {
+            let chord: f32 = [1.0f32, 1.5, 2.0, 3.0, 4.0]
+                .iter()
+                .map(|ratio| (TAU * root * ratio * t).sin())
+                .sum();
+            let strum = 0.022 * chord * (-t / 0.08).exp();
+            let pick = 0.10 * hits[(n * 3 + 1) % len] * (-t / 0.012).exp();
+            gain * (t / 0.003).min(1.0) * (strum + pick)
+        });
+    }
+    // The bed changes its level by up to 10 % every 12.5 ms.
+    let step = (rate / 80) as usize;
+    let levels = noise(len / step + 1, 11);
+    for (n, sample) in data.iter_mut().enumerate() {
+        *sample += 0.7 * (1.0 + 0.1 * levels[n / step]) * hits[(n * 13 + 5) % len];
+    }
+    let peak = data.iter().fold(0.0f32, |peak, &x| peak.max(x.abs()));
+    data.iter_mut().for_each(|x| *x *= 0.9 / peak);
+    data
+}
+
+#[test]
+fn estimates_a_dense_mix_at_the_full_tempo() {
+    let scratch = Scratch::new("tempo-dense");
+    let pool = FilePool::new();
+    for (rate, reference) in [(48000, 180.0), (44100, 172.0), (48000, 132.0)] {
+        let signal = dense_mix(rate, reference, 96);
+        let path = scratch.path(&format!("dense-{reference}.wav"));
+        write_wav_f32(&path, rate, &[signal.clone(), signal]);
+        let result = analysis(&pool.open(&path).unwrap())
+            .unwrap_or_else(|| panic!("no tempo for a dense mix at {reference} BPM"));
+        eprintln!(
+            "dense {reference:6.2} -> {:6.2}, confidence {:.2}",
+            result.bpm, result.confidence
+        );
+        assert!(
+            (result.bpm - reference).abs() <= 2.0,
+            "{} BPM for a dense mix at {reference} BPM",
+            result.bpm
+        );
+    }
 }
 
 #[test]

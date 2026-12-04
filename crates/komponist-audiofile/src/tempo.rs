@@ -13,6 +13,13 @@ const MAX_SECONDS: u64 = 60;
 const MIN_BPM: f64 = 40.0;
 const MAX_BPM: f64 = 240.0;
 const CACHE_MAGIC: &[u8; 8] = b"KPTEMPO2";
+/// Flux below this fraction of the peak is noise, for the autocorrelation and the attacks.
+const ONSET_FLOOR: f32 = 0.10;
+/// An attack is the largest flux within ±50 ms (in frames of `HOP` at `RATE`, 10 ms each) …
+const ATTACK_RADIUS: usize = 5;
+/// … and `ATTACK_OVER_MEAN` × the mean flux within ±1 s.
+const MEAN_RADIUS: usize = 50;
+const ATTACK_OVER_MEAN: f64 = 1.5;
 
 /// Candidate original tempo for a source. The confidence is a heuristic measure of regularity.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,6 +117,38 @@ fn correlation(onsets: &[f32], lag: usize) -> f32 {
     dot / (left * right).sqrt().max(f32::EPSILON)
 }
 
+/// Frames that stand out from their surroundings, for the coverage gate and the median-gap prior:
+/// a local maximum of the flux over ±`ATTACK_RADIUS` frames, above `floor` and above
+/// `ATTACK_OVER_MEAN` × the moving mean over ±`MEAN_RADIUS` frames. A threshold relative to the
+/// peak fires on almost every frame of a dense mix, where guitars, cymbals and vocals keep the
+/// flux high between the beats, so no gap is a whole beat (#453); the moving mean follows that
+/// level and keeps the accented hits.
+fn attacks(flux: &[f32], floor: f32) -> Vec<usize> {
+    let mut sums = Vec::with_capacity(flux.len() + 1);
+    sums.push(0.0f64);
+    for &f in flux {
+        sums.push(sums[sums.len() - 1] + f64::from(f));
+    }
+    (0..flux.len())
+        .filter(|&i| {
+            let f = flux[i];
+            let near = i.saturating_sub(ATTACK_RADIUS)..(i + ATTACK_RADIUS + 1).min(flux.len());
+            // Strictly above the frames before and not below the frames after, so a plateau
+            // yields one attack.
+            if f <= floor
+                || flux[near.start..i].iter().any(|&x| x >= f)
+                || flux[i + 1..near.end].iter().any(|&x| x > f)
+            {
+                return false;
+            }
+            let lo = i.saturating_sub(MEAN_RADIUS);
+            let hi = (i + MEAN_RADIUS + 1).min(flux.len());
+            let mean = (sums[hi] - sums[lo]) / (hi - lo) as f64;
+            f64::from(f) > ATTACK_OVER_MEAN * mean
+        })
+        .collect()
+}
+
 fn track_period(flux: &[f32], full_length: bool) -> Option<TempoEstimate> {
     let frames_per_beat = 60.0 * f64::from(RATE) / HOP as f64;
     let min_lag = (frames_per_beat / MAX_BPM) as usize;
@@ -121,16 +160,11 @@ fn track_period(flux: &[f32], full_length: bool) -> Option<TempoEstimate> {
     if peak < 1e-4 {
         return None;
     }
-    let onsets: Vec<_> = flux.iter().map(|&f| (f / peak - 0.10).max(0.0)).collect();
-    let mut attacks = Vec::new();
-    for (i, w) in onsets.windows(3).enumerate() {
-        if w[1] > 0.14 && w[1] > w[0] && w[1] >= w[2] {
-            // Group nearby maxima from one transient.
-            if attacks.last().is_none_or(|&last| i - last >= 11) {
-                attacks.push(i);
-            }
-        }
-    }
+    let onsets: Vec<_> = flux
+        .iter()
+        .map(|&f| (f / peak - ONSET_FLOOR).max(0.0))
+        .collect();
+    let attacks = attacks(flux, ONSET_FLOOR * peak);
     if attacks.len() < 3 {
         return None;
     }
