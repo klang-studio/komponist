@@ -27,6 +27,20 @@ pub const HOLD: Duration = Duration::from_millis(750);
 pub struct FileDrag {
     probe: Option<CursorProbe>,
     state: DragState,
+    /// What the probe reported during the current drag, logged once when it ends.
+    trace: Option<ProbeTrace>,
+}
+
+/// The probe's answers during one drag, for the log line that tells whether it followed the cursor
+/// (a stale probe means no drop preview on that platform, e.g. XWayland).
+#[derive(Debug, Default)]
+struct ProbeTrace {
+    frames: u32,
+    unknown: u32,
+    first: Option<Pos2>,
+    last: Option<Pos2>,
+    moves: u32,
+    dropped: bool,
 }
 
 impl FileDrag {
@@ -36,6 +50,7 @@ impl FileDrag {
         Self {
             probe: window.and_then(CursorProbe::new),
             state: DragState::default(),
+            trace: None,
         }
     }
 
@@ -51,6 +66,29 @@ impl FileDrag {
         } else {
             None
         };
+        if active {
+            let trace = self.trace.get_or_insert_with(ProbeTrace::default);
+            trace.frames += 1;
+            trace.dropped |= !raw.dropped_files.is_empty();
+            match probed {
+                Some(pos) => {
+                    trace.first.get_or_insert(pos);
+                    trace.moves += u32::from(trace.last.is_some_and(|last| last != pos));
+                    trace.last = Some(pos);
+                }
+                None => trace.unknown += 1,
+            }
+        } else if let Some(trace) = self.trace.take() {
+            log::info!(
+                "file drag: {} frames ({} without a cursor), cursor {:?} to {:?}, {} moves, {}",
+                trace.frames,
+                trace.unknown,
+                trace.first,
+                trace.last,
+                trace.moves,
+                if trace.dropped { "dropped" } else { "left" },
+            );
+        }
         let now = raw.time.unwrap_or_default();
         if let Some(wait) = self.state.apply(raw, probed, now) {
             ctx.request_repaint_after(wait);
