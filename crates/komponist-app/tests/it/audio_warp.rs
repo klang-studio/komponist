@@ -728,3 +728,251 @@ fn ui_opt_in_exports_the_same_pitch_preserving_audio_as_the_offline_playback_pat
     let hz = (crossings.len() - 1) as f64 * 48000.0 / (crossings.last().unwrap() - crossings[0]);
     assert!((hz - 440.0).abs() < 2.0, "Warp carrier frequency {hz}");
 }
+
+/// #454: a Fixed clip at the project tempo (120 BPM) whose source pulses at 90 BPM, as it arrives
+/// from an import. The estimate comes from the pool, so the views show it while the returned
+/// handle holds the pool entry.
+type Held = Arc<komponist_audiofile::PoolFile>;
+fn suggested(dir: &Path) -> (Project, ClipId, Held, komponist_audiofile::TempoEstimate) {
+    let path = dir.join("Pulse 90.wav");
+    source(&path, 256000, 2);
+    let (p, c) = project(&path, 256000, 2, false);
+    let p = edits::set_audio_clip_prop(
+        &p,
+        c,
+        edits::AudioClipProp::OriginalTempo(Tempo::new(120.0)),
+    )
+    .unwrap();
+    let (file, estimate) = detected(&path);
+    (p, c, file, estimate)
+}
+fn detected(path: &Path) -> (Held, komponist_audiofile::TempoEstimate) {
+    use komponist_audiofile::{FilePool, TempoState};
+    let file = FilePool::global().open(path).unwrap();
+    file.request_tempo(|| {});
+    let estimate = wait_for("the tempo estimate", PATIENCE, POLL, || {
+        match file.tempo_state() {
+            TempoState::Idle | TempoState::Pending => None,
+            TempoState::Ready(Some(estimate)) => Some(estimate),
+            state => panic!("no tempo estimate: {state:?}"),
+        }
+    });
+    (file, estimate)
+}
+fn bpm(value: f64) -> String {
+    format!("{value:.2}")
+}
+fn percent(estimate: &komponist_audiofile::TempoEstimate) -> String {
+    format!("{:.0}", estimate.confidence * 100.0)
+}
+
+#[test]
+fn the_tempo_suggestion_shows_only_while_the_estimate_differs_and_applies_in_one_step() {
+    use komponist_app::project_io::fmt_bpm;
+    for t in [Lang::De, Lang::En] {
+        let dir = crate::common::scratch(&format!("warp-suggestion-{t:?}"));
+        let (p, c, _held, estimate) = suggested(&dir);
+        assert!((estimate.bpm - 90.0).abs() <= 1.0, "estimate: {estimate:?}");
+        let name = t.audio_tempo_suggestion(bpm(estimate.bpm));
+        let apply = t.audio_tempo_apply_name(bpm(estimate.bpm));
+        let confidence = t.audio_tempo_confidence(percent(&estimate));
+        let mut h = harness(app(p, c, t));
+        let before = data(&h, c);
+        // The chip after the original tempo, also in Fixed where the field is disabled.
+        let chip = h
+            .get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+            .get_by_role_and_label(Role::Button, &name);
+        assert_eq!(
+            chip.accesskit_node().value().as_deref(),
+            Some(confidence.as_str())
+        );
+        assert!(!chip.accesskit_node().is_disabled());
+        // The inspector row: the text, „Übernehmen“ and ▾ with the same name as the chip.
+        let inspector = h.get_by_role_and_label(Role::Group, t.inspector_section_clip());
+        inspector.get_by_role_and_label(Role::Label, &t.audio_tempo_detected(bpm(estimate.bpm)));
+        assert_eq!(
+            inspector
+                .get_by_role_and_label(Role::Button, &apply)
+                .accesskit_node()
+                .value()
+                .as_deref(),
+            Some(confidence.as_str())
+        );
+        inspector.get_by_role_and_label(Role::Button, &name);
+        assert_eq!(h.state().undo_text(), None, "the analysis changes nothing");
+
+        // The chip opens the tempo menu; applying is one undo step.
+        h.get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+            .get_by_role_and_label(Role::Button, &name)
+            .click();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Menu, t.audio_tempo_menu());
+        h.get_by_role_and_label(
+            Role::MenuItem,
+            &t.audio_tempo_estimate(fmt_bpm(estimate.bpm), percent(&estimate)),
+        );
+        h.get_by_role_and_label(
+            Role::MenuItem,
+            &t.audio_tempo_use_half(fmt_bpm((estimate.bpm * 50.0).round() / 100.0)),
+        );
+        h.get_by_role_and_label(Role::MenuItem, &t.audio_tempo_use(fmt_bpm(estimate.bpm)))
+            .click();
+        h.run_steps(3);
+        assert_eq!(data(&h, c).original_tempo.bpm, estimate.bpm);
+        assert_eq!(data(&h, c).time_mode, ClipTimeMode::Fixed);
+        assert_eq!(
+            h.state().undo_text().as_deref(),
+            Some(t.undo_clip_original_tempo())
+        );
+        // It matches now: a quiet check mark, no chip, no inspector row.
+        h.get_by_role_and_label(Role::Label, t.audio_tempo_matches_name());
+        assert!(h.query_by_role_and_label(Role::Button, &name).is_none());
+        assert!(h.query_by_role_and_label(Role::Button, &apply).is_none());
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        h.run_steps(3);
+        assert_eq!(data(&h, c), before);
+        assert_eq!(h.state().undo_text(), None);
+
+        // „Übernehmen“ in the inspector applies at once, one undo step too.
+        h.get_by_role_and_label(Role::Group, t.inspector_section_clip())
+            .get_by_role_and_label(Role::Button, &apply)
+            .click();
+        h.run_steps(3);
+        assert_eq!(data(&h, c).original_tempo.bpm, estimate.bpm);
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        h.run_steps(3);
+        assert_eq!(data(&h, c), before);
+        assert_eq!(h.state().undo_text(), None);
+    }
+}
+
+#[test]
+fn a_clip_that_did_not_arrive_by_import_is_not_analysed() {
+    use komponist_audiofile::{FilePool, TempoState};
+    let dir = crate::common::scratch("warp-suggestion-not-imported");
+    let path = dir.join("Recorded.wav");
+    source(&path, 256000, 2);
+    let (p, c) = project(&path, 256000, 2, false);
+    // A recorded take or a clip of an opened project: the editor and the inspector show it, but
+    // only arrival (import, drop) starts the analysis.
+    let mut h = harness(app(p, c, Lang::De));
+    h.run_steps(10);
+    assert!(matches!(
+        FilePool::global().open(&path).unwrap().tempo_state(),
+        TempoState::Idle
+    ));
+    assert!(
+        h.query_by_role_and_label(Role::Label, Lang::De.audio_tempo_detecting())
+            .is_none()
+    );
+}
+
+#[test]
+fn fixed_to_warp_or_repitch_takes_the_detected_tempo_along_in_one_undo_step() {
+    for t in [Lang::De, Lang::En] {
+        let dir = crate::common::scratch(&format!("warp-suggestion-switch-{t:?}"));
+        let (p, c, _held, estimate) = suggested(&dir);
+        assert!(
+            estimate.confidence >= komponist_app::views::audio_editor::tempo::SWITCH_CONFIDENCE,
+            "the fixture is confident: {estimate:?}"
+        );
+        let mut h = harness(app(p, c, t));
+        let before = data(&h, c);
+        let shortcut = h
+            .state()
+            .keymap()
+            .label_for(&Action::Edit(EditAction::Undo), t)
+            .unwrap();
+        let status = t.status_tempo_detected_set(bpm(estimate.bpm), &shortcut);
+        for (choice, inspector) in [(t.audio_clip_warp(), false), (t.audio_clip_repitch(), true)] {
+            mode(&mut h, t, choice, inspector);
+            let after = data(&h, c);
+            assert_eq!(after.original_tempo.bpm, estimate.bpm);
+            if inspector {
+                assert_eq!(after.time_mode, ClipTimeMode::RePitch);
+            } else {
+                assert!(after.warp_enabled());
+            }
+            assert_eq!(
+                h.state().undo_text().as_deref(),
+                Some(t.undo_clip_audio_mode())
+            );
+            assert_eq!(
+                h.state().ui().status.as_ref().map(|s| s.text.as_str()),
+                Some(status.as_str())
+            );
+            // One undo restores mode and tempo together.
+            h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+            h.run_steps(3);
+            assert_eq!(data(&h, c), before);
+            assert_eq!(h.state().undo_text(), None);
+        }
+
+        // A tempo the user set is kept: the switch changes only the mode.
+        let typed = edits::set_audio_clip_prop(
+            h.state().project(),
+            c,
+            edits::AudioClipProp::OriginalTempo(Tempo::new(100.0)),
+        )
+        .unwrap();
+        let mut h = harness(app(typed, c, t));
+        mode(&mut h, t, t.audio_clip_warp(), false);
+        assert!(data(&h, c).warp_enabled());
+        assert_eq!(data(&h, c).original_tempo.bpm, 100.0);
+        assert!(
+            h.state()
+                .ui()
+                .status
+                .as_ref()
+                .is_none_or(|s| s.text != status)
+        );
+    }
+}
+
+#[test]
+fn snapshots_of_the_tempo_suggestion_in_both_languages() {
+    let mut results = SnapshotResults::new();
+    for t in [Lang::De, Lang::En] {
+        let dir = crate::common::scratch(&format!("warp-suggestion-snapshots-{t:?}"));
+        let (p, c, _held, _) = suggested(&dir);
+        let suffix = if t == Lang::En { "-en" } else { "" };
+        // The dock alone, wide and at the narrow 640 px where the chip moves the bars to a row
+        // of their own.
+        for (slug, width) in [("", 1280.0), ("-narrow", 640.0)] {
+            let mut h = scene(p.clone(), c, t, width, 1.0);
+            h.run_steps(3);
+            peaks(&mut h);
+            for label in [t.audio_clip_original_tempo(), t.audio_clip_bar_count()] {
+                for node in h.query_all_by_role_and_label(Role::SpinButton, label) {
+                    assert!(node.rect().right() <= width, "outside the dock: {label}");
+                }
+            }
+            results.add(h.try_snapshot(format!("audio-warp-suggestion{slug}{suffix}-1x")));
+        }
+        // The whole window: the dock and the inspector row.
+        let snapshots = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
+        let mut h = komponist_ui::snapshot::builder::<App>(1.0)
+            .with_size(vec2(1280.0, 800.0))
+            .with_options(SnapshotOptions::new().output_path(snapshots))
+            .with_max_steps(64)
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app(p, c, t));
+        h.run_steps(3);
+        super::audio_editor::wait_peaks(&mut h, t);
+        // The scratch folder in the inspector's file path differs per process.
+        let masks: Vec<_> = h
+            .get_all_by_role(Role::Label)
+            .filter(|n| n.accesskit_node().label().as_deref() == Some(t.audio_file_path()))
+            .map(|n| n.rect())
+            .chain(
+                h.query_by_role_and_label(Role::Status, t.transport_cpu())
+                    .map(|n| n.rect().expand(2.0)),
+            )
+            .collect();
+        assert_eq!(masks.len(), 2, "the file path and the CPU load are masked");
+        for rect in masks {
+            h.mask(rect);
+        }
+        results.add(h.try_snapshot(format!("audio-tempo-suggestion{suffix}-1x")));
+    }
+    results.unwrap();
+}

@@ -4,6 +4,7 @@ pub mod live;
 pub mod mapping;
 pub mod metrics;
 pub mod source;
+pub mod tempo;
 pub mod toolbar;
 
 use self::{metrics as m, source::Source};
@@ -105,8 +106,11 @@ impl View for AudioEditor {
             // Opening starts at the clip's left edge, rather than anchoring the previous zoom.
             self.last_ppb = None;
         }
-        let toolbar_rect =
-            Rect::from_min_size(body.min, vec2(body.width(), toolbar::height(body.width())));
+        let suggestion = tempo::toolbar_width(ui, ctx.lang, a, &self.source);
+        let toolbar_rect = Rect::from_min_size(
+            body.min,
+            vec2(body.width(), toolbar::height(body.width(), suggestion)),
+        );
         toolbar::show(ui, toolbar_rect, ctx, &project, clip, a, &self.source);
         let rest = Rect::from_min_max(pos2(body.left(), toolbar_rect.bottom()), body.max);
         if self.source.file.is_none() {
