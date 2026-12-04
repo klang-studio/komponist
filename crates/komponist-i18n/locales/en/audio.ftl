@@ -166,4 +166,26 @@ audio-tempo-use = Use { $bpm } BPM
 audio-tempo-use-half = Use { $bpm } BPM (half)
 audio-tempo-use-double = Use { $bpm } BPM (double)
 
+## Tempo suggestion for imported audio (#454, tempo-suggestion proposal, variant A).
+# Chip after the original tempo and text of the inspector row: the detected tempo differs.
+audio-tempo-detected = Detected { $bpm } BPM
+# Muted note after the original tempo while the analysis runs.
+audio-tempo-detecting = Detecting tempo…
+# Muted note after the original tempo: the detected tempo is the original tempo.
+audio-tempo-matches = ✓ detected
+# Accessible name of that note.
+audio-tempo-matches-name = Detected tempo matches the original tempo
+# Accessible name and tooltip of the chip and of the inspector row's ▾: they open the tempo menu.
+audio-tempo-suggestion = Use detected tempo { $bpm } BPM…
+# Accessible value of the chip and of the inspector row's buttons.
+audio-tempo-confidence = { $confidence }% confidence
+# Inspector row: button that applies the detected tempo at once.
+audio-tempo-apply = Apply
+# Accessible name of that button.
+audio-tempo-apply-name = Use detected tempo { $bpm } BPM
+# Name of the menu the chip opens.
+audio-tempo-menu = Detected Tempo
+# Status bar: Fixed → Warp or Re-Pitch also set the detected original tempo, in the same undo step.
+status-tempo-detected-set = Original tempo set to { $bpm } BPM (detected) · { $shortcut } undoes it
+
 audio-input-gain = Input gain

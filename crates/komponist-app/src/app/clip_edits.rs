@@ -1,10 +1,11 @@
 //! Clip and note edits that also update the editor or its selection.
 
 use komponist_model::edits::{self, AudioClipProp, NewClip, NewNote, VelocityChange};
-use komponist_model::{ClipContent, ClipId, NoteId, Tick, TrackId};
+use komponist_model::{ClipContent, ClipId, NoteId, Tempo, Tick, TrackId};
 
 use super::App;
-use crate::actions::{SelectMode, UiAction};
+use crate::actions::{Action, EditAction, SelectMode, UiAction};
+use crate::ui_state::StatusKind;
 
 impl App {
     /// The clip open in the editor and whether it is a MIDI clip; `None` while recording (the
@@ -90,6 +91,44 @@ impl App {
         self.apply_delta(label, |p| {
             edits::set_audio_clip_prop(p, clip, prop).map(|p| (p, ()))
         });
+    }
+
+    /// Fixed → Warp or Re-Pitch with the detected original tempo as one undo step, reported in the
+    /// status bar with the undo shortcut. The tempo comes first: in Fixed it does not change the
+    /// clip's length, so the switch clamps the length under the new tempo only once.
+    pub(super) fn set_audio_clip_mode_and_tempo(
+        &mut self,
+        clip: ClipId,
+        warp: bool,
+        original_tempo: Tempo,
+    ) {
+        let done = self.apply_delta("undo-clip-audio-mode", |p| {
+            let p =
+                edits::set_audio_clip_prop(p, clip, AudioClipProp::OriginalTempo(original_tempo))?;
+            let p = if warp {
+                edits::set_audio_clip_warp(&p, clip, true)?
+            } else {
+                edits::set_audio_clip_prop(
+                    &p,
+                    clip,
+                    AudioClipProp::TimeMode(komponist_model::ClipTimeMode::RePitch),
+                )?
+            };
+            Ok((p, ()))
+        });
+        if done.is_some() {
+            let shortcut = self
+                .keymap
+                .label_for(&Action::Edit(EditAction::Undo), self.lang)
+                .unwrap_or_default();
+            self.set_status(
+                self.lang.status_tempo_detected_set(
+                    crate::views::audio_editor::tempo::bpm_text(original_tempo.bpm),
+                    shortcut,
+                ),
+                StatusKind::Success,
+            );
+        }
     }
 
     pub(super) fn quantize_selected_notes(&mut self) {

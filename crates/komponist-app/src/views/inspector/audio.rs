@@ -1,14 +1,14 @@
 //! Audio clip and linked-file inspector sections (approved audio proposal §4).
-use super::{Col, Meta, field_grid, field_key, frame, label, place};
+use super::{Col, Meta, field_grid, field_key, frame, label, metrics, place};
 use crate::views::{
     ViewCtx,
     audio_editor::{
         fields::{self, Field},
         source::Source,
-        toolbar,
+        tempo, toolbar,
     },
 };
-use egui::{Rangef, Ui};
+use egui::{Rangef, Rect, Ui, vec2};
 use komponist_model::{AudioClip, Clip, ClipContent, ClipId, Project};
 use komponist_tokens::{color, size, typography};
 
@@ -19,18 +19,24 @@ pub(super) fn fields(
     col: &mut Col,
     clip: &Clip,
     a: &AudioClip,
-    available: bool,
+    source: &Source,
 ) {
-    let cells = field_grid(col, 10);
+    let available = source.file.is_some();
+    let mut cells = field_grid(col, 10);
+    // The tempo suggestion gets a row of its own below „Modus · Originaltempo“; the last row of
+    // fields moves down by it (owner decision Q4).
+    let suggestion = tempo::inspector_row_height(a, source).map(|height| {
+        let top = cells[7].1.bottom() + metrics::FIELD_GAP;
+        let shift = height + metrics::FIELD_GAP;
+        for (key, field) in &mut cells[8..] {
+            *key = key.translate(vec2(0.0, shift));
+            *field = field.translate(vec2(0.0, shift));
+        }
+        col.y += shift;
+        Rect::from_x_y_ranges(col.left..=col.right, top..=top + height)
+    });
     super::clip::position_fields(ui, ctx, project, &cells, clip);
-    for (index, kind) in [
-        (2, Field::SourceStart),
-        (3, Field::Gain),
-        (4, Field::FadeIn),
-        (5, Field::FadeOut),
-        (7, Field::Tempo),
-        (8, Field::Bars),
-    ] {
+    let number = |ui: &mut Ui, ctx: &mut ViewCtx<'_>, index: usize, kind: Field| {
         let (key, field) = cells[index];
         field_key(ui, key, kind.label(ctx.lang));
         place(ui, field, kind, |ui| {
@@ -39,14 +45,27 @@ pub(super) fn fields(
             })
             .inner
         });
+    };
+    for (index, kind) in [
+        (2, Field::SourceStart),
+        (3, Field::Gain),
+        (4, Field::FadeIn),
+        (5, Field::FadeOut),
+    ] {
+        number(ui, ctx, index, kind);
     }
     let (key, field) = cells[6];
     field_key(ui, key, ctx.lang.audio_clip_mode());
     place(ui, field, "audio-mode", |ui| {
         ui.add_enabled_ui(available, |ui| {
-            toolbar::mode(ui, ctx, clip, a, field.width(), false)
+            toolbar::mode(ui, ctx, clip, a, source, field.width(), false)
         });
     });
+    number(ui, ctx, 7, Field::Tempo);
+    if let Some(rect) = suggestion {
+        tempo::inspector_row(ui, rect, ctx, clip, a, source);
+    }
+    number(ui, ctx, 8, Field::Bars);
     let (key, field) = cells[9];
     field_key(ui, key, ctx.lang.audio_clip_duration());
     place(ui, field, "audio-duration", |ui| {
