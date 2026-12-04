@@ -50,6 +50,9 @@ tempfile.workspace = true
 # Debug builds abort on any allocation inside the audio callback and the offline render
 # (ARCHITECTURE §6.1).
 assert_no_alloc.workspace = true
+# The app window's native handle from eframe's creation context, for the cursor probe of file drags
+# from other applications (`file_drag`, #451); already in the tree through eframe/winit.
+raw-window-handle.workspace = true
 
 [features]
 # ASIO on Windows (W8): forwards to komponist-audio (needs LLVM; the ASIO SDK comes from vendor/asio-sdk,
@@ -95,9 +98,10 @@ embed-resource.workspace = true
 # Console attach for `--help` in the windows-subsystem build (`main.rs`); known folders and drives (`dirs.rs`).
 # The frame activation with the bridges (`windows::plugin_frame::activation`, port W6): the foreground
 # hook (Accessibility), the z-order and foreground calls (WindowsAndMessaging), the bridges among
-# the processes (ToolHelp, Threading).
+# the processes (ToolHelp, Threading). The cursor in client coordinates for file drags (Gdi, #451).
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Console",
