@@ -206,8 +206,8 @@ pub fn toolbar_text(t: komponist_i18n::Lang, suggestion: Suggestion) -> String {
 }
 
 /// The width the toolbar needs after the original tempo (0 without a suggestion).
-pub fn toolbar_width(ui: &Ui, t: komponist_i18n::Lang, a: &AudioClip, source: &Source) -> f32 {
-    let Some(suggestion) = suggestion(a, source) else {
+pub fn toolbar_width(ui: &Ui, t: komponist_i18n::Lang, suggestion: Option<Suggestion>) -> f32 {
+    let Some(suggestion) = suggestion else {
         return 0.0;
     };
     let text = toolbar_text(t, suggestion);
@@ -230,9 +230,15 @@ pub fn toolbar_width(ui: &Ui, t: komponist_i18n::Lang, a: &AudioClip, source: &S
 
 /// The toolbar part after the original tempo: the chip, or a muted note while analysing or when
 /// the tempo matches.
-pub fn toolbar(ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, source: &Source) {
+pub fn toolbar(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    clip: &Clip,
+    source: &Source,
+    suggestion: Option<Suggestion>,
+) {
     let t = ctx.lang;
-    let Some(suggestion) = suggestion(a, source) else {
+    let Some(suggestion) = suggestion else {
         return;
     };
     let text = toolbar_text(t, suggestion);
@@ -249,22 +255,23 @@ pub fn toolbar(ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, s
 }
 
 /// The inspector row below „Modus · Originaltempo“ while a differing suggestion exists:
-/// „Erkannt 180.00 BPM“, „Übernehmen“ (one undo step) and ▾ for the menu. Its height, 0 without.
-pub fn inspector_row_height(a: &AudioClip, source: &Source) -> Option<f32> {
-    matches!(suggestion(a, source), Some(Suggestion::Differs(_))).then_some(size::CONTROL)
+/// „Erkannt 180.00 BPM“, „Übernehmen“ (one undo step) and ▾ for the menu. Its height, `None`
+/// without. The caller reads [`suggestion`] once per frame and passes it to both.
+pub fn inspector_row_height(suggestion: Option<Suggestion>) -> Option<f32> {
+    matches!(suggestion, Some(Suggestion::Differs(_))).then_some(size::CONTROL)
 }
 
-/// Shows the inspector row in `rect` (see [`inspector_row_height`]).
+/// Shows the inspector row in `rect` (see [`inspector_row_height`]) for the same `suggestion`.
 pub fn inspector_row(
     ui: &mut Ui,
     rect: egui::Rect,
     ctx: &mut ViewCtx<'_>,
     clip: &Clip,
-    a: &AudioClip,
     source: &Source,
+    suggestion: Option<Suggestion>,
 ) {
     use komponist_ui::widgets::{button::Button, metrics::suggestion as sm};
-    let Some(Suggestion::Differs(estimate)) = suggestion(a, source) else {
+    let Some(Suggestion::Differs(estimate)) = suggestion else {
         return;
     };
     let t = ctx.lang;

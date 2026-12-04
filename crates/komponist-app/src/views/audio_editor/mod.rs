@@ -106,12 +106,14 @@ impl View for AudioEditor {
             // Opening starts at the clip's left edge, rather than anchoring the previous zoom.
             self.last_ppb = None;
         }
-        let suggestion = tempo::toolbar_width(ui, ctx.lang, a, &self.source);
+        // One read of the analysis state per frame: the height and the chip agree.
+        let suggestion = tempo::suggestion(a, &self.source);
+        let extra = tempo::toolbar_width(ui, ctx.lang, suggestion);
         let toolbar_rect = Rect::from_min_size(
             body.min,
-            vec2(body.width(), toolbar::height(body.width(), suggestion)),
+            vec2(body.width(), toolbar::height(body.width(), extra)),
         );
-        toolbar::show(ui, toolbar_rect, ctx, &project, clip, a, &self.source);
+        toolbar::show(ui, toolbar_rect, ctx, clip, a, &self.source, suggestion);
         let rest = Rect::from_min_max(pos2(body.left(), toolbar_rect.bottom()), body.max);
         if self.source.file.is_none() {
             self.missing(ui, ctx, clip, a, rest);
