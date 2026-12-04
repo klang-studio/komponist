@@ -229,7 +229,7 @@ fn tempo_cache_is_versioned_and_does_not_reuse_a_replaced_file() {
         confidence: original.confidence,
     };
     let mut record = std::fs::read(&files[0]).unwrap();
-    assert_eq!(&record[..8], b"KPTEMPO2");
+    assert_eq!(&record[..8], b"KPTEMPO3");
     record[8..16].copy_from_slice(&cached.bpm.to_le_bytes());
     std::fs::write(&files[0], &record).unwrap();
 
@@ -240,7 +240,7 @@ fn tempo_cache_is_versioned_and_does_not_reuse_a_replaced_file() {
 
     // Keep a valid but distinguishable payload and change only its version. The second
     // fresh pool cannot see a Ready entry that is still live on the previous worker.
-    record[..8].copy_from_slice(b"KPTEMPO1");
+    record[..8].copy_from_slice(b"KPTEMPO2");
     std::fs::write(&files[0], record).unwrap();
     let after_corruption = FilePool::new();
     after_corruption.set_cache_dir(Some(cache));
@@ -248,7 +248,7 @@ fn tempo_cache_is_versioned_and_does_not_reuse_a_replaced_file() {
         analysis(&after_corruption.open(&path).unwrap()),
         Some(original)
     );
-    assert_eq!(&std::fs::read(&files[0]).unwrap()[..8], b"KPTEMPO2");
+    assert_eq!(&std::fs::read(&files[0]).unwrap()[..8], b"KPTEMPO3");
 
     write_wav_f32(&path, 12000, &[rhythm(12000, 160.0, 8, 1)]);
     let after = pool.open(&path).unwrap();

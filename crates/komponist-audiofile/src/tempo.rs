@@ -12,7 +12,7 @@ const WINDOW: usize = 512;
 const MAX_SECONDS: u64 = 60;
 const MIN_BPM: f64 = 40.0;
 const MAX_BPM: f64 = 240.0;
-const CACHE_MAGIC: &[u8; 8] = b"KPTEMPO2";
+const CACHE_MAGIC: &[u8; 8] = b"KPTEMPO3";
 /// Flux below this fraction of the peak is noise, for the autocorrelation and the attacks.
 const ONSET_FLOOR: f32 = 0.10;
 /// An attack is the largest flux within ±50 ms (in frames of `HOP` at `RATE`, 10 ms each) …
@@ -229,7 +229,7 @@ fn track_period(flux: &[f32], full_length: bool) -> Option<TempoEstimate> {
 }
 
 fn cache_path(dir: &Path, id: &FileId) -> std::path::PathBuf {
-    dir.join(format!("v2-{:016x}.tempo", id.stable_hash()))
+    dir.join(format!("v3-{:016x}.tempo", id.stable_hash()))
 }
 
 pub(crate) fn cached(dir: &Path, id: &FileId) -> Option<Option<TempoEstimate>> {
