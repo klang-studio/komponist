@@ -215,11 +215,13 @@ pub fn show(
     ui: &mut Ui,
     rect: Rect,
     ctx: &mut ViewCtx<'_>,
-    project: &Project,
     clip: &Clip,
     a: &AudioClip,
     source: &Source,
+    suggestion: Option<tempo::Suggestion>,
 ) {
+    let project = std::sync::Arc::clone(ctx.project);
+    let project = project.as_ref();
     px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
     let first = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
     // Compact icon buttons are 20 high but retain CONTROL (24) width.
@@ -333,7 +335,7 @@ pub fn show(
     row.add_enabled_ui(source.file.is_some(), |ui| {
         mode(ui, ctx, clip, a, source, m::MODE_W, true);
         fields::number(ui, ctx, clip, a, Field::Tempo, m::TEMPO_W, true);
-        tempo::toolbar(ui, ctx, clip, a, source);
+        tempo::toolbar(ui, ctx, clip, source, suggestion);
     });
     let row = next.as_mut().unwrap_or(&mut row);
     row.add_enabled_ui(source.file.is_some(), |ui| {

@@ -25,7 +25,9 @@ pub(super) fn fields(
     let mut cells = field_grid(col, 10);
     // The tempo suggestion gets a row of its own below „Modus · Originaltempo“; the last row of
     // fields moves down by it (owner decision Q4).
-    let suggestion = tempo::inspector_row_height(a, source).map(|height| {
+    // One read of the analysis state per frame: the row and the room it takes agree.
+    let suggestion = tempo::suggestion(a, source);
+    let row = tempo::inspector_row_height(suggestion).map(|height| {
         let top = cells[7].1.bottom() + metrics::FIELD_GAP;
         let shift = height + metrics::FIELD_GAP;
         for (key, field) in &mut cells[8..] {
@@ -62,8 +64,8 @@ pub(super) fn fields(
         });
     });
     number(ui, ctx, 7, Field::Tempo);
-    if let Some(rect) = suggestion {
-        tempo::inspector_row(ui, rect, ctx, clip, a, source);
+    if let Some(rect) = row {
+        tempo::inspector_row(ui, rect, ctx, clip, source, suggestion);
     }
     number(ui, ctx, 8, Field::Bars);
     let (key, field) = cells[9];
