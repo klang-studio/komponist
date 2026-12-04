@@ -87,6 +87,34 @@ fn multiple_files_make_separate_linked_tracks_and_undo_as_one_step() {
     assert_eq!(app.project().tracks.len(), 2);
 }
 
+/// #454: whether the pool was asked for the tempo of `path` (the analysis of a sine finds no
+/// tempo, so the state ends as `Ready(None)`; only `Idle` means nobody asked).
+fn tempo_requested(path: &Path) -> bool {
+    !matches!(
+        komponist_audiofile::FilePool::global()
+            .open(path)
+            .unwrap()
+            .tempo_state(),
+        komponist_audiofile::TempoState::Idle
+    )
+}
+
+#[test]
+fn import_requests_the_tempo_of_files_of_two_seconds_and_more() {
+    let dir = crate::export::scratch("audio-import-tempo");
+    let long = wav(&dir, "Loop.wav", 48_000, 2);
+    let short = wav(&dir, "Hit.wav", 48_000, 1);
+    let original = project();
+    let mut app = App::headless(original.clone());
+    import(&mut app, vec![long.clone(), short.clone()], None, 0);
+    assert_eq!(app.project().tracks.len(), 2);
+    assert!(tempo_requested(&long), "a loop is analysed on arrival");
+    assert!(!tempo_requested(&short), "a one-shot is not");
+    // The analysis never changes the project: undo removes exactly the import.
+    app.dispatch(Action::Edit(EditAction::Undo));
+    assert_eq!(**app.project(), original);
+}
+
 #[test]
 fn existing_track_imports_in_sequence_with_grid_or_free_placement() {
     let dir = crate::export::scratch("audio-import-sequence");
@@ -367,6 +395,10 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         release(&mut h, target, Modifiers::NONE);
         assert_eq!(h.state().project().tracks.len(), 1);
         assert!(h.state().project().tracks[0].is_audio());
+        assert!(
+            !tempo_requested(&dir.join("Shaker Loop.wav")),
+            "a drop of a 1 s file is not analysed"
+        );
         h.state_mut().dispatch(Action::Edit(EditAction::Undo));
         h.state_mut()
             .dispatch(Action::Edit(EditAction::NewMidiTrack));
@@ -477,7 +509,7 @@ impl egui::DroppedFile for Dropped {
 #[test]
 fn a_desktop_drop_lands_on_the_track_under_the_probed_cursor() {
     let dir = crate::export::scratch("audio-import-desktop-drop");
-    let path = wav(&dir, "Desktop Loop.wav", 48_000, 1);
+    let path = wav(&dir, "Desktop Loop.wav", 48_000, 2);
     let (p, track) = edits::add_audio_track(&project(), NewAudioTrack::default()).unwrap();
     let name = p.track(track).unwrap().name.clone();
     let mut h = harness(App::headless(p).with_lang(Lang::En));
@@ -529,4 +561,8 @@ fn a_desktop_drop_lands_on_the_track_under_the_probed_cursor() {
         panic!("audio");
     };
     assert_eq!(audio.file.abs, path);
+    assert!(
+        tempo_requested(&path),
+        "a dropped loop is analysed on arrival"
+    );
 }
