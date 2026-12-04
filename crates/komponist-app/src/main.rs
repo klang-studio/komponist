@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use komponist_app::dialogs::new_project;
+use komponist_app::file_drag::FileDrag;
 use komponist_app::panels::transport::WORDMARK;
 use komponist_app::settings::{self, Settings};
 use komponist_app::{APP_ID, App};
@@ -41,6 +42,7 @@ use komponist_plugins::{BRIDGE_FLAG, PluginManagerConfig};
 use komponist_session::device_host::{PluginCatalogHost, PluginHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 use komponist_ui::RunOptions;
+use raw_window_handle::HasWindowHandle;
 
 mod logging;
 
@@ -313,10 +315,11 @@ fn run_app() -> eframe::Result {
         };
         #[cfg(target_os = "macos")]
         komponist_app::macos_delegate::set_waker(&cc.egui_ctx);
-        // Only the macOS menu and delegate use the creation context.
-        let _ = cc;
+        // Files dragged in from the file manager: the cursor of the app's window (#451).
+        let file_drag = FileDrag::new(cc.window_handle().ok().map(|h| h.as_raw()));
         Shell {
             app,
+            file_drag,
             #[cfg(target_os = "macos")]
             menu,
         }
@@ -326,6 +329,8 @@ fn run_app() -> eframe::Result {
 /// The eframe side of the app.
 struct Shell {
     app: App,
+    /// The pointer position of file drags from other applications, which winit does not report.
+    file_drag: FileDrag,
     /// The native app menu (macOS): its commands are dispatched at the start of a frame.
     #[cfg(target_os = "macos")]
     menu: Option<komponist_app::macos_menu::MacMenu>,
@@ -355,6 +360,10 @@ impl eframe::App for Shell {
             }
         }
         self.app.show(ui);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.file_drag.hook(ctx, raw_input);
     }
 
     fn on_exit(&mut self) {
