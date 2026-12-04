@@ -203,7 +203,7 @@ mod probe {
             let ok = unsafe {
                 GetCursorPos(&mut point) != 0 && ScreenToClient(self.hwnd, &mut point) != 0
             };
-            ok.then(|| [point.x as f32, point.y as f32])
+            ok.then_some([point.x as f32, point.y as f32])
         }
     }
 }
