@@ -56,6 +56,7 @@ pub mod diagnostics;
 pub mod dialogs;
 pub mod dirs;
 pub mod export;
+pub mod file_drag;
 pub mod gain_trace;
 pub mod keymap;
 pub mod layout;
