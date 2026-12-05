@@ -524,7 +524,7 @@ table! {
         FmMode = spec!("fm_mode", Lang::param_hexa_fm_mode, choice FM_MODES fm_mode_names, |o| o.mode),
         Fold = spec!("fold", Lang::param_hexa_fold, percent(), |o| o.fold),
         Pan = spec!("pan", Lang::param_pan, lin(-1.0, 1.0, Unit::None), |o| o.pan),
-        Resonance = spec!("resonance", Lang::param_resonance, percent(), |o| o.resonance),
+        Resonance = spec!("resonance", Lang::param_hexa_resonance, percent(), |o| o.resonance),
         KeyBreak = spec!("key_break", Lang::param_hexa_key_break, float((0.0, 127.0), (0.0, 127.0), Scale::Lin, Unit::None, Text::Note), |o| o.key_scaling.break_point),
         KeyLeft = spec!("key_left", Lang::param_hexa_key_left, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.left),
         KeyRight = spec!("key_right", Lang::param_hexa_key_right, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.right),
@@ -1293,13 +1293,21 @@ fn id(key: &str) -> ParamId {
     ParamId::new(key)
 }
 
-/// The layout of the card: Operatoren (10 columns) and Hüllkurven (8).
+/// The layout of the card: Operatoren (11 columns), Klang (11) and Hüllkurven (8).
 ///
-/// *Operatoren:* per operator a column with the ratio knob over the level fader (the fader fills in
+/// *Operatoren:* per operator a column with the pitch knob over the level fader (the fader fills in
 /// the track colour for a carrier and `text.2` for a modulator, from the operator's `output`
-/// flag); a click anywhere in a column selects the operator, which the Hüllkurven page then
-/// shows (`{env_op}`). Next to them the algorithm display (also selecting), the algorithm number,
-/// feedback, volume (large), glide, unison voices over the voice mode, spread and master tune.
+/// flag); the pitch knob edits the ratio, the semitones or the frequency, as the operator's pitch
+/// mode says. A click anywhere in a column selects the operator, which the Klang and Hüllkurven
+/// pages then show (`{env_op}`). Next to them the algorithm display (also selecting), the algorithm
+/// number and feedback; on the right the voice block: volume (large), tune, unison voices over the
+/// voice mode, detune, spread, glide and balance.
+///
+/// *Klang:* on the left the selected operator: the operator switch and the pitch mode over its
+/// wave, type and FM mode; pitch (by the pitch mode), level, feedback, fold, pan and resonance
+/// (only for a filter operator); the key scaling break point, left and right depth and rate. On
+/// the right the voice filter: its curve, resonance, drive and key tracking below, type, slope and
+/// cutoff (large) beside it.
 ///
 /// *Hüllkurven:* the envelope graph of the selected operator with its attack, decay, sustain,
 /// release, attack curve and key scaling (above the break point) knobs below; on the right the
@@ -1308,12 +1316,32 @@ pub fn layout() -> DeviceLayout {
     layout_in(Lang::De)
 }
 
+/// The pitch knob of operator `op` (a number or `{env_op}`): ratio, semitones or frequency by the
+/// operator's pitch mode (in the order of `PITCH_MODES`).
+fn pitch(col: u8, row: u8, op: &str) -> Cell {
+    let key = |key: &str| format!("op{op}_{key}");
+    Cell::span(
+        col,
+        row,
+        1,
+        1,
+        WidgetKind::Knob,
+        CellParam::PerValue {
+            follows: key("pitch_mode"),
+            ids: ["ratio", "semitones", "frequency"]
+                .map(|k| Some(key(k)))
+                .into(),
+        },
+    )
+}
+
 /// [`layout`] with the page names and the graph title of `t`.
 pub fn layout_in(t: Lang) -> DeviceLayout {
     let select = || CellParam::Select {
         key: ENV_OP,
         count: OPERATORS as u8,
     };
+    let param = |key: &str| CellParam::Id(id(key));
     let mut cells = Vec::new();
     // The overlay first: it lies below the knobs and faders that cover it.
     cells.push(Cell::span(
@@ -1326,7 +1354,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
     ));
     for op in 1..=OPERATORS {
         let col = (op - 1) as u8;
-        cells.push(Cell::knob(col, 0, id(&format!("op{op}_ratio"))));
+        cells.push(pitch(col, 0, &op.to_string()));
         cells.push(
             Cell::span(
                 col,
@@ -1334,7 +1362,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
                 1,
                 2,
                 WidgetKind::MiniFader,
-                CellParam::Id(id(&format!("op{op}_level"))),
+                param(&format!("op{op}_level")),
             )
             .carrier(id(&format!("op{op}_output"))),
         );
@@ -1345,7 +1373,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         2,
         2,
         WidgetKind::FmAlgorithm,
-        CellParam::Id(id("algorithm")),
+        param("algorithm"),
     ));
     cells.push(Cell::half(
         6,
@@ -1353,39 +1381,42 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         1,
         Half::Top,
         WidgetKind::Number,
-        CellParam::Id(id("algorithm")),
+        param("algorithm"),
     ));
     cells.push(Cell::knob(7, 2, id("feedback")));
+    // The voice block.
     cells.push(Cell::span(
         8,
         0,
         2,
         1,
         WidgetKind::KnobLarge,
-        CellParam::Id(id("volume")),
+        param("volume"),
     ));
-    cells.push(Cell::knob(8, 1, id("glide")));
+    cells.push(Cell::knob(10, 0, id("tune")));
     cells.push(Cell::half(
-        9,
+        8,
         1,
         1,
         Half::Top,
         WidgetKind::Number,
-        CellParam::Id(id("unison")),
+        param("unison"),
     ));
     cells.push(Cell::half(
-        9,
+        8,
         1,
         1,
         Half::Bottom,
         WidgetKind::Number,
-        CellParam::Id(id("voice_mode")),
+        param("voice_mode"),
     ));
-    cells.push(Cell::knob(8, 2, id("tune")));
-    cells.push(Cell::knob(9, 2, id("spread")));
+    cells.push(Cell::knob(9, 1, id("detune")));
+    cells.push(Cell::knob(10, 1, id("spread")));
+    cells.push(Cell::knob(8, 2, id("glide")));
+    cells.push(Cell::knob(9, 2, id("balance")));
     let operators = Page {
         name: t.page_hexa_operators().into(),
-        cols: 10,
+        cols: 11,
         cells,
         dividers: vec![5, 7],
     };
@@ -1393,6 +1424,90 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
     let env = |key: &str| CellParam::Template(format!("op{{{ENV_OP}}}_{key}"));
     let tknob =
         |col: u8, row: u8, key: &str| Cell::span(col, row, 1, 1, WidgetKind::Knob, env(key));
+    let op = format!("{{{ENV_OP}}}");
+    let mut cells = vec![
+        Cell::half(0, 0, 3, Half::Top, WidgetKind::Segment, select()),
+        Cell::half(3, 0, 3, Half::Top, WidgetKind::Segment, env("pitch_mode")),
+        Cell::half(0, 0, 2, Half::Bottom, WidgetKind::Dropdown, env("wave")),
+        Cell::half(2, 0, 2, Half::Bottom, WidgetKind::Dropdown, env("type")),
+        Cell::half(4, 0, 2, Half::Bottom, WidgetKind::Dropdown, env("fm_mode")),
+        pitch(0, 1, &op),
+    ];
+    for (col, key) in [(1, "level"), (2, "feedback"), (3, "fold"), (4, "pan")] {
+        cells.push(tknob(col, 1, key));
+    }
+    // Resonance only for a filter operator (the types after the oscillator).
+    let resonance = format!("op{op}_resonance");
+    cells.push(Cell::span(
+        5,
+        1,
+        1,
+        1,
+        WidgetKind::Knob,
+        CellParam::PerValue {
+            follows: format!("op{op}_type"),
+            ids: std::iter::once(None)
+                .chain((1..OPERATOR_KINDS.len()).map(|_| Some(resonance.clone())))
+                .collect(),
+        },
+    ));
+    for (col, key) in [
+        (0, "key_break"),
+        (1, "key_left"),
+        (2, "key_right"),
+        (3, "key_rate"),
+    ] {
+        cells.push(tknob(col, 2, key));
+    }
+    // The voice filter.
+    cells.push(Cell::graph(
+        6,
+        0,
+        3,
+        2,
+        GraphBinding::new(GraphConfig::Filter)
+            .bind("cutoff", "filter_cutoff")
+            .bind("resonance", "filter_resonance")
+            .bind("type", "filter_type"),
+    ));
+    for (col, key) in [
+        (6, "filter_resonance"),
+        (7, "filter_drive"),
+        (8, "filter_key"),
+    ] {
+        cells.push(Cell::knob(col, 2, id(key)));
+    }
+    cells.push(Cell::half(
+        9,
+        0,
+        2,
+        Half::Top,
+        WidgetKind::Dropdown,
+        param("filter_type"),
+    ));
+    cells.push(Cell::half(
+        9,
+        0,
+        2,
+        Half::Bottom,
+        WidgetKind::Segment,
+        param("filter_slope"),
+    ));
+    cells.push(Cell::span(
+        9,
+        1,
+        2,
+        1,
+        WidgetKind::KnobLarge,
+        param("filter_cutoff"),
+    ));
+    let sound = Page {
+        name: t.page_hexa_sound().into(),
+        cols: 11,
+        cells,
+        dividers: vec![5, 8],
+    };
+
     let mut cells = vec![Cell::graph(
         0,
         0,
@@ -1445,6 +1560,6 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
     };
 
     DeviceLayout {
-        pages: vec![operators, envelopes],
+        pages: vec![operators, sound, envelopes],
     }
 }

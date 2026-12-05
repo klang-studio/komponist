@@ -1,17 +1,20 @@
-//! The bundle-owned operator and envelope pages.
+//! The bundle-owned operator, sound and envelope pages.
 
 use std::collections::BTreeMap;
 
 use komponist_bundled_clap_adapter::{device_labels, panel_from_parts};
 use komponist_hexa::{CATALOG, device};
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{CellParam, ENV_OP, WidgetKind};
+use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
 use komponist_native_clap_sdk::{
     Canvas, FmCarrier, FmDiagram, GraphLabels, Labels, Panel, ParamId,
 };
 
 use super::infos;
 use super::state::FM_ROUTING_KEY;
+
+/// A catalog text.
+type Name = fn(Lang) -> &'static str;
 
 fn labels(en: &str, de: &str) -> Labels {
     [("en".into(), en.into()), ("de".into(), de.into())].into()
@@ -24,6 +27,21 @@ pub(super) fn panel() -> Panel {
         ParamId::new(ENV_OP),
         labels(Lang::En.devices_operator(), Lang::De.devices_operator()),
     );
+    // The voice filter's controls sit under its curve: their cells name them without „Filter“
+    // (Hexa parity proposal, Klang page), which also fits the one-column knobs.
+    let short: [(&str, Name); 6] = [
+        ("filter_type", Lang::param_type),
+        ("filter_slope", Lang::param_hexa_slope),
+        ("filter_cutoff", Lang::param_cutoff),
+        ("filter_resonance", Lang::param_resonance),
+        ("filter_drive", Lang::param_drive),
+        ("filter_key", Lang::param_key),
+    ];
+    for (key, name) in short {
+        panel
+            .parameter_labels
+            .insert(ParamId::new(key), labels(name(Lang::En), name(Lang::De)));
+    }
     let mut graph_labels = BTreeMap::new();
     let mut canvases = BTreeMap::new();
     for (page, grid) in panel.grid.pages.iter_mut().enumerate() {
@@ -63,28 +81,11 @@ pub(super) fn panel() -> Panel {
                     );
                 }
                 WidgetKind::Graph => {
-                    graph_labels.insert(
-                        (page, index),
-                        GraphLabels {
-                            name: labels(
-                                &Lang::En.graph_title_hexa_amp("{selection}"),
-                                &Lang::De.graph_title_hexa_amp("{selection}"),
-                            ),
-                            description: labels(
-                                "Amplitude envelope of the selected operator.",
-                                "Amplitudenhüllkurve des gewählten Operators.",
-                            ),
-                            hide_title: false,
-                            signal_taps: Default::default(),
-                            asset_slot: None,
-                            waveform_markers: false,
-                            waveform_toolbar: false,
-                            waveform_slice_controls: None,
-                            audition_note: None,
-                            trim_unit: None,
-                            title_params: Vec::new(),
-                        },
+                    let filter = matches!(
+                        &cell.param,
+                        CellParam::Graph(binding) if binding.config == GraphConfig::Filter
                     );
+                    graph_labels.insert((page, index), graph_labels_for(filter));
                 }
                 _ => {}
             }
@@ -99,5 +100,40 @@ pub(super) fn panel() -> Panel {
         full_band_choice_labels: Default::default(),
         device_data: Default::default(),
         ..panel
+    }
+}
+
+/// The texts of the voice filter's curve (`filter`, its type and slope in the title) or of the
+/// selected operator's envelope.
+fn graph_labels_for(filter: bool) -> GraphLabels {
+    let texts = |f: fn(Lang) -> String| labels(&f(Lang::En), &f(Lang::De));
+    let (name, description, title_params) = if filter {
+        (
+            texts(|t| t.label_hexa_filter().into()),
+            texts(|t| t.label_hexa_filter_description().into()),
+            vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
+        )
+    } else {
+        (
+            texts(|t| t.graph_title_hexa_amp("{selection}")),
+            labels(
+                "Amplitude envelope of the selected operator.",
+                "Amplitudenhüllkurve des gewählten Operators.",
+            ),
+            Vec::new(),
+        )
+    };
+    GraphLabels {
+        name,
+        description,
+        hide_title: false,
+        signal_taps: Default::default(),
+        asset_slot: None,
+        waveform_markers: false,
+        waveform_toolbar: false,
+        waveform_slice_controls: None,
+        audition_note: None,
+        trim_unit: None,
+        title_params,
     }
 }
