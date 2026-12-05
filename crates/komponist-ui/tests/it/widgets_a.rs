@@ -1016,10 +1016,7 @@ fn tree_harness(n: usize, height: f32) -> egui_kittest::Harness<'static, (usize,
     let items: &'static [TreeItem<'static>] = Vec::leak(
         labels
             .iter()
-            .map(|label| TreeItem {
-                label,
-                group: None,
-            })
+            .map(|label| TreeItem { label, group: None })
             .collect(),
     );
     h(

@@ -1129,9 +1129,7 @@ fn turning_the_rows_page_closes_a_list_left_open() {
     let mut h = harness(app);
     h.run_steps(3);
     let field = "Route 1 · Ziel";
-    let at = card(&h)
-        .get_by_role_and_label(Role::ComboBox, field)
-        .rect();
+    let at = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
     click_at(&mut h, at.center());
     h.run_steps(3);
     h.get_by_role_and_label(Role::Menu, field);
