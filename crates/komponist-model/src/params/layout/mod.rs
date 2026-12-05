@@ -19,9 +19,11 @@ pub const MAX_PAGES: usize = 5;
 /// Nesting of a [`ValueTable`]'s groups: an entry lies at most this many submenus deep.
 pub const MAX_TABLE_DEPTH: usize = 3;
 /// Rows of a [`ListBinding`].
-pub const MAX_LIST_ROWS: usize = 64;
+pub const MAX_LIST_ROWS: usize = 32;
 /// Rows a [`ListBinding`] shows at a time.
 pub const MAX_LIST_VISIBLE_ROWS: u8 = 8;
+/// Pages of rows of a [`ListBinding`]: the switch between them fits the narrowest list.
+pub const MAX_LIST_PAGES: usize = 4;
 /// Columns of a [`ListBinding`].
 pub const MAX_LIST_COLUMNS: usize = 6;
 
@@ -348,11 +350,30 @@ impl ListBinding {
         let Some(template) = &self.row_text else {
             return texts.join(" · ");
         };
+        // One pass over the template: a value text with braces of its own stays as it is.
         let fill = |part: &str| {
-            let mut out = part.to_owned();
-            for (i, text) in texts.iter().enumerate() {
-                out = out.replace(&format!("{{{i}}}"), text);
+            let mut out = String::new();
+            let mut rest = part;
+            while let Some(open) = rest.find('{') {
+                out.push_str(&rest[..open]);
+                let after = &rest[open + 1..];
+                let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+                let text = (digits > 0 && after[digits..].starts_with('}'))
+                    .then(|| after[..digits].parse::<usize>().ok())
+                    .flatten()
+                    .and_then(|i| texts.get(i));
+                match text {
+                    Some(text) => {
+                        out.push_str(text);
+                        rest = &after[digits + 1..];
+                    }
+                    None => {
+                        out.push('{');
+                        rest = after;
+                    }
+                }
             }
+            out.push_str(rest);
             out
         };
         let mut out = String::new();
@@ -1108,6 +1129,7 @@ pub fn validate(
                     && cell.half.is_none()
                     && (1..=MAX_LIST_VISIBLE_ROWS).contains(&list.visible)
                     && (1..=MAX_LIST_ROWS).contains(&list.rows.len())
+                    && list.rows.len().div_ceil(usize::from(list.visible.max(1))) <= MAX_LIST_PAGES
                     && (1..=MAX_LIST_COLUMNS).contains(&columns.len())
                     && columns[0].kind == ListKind::Choice
                     && columns.iter().all(|column| {
@@ -1535,6 +1557,13 @@ mod tests {
         assert_eq!(
             list.describe(&via, &[false; 4]),
             "Velocity über Modrad → Op 2 · Level, +45 %"
+        );
+        // A value text with braces of its own is not read as a placeholder.
+        let mut braces = texts.clone();
+        braces[0] = "CC {2}".into();
+        assert_eq!(
+            list.describe(&braces, &[false, true, false, false]),
+            "CC {2} → Op 2 · Level, +45 %"
         );
         let plain = ListBinding {
             row_text: None,

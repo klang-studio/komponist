@@ -34,6 +34,8 @@ pub const CAP_DEVICE_DATA: &str = "device-data";
 pub const CAP_VALUE_TABLES: &str = "value-tables";
 /// Parameter lists (#462): rows of parameters, such as the routes of a modulation matrix.
 pub const CAP_PARAM_LISTS: &str = "param-lists";
+/// Capabilities one document requires: room for every capability above.
+pub const MAX_CAPABILITIES: usize = 16;
 /// Value tables in one document.
 pub const MAX_VALUE_TABLES: usize = 8;
 /// Entries of one value table.
@@ -48,6 +50,8 @@ pub const MAX_TABLE_DEPTH: usize = komponist_model::params::layout::MAX_TABLE_DE
 pub const MAX_LIST_ROWS: usize = komponist_model::params::layout::MAX_LIST_ROWS;
 /// Rows a parameter list shows at a time.
 pub const MAX_LIST_VISIBLE_ROWS: u8 = komponist_model::params::layout::MAX_LIST_VISIBLE_ROWS;
+/// Pages of rows of a parameter list.
+pub const MAX_LIST_PAGES: usize = komponist_model::params::layout::MAX_LIST_PAGES;
 /// Columns of one parameter list.
 pub const MAX_LIST_COLUMNS: usize = komponist_model::params::layout::MAX_LIST_COLUMNS;
 /// Maximum number of declared device-data arrays.
@@ -775,8 +779,14 @@ impl EntryUnit {
 impl ValueTable {
     /// The enclosing groups of group `group`, innermost first, the group itself included.
     pub fn group_chain(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
+        // A parent comes before its group in a valid table; a chain that does not go down ends
+        // there, so a loop in a document that is not validated yet ends too.
         std::iter::successors(Some(group), |&g| {
-            self.groups.get(g)?.parent.map(usize::from)
+            self.groups
+                .get(g)?
+                .parent
+                .map(usize::from)
+                .filter(|&parent| parent < g)
         })
     }
 
@@ -1159,7 +1169,7 @@ impl NativeLayout {
                 .ok_or(LayoutError::Invalid("capability list"))?;
             let mut seen = BTreeSet::new();
             check(
-                caps.len() <= 8
+                caps.len() <= MAX_CAPABILITIES
                     && caps.iter().all(|cap| {
                         cap.as_str()
                             .is_some_and(|cap| identifier(cap, true) && seen.insert(cap))
@@ -1207,7 +1217,7 @@ impl NativeLayout {
                     tables.as_object().is_some_and(|tables| {
                         (1..=MAX_VALUE_TABLES).contains(&tables.len())
                             && tables.iter().all(|(key, table)| {
-                                identifier(key, false)
+                                identifier(key, true)
                                     && table.is_object()
                                     && table
                                         .get("entries")
@@ -2324,6 +2334,11 @@ impl NativeLayout {
         check(
             (1..=MAX_LIST_VISIBLE_ROWS).contains(&list.visible_rows)
                 && (1..=MAX_LIST_ROWS).contains(&list.rows.len())
+                && list
+                    .rows
+                    .len()
+                    .div_ceil(usize::from(list.visible_rows.max(1)))
+                    <= MAX_LIST_PAGES
                 && (1..=MAX_LIST_COLUMNS).contains(&columns)
                 && list.columns[0].kind == ListColumnKind::Choice
                 && list.columns.iter().all(|column| {
@@ -2773,6 +2788,8 @@ impl NativeLayout {
                     && p.min == 0.0
                     && p.step_count as usize + 1 == entries
                     && p.max == f64::from(p.step_count)
+                    // Entry n is CLAP step n: a display may not rescale it.
+                    && !self.parameter_display.contains_key(&id)
                     && self
                         .pages
                         .iter()
@@ -3009,7 +3026,9 @@ fn metadata_object(metadata: &Value) -> bool {
         && metadata.get("descriptions").is_none_or(Value::is_object)
 }
 
-fn localized_label<'a>(labels: &'a Labels, requested: &str, default: &str) -> Option<&'a str> {
+/// The text of `labels` a reader asking for `requested` gets: the exact tag, then its primary
+/// language, then `default`, each compared without case.
+pub fn localized_label<'a>(labels: &'a Labels, requested: &str, default: &str) -> Option<&'a str> {
     let find = |tag: &str| {
         labels
             .iter()
@@ -3338,6 +3357,75 @@ mod tests {
                     .remove("unit_from");
             },
             "a choice column needs value tables",
+        );
+        // A loop in the groups of an entry whose full text is completed ends with an error.
+        reject(
+            &|d| {
+                let entry = &mut targets(d)["entries"][3];
+                entry.as_object_mut().unwrap().remove("labels");
+                targets(d)["groups"][1]["parent"] = serde_json::json!(1);
+                targets(d)["groups"][1]["prefix"] = serde_json::json!({"en": "Env · "});
+            },
+            "value table",
+        );
+        // More pages of rows than the switch shows.
+        reject(
+            &|d| {
+                list(d)["visible_rows"] = serde_json::json!(1);
+                list(d)["rows"] = serde_json::json!([
+                    [1, 2, 3],
+                    [4, 5, 6],
+                    [7, 8, 9],
+                    [10, 11, 12],
+                    [13, 14, 15]
+                ]);
+            },
+            "parameter list",
+        );
+        // Entry n is CLAP step n: a display may not rescale a table's parameter.
+        reject(
+            &|d| {
+                d["required_capabilities"] =
+                    serde_json::json!(["value-tables", "param-lists", "parameter-display"]);
+                d["parameter_display"] = serde_json::json!({"2": {
+                    "min": 0, "max": 30, "default": 0, "steps": 3, "integer": false,
+                    "scale": "linear", "unit": "none"
+                }});
+            },
+            "value table parameter",
+        );
+        // Table keys may hold dots, as the schema says.
+        let mut document = matrix_layout();
+        let tables = document["value_tables"].as_object_mut().unwrap();
+        let sources = tables.remove("sources").unwrap();
+        tables.insert("mod.sources".into(), sources);
+        for id in ["1", "4"] {
+            document["parameter_value_tables"][id] = serde_json::json!("mod.sources");
+        }
+        let bytes = serde_json::to_vec(&document).unwrap();
+        NativeLayout::parse(&bytes)
+            .unwrap()
+            .validate_params(&matrix_inventory())
+            .unwrap();
+        // Every capability fits the list.
+        let mut document = matrix_layout();
+        document["required_capabilities"] = serde_json::json!([
+            CAP_SOURCE_FRACTION_TRIM,
+            CAP_PAD_BANK,
+            CAP_PARAMETER_DISPLAY,
+            CAP_CONDITIONAL_CONTROLS,
+            CAP_EQ_BAND_CONTROLS,
+            CAP_CELL_SELECTIONS,
+            CAP_PANEL_SELECTIONS,
+            CAP_FM_TOPOLOGY,
+            CAP_DEVICE_DATA,
+            CAP_VALUE_TABLES,
+            CAP_PARAM_LISTS
+        ]);
+        let bytes = serde_json::to_vec(&document).unwrap();
+        assert_ne!(
+            NativeLayout::parse(&bytes).unwrap_err(),
+            LayoutError::Invalid("capability list")
         );
         let mut document = matrix_layout();
         list(&mut document)["rows"] = serde_json::json!([[1, 2, 3]]);

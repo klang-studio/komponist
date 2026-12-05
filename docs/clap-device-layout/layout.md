@@ -168,8 +168,8 @@ well. The [schema](schema.json) describes both objects.
 Declare a table once and use it for every parameter with these values. A matrix
 with 32 target parameters then carries its 182 targets once. Every table must be
 used by at least one parameter. Each parameter that uses a table must be an
-`ENUM` and `STEPPED` CLAP parameter from 0 with one step per entry, and a cell of
-the panel must bind it. The host names the parameter's values after the table's
+`ENUM` and `STEPPED` CLAP parameter from 0 with one step per entry, without a
+`parameter_display`, and a cell of the panel must bind it. The host names the parameter's values after the table's
 full texts, for example in automation lanes and the parameter inspector.
 
 A table contains:
@@ -207,12 +207,12 @@ A `param_list` cell spans three rows and four to fourteen columns and has no
   +45 %“ without a via source. Each part holds a placeholder, and parts do not
   nest. Without `row_text` the host joins the value texts with ` · `;
 - `visible_rows`, one to eight rows shown at a time. With more rows, the header
-  has a switch between pages of rows (1–8, 9–16 …);
+  has a switch between pages of rows (1–8, 9–16 …), at most four pages;
 - `columns`, one to six, each with a `kind`, localized `labels` (the column
   title) and a `weight` of 1–32, its share of the row width. The first column is
   a `choice`;
-- `rows`, one to 64, each listing one CLAP parameter ID per column. An ID
-  appears once in the list.
+- `rows`, one to 32 and at most four times `visible_rows`, each listing one
+  CLAP parameter ID per column. An ID appears once in the list.
 
 A `choice` column shows a dropdown over the parameter's value table, with its
 groups as nested submenus. Its parameters must use value tables. A `bipolar`

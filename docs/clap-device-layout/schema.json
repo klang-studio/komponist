@@ -71,7 +71,7 @@
     },
     "required_capabilities": {
       "type": "array",
-      "maxItems": 8,
+      "maxItems": 16,
       "uniqueItems": true,
       "items": {
         "type": "string",
@@ -1070,6 +1070,18 @@
         }
       }
     },
+    "param_list_column": {
+      "type": "object",
+      "required": ["kind", "labels", "weight"],
+      "properties": {
+        "kind": { "enum": ["choice", "bipolar"] },
+        "labels": { "$ref": "#/$defs/labels" },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "unit_from": { "type": "integer", "minimum": 0, "maximum": 5 }
+      },
+      "if": { "properties": { "kind": { "const": "choice" } } },
+      "then": { "not": { "required": ["unit_from"] } }
+    },
     "param_list_cell": {
       "type": "object",
       "required": ["widget", "col", "row", "cols", "rows", "param_list"],
@@ -1091,24 +1103,20 @@
               "type": "array",
               "minItems": 1,
               "maxItems": 6,
-              "prefixItems": [{ "properties": { "kind": { "const": "choice" } } }],
-              "items": {
-                "type": "object",
-                "required": ["kind", "labels", "weight"],
-                "properties": {
-                  "kind": { "enum": ["choice", "bipolar"] },
-                  "labels": { "$ref": "#/$defs/labels" },
-                  "weight": { "type": "integer", "minimum": 1, "maximum": 32 },
-                  "unit_from": { "type": "integer", "minimum": 0, "maximum": 5 }
-                },
-                "if": { "properties": { "kind": { "const": "choice" } } },
-                "then": { "not": { "required": ["unit_from"] } }
-              }
+              "prefixItems": [
+                {
+                  "allOf": [
+                    { "$ref": "#/$defs/param_list_column" },
+                    { "properties": { "kind": { "const": "choice" } } }
+                  ]
+                }
+              ],
+              "items": { "$ref": "#/$defs/param_list_column" }
             },
             "rows": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 64,
+              "maxItems": 32,
               "items": {
                 "type": "array",
                 "minItems": 1,
