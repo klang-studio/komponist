@@ -175,6 +175,9 @@ param-hexa-wave = Welle
 # hexa: how an operator modulates others; the number is appended.
 param-hexa-fm-mode = FM-Modus
 
+# hexa: the resonance of a filter operator, short for its one-column knob; the number is appended.
+param-hexa-resonance = Resonanz
+
 # hexa: an operator's wavefolder; the number is appended.
 param-hexa-fold = Fold
 
@@ -306,6 +309,9 @@ label-hexa-env = Hüllkurve { $n }
 
 # hexa: the voice filter as a group of modulation targets.
 label-hexa-filter = Filter
+
+# hexa: accessible description of the voice filter's curve.
+label-hexa-filter-description = Frequenzgang des Filters mit Cutoff und Resonanz
 
 # hexa: the distortion effect.
 label-hexa-distortion = Distortion
@@ -446,6 +452,9 @@ value-hexa-position = Pos. { $n }
 page-hexa-operators = Operatoren
 
 # hexa card, page 2.
+page-hexa-sound = Klang
+
+# hexa card, page 3.
 page-hexa-envelopes = Hüllkurven
 
 # Title of hexa's envelope graph; `$op` is the placeholder of the selected operator.

@@ -517,6 +517,72 @@ pub unsafe fn compile<P: ClapPlugin>(
                 cell_selections = true;
                 continue;
             }
+            if let CellParam::PerValue { follows, ids } = &cell.param {
+                if cell.carrier.is_some() || cell.disabled_by.is_some() {
+                    return Err(error("a per-value control has no fixed bindings"));
+                }
+                let selector = selector_for(
+                    std::iter::once(follows)
+                        .chain(ids.iter().flatten())
+                        .map(String::as_str),
+                    &selectors,
+                )?;
+                // One entry per option of the selection the templates follow, else one.
+                let contexts: Vec<_> = match selector {
+                    Some((key, options)) => options
+                        .iter()
+                        .map(|(value, _)| ParamContext::new().with(key, value))
+                        .collect(),
+                    None => vec![ParamContext::new()],
+                };
+                let mut entries = Vec::new();
+                for context in &contexts {
+                    let id_of = |template: &str| {
+                        resolve(template, context).map_err(|failure| error(failure.to_string()))
+                    };
+                    let driver = resolve_id(&id_of(follows)?)?;
+                    let mut variants = Vec::new();
+                    for id in ids {
+                        variants.push(match id {
+                            Some(template) => Value::Object(compile_control_binding(
+                                &id_of(template)?,
+                                cell.widget,
+                                panel,
+                                None,
+                                &inventory,
+                                &mut resolve_id,
+                            )?),
+                            None => Value::Null,
+                        });
+                    }
+                    entries.push(json!({"param_id": driver, "variants": variants}));
+                }
+                let mut wire_cell = json!({
+                    "widget": widget_name(cell.widget)?,
+                    "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
+                    "value_variants": entries,
+                });
+                if let Some((key, _)) = selector {
+                    wire_cell["follows"] = json!(key);
+                    cell_selections = true;
+                }
+                if let Some(half) = cell.half {
+                    wire_cell["half"] = json!(match half {
+                        Half::Top => "top",
+                        Half::Bottom => "bottom",
+                    });
+                }
+                if let Some(condition) = &cell.enabled_when {
+                    wire_cell["enabled_when"] = json!({
+                        "param_id": resolve_id(&condition.param)?,
+                        "min": condition.min,
+                        "max": condition.max,
+                    });
+                }
+                cells.push(wire_cell);
+                conditional_controls = true;
+                continue;
+            }
             let widget = widget_name(cell.widget)?;
             let mut wire_cell = json!({
                 "widget": widget,

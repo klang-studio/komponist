@@ -191,14 +191,32 @@ pub(crate) fn draw_cell(
         .get(BAND)
         .and_then(|band| band.parse::<usize>().ok())
         .unwrap_or(1);
-    // A control without a parameter under the selected option (#421) stays in place, dimmed.
+    // A control without a parameter under the selected option (#421) or under the value of the
+    // parameter it follows (#459) stays in place, dimmed; it is named after a binding it has.
     let mut unused = false;
+    let mut named = native.and_then(|cell| cell.variant_bindings().next());
     let variant_control = native.and_then(|cell| {
-        if let Some(key) = &cell.follows {
-            let id = native_selection_id(card, key);
-            let variant = cell
-                .variants
-                .get(native_selection(cu.ctx(), id, cell.variants.len()))?;
+        let selected = |count| {
+            cell.follows
+                .as_ref()
+                .map(|key| native_selection(cu.ctx(), native_selection_id(card, key), count))
+        };
+        if !cell.value_variants.is_empty() {
+            let entry = cell
+                .value_variants
+                .get(selected(cell.value_variants.len()).unwrap_or(0))?;
+            named = entry.variants.iter().flatten().next();
+            let binding = card
+                .param(&ParamId::plugin(entry.param_id))
+                .and_then(|driver| {
+                    let minimum = card.wire_value(driver, driver.info.range().0);
+                    entry.binding_at(card.wire_value(driver, driver.value), minimum)
+                });
+            unused = binding.is_none();
+            return binding;
+        }
+        if let Some(index) = selected(cell.variants.len()) {
+            let variant = cell.variants.get(index)?;
             unused = variant.is_none();
             return variant.as_ref();
         }
@@ -206,12 +224,15 @@ pub(crate) fn draw_cell(
         cell.band_controls.get(band.saturating_sub(1).min(last))
     });
     if unused {
-        let name = native
-            .and_then(|cell| cell.variant_bindings().next())
+        let name = named
             .and_then(|binding| {
                 let layout = card.native_layout.as_ref()?;
                 let labels = binding.labels.as_ref()?;
                 layout.label(labels, komponist_ui::lang(cu.ctx()).code())
+            })
+            .or_else(|| {
+                let binding = named?;
+                Some(card.param(&ParamId::plugin(binding.param_id))?.name())
             })
             .unwrap_or_default();
         unused_control(cu, cell, name, rect);
@@ -299,7 +320,7 @@ fn enabled(card: &Card, cell: &Cell) -> bool {
 }
 
 /// A control in place for a selection under which it has no parameter: its kind with an empty
-/// value („—“), dimmed.
+/// value („—“; a toggle button off), dimmed, with its role and name.
 fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, rect: Rect) {
     let empty = komponist_ui::lang(cu.ctx()).devices_unused_value();
     cu.add_enabled_ui(false, |cu| match cell.widget {
@@ -318,6 +339,49 @@ fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, rect: Rect) {
                 rect,
                 Number::new(&mut value, name.to_owned())
                     .cols(cell.cols)
+                    .format(|_| empty.to_owned()),
+            );
+        }
+        WidgetKind::Knob | WidgetKind::KnobLarge => {
+            let mut value = 0.0;
+            let mut knob = KnobCell::new(&mut value, name.to_owned())
+                .format(|_| empty.to_owned())
+                .options(KnobCellOptions {
+                    disabled: true,
+                    ..KnobCellOptions::default()
+                });
+            if cell.widget == WidgetKind::KnobLarge {
+                knob = knob.large();
+            }
+            cu.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::centered_and_justified(
+                        egui::Direction::TopDown,
+                    )),
+                |ui| ui.add(knob),
+            );
+        }
+        WidgetKind::Segment => {
+            // One unselected segment that reads „—“.
+            let options = [SegmentOption::text(empty)];
+            let mut none = usize::MAX;
+            cu.put(
+                rect,
+                Segment::new(name, &options, &mut none).cols(cell.cols),
+            );
+        }
+        WidgetKind::ToggleButton => {
+            // Off: a switch has no empty value of its own.
+            let mut off = false;
+            cu.put(rect, ToggleButton::new(name, &mut off).cols(cell.cols));
+        }
+        WidgetKind::MiniFader => {
+            let mut value = 0.0;
+            cu.put(
+                rect,
+                MiniFader::new(&mut value, name.to_owned())
+                    .rows(cell.rows)
                     .format(|_| empty.to_owned()),
             );
         }
@@ -2513,6 +2577,166 @@ mod tests {
         h.get_by_role_and_label(Role::Slider, "First B");
         h.get_by_role_and_label(Role::Slider, "Second B");
         assert!(h.state().1.is_empty());
+    }
+
+    #[test]
+    fn a_native_control_edits_the_parameter_of_another_parameters_value() {
+        // Hexa's pitch knob (#459): ratio or semitones by the pitch mode 7, nothing in mode 2.
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"segment","col":0,"row":0,"cols":3,"rows":1,"half":"top","param_id":7,
+                 "choices":[{"value":0,"labels":{"en":"Ratio"}},{"value":1,"labels":{"en":"Semi"}},
+                            {"value":2,"labels":{"en":"None"}}]},
+                {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,
+                 "value_variants":[{"param_id":7,"variants":[{"param_id":40},{"param_id":41},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        let mode = ParamKind::Enum(vec!["Ratio".into(), "Semi".into(), "None".into()]);
+        card.params = vec![
+            param(7, "Mode", mode, 0.0, 0.0),
+            param(40, "Ratio 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(41, "Semi 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let enabled = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>, name| {
+            !h.get_by_role_and_label(Role::Slider, name)
+                .accesskit_node()
+                .is_disabled()
+        };
+        assert!(enabled(&h, "Ratio 2"));
+        assert!(h.query_by_role_and_label(Role::Slider, "Semi 2").is_none());
+        h.state_mut().0.params[0].value = 1.0;
+        h.run_steps(3);
+        assert!(enabled(&h, "Semi 2"));
+        assert!(h.query_by_role_and_label(Role::Slider, "Ratio 2").is_none());
+        h.get_by_role_and_label(Role::Slider, "Semi 2")
+            .increment_accesskit();
+        h.run_steps(3);
+        assert_eq!(
+            set_params(&h).iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [41]
+        );
+        // A value without a parameter: the knob stays, dimmed, named after the first binding,
+        // with the empty value.
+        h.state_mut().0.params[0].value = 2.0;
+        h.run_steps(3);
+        assert!(!enabled(&h, "Ratio 2"));
+        assert_eq!(
+            h.get_by_role_and_label(Role::Slider, "Ratio 2").value(),
+            Some(Lang::En.devices_unused_value().to_owned())
+        );
+        h.check_accessibility();
+    }
+
+    #[test]
+    fn value_bindings_start_at_the_minimum_of_their_parameter() {
+        // An integer 1 … 3 picks the first binding at 1 and none at 3.
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,
+                 "value_variants":[{"param_id":7,"variants":[{"param_id":40},{"param_id":41},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        card.params = vec![
+            param(7, "Mode", ParamKind::Int { min: 1, max: 3 }, 1.0, 1.0),
+            param(40, "First", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(41, "Second", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let disabled = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>, name| {
+            h.get_by_role_and_label(Role::Slider, name)
+                .accesskit_node()
+                .is_disabled()
+        };
+        assert!(!disabled(&h, "First"));
+        h.state_mut().0.params[0].value = 2.0;
+        h.run_steps(3);
+        assert!(!disabled(&h, "Second"));
+        h.state_mut().0.params[0].value = 3.0;
+        h.run_steps(3);
+        assert!(disabled(&h, "First"));
+    }
+
+    #[test]
+    fn unused_switches_segments_and_faders_stay_named_and_dimmed() {
+        // Under the mode 2, none of the three controls has a parameter.
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"segment","col":0,"row":0,"cols":3,"rows":1,"half":"top","param_id":7,
+                 "choices":[{"value":0,"labels":{"en":"A"}},{"value":1,"labels":{"en":"B"}},
+                            {"value":2,"labels":{"en":"None"}}]},
+                {"widget":"segment","col":0,"row":1,"cols":1,"rows":1,"half":"top",
+                 "value_variants":[{"param_id":7,"variants":[
+                   {"param_id":40,"choices":[{"value":0,"labels":{"en":"Up"}},{"value":1,"labels":{"en":"Down"}}]},
+                   {"param_id":41,"choices":[{"value":0,"labels":{"en":"Up"}},{"value":1,"labels":{"en":"Down"}}]},
+                   null]}]},
+                {"widget":"toggle_button","col":1,"row":1,"cols":1,"rows":1,"half":"top",
+                 "value_variants":[{"param_id":7,"variants":[{"param_id":42},{"param_id":43},null]}]},
+                {"widget":"mini_fader","col":2,"row":1,"cols":1,"rows":2,
+                 "value_variants":[{"param_id":7,"variants":[{"param_id":44},{"param_id":45},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        let mode = ParamKind::Enum(vec!["A".into(), "B".into(), "None".into()]);
+        let direction = || ParamKind::Enum(vec!["Up".into(), "Down".into()]);
+        card.params = vec![
+            param(7, "Mode", mode, 0.0, 2.0),
+            param(40, "Dir A", direction(), 0.0, 1.0),
+            param(41, "Dir B", direction(), 0.0, 1.0),
+            param(42, "Sync A", ParamKind::Bool, 0.0, 1.0),
+            param(43, "Sync B", ParamKind::Bool, 0.0, 1.0),
+            param(44, "Level A", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(45, "Level B", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let empty = Lang::En.devices_unused_value();
+        // Each keeps its role, is named after its first binding and shows the empty value.
+        h.get_by_role_and_label(Role::RadioGroup, "Dir A");
+        let unused_segment = format!("Dir A: {empty}");
+        let segment = h.get_by_role_and_label(Role::RadioButton, &unused_segment);
+        assert!(segment.accesskit_node().is_disabled());
+        assert_eq!(segment.accesskit_node().is_selected(), Some(false));
+        let switch = h.get_by_role_and_label(Role::Button, "Sync A");
+        assert!(switch.accesskit_node().is_disabled());
+        assert_eq!(switch.accesskit_node().is_selected(), Some(false));
+        let fader = h.get_by_role_and_label(Role::Slider, "Level A");
+        assert!(fader.accesskit_node().is_disabled());
+        assert_eq!(fader.value(), Some(empty.to_owned()));
+        h.check_accessibility();
+        assert!(h.state().1.is_empty());
+        // Under the mode B they edit the second bindings.
+        h.state_mut().0.params[0].value = 1.0;
+        h.run_steps(3);
+        assert!(
+            !h.get_by_role_and_label(Role::RadioButton, "Dir B: Down")
+                .accesskit_node()
+                .is_disabled()
+        );
+        h.get_by_role_and_label(Role::Button, "Sync B");
+        h.get_by_role_and_label(Role::Slider, "Level B");
     }
 
     #[test]

@@ -119,6 +119,19 @@ pub enum CellParam {
         /// `(option value, parameter)` for every option of the selection, in its order.
         ids: Vec<(&'static str, Option<ParamId>)>,
     },
+    /// One parameter per value of another parameter `follows` (#459): the control edits the
+    /// parameter of the value `follows` has now (an operator's ratio, semitones or frequency by
+    /// its pitch mode), and a value without one shows the control dimmed and empty (an operator's
+    /// resonance while it is no filter). Both are templates resolved with the view's context, so
+    /// the followed parameter may itself follow a selection (`op{env_op}_pitch_mode`).
+    PerValue {
+        /// The followed parameter (template), a stepped one: an enum, a Boolean or an integer.
+        follows: String,
+        /// One parameter (template) per CLAP plain value of `follows`, from its lowest (an
+        /// enum's index, a Boolean's 0 and 1, an integer's steps from its minimum); `None` where
+        /// the control is unused.
+        ids: Vec<Option<String>>,
+    },
     /// A widget that edits no single parameter (a label, a meter).
     None,
 }
@@ -459,7 +472,9 @@ impl Cell {
                     .find(|(option, _)| *option == value)
                     .and_then(|(_, id)| id.clone())
             })),
-            CellParam::Graph(_)
+            // Which one depends on a parameter's value, which the context does not hold.
+            CellParam::PerValue { .. }
+            | CellParam::Graph(_)
             | CellParam::Select { .. }
             | CellParam::Choice { .. }
             | CellParam::Actions { .. }
@@ -706,6 +721,23 @@ pub fn validate(
                         cell: c,
                         id: id.clone(),
                     });
+                }
+            }
+            if let CellParam::PerValue { follows, ids } = &cell.param {
+                for template in std::iter::once(follows).chain(ids.iter().flatten()) {
+                    match resolve(template, context) {
+                        Ok(id) if !exists(&id) => errors.push(LayoutError::UnknownParam {
+                            page: p,
+                            cell: c,
+                            id,
+                        }),
+                        Err(error) => errors.push(LayoutError::Unresolved {
+                            page: p,
+                            cell: c,
+                            error,
+                        }),
+                        Ok(_) => {}
+                    }
                 }
             }
             if let CellParam::Graph(binding) = &cell.param {
@@ -999,6 +1031,53 @@ mod tests {
     }
 
     #[test]
+    fn a_per_value_control_checks_the_followed_parameter_and_every_value_parameter() {
+        let per_value = |follows: &str, ids: [Option<&str>; 3]| {
+            page(
+                1,
+                vec![
+                    Cell::knob(0, 0, id("unused")).with_param(CellParam::PerValue {
+                        follows: follows.into(),
+                        ids: ids.map(|id| id.map(str::to_owned)).into(),
+                    }),
+                ],
+            )
+        };
+        let exists = |p: &ParamId| !p.as_str().starts_with("missing");
+        let ctx = ParamContext::new().with(ENV_OP, 2);
+        let fine = per_value(
+            "op{env_op}_mode",
+            [Some("op{env_op}_ratio"), None, Some("op2_freq")],
+        );
+        assert_eq!(validate(&fine, &ctx, &exists), vec![]);
+        // Which parameter the control edits depends on a value, not on the context.
+        assert_eq!(fine.pages[0].cells[0].resolved(&ctx), Ok(None));
+        assert_eq!(
+            validate(
+                &per_value("missing_mode", [Some("missing_ratio"), None, None]),
+                &ctx,
+                &exists
+            ),
+            ["missing_mode", "missing_ratio"]
+                .map(|missing| LayoutError::UnknownParam {
+                    page: 0,
+                    cell: 0,
+                    id: id(missing),
+                })
+                .to_vec()
+        );
+        let errors = validate(
+            &per_value("mode", [None, Some("{nothing}_semi"), None]),
+            &ctx,
+            &exists,
+        );
+        assert!(
+            matches!(&errors[..], [LayoutError::Unresolved { cell: 0, .. }]),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
     fn the_knob_grid_is_four_columns_of_up_to_twelve() {
         let ids = (0..20).map(|i| id(&format!("p{i}")));
         let l = DeviceLayout::knob_grid(ids, 4);
@@ -1013,6 +1092,11 @@ mod tests {
     impl Cell {
         fn with_rows(mut self, rows: u8) -> Cell {
             self.rows = rows;
+            self
+        }
+
+        fn with_param(mut self, param: CellParam) -> Cell {
+            self.param = param;
             self
         }
     }
