@@ -125,3 +125,32 @@ pub const ADD_GLYPH_GAP: f32 = space::SPACE_2;
 /// The sidechain chip in a device head (WP-104, routing proposal 08-sidechain-kopf (internal notes),
 /// variant C, not in the handoff): the source dot's diameter …
 pub const SC_DOT: f32 = 6.0;
+
+/// The parameter list of a device card (#462): the modulation matrix of the Hexa parity proposal
+/// (mockup `4-matrix`, internal notes; the list is 416 × 200, its rows 20 high).
+pub mod param_list {
+    use komponist_tokens::space;
+
+    /// Height of the head: title, rows switch and column titles down to the line under them
+    /// (`line y1="40"`).
+    pub const HEADER_H: f32 = 40.0;
+    /// Top of the column titles (`text y="34"` is the baseline of the 8 px titles).
+    pub const COLUMN_TITLE_TOP: f32 = 26.0;
+    /// Height of a row (`y = 40 + 20 · i`).
+    pub const ROW_H: f32 = 20.0;
+    /// Left of the row numbers and the „#“ (`x="8"`).
+    pub const NUMBER_X: f32 = space::SPACE_2;
+    /// Left of the first column (`rect x="20"`).
+    pub const COLUMNS_X: f32 = 20.0;
+    /// Room right of the last column (`text x="408"` in 416).
+    pub const PAD_RIGHT: f32 = space::SPACE_2;
+    /// Gap between two columns (`72` wide at `20`, the next at `96`).
+    pub const COLUMN_GAP: f32 = space::SPACE_1;
+    /// Inset of the lines under the head and between the rows (`x1="4"`, `x2="412"`).
+    pub const LINE_INSET: f32 = space::SPACE_1;
+    /// The rows switch: distance from the right edge and the top (`rect x="273" y="3"
+    /// width="138"`) …
+    pub const SWITCH_POS: [f32; 2] = [5.0, 3.0];
+    /// … and the width of one of its pages (`138` for four, `34` a segment).
+    pub const SWITCH_PAGE_W: f32 = 34.0;
+}

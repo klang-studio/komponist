@@ -1072,6 +1072,19 @@ impl NativeLayout {
         self.value_tables.get(key)
     }
 
+    /// The value tables by key, in key order.
+    pub fn value_tables(&self) -> impl Iterator<Item = (&str, &ValueTable)> {
+        self.value_tables.iter().map(|(key, table)| (key.as_str(), table))
+    }
+
+    /// The parameters that use value table `key`, in id order.
+    pub fn value_table_parameters<'a>(&'a self, key: &'a str) -> impl Iterator<Item = u32> + 'a {
+        self.parameter_value_tables
+            .iter()
+            .filter(move |(_, table)| table.as_str() == key)
+            .map(|(&id, _)| id)
+    }
+
     /// The value table of parameter `id`.
     pub fn parameter_value_table(&self, id: u32) -> Option<&ValueTable> {
         self.value_tables.get(self.parameter_value_tables.get(&id)?)

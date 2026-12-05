@@ -254,6 +254,9 @@ devices-widget-fm-algorithm = FM Algorithm
 devices-widget-action-menu = Action Menu
 
 # Placeholder: widget kind.
+devices-widget-param-list = Parameter List
+
+# Placeholder: widget kind.
 devices-widget-column-select = Column Select
 
 # Placeholder: widget kind.
@@ -327,6 +330,9 @@ devices-param-list-row = { $row }: { $text }
 
 # Device card, parameter list (#462): the accessible name of an empty row, `$row` its name („Route 7“).
 devices-param-list-empty = { $row }: empty
+
+# Device card, parameter list (#462): the accessible name of a control in a row, `$row` the row („Route 3“), `$column` the column („Ziel“).
+devices-param-list-cell = { $row } · { $column }
 
 # Device card, parameter list (#462): one page of rows on the switch in the list's header, rows `$first` to `$last`.
 devices-param-list-rows = { $first }–{ $last }

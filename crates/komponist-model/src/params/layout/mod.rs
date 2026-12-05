@@ -335,6 +335,46 @@ impl ListBinding {
     pub fn column(&self, column: usize) -> impl Iterator<Item = &ParamId> {
         self.rows.iter().filter_map(move |row| row.get(column))
     }
+
+    /// The name of row `row` (0-based): „Route 3“.
+    pub fn row_name(&self, row: usize) -> String {
+        self.row_label.replace("{n}", &(row + 1).to_string())
+    }
+
+    /// What a filled row says after its name: [`ListBinding::row_text`] with the columns' value
+    /// texts `texts`, a `[…]` part left out while a column in it is at its lowest value
+    /// (`lowest`); without a template the texts joined with " · ".
+    pub fn describe(&self, texts: &[String], lowest: &[bool]) -> String {
+        let Some(template) = &self.row_text else {
+            return texts.join(" · ");
+        };
+        let fill = |part: &str| {
+            let mut out = part.to_owned();
+            for (i, text) in texts.iter().enumerate() {
+                out = out.replace(&format!("{{{i}}}"), text);
+            }
+            out
+        };
+        let mut out = String::new();
+        let mut rest = template.as_str();
+        while let Some(open) = rest.find('[') {
+            out.push_str(&fill(&rest[..open]));
+            let Some(close) = rest[open..].find(']').map(|c| open + c) else {
+                break;
+            };
+            let part = &rest[open + 1..close];
+            let quiet = lowest
+                .iter()
+                .enumerate()
+                .any(|(i, &low)| low && part.contains(&format!("{{{i}}}")));
+            if !quiet {
+                out.push_str(&fill(part));
+            }
+            rest = &rest[close + 1..];
+        }
+        out.push_str(&fill(rest));
+        out
+    }
 }
 
 impl CellParam {
@@ -1470,6 +1510,40 @@ mod tests {
         let mut unit = targets();
         unit.entries[1].unit = Some(1);
         assert!(!unit.is_valid());
+    }
+
+    #[test]
+    fn a_row_reads_its_values_and_leaves_out_quiet_optional_parts() {
+        let list = ListBinding {
+            label: "Modulation".into(),
+            row_label: "Route {n}".into(),
+            row_text: Some("{0}[ über {1}] → {2}, {3}".into()),
+            visible: 8,
+            columns: Vec::new(),
+            rows: Vec::new(),
+        };
+        let texts: Vec<String> = ["Velocity", "—", "Op 2 · Level", "+45 %"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(list.row_name(2), "Route 3");
+        assert_eq!(
+            list.describe(&texts, &[false, true, false, false]),
+            "Velocity → Op 2 · Level, +45 %"
+        );
+        let mut via = texts.clone();
+        via[1] = "Modrad".into();
+        assert_eq!(
+            list.describe(&via, &[false; 4]),
+            "Velocity über Modrad → Op 2 · Level, +45 %"
+        );
+        let plain = ListBinding {
+            row_text: None,
+            ..list
+        };
+        assert_eq!(
+            plain.describe(&texts[..2], &[false, true]),
+            "Velocity · —"
+        );
     }
 
     #[test]
