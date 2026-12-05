@@ -29,6 +29,27 @@ pub const CAP_PANEL_SELECTIONS: &str = "panel-selections";
 pub const CAP_FM_TOPOLOGY: &str = "fm-topology";
 /// Device-data arrays shown by graphs and action menus run through the device-data extension.
 pub const CAP_DEVICE_DATA: &str = "device-data";
+/// Shared value tables (#462): an enumeration's texts, menu groups and units, declared once and
+/// referred to by every parameter that uses them.
+pub const CAP_VALUE_TABLES: &str = "value-tables";
+/// Parameter lists (#462): rows of parameters, such as the routes of a modulation matrix.
+pub const CAP_PARAM_LISTS: &str = "param-lists";
+/// Value tables in one document.
+pub const MAX_VALUE_TABLES: usize = 8;
+/// Entries of one value table.
+pub const MAX_TABLE_ENTRIES: usize = 256;
+/// Groups (submenus) of one value table.
+pub const MAX_TABLE_GROUPS: usize = 64;
+/// Units of one value table.
+pub const MAX_TABLE_UNITS: usize = 16;
+/// Nesting of a value table's groups: an entry lies at most this many submenus deep.
+pub const MAX_TABLE_DEPTH: usize = komponist_model::params::layout::MAX_TABLE_DEPTH;
+/// Rows of one parameter list.
+pub const MAX_LIST_ROWS: usize = komponist_model::params::layout::MAX_LIST_ROWS;
+/// Rows a parameter list shows at a time.
+pub const MAX_LIST_VISIBLE_ROWS: u8 = komponist_model::params::layout::MAX_LIST_VISIBLE_ROWS;
+/// Columns of one parameter list.
+pub const MAX_LIST_COLUMNS: usize = komponist_model::params::layout::MAX_LIST_COLUMNS;
 /// Maximum number of declared device-data arrays.
 pub const MAX_DATA_ARRAYS: usize = 16;
 /// Maximum length of one device-data array.
@@ -286,6 +307,8 @@ pub enum Widget {
     MeterGr,
     /// Runs a device action instead of setting a parameter.
     ActionMenu,
+    /// Rows of parameters over the full height, such as the routes of a modulation matrix (#462).
+    ParamList,
 }
 
 /// How a step graph draws the values of a device-data array.
@@ -691,6 +714,172 @@ pub struct OptionHeading {
     pub labels: Labels,
 }
 
+/// A shared list of an enumeration's values (#462): their texts, the submenus a menu shows them
+/// in and the units the values give a depth. Declared once at the top level and referred to by
+/// every parameter whose values these are (`parameter_value_tables`), so a matrix with 32 target
+/// parameters carries its 182 targets once.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ValueTable {
+    /// One entry per CLAP plain value, from 0.
+    pub entries: Vec<TableEntry>,
+    /// The submenus, each after its parent.
+    #[serde(default)]
+    pub groups: Vec<TableGroup>,
+    /// The units entries refer to.
+    #[serde(default)]
+    pub units: Vec<EntryUnit>,
+}
+
+/// One value of a [`ValueTable`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TableEntry {
+    /// The full text, shown in a closed field and read by screen readers („Op 2 · Level“). A
+    /// document may leave it out for an entry with menu texts in a group with a prefix: the
+    /// parser fills in the innermost such group's prefix and the menu text, per language.
+    #[serde(default)]
+    pub labels: Labels,
+    /// The shorter text inside its submenu („Level“); the full text without it.
+    pub menu_labels: Option<Labels>,
+    /// The submenu the entry is in; the top level without it.
+    pub group: Option<u16>,
+    /// The unit of a depth towards this value (a modulation target's semitones).
+    pub unit: Option<u8>,
+}
+
+/// A submenu of a [`ValueTable`]: it stands in its parent's menu where its first entry is.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TableGroup {
+    pub labels: Labels,
+    /// The enclosing submenu, an earlier group; the top level without it.
+    pub parent: Option<u16>,
+    /// What the full text of an entry inside starts with („Op 2 · “), for entries without
+    /// their own full text.
+    pub prefix: Option<Labels>,
+}
+
+/// The unit of a depth towards an entry: a list's bipolar column shows its full range as
+/// ± `max` in `unit`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EntryUnit {
+    max: Number,
+    pub unit: DisplayUnit,
+}
+
+impl EntryUnit {
+    /// The value at the end of the range.
+    pub fn max(&self) -> f64 {
+        self.max.as_f64().expect("JSON number")
+    }
+}
+
+impl ValueTable {
+    /// The enclosing groups of group `group`, innermost first, the group itself included.
+    pub fn group_chain(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(Some(group), |&g| {
+            self.groups.get(g)?.parent.map(usize::from)
+        })
+    }
+
+    /// The groups entry `entry` lies in, outermost first.
+    pub fn path(&self, entry: usize) -> Vec<usize> {
+        let mut path: Vec<usize> = self
+            .entries
+            .get(entry)
+            .and_then(|e| e.group)
+            .map(|g| self.group_chain(usize::from(g)).collect())
+            .unwrap_or_default();
+        path.reverse();
+        path
+    }
+
+    /// The unit of a depth towards entry `entry`.
+    pub fn unit(&self, entry: usize) -> Option<&EntryUnit> {
+        self.units.get(usize::from(self.entries.get(entry)?.unit?))
+    }
+}
+
+/// How a column of a [`ParamList`] edits its parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListColumnKind {
+    /// A dropdown over the parameter's value table.
+    Choice,
+    /// A bar from the centre of a continuous parameter whose range is symmetric around zero.
+    Bipolar,
+}
+
+/// A column of a [`ParamList`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ListColumn {
+    pub kind: ListColumnKind,
+    /// The column title („Ziel“).
+    pub labels: Labels,
+    /// The share of the row's width, relative to the other columns.
+    pub weight: u8,
+    /// A bipolar column only: the choice column whose entry's unit the value is shown in (a
+    /// depth in the target's semitones). Without it, or for an entry without a unit, percent.
+    pub unit_from: Option<u8>,
+}
+
+/// Rows of parameters (#462): one parameter per row and column, a page of `visible_rows` at a
+/// time. A row whose first parameter is at its lowest value is empty: it shows a dash, picking a
+/// value fills it, and picking the lowest value again resets all its parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ParamList {
+    /// The list title („Modulation“).
+    pub labels: Labels,
+    /// The name of a row, with `{n}` for its 1-based number („Route {n}“).
+    pub row_labels: Labels,
+    /// What a screen reader says about a filled row after its name, with `{0}` … for the
+    /// columns' value texts; a `[…]` part is left out while a column in it is at its lowest
+    /// value („{0}[ × {1}] → {2}, {3}“). Without it the value texts joined with " · ".
+    pub row_text: Option<Labels>,
+    pub visible_rows: u8,
+    pub columns: Vec<ListColumn>,
+    /// The parameters, one list per row, one per column.
+    pub rows: Vec<Vec<u32>>,
+}
+
+/// Whether `template` uses only the placeholders `{0}` … `{columns - 1}` (or `{n}` when `row`),
+/// with balanced, unnested `[…]` parts that each hold a placeholder.
+fn list_template(template: &str, columns: usize, row: bool) -> bool {
+    let mut chars = template.chars();
+    let mut placeholders = 0;
+    let mut part: Option<usize> = None;
+    while let Some(c) = chars.next() {
+        match c {
+            '{' => {
+                let mut name = String::new();
+                let mut closed = false;
+                for c in chars.by_ref() {
+                    if c == '}' {
+                        closed = true;
+                        break;
+                    }
+                    name.push(c);
+                }
+                let known = closed
+                    && if row {
+                        name == "n"
+                    } else {
+                        name.parse::<usize>()
+                            .is_ok_and(|i| i < columns && i.to_string() == name)
+                    };
+                if !known {
+                    return false;
+                }
+                placeholders += 1;
+            }
+            '}' => return false,
+            '[' if !row && part.is_none() => part = Some(placeholders),
+            ']' if part.is_some_and(|start| placeholders > start) => part = None,
+            '[' | ']' => return false,
+            _ => {}
+        }
+    }
+    part.is_none() && placeholders > 0
+}
+
 /// A single parameter binding and its position.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Cell {
@@ -728,6 +917,8 @@ pub struct Cell {
     /// An action menu's lists: one per option of the followed selector, else exactly one.
     #[serde(default)]
     pub actions: Vec<Vec<DeviceAction>>,
+    /// A parameter list's rows and columns.
+    pub param_list: Option<ParamList>,
 }
 
 impl Cell {
@@ -739,6 +930,11 @@ impl Cell {
             .chain(self.enabled_when.map(|condition| condition.param_id))
             .chain(self.value_variants.iter().map(|entry| entry.param_id))
             .chain(self.variant_bindings().map(|binding| binding.param_id))
+            .chain(
+                self.param_list
+                    .iter()
+                    .flat_map(|list| list.rows.iter().flatten().copied()),
+            )
             .chain(
                 self.choices
                     .iter()
@@ -825,6 +1021,10 @@ pub struct NativeLayout {
     parameter_alternates: BTreeMap<u32, ParameterAlternate>,
     #[serde(default)]
     device_data: Vec<DataArray>,
+    #[serde(default)]
+    value_tables: BTreeMap<String, ValueTable>,
+    #[serde(default)]
+    parameter_value_tables: BTreeMap<u32, String>,
     #[serde(skip)]
     eq_band_controls: bool,
     #[serde(skip)]
@@ -865,6 +1065,21 @@ impl NativeLayout {
 
     pub fn has_cell_selections(&self) -> bool {
         self.cell_selections
+    }
+
+    /// The value table `key`.
+    pub fn value_table(&self, key: &str) -> Option<&ValueTable> {
+        self.value_tables.get(key)
+    }
+
+    /// The value table of parameter `id`.
+    pub fn parameter_value_table(&self, id: u32) -> Option<&ValueTable> {
+        self.value_tables.get(self.parameter_value_tables.get(&id)?)
+    }
+
+    /// Whether some parameter has a value table.
+    pub fn has_value_tables(&self) -> bool {
+        !self.parameter_value_tables.is_empty()
     }
 
     /// The declared device-data arrays, in wire order.
@@ -921,6 +1136,8 @@ impl NativeLayout {
         let mut panel_selections_supported = false;
         let mut fm_topology_supported = false;
         let mut device_data_supported = false;
+        let mut value_tables_supported = false;
+        let mut param_lists_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
                 .as_array()
@@ -946,6 +1163,8 @@ impl NativeLayout {
                         | CAP_PANEL_SELECTIONS
                         | CAP_FM_TOPOLOGY
                         | CAP_DEVICE_DATA
+                        | CAP_VALUE_TABLES
+                        | CAP_PARAM_LISTS
                 )
             }) {
                 return Err(LayoutError::Unsupported);
@@ -959,7 +1178,51 @@ impl NativeLayout {
             panel_selections_supported = seen.contains(CAP_PANEL_SELECTIONS);
             fm_topology_supported = seen.contains(CAP_FM_TOPOLOGY);
             device_data_supported = seen.contains(CAP_DEVICE_DATA);
+            value_tables_supported = seen.contains(CAP_VALUE_TABLES);
+            param_lists_supported = seen.contains(CAP_PARAM_LISTS);
         }
+        check(
+            !param_lists_supported || value_tables_supported,
+            "parameter lists require value tables",
+        )?;
+        let tables = value.get("value_tables");
+        check(
+            tables.is_some() == value_tables_supported
+                && tables.is_none_or(|tables| {
+                    tables.as_object().is_some_and(|tables| {
+                        (1..=MAX_VALUE_TABLES).contains(&tables.len())
+                            && tables.iter().all(|(key, table)| {
+                                identifier(key, false)
+                                    && table.is_object()
+                                    && table
+                                        .get("entries")
+                                        .is_some_and(|entries| array_of(entries, Value::is_object))
+                                    && table
+                                        .get("groups")
+                                        .is_none_or(|groups| array_of(groups, Value::is_object))
+                                    && table
+                                        .get("units")
+                                        .is_none_or(|units| array_of(units, Value::is_object))
+                            })
+                    })
+                }),
+            "value tables",
+        )?;
+        let table_parameters = value.get("parameter_value_tables");
+        check(
+            table_parameters.is_some() == value_tables_supported
+                && table_parameters.is_none_or(|entries| {
+                    entries.as_object().is_some_and(|entries| {
+                        (1..=MAX_AUTHOR_IDS).contains(&entries.len())
+                            && entries.iter().all(|(key, table)| {
+                                key.parse::<u32>()
+                                    .is_ok_and(|id| id != u32::MAX && id.to_string() == *key)
+                                    && table.is_string()
+                            })
+                    })
+                }),
+            "parameter value tables",
+        )?;
         check(
             !panel_selections_supported || cell_selections_supported,
             "panel selections require cell selections",
@@ -1132,6 +1395,7 @@ impl NativeLayout {
                                         | "dropdown_selector"
                                         | "column_selector"
                                         | "action_menu"
+                                        | "param_list"
                                 )
                             {
                                 !cell.contains_key("param_id")
@@ -1143,6 +1407,25 @@ impl NativeLayout {
                         check(
                             cell.get("reduction_tap").is_none_or(Value::is_string),
                             "reduction tap key",
+                        )?;
+                        check(
+                            (widget == "param_list") == cell.contains_key("param_list")
+                                && cell.get("param_list").is_none_or(|list| {
+                                    param_lists_supported
+                                        && list.is_object()
+                                        && list["labels"].is_object()
+                                        && list["row_labels"].is_object()
+                                        && list.get("row_text").is_none_or(Value::is_object)
+                                        && list.get("columns").is_some_and(|columns| {
+                                            array_of(columns, |column| {
+                                                column.is_object() && column["labels"].is_object()
+                                            })
+                                        })
+                                        && list.get("rows").is_some_and(|rows| {
+                                            array_of(rows, |row| array_of(row, Value::is_u64))
+                                        })
+                                }),
+                            "parameter list",
                         )?;
                         check(
                             (widget == "action_menu")
@@ -1283,6 +1566,16 @@ impl NativeLayout {
             layout.uses_device_data() == device_data_supported,
             "device data capability",
         )?;
+        check(
+            layout
+                .pages
+                .iter()
+                .flat_map(|page| &page.cells)
+                .any(|cell| cell.widget == Widget::ParamList)
+                == param_lists_supported,
+            "parameter list capability",
+        )?;
+        layout.complete_table_labels()?;
         layout.validate_geometry()?;
         check(
             fractional_trim_supported
@@ -1369,6 +1662,7 @@ impl NativeLayout {
         }
         self.validate_metadata(&locales)?;
         self.validate_device_data(&locales)?;
+        self.validate_value_tables(&locales)?;
         for display in self.parameter_display.values() {
             for labels in [
                 &display.unit_labels,
@@ -1549,6 +1843,7 @@ impl NativeLayout {
                     Widget::MeterGr => (1, 1, false, 3..=3),
                     Widget::MiniFader => (1, 1, false, 1..=3),
                     Widget::PadGrid => (1, max_columns, false, 1..=3),
+                    Widget::ParamList => (4, max_columns, false, 3..=3),
                 };
                 let half_graph = cell.widget == Widget::Graph && cell.half == Some(Half::Top);
                 check(
@@ -1849,6 +2144,8 @@ impl NativeLayout {
                         self.validate_labels(&action.labels, &locales, true)?;
                         check(action_ids.insert(action.id), "duplicate action ID")?;
                     }
+                } else if cell.widget == Widget::ParamList {
+                    self.validate_param_list(cell, &locales)?;
                 } else if matches!(
                     cell.widget,
                     Widget::MeterGr
@@ -1883,6 +2180,173 @@ impl NativeLayout {
             }),
             "linked selector",
         )
+    }
+
+    /// Fills in the full texts a document left out: the prefix of the entry's innermost group
+    /// with one, then its menu text, in every language either has.
+    fn complete_table_labels(&mut self) -> Result<(), LayoutError> {
+        let default = self.default_locale.clone();
+        for table in self.value_tables.values_mut() {
+            for index in 0..table.entries.len() {
+                if !table.entries[index].labels.is_empty() {
+                    continue;
+                }
+                let prefix = table
+                    .path(index)
+                    .into_iter()
+                    .rev()
+                    .find_map(|group| table.groups.get(group)?.prefix.as_ref())
+                    .cloned();
+                let entry = &mut table.entries[index];
+                let (Some(prefix), Some(menu)) = (prefix, entry.menu_labels.as_ref()) else {
+                    return Err(LayoutError::Invalid("value table entry labels"));
+                };
+                let tags: BTreeSet<&String> = prefix.keys().chain(menu.keys()).collect();
+                entry.labels = tags
+                    .into_iter()
+                    .map(|tag| {
+                        let text = |labels: &Labels| {
+                            localized_label(labels, tag, &default)
+                                .unwrap_or_default()
+                                .to_owned()
+                        };
+                        (tag.clone(), text(&prefix) + &text(menu))
+                    })
+                    .collect();
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_value_tables(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
+        for table in self.value_tables.values() {
+            let groups = table.groups.len();
+            check(
+                (2..=MAX_TABLE_ENTRIES).contains(&table.entries.len())
+                    && groups <= MAX_TABLE_GROUPS
+                    && table.units.len() <= MAX_TABLE_UNITS
+                    && table
+                        .groups
+                        .iter()
+                        .enumerate()
+                        .all(|(index, group)| group.parent.is_none_or(|p| usize::from(p) < index))
+                    && (0..groups).all(|group| table.group_chain(group).count() <= MAX_TABLE_DEPTH)
+                    && table.entries.iter().all(|entry| {
+                        entry.group.is_none_or(|g| usize::from(g) < groups)
+                            && entry
+                                .unit
+                                .is_none_or(|u| usize::from(u) < table.units.len())
+                    })
+                    && table
+                        .units
+                        .iter()
+                        .all(|unit| unit.max().is_finite() && unit.max() > 0.0),
+                "value table",
+            )?;
+            // A group holds an entry, and its entries (its subgroups' included) follow each other,
+            // so it stands in its parent's menu in one place.
+            let paths: Vec<Vec<usize>> = (0..table.entries.len()).map(|e| table.path(e)).collect();
+            for group in 0..groups {
+                let inside: Vec<usize> = (0..paths.len())
+                    .filter(|&entry| paths[entry].contains(&group))
+                    .collect();
+                check(
+                    inside
+                        .first()
+                        .zip(inside.last())
+                        .is_some_and(|(first, last)| last - first + 1 == inside.len()),
+                    "value table groups",
+                )?;
+            }
+            for entry in &table.entries {
+                self.validate_labels(&entry.labels, locales, true)?;
+                if let Some(labels) = &entry.menu_labels {
+                    self.validate_labels(labels, locales, true)?;
+                }
+            }
+            for group in &table.groups {
+                self.validate_labels(&group.labels, locales, true)?;
+                if let Some(prefix) = &group.prefix {
+                    self.validate_labels(prefix, locales, true)?;
+                }
+            }
+        }
+        check(
+            self.parameter_value_tables
+                .values()
+                .all(|key| self.value_tables.contains_key(key))
+                && self
+                    .value_tables
+                    .keys()
+                    .all(|key| self.parameter_value_tables.values().any(|used| used == key)),
+            "value table references",
+        )
+    }
+
+    fn validate_param_list(
+        &self,
+        cell: &Cell,
+        locales: &BTreeSet<String>,
+    ) -> Result<(), LayoutError> {
+        let list = cell
+            .param_list
+            .as_ref()
+            .ok_or(LayoutError::Invalid("missing parameter list"))?;
+        check(
+            cell.param_id.is_none()
+                && cell.labels.is_none()
+                && cell.graph.is_none()
+                && cell.canvas.is_none()
+                && cell.choices.is_none()
+                && cell.selector.is_none()
+                && cell.follows.is_none()
+                && cell.variant_bindings().next().is_none()
+                && cell.value_variants.is_empty(),
+            "parameter list binding",
+        )?;
+        let columns = list.columns.len();
+        let mut ids = BTreeSet::new();
+        check(
+            (1..=MAX_LIST_VISIBLE_ROWS).contains(&list.visible_rows)
+                && (1..=MAX_LIST_ROWS).contains(&list.rows.len())
+                && (1..=MAX_LIST_COLUMNS).contains(&columns)
+                && list.columns[0].kind == ListColumnKind::Choice
+                && list.columns.iter().all(|column| {
+                    (1..=32).contains(&column.weight)
+                        && match column.kind {
+                            ListColumnKind::Choice => column.unit_from.is_none(),
+                            ListColumnKind::Bipolar => column.unit_from.is_none_or(|from| {
+                                list.columns
+                                    .get(usize::from(from))
+                                    .is_some_and(|other| other.kind == ListColumnKind::Choice)
+                            }),
+                        }
+                })
+                && list.rows.iter().all(|row| {
+                    row.len() == columns && row.iter().all(|&id| id != u32::MAX && ids.insert(id))
+                }),
+            "parameter list",
+        )?;
+        self.validate_labels(&list.labels, locales, true)?;
+        self.validate_labels(&list.row_labels, locales, true)?;
+        check(
+            list.row_labels
+                .values()
+                .all(|text| list_template(text, columns, true))
+                && list.row_text.as_ref().is_none_or(|labels| {
+                    labels
+                        .values()
+                        .all(|text| list_template(text, columns, false))
+                }),
+            "parameter list texts",
+        )?;
+        if let Some(labels) = &list.row_text {
+            self.validate_labels(labels, locales, true)?;
+        }
+        for column in &list.columns {
+            self.validate_labels(&column.labels, locales, true)?;
+        }
+        Ok(())
     }
 
     fn validate_device_data(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
@@ -2283,6 +2747,25 @@ impl NativeLayout {
                 "normalized parameter display",
             )?;
         }
+        for (&id, key) in &self.parameter_value_tables {
+            let p = ids
+                .get(&id)
+                .ok_or(LayoutError::Invalid("unknown value table parameter"))?;
+            let entries = self.value_tables[key].entries.len();
+            check(
+                p.flags & (param_flags::STEPPED | param_flags::ENUM)
+                    == param_flags::STEPPED | param_flags::ENUM
+                    && p.min == 0.0
+                    && p.step_count as usize + 1 == entries
+                    && p.max == f64::from(p.step_count)
+                    && self
+                        .pages
+                        .iter()
+                        .flat_map(|page| &page.cells)
+                        .any(|cell| cell.parameter_ids().any(|bound| bound == id)),
+                "value table parameter",
+            )?;
+        }
         for cell in self.pages.iter().flat_map(|page| &page.cells) {
             let audition_note = cell.graph.as_ref().and_then(|graph| graph.audition_note);
             let spectrum_enabled = cell
@@ -2360,6 +2843,32 @@ impl NativeLayout {
                                 && p.step_count as usize + 1 == modes,
                             "data modes require a matching stepped mode parameter",
                         )?;
+                    }
+                }
+            }
+            if let Some(list) = &cell.param_list {
+                for row in &list.rows {
+                    for (column, &id) in list.columns.iter().zip(row) {
+                        let p = ids[&id];
+                        match column.kind {
+                            ListColumnKind::Choice => check(
+                                self.parameter_value_tables.contains_key(&id),
+                                "a choice column needs value tables",
+                            )?,
+                            ListColumnKind::Bipolar => {
+                                let symmetric = match self.parameter_display(id) {
+                                    Some(display) => {
+                                        let (min, max) = display.range();
+                                        display.steps.is_none() && min == -max
+                                    }
+                                    None => p.min == -p.max,
+                                };
+                                check(
+                                    p.flags & param_flags::STEPPED == 0 && symmetric,
+                                    "a bipolar column needs a range symmetric around zero",
+                                )?;
+                            }
+                        }
                     }
                 }
             }
@@ -2623,6 +3132,256 @@ mod tests {
         let labels = &layout.pages[0].labels;
         assert_eq!(layout.label(labels, "de-CH"), Some("Übersicht"));
         assert_eq!(layout.label(labels, "fr"), Some("Main"));
+    }
+
+    /// A matrix of two routes (source, target, depth) over shared tables: the sources 0 none,
+    /// 1 velocity, 2–3 in group "LFO"; the targets 0 none, 1–2 in "Op 1", 3 in "Op 1 › Env".
+    fn matrix_layout() -> Value {
+        use serde_json::json;
+        let l = |text: &str| json!({"en": text});
+        json!({
+            "default_locale": "en", "locales": ["en"],
+            "required_capabilities": ["value-tables", "param-lists"],
+            "value_tables": {
+                "sources": {
+                    "entries": [
+                        {"labels": l("—"), "menu_labels": l("— (none)")},
+                        {"labels": l("Velocity")},
+                        {"labels": l("LFO 1"), "group": 0},
+                        {"labels": l("LFO 2"), "group": 0},
+                    ],
+                    "groups": [{"labels": l("LFO")}],
+                },
+                "targets": {
+                    "entries": [
+                        {"labels": l("—")},
+                        {"labels": l("Op 1 · Level"), "menu_labels": l("Level"), "group": 0},
+                        {"labels": l("Op 1 · Pitch"), "menu_labels": l("Pitch"), "group": 0,
+                         "unit": 0},
+                        {"labels": l("Op 1 · Attack"), "menu_labels": l("Attack"), "group": 1},
+                    ],
+                    "groups": [{"labels": l("Op 1")}, {"labels": l("Env"), "parent": 0}],
+                    "units": [{"max": 48, "unit": "semitones"}],
+                },
+            },
+            "parameter_value_tables": {"1": "sources", "2": "targets", "4": "sources", "5": "targets"},
+            "pages": [{"key": "matrix", "labels": l("Matrix"), "columns": 7, "cells": [{
+                "widget": "param_list", "col": 0, "row": 0, "cols": 7, "rows": 3,
+                "param_list": {
+                    "labels": l("Modulation"),
+                    "row_labels": l("Route {n}"),
+                    "row_text": l("{0} → {1}[, {2}]"),
+                    "visible_rows": 8,
+                    "columns": [
+                        {"kind": "choice", "labels": l("Source"), "weight": 9},
+                        {"kind": "choice", "labels": l("Target"), "weight": 18},
+                        {"kind": "bipolar", "labels": l("Depth"), "weight": 11, "unit_from": 1},
+                    ],
+                    "rows": [[1, 2, 3], [4, 5, 6]],
+                },
+            }]}],
+        })
+    }
+
+    fn matrix_inventory() -> Vec<ParamInfo> {
+        let choice = |id| parameter(id, 3.0, 3, param_flags::STEPPED | param_flags::ENUM);
+        let depth = |id| {
+            let mut p = parameter(id, 1.0, 0, 0);
+            p.min = -1.0;
+            p
+        };
+        vec![
+            choice(1),
+            choice(2),
+            depth(3),
+            choice(4),
+            choice(5),
+            depth(6),
+        ]
+    }
+
+    #[test]
+    fn a_parameter_list_shares_value_tables_with_groups_and_units() {
+        let bytes = serde_json::to_vec(&matrix_layout()).unwrap();
+        let layout = NativeLayout::parse(&bytes).unwrap();
+        layout.validate_params(&matrix_inventory()).unwrap();
+        let targets = layout.parameter_value_table(5).unwrap();
+        assert_eq!(layout.parameter_value_table(2), Some(targets));
+        assert_eq!(targets.path(3), vec![0, 1]);
+        assert_eq!(targets.path(0), Vec::<usize>::new());
+        assert_eq!(
+            targets.unit(2).map(|unit| (unit.max(), unit.unit)),
+            Some((48.0, DisplayUnit::Semitones))
+        );
+        assert!(targets.unit(1).is_none());
+        let cell = &layout.pages[0].cells[0];
+        assert_eq!(cell.parameter_ids().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        let list = cell.param_list.as_ref().unwrap();
+        assert_eq!(list.columns[2].unit_from, Some(1));
+    }
+
+    #[test]
+    fn value_tables_and_parameter_lists_are_validated() {
+        let reject = |change: &dyn Fn(&mut Value), reason: &'static str| {
+            let mut document = matrix_layout();
+            change(&mut document);
+            let bytes = serde_json::to_vec(&document).unwrap();
+            let result = NativeLayout::parse(&bytes)
+                .and_then(|layout| layout.validate_params(&matrix_inventory()));
+            assert_eq!(
+                result.unwrap_err(),
+                LayoutError::Invalid(reason),
+                "{reason}"
+            );
+        };
+        fn list(d: &mut Value) -> &mut Value {
+            &mut d["pages"][0]["cells"][0]["param_list"]
+        }
+        fn targets(d: &mut Value) -> &mut Value {
+            &mut d["value_tables"]["targets"]
+        }
+        reject(
+            &|d| d["required_capabilities"] = serde_json::json!(["param-lists"]),
+            "parameter lists require value tables",
+        );
+        reject(
+            &|d| d["required_capabilities"] = serde_json::json!(["value-tables"]),
+            "parameter list",
+        );
+        // A group whose entries do not follow each other.
+        reject(
+            &|d| targets(d)["entries"][3]["group"] = serde_json::json!(0),
+            "value table groups",
+        );
+        reject(
+            &|d| targets(d)["groups"][1]["parent"] = serde_json::json!(1),
+            "value table",
+        );
+        reject(
+            &|d| targets(d)["entries"][2]["unit"] = serde_json::json!(1),
+            "value table",
+        );
+        reject(
+            &|d| d["parameter_value_tables"]["2"] = serde_json::json!("missing"),
+            "value table references",
+        );
+        reject(
+            &|d| d["parameter_value_tables"]["3"] = serde_json::json!("targets"),
+            "value table parameter",
+        );
+        reject(
+            &|d| {
+                let entries = d["value_tables"]["sources"]["entries"]
+                    .as_array_mut()
+                    .unwrap();
+                entries.pop();
+            },
+            "value table parameter",
+        );
+        reject(
+            &|d| list(d)["row_text"] = serde_json::json!({"en": "{0} → {3}"}),
+            "parameter list texts",
+        );
+        reject(
+            &|d| list(d)["row_text"] = serde_json::json!({"en": "[{0} [→ {1}]]"}),
+            "parameter list texts",
+        );
+        reject(
+            &|d| list(d)["row_labels"] = serde_json::json!({"en": "Route"}),
+            "parameter list texts",
+        );
+        reject(
+            &|d| list(d)["visible_rows"] = serde_json::json!(9),
+            "parameter list",
+        );
+        reject(
+            &|d| list(d)["rows"][1][0] = serde_json::json!(1),
+            "parameter list",
+        );
+        reject(
+            &|d| list(d)["columns"][0]["kind"] = serde_json::json!("bipolar"),
+            "parameter list",
+        );
+        reject(
+            &|d| list(d)["columns"][2]["unit_from"] = serde_json::json!(2),
+            "parameter list",
+        );
+        reject(
+            &|d| d["pages"][0]["cells"][0]["rows"] = serde_json::json!(2),
+            "cell geometry",
+        );
+        reject(
+            &|d| d["pages"][0]["cells"][0]["param_id"] = serde_json::json!(1),
+            "parameter ID",
+        );
+        reject(
+            &|d| {
+                list(d)["columns"][2]["kind"] = serde_json::json!("choice");
+                list(d)["columns"][2]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("unit_from");
+            },
+            "a choice column needs value tables",
+        );
+        let mut document = matrix_layout();
+        list(&mut document)["rows"] = serde_json::json!([[1, 2, 3]]);
+        document["parameter_value_tables"] = serde_json::json!({"1": "sources", "2": "targets"});
+        let bytes = serde_json::to_vec(&document).unwrap();
+        let mut inventory = matrix_inventory();
+        inventory[2].min = 0.0;
+        assert_eq!(
+            NativeLayout::parse(&bytes)
+                .unwrap()
+                .validate_params(&inventory[..3]),
+            Err(LayoutError::Invalid(
+                "a bipolar column needs a range symmetric around zero"
+            ))
+        );
+    }
+
+    #[test]
+    fn an_entry_without_a_full_text_takes_its_groups_prefix() {
+        use serde_json::json;
+        let mut document = matrix_layout();
+        let targets = &mut document["value_tables"]["targets"];
+        targets["groups"][0]["prefix"] = json!({"en": "Op 1 · "});
+        for entry in [1, 3] {
+            targets["entries"][entry]
+                .as_object_mut()
+                .unwrap()
+                .remove("labels");
+        }
+        targets["entries"][3]["menu_labels"] = json!({"en": "Attack"});
+        let layout = NativeLayout::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+        let table = layout.value_table("targets").unwrap();
+        assert_eq!(table.entries[1].labels["en"], "Op 1 · Level");
+        assert_eq!(
+            table.entries[3].labels["en"], "Op 1 · Attack",
+            "the innermost prefix"
+        );
+        document["value_tables"]["sources"]["entries"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("labels");
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&document).unwrap()),
+            Err(LayoutError::Invalid("value table entry labels"))
+        );
+    }
+
+    #[test]
+    fn list_templates_name_columns_and_balance_optional_parts() {
+        assert!(list_template("{0}[ × {1}] → {2}, {3}", 4, false));
+        assert!(list_template("Route {n}", 4, true));
+        assert!(!list_template("{n}", 4, false));
+        assert!(!list_template("{0}", 4, true));
+        assert!(!list_template("{4}", 4, false));
+        assert!(!list_template("{01}", 4, false));
+        assert!(!list_template("{0", 4, false));
+        assert!(!list_template("{0}[ × ]", 4, false));
+        assert!(!list_template("{0}[ × {1}", 4, false));
+        assert!(!list_template("plain", 4, false));
     }
 
     #[test]
