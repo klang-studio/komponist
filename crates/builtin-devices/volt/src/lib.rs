@@ -227,11 +227,7 @@ pub fn page_envelopes(t: Lang) -> Page {
             3,
             Half::Bottom,
             WidgetKind::Segment,
-            CellParam::Choice {
-                key: ENV_VIEW,
-                label: t.label_volt_envelope(),
-                options: ENVELOPES.to_vec(),
-            },
+            CellParam::choice(ENV_VIEW, t.label_volt_envelope(), ENVELOPES.to_vec()),
         ),
         env(0, "a"),
         env(1, "d"),
@@ -244,11 +240,7 @@ pub fn page_envelopes(t: Lang) -> Page {
             2,
             Half::Bottom,
             WidgetKind::Segment,
-            CellParam::Choice {
-                key: LFO_VIEW,
-                label: t.label_volt_lfo(),
-                options: LFOS.to_vec(),
-            },
+            CellParam::choice(LFO_VIEW, t.label_volt_lfo(), LFOS.to_vec()),
         ),
         Cell::half(4, 2, 2, Half::Top, WidgetKind::Dropdown, lfo_param("shape")),
         Cell::half(

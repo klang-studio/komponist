@@ -62,11 +62,24 @@ option. The regular
 `graph.slots` apply to every option and must be distinct from the variant
 slots.
 
-Add both `panel-selections` and `cell-selections` to use up to eight
+Add both `panel-selections` and `cell-selections` to use up to sixteen
 options. Set `selector.shared` to `true` on each page that shares the
 selection. Selectors with the same shared key must have the same number
 and order of options. Each following cell still declares its selector on
 its own page. Shared and page-local selections use independent state.
+
+A `dropdown_selector` cell is a selector drawn as a dropdown, two or more
+columns wide in a half cell. Its `selector.option_headings` can list
+headings in the open list, each an object with `before`, the zero-based
+option the heading stands above, and localized `labels`, in ascending
+order. Only a dropdown selector has headings.
+
+With `panel-selections`, `selector.linked` can name the key of another
+selector of the panel, on any page, with no more options than this one.
+Its options are this selector's first options, in order: picking one of
+them here picks it there, and picking an option there picks it here. An
+envelope dropdown with six operator envelopes and eight modulation
+envelopes links to the operator selector this way.
 
 The same capabilities allow a `column_selector` overlay. Give it one option
 per column, omit `half`, and list it first on the page. It can span one to
