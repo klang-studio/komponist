@@ -335,6 +335,29 @@ A `dropdown` choice can list `settings`, up to eight objects with a
 same undo step (a character preset of an output stage). While one of them
 differs from its value, the closed dropdown marks the choice as changed.
 
+With the same capability, a `knob`, `knob_large`, `number`, `segment`,
+`toggle_button`, `dropdown` or `mini_fader` can declare `value_variants`
+instead of `param_id`: the control edits a different parameter for each value
+of a stepped CLAP parameter (an enum, a Boolean or an integer), such as one
+pitch knob that edits a ratio, a semitone offset or a frequency by the pitch
+mode. Each entry has the followed parameter's `param_id` and `variants`, one
+control binding per CLAP plain value from the lowest (2 to 16 entries, as
+many as the parameter has values). A binding is `null` where the control has
+no parameter under that value; the host then shows the control in place,
+dimmed and without a value. Without `follows` the cell has exactly one entry.
+With `follows` it has one entry per option of that selector, so the followed
+parameter may itself change with the selection (the pitch mode of the
+selected operator). The cell declares no `labels`, `choices`, `variants` or
+`disabled_by` of its own; the bindings carry them.
+
+```json
+{"widget": "knob", "col": 0, "row": 1, "cols": 1, "rows": 1,
+ "value_variants": [{"param_id": 7, "variants": [
+   {"param_id": 40, "labels": {"en": "Ratio"}},
+   {"param_id": 41, "labels": {"en": "Semitones"}},
+   null]}]}
+```
+
 With the same capability, `parameter_alternates` can give a knob or number a
 second parameter when an independent Boolean CLAP parameter is on. The map uses
 the knob's primary CLAP ID. Each entry declares the Boolean ID in `when`

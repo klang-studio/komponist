@@ -65,8 +65,8 @@ fn a_frame_is_244_high_and_as_wide_as_its_columns() {
     for name in ["Hexa", "LSP Para EQ x8", "TAL-Chorus-LX"] {
         let f = frame(&h, name);
         assert_eq!(f.height(), device::frame::TOTAL_H, "{name}");
-        // hexa's first page has ten columns (WP-86), the others four.
-        let columns = if name == "Hexa" { 10.0 } else { 4.0 };
+        // hexa's first page has eleven columns (#459), the others four.
+        let columns = if name == "Hexa" { 11.0 } else { 4.0 };
         assert_eq!(
             f.width(),
             16.0 + 60.0 * columns - 4.0,
