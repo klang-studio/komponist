@@ -222,6 +222,75 @@ fn six_numeric_options_publish_shared_column_and_segment_selectors() {
 }
 
 #[test]
+fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let per_value = |col, follows: &str, ids: &[Option<&str>]| {
+        Cell::span(
+            col,
+            1,
+            1,
+            1,
+            WidgetKind::Knob,
+            CellParam::PerValue {
+                follows: follows.into(),
+                ids: ids.iter().map(|id| id.map(str::to_owned)).collect(),
+            },
+        )
+    };
+    // The plain knob only while the count is 0; under the view switch the knob edits the
+    // plain value or the count while the mode is its first choice.
+    let mut panel = panel(per_value(0, "count", &[Some("plain"), None]));
+    panel.grid.pages[0].cells.extend([
+        Cell::half(
+            0,
+            0,
+            2,
+            Half::Top,
+            WidgetKind::Segment,
+            CellParam::Choice {
+                key: "v",
+                label: "View",
+                options: vec![("plain", "Plain"), ("count", "Count")],
+            },
+        ),
+        per_value(
+            1,
+            "mode",
+            &[Some("{v}"), None, None, None, None, None, None],
+        ),
+    ]);
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let capabilities = value["required_capabilities"].as_array().unwrap();
+    for capability in [CAP_CONDITIONAL_CONTROLS, CAP_CELL_SELECTIONS] {
+        assert!(capabilities.contains(&json!(capability)), "{capability}");
+    }
+    let ids = &value["author_ids"];
+    let cells = &value["pages"][0]["cells"];
+    let fixed = &cells[0];
+    assert_eq!(fixed.get("follows"), None);
+    assert_eq!(
+        fixed["value_variants"],
+        json!([{"param_id": ids["count"], "variants": [{"param_id": ids["plain"]}, null]}])
+    );
+    let selected = &cells[2];
+    assert_eq!(selected["follows"], "v");
+    let entries = selected["value_variants"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for (entry, id) in entries.iter().zip(["plain", "count"]) {
+        assert_eq!(entry["param_id"], ids["mode"]);
+        assert_eq!(entry["variants"][0]["param_id"], ids[id]);
+        assert_eq!(entry["variants"].as_array().unwrap().len(), 7);
+    }
+    // A per-value control has no fixed bindings.
+    panel.grid.pages[0].cells[0].disabled_by = Some(ParamId::new("count"));
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
+}
+
+#[test]
 fn source_fraction_waveforms_declare_the_required_layout_capability() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();
