@@ -1909,7 +1909,8 @@ impl Bridge {
                 if self.snapshots_preserve_bases() && self.phase == Phase::Running {
                     for (id, value) in edits {
                         if value.is_finite() && !self.automated_params.contains_key(&id) {
-                            self.edited_param(id, value);
+                            // In order with the host's control edits: the newer value.
+                            self.record_param_edit(id, value, None);
                         }
                     }
                 }
@@ -2459,8 +2460,26 @@ impl Bridge {
         }
     }
 
-    /// Updates the cached value and schedules a snapshot for a user's edit.
+    /// Updates the cached value and schedules a snapshot for an edit the plugin reported from a
+    /// render block (its GUI, a coupled control, the values of a preset it loaded).
     pub(crate) fn edited_param(&mut self, id: u32, value: f64) {
+        if self.phase == Phase::Running
+            && self.snapshots_preserve_bases()
+            && self.pending_param_serials.contains_key(&id)
+            && !self.macro_params.contains_key(&id)
+        {
+            // The report travels through the engine, not the control socket, so it can come
+            // from a block before a host edit of the same control that the plugin has not been
+            // confirmed to receive, for example one queued behind a document restore (#478).
+            // Taking it as the newer value would make the checked snapshot wait for a value
+            // the plugin no longer holds. Keep expecting the host's edit: the capture that
+            // confirms its delivery verifies the plugin's value, including a later change the
+            // plugin made itself, and that value becomes the base.
+            self.user_changed();
+            self.invalidate_state_requests();
+            self.snapshot_soon();
+            return;
+        }
         self.record_param_edit(id, value, None);
     }
 
