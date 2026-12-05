@@ -503,10 +503,8 @@ pub unsafe fn compile<P: ClapPlugin>(
                 }
                 cells.push(wire_cell);
                 cell_selections = true;
-                panel_selections |= shared
-                    || options.len() > 4
-                    || mirrors.is_some()
-                    || widget == "column_selector";
+                panel_selections |=
+                    shared || options.len() > 4 || mirrors.is_some() || widget == "column_selector";
                 continue;
             }
             if let CellParam::PerOption { follows, ids } = &cell.param {

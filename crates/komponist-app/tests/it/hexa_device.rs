@@ -187,7 +187,9 @@ fn clicking_an_operator_column_selects_it_and_the_other_pages_follow() {
     // named without the number, edit operator 3's stages.
     page_to(&mut h, device, 2);
     assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
-    for name in ["Delay", "Attack", "Hold", "Decay", "Sustain", "Release", "Kurve A"] {
+    for name in [
+        "Delay", "Attack", "Hold", "Decay", "Sustain", "Release", "Kurve A",
+    ] {
         assert!(has(&h, Role::Slider, name), "{name}");
     }
     card(&h).get_by_role_and_label(Role::Group, "Op 3 · Amplitude");
@@ -246,14 +248,11 @@ fn the_dropdowns_show_a_modulation_envelope_and_an_lfo() {
     let rate = parameter(h.state(), device, "lfo4_rate");
     assert_eq!(turned(&mut h, device, "LFO-Rate"), rate);
     // The graph names the LFO and its shape.
-    assert!(
-        card(&h)
-            .query_all_by_role(Role::Group)
-            .any(|node| node
-                .accesskit_node()
-                .label()
-                .is_some_and(|label| label.starts_with("LFO 4 · ")))
-    );
+    assert!(card(&h).query_all_by_role(Role::Group).any(|node| {
+        node.accesskit_node()
+            .label()
+            .is_some_and(|label| label.starts_with("LFO 4 · "))
+    }));
 }
 
 #[test]
