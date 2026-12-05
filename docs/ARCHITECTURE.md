@@ -734,6 +734,17 @@ destruction. Entries for surviving IDs keep their delivery and controller histor
 filters controller replies outside an active gesture, and newer control changes supersede stale
 updates from earlier blocks.
 
+A plugin may also change parameters itself when one parameter writes others. Hexa's effect
+positions swap two effects, its `algorithm` writes the operator routing, and the derived `feedback`
+and `algorithm` follow the fields they read. The plugin reports each moved value as a
+`CLAP_EVENT_PARAM_VALUE` output event without a gesture, from the `process` call that applied the
+change. The bundled devices use nice-plug's `ProcessContext::set_parameter` for this, which flags
+the event `CLAP_EVENT_DONT_RECORD`. Such values take the same path as editor edits, in process and
+through the bridge: they become the new bases, so the next snapshot captures the plugin's state at
+once and one undo step restores every value the edit moved. The host does not read
+`CLAP_EVENT_DONT_RECORD` yet. An automation lane of a moved parameter treats the value like an
+editor edit.
+
 The engine publishes input/events and wakes the bridge, then collects completion within its
 block deadline budget (60% of the block period minus elapsed time). Late effects pass through;
 late instruments produce silence. Sequence numbers prevent stale output being reused. Eligible

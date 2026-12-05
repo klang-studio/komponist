@@ -106,14 +106,14 @@ device core. For example, with a pinned checkout in a sibling directory named
 [dependencies]
 komponist-device-core = { path = "../komponist-source/crates/builtin-devices/core" }
 komponist-native-clap-sdk = { path = "../komponist-source/crates/plugin-sdk/author" }
-nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc", default-features = false }
+nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 ```
 
 Sampler instruments can advertise the optional [sampler UI extension](../../docs/clap-device-layout/sampler-ui.md) for host-side waveform, pad and slice preview workflows.
 
 Keep the device's nice-plug dependency at the same Git revision as the SDK. The SDK lockfile
 records that revision for the wrapper, core, derive macros, and logging crate. The wrapper
-changes are maintained in the [nice-plug fork](https://github.com/klang-studio/nice-plug/tree/4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc).
+changes are maintained in the [nice-plug fork](https://github.com/klang-studio/nice-plug/tree/00823b4584ebeafbe5d5bd8106dce9158290349d).
 
 Effects can additionally publish gain reduction and bounded detector data through the optional
 [CLAP audio-meter extension](../../docs/clap-device-layout/audio-meter.md).
@@ -139,6 +139,12 @@ compare the CLAP IDs reported by an independent host to those from your previous
 workspace's `validate` command is specific to Native Gain Example. Its scan code shows how to
 check a bundle against your own expected plugin descriptor, parameter IDs and layout. Resolve ID
 collisions before a first release.
+
+When one parameter changes others, for example a slot that swaps two effects, tell the host about
+every value your device changed. Call `ProcessContext::set_parameter` in `process` for each of
+them. The wrapper sends the values to the host flagged so that it does not record them as
+automation. komponist takes them as the device's new state, so the undo step of the edit restores
+all of them.
 
 Add [graphs and canvases](../../docs/clap-device-layout/layout.md) to the panel grid and supply
 their localized names and descriptions in `Panel::graph_labels` and `Panel::canvases`.
