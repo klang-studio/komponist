@@ -371,31 +371,6 @@ impl Parameters {
         self.changed_value(index, &mut None)
     }
 
-    /// Writes the model plain `value` into binding `index` and returns the binding's new wrapper
-    /// value, for the caller to record as applied. For a parameter that changed as a side effect
-    /// of another one (an effect position that a swap moved): the binding shows the device's
-    /// value, so a later host request for any other value applies. The host gets no event; it
-    /// reads the value on its next query. RT-safe: atomic stores only.
-    pub fn store_plain(&self, index: usize, value: f64) -> f64 {
-        let bound = &self.bindings[index];
-        let info = bound.info;
-        let raw = match info.kind {
-            ParamKind::Float { steps: 0, .. } => info.to_normalized(value),
-            ParamKind::Float { .. } => {
-                ((value - integer_offset(info)) / integer_multiplier(info)).round()
-            }
-            ParamKind::Bool => f64::from(u8::from(value >= 0.5)),
-            _ => value.round(),
-        };
-        let ptr = bound.binding.0.ptr();
-        // SAFETY: The pointer belongs to a binding that `self` owns for its whole lifetime.
-        unsafe {
-            let normalized = ptr.preview_normalized(raw as f32);
-            ptr._internal_set_normalized_value(normalized);
-        }
-        bound.binding.0.raw()
-    }
-
     /// Returns the new model plain value and records the underlying wrapper value.
     pub fn changed_value(&self, index: usize, applied: &mut Option<f64>) -> Option<f64> {
         let bound = &self.bindings[index];

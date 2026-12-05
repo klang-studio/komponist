@@ -344,24 +344,6 @@ fn display_finds_the_algorithm_a_routing_edit_lands_on() {
 }
 
 #[test]
-fn an_effect_moved_by_a_swap_answers_the_next_request() {
-    let instance = Instance::new::<HexaPlugin>();
-    let patch = default_patch();
-    load_patch(&instance, &patch);
-    let order = patch.effects.order;
-    // CLAP values of integer parameters count steps from the minimum: position 2 is 1.0.
-    flush_param(&instance, "fx1_pos", 1.0);
-    render_notes(instance.0);
-    let swapped = save_patch(&instance).effects.order;
-    assert_eq!((swapped[0], swapped[1]), (order[1], order[0]));
-    // The second effect sits at position 1 now; asking for position 2 moves it back, although
-    // its binding held 2 before the swap.
-    flush_param(&instance, "fx2_pos", 1.0);
-    render_notes(instance.0);
-    assert_eq!(save_patch(&instance).effects.order, order);
-}
-
-#[test]
 fn imported_factory_patch_round_trips_and_matches_built_in_audio() {
     let patch = komponist_hexa::preset_patch(1).unwrap();
     let input = clap_state(&patch);

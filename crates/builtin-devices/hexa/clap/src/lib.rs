@@ -150,7 +150,6 @@ impl HexaPlugin {
         }
 
         let mut updates = [EMPTY_EVENT; WIRE_COUNT];
-        let mut sent = [false; WIRE_COUNT];
         let mut count = 0;
         for (wire, value) in self.applied.iter_mut().enumerate() {
             if let Some(value) = self.params.bindings.changed_value(wire, value) {
@@ -158,26 +157,12 @@ impl HexaPlugin {
                     id: wire as u32,
                     value,
                 };
-                sent[wire] = true;
                 count += 1;
             }
         }
         if count != 0 {
-            let before = *self.dsp.patch();
             self.dsp
                 .render_events(&updates[..count], [&mut [], &mut []]);
-            // Coupled parameters (an effect position swap, the algorithm and the operators'
-            // routing, the derived feedback): bindings that a change moved show the new value.
-            let after = *self.dsp.patch();
-            for (wire, applied) in self.applied.iter_mut().enumerate() {
-                let Some(field) = Field::from_wire(wire as u32) else {
-                    continue;
-                };
-                let value = field.get(&after);
-                if !sent[wire] && value != field.get(&before) {
-                    *applied = Some(self.params.bindings.store_plain(wire, value));
-                }
-            }
             self.params.from_audio.force_push(Snapshot {
                 patch: *self.dsp.patch(),
                 applied: self
