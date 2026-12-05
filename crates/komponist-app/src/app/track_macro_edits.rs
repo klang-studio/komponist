@@ -359,10 +359,14 @@ impl App {
         });
         let write_start = events.write_start();
         for (edit, temporary) in events.iter() {
+            // A value the plugin moved itself (#477) is no touch: it maps nothing to a macro.
             let id = match edit.kind {
-                ParameterEditKind::Value { id, .. }
+                ParameterEditKind::Value {
+                    id, record: true, ..
+                }
                 | ParameterEditKind::Gesture { id, begin: true } => Some(id),
-                ParameterEditKind::Gesture { begin: false, .. } => None,
+                ParameterEditKind::Value { record: false, .. }
+                | ParameterEditKind::Gesture { begin: false, .. } => None,
             };
             let candidate = id.filter(|&id| {
                 mapping
@@ -386,7 +390,7 @@ impl App {
             );
             if let Some(id) = candidate {
                 self.map_native_plugin_input(device, id, previous);
-            } else if !temporary && let ParameterEditKind::Value { id, value } = edit.kind {
+            } else if !temporary && let ParameterEditKind::Value { id, value, .. } = edit.kind {
                 // An edit in the plugin's own GUI modifies the loaded preset like a card edit.
                 let label = crate::undo_label::plugin_state(&self.device_name(device));
                 self.mark_preset_modified(device, &label, (id, value), loaded_base);

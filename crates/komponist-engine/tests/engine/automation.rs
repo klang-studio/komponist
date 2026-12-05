@@ -696,7 +696,11 @@ fn plugin_gui_edges_and_value_use_the_engine_clock() {
         },
         ParameterEdit {
             offset: 50,
-            kind: ParameterEditKind::Value { id: 0, value: 0.5 },
+            kind: ParameterEditKind::Value {
+                id: 0,
+                value: 0.5,
+                record: true,
+            },
         },
         ParameterEdit {
             offset: 75,
@@ -1090,7 +1094,11 @@ fn plugin_touch_return_starts_after_the_reporting_block() {
         },
         ParameterEdit {
             offset: 50,
-            kind: ParameterEditKind::Value { id: 0, value: 0.75 },
+            kind: ParameterEditKind::Value {
+                id: 0,
+                value: 0.75,
+                record: true,
+            },
         },
         ParameterEdit {
             offset: 75,
@@ -1129,6 +1137,79 @@ fn plugin_touch_return_starts_after_the_reporting_block() {
     assert!((value - 0.747333).abs() < 1e-6, "{value}");
 }
 
+/// #477: values a plugin moved itself (flagged `CLAP_EVENT_DONT_RECORD`) reach the host like an
+/// edit, as a temporary value while the lane plays a curve, but never touch a lane in Touch or
+/// Latch during playback: no punch-in, no recorded value, and the lane does not put its own value
+/// back over them. The same values as GUI edits punch in and record.
+#[test]
+fn plugin_values_flagged_dont_record_never_write_automation() {
+    use komponist_processor::processor::{ParameterEdit, ParameterEditKind};
+
+    for mode in [AutomationMode::Touch, AutomationMode::Latch] {
+        for points in [vec![Point::linear(Tick::ZERO, 0.25)], Vec::new()] {
+            for record in [false, true] {
+                let case = format!("{mode:?}, {} points, record {record}", points.len());
+                let (project, owner, device) = source();
+                let reads = !points.is_empty();
+                let (project, _) =
+                    lane(&project, owner, parameter(device, 0), mode, points.clone());
+                let program = compile::build(&project, None, &parameters(true));
+                let slot = program.slots.slot(device).unwrap();
+                let edits =
+                    [(10, 0.75), (20, 0.5), (30, 0.6)].map(|(offset, value)| ParameterEdit {
+                        offset,
+                        kind: ParameterEditKind::Value {
+                            id: 0,
+                            value,
+                            record,
+                        },
+                    });
+                let (tx, mut log) = rtrb::RingBuffer::new(300);
+                let mut rig = Rig::new(RATE, 2048);
+                rig.insert(
+                    slot.0,
+                    Probe {
+                        pos: 0,
+                        gain: 0.25,
+                        log: Some(tx),
+                        edits: Some(edits.into_iter()),
+                    },
+                );
+                rig.set_program(&program);
+                rig.send(Command::Play);
+                // Past the implicit touch's end and a touch return.
+                rig.process(RATE as usize, 2048);
+                let automation = rig.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        EngineEvent::AutomationTouch { .. } | EngineEvent::AutomationValue { .. }
+                    )
+                });
+                assert_eq!(automation, record, "{case}");
+                let reported: Vec<_> = rig
+                    .events
+                    .iter()
+                    .filter_map(|event| match event {
+                        EngineEvent::PluginParams { events, .. } => Some(events.iter()),
+                        _ => None,
+                    })
+                    .flatten()
+                    .map(|(edit, temporary)| (edit.kind, temporary))
+                    .collect();
+                if record {
+                    continue;
+                }
+                assert_eq!(reported, edits.map(|edit| (edit.kind, reads)), "{case}");
+                // The lane's chase at the start, then nothing: the plugin keeps its own value.
+                if reads {
+                    assert_eq!(log.pop().unwrap(), (0, 0, 0.25), "{case}");
+                }
+                assert!(log.pop().is_err(), "{case}");
+            }
+        }
+    }
+}
+
 #[test]
 fn bypass_drains_pending_plugin_edits_at_the_engine_boundary() {
     use komponist_processor::processor::{ParameterEdit, ParameterEditKind};
@@ -1156,7 +1237,11 @@ fn bypass_drains_pending_plugin_edits_at_the_engine_boundary() {
         },
         ParameterEdit {
             offset: 50,
-            kind: ParameterEditKind::Value { id: 0, value: 0.75 },
+            kind: ParameterEditKind::Value {
+                id: 0,
+                value: 0.75,
+                record: true,
+            },
         },
         ParameterEdit {
             offset: 75,
@@ -1349,7 +1434,11 @@ fn pending_base_restore_on_a_bypassed_plugin_yields_only_to_a_new_gui_value() {
             begin: false,
         };
         let middle = if has_value {
-            ParameterEditKind::Value { id: 0, value: 0.75 }
+            ParameterEditKind::Value {
+                id: 0,
+                value: 0.75,
+                record: true,
+            }
         } else {
             end
         };
@@ -1655,6 +1744,7 @@ fn mapped_native_edit_is_temporary_and_reasserts_after_gesture_end() {
             kind: ParameterEditKind::Value {
                 id: 0,
                 value: 0.675,
+                record: true,
             },
         },
         ParameterEdit {
@@ -1832,7 +1922,11 @@ fn gestureless_plugin_edit_waits_for_quiet_before_macro_reassert() {
     let slot = program.slots.slot(device).unwrap();
     let edits = [0, 1, 2].map(|id| ParameterEdit {
         offset: 10,
-        kind: ParameterEditKind::Value { id, value: 0.9 },
+        kind: ParameterEditKind::Value {
+            id,
+            value: 0.9,
+            record: true,
+        },
     });
     let (writer, mut log) = rtrb::RingBuffer::new(16);
     let mut rig = Rig::new(RATE, 256);
@@ -1858,6 +1952,64 @@ fn gestureless_plugin_edit_waits_for_quiet_before_macro_reassert() {
         }),
         _ => false,
     }));
+}
+
+/// #477: a value the plugin moved itself is no touch of a macro-mapped control: it reaches the
+/// host as a temporary value, and the macro does not reassert after it (that would move the
+/// control back and fight the edit that moved it).
+#[test]
+fn a_dont_record_plugin_value_never_triggers_a_macro_reassert() {
+    use komponist_model::edits::macros::{add_mapping, set_macro_value};
+    use komponist_processor::processor::{ParameterEdit, ParameterEditKind};
+
+    let (project, owner, device) = source();
+    let AutomationOwner::Track(track) = owner else {
+        unreachable!()
+    };
+    let project = add_mapping(&project, track, 0, macro_mapping(parameter(device, 0))).unwrap();
+    let project = set_macro_value(&project, track, 0, 0.5).unwrap();
+    let program = compile::build(&project, None, &parameters(true));
+    let slot = program.slots.slot(device).unwrap();
+    let edits = [0, 1, 2].map(|id| ParameterEdit {
+        offset: 10,
+        kind: ParameterEditKind::Value {
+            id,
+            value: 0.9,
+            record: false,
+        },
+    });
+    let (writer, mut log) = rtrb::RingBuffer::new(16);
+    let mut rig = Rig::new(RATE, 256);
+    rig.insert(
+        slot.0,
+        Probe {
+            pos: 0,
+            gain: 1.0,
+            log: Some(writer),
+            edits: Some(edits.into_iter()),
+        },
+    );
+    rig.set_program(&program);
+    rig.process((RATE * 0.5) as usize, 256);
+    assert_eq!(log.pop().unwrap(), (0, 0, 0.5));
+    assert!(
+        log.pop().is_err(),
+        "no reassert after the plugin's own move"
+    );
+    let reported: Vec<_> = rig
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::PluginParams { events, .. } => Some(events.iter()),
+            _ => None,
+        })
+        .flatten()
+        .map(|(edit, temporary)| (edit.kind, temporary))
+        .collect();
+    assert_eq!(
+        reported,
+        edits.map(|edit| (edit.kind, edit.kind == edits[0].kind))
+    );
 }
 
 #[test]

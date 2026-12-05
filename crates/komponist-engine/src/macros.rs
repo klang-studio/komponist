@@ -171,6 +171,9 @@ impl State {
                 state.gesture = false;
                 state.reassert_at = Some(time);
             }
+            // A value the plugin moved itself (#477) is no touch: the macro does not reassert its
+            // value after it, so it cannot fight the edit that moved the control.
+            ParameterEditKind::Value { record: false, .. } => {}
             ParameterEditKind::Value { .. } if !state.gesture => {
                 state.reassert_at = Some(time + reassert_frames(rate));
             }

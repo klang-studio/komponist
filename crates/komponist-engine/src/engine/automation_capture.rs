@@ -484,6 +484,13 @@ impl Capture<'_> {
                 {
                     let lane = &lanes[index];
                     let edge = match edit.kind {
+                        // A value the plugin moved itself (CLAP_EVENT_DONT_RECORD, #477) leaves
+                        // the lane alone: no touch, no recorded point, no override. Like a GUI
+                        // edit, it only updates the base while the lane neither reads nor writes.
+                        ParameterEditKind::Value { record: false, .. } => {
+                            temporary = lane.reads() || cursor.writes();
+                            None
+                        }
                         ParameterEditKind::Value { value, .. } => {
                             let notify = cursor.implicit_touch(
                                 lane.mode,
