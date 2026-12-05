@@ -128,6 +128,10 @@ struct HexaPlugin {
     params: Arc<HexaParams>,
     dsp: HexaProcessor,
     applied: [Option<f64>; WIRE_COUNT],
+    /// Wires whose value the device changed itself, as a consequence of another parameter (the
+    /// effect swap of `fx{k}_pos`, the routing of `algorithm`, the derived `feedback` and
+    /// `algorithm`), and that the host does not know yet. `process` reports them (#467).
+    unreported: [bool; WIRE_COUNT],
 }
 
 impl Default for HexaPlugin {
@@ -138,18 +142,23 @@ impl Default for HexaPlugin {
             params: Arc::new(params),
             dsp: HexaProcessor::new(snapshot.patch),
             applied: snapshot.applied.map(Some),
+            unreported: [false; WIRE_COUNT],
         }
     }
 }
 
 impl HexaPlugin {
+    /// Applies the parameter values the host changed and marks the wires the device moved on its
+    /// own as [`unreported`](Self::unreported).
     fn apply_parameters(&mut self) {
         if let Some(restored) = self.params.to_audio.pop() {
             self.dsp.replace_patch(restored.patch);
             self.applied = restored.applied.map(Some);
+            self.unreported = [false; WIRE_COUNT];
         }
 
         let mut updates = [EMPTY_EVENT; WIRE_COUNT];
+        let mut sent = [None; WIRE_COUNT];
         let mut count = 0;
         for (wire, value) in self.applied.iter_mut().enumerate() {
             if let Some(value) = self.params.bindings.changed_value(wire, value) {
@@ -157,20 +166,88 @@ impl HexaPlugin {
                     id: wire as u32,
                     value,
                 };
+                sent[wire] = Some(value);
                 count += 1;
             }
         }
-        if count != 0 {
+        if count == 0 {
+            return;
+        }
+        let before = *self.dsp.patch();
+        // The derived controls lead the wire order. What they read back right after their own
+        // write is what the host set (`algorithm` 5 may read back as the equal-routing 4); only
+        // a later write of the same block that moves them again is the device's own change.
+        let derived = updates[..count]
+            .iter()
+            .take_while(|update| wire_field(update).is_derived())
+            .count();
+        if derived != 0 {
             self.dsp
-                .render_events(&updates[..count], [&mut [], &mut []]);
-            self.params.from_audio.force_push(Snapshot {
-                patch: *self.dsp.patch(),
-                applied: self
-                    .applied
-                    .map(|value| value.expect("initialized Hexa binding")),
-            });
+                .render_events(&updates[..derived], [&mut [], &mut []]);
+            for update in &updates[..derived] {
+                let field = wire_field(update);
+                sent[field.wire() as usize] = Some(field.get(self.dsp.patch()));
+            }
+        }
+        self.dsp
+            .render_events(&updates[derived..count], [&mut [], &mut []]);
+
+        let after = self.dsp.patch();
+        for (wire, unreported) in self.unreported.iter_mut().enumerate() {
+            let field = Field::from_wire(wire as u32).expect("valid Hexa wire ID");
+            let value = field.get(after);
+            match sent[wire] {
+                Some(expected) => *unreported = !same_value(value, expected),
+                None => *unreported |= value != field.get(&before),
+            }
+        }
+        self.publish();
+    }
+
+    /// Reports the values of the [`unreported`](Self::unreported) wires to the host. Their
+    /// bindings take the patch's value, so the next [`apply_parameters`](Self::apply_parameters)
+    /// does not write it back. RT-safe.
+    fn report_coupled(&mut self, context: &mut impl ProcessContext<Self>) {
+        let mut reported = false;
+        for (wire, unreported) in self.unreported.iter_mut().enumerate() {
+            if !std::mem::take(unreported) {
+                continue;
+            }
+            let field = Field::from_wire(wire as u32).expect("valid Hexa wire ID");
+            let plain = field.get(self.dsp.patch());
+            if let Some(raw) = self.params.bindings.report(wire, plain, context) {
+                self.applied[wire] = Some(raw);
+                reported = true;
+            }
+        }
+        if reported {
+            self.publish();
         }
     }
+
+    /// Hands the patch and the binding values it follows to the state thread.
+    fn publish(&self) {
+        self.params.from_audio.force_push(Snapshot {
+            patch: *self.dsp.patch(),
+            applied: self
+                .applied
+                .map(|value| value.expect("initialized Hexa binding")),
+        });
+    }
+}
+
+/// The field of a parameter update.
+fn wire_field(update: &Event) -> Field {
+    match update.kind {
+        EventKind::Param { id, .. } => Field::from_wire(id).expect("valid Hexa wire ID"),
+        _ => unreachable!("parameter updates only"),
+    }
+}
+
+/// Whether the device kept the value the host sent: the patch stores `f32`, so a continuous value
+/// reads back rounded.
+fn same_value(value: f64, sent: f64) -> bool {
+    value == sent || (value - sent).abs() <= 1e-6 * value.abs().max(sent.abs())
 }
 
 impl Plugin for HexaPlugin {
@@ -224,6 +301,7 @@ impl Plugin for HexaPlugin {
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         self.apply_parameters();
+        self.report_coupled(context);
         let [left, right] = buffer.as_slice() else {
             return ProcessStatus::Error("expected stereo main output");
         };

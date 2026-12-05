@@ -1,12 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
 use std::io::{Cursor, Read};
 use std::ptr;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
-    clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_DONT_RECORD, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    CLAP_EVENT_PARAM_VALUE, clap_event_header, clap_event_note, clap_event_param_value,
+    clap_input_events, clap_output_events,
 };
 use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_plugin_params};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
@@ -19,6 +20,9 @@ use nice_plug::wrapper::clap::Wrapper;
 
 use super::layout_contract::Instance;
 use super::*;
+
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 #[test]
 fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
@@ -512,4 +516,366 @@ fn state_saves_and_loads_every_field_of_every_factory_preset() {
     load_patch(&instance, &patch);
     render_notes(instance.0);
     assert_eq!(save_patch(&instance), patch);
+}
+
+#[test]
+fn an_effect_moved_by_a_swap_answers_the_next_request() {
+    let instance = Instance::new::<HexaPlugin>();
+    let patch = default_patch();
+    load_patch(&instance, &patch);
+    let order = patch.effects.order;
+    // CLAP values of integer parameters count steps from the minimum: position 2 is 1.0.
+    flush_param(&instance, "fx1_pos", 1.0);
+    render_notes(instance.0);
+    let swapped = save_patch(&instance).effects.order;
+    assert_eq!((swapped[0], swapped[1]), (order[1], order[0]));
+    // The second effect sits at position 1 now, and the host was told; asking for position 2
+    // moves it back.
+    flush_param(&instance, "fx2_pos", 1.0);
+    render_notes(instance.0);
+    assert_eq!(save_patch(&instance).effects.order, order);
+}
+
+/// The CLAP parameter ID of `key`.
+fn param_id(instance: &Instance, key: &str) -> u32 {
+    // SAFETY: The instance is initialized and confined to this thread.
+    unsafe { Wrapper::<HexaPlugin>::custom_extension_param_id(instance.0, key) }.unwrap()
+}
+
+fn params_extension(instance: &Instance) -> &clap_plugin_params {
+    // SAFETY: The table is non-null and is bound by the instance lifetime.
+    unsafe {
+        let params = ((*instance.0).get_extension.unwrap())(instance.0, CLAP_EXT_PARAMS.as_ptr());
+        assert!(!params.is_null());
+        &*params.cast()
+    }
+}
+
+/// The plain value the host sees for wire `wire`: CLAP carries continuous values normalized and
+/// stepped ones as steps from the minimum.
+fn host_plain(instance: &Instance, wire: usize) -> f64 {
+    let info = &infos(Lang::En)[wire];
+    let mut value = f64::NAN;
+    // SAFETY: The instance owns the extension; `value` is writable.
+    assert!(unsafe {
+        (params_extension(instance).get_value.unwrap())(
+            instance.0,
+            param_id(instance, info.id.as_str()),
+            &mut value,
+        )
+    });
+    match info.kind {
+        ParamKind::Float { steps: 0, .. } => info.to_plain(value),
+        ParamKind::Float {
+            min, max, steps, ..
+        } => value * (max - min) / f64::from(steps) + min,
+        ParamKind::Int { min, .. } => value + f64::from(min),
+        _ => value,
+    }
+}
+
+/// The CLAP value that sets `key` to the plain `value`.
+fn clap_value(key: &str, plain: f64) -> f64 {
+    let info = infos(Lang::En)
+        .iter()
+        .find(|info| info.id.as_str() == key)
+        .unwrap();
+    match info.kind {
+        ParamKind::Float { steps: 0, .. } => info.to_normalized(plain),
+        ParamKind::Int { min, .. } => plain - f64::from(min),
+        _ => plain,
+    }
+}
+
+/// Every parameter value the host sees matches the saved patch (except `own`, the one the host
+/// set itself: `algorithm` 5 reads back as the equal routing 4).
+fn assert_host_follows_patch(instance: &Instance, own: &str) {
+    let patch = save_patch(instance);
+    for (wire, info) in infos(Lang::En).iter().enumerate() {
+        if info.id.as_str() == own {
+            continue;
+        }
+        let field = Field::from_wire(wire as u32).unwrap();
+        let (expected, host) = (info.snap(field.get(&patch)), host_plain(instance, wire));
+        let (min, max) = info.range();
+        assert!(
+            (expected - host).abs() <= 1e-4 * (max - min),
+            "{}: host {host}, patch {expected}",
+            info.id
+        );
+    }
+}
+
+unsafe extern "C" fn event_count_in(list: *const clap_input_events) -> u32 {
+    // SAFETY: Only used with a pointer to a live slice of parameter events.
+    let events: &[clap_event_param_value] = unsafe { *(*list).ctx.cast() };
+    events.len() as u32
+}
+
+unsafe extern "C" fn param_event_in(
+    list: *const clap_input_events,
+    index: u32,
+) -> *const clap_event_header {
+    // SAFETY: As above; the index is below the count.
+    let events: &[clap_event_param_value] = unsafe { *(*list).ctx.cast() };
+    &events[index as usize].header
+}
+
+unsafe extern "C" fn collect_param_value(
+    list: *const clap_output_events,
+    event: *const clap_event_header,
+) -> bool {
+    // SAFETY: Only used with a live vector of parameter events and a valid CLAP event.
+    unsafe {
+        let out = &mut *(*list).ctx.cast::<Vec<clap_event_param_value>>();
+        if (*event).type_ != CLAP_EVENT_PARAM_VALUE {
+            return true;
+        }
+        // Stay within the capacity: the callback runs inside `assert_no_alloc`.
+        if out.len() == out.capacity() {
+            return false;
+        }
+        out.push(*event.cast::<clap_event_param_value>());
+        true
+    }
+}
+
+/// An activated, processing instance with a host that collects the parameter values the plugin
+/// sends.
+struct Processing<'a>(&'a Instance);
+
+impl<'a> Processing<'a> {
+    fn start(instance: &'a Instance) -> Self {
+        // SAFETY: The initialized plugin is exclusive to this thread.
+        unsafe {
+            assert!(((*instance.0).activate.unwrap())(
+                instance.0,
+                48_000.0,
+                1,
+                FRAMES as u32
+            ));
+            assert!(((*instance.0).start_processing.unwrap())(instance.0));
+        }
+        let processing = Self(instance);
+        processing.process(&[]);
+        processing
+    }
+
+    /// Processes one block that sets each `(key, plain)` and returns the values the plugin
+    /// reported, by key, with their flags. Allocation-free inside the plugin.
+    fn process(&self, set: &[(&str, f64)]) -> Vec<(String, f64, u32)> {
+        let instance = self.0;
+        let events: Vec<_> = set
+            .iter()
+            .map(|&(key, plain)| clap_event_param_value {
+                header: clap_event_header {
+                    size: size_of::<clap_event_param_value>() as u32,
+                    time: 0,
+                    space_id: CLAP_CORE_EVENT_SPACE_ID,
+                    type_: CLAP_EVENT_PARAM_VALUE,
+                    flags: 0,
+                },
+                param_id: param_id(instance, key),
+                cookie: ptr::null_mut(),
+                note_id: -1,
+                port_index: -1,
+                channel: -1,
+                key: -1,
+                value: clap_value(key, plain),
+            })
+            .collect();
+        let events = events.as_slice();
+        let input = clap_input_events {
+            ctx: ptr::from_ref(&events).cast_mut().cast(),
+            size: Some(event_count_in),
+            get: Some(param_event_in),
+        };
+        let mut reported = Vec::<clap_event_param_value>::with_capacity(WIRE_COUNT);
+        let output = clap_output_events {
+            ctx: ptr::from_mut(&mut reported).cast(),
+            try_push: Some(collect_param_value),
+        };
+        let mut audio = [[0.0f32; FRAMES]; 2];
+        let mut pointers = audio.each_mut().map(|samples| samples.as_mut_ptr());
+        let mut outputs = clap_audio_buffer {
+            data32: pointers.as_mut_ptr(),
+            data64: ptr::null_mut(),
+            channel_count: 2,
+            latency: 0,
+            constant_mask: 0,
+        };
+        let block = clap_process {
+            steady_time: -1,
+            frames_count: FRAMES as u32,
+            transport: ptr::null(),
+            audio_inputs: ptr::null(),
+            audio_outputs: &mut outputs,
+            audio_inputs_count: 0,
+            audio_outputs_count: 1,
+            in_events: &input,
+            out_events: &output,
+        };
+        let status = assert_no_alloc::assert_no_alloc(|| {
+            // SAFETY: The processing plugin and the block's storage are exclusive to this thread.
+            unsafe { ((*instance.0).process.unwrap())(instance.0, &block) }
+        });
+        assert_ne!(status, CLAP_PROCESS_ERROR);
+        let keys: BTreeMap<u32, &str> = infos(Lang::En)
+            .iter()
+            .map(|info| (param_id(instance, info.id.as_str()), info.id.as_str()))
+            .collect();
+        reported
+            .iter()
+            .map(|event| {
+                (
+                    keys[&event.param_id].to_owned(),
+                    event.value,
+                    event.header.flags,
+                )
+            })
+            .collect()
+    }
+}
+
+impl Drop for Processing<'_> {
+    fn drop(&mut self) {
+        // SAFETY: As in `start`.
+        unsafe {
+            ((*self.0.0).stop_processing.unwrap())(self.0.0);
+            ((*self.0.0).deactivate.unwrap())(self.0.0);
+        }
+    }
+}
+
+/// The keys of the reported values; each one is flagged "don't record".
+fn reported_keys(reported: &[(String, f64, u32)]) -> BTreeSet<&str> {
+    for (key, _, flags) in reported {
+        assert_eq!(
+            flags & CLAP_EVENT_DONT_RECORD,
+            CLAP_EVENT_DONT_RECORD,
+            "{key}"
+        );
+    }
+    reported.iter().map(|(key, ..)| key.as_str()).collect()
+}
+
+#[test]
+fn an_effect_swap_reports_the_effect_it_displaced() {
+    let instance = Instance::new::<HexaPlugin>();
+    load_patch(&instance, &default_patch());
+    let processing = Processing::start(&instance);
+    // Moving the second effect to position 1 sends the first one to position 2.
+    let reported = processing.process(&[("fx2_pos", 1.0)]);
+    assert_eq!(reported_keys(&reported), BTreeSet::from(["fx1_pos"]));
+    assert_eq!(
+        reported[0].1, 1.0,
+        "position 2 is one step from the minimum"
+    );
+    assert_host_follows_patch(&instance, "fx2_pos");
+    // Nothing is reported twice, and the host's own value is never echoed.
+    assert!(processing.process(&[]).is_empty());
+}
+
+#[test]
+fn an_algorithm_reports_the_routing_it_writes_and_the_derived_feedback() {
+    let instance = Instance::new::<HexaPlugin>();
+    let mut patch = default_patch();
+    komponist_hexa::algorithms::apply(&mut patch, 4);
+    load_patch(&instance, &patch);
+    let processing = Processing::start(&instance);
+    let reported = processing.process(&[("algorithm", 1.0)]);
+    let keys = reported_keys(&reported);
+    assert!(!keys.contains("algorithm"), "{keys:?}");
+    assert!(
+        keys.iter().any(|key| key.contains("_to")),
+        "the routing moves: {keys:?}"
+    );
+    assert_host_follows_patch(&instance, "algorithm");
+    assert_eq!(
+        host_plain(&instance, Field::Global(Global::Algorithm).wire() as usize),
+        1.0
+    );
+
+    // A routing edit that leaves every algorithm reports the free routing (0).
+    let reported = processing.process(&[("op1_to2", 0.5)]);
+    assert!(
+        reported_keys(&reported).contains("algorithm"),
+        "{reported:?}"
+    );
+    assert_host_follows_patch(&instance, "op1_to2");
+    assert_eq!(
+        host_plain(&instance, Field::Global(Global::Algorithm).wire() as usize),
+        0.0
+    );
+}
+
+#[test]
+fn feedback_edits_report_the_coupled_feedbacks() {
+    let instance = Instance::new::<HexaPlugin>();
+    let mut patch = default_patch();
+    komponist_hexa::algorithms::apply(&mut patch, 4);
+    for op in &mut patch.operators {
+        op.feedback = 0.0;
+    }
+    patch.operators[1].feedback = 0.2;
+    patch.operators[5].feedback = 0.4;
+    load_patch(&instance, &patch);
+    let processing = Processing::start(&instance);
+
+    // An operator's feedback moves the derived `feedback`, which shows the strongest one.
+    let reported = processing.process(&[("op6_feedback", 0.6)]);
+    assert_eq!(reported_keys(&reported), BTreeSet::from(["feedback"]));
+    assert_host_follows_patch(&instance, "op6_feedback");
+
+    // The derived `feedback` scales every operator with feedback.
+    let reported = processing.process(&[("feedback", 0.3)]);
+    assert_eq!(
+        reported_keys(&reported),
+        BTreeSet::from(["op2_feedback", "op6_feedback"])
+    );
+    assert_host_follows_patch(&instance, "feedback");
+    let saved = save_patch(&instance);
+    assert_eq!(saved.operators[5].feedback, 0.3);
+    assert!((saved.operators[1].feedback - 0.1).abs() < 1e-6);
+}
+
+#[test]
+fn coupled_values_survive_save_and_load_exactly() {
+    let instance = Instance::new::<HexaPlugin>();
+    load_patch(&instance, &default_patch());
+    {
+        let processing = Processing::start(&instance);
+        processing.process(&[("fx3_pos", 1.0)]);
+        processing.process(&[("algorithm", 7.0)]);
+        processing.process(&[("feedback", 0.45)]);
+    }
+    let mut saved = Vec::<u8>::new();
+    let stream = clap_ostream {
+        ctx: (&mut saved as *mut Vec<u8>).cast(),
+        write: Some(write_state),
+    };
+    // SAFETY: The initialized plugin and stream are exclusive to this thread.
+    assert!(unsafe { (state_extension(&instance).save.unwrap())(instance.0, &stream) });
+
+    let copy = Instance::new::<HexaPlugin>();
+    let mut cursor = Cursor::new(saved.as_slice());
+    let stream = clap_istream {
+        ctx: (&mut cursor as *mut Cursor<&[u8]>).cast(),
+        read: Some(read_state),
+    };
+    // SAFETY: As above.
+    assert!(unsafe { (state_extension(&copy).load.unwrap())(copy.0, &stream) });
+    assert_eq!(save_patch(&copy), save_patch(&instance));
+    for wire in 0..WIRE_COUNT {
+        assert_eq!(
+            host_plain(&copy, wire),
+            host_plain(&instance, wire),
+            "wire {wire}"
+        );
+    }
+    // Processing the loaded copy changes nothing and reports nothing.
+    let processing = Processing::start(&copy);
+    assert!(processing.process(&[]).is_empty());
+    drop(processing);
+    assert_eq!(save_patch(&copy), save_patch(&instance));
 }
