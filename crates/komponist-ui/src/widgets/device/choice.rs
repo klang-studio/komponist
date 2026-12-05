@@ -11,7 +11,7 @@ use komponist_tokens::{Icon, color, widget};
 
 use super::{LABEL, half_cell, paint_label};
 use crate::state::State;
-use crate::widgets::dropdown::{Dropdown, Item};
+use crate::widgets::dropdown::{Dropdown, Item, RowDetails};
 use crate::widgets::metrics::{self as wm, device as metrics};
 use crate::widgets::{accesskit, is_still, sense};
 use crate::{focus, icons, px};
@@ -408,6 +408,7 @@ pub struct DropdownCell<'a> {
     cols: u8,
     open_still: Option<Option<usize>>,
     placeholder: Option<&'a str>,
+    details: &'a [RowDetails<'a>],
 }
 
 impl<'a> DropdownCell<'a> {
@@ -420,7 +421,16 @@ impl<'a> DropdownCell<'a> {
             cols: 2,
             open_still: None,
             placeholder: None,
+            details: &[],
         }
+    }
+
+    /// Headings in the open list, one [`RowDetails`] per item (#461: „Operatoren“ above Op 1,
+    /// „Modulation“ above Mod 1). The list then grows to show every row the window has room for.
+    #[must_use]
+    pub fn headings(mut self, details: &'a [RowDetails<'a>]) -> Self {
+        self.details = details;
+        self
     }
 
     /// An action menu (`WidgetKind::ActionMenu`, #424): the field shows `text` instead of a value
@@ -452,6 +462,7 @@ impl Widget for DropdownCell<'_> {
         let name = self.label;
         let (items, selected, open_still) = (self.items, self.selected, self.open_still);
         let placeholder = self.placeholder;
+        let details = self.details;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let (label, _) =
@@ -463,6 +474,9 @@ impl Widget for DropdownCell<'_> {
             }
             if let Some(text) = placeholder {
                 dd = dd.placeholder(text);
+            }
+            if !details.is_empty() {
+                dd = dd.fitting_list(f32::INFINITY, details);
             }
             ui.add(dd)
         })

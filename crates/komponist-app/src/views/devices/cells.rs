@@ -33,7 +33,7 @@ use komponist_ui::widgets::device::meter_gr::{self, GrHold, MeterGr};
 use komponist_ui::widgets::device::mini_fader::{Fill, MiniFader};
 use komponist_ui::widgets::device::number::Number;
 use komponist_ui::widgets::device::pad_grid::{Pad, PadGrid};
-use komponist_ui::widgets::dropdown::Item;
+use komponist_ui::widgets::dropdown::{Item, RowDetails};
 use komponist_ui::widgets::number_field::{open_value_entry, parse_number};
 use komponist_ui::{fonts, px};
 
@@ -146,6 +146,23 @@ pub(crate) fn draw_cell(
             draw_column_selector(cu, cell, rect, count, selected, |index| {
                 format!("{label} {}", text(&selector.options[index]))
             })
+        } else if cell.widget == WidgetKind::Dropdown {
+            let names: Vec<_> = selector.options.iter().map(text).collect();
+            let items: Vec<Item<'_>> = names.iter().map(|name| Item::new(name)).collect();
+            let mut details = vec![RowDetails::default(); count];
+            for heading in &selector.option_headings {
+                if let Some(row) = details.get_mut(usize::from(heading.before)) {
+                    row.heading = Some(text(&heading.labels));
+                }
+            }
+            cu.put(
+                rect,
+                DropdownCell::new(label, &items, &mut selected)
+                    .cols(cell.cols)
+                    .headings(&details),
+            )
+            .changed()
+            .then_some(selected)
         } else {
             let entries: Vec<_> = selector
                 .options
@@ -160,8 +177,7 @@ pub(crate) fn draw_cell(
             .then_some(selected)
         };
         if let Some(selected) = changed {
-            cu.ctx().data_mut(|data| data.insert_temp(id, selected));
-            cu.ctx().request_repaint();
+            set_native_selection(cu.ctx(), card, &selector.key, selected);
         }
         return;
     }
@@ -177,13 +193,21 @@ pub(crate) fn draw_cell(
         key,
         label,
         options,
+        headings,
+        ..
     } = &cell.param
     {
-        match cell.widget {
-            WidgetKind::Segment => {
-                choice_segment(cu, card, cell, (key, label), options, &ctx, rect)
+        let picked = match cell.widget {
+            WidgetKind::Segment | WidgetKind::Dropdown => {
+                choice(cu, cell, (key, label), options, headings, &ctx, rect)
             }
-            _ => placeholder(cu, cell, None, rect),
+            _ => {
+                placeholder(cu, cell, None, rect);
+                None
+            }
+        };
+        if let Some(index) = picked {
+            select_in_context(cu.ctx(), card, key, index);
         }
         return;
     }
@@ -1154,8 +1178,8 @@ fn select_segment(
         rect,
         Segment::new(t.devices_operator(), &options, &mut selected).cols(cell.cols),
     );
-    if r.changed() && set_context(cu.ctx(), card.device, key, selected + 1) {
-        cu.ctx().request_repaint();
+    if r.changed() {
+        select_in_context(cu.ctx(), card, key, selected);
     }
 }
 
@@ -1167,8 +1191,42 @@ pub(super) fn native_selection_id(card: &Card, key: &str) -> Id {
             .filter_map(|cell| cell.selector.as_ref())
             .any(|selector| selector.key == key && selector.shared)
     });
-    let page = (!shared).then_some(card.page);
+    selection_slot(card, (!shared).then_some(card.page), key)
+}
+
+/// The memory slot of selector `key`: one per page, `page` `None` for a shared one.
+fn selection_slot(card: &Card, page: Option<usize>, key: &str) -> Id {
     Id::unique(("native-device-selection", card.device, page, key))
+}
+
+/// Selects option `index` of the native selector `key` on the shown page, and the same option of
+/// the selectors linked with it on any page (#461): one whose first options are this selector's
+/// (hexa's envelope dropdown after a click on operator column 3), and the one this selector
+/// names in `linked` while `index` is one of its options.
+pub(super) fn set_native_selection(cu: &egui::Context, card: &Card, key: &str, index: usize) {
+    cu.data_mut(|data| data.insert_temp(native_selection_id(card, key), index));
+    cu.request_repaint();
+    let Some(layout) = &card.native_layout else {
+        return;
+    };
+    let linked = card.native_page().and_then(|page| {
+        page.cells
+            .iter()
+            .filter_map(|cell| cell.selector.as_ref())
+            .find(|selector| selector.key == key)?
+            .linked
+            .clone()
+    });
+    for (number, page) in layout.pages.iter().enumerate() {
+        for selector in page.cells.iter().filter_map(|cell| cell.selector.as_ref()) {
+            let follows = selector.linked.as_deref() == Some(key)
+                || linked.as_deref() == Some(selector.key.as_str());
+            if follows && index < selector.options.len() {
+                let slot = selection_slot(card, (!selector.shared).then_some(number), &selector.key);
+                cu.data_mut(|data| data.insert_temp(slot, index));
+            }
+        }
+    }
 }
 
 pub(super) fn native_selection(ctx: &egui::Context, id: Id, count: usize) -> usize {
@@ -1177,40 +1235,88 @@ pub(super) fn native_selection(ctx: &egui::Context, id: Id, count: usize) -> usi
         .unwrap_or_default()
 }
 
-/// A switch with named entries bound to context placeholder `key` ([`CellParam::Choice`]): the
-/// selected entry's value is `{key}`, its label `{key}_label`.
-fn choice_segment(
+/// A switch or a dropdown with named entries bound to context placeholder `key`
+/// ([`CellParam::Choice`]); a dropdown shows `headings` in its list. Returns the entry picked.
+fn choice(
     cu: &mut Ui,
-    card: &Card,
     cell: &Cell,
     (key, label): (&str, &str),
     options: &[(&str, &str)],
+    headings: &[(u8, &str)],
     ctx: &ParamContext,
     rect: Rect,
-) {
-    let entries: Vec<SegmentOption<'_>> = options
-        .iter()
-        .map(|(_, name)| SegmentOption::text(name))
-        .collect();
+) -> Option<usize> {
     let mut selected = ctx
         .get(key)
         .and_then(|v| options.iter().position(|(value, _)| *value == v))
         .unwrap_or(0);
-    let r = cu.put(
-        rect,
-        Segment::new(label, &entries, &mut selected).cols(cell.cols),
-    );
-    if r.changed() {
-        let changed = set_context(cu.ctx(), card.device, key, options[selected].0)
-            | set_context(
-                cu.ctx(),
-                card.device,
-                &format!("{key}_label"),
-                options[selected].1,
-            );
-        if changed {
-            cu.ctx().request_repaint();
+    let r = if cell.widget == WidgetKind::Dropdown {
+        let items: Vec<Item<'_>> = options.iter().map(|(_, name)| Item::new(name)).collect();
+        let mut details = vec![RowDetails::default(); options.len()];
+        for (before, heading) in headings {
+            if let Some(row) = details.get_mut(usize::from(*before)) {
+                row.heading = Some(heading);
+            }
         }
+        cu.put(
+            rect,
+            DropdownCell::new(label, &items, &mut selected)
+                .cols(cell.cols)
+                .headings(&details),
+        )
+    } else {
+        let entries: Vec<SegmentOption<'_>> = options
+            .iter()
+            .map(|(_, name)| SegmentOption::text(name))
+            .collect();
+        cu.put(
+            rect,
+            Segment::new(label, &entries, &mut selected).cols(cell.cols),
+        )
+    };
+    r.changed().then_some(selected)
+}
+
+/// Picks entry `index` (0-based) of the selection `key` of `card`'s layout: a
+/// [`CellParam::Select`] sets its placeholder to `index + 1`, a [`CellParam::Choice`] to the
+/// entry's value and `{key}_label` to its label. The selections mirrored with it follow (#461):
+/// a choice that mirrors `key`, and the selection `key` mirrors while `index` is one of its
+/// entries.
+fn select_in_context(cu: &egui::Context, card: &Card, key: &str, index: usize) {
+    let cells = || card.layout.pages.iter().flat_map(|page| &page.cells);
+    let mirrored = cells().find_map(|cell| match &cell.param {
+        CellParam::Choice { key: k, mirrors, .. } if *k == key => *mirrors,
+        _ => None,
+    });
+    let mut done = Vec::new();
+    let mut changed = false;
+    for cell in cells() {
+        let (selection, count, mirrors) = match &cell.param {
+            CellParam::Select { key, count } => (*key, usize::from(*count), None),
+            CellParam::Choice {
+                key,
+                options,
+                mirrors,
+                ..
+            } => (*key, options.len(), *mirrors),
+            _ => continue,
+        };
+        let follows = selection == key || mirrors == Some(key) || mirrored == Some(selection);
+        if !follows || index >= count || done.contains(&selection) {
+            continue;
+        }
+        done.push(selection);
+        changed |= match &cell.param {
+            CellParam::Choice { options, .. } => {
+                let (value, label) = options[index];
+                set_context(cu, card.device, selection, value)
+                    | set_context(cu, card.device, &format!("{selection}_label"), label)
+            }
+            _ => set_context(cu, card.device, selection, index + 1),
+        };
+    }
+    if changed {
+        cu.request_repaint();
     }
 }
 
@@ -1247,9 +1353,8 @@ fn column_select(
         draw_column_selector(cu, cell, rect, usize::from(count), selected, |index| {
             t.devices_operator_n(index + 1)
         })
-        && set_context(cu.ctx(), card.device, key, index + 1)
     {
-        cu.ctx().request_repaint();
+        select_in_context(cu.ctx(), card, key, index);
     }
 }
 

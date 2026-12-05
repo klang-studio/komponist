@@ -444,6 +444,7 @@ impl NativeClapLayout for PixelPlugin {
                             key,
                             label: en_label,
                             options: en_options,
+                            ..
                         },
                         CellParam::Choice {
                             label: de_label,

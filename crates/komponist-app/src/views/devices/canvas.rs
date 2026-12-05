@@ -7,7 +7,7 @@ use komponist_ui::timeline::wheel;
 use komponist_ui::widgets::device::fm_algorithm::{FmAlgorithm, Topology};
 use komponist_ui::{fonts, px};
 
-use super::cells::{native_selection, native_selection_id};
+use super::cells::{native_selection, native_selection_id, set_native_selection};
 use super::layout::Cell;
 use super::model::Card;
 use super::viewport::Viewport;
@@ -62,9 +62,7 @@ pub(super) fn draw(
                 });
         }
         if let Some(operator) = response.clicked {
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(selection, operator));
-            ui.ctx().request_repaint();
+            set_native_selection(ui.ctx(), card, &diagram.selector, operator);
         }
         return true;
     }

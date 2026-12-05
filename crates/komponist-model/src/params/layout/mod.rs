@@ -82,9 +82,10 @@ pub enum CellParam {
         /// How many entries there are (operators).
         count: u8,
     },
-    /// Like [`CellParam::Select`] with named entries (WP-95): a segment switch whose entries are
-    /// `(value, label)` pairs. The selected `value` is the context placeholder `key`, and its
-    /// `label` is placeholder `{key}_label` (so a graph title can say "Filter-Hk.").
+    /// Like [`CellParam::Select`] with named entries (WP-95): a segment switch or a dropdown
+    /// (#461) whose entries are `(value, label)` pairs. The selected `value` is the context
+    /// placeholder `key`, and its `label` is placeholder `{key}_label` (so a graph title can say
+    /// "Filter-Hk.").
     Choice {
         /// The placeholder (`ENV_VIEW`).
         key: &'static str,
@@ -93,6 +94,15 @@ pub enum CellParam {
         /// `(context value, label)` per entry; the first is the default. The value is a language-free
         /// id, the label a text of the device's language.
         options: Vec<(&'static str, &'static str)>,
+        /// Headings of a dropdown's list (#461): `(index of the first option below it, heading)`,
+        /// ascending („Operatoren“ above option 0, „Modulation“ above option 6). Empty for a
+        /// segment.
+        headings: Vec<(u8, &'static str)>,
+        /// The placeholder of a [`CellParam::Select`] or [`CellParam::Choice`] whose entries are
+        /// this choice's first options, in order (#461: the operator columns are "Op 1" … "Op 6"
+        /// of hexa's envelope dropdown). Picking entry `i` there picks option `i` here, and picking
+        /// one of those options here picks the entry there.
+        mirrors: Option<&'static str>,
     },
     /// The actions of a [`WidgetKind::ActionMenu`] (#424): choosing an entry asks the device to
     /// run the action through the device-data extension. The ids are opaque to the host and
@@ -134,6 +144,33 @@ pub enum CellParam {
     },
     /// A widget that edits no single parameter (a label, a meter).
     None,
+}
+
+impl CellParam {
+    /// A [`CellParam::Choice`] without headings that mirrors no other selection.
+    pub fn choice(
+        key: &'static str,
+        label: &'static str,
+        options: Vec<(&'static str, &'static str)>,
+    ) -> CellParam {
+        CellParam::Choice {
+            key,
+            label,
+            options,
+            headings: Vec::new(),
+            mirrors: None,
+        }
+    }
+
+    /// The placeholder and the number of entries of a [`CellParam::Select`] or
+    /// [`CellParam::Choice`].
+    fn selection(&self) -> Option<(&'static str, usize)> {
+        match self {
+            CellParam::Select { key, count } => Some((key, usize::from(*count))),
+            CellParam::Choice { key, options, .. } => Some((key, options.len())),
+            _ => None,
+        }
+    }
 }
 
 /// The configurations of the graph (`komponist_ui::widgets::device::graph::configs`).
@@ -589,6 +626,15 @@ pub enum LayoutError {
         /// The page.
         page: usize,
     },
+    /// A [`CellParam::Choice`] without options, on a widget other than a segment or a dropdown,
+    /// with headings outside a dropdown or out of order, or mirroring a selection the layout
+    /// lacks or that has more entries than it has options.
+    BadChoice {
+        /// The page.
+        page: usize,
+        /// The cell.
+        cell: usize,
+    },
 }
 
 impl fmt::Display for LayoutError {
@@ -617,6 +663,10 @@ impl fmt::Display for LayoutError {
                 )
             }
             LayoutError::BadDivider { page } => write!(f, "page {page}: divider outside the page"),
+            LayoutError::BadChoice { page, cell } => write!(
+                f,
+                "page {page}, cell {cell}: choice options, headings or mirrored selection"
+            ),
         }
     }
 }
@@ -643,6 +693,13 @@ pub fn validate(
     if layout.pages.len() > MAX_PAGES {
         errors.push(LayoutError::TooManyPages(layout.pages.len()));
     }
+    // Every selection of the layout (placeholder → entries) for the choices that mirror one.
+    let selections: Vec<(&str, usize)> = layout
+        .pages
+        .iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| cell.param.selection())
+        .collect();
     for (p, page) in layout.pages.iter().enumerate() {
         if page.cols == 0 {
             errors.push(LayoutError::NoColumns { page: p });
@@ -699,6 +756,35 @@ pub fn validate(
                     error,
                 }),
                 _ => {}
+            }
+            if let CellParam::Choice {
+                key,
+                options,
+                headings,
+                mirrors,
+                ..
+            } = &cell.param
+            {
+                let ascending = headings
+                    .windows(2)
+                    .all(|pair| pair[0].0 < pair[1].0)
+                    && headings
+                        .last()
+                        .is_none_or(|(first, _)| usize::from(*first) < options.len());
+                let mirrored = mirrors.is_none_or(|other| {
+                    other != *key
+                        && selections
+                            .iter()
+                            .any(|(k, count)| *k == other && *count <= options.len())
+                });
+                let fits = match cell.widget {
+                    WidgetKind::Segment => headings.is_empty(),
+                    WidgetKind::Dropdown => true,
+                    _ => false,
+                };
+                if options.is_empty() || !ascending || !mirrored || !fits {
+                    errors.push(LayoutError::BadChoice { page: p, cell: c });
+                }
             }
             let per_option = match &cell.param {
                 CellParam::PerOption { ids, .. } => ids.as_slice(),
@@ -1120,6 +1206,69 @@ mod tests {
         let b = GraphBinding::new(GraphConfig::Envelope).bind("attack", "a");
         assert_eq!(b.resolved("curve", &ctx), Ok(None));
         assert_eq!(b.resolved("attack", &ctx), Ok(Some(id("a"))));
+    }
+
+    #[test]
+    fn a_choice_dropdown_takes_ordered_headings_and_mirrors_a_smaller_selection() {
+        let select = Cell::span(
+            0,
+            0,
+            2,
+            3,
+            WidgetKind::ColumnSelect,
+            CellParam::Select {
+                key: ENV_OP,
+                count: 2,
+            },
+        );
+        let choice = |widget, headings: Vec<(u8, &'static str)>, mirrors| {
+            Cell::half(
+                2,
+                0,
+                2,
+                Half::Top,
+                widget,
+                CellParam::Choice {
+                    key: ENV_VIEW,
+                    label: "Hüllkurve",
+                    options: vec![("op1", "Op 1"), ("op2", "Op 2"), ("env1", "Mod 1")],
+                    headings,
+                    mirrors,
+                },
+            )
+        };
+        let check = |cell: Cell| validate(&page(4, vec![select.clone(), cell]), &ParamContext::new(), &all);
+        let bad = vec![LayoutError::BadChoice { page: 0, cell: 1 }];
+        let headings = vec![(0, "Operatoren"), (2, "Modulation")];
+        assert_eq!(
+            check(choice(WidgetKind::Dropdown, headings.clone(), Some(ENV_OP))),
+            vec![]
+        );
+        // Headings only in a dropdown, ascending and inside the options.
+        assert_eq!(check(choice(WidgetKind::Segment, headings, None)), bad);
+        assert_eq!(
+            check(choice(WidgetKind::Dropdown, vec![(2, "B"), (1, "A")], None)),
+            bad
+        );
+        assert_eq!(check(choice(WidgetKind::Dropdown, vec![(3, "A")], None)), bad);
+        // The mirrored selection exists, is another one and has no more entries than options.
+        assert_eq!(check(choice(WidgetKind::Dropdown, vec![], Some("gone"))), bad);
+        assert_eq!(check(choice(WidgetKind::Dropdown, vec![], Some(ENV_VIEW))), bad);
+        assert_eq!(check(choice(WidgetKind::Knob, vec![], None)), bad);
+        let mut large = select.clone();
+        large.param = CellParam::Select {
+            key: ENV_OP,
+            count: 4,
+        };
+        large.cols = 4;
+        assert_eq!(
+            validate(
+                &page(4, vec![large, choice(WidgetKind::Dropdown, vec![], Some(ENV_OP))]),
+                &ParamContext::new(),
+                &all
+            ),
+            bad
+        );
     }
 
     #[test]
