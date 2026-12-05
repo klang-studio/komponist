@@ -1419,8 +1419,8 @@ fn route_list(t: Lang) -> ListBinding {
         visible: 8,
         columns: vec![
             column(t.param_hexa_source(), ListKind::Choice, 9),
-            column(t.param_hexa_via(), ListKind::Choice, 8),
-            column(t.param_hexa_target(), ListKind::Choice, 18),
+            column(t.param_hexa_via(), ListKind::Choice, 9),
+            column(t.param_hexa_target(), ListKind::Choice, 17),
             column(
                 t.param_hexa_depth(),
                 ListKind::Bipolar { unit_from: Some(2) },
