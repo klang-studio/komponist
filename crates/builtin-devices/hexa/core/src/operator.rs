@@ -135,13 +135,11 @@ pub struct OperatorParams {
     pub feedback: f32,
     /// Whether this operator is heard.
     pub output: bool,
-    /// Operators this one modulates, by index. The own index is ignored; use
-    /// `feedback` for self-modulation.
-    pub modulates: [bool; OPERATORS],
-    /// Per target in `modulates`: the share of this operator's output that
-    /// modulates it, 0..=1 (1 = the full level, as without depths). In every
-    /// modulation mode; it scales the depth, the level stays the operator's.
-    #[cfg_attr(feature = "serde", serde(default = "full_depths"))]
+    /// The operators this one modulates, by index, and how much: the share of
+    /// this operator's output that modulates the target, 0..=1 (1 = the full
+    /// level); 0 = no connection. In every modulation mode; it scales the
+    /// depth, the level stays the operator's. The own index is always 0 (see
+    /// [`crate::Patch::sanitized`]); `feedback` is the self-modulation.
     pub depths: [f32; OPERATORS],
     pub envelope: EnvelopeParams,
     /// Balance of a heard operator: -1 = left only, 0 = both at full level,
@@ -247,11 +245,6 @@ impl Default for KeyScaling {
 }
 
 #[cfg(feature = "serde")]
-fn full_depths() -> [f32; OPERATORS] {
-    [1.0; OPERATORS]
-}
-
-#[cfg(feature = "serde")]
 fn default_frequency() -> f32 {
     OperatorParams::default().frequency
 }
@@ -267,7 +260,7 @@ impl OperatorParams {
             frequency: crate::clamp_or(self.frequency, 0.0, MAX_FREQUENCY, d.frequency),
             level: crate::clamp_or(self.level, 0.0, 1.0, d.level),
             feedback: crate::clamp_or(self.feedback, 0.0, 1.0, d.feedback),
-            depths: self.depths.map(|x| crate::clamp_or(x, 0.0, 1.0, 1.0)),
+            depths: self.depths.map(|x| crate::clamp_or(x, 0.0, 1.0, 0.0)),
             envelope: self.envelope.sanitized(),
             pan: crate::clamp_or(self.pan, -1.0, 1.0, d.pan),
             key_scaling: self.key_scaling.sanitized(),
@@ -290,8 +283,7 @@ impl Default for OperatorParams {
             level: 1.0,
             feedback: 0.0,
             output: false,
-            modulates: [false; OPERATORS],
-            depths: [1.0; OPERATORS],
+            depths: [0.0; OPERATORS],
             envelope: EnvelopeParams::default(),
             pan: 0.0,
             key_scaling: KeyScaling::NONE,

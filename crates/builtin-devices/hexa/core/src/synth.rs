@@ -372,7 +372,7 @@ mod tests {
                 effects: Default::default(),
                 ..preset(i).unwrap().patch
             };
-            if patch.lfos.as_slice().iter().any(|l| l.waveform.is_random()) {
+            if patch.lfos.iter().any(|l| l.waveform.is_random()) {
                 continue;
             }
             let ((al, ar), (bl, br)) = play::<2>(patch);

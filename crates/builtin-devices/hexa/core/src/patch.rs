@@ -3,9 +3,9 @@
 use crate::effects::EffectParams;
 use crate::envelope::EnvelopeParams;
 use crate::filter::{FILTERS, FilterKind, FilterParams};
-use crate::lfo::LfoBank;
-use crate::mod_envelope::EnvelopeBank;
-use crate::modulation::{ModCounts, ModMatrix, ModRoute, ModSlot, ModTarget, Usage};
+use crate::lfo::{LfoParams, MAX_LFOS};
+use crate::mod_envelope::MAX_ENVELOPES;
+use crate::modulation::{MAX_ROUTES, ModRoute, ModSlot, ModSource, ModTarget, Usage};
 use crate::operator::{OPERATORS, OperatorParams};
 use crate::voicing::{MAX_PORTAMENTO, MAX_UNISON, VoiceMode};
 
@@ -28,16 +28,14 @@ pub struct Patch {
     /// follow the note ([`PitchMode::Ratio`] and [`PitchMode::Semitone`]).
     #[cfg_attr(feature = "serde", serde(default))]
     pub tune: f32,
-    /// LFOs available as modulation sources.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub lfos: LfoBank,
-    /// Modulation envelopes available as sources.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub envelopes: EnvelopeBank,
+    /// The LFOs, modulation sources; only those a route uses are computed
+    /// (see [`Patch::usage`]).
+    pub lfos: [LfoParams; MAX_LFOS],
+    /// The modulation envelopes, sources like the LFOs.
+    pub envelopes: [EnvelopeParams; MAX_ENVELOPES],
     /// The modulation matrix: which sources move which parameters, see
-    /// [`crate::modulation`].
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub modulation: ModMatrix,
+    /// [`crate::modulation`]. A slot without a source is empty.
+    pub modulation: [ModRoute; MAX_ROUTES],
     /// Voice filters, in series after the heard operators.
     #[cfg_attr(feature = "serde", serde(default))]
     pub filters: [FilterParams; FILTERS],
@@ -82,18 +80,19 @@ impl Patch {
     /// Clamps all values into their valid range; non-finite values fall back
     /// to the defaults. Use this for patches from untrusted sources.
     pub fn sanitized(self) -> Self {
-        let counts = ModCounts {
-            lfos: self.lfos.len(),
-            envelopes: self.envelopes.len(),
-        };
+        let mut operators = self.operators.map(OperatorParams::sanitized);
+        // An operator modulates itself through its feedback only.
+        for (i, op) in operators.iter_mut().enumerate() {
+            op.depths[i] = 0.0;
+        }
         Self {
-            operators: self.operators.map(OperatorParams::sanitized),
+            operators,
             volume: crate::clamp_or(self.volume, 0.0, 1.0, Self::default().volume),
             balance: crate::clamp_or(self.balance, -1.0, 1.0, 0.0),
             tune: crate::clamp_or(self.tune, -MAX_TUNE, MAX_TUNE, 0.0),
-            lfos: self.lfos.map(|lfo| lfo.sanitized()),
+            lfos: self.lfos.map(LfoParams::sanitized),
             envelopes: self.envelopes.map(EnvelopeParams::sanitized),
-            modulation: self.modulation.map(|route| route.sanitized(counts)),
+            modulation: self.modulation.map(ModRoute::sanitized),
             filters: self.filters.map(FilterParams::sanitized),
             effects: self.effects.sanitized(),
             portamento: crate::clamp_or(self.portamento, 0.0, MAX_PORTAMENTO, 0.0),
@@ -118,40 +117,50 @@ impl Patch {
         }
     }
 
-    /// Adds a route moving `target` by `slot`'s source and depth; `false`
-    /// if the matrix is full.
+    /// Puts a route moving `target` by `slot`'s source and depth into the
+    /// first empty slot of the matrix; `false` if the matrix is full.
     pub fn modulate(&mut self, target: ModTarget, slot: ModSlot) -> bool {
-        let route = ModRoute {
+        self.add_route(ModRoute {
             source: slot.source,
             target,
             depth: slot.depth,
-            ..ModRoute::default()
-        };
-        self.modulation.push(route).is_some()
+            via: ModSource::None,
+        })
+    }
+
+    /// Puts `route` into the first empty slot of the matrix (one without a
+    /// source); `false` if the matrix is full.
+    pub fn add_route(&mut self, route: ModRoute) -> bool {
+        match self
+            .modulation
+            .iter_mut()
+            .find(|r| r.source == ModSource::None)
+        {
+            Some(slot) => {
+                *slot = route;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Modulators that something uses; only these are computed. An envelope
     /// that only modulates an unused LFO, or a filter that is off, does not
     /// count.
     pub(crate) fn usage(&self) -> Usage {
-        let below = |n: usize| ((1u16 << n) - 1) as u8;
-        let routes = self
-            .modulation
-            .as_slice()
-            .iter()
-            .filter(|r| match r.target {
-                ModTarget::Cutoff(f) | ModTarget::Resonance(f) | ModTarget::Drive(f) => self
-                    .filters
-                    .get(f)
-                    .is_some_and(|filter| filter.kind != FilterKind::Off),
-                _ => true,
-            });
+        let routes = self.modulation.iter().filter(|r| match r.target {
+            ModTarget::Cutoff(f) | ModTarget::Resonance(f) | ModTarget::Drive(f) => self
+                .filters
+                .get(f)
+                .is_some_and(|filter| filter.kind != FilterKind::Off),
+            _ => true,
+        });
         let (params, _) = crate::modulation::usage(routes.clone(), 0);
-        let lfos = params.lfos & below(self.lfos.len());
+        let lfos = params.lfos;
         let (_, by_lfos) = crate::modulation::usage(routes, lfos);
         Usage {
             lfos,
-            envelopes: (params.envelopes | by_lfos.envelopes) & below(self.envelopes.len()),
+            envelopes: params.envelopes | by_lfos.envelopes,
         }
     }
 }
@@ -171,7 +180,7 @@ impl Default for Patch {
         operators[1] = OperatorParams {
             // 2 rad modulation index.
             level: 0.125,
-            modulates: core::array::from_fn(|i| i == 0),
+            depths: core::array::from_fn(|i| if i == 0 { 1.0 } else { 0.0 }),
             envelope: EnvelopeParams {
                 decay: 0.5,
                 sustain: 0.3,
@@ -184,9 +193,9 @@ impl Default for Patch {
             volume: 0.25,
             balance: 0.0,
             tune: 0.0,
-            lfos: LfoBank::new(),
-            envelopes: EnvelopeBank::new(),
-            modulation: ModMatrix::new(),
+            lfos: [LfoParams::DEFAULT; MAX_LFOS],
+            envelopes: [EnvelopeParams::default(); MAX_ENVELOPES],
+            modulation: [ModRoute::EMPTY; MAX_ROUTES],
             filters: [FilterParams::DEFAULT; FILTERS],
             effects: EffectParams::default(),
             voice_mode: VoiceMode::Poly,
