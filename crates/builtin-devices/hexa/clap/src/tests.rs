@@ -58,6 +58,28 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
     }
 }
 
+/// The compiled layout, author IDs included, stays below the contract's size limit, which must not
+/// grow again for Hexa (owner, #462, #463).
+#[test]
+fn the_layout_with_its_author_ids_stays_below_the_size_limit() {
+    use komponist_native_clap_sdk::MAX_LAYOUT_BYTES;
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: This instance and its layout queries are confined to this thread.
+    let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
+    let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    // The SDK drops the optional author IDs from a layout that would not fit with them.
+    assert!(
+        native.get("author_ids").is_some(),
+        "the author IDs did not fit"
+    );
+    println!("Hexa's native layout: {} bytes", bytes.len());
+    assert!(
+        bytes.len() < MAX_LAYOUT_BYTES as usize,
+        "{} bytes, the limit is {MAX_LAYOUT_BYTES}",
+        bytes.len()
+    );
+}
+
 #[test]
 fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_operators() {
     let instance = Instance::new::<HexaPlugin>();
@@ -65,10 +87,12 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let pages = native["pages"].as_array().unwrap();
-    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.len(), 4);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
     assert_eq!(pages[1]["labels"]["de"], "Klang");
     assert_eq!(pages[2]["labels"]["en"], "Envelopes");
+    assert_eq!(pages[3]["labels"]["de"], "Effekte");
+    assert_eq!(pages[3]["labels"]["en"], "Effects");
     let selectors = |page: usize| -> Vec<&serde_json::Value> {
         pages[page]["cells"]
             .as_array()
@@ -164,6 +188,59 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
         filter["title_params"],
         serde_json::json!([id("filter_type"), id("filter_slope")])
     );
+}
+
+/// The Effekte page (#463): every effect parameter once, each effect's position field named after
+/// the effect, the controls below it without the effect's name.
+#[test]
+fn the_effects_page_has_every_effect_parameter_under_its_short_name() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: This instance and its layout queries are confined to this thread.
+    let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
+    let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let ids = native["author_ids"].as_object().unwrap();
+    let key_of = |param: &serde_json::Value| {
+        ids.iter()
+            .find(|(_, id)| *id == param)
+            .map(|(key, _)| key.clone())
+            .unwrap()
+    };
+    let cells = native["pages"][3]["cells"].as_array().unwrap();
+    let on_page: BTreeMap<String, (&str, &str, &str)> = cells
+        .iter()
+        .map(|cell| {
+            (
+                key_of(&cell["param_id"]),
+                (
+                    cell["widget"].as_str().unwrap(),
+                    cell["labels"]["de"].as_str().unwrap(),
+                    cell["labels"]["en"].as_str().unwrap(),
+                ),
+            )
+        })
+        .collect();
+    assert_eq!(on_page.len(), cells.len(), "a parameter twice on the page");
+    let expected: BTreeSet<_> = device::params()
+        .iter()
+        .filter(|p| matches!(p.field, device::Field::Fx(_)))
+        .map(|p| p.info.id.as_str().to_owned())
+        .collect();
+    assert_eq!(on_page.keys().cloned().collect::<BTreeSet<_>>(), expected);
+    for (key, widget, de, en) in [
+        ("fx1_pos", "number", "Distortion", "Distortion"),
+        ("fx5_pos", "number", "Delay", "Delay"),
+        ("fx6_pos", "number", "Hall", "Reverb"),
+        ("fx_level", "number", "FX-Pegel", "FX Level"),
+        ("dist_type", "dropdown", "Typ", "Type"),
+        ("delay_mode", "dropdown", "Modus", "Mode"),
+        ("eq_low_freq", "number", "Low Freq", "Low Freq"),
+        ("chorus_mix", "knob", "Mix", "Mix"),
+        ("chorus_delay", "knob", "Delay", "Delay"),
+        ("reverb_time", "knob", "Zeit", "Time"),
+        ("reverb_pre_delay", "knob", "Pre-Delay", "Pre-Delay"),
+    ] {
+        assert_eq!(on_page[key], (widget, de, en), "{key}");
+    }
 }
 
 unsafe extern "C" fn event_count(_: *const clap_input_events) -> u32 {
