@@ -8,6 +8,7 @@ use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, clap_event_header,
     clap_event_note, clap_input_events,
 };
+use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_plugin_params};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
@@ -60,7 +61,7 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let pages = native["pages"].as_array().unwrap();
-    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.len(), 2);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
     assert_eq!(pages[1]["labels"]["en"], "Envelopes");
     let selectors: Vec<_> = pages[..2]
@@ -342,4 +343,44 @@ fn imported_factory_patch_round_trips_and_matches_built_in_audio() {
             "sample {at}: {actual} vs {expected}"
         );
     }
+}
+
+#[test]
+fn the_plugin_lists_one_parameter_per_patch_field() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: The initialized instance owns the extension table for its lifetime.
+    let count = unsafe {
+        let params = ((*instance.0).get_extension.unwrap())(instance.0, CLAP_EXT_PARAMS.as_ptr())
+            .cast::<clap_plugin_params>();
+        assert!(!params.is_null());
+        ((*params).count.unwrap())(instance.0)
+    };
+    assert_eq!(count as usize, komponist_hexa::device::WIRE_COUNT);
+    assert_eq!(infos(Lang::En).len(), komponist_hexa::device::WIRE_COUNT);
+}
+
+fn save_patch(instance: &Instance) -> komponist_hexa::Patch {
+    let mut saved = Vec::<u8>::new();
+    let stream = clap_ostream {
+        ctx: (&mut saved as *mut Vec<u8>).cast(),
+        write: Some(write_state),
+    };
+    // SAFETY: The initialized plugin and stream are exclusive to this thread.
+    assert!(unsafe { (state_extension(instance).save.unwrap())(instance.0, &stream) });
+    patch_from_saved_state(&saved)
+}
+
+#[test]
+fn state_saves_and_loads_every_field_of_every_factory_preset() {
+    let instance = Instance::new::<HexaPlugin>();
+    for index in 0..komponist_hexa::state::PRESET_COUNT {
+        let patch = komponist_hexa::preset_patch(index).unwrap();
+        load_patch(&instance, &patch);
+        assert_eq!(save_patch(&instance), patch, "preset {index}");
+    }
+    // Processing between load and save keeps the patch.
+    let patch = komponist_hexa::preset_patch(77).unwrap();
+    load_patch(&instance, &patch);
+    render_notes(instance.0);
+    assert_eq!(save_patch(&instance), patch);
 }

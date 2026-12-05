@@ -62,9 +62,6 @@ param-detune = Detune
 # Unison voices.
 param-unison = Unison
 
-# Mono instead of poly.
-param-mono = Mono
-
 # Master volume.
 param-volume = Lautstärke
 
@@ -149,55 +146,307 @@ param-high-cut = High Cut
 # volt LFO unipolar switch.
 param-lfo-uni = Uni
 
-## hexa: macros, globals and the operator parameters (`device.rs`, `macros.rs`).
+## hexa: one parameter per patch field (`device.rs`).
 
-# hexa macro: fixed algorithm 1–32, 0 = free routing.
+# hexa: fixed algorithm 1–32 (derived from the routing), 0 = free routing.
 param-hexa-algorithm = Algorithmus
 
-# hexa macro: frequency ratio of operator 2.
-param-hexa-ratio2 = Ratio 2
+# hexa: master balance.
+param-hexa-balance = Balance
 
-# hexa macro: level of operator 2.
-param-hexa-index = Index
-
-# hexa card: the level of an operator; the number is appended („Op 1“).
+# hexa: the level of an operator; the number is appended („Op 1“).
 param-hexa-op-level = Op
 
-# hexa card: envelope delay of an operator; the number is appended.
-param-hexa-op-delay = Delay
-
-# hexa card: envelope hold of an operator; the number is appended.
-param-hexa-op-hold = Hold
-
-# hexa card: envelope loop of an operator; the number is appended.
-param-hexa-op-loop = Loop
-
-# hexa card: attack curve of an operator; the number is appended.
-param-hexa-op-attack-curve = Kurve A
-
-# hexa card: decay curve of an operator; the number is appended.
-param-hexa-op-decay-curve = Kurve D
-
-# hexa card: release curve of an operator; the number is appended.
-param-hexa-op-release-curve = Kurve R
-
-# hexa card: level scaling above the break point; the number is appended.
-param-hexa-op-key-scale = Key Scale
-
-# hexa card: whether the operator is heard (a carrier); the number is appended.
+# hexa: whether the operator is heard (a carrier); the number is appended.
 param-hexa-op-output = Träger
+
+# hexa: which value sets an operator's pitch (ratio, semitones, Hz); the number is appended.
+param-hexa-pitch-mode = Pitch-Modus
+
+# hexa: an operator's transposition in semitones; the number is appended.
+param-hexa-semitones = Halbton
+
+# hexa: an operator's fixed frequency; the number is appended.
+param-hexa-frequency = Freq
+
+# hexa: an operator's waveform; the number is appended.
+param-hexa-wave = Welle
+
+# hexa: how an operator modulates others; the number is appended.
+param-hexa-fm-mode = FM-Modus
+
+# hexa: an operator's wavefolder; the number is appended.
+param-hexa-fold = Fold
+
+# hexa: key scaling break point; the number is appended.
+param-hexa-key-break = Break
+
+# hexa: level scaling below the break point; the number is appended.
+param-hexa-key-left = Key L
+
+# hexa: level scaling above the break point; the number is appended.
+param-hexa-key-right = Key R
+
+# hexa: envelope speed by key; the number is appended.
+param-hexa-key-rate = Key Rate
+
+# hexa: how much operator `$op` modulates operator `$target`.
+param-hexa-op-to = Op { $op } → Op { $target }
+
+# hexa: envelope or LFO delay.
+param-hexa-delay = Delay
+
+# hexa: envelope hold.
+param-hexa-hold = Hold
+
+# hexa: envelope loop.
+param-hexa-loop = Loop
+
+# hexa: envelope attack curve.
+param-hexa-attack-curve = Kurve A
+
+# hexa: envelope decay curve.
+param-hexa-decay-curve = Kurve D
+
+# hexa: envelope release curve.
+param-hexa-release-curve = Kurve R
+
+# hexa: LFO waveform.
+param-hexa-shape = Form
+
+# hexa: LFO start phase.
+param-hexa-phase = Phase
+
+# hexa: LFO output level, also as a modulation target.
+param-hexa-amount = Menge
+
+# hexa: the source of a modulation route.
+param-hexa-source = Quelle
+
+# hexa: the second source scaling a route's depth.
+param-hexa-via = Via
+
+# hexa: the target of a modulation route.
+param-hexa-target = Ziel
+
+# hexa: the depth of a modulation route.
+param-hexa-depth = Tiefe
+
+# hexa: filter slope.
+param-hexa-slope = Flanke
+
+# hexa: the distortion's low-pass.
+param-hexa-tone = Tone
+
+# hexa: the bitcrusher's resolution.
+param-hexa-bits = Bits
+
+# hexa: EQ low shelf gain.
+param-hexa-eq-low = Low
+
+# hexa: EQ low shelf corner.
+param-hexa-eq-low-freq = Low Freq
+
+# hexa: EQ mid peak gain.
+param-hexa-eq-mid = Mid
+
+# hexa: EQ mid peak centre.
+param-hexa-eq-mid-freq = Mid Freq
+
+# hexa: EQ mid peak width.
+param-hexa-eq-q = Q
+
+# hexa: EQ high shelf gain.
+param-hexa-eq-high = High
+
+# hexa: EQ high shelf corner.
+param-hexa-eq-high-freq = High Freq
+
+# hexa: how much darker delay echoes or the reverb tail get.
+param-hexa-damping = Dämpfung
+
+# hexa: an effect's position in the chain.
+param-hexa-position = Position
+
+# hexa: output level after all effects.
+param-hexa-fx-level = FX-Pegel
+
+# hexa: a parameter `$name` of LFO `$n`.
+param-hexa-lfo = { $name } LFO { $n }
+
+# hexa: a parameter `$name` of modulation envelope `$n`.
+param-hexa-env = { $name } Mod { $n }
+
+# hexa: a parameter `$name` of modulation route `$n`.
+param-hexa-route = { $name } Route { $n }
+
+# hexa: a parameter `$name` of the voice filter.
+param-hexa-filter = Filter { $name }
+
+# hexa: a parameter `$name` of effect `$effect`.
+param-hexa-fx = { $effect } { $name }
+
+# hexa: an operator's level as a modulation target.
+param-hexa-level = Level
+
+# hexa: an operator's pitch as a modulation target.
+param-hexa-pitch = Tonhöhe
+
+# hexa: the depth towards operator `$n` as a modulation target.
+param-hexa-depth-to = Tiefe → Op { $n }
+
+# hexa: operator `$n` as a group of modulation targets.
+label-hexa-op = Op { $n }
+
+# hexa: LFO `$n`, as a modulation source and as a group of targets.
+label-hexa-lfo = LFO { $n }
+
+# hexa: modulation envelope `$n`, as a source and as a group of targets.
+label-hexa-env = Hüllkurve { $n }
+
+# hexa: the voice filter as a group of modulation targets.
+label-hexa-filter = Filter
+
+# hexa: the distortion effect.
+label-hexa-distortion = Distortion
+
+# hexa: the bitcrusher effect.
+label-hexa-bitcrusher = Bitcrusher
+
+# hexa: the EQ effect.
+label-hexa-eq = EQ
+
+# hexa: the chorus effect.
+label-hexa-chorus = Chorus
+
+# hexa: the delay effect.
+label-hexa-delay = Delay
+
+# hexa: the reverb effect.
+label-hexa-reverb = Hall
+
+# hexa: a modulation target `$name` in group `$group` („Op 2 · Level“).
+choice-hexa-target = { $group } · { $name }
+
+# hexa: no modulation source or target (an empty route).
+choice-hexa-none = —
+
+# hexa modulation source.
+choice-hexa-velocity = Velocity
+
+# hexa modulation source: the played key.
+choice-hexa-key-track = Keytrack
+
+# hexa modulation source.
+choice-hexa-aftertouch = Aftertouch
+
+# hexa modulation source.
+choice-hexa-mod-wheel = Modrad
+
+# hexa modulation source.
+choice-hexa-pitch-bend = Pitchbend
+
+# hexa modulation source: a random value per note.
+choice-hexa-random = Random
+
+# hexa voice mode.
+choice-hexa-voice-poly = Poly
+
+# hexa voice mode.
+choice-hexa-voice-mono = Mono
+
+# hexa voice mode.
+choice-hexa-voice-legato = Legato
+
+# hexa pitch mode: a multiple of the note.
+choice-hexa-pitch-ratio = Ratio
+
+# hexa pitch mode: the note transposed.
+choice-hexa-pitch-semitone = Halbton
+
+# hexa pitch mode: a fixed frequency.
+choice-hexa-pitch-frequency = Hz
+
+# hexa operator and LFO waveform.
+choice-hexa-wave-sine = Sinus
+
+# hexa operator and LFO waveform.
+choice-hexa-wave-triangle = Dreieck
+
+# hexa operator waveform.
+choice-hexa-wave-saw = Säge
+
+# hexa operator and LFO waveform.
+choice-hexa-wave-square = Rechteck
+
+# hexa operator waveform: the positive half of a sine.
+choice-hexa-wave-half = Halbsinus
+
+# hexa operator waveform.
+choice-hexa-wave-noise = Rauschen
+
+# hexa LFO waveform.
+choice-hexa-lfo-saw-up = Säge auf
+
+# hexa LFO waveform.
+choice-hexa-lfo-saw-down = Säge ab
+
+# hexa LFO waveform: a new random value every period.
+choice-hexa-lfo-sample-hold = S&H
+
+# hexa LFO waveform: random values without steps.
+choice-hexa-lfo-smooth-random = Smooth Random
+
+# hexa operator type.
+choice-hexa-type-oscillator = Oszillator
+
+# hexa operator and filter type.
+choice-hexa-low-pass = Tiefpass
+
+# hexa operator and filter type.
+choice-hexa-high-pass = Hochpass
+
+# hexa operator and filter type.
+choice-hexa-band-pass = Bandpass
+
+# hexa filter type.
+choice-hexa-notch = Notch
+
+# hexa FM mode: phase modulation.
+choice-hexa-fm-phase = Phase
+
+# hexa FM mode: linear frequency modulation.
+choice-hexa-fm-linear = Linear
+
+# hexa FM mode.
+choice-hexa-fm-pulse-width = Pulsbreite
+
+# hexa FM mode: hard sync.
+choice-hexa-fm-sync = Sync
+
+# hexa FM mode: ring modulation.
+choice-hexa-fm-ring = Ring
+
+# hexa distortion type.
+choice-hexa-dist-soft = Weich
+
+# hexa distortion type.
+choice-hexa-dist-hard = Hart
+
+# hexa distortion type: a wavefolder.
+choice-hexa-dist-fold = Fold
+
+# hexa delay mode: echoes on both sides.
+choice-hexa-delay-stereo = Stereo
+
+# hexa: an effect's position in the chain („Pos. 3“).
+value-hexa-position = Pos. { $n }
 
 # hexa card, page 1.
 page-hexa-operators = Operatoren
 
 # hexa card, page 2.
 page-hexa-envelopes = Hüllkurven
-
-# hexa card, page 3 (empty for now).
-page-hexa-lfo = LFO
-
-# hexa card, page 4 (empty for now).
-page-hexa-global = Global
 
 # Title of hexa's envelope graph; `$op` is the placeholder of the selected operator.
 graph-title-hexa-amp = Op { $op } · Amplitude

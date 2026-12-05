@@ -1,6 +1,8 @@
 //! Sample-accurate events: notes, note-offs, All Notes Off, reset, macros.
 
-use komponist_hexa::{HexaProcessor, Macro, Patch, default_patch, preset_patch};
+use komponist_hexa::device::{self, Field};
+use komponist_hexa::{HexaProcessor, Patch, default_patch, preset_patch};
+use komponist_model::params::ParamId;
 use komponist_processor::{EventKind, Processor, ProcessorError};
 
 use crate::common::*;
@@ -190,7 +192,7 @@ fn macros_apply_at_their_frame() {
             &mut b,
             1024,
             256,
-            &[(0, note_on(60)), (at, param(Macro::Index, 1.0))],
+            &[(0, note_on(60)), (at, param("op2_level", 1.0))],
         );
         assert_eq!(plain.first_difference(&changed), Some(at), "Index at {at}");
         assert_eq!(b.patch().operators[1].level, 1.0);
@@ -198,17 +200,18 @@ fn macros_apply_at_their_frame() {
 }
 
 #[test]
-fn macro_events_match_the_document_side_set() {
+fn parameter_events_match_the_document_side_set() {
     let patch = preset_patch(1).unwrap();
-    let changes = [
-        (Macro::Algorithm, 7.0),
-        (Macro::Ratio2, 3.5),
-        (Macro::Index, 0.2),
-        (Macro::Feedback, 0.6),
-        (Macro::Attack, 0.3),
-        (Macro::Decay, 0.5),
-        (Macro::Sustain, 0.4),
-        (Macro::Release, 0.45),
+    let field = |key: &str| device::param(&ParamId::new(key)).unwrap().field;
+    let changes: [(Field, f64); 8] = [
+        (field("algorithm"), 7.0),
+        (field("op2_ratio"), 3.5),
+        (field("lfo3_rate"), 2.0),
+        (field("feedback"), 0.6),
+        (field("mod4_dst"), 12.0),
+        (field("env2_decay"), 0.5),
+        (field("fx6_pos"), 1.0),
+        (field("filter_cutoff"), 800.0),
     ];
     // What the app does on its copy of the patch.
     let mut expected = patch;
@@ -219,9 +222,25 @@ fn macro_events_match_the_document_side_set() {
     let mut p = activated(patch);
     let mut events: Vec<_> = changes[..5]
         .iter()
-        .map(|&(m, v)| (100, param(m, v)))
+        .map(|&(m, v)| {
+            (
+                100,
+                EventKind::Param {
+                    id: m.wire(),
+                    value: v,
+                },
+            )
+        })
         .collect();
-    events.extend(changes[5..].iter().map(|&(m, v)| (300, param(m, v))));
+    events.extend(changes[5..].iter().map(|&(m, v)| {
+        (
+            300,
+            EventKind::Param {
+                id: m.wire(),
+                value: v,
+            },
+        )
+    }));
     events.push((
         300,
         EventKind::Param {
@@ -245,8 +264,10 @@ fn every_event_kind_and_reset_run_without_allocating() {
         (3, EventKind::Midi([0xe0, 0x00, 0x60])),
         (5, EventKind::Midi([0xb0, 1, 90])),
         (5, EventKind::Midi([0xd0, 70, 0])),
-        (9, param(Macro::Algorithm, 12.0)),
-        (9, param(Macro::Release, 0.7)),
+        (9, param("algorithm", 12.0)),
+        (9, param("op1_release", 0.7)),
+        (9, param("mod1_src", 3.0)),
+        (9, param("fx2_pos", 5.0)),
         (11, note_off(60)),
         (40, EventKind::AllNotesOff),
     ];

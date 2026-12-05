@@ -140,9 +140,8 @@ pub fn apply(patch: &mut Patch, index: usize) {
         .map(|o| o.feedback)
         .fold(0.0, f32::max);
     for (op, params) in patch.operators.iter_mut().enumerate() {
-        for target in 0..OPERATORS {
+        for (target, depth) in params.depths.iter_mut().enumerate() {
             let on = target != op && algorithm.modulates[op] & (1 << target) != 0;
-            let depth = &mut params.depths[target];
             *depth = match (on, *depth > 0.0) {
                 (true, true) => *depth,
                 (true, false) => 1.0,

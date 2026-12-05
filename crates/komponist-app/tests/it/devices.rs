@@ -1,6 +1,6 @@
 //! The device chain (WP-44) through `egui_kittest`: one test per row of the S05 notes that
 //! concerns the chain (Geräte-Karte, Ziehen, Öffnen, Parameter, Lädt / abgestürzt), the missing
-//! placeholder (S06), the state warning, hexa's macros (saved with the project), and
+//! placeholder (S06), the state warning, hexa's parameters (saved with the project), and
 //! snapshots of every device state next to S05.
 
 use crate::common::{self, Deadline};

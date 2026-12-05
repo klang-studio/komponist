@@ -1,30 +1,42 @@
-//! The device card's parameters (WP-86): every parameter views one patch field, events reach the
-//! running patch like the document-side `Field::set`, old macro states load, and the layout
-//! validates for every operator.
+//! hexa's parameters (#458): one per patch field in wire-id blocks, every `set` RT-safe, clamped
+//! and sanitized, events reach the running patch like the document-side `Field::set`,
+//! `param_changes` turns any factory preset into any other, and the layout validates.
 
-use komponist_hexa::device::{self, Field, OpField, layout, params};
-use komponist_hexa::{
-    Macro, PRESET_COUNT, decode_state, default_patch, encode_state, preset_patch,
+use assert_no_alloc::assert_no_alloc;
+use hexa_core::{EffectKind, ModSource, ModTarget, Patch, VoiceMode};
+use komponist_hexa::device::{
+    self, ENV_BASE, FILTER_BASE, FX_BASE, Field, Global, LFO_BASE, OP_BASE, OP_COUNT, OpField,
+    OpParam, ROUTE_BASE, RouteField, WIRE_COUNT, layout, params,
 };
-use komponist_model::params::layout::ENV_OP;
-use komponist_model::params::layout::validate;
+use komponist_hexa::{PRESET_COUNT, default_patch, preset_patch};
+use komponist_i18n::Lang;
+use komponist_model::params::layout::{ENV_OP, validate};
 use komponist_model::params::{ParamContext, ParamId};
 use komponist_processor::EventKind;
 
 use crate::common::{activated, note_on, play};
 
+fn field(key: &str) -> Field {
+    device::param(&ParamId::new(key))
+        .unwrap_or_else(|| panic!("no parameter {key}"))
+        .field
+}
+
+fn set(patch: &mut Patch, key: &str, v: f64) {
+    field(key).set(patch, v);
+}
+
 #[test]
 fn ids_are_unique_wire_ids_round_trip_and_defaults_are_in_range() {
     let params = params();
+    assert_eq!(params.len(), WIRE_COUNT);
+    assert_eq!(WIRE_COUNT, 506);
     let mut keys: Vec<&str> = params.iter().map(|p| p.info.id.as_str()).collect();
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), params.len());
-    let mut wires: Vec<u32> = params.iter().map(|p| p.wire).collect();
-    wires.sort_unstable();
-    wires.dedup();
-    assert_eq!(wires.len(), params.len());
-    for p in params {
+    for (wire, p) in params.iter().enumerate() {
+        assert_eq!(p.wire, wire as u32);
         assert_eq!(Field::from_wire(p.wire), Some(p.field), "{}", p.info.id);
         assert_eq!(p.field.wire(), p.wire);
         let (min, max) = p.info.range();
@@ -32,111 +44,269 @@ fn ids_are_unique_wire_ids_round_trip_and_defaults_are_in_range() {
         assert_eq!(p.info.snap(p.info.default), p.info.default, "{}", p.info.id);
         assert!(!p.info.format(p.info.default).is_empty());
     }
-    // 8 macros stay, the card's own start right after them.
-    assert_eq!(params[0].wire, Macro::Algorithm.id());
-    assert_eq!(params[1].wire, Macro::Feedback.id());
-    assert_eq!(
-        Field::from_wire(device::FIRST_WIRE - 1),
-        Some(Field::Macro(Macro::Release))
-    );
-    assert_eq!(Field::from_wire(device::GLOBAL_BASE + 6), None);
-    assert_eq!(params.len(), 2 + 6 + 6 * OpField::COUNT);
-}
-
-#[test]
-fn set_then_get_gives_the_value_and_changes_nothing_else() {
-    for p in params() {
-        let (min, max) = p.info.range();
-        let mid = p.info.snap(min + (max - min) * 0.37);
-        let base = preset_patch(1).unwrap();
-        let mut patch = base;
-        p.field.set(&mut patch, mid);
-        let got = p.field.get(&patch);
-        // Times at the bottom of the knob are 0 in the patch; floats go through f32.
-        assert!(
-            (got - mid).abs() <= 1e-5 * max.abs().max(1.0),
-            "{}: {mid} → {got}",
-            p.info.id
-        );
-        assert_eq!(
-            patch,
-            patch.sanitized(),
-            "{} keeps the patch sanitized",
-            p.info.id
-        );
-        // Non-finite values are ignored.
-        let mut same = patch;
-        p.field.set(&mut same, f64::NAN);
-        assert_eq!(same, patch);
+    assert_eq!(Field::from_wire(WIRE_COUNT as u32), None);
+    // Names and texts in both languages; ids, kinds and defaults the same.
+    for (de, en) in params.iter().zip(device::params_in(Lang::En)) {
+        assert_eq!(de.info.id, en.info.id);
+        assert_eq!(de.info.range(), en.info.range());
+        assert_eq!(de.info.steps(), en.info.steps());
+        assert_eq!(de.info.default, en.info.default);
+        assert!(!en.info.name.is_empty() && !de.info.name.is_empty());
     }
 }
 
 #[test]
-fn a_parameter_writes_the_patch_field_the_table_names() {
+fn wire_ids_come_in_blocks() {
+    let key = |wire: u32| Field::from_wire(wire).unwrap().key();
+    assert_eq!(key(0), "algorithm");
+    assert_eq!(key(1), "feedback");
+    assert_eq!(key(OP_BASE - 1), "voice_mode");
+    assert_eq!(key(OP_BASE), "op1_pitch_mode");
+    assert_eq!(key(OP_BASE + 17), "op1_to2");
+    assert_eq!(key(OP_BASE + 21), "op1_to6");
+    assert_eq!(key(OP_BASE + OP_COUNT as u32 + 17), "op2_to1");
+    assert_eq!(key(OP_BASE + OP_COUNT as u32 + 18), "op2_to3");
+    assert_eq!(key(LFO_BASE - 1), "op6_loop");
+    assert_eq!(key(LFO_BASE), "lfo1_shape");
+    assert_eq!(key(ENV_BASE - 1), "lfo8_amount");
+    assert_eq!(key(ENV_BASE), "env1_delay");
+    assert_eq!(key(ROUTE_BASE - 1), "env8_loop");
+    assert_eq!(key(ROUTE_BASE), "mod1_dst");
+    assert_eq!(key(FILTER_BASE - 1), "mod32_amt");
+    assert_eq!(key(FILTER_BASE), "filter_type");
+    assert_eq!(key(FX_BASE), "dist_type");
+    assert_eq!(key(WIRE_COUNT as u32 - 1), "fx_level");
+    assert_eq!(
+        (
+            OP_BASE,
+            LFO_BASE,
+            ENV_BASE,
+            ROUTE_BASE,
+            FILTER_BASE,
+            FX_BASE
+        ),
+        (10, 202, 258, 338, 466, 472)
+    );
+    // No operator modulates itself through a depth: its feedback does that.
+    assert!(!params().iter().any(|p| p.info.id.as_str() == "op3_to3"));
+}
+
+/// A value inside the knob range for `p`, `share` of the way up.
+fn inside(p: &device::CardParam, share: f64) -> f64 {
+    let (min, max) = p.info.range();
+    p.info.snap(min + (max - min) * share)
+}
+
+#[test]
+fn set_then_get_gives_the_value_keeps_the_patch_sanitized_and_ignores_nan() {
+    for preset in [0, 1, 40] {
+        let base = preset_patch(preset).unwrap();
+        for p in params() {
+            for share in [0.0, 0.37, 1.0] {
+                let value = inside(p, share);
+                let mut patch = base;
+                p.field.set(&mut patch, value);
+                assert_eq!(
+                    patch,
+                    patch.sanitized(),
+                    "{} = {value} keeps the patch sanitized",
+                    p.info.id
+                );
+                if !p.field.is_derived()
+                    && !matches!(p.field, Field::Route(_, RouteField::Src | RouteField::Via))
+                {
+                    let got = p.field.get(&patch);
+                    // Floats go through f32; the "off" ends of times and a whole LFO phase are 0.
+                    let off = got == 0.0 && (value == device::TIME_MIN || value == 1.0);
+                    assert!(
+                        off || (got - value).abs() <= 1e-6 * value.abs().max(1.0),
+                        "{}: {value} → {got}",
+                        p.info.id
+                    );
+                }
+                // Non-finite values are ignored.
+                let mut same = patch;
+                for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                    p.field.set(&mut same, bad);
+                }
+                assert_eq!(same, patch, "{}", p.info.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn set_clamps_to_the_valid_range() {
+    let mut p = default_patch();
+    set(&mut p, "volume", 7.0);
+    set(&mut p, "op2_ratio", 99.0);
+    set(&mut p, "op3_ratio", 0.1);
+    set(&mut p, "unison", 40.0);
+    set(&mut p, "lfo1_rate", -3.0);
+    set(&mut p, "mod1_dst", 1e9);
+    set(&mut p, "fx1_pos", -4.0);
+    set(&mut p, "voice_mode", 2.6);
+    assert_eq!(p.volume, 1.0);
+    assert_eq!(p.operators[1].ratio, 32.0);
+    // Below the knob, but valid: kept (a patch may hold it).
+    assert_eq!(p.operators[2].ratio, 0.1);
+    assert_eq!(p.unison, 8);
+    assert_eq!(p.lfos[0].rate, hexa_core::lfo::MIN_LFO_RATE);
+    assert_eq!(
+        p.modulation[0].target,
+        device::TARGETS[device::TARGET_COUNT - 1]
+    );
+    assert_eq!(p.effects.order[0], EffectKind::Distortion);
+    assert_eq!(p.voice_mode, VoiceMode::Legato);
+    assert_eq!(p, p.sanitized());
+}
+
+#[test]
+fn every_set_runs_without_allocating() {
+    // The test binary aborts on any allocation inside `assert_no_alloc`.
+    let fields: Vec<(Field, [f64; 3])> = params()
+        .iter()
+        .map(|p| (p.field, [inside(p, 0.0), inside(p, 0.6), f64::NAN]))
+        .collect();
+    let mut patch = preset_patch(1).unwrap();
+    assert_no_alloc(|| {
+        for (field, values) in &fields {
+            for &v in values {
+                field.set(&mut patch, v);
+                let _ = field.get(&patch);
+            }
+        }
+    });
+    assert_eq!(patch, patch.sanitized());
+}
+
+#[test]
+fn a_parameter_writes_the_patch_field_its_key_names() {
     let mut p = preset_patch(0).unwrap();
-    let set = |patch: &mut komponist_hexa::Patch, key: &str, v: f64| {
-        let field = device::param(&ParamId::new(key)).unwrap().field;
-        field.set(patch, v);
-    };
     set(&mut p, "op3_ratio", 3.5);
-    assert_eq!(p.operators[2].ratio, 3.5);
-    assert_eq!(p.operators[2].pitch_mode, hexa_core::PitchMode::Ratio);
+    set(&mut p, "op3_pitch_mode", 1.0);
+    set(&mut p, "op3_semitones", -7.0);
     set(&mut p, "op4_level", 0.4);
     set(&mut p, "op5_attack", 2.0);
-    set(&mut p, "op5_sustain", 0.25);
-    set(&mut p, "op6_key_scale", -12.0);
+    set(&mut p, "op6_key_right", -12.0);
+    set(&mut p, "op6_key_break", 48.0);
     set(&mut p, "op2_output", 1.0);
     set(&mut p, "op2_loop", 1.0);
-    set(&mut p, "op1_hold", 0.0005);
-    set(&mut p, "volume", 0.5);
-    set(&mut p, "glide", 0.2);
-    set(&mut p, "voices", 4.0);
-    set(&mut p, "mono", 1.0);
-    set(&mut p, "spread", 0.8);
-    set(&mut p, "tune", -2.0);
-    assert_eq!(p.operators[3].level, 0.4);
-    assert_eq!(p.operators[4].envelope.attack, 2.0);
-    assert_eq!(p.operators[4].envelope.sustain, 0.25);
-    assert_eq!(p.operators[5].key_scaling.right, -12.0);
-    assert!(p.operators[1].output && p.operators[1].envelope.looping);
-    assert_eq!(p.operators[0].envelope.hold, 0.0);
+    set(&mut p, "op1_hold", device::TIME_MIN);
+    set(&mut p, "op1_to4", 0.3);
+    set(&mut p, "op1_wave", 2.0);
+    set(&mut p, "op1_fm_mode", 4.0);
+    set(&mut p, "unison", 4.0);
+    set(&mut p, "voice_mode", 1.0);
+    set(&mut p, "balance", -0.5);
+    set(&mut p, "lfo2_shape", 6.0);
+    set(&mut p, "lfo2_key", 0.0);
+    set(&mut p, "env3_sustain", 0.25);
+    set(&mut p, "filter_type", 1.0);
+    set(&mut p, "filter_cutoff", 900.0);
+    set(&mut p, "reverb_mix", 0.3);
+    set(&mut p, "fx_level", 0.8);
+    let o = &p.operators;
+    assert_eq!(o[2].ratio, 3.5);
+    // The ratio no longer switches the pitch mode: each has its own parameter.
+    assert_eq!(o[2].pitch_mode, hexa_core::PitchMode::Semitone);
+    assert_eq!(o[2].semitones, -7.0);
+    assert_eq!(o[3].level, 0.4);
+    assert_eq!(o[4].envelope.attack, 2.0);
     assert_eq!(
-        (p.volume, p.portamento, p.unison, p.unison_spread, p.tune),
-        (0.5, 0.2, 4, 0.8, -2.0)
+        (o[5].key_scaling.right, o[5].key_scaling.break_point),
+        (-12.0, 48.0)
     );
-    assert_eq!(p.voice_mode, hexa_core::VoiceMode::Mono);
-    // Mono off is poly; legato stays legato while mono is on.
-    set(&mut p, "mono", 0.0);
-    assert_eq!(p.voice_mode, hexa_core::VoiceMode::Poly);
-    p.voice_mode = hexa_core::VoiceMode::Legato;
-    set(&mut p, "mono", 1.0);
-    assert_eq!(p.voice_mode, hexa_core::VoiceMode::Legato);
+    assert!(o[1].output && o[1].envelope.looping);
+    assert_eq!(o[0].envelope.hold, 0.0);
+    assert_eq!(o[0].depths[3], 0.3);
+    assert_eq!(o[0].waveform, hexa_core::Waveform::Sawtooth);
+    assert_eq!(o[0].mode, hexa_core::ModulationMode::Ring);
+    assert_eq!(
+        (p.unison, p.voice_mode, p.balance),
+        (4, VoiceMode::Mono, -0.5)
+    );
+    assert_eq!(p.lfos[1].waveform, hexa_core::LfoWaveform::SmoothRandom);
+    assert!(!p.lfos[1].key_sync);
+    assert_eq!(p.envelopes[2].sustain, 0.25);
+    assert_eq!(
+        (p.filters[0].kind, p.filters[0].cutoff),
+        (hexa_core::FilterKind::LowPass, 900.0)
+    );
+    assert_eq!((p.effects.reverb.mix, p.effects.level), (0.3, 0.8));
+    // Legato is a mode of its own.
+    set(&mut p, "voice_mode", 2.0);
+    assert_eq!(p.voice_mode, VoiceMode::Legato);
 }
 
 #[test]
-fn old_macro_states_load_and_the_shared_parameters_agree() {
-    // A state saved with the 8 macros is a patch like any other; the card reads it.
-    for index in 0..PRESET_COUNT {
-        let mut patch = preset_patch(index).unwrap();
-        Macro::Algorithm.set(&mut patch, 5.0);
-        Macro::Ratio2.set(&mut patch, 3.5);
-        Macro::Index.set(&mut patch, 0.6);
-        Macro::Sustain.set(&mut patch, 0.25);
-        let loaded = decode_state(Some(&encode_state(&patch))).unwrap();
-        let get = |key: &str| {
-            device::param(&ParamId::new(key))
-                .unwrap()
-                .field
-                .get(&loaded)
-        };
-        assert_eq!(get("algorithm"), Macro::Algorithm.get(&loaded));
-        assert_eq!(get("feedback"), Macro::Feedback.get(&loaded));
-        assert_eq!(get("op2_ratio"), 3.5);
-        assert!((get("op2_level") - 0.6).abs() < 1e-6);
-        let first = loaded.operators.iter().position(|o| o.output).unwrap_or(0);
-        let carrier = format!("op{}_sustain", first + 1);
-        assert!((get(&carrier) - 0.25).abs() < 1e-6, "preset {index}");
+fn routes_are_sanitized_after_every_change() {
+    let mut p = default_patch();
+    let lfo1 = device::SOURCES
+        .iter()
+        .position(|s| *s == ModSource::Lfo(0))
+        .unwrap();
+    let target = |t: ModTarget| device::TARGETS.iter().position(|x| *x == t).unwrap() as f64;
+    set(&mut p, "mod1_src", lfo1 as f64);
+    set(&mut p, "mod1_dst", target(ModTarget::OpPitch(0)));
+    set(&mut p, "mod1_amt", 0.5);
+    let route = p.modulation[0];
+    assert_eq!(route.source, ModSource::Lfo(0));
+    // Half of the pitch's 48 semitones.
+    assert_eq!(route.depth, 24.0);
+    assert_eq!(field("mod1_amt").get(&p), 0.5);
+    // An LFO may not modulate an LFO: the source goes.
+    set(&mut p, "mod1_dst", target(ModTarget::LfoRate(1)));
+    assert_eq!(p.modulation[0].source, ModSource::None);
+    assert_eq!(p, p.sanitized());
+}
+
+#[test]
+fn an_effect_position_swaps_with_the_effect_there() {
+    let mut p = default_patch();
+    assert_eq!(p.effects.order, EffectKind::ALL);
+    // Reverb (fx6) to position 1: distortion takes the reverb's place.
+    set(&mut p, "fx6_pos", 1.0);
+    assert_eq!(p.effects.order[0], EffectKind::Reverb);
+    assert_eq!(p.effects.order[5], EffectKind::Distortion);
+    assert_eq!(field("fx6_pos").get(&p), 1.0);
+    assert_eq!(field("fx1_pos").get(&p), 6.0);
+    assert_eq!(p, p.sanitized());
+}
+
+#[test]
+fn the_derived_algorithm_and_feedback_write_the_routing() {
+    for number in 1..=32 {
+        let mut patch = default_patch();
+        set(&mut patch, "algorithm", f64::from(number));
+        for (op, operator) in patch.operators.iter().enumerate() {
+            assert_eq!(
+                operator.output,
+                device::is_carrier(number as usize, op),
+                "algorithm {number}, operator {}",
+                op + 1
+            );
+        }
+        // The routing is the operators' `to` parameters.
+        let algorithm = &komponist_hexa::algorithms::ALGORITHMS[number as usize - 1];
+        for (op, modulates) in algorithm.modulates.iter().enumerate() {
+            for to in (0..6).filter(|&to| to != op) {
+                let on = field(&format!("op{}_to{}", op + 1, to + 1)).get(&patch) > 0.0;
+                assert_eq!(on, modulates & (1 << to) != 0);
+            }
+        }
     }
+    // Feedback goes to the operator with the most; the others with feedback scale along.
+    let mut patch = default_patch();
+    for op in &mut patch.operators {
+        op.feedback = 0.0;
+    }
+    patch.operators[2].feedback = 0.4;
+    patch.operators[4].feedback = 0.2;
+    set(&mut patch, "feedback", 0.8);
+    assert_eq!(patch.operators[2].feedback, 0.8);
+    assert_eq!(patch.operators[4].feedback, 0.4);
+    assert_eq!(field("feedback").get(&patch), f64::from(0.8f32));
 }
 
 #[test]
@@ -146,11 +316,14 @@ fn a_card_event_reaches_the_running_patch_like_the_document_side_set() {
         ("op1_ratio", 2.0),
         ("op2_level", 0.3),
         ("op1_decay", 1.5),
-        ("op3_key_scale", 6.0),
+        ("op3_key_right", 6.0),
         ("volume", 0.4),
-        ("voices", 3.0),
-        ("mono", 1.0),
+        ("unison", 3.0),
+        ("voice_mode", 2.0),
         ("algorithm", 12.0),
+        ("mod2_src", 2.0),
+        ("lfo2_rate", 3.0),
+        ("fx3_pos", 6.0),
     ];
     let mut expected = patch;
     let mut events = Vec::new();
@@ -165,14 +338,14 @@ fn a_card_event_reaches_the_running_patch_like_the_document_side_set() {
             },
         ));
     }
-    events.push((100, note_on(60)));
+    events.push((200, note_on(60)));
     let mut proc = activated(patch);
     let _ = play(&mut proc, 512, 256, &events);
     assert_eq!(*proc.patch(), expected);
 }
 
 /// Plays `changes` into a processor running `from` and returns its patch afterwards.
-fn applied(from: hexa_core::Patch, changes: &[(u32, f64)]) -> hexa_core::Patch {
+fn applied(from: Patch, changes: &[(u32, f64)]) -> Patch {
     let events: Vec<_> = changes
         .iter()
         .map(|&(id, value)| (0, EventKind::Param { id, value }))
@@ -182,9 +355,46 @@ fn applied(from: hexa_core::Patch, changes: &[(u32, f64)]) -> hexa_core::Patch {
     *proc.patch()
 }
 
+/// `changes` applied with `Field::set` in order.
+fn set_all(from: Patch, changes: &[(u32, f64)]) -> Patch {
+    let mut patch = from;
+    for &(wire, value) in changes {
+        Field::from_wire(wire).unwrap().set(&mut patch, value);
+    }
+    patch
+}
+
 #[test]
-fn param_changes_turn_the_running_patch_into_the_new_one_or_say_they_cannot() {
-    // #19: undo and redo of a knob turn reach a running hexa as parameters.
+fn param_changes_turn_every_factory_preset_into_every_other() {
+    let presets: Vec<Patch> = (0..PRESET_COUNT)
+        .map(|i| preset_patch(i).unwrap().sanitized())
+        .collect();
+    for (a, from) in presets.iter().enumerate() {
+        for (b, to) in presets.iter().enumerate() {
+            let changes = device::param_changes(from, to)
+                .unwrap_or_else(|| panic!("preset {a} → {b} has no parameter changes"));
+            assert_eq!(set_all(*from, &changes), *to, "preset {a} → {b}");
+            if a == b {
+                assert!(changes.is_empty());
+            }
+            // The derived controls are never sent.
+            assert!(
+                changes
+                    .iter()
+                    .all(|&(wire, _)| !Field::from_wire(wire).unwrap().is_derived())
+            );
+        }
+    }
+    // Through the processor too, for a few pairs.
+    for (a, b) in [(0, 1), (1, 0), (5, 77), (PRESET_COUNT - 1, 3)] {
+        let changes = device::param_changes(&presets[a], &presets[b]).unwrap();
+        assert_eq!(applied(presets[a], &changes), presets[b], "{a} → {b}");
+    }
+}
+
+#[test]
+fn param_changes_of_a_knob_turn_is_that_knob() {
+    // #19: undo and redo of a knob turn reach a running hexa as one parameter each.
     let init = default_patch().sanitized();
     assert_eq!(device::param_changes(&init, &init), Some(vec![]));
     let mut turned = init;
@@ -198,111 +408,86 @@ fn param_changes_turn_the_running_patch_into_the_new_one_or_say_they_cannot() {
         device::param_changes(&turned, &init),
         Some(vec![(ratio.wire, ratio.field.get(&init))])
     );
-
-    // Several fields at once, the algorithm among them (it rewrites the routing first).
-    let set = |patch: &mut hexa_core::Patch, key: &str, v: f64| {
-        let field = device::param(&ParamId::new(key)).unwrap().field;
-        field.set(patch, v);
-    };
-    let mut five = init;
-    set(&mut five, "algorithm", 5.0);
-    let mut many = five;
-    for (key, v) in [("algorithm", 12.0), ("op1_level", 0.5), ("tune", -3.0)] {
-        set(&mut many, key, v);
-    }
-    for (from, to) in [(init, many), (five, many), (many, five)] {
-        let changes = device::param_changes(&from, &to).expect("card fields only");
-        assert_eq!(applied(from, &changes), to);
-    }
-    // Init's routing is no algorithm („Frei“): no parameter goes back to it.
-    assert_eq!(device::param_changes(&many, &init), None);
-
-    // Legato and Mono are both "mono" on the card: no parameter tells them apart.
-    let mut mono = init;
-    mono.voice_mode = hexa_core::VoiceMode::Mono;
-    let mut legato = init;
-    legato.voice_mode = hexa_core::VoiceMode::Legato;
-    assert_eq!(device::param_changes(&mono, &legato), None);
-
-    // Between factory presets: whenever parameters suffice, they give exactly the new patch;
-    // presets with other filters or effects need a fresh processor.
-    let mut none = 0;
-    for a in 0..PRESET_COUNT {
-        let b = (a + 1) % PRESET_COUNT;
-        let (from, to) = (preset_patch(a).unwrap(), preset_patch(b).unwrap());
-        let (from, to) = (from.sanitized(), to.sanitized());
-        match device::param_changes(&from, &to) {
-            Some(changes) => assert_eq!(applied(from, &changes), to, "{a} → {b}"),
-            None => none += 1,
-        }
-    }
-    assert!(none > 0, "some presets differ beyond the card");
+    // A patch that is not sanitized cannot be reached.
+    let mut wild = init;
+    wild.volume = 3.0;
+    assert_eq!(device::param_changes(&init, &wild), None);
 }
 
 #[test]
-fn the_layout_validates_for_every_operator_and_shows_every_card_parameter() {
+fn the_layout_validates_for_every_operator() {
     let known = |id: &ParamId| device::param(id).is_some();
-    let layout = layout();
-    assert_eq!(layout.pages.len(), 4);
+    for t in Lang::ALL {
+        let layout = device::layout_in(t);
+        assert_eq!(layout.pages.len(), 2);
+        for op in 1..=6 {
+            let ctx = ParamContext::new().with(ENV_OP, op);
+            assert_eq!(validate(&layout, &ctx, &known), vec![], "env_op {op}");
+        }
+    }
     assert_eq!(
-        layout
+        layout()
             .pages
             .iter()
             .map(|p| (p.name.as_str(), p.cols))
             .collect::<Vec<_>>(),
-        [
-            ("Operatoren", 10),
-            ("Hüllkurven", 8),
-            ("LFO", 8),
-            ("Global", 8)
-        ]
+        [("Operatoren", 10), ("Hüllkurven", 8)]
     );
-    for op in 1..=6 {
-        let ctx = ParamContext::new().with(ENV_OP, op);
-        assert_eq!(validate(&layout, &ctx, &known), vec![], "env_op {op}");
-    }
-    // Every parameter is reachable from some cell for some operator.
-    let mut shown = std::collections::BTreeSet::new();
-    for op in 1..=6 {
-        let ctx = ParamContext::new().with(ENV_OP, op);
-        for cell in layout.pages.iter().flat_map(|p| &p.cells) {
-            if let Ok(Some(id)) = cell.resolved(&ctx) {
-                shown.insert(id.as_str().to_owned());
-            }
-            if let Some(id) = &cell.carrier {
-                shown.insert(id.as_str().to_owned());
-            }
-            if let komponist_model::params::layout::CellParam::Graph(b) = &cell.param {
-                for (slot, _) in &b.bind {
-                    if let Ok(Some(id)) = b.resolved(slot, &ctx) {
-                        shown.insert(id.as_str().to_owned());
-                    }
-                }
-            }
-        }
-    }
-    for p in params() {
-        assert!(
-            shown.contains(p.info.id.as_str()),
-            "{} is not on the card",
-            p.info.id
-        );
-    }
 }
 
 #[test]
-fn carriers_follow_the_algorithm() {
-    // After the Algorithmus macro every operator's `output` flag says what the algorithm says.
-    for number in 1..=32 {
-        let mut patch = default_patch();
-        Macro::Algorithm.set(&mut patch, f64::from(number));
-        for (op, operator) in patch.operators.iter().enumerate().take(6) {
-            assert_eq!(
-                operator.output,
-                device::is_carrier(number as usize, op),
-                "algorithm {number}, operator {}",
-                op + 1
-            );
-        }
+fn names_follow_the_blocks() {
+    let name = |t: Lang, key: &str| {
+        device::param_in(t, &ParamId::new(key))
+            .unwrap()
+            .info
+            .name
+            .clone()
+    };
+    assert_eq!(name(Lang::De, "op3_ratio"), "Ratio 3");
+    assert_eq!(name(Lang::De, "op3_key_right"), "Key R 3");
+    assert_eq!(name(Lang::De, "op2_to1"), "Op 2 → Op 1");
+    assert_eq!(name(Lang::De, "lfo4_rate"), "Rate LFO 4");
+    assert_eq!(name(Lang::En, "env2_attack_curve"), "Curve A Mod 2");
+    assert_eq!(name(Lang::De, "mod7_src"), "Quelle Route 7");
+    assert_eq!(name(Lang::En, "mod7_amt"), "Depth Route 7");
+    assert_eq!(name(Lang::De, "filter_cutoff"), "Filter Cutoff");
+    assert_eq!(name(Lang::En, "reverb_time"), "Reverb Time");
+    assert_eq!(name(Lang::De, "fx5_pos"), "Delay Position");
+    assert_eq!(name(Lang::En, "fx_level"), "FX Level");
+    let text = |t: Lang, key: &str, v: f64| {
+        device::param_in(t, &ParamId::new(key))
+            .unwrap()
+            .info
+            .format(v)
+    };
+    assert_eq!(text(Lang::De, "algorithm", 0.0), "Frei");
+    assert_eq!(text(Lang::En, "voice_mode", 2.0), "Legato");
+    assert_eq!(text(Lang::De, "fx2_pos", 3.0), "Pos. 3");
+    assert_eq!(text(Lang::En, "op1_key_break", 60.0), "C4");
+    assert_eq!(text(Lang::De, "op1_delay", device::TIME_MIN), "Aus");
+    let dst = |t: Lang, target: ModTarget| {
+        let i = device::TARGETS.iter().position(|x| *x == target).unwrap();
+        text(t, "mod1_dst", i as f64)
+    };
+    assert_eq!(dst(Lang::De, ModTarget::OpLevel(1)), "Op 2 · Level");
+    assert_eq!(
+        dst(Lang::En, ModTarget::OpDepth(1, 0)),
+        "Op 2 · Depth → Op 1"
+    );
+    assert_eq!(
+        dst(Lang::En, ModTarget::ModEnvelope(0, 4)),
+        "Envelope 1 · Sustain"
+    );
+    assert_eq!(dst(Lang::De, ModTarget::Volume), "Lautstärke");
+    // Every target and source is in the menus once.
+    for (i, target) in device::TARGETS.iter().enumerate() {
+        assert!(!device::TARGETS[i + 1..].contains(target), "{target:?}");
     }
+    for (i, source) in device::SOURCES.iter().enumerate() {
+        assert!(!device::SOURCES[i + 1..].contains(source), "{source:?}");
+    }
+    let field = Field::Op(0, OpField::Param(OpParam::Output));
+    assert_eq!(field.key(), "op1_output");
+    assert_eq!(Field::Global(Global::VoiceMode).key(), "voice_mode");
 }
