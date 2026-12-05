@@ -55,7 +55,7 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
 }
 
 #[test]
-fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
+fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_operators() {
     let instance = Instance::new::<HexaPlugin>();
     // SAFETY: This instance and its layout queries are confined to this thread.
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
@@ -64,19 +64,36 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
     assert_eq!(pages.len(), 2);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
     assert_eq!(pages[1]["labels"]["en"], "Envelopes");
-    let selectors: Vec<_> = pages[..2]
+    let selectors = |page: usize| -> Vec<&serde_json::Value> {
+        pages[page]["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|cell| cell.get("selector"))
+            .collect()
+    };
+    let operators = selectors(0);
+    assert_eq!(operators.len(), 1);
+    // The envelope dropdown lists the six operators first and follows the operator selection.
+    let [envelope, lfo] = selectors(1)[..] else {
+        panic!("two dropdowns on the envelope page");
+    };
+    assert_eq!(envelope["linked"], operators[0]["key"]);
+    assert_eq!(envelope["labels"]["de"], "Hüllkurve");
+    assert_eq!(envelope["options"].as_array().unwrap().len(), 14);
+    assert_eq!(envelope["options"][1]["en"], "Op 2");
+    assert_eq!(envelope["options"][8]["de"], "Mod 3");
+    assert_eq!(envelope["option_headings"][1]["before"], 6);
+    assert_eq!(envelope["option_headings"][0]["labels"]["en"], "Operators");
+    assert_eq!(lfo["options"].as_array().unwrap().len(), 8);
+    assert!(lfo.get("linked").is_none());
+    let dropdowns = pages[1]["cells"]
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|page| {
-            page["cells"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find_map(|cell| cell.get("selector"))
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(selectors[0], selectors[1]);
-    assert_eq!(selectors[0]["shared"], true);
+        .filter(|cell| cell["widget"] == "dropdown_selector")
+        .count();
+    assert_eq!(dropdowns, 2);
     let canvas = pages[0]["cells"]
         .as_array()
         .unwrap()
@@ -84,14 +101,28 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
         .find_map(|cell| cell.get("canvas"))
         .unwrap();
     assert_eq!(canvas["key"], fm_frame(&instance).key);
-    assert_eq!(canvas["fm_topology"]["selector"], selectors[0]["key"]);
+    assert_eq!(canvas["fm_topology"]["selector"], operators[0]["key"]);
     assert_eq!(
         canvas["fm_topology"]["carriers"].as_array().unwrap().len(),
         6
     );
+    let graph = |index: usize| &pages[1]["cells"][index]["graph"];
+    let variants = graph(0)["variants"].as_array().unwrap();
+    assert_eq!(variants.len(), 14);
     assert_eq!(
-        pages[1]["cells"][0]["graph"]["variants"][5]["slots"]["attack"],
+        variants[5]["slots"]["attack"],
         native["author_ids"]["op6_attack"]
+    );
+    assert_eq!(
+        variants[8]["slots"]["attack"],
+        native["author_ids"]["env3_attack"]
+    );
+    assert_eq!(variants[1]["name"]["de"], "Op 2 · Amplitude");
+    assert_eq!(variants[8]["name"]["en"], "Mod 3 · Envelope");
+    let lfo_variants = graph(3)["variants"].as_array().unwrap();
+    assert_eq!(
+        lfo_variants[7]["slots"]["fade"],
+        native["author_ids"]["lfo8_fade"]
     );
 }
 

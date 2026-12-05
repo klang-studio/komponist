@@ -448,8 +448,40 @@ page-hexa-operators = Operators
 # hexa card, page 2.
 page-hexa-envelopes = Envelopes
 
-# Title of hexa's envelope graph; `$op` is the placeholder of the selected operator.
+# Title of hexa's envelope graph while it shows the envelope of operator `$op`.
 graph-title-hexa-amp = Op { $op } · Amplitude
+
+# Title of hexa's envelope graph while it shows modulation envelope `$n`.
+graph-title-hexa-mod-env = Mod { $n } · Envelope
+
+# Accessible description of hexa's envelope graph.
+graph-description-hexa-envelope = Envelope of the selected operator or modulation envelope.
+
+# Accessible description of hexa's LFO graph.
+graph-description-hexa-lfo = Shape of the selected LFO with its delay and fade.
+
+# hexa card: the dropdown choosing the envelope the envelope page shows.
+label-hexa-envelope-view = Envelope
+
+# hexa card: the dropdown choosing the LFO the envelope page shows.
+label-hexa-lfo-view = LFO
+
+# hexa card: heading of the operator envelopes in the envelope dropdown.
+label-hexa-heading-operators = Operators
+
+# hexa card: heading of the modulation envelopes in the envelope dropdown.
+label-hexa-heading-modulation = Modulation
+
+# hexa card: modulation envelope `$n` in the envelope dropdown („Mod 3“).
+label-hexa-mod-env = Mod { $n }
+
+# hexa card: the label of LFO parameter `$name` under its knob on the envelope page, where the
+# dropdown names the LFO („LFO-Delay“).
+label-hexa-lfo-control = LFO { $name }
+
+# hexa card: the label of the LFO amount under its knob on the envelope page (shorter in English
+# than `label-hexa-lfo-control` with the amount, which does not fit).
+label-hexa-lfo-amount = LFO Depth
 
 ## EQ (`internal/eq.rs`).
 

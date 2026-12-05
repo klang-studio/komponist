@@ -1,11 +1,12 @@
-//! The bundle-owned operator and envelope pages.
+//! The bundle-owned operator and envelope pages: the FM canvas, the graph labels and the
+//! translations of the envelope and LFO dropdowns (#461).
 
 use std::collections::BTreeMap;
 
 use komponist_bundled_clap_adapter::{device_labels, panel_from_parts};
 use komponist_hexa::{CATALOG, device};
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{CellParam, ENV_OP, WidgetKind};
+use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
 use komponist_native_clap_sdk::{
     Canvas, FmCarrier, FmDiagram, GraphLabels, Labels, Panel, ParamId,
 };
@@ -24,7 +25,65 @@ pub(super) fn panel() -> Panel {
         ParamId::new(ENV_OP),
         labels(Lang::En.devices_operator(), Lang::De.devices_operator()),
     );
+    // The Hüllkurven page names its controls without the envelope's or LFO's number, which the
+    // dropdowns show: „Attack Mod 3“ would not fit under a knob.
+    for param in device::params() {
+        let label = |t| device::page_label(t, param.field);
+        if let (Some(en), Some(de)) = (label(Lang::En), label(Lang::De)) {
+            panel
+                .parameter_labels
+                .insert(ParamId::new(param.info.id.as_str()), labels(&en, &de));
+        }
+    }
+    // The grid is the English layout: the German one adds the other half of every dropdown's
+    // texts, cell by cell.
+    let german = device::layout_in(Lang::De);
+    for (en_page, de_page) in panel.grid.pages.iter().zip(&german.pages) {
+        for (en, de) in en_page.cells.iter().zip(&de_page.cells) {
+            let (
+                CellParam::Choice {
+                    key,
+                    label: en_label,
+                    options: en_options,
+                    headings: en_headings,
+                    ..
+                },
+                CellParam::Choice {
+                    label: de_label,
+                    options: de_options,
+                    headings: de_headings,
+                    ..
+                },
+            ) = (&en.param, &de.param)
+            else {
+                continue;
+            };
+            let key = ParamId::new(*key);
+            panel
+                .parameter_labels
+                .insert(key.clone(), labels(en_label, de_label));
+            panel.choice_labels.insert(
+                key.clone(),
+                en_options
+                    .iter()
+                    .zip(de_options)
+                    .map(|((_, en), (_, de))| labels(en, de))
+                    .collect(),
+            );
+            if !en_headings.is_empty() {
+                panel.option_heading_labels.insert(
+                    key,
+                    en_headings
+                        .iter()
+                        .zip(de_headings)
+                        .map(|((_, en), (_, de))| labels(en, de))
+                        .collect(),
+                );
+            }
+        }
+    }
     let mut graph_labels = BTreeMap::new();
+    let mut graph_variant_names = BTreeMap::new();
     let mut canvases = BTreeMap::new();
     for (page, grid) in panel.grid.pages.iter_mut().enumerate() {
         let carriers: Vec<_> = grid
@@ -63,17 +122,45 @@ pub(super) fn panel() -> Panel {
                     );
                 }
                 WidgetKind::Graph => {
+                    let CellParam::Graph(graph) = &cell.param else {
+                        continue;
+                    };
+                    let (name, description) = match graph.config {
+                        // One name per entry of the envelope dropdown: „Op 2 · Amplitude“,
+                        // „Mod 3 · Hüllkurve“.
+                        GraphConfig::Envelope => {
+                            let name = device::envelope_title;
+                            graph_variant_names.insert(
+                                (page, index),
+                                (0..device::ENVELOPE_VIEWS.len())
+                                    .map(|view| {
+                                        labels(&name(Lang::En, view), &name(Lang::De, view))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                            (
+                                labels(&name(Lang::En, 0), &name(Lang::De, 0)),
+                                labels(
+                                    Lang::En.graph_description_hexa_envelope(),
+                                    Lang::De.graph_description_hexa_envelope(),
+                                ),
+                            )
+                        }
+                        // The host titles it „LFO 1 · Sinus“ from the selection and the shape.
+                        GraphConfig::LfoShape => (
+                            labels(Lang::En.ui_graph_lfo_shape(), Lang::De.ui_graph_lfo_shape()),
+                            labels(
+                                Lang::En.graph_description_hexa_lfo(),
+                                Lang::De.graph_description_hexa_lfo(),
+                            ),
+                        ),
+                        _ => unreachable!("hexa graph"),
+                    };
                     graph_labels.insert(
                         (page, index),
                         GraphLabels {
-                            name: labels(
-                                &Lang::En.graph_title_hexa_amp("{selection}"),
-                                &Lang::De.graph_title_hexa_amp("{selection}"),
-                            ),
-                            description: labels(
-                                "Amplitude envelope of the selected operator.",
-                                "Amplitudenhüllkurve des gewählten Operators.",
-                            ),
+                            name,
+                            description,
                             hide_title: false,
                             signal_taps: Default::default(),
                             asset_slot: None,
@@ -92,6 +179,7 @@ pub(super) fn panel() -> Panel {
     }
     Panel {
         graph_labels,
+        graph_variant_names,
         canvases,
         reduction_taps: Default::default(),
         headings: Default::default(),
