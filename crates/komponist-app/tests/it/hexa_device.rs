@@ -168,7 +168,9 @@ fn clicking_an_operator_column_selects_it_and_the_envelope_dropdown_follows() {
     // named without the number, edit operator 3's stages.
     page_to(&mut h, device, 1);
     assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
-    for name in ["Delay", "Attack", "Hold", "Decay", "Sustain", "Release", "Kurve A"] {
+    for name in [
+        "Delay", "Attack", "Hold", "Decay", "Sustain", "Release", "Kurve A",
+    ] {
         assert!(has(&h, Role::Slider, name), "{name}");
     }
     card(&h).get_by_role_and_label(Role::Group, "Op 3 · Amplitude");
@@ -215,14 +217,11 @@ fn the_dropdowns_show_a_modulation_envelope_and_an_lfo() {
     let rate = parameter(h.state(), device, "lfo4_rate");
     assert_eq!(turned(&mut h, device, "LFO-Rate"), rate);
     // The graph names the LFO and its shape.
-    assert!(
-        card(&h)
-            .query_all_by_role(Role::Group)
-            .any(|node| node
-                .accesskit_node()
-                .label()
-                .is_some_and(|label| label.starts_with("LFO 4 · ")))
-    );
+    assert!(card(&h).query_all_by_role(Role::Group).any(|node| {
+        node.accesskit_node()
+            .label()
+            .is_some_and(|label| label.starts_with("LFO 4 · "))
+    }));
 }
 
 #[test]
@@ -383,7 +382,7 @@ fn snapshot_of_both_pages_and_the_envelope_dropdown() {
             .unwrap_or_default();
         assert_eq!(attack, "80 ms");
         mask_cpu(&mut h, lang);
-        h.snapshot(&format!("devices-hexa-envelopes-1x{suffix}"));
+        h.snapshot(format!("devices-hexa-envelopes-1x{suffix}"));
         results.extend_harness(&mut h);
         let envelope = match lang {
             Lang::En => "Envelope",
@@ -393,7 +392,7 @@ fn snapshot_of_both_pages_and_the_envelope_dropdown() {
         h.hover_at(Pos2::new(900.0, 300.0));
         h.run_steps(30);
         mask_cpu(&mut h, lang);
-        h.snapshot(&format!("devices-hexa-envelope-menu-1x{suffix}"));
+        h.snapshot(format!("devices-hexa-envelope-menu-1x{suffix}"));
         results.extend_harness(&mut h);
     }
     results.unwrap();

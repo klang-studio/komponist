@@ -468,7 +468,11 @@ fn the_layout_validates_for_every_operator_envelope_and_lfo() {
             p.field,
             Field::Env(..) | Field::Lfo(..) | Field::Op(_, OpField::Env(_))
         ) {
-            assert!(reached.contains(&p.info.id), "{} is not on the page", p.info.id);
+            assert!(
+                reached.contains(&p.info.id),
+                "{} is not on the page",
+                p.info.id
+            );
         }
     }
 }
@@ -494,15 +498,22 @@ fn the_envelope_dropdown_lists_the_operators_then_the_modulation_envelopes() {
                 _ => None,
             })
             .collect();
-        let [(env_key, envs, env_headings, env_mirrors), (lfo_key, lfos, lfo_headings, _)] =
-            &choices[..]
+        let [
+            (env_key, envs, env_headings, env_mirrors),
+            (lfo_key, lfos, lfo_headings, _),
+        ] = &choices[..]
         else {
             panic!("two dropdowns: {choices:?}");
         };
         assert_eq!(*env_key, ENV_VIEW);
         let labels: Vec<_> = envs.iter().map(|(_, label)| *label).collect();
         assert_eq!(labels[..2], ["Op 1", "Op 2"]);
-        assert_eq!(labels[6..], ["Mod 1", "Mod 2", "Mod 3", "Mod 4", "Mod 5", "Mod 6", "Mod 7", "Mod 8"]);
+        assert_eq!(
+            labels[6..],
+            [
+                "Mod 1", "Mod 2", "Mod 3", "Mod 4", "Mod 5", "Mod 6", "Mod 7", "Mod 8"
+            ]
+        );
         assert_eq!(*env_headings, [(0, operators), (6, modulation)]);
         assert_eq!(*env_mirrors, Some(ENV_OP));
         assert_eq!(*lfo_key, LFO_VIEW);
@@ -515,7 +526,10 @@ fn the_envelope_dropdown_lists_the_operators_then_the_modulation_envelopes() {
 fn the_envelope_page_names_its_controls_without_the_number() {
     let label = |t: Lang, key: &str| device::page_label(t, field(key));
     assert_eq!(label(Lang::De, "op2_attack").as_deref(), Some("Attack"));
-    assert_eq!(label(Lang::De, "env3_attack_curve").as_deref(), Some("Kurve A"));
+    assert_eq!(
+        label(Lang::De, "env3_attack_curve").as_deref(),
+        Some("Kurve A")
+    );
     assert_eq!(label(Lang::De, "lfo4_delay").as_deref(), Some("LFO-Delay"));
     assert_eq!(label(Lang::En, "lfo4_rate").as_deref(), Some("LFO Rate"));
     // „LFO Amount“ does not fit under a knob.

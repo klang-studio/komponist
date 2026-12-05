@@ -169,7 +169,10 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .expect("factory preset state");
             // The Bass preset is deliberately gentler for the demo's pre-fader kick, and the Lead
             // has a mod-wheel wobble.
-            let edited = matches!((track, expected), ("Bass", "Ducking") | ("Lead", "Saw Lead"));
+            let edited = matches!(
+                (track, expected),
+                ("Bass", "Ducking") | ("Lead", "Saw Lead")
+            );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
                 !edited,

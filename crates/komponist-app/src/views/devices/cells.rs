@@ -1158,7 +1158,8 @@ pub(super) fn set_native_selection(cu: &egui::Context, card: &Card, key: &str, i
             let follows = selector.linked.as_deref() == Some(key)
                 || linked.as_deref() == Some(selector.key.as_str());
             if follows && index < selector.options.len() {
-                let slot = selection_slot(card, (!selector.shared).then_some(number), &selector.key);
+                let slot =
+                    selection_slot(card, (!selector.shared).then_some(number), &selector.key);
                 cu.data_mut(|data| data.insert_temp(slot, index));
             }
         }
@@ -1221,7 +1222,9 @@ fn choice(
 fn select_in_context(cu: &egui::Context, card: &Card, key: &str, index: usize) {
     let cells = || card.layout.pages.iter().flat_map(|page| &page.cells);
     let mirrored = cells().find_map(|cell| match &cell.param {
-        CellParam::Choice { key: k, mirrors, .. } if *k == key => *mirrors,
+        CellParam::Choice {
+            key: k, mirrors, ..
+        } if *k == key => *mirrors,
         _ => None,
     });
     let mut done = Vec::new();

@@ -2552,7 +2552,7 @@ mod tests {
             .chain((1..=8).map(|n| json!({"en":format!("Mod {n}")})))
             .collect();
         let variants: Vec<_> = (1..=14).map(|id| json!({"param_id":id})).collect();
-        let mut value = json!({
+        let value = json!({
             "default_locale":"en","locales":["en"],
             "required_capabilities":[CAP_CELL_SELECTIONS,CAP_PANEL_SELECTIONS],
             "pages":[
@@ -2592,7 +2592,11 @@ mod tests {
                 at = &mut at[*key];
             }
             *at = field;
-            assert_eq!(parse(&invalid), Err(LayoutError::Invalid(reason)), "{path:?}");
+            assert_eq!(
+                parse(&invalid),
+                Err(LayoutError::Invalid(reason)),
+                "{path:?}"
+            );
         };
         reject(&["linked"], json!("gone"), "linked selector");
         reject(&["linked"], json!("env"), "linked selector");
@@ -2611,7 +2615,10 @@ mod tests {
         invalid["pages"][1]["cells"][0]["selector"]["options"] = json!(operators[..4]);
         invalid["pages"][1]["cells"][0]["selector"]["option_headings"] = json!([]);
         invalid["pages"][1]["cells"][1]["variants"] = json!(variants[..4]);
-        assert_eq!(parse(&invalid), Err(LayoutError::Invalid("linked selector")));
+        assert_eq!(
+            parse(&invalid),
+            Err(LayoutError::Invalid("linked selector"))
+        );
         // Headings belong to a dropdown, and more than sixteen options need no capability less.
         let mut segment = value.clone();
         segment["pages"][1]["cells"][0]["widget"] = json!("selector");

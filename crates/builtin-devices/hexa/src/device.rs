@@ -61,8 +61,8 @@ use komponist_device_core::value_texts;
 use komponist_i18n::Lang;
 use komponist_model::format::{MINUS, note_name};
 use komponist_model::params::layout::{
-    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, GraphBinding, GraphConfig, Half, LFO_VIEW, Page,
-    WidgetKind,
+    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, GraphBinding, GraphConfig, Half, LFO_VIEW,
+    Page, WidgetKind,
 };
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
@@ -1534,7 +1534,11 @@ fn envelope_cells(t: Lang) -> Vec<Cell> {
         Cell::half(10, 1, 2, Half::Top, ToggleButton, lfo("key")),
     ];
     let knob = |col: u8, row: u8, param: CellParam| Cell::span(col, row, 1, 1, Knob, param);
-    for (col, key) in [(4, "attack_curve"), (5, "decay_curve"), (6, "release_curve")] {
+    for (col, key) in [
+        (4, "attack_curve"),
+        (5, "decay_curve"),
+        (6, "release_curve"),
+    ] {
         cells.push(knob(col, 1, env(key)));
     }
     for (col, key) in ["delay", "attack", "hold", "decay", "sustain", "release"]

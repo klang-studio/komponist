@@ -750,9 +750,7 @@ pub fn validate(
                 ..
             } = &cell.param
             {
-                let ascending = headings
-                    .windows(2)
-                    .all(|pair| pair[0].0 < pair[1].0)
+                let ascending = headings.windows(2).all(|pair| pair[0].0 < pair[1].0)
                     && headings
                         .last()
                         .is_none_or(|(first, _)| usize::from(*first) < options.len());
@@ -1153,7 +1151,13 @@ mod tests {
                 },
             )
         };
-        let check = |cell: Cell| validate(&page(4, vec![select.clone(), cell]), &ParamContext::new(), &all);
+        let check = |cell: Cell| {
+            validate(
+                &page(4, vec![select.clone(), cell]),
+                &ParamContext::new(),
+                &all,
+            )
+        };
         let bad = vec![LayoutError::BadChoice { page: 0, cell: 1 }];
         let headings = vec![(0, "Operatoren"), (2, "Modulation")];
         assert_eq!(
@@ -1166,10 +1170,19 @@ mod tests {
             check(choice(WidgetKind::Dropdown, vec![(2, "B"), (1, "A")], None)),
             bad
         );
-        assert_eq!(check(choice(WidgetKind::Dropdown, vec![(3, "A")], None)), bad);
+        assert_eq!(
+            check(choice(WidgetKind::Dropdown, vec![(3, "A")], None)),
+            bad
+        );
         // The mirrored selection exists, is another one and has no more entries than options.
-        assert_eq!(check(choice(WidgetKind::Dropdown, vec![], Some("gone"))), bad);
-        assert_eq!(check(choice(WidgetKind::Dropdown, vec![], Some(ENV_VIEW))), bad);
+        assert_eq!(
+            check(choice(WidgetKind::Dropdown, vec![], Some("gone"))),
+            bad
+        );
+        assert_eq!(
+            check(choice(WidgetKind::Dropdown, vec![], Some(ENV_VIEW))),
+            bad
+        );
         assert_eq!(check(choice(WidgetKind::Knob, vec![], None)), bad);
         let mut large = select.clone();
         large.param = CellParam::Select {
@@ -1179,7 +1192,10 @@ mod tests {
         large.cols = 4;
         assert_eq!(
             validate(
-                &page(4, vec![large, choice(WidgetKind::Dropdown, vec![], Some(ENV_OP))]),
+                &page(
+                    4,
+                    vec![large, choice(WidgetKind::Dropdown, vec![], Some(ENV_OP))]
+                ),
                 &ParamContext::new(),
                 &all
             ),
