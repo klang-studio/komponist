@@ -208,13 +208,28 @@
       }
     },
     {
+      "if": {
+        "not": {
+          "required": ["required_capabilities"],
+          "properties": { "required_capabilities": { "contains": { "const": "conditional-controls" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "value_variants": false } } }
+          } } }
+        }
+      }
+    },
+    {
       "if": { "required": ["pad_bank"] },
       "then": {
         "required": ["required_capabilities"],
         "properties": { "required_capabilities": { "contains": { "const": "pad-bank" } } }
       },
       "else": {
-        "properties": { "pages": { "maxItems": 4 } }
+        "properties": { "pages": { "maxItems": 5 } }
       }
     },
     {
@@ -1063,11 +1078,106 @@
         "properties": { "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } } }
       },
       "else": {
-        "properties": { "variants": { "items": { "not": { "required": ["choices"] } } } }
+        "properties": {
+          "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+        }
       },
       "not": {
         "anyOf": [
           { "required": ["param_id"] },
+          { "required": ["selector"] },
+          { "required": ["band_controls"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["disabled_by"] },
+          { "required": ["reduction_tap"] }
+        ]
+      }
+    },
+    "value_control": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "value_variants"],
+      "properties": {
+        "widget": { "enum": ["knob", "knob_large", "number", "toggle_button", "segment", "dropdown", "mini_fader"] },
+        "col": { "type": "integer", "minimum": 0, "maximum": 13 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 14 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "half": { "enum": ["top", "bottom"] },
+        "follows": { "$ref": "#/$defs/selection_key" },
+        "enabled_when": { "$ref": "#/$defs/enabled_when" },
+        "value_variants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["param_id", "variants"],
+            "properties": {
+              "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+              "variants": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "contains": { "type": "object" },
+                "items": {
+                  "type": ["object", "null"],
+                  "required": ["param_id"],
+                  "properties": {
+                    "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                    "labels": { "$ref": "#/$defs/labels" },
+                    "choices": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 16,
+                      "items": { "$ref": "#/$defs/choice" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        { "$ref": "#/$defs/control_geometry" },
+        {
+          "if": { "required": ["follows"] },
+          "then": { "properties": { "value_variants": { "minItems": 2 } } },
+          "else": { "properties": { "value_variants": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "widget": { "enum": ["segment", "dropdown"] } } },
+          "then": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "not": {
+        "anyOf": [
+          { "required": ["param_id"] },
+          { "required": ["variants"] },
           { "required": ["selector"] },
           { "required": ["band_controls"] },
           { "required": ["graph"] },
@@ -1084,6 +1194,7 @@
         { "$ref": "#/$defs/selector_cell" },
         { "$ref": "#/$defs/column_selector_cell" },
         { "$ref": "#/$defs/selected_control" },
+        { "$ref": "#/$defs/value_control" },
         {
           "$ref": "#/$defs/control"
         },

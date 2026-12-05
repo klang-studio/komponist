@@ -73,7 +73,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     );
     wait_for_verified(&mut app, hexa, HEXA);
     let hexa_layout = app.engine().host().native_layout(hexa).unwrap();
-    assert_eq!(hexa_layout.pages.len(), 2);
+    assert_eq!(hexa_layout.pages.len(), 3);
     assert!(hexa_layout.has_canvas());
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     let mut h = harness(app);
@@ -101,7 +101,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     h.get_by_role_and_label(Role::Group, &lang.ui_fm_algorithm(7));
     snapshot(&mut h, "hexa-operators", lang);
     click(&mut h, Role::Slider, "Ratio 3");
-    page(&mut h, hexa, 1);
+    page(&mut h, hexa, 2);
     h.get_by_role_and_label(Role::Slider, &format!("{} 3", lang.param_attack()));
     click(
         &mut h,

@@ -429,7 +429,7 @@ fn the_layout_validates_for_every_operator() {
     let known = |id: &ParamId| device::param(id).is_some();
     for t in Lang::ALL {
         let layout = device::layout_in(t);
-        assert_eq!(layout.pages.len(), 2);
+        assert_eq!(layout.pages.len(), 3);
         for op in 1..=6 {
             let ctx = ParamContext::new().with(ENV_OP, op);
             assert_eq!(validate(&layout, &ctx, &known), vec![], "env_op {op}");
@@ -441,7 +441,7 @@ fn the_layout_validates_for_every_operator() {
             .iter()
             .map(|p| (p.name.as_str(), p.cols))
             .collect::<Vec<_>>(),
-        [("Operatoren", 10), ("Hüllkurven", 8)]
+        [("Operatoren", 11), ("Klang", 11), ("Hüllkurven", 8)]
     );
 }
 

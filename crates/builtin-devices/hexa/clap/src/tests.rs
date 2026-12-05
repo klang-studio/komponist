@@ -61,10 +61,11 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let pages = native["pages"].as_array().unwrap();
-    assert_eq!(pages.len(), 2);
+    assert_eq!(pages.len(), 3);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
-    assert_eq!(pages[1]["labels"]["en"], "Envelopes");
-    let selectors: Vec<_> = pages[..2]
+    assert_eq!(pages[1]["labels"]["de"], "Klang");
+    assert_eq!(pages[2]["labels"]["en"], "Envelopes");
+    let selectors: Vec<_> = pages
         .iter()
         .map(|page| {
             page["cells"]
@@ -76,6 +77,7 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
         })
         .collect();
     assert_eq!(selectors[0], selectors[1]);
+    assert_eq!(selectors[0], selectors[2]);
     assert_eq!(selectors[0]["shared"], true);
     let canvas = pages[0]["cells"]
         .as_array()
@@ -90,8 +92,40 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
         6
     );
     assert_eq!(
-        pages[1]["cells"][0]["graph"]["variants"][5]["slots"]["attack"],
+        pages[2]["cells"][0]["graph"]["variants"][5]["slots"]["attack"],
         native["author_ids"]["op6_attack"]
+    );
+    let id = |key: &str| native["author_ids"][key].clone();
+    let cells = |page: usize| pages[page]["cells"].as_array().unwrap().clone();
+    // The pitch knob follows the operator's pitch mode: ratio, semitones, frequency (#459).
+    let pitch = cells(0)
+        .into_iter()
+        .find(|cell| cell["value_variants"][0]["param_id"] == id("op2_pitch_mode"))
+        .unwrap();
+    let variants = &pitch["value_variants"][0]["variants"];
+    assert_eq!(variants[0]["param_id"], id("op2_ratio"));
+    assert_eq!(variants[1]["param_id"], id("op2_semitones"));
+    assert_eq!(variants[2]["param_id"], id("op2_frequency"));
+    // On the sound page it also follows the selected operator; the resonance is unused for an
+    // oscillator.
+    let sound = cells(1);
+    let resonance = sound
+        .iter()
+        .find(|cell| cell["value_variants"][5]["param_id"] == id("op6_type"))
+        .unwrap();
+    assert_eq!(resonance["follows"], selectors[1]["key"]);
+    let variants = resonance["value_variants"][5]["variants"]
+        .as_array()
+        .unwrap();
+    assert_eq!(variants.len(), 4);
+    assert!(variants[0].is_null());
+    assert_eq!(variants[1]["param_id"], id("op6_resonance"));
+    let filter = sound.iter().find_map(|cell| cell.get("graph")).unwrap();
+    assert_eq!(filter["kind"], "filter");
+    assert_eq!(filter["slots"]["cutoff"], id("filter_cutoff"));
+    assert_eq!(
+        filter["title_params"],
+        serde_json::json!([id("filter_type"), id("filter_slope")])
     );
 }
 
