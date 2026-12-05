@@ -234,6 +234,16 @@ pub enum EditAction {
     },
     /// Opt in/out of the optional pitch-preserving Warp mapping.
     SetAudioClipWarp { clip: ClipId, enabled: bool },
+    /// Fixed → Warp (`warp`) or Re-Pitch that also sets the detected original tempo, in one undo
+    /// step; the status bar says so (#454).
+    SetAudioClipModeAndTempo {
+        /// Clip to switch.
+        clip: ClipId,
+        /// Warp; else Re-Pitch.
+        warp: bool,
+        /// The detected original tempo.
+        original_tempo: komponist_model::Tempo,
+    },
     /// `edits::set_clip_loop` (corner drag, inspector).
     SetClipLoop {
         /// The clip.

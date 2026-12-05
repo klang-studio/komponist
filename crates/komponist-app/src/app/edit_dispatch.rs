@@ -63,6 +63,11 @@ impl App {
                     edits::set_audio_clip_warp(p, clip, enabled).map(|p| (p, ()))
                 });
             }
+            EditAction::SetAudioClipModeAndTempo {
+                clip,
+                warp,
+                original_tempo,
+            } => self.set_audio_clip_mode_and_tempo(clip, warp, original_tempo),
             EditAction::SetClipLoop {
                 clip,
                 loop_length,

@@ -1,16 +1,15 @@
 //! Approved 28-point audio toolbar: envelopes/source mapping, file actions and zoom.
+use super::tempo::{self, TempoAction};
 use super::{
     fields::{self, Field},
     metrics as m,
     source::Source,
 };
 use crate::actions::ProjectAction;
-use crate::project_io::fmt_bpm;
 use crate::views::ViewCtx;
 use crate::{Action, EditAction};
 use egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
-use komponist_audiofile::TempoState;
-use komponist_model::{AudioClip, Clip, ClipTimeMode, Project, Tempo, edits::AudioClipProp};
+use komponist_model::{AudioClip, Clip, ClipTimeMode, Project};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, size, space, typography};
 use komponist_ui::widgets::{
@@ -24,8 +23,7 @@ enum FileAction {
     Replace,
     Show,
     Copy,
-    DetectTempo,
-    ApplyTempo(Tempo),
+    Tempo(TempoAction),
 }
 /// File menu shared with the inspector.
 pub fn file_actions(
@@ -47,54 +45,18 @@ pub fn file_actions(
     if !ContextMenu::<FileAction>::is_open(ui.ctx(), response.id) && !response.secondary_clicked() {
         return;
     }
+    let state = source.file.as_ref().map(|file| file.tempo_state());
+    let tempo_entries = tempo::entries(t, state.as_ref());
     let mut entries = vec![
         Entry::action(t.audio_file_replace(), FileAction::Replace),
         Entry::action(t.audio_file_show(), FileAction::Show),
         Entry::action(t.audio_file_copy_path(), FileAction::Copy),
         Entry::separator(),
     ];
-    let tempo = source.file.as_ref().map(|file| file.tempo_state());
-    let description = match &tempo {
-        Some(TempoState::Pending) => t.audio_tempo_analyzing().to_owned(),
-        Some(TempoState::Ready(Some(value))) => t.audio_tempo_estimate(
-            fmt_bpm(value.bpm),
-            format!("{:.0}", value.confidence * 100.0),
-        ),
-        Some(TempoState::Ready(None)) => t.audio_tempo_unknown().to_owned(),
-        Some(TempoState::Failed(_)) => t.audio_tempo_failed().to_owned(),
-        _ => t.audio_tempo_detect().to_owned(),
-    };
-    let detect = Entry::action(&description, FileAction::DetectTempo);
-    entries.push(if matches!(tempo, Some(TempoState::Idle)) {
-        detect
-    } else {
-        detect.disabled()
-    });
-    if matches!(tempo, Some(TempoState::Failed(_))) {
-        entries.push(Entry::action(
-            t.audio_tempo_retry(),
-            FileAction::DetectTempo,
-        ));
-    }
-    let mut choices = Vec::new();
-    if let Some(TempoState::Ready(Some(value))) = tempo {
-        let half = (value.bpm * 50.0).round() / 100.0;
-        let double = value.bpm * 2.0;
-        for (bpm, label) in [
-            (value.bpm, t.audio_tempo_use(fmt_bpm(value.bpm))),
-            (half, t.audio_tempo_use_half(fmt_bpm(half))),
-            (double, t.audio_tempo_use_double(fmt_bpm(double))),
-        ] {
-            if (Tempo::MIN_BPM..=Tempo::MAX_BPM).contains(&bpm) {
-                choices.push((Tempo::new(bpm), label));
-            }
-        }
-    }
-    entries.extend(
-        choices
-            .iter()
-            .map(|(tempo, label)| Entry::action(label, FileAction::ApplyTempo(*tempo))),
-    );
+    entries.extend(tempo_entries.iter().map(|(label, action, enabled)| {
+        let entry = Entry::action(label, FileAction::Tempo(*action));
+        if *enabled { entry } else { entry.disabled() }
+    }));
     if let Some(action) = ContextMenu::new(t.audio_file_actions(), &entries).show_on(&response) {
         match action {
             FileAction::Replace => ctx.send(Action::Project(ProjectAction::ReplaceAudio(clip.id))),
@@ -106,10 +68,10 @@ pub fn file_actions(
                 }
             }
             FileAction::Copy => ui.ctx().copy_text(source.path(a).display().to_string()),
-            FileAction::DetectTempo => {
-                if let Some(file) = &source.file {
-                    let repaint = ui.ctx().clone();
-                    file.request_tempo(move || repaint.request_repaint());
+            FileAction::Tempo(action) => {
+                tempo::act(ui, ctx, clip, source, action);
+                if action == TempoAction::Detect && source.file.is_some() {
+                    // Keep the menu open: it shows the analysis and then the estimate.
                     ContextMenu::<FileAction>::open_at(
                         ui.ctx(),
                         response.id,
@@ -118,10 +80,6 @@ pub fn file_actions(
                     ui.ctx().request_repaint();
                 }
             }
-            FileAction::ApplyTempo(tempo) => ctx.send(Action::Edit(EditAction::SetAudioClipProp {
-                clip: clip.id,
-                prop: AudioClipProp::OriginalTempo(tempo),
-            })),
         }
     }
 }
@@ -140,12 +98,14 @@ pub fn recovery(ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, 
         ui.ctx().copy_text(source.path(a).display().to_string());
     }
 }
-/// Shared exclusive mode choice; only the model stores the selected mode.
+/// Shared exclusive mode choice; only the model stores the selected mode. Fixed → Warp or Re-Pitch
+/// takes a detected tempo along in the same undo step ([`tempo::switch_tempo`]).
 pub fn mode(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
     clip: &Clip,
     a: &AudioClip,
+    source: &Source,
     width: f32,
     keyed: bool,
 ) {
@@ -177,12 +137,20 @@ pub fn mode(
         node.set_description(t.audio_clip_mode_help())
     });
     if response.changed() {
-        let action = match selected {
-            2 => EditAction::SetAudioClipWarp {
+        let detected = (selected != 0)
+            .then(|| tempo::switch_tempo(a, ctx.project, source))
+            .flatten();
+        let action = match (selected, detected) {
+            (n, Some(original_tempo)) => EditAction::SetAudioClipModeAndTempo {
+                clip: clip.id,
+                warp: n == 2,
+                original_tempo,
+            },
+            (2, None) => EditAction::SetAudioClipWarp {
                 clip: clip.id,
                 enabled: true,
             },
-            n => EditAction::SetAudioClipProp {
+            (n, None) => EditAction::SetAudioClipProp {
                 clip: clip.id,
                 prop: komponist_model::edits::AudioClipProp::TimeMode(if n == 0 {
                     ClipTimeMode::Fixed
@@ -232,19 +200,28 @@ pub fn factor(a: &AudioClip, project: &Project, t: komponist_i18n::Lang) -> Stri
         signed(12.0 * ratio.log2()),
     )
 }
-/// Two compact rows from approved variant A; sub-640 docks may wrap the second group.
-pub fn height(width: f32) -> f32 {
-    size::PANEL_HEADER * if width < m::MODE_ROW_MIN { 3.0 } else { 2.0 }
+/// Two compact rows from approved variant A; sub-640 docks may wrap the second group. `extra` is
+/// the room the tempo suggestion takes after the original tempo ([`tempo::toolbar_width`]).
+pub fn height(width: f32, extra: f32) -> f32 {
+    let needed = m::MODE_ROW_MIN
+        + if extra > 0.0 {
+            extra + space::SPACE_1
+        } else {
+            0.0
+        };
+    size::PANEL_HEADER * if width < needed { 3.0 } else { 2.0 }
 }
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     ctx: &mut ViewCtx<'_>,
-    project: &Project,
     clip: &Clip,
     a: &AudioClip,
     source: &Source,
+    suggestion: Option<tempo::Suggestion>,
 ) {
+    let project = std::sync::Arc::clone(ctx.project);
+    let project = project.as_ref();
     px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
     let first = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
     // Compact icon buttons are 20 high but retain CONTROL (24) width.
@@ -326,9 +303,18 @@ pub fn show(
         egui::pos2(rect.left() + space::SPACE_2, first.bottom()),
         rect.max - vec2(space::SPACE_2, 0.0),
     );
+    // Three rows (a narrow dock, or a tempo suggestion that does not fit): mode, original tempo and
+    // suggestion on the first, source bars and duration on the second.
+    let split = second.height() > size::PANEL_HEADER * 1.5;
+    let line = |i: f32| {
+        Rect::from_min_size(
+            second.min + vec2(0.0, i * size::PANEL_HEADER),
+            vec2(second.width(), size::PANEL_HEADER),
+        )
+    };
     let mut row = ui.new_child(
         UiBuilder::new()
-            .max_rect(second)
+            .max_rect(if split { line(0.0) } else { second })
             .id_salt("audio-mapping-controls")
             .accessibility_role(egui::Role::Toolbar)
             .accessibility_label(ctx.lang.audio_clip_mode())
@@ -336,12 +322,26 @@ pub fn show(
     );
     row.spacing_mut().item_spacing = vec2(space::SPACE_1, space::SPACE_1);
     row.set_clip_rect(second.intersect(ui.clip_rect()));
+    let mut next = split.then(|| {
+        let mut next = row.new_child(
+            UiBuilder::new()
+                .max_rect(line(1.0))
+                .id_salt("audio-mapping-bars")
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        next.spacing_mut().item_spacing = vec2(space::SPACE_1, space::SPACE_1);
+        next
+    });
     row.add_enabled_ui(source.file.is_some(), |ui| {
-        mode(ui, ctx, clip, a, m::MODE_W, true);
+        mode(ui, ctx, clip, a, source, m::MODE_W, true);
         fields::number(ui, ctx, clip, a, Field::Tempo, m::TEMPO_W, true);
+        tempo::toolbar(ui, ctx, clip, source, suggestion);
+    });
+    let row = next.as_mut().unwrap_or(&mut row);
+    row.add_enabled_ui(source.file.is_some(), |ui| {
         fields::number(ui, ctx, clip, a, Field::Bars, m::BARS_W, true);
     });
-    duration(&mut row, a, project, ctx.lang, true);
+    duration(row, a, project, ctx.lang, true);
     if rect.width() >= m::FILE_ROW_MIN {
         let text = if a.warp_enabled() {
             ctx.lang.audio_clip_preserve_pitch().to_owned()

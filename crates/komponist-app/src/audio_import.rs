@@ -1,6 +1,9 @@
 //! Linked audio import and creation of audio tracks (audio proposal §§6–7, §17).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use komponist_audiofile::PoolFile;
 
 use komponist_model::edits::{self, NewAudioTrack, NewClip, NewClipContent};
 use komponist_model::{AudioFile, AudioInput, ClipId, Tick, TrackId};
@@ -24,6 +27,37 @@ pub fn linked_file(path: &Path, project_dir: Option<&Path>) -> Result<AudioFile,
         info.sample_rate,
         info.source_channels as u16,
     ))
+}
+
+/// Files shorter than this are not analysed for their tempo on arrival: one-shots never have a
+/// tempo, and a dropped sample folder keeps the queue short (tempo-suggestion proposal, owner
+/// decision Q5).
+pub const ARRIVAL_TEMPO_MIN_SECONDS: f64 = 2.0;
+
+/// Requests the tempo of a file that just arrived in the project (import dialog, browser drop,
+/// file-manager drop, the demo's generated files) when it is at least
+/// [`ARRIVAL_TEMPO_MIN_SECONDS`] long. The pool analyses it on its tempo worker, one file after the
+/// other, and keeps the result in its cache; nothing changes in the project when it finishes. The
+/// audio editor and the inspector show the result: they repaint once a second while they show an
+/// audio clip ([`crate::views::audio_editor::source::Source::refresh`]). Recorded takes never
+/// come here: they play at the project tempo.
+///
+/// The pool drops an entry, and its estimate, with its last user, so the arrived files are held
+/// for the rest of the session: the header, the estimate and, once a view showed them, the peaks.
+pub fn request_tempo_on_arrival(file: &AudioFile) {
+    let seconds = file.frames as f64 / f64::from(file.sample_rate.max(1));
+    if seconds < ARRIVAL_TEMPO_MIN_SECONDS {
+        return;
+    }
+    let Ok(pooled) = komponist_audiofile::FilePool::global().open(&file.abs) else {
+        return;
+    };
+    pooled.request_tempo(|| {});
+    static ARRIVED: Mutex<Vec<Arc<PoolFile>>> = Mutex::new(Vec::new());
+    let mut arrived = ARRIVED.lock().unwrap_or_else(|e| e.into_inner());
+    if !arrived.iter().any(|held| Arc::ptr_eq(held, &pooled)) {
+        arrived.push(pooled);
+    }
 }
 
 /// A browser drag carries source metadata so its arrangement preview never reads the disk.
@@ -181,6 +215,7 @@ impl App {
         } else {
             at.max(Tick::ZERO)
         };
+        let arrived = files.clone();
         let made = self.apply_with("undo-import-audio", |p| {
             let mut p = p.clone();
             let mut next_at = at;
@@ -231,6 +266,9 @@ impl App {
             Ok((p, clips))
         });
         if let Some(clips) = made {
+            for file in &arrived {
+                request_tempo_on_arrival(file);
+            }
             let count = clips.len();
             self.dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
                 clips,

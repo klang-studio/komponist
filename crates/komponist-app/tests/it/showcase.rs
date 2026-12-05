@@ -629,6 +629,25 @@ fn check_warp(project: &Project) {
         (256000, 48000, 2)
     );
     assert_eq!(a.source_frames(c.length, project.tempo), 256000);
+    // #454: the same loop unfitted, as an import leaves it: Fixed at the project tempo, muted, so
+    // the editor suggests the detected 90 BPM without changing the mix.
+    let raw = &pulse.clips[1];
+    let ClipContent::Audio(r) = &raw.content else {
+        panic!("audio")
+    };
+    assert_eq!(raw.name, "Pulse 90 Raw");
+    assert_eq!(
+        (raw.start, raw.length),
+        (
+            komponist_model::Tick(12 * BAR),
+            komponist_model::Tick(2 * BAR)
+        )
+    );
+    assert!(raw.mute);
+    assert!(!r.warp_enabled());
+    assert_eq!(r.time_mode, komponist_model::ClipTimeMode::Fixed);
+    assert_eq!(r.original_tempo, project.tempo);
+    assert_eq!(r.file.abs, a.file.abs);
 }
 
 fn check_automation(project: &Project, host: &dyn DeviceHost) {
