@@ -284,6 +284,13 @@ jobs:
       WGPU_BACKEND: dx12
       # A test binary ended abnormally once without a failing test (exit code 2173): show where.
       RUST_BACKTRACE: "1"
+      # Library tests that run alone in the "Timing tests" step and are skipped in the "Test" step (full paths
+      # inside their crates, see there).
+      TIMING_TESTS: >-
+        signal::tests::exact_event_waits_end_at_their_deadline
+        host_loop::tests::timers_fire_periodically_and_stop
+        host_loop::tests::short_waits_end_near_their_deadline
+        win_loop::tests::timers_fire_periodically_and_stop
     defaults:
       run:
         # Git Bash, for the bash scripts (the default on Windows runners is PowerShell).
@@ -347,14 +354,17 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo test --locked --workspace --no-run
 
-      # Run the IPC deadline check before the two workspace test groups contend for the runner.
-      # The unit-test group skips this one case below; the same test build and bounds apply here.
-      - name: IPC timing test
+      # Tests that measure how close waits end to their deadlines run alone, before the two workspace test
+      # groups contend for the runner; the unit-test group below skips them, and their bounds are unchanged.
+      # Under that load (the `it` suites render with WARP on all 4 vCPUs) a woken thread waits tens of ms for
+      # a CPU: 2 ms waits of the hosting loop took a median of 34-38 ms and a 10 ms timer fired 3-5 times in
+      # 105 ms, although both main loops wait on a high-resolution waitable timer (#466).
+      - name: Timing tests
         timeout-minutes: 5
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: >-
-          cargo test --locked --workspace --lib signal::tests::exact_event_waits_end_at_their_deadline
-          -- --exact --nocapture
+        run: |
+          # shellcheck disable=SC2086 # one word per test name
+          cargo test --locked --workspace --lib -- --exact --nocapture $TIMING_TESTS
 
       # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
       # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
@@ -378,12 +388,13 @@ jobs:
             echo "[$name] started at $(date +%T)"
             "$@" 2>&1 | sed -u "s/^/[$name] /"
           }
+          # shellcheck disable=SC2086 # one word per test name
+          skips=$(printf -- '--skip %s ' $TIMING_TESTS)
           status=0
           group it cargo test --locked --workspace --no-fail-fast --test it &
           it=$!
-          # shellcheck disable=SC2086 # one word per target option
-          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others \
-            -- --skip signal::tests::exact_event_waits_end_at_their_deadline || status=$?
+          # shellcheck disable=SC2086 # one word per target option and per skip option
+          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others -- $skips || status=$?
           group doc cargo test --locked --workspace --no-fail-fast --doc || status=$?
           echo "[rest] done at $(date +%T)"
           wait "$it" || status=$?
