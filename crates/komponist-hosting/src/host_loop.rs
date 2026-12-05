@@ -1228,6 +1228,7 @@ mod tests {
         );
     }
 
+    /// Windows CI runs this alone (`TIMING_TESTS` in ci.yml, #466): keep the name in step.
     #[test]
     fn timers_fire_periodically_and_stop() {
         let lp = PollLoop::new(false).unwrap();
@@ -1607,7 +1608,8 @@ mod tests {
 
     /// Windows: the high-resolution timer keeps a 2 ms deadline within a few ms (a millisecond
     /// timeout would end on the 15.6 ms clock tick, every time). The median of 21 waits, so a
-    /// loaded machine's single late wake-ups do not count (#231).
+    /// loaded machine's single late wake-ups do not count (#231). A machine that is busy all the
+    /// time still fails it, so Windows CI runs it alone (`TIMING_TESTS` in ci.yml, #466).
     #[cfg(windows)]
     #[test]
     fn short_waits_end_near_their_deadline() {
