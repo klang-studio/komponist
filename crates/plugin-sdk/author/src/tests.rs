@@ -252,6 +252,8 @@ fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
                 key: "v",
                 label: "View",
                 options: vec![("plain", "Plain"), ("count", "Count")],
+                headings: Vec::new(),
+                mirrors: None,
             },
         ),
         per_value(
@@ -286,6 +288,110 @@ fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
     }
     // A per-value control has no fixed bindings.
     panel.grid.pages[0].cells[0].disabled_by = Some(ParamId::new("count"));
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
+}
+
+#[test]
+fn a_choice_dropdown_publishes_its_headings_its_link_and_graph_names_per_option() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let mut panel = panel(Cell::span(
+        0,
+        0,
+        2,
+        3,
+        WidgetKind::ColumnSelect,
+        CellParam::Select {
+            key: "op",
+            count: 2,
+        },
+    ));
+    panel.grid.pages[0].cols = 4;
+    panel.grid.pages[0]
+        .cells
+        .push(Cell::knob(0, 0, ParamId::new("plain")));
+    panel.grid.pages.push(Page {
+        name: "Envelopes".into(),
+        cols: 4,
+        cells: vec![
+            Cell::half(
+                0,
+                0,
+                3,
+                Half::Top,
+                WidgetKind::Dropdown,
+                CellParam::Choice {
+                    key: "env",
+                    label: "Envelope",
+                    options: vec![("plain", "Op 1"), ("count", "Op 2"), ("mode", "Mod 1")],
+                    headings: vec![(0, "Operators"), (2, "Modulation")],
+                    mirrors: Some("op"),
+                },
+            ),
+            Cell::graph(
+                0,
+                1,
+                2,
+                2,
+                GraphBinding::new(GraphConfig::Envelope).bind("attack", "{env}"),
+            ),
+        ],
+        dividers: Vec::new(),
+    });
+    panel.pages.push(PageLabels {
+        key: "env".into(),
+        labels: bilingual("Envelopes", "Hüllkurven"),
+    });
+    panel.option_heading_labels.insert(
+        ParamId::new("env"),
+        vec![
+            bilingual("Operators", "Operatoren"),
+            bilingual("Modulation", "Modulation"),
+        ],
+    );
+    let name = |n: &str| bilingual(n, n);
+    panel.graph_labels.insert(
+        (1, 1),
+        GraphLabels {
+            name: name("{selection}"),
+            description: name("Envelope"),
+            hide_title: false,
+            asset_slot: None,
+            waveform_markers: false,
+            waveform_toolbar: false,
+            waveform_slice_controls: None,
+            audition_note: None,
+            trim_unit: None,
+            title_params: Vec::new(),
+            signal_taps: BTreeMap::new(),
+        },
+    );
+    let names = vec![name("Op 1 · Amp"), name("Op 2 · Amp"), name("Mod 1 · Env")];
+    panel.graph_variant_names.insert((1, 1), names);
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        value["required_capabilities"],
+        json!([CAP_CELL_SELECTIONS, CAP_PANEL_SELECTIONS])
+    );
+    let dropdown = &value["pages"][1]["cells"][0];
+    assert_eq!(dropdown["widget"], "dropdown_selector");
+    assert_eq!(dropdown["selector"]["linked"], "op");
+    assert_eq!(
+        dropdown["selector"]["option_headings"],
+        json!([
+            {"before": 0, "labels": {"en": "Operators", "de": "Operatoren"}},
+            {"before": 2, "labels": {"en": "Modulation", "de": "Modulation"}},
+        ])
+    );
+    let variants = &value["pages"][1]["cells"][1]["graph"]["variants"];
+    assert_eq!(variants[2]["name"]["en"], "Mod 1 · Env");
+    // One name per option.
+    panel
+        .graph_variant_names
+        .insert((1, 1), vec![name("Op 1"), name("Op 2")]);
     // SAFETY: As above.
     assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
 }
@@ -606,11 +712,7 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
             8,
             Half::Bottom,
             WidgetKind::Segment,
-            CellParam::Choice {
-                key: "lane",
-                label: "Lane",
-                options: vec![("a", "A"), ("b", "B")],
-            },
+            CellParam::choice("lane", "Lane", vec![("a", "A"), ("b", "B")]),
         ),
         Cell::graph(
             8,

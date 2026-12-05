@@ -153,6 +153,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Volt {
                             key,
                             label: en,
                             options: en_options,
+                            ..
                         },
                         CellParam::Choice {
                             label: de,

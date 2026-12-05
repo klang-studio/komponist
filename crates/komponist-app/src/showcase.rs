@@ -12,7 +12,7 @@
 //! | Shaker | −12 dB | mono audio in Rhythm; Re-Pitch 120 → 124 BPM, clip gain and fades |
 //! | Pulse 90 | −24 dB | synthesized stereo 90 BPM loop; Warp follows the 124 BPM project, bars 5–7; the same loop unfitted and muted in bars 13–15 (Fixed at the project tempo), so the audio editor suggests its detected tempo |
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
-//! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
+//! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
 //! | Pad | see `VOLUMES_DB` | volt („Wide Pad“), EQ („Low Cut 80 Hz“); post-fader send to Reverb |
 //! | Keys | −8 dB | hexa („E-Piano“), Delay („Soft Tape“) |
 //! | Arp | −10 dB | Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
@@ -94,6 +94,28 @@ fn bass_ducking() -> [(&'static str, f64); 3] {
         ("ratio", log_position(3.0, 1.0, 20.0)),
         ("threshold", 40.0 / 60.0),
         ("release", log_position(120.0, 5.0, 2000.0)),
+    ]
+}
+
+/// The Lead's mod-wheel wobble (#461): LFO 2, a triangle in quarter notes at the song's 124 BPM,
+/// moves the cutoff ±12 semitones through modulation route 4, scaled by the mod wheel. The clips
+/// send no mod wheel, so the mix stays as it is; a player brings the wobble in with the wheel.
+/// „Saw Lead“ already shows a modulation envelope: Mod 1 opens the filter. CLAP wire values: a
+/// choice takes its index, a continuous parameter its normalized position.
+fn lead_wobble() -> [(&'static str, f64); 6] {
+    [
+        // Triangle, the second shape.
+        ("lfo2_shape", 1.0),
+        ("lfo2_rate", log_position(124.0 / 60.0, 0.01, 50.0)),
+        // The target first: a route without one drops its source. Cutoff follows none, the
+        // four globals and 6 × 17 operator targets.
+        ("mod4_dst", 107.0),
+        // LFO 2, after "none" and LFO 1.
+        ("mod4_src", 2.0),
+        // The mod wheel, after none, 8 LFOs, 8 envelopes, velocity, key, aftertouch.
+        ("mod4_via", 20.0),
+        // ±12 of the cutoff's 96 semitones, on the −1 … 1 range.
+        ("mod4_amt", (12.0 / 96.0 + 1.0) / 2.0),
     ]
 }
 
@@ -197,7 +219,7 @@ fn build(
             d.add("presse", Some("Ducking"), &bass_ducking(), &[])?,
         ],
         vec![
-            d.add("hexa", Some("Saw Lead"), &[], &["feedback"])?,
+            d.add("hexa", Some("Saw Lead"), &lead_wobble(), &["feedback"])?,
             d.preset("eq", "Low Cut 80 Hz")?,
             d.add("delay", Some("Dotted Eighths"), &[], &["mix"])?,
         ],
