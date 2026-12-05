@@ -43,6 +43,9 @@ pub const MAX_DATA_MODES: usize = 8;
 pub const MAX_ACTIONS: usize = 32;
 /// Maximum number of pad-selected pages.
 pub const MAX_PADS: usize = 16;
+/// Maximum number of values a control's bindings can follow (`value_variants`), as many as a
+/// segment or dropdown has choices.
+pub const MAX_VALUE_VARIANTS: usize = 16;
 
 /// The maximum JSON document size, in bytes.
 pub const MAX_BYTES: u32 = 65_536;
@@ -629,6 +632,30 @@ pub struct ControlBinding {
     pub choices: Option<Vec<Choice>>,
 }
 
+/// A control's bindings by the value of a separate stepped parameter (#459): the control edits the
+/// binding of the value the parameter has now (an operator's ratio, semitones or frequency by its
+/// pitch mode).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ValueVariants {
+    /// The parameter whose value picks the binding.
+    pub param_id: u32,
+    /// One binding per CLAP plain value of the parameter, from its minimum; `null` where the
+    /// control has no parameter under that value (the host shows it dimmed and empty).
+    pub variants: Vec<Option<ControlBinding>>,
+}
+
+impl ValueVariants {
+    /// The binding while the parameter has the CLAP plain value `value`, `None` for a value
+    /// without one or outside the list.
+    pub fn binding_at(&self, value: f64) -> Option<&ControlBinding> {
+        let index = value.round();
+        if !(0.0..self.variants.len() as f64).contains(&index) {
+            return None;
+        }
+        self.variants[index as usize].as_ref()
+    }
+}
+
 /// A page-local segmented control that picks which bindings its followers use.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Selector {
@@ -663,6 +690,10 @@ pub struct Cell {
     /// parameter under that option (the host shows it dimmed and empty).
     #[serde(default)]
     pub variants: Vec<Option<ControlBinding>>,
+    /// Bindings by the value of a separate parameter: one entry, or one per option of the
+    /// followed selector.
+    #[serde(default)]
+    pub value_variants: Vec<ValueVariants>,
     pub graph: Option<Graph>,
     pub canvas: Option<Canvas>,
     /// Signal tap key providing the latest gain reduction in positive dB.
@@ -681,6 +712,7 @@ impl Cell {
             .into_iter()
             .chain(self.disabled_by)
             .chain(self.enabled_when.map(|condition| condition.param_id))
+            .chain(self.value_variants.iter().map(|entry| entry.param_id))
             .chain(self.variant_bindings().map(|binding| binding.param_id))
             .chain(
                 self.choices
@@ -708,10 +740,16 @@ impl Cell {
             }))
     }
 
+    /// Every binding the control may edit under some selection or value.
     pub fn variant_bindings(&self) -> impl Iterator<Item = &ControlBinding> {
         self.band_controls
             .iter()
             .chain(self.variants.iter().flatten())
+            .chain(
+                self.value_variants
+                    .iter()
+                    .flat_map(|entry| entry.variants.iter().flatten()),
+            )
     }
 }
 
@@ -1022,9 +1060,39 @@ impl NativeLayout {
                             }),
                             "cell selections",
                         )?;
+                        let value_variants = cell.get("value_variants");
+                        check(
+                            value_variants.is_none_or(|entries| {
+                                conditional_controls_supported
+                                    && entries.as_array().is_some_and(|entries| {
+                                        (1..=max_selection_options).contains(&entries.len())
+                                            && entries.iter().all(|entry| {
+                                                entry.is_object()
+                                                    && entry["param_id"].is_u64()
+                                                    && entry["variants"].as_array().is_some_and(
+                                                        |bindings| {
+                                                            (2..=MAX_VALUE_VARIANTS)
+                                                                .contains(&bindings.len())
+                                                                && bindings.iter().all(|binding| {
+                                                                    binding.is_null()
+                                                                        || control_binding_object(
+                                                                            binding,
+                                                                        )
+                                                                })
+                                                                && bindings
+                                                                    .iter()
+                                                                    .any(control_binding_object)
+                                                        },
+                                                    )
+                                            })
+                                    })
+                            }),
+                            "value variants",
+                        )?;
                         check(
                             if band_controls.is_some()
                                 || variants.is_some()
+                                || value_variants.is_some()
                                 || matches!(
                                     widget,
                                     "graph"
@@ -1486,6 +1554,7 @@ impl NativeLayout {
                     self.validate_labels(labels, &locales, false)?;
                 }
                 self.validate_selection(cell, &selectors, &locales)?;
+                self.validate_value_variants(cell, &selectors, &locales)?;
                 check(
                     cell.widget == Widget::ActionMenu
                         || cell.key.is_none() && cell.actions.is_empty(),
@@ -1493,7 +1562,7 @@ impl NativeLayout {
                 )?;
                 if !cell.band_controls.is_empty() {
                     self.validate_band_controls(cell, selection, &locales)?;
-                } else if cell.variants.is_empty() {
+                } else if cell.variants.is_empty() && cell.value_variants.is_empty() {
                     self.validate_control_choices(cell.widget, cell.choices.as_deref(), &locales)?;
                 }
                 check(
@@ -1839,8 +1908,8 @@ impl NativeLayout {
                     self.validate_labels(name, locales, true)?;
                 }
             }
-        } else if cell.widget == Widget::ActionMenu {
-            // The lists are checked with the menu.
+        } else if cell.widget == Widget::ActionMenu || !cell.value_variants.is_empty() {
+            // The menu's lists are checked with the menu, value variants on their own.
             check(cell.variants.is_empty(), "control variants")?;
         } else {
             check(
@@ -1853,6 +1922,63 @@ impl NativeLayout {
                 }
                 self.validate_control_choices(cell.widget, binding.choices.as_deref(), locales)?;
             }
+        }
+        Ok(())
+    }
+
+    /// A control with bindings by the value of a separate parameter: one entry, or one per option
+    /// of the selector it follows, each with a binding for at least one value; nothing else binds
+    /// it.
+    fn validate_value_variants(
+        &self,
+        cell: &Cell,
+        selectors: &BTreeMap<&str, usize>,
+        locales: &BTreeSet<String>,
+    ) -> Result<(), LayoutError> {
+        if cell.value_variants.is_empty() {
+            return Ok(());
+        }
+        let entries = match &cell.follows {
+            Some(key) => selectors.get(key.as_str()).copied(),
+            None => Some(1),
+        };
+        check(
+            matches!(
+                cell.widget,
+                Widget::Knob
+                    | Widget::KnobLarge
+                    | Widget::Number
+                    | Widget::Segment
+                    | Widget::ToggleButton
+                    | Widget::Dropdown
+                    | Widget::MiniFader
+            ) && cell.param_id.is_none()
+                && cell.labels.is_none()
+                && cell.choices.is_none()
+                && cell.variants.is_empty()
+                && cell.band_controls.is_empty()
+                && cell.disabled_by.is_none()
+                && entries == Some(cell.value_variants.len())
+                && cell.value_variants.iter().all(|entry| {
+                    (2..=MAX_VALUE_VARIANTS).contains(&entry.variants.len())
+                        && entry.variants.iter().any(Option::is_some)
+                        && entry
+                            .variants
+                            .iter()
+                            .flatten()
+                            .all(|binding| binding.param_id != entry.param_id)
+                }),
+            "value variants",
+        )?;
+        for binding in cell
+            .value_variants
+            .iter()
+            .flat_map(|entry| entry.variants.iter().flatten())
+        {
+            if let Some(labels) = &binding.labels {
+                self.validate_labels(labels, locales, false)?;
+            }
+            self.validate_control_choices(cell.widget, binding.choices.as_deref(), locales)?;
         }
         Ok(())
     }
@@ -2167,6 +2293,14 @@ impl NativeLayout {
                 check(
                     condition.max >= p.min && condition.min <= p.max,
                     "conditional control range outside its parameter",
+                )?;
+            }
+            for entry in &cell.value_variants {
+                let p = ids[&entry.param_id];
+                check(
+                    p.flags & param_flags::STEPPED != 0
+                        && p.step_count as usize + 1 == entry.variants.len(),
+                    "value variants require one binding per value of a stepped parameter",
                 )?;
             }
             for setting in cell
@@ -3038,6 +3172,106 @@ mod tests {
             parse(&titled).unwrap_err(),
             LayoutError::Invalid("graph slots")
         );
+    }
+
+    #[test]
+    fn a_control_can_follow_the_value_of_another_parameter_also_under_a_selection() {
+        use serde_json::json;
+
+        let mut value: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        // A fixed pitch knob by the pitch mode 7, and one per operator of the switch whose
+        // resonance exists only for filter types (1 and 2 of the type 8 or 9).
+        value["pages"][0]["cells"] = json!([
+            {"widget":"selector","col":0,"row":0,"cols":2,"rows":1,"half":"top",
+             "selector":{"key":"op","labels":{"en":"Operator"},"options":[{"en":"1"},{"en":"2"}]}},
+            {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,
+             "value_variants":[{"param_id":7,"variants":[
+                 {"param_id":40,"labels":{"en":"Ratio"}},{"param_id":41},{"param_id":42}]}]},
+            {"widget":"knob","col":1,"row":1,"cols":1,"rows":1,"follows":"op",
+             "value_variants":[{"param_id":8,"variants":[null,{"param_id":43},{"param_id":43}]},
+                               {"param_id":9,"variants":[null,{"param_id":44},{"param_id":44}]}]}
+        ]);
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        value["required_capabilities"] = json!(["cell-selections"]);
+        assert_eq!(
+            parse(&value).unwrap_err(),
+            LayoutError::Invalid("value variants"),
+            "the conditional controls capability must be declared"
+        );
+        value["required_capabilities"] = json!(["cell-selections", "conditional-controls"]);
+        let layout = parse(&value).unwrap();
+        let [_, pitch, resonance] = &layout.pages[0].cells[..] else {
+            panic!("three cells")
+        };
+        let entry = &pitch.value_variants[0];
+        assert_eq!(entry.binding_at(1.0).map(|b| b.param_id), Some(41));
+        assert_eq!(entry.binding_at(2.4).map(|b| b.param_id), Some(42));
+        assert_eq!(entry.binding_at(3.0), None, "outside the list");
+        assert_eq!(resonance.value_variants[1].binding_at(0.0), None);
+        assert_eq!(
+            resonance.parameter_ids().collect::<BTreeSet<_>>(),
+            BTreeSet::from([8, 9, 43, 44]),
+            "the followed parameters count as bound"
+        );
+        let stepped = |id, steps| parameter(id, f64::from(steps), steps, param_flags::STEPPED);
+        let level = |id| parameter(id, 1.0, 0, 0);
+        let inventory = [
+            stepped(7, 2),
+            stepped(8, 2),
+            stepped(9, 2),
+            level(40),
+            level(41),
+            level(42),
+            level(43),
+            level(44),
+        ];
+        assert!(layout.validate_params(&inventory).is_ok());
+        let mut few = inventory.clone();
+        few[0] = stepped(7, 3);
+        assert_eq!(
+            layout.validate_params(&few).unwrap_err(),
+            LayoutError::Invalid(
+                "value variants require one binding per value of a stepped parameter"
+            )
+        );
+        few[0] = level(7);
+        assert!(layout.validate_params(&few).is_err(), "a continuous driver");
+        for (cell, field, invalid, message) in [
+            (2, "value_variants", json!([]), "value variants"),
+            (
+                1,
+                "value_variants",
+                json!([{"param_id":7,"variants":[null,null]}]),
+                "value variants",
+            ),
+            (1, "param_id", json!(40), "parameter ID"),
+            (
+                2,
+                "value_variants",
+                json!([{"param_id":8,"variants":[null,{"param_id":43}]}]),
+                "value variants",
+            ),
+            (
+                1,
+                "value_variants",
+                json!([{"param_id":40,"variants":[{"param_id":40},{"param_id":41}]}]),
+                "value variants",
+            ),
+            (
+                2,
+                "variants",
+                json!([{"param_id":43},{"param_id":44}]),
+                "control variants",
+            ),
+        ] {
+            let mut value = value.clone();
+            value["pages"][0]["cells"][cell][field] = invalid;
+            assert_eq!(
+                parse(&value).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{field} of cell {cell}"
+            );
+        }
     }
 
     #[test]
