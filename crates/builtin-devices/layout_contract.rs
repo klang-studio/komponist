@@ -70,7 +70,7 @@ fn layout_bytes(instance: &Instance) -> Vec<u8> {
             (layout.get_layout)(plugin, ptr::null_mut(), 0, &mut size),
             2
         );
-        assert!((1..=65_536).contains(&size));
+        assert!((1..=131_072).contains(&size));
         let mut bytes = vec![0; size as usize];
         let mut written = 0;
         assert_eq!(

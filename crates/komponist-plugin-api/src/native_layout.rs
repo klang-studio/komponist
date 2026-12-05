@@ -53,8 +53,9 @@ pub const MAX_CELL_SELECTION_OPTIONS: usize = 4;
 /// envelope dropdown: six operators and eight modulation envelopes, #461).
 pub const MAX_SELECTION_OPTIONS: usize = 16;
 
-/// The maximum JSON document size, in bytes.
-pub const MAX_BYTES: u32 = 65_536;
+/// The maximum JSON document size, in bytes: Hexa's three pages with fourteen envelopes and
+/// eight LFOs behind dropdowns need about 85 KB (#461), with room to grow.
+pub const MAX_BYTES: u32 = 131_072;
 /// The maximum number of optional author IDs in a layout (and of parameter display entries):
 /// one per parameter of the largest bundled device (Hexa: 506, #458) with room to grow.
 pub const MAX_AUTHOR_IDS: usize = 1024;
