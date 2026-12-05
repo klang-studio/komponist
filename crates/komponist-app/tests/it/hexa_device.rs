@@ -1,7 +1,8 @@
-//! hexa's device layout (WP-86, #459) in the app: the card with its four pages, the operator
+//! hexa's device layout (WP-86, #459) in the app: the card with its five pages, the operator
 //! selection (`{env_op}`) and the envelope and LFO dropdowns that follow it (#461), the pitch knob
 //! that follows the pitch mode, the carrier fill, a knob turn reaching the document, the presets,
-//! the effects with their chain positions (#463), and snapshots of every page in both languages.
+//! the modulation matrix with its grouped menus (#462), the effects with their chain positions
+//! (#463), and snapshots of every page in both languages.
 
 use std::sync::Arc;
 
@@ -144,14 +145,17 @@ fn slider_value(h: &Harness<'_, App>, label: &str) -> String {
 }
 
 #[test]
-fn the_card_has_four_authored_pages_and_the_preset_shows_in_the_head() {
+fn the_card_has_five_authored_pages_and_the_preset_shows_in_the_head() {
     let (app, _) = app_with_hexa("E-Piano");
     let h = harness(app);
     let names: Vec<_> = card(&h)
         .query_all_by_role(Role::RadioButton)
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect();
-    assert_eq!(names, ["Operatoren", "Klang", "Hüllkurven", "Effekte"]);
+    assert_eq!(
+        names,
+        ["Operatoren", "Klang", "Hüllkurven", "Matrix", "Effekte"]
+    );
     // The factory preset is still recognised from the state: its name is on the dropdown.
     card(&h).get_by_role_and_label(Role::Button, &Lang::De.devices_preset_name("E-Piano"));
 }
@@ -290,8 +294,11 @@ fn the_dropdowns_name_their_headings_and_every_entry_in_both_languages() {
     }
 }
 
+/// The index of the Matrix page.
+const MATRIX: usize = 3;
+
 /// The index of the Effekte page.
-const EFFECTS: usize = 3;
+const EFFECTS: usize = 4;
 
 /// The text of the position field of effect `name` („Pos. 5“).
 fn position(h: &Harness<'_, App>, name: &str) -> String {
@@ -646,6 +653,344 @@ fn every_control_of_the_operators_and_sound_pages_is_accessible() {
     }
 }
 
+/// The entry of Hexa's value table `table` whose German text is `label`.
+fn table_entry(app: &App, device: DeviceId, table: &str, label: &str) -> f64 {
+    let layout = app.engine().host().native_layout(device).unwrap();
+    let table = layout.value_table(table).unwrap();
+    table
+        .entries
+        .iter()
+        .position(|entry| layout.label(&entry.labels, "de") == Some(label))
+        .unwrap_or_else(|| panic!("no entry {label}")) as f64
+}
+
+/// The routes of the proposal's matrix mockup (`4-matrix`): six filled rows over E-Piano's own,
+/// as wire values of their parameters.
+fn mockup_routes(app: &App, device: DeviceId) -> Vec<(&'static str, f64)> {
+    // Sources: none, 8 LFOs, 8 envelopes, velocity, key, aftertouch, mod wheel, pitch bend.
+    let (lfo1, env1, velocity, key, aftertouch, wheel, bend) =
+        (1.0, 9.0, 17.0, 18.0, 19.0, 20.0, 21.0);
+    let target = |label| table_entry(app, device, "targets", label);
+    let (tune, op2, op4, cutoff) = (
+        target("Tune"),
+        target("Op 2 · Level"),
+        target("Op 4 · Level"),
+        target("Filter · Cutoff"),
+    );
+    let routes: [(&'static str, f64); 24] = [
+        ("mod1_dst", tune),
+        ("mod1_src", bend),
+        ("mod1_via", 0.0),
+        ("mod1_amt", 2.0 / 48.0),
+        ("mod2_dst", tune),
+        ("mod2_src", lfo1),
+        ("mod2_via", wheel),
+        ("mod2_amt", 0.5 / 48.0),
+        ("mod3_dst", op2),
+        ("mod3_src", velocity),
+        ("mod3_via", 0.0),
+        ("mod3_amt", 0.45),
+        ("mod4_dst", op2),
+        ("mod4_src", env1),
+        ("mod4_via", 0.0),
+        ("mod4_amt", 0.3),
+        ("mod5_dst", op4),
+        ("mod5_src", key),
+        ("mod5_via", 0.0),
+        ("mod5_amt", -0.25),
+        ("mod6_dst", cutoff),
+        ("mod6_src", aftertouch),
+        ("mod6_via", 0.0),
+        ("mod6_amt", 0.25),
+    ];
+    routes
+        .into_iter()
+        .map(|(key, plain)| {
+            let id = parameter(app, device, key);
+            (key, author_wire_value(app, device, id, plain))
+        })
+        .collect()
+}
+
+/// Hexa with the mockup's routes on the matrix page, in `lang`.
+fn app_with_matrix(lang: Lang) -> (App, DeviceId) {
+    let (defaults, device) = app_with_hexa("E-Piano");
+    let edits = mockup_routes(&defaults, device);
+    drop(defaults);
+    let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &edits);
+    page(&mut app, device, MATRIX);
+    (app, device)
+}
+
+/// The labels of the card's rows of the modulation matrix (AccessKit groups „Route …“).
+fn route_rows(h: &Harness<'_, App>, lang: Lang) -> Vec<String> {
+    card_in(h, lang)
+        .query_all_by_role(Role::Group)
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.starts_with("Route "))
+        .collect()
+}
+
+/// The parameters the last pass sent, in order.
+fn sent(h: &Harness<'_, App>, device: DeviceId) -> Vec<(u32, f64)> {
+    h.state()
+        .dispatched()
+        .filter_map(|a| match a {
+            Action::Plugin(PluginAction::SetParam {
+                device: d,
+                id,
+                value,
+            }) if *d == device => Some((*id, *value)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_matrix_names_every_route_in_both_languages() {
+    for (lang, expected) in [
+        (
+            Lang::De,
+            [
+                "Route 1: Pitchbend → Tune, +2.00 st",
+                "Route 2: LFO 1 über Modrad → Tune, +0.50 st",
+                "Route 3: Velocity → Op 2 · Level, +45 %",
+                "Route 4: Hüllkurve 1 → Op 2 · Level, +30 %",
+                "Route 5: Keytrack → Op 4 · Level, \u{2212}25 %",
+                "Route 6: Aftertouch → Filter · Cutoff, +24.0 st",
+                "Route 7: leer",
+                "Route 8: leer",
+            ],
+        ),
+        (
+            Lang::En,
+            [
+                "Route 1: Pitch Bend → Tune, +2.00 st",
+                "Route 2: LFO 1 via Mod Wheel → Tune, +0.50 st",
+                "Route 3: Velocity → Op 2 · Level, +45%",
+                "Route 4: Envelope 1 → Op 2 · Level, +30%",
+                "Route 5: Keytrack → Op 4 · Level, \u{2212}25%",
+                "Route 6: Aftertouch → Filter · Cutoff, +24.0 st",
+                "Route 7: empty",
+                "Route 8: empty",
+            ],
+        ),
+    ] {
+        let (app, _) = app_with_matrix(lang);
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert_eq!(route_rows(&h, lang), expected, "{lang:?}");
+        // The other pages of rows.
+        let rows = format!("{}: 9–16", lang.devices_param_list_pages());
+        let switch = card_in(&h, lang)
+            .get_by_role_and_label(Role::RadioButton, &rows)
+            .rect();
+        click_at(&mut h, switch.center());
+        h.run_steps(3);
+        let empty = route_rows(&h, lang);
+        assert_eq!(empty.len(), 8, "{lang:?}");
+        assert!(empty[0].starts_with("Route 9: "), "{empty:?}");
+    }
+}
+
+#[test]
+fn every_source_and_target_is_in_the_menus_and_the_keys_reach_them() {
+    use komponist_ui::widgets::tree_menu::{Row, TreeGroup, TreeItem, menu_rows};
+    let (app, device) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    // Every entry of both tables lies in some menu.
+    let layout = h.state().engine().host().native_layout(device).unwrap();
+    for key in ["sources", "targets"] {
+        let table = layout.value_table(key).unwrap();
+        let items: Vec<TreeItem<'_>> = table
+            .entries
+            .iter()
+            .map(|entry| TreeItem {
+                label: "",
+                group: entry.group.map(usize::from),
+            })
+            .collect();
+        let groups: Vec<TreeGroup<'_>> = table
+            .groups
+            .iter()
+            .map(|group| TreeGroup {
+                label: "",
+                parent: group.parent.map(usize::from),
+            })
+            .collect();
+        let mut reached = Vec::new();
+        let mut open = vec![None];
+        while let Some(container) = open.pop() {
+            for row in menu_rows(&items, &groups, container) {
+                match row {
+                    Row::Item(i) => reached.push(i),
+                    Row::Group(g) => open.push(Some(g)),
+                }
+            }
+        }
+        reached.sort_unstable();
+        assert_eq!(reached, (0..items.len()).collect::<Vec<_>>(), "{key}");
+    }
+
+    // The keys: focus route 1's target (Tune), open it, go down to Op 2, into its menu, down to
+    // its envelope stages, into them and take the attack.
+    let field = "Route 1 · Ziel";
+    card(&h).get_by_role_and_label(Role::ComboBox, field).focus();
+    h.run_steps(2);
+    let press = |h: &mut Harness<'_, App>, key| {
+        h.key_press(key);
+        h.run_steps(2);
+    };
+    press(&mut h, egui::Key::Enter);
+    h.get_by_role_and_label(Role::Menu, field);
+    let top: Vec<String> = h
+        .get_by_role_and_label(Role::Menu, field)
+        .query_all_by_role(Role::MenuItem)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(
+        top,
+        [
+            "Global",
+            "Op 1",
+            "Op 2",
+            "Op 3",
+            "Op 4",
+            "Op 5",
+            "Op 6",
+            "Filter",
+            "LFO 1–8",
+            "Hüllkurve 1–8"
+        ]
+    );
+    // „Global“ is highlighted (it holds Tune): two down to Op 2.
+    press(&mut h, egui::Key::ArrowDown);
+    press(&mut h, egui::Key::ArrowDown);
+    press(&mut h, egui::Key::ArrowRight);
+    let op2: Vec<String> = h
+        .get_by_role_and_label(Role::Menu, "Op 2")
+        .query_all_by_role(Role::MenuItemRadio)
+        .chain(h.get_by_role_and_label(Role::Menu, "Op 2").query_all_by_role(Role::MenuItem))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(op2.contains(&"Level".to_owned()), "{op2:?}");
+    assert!(op2.contains(&"Hüllkurve".to_owned()), "{op2:?}");
+    // The highlight starts on the first row; walk down to the stage group's row.
+    for _ in 0..op2_row(&h, "Hüllkurve") {
+        press(&mut h, egui::Key::ArrowDown);
+    }
+    press(&mut h, egui::Key::ArrowRight);
+    h.get_by_role_and_label(Role::Menu, "Hüllkurve");
+    // ← closes the stages again, → opens them.
+    press(&mut h, egui::Key::ArrowLeft);
+    assert!(h.query_by_role_and_label(Role::Menu, "Hüllkurve").is_none());
+    press(&mut h, egui::Key::ArrowRight);
+    let dst = parameter(h.state(), device, "mod1_dst");
+    // The first stage is highlighted: take it.
+    let first_stage = h
+        .get_by_role_and_label(Role::Menu, "Hüllkurve")
+        .query_all_by_role(Role::MenuItemRadio)
+        .next()
+        .and_then(|node| node.accesskit_node().label())
+        .unwrap();
+    press(&mut h, egui::Key::Enter);
+    assert!(
+        sent(&h, device).iter().any(|&(id, _)| id == dst),
+        "no change of mod1_dst"
+    );
+    let expected = format!("Op 2 · {first_stage}");
+    step_until(h.state_mut(), "route 1 on an envelope stage", |app| {
+        let id = parameter(app, device, "mod1_dst");
+        app.engine().host().param_value(device, id).unwrap().value
+            == author_wire_value(app, device, id, table_entry(app, device, "targets", &expected))
+    });
+    h.run_steps(3);
+    assert_eq!(dropdown_value(&h, field), expected);
+    assert!(h.query_by_role_and_label(Role::Menu, field).is_none());
+}
+
+/// The row of `label` in the open menu „Op 2“, counted from its first row.
+fn op2_row(h: &Harness<'_, App>, label: &str) -> usize {
+    let menu = h.get_by_role_and_label(Role::Menu, "Op 2");
+    let mut rows: Vec<(f32, String)> = menu
+        .query_all_by_role(Role::MenuItemRadio)
+        .chain(menu.query_all_by_role(Role::MenuItem))
+        .filter_map(|node| Some((node.rect().top(), node.accesskit_node().label()?)))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.iter().position(|(_, l)| l == label).unwrap()
+}
+
+#[test]
+fn a_source_fills_an_empty_route_and_none_empties_it_in_one_step() {
+    let (app, device) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    // Route 7 is empty: its source field reads „—“ and picking Velocity fills it.
+    let field = "Route 7 · Quelle";
+    assert_eq!(dropdown_value(&h, field), "—");
+    let rect = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
+    click_at(&mut h, rect.center());
+    h.run_steps(3);
+    let velocity = h
+        .get_by_role_and_label(Role::Menu, field)
+        .get_by_role_and_label(Role::MenuItemRadio, "Velocity")
+        .rect();
+    click_at(&mut h, velocity.center());
+    h.run_steps(2);
+    let src = parameter(h.state(), device, "mod7_src");
+    assert!(sent(&h, device).iter().any(|&(id, _)| id == src));
+    step_until(h.state_mut(), "route 7 filled", |app| {
+        app.engine().host().param_value(device, src).unwrap().value > 0.0
+    });
+    h.run_steps(3);
+    assert!(route_rows(&h, Lang::De)[6].starts_with("Route 7: Velocity → "));
+
+    // „— (keine)“ on route 3 resets source, via, target and depth in one gesture.
+    let field = "Route 3 · Quelle";
+    let rect = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
+    click_at(&mut h, rect.center());
+    h.run_steps(3);
+    let none = h
+        .get_by_role_and_label(Role::Menu, field)
+        .get_by_role_and_label(Role::MenuItemRadio, "— (keine)")
+        .rect();
+    click_at(&mut h, none.center());
+    h.run_steps(1);
+    let actions: Vec<&Action> = h.state().dispatched().collect();
+    let begin = actions
+        .iter()
+        .position(|a| matches!(a, Action::Plugin(PluginAction::BeginParamGesture { .. })))
+        .expect("a gesture");
+    let end = actions
+        .iter()
+        .position(|a| {
+            matches!(
+                a,
+                Action::Edit(komponist_app::actions::EditAction::EndGesture)
+            )
+        })
+        .expect("its end");
+    let ids: Vec<u32> = actions[begin..end]
+        .iter()
+        .filter_map(|a| match a {
+            Action::Plugin(PluginAction::SetParam { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    for key in ["mod3_src", "mod3_dst", "mod3_amt"] {
+        let id = parameter(h.state(), device, key);
+        assert!(ids.contains(&id), "{key} not reset");
+    }
+    let src = parameter(h.state(), device, "mod3_src");
+    step_until(h.state_mut(), "route 3 emptied", |app| {
+        app.engine().host().param_value(device, src).unwrap().value == 0.0
+    });
+    h.run_steps(3);
+    assert_eq!(route_rows(&h, Lang::De)[2], "Route 3: leer");
+}
+
 /// Masks the CPU readout, which changes from run to run; the rectangle is looked up right before
 /// the snapshot.
 fn mask_cpu(h: &mut Harness<'_, App>) {
@@ -666,9 +1011,9 @@ fn snapshot_of_every_page_and_the_envelope_dropdown() {
     results.unwrap();
 }
 
-/// The four pages and the open envelope dropdown in `lang`, with operator 2 selected, operator 4
-/// in semitones and operator 6 in hertz (the pitch knob follows the pitch mode, #459) and the voice
-/// filter a 24 dB low-pass.
+/// The five pages, the open envelope dropdown and the matrix's target menu in `lang`, with
+/// operator 2 selected, operator 4 in semitones and operator 6 in hertz (the pitch knob follows the
+/// pitch mode, #459) and the voice filter a 24 dB low-pass.
 fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     // Set the values as part of the CLAP state used to open the fixture.
     let (defaults, device) = app_with_hexa("E-Piano");
@@ -739,4 +1084,28 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     h.run_steps(3);
     page_to(&mut h, device, EFFECTS);
     shoot(&mut h, "effects");
+    drop(h);
+
+    // The matrix with the mockup's routes, and route 3's target menu open on „Op 2“.
+    let (app, _) = app_with_matrix(lang);
+    let mut h = harness(app);
+    h.run_steps(2);
+    shoot(&mut h, "matrix");
+    let target = format!("Route 3 · {}", lang.param_hexa_target());
+    let rect = card_in(&h, lang)
+        .get_by_role_and_label(Role::ComboBox, &target)
+        .rect();
+    click_at(&mut h, rect.center());
+    h.run_steps(2);
+    // The list opens on the group of the current target; → opens it.
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Menu, "Op 2");
+    let mut shoot_open = |h: &mut Harness<'_, App>, name: &str| {
+        h.run_steps(30);
+        mask_cpu(h);
+        h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
+        results.extend_harness(h);
+    };
+    shoot_open(&mut h, "matrix-target-menu");
 }
