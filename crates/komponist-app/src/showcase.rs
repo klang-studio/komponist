@@ -12,7 +12,7 @@
 //! | Shaker | −12 dB | mono audio in Rhythm; Re-Pitch 120 → 124 BPM, clip gain and fades |
 //! | Pulse 90 | −24 dB | synthesized stereo 90 BPM loop; Warp follows the 124 BPM project, bars 5–7; the same loop unfitted and muted in bars 13–15 (Fixed at the project tempo), so the audio editor suggests its detected tempo |
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
-//! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
+//! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
 //! | Pad | see `VOLUMES_DB` | volt („Wide Pad“), EQ („Low Cut 80 Hz“); post-fader send to Reverb |
 //! | Keys | −8 dB | hexa („E-Piano“), Delay („Soft Tape“) |
 //! | Arp | −10 dB | Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
@@ -94,6 +94,20 @@ fn bass_ducking() -> [(&'static str, f64); 3] {
         ("ratio", log_position(3.0, 1.0, 20.0)),
         ("threshold", 40.0 / 60.0),
         ("release", log_position(120.0, 5.0, 2000.0)),
+    ]
+}
+
+/// A little grit on the Lead from Hexa's own distortion (#463, the Effekte page): soft
+/// saturation at 12 dB of drive, a quarter of it mixed in. The drive makes the quiet lead
+/// louder, so the FX level after all effects takes it back down by 6 dB and the mix stays
+/// balanced. CLAP wire values: normalized positions.
+fn lead_grit() -> [(&'static str, f64); 3] {
+    [
+        ("dist_mix", 0.25),
+        // 12 of 40 dB.
+        ("dist_drive", 12.0 / 40.0),
+        // A linear gain of 0.5.
+        ("fx_level", 0.5),
     ]
 }
 
@@ -219,7 +233,12 @@ fn build(
             d.add("presse", Some("Ducking"), &bass_ducking(), &[])?,
         ],
         vec![
-            d.add("hexa", Some("Saw Lead"), &lead_wobble(), &["feedback"])?,
+            d.add(
+                "hexa",
+                Some("Saw Lead"),
+                &[lead_wobble().as_slice(), &lead_grit()].concat(),
+                &["feedback"],
+            )?,
             d.preset("eq", "Low Cut 80 Hz")?,
             d.add("delay", Some("Dotted Eighths"), &[], &["mix"])?,
         ],
