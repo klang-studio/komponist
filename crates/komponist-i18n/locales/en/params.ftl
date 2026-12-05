@@ -457,6 +457,9 @@ page-hexa-sound = Sound
 # hexa card, page 3.
 page-hexa-envelopes = Envelopes
 
+# hexa card, the page with the master effects.
+page-hexa-effects = Effects
+
 # Title of hexa's envelope graph while it shows the envelope of operator `$op`.
 graph-title-hexa-amp = Op { $op } · Amplitude
 

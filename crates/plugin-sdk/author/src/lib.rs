@@ -54,6 +54,8 @@ pub use komponist_plugin_api::signal_taps;
 
 /// ID of the native device layout extension.
 pub use komponist_plugin_api::native_layout::EXTENSION_ID;
+/// The largest compiled layout document, in bytes.
+pub use komponist_plugin_api::native_layout::MAX_BYTES as MAX_LAYOUT_BYTES;
 
 const OK: u32 = 0;
 const BUFFER_TOO_SMALL: u32 = 2;
