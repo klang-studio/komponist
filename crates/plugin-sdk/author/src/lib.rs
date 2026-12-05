@@ -34,7 +34,7 @@ use komponist_plugin_api::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_DATA, CAP_EQ_BAND_CONTROLS,
     CAP_FM_TOPOLOGY, CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY,
     CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
-    valid_author_id,
+    localized_label, valid_author_id,
 };
 use komponist_plugin_api::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -964,13 +964,27 @@ fn display_unit(unit: Unit) -> DisplayUnit {
     }
 }
 
-/// `labels` without the texts that equal the default locale's, which a host falls back to:
-/// most of a table's entries read the same in every language („Op 2 · Ratio“).
-fn compact(mut labels: Labels, panel: &Panel) -> Labels {
-    if let Some(default) = labels.get(&panel.default_locale).cloned() {
-        labels.retain(|tag, text| *tag == panel.default_locale || *text != default);
+/// `labels` without the texts a host reads anyway from the ones left: most of a table's entries
+/// read the same in every language („Op 2 · Ratio“). A text goes only when a reader asking for
+/// its tag still gets it (`localized_label`: the tag, its primary language, the default locale);
+/// primary languages go first, so a regional text is checked against what stays.
+fn compact(labels: Labels, panel: &Panel) -> Labels {
+    let default = panel.default_locale.as_str();
+    let mut tags: Vec<String> = labels
+        .keys()
+        .filter(|tag| !tag.eq_ignore_ascii_case(default))
+        .cloned()
+        .collect();
+    tags.sort_by_key(|tag| tag.contains('-'));
+    let mut out = labels;
+    for tag in tags {
+        let mut without = out.clone();
+        without.remove(&tag);
+        if localized_label(&without, &tag, default) == localized_label(&out, &tag, default) {
+            out = without;
+        }
     }
-    labels
+    out
 }
 
 /// A value table on the wire, with `labels` or the grid's texts.
@@ -998,13 +1012,11 @@ fn compile_table(
             .map(|group| group.prefix.as_deref().map(|text| localized(panel, text)))
             .collect(),
     };
-    // The text of `labels` in `tag`, else in the default locale, as a host reads it.
+    // The text of `labels` in `tag` as a host reads it.
     let text = |labels: &Labels, tag: &str| {
-        labels
-            .get(tag)
-            .or_else(|| labels.get(&panel.default_locale))
-            .cloned()
+        localized_label(labels, tag, &panel.default_locale)
             .unwrap_or_default()
+            .to_owned()
     };
     let entries: Vec<Value> = table
         .entries

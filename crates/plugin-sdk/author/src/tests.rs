@@ -824,3 +824,89 @@ fn step_graphs_bind_device_data_per_selection_and_action_menus_follow_it() {
     // SAFETY: As above.
     assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
 }
+
+fn labels_of(pairs: &[(&str, &str)]) -> Labels {
+    pairs
+        .iter()
+        .map(|(tag, text)| ((*tag).to_owned(), (*text).to_owned()))
+        .collect()
+}
+
+#[test]
+fn compacted_labels_read_as_before_in_every_tag() {
+    let panel = Panel {
+        default_locale: "de".into(),
+        ..Panel::default()
+    };
+    let labels = labels_of(&[
+        ("de", "Filter"),
+        ("en", "Tone"),
+        ("en-US", "Filter"),
+        ("fr", "Filter"),
+    ]);
+    let compacted = compact(labels.clone(), &panel);
+    assert_eq!(
+        compacted.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["de", "en", "en-US"]
+    );
+    for tag in ["de", "en", "en-US", "en-GB", "fr"] {
+        assert_eq!(
+            localized_label(&compacted, tag, "de"),
+            localized_label(&labels, tag, "de"),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn a_full_label_is_left_out_only_when_every_locale_derives_it_whatever_its_case() {
+    use komponist_model::params::layout::{TableEntry, TableGroup, ValueTable};
+    let panel = Panel {
+        default_locale: "en".into(),
+        locales: vec!["en".into(), "de".into()],
+        ..Panel::default()
+    };
+    let table = ValueTable {
+        key: "targets".into(),
+        params: Vec::new(),
+        entries: vec![
+            TableEntry {
+                label: "Op 1 · Level".into(),
+                menu_label: Some("Level".into()),
+                group: Some(0),
+                unit: None,
+            },
+            TableEntry {
+                label: "Op 1 · Pan".into(),
+                menu_label: Some("Pan".into()),
+                group: Some(0),
+                unit: None,
+            },
+        ],
+        groups: vec![TableGroup {
+            label: "Op 1".into(),
+            parent: None,
+            prefix: Some("Op 1 · ".into()),
+        }],
+        units: Vec::new(),
+    };
+    // The German full text of the first entry is given under an upper-case tag.
+    let labels = TableLabels {
+        entries: vec![
+            labels_of(&[("en", "Op 1 · Level"), ("DE", "Op 1 · Pegel!")]),
+            labels_of(&[("en", "Op 1 · Pan")]),
+        ],
+        menu_entries: vec![
+            Some(labels_of(&[("en", "Level")])),
+            Some(labels_of(&[("en", "Pan")])),
+        ],
+        groups: vec![labels_of(&[("en", "Op 1")])],
+        prefixes: vec![Some(labels_of(&[("en", "Op 1 · ")]))],
+    };
+    let wire = compile_table(&table, Some(&labels), &panel).unwrap();
+    assert_eq!(
+        wire["entries"][0]["labels"]["DE"], "Op 1 · Pegel!",
+        "{wire}"
+    );
+    assert!(wire["entries"][1].get("labels").is_none(), "{wire}");
+}
