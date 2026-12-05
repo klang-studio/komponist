@@ -1,7 +1,7 @@
 //! Device state and preset switching through the processor.
 
 use komponist_hexa::{
-    HexaProcessor, Macro, decode_state, default_patch, encode_state, preset_patch, presets,
+    HexaProcessor, decode_state, default_patch, encode_state, preset_patch, presets,
 };
 use komponist_processor::Processor;
 
@@ -63,20 +63,20 @@ fn state_round_trips_through_the_processor() {
     assert_eq!(*p.patch(), default_patch());
     assert!(HexaProcessor::from_state(Some(b"not json")).is_err());
 
-    // Macro changes received as events end up in the state the processor's patch encodes to.
+    // Parameter changes received as events end up in the state the processor's patch encodes to.
     let mut p = activated(preset_patch(20).unwrap());
     let events = [
         (0, note_on(60)),
-        (10, param(Macro::Ratio2, 2.5)),
-        (10, param(Macro::Decay, 0.6)),
-        (700, param(Macro::Algorithm, 19.0)),
+        (10, param("op2_ratio", 2.5)),
+        (10, param("op1_decay", 0.6)),
+        (700, param("algorithm", 19.0)),
     ];
     let _ = play(&mut p, 1024, 512, &events);
     let state = encode_state(p.patch());
     let loaded = decode_state(Some(&state)).unwrap();
     assert_eq!(loaded, *p.patch());
-    assert_eq!(Macro::Ratio2.get(&loaded), 2.5);
-    assert_eq!(Macro::Algorithm.get(&loaded), 19.0);
+    assert_eq!(loaded.operators[1].ratio, 2.5);
+    assert_eq!(komponist_hexa::algorithms::detect(&loaded), Some(18));
 
     // A processor from that state plays the same.
     let mut a = HexaProcessor::from_state(Some(&state)).unwrap();

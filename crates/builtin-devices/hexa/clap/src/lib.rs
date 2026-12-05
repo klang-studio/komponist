@@ -6,14 +6,16 @@ mod state;
 use std::ffi::{CStr, c_void};
 use std::sync::{Arc, OnceLock};
 
-use komponist_bundled_clap_adapter::Parameters;
 use komponist_bundled_clap_adapter::presets::{
     FactoryPreset, FactoryPresets, embedded_load_extension,
 };
-use komponist_hexa::device::{Field, WIRE_COUNT};
+use komponist_bundled_clap_adapter::{Binding, Parameters};
+use komponist_hexa::device::{
+    self, Field, FilterField, FxField, Global, LfoField, OpField, OpParam, RouteField, WIRE_COUNT,
+};
 use komponist_hexa::{HexaProcessor, default_patch};
 use komponist_i18n::Lang;
-use komponist_model::params::ParamInfo;
+use komponist_model::params::{ParamInfo, ParamKind};
 use komponist_native_clap_sdk::{NativeClapLayout, Panel};
 use komponist_processor::{Event, EventKind, NOTE_ID_NONE, Processor};
 use nice_plug::prelude::*;
@@ -42,6 +44,86 @@ fn infos(lang: Lang) -> &'static [ParamInfo] {
     })
 }
 
+/// A typed choice for the CLAP wrapper: its variants are the English choice names of the
+/// parameter `$key` (every parameter of the same table row shares them), its index the plain value.
+macro_rules! hexa_choice {
+    ($($name:ident = $key:literal,)*) => {$(
+        #[derive(Clone, Copy, PartialEq)]
+        struct $name(usize);
+
+        impl Enum for $name {
+            fn variants() -> &'static [&'static str] {
+                static VARIANTS: OnceLock<Vec<&'static str>> = OnceLock::new();
+                VARIANTS.get_or_init(|| choice_names($key))
+            }
+
+            fn ids() -> Option<&'static [&'static str]> {
+                None
+            }
+
+            fn to_index(self) -> usize {
+                self.0
+            }
+
+            fn from_index(index: usize) -> Self {
+                Self(if index < Self::variants().len() { index } else { 0 })
+            }
+        }
+    )*};
+}
+
+hexa_choice! {
+    VoiceModeChoice = "voice_mode",
+    PitchModeChoice = "op1_pitch_mode",
+    WaveChoice = "op1_wave",
+    OperatorTypeChoice = "op1_type",
+    FmModeChoice = "op1_fm_mode",
+    LfoShapeChoice = "lfo1_shape",
+    TargetChoice = "mod1_dst",
+    SourceChoice = "mod1_src",
+    FilterTypeChoice = "filter_type",
+    FilterSlopeChoice = "filter_slope",
+    DistortionChoice = "dist_type",
+    DelayModeChoice = "delay_mode",
+}
+
+/// The English choice names of the parameter `key`.
+fn choice_names(key: &str) -> Vec<&'static str> {
+    let info = infos(Lang::En)
+        .iter()
+        .find(|info| info.id.as_str() == key)
+        .unwrap_or_else(|| panic!("Hexa has no parameter {key}"));
+    match &info.kind {
+        ParamKind::Enum(names) => names.iter().map(String::as_str).collect(),
+        _ => panic!("{key} is not a choice"),
+    }
+}
+
+/// The typed binding of a choice parameter; `None` for the others.
+fn choice(info: &'static ParamInfo) -> Option<Binding> {
+    if !matches!(info.kind, ParamKind::Enum(_)) {
+        return None;
+    }
+    let field = device::param(&info.id)?.field;
+    Some(match field {
+        Field::Global(Global::VoiceMode) => Binding::choice::<VoiceModeChoice>(info),
+        Field::Op(_, OpField::Param(OpParam::PitchMode)) => {
+            Binding::choice::<PitchModeChoice>(info)
+        }
+        Field::Op(_, OpField::Param(OpParam::Wave)) => Binding::choice::<WaveChoice>(info),
+        Field::Op(_, OpField::Param(OpParam::Type)) => Binding::choice::<OperatorTypeChoice>(info),
+        Field::Op(_, OpField::Param(OpParam::FmMode)) => Binding::choice::<FmModeChoice>(info),
+        Field::Lfo(_, LfoField::Shape) => Binding::choice::<LfoShapeChoice>(info),
+        Field::Route(_, RouteField::Dst) => Binding::choice::<TargetChoice>(info),
+        Field::Route(_, RouteField::Src | RouteField::Via) => Binding::choice::<SourceChoice>(info),
+        Field::Filter(FilterField::Type) => Binding::choice::<FilterTypeChoice>(info),
+        Field::Filter(FilterField::Slope) => Binding::choice::<FilterSlopeChoice>(info),
+        Field::Fx(FxField::DistType) => Binding::choice::<DistortionChoice>(info),
+        Field::Fx(FxField::DelayMode) => Binding::choice::<DelayModeChoice>(info),
+        _ => panic!("{} has no typed choice", info.id),
+    })
+}
+
 struct HexaPlugin {
     params: Arc<HexaParams>,
     dsp: HexaProcessor,
@@ -50,7 +132,7 @@ struct HexaPlugin {
 
 impl Default for HexaPlugin {
     fn default() -> Self {
-        let params = HexaParams::new(Parameters::from_infos(infos(Lang::En), |_| None));
+        let params = HexaParams::new(Parameters::from_infos(infos(Lang::En), choice));
         let snapshot = params.snapshot();
         Self {
             params: Arc::new(params),

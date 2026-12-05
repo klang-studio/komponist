@@ -6,8 +6,7 @@ use std::sync::Mutex;
 use crossbeam_queue::ArrayQueue;
 use komponist_bundled_clap_adapter::Parameters;
 use komponist_hexa::algorithms::{ALGORITHMS, routing};
-use komponist_hexa::device::{Field, OpField, WIRE_COUNT};
-use komponist_hexa::macros::Macro;
+use komponist_hexa::device::{Field, Global, OpField, OpParam, WIRE_COUNT};
 use komponist_hexa::{Patch, default_patch};
 use komponist_native_clap_sdk::display::{Display, DisplaySource, FmFrame};
 use nice_plug::prelude::{ParamPtr, Params};
@@ -92,8 +91,11 @@ impl HexaParams {
         // output edits remain consistent with the next processed patch.
         for (wire, applied) in snapshot.applied.iter_mut().enumerate() {
             let Some(
-                field @ (Field::Macro(Macro::Algorithm | Macro::Feedback)
-                | Field::Op(_, OpField::Output)),
+                field @ (Field::Global(Global::Algorithm | Global::Feedback)
+                | Field::Op(
+                    _,
+                    OpField::Param(OpParam::Output | OpParam::Feedback) | OpField::To(_),
+                )),
             ) = Field::from_wire(wire as u32)
             else {
                 continue;
@@ -106,7 +108,7 @@ impl HexaParams {
         }
 
         let routing = routing(&snapshot.patch);
-        let number = snapshot.applied[Macro::Algorithm.id() as usize] as u8;
+        let number = snapshot.applied[Field::Global(Global::Algorithm).wire() as usize] as u8;
         let fixed = number
             .checked_sub(1)
             .and_then(|index| ALGORITHMS.get(usize::from(index)))

@@ -549,7 +549,7 @@ fn the_device_cards_show_english_names_parameters_and_value_words() {
     for kind in ["LC", "LS", "Bell", "HS", "HC"] {
         eq.get_by_role_and_label(Role::RadioButton, &format!("Type 1: {kind}"));
     }
-    // hexa's pages and macros.
+    // hexa's pages and parameters.
     let hexa_label = Lang::En.devices_card("Hexa");
     let hexa = h.get_by_role_and_label(Role::Group, &hexa_label);
     hexa.get_by_role_and_label(Role::RadioButton, "Operators");

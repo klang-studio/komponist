@@ -2,7 +2,8 @@
 //! `assert_no_alloc`, and measuring its output.
 
 use assert_no_alloc::assert_no_alloc;
-use komponist_hexa::{HexaProcessor, Macro, Patch};
+use komponist_hexa::{HexaProcessor, Patch, device};
+use komponist_model::params::ParamId;
 use komponist_model::{Meter, Tick, TickRange};
 use komponist_processor::{
     Event, EventKind, NOTE_ID_NONE, ProcessContext, Processor, StereoIo, TransportInfo,
@@ -46,8 +47,12 @@ pub fn note_off(key: u8) -> EventKind {
     }
 }
 
-pub fn param(m: Macro, value: f64) -> EventKind {
-    EventKind::Param { id: m.id(), value }
+/// A change of the parameter with key `key`.
+pub fn param(key: &str, value: f64) -> EventKind {
+    let id = device::param(&ParamId::new(key))
+        .unwrap_or_else(|| panic!("hexa has no parameter {key}"))
+        .wire;
+    EventKind::Param { id, value }
 }
 
 /// An event the processor ignores (unknown parameter id): it only splits the render, so a
