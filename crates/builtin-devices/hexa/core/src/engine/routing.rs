@@ -16,6 +16,9 @@ pub(super) struct Routing {
     pub(super) ring: [u8; OPERATORS],
     /// Operators that are heard or modulate another operator; the rest is skipped.
     pub(super) active: u8,
+    /// `modes[source][target]`: the mode of each route when a patch last contained it, so a
+    /// removed route fades in the mode it had.
+    modes: [[ModulationMode; OPERATORS]; OPERATORS],
 }
 
 impl Routing {
@@ -28,6 +31,7 @@ impl Routing {
             sync: [0; OPERATORS],
             ring: [0; OPERATORS],
             active: 0,
+            modes: core::array::from_fn(|i| [patch.operators[i].mode; OPERATORS]),
         };
         for (i, op) in patch.operators.iter().enumerate() {
             if op.output {
@@ -43,14 +47,28 @@ impl Routing {
         routing
     }
 
-    /// Keeps the routes whose smoothed depth has not reached 0 yet (`depths[target][source]`),
-    /// so a route that a patch removes fades out over the smoothing time instead of stopping in
-    /// one block. Call once per block on a copy of the patch's routing.
+    /// The routing of `patch` after `previous`: routes that `patch` does not contain keep the
+    /// mode they had, for [`Routing::keep_fading`].
+    pub(super) fn after(patch: &Patch, previous: &Routing) -> Self {
+        let mut routing = Self::new(patch);
+        for (source, op) in patch.operators.iter().enumerate() {
+            for (target, &depth) in op.depths.iter().enumerate() {
+                if depth <= 0.0 {
+                    routing.modes[source][target] = previous.modes[source][target];
+                }
+            }
+        }
+        routing
+    }
+
+    /// Keeps the routes that `patch` removed while their smoothed depth (`depths[target][source]`)
+    /// has not reached 0, in the mode they had, so they fade out over the smoothing time instead
+    /// of stopping in one block. Call once per block on a copy of the patch's routing.
     pub(super) fn keep_fading(&mut self, patch: &Patch, depths: &[[f32; OPERATORS]; OPERATORS]) {
         for (source, op) in patch.operators.iter().enumerate() {
             for (target, row) in depths.iter().enumerate() {
-                if row[source] > 0.0 {
-                    self.connect(op.mode, source, target);
+                if row[source] > 0.0 && op.depths[target] <= 0.0 {
+                    self.connect(self.modes[source][target], source, target);
                 }
             }
         }
@@ -110,6 +128,16 @@ mod tests {
         assert_ne!(fading.active & (1 << 1), 0);
         assert_eq!(fading.active & (1 << 2), routing.active & (1 << 2));
         assert_eq!(fading.phase[2] | fading.frequency[2], 0);
+
+        // A route removed together with a mode change fades in its old mode.
+        let mut phase = patch;
+        phase.operators[1].mode = ModulationMode::Phase;
+        phase.operators[1].depths[0] = 1.0;
+        let mut ring = patch;
+        ring.operators[1].mode = ModulationMode::Ring;
+        let mut fading_ring = Routing::after(&ring, &Routing::new(&phase));
+        fading_ring.keep_fading(&ring, &depths);
+        assert_eq!((fading_ring.phase[0], fading_ring.ring[0]), (1 << 1, 0));
 
         // At 0 the route is gone.
         let mut done = routing;
