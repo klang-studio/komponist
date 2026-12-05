@@ -140,6 +140,8 @@ struct Memory {
     highlight: Vec<Option<usize>>,
     /// The panels' rectangles of the last pass.
     rects: Vec<Rect>,
+    /// The keyboard moved the highlight: the panel scrolls its row into view.
+    reveal: bool,
 }
 
 impl Memory {
@@ -301,8 +303,10 @@ impl<'a> TreeDropdown<'a> {
         }
     }
 
-    /// Keyboard handling of the open list; returns the entry chosen and whether the list closes.
-    fn keys(&self, ui: &Ui, mem: &mut Memory) -> (Option<usize>, bool) {
+    /// Keyboard handling of the open list; returns the entry chosen, whether the list closes and
+    /// whether Enter or Space was used (opening a group too), which egui also counts as a click
+    /// on the field.
+    fn keys(&self, ui: &Ui, mem: &mut Memory) -> (Option<usize>, bool, bool) {
         let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         let (down, up, left, right) = (
             pressed(Key::ArrowDown),
@@ -315,6 +319,7 @@ impl<'a> TreeDropdown<'a> {
         if down || up || left || right {
             ui.memory_mut(|m| m.move_focus(FocusDirection::None));
         }
+        mem.reveal = down || up || right || accept;
         let panel = mem.focus.min(mem.open.len());
         let rows = self.rows(&mem.open, panel);
         if down || up {
@@ -337,17 +342,17 @@ impl<'a> TreeDropdown<'a> {
             let sub = self.rows(&mem.open, panel + 1);
             let start = row_towards(&sub, self.items, self.groups, *self.selected).or(Some(0));
             mem.set_highlight(panel + 1, start.filter(|_| !sub.is_empty()));
-            return (None, false);
+            return (None, false, accept);
         }
         if accept && let Some(Row::Item(i)) = current {
-            return (Some(i), true);
+            return (Some(i), true, true);
         }
         if (left || escape) && panel > 0 {
             mem.close_after(panel - 1);
             mem.focus = panel - 1;
-            return (None, false);
+            return (None, false, accept);
         }
-        (None, escape)
+        (None, escape, accept)
     }
 
     /// Draws panel `panel` at `pos` (its top left, or top right for `right_aligned`). Returns
@@ -374,10 +379,6 @@ impl<'a> TreeDropdown<'a> {
         } else {
             Self::popup_id(field).with(panel - 1)
         };
-        let highlight = mem.highlight(panel);
-        let sub_open = mem.open.get(panel).copied();
-        let selected = *self.selected;
-        let path = item_path(self.items, self.groups, selected);
         let area = Area::new(Self::popup_id(field).with(panel))
             .order(Order::Foreground)
             .kind(UiKind::Menu)
@@ -387,81 +388,108 @@ impl<'a> TreeDropdown<'a> {
             .accessibility_parent(parent)
             .accessible_name(name)
             .role(Role::Menu);
+        // A panel taller than the window scrolls; the keyboard's row scrolls into view.
+        // The frame's margins (`space.1`) above and below the rows.
+        let max_height =
+            (ui.ctx().content_rect().height() - 4.0 * space::SPACE_1).max(size::MENU_ROW);
         let inner = area.show(ui.ctx(), |ui| {
             super::menu_frame()
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
-                    let (mut hovered, mut clicked, mut rects) = (None, None, Vec::new());
-                    for (r, &row) in rows.iter().enumerate() {
-                        let (rect, response) = ui.allocate_exact_size(
-                            vec2(width, size::MENU_ROW),
-                            super::sense(ui, Sense::CLICK),
-                        );
-                        rects.push(rect);
-                        let label = self.row_label(row);
-                        let group_open = matches!(row, Row::Group(g) if sub_open == Some(g));
-                        match row {
-                            Row::Item(i) => {
-                                let current = i == selected;
-                                response.widget_info(|| {
-                                    WidgetInfo::selected(Role::MenuItemRadio, true, current, label)
-                                });
-                                super::accesskit(&response, |n| n.set_selected(current));
-                            }
-                            Row::Group(_) => {
-                                response.widget_info(|| {
-                                    WidgetInfo::labeled(Role::MenuItem, true, label)
-                                });
-                                super::accesskit(&response, |n| {
-                                    n.set_has_popup(egui::accesskit::HasPopup::Menu);
-                                    n.set_expanded(group_open);
-                                });
-                            }
-                        }
-                        if response.hovered() && moved {
-                            hovered = Some(r);
-                        }
-                        if response.clicked() {
-                            clicked = Some(r);
-                        }
-                        let l = row_look(highlight == Some(r), group_open, true);
-                        let painter = ui.painter();
-                        let ppp = ui.pixels_per_point();
-                        if let Some(fill) = l.fill {
-                            px::fill(painter, rect, radius::S, fill);
-                        }
-                        let check_left = rect.left() + space::SPACE_1;
-                        let on_path = match row {
-                            Row::Item(i) => i == selected,
-                            Row::Group(g) => path.contains(&g),
-                        };
-                        if on_path {
-                            super::paint_check(ui, rect, check_left, l.check);
-                        }
-                        let x = check_left + metrics::CHECK_COLUMN + space::SPACE_1;
-                        let right = rect.right() - space::SPACE_2;
-                        if let Row::Group(_) = row {
-                            let [w, h] = metrics::CARET;
-                            let caret = px::snap_rect(
-                                Rect::from_min_size(
-                                    egui::pos2(right - h, rect.center().y - w / 2.0),
-                                    vec2(h, w),
-                                ),
-                                ppp,
-                            );
-                            icons::paint_caret(painter, caret, Caret::Right, l.shortcut);
-                        }
-                        let style = typography::UI;
-                        let g = super::galley(ui, label, fonts::font_id(&style), style.line_height);
-                        painter.galley(super::text_pos(rect, &g, x, ppp), g, l.text);
-                    }
-                    (hovered, clicked, rects)
+                    egui::ScrollArea::vertical()
+                        .max_height(max_height)
+                        .show(ui, |ui| self.panel_rows(ui, &rows, width, mem, panel))
+                        .inner
                 })
                 .inner
         });
         let (hovered, clicked, rects) = inner.inner;
         (hovered, clicked, rects, inner.response.rect)
+    }
+
+    /// The rows of panel `panel`: the row hovered, the row clicked and the rows' rectangles.
+    fn panel_rows(
+        &self,
+        ui: &mut Ui,
+        rows: &[Row],
+        width: f32,
+        mem: &Memory,
+        panel: usize,
+    ) -> (Option<usize>, Option<usize>, Vec<Rect>) {
+        let highlight = mem.highlight(panel);
+        let sub_open = mem.open.get(panel).copied();
+        let selected = *self.selected;
+        let path = item_path(self.items, self.groups, selected);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+        let (mut hovered, mut clicked, mut rects) = (None, None, Vec::new());
+        for (r, &row) in rows.iter().enumerate() {
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(width, size::MENU_ROW), super::sense(ui, Sense::CLICK));
+            rects.push(rect);
+            if mem.reveal && mem.focus == panel && highlight == Some(r) {
+                ui.scroll_to_rect(rect, None);
+            }
+            let label = self.row_label(row);
+            let group_open = matches!(row, Row::Group(g) if sub_open == Some(g));
+            match row {
+                Row::Item(i) => {
+                    let current = i == selected;
+                    response.widget_info(|| {
+                        WidgetInfo::selected(Role::MenuItemRadio, true, current, label)
+                    });
+                    super::accesskit(&response, |n| n.set_selected(current));
+                }
+                Row::Group(_) => {
+                    response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, true, label));
+                    super::accesskit(&response, |n| {
+                        n.set_has_popup(egui::accesskit::HasPopup::Menu);
+                        n.set_expanded(group_open);
+                    });
+                }
+            }
+            if response.hovered() && moved {
+                hovered = Some(r);
+            }
+            if response.clicked() {
+                clicked = Some(r);
+            }
+            let l = row_look(highlight == Some(r), group_open, true);
+            let painter = ui.painter();
+            let ppp = ui.pixels_per_point();
+            if let Some(fill) = l.fill {
+                px::fill(painter, rect, radius::S, fill);
+            }
+            let check_left = rect.left() + space::SPACE_1;
+            let on_path = match row {
+                Row::Item(i) => i == selected,
+                Row::Group(g) => path.contains(&g),
+            };
+            if on_path {
+                super::paint_check(ui, rect, check_left, l.check);
+            }
+            let x = check_left + metrics::CHECK_COLUMN + space::SPACE_1;
+            let right = rect.right() - space::SPACE_2;
+            if let Row::Group(_) = row {
+                let [w, h] = metrics::CARET;
+                let caret = px::snap_rect(
+                    Rect::from_min_size(
+                        egui::pos2(right - h, rect.center().y - w / 2.0),
+                        vec2(h, w),
+                    ),
+                    ppp,
+                );
+                icons::paint_caret(painter, caret, Caret::Right, l.shortcut);
+            }
+            let style = typography::UI;
+            let g = super::galley(ui, label, fonts::font_id(&style), style.line_height);
+            painter.galley(super::text_pos(rect, &g, x, ppp), g, l.text);
+        }
+        (hovered, clicked, rects)
+    }
+
+    /// Closes the list of the field `field` (its id), for a caller that stops drawing the field.
+    pub fn close(ctx: &egui::Context, field: Id) {
+        floating::close(ctx, Self::popup_id(field));
     }
 }
 
@@ -481,7 +509,8 @@ impl Widget for TreeDropdown<'_> {
         let ctx = ui.ctx().clone();
         let mut mem: Memory = ui.data(|d| d.get_temp(list_id)).unwrap_or_default();
         let enabled = ui.is_enabled();
-        let mut open = !still && floating::is_open(&ctx, list_id);
+        // A field that turned disabled closes its list: none of its rows may be chosen.
+        let mut open = !still && enabled && floating::is_open(&ctx, list_id);
         let mut choose: Option<usize> = None;
 
         if !still && enabled {
@@ -500,11 +529,11 @@ impl Widget for TreeDropdown<'_> {
                 });
             }
             if open {
-                let (chosen, close) = self.keys(ui, &mut mem);
+                let (chosen, close, accepted) = self.keys(ui, &mut mem);
                 if chosen.is_some() || close {
                     open = false;
-                    key_handled = true;
                 }
+                key_handled = chosen.is_some() || close || accepted;
                 choose = chosen;
             } else if response.has_focus() {
                 let (down, up) = ui.input_mut(|i| {

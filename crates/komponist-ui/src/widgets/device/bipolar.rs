@@ -124,6 +124,13 @@ impl<'a> BipolarBar<'a> {
         self.size = size;
         self
     }
+
+    /// The value double-click and Alt-click reset to (−1 … +1; the default: 0, the centre).
+    #[must_use]
+    pub fn default_value(mut self, default: f64) -> Self {
+        self.default = default.clamp(-1.0, 1.0);
+        self
+    }
 }
 
 impl Widget for BipolarBar<'_> {

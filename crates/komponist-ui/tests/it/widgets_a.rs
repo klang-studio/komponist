@@ -1005,3 +1005,71 @@ fn forced_samples_take_no_focus() {
     assert!(!h.get_by_label("Probe").is_focused());
     assert!(focus::is_visible(&h.ctx));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tree dropdown (#462)
+
+/// A tree dropdown over `n` flat entries „Entry 0“ …, in a window `height` high.
+fn tree_harness(n: usize, height: f32) -> egui_kittest::Harness<'static, (usize, bool)> {
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeItem};
+    let labels: &'static [String] = Vec::leak((0..n).map(|i| format!("Entry {i}")).collect());
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        labels
+            .iter()
+            .map(|label| TreeItem {
+                label,
+                group: None,
+            })
+            .collect(),
+    );
+    h(
+        vec2(240.0, height),
+        (0, true),
+        move |ui, (selected, enabled)| {
+            snapshot::padded(ui, |ui| {
+                let text = items[*selected].label;
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let _ = ui.add(TreeDropdown::new("Ziel", text, selected, items, &[], 120.0));
+                });
+            });
+        },
+    )
+}
+
+#[test]
+fn a_tree_dropdown_closes_its_list_when_it_turns_disabled() {
+    let mut h = tree_harness(4, 240.0);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .click();
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_some());
+    h.state_mut().1 = false;
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_none());
+    assert!(h.query_by_label("Entry 2").is_none());
+    assert_eq!(h.state().0, 0);
+}
+
+#[test]
+fn a_long_tree_list_scrolls_the_keyboards_row_into_view() {
+    let height = 200.0;
+    let mut h = tree_harness(40, height);
+    let field = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel");
+    field.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    for _ in 0..30 {
+        h.key_press(Key::ArrowDown);
+        h.run();
+    }
+    let row = h.get_by_label("Entry 30");
+    let bounds = row.accesskit_node().bounding_box().expect("bounds");
+    assert!(
+        bounds.y0 >= 0.0 && bounds.y1 <= f64::from(height),
+        "row 30 at {bounds:?}"
+    );
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().0, 30);
+}

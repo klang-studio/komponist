@@ -936,3 +936,18 @@ fn a_text_field_is_a_named_text_input_that_edits() {
     h.run();
     assert_eq!(h.state(), "Abc");
 }
+
+#[test]
+fn a_bipolar_bar_resets_to_its_parameters_default() {
+    use komponist_ui::widgets::device::bipolar::BipolarBar;
+    let mut h = harness(0.8_f64, |ui, value| {
+        ui.add(BipolarBar::new(value, "Tiefe", "", egui::Color32::GREEN).default_value(0.25));
+    });
+    let c = center(&h, "Tiefe");
+    click(&mut h, c, Modifiers::ALT);
+    assert!(near(*h.state(), 0.25), "{}", h.state());
+    *h.state_mut() = 0.8;
+    h.run();
+    double_click(&mut h, c);
+    assert!(near(*h.state(), 0.25), "{}", h.state());
+}
