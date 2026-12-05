@@ -22,6 +22,10 @@ const PULSE: &str = "Pulse 90.wav";
 /// Eight beats at 90 BPM, stereo 48 kHz. Warp follows the existing showcase's 124 BPM.
 const PULSE_FRAMES: u64 = 256000;
 const ORIGINAL_BPM: f64 = 120.0;
+/// The unfitted copy of the pulse loop (Fixed, muted) that shows the tempo suggestion: its name
+/// and its first bar.
+pub(crate) const RAW_PULSE: &str = "Pulse 90 Raw";
+const RAW_PULSE_BAR: i64 = 12;
 const SHAKER_FRAMES: u64 = 16 * RATE as u64;
 
 fn riser_frames(project: &Project) -> u64 {
@@ -131,7 +135,25 @@ pub(super) fn add_tracks(project: &mut Project) {
     .unwrap();
     let p = edits::set_audio_clip_prop(&p, clip, AudioClipProp::OriginalTempo(Tempo::new(90.0)))
         .unwrap();
-    *project = edits::set_audio_clip_warp(&p, clip, true).unwrap();
+    let p = edits::set_audio_clip_warp(&p, clip, true).unwrap();
+    // The same loop as it arrives from an import (#454): Fixed at the project tempo, so the audio
+    // editor suggests the detected 90 BPM and Fixed → Warp takes it along. Muted: at its own speed
+    // it does not fit the song, and the mix stays as it is.
+    let (p, raw) = edits::add_clip(
+        &p,
+        pulse,
+        NewClip {
+            start: Tick(RAW_PULSE_BAR * BAR),
+            length: Tick(2 * BAR),
+            name: RAW_PULSE.into(),
+            content: NewClipContent::Audio {
+                file: AudioFile::new(Path::new(PULSE), None, PULSE_FRAMES, RATE, 2),
+                offset: 0,
+            },
+        },
+    )
+    .unwrap();
+    *project = edits::set_clips_muted(&p, &[raw], true).unwrap();
     for track in &mut project.tracks {
         if track.id == pulse {
             Arc::make_mut(track).channel.volume_db = -24.0;
@@ -162,6 +184,11 @@ pub(crate) fn write_files(project: &mut Project, dir: &Path) -> io::Result<()> {
         }
         let path = dir.join(name);
         write_source(&path, name, frames, channels)?;
+        // The generated files arrive like imported ones: their tempo is analysed in the
+        // background, so the editor can suggest it.
+        crate::audio_import::request_tempo_on_arrival(&AudioFile::new(
+            &path, None, frames, RATE, channels,
+        ));
         for track in &mut project.tracks {
             for clip in &mut Arc::make_mut(track).clips {
                 if let ClipContent::Audio(audio) = &mut Arc::make_mut(clip).content
