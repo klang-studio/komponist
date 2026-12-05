@@ -72,7 +72,7 @@ use crate::signal;
 pub const SHM_MAGIC: u32 = u32::from_le_bytes(*b"KPSM");
 
 /// Layout version; both sides must agree.
-pub const SHM_VERSION: u32 = 6;
+pub const SHM_VERSION: u32 = 7;
 
 /// Frames of audio per block the mapping holds. Must equal `komponist_engine::MAX_BLOCK`
 /// (`komponist-plugins` asserts it in a test).
@@ -119,6 +119,9 @@ const KIND_MIDI: u32 = 3;
 const KIND_PARAM_VALUE: u32 = 4;
 const KIND_PARAM_GESTURE: u32 = 5;
 const KIND_ALL_NOTES_OFF: u32 = 6;
+
+/// `data[0]` bit of a parameter value the plugin reported with `CLAP_EVENT_DONT_RECORD`.
+const PARAM_DONT_RECORD: u8 = 1;
 
 /// [`WireEvent::note_id`] for "no note id".
 const NO_NOTE_ID: u32 = u32::MAX;
@@ -286,7 +289,7 @@ pub struct WireTransport {
 /// | 1 | note on | `data = [channel, key, velocity, 0]`, `note_id` |
 /// | 2 | note off | `data = [channel, key, 0, 0]`, `note_id` |
 /// | 3 | MIDI channel message | `data = [status, data1, data2, 0]` |
-/// | 4 | parameter value | `param_id`, `value` (plain) |
+/// | 4 | parameter value | `param_id`, `value` (plain), `data[0]` bit 0 = don't record (plugin output only) |
 /// | 5 | parameter gesture | `param_id`, `data[0]` = 1 begin / 0 end |
 /// | 6 | all notes off | – |
 #[repr(C)]
@@ -397,6 +400,21 @@ impl WireEvent {
             WireEventKind::AllNotesOff => event.kind = KIND_ALL_NOTES_OFF,
         }
         event
+    }
+
+    /// Marks a parameter value event as one the plugin flagged `CLAP_EVENT_DONT_RECORD`: a
+    /// change it made itself (one parameter moving another) that the host applies but never
+    /// records into automation. Other kinds are returned unchanged.
+    pub fn dont_record(mut self) -> WireEvent {
+        if self.kind == KIND_PARAM_VALUE {
+            self.data[0] |= PARAM_DONT_RECORD;
+        }
+        self
+    }
+
+    /// Whether this is a parameter value marked with [`WireEvent::dont_record`].
+    pub fn is_dont_record(&self) -> bool {
+        self.kind == KIND_PARAM_VALUE && self.data[0] & PARAM_DONT_RECORD != 0
     }
 
     /// Decodes the event; `None` for an unknown or invalid `kind`.
@@ -1888,6 +1906,16 @@ mod tests {
             (3, [0x90, 1, 2, 0], u32::MAX)
         );
         assert_eq!(WireEvent::default().decode(), None);
+        // The don't-record mark (#477) only exists on parameter values and leaves the kind as is.
+        let value = WireEventKind::ParamValue { id: 4, value: 0.5 };
+        assert!(!WireEvent::new(0, value).is_dont_record());
+        let unrecorded = WireEvent::new(3, value).dont_record();
+        assert!(unrecorded.is_dont_record());
+        assert_eq!((unrecorded.offset, unrecorded.decode()), (3, Some(value)));
+        let gesture = WireEventKind::ParamGesture { id: 4, begin: true };
+        let marked = WireEvent::new(0, gesture).dont_record();
+        assert!(!marked.is_dont_record());
+        assert_eq!(marked.decode(), Some(gesture));
         let unknown = WireEvent {
             kind: 7,
             ..WireEvent::default()
