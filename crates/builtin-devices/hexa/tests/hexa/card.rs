@@ -5,8 +5,8 @@
 use assert_no_alloc::assert_no_alloc;
 use hexa_core::{EffectKind, ModSource, ModTarget, Patch, VoiceMode};
 use komponist_hexa::device::{
-    self, ENV_BASE, FILTER_BASE, FX_BASE, Field, Global, LFO_BASE, OP_BASE, OP_COUNT, OpField,
-    OpParam, ROUTE_BASE, RouteField, WIRE_COUNT, layout, params,
+    self, ENV_BASE, EnvField, FILTER_BASE, FX_BASE, Field, Global, LFO_BASE, LfoField, OP_BASE,
+    OP_COUNT, OpField, OpParam, ROUTE_BASE, RouteField, WIRE_COUNT, layout, params,
 };
 use komponist_hexa::{PRESET_COUNT, default_patch, preset_patch};
 use komponist_i18n::Lang;
@@ -116,8 +116,18 @@ fn set_then_get_gives_the_value_keeps_the_patch_sanitized_and_ignores_nan() {
                     && !matches!(p.field, Field::Route(_, RouteField::Src | RouteField::Via))
                 {
                     let got = p.field.get(&patch);
-                    // Floats go through f32; the "off" ends of times and a whole LFO phase are 0.
-                    let off = got == 0.0 && (value == device::TIME_MIN || value == 1.0);
+                    // Floats go through f32; the "off" end of a delay, hold or fade and a whole
+                    // LFO phase are 0.
+                    let off = got == 0.0
+                        && match p.field {
+                            Field::Op(_, OpField::Env(EnvField::Delay | EnvField::Hold))
+                            | Field::Env(_, EnvField::Delay | EnvField::Hold)
+                            | Field::Lfo(_, LfoField::Delay | LfoField::Fade) => {
+                                value == device::TIME_MIN
+                            }
+                            Field::Lfo(_, LfoField::Phase) => value == 1.0,
+                            _ => false,
+                        };
                     assert!(
                         off || (got - value).abs() <= 1e-6 * value.abs().max(1.0),
                         "{}: {value} → {got}",

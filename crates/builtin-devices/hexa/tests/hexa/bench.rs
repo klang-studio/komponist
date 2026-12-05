@@ -4,6 +4,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
+use komponist_hexa::device::{Field, Global};
 use komponist_hexa::{HexaProcessor, preset_patch, presets};
 use komponist_processor::{Event, EventKind, Processor};
 
@@ -55,6 +56,7 @@ fn cpu_per_block() {
         macro_change - base
     );
     // The parameter change alone: silent synth, 32-frame calls, alternating values.
+    let algorithm_id = Field::Global(Global::Algorithm).wire();
     let silent = |events: &[EventKind]| {
         let mut p = activated(preset_patch(index).unwrap());
         let mut out = Out::default();
@@ -65,11 +67,16 @@ fn cpu_per_block() {
             let list: Vec<Event> = events
                 .iter()
                 .map(|&kind| match kind {
+                    // The algorithm alternates between 1 and 2, the others between 0.1 and 0.2.
                     EventKind::Param { id, .. } => Event {
                         offset: 0,
                         kind: EventKind::Param {
                             id,
-                            value: 0.1 + 0.1 * f64::from(i % 2),
+                            value: if id == algorithm_id {
+                                1.0 + f64::from(i % 2)
+                            } else {
+                                0.1 + 0.1 * f64::from(i % 2)
+                            },
                         },
                     },
                     kind => Event { offset: 0, kind },
