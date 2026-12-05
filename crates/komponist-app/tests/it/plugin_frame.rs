@@ -103,8 +103,8 @@ fn macro_params() -> Vec<Param> {
         "feedback",
         "volume",
         "glide",
-        "voices",
-        "mono",
+        "unison",
+        "voice_mode",
         "spread",
         "tune",
     ]

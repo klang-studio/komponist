@@ -1,6 +1,6 @@
 //! The 32 fixed algorithms (DX7 style) as templates over hexa's free routing.
 //!
-//! hexa routes freely: every operator has `modulates` targets with `depths`, an `output` flag
+//! hexa routes freely: every operator has `depths` towards the others (0 = no route), an `output` flag
 //! and its own feedback. A fixed algorithm is a template written into that routing; a patch "has"
 //! algorithm *n* when its routing matches template *n*, otherwise its routing is free.
 //!
@@ -69,7 +69,7 @@ pub const ALGORITHMS: [Algorithm; 32] = [
 fn targets(patch: &Patch, op: usize) -> u8 {
     let p = &patch.operators[op];
     (0..OPERATORS)
-        .filter(|&t| t != op && p.modulates[t])
+        .filter(|&t| t != op && p.depths[t] > 0.0)
         .fold(0, |m, t| m | 1 << t)
 }
 
@@ -127,7 +127,7 @@ pub fn detect(patch: &Patch) -> Option<usize> {
 }
 
 /// Writes fixed algorithm `index` (0-based) into `patch`: its modulation routes (an existing route
-/// keeps its depth, a new one gets full depth), carriers heard, the others not, and the strongest
+/// keeps its depth, a new one gets full depth, every other depth becomes 0), carriers heard, the others not, and the strongest
 /// feedback of any operator moved to the algorithm's feedback operator (all others get none).
 /// Does nothing for an index out of range.
 pub fn apply(patch: &mut Patch, index: usize) {
@@ -140,12 +140,13 @@ pub fn apply(patch: &mut Patch, index: usize) {
         .map(|o| o.feedback)
         .fold(0.0, f32::max);
     for (op, params) in patch.operators.iter_mut().enumerate() {
-        for target in 0..OPERATORS {
+        for (target, depth) in params.depths.iter_mut().enumerate() {
             let on = target != op && algorithm.modulates[op] & (1 << target) != 0;
-            if on && !params.modulates[target] {
-                params.depths[target] = 1.0;
-            }
-            params.modulates[target] = on;
+            *depth = match (on, *depth > 0.0) {
+                (true, true) => *depth,
+                (true, false) => 1.0,
+                (false, _) => 0.0,
+            };
         }
         params.output = algorithm.is_carrier(op);
         params.feedback = if op == algorithm.feedback {
@@ -166,7 +167,7 @@ mod tests {
         apply(&mut patch, 4);
         assert_eq!(routing(&patch).modulates, ALGORITHMS[4].modulates);
         // A route no algorithm has: operator 1 modulates operator 6.
-        patch.operators[0].modulates[5] = true;
+        patch.operators[0].depths[5] = 0.5;
         patch.operators[2].feedback = 0.3;
         patch.operators[4].feedback = 0.8;
         assert_eq!(detect(&patch), None);
@@ -202,14 +203,15 @@ mod tests {
     }
 
     #[test]
-    fn existing_routes_keep_their_depth() {
+    fn existing_routes_keep_their_depth_removed_ones_lose_it() {
         let mut patch = Patch::default();
         patch.operators[1].depths[0] = 0.25;
-        patch.operators[3].depths[2] = 0.5;
+        patch.operators[0].depths[5] = 0.5;
         apply(&mut patch, 0); // 2 → 1, 4 → 3, 5 → 4, 6 → 5
         assert_eq!(patch.operators[1].depths[0], 0.25);
-        // 4 → 3 is new: full depth.
+        // 4 → 3 is new: full depth. 1 → 6 is gone: no depth.
         assert_eq!(patch.operators[3].depths[2], 1.0);
+        assert_eq!(patch.operators[0].depths[5], 0.0);
         apply(&mut patch, 99);
         assert_eq!(detect(&patch), Some(0));
     }

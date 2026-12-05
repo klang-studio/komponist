@@ -110,7 +110,7 @@ pub fn preset(index: usize) -> Option<Preset> {
         if let Some(entry) = entries.get(i) {
             let mut patch = (entry.build)();
             patch.volume = entry.volume;
-            for route in patch.modulation.as_mut_slice() {
+            for route in &mut patch.modulation {
                 if route.target == crate::ModTarget::Volume {
                     route.depth *= entry.volume;
                 }
@@ -213,7 +213,6 @@ mod tests {
             let bends = p
                 .patch
                 .modulation
-                .as_slice()
                 .iter()
                 .filter(|r| r.source == crate::ModSource::PitchBend);
             assert_eq!(
@@ -237,10 +236,7 @@ mod tests {
             |p: &Patch, pred: &dyn Fn(&crate::OperatorParams) -> bool| p.operators.iter().any(pred);
         use crate::ModTarget;
         let modulates = |p: &Patch, pred: &dyn Fn(&crate::ModRoute) -> bool| {
-            p.modulation
-                .as_slice()
-                .iter()
-                .any(|r| r.is_active() && pred(r))
+            p.modulation.iter().any(|r| r.is_active() && pred(r))
         };
         let stereo = |p: &Patch| {
             p.balance != 0.0
@@ -250,16 +246,10 @@ mod tests {
                 })
         };
         let looping = |p: &Patch| {
-            p.envelopes.as_slice().iter().any(|e| e.looping)
-                || p.operators.iter().any(|o| o.envelope.looping)
+            p.envelopes.iter().any(|e| e.looping) || p.operators.iter().any(|o| o.envelope.looping)
         };
         let shared_target = |p: &Patch| {
-            let active: Vec<_> = p
-                .modulation
-                .as_slice()
-                .iter()
-                .filter(|r| r.is_active())
-                .collect();
+            let active: Vec<_> = p.modulation.iter().filter(|r| r.is_active()).collect();
             active
                 .iter()
                 .enumerate()
@@ -277,12 +267,15 @@ mod tests {
                 count(&|p| p.filters[0].kind != FilterKind::Off && p.filters[0].drive > 0.0),
                 8,
             ),
-            ("LFO", count(&|p| !p.lfos.is_empty()), 30),
+            (
+                "LFO",
+                count(&|p| p.lfos.iter().any(|l| *l != crate::LfoParams::DEFAULT)),
+                30,
+            ),
             (
                 "smooth random LFO",
                 count(&|p| {
                     p.lfos
-                        .as_slice()
                         .iter()
                         .any(|l| l.waveform == crate::LfoWaveform::SmoothRandom)
                 }),
@@ -290,7 +283,11 @@ mod tests {
             ),
             (
                 "modulation envelope",
-                count(&|p| !p.envelopes.is_empty()),
+                count(&|p| {
+                    p.envelopes
+                        .iter()
+                        .any(|e| *e != crate::EnvelopeParams::default())
+                }),
                 25,
             ),
             (
@@ -435,7 +432,7 @@ mod tests {
             let mut quiet = p.patch;
             quiet.effects = crate::EffectParams::default();
             quiet.volume *= 0.1;
-            for route in quiet.modulation.as_mut_slice() {
+            for route in &mut quiet.modulation {
                 if route.target == crate::ModTarget::Volume {
                     route.depth *= 0.1;
                 }

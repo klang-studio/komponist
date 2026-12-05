@@ -5,9 +5,10 @@ use std::ptr;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, clap_event_header,
-    clap_event_note, clap_input_events,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
 };
+use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_plugin_params};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
@@ -60,7 +61,7 @@ fn native_editor_preserves_wire_ids_and_links_the_operator_selector() {
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let pages = native["pages"].as_array().unwrap();
-    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.len(), 2);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
     assert_eq!(pages[1]["labels"]["en"], "Envelopes");
     let selectors: Vec<_> = pages[..2]
@@ -265,7 +266,7 @@ fn display_reports_the_fixed_or_free_routing_of_the_loaded_patch() {
     assert_eq!(fixed.feedback, Some(5));
 
     // A free routing can contain a cycle and an audible modulator.
-    patch.operators[0].modulates[1] = true;
+    patch.operators[0].depths[1] = 1.0;
     patch.operators[1].feedback = 0.3;
     load_patch(&instance, &patch);
     let free = fm_frame(&instance);
@@ -278,6 +279,68 @@ fn display_reports_the_fixed_or_free_routing_of_the_loaded_patch() {
 
     render_notes(instance.0);
     assert_eq!(fm_frame(&instance), free);
+}
+
+unsafe extern "C" fn one_event(_: *const clap_input_events) -> u32 {
+    1
+}
+
+unsafe extern "C" fn param_event_at(
+    list: *const clap_input_events,
+    _: u32,
+) -> *const clap_event_header {
+    // SAFETY: This callback is only used with a pointer to one live parameter event.
+    unsafe { &(*(*list).ctx.cast::<clap_event_param_value>()).header }
+}
+
+/// Sets parameter `key` to the plain `value` through `params.flush`, without processing.
+fn flush_param(instance: &Instance, key: &str, value: f64) {
+    // SAFETY: The instance is initialized and confined to this thread.
+    let param_id =
+        unsafe { Wrapper::<HexaPlugin>::custom_extension_param_id(instance.0, key) }.unwrap();
+    let event = clap_event_param_value {
+        header: clap_event_header {
+            size: size_of::<clap_event_param_value>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_PARAM_VALUE,
+            flags: 0,
+        },
+        param_id,
+        cookie: ptr::null_mut(),
+        note_id: -1,
+        port_index: -1,
+        channel: -1,
+        key: -1,
+        value,
+    };
+    let input = clap_input_events {
+        ctx: ptr::from_ref(&event).cast_mut().cast(),
+        size: Some(one_event),
+        get: Some(param_event_at),
+    };
+    // SAFETY: The initialized instance owns the extension; the event outlives the call.
+    unsafe {
+        let params = ((*instance.0).get_extension.unwrap())(instance.0, CLAP_EXT_PARAMS.as_ptr())
+            .cast::<clap_plugin_params>();
+        assert!(!params.is_null());
+        ((*params).flush.unwrap())(instance.0, &input, ptr::null());
+    }
+}
+
+#[test]
+fn display_finds_the_algorithm_a_routing_edit_lands_on() {
+    let instance = Instance::new::<HexaPlugin>();
+    let mut patch = default_patch();
+    komponist_hexa::algorithms::apply(&mut patch, 4);
+    patch.operators[0].depths[1] = 1.0;
+    load_patch(&instance, &patch);
+    assert_eq!(fm_frame(&instance).algorithm, None);
+    // Removing the extra route restores algorithm 5 before any audio is processed.
+    flush_param(&instance, "op1_to2", 0.0);
+    let frame = fm_frame(&instance);
+    assert_eq!(frame.algorithm, Some(5));
+    assert_eq!(frame.modulates, [0, 1, 0, 4, 0, 16]);
 }
 
 #[test]
@@ -342,4 +405,44 @@ fn imported_factory_patch_round_trips_and_matches_built_in_audio() {
             "sample {at}: {actual} vs {expected}"
         );
     }
+}
+
+#[test]
+fn the_plugin_lists_one_parameter_per_patch_field() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: The initialized instance owns the extension table for its lifetime.
+    let count = unsafe {
+        let params = ((*instance.0).get_extension.unwrap())(instance.0, CLAP_EXT_PARAMS.as_ptr())
+            .cast::<clap_plugin_params>();
+        assert!(!params.is_null());
+        ((*params).count.unwrap())(instance.0)
+    };
+    assert_eq!(count as usize, komponist_hexa::device::WIRE_COUNT);
+    assert_eq!(infos(Lang::En).len(), komponist_hexa::device::WIRE_COUNT);
+}
+
+fn save_patch(instance: &Instance) -> komponist_hexa::Patch {
+    let mut saved = Vec::<u8>::new();
+    let stream = clap_ostream {
+        ctx: (&mut saved as *mut Vec<u8>).cast(),
+        write: Some(write_state),
+    };
+    // SAFETY: The initialized plugin and stream are exclusive to this thread.
+    assert!(unsafe { (state_extension(instance).save.unwrap())(instance.0, &stream) });
+    patch_from_saved_state(&saved)
+}
+
+#[test]
+fn state_saves_and_loads_every_field_of_every_factory_preset() {
+    let instance = Instance::new::<HexaPlugin>();
+    for index in 0..komponist_hexa::state::PRESET_COUNT {
+        let patch = komponist_hexa::preset_patch(index).unwrap();
+        load_patch(&instance, &patch);
+        assert_eq!(save_patch(&instance), patch, "preset {index}");
+    }
+    // Processing between load and save keeps the patch.
+    let patch = komponist_hexa::preset_patch(77).unwrap();
+    load_patch(&instance, &patch);
+    render_notes(instance.0);
+    assert_eq!(save_patch(&instance), patch);
 }

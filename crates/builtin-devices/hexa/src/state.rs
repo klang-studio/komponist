@@ -157,10 +157,10 @@ mod tests {
     #[test]
     fn smooth_random_is_stored_by_its_name() {
         let mut patch = preset_patch(0).unwrap();
-        patch.lfos.push(hexa_core::LfoParams {
+        patch.lfos[7] = hexa_core::LfoParams {
             waveform: hexa_core::LfoWaveform::SmoothRandom,
             ..Default::default()
-        });
+        };
         let state = encode_state(&patch);
         let text = String::from_utf8_lossy(&state);
         assert!(text.contains(r#""waveform":"smooth_random""#), "{text}");

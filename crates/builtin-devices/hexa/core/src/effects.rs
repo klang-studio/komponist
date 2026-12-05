@@ -14,7 +14,6 @@
 //! it cannot stay in a feedback loop.
 
 use crate::BLOCK_SIZE;
-use crate::bank::Bank;
 use crate::chorus::{Chorus, ChorusParams};
 use crate::delay::{Delay, DelayParams};
 use crate::distortion::{Bitcrusher, BitcrusherParams, Distortion, DistortionParams};
@@ -59,10 +58,8 @@ impl EffectKind {
     ];
 }
 
-/// The order of the effects: a list, so a patch saved before a new effect
-/// existed stays valid (the missing one is inserted at its default place,
-/// see [`EffectParams::sanitized`]).
-pub type EffectOrder = Bank<EffectKind, EFFECTS>;
+/// The order of the effects: every kind once (after sanitizing).
+pub type EffectOrder = [EffectKind; EFFECTS];
 
 /// Dry and wet gains for an effect's `mix` (0..=1): up to 0.5 the effect is
 /// added at rising level with the dry signal at full level, above 0.5 the
@@ -94,33 +91,19 @@ pub struct EffectParams {
 
 impl EffectParams {
     /// Clamps all values into their valid range, see the params' `sanitized`.
-    /// The order keeps the first occurrence of each kind; a missing kind
-    /// goes before the first kind that follows it in the default order
-    /// ([`EffectKind::ALL`]), or to the end.
+    /// The order keeps the first occurrence of each kind; the kinds missing
+    /// then follow in the default order ([`EffectKind::ALL`]).
     pub fn sanitized(self) -> Self {
-        let mut kinds = [EffectKind::Distortion; EFFECTS];
+        let mut order = EffectKind::ALL;
         let mut len = 0;
-        for &kind in self.order.as_slice() {
-            if !kinds[..len].contains(&kind) {
-                kinds[len] = kind;
+        for kind in self.order.into_iter().chain(EffectKind::ALL) {
+            if !order[..len].contains(&kind) {
+                order[len] = kind;
                 len += 1;
             }
         }
-        for (rank, &missing) in EffectKind::ALL.iter().enumerate() {
-            if kinds[..len].contains(&missing) {
-                continue;
-            }
-            let later = &EffectKind::ALL[rank + 1..];
-            let at = kinds[..len]
-                .iter()
-                .position(|k| later.contains(k))
-                .unwrap_or(len);
-            kinds.copy_within(at..len, at + 1);
-            kinds[at] = missing;
-            len += 1;
-        }
         Self {
-            order: EffectOrder::from_slice(&kinds[..len]),
+            order,
             distortion: self.distortion.sanitized(),
             bitcrusher: self.bitcrusher.sanitized(),
             eq: self.eq.sanitized(),
@@ -135,7 +118,7 @@ impl EffectParams {
 impl Default for EffectParams {
     fn default() -> Self {
         Self {
-            order: EffectOrder::from_slice(&EffectKind::ALL),
+            order: EffectKind::ALL,
             distortion: DistortionParams::DEFAULT,
             bitcrusher: BitcrusherParams::DEFAULT,
             eq: EqParams::DEFAULT,
@@ -336,7 +319,7 @@ impl Effects {
     fn process_block(&mut self, params: &EffectParams, l: &mut [f32], r: &mut [f32]) {
         let smooth = smooth::amount(l.len() as f32 / self.sample_rate, SMOOTHING_SECONDS);
         let order = *self.order.get_or_insert(params.order);
-        for &kind in order.as_slice() {
+        for &kind in &order {
             match kind {
                 EffectKind::Distortion => {
                     self.distortion
@@ -710,8 +693,8 @@ mod tests {
 
     #[test]
     fn order_decides_what_feeds_what() {
-        let both = |order: &[EffectKind]| EffectParams {
-            order: EffectOrder::from_slice(order),
+        let both = |order: EffectOrder| EffectParams {
+            order,
             delay: DelayParams {
                 mix: 0.5,
                 time: 0.05,
@@ -724,8 +707,15 @@ mod tests {
             },
             ..Default::default()
         };
-        let (a, _) = impulse_response(&both(&[EffectKind::Delay, EffectKind::Reverb]), 9600);
-        let (b, _) = impulse_response(&both(&[EffectKind::Reverb, EffectKind::Delay]), 9600);
+        use EffectKind::{Bitcrusher, Chorus, Delay, Distortion, Eq, Reverb};
+        let (a, _) = impulse_response(
+            &both([Distortion, Bitcrusher, Eq, Chorus, Delay, Reverb]),
+            9600,
+        );
+        let (b, _) = impulse_response(
+            &both([Distortion, Bitcrusher, Eq, Chorus, Reverb, Delay]),
+            9600,
+        );
         assert!(
             a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 1e-3),
             "order makes no difference"
@@ -734,48 +724,25 @@ mod tests {
 
     #[test]
     fn order_is_sanitized_to_each_kind_once() {
-        let order = |kinds: &[EffectKind]| {
+        let order = |order: EffectOrder| {
             EffectParams {
-                order: EffectOrder::from_slice(kinds),
+                order,
                 ..Default::default()
             }
             .sanitized()
             .order
         };
         use EffectKind::{Bitcrusher, Chorus, Delay, Distortion, Eq, Reverb};
-        assert_eq!(order(&[]).as_slice(), &EffectKind::ALL);
+        let custom = [Reverb, Chorus, Delay, Eq, Bitcrusher, Distortion];
+        assert_eq!(order(custom), custom);
+        // Repeated kinds count once; the missing ones follow in the default order.
         assert_eq!(
-            order(&[Reverb]).as_slice(),
-            &[Distortion, Bitcrusher, Eq, Chorus, Delay, Reverb]
+            order([Reverb; EFFECTS]),
+            [Reverb, Distortion, Bitcrusher, Eq, Chorus, Delay]
         );
         assert_eq!(
-            order(&[Reverb, Reverb]).as_slice(),
-            &[Distortion, Bitcrusher, Eq, Chorus, Delay, Reverb]
-        );
-        // A patch from before distortion, bitcrusher and EQ: they go first,
-        // the rest keeps its order.
-        assert_eq!(
-            order(&[Reverb, Chorus, Delay]).as_slice(),
-            &[Distortion, Bitcrusher, Eq, Reverb, Chorus, Delay]
-        );
-        // A patch from before the chorus too (delay after reverb).
-        assert_eq!(
-            order(&[Reverb, Delay]).as_slice(),
-            &[Distortion, Bitcrusher, Eq, Chorus, Reverb, Delay]
-        );
-        assert_eq!(
-            order(&[Delay, Distortion]).as_slice(),
-            &[Bitcrusher, Eq, Chorus, Delay, Distortion, Reverb]
-        );
-        // A patch from before the EQ, with a custom order: the EQ goes
-        // before the first kind that follows it by default.
-        assert_eq!(
-            order(&[Distortion, Chorus, Bitcrusher, Reverb, Delay]).as_slice(),
-            &[Distortion, Eq, Chorus, Bitcrusher, Reverb, Delay]
-        );
-        assert_eq!(
-            order(&[Distortion, Bitcrusher, Chorus, Delay, Reverb]).as_slice(),
-            &[Distortion, Bitcrusher, Eq, Chorus, Delay, Reverb]
+            order([Delay, Distortion, Delay, Reverb, Distortion, Delay]),
+            [Delay, Distortion, Reverb, Bitcrusher, Eq, Chorus]
         );
     }
 
@@ -895,14 +862,14 @@ mod tests {
         };
         run(&mut fx, &params, &input);
         let mut swapped = params;
-        swapped.order = EffectOrder::from_slice(&[
+        swapped.order = [
             EffectKind::Reverb,
             EffectKind::Bitcrusher,
             EffectKind::Eq,
             EffectKind::Chorus,
             EffectKind::Delay,
             EffectKind::Distortion,
-        ]);
+        ];
         let (l, _) = run(&mut fx, &swapped, &input[..4800]);
         // Distorted sine with a reverb tail; without the fade the switch
         // steps by about the signal's size.

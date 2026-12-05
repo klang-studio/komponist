@@ -848,8 +848,8 @@ dialog.
 
 The bundled devices use the normal document, processor and device-card interfaces:
 
-- **Hexa:** six-operator FM via `hexa-core`, sample-accurate events, serialized patches, macros and
-  factory presets.
+- **Hexa:** six-operator FM via `hexa-core`, sample-accurate events, serialized patches, one
+  parameter per patch field and factory presets.
 - **Volt:** subtractive synthesis with two oscillators, sub oscillator, filter and modulation.
 - **Surf:** wavetable synthesis on Volt's engine: the voice, filter, envelopes, LFOs, matrix and
   voice modes are shared (`Engine<O: Oscillators>`), only the two oscillators differ. Sixteen

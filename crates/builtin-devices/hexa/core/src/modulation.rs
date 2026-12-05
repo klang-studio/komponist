@@ -31,10 +31,9 @@ pub enum ModSource {
     /// Not modulated: the base value applies.
     #[default]
     None,
-    /// LFO by index into the patch's LFO list; bipolar, -1..=1.
+    /// LFO by index (0..[`MAX_LFOS`]); bipolar, -1..=1.
     Lfo(usize),
-    /// Modulation envelope by index into the patch's envelope list;
-    /// unipolar, 0..=1.
+    /// Modulation envelope by index (0..[`MAX_ENVELOPES`]); unipolar, 0..=1.
     Envelope(usize),
     /// The note's velocity, unipolar 0..=1 (linear, 127 = 1).
     Velocity,
@@ -52,13 +51,6 @@ pub enum ModSource {
     KeyTrack,
     /// A random value per note, bipolar -1..=1, drawn at note-on.
     Random,
-}
-
-/// How many modulators of each kind a patch has, for sanitizing slots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ModCounts {
-    pub lfos: usize,
-    pub envelopes: usize,
 }
 
 /// Which modulators are needed, as bit masks.
@@ -102,11 +94,11 @@ impl ModSlot {
     };
 
     /// Clamps the depth to ±`max_depth`; sources that do not exist (an index
-    /// beyond `counts`) become `None`.
-    pub fn sanitized(self, max_depth: f32, counts: ModCounts) -> Self {
+    /// out of range) become `None`.
+    pub fn sanitized(self, max_depth: f32) -> Self {
         let source = match self.source {
-            ModSource::Lfo(i) if i >= counts.lfos => ModSource::None,
-            ModSource::Envelope(i) if i >= counts.envelopes => ModSource::None,
+            ModSource::Lfo(i) if i >= MAX_LFOS => ModSource::None,
+            ModSource::Envelope(i) if i >= MAX_ENVELOPES => ModSource::None,
             other => other,
         };
         Self {
@@ -141,11 +133,8 @@ const _: () = assert!(
     "modulator masks are u8"
 );
 
-/// Largest number of routes in a patch's modulation matrix.
+/// Number of routes (slots) in a patch's modulation matrix.
 pub const MAX_ROUTES: usize = 32;
-
-/// The modulation matrix of a patch.
-pub type ModMatrix = crate::bank::Bank<ModRoute, MAX_ROUTES>;
 
 /// A modulatable parameter. Indices are 0-based (operator, filter, LFO).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -334,22 +323,28 @@ pub struct ModRoute {
 }
 
 impl ModRoute {
+    /// An empty slot of the matrix: no source, no target.
+    pub const EMPTY: Self = Self {
+        source: ModSource::None,
+        target: ModTarget::None,
+        depth: 0.0,
+        via: ModSource::None,
+    };
+
     /// Clamps the depth for the target; sources and targets that do not
     /// exist become `None`, as do LFOs modulating LFOs. Kept in place, so a
     /// matrix row stays where it is.
-    pub fn sanitized(self, counts: ModCounts) -> Self {
+    pub fn sanitized(self) -> Self {
         let early = self.target.lfo().is_some() || self.target.envelope().is_some();
         let exists = |source: ModSource| match source {
-            ModSource::Lfo(i) if i >= counts.lfos => ModSource::None,
-            ModSource::Envelope(i) if i >= counts.envelopes => ModSource::None,
+            ModSource::Lfo(i) if i >= MAX_LFOS => ModSource::None,
+            ModSource::Envelope(i) if i >= MAX_ENVELOPES => ModSource::None,
             ModSource::Lfo(_) if early => ModSource::None,
             ModSource::Envelope(_) if self.target.envelope().is_some() => ModSource::None,
             other => other,
         };
         let target = match self.target {
             target if target.index().is_none() => ModTarget::None,
-            target if target.lfo().is_some_and(|l| l >= counts.lfos) => ModTarget::None,
-            target if target.envelope().is_some_and(|e| e >= counts.envelopes) => ModTarget::None,
             target => target,
         };
         let max = target.max_depth();
@@ -945,17 +940,13 @@ mod tests {
 
     #[test]
     fn sanitized_drops_missing_sources_and_lfo_loops() {
-        let counts = ModCounts {
-            lfos: 4,
-            envelopes: 1,
-        };
         let r = route(
             ModSource::Lfo(3),
             ModTarget::OpPitch(0),
             100.0,
-            ModSource::Envelope(1),
+            ModSource::Envelope(MAX_ENVELOPES),
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(
             r,
             route(
@@ -966,12 +957,12 @@ mod tests {
             )
         );
         let r = route(
-            ModSource::Lfo(4),
+            ModSource::Lfo(MAX_LFOS),
             ModTarget::OpLevel(0),
             f32::NAN,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!((r.source, r.depth), (ModSource::None, 0.0));
         // LFOs never modulate LFOs, neither as source nor as via.
         let r = route(
@@ -980,7 +971,7 @@ mod tests {
             1.0,
             ModSource::Lfo(2),
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!((r.source, r.via), (ModSource::None, ModSource::None));
         let r = route(
             ModSource::Envelope(0),
@@ -988,16 +979,16 @@ mod tests {
             100.0,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(r.depth, MAX_RATE_DEPTH);
         // Targets that do not exist.
         let r = route(
             ModSource::Velocity,
-            ModTarget::LfoAmount(5),
+            ModTarget::LfoAmount(MAX_LFOS),
             1.0,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(r.target, ModTarget::None);
         let r = route(
             ModSource::Velocity,
@@ -1005,20 +996,20 @@ mod tests {
             1.0,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(r.target, ModTarget::None);
         assert!(!r.is_active());
         // Envelope stages: no modulators as sources; only envelopes that exist.
         let stage = ModTarget::ModEnvelope(0, 1);
-        let r = route(ModSource::Envelope(0), stage, 0.5, ModSource::Lfo(0)).sanitized(counts);
+        let r = route(ModSource::Envelope(0), stage, 0.5, ModSource::Lfo(0)).sanitized();
         assert_eq!((r.source, r.via), (ModSource::None, ModSource::None));
         let r = route(
             ModSource::KeyTrack,
-            ModTarget::ModEnvelope(1, 1),
+            ModTarget::ModEnvelope(MAX_ENVELOPES, 1),
             0.5,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(r.target, ModTarget::None);
         let r = route(
             ModSource::Lfo(0),
@@ -1026,7 +1017,7 @@ mod tests {
             0.5,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(r.source, ModSource::None);
         let r = route(
             ModSource::Lfo(0),
@@ -1034,7 +1025,7 @@ mod tests {
             0.5,
             ModSource::None,
         )
-        .sanitized(counts);
+        .sanitized();
         assert_eq!(
             r.source,
             ModSource::Lfo(0),

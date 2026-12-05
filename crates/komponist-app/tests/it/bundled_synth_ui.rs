@@ -73,7 +73,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     );
     wait_for_verified(&mut app, hexa, HEXA);
     let hexa_layout = app.engine().host().native_layout(hexa).unwrap();
-    assert_eq!(hexa_layout.pages.len(), 3);
+    assert_eq!(hexa_layout.pages.len(), 2);
     assert!(hexa_layout.has_canvas());
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     let mut h = harness(app);

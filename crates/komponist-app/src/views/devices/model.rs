@@ -115,7 +115,7 @@ pub fn failure_texts(lang: Lang, reason: &FailReason) -> (&'static str, String) 
 /// A knob of a card: the parameter's description in the parameter model plus its current value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param {
-    /// The id the device is addressed by (`Command::SetParam::id`: hexa's macro id, the
+    /// The id the device is addressed by (`Command::SetParam::id`: hexa's wire id, the
     /// plugin's own parameter id); the model id is `info.id`.
     pub wire: u32,
     /// Name, kind, range, default, unit, flags.

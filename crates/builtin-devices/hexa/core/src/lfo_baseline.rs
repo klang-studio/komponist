@@ -281,8 +281,8 @@ fn lfo_heavy() -> Patch {
         op.envelope.sustain = 1.0;
         op.envelope.release = 0.2;
     }
-    for p in all_shapes() {
-        patch.lfos.push(p);
+    for (slot, p) in patch.lfos.iter_mut().zip(all_shapes()) {
+        *slot = p;
     }
     let none = ModSource::None;
     for r in [
@@ -304,7 +304,7 @@ fn lfo_heavy() -> Patch {
         route(ModSource::ModWheel, ModTarget::LfoAmount(4), -0.5, none),
         route(ModSource::Aftertouch, ModTarget::LfoFade(7), 0.3, none),
     ] {
-        patch.modulation.push(r);
+        assert!(patch.add_route(r));
     }
     patch
 }
@@ -315,12 +315,10 @@ fn two_lfos() -> Patch {
     let full = patch;
     patch.lfos = Default::default();
     patch.modulation = Default::default();
-    for p in &full.lfos.as_slice()[..2] {
-        patch.lfos.push(*p);
-    }
-    for r in full.modulation.as_slice() {
+    patch.lfos[..2].copy_from_slice(&full.lfos[..2]);
+    for r in &full.modulation {
         if matches!(r.source, ModSource::Lfo(l) if l < 2) {
-            patch.modulation.push(*r);
+            assert!(patch.add_route(*r));
         }
     }
     patch

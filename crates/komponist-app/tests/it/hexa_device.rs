@@ -90,14 +90,14 @@ fn slider_value(h: &Harness<'_, App>, label: &str) -> String {
 }
 
 #[test]
-fn the_card_has_three_authored_pages_and_the_preset_shows_in_the_head() {
+fn the_card_has_two_authored_pages_and_the_preset_shows_in_the_head() {
     let (app, _) = app_with_hexa("E-Piano");
     let h = harness(app);
     let names: Vec<_> = card(&h)
         .query_all_by_role(Role::RadioButton)
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect();
-    assert_eq!(names, ["Operatoren", "Hüllkurven", "Global"]);
+    assert_eq!(names, ["Operatoren", "Hüllkurven"]);
     // The factory preset is still recognised from the state: its name is on the dropdown.
     card(&h).get_by_role_and_label(Role::Button, &Lang::De.devices_preset_name("E-Piano"));
 }
@@ -118,13 +118,7 @@ fn clicking_an_operator_column_selects_it_and_the_envelope_page_follows() {
     assert!(!op_selected(&h, 1));
     // The envelope page edits operator 3's envelope.
     page_to(&mut h, device, 1);
-    for name in [
-        "Attack 3",
-        "Decay 3",
-        "Sustain 3",
-        "Release 3",
-        "Key Scale 3",
-    ] {
+    for name in ["Attack 3", "Decay 3", "Sustain 3", "Release 3", "Key R 3"] {
         assert!(has(&h, Role::Slider, name), "{name}");
     }
     assert!(!has(&h, Role::Slider, "Attack 1"));

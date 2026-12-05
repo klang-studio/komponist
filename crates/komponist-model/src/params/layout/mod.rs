@@ -15,7 +15,7 @@ pub use auto::{AUTO_COLUMNS, AUTO_MAX, auto_layout};
 /// Rows of the grid.
 pub const ROWS: u8 = 3;
 /// Maximum pages in a device layout without a pad bank.
-pub const MAX_PAGES: usize = 4;
+pub const MAX_PAGES: usize = 5;
 
 /// The widget a cell shows (WP-83 and WP-84 build them in `komponist_ui::widgets::device`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -494,8 +494,7 @@ impl DeviceLayout {
         DeviceLayout { pages: vec![page] }
     }
 
-    /// The knobs of `params`, row by row in `cols` columns (the auto-layout of a foreign plugin and
-    /// of hexa's macros until WP-86).
+    /// The knobs of `params`, row by row in `cols` columns (the auto-layout of a foreign plugin).
     pub fn knob_grid(params: impl IntoIterator<Item = ParamId>, cols: u8) -> DeviceLayout {
         let cols = cols.max(1);
         let cells: Vec<Cell> = params
@@ -937,7 +936,7 @@ mod tests {
                 .all(|e| matches!(e, LayoutError::BadCell { .. }))
         );
         let many = DeviceLayout {
-            pages: (0..5)
+            pages: (0..=MAX_PAGES)
                 .map(|i| Page {
                     name: i.to_string(),
                     cols: 1,
@@ -947,7 +946,7 @@ mod tests {
         };
         assert_eq!(
             validate(&many, &ParamContext::new(), &all),
-            vec![LayoutError::TooManyPages(5)]
+            vec![LayoutError::TooManyPages(MAX_PAGES + 1)]
         );
         assert_eq!(
             validate(&DeviceLayout::default(), &ParamContext::new(), &all),
