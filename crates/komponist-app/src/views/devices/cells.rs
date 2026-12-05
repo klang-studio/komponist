@@ -610,6 +610,20 @@ fn put_param_editor(
 fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
     let percent =
         unit == Unit::Percent && (displayed_unit == "%" || text.trim_end().ends_with('%'));
+    if unit == Unit::Hz {
+        // A frequency shown in kilohertz („6.0 kHz“) takes a bare number in kilohertz too; a
+        // typed unit wins over the shown one.
+        let typed = text.trim_end().to_lowercase();
+        let kilo = typed.ends_with("khz") || (!typed.ends_with("hz") && displayed_unit == "kHz");
+        let suffix = if typed.ends_with("khz") {
+            "kHz"
+        } else if typed.ends_with("hz") {
+            "Hz"
+        } else {
+            ""
+        };
+        return parse_number(text, suffix).map(|value| if kilo { value * 1000.0 } else { value });
+    }
     let suffix = if percent { "%" } else { displayed_unit };
     parse_number(text, suffix).map(|value| if percent { value / 100.0 } else { value })
 }
@@ -2369,6 +2383,18 @@ mod tests {
         assert_eq!(parse_display_number("0.25", "", Unit::Percent), Some(0.25));
         assert_eq!(parse_display_number("25", "%", Unit::Percent), Some(0.25));
         assert_eq!(parse_display_number("25 %", "", Unit::Percent), Some(0.25));
+    }
+
+    /// A frequency shown in kilohertz takes a bare number in kilohertz (#463: Hexa's EQ corner
+    /// „6.0 kHz“ plus a typed 8 is 8 kHz, not 8 Hz); a typed unit wins.
+    #[test]
+    fn frequency_fallback_follows_the_displayed_kilohertz() {
+        assert_eq!(parse_display_number("8", "kHz", Unit::Hz), Some(8000.0));
+        assert_eq!(parse_display_number("8 kHz", "kHz", Unit::Hz), Some(8000.0));
+        assert_eq!(parse_display_number("2.5khz", "Hz", Unit::Hz), Some(2500.0));
+        assert_eq!(parse_display_number("900 Hz", "kHz", Unit::Hz), Some(900.0));
+        assert_eq!(parse_display_number("150", "Hz", Unit::Hz), Some(150.0));
+        assert_eq!(parse_display_number("x", "kHz", Unit::Hz), None);
     }
 
     fn param(wire: u32, name: &str, kind: ParamKind, default: f64, value: f64) -> Param {
