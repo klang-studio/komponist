@@ -146,7 +146,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
             &[
                 (0, "A Minor Pentatonic"),
                 (1, "Sixteenths Up/Down"),
-                (2, "Synth Pluck"),
+                (2, "Dual Filter Pluck"),
                 (3, "Eighth Ping-Pong"),
             ],
         ),
