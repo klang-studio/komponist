@@ -85,7 +85,7 @@ hexa-core = { path = "crates/builtin-devices/hexa/core", features = ["serde"] }
 # The Sampler's RT engine, vendored from klopfer's `dsp` crate (WP-87).
 sampler-core = { path = "crates/builtin-devices/sampler-shared/core" }
 
-nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc", default-features = false }
+nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 
 # Public DSP library, pinned to one commit. To work on both locally, see docs/INSTALL.md.
 # klang-synth (opt-in synth blocks, plugins only) lives in the same repository and must share the
