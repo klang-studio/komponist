@@ -107,6 +107,57 @@ fn restore_updates_parameter_bases_without_overwriting_a_later_edit() {
     });
 }
 
+/// A plugin's report travels through the engine and can reach the host after a newer host edit
+/// of the same control, here one queued behind a document restore (#478): the report from a block
+/// before the restore arrives while the restore runs, or after its reply. Either way the edit
+/// ends in a snapshot of its value instead of a checked capture that waits for the stale value.
+#[test]
+fn a_late_plugin_report_does_not_replace_an_edit_behind_a_restore() {
+    let dir = scratch("late-report-behind-restore");
+    let Some(manager) = scanned_manager(&dir) else {
+        return;
+    };
+    let device_id = DeviceId(10);
+    let synth = device(10, DeviceRole::Instrument, clap_plugin(SYNTH), None);
+    let mut rig = Rig::new(manager, project(vec![track(1, vec![synth])]));
+    rig.wait_status(10, DeviceStatus::Ok);
+    let gain = param_id(&rig.manager, 10, "Gain");
+    let initial = rig.manager.param_base(device_id, gain).unwrap();
+    let edited_value = 0.5;
+    assert_ne!(initial, edited_value);
+    let (_, original) = rig.manager.snapshot_states(patience()).pop().unwrap();
+    rig.manager.set_param(device_id, gain, edited_value);
+    let edited = next_snapshot(&mut rig, 10);
+    assert_ne!(edited.bytes, original.bytes);
+
+    let applied = PluginManagerEvent::StateApplied { device: device_id };
+    for report_after_reply in [false, true] {
+        // Undo, then the same edit again: it goes behind the restore on the control socket.
+        assert!(rig.manager.restore_saved_state(device_id, &original));
+        let from = rig.events.len();
+        rig.manager.set_param(device_id, gain, edited_value);
+        if report_after_reply {
+            wait_until(
+                "the restore reply",
+                PATIENCE,
+                Duration::from_millis(2),
+                || {
+                    rig.poll();
+                    rig.events[from..].contains(&applied)
+                },
+            );
+        }
+        // What the plugin reported from a block before the restore, as the engine hands it on.
+        assert!(rig.manager.edited_param(device_id, gain, initial));
+        let state = next_snapshot(&mut rig, 10);
+        assert_eq!(
+            state.bytes, edited.bytes,
+            "report after reply: {report_after_reply}"
+        );
+        assert_eq!(rig.manager.param_base(device_id, gain), Some(edited_value));
+    }
+}
+
 #[test]
 fn loading_bridge_restores_the_latest_parameter_bases() {
     let dir = scratch("loading-state-bases");
