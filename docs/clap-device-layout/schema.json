@@ -274,10 +274,13 @@
           "pages": { "items": { "properties": {
             "cells": { "items": { "properties": {
               "widget": { "not": { "const": "column_selector" } },
-              "selector": { "properties": {
-                "shared": { "const": false },
-                "options": { "maxItems": 4 }
-              } },
+              "selector": {
+                "properties": {
+                  "shared": { "const": false },
+                  "options": { "maxItems": 4 }
+                },
+                "not": { "required": ["linked"] }
+              },
               "variants": { "maxItems": 4 },
               "graph": { "properties": { "variants": { "maxItems": 4 } } }
             } } }
@@ -688,7 +691,7 @@
         "variants": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "type": "object",
             "anyOf": [
@@ -928,7 +931,7 @@
         "actions": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "type": "array",
             "minItems": 1,
@@ -975,8 +978,21 @@
         "options": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": { "$ref": "#/$defs/labels" }
+        },
+        "linked": { "$ref": "#/$defs/selection_key" },
+        "option_headings": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["before", "labels"],
+            "properties": {
+              "before": { "type": "integer", "minimum": 0, "maximum": 15 },
+              "labels": { "$ref": "#/$defs/labels" }
+            }
+          }
         }
       }
     },
@@ -1006,6 +1022,23 @@
         "cols": { "type": "integer", "minimum": 1, "maximum": 14 },
         "rows": { "const": 1 },
         "half": { "enum": ["top", "bottom"] },
+        "selector": {
+          "allOf": [{ "$ref": "#/$defs/selector_payload" }],
+          "not": { "required": ["option_headings"] }
+        }
+      },
+      "allOf": [{ "$ref": "#/$defs/unbound_selector" }]
+    },
+    "dropdown_selector_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "half", "selector"],
+      "properties": {
+        "widget": { "const": "dropdown_selector" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "cols": { "type": "integer", "minimum": 2, "maximum": 14 },
+        "rows": { "const": 1 },
+        "half": { "enum": ["top", "bottom"] },
         "selector": { "$ref": "#/$defs/selector_payload" }
       },
       "allOf": [{ "$ref": "#/$defs/unbound_selector" }]
@@ -1019,7 +1052,10 @@
         "row": { "type": "integer", "minimum": 0, "maximum": 2 },
         "cols": { "type": "integer", "minimum": 2, "maximum": 8 },
         "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
-        "selector": { "$ref": "#/$defs/selector_payload" }
+        "selector": {
+          "allOf": [{ "$ref": "#/$defs/selector_payload" }],
+          "not": { "required": ["option_headings"] }
+        }
       },
       "allOf": [{ "$ref": "#/$defs/unbound_selector" }],
       "not": { "required": ["half"] }
@@ -1039,7 +1075,7 @@
         "variants": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "contains": { "type": "object" },
           "items": {
             "type": ["object", "null"],
@@ -1082,6 +1118,7 @@
     "cell": {
       "oneOf": [
         { "$ref": "#/$defs/selector_cell" },
+        { "$ref": "#/$defs/dropdown_selector_cell" },
         { "$ref": "#/$defs/column_selector_cell" },
         { "$ref": "#/$defs/selected_control" },
         {

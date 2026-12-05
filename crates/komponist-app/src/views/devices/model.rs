@@ -705,12 +705,14 @@ pub(super) fn native_card_layout(
                             | Widget::MeterGr
                             | Widget::PadGrid
                             | Widget::Selector
+                            | Widget::DropdownSelector
                             | Widget::ColumnSelector
                             | Widget::ActionMenu => {
                                 let widget = match cell.widget {
                                     Widget::Canvas => WidgetKind::Canvas,
                                     Widget::MeterGr => WidgetKind::MeterGr,
                                     Widget::Selector => WidgetKind::Segment,
+                                    Widget::DropdownSelector => WidgetKind::Dropdown,
                                     Widget::ColumnSelector => WidgetKind::ColumnSelect,
                                     Widget::ActionMenu => WidgetKind::ActionMenu,
                                     _ => WidgetKind::PadGrid,

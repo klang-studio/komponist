@@ -166,6 +166,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Surf {
                             key,
                             label: en,
                             options: en_options,
+                            ..
                         },
                         CellParam::Choice {
                             label: de,
