@@ -3337,6 +3337,7 @@ dependencies = [
  "egui",
  "egui_extras",
  "egui_kittest",
+ "image",
  "klang-dsp",
  "komponist-audiofile",
  "komponist-device-dsp",

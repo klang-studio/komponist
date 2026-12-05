@@ -539,6 +539,7 @@ mod tests {
         lp.set_dispatch(None);
     }
 
+    /// CI runs this alone (`TIMING_TESTS` in ci.yml, #466): keep the name in step.
     #[test]
     fn timers_fire_periodically_and_stop() {
         let lp = WinEventLoop::new().unwrap();
