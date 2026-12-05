@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use komponist_app::actions::{EditAction, PluginAction, ProjectAction, SettingsAction};
@@ -85,6 +85,8 @@ struct GuiEditSource {
     info: ParamInfo,
     pending: Arc<AtomicU64>,
     applied: Arc<AtomicU64>,
+    /// The next values are changes the plugin made itself (`CLAP_EVENT_DONT_RECORD`, #477).
+    dont_record: Arc<AtomicBool>,
 }
 
 const GUI_TOUCH_BEGIN: u64 = u64::MAX;
@@ -94,6 +96,7 @@ struct GuiProcessor {
     id: u32,
     pending: Arc<AtomicU64>,
     applied: Arc<AtomicU64>,
+    dont_record: Arc<AtomicBool>,
 }
 
 impl Processor for GuiProcessor {
@@ -132,7 +135,11 @@ impl Processor for GuiProcessor {
                     return None;
                 }
                 self.applied.store(bits, Ordering::Relaxed);
-                ParameterEditKind::Value { id: self.id, value }
+                ParameterEditKind::Value {
+                    id: self.id,
+                    value,
+                    record: !self.dont_record.load(Ordering::Relaxed),
+                }
             }
         };
         Some(ParameterEdit { offset: 0, kind })
@@ -166,6 +173,7 @@ impl ProcessorHost for FakeHost {
                 id: gui.info.id,
                 pending: Arc::clone(&gui.pending),
                 applied: Arc::clone(&gui.applied),
+                dont_record: Arc::clone(&gui.dont_record),
             }));
         }
         let status = match self.catalog.resolve(&device.plugin) {
@@ -2171,6 +2179,7 @@ fn plugin_gui_automation(
         },
         pending,
         applied,
+        dont_record: Arc::new(AtomicBool::new(false)),
     };
     let host = FakeHost {
         script: Rc::clone(&script),
@@ -2345,6 +2354,94 @@ fn native_macro_learning_observes_a_touch_release_before_the_next_gesture() {
             .any(|point| (point.value - 0.53).abs() < 1e-6)
     );
     assert!(points.as_slice().iter().all(|point| point.value < 0.9));
+}
+
+/// #477: values the plugin moved itself (`CLAP_EVENT_DONT_RECORD`) reach the host's state, but
+/// a lane in Touch records nothing from them during playback, and in macro mapping mode they map
+/// nothing. The same values as GUI edits record and map.
+#[test]
+fn plugin_values_flagged_dont_record_neither_record_nor_map_a_macro() {
+    use komponist_app::TransportAction;
+    use komponist_app::views::track_macros::Action as Macro;
+    use komponist_model::automation::{AutomationMode, AutomationTarget};
+    use komponist_model::params::ParamId;
+
+    let (mut app, script, gui, _) = plugin_gui_automation(AutomationMode::Touch);
+    let (komponist_model::ChannelRef::Track(track), _, _) =
+        app.project().find_device(gui.device).unwrap()
+    else {
+        unreachable!()
+    };
+    let target = AutomationTarget::Param {
+        device: gui.device,
+        param: ParamId::plugin(gui.info.id),
+    };
+    let points = |app: &App| {
+        let owner = app.project().track(track).unwrap();
+        owner
+            .automation
+            .lane(&target)
+            .unwrap()
+            .points
+            .as_slice()
+            .to_vec()
+    };
+    let recorded = points(&app);
+    let send = |app: &mut App, value: f64| {
+        gui.pending.store(value.to_bits(), Ordering::Relaxed);
+        assert!(app.engine_mut().run_held(256, &[], 0));
+        app.step();
+    };
+    let play_and_send = |app: &mut App, values: &[f64]| {
+        app.dispatch(Action::Transport(TransportAction::TogglePlay));
+        for &value in values {
+            send(app, value);
+        }
+        // Past the implicit touch of a recorded value.
+        for _ in 0..200 {
+            assert!(app.engine_mut().run_held(256, &[], 0));
+        }
+        app.dispatch(Action::Transport(TransportAction::Stop));
+        assert!(app.engine_mut().run_held(256, &[], 0));
+        app.step();
+    };
+
+    gui.dont_record.store(true, Ordering::Relaxed);
+    play_and_send(&mut app, &[0.4, 0.6]);
+    assert_eq!(points(&app), recorded, "nothing recorded");
+    // The lane plays a curve, so the values are temporary, as the plugin's GUI edits would be.
+    assert!(
+        script
+            .borrow()
+            .gui_previews
+            .contains(&(gui.device, gui.info.id, 0.6))
+    );
+    assert!(script.borrow().gui_edits.is_empty());
+    // The control: the same value as a GUI edit records.
+    gui.dont_record.store(false, Ordering::Relaxed);
+    play_and_send(&mut app, &[0.9]);
+    assert!(
+        points(&app)
+            .iter()
+            .any(|point| (point.value - 0.9).abs() < 1e-6),
+        "{:?}",
+        points(&app)
+    );
+
+    app.dispatch(Action::Macro(Macro::ToggleMapping { track }));
+    gui.dont_record.store(true, Ordering::Relaxed);
+    send(&mut app, 0.3);
+    assert_eq!(
+        app.project().track(track).unwrap().macros.driver(&target),
+        None
+    );
+    // The control: the same value as a GUI edit maps the macro.
+    gui.dont_record.store(false, Ordering::Relaxed);
+    send(&mut app, 0.35);
+    assert_eq!(
+        app.project().track(track).unwrap().macros.driver(&target),
+        Some(0)
+    );
 }
 
 /// #279: an app with a project file whose plug-in states do not arrive until the test says so.
