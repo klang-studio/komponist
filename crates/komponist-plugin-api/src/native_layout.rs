@@ -645,10 +645,11 @@ pub struct ValueVariants {
 }
 
 impl ValueVariants {
-    /// The binding while the parameter has the CLAP plain value `value`, `None` for a value
-    /// without one or outside the list.
-    pub fn binding_at(&self, value: f64) -> Option<&ControlBinding> {
-        let index = value.round();
+    /// The binding while the parameter, whose lowest CLAP plain value is `minimum`, has the value
+    /// `value` (the bindings start at the minimum), `None` for a value without one or outside the
+    /// list.
+    pub fn binding_at(&self, value: f64, minimum: f64) -> Option<&ControlBinding> {
+        let index = (value - minimum).round();
         if !(0.0..self.variants.len() as f64).contains(&index) {
             return None;
         }
@@ -3204,10 +3205,15 @@ mod tests {
             panic!("three cells")
         };
         let entry = &pitch.value_variants[0];
-        assert_eq!(entry.binding_at(1.0).map(|b| b.param_id), Some(41));
-        assert_eq!(entry.binding_at(2.4).map(|b| b.param_id), Some(42));
-        assert_eq!(entry.binding_at(3.0), None, "outside the list");
-        assert_eq!(resonance.value_variants[1].binding_at(0.0), None);
+        assert_eq!(entry.binding_at(1.0, 0.0).map(|b| b.param_id), Some(41));
+        assert_eq!(entry.binding_at(2.4, 0.0).map(|b| b.param_id), Some(42));
+        assert_eq!(entry.binding_at(3.0, 0.0), None, "outside the list");
+        assert_eq!(resonance.value_variants[1].binding_at(0.0, 0.0), None);
+        // The bindings start at the parameter's minimum (an integer from 1).
+        assert_eq!(entry.binding_at(1.0, 1.0).map(|b| b.param_id), Some(40));
+        assert_eq!(entry.binding_at(3.0, 1.0).map(|b| b.param_id), Some(42));
+        assert_eq!(entry.binding_at(0.0, 1.0), None, "below the minimum");
+        assert_eq!(entry.binding_at(4.0, 1.0), None, "above the list");
         assert_eq!(
             resonance.parameter_ids().collect::<BTreeSet<_>>(),
             BTreeSet::from([8, 9, 43, 44]),

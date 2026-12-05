@@ -1078,7 +1078,9 @@
         "properties": { "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } } }
       },
       "else": {
-        "properties": { "variants": { "items": { "not": { "required": ["choices"] } } } }
+        "properties": {
+          "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+        }
       },
       "not": {
         "anyOf": [
@@ -1145,6 +1147,31 @@
           "if": { "required": ["follows"] },
           "then": { "properties": { "value_variants": { "minItems": 2 } } },
           "else": { "properties": { "value_variants": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "widget": { "enum": ["segment", "dropdown"] } } },
+          "then": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+                  }
+                }
+              }
+            }
+          }
         }
       ],
       "not": {
