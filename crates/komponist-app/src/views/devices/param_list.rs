@@ -469,7 +469,7 @@ fn draw_row<'c>(
     let label = if empty {
         t.devices_param_list_empty(&row_name)
     } else {
-        t.devices_param_list_row(&row_name, &list.describe(&texts, &lowest))
+        t.devices_param_list_row(&row_name, list.describe(&texts, &lowest))
     };
     group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
 }

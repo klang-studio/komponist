@@ -126,7 +126,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     snapshot(&mut h, "hexa-envelopes", lang);
     // The matrix page lists E-Piano's routes: velocity on operator 2's level first (#462).
     page(&mut h, hexa, 3);
-    let source = lang.devices_param_list_cell(&lang.label_hexa_route(1), lang.param_hexa_source());
+    let source = lang.devices_param_list_cell(lang.label_hexa_route(1), lang.param_hexa_source());
     assert_eq!(
         h.get_by_role_and_label(Role::ComboBox, &source).value(),
         Some(lang.choice_hexa_velocity().to_owned())
