@@ -99,6 +99,9 @@ egui = "0.37.0"
 eframe = { version = "0.37.0", features = ["wgpu", "inspection", "accesskit"] }
 egui_extras = { version = "0.37.0", features = ["svg"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot", "eframe"] }
+# The image type of egui_kittest's `TestRenderer::render` (komponist-ui `snapshot::SharedRenderer`); the version
+# egui_kittest uses, so Cargo.lock gets no new crate.
+image = { version = "0.25", default-features = false }
 # eframe 0.37 does not re-export winit. Same version as egui-winit uses; only for
 # `EventLoopBuilderExtX11::with_x11()` in komponist-ui's eframe setup (Linux only; the x11
 # feature does nothing on macOS).
