@@ -153,4 +153,7 @@ pub mod param_list {
     pub const SWITCH_POS: [f32; 2] = [5.0, 3.0];
     /// … and the width of one of its pages (`138` for four, `34` a segment).
     pub const SWITCH_PAGE_W: f32 = 34.0;
+    /// Least width of a column, whatever its weight: a dropdown's padding, caret and a dash, or
+    /// a short bar (not in the mockup, whose columns are all wider; #462 review).
+    pub const MIN_COLUMN_W: f32 = 28.0;
 }

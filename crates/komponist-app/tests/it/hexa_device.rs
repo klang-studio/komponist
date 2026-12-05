@@ -887,10 +887,13 @@ fn every_source_and_target_is_in_the_menus_and_the_keys_reach_them() {
     }
     press(&mut h, egui::Key::ArrowRight);
     h.get_by_role_and_label(Role::Menu, "Hüllkurve");
-    // ← closes the stages again, → opens them.
+    // ← closes the stages again, Enter opens them and keeps the list open (egui also counts
+    // Enter as a click on the focused field).
     press(&mut h, egui::Key::ArrowLeft);
     assert!(h.query_by_role_and_label(Role::Menu, "Hüllkurve").is_none());
-    press(&mut h, egui::Key::ArrowRight);
+    press(&mut h, egui::Key::Enter);
+    h.get_by_role_and_label(Role::Menu, field);
+    h.get_by_role_and_label(Role::Menu, "Hüllkurve");
     let dst = parameter(h.state(), device, "mod1_dst");
     // The first stage is highlighted: take it.
     let first_stage = h
@@ -1118,4 +1121,77 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         results.extend_harness(h);
     };
     shoot_open(&mut h, "matrix-target-menu");
+}
+
+#[test]
+fn turning_the_rows_page_closes_a_list_left_open() {
+    let (app, _) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    let field = "Route 1 · Ziel";
+    let at = card(&h)
+        .get_by_role_and_label(Role::ComboBox, field)
+        .rect();
+    click_at(&mut h, at.center());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Menu, field);
+    // The wheel over the switch turns to rows 9–16 without a click that would close the list.
+    let rows = format!("{}: 9–16", Lang::De.devices_param_list_pages());
+    let switch = card(&h)
+        .get_by_role_and_label(Role::RadioButton, &rows)
+        .rect();
+    h.hover_at(switch.center());
+    h.step();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, -1.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(3);
+    let shown = route_rows(&h, Lang::De);
+    assert!(shown[0].starts_with("Route 9: "), "{shown:?}");
+    assert!(h.query_by_role_and_label(Role::Menu, field).is_none());
+    assert_eq!(komponist_ui::widgets::floating::current(&h.ctx), None);
+}
+
+#[test]
+fn none_while_mapping_a_track_macro_maps_the_source_and_keeps_the_route() {
+    use komponist_app::views::track_macros::Action as Macro;
+    let (app, device) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    let track = h.state().project().tracks[0].id;
+    h.state_mut()
+        .dispatch(Action::Macro(Macro::ToggleMapping { track }));
+    h.run_steps(3);
+    let field = "Route 3 · Quelle";
+    let rect = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
+    click_at(&mut h, rect.center());
+    h.run_steps(3);
+    let none = h
+        .get_by_role_and_label(Role::Menu, field)
+        .get_by_role_and_label(Role::MenuItemRadio, "— (keine)")
+        .rect();
+    click_at(&mut h, none.center());
+    h.run_steps(1);
+    let actions: Vec<&Action> = h.state().dispatched().collect();
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, Action::Macro(Macro::Map { .. }))),
+        "the source was not mapped: {actions:?}"
+    );
+    let ids: Vec<u32> = actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Plugin(PluginAction::SetParam { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    for key in ["mod3_src", "mod3_dst", "mod3_amt"] {
+        let id = parameter(h.state(), device, key);
+        assert!(!ids.contains(&id), "{key} changed while mapping");
+    }
 }

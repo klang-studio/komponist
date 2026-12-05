@@ -127,20 +127,48 @@ fn unit_symbol(unit: Unit, lang: Lang) -> String {
     }
 }
 
-/// The x range of every column between `left` and `right`, by weight.
+/// The x range of every column between `left` and `right`, by weight. A column its weight would
+/// make narrower than [`m::MIN_COLUMN_W`] gets that width, the others share the rest.
 fn column_spans(list: &ListBinding, left: f32, right: f32) -> Vec<(f32, f32)> {
-    let n = list.columns.len();
-    let gaps = m::COLUMN_GAP * n.saturating_sub(1) as f32;
-    let total: f32 = list.columns.iter().map(|c| f32::from(c.weight)).sum();
-    let unit = ((right - left - gaps) / total.max(1.0)).max(0.0);
-    let mut x = left;
-    list.columns
-        .iter()
-        .map(|column| {
-            let w = (f32::from(column.weight) * unit).floor();
-            let span = (x, x + w);
-            x += w + m::COLUMN_GAP;
-            span
+    let weights: Vec<f32> = list.columns.iter().map(|c| f32::from(c.weight)).collect();
+    widths(&weights, right - left)
+        .into_iter()
+        .scan(left, |x, w| {
+            let span = (*x, *x + w);
+            *x += w + m::COLUMN_GAP;
+            Some(span)
+        })
+        .collect()
+}
+
+/// The widths of columns of `weights` in `room`, gaps left out.
+fn widths(weights: &[f32], room: f32) -> Vec<f32> {
+    let n = weights.len();
+    let room = (room - m::COLUMN_GAP * n.saturating_sub(1) as f32).max(0.0);
+    let least = m::MIN_COLUMN_W.min(room / n.max(1) as f32);
+    let mut fixed = vec![false; n];
+    let unit = loop {
+        let free: f32 = (0..n).filter(|&i| !fixed[i]).map(|i| weights[i]).sum();
+        let held = least * fixed.iter().filter(|&&f| f).count() as f32;
+        let unit = ((room - held) / free.max(1.0)).max(0.0);
+        let mut more = false;
+        for i in 0..n {
+            if !fixed[i] && weights[i] * unit < least {
+                fixed[i] = true;
+                more = true;
+            }
+        }
+        if !more {
+            break unit;
+        }
+    };
+    (0..n)
+        .map(|i| {
+            if fixed[i] {
+                least.floor()
+            } else {
+                (weights[i] * unit).floor()
+            }
         })
         .collect()
 }
@@ -163,8 +191,13 @@ fn text(ui: &Ui, pos: Pos2, text: &str, style: &TypeStyle, colour: [u8; 4], righ
 }
 
 /// The page of rows `card`'s list at `cell` shows, kept in egui memory.
-fn page_id(card: &Card, col: u8, row: u8) -> Id {
+fn page_id(card: &Card, (col, row): (u8, u8)) -> Id {
     Id::NULL.with(("komponist_param_list_page", card.device.0, col, row))
+}
+
+/// The dropdown of row `r`, column `c` of `card`'s list at `cell`.
+fn field_id(card: &Card, (col, row): (u8, u8), r: usize, c: usize) -> Id {
+    Id::NULL.with(("komponist_param_list_cell", card.device.0, col, row, r, c))
 }
 
 /// Draws the list `list` of `card` in `rect` (the cell at `col`, `row` of its page).
@@ -175,7 +208,7 @@ pub(super) fn draw(
     card: &Card,
     palette: &TrackPalette,
     list: &ListBinding,
-    (col, row): (u8, u8),
+    cell: (u8, u8),
     rect: Rect,
 ) {
     let t = komponist_ui::lang(cu.ctx());
@@ -202,8 +235,9 @@ pub(super) fn draw(
     // The switch between pages of rows.
     let visible = usize::from(list.visible.max(1));
     let pages = list.rows.len().div_ceil(visible).max(1);
-    let id = page_id(card, col, row);
+    let id = page_id(card, cell);
     let mut page: usize = cu.data(|d| d.get_temp(id)).unwrap_or(0).min(pages - 1);
+    let before = page;
     if pages > 1 {
         let names: Vec<String> = (0..pages)
             .map(|p| {
@@ -228,6 +262,14 @@ pub(super) fn draw(
             Segment::new(t.devices_param_list_pages(), &options, &mut page).compact(width),
         );
         cu.data_mut(|d| d.insert_temp(id, page));
+        if page != before {
+            // The rows of the page left are no longer drawn: a list one of them had open closes.
+            for r in before * visible..((before + 1) * visible).min(list.rows.len()) {
+                for c in 0..list.columns.len() {
+                    TreeDropdown::close(cu.ctx(), field_id(card, cell, r, c));
+                }
+            }
+        }
     }
 
     // Column titles.
@@ -280,7 +322,7 @@ pub(super) fn draw(
             line(cu, row_rect.bottom());
         }
         draw_row(
-            cu, out, card, palette, list, r, row_rect, &spans, &mut menus,
+            cu, out, card, palette, list, cell, r, row_rect, &spans, &mut menus,
         );
     }
 }
@@ -293,6 +335,7 @@ fn draw_row<'c>(
     card: &'c Card,
     palette: &TrackPalette,
     list: &ListBinding,
+    cell: (u8, u8),
     r: usize,
     row_rect: Rect,
     spans: &[(f32, f32)],
@@ -317,7 +360,7 @@ fn draw_row<'c>(
     // The row as a whole, for screen readers; its controls follow.
     let group = cu.interact(
         row_rect,
-        Id::NULL.with(("komponist_param_list_row", card.device.0, r)),
+        Id::NULL.with(("komponist_param_list_row", card.device.0, cell, r)),
         Sense::hover(),
     );
     // The menus of the row's choice columns.
@@ -383,7 +426,7 @@ fn draw_row<'c>(
                         &menu.groups,
                         x1 - x0,
                     )
-                    .id(Id::NULL.with(("komponist_param_list_cell", card.device.0, r, c)))
+                    .id(field_id(card, cell, r, c))
                     .empty(entry == 0)
                     .bare(empty),
                 );
@@ -392,7 +435,14 @@ fn draw_row<'c>(
                     continue;
                 }
                 let (min, _) = p.info.range();
-                if c == 0 && selected == 0 {
+                // A track macro that maps or drives a parameter of the row takes the edit as for
+                // any other control: the source alone changes or the macro answers.
+                let redirected = params.iter().flatten().any(|q| {
+                    card.macros
+                        .get(&q.info.id)
+                        .is_some_and(|control| control.redirects())
+                });
+                if c == 0 && selected == 0 && !redirected {
                     // „— (keine)“ empties the row: every parameter back to its default, one step.
                     out.push(begin_param(card, p.wire));
                     for q in params.iter().flatten() {
@@ -438,7 +488,9 @@ fn draw_row<'c>(
                 let fill = color32(palette.base);
                 let response = cu.put(
                     bar,
-                    BipolarBar::new(&mut share, name, value.clone(), fill).size(bar.size()),
+                    BipolarBar::new(&mut share, name, value.clone(), fill)
+                        .size(bar.size())
+                        .default_value(p.info.default / max),
                 );
                 let shown = if response.changed() {
                     depth_text(t, share, unit)
@@ -477,6 +529,20 @@ fn draw_row<'c>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_light_column_keeps_room_for_its_field() {
+        // Hexa's matrix keeps its weighted widths …
+        let weights = [9.0, 9.0, 17.0, 11.0];
+        let unit = (388.0 - 3.0 * m::COLUMN_GAP) / 46.0;
+        let weighted: Vec<f32> = weights.iter().map(|w| (w * unit).floor()).collect();
+        assert_eq!(widths(&weights, 388.0), weighted);
+        // … and a column of weight 1 beside heavy ones gets the least width.
+        let light = widths(&[1.0, 32.0, 32.0, 32.0, 32.0, 32.0], 208.0);
+        assert_eq!(light[0], m::MIN_COLUMN_W);
+        let used: f32 = light.iter().sum::<f32>() + 5.0 * m::COLUMN_GAP;
+        assert!(used <= 208.0, "{light:?}");
+    }
 
     #[test]
     fn a_depth_reads_in_the_unit_of_its_target_with_a_sign() {
