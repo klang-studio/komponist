@@ -1,7 +1,7 @@
-//! hexa's device layout (WP-86, #459) in the app: the card with its three pages, the operator
+//! hexa's device layout (WP-86, #459) in the app: the card with its four pages, the operator
 //! selection (`{env_op}`) and the envelope and LFO dropdowns that follow it (#461), the pitch knob
 //! that follows the pitch mode, the carrier fill, a knob turn reaching the document, the presets,
-//! and snapshots of every page in both languages.
+//! the effects with their chain positions (#463), and snapshots of every page in both languages.
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
-use komponist_app::{Action, App, PluginAction, UiAction};
+use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_plugins::DeviceStatus;
@@ -144,14 +144,14 @@ fn slider_value(h: &Harness<'_, App>, label: &str) -> String {
 }
 
 #[test]
-fn the_card_has_three_authored_pages_and_the_preset_shows_in_the_head() {
+fn the_card_has_four_authored_pages_and_the_preset_shows_in_the_head() {
     let (app, _) = app_with_hexa("E-Piano");
     let h = harness(app);
     let names: Vec<_> = card(&h)
         .query_all_by_role(Role::RadioButton)
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect();
-    assert_eq!(names, ["Operatoren", "Klang", "Hüllkurven"]);
+    assert_eq!(names, ["Operatoren", "Klang", "Hüllkurven", "Effekte"]);
     // The factory preset is still recognised from the state: its name is on the dropdown.
     card(&h).get_by_role_and_label(Role::Button, &Lang::De.devices_preset_name("E-Piano"));
 }
@@ -287,6 +287,146 @@ fn the_dropdowns_name_their_headings_and_every_entry_in_both_languages() {
             .collect();
         let expected: Vec<_> = (1..=8).map(|n| format!("LFO {n}")).collect();
         assert_eq!(entries, expected, "{lang:?}");
+    }
+}
+
+/// The index of the Effekte page.
+const EFFECTS: usize = 3;
+
+/// The text of the position field of effect `name` („Pos. 5“).
+fn position(h: &Harness<'_, App>, name: &str) -> String {
+    card(h)
+        .get_by_role_and_label(Role::SpinButton, name)
+        .value()
+        .unwrap_or_default()
+}
+
+/// Runs frames until `done` holds; panics after a few seconds with `what`.
+fn wait_until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(h) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "timed out waiting for {what}"
+        );
+        h.state_mut().step();
+        h.run_steps(1);
+    }
+}
+
+/// #463 with #467: setting an effect's position swaps it with the effect there. The card shows
+/// both new positions, and one undo step puts both back.
+#[test]
+fn a_position_swap_shows_both_effects_moved_and_undoes_in_one_step() {
+    let (mut app, device) = app_with_hexa("E-Piano");
+    page(&mut app, device, EFFECTS);
+    super::bundled_synth_ui::capture_document_state(&mut app, device, "the opened Hexa");
+    let baseline = app.undo_text();
+    let mut h = harness(app);
+    h.run_steps(3);
+    let positions = |h: &Harness<'_, App>| (position(h, "Delay"), position(h, "Hall"));
+    assert_eq!(positions(&h), ("Pos. 5".into(), "Pos. 6".into()));
+    // One step up on the delay's position field: the delay moves to 6, the reverb to 5.
+    let field = card(&h)
+        .get_by_role_and_label(Role::SpinButton, "Delay")
+        .rect();
+    h.hover_at(field.center());
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowUp);
+    wait_until(&mut h, "the swapped positions", |h| {
+        positions(h) == ("Pos. 6".into(), "Pos. 5".into())
+    });
+    super::bundled_synth_ui::capture_document_state(
+        h.state_mut(),
+        device,
+        "the swap in the project",
+    );
+    let fx5 = parameter(h.state(), device, "fx5_pos");
+    let fx6 = parameter(h.state(), device, "fx6_pos");
+    let host_positions = |app: &App| {
+        let host = app.engine().host();
+        (
+            host.param_base(device, fx5).unwrap(),
+            host.param_base(device, fx6).unwrap(),
+        )
+    };
+    let swapped = host_positions(h.state());
+    assert_ne!(swapped.0, swapped.1);
+    // The other effects stayed where they were.
+    assert_eq!(position(&h, "Distortion"), "Pos. 1");
+    assert_eq!(position(&h, "Chorus"), "Pos. 4");
+    // One undo step restores both positions.
+    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+    wait_until(&mut h, "both positions undone", |h| {
+        positions(h) == ("Pos. 5".into(), "Pos. 6".into())
+    });
+    assert_eq!(host_positions(h.state()), (swapped.1, swapped.0));
+    assert_eq!(h.state().undo_text(), baseline);
+}
+
+/// Every control of the effects page is in the AccessKit tree under its name: the effect on its
+/// position field, the effect's controls under their short names.
+#[test]
+fn every_control_of_the_effects_page_is_accessible() {
+    for lang in [Lang::De, Lang::En] {
+        let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[]);
+        page(&mut app, device, EFFECTS);
+        let mut h = harness(app);
+        h.run_steps(3);
+        let count = |role: Role, name: &str| {
+            card_in(&h, lang)
+                .query_all_by_role_and_label(role, name)
+                .count()
+        };
+        // Each effect's position field, named after the effect, with its position.
+        for (n, effect) in [
+            lang.label_hexa_distortion(),
+            lang.label_hexa_bitcrusher(),
+            lang.label_hexa_eq(),
+            lang.label_hexa_chorus(),
+            lang.label_hexa_delay(),
+            lang.label_hexa_reverb(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let field = card_in(&h, lang).get_by_role_and_label(Role::SpinButton, effect);
+            assert_eq!(
+                field.value().unwrap_or_default(),
+                lang.value_hexa_position(n as u32 + 1),
+                "{effect}"
+            );
+        }
+        for name in [
+            lang.param_hexa_fx_level(),
+            lang.param_hexa_eq_q(),
+            lang.param_hexa_eq_low_freq(),
+            lang.param_hexa_eq_high_freq(),
+        ] {
+            assert_eq!(count(Role::SpinButton, name), 1, "{lang:?} {name}");
+        }
+        for name in [lang.param_type(), lang.param_mode()] {
+            assert_eq!(count(Role::ComboBox, name), 1, "{lang:?} {name}");
+        }
+        for (name, n) in [
+            (lang.param_mix(), 5),
+            (lang.param_drive(), 1),
+            (lang.param_hexa_tone(), 1),
+            (lang.param_hexa_bits(), 1),
+            (lang.param_rate(), 2),
+            (lang.param_hexa_eq_low(), 1),
+            (lang.param_hexa_eq_high(), 1),
+            (lang.param_hexa_eq_mid(), 1),
+            (lang.param_hexa_eq_mid_freq(), 1),
+            (lang.param_hexa_depth(), 1),
+            (lang.param_hexa_delay(), 1),
+            (lang.param_time(), 2),
+            (lang.param_feedback(), 1),
+            (lang.param_hexa_damping(), 2),
+            (lang.param_pre_delay(), 1),
+        ] {
+            assert_eq!(count(Role::Slider, name), n, "{lang:?} {name}");
+        }
     }
 }
 
@@ -526,7 +666,7 @@ fn snapshot_of_every_page_and_the_envelope_dropdown() {
     results.unwrap();
 }
 
-/// The three pages and the open envelope dropdown in `lang`, with operator 2 selected, operator 4
+/// The four pages and the open envelope dropdown in `lang`, with operator 2 selected, operator 4
 /// in semitones and operator 6 in hertz (the pitch knob follows the pitch mode, #459) and the voice
 /// filter a 24 dB low-pass.
 fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
@@ -544,6 +684,13 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         ("filter_slope", 1.0),
         ("filter_cutoff", 2400.0),
         ("filter_resonance", 0.35),
+        // The effects page with a few effects in use (the hexa-parity proposal's mockup).
+        ("eq_low", 2.0),
+        ("eq_mid", -1.5),
+        ("chorus_mix", 0.25),
+        ("delay_mode", 1.0),
+        ("delay_mix", 0.2),
+        ("reverb_mix", 0.3),
     ]
     .map(|(key, plain)| {
         let id = parameter(&defaults, device, key);
@@ -588,4 +735,8 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     };
     open(&mut h, lang, envelope);
     shoot(&mut h, "envelope-menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    page_to(&mut h, device, EFFECTS);
+    shoot(&mut h, "effects");
 }
