@@ -1,6 +1,7 @@
 //! hexa's device layout (WP-86, #459) in the app: the card with its three pages, the operator
-//! selection (`{env_op}`), the pitch knob that follows the pitch mode, the carrier fill, a knob
-//! turn reaching the document, the presets, and snapshots of every page in both languages.
+//! selection (`{env_op}`) and the envelope and LFO dropdowns that follow it (#461), the pitch knob
+//! that follows the pitch mode, the carrier fill, a knob turn reaching the document, the presets,
+//! and snapshots of every page in both languages.
 
 use std::sync::Arc;
 
@@ -79,6 +80,48 @@ fn card_in<'h>(h: &'h Harness<'_, App>, lang: Lang) -> egui_kittest::Node<'h> {
     h.get_by_role_and_label(Role::Group, name)
 }
 
+/// The value of the card's dropdown `label` (the chosen entry).
+fn dropdown_value(h: &Harness<'_, App>, label: &str) -> String {
+    card(h)
+        .get_by_role_and_label(Role::ComboBox, label)
+        .value()
+        .unwrap_or_default()
+}
+
+/// Turns the card's knob `label` a little and returns the parameter the turn sent.
+fn turned(h: &mut Harness<'_, App>, device: DeviceId, label: &str) -> u32 {
+    let knob = card(h).get_by_role_and_label(Role::Slider, label).rect();
+    drag(h, knob.center(), knob.center() - vec2(0.0, 20.0));
+    h.run_steps(2);
+    h.state()
+        .dispatched()
+        .filter_map(|a| match a {
+            Action::Plugin(PluginAction::SetParam { device: d, id, .. }) if *d == device => {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .last()
+        .unwrap_or_else(|| panic!("{label} sent nothing"))
+}
+
+/// Opens the card's dropdown `label` and picks the entry `entry`.
+fn choose(h: &mut Harness<'_, App>, label: &str, entry: &str) {
+    open(h, Lang::De, label);
+    let rect = h.get_by_role_and_label(Role::ListBoxOption, entry).rect();
+    click_at(h, rect.center());
+    h.run_steps(3);
+}
+
+/// Opens the card's dropdown `label`.
+fn open(h: &mut Harness<'_, App>, lang: Lang, label: &str) {
+    let rect = card_in(h, lang)
+        .get_by_role_and_label(Role::ComboBox, label)
+        .rect();
+    click_at(h, rect.center());
+    h.run_steps(3);
+}
+
 /// Whether the column button of operator `n` is the selected one.
 fn op_selected(h: &Harness<'_, App>, n: usize) -> bool {
     let name = Lang::De.devices_operator_n(n);
@@ -114,7 +157,7 @@ fn the_card_has_three_authored_pages_and_the_preset_shows_in_the_head() {
 }
 
 #[test]
-fn clicking_an_operator_column_selects_it_and_the_sound_and_envelope_pages_follow() {
+fn clicking_an_operator_column_selects_it_and_the_other_pages_follow() {
     let (mut app, device) = app_with_hexa("E-Piano");
     page(&mut app, device, 0);
     let mut h = harness(app);
@@ -140,22 +183,112 @@ fn clicking_an_operator_column_selects_it_and_the_sound_and_envelope_pages_follo
         assert!(has(&h, Role::Slider, name), "{name}");
     }
     assert!(!has(&h, Role::Slider, "Fold 1"));
-    // The envelope page edits operator 3's envelope.
+    // The envelope page shows operator 3's envelope: the dropdown says „Op 3“, and the knobs,
+    // named without the number, edit operator 3's stages.
     page_to(&mut h, device, 2);
-    for name in ["Attack 3", "Decay 3", "Sustain 3", "Release 3", "Key R 3"] {
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
+    for name in ["Delay", "Attack", "Hold", "Decay", "Sustain", "Release", "Kurve A"] {
         assert!(has(&h, Role::Slider, name), "{name}");
     }
-    assert!(!has(&h, Role::Slider, "Attack 1"));
-    // The op switch on that page does the same: pick operator 5.
-    let five = card(&h)
-        .get_by_role_and_label(Role::RadioButton, "Operator: 5")
+    card(&h).get_by_role_and_label(Role::Group, "Op 3 · Amplitude");
+    let op3 = parameter(h.state(), device, "op3_attack");
+    assert_eq!(turned(&mut h, device, "Attack"), op3);
+    // The dropdown does the same: pick operator 5.
+    choose(&mut h, "Hüllkurve", "Op 5");
+    card(&h).get_by_role_and_label(Role::Group, "Op 5 · Amplitude");
+    let op5 = parameter(h.state(), device, "op5_attack");
+    assert_eq!(turned(&mut h, device, "Attack"), op5);
+    // The sound page follows and its operator switch moves the others: pick operator 4 there.
+    page_to(&mut h, device, 1);
+    assert!(has(&h, Role::Slider, "Fold 5"));
+    let switch = format!("{}: 4", Lang::De.devices_operator());
+    let fourth = card(&h)
+        .get_by_role_and_label(Role::RadioButton, &switch)
         .rect();
-    click_at(&mut h, five.center());
-    assert!(has(&h, Role::Slider, "Attack 5"));
-    assert!(!has(&h, Role::Slider, "Attack 3"));
-    // Back on the first page the fifth column is the selected one.
+    click_at(&mut h, fourth.center());
+    h.run_steps(3);
+    assert!(has(&h, Role::Slider, "Fold 4"));
+    page_to(&mut h, device, 2);
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 4");
+    // Back on the first page the fourth column is the selected one.
     page_to(&mut h, device, 0);
-    assert!(op_selected(&h, 5));
+    assert!(op_selected(&h, 4));
+}
+
+#[test]
+fn the_dropdowns_show_a_modulation_envelope_and_an_lfo() {
+    let (mut app, device) = app_with_hexa("Saw Lead");
+    page(&mut app, device, 2);
+    let mut h = harness(app);
+    h.run_steps(3);
+    choose(&mut h, "Hüllkurve", "Mod 3");
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Mod 3");
+    card(&h).get_by_role_and_label(Role::Group, "Mod 3 · Hüllkurve");
+    let env3 = parameter(h.state(), device, "env3_attack");
+    assert_eq!(turned(&mut h, device, "Attack"), env3);
+    let curve = parameter(h.state(), device, "env3_attack_curve");
+    assert_eq!(turned(&mut h, device, "Kurve A"), curve);
+    assert!(has(&h, Role::Button, "Loop"));
+    // A modulation envelope leaves the operator selection alone.
+    page_to(&mut h, device, 0);
+    assert!(op_selected(&h, 1));
+    page_to(&mut h, device, 2);
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Mod 3");
+
+    assert_eq!(dropdown_value(&h, "LFO"), "LFO 1");
+    choose(&mut h, "LFO", "LFO 4");
+    assert_eq!(dropdown_value(&h, "LFO"), "LFO 4");
+    for name in ["LFO-Delay", "LFO-Fade", "LFO-Phase", "LFO-Menge"] {
+        assert!(has(&h, Role::Slider, name), "{name}");
+    }
+    assert!(has(&h, Role::ComboBox, "LFO-Form"));
+    assert!(has(&h, Role::Button, "LFO-Key"));
+    let rate = parameter(h.state(), device, "lfo4_rate");
+    assert_eq!(turned(&mut h, device, "LFO-Rate"), rate);
+    // The graph names the LFO and its shape.
+    assert!(
+        card(&h)
+            .query_all_by_role(Role::Group)
+            .any(|node| node
+                .accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("LFO 4 · ")))
+    );
+}
+
+#[test]
+fn the_dropdowns_name_their_headings_and_every_entry_in_both_languages() {
+    for (lang, envelope, headings) in [
+        (Lang::De, "Hüllkurve", ["Operatoren", "Modulation"]),
+        (Lang::En, "Envelope", ["Operators", "Modulation"]),
+    ] {
+        let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[]);
+        page(&mut app, device, 2);
+        let mut h = harness(app);
+        h.run_steps(3);
+        open(&mut h, lang, envelope);
+        let entries: Vec<_> = h
+            .query_all_by_role(Role::ListBoxOption)
+            .map(|node| node.accesskit_node().label().unwrap_or_default())
+            .collect();
+        let expected: Vec<_> = (1..=6)
+            .map(|n| format!("Op {n}"))
+            .chain((1..=8).map(|n| format!("Mod {n}")))
+            .collect();
+        assert_eq!(entries, expected, "{lang:?}");
+        for heading in headings {
+            h.get_by_role_and_label(Role::Heading, heading);
+        }
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        open(&mut h, lang, "LFO");
+        let entries: Vec<_> = h
+            .query_all_by_role(Role::ListBoxOption)
+            .map(|node| node.accesskit_node().label().unwrap_or_default())
+            .collect();
+        let expected: Vec<_> = (1..=8).map(|n| format!("LFO {n}")).collect();
+        assert_eq!(entries, expected, "{lang:?}");
+    }
 }
 
 fn page_to(h: &mut Harness<'_, App>, device: DeviceId, index: usize) {
@@ -385,7 +518,7 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
 }
 
 #[test]
-fn snapshot_of_every_page() {
+fn snapshot_of_every_page_and_the_envelope_dropdown() {
     // One set of results for the whole test, as kittest requires.
     let mut results = SnapshotResults::new();
     for lang in [Lang::De, Lang::En] {
@@ -394,8 +527,9 @@ fn snapshot_of_every_page() {
     results.unwrap();
 }
 
-/// The three pages in `lang`, with operator 2 selected, operator 4 in semitones and operator 6
-/// in hertz (the pitch knob follows the pitch mode, #459) and the voice filter a 24 dB low-pass.
+/// The three pages and the open envelope dropdown in `lang`, with operator 2 selected, operator 4
+/// in semitones and operator 6 in hertz (the pitch knob follows the pitch mode, #459) and the voice
+/// filter a 24 dB low-pass.
 fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     // Set the values as part of the CLAP state used to open the fixture.
     let (defaults, device) = app_with_hexa("E-Piano");
@@ -443,10 +577,16 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     page_to(&mut h, device, 2);
     assert_eq!(
         card_in(&h, lang)
-            .get_by_role_and_label(Role::Slider, "Attack 2")
+            .get_by_role_and_label(Role::Slider, "Attack")
             .value()
             .unwrap_or_default(),
         "80 ms"
     );
     shoot(&mut h, "envelopes");
+    let envelope = match lang {
+        Lang::De => "Hüllkurve",
+        _ => "Envelope",
+    };
+    open(&mut h, lang, envelope);
+    shoot(&mut h, "envelope-menu");
 }
