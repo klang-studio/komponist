@@ -1074,7 +1074,9 @@ impl NativeLayout {
 
     /// The value tables by key, in key order.
     pub fn value_tables(&self) -> impl Iterator<Item = (&str, &ValueTable)> {
-        self.value_tables.iter().map(|(key, table)| (key.as_str(), table))
+        self.value_tables
+            .iter()
+            .map(|(key, table)| (key.as_str(), table))
     }
 
     /// The parameters that use value table `key`, in id order.

@@ -1540,10 +1540,7 @@ mod tests {
             row_text: None,
             ..list
         };
-        assert_eq!(
-            plain.describe(&texts[..2], &[false, true]),
-            "Velocity · —"
-        );
+        assert_eq!(plain.describe(&texts[..2], &[false, true]), "Velocity · —");
     }
 
     #[test]

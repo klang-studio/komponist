@@ -147,11 +147,7 @@ fn column_spans(list: &ListBinding, left: f32, right: f32) -> Vec<(f32, f32)> {
 
 fn text(ui: &Ui, pos: Pos2, text: &str, style: &TypeStyle, colour: [u8; 4], right: bool) {
     let painter = ui.painter();
-    let galley = painter.layout_job(fonts::layout_job(
-        text,
-        style,
-        egui::Color32::PLACEHOLDER,
-    ));
+    let galley = painter.layout_job(fonts::layout_job(text, style, egui::Color32::PLACEHOLDER));
     let ppp = ui.pixels_per_point();
     let x = if right {
         pos.x - galley.size().x
@@ -222,7 +218,10 @@ pub(super) fn draw(
         let [right, top] = m::SWITCH_POS;
         let at = Rect::from_min_size(
             egui::pos2(rect.right() - right - width, rect.top() + top),
-            vec2(width, komponist_ui::widgets::metrics::device::COMPACT_SEGMENT_TRACK_H),
+            vec2(
+                width,
+                komponist_ui::widgets::metrics::device::COMPACT_SEGMENT_TRACK_H,
+            ),
         );
         cu.put(
             at,
@@ -340,7 +339,11 @@ fn draw_row<'c>(
         };
         entries.push(entry);
     }
-    let empty = entries.first().copied().flatten().is_some_and(|(_, e)| e == 0);
+    let empty = entries
+        .first()
+        .copied()
+        .flatten()
+        .is_some_and(|(_, e)| e == 0);
     let mut texts = Vec::new();
     let mut lowest = Vec::new();
     for (c, column) in list.columns.iter().enumerate() {
@@ -393,7 +396,11 @@ fn draw_row<'c>(
                     // „— (keine)“ empties the row: every parameter back to its default, one step.
                     out.push(begin_param(card, p.wire));
                     for q in params.iter().flatten() {
-                        let value = if q.wire == p.wire { min } else { q.info.default };
+                        let value = if q.wire == p.wire {
+                            min
+                        } else {
+                            q.info.default
+                        };
                         set(out, card, q, value);
                     }
                     out.push(Action::Edit(EditAction::EndGesture));
@@ -474,8 +481,14 @@ mod tests {
     #[test]
     fn a_depth_reads_in_the_unit_of_its_target_with_a_sign() {
         let t = Lang::De;
-        assert_eq!(depth_text(t, 2.0 / 48.0, Some((48.0, Unit::Semitones))), "+2.00 st");
-        assert_eq!(depth_text(t, 0.25, Some((96.0, Unit::Semitones))), "+24.0 st");
+        assert_eq!(
+            depth_text(t, 2.0 / 48.0, Some((48.0, Unit::Semitones))),
+            "+2.00 st"
+        );
+        assert_eq!(
+            depth_text(t, 0.25, Some((96.0, Unit::Semitones))),
+            "+24.0 st"
+        );
         assert_eq!(depth_text(t, -0.25, None), "\u{2212}25 %");
         assert_eq!(depth_text(t, 0.45, None), "+45 %");
         assert_eq!(depth_text(t, 0.0, None), "0 %");

@@ -233,8 +233,9 @@ impl Widget for Segment<'_> {
             ),
             vec2(
                 cell.width(),
-                self.compact
-                    .map_or(widget::segment::TRACK_H, |_| metrics::COMPACT_SEGMENT_TRACK_H),
+                self.compact.map_or(widget::segment::TRACK_H, |_| {
+                    metrics::COMPACT_SEGMENT_TRACK_H
+                }),
             ),
         );
         let painter = ui.painter().clone();
@@ -248,7 +249,11 @@ impl Widget for Segment<'_> {
             color32(color::SURFACE_1),
         );
         let rects = match self.compact {
-            Some(_) => segment_rects_of(track, n, metrics::COMPACT_SEGMENT_TRACK_H - 2.0 * widget::segment::PADDING),
+            Some(_) => segment_rects_of(
+                track,
+                n,
+                metrics::COMPACT_SEGMENT_TRACK_H - 2.0 * widget::segment::PADDING,
+            ),
             None => segment_rects(track, n),
         };
         let text_style = if self.compact.is_some() {
@@ -312,8 +317,13 @@ impl Widget for Segment<'_> {
                 Some(g) => paint_glyph(&painter, *rect, g, look.text, ui),
                 None => {
                     let ppp = ui.pixels_per_point();
-                    let g =
-                        super::elided_galley(&painter, option.name, &text_style, None, rect.width());
+                    let g = super::elided_galley(
+                        &painter,
+                        option.name,
+                        &text_style,
+                        None,
+                        rect.width(),
+                    );
                     painter.galley(
                         crate::widgets::text_pos_centered(*rect, &g, ppp),
                         g,

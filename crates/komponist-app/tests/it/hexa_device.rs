@@ -836,7 +836,9 @@ fn every_source_and_target_is_in_the_menus_and_the_keys_reach_them() {
     // The keys: focus route 1's target (Tune), open it, go down to Op 2, into its menu, down to
     // its envelope stages, into them and take the attack.
     let field = "Route 1 · Ziel";
-    card(&h).get_by_role_and_label(Role::ComboBox, field).focus();
+    card(&h)
+        .get_by_role_and_label(Role::ComboBox, field)
+        .focus();
     h.run_steps(2);
     let press = |h: &mut Harness<'_, App>, key| {
         h.key_press(key);
@@ -871,7 +873,10 @@ fn every_source_and_target_is_in_the_menus_and_the_keys_reach_them() {
     let op2: Vec<String> = h
         .get_by_role_and_label(Role::Menu, "Op 2")
         .query_all_by_role(Role::MenuItemRadio)
-        .chain(h.get_by_role_and_label(Role::Menu, "Op 2").query_all_by_role(Role::MenuItem))
+        .chain(
+            h.get_by_role_and_label(Role::Menu, "Op 2")
+                .query_all_by_role(Role::MenuItem),
+        )
         .filter_map(|node| node.accesskit_node().label())
         .collect();
     assert!(op2.contains(&"Level".to_owned()), "{op2:?}");
@@ -903,7 +908,12 @@ fn every_source_and_target_is_in_the_menus_and_the_keys_reach_them() {
     step_until(h.state_mut(), "route 1 on an envelope stage", |app| {
         let id = parameter(app, device, "mod1_dst");
         app.engine().host().param_value(device, id).unwrap().value
-            == author_wire_value(app, device, id, table_entry(app, device, "targets", &expected))
+            == author_wire_value(
+                app,
+                device,
+                id,
+                table_entry(app, device, "targets", &expected),
+            )
     });
     h.run_steps(3);
     assert_eq!(dropdown_value(&h, field), expected);

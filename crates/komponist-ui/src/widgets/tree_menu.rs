@@ -25,8 +25,8 @@
 //! current one selected), group rows `MenuItem`s with a menu popup.
 
 use egui::{
-    Area, EventFilter, FocusDirection, Id, Key, Modifiers, Order, Rect, Response, Role,
-    Sense, Ui, UiKind, Widget, WidgetInfo, vec2,
+    Area, EventFilter, FocusDirection, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui,
+    UiKind, Widget, WidgetInfo, vec2,
 };
 use komponist_tokens::typography::{self, TypeStyle};
 use komponist_tokens::{color, radius, shadow, size, space};
@@ -245,9 +245,14 @@ impl<'a> TreeDropdown<'a> {
         let widest = rows
             .iter()
             .map(|&row| {
-                super::galley(ui, self.row_label(row), fonts::font_id(&style), style.line_height)
-                    .size()
-                    .x
+                super::galley(
+                    ui,
+                    self.row_label(row),
+                    fonts::font_id(&style),
+                    style.line_height,
+                )
+                .size()
+                .x
             })
             .fold(0.0_f32, f32::max)
             .ceil();

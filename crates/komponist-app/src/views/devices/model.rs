@@ -802,7 +802,12 @@ fn native_list(
     lang: Lang,
 ) -> layout::ListBinding {
     use komponist_plugin_api::native_layout::ListColumnKind;
-    let text = |labels| native.label(labels, lang.code()).unwrap_or_default().to_owned();
+    let text = |labels| {
+        native
+            .label(labels, lang.code())
+            .unwrap_or_default()
+            .to_owned()
+    };
     layout::ListBinding {
         label: text(&list.labels),
         row_label: text(&list.row_labels),
@@ -837,7 +842,12 @@ fn native_table(
     table: &komponist_plugin_api::native_layout::ValueTable,
     lang: Lang,
 ) -> layout::ValueTable {
-    let text = |labels| native.label(labels, lang.code()).unwrap_or_default().to_owned();
+    let text = |labels| {
+        native
+            .label(labels, lang.code())
+            .unwrap_or_default()
+            .to_owned()
+    };
     layout::ValueTable {
         key: key.to_owned(),
         params: native
