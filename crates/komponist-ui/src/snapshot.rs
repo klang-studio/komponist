@@ -30,9 +30,12 @@ use std::sync::{Arc, OnceLock};
 
 use eframe::egui_wgpu::{RenderState, Renderer, RendererOptions};
 use egui::mutex::RwLock;
-use egui::{ColorImage, Frame, Margin, Ui, Vec2};
+use egui::{ColorImage, Frame, FullOutput, Margin, TexturesDelta, Ui, Vec2};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
-use egui_kittest::{Harness, HarnessBuilder, LazyRenderer, SnapshotOptions, SnapshotResults};
+use egui_kittest::{
+    Harness, HarnessBuilder, LazyRenderer, SnapshotOptions, SnapshotResults, TestRenderer,
+};
+use image::RgbaImage;
 use komponist_tokens::space;
 
 use crate::state::{self, State};
@@ -73,10 +76,10 @@ fn shared_render_state() -> &'static RenderState {
 /// the test process (exit 2173) under that load, so the UI suite ran one test at a time (#260).
 /// The renderer is built from the shared parts directly: `RenderState::create` would enumerate
 /// the adapters again, which probes a device per adapter on DX12.
-pub fn renderer() -> WgpuTestRenderer {
+pub fn renderer() -> SharedRenderer {
     let shared = shared_render_state();
     let options = RendererOptions::PREDICTABLE;
-    WgpuTestRenderer::from_render_state(RenderState {
+    SharedRenderer(WgpuTestRenderer::from_render_state(RenderState {
         adapter: shared.adapter.clone(),
         available_adapters: Vec::new(),
         instance: shared.instance.clone(),
@@ -88,7 +91,40 @@ pub fn renderer() -> WgpuTestRenderer {
             shared.target_format,
             options,
         ))),
-    })
+    }))
+}
+
+/// The test renderer [`renderer`] returns: kittest's wgpu renderer on the shared device. On
+/// Windows its renders take turns ([`RENDER_TURN`]).
+pub struct SharedRenderer(WgpuTestRenderer);
+
+/// Held for the whole of a render on Windows: queueing the frame, waiting for it and reading it
+/// back. kittest waits for the shared queue with a fixed 10 s timeout, and its first wait covers
+/// every frame queued on the device, other tests' too. On the Windows runner (no GPU: DX12 falls
+/// back to WARP, the software rasterizer, on 4 vCPUs that the other test binaries share) whole-window
+/// frames of parallel tests piled up behind each other until that wait timed out ("PollError: The
+/// requested Wait timed out", #466). One frame at a time keeps each wait to its own frame; WARP
+/// still renders a frame on all cores, and the tests' own work stays parallel.
+#[cfg(windows)]
+static RENDER_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl TestRenderer for SharedRenderer {
+    fn setup_eframe(&self, cc: &mut eframe::CreationContext<'_>, frame: &mut eframe::Frame) {
+        self.0.setup_eframe(cc, frame);
+    }
+
+    fn handle_delta(&mut self, delta: &mut TexturesDelta) {
+        self.0.handle_delta(delta);
+    }
+
+    fn render(&mut self, ctx: &egui::Context, output: &FullOutput) -> Result<RgbaImage, String> {
+        // A test that panicked while rendering leaves the lock poisoned; the next render is fine.
+        #[cfg(windows)]
+        let _turn = RENDER_TURN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.0.render(ctx, output)
+    }
 }
 
 /// A harness builder with the komponist setup at `pixels_per_point`: komponist installed, wgpu

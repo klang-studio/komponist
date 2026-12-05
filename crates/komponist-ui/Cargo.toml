@@ -16,7 +16,7 @@ path = "src/bin/gallery.rs"
 [features]
 # `komponist_ui::snapshot`: the egui_kittest harness helpers for snapshot tests. Only tests need it;
 # the dev-dependency on this crate below turns it on for unit and integration tests.
-snapshot = ["dep:egui_kittest"]
+snapshot = ["dep:egui_kittest", "dep:image"]
 
 [dependencies]
 komponist-device-dsp.workspace = true
@@ -38,6 +38,7 @@ eframe.workspace = true
 egui_extras.workspace = true
 winit.workspace = true
 egui_kittest = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 
 # The primary monitor's work area and the system DPI for the first window's size (`windows_work_area`).
 [target.'cfg(windows)'.dependencies]
