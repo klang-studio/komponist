@@ -332,7 +332,8 @@ pub trait Mods {
     /// Sine vibrato on the master tuning, `semitones` deep, fading in.
     fn vibrato(&mut self, rate: f32, semitones: f32, fade_in: f32);
     /// Depth of the modulation `source` → `target` (numbered from 1, the
-    /// connection must exist), 0..=1 of the source's level.
+    /// connection must exist), above 0 up to 1 of the source's level (a depth
+    /// of 0 would remove the connection).
     fn depth(&mut self, source: usize, target: usize, depth: f32);
     /// Keyboard scaling for struck and plucked sounds, the usual DX7 recipe:
     /// every operator's envelope runs faster for higher notes (`rate`), and
@@ -364,16 +365,13 @@ pub trait Mods {
     fn output(&mut self, level: f32);
 }
 
-/// Whether a route of `patch` uses `source` or moves a target of LFO `lfo`.
-fn referenced(patch: &Patch, source: ModSource, lfo: Option<usize>) -> bool {
-    patch.modulation.iter().any(|r| {
-        r.source == source || r.via == source || lfo.is_some_and(|l| {
-            matches!(
-                r.target,
-                ModTarget::LfoAmount(i) | ModTarget::LfoRate(i) | ModTarget::LfoFade(i) if i == l
-            )
-        })
-    })
+/// Whether a route of `patch` uses `source` (as source or `via`) or moves one of the `targets`
+/// (a parameter of the modulator slot being checked).
+fn referenced(patch: &Patch, source: ModSource, targets: impl Fn(ModTarget) -> bool) -> bool {
+    patch
+        .modulation
+        .iter()
+        .any(|r| r.source == source || r.via == source || targets(r.target))
 }
 
 impl Mods for Patch {
@@ -385,7 +383,14 @@ impl Mods for Patch {
         );
         let index = (0..self.lfos.len())
             .find(|&l| {
-                self.lfos[l] == LfoParams::DEFAULT && !referenced(self, ModSource::Lfo(l), Some(l))
+                self.lfos[l] == LfoParams::DEFAULT
+                    && !referenced(self, ModSource::Lfo(l), |target| {
+                        matches!(
+                            target,
+                            ModTarget::LfoAmount(i) | ModTarget::LfoRate(i) | ModTarget::LfoFade(i)
+                                if i == l
+                        )
+                    })
             })
             .expect("too many LFOs in a preset");
         self.lfos[index] = lfo.params;
@@ -433,7 +438,14 @@ impl Mods for Patch {
         let free = EnvelopeParams::default();
         assert_ne!(envelope, free, "a preset envelope at the default");
         let index = (0..self.envelopes.len())
-            .find(|&e| self.envelopes[e] == free && !referenced(self, ModSource::Envelope(e), None))
+            .find(|&e| {
+                self.envelopes[e] == free
+                    && !referenced(
+                        self,
+                        ModSource::Envelope(e),
+                        |target| matches!(target, ModTarget::ModEnvelope(i, _) if i == e),
+                    )
+            })
             .expect("too many envelopes in a preset");
         self.envelopes[index] = envelope;
         ModSource::Envelope(index)
@@ -581,5 +593,22 @@ impl Filter for FilterSpec {
     fn drive_mod(mut self, slot: ModSlot) -> Self {
         self.drive = Some(slot);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_envelope_slot_that_a_route_targets_is_not_free() {
+        let mut patch = Patch::default();
+        patch.route(ModTarget::ModEnvelope(0, 1), slot(ModSource::Velocity, 0.5));
+        let envelope = EnvelopeParams {
+            attack: 0.5,
+            ..Default::default()
+        };
+        assert_eq!(patch.env(envelope), ModSource::Envelope(1));
+        assert_eq!(patch.envelopes[0], EnvelopeParams::default());
     }
 }

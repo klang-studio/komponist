@@ -301,12 +301,18 @@ impl Engine {
                 self.filter_state_r[f] = [FilterState::default(); MAX_VOICES];
             }
         }
-        // LFOs that get used while notes sound start for them now.
+        // LFOs that get used while voices render start for them now: voices that sound under the
+        // old or the new routing, and released voices whose filter still rings.
         let usage = patch.usage();
+        let routing = Routing::new(&patch);
         let started = usage.lfos & !self.usage.lfos;
         if started != 0 {
-            let sounding: [bool; MAX_VOICES] = core::array::from_fn(|v| self.is_sounding(v));
-            for v in (0..MAX_VOICES).filter(|&v| sounding[v]) {
+            let rendered: [bool; MAX_VOICES] = core::array::from_fn(|v| {
+                self.is_sounding(v)
+                    || is_sounding(&self.operators, routing.outputs, v)
+                    || self.ringing & (1 << v) != 0
+            });
+            for v in (0..MAX_VOICES).filter(|&v| rendered[v]) {
                 for (l, params) in patch.lfos.iter().enumerate() {
                     if started & (1 << l) != 0 {
                         self.lfos.start(l, v, params);
@@ -315,7 +321,7 @@ impl Engine {
             }
         }
         self.patch = patch;
-        self.routing = Routing::new(&patch);
+        self.routing = routing;
         self.usage = usage;
         self.modulated = Modulated::new(&patch.modulation);
         self.routes = Routes::new(&patch.modulation);
