@@ -321,3 +321,15 @@ devices-preset-saved = Preset saved.
 
 # Device card (#421): the value of a control that has no parameter under the selected option (Pixel's mode for the volume sequence).
 devices-unused-value = —
+
+# Device card, parameter list (#462): the accessible name of a filled row, `$row` its name („Route 3“), `$text` its values („Velocity → Op 2 · Level, +45 %“).
+devices-param-list-row = { $row }: { $text }
+
+# Device card, parameter list (#462): the accessible name of an empty row, `$row` its name („Route 7“).
+devices-param-list-empty = { $row }: empty
+
+# Device card, parameter list (#462): one page of rows on the switch in the list's header, rows `$first` to `$last`.
+devices-param-list-rows = { $first }–{ $last }
+
+# Device card, parameter list (#462): the accessible name of the switch between pages of rows.
+devices-param-list-pages = Rows

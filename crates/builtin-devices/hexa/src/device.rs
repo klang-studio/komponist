@@ -34,9 +34,10 @@
 //!   everything they write.
 //! - `op{n}_to{k}`: the depth with which operator n modulates operator k, 0 = no route.
 //! - `mod{n}_amt`: the route's depth as a share of its target's largest depth
-//!   ([`ModTarget::max_depth`]), −1 … 1. A route is re-sanitized after every change, so a
-//!   target an LFO may not modulate clears an LFO source; wire order puts `_dst` first, so a
-//!   burst of a route's four parameters arrives in a valid order.
+//!   ([`ModTarget::max_depth`]), −1 … 1. Setting `mod{n}_dst` keeps that share (the depth in
+//!   the new target's unit follows), and a source that cannot drive the new target (an LFO on an
+//!   LFO's rate) stays and leaves the route inactive: a route field never changes another one,
+//!   which the host would not see (#462, #467).
 //! - `fx{k}_pos`: the position (1–6) of effect k (in [`EffectKind::ALL`] order: distortion,
 //!   bitcrusher, EQ, chorus, delay, reverb) in the chain; setting it swaps the effect with the
 //!   one at that position.
@@ -61,8 +62,9 @@ use komponist_device_core::value_texts;
 use komponist_i18n::Lang;
 use komponist_model::format::{MINUS, note_name};
 use komponist_model::params::layout::{
-    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, GraphBinding, GraphConfig, Half, LFO_VIEW,
-    Page, WidgetKind,
+    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, EntryUnit, GraphBinding, GraphConfig, Half,
+    LFO_VIEW, ListBinding, ListColumn, ListKind, Page, TableEntry, TableGroup, ValueTable,
+    WidgetKind,
 };
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
@@ -604,7 +606,12 @@ table! {
             name: Lang::param_hexa_target,
             kind: Kind::Choice { count: TARGET_COUNT, names: target_names },
             get: |r| index_of(&TARGETS, r.target),
-            set: |r, v| r.target = TARGETS[v as usize],
+            set: |r, v| {
+                // The depth keeps its share of the target's largest depth, so `amt` stays.
+                let share = r.depth / r.target.max_depth();
+                r.target = TARGETS[v as usize];
+                r.depth = share * r.target.max_depth();
+            },
         },
         Src = Spec {
             key: "src",
@@ -1182,17 +1189,19 @@ fn stage_name(t: Lang, stage: usize) -> &'static str {
     (EnvField::ALL[stage.min(ENVELOPE_STAGES - 1)].spec().name)(t)
 }
 
-/// The text of modulation target `target` in `t`: "Op 2 · Level", "Lautstärke".
-pub fn target_text(t: Lang, target: ModTarget) -> String {
-    let op = |n: usize, name: &str| t.choice_hexa_target(t.label_hexa_op(n + 1), name);
-    let lfo = |n: usize, name: &str| t.choice_hexa_target(t.label_hexa_lfo(n + 1), name);
-    let filter = |name: &str| t.choice_hexa_target(t.label_hexa_filter(), name);
+/// The owner and the name of modulation target `target` in `t` („Op 2“, „Level“); no owner for
+/// none and the global targets.
+fn target_parts(t: Lang, target: ModTarget) -> (Option<String>, String) {
+    let op = |n: usize, name: &str| (Some(t.label_hexa_op(n + 1)), name.to_owned());
+    let lfo = |n: usize, name: &str| (Some(t.label_hexa_lfo(n + 1)), name.to_owned());
+    let filter = |name: &str| (Some(t.label_hexa_filter().to_owned()), name.to_owned());
+    let global = |name: &str| (None, name.to_owned());
     match target {
-        ModTarget::None => t.choice_hexa_none().into(),
-        ModTarget::Volume => t.param_volume().into(),
-        ModTarget::Tune => t.param_tune().into(),
-        ModTarget::Balance => t.param_hexa_balance().into(),
-        ModTarget::Glide => t.param_glide().into(),
+        ModTarget::None => global(t.choice_hexa_none()),
+        ModTarget::Volume => global(t.param_volume()),
+        ModTarget::Tune => global(t.param_tune()),
+        ModTarget::Balance => global(t.param_hexa_balance()),
+        ModTarget::Glide => global(t.param_glide()),
         ModTarget::OpLevel(n) => op(n, t.param_hexa_level()),
         ModTarget::OpPitch(n) => op(n, t.param_hexa_pitch()),
         ModTarget::OpRatio(n) => op(n, t.param_ratio()),
@@ -1207,9 +1216,220 @@ pub fn target_text(t: Lang, target: ModTarget) -> String {
         ModTarget::LfoRate(n) => lfo(n, t.param_rate()),
         ModTarget::LfoAmount(n) => lfo(n, t.param_hexa_amount()),
         ModTarget::LfoFade(n) => lfo(n, t.param_fade()),
-        ModTarget::ModEnvelope(n, s) => {
-            t.choice_hexa_target(t.label_hexa_env(n + 1), stage_name(t, s))
-        }
+        ModTarget::ModEnvelope(n, s) => (Some(t.label_hexa_env(n + 1)), stage_name(t, s).into()),
+    }
+}
+
+/// The text of modulation target `target` in `t`: "Op 2 · Level", "Lautstärke".
+pub fn target_text(t: Lang, target: ModTarget) -> String {
+    match target_parts(t, target) {
+        (Some(owner), name) => t.choice_hexa_target(owner, name),
+        (None, name) => name,
+    }
+}
+
+/// The groups of the target menu, in [`target_table`] order.
+mod target_group {
+    use super::{MAX_LFOS, OPERATORS};
+
+    /// Volume, tune, balance and glide.
+    pub const GLOBAL: u16 = 0;
+    /// Operator `op` (0-based); its envelope stages in the group after it.
+    pub const fn op(op: usize) -> u16 {
+        1 + 2 * op as u16
+    }
+    pub const FILTER: u16 = op(OPERATORS);
+    /// „LFO 1–8“, then one group per LFO.
+    pub const LFOS: u16 = FILTER + 1;
+    /// „Hüllkurve 1–8“, then one group per modulation envelope.
+    pub const ENVELOPES: u16 = LFOS + 1 + MAX_LFOS as u16;
+    pub const COUNT: u16 = ENVELOPES + 1 + super::MAX_ENVELOPES as u16;
+}
+
+/// The units of a depth towards a target, in [`target_table`] order.
+const TARGET_UNITS: [(f32, Unit); 3] = [
+    (hexa_core::MAX_PITCH_DEPTH, Unit::Semitones),
+    (filter::MAX_CUTOFF_DEPTH, Unit::Semitones),
+    (lfo::MAX_RATE_DEPTH, Unit::Octaves),
+];
+
+/// The submenu and the unit of `target`.
+fn target_place(target: ModTarget) -> (Option<u16>, Option<u8>) {
+    use target_group::*;
+    match target {
+        ModTarget::None => (None, None),
+        ModTarget::Tune => (Some(GLOBAL), Some(0)),
+        ModTarget::Volume | ModTarget::Balance | ModTarget::Glide => (Some(GLOBAL), None),
+        ModTarget::OpPitch(n) => (Some(op(n)), Some(0)),
+        ModTarget::OpEnvelope(n, _) => (Some(op(n) + 1), None),
+        ModTarget::OpLevel(n)
+        | ModTarget::OpRatio(n)
+        | ModTarget::OpFeedback(n)
+        | ModTarget::OpFold(n)
+        | ModTarget::OpPan(n)
+        | ModTarget::OpDepth(n, _) => (Some(op(n)), None),
+        ModTarget::Cutoff(_) => (Some(FILTER), Some(1)),
+        ModTarget::Resonance(_) | ModTarget::Drive(_) => (Some(FILTER), None),
+        ModTarget::LfoRate(n) => (Some(LFOS + 1 + n as u16), Some(2)),
+        ModTarget::LfoAmount(n) | ModTarget::LfoFade(n) => (Some(LFOS + 1 + n as u16), None),
+        ModTarget::ModEnvelope(n, _) => (Some(ENVELOPES + 1 + n as u16), None),
+    }
+}
+
+/// The parameters of column `key` of every route (`mod1_dst` …).
+fn route_params(key: &str) -> Vec<ParamId> {
+    (1..=MAX_ROUTES)
+        .map(|n| id(&format!("mod{n}_{key}")))
+        .collect()
+}
+
+/// The menu text of no source or target in `t`.
+fn none_entry(t: Lang) -> TableEntry {
+    TableEntry {
+        label: t.choice_hexa_none().into(),
+        menu_label: Some(t.choice_hexa_none_menu().into()),
+        group: None,
+        unit: None,
+    }
+}
+
+/// The targets of the routes' `dst` in `t` (#462): [`TARGETS`] with their texts („Op 2 ·
+/// Level“, „Level“ in the menu „Op 2“), the menu groups Global, Op 1–6 (each with its envelope
+/// stages in „Hüllkurve“), Filter, „LFO 1–8“ and „Hüllkurve 1–8“ (each with one group per LFO
+/// or envelope), and the units of a depth towards them.
+pub fn target_table(t: Lang) -> ValueTable {
+    use target_group::*;
+    let group = |label: String, parent: Option<u16>| TableGroup {
+        label,
+        parent,
+        prefix: None,
+    };
+    // The full text of a target in an owner's group: „Op 2 · “ before its menu text.
+    let owner = |label: String| TableGroup {
+        prefix: Some(t.choice_hexa_target(&label, "")),
+        label,
+        parent: None,
+    };
+    let mut groups = vec![group(t.label_hexa_global().into(), None)];
+    for op in 0..OPERATORS {
+        let op_group = owner(t.label_hexa_op(op + 1));
+        let stages = TableGroup {
+            parent: Some(target_group::op(op)),
+            ..group(t.label_hexa_op_envelope().into(), None)
+        };
+        groups.extend([op_group, stages]);
+    }
+    groups.push(owner(t.label_hexa_filter().into()));
+    groups.push(group(t.label_hexa_lfo_range(1, MAX_LFOS), None));
+    groups.extend((0..MAX_LFOS).map(|l| TableGroup {
+        parent: Some(LFOS),
+        ..owner(t.label_hexa_lfo(l + 1))
+    }));
+    groups.push(group(t.label_hexa_env_range(1, MAX_ENVELOPES), None));
+    groups.extend((0..MAX_ENVELOPES).map(|e| TableGroup {
+        parent: Some(ENVELOPES),
+        ..owner(t.label_hexa_env(e + 1))
+    }));
+    debug_assert_eq!(groups.len(), usize::from(COUNT));
+    let entries = TARGETS
+        .iter()
+        .map(|&target| {
+            if target == ModTarget::None {
+                return none_entry(t);
+            }
+            let (group, unit) = target_place(target);
+            let (owner, name) = target_parts(t, target);
+            TableEntry {
+                label: target_text(t, target),
+                menu_label: owner.map(|_| name),
+                group,
+                unit,
+            }
+        })
+        .collect();
+    ValueTable {
+        key: "targets".into(),
+        params: route_params("dst"),
+        entries,
+        groups,
+        units: TARGET_UNITS
+            .iter()
+            .map(|&(max, unit)| EntryUnit {
+                max: f64::from(max),
+                unit,
+            })
+            .collect(),
+    }
+}
+
+/// The sources of the routes' `src` and `via` in `t` (#462): [`SOURCES`] with the LFOs in „LFO
+/// 1–8“ and the envelopes in „Hüllkurve 1–8“.
+pub fn source_table(t: Lang) -> ValueTable {
+    let entries = SOURCES
+        .iter()
+        .map(|&source| TableEntry {
+            group: match source {
+                ModSource::Lfo(_) => Some(0),
+                ModSource::Envelope(_) => Some(1),
+                _ => None,
+            },
+            ..if source == ModSource::None {
+                none_entry(t)
+            } else {
+                TableEntry {
+                    label: source_text(t, source),
+                    ..TableEntry::default()
+                }
+            }
+        })
+        .collect();
+    let mut params = route_params("src");
+    params.extend(route_params("via"));
+    ValueTable {
+        key: "sources".into(),
+        params,
+        entries,
+        groups: vec![
+            TableGroup {
+                label: t.label_hexa_lfo_range(1, MAX_LFOS),
+                ..TableGroup::default()
+            },
+            TableGroup {
+                label: t.label_hexa_env_range(1, MAX_ENVELOPES),
+                ..TableGroup::default()
+            },
+        ],
+        units: Vec::new(),
+    }
+}
+
+/// The modulation matrix (#462): one row per route with its source, via, target and depth, the
+/// depth in the target's unit.
+fn route_list(t: Lang) -> ListBinding {
+    let column = |label: &str, kind, weight| ListColumn {
+        label: label.into(),
+        kind,
+        weight,
+    };
+    let keys = ["src", "via", "dst", "amt"].map(route_params);
+    ListBinding {
+        label: t.label_hexa_modulation().into(),
+        row_label: t.label_hexa_route("{n}"),
+        row_text: Some(t.label_hexa_route_text("{0}", "{1}", "{2}", "{3}")),
+        visible: 8,
+        columns: vec![
+            column(t.param_hexa_source(), ListKind::Choice, 9),
+            column(t.param_hexa_via(), ListKind::Choice, 8),
+            column(t.param_hexa_target(), ListKind::Choice, 18),
+            column(
+                t.param_hexa_depth(),
+                ListKind::Bipolar { unit_from: Some(2) },
+                11,
+            ),
+        ],
+        rows: (0..MAX_ROUTES)
+            .map(|r| keys.iter().map(|column| column[r].clone()).collect())
+            .collect(),
     }
 }
 
@@ -1304,7 +1524,8 @@ fn id(key: &str) -> ParamId {
     ParamId::new(key)
 }
 
-/// The layout of the card: Operatoren (11 columns), Klang (11), Hüllkurven (12) and Effekte (12).
+/// The layout of the card: Operatoren (11 columns), Klang (11), Hüllkurven (12), Matrix (12) and
+/// Effekte (12).
 ///
 /// *Operatoren:* per operator a column with the pitch knob over the level fader (the fader fills in
 /// the track colour for a carrier and `text.2` for a modulator, from the operator's `output`
@@ -1526,6 +1747,21 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         dividers: vec![6],
     };
 
+    // The left five columns stay free for the FM routing grid (#460).
+    let matrix = Page {
+        name: t.page_hexa_matrix().into(),
+        cols: 12,
+        cells: vec![Cell::span(
+            5,
+            0,
+            7,
+            3,
+            WidgetKind::ParamList,
+            CellParam::List(route_list(t)),
+        )],
+        dividers: vec![4],
+    };
+
     let effects = Page {
         name: t.page_hexa_effects().into(),
         cols: 12,
@@ -1535,7 +1771,8 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
     };
 
     DeviceLayout {
-        pages: vec![operators, sound, envelopes, effects],
+        pages: vec![operators, sound, envelopes, matrix, effects],
+        value_tables: vec![source_table(t), target_table(t)],
     }
 }
 

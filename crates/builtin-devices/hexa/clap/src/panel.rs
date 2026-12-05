@@ -1,5 +1,6 @@
-//! The bundle-owned pages (operators, sound, envelopes, effects): the FM canvas, the graph labels,
-//! the short control names and the translations of the envelope and LFO dropdowns (#461).
+//! The bundle-owned pages (operators, sound, envelopes, matrix, effects): the FM canvas, the graph
+//! labels, the short control names, the translations of the envelope and LFO dropdowns (#461) and
+//! of the matrix's value tables and route list (#462).
 
 use std::collections::BTreeMap;
 
@@ -8,7 +9,7 @@ use komponist_hexa::{CATALOG, device};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
 use komponist_native_clap_sdk::{
-    Canvas, FmCarrier, FmDiagram, GraphLabels, Labels, Panel, ParamId,
+    Canvas, FmCarrier, FmDiagram, GraphLabels, Labels, ListLabels, Panel, ParamId, TableLabels,
 };
 
 use super::infos;
@@ -99,6 +100,62 @@ pub(super) fn panel() -> Panel {
                         .collect(),
                 );
             }
+        }
+    }
+    for (en, de) in panel.grid.value_tables.iter().zip(&german.value_tables) {
+        panel.table_labels.insert(
+            en.key.clone(),
+            TableLabels {
+                entries: en
+                    .entries
+                    .iter()
+                    .zip(&de.entries)
+                    .map(|(en, de)| labels(&en.label, &de.label))
+                    .collect(),
+                menu_entries: en
+                    .entries
+                    .iter()
+                    .zip(&de.entries)
+                    .map(|(en, de)| Some(labels(en.menu_label.as_ref()?, de.menu_label.as_ref()?)))
+                    .collect(),
+                groups: en
+                    .groups
+                    .iter()
+                    .zip(&de.groups)
+                    .map(|(en, de)| labels(&en.label, &de.label))
+                    .collect(),
+                prefixes: en
+                    .groups
+                    .iter()
+                    .zip(&de.groups)
+                    .map(|(en, de)| Some(labels(en.prefix.as_ref()?, de.prefix.as_ref()?)))
+                    .collect(),
+            },
+        );
+    }
+    for (page, (en_page, de_page)) in panel.grid.pages.iter().zip(&german.pages).enumerate() {
+        for (index, (en, de)) in en_page.cells.iter().zip(&de_page.cells).enumerate() {
+            let (CellParam::List(en), CellParam::List(de)) = (&en.param, &de.param) else {
+                continue;
+            };
+            panel.list_labels.insert(
+                (page, index),
+                ListLabels {
+                    label: labels(&en.label, &de.label),
+                    row_label: labels(&en.row_label, &de.row_label),
+                    row_text: en
+                        .row_text
+                        .as_ref()
+                        .zip(de.row_text.as_ref())
+                        .map(|(en, de)| labels(en, de)),
+                    columns: en
+                        .columns
+                        .iter()
+                        .zip(&de.columns)
+                        .map(|(en, de)| labels(&en.label, &de.label))
+                        .collect(),
+                },
+            );
         }
     }
     let mut graph_labels = BTreeMap::new();
