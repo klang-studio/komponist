@@ -93,9 +93,7 @@ impl Binding {
 
     fn from_info(info: &'static ParamInfo) -> Self {
         match info.kind {
-            ParamKind::Float {
-                steps: 0, scale, ..
-            } => {
+            ParamKind::Float { steps: 0, .. } => {
                 // The wrapper publishes the normalized value via CLAP. Using the model's exact
                 // inverse preserves log and fader-taper behavior for automation.
                 let mut param = FloatParam::new(
@@ -107,12 +105,7 @@ impl Binding {
                     format_continuous(info, info.to_plain(f64::from(value)))
                 }))
                 .with_string_to_value(Arc::new(move |text| {
-                    let plain = if scale == Scale::Pan {
-                        komponist_model::format::parse_pan(text).map(f64::from)
-                    } else {
-                        parse_parameter_text(info, text)
-                    }?;
-                    Some(info.to_normalized(plain) as f32)
+                    parse_continuous_text(info, text).map(|plain| info.to_normalized(plain) as f32)
                 }));
                 if !info.automatable {
                     param = param.non_automatable();
@@ -254,6 +247,23 @@ fn format_continuous(info: &ParamInfo, value: f64) -> String {
     format!("{:.decimals$}{suffix}", value * scale)
 }
 
+/// The plain value of a continuous parameter's text. `L 14` / `C` / `R 14` only for a pan that
+/// shows such text; a centred parameter with its own text (`+6.0 dB`) parses in its unit.
+fn parse_continuous_text(info: &ParamInfo, text: &str) -> Option<f64> {
+    let pan = matches!(
+        info.kind,
+        ParamKind::Float {
+            scale: Scale::Pan,
+            ..
+        }
+    );
+    if pan && info.format.is_none() {
+        komponist_model::format::parse_pan(text).map(f64::from)
+    } else {
+        parse_parameter_text(info, text)
+    }
+}
+
 fn parse_parameter_text(info: &ParamInfo, text: &str) -> Option<f64> {
     if let Some(value) = parse_number(info.unit, text) {
         return Some(value);
@@ -361,6 +371,31 @@ impl Parameters {
         self.changed_value(index, &mut None)
     }
 
+    /// Writes the model plain `value` into binding `index` and returns the binding's new wrapper
+    /// value, for the caller to record as applied. For a parameter that changed as a side effect
+    /// of another one (an effect position that a swap moved): the binding shows the device's
+    /// value, so a later host request for any other value applies. The host gets no event; it
+    /// reads the value on its next query. RT-safe: atomic stores only.
+    pub fn store_plain(&self, index: usize, value: f64) -> f64 {
+        let bound = &self.bindings[index];
+        let info = bound.info;
+        let raw = match info.kind {
+            ParamKind::Float { steps: 0, .. } => info.to_normalized(value),
+            ParamKind::Float { .. } => {
+                ((value - integer_offset(info)) / integer_multiplier(info)).round()
+            }
+            ParamKind::Bool => f64::from(u8::from(value >= 0.5)),
+            _ => value.round(),
+        };
+        let ptr = bound.binding.0.ptr();
+        // SAFETY: The pointer belongs to a binding that `self` owns for its whole lifetime.
+        unsafe {
+            let normalized = ptr.preview_normalized(raw as f32);
+            ptr._internal_set_normalized_value(normalized);
+        }
+        bound.binding.0.raw()
+    }
+
     /// Returns the new model plain value and records the underlying wrapper value.
     pub fn changed_value(&self, index: usize, applied: &mut Option<f64>) -> Option<f64> {
         let bound = &self.bindings[index];
@@ -402,7 +437,27 @@ unsafe impl Params for Parameters {
 
 #[cfg(test)]
 mod tests {
-    use super::{Unit, parse_number};
+    use komponist_model::params::{ParamInfo, ParamKind, Scale};
+
+    use super::{Unit, parse_continuous_text, parse_number};
+
+    #[test]
+    fn only_a_pan_with_pan_text_parses_left_and_right() {
+        let pan = ParamInfo::new("pan", "Pan", ParamKind::scaled(-1.0, 1.0, Scale::Pan), 0.0);
+        assert_eq!(parse_continuous_text(&pan, "R 25"), Some(0.5));
+        assert_eq!(parse_continuous_text(&pan, "C"), Some(0.0));
+        let gain = ParamInfo::new(
+            "gain",
+            "Gain",
+            ParamKind::scaled(-12.0, 12.0, Scale::Pan),
+            0.0,
+        )
+        .unit(Unit::Db)
+        .formatted(|v| format!("{v:+.1} dB"));
+        assert_eq!(parse_continuous_text(&gain, "6"), Some(6.0));
+        assert_eq!(parse_continuous_text(&gain, "+6.0 dB"), Some(6.0));
+        assert_eq!(parse_continuous_text(&gain, "\u{2212}3 dB"), Some(-3.0));
+    }
 
     #[test]
     fn percent_input_uses_display_units_with_or_without_suffix() {

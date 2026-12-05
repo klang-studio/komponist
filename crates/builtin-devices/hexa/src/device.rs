@@ -271,15 +271,21 @@ const fn time(max: f32, text: Text) -> Kind {
     )
 }
 
-/// A centred knob −`max` … `max` with a signed text.
-const fn signed(max: f32, decimals: usize, unit: &'static str) -> Kind {
+/// A centred knob −`max` … `max` in `unit` (decibels or semitones) with a signed text; the unit
+/// lets a typed value with its suffix (`+6.0 dB`) parse.
+const fn signed(max: f32, decimals: usize, unit: Unit) -> Kind {
     let range = (-(max as f64), max as f64);
+    let suffix = match unit {
+        Unit::Db => "dB",
+        Unit::Semitones => "st",
+        _ => panic!("a signed knob in decibels or semitones"),
+    };
     float(
         range,
         range,
         Scale::Pan,
-        Unit::None,
-        Text::Signed(decimals, unit),
+        unit,
+        Text::Signed(decimals, suffix),
     )
 }
 
@@ -487,7 +493,7 @@ table! {
             set: set_feedback,
         },
         Volume = spec!("volume", Lang::param_volume, percent(), |p| p.volume),
-        Tune = spec!("tune", Lang::param_tune, signed(MAX_TUNE, 1, "st"), |p| p.tune),
+        Tune = spec!("tune", Lang::param_tune, signed(MAX_TUNE, 1, Unit::Semitones), |p| p.tune),
         Balance = spec!("balance", Lang::param_hexa_balance, lin(-1.0, 1.0, Unit::None), |p| p.balance),
         Glide = spec!("glide", Lang::param_glide, lin(0.0, MAX_PORTAMENTO as f64, Unit::S), |p| p.portamento),
         Unison = Spec {
@@ -508,7 +514,7 @@ table! {
     OpParam: OperatorParams {
         PitchMode = spec!("pitch_mode", Lang::param_hexa_pitch_mode, choice PITCH_MODES pitch_mode_names, |o| o.pitch_mode),
         Ratio = spec!("ratio", Lang::param_ratio, float((RATIO_MIN, MAX_RATIO as f64), (0.0, MAX_RATIO as f64), Scale::Log, Unit::None, Text::Fixed(2)), |o| o.ratio),
-        Semitones = spec!("semitones", Lang::param_hexa_semitones, signed(MAX_SEMITONES, 2, "st"), |o| o.semitones),
+        Semitones = spec!("semitones", Lang::param_hexa_semitones, signed(MAX_SEMITONES, 2, Unit::Semitones), |o| o.semitones),
         Frequency = spec!("frequency", Lang::param_hexa_frequency, float((FREQUENCY_MIN, MAX_FREQUENCY as f64), (0.0, MAX_FREQUENCY as f64), Scale::Log, Unit::Hz, Text::Unit), |o| o.frequency),
         Level = spec!("level", Lang::param_hexa_op_level, percent(), |o| o.level),
         Output = spec!("output", Lang::param_hexa_op_output, bool |o| o.output),
@@ -520,8 +526,8 @@ table! {
         Pan = spec!("pan", Lang::param_pan, lin(-1.0, 1.0, Unit::None), |o| o.pan),
         Resonance = spec!("resonance", Lang::param_resonance, percent(), |o| o.resonance),
         KeyBreak = spec!("key_break", Lang::param_hexa_key_break, float((0.0, 127.0), (0.0, 127.0), Scale::Lin, Unit::None, Text::Note), |o| o.key_scaling.break_point),
-        KeyLeft = spec!("key_left", Lang::param_hexa_key_left, signed(MAX_KEY_SCALING, 1, "dB"), |o| o.key_scaling.left),
-        KeyRight = spec!("key_right", Lang::param_hexa_key_right, signed(MAX_KEY_SCALING, 1, "dB"), |o| o.key_scaling.right),
+        KeyLeft = spec!("key_left", Lang::param_hexa_key_left, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.left),
+        KeyRight = spec!("key_right", Lang::param_hexa_key_right, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.right),
         KeyRate = spec!("key_rate", Lang::param_hexa_key_rate, percent(), |o| o.key_scaling.rate),
     }
 }
@@ -659,12 +665,12 @@ table! {
         CrushMix = spec!("crush_mix", Lang::param_mix, percent(), |e| e.bitcrusher.mix),
         CrushBits = spec!("crush_bits", Lang::param_hexa_bits, float((distortion::MIN_BITS as f64, distortion::MAX_BITS as f64), (distortion::MIN_BITS as f64, distortion::MAX_BITS as f64), Scale::Lin, Unit::None, Text::Fixed(1)), |e| e.bitcrusher.bits),
         CrushRate = spec!("crush_rate", Lang::param_rate, hz(distortion::MIN_CRUSH_RATE, distortion::MAX_CRUSH_RATE), |e| e.bitcrusher.rate),
-        EqLow = spec!("eq_low", Lang::param_hexa_eq_low, signed(eq::MAX_EQ_GAIN, 1, "dB"), |e| e.eq.low_gain),
+        EqLow = spec!("eq_low", Lang::param_hexa_eq_low, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.low_gain),
         EqLowFreq = spec!("eq_low_freq", Lang::param_hexa_eq_low_freq, hz(eq::MIN_LOW_FREQ, eq::MAX_LOW_FREQ), |e| e.eq.low_freq),
-        EqMid = spec!("eq_mid", Lang::param_hexa_eq_mid, signed(eq::MAX_EQ_GAIN, 1, "dB"), |e| e.eq.mid_gain),
+        EqMid = spec!("eq_mid", Lang::param_hexa_eq_mid, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.mid_gain),
         EqMidFreq = spec!("eq_mid_freq", Lang::param_hexa_eq_mid_freq, hz(eq::MIN_MID_FREQ, eq::MAX_MID_FREQ), |e| e.eq.mid_freq),
         EqMidQ = spec!("eq_mid_q", Lang::param_hexa_eq_q, float((eq::MIN_MID_Q as f64, eq::MAX_MID_Q as f64), (eq::MIN_MID_Q as f64, eq::MAX_MID_Q as f64), Scale::Log, Unit::None, Text::Fixed(2)), |e| e.eq.mid_q),
-        EqHigh = spec!("eq_high", Lang::param_hexa_eq_high, signed(eq::MAX_EQ_GAIN, 1, "dB"), |e| e.eq.high_gain),
+        EqHigh = spec!("eq_high", Lang::param_hexa_eq_high, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.high_gain),
         EqHighFreq = spec!("eq_high_freq", Lang::param_hexa_eq_high_freq, hz(eq::MIN_HIGH_FREQ, eq::MAX_HIGH_FREQ), |e| e.eq.high_freq),
         ChorusMix = spec!("chorus_mix", Lang::param_mix, percent(), |e| e.chorus.mix),
         ChorusRate = spec!("chorus_rate", Lang::param_rate, hz(chorus::MIN_RATE, chorus::MAX_RATE), |e| e.chorus.rate),

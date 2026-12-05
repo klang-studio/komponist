@@ -5,8 +5,8 @@ use std::ptr;
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, clap_event_header,
-    clap_event_note, clap_input_events,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
 };
 use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_plugin_params};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
@@ -279,6 +279,86 @@ fn display_reports_the_fixed_or_free_routing_of_the_loaded_patch() {
 
     render_notes(instance.0);
     assert_eq!(fm_frame(&instance), free);
+}
+
+unsafe extern "C" fn one_event(_: *const clap_input_events) -> u32 {
+    1
+}
+
+unsafe extern "C" fn param_event_at(
+    list: *const clap_input_events,
+    _: u32,
+) -> *const clap_event_header {
+    // SAFETY: This callback is only used with a pointer to one live parameter event.
+    unsafe { &(*(*list).ctx.cast::<clap_event_param_value>()).header }
+}
+
+/// Sets parameter `key` to the plain `value` through `params.flush`, without processing.
+fn flush_param(instance: &Instance, key: &str, value: f64) {
+    // SAFETY: The instance is initialized and confined to this thread.
+    let param_id =
+        unsafe { Wrapper::<HexaPlugin>::custom_extension_param_id(instance.0, key) }.unwrap();
+    let event = clap_event_param_value {
+        header: clap_event_header {
+            size: size_of::<clap_event_param_value>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_PARAM_VALUE,
+            flags: 0,
+        },
+        param_id,
+        cookie: ptr::null_mut(),
+        note_id: -1,
+        port_index: -1,
+        channel: -1,
+        key: -1,
+        value,
+    };
+    let input = clap_input_events {
+        ctx: ptr::from_ref(&event).cast_mut().cast(),
+        size: Some(one_event),
+        get: Some(param_event_at),
+    };
+    // SAFETY: The initialized instance owns the extension; the event outlives the call.
+    unsafe {
+        let params = ((*instance.0).get_extension.unwrap())(instance.0, CLAP_EXT_PARAMS.as_ptr())
+            .cast::<clap_plugin_params>();
+        assert!(!params.is_null());
+        ((*params).flush.unwrap())(instance.0, &input, ptr::null());
+    }
+}
+
+#[test]
+fn display_finds_the_algorithm_a_routing_edit_lands_on() {
+    let instance = Instance::new::<HexaPlugin>();
+    let mut patch = default_patch();
+    komponist_hexa::algorithms::apply(&mut patch, 4);
+    patch.operators[0].depths[1] = 1.0;
+    load_patch(&instance, &patch);
+    assert_eq!(fm_frame(&instance).algorithm, None);
+    // Removing the extra route restores algorithm 5 before any audio is processed.
+    flush_param(&instance, "op1_to2", 0.0);
+    let frame = fm_frame(&instance);
+    assert_eq!(frame.algorithm, Some(5));
+    assert_eq!(frame.modulates, [0, 1, 0, 4, 0, 16]);
+}
+
+#[test]
+fn an_effect_moved_by_a_swap_answers_the_next_request() {
+    let instance = Instance::new::<HexaPlugin>();
+    let patch = default_patch();
+    load_patch(&instance, &patch);
+    let order = patch.effects.order;
+    // CLAP values of integer parameters count steps from the minimum: position 2 is 1.0.
+    flush_param(&instance, "fx1_pos", 1.0);
+    render_notes(instance.0);
+    let swapped = save_patch(&instance).effects.order;
+    assert_eq!((swapped[0], swapped[1]), (order[1], order[0]));
+    // The second effect sits at position 1 now; asking for position 2 moves it back, although
+    // its binding held 2 before the swap.
+    flush_param(&instance, "fx2_pos", 1.0);
+    render_notes(instance.0);
+    assert_eq!(save_patch(&instance).effects.order, order);
 }
 
 #[test]
