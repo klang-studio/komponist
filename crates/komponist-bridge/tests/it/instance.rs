@@ -138,6 +138,30 @@ fn an_unsolicited_preset_supersedes_delivered_edits_on_both_paths() {
         }
         _ => None,
     });
+    // A host that has not seen that output yet still expects its delivered 0.61 (#478). The
+    // plugin changed the value itself after taking it: confirmed, at the value it reported.
+    bridge.send(ControlMsg::GetStateChecked {
+        request: 83,
+        expected: vec![(gain, 0.61, true)],
+        budget_ms: 1_000,
+    });
+    bridge.expect(
+        "checked snapshot of the delivered edit the plugin changed",
+        |message| match message {
+            BridgeMsg::State {
+                request: 83,
+                verified,
+                ..
+            } => {
+                assert_eq!(verified, &[(gain, 0.25)]);
+                Some(())
+            }
+            BridgeMsg::StateDeferred { request: 83 } => {
+                panic!("the delivered edit is confirmed at the reported value")
+            }
+            _ => None,
+        },
+    );
 
     let repeat = NonZeroU32::new(12).unwrap();
     assert_eq!(
