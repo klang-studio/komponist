@@ -258,6 +258,39 @@ fn envelope_positions_follow_the_newest_voice() {
 }
 
 #[test]
+fn an_lfo_that_starts_with_the_routing_that_makes_a_voice_heard_starts_at_its_phase() {
+    use crate::{LfoParams, LfoWaveform};
+    let mut silent = Patch::default();
+    for op in &mut silent.operators {
+        op.output = false;
+    }
+    silent.lfos[0] = LfoParams {
+        waveform: LfoWaveform::SawUp,
+        rate: 0.1,
+        phase: 0.25,
+        key_sync: true,
+        ..Default::default()
+    };
+    let mut engine = synth(silent);
+    engine.note_on(60, 100);
+    render_seconds(&mut engine, 0.01);
+    // One patch makes the held voice heard and routes the LFO.
+    let mut heard = silent;
+    heard.operators[CARRIER].output = true;
+    heard.modulate(
+        ModTarget::OpPitch(CARRIER),
+        ModSlot {
+            source: crate::ModSource::Lfo(0),
+            depth: 1.0,
+        },
+    );
+    engine.set_patch(heard);
+    render_seconds(&mut engine, 0.01);
+    let phase = engine.lfo_positions().unwrap()[0];
+    assert!((0.25..0.26).contains(&phase), "phase {phase}");
+}
+
+#[test]
 fn lfo_positions_follow_the_newest_voice() {
     use crate::{LfoParams, LfoWaveform};
     let mut patch = Patch::default();

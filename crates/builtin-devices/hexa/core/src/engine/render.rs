@@ -161,9 +161,10 @@ impl Engine {
         let filter_ops = (0..OPERATORS)
             .filter(|&i| kinds[i] != OperatorKind::Oscillator)
             .fold(0, |mask, i| mask | 1 << i);
-        let (routing, usage) = (self.routing, self.usage);
+        let (mut routing, usage) = (self.routing, self.usage);
         let depths: [[f32; OPERATORS]; OPERATORS] =
             core::array::from_fn(|i| core::array::from_fn(|j| self.operators[j].depths[i]));
+        routing.keep_fading(&self.patch, &depths);
         let block = Block {
             n,
             ns,
