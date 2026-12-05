@@ -483,7 +483,7 @@ mod tests {
         // 2 → 1, 4 → 3, 6 → 5; carriers 1, 3, 5.
         let carriers: Vec<_> = p.operators.iter().map(|o| o.output).collect();
         assert_eq!(carriers, [true, false, true, false, true, false]);
-        assert!(p.operators[5].modulates[4]);
+        assert!(p.operators[5].depths[4] > 0.0);
     }
 
     #[test]

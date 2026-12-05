@@ -265,7 +265,7 @@ fn display_reports_the_fixed_or_free_routing_of_the_loaded_patch() {
     assert_eq!(fixed.feedback, Some(5));
 
     // A free routing can contain a cycle and an audible modulator.
-    patch.operators[0].modulates[1] = true;
+    patch.operators[0].depths[1] = 1.0;
     patch.operators[1].feedback = 0.3;
     load_patch(&instance, &patch);
     let free = fm_frame(&instance);

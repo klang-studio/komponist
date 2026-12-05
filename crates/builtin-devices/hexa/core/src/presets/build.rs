@@ -8,6 +8,11 @@
 //! modulation (e.g. `.dynamic(…)`, `.cutoff_mod(…)`); placing them in a
 //! patch (`patch`, `Mods::filter`, `Mods::lfo`) adds those routes to the
 //! modulation matrix. Everything else is routed with `Mods::route`.
+//!
+//! `Mods::lfo` and `Mods::env` take the first modulator that is still free:
+//! at its default and used by no route. A preset's LFOs and envelopes
+//! therefore differ from the default (asserted), so the next one cannot take
+//! the same slot before its route exists.
 
 use crate::distortion::{BitcrusherParams, DistortionKind, DistortionParams};
 use crate::effects::EffectKind;
@@ -215,7 +220,7 @@ pub fn patch(
 ) -> Patch {
     let mut operators = specs.map(|spec| spec.params);
     for &(source, target) in modulations {
-        operators[source - 1].modulates[target - 1] = true;
+        operators[source - 1].depths[target - 1] = 1.0;
     }
     for &out in outputs {
         operators[out - 1].output = true;
@@ -359,12 +364,31 @@ pub trait Mods {
     fn output(&mut self, level: f32);
 }
 
+/// Whether a route of `patch` uses `source` or moves a target of LFO `lfo`.
+fn referenced(patch: &Patch, source: ModSource, lfo: Option<usize>) -> bool {
+    patch.modulation.iter().any(|r| {
+        r.source == source || r.via == source || lfo.is_some_and(|l| {
+            matches!(
+                r.target,
+                ModTarget::LfoAmount(i) | ModTarget::LfoRate(i) | ModTarget::LfoFade(i) if i == l
+            )
+        })
+    })
+}
+
 impl Mods for Patch {
     fn lfo(&mut self, lfo: LfoSpec) -> ModSource {
-        let index = self
-            .lfos
-            .push(lfo.params)
+        assert_ne!(
+            lfo.params,
+            LfoParams::DEFAULT,
+            "a preset LFO at the default"
+        );
+        let index = (0..self.lfos.len())
+            .find(|&l| {
+                self.lfos[l] == LfoParams::DEFAULT && !referenced(self, ModSource::Lfo(l), Some(l))
+            })
             .expect("too many LFOs in a preset");
+        self.lfos[index] = lfo.params;
         if let Some(slot) = lfo.amount {
             self.route(ModTarget::LfoAmount(index), slot);
         }
@@ -383,10 +407,7 @@ impl Mods for Patch {
             depth: slot.depth,
             via,
         };
-        assert!(
-            self.modulation.push(route).is_some(),
-            "too many routes in a preset"
-        );
+        assert!(self.add_route(route), "too many routes in a preset");
     }
     fn touch_cutoff(&mut self, envelope: ModSource, semitones: f32) {
         self.route(ModTarget::Cutoff(0), slot(envelope, 0.7 * semitones));
@@ -409,11 +430,13 @@ impl Mods for Patch {
         }
     }
     fn env(&mut self, envelope: EnvelopeParams) -> ModSource {
-        ModSource::Envelope(
-            self.envelopes
-                .push(envelope)
-                .expect("too many envelopes in a preset"),
-        )
+        let free = EnvelopeParams::default();
+        assert_ne!(envelope, free, "a preset envelope at the default");
+        let index = (0..self.envelopes.len())
+            .find(|&e| self.envelopes[e] == free && !referenced(self, ModSource::Envelope(e), None))
+            .expect("too many envelopes in a preset");
+        self.envelopes[index] = envelope;
+        ModSource::Envelope(index)
     }
     fn vibrato(&mut self, rate: f32, semitones: f32, fade_in: f32) {
         let source = self.lfo(lfo(LfoWaveform::Sine, rate).fade(fade_in));
@@ -469,7 +492,7 @@ impl Mods for Patch {
     fn struck(&mut self, rate: f32, treble: f32) {
         for i in 0..self.operators.len() {
             let modulates =
-                (0..self.operators.len()).any(|t| t != i && self.operators[i].modulates[t]);
+                (0..self.operators.len()).any(|t| t != i && self.operators[i].depths[t] > 0.0);
             let op = &mut self.operators[i];
             op.key_scaling.rate = rate;
             if modulates {
@@ -480,8 +503,8 @@ impl Mods for Patch {
     fn depth(&mut self, source: usize, target: usize, depth: f32) {
         let op = &mut self.operators[source - 1];
         assert!(
-            op.modulates[target - 1],
-            "no modulation {source} → {target}"
+            op.depths[target - 1] > 0.0 && depth > 0.0,
+            "no modulation {source} → {target}, or a depth of 0"
         );
         op.depths[target - 1] = depth;
     }

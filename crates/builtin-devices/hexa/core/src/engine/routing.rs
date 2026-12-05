@@ -41,8 +41,8 @@ impl Routing {
                 ModulationMode::Sync => &mut routing.sync,
                 ModulationMode::Ring => &mut routing.ring,
             };
-            for (target, &modulates) in op.modulates.iter().enumerate() {
-                if modulates && target != i {
+            for (target, &depth) in op.depths.iter().enumerate() {
+                if depth > 0.0 && target != i {
                     sources[target] |= 1 << i;
                     routing.active |= 1 << i;
                 }

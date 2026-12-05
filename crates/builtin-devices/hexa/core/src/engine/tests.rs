@@ -48,11 +48,10 @@ fn two_targets(mode: ModulationMode, level: f32, depths: (f32, f32), connected: 
         mode,
         ratio: 3.0,
         level,
-        modulates: core::array::from_fn(|t| connected && (t == 0 || t == 2)),
         depths: core::array::from_fn(|t| match t {
-            0 => depths.0,
-            2 => depths.1,
-            _ => 1.0,
+            0 if connected => depths.0,
+            2 if connected => depths.1,
+            _ => 0.0,
         }),
         envelope: EnvelopeParams {
             sustain: 1.0,
@@ -207,14 +206,11 @@ fn envelope_positions_follow_the_newest_voice() {
         release: 0.1,
         ..Default::default()
     };
-    let used = patch
-        .envelopes
-        .push(EnvelopeParams {
-            attack: 0.5,
-            ..Default::default()
-        })
-        .unwrap();
-    patch.envelopes.push(EnvelopeParams::default());
+    let used = 0;
+    patch.envelopes[used] = EnvelopeParams {
+        attack: 0.5,
+        ..Default::default()
+    };
     patch.modulate(
         ModTarget::OpPitch(0),
         ModSlot {
@@ -273,8 +269,8 @@ fn lfo_positions_follow_the_newest_voice() {
         amount: 0.5,
         ..Default::default()
     };
-    let used = patch.lfos.push(lfo).unwrap();
-    patch.lfos.push(LfoParams::default());
+    let used = 0;
+    patch.lfos[used] = lfo;
     patch.modulate(
         ModTarget::OpPitch(0),
         ModSlot {
@@ -493,7 +489,7 @@ fn ring(level: f32, mode: ModulationMode) -> Vec<f32> {
         mode,
         ratio: 3.0,
         level,
-        modulates: core::array::from_fn(|t| t == 0),
+        depths: core::array::from_fn(|t| if t == 0 { 1.0 } else { 0.0 }),
         envelope: held,
         ..Default::default()
     };
@@ -581,7 +577,7 @@ fn depths_are_sanitized() {
         depths: [f32::NAN, -1.0, 2.0, 0.5, 1.0, 0.0],
         ..Default::default()
     };
-    assert_eq!(op.sanitized().depths, [1.0, 0.0, 1.0, 0.5, 1.0, 0.0]);
+    assert_eq!(op.sanitized().depths, [0.0, 0.0, 1.0, 0.5, 1.0, 0.0]);
 }
 
 #[test]
@@ -715,8 +711,8 @@ fn modulation_works_in_both_directions() {
     let default = Patch::default();
     let mut mirrored = default;
     mirrored.operators.swap(0, 1);
-    mirrored.operators[0].modulates = core::array::from_fn(|i| i == 1);
-    mirrored.operators[1].modulates = [false; OPERATORS];
+    mirrored.operators[0].depths = core::array::from_fn(|i| if i == 1 { 1.0 } else { 0.0 });
+    mirrored.operators[1].depths = [0.0; OPERATORS];
     let mut a = synth(default);
     let mut b = synth(mirrored);
     a.note_on(48, 100);
@@ -776,11 +772,11 @@ fn lfo_patch(waveform: crate::LfoWaveform, rate: f32) -> Patch {
     let mut patch = Patch::default();
     patch.operators[MODULATOR].level = 0.0;
     patch.operators[CARRIER].envelope.sustain = 1.0;
-    patch.lfos.push(crate::LfoParams {
+    patch.lfos[0] = crate::LfoParams {
         waveform,
         rate,
         ..Default::default()
-    });
+    };
     patch
 }
 
@@ -945,12 +941,12 @@ fn pitch_envelope_drops_from_an_octave_up() {
     let mut patch = Patch::default();
     patch.operators[MODULATOR].level = 0.0;
     patch.operators[CARRIER].envelope.sustain = 1.0;
-    patch.envelopes.push(EnvelopeParams {
+    patch.envelopes[0] = EnvelopeParams {
         attack: 0.001,
         decay: 0.5,
         sustain: 0.0,
         ..Default::default()
-    });
+    };
     patch.modulate(
         ModTarget::OpPitch(CARRIER),
         ModSlot {
@@ -973,7 +969,6 @@ fn pitch_envelope_drops_from_an_octave_up() {
 #[test]
 fn envelope_on_an_unused_lfo_is_not_computed() {
     let mut patch = lfo_patch(crate::LfoWaveform::Sine, 1.0);
-    patch.envelopes.push(EnvelopeParams::default());
     patch.modulate(
         ModTarget::LfoAmount(0),
         ModSlot {
@@ -1296,17 +1291,16 @@ fn switching_to_stereo_does_not_click() {
 #[test]
 fn sanitized_drops_routes_of_missing_lfos() {
     let mut patch = lfo_patch(crate::LfoWaveform::Sine, 1.0);
-    let before = patch.modulation.len();
     patch.modulate(
         ModTarget::OpLevel(CARRIER),
         ModSlot {
-            source: crate::ModSource::Lfo(1),
+            source: crate::ModSource::Lfo(crate::MAX_LFOS),
             depth: 0.5,
         },
     );
     patch.modulate(ModTarget::Tune, lfo(100.0));
     let patch = patch.sanitized();
-    let routes = &patch.modulation.as_slice()[before..];
+    let routes = &patch.modulation;
     assert_eq!(routes[0].source, crate::ModSource::None);
     assert_eq!(routes[1].depth, MAX_PITCH_DEPTH);
 }
@@ -1565,7 +1559,7 @@ fn filtered_a4(kind: crate::OperatorKind, ratio: f32, resonance: f32, fm: f32) -
             envelope: patch.operators[CARRIER].envelope,
             ..Default::default()
         };
-        patch.operators[2].modulates[CARRIER] = true;
+        patch.operators[2].depths[CARRIER] = 1.0;
     }
     let mut engine = synth(patch);
     engine.note_on(69, 100);
@@ -1621,7 +1615,7 @@ fn filter_operator_resonance_lifts_the_cutoff() {
 fn filter_operator_without_input_is_silent() {
     let mut patch = Patch::default();
     patch.operators[CARRIER].kind = crate::OperatorKind::LowPass;
-    patch.operators[MODULATOR].modulates = [false; crate::OPERATORS];
+    patch.operators[MODULATOR].depths = [0.0; crate::OPERATORS];
     let mut engine = synth(patch);
     engine.note_on(60, 100);
     assert_eq!(peak(&render_seconds(&mut engine, 0.2)), 0.0);
@@ -1669,7 +1663,7 @@ fn routes_on_one_target_add_up_and_clamp_once() {
         let mut patch = mode_patch(Waveform::Sine, ModulationMode::Phase, 0.0);
         patch.operators[CARRIER].level = level;
         for &route in routes {
-            patch.modulation.push(route);
+            assert!(patch.add_route(route));
         }
         let mut engine = synth(patch);
         engine.note_on(69, 127);
@@ -1891,12 +1885,12 @@ fn mod_envelope_sustain_follows_the_key() {
         patch.operators[MODULATOR].level = 0.0;
         patch.operators[CARRIER].level = 0.0;
         patch.operators[CARRIER].envelope.sustain = 1.0;
-        patch.envelopes.push(EnvelopeParams {
+        patch.envelopes[0] = EnvelopeParams {
             attack: 0.001,
             decay: 0.01,
             sustain: 0.5,
             ..Default::default()
-        });
+        };
         patch.modulate(
             ModTarget::OpLevel(CARRIER),
             ModSlot {
@@ -1932,11 +1926,11 @@ fn modulated_fade_in_and_glide_follow_their_sources() {
         };
         patch.operators[MODULATOR].level = 0.0;
         patch.operators[CARRIER].envelope.sustain = 1.0;
-        patch.lfos.push(crate::LfoParams {
+        patch.lfos[0] = crate::LfoParams {
             rate: 20.0,
             fade_in: 2.0,
             ..Default::default()
-        });
+        };
         patch.modulate(
             ModTarget::OpPitch(CARRIER),
             ModSlot {
@@ -2003,16 +1997,17 @@ fn modulated_fade_in_and_glide_follow_their_sources() {
 
 #[test]
 fn modulated_depth_scales_a_route() {
-    // Op 2 modulates op 1 at depth 0; velocity opens the route.
+    // Op 2 modulates op 1 at full depth; velocity closes the route (a
+    // depth of 0 in the patch would be no connection at all).
     let bright = |velocity: u8| {
         let mut patch = mode_patch(Waveform::Sine, ModulationMode::Phase, 0.5);
         patch.volume = 1.0;
-        patch.operators[MODULATOR].depths[CARRIER] = 0.0;
+        patch.operators[MODULATOR].depths[CARRIER] = 1.0;
         patch.modulate(
             ModTarget::OpDepth(MODULATOR, CARRIER),
             ModSlot {
                 source: crate::ModSource::Velocity,
-                depth: 1.0,
+                depth: -1.0,
             },
         );
         let mut engine = synth(patch);
@@ -2020,12 +2015,12 @@ fn modulated_depth_scales_a_route() {
         let out = render_seconds(&mut engine, 0.2);
         tone(&out, 880.0) / tone(&out, 440.0)
     };
-    assert!(bright(127) > 0.1, "{}", bright(127));
+    assert!(bright(1) > 0.1, "{}", bright(1));
     assert!(
-        bright(127) > 5.0 * bright(1),
+        bright(1) > 5.0 * bright(127),
         "{} vs {}",
-        bright(127),
-        bright(1)
+        bright(1),
+        bright(127)
     );
 }
 

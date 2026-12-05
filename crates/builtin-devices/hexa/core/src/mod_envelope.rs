@@ -8,11 +8,8 @@
 use crate::MAX_VOICES;
 use crate::envelope::{Envelope, EnvelopeCoefs, EnvelopeParams};
 
-/// Largest number of modulation envelopes per patch.
+/// Number of modulation envelopes per patch.
 pub const MAX_ENVELOPES: usize = 8;
-
-/// The modulation envelopes of a patch.
-pub type EnvelopeBank = crate::bank::Bank<EnvelopeParams, MAX_ENVELOPES>;
 
 /// Runtime state of all modulation envelopes across all voices.
 pub(crate) struct ModEnvelopes {
@@ -77,14 +74,14 @@ impl ModEnvelopes {
     }
 }
 
-/// Per-block coefficients for the envelopes of `bank` in `used` (bit mask);
+/// Per-block coefficients for the envelopes `params` in `used` (bit mask);
 /// the others get a placeholder, saving the work.
 pub(crate) fn coefs(
-    bank: &EnvelopeBank,
+    params: &[EnvelopeParams; MAX_ENVELOPES],
     used: u8,
     block_seconds: f32,
 ) -> [EnvelopeCoefs; MAX_ENVELOPES] {
-    core::array::from_fn(|e| match bank.as_slice().get(e) {
+    core::array::from_fn(|e| match params.get(e) {
         Some(params) if used & (1 << e) != 0 => EnvelopeCoefs::new(params, block_seconds),
         _ => EnvelopeCoefs::UNUSED,
     })
@@ -105,8 +102,7 @@ mod tests {
             release: 0.05,
             ..Default::default()
         };
-        let bank = EnvelopeBank::from_slice(&[params, params]);
-        let coefs = coefs(&bank, 0b01, BLOCK);
+        let coefs = coefs(&[params; MAX_ENVELOPES], 0b01, BLOCK);
         let mut envs = ModEnvelopes::new();
         envs.note_on(0, true);
         let mut last = ([0.0; MAX_ENVELOPES], [0.0; MAX_ENVELOPES]);

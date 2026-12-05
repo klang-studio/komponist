@@ -158,7 +158,7 @@ impl Voices for Engine {
         self.pressure[v] = 0.0;
         self.starts[v] = self.starts[v].wrapping_add(1);
         self.random[v] = controls::note_random(v, self.starts[v]);
-        self.lfos.note_on(v, self.patch.lfos.as_slice());
+        self.lfos.note_on(v, &self.patch.lfos, self.usage.lfos);
         self.mod_envelopes.note_on(v, fresh);
         self.operators
             .iter_mut()
@@ -224,8 +224,8 @@ impl Engine {
             patch,
             routing: Routing::new(&patch),
             usage: patch.usage(),
-            modulated: Modulated::new(patch.modulation.as_slice()),
-            routes: Routes::new(patch.modulation.as_slice()),
+            modulated: Modulated::new(&patch.modulation),
+            routes: Routes::new(&patch.modulation),
             volume: patch.volume,
             tune: patch.tune,
             balance: patch.balance,
@@ -301,22 +301,24 @@ impl Engine {
                 self.filter_state_r[f] = [FilterState::default(); MAX_VOICES];
             }
         }
-        // LFOs added while notes sound start for them now.
-        let lfos = patch.lfos.as_slice();
-        let added = self.patch.lfos.len();
-        if lfos.len() > added {
+        // LFOs that get used while notes sound start for them now.
+        let usage = patch.usage();
+        let started = usage.lfos & !self.usage.lfos;
+        if started != 0 {
             let sounding: [bool; MAX_VOICES] = core::array::from_fn(|v| self.is_sounding(v));
             for v in (0..MAX_VOICES).filter(|&v| sounding[v]) {
-                for (l, params) in lfos.iter().enumerate().skip(added) {
-                    self.lfos.start(l, v, params);
+                for (l, params) in patch.lfos.iter().enumerate() {
+                    if started & (1 << l) != 0 {
+                        self.lfos.start(l, v, params);
+                    }
                 }
             }
         }
         self.patch = patch;
         self.routing = Routing::new(&patch);
-        self.usage = patch.usage();
-        self.modulated = Modulated::new(patch.modulation.as_slice());
-        self.routes = Routes::new(patch.modulation.as_slice());
+        self.usage = usage;
+        self.modulated = Modulated::new(&patch.modulation);
+        self.routes = Routes::new(&patch.modulation);
     }
 
     /// Takes the MIDI controllers that modulate (see [`Controls`]) and
@@ -386,7 +388,7 @@ impl Engine {
     /// Envelope positions of `voice`.
     pub(crate) fn envelope_positions_of(&self, voice: usize) -> EnvelopePositions {
         let used = self.usage.envelopes;
-        let envelopes = self.patch.envelopes.as_slice();
+        let envelopes = &self.patch.envelopes;
         core::array::from_fn(|k| {
             if k < OPERATORS {
                 self.operators[k].envelope[voice].position(&self.patch.operators[k].envelope)
@@ -405,10 +407,9 @@ impl Engine {
     /// LFO positions of `voice`.
     pub(crate) fn lfo_positions_of(&self, voice: usize) -> LfoPositions {
         let used = self.usage.lfos;
-        let count = self.patch.lfos.len();
         let mut positions = [0.0; LFO_POSITIONS];
         for (l, p) in positions.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            *p = if l < count && used & (1 << l) != 0 {
+            *p = if used & (1 << l) != 0 {
                 self.lfos.position(l, voice)
             } else {
                 [-1.0, 0.0, 0.0]
