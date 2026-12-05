@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::params::{ParamContext, ParamId, ResolveError, resolve};
+use crate::params::{ParamContext, ParamId, ResolveError, Unit, resolve};
 
 mod auto;
 pub use auto::{AUTO_COLUMNS, AUTO_MAX, auto_layout};
@@ -16,6 +16,14 @@ pub use auto::{AUTO_COLUMNS, AUTO_MAX, auto_layout};
 pub const ROWS: u8 = 3;
 /// Maximum pages in a device layout without a pad bank.
 pub const MAX_PAGES: usize = 5;
+/// Nesting of a [`ValueTable`]'s groups: an entry lies at most this many submenus deep.
+pub const MAX_TABLE_DEPTH: usize = 3;
+/// Rows of a [`ListBinding`].
+pub const MAX_LIST_ROWS: usize = 64;
+/// Rows a [`ListBinding`] shows at a time.
+pub const MAX_LIST_VISIBLE_ROWS: u8 = 8;
+/// Columns of a [`ListBinding`].
+pub const MAX_LIST_COLUMNS: usize = 6;
 
 /// The widget a cell shows (WP-83 and WP-84 build them in `komponist_ui::widgets::device`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,6 +60,9 @@ pub enum WidgetKind {
     /// `action_menu`, 2 × ½ (#424): a dropdown that runs a device action (loads a template)
     /// instead of setting a parameter, bound by [`CellParam::Actions`].
     ActionMenu,
+    /// `param_list`, at least 4 columns × 3 rows (#462): rows of parameters, such as the routes of
+    /// a modulation matrix, bound by [`CellParam::List`].
+    ParamList,
 }
 
 /// Which half of a row a half cell takes.
@@ -142,8 +153,188 @@ pub enum CellParam {
         /// the control is unused.
         ids: Vec<Option<String>>,
     },
+    /// The rows and columns of a [`WidgetKind::ParamList`] (#462).
+    List(ListBinding),
     /// A widget that edits no single parameter (a label, a meter).
     None,
+}
+
+/// The rows of parameters of a [`WidgetKind::ParamList`] (#462): one parameter per row and
+/// column, [`ListBinding::visible`] rows at a time. A row whose first parameter is at its lowest
+/// value is empty: it shows a dash, picking a value fills it, and picking the lowest value again
+/// resets every parameter of the row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListBinding {
+    /// The list title („Modulation“).
+    pub label: String,
+    /// The name of a row, with `{n}` for its 1-based number („Route {n}“).
+    pub row_label: String,
+    /// What a screen reader says about a filled row after its name, with `{0}` … for the
+    /// columns' value texts; a `[…]` part is left out while a column in it is at its lowest
+    /// value („{0}[ × {1}] → {2}, {3}“). Without it the value texts joined with " · ".
+    pub row_text: Option<String>,
+    /// Rows shown at a time; more rows get a switch between pages of rows.
+    pub visible: u8,
+    /// The columns, the first a [`ListKind::Choice`].
+    pub columns: Vec<ListColumn>,
+    /// The parameters, one list per row, one per column.
+    pub rows: Vec<Vec<ParamId>>,
+}
+
+/// A column of a [`ListBinding`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListColumn {
+    /// The column title („Ziel“).
+    pub label: String,
+    /// How the column edits its parameters.
+    pub kind: ListKind,
+    /// The share of the row's width, relative to the other columns (1–32).
+    pub weight: u8,
+}
+
+/// How a [`ListColumn`] edits its parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    /// A dropdown over the parameter's [`ValueTable`], with its groups as submenus.
+    Choice,
+    /// A bar from the centre of a continuous parameter whose range is symmetric around zero,
+    /// with its value in the unit of the entry the choice column `unit_from` has (a depth in the
+    /// target's semitones), else in percent.
+    Bipolar {
+        /// The index of a choice column.
+        unit_from: Option<u8>,
+    },
+}
+
+/// A shared list of the values of stepped parameters (#462): their texts, the submenus a menu
+/// shows them in and the units a depth towards them has. Declared once for every parameter in
+/// [`ValueTable::params`], so a matrix of 32 routes carries its 182 targets once.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ValueTable {
+    /// A language-free key, unique in the layout („targets“).
+    pub key: String,
+    /// The parameters whose values these are, each with one value per entry.
+    pub params: Vec<ParamId>,
+    /// One entry per value, from the lowest.
+    pub entries: Vec<TableEntry>,
+    /// The submenus, each after its parent.
+    pub groups: Vec<TableGroup>,
+    /// The units the entries refer to.
+    pub units: Vec<EntryUnit>,
+}
+
+/// One value of a [`ValueTable`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableEntry {
+    /// The full text, in a closed field and for screen readers („Op 2 · Level“).
+    pub label: String,
+    /// The shorter text in its submenu („Level“), the full text without it.
+    pub menu_label: Option<String>,
+    /// The index of its submenu, the top level without it.
+    pub group: Option<u16>,
+    /// The index of the unit of a depth towards it.
+    pub unit: Option<u8>,
+}
+
+/// A submenu of a [`ValueTable`]; it stands in its parent's menu where its first entry is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableGroup {
+    /// Its name („Op 2“).
+    pub label: String,
+    /// The index of the enclosing submenu, an earlier one; the top level without it.
+    pub parent: Option<u16>,
+    /// What the full text of an entry inside starts with, before its menu text („Op 2 · “):
+    /// a layout may then leave the full texts out (the innermost group with a prefix counts).
+    pub prefix: Option<String>,
+}
+
+/// The unit of a depth towards an entry: the full range of a bipolar column is ± `max` `unit`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryUnit {
+    /// The value at the end of the range (48 semitones), positive.
+    pub max: f64,
+    /// Its unit.
+    pub unit: Unit,
+}
+
+// Layouts use finite values only, so equality is reflexive.
+impl Eq for EntryUnit {}
+
+impl ValueTable {
+    /// The groups entry `entry` lies in, outermost first.
+    pub fn path(&self, entry: usize) -> Vec<usize> {
+        let mut path = Vec::new();
+        let mut group = self.entries.get(entry).and_then(|e| e.group);
+        while let Some(g) = group.map(usize::from).filter(|&g| g < self.groups.len()) {
+            if path.contains(&g) || path.len() > self.groups.len() {
+                break;
+            }
+            path.push(g);
+            group = self.groups[g].parent;
+        }
+        path.reverse();
+        path
+    }
+
+    /// The unit of a depth towards entry `entry`.
+    pub fn unit(&self, entry: usize) -> Option<EntryUnit> {
+        self.units
+            .get(usize::from(self.entries.get(entry)?.unit?))
+            .copied()
+    }
+
+    /// The prefix of the full text of entry `entry`: its innermost group's with one.
+    pub fn prefix(&self, entry: usize) -> Option<&str> {
+        self.path(entry)
+            .into_iter()
+            .rev()
+            .find_map(|g| self.groups[g].prefix.as_deref())
+    }
+
+    /// The menu text of entry `entry`.
+    pub fn menu_label(&self, entry: usize) -> Option<&str> {
+        let e = self.entries.get(entry)?;
+        Some(e.menu_label.as_deref().unwrap_or(&e.label))
+    }
+
+    /// Whether the table is well formed: two entries or more, every group after its parent and
+    /// at most [`MAX_TABLE_DEPTH`] deep, holding an entry, and its entries (its subgroups'
+    /// included) one after another; valid indices; positive finite units.
+    pub fn is_valid(&self) -> bool {
+        let groups = self.groups.len();
+        let paths: Vec<Vec<usize>> = (0..self.entries.len()).map(|e| self.path(e)).collect();
+        self.entries.len() >= 2
+            && self
+                .groups
+                .iter()
+                .enumerate()
+                .all(|(index, group)| group.parent.is_none_or(|p| usize::from(p) < index))
+            && self.entries.iter().all(|entry| {
+                entry.group.is_none_or(|g| usize::from(g) < groups)
+                    && entry.unit.is_none_or(|u| usize::from(u) < self.units.len())
+            })
+            && paths.iter().all(|path| path.len() <= MAX_TABLE_DEPTH)
+            && (0..groups).all(|group| {
+                let inside: Vec<usize> = (0..paths.len())
+                    .filter(|&entry| paths[entry].contains(&group))
+                    .collect();
+                inside
+                    .first()
+                    .zip(inside.last())
+                    .is_some_and(|(first, last)| last - first + 1 == inside.len())
+            })
+            && self
+                .units
+                .iter()
+                .all(|unit| unit.max.is_finite() && unit.max > 0.0)
+    }
+}
+
+impl ListBinding {
+    /// The parameters of column `column`, one per row.
+    pub fn column(&self, column: usize) -> impl Iterator<Item = &ParamId> {
+        self.rows.iter().filter_map(move |row| row.get(column))
+    }
 }
 
 impl CellParam {
@@ -515,6 +706,7 @@ impl Cell {
             | CellParam::Select { .. }
             | CellParam::Choice { .. }
             | CellParam::Actions { .. }
+            | CellParam::List(_)
             | CellParam::None => Ok(None),
         }
     }
@@ -538,12 +730,29 @@ pub struct Page {
 pub struct DeviceLayout {
     /// The pages; the page switch shows with two or more.
     pub pages: Vec<Page>,
+    /// The shared value tables of its stepped parameters (#462).
+    pub value_tables: Vec<ValueTable>,
 }
 
 impl DeviceLayout {
     /// One page without a name.
     pub fn single(page: Page) -> DeviceLayout {
-        DeviceLayout { pages: vec![page] }
+        DeviceLayout::paged(vec![page])
+    }
+
+    /// The pages `pages` without value tables.
+    pub fn paged(pages: Vec<Page>) -> DeviceLayout {
+        DeviceLayout {
+            pages,
+            value_tables: Vec::new(),
+        }
+    }
+
+    /// The value table of parameter `id`.
+    pub fn value_table(&self, id: &ParamId) -> Option<&ValueTable> {
+        self.value_tables
+            .iter()
+            .find(|table| table.params.contains(id))
     }
 
     /// The knobs of `params`, row by row in `cols` columns (the auto-layout of a foreign plugin).
@@ -635,6 +844,23 @@ pub enum LayoutError {
         /// The cell.
         cell: usize,
     },
+    /// A [`CellParam::List`] on another widget than a [`WidgetKind::ParamList`] or the other way
+    /// round, outside 3 rows and 4 columns or more, without rows or columns, with a row of
+    /// another length, a first column that is no choice, a weight outside 1–32, a `unit_from`
+    /// that names no choice column, a parameter twice, or a choice column's parameter without a
+    /// value table.
+    BadList {
+        /// The page.
+        page: usize,
+        /// The cell.
+        cell: usize,
+    },
+    /// A [`ValueTable`] that is not [valid](ValueTable::is_valid), without parameters, or whose
+    /// key or parameters another table has too.
+    BadTable {
+        /// The table.
+        table: usize,
+    },
 }
 
 impl fmt::Display for LayoutError {
@@ -667,6 +893,10 @@ impl fmt::Display for LayoutError {
                 f,
                 "page {page}, cell {cell}: choice options, headings or mirrored selection"
             ),
+            LayoutError::BadList { page, cell } => {
+                write!(f, "page {page}, cell {cell}: parameter list")
+            }
+            LayoutError::BadTable { table } => write!(f, "value table {table}"),
         }
     }
 }
@@ -692,6 +922,22 @@ pub fn validate(
     }
     if layout.pages.len() > MAX_PAGES {
         errors.push(LayoutError::TooManyPages(layout.pages.len()));
+    }
+    let mut table_params = BTreeSet::new();
+    let mut table_keys = BTreeSet::new();
+    for (t, table) in layout.value_tables.iter().enumerate() {
+        let unique = table_keys.insert(table.key.as_str())
+            && table.params.iter().all(|id| table_params.insert(id));
+        if !table.is_valid() || table.params.is_empty() || table.key.is_empty() || !unique {
+            errors.push(LayoutError::BadTable { table: t });
+        }
+        for id in table.params.iter().filter(|id| !exists(id)) {
+            errors.push(LayoutError::UnknownParam {
+                page: 0,
+                cell: 0,
+                id: id.clone(),
+            });
+        }
     }
     // Every selection of the layout (placeholder → entries) for the choices that mirror one.
     let selections: Vec<(&str, usize)> = layout
@@ -800,6 +1046,52 @@ pub fn validate(
             .chain(per_option)
             {
                 if !exists(id) {
+                    errors.push(LayoutError::UnknownParam {
+                        page: p,
+                        cell: c,
+                        id: id.clone(),
+                    });
+                }
+            }
+            let list = match &cell.param {
+                CellParam::List(list) => Some(list),
+                _ => None,
+            };
+            if (cell.widget == WidgetKind::ParamList) != list.is_some() {
+                errors.push(LayoutError::BadList { page: p, cell: c });
+            }
+            if let Some(list) = list {
+                let mut seen = BTreeSet::new();
+                let columns = &list.columns;
+                let well_formed = cell.rows == ROWS
+                    && cell.cols >= 4
+                    && cell.half.is_none()
+                    && (1..=MAX_LIST_VISIBLE_ROWS).contains(&list.visible)
+                    && (1..=MAX_LIST_ROWS).contains(&list.rows.len())
+                    && (1..=MAX_LIST_COLUMNS).contains(&columns.len())
+                    && columns[0].kind == ListKind::Choice
+                    && columns.iter().all(|column| {
+                        (1..=32).contains(&column.weight)
+                            && match column.kind {
+                                ListKind::Choice => true,
+                                ListKind::Bipolar { unit_from } => unit_from.is_none_or(|from| {
+                                    columns
+                                        .get(usize::from(from))
+                                        .is_some_and(|other| other.kind == ListKind::Choice)
+                                }),
+                            }
+                    })
+                    && list.rows.iter().all(|row| {
+                        row.len() == columns.len() && row.iter().all(|id| seen.insert(id))
+                    })
+                    && columns.iter().enumerate().all(|(i, column)| {
+                        column.kind != ListKind::Choice
+                            || list.column(i).all(|id| layout.value_table(id).is_some())
+                    });
+                if !well_formed {
+                    errors.push(LayoutError::BadList { page: p, cell: c });
+                }
+                for id in list.rows.iter().flatten().filter(|id| !exists(id)) {
                     errors.push(LayoutError::UnknownParam {
                         page: p,
                         cell: c,
@@ -1051,15 +1343,15 @@ mod tests {
                 .iter()
                 .all(|e| matches!(e, LayoutError::BadCell { .. }))
         );
-        let many = DeviceLayout {
-            pages: (0..=MAX_PAGES)
+        let many = DeviceLayout::paged(
+            (0..=MAX_PAGES)
                 .map(|i| Page {
                     name: i.to_string(),
                     cols: 1,
                     ..Page::default()
                 })
                 .collect(),
-        };
+        );
         assert_eq!(
             validate(&many, &ParamContext::new(), &all),
             vec![LayoutError::TooManyPages(MAX_PAGES + 1)]
@@ -1067,6 +1359,161 @@ mod tests {
         assert_eq!(
             validate(&DeviceLayout::default(), &ParamContext::new(), &all),
             vec![LayoutError::NoPages]
+        );
+    }
+
+    fn entry(label: &str, group: Option<u16>) -> TableEntry {
+        TableEntry {
+            label: label.into(),
+            menu_label: None,
+            group,
+            unit: None,
+        }
+    }
+
+    /// Targets: none; "Op 1" with level and, in "Op 1 › Env", attack; volume.
+    fn targets() -> ValueTable {
+        ValueTable {
+            key: "targets".into(),
+            params: vec![id("mod1_dst"), id("mod2_dst")],
+            entries: vec![
+                entry("—", None),
+                entry("Op 1 · Level", Some(0)),
+                entry("Op 1 · Attack", Some(1)),
+                entry("Volume", None),
+            ],
+            groups: vec![
+                TableGroup {
+                    label: "Op 1".into(),
+                    parent: None,
+                    prefix: Some("Op 1 · ".into()),
+                },
+                TableGroup {
+                    label: "Env".into(),
+                    parent: Some(0),
+                    prefix: None,
+                },
+            ],
+            units: vec![EntryUnit {
+                max: 48.0,
+                unit: Unit::Semitones,
+            }],
+        }
+    }
+
+    fn matrix(table: ValueTable, list: ListBinding) -> DeviceLayout {
+        let mut layout = page(
+            7,
+            vec![Cell::span(
+                0,
+                0,
+                7,
+                3,
+                WidgetKind::ParamList,
+                CellParam::List(list),
+            )],
+        );
+        layout.value_tables = vec![table];
+        layout
+    }
+
+    fn routes() -> ListBinding {
+        ListBinding {
+            label: "Modulation".into(),
+            row_label: "Route {n}".into(),
+            row_text: None,
+            visible: 8,
+            columns: vec![
+                ListColumn {
+                    label: "Ziel".into(),
+                    kind: ListKind::Choice,
+                    weight: 18,
+                },
+                ListColumn {
+                    label: "Tiefe".into(),
+                    kind: ListKind::Bipolar { unit_from: Some(0) },
+                    weight: 11,
+                },
+            ],
+            rows: (1..=2)
+                .map(|n| vec![id(&format!("mod{n}_dst")), id(&format!("mod{n}_amt"))])
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_value_table_nests_groups_around_consecutive_entries() {
+        let table = targets();
+        assert!(table.is_valid());
+        assert_eq!(table.path(2), vec![0, 1]);
+        assert_eq!(table.path(3), Vec::<usize>::new());
+        assert_eq!(table.menu_label(1), Some("Op 1 · Level"));
+        let mut split = targets();
+        split.entries.swap(2, 3);
+        assert!(!split.is_valid(), "volume lies between two entries of Op 1");
+        let mut empty = targets();
+        empty.entries[2].group = Some(0);
+        assert!(!empty.is_valid(), "Env holds nothing");
+        let mut deep = targets();
+        for n in 2..=MAX_TABLE_DEPTH as u16 {
+            deep.groups.push(TableGroup {
+                label: n.to_string(),
+                parent: Some(n - 1),
+                prefix: None,
+            });
+        }
+        deep.entries[2].group = Some(MAX_TABLE_DEPTH as u16);
+        assert!(!deep.is_valid(), "deeper than {MAX_TABLE_DEPTH}");
+        deep.entries[2].group = Some(MAX_TABLE_DEPTH as u16 - 1);
+        deep.groups.pop();
+        assert!(deep.is_valid());
+        let mut unit = targets();
+        unit.entries[1].unit = Some(1);
+        assert!(!unit.is_valid());
+    }
+
+    #[test]
+    fn a_parameter_list_needs_value_tables_for_its_choices() {
+        let ok = matrix(targets(), routes());
+        assert_eq!(validate(&ok, &ParamContext::new(), &all), vec![]);
+        let bad =
+            |list: ListBinding| validate(&matrix(targets(), list), &ParamContext::new(), &all);
+        let list_error = vec![LayoutError::BadList { page: 0, cell: 0 }];
+        let mut first_bipolar = routes();
+        first_bipolar.columns.swap(0, 1);
+        for row in &mut first_bipolar.rows {
+            row.swap(0, 1);
+        }
+        assert_eq!(bad(first_bipolar), list_error);
+        let mut short = routes();
+        short.rows[1].pop();
+        assert_eq!(bad(short), list_error);
+        let mut twice = routes();
+        twice.rows[1][0] = id("mod1_dst");
+        assert_eq!(bad(twice), list_error);
+        let mut untabled = routes();
+        untabled.rows[1][0] = id("mod3_dst");
+        assert_eq!(bad(untabled), list_error);
+        let mut unit = routes();
+        unit.columns[1].kind = ListKind::Bipolar { unit_from: Some(1) };
+        assert_eq!(bad(unit), list_error);
+        let mut layout = matrix(targets(), routes());
+        layout.pages[0].cells[0].widget = WidgetKind::Graph;
+        assert_eq!(validate(&layout, &ParamContext::new(), &all), list_error);
+        let mut layout = matrix(targets(), routes());
+        layout.value_tables.push(targets());
+        assert_eq!(
+            validate(&layout, &ParamContext::new(), &all),
+            vec![LayoutError::BadTable { table: 1 }]
+        );
+        let known = |p: &ParamId| p.as_str() != "mod2_amt";
+        assert_eq!(
+            validate(&matrix(targets(), routes()), &ParamContext::new(), &known),
+            vec![LayoutError::UnknownParam {
+                page: 0,
+                cell: 0,
+                id: id("mod2_amt")
+            }]
         );
     }
 

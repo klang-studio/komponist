@@ -324,7 +324,5 @@ pub fn page_matrix(t: Lang) -> Page {
 }
 
 fn layout(t: Lang) -> DeviceLayout {
-    DeviceLayout {
-        pages: vec![page_sound(t), page_envelopes(t), page_matrix(t)],
-    }
+    DeviceLayout::paged(vec![page_sound(t), page_envelopes(t), page_matrix(t)])
 }

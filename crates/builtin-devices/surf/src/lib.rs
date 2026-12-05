@@ -184,5 +184,6 @@ fn layout(t: Lang) -> DeviceLayout {
             komponist_volt::page_envelopes(t),
             page_matrix(t),
         ],
+        ..DeviceLayout::default()
     }
 }
