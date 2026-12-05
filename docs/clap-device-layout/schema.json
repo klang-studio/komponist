@@ -229,7 +229,7 @@
         "properties": { "required_capabilities": { "contains": { "const": "pad-bank" } } }
       },
       "else": {
-        "properties": { "pages": { "maxItems": 4 } }
+        "properties": { "pages": { "maxItems": 5 } }
       }
     },
     {
