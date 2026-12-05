@@ -301,16 +301,15 @@ impl Engine {
                 self.filter_state_r[f] = [FilterState::default(); MAX_VOICES];
             }
         }
-        // LFOs that get used while voices render start for them now: voices that sound under the
-        // old or the new routing, and released voices whose filter still rings.
+        // LFOs that get used while voices render start for them now: voices with any operator
+        // envelope running (heard or not, as a later patch may make it heard) and released voices
+        // whose filter still rings.
         let usage = patch.usage();
-        let routing = Routing::new(&patch);
+        let routing = Routing::after(&patch, &self.routing);
         let started = usage.lfos & !self.usage.lfos;
         if started != 0 {
             let rendered: [bool; MAX_VOICES] = core::array::from_fn(|v| {
-                self.is_sounding(v)
-                    || is_sounding(&self.operators, routing.outputs, v)
-                    || self.ringing & (1 << v) != 0
+                is_sounding(&self.operators, u8::MAX, v) || self.ringing & (1 << v) != 0
             });
             for v in (0..MAX_VOICES).filter(|&v| rendered[v]) {
                 for (l, params) in patch.lfos.iter().enumerate() {

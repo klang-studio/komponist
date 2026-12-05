@@ -291,6 +291,42 @@ fn an_lfo_that_starts_with_the_routing_that_makes_a_voice_heard_starts_at_its_ph
 }
 
 #[test]
+fn an_lfo_routed_while_its_voice_is_silent_starts_at_its_phase_when_the_voice_is_heard() {
+    use crate::{LfoParams, LfoWaveform};
+    let mut silent = Patch::default();
+    for op in &mut silent.operators {
+        op.output = false;
+    }
+    silent.lfos[0] = LfoParams {
+        waveform: LfoWaveform::SawUp,
+        rate: 0.1,
+        phase: 0.25,
+        key_sync: true,
+        ..Default::default()
+    };
+    let mut engine = synth(silent);
+    engine.note_on(60, 100);
+    render_seconds(&mut engine, 0.01);
+    // First the route (the voice is still silent), then the output.
+    let mut routed = silent;
+    routed.modulate(
+        ModTarget::OpPitch(CARRIER),
+        ModSlot {
+            source: crate::ModSource::Lfo(0),
+            depth: 1.0,
+        },
+    );
+    engine.set_patch(routed);
+    render_seconds(&mut engine, 0.01);
+    let mut heard = routed;
+    heard.operators[CARRIER].output = true;
+    engine.set_patch(heard);
+    render_seconds(&mut engine, 0.01);
+    let phase = engine.lfo_positions().unwrap()[0];
+    assert!((0.25..0.27).contains(&phase), "phase {phase}");
+}
+
+#[test]
 fn lfo_positions_follow_the_newest_voice() {
     use crate::{LfoParams, LfoWaveform};
     let mut patch = Patch::default();
