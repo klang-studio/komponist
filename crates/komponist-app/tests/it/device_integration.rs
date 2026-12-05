@@ -783,8 +783,8 @@ fn a_long_choice_range_stays_inside_the_inspector() {
     results.unwrap();
 }
 
-/// The exact topology is part of the real bundle state. A free wire graph is not editable as a
-/// CLAP parameter, so seed it in the initial state exported by the bundle.
+/// The exact topology is part of the real bundle state: seed it in the initial state exported by
+/// the bundle (a route is a depth above 0).
 fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
     use komponist_model::Hue;
 
@@ -809,9 +809,18 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
         .iter_mut()
         .zip(expected)
     {
-        let routes: [bool; 6] = std::array::from_fn(|target| edges & (1 << target) != 0);
+        let depths: [f64; 6] = std::array::from_fn(|target| {
+            if edges & (1 << target) == 0 {
+                0.0
+            } else {
+                operator["depths"][target]
+                    .as_f64()
+                    .filter(|depth| *depth > 0.0)
+                    .unwrap_or(1.0)
+            }
+        });
         operator["output"] = true.into();
-        operator["modulates"] = serde_json::json!(routes);
+        operator["depths"] = serde_json::json!(depths);
     }
     *field = serde_json::to_string(&patch).unwrap().into();
     let payload = serde_json::to_vec(&document).unwrap();
