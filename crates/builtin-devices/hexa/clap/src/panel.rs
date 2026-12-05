@@ -1,4 +1,5 @@
-//! The bundle-owned operator, sound and envelope pages.
+//! The bundle-owned operator, sound and envelope pages: the FM canvas, the graph labels and the
+//! translations of the envelope and LFO dropdowns (#461).
 
 use std::collections::BTreeMap;
 
@@ -42,7 +43,65 @@ pub(super) fn panel() -> Panel {
             .parameter_labels
             .insert(ParamId::new(key), labels(name(Lang::En), name(Lang::De)));
     }
+    // The Hüllkurven page names its controls without the envelope's or LFO's number, which the
+    // dropdowns show: „Attack Mod 3“ would not fit under a knob.
+    for param in device::params() {
+        let label = |t| device::page_label(t, param.field);
+        if let (Some(en), Some(de)) = (label(Lang::En), label(Lang::De)) {
+            panel
+                .parameter_labels
+                .insert(ParamId::new(param.info.id.as_str()), labels(&en, &de));
+        }
+    }
+    // The grid is the English layout: the German one adds the other half of every dropdown's
+    // texts, cell by cell.
+    let german = device::layout_in(Lang::De);
+    for (en_page, de_page) in panel.grid.pages.iter().zip(&german.pages) {
+        for (en, de) in en_page.cells.iter().zip(&de_page.cells) {
+            let (
+                CellParam::Choice {
+                    key,
+                    label: en_label,
+                    options: en_options,
+                    headings: en_headings,
+                    ..
+                },
+                CellParam::Choice {
+                    label: de_label,
+                    options: de_options,
+                    headings: de_headings,
+                    ..
+                },
+            ) = (&en.param, &de.param)
+            else {
+                continue;
+            };
+            let key = ParamId::new(*key);
+            panel
+                .parameter_labels
+                .insert(key.clone(), labels(en_label, de_label));
+            panel.choice_labels.insert(
+                key.clone(),
+                en_options
+                    .iter()
+                    .zip(de_options)
+                    .map(|((_, en), (_, de))| labels(en, de))
+                    .collect(),
+            );
+            if !en_headings.is_empty() {
+                panel.option_heading_labels.insert(
+                    key,
+                    en_headings
+                        .iter()
+                        .zip(de_headings)
+                        .map(|((_, en), (_, de))| labels(en, de))
+                        .collect(),
+                );
+            }
+        }
+    }
     let mut graph_labels = BTreeMap::new();
+    let mut graph_variant_names = BTreeMap::new();
     let mut canvases = BTreeMap::new();
     for (page, grid) in panel.grid.pages.iter_mut().enumerate() {
         let carriers: Vec<_> = grid
@@ -81,11 +140,59 @@ pub(super) fn panel() -> Panel {
                     );
                 }
                 WidgetKind::Graph => {
-                    let filter = matches!(
-                        &cell.param,
-                        CellParam::Graph(binding) if binding.config == GraphConfig::Filter
+                    let CellParam::Graph(graph) = &cell.param else {
+                        continue;
+                    };
+                    let texts = |f: fn(Lang) -> String| labels(&f(Lang::En), &f(Lang::De));
+                    let (name, description, title_params) = match graph.config {
+                        // The voice filter's curve, its type and slope in the title.
+                        GraphConfig::Filter => (
+                            texts(|t| t.label_hexa_filter().into()),
+                            texts(|t| t.label_hexa_filter_description().into()),
+                            vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
+                        ),
+                        // One name per entry of the envelope dropdown: „Op 2 · Amplitude“,
+                        // „Mod 3 · Hüllkurve“.
+                        GraphConfig::Envelope => {
+                            let name = device::envelope_title;
+                            graph_variant_names.insert(
+                                (page, index),
+                                (0..device::ENVELOPE_VIEWS.len())
+                                    .map(|view| {
+                                        labels(&name(Lang::En, view), &name(Lang::De, view))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                            (
+                                labels(&name(Lang::En, 0), &name(Lang::De, 0)),
+                                texts(|t| t.graph_description_hexa_envelope().into()),
+                                Vec::new(),
+                            )
+                        }
+                        // The host titles it „LFO 1 · Sinus“ from the selection and the shape.
+                        GraphConfig::LfoShape => (
+                            texts(|t| t.ui_graph_lfo_shape().into()),
+                            texts(|t| t.graph_description_hexa_lfo().into()),
+                            Vec::new(),
+                        ),
+                        _ => unreachable!("hexa graph"),
+                    };
+                    graph_labels.insert(
+                        (page, index),
+                        GraphLabels {
+                            name,
+                            description,
+                            hide_title: false,
+                            signal_taps: Default::default(),
+                            asset_slot: None,
+                            waveform_markers: false,
+                            waveform_toolbar: false,
+                            waveform_slice_controls: None,
+                            audition_note: None,
+                            trim_unit: None,
+                            title_params,
+                        },
                     );
-                    graph_labels.insert((page, index), graph_labels_for(filter));
                 }
                 _ => {}
             }
@@ -93,6 +200,7 @@ pub(super) fn panel() -> Panel {
     }
     Panel {
         graph_labels,
+        graph_variant_names,
         canvases,
         reduction_taps: Default::default(),
         headings: Default::default(),
@@ -100,40 +208,5 @@ pub(super) fn panel() -> Panel {
         full_band_choice_labels: Default::default(),
         device_data: Default::default(),
         ..panel
-    }
-}
-
-/// The texts of the voice filter's curve (`filter`, its type and slope in the title) or of the
-/// selected operator's envelope.
-fn graph_labels_for(filter: bool) -> GraphLabels {
-    let texts = |f: fn(Lang) -> String| labels(&f(Lang::En), &f(Lang::De));
-    let (name, description, title_params) = if filter {
-        (
-            texts(|t| t.label_hexa_filter().into()),
-            texts(|t| t.label_hexa_filter_description().into()),
-            vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
-        )
-    } else {
-        (
-            texts(|t| t.graph_title_hexa_amp("{selection}")),
-            labels(
-                "Amplitude envelope of the selected operator.",
-                "Amplitudenhüllkurve des gewählten Operators.",
-            ),
-            Vec::new(),
-        )
-    };
-    GraphLabels {
-        name,
-        description,
-        hide_title: false,
-        signal_taps: Default::default(),
-        asset_slot: None,
-        waveform_markers: false,
-        waveform_toolbar: false,
-        waveform_slice_controls: None,
-        audition_note: None,
-        trim_unit: None,
-        title_params,
     }
 }

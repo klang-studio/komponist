@@ -93,12 +93,20 @@ pub struct Panel {
     /// A selector uses its context key and option order. Each choice needs a label
     /// in the default locale.
     pub choice_labels: BTreeMap<ParamId, Vec<Labels>>,
+    /// Translated headings of a dropdown selector's list, keyed by its context key, one per
+    /// heading of its `CellParam::Choice`. Without an entry the headings of the grid stand
+    /// in the default locale.
+    pub option_heading_labels: BTreeMap<ParamId, Vec<Labels>>,
     /// Optional glyphs for the first choices on a parameter; the choice labels stay accessible.
     pub choice_glyphs: BTreeMap<ParamId, Vec<ChoiceGlyph>>,
     /// Optional localized names and descriptions shown in the device catalog.
     pub device_labels: Option<PluginLabels>,
     /// Labels for every graph cell in the grid.
     pub graph_labels: BTreeMap<(usize, usize), GraphLabels>,
+    /// Names of a following graph per option of its selector, by zero-based page and cell
+    /// indices, instead of expanding `{selection}` in its [`GraphLabels::name`] („Op 2 ·
+    /// Amplitude“, „Mod 3 · Envelope“).
+    pub graph_variant_names: BTreeMap<(usize, usize), Vec<Labels>>,
     /// The metadata of every canvas cell, by zero-based page and cell indices.
     pub canvases: BTreeMap<(usize, usize), Canvas>,
     /// Signal tap keys for gain-reduction meter cells, by zero-based page and cell indices.
@@ -376,6 +384,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     labels,
                     selector,
                     choice_labels.map(Vec::as_slice),
+                    panel.graph_variant_names.get(&index).map(Vec::as_slice),
                     &mut resolve_id,
                 )?);
                 eq_band_controls |= binding.select.is_some()
@@ -416,6 +425,11 @@ pub unsafe fn compile<P: ClapPlugin>(
                 }
                 let widget = match (cell.widget, cell.half) {
                     (WidgetKind::Segment, Some(_)) => "selector",
+                    (WidgetKind::Dropdown, Some(_))
+                        if matches!(cell.param, CellParam::Choice { .. }) =>
+                    {
+                        "dropdown_selector"
+                    }
                     (WidgetKind::ColumnSelect, None)
                         if matches!(cell.param, CellParam::Select { .. }) =>
                     {
@@ -451,6 +465,32 @@ pub unsafe fn compile<P: ClapPlugin>(
                 if shared {
                     selector["shared"] = json!(true);
                 }
+                let (headings, mirrors) = match &cell.param {
+                    CellParam::Choice {
+                        headings, mirrors, ..
+                    } => (headings.as_slice(), *mirrors),
+                    _ => (&[][..], None),
+                };
+                if !headings.is_empty() {
+                    let translated = panel.option_heading_labels.get(&id);
+                    if translated.is_some_and(|labels| labels.len() != headings.len()) {
+                        return Err(error("heading labels must match the selector's headings"));
+                    }
+                    let headings: Vec<_> = headings
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (before, text))| {
+                            let labels = translated
+                                .and_then(|labels| labels.get(index).cloned())
+                                .unwrap_or_else(|| localized(text));
+                            json!({"before": before, "labels": labels})
+                        })
+                        .collect();
+                    selector["option_headings"] = json!(headings);
+                }
+                if let Some(linked) = mirrors {
+                    selector["linked"] = json!(linked);
+                }
                 let mut wire_cell = json!({
                     "widget": widget, "col": cell.col, "row": cell.row,
                     "cols": cell.cols, "rows": cell.rows, "selector": selector,
@@ -463,7 +503,8 @@ pub unsafe fn compile<P: ClapPlugin>(
                 }
                 cells.push(wire_cell);
                 cell_selections = true;
-                panel_selections |= shared || options.len() > 4 || widget == "column_selector";
+                panel_selections |=
+                    shared || options.len() > 4 || mirrors.is_some() || widget == "column_selector";
                 continue;
             }
             if let CellParam::PerOption { follows, ids } = &cell.param {
@@ -858,6 +899,7 @@ fn compile_graph(
     labels: &GraphLabels,
     selector: Option<(&str, SelectionOptions<'_>)>,
     choice_labels: Option<&[Labels]>,
+    variant_names: Option<&[Labels]>,
     resolve_id: &mut impl FnMut(&ParamId) -> Result<u32, LayoutError>,
 ) -> Result<Value, LayoutError> {
     if cell.widget != WidgetKind::Graph
@@ -973,6 +1015,9 @@ fn compile_graph(
         "graph": graph,
     });
     if let Some((key, options)) = selector {
+        if variant_names.is_some_and(|names| names.len() != options.len()) {
+            return Err(error("a graph needs one name per selector option"));
+        }
         let mut variants = Vec::new();
         for (index, (value, label)) in options.iter().enumerate() {
             let ctx = ParamContext::new().with(key, value);
@@ -998,7 +1043,9 @@ fn compile_graph(
             if !data.is_empty() {
                 variant["data"] = json!(data);
             }
-            if labels
+            if let Some(names) = variant_names {
+                variant["name"] = json!(names[index]);
+            } else if labels
                 .name
                 .values()
                 .any(|name| name.contains("{selection}"))

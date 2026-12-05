@@ -61,7 +61,8 @@ use komponist_device_core::value_texts;
 use komponist_i18n::Lang;
 use komponist_model::format::{MINUS, note_name};
 use komponist_model::params::layout::{
-    Cell, CellParam, DeviceLayout, ENV_OP, GraphBinding, GraphConfig, Half, Page, WidgetKind,
+    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, GraphBinding, GraphConfig, Half, LFO_VIEW,
+    Page, WidgetKind,
 };
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
@@ -1293,15 +1294,15 @@ fn id(key: &str) -> ParamId {
     ParamId::new(key)
 }
 
-/// The layout of the card: Operatoren (11 columns), Klang (11) and Hüllkurven (8).
+/// The layout of the card: Operatoren (11 columns), Klang (11) and Hüllkurven (12).
 ///
 /// *Operatoren:* per operator a column with the pitch knob over the level fader (the fader fills in
 /// the track colour for a carrier and `text.2` for a modulator, from the operator's `output`
 /// flag); the pitch knob edits the ratio, the semitones or the frequency, as the operator's pitch
-/// mode says. A click anywhere in a column selects the operator, which the Klang and Hüllkurven
-/// pages then show (`{env_op}`). Next to them the algorithm display (also selecting), the algorithm
-/// number and feedback; on the right the voice block: volume (large), tune, unison voices over the
-/// voice mode, detune, spread, glide and balance.
+/// mode says. A click anywhere in a column selects the operator (`{env_op}`), which the Klang page
+/// then shows and the Hüllkurven page as "Op n". Next to them the algorithm display (also
+/// selecting), the algorithm number and feedback; on the right the voice block: volume (large),
+/// tune, unison voices over the voice mode, detune, spread, glide and balance.
 ///
 /// *Klang:* on the left the selected operator: the operator switch and the pitch mode over its
 /// wave, type and FM mode; pitch (by the pitch mode), level, feedback, fold, pan and resonance
@@ -1309,9 +1310,7 @@ fn id(key: &str) -> ParamId {
 /// the right the voice filter: its curve, resonance, drive and key tracking below, type, slope and
 /// cutoff (large) beside it.
 ///
-/// *Hüllkurven:* the envelope graph of the selected operator with its attack, decay, sustain,
-/// release, attack curve and key scaling (above the break point) knobs below; on the right the
-/// operator switch, loop, delay, hold and the decay and release curves.
+/// *Hüllkurven:* see [`envelope_cells`].
 pub fn layout() -> DeviceLayout {
     layout_in(Lang::De)
 }
@@ -1508,58 +1507,168 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         dividers: vec![5, 8],
     };
 
-    let mut cells = vec![Cell::graph(
-        0,
-        0,
-        6,
-        2,
-        GraphBinding::new(GraphConfig::Envelope)
-            .titled(t.graph_title_hexa_amp(format!("{{{ENV_OP}}}")))
-            .bind("attack", format!("op{{{ENV_OP}}}_attack"))
-            .bind("decay", format!("op{{{ENV_OP}}}_decay"))
-            .bind("sustain", format!("op{{{ENV_OP}}}_sustain"))
-            .bind("release", format!("op{{{ENV_OP}}}_release")),
-    )];
-    for (col, key) in [
-        (0, "attack"),
-        (1, "decay"),
-        (2, "sustain"),
-        (3, "release"),
-        (4, "attack_curve"),
-        (5, "key_right"),
-    ] {
-        cells.push(tknob(col, 2, key));
-    }
-    // The operator switch sits over the right-hand group: the grid has no half-row offset to put
-    // it above the graph as the handoff does.
-    cells.push(Cell::half(
-        6,
-        0,
-        2,
-        Half::Top,
-        WidgetKind::Segment,
-        select(),
-    ));
-    cells.push(Cell::half(
-        6,
-        0,
-        2,
-        Half::Bottom,
-        WidgetKind::ToggleButton,
-        env("loop"),
-    ));
-    cells.push(tknob(6, 1, "delay"));
-    cells.push(tknob(7, 1, "hold"));
-    cells.push(tknob(6, 2, "decay_curve"));
-    cells.push(tknob(7, 2, "release_curve"));
     let envelopes = Page {
         name: t.page_hexa_envelopes().into(),
-        cols: 8,
-        cells,
-        dividers: vec![5],
+        cols: 12,
+        cells: envelope_cells(t),
+        dividers: vec![6],
     };
 
     DeviceLayout {
         pages: vec![operators, sound, envelopes],
     }
+}
+
+/// The context values of the envelope dropdown (`{env_view}`): the operator envelopes, then the
+/// modulation envelopes, each the prefix of the envelope's parameters (`op2_attack`,
+/// `env3_attack`).
+pub const ENVELOPE_VIEWS: [&str; OPERATORS + MAX_ENVELOPES] = [
+    "op1", "op2", "op3", "op4", "op5", "op6", "env1", "env2", "env3", "env4", "env5", "env6",
+    "env7", "env8",
+];
+
+/// The title of the envelope graph in `t` while it shows entry `view` of [`ENVELOPE_VIEWS`]:
+/// „Op 2 · Amplitude“, „Mod 3 · Hüllkurve“.
+pub fn envelope_title(t: Lang, view: usize) -> String {
+    if view < OPERATORS {
+        t.graph_title_hexa_amp(view + 1)
+    } else {
+        t.graph_title_hexa_mod_env(view - OPERATORS + 1)
+    }
+}
+
+/// The shorter name of a control on the Hüllkurven page, which shows one envelope and one LFO at
+/// a time: an envelope stage without the envelope's number („Attack“, the dropdown names the
+/// envelope), an LFO parameter without the LFO's number („LFO-Delay“, so it differs from the
+/// envelope's delay). `None` for the other parameters, which keep their full name.
+pub fn page_label(t: Lang, field: Field) -> Option<String> {
+    match field {
+        Field::Op(_, OpField::Env(stage)) | Field::Env(_, stage) => {
+            Some((stage.spec().name)(t).to_owned())
+        }
+        Field::Lfo(_, LfoField::Amount) => Some(t.label_hexa_lfo_amount().to_owned()),
+        Field::Lfo(_, f) => Some(t.label_hexa_lfo_control((f.spec().name)(t))),
+        _ => None,
+    }
+}
+
+/// The context values of the LFO dropdown (`{lfo_view}`), the LFO's number (`lfo3_rate`).
+pub const LFO_VIEWS: [&str; MAX_LFOS] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+
+/// The entries of the envelope and LFO dropdowns in one language.
+struct ViewOptions {
+    envelopes: Vec<(&'static str, &'static str)>,
+    lfos: Vec<(&'static str, &'static str)>,
+}
+
+/// The dropdown entries in `t` ("Op 2", "Mod 3", "LFO 1"), made once per language: a
+/// [`CellParam::Choice`] takes static texts.
+fn view_options(t: Lang) -> &'static ViewOptions {
+    static OPTIONS: [OnceLock<ViewOptions>; Lang::ALL.len()] =
+        [const { OnceLock::new() }; Lang::ALL.len()];
+    let text = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    OPTIONS[t as usize].get_or_init(|| ViewOptions {
+        envelopes: ENVELOPE_VIEWS
+            .iter()
+            .enumerate()
+            .map(|(i, &value)| {
+                let label = if i < OPERATORS {
+                    t.label_hexa_op(i + 1)
+                } else {
+                    t.label_hexa_mod_env(i - OPERATORS + 1)
+                };
+                (value, text(label))
+            })
+            .collect(),
+        lfos: LFO_VIEWS
+            .iter()
+            .enumerate()
+            .map(|(i, &value)| (value, text(t.label_hexa_lfo(i + 1))))
+            .collect(),
+    })
+}
+
+/// The Hüllkurven page (12 columns, #461): on the left the envelope the dropdown chooses (an
+/// operator's or a modulation envelope; choosing an operator anywhere chooses "Op n" here), with
+/// its graph, loop, the three curves and below delay, attack, hold, decay, sustain and release;
+/// on the right the LFO the second dropdown chooses, with its shape graph (delay and fade
+/// drawn), shape, key sync and below rate, delay, fade, phase and amount.
+fn envelope_cells(t: Lang) -> Vec<Cell> {
+    use WidgetKind::{Dropdown, Knob, ToggleButton};
+    let options = view_options(t);
+    let env = |key: &str| CellParam::Template(format!("{{{ENV_VIEW}}}_{key}"));
+    let lfo = |key: &str| CellParam::Template(format!("lfo{{{LFO_VIEW}}}_{key}"));
+    let mut cells = vec![
+        Cell::graph(
+            0,
+            0,
+            4,
+            2,
+            GraphBinding::new(GraphConfig::Envelope)
+                .titled(format!("{{{ENV_VIEW}_label}}"))
+                .bind("attack", format!("{{{ENV_VIEW}}}_attack"))
+                .bind("decay", format!("{{{ENV_VIEW}}}_decay"))
+                .bind("sustain", format!("{{{ENV_VIEW}}}_sustain"))
+                .bind("release", format!("{{{ENV_VIEW}}}_release")),
+        ),
+        Cell::half(
+            4,
+            0,
+            3,
+            Half::Top,
+            Dropdown,
+            CellParam::Choice {
+                key: ENV_VIEW,
+                label: t.label_hexa_envelope_view(),
+                options: options.envelopes.clone(),
+                headings: vec![
+                    (0, t.label_hexa_heading_operators()),
+                    (OPERATORS as u8, t.label_hexa_heading_modulation()),
+                ],
+                mirrors: Some(ENV_OP),
+            },
+        ),
+        Cell::half(4, 0, 3, Half::Bottom, ToggleButton, env("loop")),
+        Cell::graph(
+            7,
+            0,
+            3,
+            2,
+            GraphBinding::new(GraphConfig::LfoShape)
+                .bind("shape", format!("lfo{{{LFO_VIEW}}}_shape"))
+                .bind("delay", format!("lfo{{{LFO_VIEW}}}_delay"))
+                .bind("fade", format!("lfo{{{LFO_VIEW}}}_fade")),
+        ),
+        Cell::half(
+            10,
+            0,
+            2,
+            Half::Top,
+            Dropdown,
+            CellParam::choice(LFO_VIEW, t.label_hexa_lfo_view(), options.lfos.clone()),
+        ),
+        Cell::half(10, 0, 2, Half::Bottom, Dropdown, lfo("shape")),
+        Cell::half(10, 1, 2, Half::Top, ToggleButton, lfo("key")),
+    ];
+    let knob = |col: u8, row: u8, param: CellParam| Cell::span(col, row, 1, 1, Knob, param);
+    for (col, key) in [
+        (4, "attack_curve"),
+        (5, "decay_curve"),
+        (6, "release_curve"),
+    ] {
+        cells.push(knob(col, 1, env(key)));
+    }
+    for (col, key) in ["delay", "attack", "hold", "decay", "sustain", "release"]
+        .into_iter()
+        .enumerate()
+    {
+        cells.push(knob(col as u8, 2, env(key)));
+    }
+    for (col, key) in ["rate", "delay", "fade", "phase", "amount"]
+        .into_iter()
+        .enumerate()
+    {
+        cells.push(knob(7 + col as u8, 2, lfo(key)));
+    }
+    cells
 }
