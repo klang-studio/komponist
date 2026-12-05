@@ -43,6 +43,12 @@ pub const MAX_DATA_MODES: usize = 8;
 pub const MAX_ACTIONS: usize = 32;
 /// Maximum number of pad-selected pages.
 pub const MAX_PADS: usize = 16;
+/// Maximum number of options of a selector (and of the bindings that follow it) without the
+/// panel-selections capability.
+pub const MAX_CELL_SELECTION_OPTIONS: usize = 4;
+/// Maximum number of options of a selector with the panel-selections capability (hexa's
+/// envelope dropdown: six operators and eight modulation envelopes, #461).
+pub const MAX_SELECTION_OPTIONS: usize = 16;
 
 /// The maximum JSON document size, in bytes.
 pub const MAX_BYTES: u32 = 65_536;
@@ -267,6 +273,8 @@ pub enum Widget {
     Dropdown,
     MiniFader,
     Selector,
+    /// A selector drawn as a dropdown, optionally with headings in its list (#461).
+    DropdownSelector,
     ColumnSelector,
     PadGrid,
     Graph,
@@ -629,7 +637,7 @@ pub struct ControlBinding {
     pub choices: Option<Vec<Choice>>,
 }
 
-/// A page-local segmented control that picks which bindings its followers use.
+/// A page-local segmented control or dropdown that picks which bindings its followers use.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Selector {
     pub key: String,
@@ -637,6 +645,21 @@ pub struct Selector {
     pub options: Vec<Labels>,
     #[serde(default)]
     pub shared: bool,
+    /// Headings in a dropdown selector's list, ascending by the option they stand above.
+    #[serde(default)]
+    pub option_headings: Vec<OptionHeading>,
+    /// The key of another selector of the panel whose options are this selector's first
+    /// options, in order: picking one of them here picks it there, and picking an option there
+    /// picks it here (hexa's operator columns and the "Op 1" … "Op 6" of its envelope dropdown).
+    pub linked: Option<String>,
+}
+
+/// A heading in a dropdown selector's list.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct OptionHeading {
+    /// The zero-based option the heading stands above.
+    pub before: u8,
+    pub labels: Labels,
 }
 
 /// A single parameter binding and its position.
@@ -901,7 +924,11 @@ impl NativeLayout {
             !panel_selections_supported || cell_selections_supported,
             "panel selections require cell selections",
         )?;
-        let max_selection_options = if panel_selections_supported { 8 } else { 4 };
+        let max_selection_options = if panel_selections_supported {
+            MAX_SELECTION_OPTIONS
+        } else {
+            MAX_CELL_SELECTION_OPTIONS
+        };
         let display = value.get("parameter_display");
         check(
             display.is_some() == parameter_display_supported
@@ -1032,6 +1059,7 @@ impl NativeLayout {
                                         | "meter_gr"
                                         | "pad_grid"
                                         | "selector"
+                                        | "dropdown_selector"
                                         | "column_selector"
                                         | "action_menu"
                                 )
@@ -1317,8 +1345,15 @@ impl NativeLayout {
         let mut canvas_keys = BTreeSet::new();
         let mut action_ids = BTreeSet::new();
         let max_columns = 14;
-        let max_selection_options = if self.panel_selections { 8 } else { 4 };
+        let max_selection_options = if self.panel_selections {
+            MAX_SELECTION_OPTIONS
+        } else {
+            MAX_CELL_SELECTION_OPTIONS
+        };
         let mut shared_counts = BTreeMap::new();
+        // Every selector of the panel (key → option count) and the links to check against them.
+        let mut panel_selectors = BTreeMap::new();
+        let mut links = Vec::new();
         for page in &self.pages {
             check(
                 identifier(&page.key, false) && keys.insert(&page.key),
@@ -1399,13 +1434,43 @@ impl NativeLayout {
                 for labels in &selector.options {
                     self.validate_labels(labels, &locales, true)?;
                 }
+                let mut previous = None;
+                for heading in &selector.option_headings {
+                    check(
+                        usize::from(heading.before) < selector.options.len()
+                            && previous.is_none_or(|before| before < heading.before),
+                        "selector option headings",
+                    )?;
+                    previous = Some(heading.before);
+                    self.validate_labels(&heading.labels, &locales, true)?;
+                }
+                panel_selectors
+                    .entry(selector.key.as_str())
+                    .or_insert(selector.options.len());
+                if let Some(linked) = &selector.linked {
+                    check(
+                        self.panel_selections && *linked != selector.key,
+                        "linked selector",
+                    )?;
+                    links.push((linked.as_str(), selector.options.len()));
+                }
             }
+            check(
+                page.cells.iter().all(|cell| {
+                    cell.selector.as_ref().is_none_or(|selector| {
+                        selector.option_headings.is_empty()
+                            || cell.widget == Widget::DropdownSelector
+                    })
+                }),
+                "selector option headings",
+            )?;
             for (cell_index, cell) in page.cells.iter().enumerate() {
                 let (min, max, half, rows) = match cell.widget {
                     Widget::Knob => (1, 1, false, 1..=1),
                     Widget::KnobLarge => (2, 2, false, 1..=1),
                     Widget::Number => (1, 2, true, 1..=1),
                     Widget::Dropdown | Widget::ActionMenu => (2, 2, true, 1..=1),
+                    Widget::DropdownSelector => (2, max_columns, true, 1..=1),
                     Widget::Segment | Widget::ToggleButton | Widget::Selector => {
                         (1, max_columns, true, 1..=1)
                     }
@@ -1715,7 +1780,11 @@ impl NativeLayout {
                     }
                 } else if matches!(
                     cell.widget,
-                    Widget::MeterGr | Widget::PadGrid | Widget::Selector | Widget::ColumnSelector
+                    Widget::MeterGr
+                        | Widget::PadGrid
+                        | Widget::Selector
+                        | Widget::DropdownSelector
+                        | Widget::ColumnSelector
                 ) {
                     check(
                         (cell.widget != Widget::PadGrid || self.pad_bank.is_some())
@@ -1735,7 +1804,14 @@ impl NativeLayout {
                 }
             }
         }
-        Ok(())
+        check(
+            links.iter().all(|(linked, count)| {
+                panel_selectors
+                    .get(linked)
+                    .is_some_and(|options| options <= count)
+            }),
+            "linked selector",
+        )
     }
 
     fn validate_device_data(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
@@ -1784,7 +1860,10 @@ impl NativeLayout {
             .map_or(&[][..], |graph| graph.variants.as_slice());
         check(
             cell.selector.is_some()
-                == matches!(cell.widget, Widget::Selector | Widget::ColumnSelector),
+                == matches!(
+                    cell.widget,
+                    Widget::Selector | Widget::DropdownSelector | Widget::ColumnSelector
+                ),
             "selector binding",
         )?;
         let Some(key) = &cell.follows else {
@@ -2460,6 +2539,102 @@ mod tests {
         assert_eq!(
             parse(&value),
             Err(LayoutError::Invalid("shared selector option count"))
+        );
+    }
+
+    #[test]
+    fn a_dropdown_selector_has_headings_and_links_to_a_smaller_selector() {
+        use serde_json::json;
+
+        let operators: Vec<_> = (1..=6).map(|n| json!({"en":n.to_string()})).collect();
+        let envelopes: Vec<_> = (1..=6)
+            .map(|n| json!({"en":format!("Op {n}")}))
+            .chain((1..=8).map(|n| json!({"en":format!("Mod {n}")})))
+            .collect();
+        let variants: Vec<_> = (1..=14).map(|id| json!({"param_id":id})).collect();
+        let value = json!({
+            "default_locale":"en","locales":["en"],
+            "required_capabilities":[CAP_CELL_SELECTIONS,CAP_PANEL_SELECTIONS],
+            "pages":[
+                {"key":"operators","labels":{"en":"Operators"},"columns":6,"cells":[
+                    {"widget":"column_selector","col":0,"row":0,"cols":6,"rows":3,
+                     "selector":{"key":"op","labels":{"en":"Operator"},"options":operators}},
+                    {"widget":"knob","col":0,"row":0,"cols":1,"rows":1,"param_id":20}
+                ]},
+                {"key":"envelopes","labels":{"en":"Envelopes"},"columns":6,"cells":[
+                    {"widget":"dropdown_selector","col":0,"row":0,"cols":3,"rows":1,"half":"top",
+                     "selector":{"key":"env","labels":{"en":"Envelope"},"options":envelopes,
+                                 "linked":"op",
+                                 "option_headings":[{"before":0,"labels":{"en":"Operators"}},
+                                                    {"before":6,"labels":{"en":"Modulation"}}]}},
+                    {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,"follows":"env",
+                     "variants":variants}
+                ]}
+            ]
+        });
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&value).unwrap();
+        let selector = layout.pages[1].cells[0].selector.as_ref().unwrap();
+        assert_eq!(selector.linked.as_deref(), Some("op"));
+        assert_eq!(selector.options.len(), 14);
+        assert_eq!(
+            selector
+                .option_headings
+                .iter()
+                .map(|heading| heading.before)
+                .collect::<Vec<_>>(),
+            [0, 6]
+        );
+        let reject = |path: &[&str], field: Value, reason: &'static str| {
+            let mut invalid = value.clone();
+            let mut at = &mut invalid["pages"][1]["cells"][0]["selector"];
+            for key in path {
+                at = &mut at[*key];
+            }
+            *at = field;
+            assert_eq!(
+                parse(&invalid),
+                Err(LayoutError::Invalid(reason)),
+                "{path:?}"
+            );
+        };
+        reject(&["linked"], json!("gone"), "linked selector");
+        reject(&["linked"], json!("env"), "linked selector");
+        reject(
+            &["option_headings"],
+            json!([{"before":6,"labels":{"en":"B"}},{"before":0,"labels":{"en":"A"}}]),
+            "selector option headings",
+        );
+        reject(
+            &["option_headings"],
+            json!([{"before":14,"labels":{"en":"A"}}]),
+            "selector option headings",
+        );
+        // A selector may link only to one with as many options or fewer.
+        let mut invalid = value.clone();
+        invalid["pages"][1]["cells"][0]["selector"]["options"] = json!(operators[..4]);
+        invalid["pages"][1]["cells"][0]["selector"]["option_headings"] = json!([]);
+        invalid["pages"][1]["cells"][1]["variants"] = json!(variants[..4]);
+        assert_eq!(
+            parse(&invalid),
+            Err(LayoutError::Invalid("linked selector"))
+        );
+        // Headings belong to a dropdown, and more than sixteen options need no capability less.
+        let mut segment = value.clone();
+        segment["pages"][1]["cells"][0]["widget"] = json!("selector");
+        assert_eq!(
+            parse(&segment),
+            Err(LayoutError::Invalid("selector option headings"))
+        );
+        let mut cells_only = value.clone();
+        cells_only["required_capabilities"] = json!([CAP_CELL_SELECTIONS]);
+        assert!(parse(&cells_only).is_err());
+        let mut many = value;
+        let seventeen: Vec<_> = (1..=17).map(|n| json!({"en":n.to_string()})).collect();
+        many["pages"][1]["cells"][0]["selector"]["options"] = json!(seventeen);
+        assert_eq!(
+            parse(&many),
+            Err(LayoutError::Invalid("selection key or options"))
         );
     }
 

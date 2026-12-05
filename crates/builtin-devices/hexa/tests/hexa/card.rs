@@ -10,8 +10,8 @@ use komponist_hexa::device::{
 };
 use komponist_hexa::{PRESET_COUNT, default_patch, preset_patch};
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{ENV_OP, validate};
-use komponist_model::params::{ParamContext, ParamId};
+use komponist_model::params::layout::{CellParam, ENV_OP, ENV_VIEW, LFO_VIEW, validate};
+use komponist_model::params::{ParamContext, ParamId, resolve};
 use komponist_processor::EventKind;
 
 use crate::common::{activated, note_on, play};
@@ -425,14 +425,21 @@ fn param_changes_of_a_knob_turn_is_that_knob() {
 }
 
 #[test]
-fn the_layout_validates_for_every_operator() {
+fn the_layout_validates_for_every_operator_envelope_and_lfo() {
     let known = |id: &ParamId| device::param(id).is_some();
+    let contexts = || {
+        (0..device::ENVELOPE_VIEWS.len()).map(|i| {
+            ParamContext::new()
+                .with(ENV_OP, i % 6 + 1)
+                .with(ENV_VIEW, device::ENVELOPE_VIEWS[i])
+                .with(LFO_VIEW, device::LFO_VIEWS[i % device::LFO_VIEWS.len()])
+        })
+    };
     for t in Lang::ALL {
         let layout = device::layout_in(t);
         assert_eq!(layout.pages.len(), 2);
-        for op in 1..=6 {
-            let ctx = ParamContext::new().with(ENV_OP, op);
-            assert_eq!(validate(&layout, &ctx, &known), vec![], "env_op {op}");
+        for ctx in contexts() {
+            assert_eq!(validate(&layout, &ctx, &known), vec![], "{ctx:?}");
         }
     }
     assert_eq!(
@@ -441,8 +448,95 @@ fn the_layout_validates_for_every_operator() {
             .iter()
             .map(|p| (p.name.as_str(), p.cols))
             .collect::<Vec<_>>(),
-        [("Operatoren", 10), ("Hüllkurven", 8)]
+        [("Operatoren", 10), ("Hüllkurven", 12)]
     );
+    // The two dropdowns reach every stage of every envelope and every LFO parameter.
+    let mut reached = std::collections::BTreeSet::new();
+    for ctx in contexts().chain(
+        device::LFO_VIEWS
+            .iter()
+            .map(|n| ParamContext::new().with(ENV_VIEW, "op1").with(LFO_VIEW, n)),
+    ) {
+        for cell in &layout().pages[1].cells {
+            if let CellParam::Template(template) = &cell.param {
+                reached.insert(resolve(template, &ctx).unwrap());
+            }
+        }
+    }
+    for p in params() {
+        if matches!(
+            p.field,
+            Field::Env(..) | Field::Lfo(..) | Field::Op(_, OpField::Env(_))
+        ) {
+            assert!(
+                reached.contains(&p.info.id),
+                "{} is not on the page",
+                p.info.id
+            );
+        }
+    }
+}
+
+#[test]
+fn the_envelope_dropdown_lists_the_operators_then_the_modulation_envelopes() {
+    for (t, operators, modulation) in [
+        (Lang::De, "Operatoren", "Modulation"),
+        (Lang::En, "Operators", "Modulation"),
+    ] {
+        let layout = device::layout_in(t);
+        let choices: Vec<_> = layout.pages[1]
+            .cells
+            .iter()
+            .filter_map(|cell| match &cell.param {
+                CellParam::Choice {
+                    key,
+                    options,
+                    headings,
+                    mirrors,
+                    ..
+                } => Some((*key, options.clone(), headings.clone(), *mirrors)),
+                _ => None,
+            })
+            .collect();
+        let [
+            (env_key, envs, env_headings, env_mirrors),
+            (lfo_key, lfos, lfo_headings, _),
+        ] = &choices[..]
+        else {
+            panic!("two dropdowns: {choices:?}");
+        };
+        assert_eq!(*env_key, ENV_VIEW);
+        let labels: Vec<_> = envs.iter().map(|(_, label)| *label).collect();
+        assert_eq!(labels[..2], ["Op 1", "Op 2"]);
+        assert_eq!(
+            labels[6..],
+            [
+                "Mod 1", "Mod 2", "Mod 3", "Mod 4", "Mod 5", "Mod 6", "Mod 7", "Mod 8"
+            ]
+        );
+        assert_eq!(*env_headings, [(0, operators), (6, modulation)]);
+        assert_eq!(*env_mirrors, Some(ENV_OP));
+        assert_eq!(*lfo_key, LFO_VIEW);
+        assert_eq!(lfos[7], ("8", "LFO 8"));
+        assert!(lfo_headings.is_empty());
+    }
+}
+
+#[test]
+fn the_envelope_page_names_its_controls_without_the_number() {
+    let label = |t: Lang, key: &str| device::page_label(t, field(key));
+    assert_eq!(label(Lang::De, "op2_attack").as_deref(), Some("Attack"));
+    assert_eq!(
+        label(Lang::De, "env3_attack_curve").as_deref(),
+        Some("Kurve A")
+    );
+    assert_eq!(label(Lang::De, "lfo4_delay").as_deref(), Some("LFO-Delay"));
+    assert_eq!(label(Lang::En, "lfo4_rate").as_deref(), Some("LFO Rate"));
+    // „LFO Amount“ does not fit under a knob.
+    assert_eq!(label(Lang::En, "lfo4_amount").as_deref(), Some("LFO Depth"));
+    assert_eq!(label(Lang::De, "lfo4_amount").as_deref(), Some("LFO-Menge"));
+    assert_eq!(label(Lang::De, "op2_ratio"), None);
+    assert_eq!(label(Lang::De, "mod1_amt"), None);
 }
 
 #[test]

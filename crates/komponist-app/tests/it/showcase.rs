@@ -36,6 +36,7 @@ pub(super) fn assert_packaged_showcase(
     let host = app.engine().host();
     check_device_catalog(project, host);
     check_factory_presets(project, host, factory);
+    check_lead_wobble(project, host);
     check_song(project);
     check_routing(project);
     check_audio_tracks(project);
@@ -166,14 +167,38 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .unwrap()
                 .state
                 .expect("factory preset state");
-            // The Bass preset is deliberately gentler for the demo's pre-fader kick.
+            // The Bass preset is deliberately gentler for the demo's pre-fader kick, and the Lead
+            // has a mod-wheel wobble.
+            let edited = matches!(
+                (track, expected),
+                ("Bass", "Ducking") | ("Lead", "Saw Lead")
+            );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
-                track != "Bass" || expected != "Ducking",
+                !edited,
                 "{track}: {expected}"
             );
         }
     }
+}
+
+/// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461).
+fn check_lead_wobble(project: &Project, host: &dyn DeviceHost) {
+    let hexa = &track_named(project, "Lead").channel.devices[0];
+    let text = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().text.clone()
+    };
+    assert_eq!(
+        ["mod4_dst", "mod4_src", "mod4_via", "lfo2_shape"].map(text),
+        ["Filter · Cutoff", "LFO 2", "Mod Wheel", "Triangle"]
+    );
+    assert_eq!(text("mod4_amt"), "+13%");
+    // Quarter notes at 124 BPM, on the log range 0.01 … 50 Hz.
+    let rate = authored_control(host, hexa.id, "lfo2_rate");
+    let position = host.param_value(hexa.id, rate).unwrap().value;
+    let expected = (124.0_f64 / 60.0 / 0.01).ln() / (50.0_f64 / 0.01).ln();
+    assert!((position - expected).abs() < 1e-4, "{position}");
 }
 
 fn check_song(showcase: &Project) {
@@ -510,6 +535,34 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     }
     let project = bundled_demo(&host, &scratch("chip-demo").join("kit")).unwrap();
     check_pixel(&project);
+}
+
+/// The Lead of the demo built from the verified development fixtures has the mod-wheel wobble.
+#[test]
+fn the_fixture_demo_lead_moves_the_cutoff_with_the_mod_wheel() {
+    let host = komponist_session::device_host::PluginHost::headless_fixture();
+    if !host
+        .catalog()
+        .entries()
+        .iter()
+        .any(|entry| entry.plugin.id == format!("{DEVICE_PREFIX}hexa"))
+    {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "Hexa is missing from the fixture catalog"
+        );
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let mut project = bundled_demo(&host, &scratch("lead-demo").join("kit")).unwrap();
+    project.tracks.retain(|track| track.name == "Lead");
+    let lead = track_named(&project, "Lead").channel.devices[0].id;
+    let mut app = App::headless(project.clone());
+    step_until(&mut app, "the Lead's Hexa", |app| {
+        let host = app.engine().host();
+        host.status(lead) == DeviceStatus::Ok && host.native_layout(lead).is_some()
+    });
+    check_lead_wobble(&project, app.engine().host());
 }
 
 #[test]
