@@ -427,6 +427,54 @@ fn coupled_hexa_parameters_reach_the_host_and_undo_in_one_step() {
     assert_eq!(capture(&mut reopened, synth), fed);
 }
 
+/// #478: the engine hands a plugin's report on after the block that produced it, so it can arrive
+/// after a newer host edit of the same control. A report from before the edit does not replace
+/// it: the edit reaches the document instead of a capture that waits for the old value.
+#[test]
+fn a_late_hexa_report_does_not_replace_a_newer_edit() {
+    let (mut app, _, synth) = hexa_app("E-Piano");
+    capture(&mut app, synth);
+    let feedback = author_parameter(&app, synth, "feedback");
+    let before = author_base(&app, synth, "feedback");
+    let edited = if (before - 0.8).abs() < 1e-6 {
+        0.4
+    } else {
+        0.8
+    };
+    set(&mut app, synth, feedback, edited);
+    // What Hexa reported from a block before the edit, as the engine hands it on.
+    assert!(
+        app.engine_mut()
+            .host_mut()
+            .edited_param(synth, feedback, before)
+    );
+    capture(&mut app, synth);
+    assert_eq!(author_base(&app, synth, "feedback"), edited);
+}
+
+/// #478: a report that arrives while the host's own edit of that control is unconfirmed is kept
+/// out of the host's expectation, but a change Hexa made itself after taking the edit (a later
+/// edit's swap moved the effect back) becomes the base with the capture that confirms the edit.
+#[test]
+fn hexa_moving_an_edited_control_itself_ends_in_its_value() {
+    let (mut app, _, synth) = hexa_app("E-Piano");
+    capture(&mut app, synth);
+    let original = hexa_bases(&app, synth);
+    let (p1, p3) = (original["fx1_pos"], original["fx3_pos"]);
+    let fx1_pos = author_parameter(&app, synth, "fx1_pos");
+    let fx3_pos = author_parameter(&app, synth, "fx3_pos");
+    // Effect 1 takes effect 3's position; Hexa reports effect 3 at effect 1's old one.
+    set(&mut app, synth, fx1_pos, p3);
+    step_until(&mut app, "the displaced effect in the host", |app| {
+        author_base(app, synth, "fx3_pos") == p1
+    });
+    // Before a snapshot confirms that edit, effect 3 goes back and swaps effect 1 back too.
+    set(&mut app, synth, fx3_pos, p3);
+    capture(&mut app, synth);
+    assert_eq!(author_base(&app, synth, "fx1_pos"), p1);
+    assert_eq!(author_base(&app, synth, "fx3_pos"), p3);
+}
+
 // ------------------------------------------------------------------------------------------------
 // The shipped Limiter: a ceiling gesture audibly follows undo and redo.
 

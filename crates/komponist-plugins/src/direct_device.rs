@@ -73,6 +73,9 @@ pub(crate) struct DirectDevice {
     unconfirmed_writes: BTreeSet<u32>,
     /// The latest durable host edit still awaiting a snapshot, keyed by parameter.
     edit_serials: BTreeMap<u32, NonZeroU32>,
+    /// Parameters the plugin reported while their host edit in `edit_serials` was unconfirmed:
+    /// the capture that confirms the edit takes the plugin's value (#478).
+    reported_during_edit: BTreeSet<u32>,
     pending_restore: Option<SavedPluginState>,
     pending_marker_edit: Option<PendingMarkerEdit>,
     /// An applied device-data edit may have set the device's own parameters (a template that
@@ -256,6 +259,7 @@ impl DirectDevice {
             pending_writes: BTreeMap::new(),
             unconfirmed_writes: BTreeSet::new(),
             edit_serials: BTreeMap::new(),
+            reported_during_edit: BTreeSet::new(),
             pending_restore: None,
             pending_marker_edit: None,
             adopt_values: false,
@@ -1084,6 +1088,17 @@ impl DirectDevice {
         let Some(value) = self.param_edit_value(id, value) else {
             return false;
         };
+        if self.edit_serials.contains_key(&id) && !self.macro_params.contains_key(&id) {
+            // The engine hands the report on after the block that produced it, which can precede
+            // a host edit of the same control the plugin has not been confirmed to receive
+            // (#478). Keep expecting the host's edit; the capture that confirms it takes the
+            // plugin's value, the edit's or a later change the plugin made itself.
+            self.reported_during_edit.insert(id);
+            self.user_edit = true;
+            self.snapshot_due = Some(Instant::now() + self.debounce);
+            self.data.mark_dirty();
+            return true;
+        }
         self.record_param_edit(id, value, None);
         true
     }
@@ -1201,6 +1216,7 @@ impl DirectDevice {
         self.pending_writes.clear();
         self.unconfirmed_writes.clear();
         self.edit_serials.clear();
+        self.reported_during_edit.clear();
         self.released_automation.clear();
         self.snapshot_due = None;
         self.user_edit = false;
@@ -1272,7 +1288,8 @@ impl DirectDevice {
         let unconfirmed = &self.unconfirmed_writes;
         let released = &self.released_automation;
         let edit_serials = &self.edit_serials;
-        let (state, corrections) = self
+        let reported = &self.reported_during_edit;
+        let (state, corrections, adopted) = self
             .session
             .try_read_preset_values(|plugin, delivered| {
                 // Matching live values alone do not prove delivery: a same-value edit may
@@ -1287,6 +1304,7 @@ impl DirectDevice {
                     return None;
                 }
                 let mut corrections = BTreeMap::new();
+                let mut adopted = Vec::new();
                 for (&id, &base) in base {
                     let expected = automated
                         .get(&id)
@@ -1299,6 +1317,16 @@ impl DirectDevice {
                         return None;
                     }
                     if (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0) {
+                        continue;
+                    }
+                    if reported.contains(&id)
+                        && edit_serials.contains_key(&id)
+                        && !automated.contains_key(&id)
+                        && !macros.contains_key(&id)
+                    {
+                        // The host's edit arrived (checked above), and the plugin changed the
+                        // value since and reported it: its value is the new base.
+                        adopted.push((id, actual));
                         continue;
                     }
                     // Do not acknowledge a persistent hand edit until the processor received
@@ -1316,13 +1344,18 @@ impl DirectDevice {
                 if corrections.len() > MAX_STATE_PARAMETER_BASES {
                     return None;
                 }
-                Some((plugin.save_state().ok()?, corrections))
+                Some((plugin.save_state().ok()?, corrections, adopted))
             })
             .flatten()?;
         let captured = SavedPluginState {
             bytes: state.into(),
             parameter_bases: corrections,
         };
+        for (id, value) in adopted {
+            self.base.insert(id, value);
+            self.preview_param(id, value);
+        }
+        self.reported_during_edit.clear();
         self.unconfirmed_writes.clear();
         self.edit_serials.clear();
         self.macro_snapshot = (!self.user_edit && !self.macro_params.is_empty())
