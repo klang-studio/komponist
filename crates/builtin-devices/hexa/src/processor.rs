@@ -21,8 +21,7 @@ use crate::state::{self, HexaStateError};
 /// - `NoteOn` / `NoteOff`: `Synth::note_on` / `note_off` (omni: channel and note id are not
 ///   used; hexa pairs notes by key).
 /// - `Midi`: `Synth::midi` (sustain pedal, mod wheel, pitch bend, aftertouch, CC 120/123).
-/// - `Param`: a [`Field`] by wire id: one of the 8 macros (0–7) or a parameter of the device card
-///   ([`crate::device`]); unknown ids are ignored. Parameter changes at one offset are
+/// - `Param`: a [`Field`] by wire id ([`crate::device`]); unknown ids are ignored. Parameter changes at one offset are
 ///   collected on a copy of the patch and applied with one `Synth::set_patch` before the next
 ///   rendered frame or note (hexa glides ratios, levels and volume over 10 ms).
 /// - `AllNotesOff`: MIDI All Notes Off: every key and the sustain pedal are released, the

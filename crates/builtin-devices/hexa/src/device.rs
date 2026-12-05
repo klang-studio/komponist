@@ -1,355 +1,959 @@
-//! hexa's device card (WP-86): the parameters of its layout and the layout itself.
+//! hexa's parameters, one per patch field, and the device card's layout.
 //!
-//! The device state stays hexa's [`Patch`] as JSON (see [`crate::state`]); a card parameter is
-//! a *view onto a patch field*: [`Field::get`] reads it, [`Field::set`] writes it, and both the
-//! processor (on an `EventKind::Param`) and the app (on the document's copy of the state) run the
-//! same `set`, so the running patch and the document stay equal. Nothing in the state changed:
-//! projects saved with the 8 macros of the earlier card load as before, and every field the card
-//! does not show (filters, effects, LFOs, modulation matrix, …) survives a knob turn.
+//! The device state stays hexa's [`Patch`] as JSON (see [`crate::state`]); a parameter is a *view
+//! onto a patch field*: [`Field::get`] reads it, [`Field::set`] writes it. The processor (on an
+//! `EventKind::Param`) and the CLAP adapter run the same `set`, so the running patch and the
+//! saved state stay equal, and every field of the patch can be automated and reached by
+//! [`param_changes`].
 //!
 //! # Wire ids
 //!
-//! `Command::SetParam::id` / `EventKind::Param::id` of hexa: 0–7 are the old macros
-//! ([`crate::Macro`], unchanged, still understood; the plugin window's parameter view still lists
-//! them), 8 and up are the card's own parameters: per operator 14 in the order of
-//! [`OpField`] (`8 + 14 · (op − 1) + field`), then the global ones from [`GLOBAL_BASE`]. The card's
-//! *Algorithmus* and *Feedback* are the macros of the same name (wire ids 0 and 3, same keys
-//! `algorithm` and `feedback`, same semantics), so those two ids mean the same in old and new
-//! projects. Model ids ([`ParamId`]) are readable keys and are the stable names.
+//! `EventKind::Param::id` / the CLAP parameter id. Blocks in this order, contiguous:
 //!
-//! # Parameters
+//! | Block | First id | Per block | Keys |
+//! |---|---:|---:|---|
+//! | Global | 0 | 10 | `algorithm`, `feedback`, `volume`, `tune`, `balance`, `glide`, `unison`, `detune`, `spread`, `voice_mode` |
+//! | Operator n (1–6) | 10 + 32 · (n − 1) | 32 | `op{n}_pitch_mode`, `_ratio`, `_semitones`, `_frequency`, `_level`, `_output`, `_feedback`, `_wave`, `_type`, `_fm_mode`, `_fold`, `_pan`, `_resonance`, `_key_break`, `_key_left`, `_key_right`, `_key_rate`, `_to{k}` (the five other operators, ascending), `_delay`, `_attack`, `_hold`, `_decay`, `_sustain`, `_release`, `_attack_curve`, `_decay_curve`, `_release_curve`, `_loop` |
+//! | LFO n (1–8) | [`LFO_BASE`] + 7 · (n − 1) | 7 | `lfo{n}_shape`, `_rate`, `_delay`, `_fade`, `_phase`, `_key`, `_amount` |
+//! | Mod envelope n (1–8) | [`ENV_BASE`] + 10 · (n − 1) | 10 | `env{n}_delay` … `_loop` as an operator's envelope |
+//! | Route n (1–32) | [`ROUTE_BASE`] + 4 · (n − 1) | 4 | `mod{n}_dst`, `_src`, `_via`, `_amt` |
+//! | Filter | [`FILTER_BASE`] | 6 | `filter_type`, `_slope`, `_cutoff`, `_resonance`, `_drive`, `_key` |
+//! | Effects | [`FX_BASE`] | 34 | `dist_type`, `dist_mix`, `dist_drive`, `dist_tone`, `crush_mix`, `crush_bits`, `crush_rate`, `eq_low`, `eq_low_freq`, `eq_mid`, `eq_mid_freq`, `eq_mid_q`, `eq_high`, `eq_high_freq`, `chorus_mix`, `chorus_rate`, `chorus_depth`, `chorus_delay`, `delay_mode`, `delay_mix`, `delay_time`, `delay_feedback`, `delay_damping`, `reverb_mix`, `reverb_time`, `reverb_pre_delay`, `reverb_damping`, `fx1_pos` … `fx6_pos`, `fx_level` |
 //!
-//! | Key | Name | Patch field written by `set` |
-//! |---|---|---|
-//! | `algorithm` | Algor. | macro Algorithmus (routing of all operators; 0 = free) |
-//! | `feedback` | Feedback | macro Feedback (the feedback operator's `feedback`) |
-//! | `volume` | Lautstärke | `volume` |
-//! | `glide` | Glide | `portamento` |
-//! | `voices` | Unison | `unison` (voices per key; hexa's polyphony is a fixed 16) |
-//! | `mono` | Mono | `voice_mode`: on = Mono (Legato stays Legato), off = Poly |
-//! | `spread` | Spread | `unison_spread` |
-//! | `tune` | Tune | `tune` (semitones, ±24) |
-//! | `op{n}_ratio` | Ratio n | `operators[n-1].ratio`, and `pitch_mode = Ratio` |
-//! | `op{n}_level` | Op n | `operators[n-1].level` |
-//! | `op{n}_attack` / `_decay` / `_release` | Attack n … | `operators[n-1].envelope.attack` / `decay` / `release` |
-//! | `op{n}_sustain` | Sustain n | `envelope.sustain` |
-//! | `op{n}_delay` / `_hold` | Delay n / Hold n | `envelope.delay` / `hold` |
-//! | `op{n}_loop` | Loop n | `envelope.looping` |
-//! | `op{n}_attack_curve` / `_decay_curve` / `_release_curve` | Kurve A/D/R n | `envelope.*_curve`, ±1 |
-//! | `op{n}_key_scale` | Key Scale n | `key_scaling.right`: ±24 dB per octave above the break point (shown in dB) |
-//! | `op{n}_output` | Träger n | `operators[n-1].output` (carrier: heard); on the card only the fill of the level fader |
+//! [`WIRE_COUNT`] = 506. Model ids ([`ParamId`]) are the keys.
 //!
-//! Not in the table because `hexa-core` has no field for them (only free routes of the modulation
-//! matrix, which a card parameter cannot own): per-operator velocity sensitivity and the pitch
-//! envelope.
+//! # Fields
 //!
-//! Operators are numbered 1–6 as in hexa's UI. Every `set` ignores non-finite values, clamps to
-//! the range, keeps the patch sanitized, allocates nothing and is RT-safe.
+//! Every parameter but two writes exactly its field. Operators and modulators are numbered from 1
+//! as in hexa's UI.
+//!
+//! - `algorithm` and `feedback` are *derived*: `algorithm` 1–32 writes the routing of a fixed
+//!   algorithm ([`crate::algorithms::apply`]) and reads the matching one (0 = free routing);
+//!   `feedback` sets the feedback of the operator with the most feedback (the others with
+//!   feedback scale along). [`param_changes`] leaves them out: the operator parameters carry
+//!   everything they write.
+//! - `op{n}_to{k}`: the depth with which operator n modulates operator k, 0 = no route.
+//! - `mod{n}_amt`: the route's depth as a share of its target's largest depth
+//!   ([`ModTarget::max_depth`]), −1 … 1. A route is re-sanitized after every change, so a
+//!   target an LFO may not modulate clears an LFO source; wire order puts `_dst` first, so a
+//!   burst of a route's four parameters arrives in a valid order.
+//! - `fx{k}_pos`: the position (1–6) of effect k (in [`EffectKind::ALL`] order: distortion,
+//!   bitcrusher, EQ, chorus, delay, reverb) in the chain; setting it swaps the effect with the
+//!   one at that position.
+//! - Times with an "off" at the knob's lowest position (`delay`, `hold`, LFO `delay` and `fade`):
+//!   exactly [`TIME_MIN`] writes 0.
+//!
+//! Every `set` ignores non-finite values, clamps to the field's valid range (which may be wider
+//! than the knob's: a ratio below [`RATIO_MIN`] stays as it is), keeps a sanitized patch
+//! sanitized, allocates nothing and is RT-safe.
 
 use std::sync::OnceLock;
 
 use hexa_core::{
-    MAX_KEY_SCALING, MAX_PORTAMENTO, MAX_RATIO, MAX_TIME, MAX_TUNE, MAX_UNISON, OPERATORS, Patch,
-    PitchMode, VoiceMode,
+    DistortionKind, EFFECTS, ENVELOPE_STAGES, EffectKind, EffectParams, EnvelopeParams, FilterKind,
+    FilterParams, FilterSlope, LfoParams, LfoWaveform, MAX_DETUNE, MAX_ENVELOPES, MAX_FREQUENCY,
+    MAX_KEY_SCALING, MAX_LFOS, MAX_PORTAMENTO, MAX_RATIO, MAX_ROUTES, MAX_SEMITONES, MAX_TIME,
+    MAX_TUNE, MAX_UNISON, ModRoute, ModSource, ModTarget, ModulationMode, OPERATORS, OperatorKind,
+    OperatorParams, Patch, PitchMode, VoiceMode, Waveform, chorus, delay, distortion, eq, filter,
+    lfo, reverb,
 };
 use komponist_device_core::value_texts;
 use komponist_i18n::Lang;
-use komponist_model::format::MINUS;
+use komponist_model::format::{MINUS, note_name};
 use komponist_model::params::layout::{
     Cell, CellParam, DeviceLayout, ENV_OP, GraphBinding, GraphConfig, Half, Page, WidgetKind,
 };
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
-use crate::algorithms::ALGORITHMS;
-use crate::macros::Macro;
+use crate::algorithms::{self, ALGORITHMS};
 
-/// First wire id of the card's own parameters (0–7 are the macros).
-pub const FIRST_WIRE: u32 = 8;
-
-/// Wire id of the first global parameter (after the 6 × [`OpField::COUNT`] operator ones).
-pub const GLOBAL_BASE: u32 = FIRST_WIRE + (OPERATORS * OpField::COUNT) as u32;
-
-/// Shortest time of a time parameter (seconds); a delay or hold at or below it is 0.
+/// Shortest time of a time knob (seconds); a delay, hold or LFO fade set to exactly this is 0.
 pub const TIME_MIN: f64 = 0.001;
 
-/// Level scaling of `op{n}_key_scale` at ±1 (dB per octave), hexa's `MAX_KEY_SCALING`.
-const KEY_SCALE_DB: f32 = MAX_KEY_SCALING;
+/// Lowest ratio of the knob (a patch may hold less, down to 0; it shows at this end).
+pub const RATIO_MIN: f64 = 0.25;
 
-/// A per-operator parameter, in wire order.
+/// Lowest fixed frequency of the knob (a patch may hold less, down to 0).
+const FREQUENCY_MIN: f64 = 1.0;
+
+/// Parameters per operator.
+pub const OP_COUNT: usize = OpField::PLAIN.len() + (OPERATORS - 1) + EnvField::ALL.len();
+/// First wire id of operator 1.
+pub const OP_BASE: u32 = Global::ALL.len() as u32;
+/// First wire id of LFO 1.
+pub const LFO_BASE: u32 = OP_BASE + (OPERATORS * OP_COUNT) as u32;
+/// First wire id of modulation envelope 1.
+pub const ENV_BASE: u32 = LFO_BASE + (MAX_LFOS * LfoField::ALL.len()) as u32;
+/// First wire id of route 1.
+pub const ROUTE_BASE: u32 = ENV_BASE + (MAX_ENVELOPES * EnvField::ALL.len()) as u32;
+/// First wire id of the filter.
+pub const FILTER_BASE: u32 = ROUTE_BASE + (MAX_ROUTES * RouteField::ALL.len()) as u32;
+/// First wire id of the effects.
+pub const FX_BASE: u32 = FILTER_BASE + FilterField::ALL.len() as u32;
+/// Number of parameters (wire ids `0 .. WIRE_COUNT`).
+pub const WIRE_COUNT: usize = FX_BASE as usize + FxField::ALL.len();
+
+const _: () = assert!(OP_COUNT == 32 && WIRE_COUNT == 506);
+
+/// How a value is shown, beyond its [`Unit`].
+#[derive(Clone, Copy, Debug)]
+enum Text {
+    /// The unit's text.
+    Unit,
+    /// A plain number with this many decimals.
+    Fixed(usize),
+    /// A signed number with this many decimals and a unit after a space.
+    Signed(usize, &'static str),
+    /// A signed percentage (−1 … 1 shown as −100 … +100).
+    SignedPercent,
+    /// A whole percentage without a space (0 … 1 shown as "20%"), as the card's Feedback knob
+    /// has always shown it.
+    WholePercent,
+    /// A time that is "off" at [`TIME_MIN`] and below.
+    TimeOff,
+    /// A MIDI note name.
+    Note,
+    /// The algorithm number, 0 = free.
+    Algorithm,
+    /// An effect position, "Pos. 3".
+    Position,
+}
+
+/// The kind and range of a parameter.
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    /// A number: the knob covers `knob` on `scale`, `set` accepts all of `valid`.
+    Float {
+        knob: (f64, f64),
+        valid: (f64, f64),
+        scale: Scale,
+        unit: Unit,
+        text: Text,
+    },
+    /// A whole number.
+    Int { min: i32, max: i32, text: Text },
+    /// One of `count` choices, named by `names`.
+    Choice {
+        count: usize,
+        names: fn(Lang) -> Vec<String>,
+    },
+    /// Off or on.
+    Bool,
+}
+
+impl Kind {
+    /// `value` (finite) clamped to the valid range, whole for the stepped kinds.
+    fn clamp(self, value: f64) -> f64 {
+        match self {
+            Kind::Float { valid, .. } => value.clamp(valid.0, valid.1),
+            Kind::Int { min, max, .. } => value.round().clamp(f64::from(min), f64::from(max)),
+            Kind::Choice { count, .. } => value.round().clamp(0.0, (count - 1) as f64),
+            Kind::Bool => f64::from(u8::from(value >= 0.5)),
+        }
+    }
+
+    /// The knob's range.
+    fn range(self) -> (f64, f64) {
+        match self {
+            Kind::Float { knob, .. } => knob,
+            Kind::Int { min, max, .. } => (f64::from(min), f64::from(max)),
+            Kind::Choice { count, .. } => (0.0, (count - 1) as f64),
+            Kind::Bool => (0.0, 1.0),
+        }
+    }
+}
+
+/// One row of a block's table: key, name, kind and how it reads and writes its field in `T`.
+struct Spec<T> {
+    /// The key, or the part after the block's prefix (`op1_`, `lfo2_`, …).
+    key: &'static str,
+    /// The name without the block's number or prefix.
+    name: fn(Lang) -> &'static str,
+    kind: Kind,
+    get: fn(&T) -> f64,
+    /// Writes a value already clamped by [`Kind::clamp`].
+    set: fn(&mut T, f64),
+}
+
+/// A row for an `f32` field: `place` is the field reached from the closure's argument.
+macro_rules! spec {
+    ($key:literal, $name:expr, $kind:expr, |$x:ident| $place:expr) => {
+        Spec {
+            key: $key,
+            name: $name,
+            kind: $kind,
+            get: |$x| f64::from($place),
+            set: |$x, v| $place = v as f32,
+        }
+    };
+    ($key:literal, $name:expr, bool |$x:ident| $place:expr) => {
+        Spec {
+            key: $key,
+            name: $name,
+            kind: Kind::Bool,
+            get: |$x| f64::from(u8::from($place)),
+            set: |$x, v| $place = v >= 0.5,
+        }
+    };
+    ($key:literal, $name:expr, choice $all:ident $names:expr, |$x:ident| $place:expr) => {
+        Spec {
+            key: $key,
+            name: $name,
+            kind: Kind::Choice {
+                count: $all.len(),
+                names: $names,
+            },
+            get: |$x| index_of(&$all, $place),
+            set: |$x, v| $place = $all[v as usize],
+        }
+    };
+}
+
+/// A table of specs over `T` and the enum naming its rows, in wire order.
+macro_rules! table {
+    ($(#[$meta:meta])* $name:ident: $target:ty { $($(#[$vmeta:meta])* $variant:ident = $spec:expr,)* }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($(#[$vmeta])* $variant,)*
+        }
+
+        impl $name {
+            /// All of them in wire order.
+            pub const ALL: [$name; [$(stringify!($variant)),*].len()] = [$($name::$variant),*];
+
+            fn spec(self) -> &'static Spec<$target> {
+                static SPECS: [Spec<$target>; $name::ALL.len()] = [$($spec),*];
+                &SPECS[self as usize]
+            }
+        }
+    };
+}
+
+/// The index of `x` in `all` (0 if missing, which a sanitized patch never has).
+fn index_of<T: PartialEq>(all: &[T], x: T) -> f64 {
+    all.iter().position(|a| *a == x).unwrap_or_default() as f64
+}
+
+/// Float kind helpers.
+const fn float(knob: (f64, f64), valid: (f64, f64), scale: Scale, unit: Unit, text: Text) -> Kind {
+    Kind::Float {
+        knob,
+        valid,
+        scale,
+        unit,
+        text,
+    }
+}
+
+const fn lin(min: f64, max: f64, unit: Unit) -> Kind {
+    float((min, max), (min, max), Scale::Lin, unit, Text::Unit)
+}
+
+const fn percent() -> Kind {
+    lin(0.0, 1.0, Unit::Percent)
+}
+
+/// A frequency knob (log) whose valid range is the knob's.
+const fn hz(min: f32, max: f32) -> Kind {
+    let range = (min as f64, max as f64);
+    float(range, range, Scale::Log, Unit::Hz, Text::Unit)
+}
+
+/// A time knob (log) from [`TIME_MIN`] to `max`; the patch may hold 0.
+const fn time(max: f32, text: Text) -> Kind {
+    float(
+        (TIME_MIN, max as f64),
+        (0.0, max as f64),
+        Scale::Log,
+        Unit::S,
+        text,
+    )
+}
+
+/// A centred knob −`max` … `max` in `unit` (decibels or semitones) with a signed text; the unit
+/// lets a typed value with its suffix (`+6.0 dB`) parse.
+const fn signed(max: f32, decimals: usize, unit: Unit) -> Kind {
+    let range = (-(max as f64), max as f64);
+    let suffix = match unit {
+        Unit::Db => "dB",
+        Unit::Semitones => "st",
+        _ => panic!("a signed knob in decibels or semitones"),
+    };
+    float(
+        range,
+        range,
+        Scale::Pan,
+        unit,
+        Text::Signed(decimals, suffix),
+    )
+}
+
+/// A stage curve, −1 … 1 as a signed percentage.
+const fn curve() -> Kind {
+    float(
+        (-1.0, 1.0),
+        (-1.0, 1.0),
+        Scale::Pan,
+        Unit::Percent,
+        Text::SignedPercent,
+    )
+}
+
+/// 0 for a time set to exactly [`TIME_MIN`] (the knob's "off").
+fn off_at_min(v: f64) -> f32 {
+    if v == TIME_MIN { 0.0 } else { v as f32 }
+}
+
+const VOICE_MODES: [VoiceMode; 3] = [VoiceMode::Poly, VoiceMode::Mono, VoiceMode::Legato];
+const PITCH_MODES: [PitchMode; 3] = [PitchMode::Ratio, PitchMode::Semitone, PitchMode::Frequency];
+const WAVES: [Waveform; 6] = [
+    Waveform::Sine,
+    Waveform::Triangle,
+    Waveform::Sawtooth,
+    Waveform::Square,
+    Waveform::Half,
+    Waveform::Noise,
+];
+const OPERATOR_KINDS: [OperatorKind; 4] = [
+    OperatorKind::Oscillator,
+    OperatorKind::LowPass,
+    OperatorKind::HighPass,
+    OperatorKind::BandPass,
+];
+const FM_MODES: [ModulationMode; 5] = [
+    ModulationMode::Phase,
+    ModulationMode::Frequency,
+    ModulationMode::PulseWidth,
+    ModulationMode::Sync,
+    ModulationMode::Ring,
+];
+const LFO_SHAPES: [LfoWaveform; 7] = [
+    LfoWaveform::Sine,
+    LfoWaveform::Triangle,
+    LfoWaveform::SawUp,
+    LfoWaveform::SawDown,
+    LfoWaveform::Square,
+    LfoWaveform::SampleHold,
+    LfoWaveform::SmoothRandom,
+];
+const FILTER_KINDS: [FilterKind; 5] = [
+    FilterKind::Off,
+    FilterKind::LowPass,
+    FilterKind::BandPass,
+    FilterKind::HighPass,
+    FilterKind::Notch,
+];
+const FILTER_SLOPES: [FilterSlope; 2] = [FilterSlope::Db12, FilterSlope::Db24];
+const DISTORTION_KINDS: [DistortionKind; 3] = [
+    DistortionKind::Soft,
+    DistortionKind::Hard,
+    DistortionKind::Fold,
+];
+const DELAY_MODES: [bool; 2] = [false, true];
+
+/// Number of modulation sources a route can pick, "none" included.
+pub const SOURCE_COUNT: usize = 1 + MAX_LFOS + MAX_ENVELOPES + 6;
+
+/// The sources in menu order: none, LFO 1–8, envelope 1–8, velocity, key, aftertouch, mod wheel,
+/// pitch bend, random.
+pub const SOURCES: [ModSource; SOURCE_COUNT] = {
+    let mut all = [ModSource::None; SOURCE_COUNT];
+    let mut i = 0;
+    while i < MAX_LFOS {
+        all[1 + i] = ModSource::Lfo(i);
+        i += 1;
+    }
+    let mut e = 0;
+    while e < MAX_ENVELOPES {
+        all[1 + MAX_LFOS + e] = ModSource::Envelope(e);
+        e += 1;
+    }
+    let rest = [
+        ModSource::Velocity,
+        ModSource::KeyTrack,
+        ModSource::Aftertouch,
+        ModSource::ModWheel,
+        ModSource::PitchBend,
+        ModSource::Random,
+    ];
+    let mut r = 0;
+    while r < rest.len() {
+        all[1 + MAX_LFOS + MAX_ENVELOPES + r] = rest[r];
+        r += 1;
+    }
+    all
+};
+
+/// Targets per operator: level, pitch, ratio, feedback, fold, pan, six envelope stages and the
+/// depths towards the five other operators.
+const OP_TARGETS: usize = 6 + ENVELOPE_STAGES + (OPERATORS - 1);
+
+/// Number of modulation targets a route can pick, "none" included.
+pub const TARGET_COUNT: usize =
+    1 + 4 + OPERATORS * OP_TARGETS + 3 + 3 * MAX_LFOS + ENVELOPE_STAGES * MAX_ENVELOPES;
+
+/// The targets in menu order (as [`ModTarget`]): none; volume, tune, balance, glide; per operator
+/// level, pitch, ratio, feedback, fold, pan, envelope stages, depth → each other operator; filter
+/// cutoff, resonance, drive; per LFO rate, amount, fade; per modulation envelope its stages.
+pub const TARGETS: [ModTarget; TARGET_COUNT] = {
+    let mut all = [ModTarget::None; TARGET_COUNT];
+    let mut at = 1;
+    let globals = [
+        ModTarget::Volume,
+        ModTarget::Tune,
+        ModTarget::Balance,
+        ModTarget::Glide,
+    ];
+    let mut g = 0;
+    while g < globals.len() {
+        all[at] = globals[g];
+        at += 1;
+        g += 1;
+    }
+    let mut op = 0;
+    while op < OPERATORS {
+        let own = [
+            ModTarget::OpLevel(op),
+            ModTarget::OpPitch(op),
+            ModTarget::OpRatio(op),
+            ModTarget::OpFeedback(op),
+            ModTarget::OpFold(op),
+            ModTarget::OpPan(op),
+        ];
+        let mut k = 0;
+        while k < own.len() {
+            all[at] = own[k];
+            at += 1;
+            k += 1;
+        }
+        let mut s = 0;
+        while s < ENVELOPE_STAGES {
+            all[at] = ModTarget::OpEnvelope(op, s);
+            at += 1;
+            s += 1;
+        }
+        let mut to = 0;
+        while to < OPERATORS {
+            if to != op {
+                all[at] = ModTarget::OpDepth(op, to);
+                at += 1;
+            }
+            to += 1;
+        }
+        op += 1;
+    }
+    all[at] = ModTarget::Cutoff(0);
+    all[at + 1] = ModTarget::Resonance(0);
+    all[at + 2] = ModTarget::Drive(0);
+    at += 3;
+    let mut l = 0;
+    while l < MAX_LFOS {
+        all[at] = ModTarget::LfoRate(l);
+        all[at + 1] = ModTarget::LfoAmount(l);
+        all[at + 2] = ModTarget::LfoFade(l);
+        at += 3;
+        l += 1;
+    }
+    let mut e = 0;
+    while e < MAX_ENVELOPES {
+        let mut s = 0;
+        while s < ENVELOPE_STAGES {
+            all[at] = ModTarget::ModEnvelope(e, s);
+            at += 1;
+            s += 1;
+        }
+        e += 1;
+    }
+    assert!(at == TARGET_COUNT);
+    all
+};
+
+table! {
+    /// A global parameter.
+    Global: Patch {
+        /// Fixed algorithm 1–32, 0 = free routing (derived).
+        Algorithm = Spec {
+            key: "algorithm",
+            name: Lang::param_hexa_algorithm,
+            kind: Kind::Int { min: 0, max: ALGORITHMS.len() as i32, text: Text::Algorithm },
+            get: |p| algorithms::detect(p).map_or(0.0, |i| (i + 1) as f64),
+            set: |p, v| {
+                if v >= 1.0 {
+                    algorithms::apply(p, v as usize - 1);
+                }
+            },
+        },
+        /// Feedback of the feedback operator (derived).
+        Feedback = Spec {
+            key: "feedback",
+            name: Lang::param_feedback,
+            kind: float((0.0, 1.0), (0.0, 1.0), Scale::Lin, Unit::Percent, Text::WholePercent),
+            get: |p| f64::from(p.operators[feedback_operator(p)].feedback),
+            set: set_feedback,
+        },
+        Volume = spec!("volume", Lang::param_volume, percent(), |p| p.volume),
+        Tune = spec!("tune", Lang::param_tune, signed(MAX_TUNE, 1, Unit::Semitones), |p| p.tune),
+        Balance = spec!("balance", Lang::param_hexa_balance, lin(-1.0, 1.0, Unit::None), |p| p.balance),
+        Glide = spec!("glide", Lang::param_glide, lin(0.0, MAX_PORTAMENTO as f64, Unit::S), |p| p.portamento),
+        Unison = Spec {
+            key: "unison",
+            name: Lang::param_unison,
+            kind: Kind::Int { min: 1, max: MAX_UNISON as i32, text: Text::Unit },
+            get: |p| f64::from(p.unison),
+            set: |p, v| p.unison = v as u8,
+        },
+        Detune = spec!("detune", Lang::param_detune, lin(0.0, MAX_DETUNE as f64, Unit::Cents), |p| p.detune),
+        Spread = spec!("spread", Lang::param_spread, percent(), |p| p.unison_spread),
+        VoiceMode = spec!("voice_mode", Lang::param_mode, choice VOICE_MODES voice_mode_names, |p| p.voice_mode),
+    }
+}
+
+table! {
+    /// An operator parameter that is not an envelope stage or a depth (see [`OpField`]).
+    OpParam: OperatorParams {
+        PitchMode = spec!("pitch_mode", Lang::param_hexa_pitch_mode, choice PITCH_MODES pitch_mode_names, |o| o.pitch_mode),
+        Ratio = spec!("ratio", Lang::param_ratio, float((RATIO_MIN, MAX_RATIO as f64), (0.0, MAX_RATIO as f64), Scale::Log, Unit::None, Text::Fixed(2)), |o| o.ratio),
+        Semitones = spec!("semitones", Lang::param_hexa_semitones, signed(MAX_SEMITONES, 2, Unit::Semitones), |o| o.semitones),
+        Frequency = spec!("frequency", Lang::param_hexa_frequency, float((FREQUENCY_MIN, MAX_FREQUENCY as f64), (0.0, MAX_FREQUENCY as f64), Scale::Log, Unit::Hz, Text::Unit), |o| o.frequency),
+        Level = spec!("level", Lang::param_hexa_op_level, percent(), |o| o.level),
+        Output = spec!("output", Lang::param_hexa_op_output, bool |o| o.output),
+        Feedback = spec!("feedback", Lang::param_feedback, percent(), |o| o.feedback),
+        Wave = spec!("wave", Lang::param_hexa_wave, choice WAVES wave_names, |o| o.waveform),
+        Type = spec!("type", Lang::param_type, choice OPERATOR_KINDS operator_kind_names, |o| o.kind),
+        FmMode = spec!("fm_mode", Lang::param_hexa_fm_mode, choice FM_MODES fm_mode_names, |o| o.mode),
+        Fold = spec!("fold", Lang::param_hexa_fold, percent(), |o| o.fold),
+        Pan = spec!("pan", Lang::param_pan, lin(-1.0, 1.0, Unit::None), |o| o.pan),
+        Resonance = spec!("resonance", Lang::param_resonance, percent(), |o| o.resonance),
+        KeyBreak = spec!("key_break", Lang::param_hexa_key_break, float((0.0, 127.0), (0.0, 127.0), Scale::Lin, Unit::None, Text::Note), |o| o.key_scaling.break_point),
+        KeyLeft = spec!("key_left", Lang::param_hexa_key_left, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.left),
+        KeyRight = spec!("key_right", Lang::param_hexa_key_right, signed(MAX_KEY_SCALING, 1, Unit::Db), |o| o.key_scaling.right),
+        KeyRate = spec!("key_rate", Lang::param_hexa_key_rate, percent(), |o| o.key_scaling.rate),
+    }
+}
+
+table! {
+    /// A stage of an envelope: an operator's or a modulation envelope.
+    EnvField: EnvelopeParams {
+        Delay = Spec {
+            key: "delay",
+            name: Lang::param_hexa_delay,
+            kind: time(MAX_TIME, Text::TimeOff),
+            get: |e| f64::from(e.delay),
+            set: |e, v| e.delay = off_at_min(v),
+        },
+        Attack = spec!("attack", Lang::param_attack, time(MAX_TIME, Text::Unit), |e| e.attack),
+        Hold = Spec {
+            key: "hold",
+            name: Lang::param_hexa_hold,
+            kind: time(MAX_TIME, Text::TimeOff),
+            get: |e| f64::from(e.hold),
+            set: |e, v| e.hold = off_at_min(v),
+        },
+        Decay = spec!("decay", Lang::param_decay, time(MAX_TIME, Text::Unit), |e| e.decay),
+        Sustain = spec!("sustain", Lang::param_sustain, percent(), |e| e.sustain),
+        Release = spec!("release", Lang::param_release, time(MAX_TIME, Text::Unit), |e| e.release),
+        AttackCurve = spec!("attack_curve", Lang::param_hexa_attack_curve, curve(), |e| e.attack_curve),
+        DecayCurve = spec!("decay_curve", Lang::param_hexa_decay_curve, curve(), |e| e.decay_curve),
+        ReleaseCurve = spec!("release_curve", Lang::param_hexa_release_curve, curve(), |e| e.release_curve),
+        Loop = spec!("loop", Lang::param_hexa_loop, bool |e| e.looping),
+    }
+}
+
+table! {
+    /// An LFO parameter.
+    LfoField: LfoParams {
+        Shape = spec!("shape", Lang::param_hexa_shape, choice LFO_SHAPES lfo_shape_names, |l| l.waveform),
+        Rate = spec!("rate", Lang::param_rate, hz(lfo::MIN_LFO_RATE, lfo::MAX_LFO_RATE), |l| l.rate),
+        Delay = Spec {
+            key: "delay",
+            name: Lang::param_hexa_delay,
+            kind: time(lfo::MAX_LFO_DELAY, Text::TimeOff),
+            get: |l| f64::from(l.delay),
+            set: |l, v| l.delay = off_at_min(v),
+        },
+        Fade = Spec {
+            key: "fade",
+            name: Lang::param_fade,
+            kind: time(lfo::MAX_FADE_IN, Text::TimeOff),
+            get: |l| f64::from(l.fade_in),
+            set: |l, v| l.fade_in = off_at_min(v),
+        },
+        Phase = Spec {
+            key: "phase",
+            name: Lang::param_hexa_phase,
+            kind: percent(),
+            get: |l| f64::from(l.phase),
+            // A whole period is the start again (as `LfoParams::sanitized`).
+            set: |l, v| l.phase = (v as f32).fract(),
+        },
+        Key = spec!("key", Lang::param_key, bool |l| l.key_sync),
+        Amount = spec!("amount", Lang::param_hexa_amount, percent(), |l| l.amount),
+    }
+}
+
+table! {
+    /// A parameter of a modulation route, in wire order (the target first).
+    RouteField: ModRoute {
+        Dst = Spec {
+            key: "dst",
+            name: Lang::param_hexa_target,
+            kind: Kind::Choice { count: TARGET_COUNT, names: target_names },
+            get: |r| index_of(&TARGETS, r.target),
+            set: |r, v| r.target = TARGETS[v as usize],
+        },
+        Src = Spec {
+            key: "src",
+            name: Lang::param_hexa_source,
+            kind: Kind::Choice { count: SOURCE_COUNT, names: source_names },
+            get: |r| index_of(&SOURCES, r.source),
+            set: |r, v| r.source = SOURCES[v as usize],
+        },
+        Via = Spec {
+            key: "via",
+            name: Lang::param_hexa_via,
+            kind: Kind::Choice { count: SOURCE_COUNT, names: source_names },
+            get: |r| index_of(&SOURCES, r.via),
+            set: |r, v| r.via = SOURCES[v as usize],
+        },
+        Amt = Spec {
+            key: "amt",
+            name: Lang::param_hexa_depth,
+            kind: float((-1.0, 1.0), (-1.0, 1.0), Scale::Pan, Unit::Percent, Text::SignedPercent),
+            get: |r| f64::from(r.depth) / f64::from(r.target.max_depth()),
+            set: |r, v| r.depth = (v * f64::from(r.target.max_depth())) as f32,
+        },
+    }
+}
+
+table! {
+    /// A parameter of the voice filter.
+    FilterField: FilterParams {
+        Type = spec!("type", Lang::param_type, choice FILTER_KINDS filter_kind_names, |f| f.kind),
+        Slope = spec!("slope", Lang::param_hexa_slope, choice FILTER_SLOPES filter_slope_names, |f| f.slope),
+        Cutoff = spec!("cutoff", Lang::param_cutoff, hz(filter::MIN_CUTOFF, filter::MAX_CUTOFF), |f| f.cutoff),
+        Resonance = spec!("resonance", Lang::param_resonance, percent(), |f| f.resonance),
+        Drive = spec!("drive", Lang::param_drive, percent(), |f| f.drive),
+        Key = spec!("key", Lang::param_key, lin(filter::MIN_KEYTRACK as f64, filter::MAX_KEYTRACK as f64, Unit::Percent), |f| f.keytrack),
+    }
+}
+
+/// `fx{k}_pos`: the position (1–6) of effect `k` (index into [`EffectKind::ALL`]).
+macro_rules! position {
+    ($key:literal, $k:literal) => {
+        Spec {
+            key: $key,
+            name: Lang::param_hexa_position,
+            kind: Kind::Int {
+                min: 1,
+                max: EFFECTS as i32,
+                text: Text::Position,
+            },
+            get: |e| index_of(&e.order, EffectKind::ALL[$k]) + 1.0,
+            set: |e, v| move_effect(e, EffectKind::ALL[$k], v as usize - 1),
+        }
+    };
+}
+
+table! {
+    /// A parameter of the master effects.
+    FxField: EffectParams {
+        DistType = spec!("dist_type", Lang::param_type, choice DISTORTION_KINDS distortion_kind_names, |e| e.distortion.kind),
+        DistMix = spec!("dist_mix", Lang::param_mix, percent(), |e| e.distortion.mix),
+        DistDrive = spec!("dist_drive", Lang::param_drive, lin(0.0, distortion::MAX_DRIVE_DB as f64, Unit::Db), |e| e.distortion.drive),
+        DistTone = spec!("dist_tone", Lang::param_hexa_tone, percent(), |e| e.distortion.tone),
+        CrushMix = spec!("crush_mix", Lang::param_mix, percent(), |e| e.bitcrusher.mix),
+        CrushBits = spec!("crush_bits", Lang::param_hexa_bits, float((distortion::MIN_BITS as f64, distortion::MAX_BITS as f64), (distortion::MIN_BITS as f64, distortion::MAX_BITS as f64), Scale::Lin, Unit::None, Text::Fixed(1)), |e| e.bitcrusher.bits),
+        CrushRate = spec!("crush_rate", Lang::param_rate, hz(distortion::MIN_CRUSH_RATE, distortion::MAX_CRUSH_RATE), |e| e.bitcrusher.rate),
+        EqLow = spec!("eq_low", Lang::param_hexa_eq_low, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.low_gain),
+        EqLowFreq = spec!("eq_low_freq", Lang::param_hexa_eq_low_freq, hz(eq::MIN_LOW_FREQ, eq::MAX_LOW_FREQ), |e| e.eq.low_freq),
+        EqMid = spec!("eq_mid", Lang::param_hexa_eq_mid, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.mid_gain),
+        EqMidFreq = spec!("eq_mid_freq", Lang::param_hexa_eq_mid_freq, hz(eq::MIN_MID_FREQ, eq::MAX_MID_FREQ), |e| e.eq.mid_freq),
+        EqMidQ = spec!("eq_mid_q", Lang::param_hexa_eq_q, float((eq::MIN_MID_Q as f64, eq::MAX_MID_Q as f64), (eq::MIN_MID_Q as f64, eq::MAX_MID_Q as f64), Scale::Log, Unit::None, Text::Fixed(2)), |e| e.eq.mid_q),
+        EqHigh = spec!("eq_high", Lang::param_hexa_eq_high, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.high_gain),
+        EqHighFreq = spec!("eq_high_freq", Lang::param_hexa_eq_high_freq, hz(eq::MIN_HIGH_FREQ, eq::MAX_HIGH_FREQ), |e| e.eq.high_freq),
+        ChorusMix = spec!("chorus_mix", Lang::param_mix, percent(), |e| e.chorus.mix),
+        ChorusRate = spec!("chorus_rate", Lang::param_rate, hz(chorus::MIN_RATE, chorus::MAX_RATE), |e| e.chorus.rate),
+        ChorusDepth = spec!("chorus_depth", Lang::param_hexa_depth, percent(), |e| e.chorus.depth),
+        ChorusDelay = spec!("chorus_delay", Lang::param_hexa_delay, float((chorus::MIN_DELAY as f64, chorus::MAX_DELAY as f64), (chorus::MIN_DELAY as f64, chorus::MAX_DELAY as f64), Scale::Lin, Unit::S, Text::Unit), |e| e.chorus.delay),
+        DelayMode = spec!("delay_mode", Lang::param_mode, choice DELAY_MODES delay_mode_names, |e| e.delay.ping_pong),
+        DelayMix = spec!("delay_mix", Lang::param_mix, percent(), |e| e.delay.mix),
+        DelayTime = spec!("delay_time", Lang::param_time, float((delay::MIN_TIME as f64, delay::MAX_TIME as f64), (delay::MIN_TIME as f64, delay::MAX_TIME as f64), Scale::Log, Unit::S, Text::Unit), |e| e.delay.time),
+        DelayFeedback = spec!("delay_feedback", Lang::param_feedback, lin(0.0, delay::MAX_FEEDBACK as f64, Unit::Percent), |e| e.delay.feedback),
+        DelayDamping = spec!("delay_damping", Lang::param_hexa_damping, percent(), |e| e.delay.damping),
+        ReverbMix = spec!("reverb_mix", Lang::param_mix, percent(), |e| e.reverb.mix),
+        ReverbTime = spec!("reverb_time", Lang::param_time, float((reverb::MIN_TIME as f64, reverb::MAX_TIME as f64), (reverb::MIN_TIME as f64, reverb::MAX_TIME as f64), Scale::Log, Unit::S, Text::Unit), |e| e.reverb.time),
+        ReverbPreDelay = spec!("reverb_pre_delay", Lang::param_pre_delay, lin(0.0, reverb::MAX_PRE_DELAY as f64, Unit::S), |e| e.reverb.pre_delay),
+        ReverbDamping = spec!("reverb_damping", Lang::param_hexa_damping, percent(), |e| e.reverb.damping),
+        Fx1Pos = position!("fx1_pos", 0),
+        Fx2Pos = position!("fx2_pos", 1),
+        Fx3Pos = position!("fx3_pos", 2),
+        Fx4Pos = position!("fx4_pos", 3),
+        Fx5Pos = position!("fx5_pos", 4),
+        Fx6Pos = position!("fx6_pos", 5),
+        Level = spec!("fx_level", Lang::param_hexa_fx_level, percent(), |e| e.level),
+    }
+}
+
+impl FxField {
+    /// The effect this parameter belongs to; `None` for the level after all effects.
+    pub fn effect(self) -> Option<EffectKind> {
+        use FxField::*;
+        Some(match self {
+            DistType | DistMix | DistDrive | DistTone | Fx1Pos => EffectKind::Distortion,
+            CrushMix | CrushBits | CrushRate | Fx2Pos => EffectKind::Bitcrusher,
+            EqLow | EqLowFreq | EqMid | EqMidFreq | EqMidQ | EqHigh | EqHighFreq | Fx3Pos => {
+                EffectKind::Eq
+            }
+            ChorusMix | ChorusRate | ChorusDepth | ChorusDelay | Fx4Pos => EffectKind::Chorus,
+            DelayMode | DelayMix | DelayTime | DelayFeedback | DelayDamping | Fx5Pos => {
+                EffectKind::Delay
+            }
+            ReverbMix | ReverbTime | ReverbPreDelay | ReverbDamping | Fx6Pos => EffectKind::Reverb,
+            Level => return None,
+        })
+    }
+}
+
+/// Moves `kind` to `position` (0-based) by swapping it with the effect there.
+fn move_effect(effects: &mut EffectParams, kind: EffectKind, position: usize) {
+    if let Some(from) = effects.order.iter().position(|k| *k == kind) {
+        effects.order.swap(from, position.min(EFFECTS - 1));
+    }
+}
+
+/// Index of the operator the derived `feedback` acts on: the one with the most feedback (the
+/// lowest number on a tie); without any feedback the matching algorithm's feedback operator, or
+/// operator 2 in free routing.
+fn feedback_operator(patch: &Patch) -> usize {
+    let mut strongest = None;
+    let mut most = 0.0;
+    for (i, op) in patch.operators.iter().enumerate() {
+        if op.feedback > most {
+            most = op.feedback;
+            strongest = Some(i);
+        }
+    }
+    strongest.unwrap_or_else(|| algorithms::detect(patch).map_or(1, |a| ALGORITHMS[a].feedback))
+}
+
+/// The derived `feedback`: the feedback operator gets `value`, the other operators with feedback
+/// keep their proportion to it.
+fn set_feedback(patch: &mut Patch, value: f64) {
+    let target = feedback_operator(patch);
+    let old = patch.operators[target].feedback;
+    let value = value as f32;
+    for (i, op) in patch.operators.iter_mut().enumerate() {
+        if i == target {
+            op.feedback = value;
+        } else if old > 0.0 && op.feedback > 0.0 {
+            op.feedback = (op.feedback * (value / old)).clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// A parameter of an operator: one of [`OpParam`], the depth towards another operator, or an
+/// envelope stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OpField {
-    /// Frequency ratio.
-    Ratio = 0,
-    /// Output level.
-    Level,
-    /// Envelope attack time.
-    Attack,
-    /// Envelope decay time.
-    Decay,
-    /// Envelope sustain level.
-    Sustain,
-    /// Envelope release time.
-    Release,
-    /// Envelope delay before the attack.
-    Delay,
-    /// Envelope hold at full level.
-    Hold,
-    /// Envelope loop.
-    Loop,
-    /// Attack curve.
-    AttackCurve,
-    /// Decay curve.
-    DecayCurve,
-    /// Release curve.
-    ReleaseCurve,
-    /// Level scaling above the break point.
-    KeyScale,
-    /// Whether the operator is heard (a carrier).
-    Output,
+    /// A field of the operator itself.
+    Param(OpParam),
+    /// The depth towards operator `.0` (index 0–5, not the operator's own): `op{n}_to{k}`.
+    To(usize),
+    /// A stage of the operator's envelope.
+    Env(EnvField),
 }
 
 impl OpField {
-    /// Number of per-operator parameters.
-    pub const COUNT: usize = 14;
+    /// The operator's own fields in wire order.
+    pub const PLAIN: [OpParam; 17] = OpParam::ALL;
 
-    /// All of them in wire order.
-    pub const ALL: [OpField; OpField::COUNT] = [
-        OpField::Ratio,
-        OpField::Level,
-        OpField::Attack,
-        OpField::Decay,
-        OpField::Sustain,
-        OpField::Release,
-        OpField::Delay,
-        OpField::Hold,
-        OpField::Loop,
-        OpField::AttackCurve,
-        OpField::DecayCurve,
-        OpField::ReleaseCurve,
-        OpField::KeyScale,
-        OpField::Output,
-    ];
-
-    /// The key after `op{n}_`.
-    fn key(self) -> &'static str {
-        match self {
-            OpField::Ratio => "ratio",
-            OpField::Level => "level",
-            OpField::Attack => "attack",
-            OpField::Decay => "decay",
-            OpField::Sustain => "sustain",
-            OpField::Release => "release",
-            OpField::Delay => "delay",
-            OpField::Hold => "hold",
-            OpField::Loop => "loop",
-            OpField::AttackCurve => "attack_curve",
-            OpField::DecayCurve => "decay_curve",
-            OpField::ReleaseCurve => "release_curve",
-            OpField::KeyScale => "key_scale",
-            OpField::Output => "output",
-        }
+    /// The field at `index` (0 .. [`OP_COUNT`]) of operator `op`.
+    fn at(op: usize, index: usize) -> Option<OpField> {
+        let plain = OpField::PLAIN.len();
+        let depths = plain + OPERATORS - 1;
+        Some(match index {
+            i if i < plain => OpField::Param(OpField::PLAIN[i]),
+            i if i < depths => {
+                let slot = i - plain;
+                OpField::To(if slot < op { slot } else { slot + 1 })
+            }
+            i => OpField::Env(*EnvField::ALL.get(i - depths)?),
+        })
     }
 
-    /// The name before the operator number in `t` ("Ratio", "Kurve A" / "Curve A").
-    fn name_in(self, t: Lang) -> &'static str {
+    /// The index of this field in operator `op`'s block.
+    fn index(self, op: usize) -> usize {
+        let plain = OpField::PLAIN.len();
         match self {
-            OpField::Ratio => t.param_ratio(),
-            // The level fader of operator n is labelled "Op n" (handoff).
-            OpField::Level => t.param_hexa_op_level(),
-            OpField::Attack => t.param_attack(),
-            OpField::Decay => t.param_decay(),
-            OpField::Sustain => t.param_sustain(),
-            OpField::Release => t.param_release(),
-            OpField::Delay => t.param_hexa_op_delay(),
-            OpField::Hold => t.param_hexa_op_hold(),
-            OpField::Loop => t.param_hexa_op_loop(),
-            OpField::AttackCurve => t.param_hexa_op_attack_curve(),
-            OpField::DecayCurve => t.param_hexa_op_decay_curve(),
-            OpField::ReleaseCurve => t.param_hexa_op_release_curve(),
-            OpField::KeyScale => t.param_hexa_op_key_scale(),
-            OpField::Output => t.param_hexa_op_output(),
+            OpField::Param(p) => p as usize,
+            OpField::To(k) => plain + k - usize::from(k > op),
+            OpField::Env(e) => plain + OPERATORS - 1 + e as usize,
         }
     }
 }
 
-/// One parameter of the card: the macro it reuses, an operator field or a global.
+/// One parameter: a field of the patch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
-    /// `algorithm` or `feedback`: the macro of that name.
-    Macro(Macro),
-    /// Master gain.
-    Volume,
-    /// Portamento time.
-    Glide,
-    /// Unison voices per key.
-    Voices,
-    /// Mono instead of poly.
-    Mono,
-    /// Unison stereo spread.
-    Spread,
-    /// Master tuning.
-    Tune,
+    Global(Global),
     /// An operator field (operator index 0–5).
     Op(usize, OpField),
+    /// An LFO field (LFO index 0–7).
+    Lfo(usize, LfoField),
+    /// A modulation envelope field (envelope index 0–7).
+    Env(usize, EnvField),
+    /// A route field (route index 0–31).
+    Route(usize, RouteField),
+    Filter(FilterField),
+    Fx(FxField),
 }
 
-/// The globals in wire order from [`GLOBAL_BASE`].
-const GLOBALS: [Field; 6] = [
-    Field::Volume,
-    Field::Glide,
-    Field::Voices,
-    Field::Mono,
-    Field::Spread,
-    Field::Tune,
-];
-
-/// All legacy wire slots, including the eight macros.
-pub const WIRE_COUNT: usize = GLOBAL_BASE as usize + GLOBALS.len();
-
 impl Field {
-    /// The field with wire id `wire`: a macro (0–7, any of the 8) or one of the card's own.
+    /// The field with wire id `wire`.
     pub fn from_wire(wire: u32) -> Option<Field> {
-        if let Some(m) = Macro::from_id(wire) {
-            return Some(Field::Macro(m));
-        }
-        let k = wire.checked_sub(FIRST_WIRE)? as usize;
-        match k.checked_sub(OPERATORS * OpField::COUNT) {
-            None => Some(Field::Op(
-                k / OpField::COUNT,
-                OpField::ALL[k % OpField::COUNT],
-            )),
-            Some(g) => GLOBALS.get(g).copied(),
+        let block = |base: u32, count: usize| {
+            let i = wire.checked_sub(base)? as usize;
+            Some((i / count, i % count))
+        };
+        Some(if wire < OP_BASE {
+            Field::Global(Global::ALL[wire as usize])
+        } else if wire < LFO_BASE {
+            let (op, i) = block(OP_BASE, OP_COUNT)?;
+            Field::Op(op, OpField::at(op, i)?)
+        } else if wire < ENV_BASE {
+            let (l, i) = block(LFO_BASE, LfoField::ALL.len())?;
+            Field::Lfo(l, LfoField::ALL[i])
+        } else if wire < ROUTE_BASE {
+            let (e, i) = block(ENV_BASE, EnvField::ALL.len())?;
+            Field::Env(e, EnvField::ALL[i])
+        } else if wire < FILTER_BASE {
+            let (r, i) = block(ROUTE_BASE, RouteField::ALL.len())?;
+            Field::Route(r, RouteField::ALL[i])
+        } else if wire < FX_BASE {
+            Field::Filter(FilterField::ALL[(wire - FILTER_BASE) as usize])
+        } else {
+            Field::Fx(*FxField::ALL.get((wire - FX_BASE) as usize)?)
+        })
+    }
+
+    /// The wire id.
+    pub fn wire(self) -> u32 {
+        let at =
+            |base: u32, index: usize, count: usize, i: usize| base + (index * count + i) as u32;
+        match self {
+            Field::Global(g) => g as u32,
+            Field::Op(op, f) => at(OP_BASE, op, OP_COUNT, f.index(op)),
+            Field::Lfo(l, f) => at(LFO_BASE, l, LfoField::ALL.len(), f as usize),
+            Field::Env(e, f) => at(ENV_BASE, e, EnvField::ALL.len(), f as usize),
+            Field::Route(r, f) => at(ROUTE_BASE, r, RouteField::ALL.len(), f as usize),
+            Field::Filter(f) => FILTER_BASE + f as u32,
+            Field::Fx(f) => FX_BASE + f as u32,
         }
     }
 
-    /// The wire id (`Command::SetParam::id`).
-    pub fn wire(self) -> u32 {
-        match self {
-            Field::Macro(m) => m.id(),
-            Field::Op(op, f) => FIRST_WIRE + (op * OpField::COUNT + f as usize) as u32,
-            g => {
-                let at = GLOBALS.iter().position(|x| *x == g).unwrap_or_default();
-                GLOBAL_BASE + at as u32
-            }
-        }
+    /// Whether this is a derived control (`algorithm`, `feedback`) that writes other fields.
+    pub fn is_derived(self) -> bool {
+        matches!(self, Field::Global(Global::Algorithm | Global::Feedback))
     }
 
     /// The stable key in the parameter model.
     pub fn key(self) -> String {
         match self {
-            Field::Macro(m) => m.key().to_owned(),
-            Field::Volume => "volume".into(),
-            Field::Glide => "glide".into(),
-            Field::Voices => "voices".into(),
-            Field::Mono => "mono".into(),
-            Field::Spread => "spread".into(),
-            Field::Tune => "tune".into(),
-            Field::Op(op, f) => format!("op{}_{}", op + 1, f.key()),
+            Field::Global(g) => g.spec().key.to_owned(),
+            Field::Op(op, OpField::To(k)) => format!("op{}_to{}", op + 1, k + 1),
+            Field::Op(op, f) => format!("op{}_{}", op + 1, self.spec_key(f)),
+            Field::Lfo(l, f) => format!("lfo{}_{}", l + 1, f.spec().key),
+            Field::Env(e, f) => format!("env{}_{}", e + 1, f.spec().key),
+            Field::Route(r, f) => format!("mod{}_{}", r + 1, f.spec().key),
+            Field::Filter(f) => format!("filter_{}", f.spec().key),
+            Field::Fx(f) => f.spec().key.to_owned(),
+        }
+    }
+
+    fn spec_key(self, f: OpField) -> &'static str {
+        match f {
+            OpField::Param(p) => p.spec().key,
+            OpField::Env(e) => e.spec().key,
+            OpField::To(_) => unreachable!("keyed above"),
         }
     }
 
     /// The value in `patch`.
     pub fn get(self, patch: &Patch) -> f64 {
         match self {
-            Field::Macro(m) => m.get(patch),
-            Field::Volume => f64::from(patch.volume),
-            Field::Glide => f64::from(patch.portamento),
-            Field::Voices => f64::from(patch.unison),
-            Field::Mono => f64::from(patch.voice_mode != VoiceMode::Poly),
-            Field::Spread => f64::from(patch.unison_spread),
-            Field::Tune => f64::from(patch.tune),
-            Field::Op(op, f) => {
-                let o = &patch.operators[op];
-                let e = &o.envelope;
-                match f {
-                    OpField::Ratio => f64::from(o.ratio),
-                    OpField::Level => f64::from(o.level),
-                    OpField::Attack => f64::from(e.attack),
-                    OpField::Decay => f64::from(e.decay),
-                    OpField::Sustain => f64::from(e.sustain),
-                    OpField::Release => f64::from(e.release),
-                    OpField::Delay => f64::from(e.delay),
-                    OpField::Hold => f64::from(e.hold),
-                    OpField::Loop => f64::from(e.looping),
-                    OpField::AttackCurve => f64::from(e.attack_curve),
-                    OpField::DecayCurve => f64::from(e.decay_curve),
-                    OpField::ReleaseCurve => f64::from(e.release_curve),
-                    OpField::KeyScale => f64::from(o.key_scaling.right),
-                    OpField::Output => f64::from(o.output),
-                }
-            }
+            Field::Global(g) => (g.spec().get)(patch),
+            Field::Op(op, OpField::Param(p)) => (p.spec().get)(&patch.operators[op]),
+            Field::Op(op, OpField::To(k)) => f64::from(patch.operators[op].depths[k]),
+            Field::Op(op, OpField::Env(e)) => (e.spec().get)(&patch.operators[op].envelope),
+            Field::Lfo(l, f) => (f.spec().get)(&patch.lfos[l]),
+            Field::Env(e, f) => (f.spec().get)(&patch.envelopes[e]),
+            Field::Route(r, f) => (f.spec().get)(&patch.modulation[r]),
+            Field::Filter(f) => (f.spec().get)(&patch.filters[0]),
+            Field::Fx(f) => (f.spec().get)(&patch.effects),
         }
     }
 
-    /// Writes `value` (plain, clamped to the range) into `patch`. Non-finite values are ignored.
-    /// RT-safe.
+    /// Writes `value` (plain, clamped to the valid range) into `patch`. Non-finite values are
+    /// ignored. RT-safe.
     pub fn set(self, patch: &mut Patch, value: f64) {
         if !value.is_finite() {
             return;
         }
-        let (min, max) = self.range();
-        let v = value.clamp(min, max);
+        let v = self.kind().clamp(value);
         match self {
-            Field::Macro(m) => m.set(patch, value),
-            Field::Volume => patch.volume = v as f32,
-            Field::Glide => patch.portamento = v as f32,
-            Field::Voices => patch.unison = v.round() as u8,
-            Field::Mono => {
-                patch.voice_mode = match (v >= 0.5, patch.voice_mode) {
-                    (false, _) => VoiceMode::Poly,
-                    (true, VoiceMode::Poly) => VoiceMode::Mono,
-                    (true, keep) => keep,
-                }
+            Field::Global(g) => (g.spec().set)(patch, v),
+            Field::Op(op, OpField::Param(p)) => (p.spec().set)(&mut patch.operators[op], v),
+            Field::Op(op, OpField::To(k)) => patch.operators[op].depths[k] = v as f32,
+            Field::Op(op, OpField::Env(e)) => (e.spec().set)(&mut patch.operators[op].envelope, v),
+            Field::Lfo(l, f) => (f.spec().set)(&mut patch.lfos[l], v),
+            Field::Env(e, f) => (f.spec().set)(&mut patch.envelopes[e], v),
+            Field::Route(r, f) => {
+                let route = &mut patch.modulation[r];
+                (f.spec().set)(route, v);
+                *route = route.sanitized();
             }
-            Field::Spread => patch.unison_spread = v as f32,
-            Field::Tune => patch.tune = v as f32,
-            Field::Op(op, f) => {
-                let o = &mut patch.operators[op];
-                let e = &mut o.envelope;
-                let time = |v: f64| if v <= TIME_MIN { 0.0 } else { v as f32 };
-                match f {
-                    OpField::Ratio => {
-                        o.ratio = v as f32;
-                        o.pitch_mode = PitchMode::Ratio;
-                    }
-                    OpField::Level => o.level = v as f32,
-                    OpField::Attack => e.attack = v as f32,
-                    OpField::Decay => e.decay = v as f32,
-                    OpField::Sustain => e.sustain = v as f32,
-                    OpField::Release => e.release = v as f32,
-                    OpField::Delay => e.delay = time(v),
-                    OpField::Hold => e.hold = time(v),
-                    OpField::Loop => e.looping = v >= 0.5,
-                    OpField::AttackCurve => e.attack_curve = v as f32,
-                    OpField::DecayCurve => e.decay_curve = v as f32,
-                    OpField::ReleaseCurve => e.release_curve = v as f32,
-                    OpField::KeyScale => o.key_scaling.right = v as f32,
-                    OpField::Output => o.output = v >= 0.5,
-                }
-            }
+            Field::Filter(f) => (f.spec().set)(&mut patch.filters[0], v),
+            Field::Fx(f) => (f.spec().set)(&mut patch.effects, v),
         }
     }
 
-    /// Lowest and highest plain value.
-    pub fn range(self) -> (f64, f64) {
+    fn kind(self) -> Kind {
         match self {
-            Field::Macro(m) => (m.min(), m.max()),
-            Field::Volume | Field::Spread => (0.0, 1.0),
-            Field::Glide => (0.0, f64::from(MAX_PORTAMENTO)),
-            Field::Voices => (1.0, MAX_UNISON as f64),
-            Field::Mono => (0.0, 1.0),
-            Field::Tune => (-f64::from(MAX_TUNE), f64::from(MAX_TUNE)),
-            Field::Op(_, f) => match f {
-                OpField::Ratio => (RATIO_MIN, f64::from(MAX_RATIO)),
-                OpField::Level | OpField::Sustain => (0.0, 1.0),
-                OpField::Attack | OpField::Decay | OpField::Release => {
-                    (TIME_MIN, f64::from(MAX_TIME))
+            Field::Global(g) => g.spec().kind,
+            Field::Op(_, OpField::Param(p)) => p.spec().kind,
+            Field::Op(_, OpField::To(_)) => percent(),
+            Field::Op(_, OpField::Env(e)) | Field::Env(_, e) => e.spec().kind,
+            Field::Lfo(_, f) => f.spec().kind,
+            Field::Route(_, f) => f.spec().kind,
+            Field::Filter(f) => f.spec().kind,
+            Field::Fx(f) => f.spec().kind,
+        }
+    }
+
+    /// Lowest and highest plain value of the knob (`set` may accept more, see the module docs).
+    pub fn range(self) -> (f64, f64) {
+        self.kind().range()
+    }
+
+    /// The name in `t`.
+    fn name_in(self, t: Lang) -> String {
+        match self {
+            Field::Global(g) => (g.spec().name)(t).to_owned(),
+            Field::Op(op, OpField::Param(p)) => format!("{} {}", (p.spec().name)(t), op + 1),
+            Field::Op(op, OpField::To(k)) => t.param_hexa_op_to(op + 1, k + 1),
+            Field::Op(op, OpField::Env(e)) => format!("{} {}", (e.spec().name)(t), op + 1),
+            Field::Lfo(l, f) => t.param_hexa_lfo((f.spec().name)(t), l + 1),
+            Field::Env(e, f) => t.param_hexa_env((f.spec().name)(t), e + 1),
+            Field::Route(r, f) => t.param_hexa_route((f.spec().name)(t), r + 1),
+            Field::Filter(f) => t.param_hexa_filter((f.spec().name)(t)),
+            Field::Fx(f) => {
+                let name = (f.spec().name)(t);
+                match f.effect() {
+                    Some(effect) => t.param_hexa_fx(effect_name(t, effect), name),
+                    None => name.to_owned(),
                 }
-                OpField::Delay | OpField::Hold => (TIME_MIN, f64::from(MAX_TIME)),
-                OpField::Loop | OpField::Output => (0.0, 1.0),
-                OpField::AttackCurve | OpField::DecayCurve | OpField::ReleaseCurve => (-1.0, 1.0),
-                OpField::KeyScale => (-f64::from(KEY_SCALE_DB), f64::from(KEY_SCALE_DB)),
-            },
+            }
         }
     }
 
@@ -360,98 +964,69 @@ impl Field {
 
     /// [`Field::info`] with the name and the value texts of `t`.
     pub fn info_in(self, t: Lang) -> ParamInfo {
-        if let Field::Macro(m) = self {
-            return m.param_info_in(t);
-        }
-        let (min, max) = self.range();
-        // A delay or hold of 0 is the knob's lowest position.
+        let kind = self.kind();
+        let (min, max) = kind.range();
+        // A value below the knob (a delay of 0) is its lowest position.
         let default = self.get(&Patch::default()).clamp(min, max);
-        let number = match self {
-            Field::Op(op, _) => op + 1,
-            _ => 0,
+        let (param_kind, unit, text) = match kind {
+            Kind::Float {
+                scale, unit, text, ..
+            } => (ParamKind::scaled(min, max, scale), unit, text),
+            Kind::Int { min, max, text } => (ParamKind::Int { min, max }, Unit::None, text),
+            Kind::Choice { names, .. } => (ParamKind::Enum(names(t)), Unit::None, Text::Unit),
+            Kind::Bool => (ParamKind::Bool, Unit::None, Text::Unit),
         };
-        let (name, kind, unit): (String, ParamKind, Unit) = match self {
-            Field::Macro(_) => unreachable!("returned above"),
-            Field::Volume => (
-                t.param_volume().into(),
-                ParamKind::lin(min, max),
-                Unit::Percent,
-            ),
-            Field::Glide => (t.param_glide().into(), ParamKind::lin(min, max), Unit::S),
-            Field::Voices => (
-                t.param_unison().into(),
-                ParamKind::Int {
-                    min: min as i32,
-                    max: max as i32,
-                },
-                Unit::None,
-            ),
-            Field::Mono => (t.param_mono().into(), ParamKind::Bool, Unit::None),
-            Field::Spread => (
-                t.param_spread().into(),
-                ParamKind::lin(min, max),
-                Unit::Percent,
-            ),
-            Field::Tune => (
-                t.param_tune().into(),
-                ParamKind::scaled(min, max, Scale::Pan),
-                Unit::Semitones,
-            ),
-            Field::Op(_, f) => {
-                let name = format!("{} {number}", f.name_in(t));
-                match f {
-                    OpField::Ratio => (name, ParamKind::scaled(min, max, Scale::Log), Unit::None),
-                    OpField::Level | OpField::Sustain => {
-                        (name, ParamKind::lin(min, max), Unit::Percent)
-                    }
-                    OpField::Attack | OpField::Decay | OpField::Release => {
-                        (name, ParamKind::scaled(min, max, Scale::Log), Unit::S)
-                    }
-                    OpField::Delay | OpField::Hold => {
-                        (name, ParamKind::scaled(min, max, Scale::Log), Unit::S)
-                    }
-                    OpField::Loop | OpField::Output => (name, ParamKind::Bool, Unit::None),
-                    OpField::AttackCurve | OpField::DecayCurve | OpField::ReleaseCurve => {
-                        (name, ParamKind::scaled(min, max, Scale::Pan), Unit::Percent)
-                    }
-                    OpField::KeyScale => {
-                        (name, ParamKind::scaled(min, max, Scale::Pan), Unit::None)
-                    }
-                }
+        let info = ParamInfo::new(
+            ParamId::new(self.key()),
+            self.name_in(t),
+            param_kind,
+            default,
+        )
+        .unit(unit)
+        .texts(value_texts(t));
+        let (off, percent, free) = (t.value_off(), t.value_percent(), t.value_free());
+        match text {
+            Text::Unit => info,
+            Text::Fixed(decimals) => info.formatted(move |v| format!("{v:.decimals$}")),
+            Text::Signed(decimals, unit) => {
+                info.formatted(move |v| format!("{} {unit}", signed_text(v, decimals)))
             }
-        };
-        let info = ParamInfo::new(ParamId::new(self.key()), name, kind, default)
-            .unit(unit)
-            .texts(value_texts(t));
-        let (off, percent) = (t.value_off(), t.value_percent());
-        match self {
-            Field::Tune => info.formatted(|v| format!("{} st", signed(v, 1))),
-            Field::Op(_, OpField::Ratio) => info.formatted(|v| format!("{v:.2}")),
-            Field::Op(_, OpField::Delay | OpField::Hold) => info.formatted(move |v| {
+            Text::SignedPercent => {
+                info.formatted(move |v| format!("{}{percent}", signed_text((v * 100.0).round(), 0)))
+            }
+            Text::WholePercent => {
+                info.formatted(move |v| format!("{}{percent}", (v * 100.0).round()))
+            }
+            Text::TimeOff => info.formatted(move |v| {
                 if v <= TIME_MIN {
                     off.to_owned()
-                } else if v < 1.0 {
-                    format!("{:.0} ms", v * 1000.0)
-                } else if v < 10.0 {
-                    format!("{v:.2} s")
                 } else {
-                    format!("{v:.1} s")
+                    seconds_text(v)
                 }
             }),
-            Field::Op(_, OpField::AttackCurve | OpField::DecayCurve | OpField::ReleaseCurve) => {
-                info.formatted(move |v| format!("{}{percent}", signed((v * 100.0).round(), 0)))
-            }
-            Field::Op(_, OpField::KeyScale) => info.formatted(|v| format!("{} dB", signed(v, 1))),
-            _ => info,
+            Text::Note => info.formatted(|v| note_name(v.round().clamp(0.0, 127.0) as u8)),
+            Text::Algorithm => info.formatted(move |v| match v.round() as u32 {
+                0 => free.to_owned(),
+                n => n.to_string(),
+            }),
+            Text::Position => info.formatted(move |v| t.value_hexa_position(v.round() as u32)),
         }
     }
 }
 
-/// Lowest ratio of the knob (a patch may hold less, down to 0; it shows at this end).
-pub const RATIO_MIN: f64 = 0.25;
+/// `12 ms`, `1.20 s`, `12.0 s`.
+fn seconds_text(v: f64) -> String {
+    if v < 1.0 {
+        format!("{:.0} ms", v * 1000.0)
+    } else if v < 10.0 {
+        format!("{v:.2} s")
+    } else {
+        format!("{v:.1} s")
+    }
+}
 
-/// `+1.5`, `−3.0`, `0.0`: one decimal with the real minus.
-fn signed(v: f64, decimals: usize) -> String {
+/// `+1.5`, `−3.0`, `0.0`: `decimals` decimals with the real minus.
+fn signed_text(v: f64, decimals: usize) -> String {
     let text = format!("{:.*}", decimals, v.abs());
     let zero = text.bytes().all(|b| b == b'0' || b == b'.');
     match v {
@@ -461,10 +1036,187 @@ fn signed(v: f64, decimals: usize) -> String {
     }
 }
 
+fn voice_mode_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_voice_poly(),
+        t.choice_hexa_voice_mono(),
+        t.choice_hexa_voice_legato(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn pitch_mode_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_pitch_ratio(),
+        t.choice_hexa_pitch_semitone(),
+        t.choice_hexa_pitch_frequency(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn wave_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_wave_sine(),
+        t.choice_hexa_wave_triangle(),
+        t.choice_hexa_wave_saw(),
+        t.choice_hexa_wave_square(),
+        t.choice_hexa_wave_half(),
+        t.choice_hexa_wave_noise(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn operator_kind_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_type_oscillator(),
+        t.choice_hexa_low_pass(),
+        t.choice_hexa_high_pass(),
+        t.choice_hexa_band_pass(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn fm_mode_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_fm_phase(),
+        t.choice_hexa_fm_linear(),
+        t.choice_hexa_fm_pulse_width(),
+        t.choice_hexa_fm_sync(),
+        t.choice_hexa_fm_ring(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn lfo_shape_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_wave_sine(),
+        t.choice_hexa_wave_triangle(),
+        t.choice_hexa_lfo_saw_up(),
+        t.choice_hexa_lfo_saw_down(),
+        t.choice_hexa_wave_square(),
+        t.choice_hexa_lfo_sample_hold(),
+        t.choice_hexa_lfo_smooth_random(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn filter_kind_names(t: Lang) -> Vec<String> {
+    [
+        t.value_off(),
+        t.choice_hexa_low_pass(),
+        t.choice_hexa_band_pass(),
+        t.choice_hexa_high_pass(),
+        t.choice_hexa_notch(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn filter_slope_names(_: Lang) -> Vec<String> {
+    // Units are notation, the same in every language.
+    vec!["12 dB".into(), "24 dB".into()]
+}
+
+fn distortion_kind_names(t: Lang) -> Vec<String> {
+    [
+        t.choice_hexa_dist_soft(),
+        t.choice_hexa_dist_hard(),
+        t.choice_hexa_dist_fold(),
+    ]
+    .map(String::from)
+    .into()
+}
+
+fn delay_mode_names(t: Lang) -> Vec<String> {
+    [t.choice_hexa_delay_stereo(), t.param_delay_ping_pong()]
+        .map(String::from)
+        .into()
+}
+
+/// The name of effect `kind` in `t`.
+fn effect_name(t: Lang, kind: EffectKind) -> &'static str {
+    match kind {
+        EffectKind::Distortion => t.label_hexa_distortion(),
+        EffectKind::Bitcrusher => t.label_hexa_bitcrusher(),
+        EffectKind::Eq => t.label_hexa_eq(),
+        EffectKind::Chorus => t.label_hexa_chorus(),
+        EffectKind::Delay => t.label_hexa_delay(),
+        EffectKind::Reverb => t.label_hexa_reverb(),
+    }
+}
+
+/// The text of modulation source `source` in `t`.
+pub fn source_text(t: Lang, source: ModSource) -> String {
+    match source {
+        ModSource::None => t.choice_hexa_none().into(),
+        ModSource::Lfo(l) => t.label_hexa_lfo(l + 1),
+        ModSource::Envelope(e) => t.label_hexa_env(e + 1),
+        ModSource::Velocity => t.choice_hexa_velocity().into(),
+        ModSource::KeyTrack => t.choice_hexa_key_track().into(),
+        ModSource::Aftertouch => t.choice_hexa_aftertouch().into(),
+        ModSource::ModWheel => t.choice_hexa_mod_wheel().into(),
+        ModSource::PitchBend => t.choice_hexa_pitch_bend().into(),
+        ModSource::Random => t.choice_hexa_random().into(),
+    }
+}
+
+/// The name of envelope stage `stage` (0 delay … 5 release) in `t`.
+fn stage_name(t: Lang, stage: usize) -> &'static str {
+    (EnvField::ALL[stage.min(ENVELOPE_STAGES - 1)].spec().name)(t)
+}
+
+/// The text of modulation target `target` in `t`: "Op 2 · Level", "Lautstärke".
+pub fn target_text(t: Lang, target: ModTarget) -> String {
+    let op = |n: usize, name: &str| t.choice_hexa_target(t.label_hexa_op(n + 1), name);
+    let lfo = |n: usize, name: &str| t.choice_hexa_target(t.label_hexa_lfo(n + 1), name);
+    let filter = |name: &str| t.choice_hexa_target(t.label_hexa_filter(), name);
+    match target {
+        ModTarget::None => t.choice_hexa_none().into(),
+        ModTarget::Volume => t.param_volume().into(),
+        ModTarget::Tune => t.param_tune().into(),
+        ModTarget::Balance => t.param_hexa_balance().into(),
+        ModTarget::Glide => t.param_glide().into(),
+        ModTarget::OpLevel(n) => op(n, t.param_hexa_level()),
+        ModTarget::OpPitch(n) => op(n, t.param_hexa_pitch()),
+        ModTarget::OpRatio(n) => op(n, t.param_ratio()),
+        ModTarget::OpFeedback(n) => op(n, t.param_feedback()),
+        ModTarget::OpFold(n) => op(n, t.param_hexa_fold()),
+        ModTarget::OpPan(n) => op(n, t.param_pan()),
+        ModTarget::OpEnvelope(n, s) => op(n, stage_name(t, s)),
+        ModTarget::OpDepth(n, k) => op(n, &t.param_hexa_depth_to(k + 1)),
+        ModTarget::Cutoff(_) => filter(t.param_cutoff()),
+        ModTarget::Resonance(_) => filter(t.param_resonance()),
+        ModTarget::Drive(_) => filter(t.param_drive()),
+        ModTarget::LfoRate(n) => lfo(n, t.param_rate()),
+        ModTarget::LfoAmount(n) => lfo(n, t.param_hexa_amount()),
+        ModTarget::LfoFade(n) => lfo(n, t.param_fade()),
+        ModTarget::ModEnvelope(n, s) => {
+            t.choice_hexa_target(t.label_hexa_env(n + 1), stage_name(t, s))
+        }
+    }
+}
+
+fn source_names(t: Lang) -> Vec<String> {
+    SOURCES.iter().map(|s| source_text(t, *s)).collect()
+}
+
+fn target_names(t: Lang) -> Vec<String> {
+    TARGETS
+        .iter()
+        .map(|target| target_text(t, *target))
+        .collect()
+}
+
 /// One parameter of the card with its wire id.
 #[derive(Clone, Debug)]
 pub struct CardParam {
-    /// `Command::SetParam::id`.
+    /// The wire id.
     pub wire: u32,
     /// The field it views.
     pub field: Field,
@@ -472,8 +1224,7 @@ pub struct CardParam {
     pub info: ParamInfo,
 }
 
-/// The card's parameters: the globals (Algorithmus and Feedback first), then the 14 of every
-/// operator.
+/// All parameters in wire order.
 pub fn params() -> &'static [CardParam] {
     params_in(Lang::De)
 }
@@ -484,20 +1235,14 @@ pub fn params_in(t: Lang) -> &'static [CardParam] {
     static PARAMS: [OnceLock<Vec<CardParam>>; Lang::ALL.len()] =
         [const { OnceLock::new() }; Lang::ALL.len()];
     PARAMS[t as usize].get_or_init(|| {
-        let globals = [
-            Field::Macro(Macro::Algorithm),
-            Field::Macro(Macro::Feedback),
-        ]
-        .into_iter()
-        .chain(GLOBALS);
-        let ops =
-            (0..OPERATORS).flat_map(|op| OpField::ALL.into_iter().map(move |f| Field::Op(op, f)));
-        globals
-            .chain(ops)
-            .map(|field| CardParam {
-                wire: field.wire(),
-                field,
-                info: field.info_in(t),
+        (0..WIRE_COUNT as u32)
+            .map(|wire| {
+                let field = Field::from_wire(wire).expect("every wire id below WIRE_COUNT");
+                CardParam {
+                    wire,
+                    field,
+                    info: field.info_in(t),
+                }
             })
             .collect()
     })
@@ -515,22 +1260,19 @@ pub fn param_in(t: Lang, id: &ParamId) -> Option<&'static CardParam> {
 
 /// The parameter changes `(wire id, value)` that turn the running patch `from` into `to` when
 /// they reach the processor in this order (as `EventKind::Param`s, which run the same
-/// [`Field::set`]): how undo, redo or a paste over reaches a sounding hexa without a fresh
+/// [`Field::set`]): how undo, redo or a preset change reaches a sounding hexa without a fresh
 /// processor (issue #19). Empty when the patches are equal.
 ///
-/// `None` when the patches differ in something the card's parameters do not reach (filters,
-/// effects, LFOs, the modulation matrix, a free routing, pitch modes, …) or a value does not
-/// survive the round trip through its parameter (a ratio below the knob's range, Legato
-/// against Mono): the caller then needs a fresh processor made from `to`. Not RT-safe
+/// Every field has a parameter, so this is `Some` for any two sanitized patches; `None` only
+/// when `to` is not sanitized. The derived `algorithm` and `feedback` are left out. Not RT-safe
 /// (allocates); the UI thread's.
 pub fn param_changes(from: &Patch, to: &Patch) -> Option<Vec<(u32, f64)>> {
-    let mut fields: Vec<Field> = params().iter().map(|p| p.field).collect();
-    // The engine delivers a burst in the order it was sent; wire order puts the Algorithmus macro
-    // (which rewrites the routing) before the fields it touches.
-    fields.sort_by_key(|f| f.wire());
     let mut probe = *from;
     let mut changes = Vec::new();
-    for field in fields {
+    for field in (0..WIRE_COUNT as u32).filter_map(Field::from_wire) {
+        if field.is_derived() {
+            continue;
+        }
         let value = field.get(to);
         if field.get(&probe) != value {
             field.set(&mut probe, value);
@@ -551,34 +1293,19 @@ fn id(key: &str) -> ParamId {
     ParamId::new(key)
 }
 
-/// The layout of the card: Operatoren (10 columns), Hüllkurven (8), LFO and Global (empty).
+/// The layout of the card: Operatoren (10 columns) and Hüllkurven (8).
 ///
 /// *Operatoren:* per operator a column with the ratio knob over the level fader (the fader fills in
 /// the track colour for a carrier and `text.2` for a modulator, from the operator's `output`
 /// flag); a click anywhere in a column selects the operator, which the Hüllkurven page then
 /// shows (`{env_op}`). Next to them the algorithm display (also selecting), the algorithm number,
-/// feedback, volume (large), glide, unison voices over mono, spread and master tune.
+/// feedback, volume (large), glide, unison voices over the voice mode, spread and master tune.
 ///
-/// *Hüllkurven:* the envelope graph of the selected operator with its attack, decay, sustain, release,
-/// attack curve and key scale knobs below; on the right the operator switch, loop, delay, hold and
-/// the decay and release curves. The handoff's velocity and pitch envelope cells are left
-/// out, `hexa-core` has no field for them.
+/// *Hüllkurven:* the envelope graph of the selected operator with its attack, decay, sustain,
+/// release, attack curve and key scaling (above the break point) knobs below; on the right the
+/// operator switch, loop, delay, hold and the decay and release curves.
 pub fn layout() -> DeviceLayout {
     layout_in(Lang::De)
-}
-
-/// The CLAP card exposes the remaining macros on Global and omits empty pages.
-pub fn clap_editor_layout(lang: Lang) -> DeviceLayout {
-    let mut layout = layout_in(lang);
-    layout.pages[3].cells.extend(
-        Macro::ALL
-            .into_iter()
-            .filter(|item| !matches!(item, Macro::Algorithm | Macro::Feedback))
-            .enumerate()
-            .map(|(col, item)| Cell::knob(col as u8, 0, id(item.key()))),
-    );
-    layout.pages.retain(|page| !page.cells.is_empty());
-    layout
 }
 
 /// [`layout`] with the page names and the graph title of `t`.
@@ -644,15 +1371,15 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         1,
         Half::Top,
         WidgetKind::Number,
-        CellParam::Id(id("voices")),
+        CellParam::Id(id("unison")),
     ));
     cells.push(Cell::half(
         9,
         1,
         1,
         Half::Bottom,
-        WidgetKind::ToggleButton,
-        CellParam::Id(id("mono")),
+        WidgetKind::Number,
+        CellParam::Id(id("voice_mode")),
     ));
     cells.push(Cell::knob(8, 2, id("tune")));
     cells.push(Cell::knob(9, 2, id("spread")));
@@ -684,7 +1411,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         (2, "sustain"),
         (3, "release"),
         (4, "attack_curve"),
-        (5, "key_scale"),
+        (5, "key_right"),
     ] {
         cells.push(tknob(col, 2, key));
     }
@@ -717,18 +1444,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         dividers: vec![5],
     };
 
-    let empty = |name: &str| Page {
-        name: name.into(),
-        cols: 8,
-        cells: Vec::new(),
-        dividers: Vec::new(),
-    };
     DeviceLayout {
-        pages: vec![
-            operators,
-            envelopes,
-            empty(t.page_hexa_lfo()),
-            empty(t.page_hexa_global()),
-        ],
+        pages: vec![operators, envelopes],
     }
 }

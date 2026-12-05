@@ -5,9 +5,8 @@ use std::sync::Mutex;
 
 use crossbeam_queue::ArrayQueue;
 use komponist_bundled_clap_adapter::Parameters;
-use komponist_hexa::algorithms::{ALGORITHMS, routing};
-use komponist_hexa::device::{Field, OpField, WIRE_COUNT};
-use komponist_hexa::macros::Macro;
+use komponist_hexa::algorithms::{ALGORITHMS, detect, routing};
+use komponist_hexa::device::{Field, Global, OpField, OpParam, WIRE_COUNT};
 use komponist_hexa::{Patch, default_patch};
 use komponist_native_clap_sdk::display::{Display, DisplaySource, FmFrame};
 use nice_plug::prelude::{ParamPtr, Params};
@@ -17,7 +16,7 @@ const PATCH_FIELD: &str = "hexa-patch-v1";
 pub(super) const FM_ROUTING_KEY: &str = "fm-routing";
 
 /// The patch includes derived controls and fields that may never be exposed. The
-/// companion wrapper values distinguish new automation from stale overlapping macros
+/// companion wrapper values distinguish new automation from stale overlapping values
 /// when a saved snapshot is restored.
 #[derive(Clone, Copy)]
 pub(super) struct Snapshot {
@@ -92,8 +91,11 @@ impl HexaParams {
         // output edits remain consistent with the next processed patch.
         for (wire, applied) in snapshot.applied.iter_mut().enumerate() {
             let Some(
-                field @ (Field::Macro(Macro::Algorithm | Macro::Feedback)
-                | Field::Op(_, OpField::Output)),
+                field @ (Field::Global(Global::Algorithm | Global::Feedback)
+                | Field::Op(
+                    _,
+                    OpField::Param(OpParam::Output | OpParam::Feedback) | OpField::To(_),
+                )),
             ) = Field::from_wire(wire as u32)
             else {
                 continue;
@@ -106,23 +108,31 @@ impl HexaParams {
         }
 
         let routing = routing(&snapshot.patch);
-        let number = snapshot.applied[Macro::Algorithm.id() as usize] as u8;
-        let fixed = number
-            .checked_sub(1)
-            .and_then(|index| ALGORITHMS.get(usize::from(index)))
-            .filter(|algorithm| {
-                algorithm.modulates == routing.modulates
-                    && (0..routing.modulates.len())
-                        .all(|op| algorithm.is_carrier(op) == (routing.outputs & (1 << op) != 0))
-            });
+        let fixed = |number: u8| {
+            number
+                .checked_sub(1)
+                .and_then(|index| ALGORITHMS.get(usize::from(index)))
+                .filter(|algorithm| {
+                    algorithm.modulates == routing.modulates
+                        && (0..routing.modulates.len()).all(|op| {
+                            algorithm.is_carrier(op) == (routing.outputs & (1 << op) != 0)
+                        })
+                })
+                .map(|algorithm| (number, algorithm))
+        };
+        // The recorded number keeps the choice between algorithms that differ only in the
+        // feedback operator; a routing edit that lands on an algorithm shows that one.
+        let recorded = snapshot.applied[Field::Global(Global::Algorithm).wire() as usize] as u8;
+        let fixed = fixed(recorded)
+            .or_else(|| detect(&snapshot.patch).and_then(|index| fixed(index as u8 + 1)));
         FmFrame {
             key: FM_ROUTING_KEY.into(),
-            algorithm: fixed.map(|_| number),
+            algorithm: fixed.map(|(number, _)| number),
             modulates: routing.modulates.to_vec(),
             outputs: routing.outputs,
             feedback: routing
                 .feedback
-                .or_else(|| fixed.map(|algorithm| algorithm.feedback))
+                .or_else(|| fixed.map(|(_, algorithm)| algorithm.feedback))
                 .map(|op| op as u8),
         }
     }

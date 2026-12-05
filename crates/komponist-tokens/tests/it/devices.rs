@@ -58,7 +58,7 @@ fn widgets() {
     assert_eq!(widget::graph::curve::FILL_OPACITY, 0.14);
     assert_eq!(widget::meter_gr::BAR_W, 6.0);
     assert_eq!(widget::pad_grid::PAD, [56.0, 64.0]);
-    assert_eq!(widget::pages::MAX_PAGES, 4.0);
+    assert_eq!(widget::pages::MAX_PAGES, 5.0);
     assert_eq!(widget::label::FONT, "sans 10/12");
     assert_eq!(widget::value::FONT, "mono 10/12 tnum");
     assert_eq!(widget::knob::CELL, [1.0, 1.0]);

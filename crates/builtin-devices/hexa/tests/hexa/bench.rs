@@ -4,7 +4,8 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use komponist_hexa::{HexaProcessor, Macro, preset_patch, presets};
+use komponist_hexa::device::{Field, Global};
+use komponist_hexa::{HexaProcessor, preset_patch, presets};
 use komponist_processor::{Event, EventKind, Processor};
 
 use crate::common::*;
@@ -49,12 +50,13 @@ fn cpu_per_block() {
     }
     let index = presets().find(|p| p.name == "E-Piano").unwrap().index;
     let base = per_block(index, &chord, 256, &[]);
-    let macro_change = per_block(index, &chord, 256, &[param(Macro::Index, 0.3)]);
+    let macro_change = per_block(index, &chord, 256, &[param("op2_level", 0.3)]);
     println!(
-        "E-Piano block 256 with one macro change per block: {:+.2} µs",
+        "E-Piano block 256 with one parameter change per block: {:+.2} µs",
         macro_change - base
     );
-    // The macro change alone: silent synth, 32-frame calls, alternating values.
+    // The parameter change alone: silent synth, 32-frame calls, alternating values.
+    let algorithm_id = Field::Global(Global::Algorithm).wire();
     let silent = |events: &[EventKind]| {
         let mut p = activated(preset_patch(index).unwrap());
         let mut out = Out::default();
@@ -65,11 +67,16 @@ fn cpu_per_block() {
             let list: Vec<Event> = events
                 .iter()
                 .map(|&kind| match kind {
+                    // The algorithm alternates between 1 and 2, the others between 0.1 and 0.2.
                     EventKind::Param { id, .. } => Event {
                         offset: 0,
                         kind: EventKind::Param {
                             id,
-                            value: 0.1 + 0.1 * f64::from(i % 2),
+                            value: if id == algorithm_id {
+                                1.0 + f64::from(i % 2)
+                            } else {
+                                0.1 + 0.1 * f64::from(i % 2)
+                            },
                         },
                     },
                     kind => Event { offset: 0, kind },
@@ -80,10 +87,10 @@ fn cpu_per_block() {
         started.elapsed().as_secs_f64() * 1e6 / 20_000.0
     };
     let idle = silent(&[]);
-    let one = silent(&[param(Macro::Index, 0.0)]);
-    let algorithm = silent(&[param(Macro::Algorithm, 0.0), param(Macro::Release, 0.0)]);
+    let one = silent(&[param("op2_level", 0.0)]);
+    let algorithm = silent(&[param("algorithm", 0.0), param("op1_release", 0.0)]);
     println!(
-        "macro change (copy + set + set_patch): {:.2} µs; Algorithmus + Release: {:.2} µs",
+        "parameter change (copy + set + set_patch): {:.2} µs; algorithm + release: {:.2} µs",
         one - idle,
         algorithm - idle
     );

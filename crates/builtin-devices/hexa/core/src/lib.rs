@@ -15,7 +15,6 @@ extern crate alloc;
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod allocator;
-pub mod bank;
 pub mod chorus;
 pub mod controls;
 pub mod delay;
@@ -49,17 +48,17 @@ pub mod waveform;
 pub use chorus::ChorusParams;
 pub use delay::DelayParams;
 pub use distortion::{BitcrusherParams, DistortionKind, DistortionParams};
-pub use effects::{EffectKind, EffectParams};
+pub use effects::{EFFECTS, EffectKind, EffectOrder, EffectParams};
 pub use engine::{ENVELOPE_POSITIONS, Engine, EnvelopePositions, clamp};
 pub use envelope::{EnvelopeParams, MAX_TIME};
 pub use eq::EqParams;
 pub use filter::{FILTERS, FilterKind, FilterParams, FilterSlope};
-pub use lfo::{LFO_POSITIONS, LfoBank, LfoParams, LfoPositions, LfoWaveform, MAX_LFOS};
+pub use lfo::{LFO_POSITIONS, LfoParams, LfoPositions, LfoWaveform, MAX_LFOS};
 pub use midi::MidiMessage;
-pub use mod_envelope::{EnvelopeBank, MAX_ENVELOPES};
+pub use mod_envelope::MAX_ENVELOPES;
 pub use modulation::{
-    ENVELOPE_STAGES, MAX_PITCH_DEPTH, MAX_ROUTES, MODULATION_WORDS, ModCounts, ModMatrix, ModRoute,
-    ModSlot, ModSource, ModTarget, ModulationValues, time_offset,
+    ENVELOPE_STAGES, MAX_PITCH_DEPTH, MAX_ROUTES, MODULATION_WORDS, ModRoute, ModSlot, ModSource,
+    ModTarget, ModulationValues, time_offset,
 };
 pub use operator::{
     KeyScaling, MAX_FEEDBACK, MAX_FOLD, MAX_FREQUENCY, MAX_KEY_SCALING, MAX_MODULATION, MAX_RATIO,

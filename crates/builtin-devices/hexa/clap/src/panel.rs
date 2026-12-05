@@ -1,4 +1,4 @@
-//! The bundle-owned operator, envelope, and global pages.
+//! The bundle-owned operator and envelope pages.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ fn labels(en: &str, de: &str) -> Labels {
 }
 
 pub(super) fn panel() -> Panel {
-    let mut panel = panel_from_parts(device::clap_editor_layout, infos(Lang::En), infos(Lang::De));
+    let mut panel = panel_from_parts(device::layout_in, infos(Lang::En), infos(Lang::De));
     panel.device_labels = Some(device_labels(&CATALOG));
     panel.parameter_labels.insert(
         ParamId::new(ENV_OP),

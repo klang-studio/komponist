@@ -161,9 +161,10 @@ impl Engine {
         let filter_ops = (0..OPERATORS)
             .filter(|&i| kinds[i] != OperatorKind::Oscillator)
             .fold(0, |mask, i| mask | 1 << i);
-        let (routing, usage) = (self.routing, self.usage);
+        let (mut routing, usage) = (self.routing, self.usage);
         let depths: [[f32; OPERATORS]; OPERATORS] =
             core::array::from_fn(|i| core::array::from_fn(|j| self.operators[j].depths[i]));
+        routing.keep_fading(&self.patch, &depths);
         let block = Block {
             n,
             ns,
@@ -206,7 +207,7 @@ impl Engine {
             lane_depths: Depths::splat(&depths),
         };
         self.lfos
-            .advance_global(self.patch.lfos.as_slice(), block_seconds);
+            .advance_global(&self.patch.lfos, usage.lfos, block_seconds);
 
         // Stereo only while anything heard can be off-centre (smoothing
         // included); mono renders as fast as before.
@@ -432,7 +433,7 @@ impl Engine {
             // Stages moved per voice, by sources that are no modulators.
             let offsets = routes.envelope_offsets(&block.slots, &base0);
             let mut coefs = block.envelope_coefs;
-            let params = self.patch.envelopes.as_slice();
+            let params = &self.patch.envelopes;
             for e in (0..MAX_ENVELOPES)
                 .filter(|&e| usage.envelopes & block.mod_envelopes & (1 << e) != 0)
             {
@@ -458,7 +459,7 @@ impl Engine {
         );
         let (lfo0, lfo1) = if usage.lfos != 0 {
             // Before the LFOs run, their own routes see everything but LFOs.
-            let lfos = self.patch.lfos.as_slice();
+            let lfos = &self.patch.lfos;
             let early = (
                 routes.lfo_offsets(&block.slots, &base0),
                 routes.lfo_offsets(&block.slots, &base1),
