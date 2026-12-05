@@ -2836,6 +2836,7 @@ dependencies = [
 name = "komponist-bundled-hexa"
 version = "0.1.0"
 dependencies = [
+ "assert_no_alloc",
  "clap-sys",
  "crossbeam-queue",
  "komponist-bundled-clap-adapter",
@@ -3710,7 +3711,7 @@ dependencies = [
 [[package]]
 name = "nice-log"
 version = "0.3.1"
-source = "git+https://github.com/klang-studio/nice-plug?rev=4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc#4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc"
+source = "git+https://github.com/klang-studio/nice-plug?rev=00823b4584ebeafbe5d5bd8106dce9158290349d#00823b4584ebeafbe5d5bd8106dce9158290349d"
 dependencies = [
  "tracing-appender",
  "windows",
@@ -3719,7 +3720,7 @@ dependencies = [
 [[package]]
 name = "nice-plug"
 version = "0.4.2"
-source = "git+https://github.com/klang-studio/nice-plug?rev=4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc#4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc"
+source = "git+https://github.com/klang-studio/nice-plug?rev=00823b4584ebeafbe5d5bd8106dce9158290349d#00823b4584ebeafbe5d5bd8106dce9158290349d"
 dependencies = [
  "anyhow",
  "anymap3",
@@ -3746,7 +3747,7 @@ dependencies = [
 [[package]]
 name = "nice-plug-core"
 version = "0.4.2"
-source = "git+https://github.com/klang-studio/nice-plug?rev=4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc#4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc"
+source = "git+https://github.com/klang-studio/nice-plug?rev=00823b4584ebeafbe5d5bd8106dce9158290349d#00823b4584ebeafbe5d5bd8106dce9158290349d"
 dependencies = [
  "atomic_float",
  "atomic_refcell",
@@ -3765,7 +3766,7 @@ dependencies = [
 [[package]]
 name = "nice-plug-derive"
 version = "0.1.2"
-source = "git+https://github.com/klang-studio/nice-plug?rev=4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc#4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc"
+source = "git+https://github.com/klang-studio/nice-plug?rev=00823b4584ebeafbe5d5bd8106dce9158290349d#00823b4584ebeafbe5d5bd8106dce9158290349d"
 dependencies = [
  "proc-macro2",
  "quote",

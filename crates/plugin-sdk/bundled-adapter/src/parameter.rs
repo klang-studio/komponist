@@ -391,6 +391,37 @@ impl Parameters {
             }
         })
     }
+
+    /// Moves binding `index` to the model plain value `plain` that the device itself set while
+    /// processing, and reports it to the host as a value change the host should not record
+    /// (`ProcessContext::set_parameter`). Returns the binding's new wrapper value for the caller's
+    /// applied tracking, or `None` when the binding already holds `plain`. RT-safe.
+    pub fn report<P: Plugin>(
+        &self,
+        index: usize,
+        plain: f64,
+        context: &mut impl ProcessContext<P>,
+    ) -> Option<f64> {
+        let bound = &self.bindings[index];
+        let info = bound.info;
+        let raw = match info.kind {
+            ParamKind::Float { steps: 0, .. } => info.to_normalized(plain),
+            ParamKind::Float { .. } => {
+                ((plain - integer_offset(info)) / integer_multiplier(info)).round()
+            }
+            _ => plain.round(),
+        };
+        let ptr = bound.binding.0.ptr();
+        // SAFETY: The binding owns the parameter behind `ptr` for the lifetime of `self`.
+        let normalized = unsafe { ptr.preview_normalized(raw as f32) };
+        // SAFETY: As above; the parameter belongs to the plugin whose context reports it.
+        if normalized == unsafe { ptr.unmodulated_normalized_value() }
+            || !unsafe { context.raw_set_parameter_normalized(ptr, normalized) }
+        {
+            return None;
+        }
+        Some(bound.binding.0.raw())
+    }
 }
 
 // SAFETY: Each pointer is owned by a heap-allocated binding kept alive by the Arc that nice-plug
