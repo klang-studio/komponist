@@ -118,6 +118,9 @@ enum Text {
     Algorithm,
     /// An effect position, "Pos. 3".
     Position,
+    /// A slow rate in hertz with decimals ("0.60 Hz", "4.5 Hz"), where the unit's text rounds to
+    /// whole hertz.
+    SlowHz,
 }
 
 /// The kind and range of a parameter.
@@ -674,7 +677,7 @@ table! {
         EqHigh = spec!("eq_high", Lang::param_hexa_eq_high, signed(eq::MAX_EQ_GAIN, 1, Unit::Db), |e| e.eq.high_gain),
         EqHighFreq = spec!("eq_high_freq", Lang::param_hexa_eq_high_freq, hz(eq::MIN_HIGH_FREQ, eq::MAX_HIGH_FREQ), |e| e.eq.high_freq),
         ChorusMix = spec!("chorus_mix", Lang::param_mix, percent(), |e| e.chorus.mix),
-        ChorusRate = spec!("chorus_rate", Lang::param_rate, hz(chorus::MIN_RATE, chorus::MAX_RATE), |e| e.chorus.rate),
+        ChorusRate = spec!("chorus_rate", Lang::param_rate, float((chorus::MIN_RATE as f64, chorus::MAX_RATE as f64), (chorus::MIN_RATE as f64, chorus::MAX_RATE as f64), Scale::Log, Unit::Hz, Text::SlowHz), |e| e.chorus.rate),
         ChorusDepth = spec!("chorus_depth", Lang::param_hexa_depth, percent(), |e| e.chorus.depth),
         ChorusDelay = spec!("chorus_delay", Lang::param_hexa_delay, float((chorus::MIN_DELAY as f64, chorus::MAX_DELAY as f64), (chorus::MIN_DELAY as f64, chorus::MAX_DELAY as f64), Scale::Lin, Unit::S, Text::Unit), |e| e.chorus.delay),
         DelayMode = spec!("delay_mode", Lang::param_mode, choice DELAY_MODES delay_mode_names, |e| e.delay.ping_pong),
@@ -1011,6 +1014,13 @@ impl Field {
                 n => n.to_string(),
             }),
             Text::Position => info.formatted(move |v| t.value_hexa_position(v.round() as u32)),
+            Text::SlowHz => info.formatted(|v| {
+                if v < 1.0 {
+                    format!("{v:.2} Hz")
+                } else {
+                    format!("{v:.1} Hz")
+                }
+            }),
         }
     }
 }
@@ -1294,7 +1304,7 @@ fn id(key: &str) -> ParamId {
     ParamId::new(key)
 }
 
-/// The layout of the card: Operatoren (11 columns), Klang (11) and Hüllkurven (12).
+/// The layout of the card: Operatoren (11 columns), Klang (11), Hüllkurven (12) and Effekte (12).
 ///
 /// *Operatoren:* per operator a column with the pitch knob over the level fader (the fader fills in
 /// the track colour for a carrier and `text.2` for a modulator, from the operator's `output`
@@ -1311,6 +1321,8 @@ fn id(key: &str) -> ParamId {
 /// cutoff (large) beside it.
 ///
 /// *Hüllkurven:* see [`envelope_cells`].
+///
+/// *Effekte:* see [`effect_cells`].
 pub fn layout() -> DeviceLayout {
     layout_in(Lang::De)
 }
@@ -1514,9 +1526,75 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         dividers: vec![6],
     };
 
+    let effects = Page {
+        name: t.page_hexa_effects().into(),
+        cols: 12,
+        cells: effect_cells(),
+        // A line between two effects.
+        dividers: vec![1, 3, 5, 7, 9],
+    };
+
     DeviceLayout {
-        pages: vec![operators, sound, envelopes],
+        pages: vec![operators, sound, envelopes, effects],
     }
+}
+
+/// The Effekte page (12 columns, #463): all six effects at once, two columns each, in their
+/// default order (distortion, bitcrusher, EQ, chorus, delay, reverb; the columns stay when the
+/// chain order changes). The first field of an effect carries its name ([`page_label`]) and
+/// shows its position in the chain („Pos. 3“); setting it swaps the effect with the one at that
+/// position. A mix of 0 is off: the patch has no on/off switch. Next to the reverb the level
+/// after all effects.
+fn effect_cells() -> Vec<Cell> {
+    use Half::{Bottom, Top};
+    use WidgetKind::{Dropdown, Knob, Number};
+    let cell = |col: u8, row: u8, cols: u8, half: Half, widget: WidgetKind, key: &str| {
+        Cell::half(col, row, cols, half, widget, CellParam::Id(id(key)))
+    };
+    let knob =
+        |col: u8, row: u8, key: &str| Cell::span(col, row, 1, 1, Knob, CellParam::Id(id(key)));
+    let mut cells = Vec::new();
+    // The position fields, one per effect, at the head of its two columns.
+    for (k, col) in (0..EFFECTS).zip((0..).step_by(2)) {
+        cells.push(cell(col, 0, 1, Top, Number, &format!("fx{}_pos", k + 1)));
+    }
+    cells.extend([
+        // Distortion.
+        cell(0, 0, 2, Bottom, Dropdown, "dist_type"),
+        knob(0, 1, "dist_mix"),
+        knob(1, 1, "dist_drive"),
+        knob(0, 2, "dist_tone"),
+        // Bitcrusher.
+        knob(2, 1, "crush_mix"),
+        knob(3, 1, "crush_bits"),
+        knob(2, 2, "crush_rate"),
+        // EQ: the mid's width and the two shelf corners as numbers, the gains as knobs.
+        cell(5, 0, 1, Top, Number, "eq_mid_q"),
+        cell(4, 0, 1, Bottom, Number, "eq_low_freq"),
+        cell(5, 0, 1, Bottom, Number, "eq_high_freq"),
+        knob(4, 1, "eq_low"),
+        knob(5, 1, "eq_high"),
+        knob(4, 2, "eq_mid"),
+        knob(5, 2, "eq_mid_freq"),
+        // Chorus.
+        knob(6, 1, "chorus_mix"),
+        knob(7, 1, "chorus_rate"),
+        knob(6, 2, "chorus_depth"),
+        knob(7, 2, "chorus_delay"),
+        // Delay.
+        cell(8, 0, 2, Bottom, Dropdown, "delay_mode"),
+        knob(8, 1, "delay_mix"),
+        knob(9, 1, "delay_time"),
+        knob(8, 2, "delay_feedback"),
+        knob(9, 2, "delay_damping"),
+        // Reverb, and the level after all effects.
+        cell(11, 0, 1, Top, Number, "fx_level"),
+        knob(10, 1, "reverb_mix"),
+        knob(11, 1, "reverb_time"),
+        knob(10, 2, "reverb_pre_delay"),
+        knob(11, 2, "reverb_damping"),
+    ]);
+    cells
 }
 
 /// The context values of the envelope dropdown (`{env_view}`): the operator envelopes, then the
@@ -1537,10 +1615,17 @@ pub fn envelope_title(t: Lang, view: usize) -> String {
     }
 }
 
-/// The shorter name of a control on the Hüllkurven page, which shows one envelope and one LFO at
-/// a time: an envelope stage without the envelope's number („Attack“, the dropdown names the
-/// envelope), an LFO parameter without the LFO's number („LFO-Delay“, so it differs from the
-/// envelope's delay). `None` for the other parameters, which keep their full name.
+/// The shorter name of a control on the Hüllkurven and Effekte pages.
+///
+/// The Hüllkurven page shows one envelope and one LFO at a time: an envelope stage without the
+/// envelope's number („Attack“, the dropdown names the envelope), an LFO parameter without the
+/// LFO's number („LFO-Delay“, so it differs from the envelope's delay).
+///
+/// The Effekte page names each effect once, on its position field („Delay“, showing „Pos. 5“),
+/// and the effect's other controls below it without the effect's name („Mix“, „Zeit“). The level
+/// after all effects keeps its name.
+///
+/// `None` for the other parameters, which keep their full name.
 pub fn page_label(t: Lang, field: Field) -> Option<String> {
     match field {
         Field::Op(_, OpField::Env(stage)) | Field::Env(_, stage) => {
@@ -1548,6 +1633,18 @@ pub fn page_label(t: Lang, field: Field) -> Option<String> {
         }
         Field::Lfo(_, LfoField::Amount) => Some(t.label_hexa_lfo_amount().to_owned()),
         Field::Lfo(_, f) => Some(t.label_hexa_lfo_control((f.spec().name)(t))),
+        Field::Fx(f) => {
+            let effect = f.effect()?;
+            Some(match f {
+                FxField::Fx1Pos
+                | FxField::Fx2Pos
+                | FxField::Fx3Pos
+                | FxField::Fx4Pos
+                | FxField::Fx5Pos
+                | FxField::Fx6Pos => effect_name(t, effect).to_owned(),
+                _ => (f.spec().name)(t).to_owned(),
+            })
+        }
         _ => None,
     }
 }

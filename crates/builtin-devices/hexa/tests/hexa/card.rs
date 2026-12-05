@@ -10,7 +10,7 @@ use komponist_hexa::device::{
 };
 use komponist_hexa::{PRESET_COUNT, default_patch, preset_patch};
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{CellParam, ENV_OP, ENV_VIEW, LFO_VIEW, validate};
+use komponist_model::params::layout::{CellParam, ENV_OP, ENV_VIEW, Half, LFO_VIEW, validate};
 use komponist_model::params::{ParamContext, ParamId, resolve};
 use komponist_processor::EventKind;
 
@@ -437,7 +437,7 @@ fn the_layout_validates_for_every_operator_envelope_and_lfo() {
     };
     for t in Lang::ALL {
         let layout = device::layout_in(t);
-        assert_eq!(layout.pages.len(), 3);
+        assert_eq!(layout.pages.len(), 4);
         for ctx in contexts() {
             assert_eq!(validate(&layout, &ctx, &known), vec![], "{ctx:?}");
         }
@@ -448,7 +448,12 @@ fn the_layout_validates_for_every_operator_envelope_and_lfo() {
             .iter()
             .map(|p| (p.name.as_str(), p.cols))
             .collect::<Vec<_>>(),
-        [("Operatoren", 11), ("Klang", 11), ("Hüllkurven", 12)]
+        [
+            ("Operatoren", 11),
+            ("Klang", 11),
+            ("Hüllkurven", 12),
+            ("Effekte", 12)
+        ]
     );
     // The two dropdowns reach every stage of every envelope and every LFO parameter.
     let mut reached = std::collections::BTreeSet::new();
@@ -540,6 +545,56 @@ fn the_envelope_page_names_its_controls_without_the_number() {
 }
 
 #[test]
+fn the_effects_page_names_each_effect_on_its_position_field() {
+    let label = |t: Lang, key: &str| device::page_label(t, field(key));
+    assert_eq!(label(Lang::De, "fx5_pos").as_deref(), Some("Delay"));
+    assert_eq!(label(Lang::De, "fx6_pos").as_deref(), Some("Hall"));
+    assert_eq!(label(Lang::En, "fx6_pos").as_deref(), Some("Reverb"));
+    assert_eq!(
+        label(Lang::De, "reverb_damping").as_deref(),
+        Some("Dämpfung")
+    );
+    assert_eq!(label(Lang::En, "chorus_depth").as_deref(), Some("Depth"));
+    assert_eq!(label(Lang::De, "eq_mid_q").as_deref(), Some("Q"));
+    // The level after all effects belongs to none of them and keeps its name.
+    assert_eq!(label(Lang::De, "fx_level"), None);
+    // The page holds every effect parameter once, the position fields at the head of the
+    // effects' columns in the default order.
+    let page = &layout().pages[3];
+    let mut keys: Vec<_> = page
+        .cells
+        .iter()
+        .map(|cell| match &cell.param {
+            CellParam::Id(id) => id.as_str().to_owned(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let heads: Vec<_> = page
+        .cells
+        .iter()
+        .filter(|cell| cell.row == 0 && cell.half == Some(Half::Top) && cell.col % 2 == 0)
+        .map(|cell| (cell.col, cell.param.clone()))
+        .collect();
+    assert_eq!(
+        heads,
+        (0..6)
+            .map(|k| (
+                2 * k as u8,
+                CellParam::Id(ParamId::new(format!("fx{}_pos", k + 1)))
+            ))
+            .collect::<Vec<_>>()
+    );
+    keys.sort();
+    let mut expected: Vec<_> = params()
+        .iter()
+        .filter(|p| matches!(p.field, Field::Fx(_)))
+        .map(|p| p.info.id.as_str().to_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(keys, expected);
+}
+
+#[test]
 fn names_follow_the_blocks() {
     let name = |t: Lang, key: &str| {
         device::param_in(t, &ParamId::new(key))
@@ -568,6 +623,9 @@ fn names_follow_the_blocks() {
     assert_eq!(text(Lang::De, "algorithm", 0.0), "Frei");
     assert_eq!(text(Lang::En, "voice_mode", 2.0), "Legato");
     assert_eq!(text(Lang::De, "fx2_pos", 3.0), "Pos. 3");
+    // The chorus's slow rate keeps its decimals.
+    assert_eq!(text(Lang::De, "chorus_rate", 0.6), "0.60 Hz");
+    assert_eq!(text(Lang::En, "chorus_rate", 4.5), "4.5 Hz");
     assert_eq!(text(Lang::En, "op1_key_break", 60.0), "C4");
     assert_eq!(text(Lang::De, "op1_delay", device::TIME_MIN), "Aus");
     let dst = |t: Lang, target: ModTarget| {

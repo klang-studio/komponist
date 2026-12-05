@@ -1,5 +1,5 @@
-//! The bundle-owned operator, sound and envelope pages: the FM canvas, the graph labels and the
-//! translations of the envelope and LFO dropdowns (#461).
+//! The bundle-owned pages (operators, sound, envelopes, effects): the FM canvas, the graph labels,
+//! the short control names and the translations of the envelope and LFO dropdowns (#461).
 
 use std::collections::BTreeMap;
 
@@ -44,7 +44,8 @@ pub(super) fn panel() -> Panel {
             .insert(ParamId::new(key), labels(name(Lang::En), name(Lang::De)));
     }
     // The Hüllkurven page names its controls without the envelope's or LFO's number, which the
-    // dropdowns show: „Attack Mod 3“ would not fit under a knob.
+    // dropdowns show: „Attack Mod 3“ would not fit under a knob. The Effekte page names each
+    // effect once, on its position field, and its controls without the effect's name (#463).
     for param in device::params() {
         let label = |t| device::page_label(t, param.field);
         if let (Some(en), Some(de)) = (label(Lang::En), label(Lang::De)) {

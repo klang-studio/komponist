@@ -182,7 +182,8 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
     }
 }
 
-/// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461).
+/// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461), and its
+/// distortion adds a little grit (#463).
 fn check_lead_wobble(project: &Project, host: &dyn DeviceHost) {
     let hexa = &track_named(project, "Lead").channel.devices[0];
     let text = |name: &str| {
@@ -199,6 +200,12 @@ fn check_lead_wobble(project: &Project, host: &dyn DeviceHost) {
     let position = host.param_value(hexa.id, rate).unwrap().value;
     let expected = (124.0_f64 / 60.0 / 0.01).ln() / (50.0_f64 / 0.01).ln();
     assert!((position - expected).abs() < 1e-4, "{position}");
+    // A little grit from Hexa's own distortion, first in its chain, and the FX level taking the
+    // louder lead back down (#463).
+    assert_eq!(
+        ["dist_type", "dist_mix", "dist_drive", "fx1_pos", "fx_level"].map(text),
+        ["Soft", "25.0 %", "12.00 dB", "Pos. 1", "50.0 %"]
+    );
 }
 
 fn check_song(showcase: &Project) {
@@ -537,7 +544,8 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     check_pixel(&project);
 }
 
-/// The Lead of the demo built from the verified development fixtures has the mod-wheel wobble.
+/// The Lead of the demo built from the verified development fixtures has the mod-wheel wobble and
+/// the grit of its distortion.
 #[test]
 fn the_fixture_demo_lead_moves_the_cutoff_with_the_mod_wheel() {
     let host = komponist_session::device_host::PluginHost::headless_fixture();
