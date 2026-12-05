@@ -14,7 +14,7 @@
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
 //! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
 //! | Pad | see `VOLUMES_DB` | volt („Wide Pad“), EQ („Low Cut 80 Hz“); post-fader send to Reverb |
-//! | Keys | −8 dB | hexa („E-Piano“), Delay („Soft Tape“) |
+//! | Keys | −8 dB | hexa („E-Piano“ with velocity on two operator levels and a mod-wheel vibrato: LFO 2 on the tuning, route 4 of its matrix, #462), Delay („Soft Tape“) |
 //! | Arp | −10 dB | Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
 //! | Glass Pluck | −24 dB | Sampler, tempo-synced melody, the cutoff on a Smooth Random LFO |
 //! | Glass Slices | −24 dB | Sampler, MIDI-triggered slices of the same recording, the same LFO |
@@ -133,6 +133,25 @@ fn lead_wobble() -> [(&'static str, f64); 6] {
     ]
 }
 
+/// The Keys' E-Piano with a vibrato under the mod wheel (#462): its matrix shows velocity on
+/// the levels of operators 2 and 4 (the preset's routes 1 and 2) and LFO 2 on the tuning through
+/// the mod wheel in route 4. Silent until the wheel moves, so the mix stays as it was.
+fn keys_vibrato() -> [(&'static str, f64); 6] {
+    [
+        // Sine, the first shape, at 5.5 Hz.
+        ("lfo2_shape", 0.0),
+        ("lfo2_rate", log_position(5.5, 0.01, 50.0)),
+        // Tune, after "none" and Volume.
+        ("mod4_dst", 2.0),
+        // LFO 2, after "none" and LFO 1.
+        ("mod4_src", 2.0),
+        // The mod wheel, after none, 8 LFOs, 8 envelopes, velocity, key, aftertouch.
+        ("mod4_via", 20.0),
+        // ±0.5 of the tuning's 48 semitones, on the −1 … 1 range.
+        ("mod4_amt", (0.5 / 48.0 + 1.0) / 2.0),
+    ]
+}
+
 fn log_position(value: f64, min: f64, max: f64) -> f64 {
     (value / min).ln() / (max / min).ln()
 }
@@ -247,7 +266,7 @@ fn build(
             d.preset("eq", "Low Cut 80 Hz")?,
         ],
         vec![
-            d.preset("hexa", "E-Piano")?,
+            d.add("hexa", Some("E-Piano"), &keys_vibrato(), &[])?,
             d.preset("delay", "Soft Tape")?,
         ],
         vec![

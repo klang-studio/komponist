@@ -37,6 +37,7 @@ pub(super) fn assert_packaged_showcase(
     check_device_catalog(project, host);
     check_factory_presets(project, host, factory);
     check_lead_wobble(project, host);
+    check_keys_vibrato(project, host);
     check_song(project);
     check_routing(project);
     check_audio_tracks(project);
@@ -167,11 +168,11 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .unwrap()
                 .state
                 .expect("factory preset state");
-            // The Bass preset is deliberately gentler for the demo's pre-fader kick, and the Lead
-            // has a mod-wheel wobble.
+            // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
+            // mod-wheel wobble and the Keys a mod-wheel vibrato.
             let edited = matches!(
                 (track, expected),
-                ("Bass", "Ducking") | ("Lead", "Saw Lead")
+                ("Bass", "Ducking") | ("Lead", "Saw Lead") | ("Keys", "E-Piano")
             );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
@@ -180,6 +181,24 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
             );
         }
     }
+}
+
+/// The Keys' matrix (#462): velocity on two operator levels from the preset, and LFO 2 on the
+/// tuning through route 4 while the mod wheel is up.
+fn check_keys_vibrato(project: &Project, host: &dyn DeviceHost) {
+    let hexa = &track_named(project, "Keys").channel.devices[0];
+    let text = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().text.clone()
+    };
+    assert_eq!(
+        ["mod1_src", "mod1_dst", "mod2_src", "mod2_dst"].map(text),
+        ["Velocity", "Op 2 · Level", "Velocity", "Op 4 · Level"]
+    );
+    assert_eq!(
+        ["mod4_dst", "mod4_src", "mod4_via", "lfo2_shape"].map(text),
+        ["Tune", "LFO 2", "Mod Wheel", "Sine"]
+    );
 }
 
 /// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461), and its
