@@ -155,6 +155,20 @@
       "maxItems": 16,
       "items": { "$ref": "#/$defs/data_array" }
     },
+    "value_tables": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 8,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9._-]{0,31}(?![\\s\\S])" },
+      "additionalProperties": { "$ref": "#/$defs/value_table" }
+    },
+    "parameter_value_tables": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1024,
+      "propertyNames": { "pattern": "^(0|[1-9][0-9]{0,9})(?![\\s\\S])" },
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,31}(?![\\s\\S])" }
+    },
     "metadata": {
       "type": "object",
       "required": [
@@ -230,6 +244,32 @@
       },
       "else": {
         "properties": { "pages": { "maxItems": 5 } }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "value-tables" } } }
+      },
+      "then": { "required": ["value_tables", "parameter_value_tables"] },
+      "else": {
+        "not": { "anyOf": [{ "required": ["value_tables"] }, { "required": ["parameter_value_tables"] }] }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-lists" } } }
+      },
+      "then": {
+        "properties": { "required_capabilities": { "contains": { "const": "value-tables" } } }
+      },
+      "else": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "widget": { "not": { "const": "param_list" } } } } }
+          } } }
+        }
       }
     },
     {
@@ -979,6 +1019,121 @@
         ]
       }
     },
+    "value_table": {
+      "type": "object",
+      "required": ["entries"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": { "$ref": "#/$defs/labels" },
+              "menu_labels": { "$ref": "#/$defs/labels" },
+              "group": { "type": "integer", "minimum": 0, "maximum": 63 },
+              "unit": { "type": "integer", "minimum": 0, "maximum": 15 }
+            },
+            "anyOf": [{ "required": ["labels"] }, { "required": ["menu_labels", "group"] }]
+          }
+        },
+        "groups": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": ["labels"],
+            "properties": {
+              "labels": { "$ref": "#/$defs/labels" },
+              "parent": { "type": "integer", "minimum": 0, "maximum": 62 },
+              "prefix": { "$ref": "#/$defs/labels" }
+            }
+          }
+        },
+        "units": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["max", "unit"],
+            "properties": {
+              "max": { "type": "number", "exclusiveMinimum": 0 },
+              "unit": {
+                "enum": [
+                  "none", "hertz", "milliseconds", "percent", "decibels", "decibel_width",
+                  "ratio", "seconds", "semitones", "cents", "octaves", "meters"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "param_list_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "param_list"],
+      "properties": {
+        "widget": { "const": "param_list" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "row": { "const": 0 },
+        "cols": { "type": "integer", "minimum": 4, "maximum": 14 },
+        "rows": { "const": 3 },
+        "param_list": {
+          "type": "object",
+          "required": ["labels", "row_labels", "visible_rows", "columns", "rows"],
+          "properties": {
+            "labels": { "$ref": "#/$defs/labels" },
+            "row_labels": { "$ref": "#/$defs/labels" },
+            "row_text": { "$ref": "#/$defs/labels" },
+            "visible_rows": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "prefixItems": [{ "properties": { "kind": { "const": "choice" } } }],
+              "items": {
+                "type": "object",
+                "required": ["kind", "labels", "weight"],
+                "properties": {
+                  "kind": { "enum": ["choice", "bipolar"] },
+                  "labels": { "$ref": "#/$defs/labels" },
+                  "weight": { "type": "integer", "minimum": 1, "maximum": 32 },
+                  "unit_from": { "type": "integer", "minimum": 0, "maximum": 5 }
+                },
+                "if": { "properties": { "kind": { "const": "choice" } } },
+                "then": { "not": { "required": ["unit_from"] } }
+              }
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+              }
+            }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["half"] },
+          { "required": ["param_id"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["variants"] },
+          { "required": ["value_variants"] },
+          { "required": ["selector"] },
+          { "required": ["follows"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] }
+        ]
+      }
+    },
     "selection_key": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])"
@@ -1247,7 +1402,8 @@
         {
           "$ref": "#/$defs/pad_grid_cell"
         },
-        { "$ref": "#/$defs/action_menu_cell" }
+        { "$ref": "#/$defs/action_menu_cell" },
+        { "$ref": "#/$defs/param_list_cell" }
       ]
     },
     "pad_grid_cell": {
