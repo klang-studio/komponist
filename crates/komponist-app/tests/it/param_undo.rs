@@ -319,6 +319,114 @@ fn dragging_a_card_knob_and_a_wheel_burst_are_one_undo_step_each() {
     assert!(h.state().undo_text().is_none());
 }
 
+/// The host's base value of every authored Hexa parameter, by key.
+fn hexa_bases(app: &App, device: DeviceId) -> BTreeMap<String, f64> {
+    let host = app.engine().host();
+    let layout = host.native_layout(device).unwrap();
+    layout
+        .author_ids()
+        .unwrap()
+        .iter()
+        .map(|(key, &id)| (key.clone(), host.param_base(device, id).unwrap()))
+        .collect()
+}
+
+/// The keys whose base differs between `a` and `b`.
+fn moved(a: &BTreeMap<String, f64>, b: &BTreeMap<String, f64>) -> Vec<String> {
+    a.iter()
+        .filter(|(key, value)| (b[*key] - **value).abs() > 1e-6)
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+fn wait_for_bases(app: &mut App, device: DeviceId, bases: &BTreeMap<String, f64>, what: &str) {
+    step_until(app, what, |app| {
+        moved(&hexa_bases(app, device), bases).is_empty()
+    });
+}
+
+/// #467: a Hexa parameter that writes others (an effect position swaps two effects, an algorithm
+/// writes the routing, the derived feedback scales the operators' feedback) reports every moved
+/// value to the host. The document captures the plugin's state at once, one undo step puts every
+/// moved value back, and a reloaded state shows the same values.
+#[test]
+fn coupled_hexa_parameters_reach_the_host_and_undo_in_one_step() {
+    let (mut app, _, synth) = hexa_app("E-Piano");
+    capture(&mut app, synth);
+    let baseline = app.undo_text();
+    let original = hexa_bases(&app, synth);
+
+    // Each edit is a gesture, as the card sends a choice: one undo step that the reported values
+    // join. CLAP values of integer parameters count steps from the minimum.
+    let fx1 = original["fx1_pos"];
+    let fx2 = original["fx2_pos"];
+    let fx2_pos = author_parameter(&app, synth, "fx2_pos");
+    drag_param(&mut app, synth, fx2_pos, &[fx1]);
+    step_until(&mut app, "the displaced effect in the host", |app| {
+        author_base(app, synth, "fx1_pos") == fx2
+    });
+    let swapped = capture(&mut app, synth);
+    let after_swap = hexa_bases(&app, synth);
+    assert_eq!(moved(&original, &after_swap), ["fx1_pos", "fx2_pos"]);
+
+    let algorithm = author_parameter(&app, synth, "algorithm");
+    let other = if original["algorithm"] == 1.0 {
+        2.0
+    } else {
+        1.0
+    };
+    drag_param(&mut app, synth, algorithm, &[other]);
+    let routed = capture(&mut app, synth);
+    let after_algorithm = hexa_bases(&app, synth);
+    let routing = moved(&after_swap, &after_algorithm);
+    assert!(
+        routing.iter().any(|key| key.contains("_to")),
+        "the algorithm's routing reached the host: {routing:?}"
+    );
+
+    let feedback = author_parameter(&app, synth, "feedback");
+    drag_param(&mut app, synth, feedback, &[0.8]);
+    let fed = capture(&mut app, synth);
+    let after_feedback = hexa_bases(&app, synth);
+    let scaled = moved(&after_algorithm, &after_feedback);
+    assert!(
+        scaled.iter().any(|key| key.ends_with("_feedback")),
+        "the scaled operator feedback reached the host: {scaled:?}"
+    );
+
+    // One undo step per edit, each restoring every value it moved.
+    undo(&mut app);
+    assert_eq!(state_of(&app, synth), Some(routed));
+    wait_for_bases(&mut app, synth, &after_algorithm, "the feedback undone");
+    undo(&mut app);
+    assert_eq!(state_of(&app, synth), Some(swapped));
+    wait_for_bases(&mut app, synth, &after_swap, "the algorithm undone");
+    undo(&mut app);
+    wait_for_bases(&mut app, synth, &original, "the swap undone");
+    assert_eq!(app.undo_text(), baseline);
+    redo(&mut app);
+    redo(&mut app);
+    redo(&mut app);
+    wait_for_bases(&mut app, synth, &after_feedback, "the edits redone");
+    assert_eq!(state_of(&app, synth), Some(fed.clone()));
+
+    // A new instance loading the state shows the same values and saves the same state.
+    let saved = app
+        .project()
+        .find_device(synth)
+        .unwrap()
+        .2
+        .saved_state()
+        .unwrap();
+    let project = edits::set_saved_plugin_state(app.project(), synth, &saved).unwrap();
+    let host = PluginHost::headless_fixture();
+    app.shutdown();
+    let mut reopened = app_with(project, host);
+    wait_for_layout(&mut reopened, synth);
+    wait_for_bases(&mut reopened, synth, &after_feedback, "the reloaded values");
+    assert_eq!(capture(&mut reopened, synth), fed);
+}
+
 // ------------------------------------------------------------------------------------------------
 // The shipped Limiter: a ceiling gesture audibly follows undo and redo.
 
