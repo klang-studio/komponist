@@ -95,7 +95,7 @@ pub fn renderer() -> SharedRenderer {
 }
 
 /// The test renderer [`renderer`] returns: kittest's wgpu renderer on the shared device. On
-/// Windows its renders take turns ([`RENDER_TURN`]).
+/// Windows its renders take turns (`RENDER_TURN`).
 pub struct SharedRenderer(WgpuTestRenderer);
 
 /// Held for the whole of a render on Windows: queueing the frame, waiting for it and reading it
