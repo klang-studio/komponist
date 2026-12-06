@@ -3313,7 +3313,18 @@ mod tests {
             &|d| d["required_capabilities"] = serde_json::json!(["value-tables"]),
             "parameter list",
         );
-        // A group whose entries do not follow each other.
+        // A group whose entries do not follow each other: Op 1 holds entries 1 and 3 (through its
+        // subgroup), entry 2 between them lies outside.
+        reject(
+            &|d| {
+                targets(d)["entries"][2]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("group");
+            },
+            "value table groups",
+        );
+        // A group that holds no entry.
         reject(
             &|d| targets(d)["entries"][3]["group"] = serde_json::json!(0),
             "value table groups",
