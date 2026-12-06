@@ -1800,8 +1800,10 @@ mod tests {
         let open = |len, words: &[u32]| ShmRegion::open(raw_section(len, words)).map(|_| ());
         assert_eq!(open(SHM_SIZE, &[]), Err(ShmError::BadMagic));
         assert_eq!(
-            open(SHM_SIZE, &[SHM_MAGIC, 7, s, m]),
-            Err(ShmError::VersionMismatch { found: 7 })
+            open(SHM_SIZE, &[SHM_MAGIC, SHM_VERSION + 1, s, m]),
+            Err(ShmError::VersionMismatch {
+                found: SHM_VERSION + 1
+            })
         );
         for words in [
             [SHM_MAGIC, SHM_VERSION, s + 4096, m],
@@ -1838,8 +1840,10 @@ mod tests {
             ShmError::BadMagic
         );
         assert_eq!(
-            ShmRegion::open(raw_memfd(size, &[SHM_MAGIC, 7, s, m])).unwrap_err(),
-            ShmError::VersionMismatch { found: 7 }
+            ShmRegion::open(raw_memfd(size, &[SHM_MAGIC, SHM_VERSION + 1, s, m])).unwrap_err(),
+            ShmError::VersionMismatch {
+                found: SHM_VERSION + 1
+            }
         );
         for words in [
             [SHM_MAGIC, SHM_VERSION, s + 4096, m],
