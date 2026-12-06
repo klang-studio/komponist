@@ -191,8 +191,9 @@ A table contains:
 An entry with `menu_labels` may leave out its `labels` if one of its groups has
 a `prefix`. The host then builds the full text from the prefix of the innermost
 such group followed by the menu text, in each language either one has („Op 2 · “
-and „Level“). Leave out a text in another locale when it equals the default
-locale's text; the host falls back to the default locale.
+and „Level“). Leave out a text in a locale only when the host's lookup without
+it finds the same text: the host falls back from a regional locale (`en-US`) to
+its primary language (`en`) and then to the default locale.
 
 A `param_list` cell spans three rows and four to fourteen columns and has no
 `half`. Its `param_list` object contains:
@@ -202,9 +203,10 @@ A `param_list` cell spans three rows and four to fourteen columns and has no
   („Route {n}“);
 - an optional localized `row_text`, what a screen reader announces about a
   filled row after its name. `{0}` and the following placeholders stand for the
-  columns' value texts. Leave out a `[…]` part while a column in it is at its
-  lowest value: `{0}[ via {1}] → {2}, {3}` reads „Velocity → Op 2 · Level,
-  +45 %“ without a via source. Each part holds a placeholder, and parts do not
+  columns' value texts. The host leaves out a `[…]` part while a `choice`
+  column in it is at its lowest value: `{0}[ via {1}] → {2}, {3}` reads
+  „Velocity → Op 2 · Level, +45 %“ without a via source. A part with only
+  `bipolar` columns always shows. Each part holds a placeholder, and parts do not
   nest. Without `row_text` the host joins the value texts with ` · `;
 - `visible_rows`, one to eight rows shown at a time. With more rows, the header
   has a switch between pages of rows (1–8, 9–16 …), at most four pages;
@@ -225,8 +227,9 @@ largest value.
 
 A row whose first parameter is at its lowest value is empty. It shows only a
 dash. Choosing a value in its first column fills the row. Choosing the lowest
-value again in the first column of a filled row resets every parameter of the
-row to its default in one undo step.
+value again in the first column of a filled row empties it in one undo step:
+the first parameter goes to its lowest value, every other parameter of the row
+to its default.
 
 ```json
 "value_tables": {

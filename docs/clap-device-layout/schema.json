@@ -262,7 +262,12 @@
         "properties": { "required_capabilities": { "contains": { "const": "param-lists" } } }
       },
       "then": {
-        "properties": { "required_capabilities": { "contains": { "const": "value-tables" } } }
+        "properties": {
+          "required_capabilities": { "contains": { "const": "value-tables" } },
+          "pages": { "contains": { "properties": {
+            "cells": { "contains": { "properties": { "widget": { "const": "param_list" } } } }
+          } } }
+        }
       },
       "else": {
         "properties": {
@@ -1138,7 +1143,9 @@
           { "required": ["selector"] },
           { "required": ["follows"] },
           { "required": ["graph"] },
-          { "required": ["canvas"] }
+          { "required": ["canvas"] },
+          { "required": ["enabled_when"] },
+          { "required": ["disabled_by"] }
         ]
       }
     },
