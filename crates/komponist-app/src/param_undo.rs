@@ -23,7 +23,11 @@
 //!   ends: [`App::end_gesture`] asks for it). The same snapshots carry the edits made in the
 //!   plugin's own GUI. They are tracked ([`App::store_snapshot`]) and **coalesced**: snapshots of
 //!   one device that follow each other within [`COALESCE`] amend one undo step, labelled after
-//!   the last card parameter turned („Cutoff ändern“) or „<Plugin>: Zustand ändern“; a snapshot
+//!   the last card parameter turned („Cutoff ändern“) or „<Plugin>: Zustand ändern“; turns inside
+//!   a card gesture name it after the gesture („Chip ändern“ for a choice that sets four more
+//!   parameters). A card gesture that starts before the snapshot of earlier card edits arrived
+//!   first puts their values into the preceding step as host-owned bases, so the next snapshot,
+//!   which holds both, cannot merge them into one step (#496). A snapshot
 //!   during a card gesture of the same device joins the gesture's step; one that arrives during
 //!   another gesture (a fader drag, a recording) waits for its end. A snapshot equal to the stored
 //!   state is skipped, so closing a GUI without edits leaves the document clean.
@@ -91,6 +95,9 @@ pub(crate) struct ParamUndo {
     text_edits: HashMap<(DeviceId, u32), PendingTextEdit>,
     /// The device of the open parameter gesture.
     gesture_device: Option<DeviceId>,
+    /// The undo label of the open parameter gesture: it names the snapshot step of a bridged
+    /// device's turns inside it, however many parameters the gesture set (#496).
+    gesture_label: Option<String>,
     /// Bridged devices a parameter was turned on inside the open gesture.
     gesture_bridged: BTreeSet<DeviceId>,
     /// Bridges that receive macro-driven parameter values during this gesture.
@@ -285,6 +292,7 @@ impl Default for ParamUndo {
             next_text_edit: 0,
             text_edits: HashMap::new(),
             gesture_device: None,
+            gesture_label: None,
             gesture_bridged: BTreeSet::new(),
             macro_gesture: BTreeSet::new(),
             macro_steps: HashMap::new(),
@@ -376,6 +384,7 @@ impl ParamUndo {
         self.cancel_text_edits(device);
         if self.gesture_device == Some(device) {
             self.gesture_device = None;
+            self.gesture_label = None;
         }
         self.gesture_bridged.remove(&device);
         self.macro_gesture.remove(&device);
@@ -410,8 +419,9 @@ impl App {
         self.end_gesture();
         self.checkpoint_pending_param_edits(device);
         let label = self.param_label(device, id);
-        self.session.document_mut().begin_gesture(label);
+        self.session.document_mut().begin_gesture(label.clone());
         self.param_undo.gesture_device = Some(device);
+        self.param_undo.gesture_label = Some(label);
     }
 
     /// The next gesture must start from the values already sent to the plugin, even if its
@@ -473,6 +483,7 @@ impl App {
         let top = self.session.document().top_step();
         self.session.document_mut().end_gesture();
         self.param_undo.gesture_device = None;
+        self.param_undo.gesture_label = None;
         let pushed = self.session.document().top_step() != top;
         let now = Instant::now();
         for device in std::mem::take(&mut self.param_undo.macro_gesture) {
@@ -517,6 +528,7 @@ impl App {
             self.ui.track_macros.range_drag_epoch.wrapping_add(1);
         self.session.document_mut().cancel_gesture();
         self.param_undo.gesture_device = None;
+        self.param_undo.gesture_label = None;
         self.param_undo.macro_gesture.clear();
         self.follow_device_states(&before);
         let now = Instant::now();
@@ -711,12 +723,18 @@ impl App {
             self.remember_param_edit(device, id);
             let label = self.param_label(device, id);
             self.mark_preset_modified(device, &label, (id, value), loaded_base);
+            let own_gesture = self.session.document().in_gesture()
+                && self.param_undo.gesture_device == Some(device);
+            // A gesture that sets several parameters (a dropdown choice with the settings it
+            // carries) is one step named after the gesture, not after its last parameter.
+            let turned = match &self.param_undo.gesture_label {
+                Some(gesture) if own_gesture => gesture.clone(),
+                _ => label,
+            };
             self.param_undo
                 .turned
-                .insert(device, (label, Instant::now()));
-            if self.session.document().in_gesture()
-                && self.param_undo.gesture_device == Some(device)
-            {
+                .insert(device, (turned, Instant::now()));
+            if own_gesture {
                 self.param_undo.gesture_bridged.insert(device);
             }
             return;
