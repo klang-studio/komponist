@@ -123,7 +123,9 @@ Implement `NativeClapLayout::panel()` to return a `Panel` with the same contents
 The `grid` uses the device core's `DeviceLayout` with fixed parameter bindings. Supply one
 `PageLabels` entry per grid page in page order and use stable page keys. Declare `en` and `de`
 for the English and German labels, and set the fallback in `default_locale`. Bind each cell
-to its nice-plug author ID, such as `layout::knob(0, 0, "gain")`.
+to its nice-plug author ID, such as `layout::knob(0, 0, "gain")`. `Panel::parameter_labels`
+names a parameter in every view of the host; put a shorter text for the card alone into
+`Panel::card_labels`, the same for every parameter a cell binds.
 
 In `ClapPlugin::clap_custom_extension`, return `extension::<Self>(id)` and export the CLAP
 entry with `nice_export_clap!`. The SDK resolves the author strings through the live

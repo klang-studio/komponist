@@ -271,7 +271,7 @@ pub(crate) fn draw_cell(
         let name = named
             .and_then(|binding| {
                 let layout = card.native_layout.as_ref()?;
-                let labels = binding.labels.as_ref()?;
+                let labels = native?.card_labels.as_ref().or(binding.labels.as_ref())?;
                 layout.label(labels, komponist_ui::lang(cu.ctx()).code())
             })
             .or_else(|| {
@@ -279,7 +279,11 @@ pub(crate) fn draw_cell(
                 Some(card.param(&ParamId::plugin(binding.param_id))?.name())
             })
             .unwrap_or_default();
-        unused_control(cu, cell, name, rect);
+        let description = named
+            .and_then(|binding| card.param(&ParamId::plugin(binding.param_id)))
+            .map(Param::name)
+            .filter(|full| *full != name);
+        unused_control(cu, cell, name, description, rect);
         return;
     }
     // A control whose value the device does not use now (pulse width without the pulse shape)
@@ -304,9 +308,12 @@ pub(crate) fn draw_cell(
     if param.is_some_and(|p| waveform_slices::hides_control(card, p.wire)) {
         return;
     }
+    // The card shows the cell's card labels (#471), else the parameter's name.
     let localized = param.and_then(|param| {
         let layout = card.native_layout.as_ref()?;
-        let labels = if let Some(binding) = variant_control {
+        let labels = if let Some(labels) = native?.card_labels.as_ref() {
+            labels
+        } else if let Some(binding) = variant_control {
             binding.labels.as_ref()?
         } else {
             native?.labels.as_ref()?
@@ -365,26 +372,32 @@ fn enabled(card: &Card, cell: &Cell) -> bool {
 
 /// A control in place for a selection under which it has no parameter: its kind with an empty
 /// value („—“; a toggle button off), dimmed, with its role and name.
-fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, rect: Rect) {
+/// A dimmed control without a parameter now, named `name`; `description` is the full name of a
+/// shorter card label (#471).
+fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, description: Option<&str>, rect: Rect) {
     let empty = komponist_ui::lang(cu.ctx()).devices_unused_value();
-    cu.add_enabled_ui(false, |cu| match cell.widget {
+    let response = cu.add_enabled_ui(false, |cu| match cell.widget {
         WidgetKind::Dropdown | WidgetKind::ActionMenu => {
             let mut none = usize::MAX;
-            cu.put(
-                rect,
-                DropdownCell::new(name, &[], &mut none)
-                    .cols(cell.cols)
-                    .placeholder(empty),
-            );
+            Some(
+                cu.put(
+                    rect,
+                    DropdownCell::new(name, &[], &mut none)
+                        .cols(cell.cols)
+                        .placeholder(empty),
+                ),
+            )
         }
         WidgetKind::Number => {
             let mut value = 0.0;
-            cu.put(
-                rect,
-                Number::new(&mut value, name.to_owned())
-                    .cols(cell.cols)
-                    .format(|_| empty.to_owned()),
-            );
+            Some(
+                cu.put(
+                    rect,
+                    Number::new(&mut value, name.to_owned())
+                        .cols(cell.cols)
+                        .format(|_| empty.to_owned()),
+                ),
+            )
         }
         WidgetKind::Knob | WidgetKind::KnobLarge => {
             let mut value = 0.0;
@@ -397,40 +410,53 @@ fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, rect: Rect) {
             if cell.widget == WidgetKind::KnobLarge {
                 knob = knob.large();
             }
-            cu.scope_builder(
-                egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::centered_and_justified(
-                        egui::Direction::TopDown,
-                    )),
-                |ui| ui.add(knob),
-            );
+            let knob =
+                cu.scope_builder(
+                    egui::UiBuilder::new().max_rect(rect).layout(
+                        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    ),
+                    |ui| ui.add(knob),
+                );
+            Some(knob.inner)
         }
         WidgetKind::Segment => {
             // One unselected segment that reads „—“.
             let options = [SegmentOption::text(empty)];
             let mut none = usize::MAX;
-            cu.put(
-                rect,
-                Segment::new(name, &options, &mut none).cols(cell.cols),
-            );
+            Some(
+                cu.put(
+                    rect,
+                    Segment::new(name, &options, &mut none)
+                        .cols(cell.cols)
+                        .description(description),
+                ),
+            )
         }
         WidgetKind::ToggleButton => {
             // Off: a switch has no empty value of its own.
             let mut off = false;
-            cu.put(rect, ToggleButton::new(name, &mut off).cols(cell.cols));
+            Some(cu.put(rect, ToggleButton::new(name, &mut off).cols(cell.cols)))
         }
         WidgetKind::MiniFader => {
             let mut value = 0.0;
-            cu.put(
-                rect,
-                MiniFader::new(&mut value, name.to_owned())
-                    .rows(cell.rows)
-                    .format(|_| empty.to_owned()),
-            );
+            Some(
+                cu.put(
+                    rect,
+                    MiniFader::new(&mut value, name.to_owned())
+                        .rows(cell.rows)
+                        .format(|_| empty.to_owned()),
+                ),
+            )
         }
-        _ => placeholder(cu, cell, None, rect),
+        _ => {
+            placeholder(cu, cell, None, rect);
+            None
+        }
     });
+    if let (Some(response), Some(description)) = (response.inner, description) {
+        cu.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(description));
+    }
 }
 
 pub(super) fn set(out: &mut Vec<Action>, card: &Card, p: &Param, plain: f64) {
@@ -475,6 +501,11 @@ pub(super) fn touch(
     change: Option<f64>,
 ) {
     let t = komponist_ui::lang(cu.ctx());
+    let full = full_name(card, p);
+    if let Some(description) = described(card, p) {
+        cu.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_description(description));
+    }
     let control = card.macros.get(&p.info.id);
     if let Some(control) = control {
         let range = control.driver.as_ref().map(|driver| {
@@ -556,13 +587,24 @@ pub(super) fn touch(
                             device: card.device,
                             param: p.info.id.clone(),
                         },
-                        label: format!("{} · {}", card.name, p.name()),
+                        label: format!("{} · {full}", card.name),
                     },
                 ));
             }
         }
         _ => {}
     }
+}
+
+/// The full name of the parameter the card shows as `p`, which may carry a shorter card label.
+fn full_name<'c>(card: &'c Card, p: &'c Param) -> &'c str {
+    card.param(&p.info.id).map_or(p.name(), Param::name)
+}
+
+/// The accessible description of a control the card names shorter than its parameter („Attack“
+/// under „Hüllkurve: Mod 3“): the full name, which screen readers announce after it (#471).
+fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
+    Some(full_name(card, p)).filter(|full| *full != p.name())
 }
 
 /// Opens the undo gesture of parameter `id` of the card's device.
@@ -921,7 +963,9 @@ fn segment(
     let mut selected = index_of(p.value, first, names.len());
     let r = cu.put(
         rect,
-        Segment::new(p.name(), &options, &mut selected).cols(cell.cols),
+        Segment::new(p.name(), &options, &mut selected)
+            .cols(cell.cols)
+            .description(described(card, p)),
     );
     touch(
         cu,
@@ -2845,6 +2889,49 @@ mod tests {
             h.get_by_role_and_label(Role::Slider, "Ratio 2").value(),
             Some(Lang::En.devices_unused_value().to_owned())
         );
+        h.check_accessibility();
+    }
+
+    /// #471: a cell's card labels name its control on the card, also while it is unused; the
+    /// parameter's full name is the control's accessible description.
+    #[test]
+    fn card_labels_name_the_control_and_the_full_name_describes_it() {
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,"card_labels":{"en":"Pitch"},
+                 "value_variants":[{"param_id":7,"variants":[{"param_id":40},{"param_id":41},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        let mode = ParamKind::Enum(vec!["Ratio".into(), "Semi".into(), "None".into()]);
+        card.params = vec![
+            param(7, "Mode", mode, 0.0, 0.0),
+            param(40, "Ratio 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(41, "Semi 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let described = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>| {
+            let knob = h.get_by_role_and_label(Role::Slider, "Pitch");
+            (
+                knob.accesskit_node().is_disabled(),
+                knob.accesskit_node().description(),
+            )
+        };
+        assert_eq!(described(&h), (false, Some("Ratio 2".into())));
+        h.state_mut().0.params[0].value = 1.0;
+        h.run_steps(3);
+        assert_eq!(described(&h), (false, Some("Semi 2".into())));
+        // Unused: dimmed, still named by the card label and described by the first binding.
+        h.state_mut().0.params[0].value = 2.0;
+        h.run_steps(3);
+        assert_eq!(described(&h), (true, Some("Ratio 2".into())));
         h.check_accessibility();
     }
 

@@ -106,7 +106,10 @@ and may omit the default locale. Each label contains 1–128 UTF-8 bytes, includ
 non-whitespace character and excludes C0 and C1 controls. Labels are displayed as plain text.
 
 For a localized label, look up the requested locale, then its primary language subtag, then
-`default_locale`. A cell with no matching label uses the CLAP parameter name.
+`default_locale`. A cell with no matching label uses the CLAP parameter name. A control's
+labels name its parameter in every view of the host; a shorter text for the card alone goes
+into the cell's `card_labels` (see
+[parameter names and card labels](layout.md#parameter-names-and-card-labels)).
 
 ## Layout validation
 

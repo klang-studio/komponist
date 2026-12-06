@@ -353,12 +353,13 @@ fn the_effects_page_has_every_effect_parameter_under_its_short_name() {
     let on_page: BTreeMap<String, (&str, &str, &str)> = cells
         .iter()
         .map(|cell| {
+            let card = cell.get("card_labels").unwrap_or(&cell["labels"]);
             (
                 key_of(&cell["param_id"]),
                 (
                     cell["widget"].as_str().unwrap(),
-                    cell["labels"]["de"].as_str().unwrap(),
-                    cell["labels"]["en"].as_str().unwrap(),
+                    text(card, "de"),
+                    text(card, "en"),
                 ),
             )
         })
@@ -385,6 +386,83 @@ fn the_effects_page_has_every_effect_parameter_under_its_short_name() {
     ] {
         assert_eq!(on_page[key], (widget, de, en), "{key}");
     }
+}
+
+/// A compiled label in `locale`, falling back to the layout's default locale `en`.
+fn text<'a>(labels: &'a serde_json::Value, locale: &str) -> &'a str {
+    labels
+        .get(locale)
+        .or_else(|| labels.get("en"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_else(|| panic!("no label in {labels}"))
+}
+
+/// #471: every control on the card is named by its parameter's full name in both languages, as
+/// the inspector, automation and undo show it; the short texts of the filter, the Hüllkurven
+/// and the Effekte pages are card labels of their cells.
+#[test]
+fn controls_carry_the_full_parameter_names_and_short_card_labels() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: This instance and its layout queries are confined to this thread.
+    let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
+    let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let ids = native["author_ids"].as_object().unwrap();
+    let key_of = |param: &serde_json::Value| {
+        ids.iter()
+            .find(|(_, id)| *id == param)
+            .map(|(key, _)| key.as_str())
+            .unwrap()
+    };
+    let name = |lang: Lang, key: &str| {
+        infos(lang)
+            .iter()
+            .find(|info| info.id.as_str() == key)
+            .unwrap()
+            .name
+            .clone()
+    };
+    let mut named = 0;
+    let mut cards = BTreeMap::new();
+    for page in native["pages"].as_array().unwrap() {
+        for cell in page["cells"].as_array().unwrap() {
+            let bindings = std::iter::once(cell)
+                .filter(|cell| cell.get("param_id").is_some())
+                .chain(cell["variants"].as_array().into_iter().flatten())
+                .chain(
+                    cell["value_variants"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|entry| entry["variants"].as_array().unwrap()),
+                )
+                .filter(|binding| !binding.is_null());
+            for binding in bindings {
+                let key = key_of(&binding["param_id"]);
+                for (lang, code) in [(Lang::De, "de"), (Lang::En, "en")] {
+                    assert_eq!(text(&binding["labels"], code), name(lang, key), "{key}");
+                }
+                named += 1;
+                if let Some(card) = cell.get("card_labels") {
+                    cards.insert(key.to_owned(), (text(card, "de"), text(card, "en")));
+                }
+            }
+        }
+    }
+    assert!(named > 300, "{named} bindings");
+    for (key, de, en) in [
+        ("filter_resonance", "Resonanz", "Resonance"),
+        ("filter_type", "Typ", "Type"),
+        ("env3_attack", "Attack", "Attack"),
+        ("op2_attack", "Attack", "Attack"),
+        ("lfo4_rate", "LFO-Rate", "LFO Rate"),
+        ("reverb_time", "Zeit", "Time"),
+    ] {
+        assert_eq!(cards[key], (de, en), "{key}");
+    }
+    // A parameter whose card shows its full name has no card labels.
+    assert!(!cards.contains_key("fx_level"));
+    assert_eq!(name(Lang::De, "filter_resonance"), "Filter Resonanz");
+    assert_eq!(name(Lang::En, "env3_attack"), "Attack Mod 3");
 }
 
 unsafe extern "C" fn event_count(_: *const clap_input_events) -> u32 {
