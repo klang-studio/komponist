@@ -42,6 +42,33 @@ availability and range rules as for controls.
 The [schema](schema.json) describes the structure and the
 [example](example.json) uses the layout from an independent C fixture.
 
+## Parameter names and card labels
+
+A control's `labels` are its parameter's localized name: on a cell with a
+`param_id`, on each entry of its `variants`, `value_variants` or
+`band_controls`, and on a parameter alternate. The host names the parameter
+with them in every view, not only on the card: the inspector's parameter
+section and the status line, automation lanes with their parameter chooser and
+its search, track macro mappings and undo entries („Filter Resonanz ändern“).
+Where no control binds the parameter with `labels`, these views use the CLAP
+parameter name; the rows of a `param_list` and the cells of a `param_grid`
+carry no parameter names.
+
+A control cell may add `card_labels`, a shorter localized text that only the
+card shows instead of the name, where the card names the rest around the
+control: „Resonanz“ under a filter curve for „Filter Resonanz“, „Attack“ under
+an envelope dropdown that shows „Mod 3“ for „Attack Mod 3“. The text applies
+under every option of the followed selection and every value of
+`value_variants`. A cell without a parameter binding cannot have card labels.
+
+The control's accessible name is the text the card shows, so speech output,
+voice control and the visible label agree. When it differs from the parameter's
+name, the host adds the name as the control's accessible description, which a
+screen reader announces after the control: „Attack, Schieberegler, 5.0 ms,
+Attack Mod 3“. Choose card labels that are unique among the controls shown
+together on a page, and name what they leave out on the same page, in a
+selector, a graph title or a heading.
+
 ## Cell selections and synth graphs
 
 A panel can list `cell-selections` in `required_capabilities` to add
