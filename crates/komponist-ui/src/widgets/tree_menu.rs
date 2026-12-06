@@ -511,6 +511,15 @@ impl Widget for TreeDropdown<'_> {
         let enabled = ui.is_enabled();
         // A field that turned disabled closes its list: none of its rows may be chosen.
         let mut open = !still && enabled && floating::is_open(&ctx, list_id);
+        // Keyboard focus that moved to another control (Tab) closes the list: the keys belong to
+        // that control now, not to rows the user may no longer look at.
+        if open
+            && ui
+                .memory(|m| m.focused())
+                .is_some_and(|focused| focused != id)
+        {
+            open = false;
+        }
         let mut choose: Option<usize> = None;
 
         if !still && enabled {
@@ -678,6 +687,8 @@ impl TreeDropdown<'_> {
         let rows = self.rows(&[], 0);
         Memory {
             highlight: vec![row_towards(&rows, self.items, self.groups, *self.selected)],
+            // A long panel scrolls the highlighted row into view.
+            reveal: true,
             ..Memory::default()
         }
     }

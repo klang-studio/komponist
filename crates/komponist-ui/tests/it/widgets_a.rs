@@ -1070,3 +1070,56 @@ fn a_long_tree_list_scrolls_the_keyboards_row_into_view() {
     h.run();
     assert_eq!(h.state().0, 30);
 }
+
+#[test]
+fn a_long_tree_list_opens_on_its_current_entry_in_view() {
+    let height = 200.0;
+    let mut h = tree_harness(40, height);
+    h.state_mut().0 = 35;
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let row = h.get_by_label("Entry 35");
+    let bounds = row.accesskit_node().bounding_box().expect("bounds");
+    assert!(
+        bounds.y0 >= 0.0 && bounds.y1 <= f64::from(height),
+        "row 35 at {bounds:?}"
+    );
+}
+
+#[test]
+fn tab_away_from_a_tree_dropdown_closes_its_list() {
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeItem};
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        ["A", "B", "C"]
+            .iter()
+            .map(|&label| TreeItem { label, group: None })
+            .collect(),
+    );
+    let mut h = h(vec2(240.0, 240.0), 0_usize, move |ui, selected| {
+        snapshot::padded(ui, |ui| {
+            let text = items[*selected].label;
+            let _ = ui.add(TreeDropdown::new("Ziel", text, selected, items, &[], 120.0));
+            let _ = ui.button("Probe");
+        });
+    });
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_some());
+    h.key_press(Key::Tab);
+    h.run();
+    assert!(h.get_by_label("Probe").is_focused());
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_none());
+    // Enter belongs to the button now: the list's highlighted entry is not chosen.
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(*h.state(), 0);
+}
