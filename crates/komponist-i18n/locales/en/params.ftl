@@ -332,6 +332,27 @@ label-hexa-route = Route { $n }
 # brackets is left out without one), target and depth („Velocity → Op 2 · Level, +45 %“).
 label-hexa-route-text = { $source }[ via { $via }] → { $target }, { $depth }
 
+# hexa (#460): the title of the FM routing grid with the algorithm its routing matches, a number or „Frei“.
+label-hexa-routing = FM routing · Algorithm { $algorithm }
+
+# hexa (#460): a column title of the FM routing grid, the operator `$n` the row modulates.
+label-hexa-routing-to = →{ $n }
+
+# hexa (#460): the column title of the FM routing grid for whether the row's operator is audible.
+label-hexa-routing-out = OUT
+
+# hexa (#460): the accessible name of a route in the FM routing grid, operator `$modulator` („Op 2“) modulates `$target` („Op 1“).
+label-hexa-routing-route = { $modulator } → { $target }
+
+# hexa (#460): the accessible name of an operator's feedback in the FM routing grid, `$op` the operator („Op 6“).
+label-hexa-routing-feedback = Feedback { $op }
+
+# hexa (#460): the mark of a feedback cell in the FM routing grid, before its value („FB 20“).
+label-hexa-routing-feedback-mark = FB
+
+# hexa (#460): the accessible name of the switch in the FM routing grid that makes operator `$op` („Op 1“) audible.
+label-hexa-routing-output = { $op } audible
+
 # hexa: accessible description of the voice filter's curve.
 label-hexa-filter-description = Frequency response of the filter with cutoff and resonance
 

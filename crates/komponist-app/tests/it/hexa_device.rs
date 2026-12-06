@@ -1006,6 +1006,199 @@ fn a_source_fills_an_empty_route_and_none_empties_it_in_one_step() {
 
 /// Masks the CPU readout, which changes from run to run; the rectangle is looked up right before
 /// the snapshot.
+/// E-Piano on the matrix page in `lang`: the routing grid shows algorithm 5 (2 → 1, 4 → 3, 6 → 5
+/// at full depth, carriers 1, 3 and 5, feedback 20 % on operator 6).
+fn app_with_routing(lang: Lang) -> (Harness<'static, App>, DeviceId) {
+    let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[]);
+    page(&mut app, device, MATRIX);
+    let mut h = harness(app);
+    h.run_steps(3);
+    (h, device)
+}
+
+/// Whether the node is on: a checked check box or a selected radio button.
+fn is_on(node: &egui_kittest::Node<'_>) -> bool {
+    let node = node.accesskit_node();
+    node.toggled() == Some(egui::accesskit::Toggled::True) || node.is_selected() == Some(true)
+}
+
+/// Whether the routing grid's row `name` („Op 3“) is the selected one.
+fn row_selected(h: &Harness<'_, App>, lang: Lang, name: &str) -> bool {
+    is_on(&card_in(h, lang).get_by_role_and_label(Role::RadioButton, name))
+}
+
+/// The label of the node with the keyboard focus.
+fn focused(h: &Harness<'_, App>) -> String {
+    card(h)
+        .query_all_by_role(Role::Slider)
+        .chain(card(h).query_all_by_role(Role::CheckBox))
+        .find(|node| node.is_focused())
+        .and_then(|node| node.accesskit_node().label())
+        .unwrap_or_default()
+}
+
+/// The last value parameter `key` was sent.
+fn last_sent(h: &Harness<'_, App>, device: DeviceId, key: &str) -> Option<f64> {
+    let id = parameter(h.state(), device, key);
+    sent(h, device)
+        .into_iter()
+        .filter(|&(sent, _)| sent == id)
+        .map(|(_, value)| value)
+        .last()
+}
+
+/// Waits until parameter `key` has the plain value `plain`.
+fn wait_for_value(h: &mut Harness<'_, App>, device: DeviceId, key: &str, plain: f64) {
+    step_until(h.state_mut(), key, |app| {
+        let id = parameter(app, device, key);
+        (parameter_value(app, device, id) - author_wire_value(app, device, id, plain)).abs() < 1e-6
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn the_routing_grid_names_every_cell_in_both_languages() {
+    for (lang, route, feedback, empty, audible, silent) in [
+        (
+            Lang::De,
+            "Op 2 → Op 1, 100 %",
+            "Feedback Op 6, 20 %",
+            "Op 1 → Op 2, 0 %",
+            "Op 1 hörbar",
+            "Op 2 hörbar",
+        ),
+        (
+            Lang::En,
+            "Op 2 → Op 1, 100%",
+            "Feedback Op 6, 20%",
+            "Op 1 → Op 2, 0%",
+            "Op 1 audible",
+            "Op 2 audible",
+        ),
+    ] {
+        let (h, _) = app_with_routing(lang);
+        let card = card_in(&h, lang);
+        card.get_by_role_and_label(Role::Slider, route);
+        card.get_by_role_and_label(Role::Slider, feedback);
+        card.get_by_role_and_label(Role::Slider, empty);
+        assert!(is_on(&card.get_by_role_and_label(Role::CheckBox, audible)));
+        assert!(!is_on(&card.get_by_role_and_label(Role::CheckBox, silent)));
+        // 30 routes, 6 feedbacks and 6 outputs: a node per cell.
+        let labels: Vec<String> = card
+            .query_all_by_role(Role::Slider)
+            .chain(card.query_all_by_role(Role::CheckBox))
+            .filter_map(|node| node.accesskit_node().label())
+            .collect();
+        let count = |f: &dyn Fn(&str) -> bool| labels.iter().filter(|l| f(l)).count();
+        assert_eq!(count(&|l| l.starts_with("Op ") && l.contains(" → Op ")), 30);
+        assert_eq!(count(&|l| l.starts_with("Feedback Op ")), 6);
+        let output = if lang == Lang::De {
+            " hörbar"
+        } else {
+            " audible"
+        };
+        assert_eq!(count(&|l| l.ends_with(output)), 6);
+        // The row names select the operator; operator 1 is selected at the start.
+        assert!(row_selected(&h, lang, "Op 1"));
+        assert!(!row_selected(&h, lang, "Op 6"));
+    }
+}
+
+#[test]
+fn a_drag_raises_a_route_and_a_click_takes_it_out_and_back() {
+    let (mut h, device) = app_with_routing(Lang::De);
+    // Drag operator 1's empty route to operator 2 up.
+    let rect = card(&h)
+        .get_by_role_and_label(Role::Slider, "Op 1 → Op 2, 0 %")
+        .rect();
+    drag(&mut h, rect.center(), rect.center() - vec2(0.0, 40.0));
+    h.run_steps(2);
+    let raised = last_sent(&h, device, "op1_to2").expect("the drag sent op1_to2");
+    let id = parameter(h.state(), device, "op1_to2");
+    assert!(
+        raised > author_wire_value(h.state(), device, id, 0.1),
+        "{raised}"
+    );
+    // A click takes the full route 2 → 1 out …
+    let route = card(&h)
+        .get_by_role_and_label(Role::Slider, "Op 2 → Op 1, 100 %")
+        .rect();
+    click_at(&mut h, route.center());
+    wait_for_value(&mut h, device, "op2_to1", 0.0);
+    card(&h).get_by_role_and_label(Role::Slider, "Op 2 → Op 1, 0 %");
+    // … and the routing matches no algorithm any more: „Frei“.
+    wait_for_value(&mut h, device, "algorithm", 0.0);
+    // A second click brings the last depth back.
+    click_at(&mut h, route.center());
+    wait_for_value(&mut h, device, "op2_to1", 1.0);
+    // A click switches operator 2 on.
+    let output = card(&h)
+        .get_by_role_and_label(Role::CheckBox, "Op 2 hörbar")
+        .rect();
+    click_at(&mut h, output.center());
+    wait_for_value(&mut h, device, "op2_output", 1.0);
+    assert!(is_on(
+        &card(&h).get_by_role_and_label(Role::CheckBox, "Op 2 hörbar")
+    ));
+}
+
+#[test]
+fn the_arrows_walk_the_grid_plus_and_minus_step_and_a_row_selects_its_operator() {
+    let (mut h, device) = app_with_routing(Lang::De);
+    let press = |h: &mut Harness<'_, App>, key| {
+        h.key_press(key);
+        h.run_steps(2);
+    };
+    card(&h)
+        .get_by_role_and_label(Role::Slider, "Op 2 → Op 1, 100 %")
+        .focus();
+    h.run_steps(2);
+    assert_eq!(focused(&h), "Op 2 → Op 1, 100 %");
+    // A cell taking the focus selects its row.
+    assert!(row_selected(&h, Lang::De, "Op 2"));
+    assert!(!row_selected(&h, Lang::De, "Op 1"));
+    press(&mut h, egui::Key::ArrowRight);
+    assert_eq!(focused(&h), "Feedback Op 2, 0 %");
+    press(&mut h, egui::Key::ArrowDown);
+    assert_eq!(focused(&h), "Op 3 → Op 2, 0 %");
+    assert!(row_selected(&h, Lang::De, "Op 3"));
+    // The arrows stop at the edge.
+    for _ in 0..6 {
+        press(&mut h, egui::Key::ArrowLeft);
+    }
+    assert_eq!(focused(&h), "Op 3 → Op 1, 0 %");
+    press(&mut h, egui::Key::ArrowRight);
+    // + raises the focused route by 1 %, − lowers it again.
+    press(&mut h, egui::Key::Plus);
+    wait_for_value(&mut h, device, "op3_to2", 0.01);
+    assert_eq!(focused(&h), "Op 3 → Op 2, 1 %");
+    press(&mut h, egui::Key::Minus);
+    wait_for_value(&mut h, device, "op3_to2", 0.0);
+    // The row is the operator selection: the envelope page shows operator 3, the first page has
+    // its column selected.
+    page_to(&mut h, device, 2);
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
+    page_to(&mut h, device, 0);
+    assert!(op_selected(&h, 3));
+    // A click on a row name selects it, and the other pages follow.
+    page_to(&mut h, device, MATRIX);
+    let row = card(&h)
+        .get_by_role_and_label(Role::RadioButton, "Op 5")
+        .rect();
+    click_at(&mut h, row.center());
+    h.run_steps(2);
+    assert!(row_selected(&h, Lang::De, "Op 5"));
+    page_to(&mut h, device, 0);
+    assert!(op_selected(&h, 5));
+    // And the operator columns select the row.
+    let third = card(&h)
+        .get_by_role_and_label(Role::Slider, "Ratio 3")
+        .rect();
+    click_at(&mut h, third.center());
+    page_to(&mut h, device, MATRIX);
+    assert!(row_selected(&h, Lang::De, "Op 3"));
+}
+
 fn mask_cpu(h: &mut Harness<'_, App>) {
     // The same text in both languages.
     let cpu = h
