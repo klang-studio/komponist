@@ -17,9 +17,6 @@
 # part passed, so the ruleset needs no change. Parts do not cancel each other (fail-fast off): a red run lists the
 # failures of all three. Time budgets: a part job has 40 min (Linux), 60 min (macOS) or 70 min (Windows).
 #
-# Dependencies are optimised in debug builds (Cargo.toml, `[profile.dev.package."*"] opt-level = 1`): kittest's image
-# comparisons, PNG coding, egui and naga ran unoptimised before (#474).
-#
 # Snapshot tests (egui_kittest, wgpu) render with lavapipe, the software Vulkan driver of Mesa, on the runner.
 # The committed kittest.toml sets the Linux tolerance (anti-aliasing differs in single pixels between lavapipe and
 # local GPU drivers, #373) and renders every snapshot without comparing it on macOS and Windows (other pixels). If
@@ -111,7 +108,7 @@ jobs:
           # Save the dependency builds of a red run too, so a failing test does not make the next run cold.
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'wp/474-faster-ci') && matrix.part == 'rest' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
 
       - name: Format
         if: matrix.part == 'rest'
@@ -290,7 +287,7 @@ jobs:
             test-plugins -> target
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'wp/474-faster-ci') && matrix.part == 'rest' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
 
       - name: Check built-in device boundary
         if: matrix.part == 'rest'
@@ -415,7 +412,7 @@ jobs:
             ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins -> target
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'wp/474-faster-ci') && matrix.part == 'rest' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
 
       - name: Check built-in device boundary
         if: matrix.part == 'rest'
@@ -443,6 +440,13 @@ jobs:
         if: matrix.part == 'rest'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins
         run: cargo test --workspace --locked --no-fail-fast
+
+      # A step of its own, so the steps below time the test runs alone (#179). The it parts build their `it` suites
+      # in their Test step.
+      - name: Build tests
+        if: matrix.part == 'rest'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: cargo test --locked --workspace --no-run
 
       # Tests that measure how close waits end to their deadlines run alone, before the workspace tests contend for
       # the runner; the rest part's Test step skips them, and their bounds are unchanged. Under load a woken thread
