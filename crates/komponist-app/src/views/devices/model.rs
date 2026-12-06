@@ -991,8 +991,10 @@ pub(crate) fn native_param(
         if let Some(label) = labels.and_then(|labels| layout.label(labels, lang.code())) {
             info.name = label.to_owned();
         }
+        // A value table names the values (above); inline choices do not replace its names.
         if let Some(choices) = choices
             && choices.first().is_some_and(|choice| choice.value == 0)
+            && layout.parameter_value_table(wire.id).is_none()
         {
             info.kind = ParamKind::Enum(
                 choices
@@ -1404,6 +1406,29 @@ mod tests {
         let p = plugin_params(Lang::De, &[info(1, "Gain", 0)], |_| Some(&own)).remove(0);
         assert_eq!(p.text_at(0.18), "-12.0 dB");
         assert_eq!(p.text_at(0.25), "25 %");
+    }
+
+    #[test]
+    fn a_value_table_names_its_parameter_over_inline_choices() {
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{"default_locale":"en","locales":["en"],
+            "required_capabilities":["value-tables"],
+            "value_tables":{"t":{"entries":[{"labels":{"en":"Table A"}},{"labels":{"en":"Table B"}}]}},
+            "parameter_value_tables":{"1":"t"},
+            "pages":[{"key":"main","labels":{"en":"Main"},"columns":2,"cells":[
+                {"widget":"dropdown","col":0,"row":0,"cols":2,"rows":1,"half":"top","param_id":1,
+                 "choices":[{"value":0,"labels":{"en":"Inline A"}},{"value":1,"labels":{"en":"Inline B"}}]}
+            ]}]}"#,
+        )
+        .unwrap();
+        let mut wire = info(1, "Choice", param_flags::STEPPED | param_flags::ENUM);
+        wire.step_count = 1;
+        wire.default = 0.0;
+        let p = native_param(Lang::En, &layout, &wire, None);
+        assert_eq!(
+            p.info.kind,
+            ParamKind::Enum(vec!["Table A".into(), "Table B".into()])
+        );
     }
 
     #[test]
