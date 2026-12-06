@@ -1023,7 +1023,7 @@ pub enum LayoutError {
     /// round, outside 3 rows and 3 columns or more, without rows, columns or kinds or with more
     /// than the maximum, with a row of another length, a cell of a kind it lacks, a parameter
     /// twice, a kind name without `{row}`, a `{0}` in the title without a title parameter, or a
-    /// row selection the layout lacks or whose entries are not one per row.
+    /// row selection whose entries are not one per row.
     BadGrid {
         /// The page.
         page: usize,
@@ -1303,10 +1303,13 @@ pub fn validate(
                                     && seen.insert(&cell.param)
                             })
                     })
+                    // A native layout's selectors are not in the model: the wire validator checks
+                    // that the selection exists.
                     && grid.select.as_deref().is_none_or(|key| {
                         selections
                             .iter()
-                            .any(|(k, count)| *k == key && *count == grid.rows.len())
+                            .filter(|(k, _)| *k == key)
+                            .all(|(_, count)| *count == grid.rows.len())
                     });
                 if !well_formed {
                     errors.push(LayoutError::BadGrid { page: p, cell: c });
@@ -1895,9 +1898,10 @@ mod tests {
         let mut untitled = routing();
         untitled.title_param = None;
         assert_eq!(bad(untitled), grid_error);
+        // A native layout's selectors are not in the model.
         let mut selection = routing();
         selection.select = Some("lfo_view".into());
-        assert_eq!(bad(selection), grid_error);
+        assert_eq!(bad(selection), vec![]);
         let mut rows = routing();
         rows.rows.push("Op 3".into());
         rows.cells.push(vec![None, None, None]);
