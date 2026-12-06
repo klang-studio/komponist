@@ -249,6 +249,99 @@ fn a_stale_edit_changes_nothing_and_says_so() {
     );
 }
 
+/// #477: a bridged plugin that sets two parameters from `process` when the host sets a third
+/// (kp-test-data's `Couple`). With both lanes in Touch and playback running, the value flagged
+/// `CLAP_EVENT_DONT_RECORD` reaches the host's state and its lane stays empty; the value without
+/// the flag punches in and is recorded, as a plugin GUI edit is.
+#[test]
+fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
+    use komponist_app::TransportAction;
+    use komponist_app::views::automation::Action as Automation;
+    use komponist_model::ChannelRef;
+    use komponist_model::automation::{AutomationMode, AutomationOwner, AutomationTarget};
+    use komponist_model::params::ParamId;
+
+    const COUPLE: u32 = 30;
+    const COUPLED: u32 = 31;
+    const COUPLED_RECORDED: u32 = 32;
+    let dir = tempfile::tempdir().unwrap();
+    let Some((project, device, host)) = data_project(dir.path()) else {
+        return;
+    };
+    let mut app = app_with(project, host);
+    running(&mut app, device);
+    let (ChannelRef::Track(track), _, _) = app.project().find_device(device).unwrap() else {
+        unreachable!("the instrument is on a track")
+    };
+    let owner = AutomationOwner::Track(track);
+    let target = |id| AutomationTarget::Param {
+        device,
+        param: ParamId::plugin(id),
+    };
+    for id in [COUPLED, COUPLED_RECORDED] {
+        app.dispatch(Action::Automation(Automation::ShowTarget {
+            owner,
+            replace: None,
+            target: target(id),
+            label: String::new(),
+        }));
+        let lane = app
+            .project()
+            .track(track)
+            .unwrap()
+            .automation
+            .lane(&target(id));
+        app.dispatch(Action::Automation(Automation::Mode(
+            owner,
+            lane.unwrap().id,
+            AutomationMode::Touch,
+        )));
+    }
+    app.step();
+    let points = |app: &App, id| {
+        let automation = &app.project().track(track).unwrap().automation;
+        automation
+            .lane(&target(id))
+            .unwrap()
+            .points
+            .as_slice()
+            .to_vec()
+    };
+
+    app.dispatch(Action::Transport(TransportAction::TogglePlay));
+    app.dispatch(Action::Plugin(PluginAction::SetParam {
+        device,
+        id: COUPLE,
+        value: 7.0,
+    }));
+    step_until(&mut app, "both coupled values in the host", |app| {
+        let host = app.engine().host();
+        [COUPLED, COUPLED_RECORDED]
+            .iter()
+            .all(|&id| host.param_value(device, id).is_some_and(|p| p.value == 7.0))
+    });
+    // The unrecorded value is a plain change of the base; the recorded one is the lane's while
+    // it writes.
+    assert_eq!(app.engine().host().param_base(device, COUPLED), Some(7.0));
+    // Long enough for the recorded value's implicit touch to end.
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(700);
+    step_until(&mut app, "more playback", |_| {
+        std::time::Instant::now() >= until
+    });
+    app.dispatch(Action::Transport(TransportAction::Stop));
+    // The stop reaches the engine thread and ends the pass; then the recorded value is in.
+    step_until(&mut app, "the recorded control value", |app| {
+        points(app, COUPLED_RECORDED)
+            .iter()
+            .any(|point| (point.value - 7.0 / 15.0).abs() < 1e-6)
+    });
+    assert!(
+        points(&app, COUPLED).is_empty(),
+        "{:?}",
+        points(&app, COUPLED)
+    );
+}
+
 /// The columns of the visible step graph's steps („Schritt 3, 0“), left to right.
 fn step_columns(h: &Harness<'_, App>) -> Vec<egui::Rect> {
     let mut columns: Vec<egui::Rect> = h

@@ -131,7 +131,7 @@ impl Core {
         let Some((lanes, state)) = self.locate_automation(owner) else {
             return false;
         };
-        state.cancel_restore(lanes, target);
+        state.cancel_restore(lanes, target, true);
         let Some((cursor, index)) = state.cursor(lanes, target) else {
             return false;
         };
@@ -465,8 +465,8 @@ impl Capture<'_> {
                     device: device.device,
                     wire_id,
                 };
-                if matches!(edit.kind, ParameterEditKind::Value { .. }) {
-                    state.cancel_restore(lanes, target);
+                if let ParameterEditKind::Value { record, .. } = edit.kind {
+                    state.cancel_restore(lanes, target, record);
                 }
                 let mut temporary = macros.is_some_and(|program| {
                     state.macros.plugin_edit(
@@ -484,6 +484,13 @@ impl Capture<'_> {
                 {
                     let lane = &lanes[index];
                     let edge = match edit.kind {
+                        // A value the plugin moved itself (CLAP_EVENT_DONT_RECORD, #477) leaves
+                        // the lane alone: no touch, no recorded point, no override. Like a GUI
+                        // edit, it only updates the base while the lane neither reads nor writes.
+                        ParameterEditKind::Value { record: false, .. } => {
+                            temporary = lane.reads() || cursor.writes();
+                            None
+                        }
                         ParameterEditKind::Value { value, .. } => {
                             let notify = cursor.implicit_touch(
                                 lane.mode,

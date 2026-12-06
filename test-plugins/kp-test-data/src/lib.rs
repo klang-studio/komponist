@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_DONT_RECORD, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    CLAP_EVENT_PARAM_VALUE,
     clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
     clap_output_events,
 };
@@ -39,7 +40,7 @@ use komponist_plugin_api::signal_taps::{self, Descriptor, MAX_STEP_FRAME, StepPo
 pub const ID: &CStr = c"org.klang-studio.komponist.test-data";
 
 /// `(id, name, min, max, default)` of every parameter.
-pub const PARAMS: [(u32, &CStr, f64, f64, f64); 11] = [
+pub const PARAMS: [(u32, &CStr, f64, f64, f64); 14] = [
     (1, c"A On", 0.0, 1.0, 1.0),
     (2, c"A Length", 1.0, 16.0, 16.0),
     (3, c"A Loop Start", 0.0, 15.0, 0.0),
@@ -51,7 +52,16 @@ pub const PARAMS: [(u32, &CStr, f64, f64, f64); 11] = [
     (14, c"B Loop End", 0.0, 15.0, 15.0),
     (15, c"B Release", 0.0, 15.0, 15.0),
     (20, c"Grid Edit", 0.0, 1.0, 0.0),
+    (30, c"Couple", 0.0, 15.0, 0.0),
+    (31, c"Coupled", 0.0, 15.0, 0.0),
+    (32, c"Coupled Recorded", 0.0, 15.0, 0.0),
 ];
+/// A host value of this parameter also sets [`COUPLED`] and [`COUPLED_RECORDED`] (#477).
+pub const COUPLE: u32 = 30;
+/// Follows [`COUPLE`], reported flagged `CLAP_EVENT_DONT_RECORD` like a coupled parameter.
+pub const COUPLED: u32 = 31;
+/// Follows [`COUPLE`], reported without the flag, the way an edit in a plugin GUI would be.
+pub const COUPLED_RECORDED: u32 = 32;
 /// Lane A's length parameter, which action 2 sets.
 pub const A_LEN: u32 = 2;
 /// Lane B's length parameter.
@@ -128,7 +138,7 @@ struct Plugin {
     clap: clap_plugin,
     host: *const clap_host,
     params: [AtomicU64; PARAMS.len()],
-    /// Parameters an action changed, to report to the host as output events.
+    /// Parameters an action or [`COUPLE`] changed, to report to the host as output events.
     changed: AtomicU32,
     active: AtomicBool,
     main: UnsafeCell<Main>,
@@ -391,7 +401,8 @@ unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     audio.frame_written = false;
 }
 
-/// Applies input events (notes, parameter values) and reports parameters an action changed.
+/// Applies input events (notes, parameter values) and reports parameters an action or
+/// [`COUPLE`] changed.
 unsafe fn handle_events(
     plugin: &Plugin,
     audio: Option<&mut Audio>,
@@ -429,6 +440,14 @@ unsafe fn handle_events(
                     CLAP_EVENT_PARAM_VALUE => {
                         let event = &*(header as *const clap_event_param_value);
                         plugin.set_value(event.param_id, event.value);
+                        if event.param_id == COUPLE {
+                            for id in [COUPLED, COUPLED_RECORDED] {
+                                plugin.set_value(id, event.value);
+                                plugin
+                                    .changed
+                                    .fetch_or(1 << param_index(id).unwrap(), Ordering::Relaxed);
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -448,7 +467,11 @@ unsafe fn handle_events(
                         time: 0,
                         space_id: CLAP_CORE_EVENT_SPACE_ID,
                         type_: CLAP_EVENT_PARAM_VALUE,
-                        flags: 0,
+                        flags: if id == COUPLED {
+                            CLAP_EVENT_DONT_RECORD
+                        } else {
+                            0
+                        },
                     },
                     param_id: id,
                     cookie: ptr::null_mut(),
