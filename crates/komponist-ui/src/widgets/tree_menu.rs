@@ -140,7 +140,8 @@ struct Memory {
     highlight: Vec<Option<usize>>,
     /// The panels' rectangles of the last pass.
     rects: Vec<Rect>,
-    /// The keyboard moved the highlight: the panel scrolls its row into view.
+    /// The keyboard moved the highlight: the panels on its path scroll their highlighted rows
+    /// into view, until all of them are.
     reveal: bool,
 }
 
@@ -319,7 +320,9 @@ impl<'a> TreeDropdown<'a> {
         if down || up || left || right {
             ui.memory_mut(|m| m.move_focus(FocusDirection::None));
         }
-        mem.reveal = down || up || right || accept;
+        if down || up || right || accept {
+            mem.reveal = true;
+        }
         let panel = mem.focus.min(mem.open.len());
         let rows = self.rows(&mem.open, panel);
         if down || up {
@@ -426,7 +429,9 @@ impl<'a> TreeDropdown<'a> {
             let (rect, response) =
                 ui.allocate_exact_size(vec2(width, size::MENU_ROW), super::sense(ui, Sense::CLICK));
             rects.push(rect);
-            if mem.reveal && mem.focus == panel && highlight == Some(r) {
+            // The keyboard's row comes into view, and so do the group rows on its path: a group
+            // opened from the keyboard keeps its row in view beside its submenu.
+            if mem.reveal && mem.focus >= panel && highlight == Some(r) {
                 ui.scroll_to_rect(rect, None);
             }
             let label = self.row_label(row);
@@ -588,6 +593,7 @@ impl Widget for TreeDropdown<'_> {
             let edge = shadow::EDGE.spread;
             let mut rects = Vec::new();
             let mut anchor: Option<(Rect, Rect)> = None;
+            let mut hidden = false;
             let mut panel = 0;
             while panel <= mem.open.len() {
                 let (pos, pivot, min_width) = match anchor {
@@ -647,12 +653,19 @@ impl Widget for TreeDropdown<'_> {
                     .and_then(|r| rows.get(r).copied());
                 // A submenu whose group row scrolled out of its panel closes: nothing would show
                 // which group its rows belong to. The frame's margins (`space.1`) hold no row.
+                // While the keyboard's rows are still scrolling into view (a group opened from
+                // the keyboard while its row was out of view), its submenu stays.
                 let shown = |row: &Rect| {
                     row.bottom() > panel_rect.top() + space::SPACE_1
                         && row.top() < panel_rect.bottom() - space::SPACE_1
                 };
+                hidden |= panel <= mem.focus
+                    && mem
+                        .highlight(panel)
+                        .and_then(|h| rows.get(h))
+                        .is_some_and(|row| !shown(row));
                 match next_row {
-                    Some(row) if shown(&row) => anchor = Some((panel_rect, row)),
+                    Some(row) if mem.reveal || shown(&row) => anchor = Some((panel_rect, row)),
                     Some(_) => {
                         mem.close_after(panel);
                         break;
@@ -662,6 +675,9 @@ impl Widget for TreeDropdown<'_> {
                 panel += 1;
             }
             mem.close_after(rects.len().saturating_sub(1));
+            if !hidden {
+                mem.reveal = false;
+            }
             mem.rects = rects;
             let mut inside = mem.rects.clone();
             inside.push(rect);

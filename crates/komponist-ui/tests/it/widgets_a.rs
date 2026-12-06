@@ -1124,8 +1124,8 @@ fn tab_away_from_a_tree_dropdown_closes_its_list() {
     assert_eq!(*h.state(), 0);
 }
 
-#[test]
-fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
+/// A tree dropdown with 30 groups of one entry each, open on „Gruppe 0“'s submenu.
+fn thirty_groups() -> egui_kittest::Harness<'static, usize> {
     use egui::accesskit::Role;
     use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeGroup, TreeItem};
     let names: &'static [String] = Vec::leak((0..30).map(|g| format!("Gruppe {g}")).collect());
@@ -1160,9 +1160,13 @@ fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
     h.key_press(Key::ArrowRight);
     h.run();
     assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_some());
-    // The wheel over the first panel scrolls „Gruppe 0“ out of view.
+    h
+}
+
+/// Turns the wheel over the first panel until „Gruppe 0“ is far out of view.
+fn scroll_first_panel(h: &mut egui_kittest::Harness<'static, usize>) {
     let row = h
-        .get_by_role_and_label(Role::MenuItem, "Gruppe 2")
+        .get_by_role_and_label(egui::accesskit::Role::MenuItem, "Gruppe 2")
         .accesskit_node()
         .bounding_box()
         .expect("bounds");
@@ -1181,5 +1185,31 @@ fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
         });
         h.run();
     }
-    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_none());
+}
+
+#[test]
+fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
+    let mut h = thirty_groups();
+    scroll_first_panel(&mut h);
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Menu, "Gruppe 0")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_keyboard_opens_a_group_scrolled_out_of_view_and_brings_its_row_back() {
+    use egui::accesskit::Role;
+    let mut h = thirty_groups();
+    scroll_first_panel(&mut h);
+    // The highlight is still on „Gruppe 0“, out of view: → opens it all the same.
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_some());
+    let row = h
+        .get_by_role_and_label(Role::MenuItem, "Gruppe 0")
+        .accesskit_node()
+        .bounding_box()
+        .expect("bounds");
+    assert!(row.y0 >= 0.0 && row.y1 <= 200.0, "Gruppe 0 at {row:?}");
 }
