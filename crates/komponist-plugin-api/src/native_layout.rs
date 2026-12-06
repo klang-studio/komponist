@@ -2211,8 +2211,13 @@ impl NativeLayout {
     /// with one, then its menu text, in every language either has.
     fn complete_table_labels(&mut self) -> Result<(), LayoutError> {
         // The sizes and the texts the full labels are made of first: a document within the byte
-        // limit could otherwise make the host copy one long prefix into thousands of entries.
+        // limit could otherwise make the host copy one long prefix into thousands of entries, or
+        // into more locales than a layout may have.
         let locales = self.locale_set();
+        check(
+            (1..=8).contains(&self.locales.len()) && locales.len() == self.locales.len(),
+            "locale tags",
+        )?;
         for table in self.value_tables.values() {
             check(
                 table.entries.len() <= MAX_TABLE_ENTRIES && table.groups.len() <= MAX_TABLE_GROUPS,
@@ -3541,6 +3546,25 @@ mod tests {
         assert_eq!(
             NativeLayout::parse(&serde_json::to_vec(&many).unwrap()),
             Err(LayoutError::Invalid("value table"))
+        );
+        // More than eight locales fail before a label is built for each of them.
+        let mut locales = matrix_layout();
+        let tags: Vec<String> = (0..9).map(|n| format!("x{}", (b'a' + n) as char)).collect();
+        locales["locales"] = json!(tags);
+        let prefix: serde_json::Map<String, Value> = tags
+            .iter()
+            .chain(["en".to_owned()].iter())
+            .map(|tag| (tag.clone(), json!("Op 1 · ")))
+            .collect();
+        let targets = &mut locales["value_tables"]["targets"];
+        targets["groups"][0]["prefix"] = Value::Object(prefix);
+        targets["entries"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("labels");
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&locales).unwrap()),
+            Err(LayoutError::Invalid("locale tags"))
         );
     }
 
