@@ -272,6 +272,15 @@ pub mod metrics {
             pub const FILL_H: f32 = 3.0;
         }
 
+        /// A cell of a parameter grid (#460, mockup `4-matrix`, `routing_svg`: `opacity
+        /// 0.25 + 0.55·v` of a cell's fill).
+        pub mod grid_cell {
+            /// Opacity of the fill of a value just above zero.
+            pub const FILL_ALPHA_MIN: f32 = 0.25;
+            /// Opacity the fill gains up to the full value.
+            pub const FILL_ALPHA_RANGE: f32 = 0.55;
+        }
+
         /// Gain-reduction meter (`W_gr`).
         pub mod meter_gr {
             /// Left of the first bar (`x = 6 + i * 16`) and top of all bars (`top:6px`).
