@@ -34,6 +34,9 @@ pub const CAP_DEVICE_DATA: &str = "device-data";
 pub const CAP_VALUE_TABLES: &str = "value-tables";
 /// Parameter lists (#462): rows of parameters, such as the routes of a modulation matrix.
 pub const CAP_PARAM_LISTS: &str = "param-lists";
+/// Parameter grids (#460): parameters in named rows and columns, such as the FM routing of an
+/// operator synth.
+pub const CAP_PARAM_GRIDS: &str = "param-grids";
 /// Capabilities one document requires: room for every capability above.
 pub const MAX_CAPABILITIES: usize = 16;
 /// Value tables in one document.
@@ -54,6 +57,12 @@ pub const MAX_LIST_VISIBLE_ROWS: u8 = komponist_model::params::layout::MAX_LIST_
 pub const MAX_LIST_PAGES: usize = komponist_model::params::layout::MAX_LIST_PAGES;
 /// Columns of one parameter list.
 pub const MAX_LIST_COLUMNS: usize = komponist_model::params::layout::MAX_LIST_COLUMNS;
+/// Rows of one parameter grid.
+pub const MAX_GRID_ROWS: usize = komponist_model::params::layout::MAX_GRID_ROWS;
+/// Columns of one parameter grid.
+pub const MAX_GRID_COLUMNS: usize = komponist_model::params::layout::MAX_GRID_COLUMNS;
+/// Kinds of cells of one parameter grid.
+pub const MAX_GRID_KINDS: usize = komponist_model::params::layout::MAX_GRID_KINDS;
 /// Maximum number of declared device-data arrays.
 pub const MAX_DATA_ARRAYS: usize = 16;
 /// Maximum length of one device-data array.
@@ -313,6 +322,8 @@ pub enum Widget {
     ActionMenu,
     /// Rows of parameters over the full height, such as the routes of a modulation matrix (#462).
     ParamList,
+    /// Parameters in named rows and columns over the full height, such as an FM routing (#460).
+    ParamGrid,
 }
 
 /// How a step graph draws the values of a device-data array.
@@ -890,6 +901,90 @@ fn list_template(template: &str, columns: usize, row: bool) -> bool {
     part.is_none() && placeholders > 0
 }
 
+/// A column of a [`ParamGrid`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GridColumn {
+    /// The column title („→1“).
+    pub labels: Labels,
+    /// The column's name in the cells' accessible names („Op 1“); without it the title.
+    pub names: Option<Labels>,
+}
+
+/// The colour a [`GridKind`]'s cells are filled in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridTone {
+    /// The track colour.
+    #[default]
+    Track,
+    /// A neutral grey (a feedback beside routes).
+    Neutral,
+}
+
+/// A kind of cell of a [`ParamGrid`]: how it is named and drawn.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GridKind {
+    /// The accessible name of a cell, with `{row}` and `{column}` for the names of its row and
+    /// column („{row} → {column}“).
+    pub names: Labels,
+    /// A short mark before the value text („FB“).
+    pub marks: Option<Labels>,
+    #[serde(default)]
+    pub tone: GridTone,
+}
+
+/// Parameters in named rows and columns (#460), each cell a field filled to its parameter's
+/// value with the value as text: a continuous parameter is dragged, a click sets it to its lowest
+/// value and back; a Boolean one is switched by a click. With `selects`, a click on a row picks
+/// the option of that shared selector, and the picked option's row is outlined.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ParamGrid {
+    /// The title, with `{0}` for the value text of `title_param` („FM-Routing · Algorithmus {0}“).
+    pub labels: Labels,
+    pub title_param: Option<u32>,
+    /// The name of each row („Op 2“).
+    pub row_labels: Vec<Labels>,
+    pub columns: Vec<GridColumn>,
+    pub kinds: Vec<GridKind>,
+    /// One list per row, one entry per column: `[parameter ID, kind]` or `null`.
+    pub cells: Vec<Vec<Option<(u32, u8)>>>,
+    /// The key of a shared selector with one option per row.
+    pub selects: Option<String>,
+}
+
+impl ParamGrid {
+    /// The parameters of the grid's cells.
+    pub fn parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.cells.iter().flatten().flatten().map(|&(id, _)| id)
+    }
+}
+
+/// Whether every placeholder of `template` is one of `names` (`{row}`, `{column}`, `{0}`), each
+/// brace closed and none nested, and it holds `required` if given.
+fn grid_template(template: &str, names: &[&str], required: Option<&str>) -> bool {
+    let mut rest = template;
+    let mut found = false;
+    while let Some(open) = rest.find(['{', '}']) {
+        if rest[open..].starts_with('}') {
+            return false;
+        }
+        let after = &rest[open + 1..];
+        let Some(close) = after
+            .find(['{', '}'])
+            .filter(|&c| after[c..].starts_with('}'))
+        else {
+            return false;
+        };
+        let name = &after[..close];
+        if !names.contains(&name) {
+            return false;
+        }
+        found |= required == Some(name);
+        rest = &after[close + 1..];
+    }
+    required.is_none() || found
+}
+
 /// A single parameter binding and its position.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Cell {
@@ -929,6 +1024,8 @@ pub struct Cell {
     pub actions: Vec<Vec<DeviceAction>>,
     /// A parameter list's rows and columns.
     pub param_list: Option<ParamList>,
+    /// A parameter grid's rows, columns and cells.
+    pub param_grid: Option<ParamGrid>,
 }
 
 impl Cell {
@@ -944,6 +1041,11 @@ impl Cell {
                 self.param_list
                     .iter()
                     .flat_map(|list| list.rows.iter().flatten().copied()),
+            )
+            .chain(
+                self.param_grid
+                    .iter()
+                    .flat_map(|grid| grid.parameter_ids().chain(grid.title_param)),
             )
             .chain(
                 self.choices
@@ -1163,6 +1265,7 @@ impl NativeLayout {
         let mut device_data_supported = false;
         let mut value_tables_supported = false;
         let mut param_lists_supported = false;
+        let mut param_grids_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
                 .as_array()
@@ -1190,6 +1293,7 @@ impl NativeLayout {
                         | CAP_DEVICE_DATA
                         | CAP_VALUE_TABLES
                         | CAP_PARAM_LISTS
+                        | CAP_PARAM_GRIDS
                 )
             }) {
                 return Err(LayoutError::Unsupported);
@@ -1205,6 +1309,7 @@ impl NativeLayout {
             device_data_supported = seen.contains(CAP_DEVICE_DATA);
             value_tables_supported = seen.contains(CAP_VALUE_TABLES);
             param_lists_supported = seen.contains(CAP_PARAM_LISTS);
+            param_grids_supported = seen.contains(CAP_PARAM_GRIDS);
         }
         check(
             !param_lists_supported || value_tables_supported,
@@ -1421,6 +1526,7 @@ impl NativeLayout {
                                         | "column_selector"
                                         | "action_menu"
                                         | "param_list"
+                                        | "param_grid"
                                 )
                             {
                                 !cell.contains_key("param_id")
@@ -1451,6 +1557,49 @@ impl NativeLayout {
                                         })
                                 }),
                             "parameter list",
+                        )?;
+                        check(
+                            (widget == "param_grid") == cell.contains_key("param_grid")
+                                && cell.get("param_grid").is_none_or(|grid| {
+                                    let labels = |value: &Value| array_of(value, Value::is_object);
+                                    param_grids_supported
+                                        && grid.is_object()
+                                        && grid["labels"].is_object()
+                                        && grid.get("title_param").is_none_or(Value::is_u64)
+                                        && grid.get("selects").is_none_or(Value::is_string)
+                                        && grid.get("row_labels").is_some_and(labels)
+                                        && grid.get("columns").is_some_and(|columns| {
+                                            array_of(columns, |column| {
+                                                column.is_object()
+                                                    && column["labels"].is_object()
+                                                    && column
+                                                        .get("names")
+                                                        .is_none_or(Value::is_object)
+                                            })
+                                        })
+                                        && grid.get("kinds").is_some_and(|kinds| {
+                                            array_of(kinds, |kind| {
+                                                kind.is_object()
+                                                    && kind["names"].is_object()
+                                                    && kind
+                                                        .get("marks")
+                                                        .is_none_or(Value::is_object)
+                                                    && kind.get("tone").is_none_or(Value::is_string)
+                                            })
+                                        })
+                                        && grid.get("cells").is_some_and(|rows| {
+                                            array_of(rows, |row| {
+                                                array_of(row, |cell| {
+                                                    cell.is_null()
+                                                        || cell.as_array().is_some_and(|pair| {
+                                                            pair.len() == 2
+                                                                && pair.iter().all(Value::is_u64)
+                                                        })
+                                                })
+                                            })
+                                        })
+                                }),
+                            "parameter grid",
                         )?;
                         check(
                             (widget == "action_menu")
@@ -1600,6 +1749,15 @@ impl NativeLayout {
                 == param_lists_supported,
             "parameter list capability",
         )?;
+        check(
+            layout
+                .pages
+                .iter()
+                .flat_map(|page| &page.cells)
+                .any(|cell| cell.widget == Widget::ParamGrid)
+                == param_grids_supported,
+            "parameter grid capability",
+        )?;
         layout.complete_table_labels()?;
         layout.validate_geometry()?;
         check(
@@ -1743,6 +1901,8 @@ impl NativeLayout {
         // Every selector of the panel (key → option count) and the links to check against them.
         let mut panel_selectors = BTreeMap::new();
         let mut links = Vec::new();
+        // The shared selectors parameter grids select, with their row counts.
+        let mut grid_selects = Vec::new();
         for page in &self.pages {
             check(
                 identifier(&page.key, false) && keys.insert(&page.key),
@@ -1869,6 +2029,7 @@ impl NativeLayout {
                     Widget::MiniFader => (1, 1, false, 1..=3),
                     Widget::PadGrid => (1, max_columns, false, 1..=3),
                     Widget::ParamList => (4, max_columns, false, 3..=3),
+                    Widget::ParamGrid => (3, max_columns, false, 3..=3),
                 };
                 let half_graph = cell.widget == Widget::Graph && cell.half == Some(Half::Top);
                 check(
@@ -2171,6 +2332,11 @@ impl NativeLayout {
                     }
                 } else if cell.widget == Widget::ParamList {
                     self.validate_param_list(cell, &locales)?;
+                } else if cell.widget == Widget::ParamGrid {
+                    let grid = self.validate_param_grid(cell, &locales)?;
+                    if let Some(key) = &grid.selects {
+                        grid_selects.push((key.as_str(), grid.row_labels.len()));
+                    }
                 } else if matches!(
                     cell.widget,
                     Widget::MeterGr
@@ -2204,6 +2370,12 @@ impl NativeLayout {
                     .is_some_and(|options| options <= count)
             }),
             "linked selector",
+        )?;
+        check(
+            grid_selects
+                .iter()
+                .all(|(key, rows)| shared_counts.get(key) == Some(rows)),
+            "parameter grid selector",
         )
     }
 
@@ -2408,6 +2580,95 @@ impl NativeLayout {
             self.validate_labels(&column.labels, locales, true)?;
         }
         Ok(())
+    }
+
+    /// Checks the grid of `cell` apart from the selector it selects, and returns it.
+    fn validate_param_grid<'c>(
+        &self,
+        cell: &'c Cell,
+        locales: &BTreeSet<String>,
+    ) -> Result<&'c ParamGrid, LayoutError> {
+        let grid = cell
+            .param_grid
+            .as_ref()
+            .ok_or(LayoutError::Invalid("missing parameter grid"))?;
+        check(
+            cell.param_id.is_none()
+                && cell.labels.is_none()
+                && cell.graph.is_none()
+                && cell.canvas.is_none()
+                && cell.choices.is_none()
+                && cell.selector.is_none()
+                && cell.follows.is_none()
+                && cell.param_list.is_none()
+                && cell.disabled_by.is_none()
+                && cell.enabled_when.is_none()
+                && cell.variant_bindings().next().is_none()
+                && cell.value_variants.is_empty(),
+            "parameter grid binding",
+        )?;
+        let columns = grid.columns.len();
+        let mut ids = BTreeSet::new();
+        check(
+            (1..=MAX_GRID_ROWS).contains(&grid.row_labels.len())
+                && (1..=MAX_GRID_COLUMNS).contains(&columns)
+                && (1..=MAX_GRID_KINDS).contains(&grid.kinds.len())
+                && grid.cells.len() == grid.row_labels.len()
+                && grid.cells.iter().all(|row| {
+                    row.len() == columns
+                        && row.iter().flatten().all(|&(id, kind)| {
+                            id != u32::MAX && usize::from(kind) < grid.kinds.len() && ids.insert(id)
+                        })
+                })
+                && grid.cells.iter().flatten().any(Option::is_some)
+                && grid
+                    .selects
+                    .as_deref()
+                    .is_none_or(|key| self.panel_selections && identifier(key, false)),
+            "parameter grid",
+        )?;
+        let title = if grid.title_param.is_some() {
+            &["0"][..]
+        } else {
+            &[]
+        };
+        check(
+            grid.labels
+                .values()
+                .all(|text| grid_template(text, title, None))
+                && grid.kinds.iter().all(|kind| {
+                    kind.names
+                        .values()
+                        .all(|text| grid_template(text, &["row", "column"], Some("row")))
+                })
+                && grid
+                    .row_labels
+                    .iter()
+                    .chain(grid.columns.iter().map(|column| &column.labels))
+                    .chain(
+                        grid.columns
+                            .iter()
+                            .filter_map(|column| column.names.as_ref()),
+                    )
+                    .chain(grid.kinds.iter().filter_map(|kind| kind.marks.as_ref()))
+                    .flat_map(|labels| labels.values())
+                    .all(|text| !text.contains(['{', '}'])),
+            "parameter grid texts",
+        )?;
+        for labels in std::iter::once(&grid.labels)
+            .chain(&grid.row_labels)
+            .chain(grid.columns.iter().map(|column| &column.labels))
+            .chain(
+                grid.columns
+                    .iter()
+                    .filter_map(|column| column.names.as_ref()),
+            )
+            .chain(grid.kinds.iter().map(|kind| &kind.names))
+            .chain(grid.kinds.iter().filter_map(|kind| kind.marks.as_ref()))
+        {
+            self.validate_labels(labels, locales, true)?;
+        }
+        Ok(grid)
     }
 
     fn validate_device_data(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
@@ -2933,6 +3194,17 @@ impl NativeLayout {
                             }
                         }
                     }
+                }
+            }
+            if let Some(grid) = &cell.param_grid {
+                for id in grid.parameter_ids() {
+                    let p = ids[&id];
+                    check(
+                        is_toggle(p) && p.flags & param_flags::ENUM == 0
+                            || p.flags & param_flags::STEPPED == 0
+                                && self.parameter_display(id).is_none_or(|d| d.steps.is_none()),
+                        "a grid cell needs a continuous or a Boolean parameter",
+                    )?;
                 }
             }
             if let Some(driver) = cell.disabled_by {
@@ -3462,7 +3734,8 @@ mod tests {
             CAP_FM_TOPOLOGY,
             CAP_DEVICE_DATA,
             CAP_VALUE_TABLES,
-            CAP_PARAM_LISTS
+            CAP_PARAM_LISTS,
+            CAP_PARAM_GRIDS
         ]);
         // The document lacks the data of the other features: it fails on the first of them,
         // which it reaches only once every capability is recognised.
@@ -3577,6 +3850,217 @@ mod tests {
             NativeLayout::parse(&serde_json::to_vec(&locales).unwrap()),
             Err(LayoutError::Invalid("locale tags"))
         );
+    }
+
+    /// A 2 × 3 FM routing grid: depths, a feedback on the diagonal and an output column, its
+    /// rows selecting the shared operator selector of the first page, its title the algorithm.
+    fn grid_layout() -> Value {
+        use serde_json::json;
+        let l = |text: &str| json!({"en": text});
+        let selector = json!({"key": "op", "labels": l("Operator"), "options": [l("1"), l("2")],
+            "shared": true});
+        json!({
+            "default_locale": "en", "locales": ["en"],
+            "required_capabilities": [CAP_CELL_SELECTIONS, CAP_PANEL_SELECTIONS, CAP_PARAM_GRIDS],
+            "pages": [
+                {"key": "operators", "labels": l("Operators"), "columns": 4, "cells": [
+                    {"widget": "selector", "col": 0, "row": 0, "cols": 2, "rows": 1, "half": "top",
+                     "selector": selector},
+                    {"widget": "number", "col": 2, "row": 0, "cols": 1, "rows": 1, "half": "top",
+                     "param_id": 6},
+                ]},
+                {"key": "matrix", "labels": l("Matrix"), "columns": 5, "cells": [{
+                    "widget": "param_grid", "col": 0, "row": 0, "cols": 5, "rows": 3,
+                    "param_grid": {
+                        "labels": l("FM routing · Algorithm {0}"),
+                        "title_param": 6,
+                        "row_labels": [l("Op 1"), l("Op 2")],
+                        "columns": [
+                            {"labels": l("→1"), "names": l("Op 1")},
+                            {"labels": l("→2"), "names": l("Op 2")},
+                            {"labels": l("OUT")},
+                        ],
+                        "kinds": [
+                            {"names": l("{row} → {column}")},
+                            {"names": l("Feedback {row}"), "marks": l("FB"), "tone": "neutral"},
+                            {"names": l("{row} audible")},
+                        ],
+                        "cells": [[[1, 1], [2, 0], [3, 2]], [[4, 0], null, [5, 2]]],
+                        "selects": "op",
+                    },
+                }]},
+            ],
+        })
+    }
+
+    fn grid_inventory() -> Vec<ParamInfo> {
+        let depth = |id| parameter(id, 1.0, 0, 0);
+        let toggle = |id| parameter(id, 1.0, 1, param_flags::STEPPED);
+        vec![
+            depth(1),
+            depth(2),
+            toggle(3),
+            depth(4),
+            toggle(5),
+            parameter(6, 32.0, 32, param_flags::STEPPED),
+        ]
+    }
+
+    #[test]
+    fn a_parameter_grid_binds_its_cells_and_title_and_selects_a_shared_selector() {
+        let bytes = serde_json::to_vec(&grid_layout()).unwrap();
+        let layout = NativeLayout::parse(&bytes).unwrap();
+        layout.validate_params(&grid_inventory()).unwrap();
+        let cell = &layout.pages[1].cells[0];
+        assert_eq!(cell.parameter_ids().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        let grid = cell.param_grid.as_ref().unwrap();
+        assert_eq!(grid.cells[1][1], None);
+        assert_eq!(grid.kinds[1].tone, GridTone::Neutral);
+        assert_eq!(grid.kinds[0].tone, GridTone::Track);
+        assert_eq!(grid.selects.as_deref(), Some("op"));
+    }
+
+    #[test]
+    fn parameter_grids_are_validated() {
+        use serde_json::json;
+        let reject = |change: &dyn Fn(&mut Value), reason: &'static str| {
+            let mut document = grid_layout();
+            change(&mut document);
+            let bytes = serde_json::to_vec(&document).unwrap();
+            let result = NativeLayout::parse(&bytes)
+                .and_then(|layout| layout.validate_params(&grid_inventory()));
+            assert_eq!(
+                result.unwrap_err(),
+                LayoutError::Invalid(reason),
+                "{reason}"
+            );
+        };
+        fn grid(d: &mut Value) -> &mut Value {
+            &mut d["pages"][1]["cells"][0]["param_grid"]
+        }
+        reject(
+            &|d| d["required_capabilities"] = json!([CAP_CELL_SELECTIONS, CAP_PANEL_SELECTIONS]),
+            "parameter grid",
+        );
+        reject(
+            &|d| {
+                d["required_capabilities"] =
+                    json!([CAP_CELL_SELECTIONS, CAP_PANEL_SELECTIONS, CAP_PARAM_GRIDS]);
+                d["pages"][1]["cells"][0]["widget"] = json!("graph");
+            },
+            "parameter grid",
+        );
+        reject(
+            &|d| grid(d)["cells"][1][1] = json!([4, 0]),
+            "parameter grid",
+        );
+        reject(
+            &|d| grid(d)["cells"][1][1] = json!([7, 3]),
+            "parameter grid",
+        );
+        reject(&|d| grid(d)["cells"][1][1] = json!([7]), "parameter grid");
+        reject(
+            &|d| grid(d)["cells"][1] = json!([[4, 0], null]),
+            "parameter grid",
+        );
+        reject(
+            &|d| grid(d)["cells"] = json!([[null, null, null], [null, null, null]]),
+            "parameter grid",
+        );
+        reject(
+            &|d| grid(d)["row_labels"] = json!([{"en": "Op 1"}]),
+            "parameter grid",
+        );
+        reject(
+            &|d| grid(d)["kinds"][2]["tone"] = json!("accent"),
+            "document fields",
+        );
+        reject(
+            &|d| grid(d)["kinds"][0]["names"] = json!({"en": "Route"}),
+            "parameter grid texts",
+        );
+        reject(
+            &|d| grid(d)["kinds"][0]["names"] = json!({"en": "{row} → {target}"}),
+            "parameter grid texts",
+        );
+        reject(
+            &|d| grid(d)["kinds"][0]["names"] = json!({"en": "{row → }"}),
+            "parameter grid texts",
+        );
+        reject(
+            &|d| grid(d)["columns"][0]["labels"] = json!({"en": "{0}"}),
+            "parameter grid texts",
+        );
+        reject(
+            &|d| {
+                grid(d).as_object_mut().unwrap().remove("title_param");
+            },
+            "parameter grid texts",
+        );
+        reject(
+            &|d| grid(d)["selects"] = json!("lfo"),
+            "parameter grid selector",
+        );
+        reject(
+            &|d| {
+                d["pages"][0]["cells"][0]["selector"]["shared"] = json!(false);
+            },
+            "parameter grid selector",
+        );
+        reject(
+            &|d| {
+                d["pages"][0]["cells"][0]["selector"]["options"] =
+                    json!([{"en": "1"}, {"en": "2"}, {"en": "3"}])
+            },
+            "parameter grid selector",
+        );
+        reject(
+            &|d| d["pages"][1]["cells"][0]["rows"] = json!(2),
+            "cell geometry",
+        );
+        reject(
+            &|d| d["pages"][1]["cells"][0]["cols"] = json!(2),
+            "cell geometry",
+        );
+        reject(
+            &|d| d["pages"][1]["cells"][0]["param_id"] = json!(1),
+            "parameter ID",
+        );
+        // A stepped parameter that is no Boolean has no fill to drag.
+        let bytes = serde_json::to_vec(&grid_layout()).unwrap();
+        let layout = NativeLayout::parse(&bytes).unwrap();
+        let mut inventory = grid_inventory();
+        inventory[1] = parameter(2, 4.0, 4, param_flags::STEPPED);
+        assert_eq!(
+            layout.validate_params(&inventory).unwrap_err(),
+            LayoutError::Invalid("a grid cell needs a continuous or a Boolean parameter")
+        );
+        inventory[1] = parameter(2, 1.0, 1, param_flags::STEPPED | param_flags::ENUM);
+        assert_eq!(
+            layout.validate_params(&inventory).unwrap_err(),
+            LayoutError::Invalid("a grid cell needs a continuous or a Boolean parameter")
+        );
+    }
+
+    #[test]
+    fn grid_templates_name_their_row_column_or_title_value() {
+        assert!(grid_template(
+            "{row} → {column}",
+            &["row", "column"],
+            Some("row")
+        ));
+        assert!(grid_template(
+            "Feedback {row}",
+            &["row", "column"],
+            Some("row")
+        ));
+        assert!(!grid_template("{column}", &["row", "column"], Some("row")));
+        assert!(!grid_template("{row", &["row"], Some("row")));
+        assert!(!grid_template("{row}}", &["row"], Some("row")));
+        assert!(!grid_template("{{row}", &["row"], Some("row")));
+        assert!(grid_template("FM routing · Algorithm {0}", &["0"], None));
+        assert!(grid_template("FM routing", &["0"], None));
+        assert!(!grid_template("FM routing {0}", &[], None));
     }
 
     #[test]

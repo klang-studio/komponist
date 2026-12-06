@@ -192,6 +192,64 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
     );
 }
 
+/// The matrix page (#460): the FM routing grid on the left five columns, a row per modulator, a
+/// column per target and OUT, its rows selecting the shared operator selector.
+#[test]
+fn the_matrix_routes_the_operators_in_a_grid() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: This instance and its layout queries are confined to this thread.
+    let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
+    let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let id = |key: &str| native["author_ids"][key].clone();
+    let page = &native["pages"][3];
+    let [cell, _] = &page["cells"].as_array().unwrap()[..] else {
+        panic!("two cells on the matrix page");
+    };
+    assert_eq!(
+        (&cell["widget"], &cell["col"], &cell["cols"], &cell["rows"]),
+        (&"param_grid".into(), &0.into(), &5.into(), &3.into())
+    );
+    let grid = &cell["param_grid"];
+    assert_eq!(grid["labels"]["de"], "FM-Routing · Algorithmus {0}");
+    assert_eq!(grid["labels"]["en"], "FM routing · Algorithm {0}");
+    assert_eq!(grid["title_param"], id("algorithm"));
+    assert_eq!(grid["selects"], "env_op");
+    // „Op 2“ reads the same in German: given once.
+    assert_eq!(grid["row_labels"][1], serde_json::json!({"en": "Op 2"}));
+    let columns = grid["columns"].as_array().unwrap();
+    assert_eq!(columns.len(), 7);
+    assert_eq!(columns[0]["labels"]["en"], "→1");
+    assert_eq!(columns[0]["names"]["en"], "Op 1");
+    assert_eq!(columns[6]["labels"]["en"], "OUT");
+    let kinds = grid["kinds"].as_array().unwrap();
+    assert_eq!(kinds[0]["names"]["en"], "{row} → {column}");
+    assert_eq!(kinds[1]["names"]["en"], "Feedback {row}");
+    assert_eq!(kinds[1]["marks"]["en"], "FB");
+    assert_eq!(kinds[1]["tone"], "neutral");
+    assert_eq!(kinds[2]["names"]["de"], "{row} hörbar");
+    assert_eq!(kinds[2]["names"]["en"], "{row} audible");
+    let cells = grid["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 6);
+    assert_eq!(
+        cells[1],
+        serde_json::json!([
+            [id("op2_to1"), 0],
+            [id("op2_feedback"), 1],
+            [id("op2_to3"), 0],
+            [id("op2_to4"), 0],
+            [id("op2_to5"), 0],
+            [id("op2_to6"), 0],
+            [id("op2_output"), 2],
+        ])
+    );
+    // The rows select the operators' shared selector.
+    let shared = native["pages"][0]["cells"][0]["selector"].clone();
+    assert_eq!(
+        (&shared["key"], &shared["shared"]),
+        (&"env_op".into(), &true.into())
+    );
+}
+
 /// The matrix page (#462): the route list on the right seven columns, its source and target
 /// parameters referring to the two shared value tables.
 #[test]
@@ -203,8 +261,8 @@ fn the_matrix_lists_the_routes_over_shared_value_tables() {
     let id = |key: &str| native["author_ids"][key].clone();
     let page = &native["pages"][3];
     assert_eq!(page["columns"], 12);
-    let [list] = &page["cells"].as_array().unwrap()[..] else {
-        panic!("one cell on the matrix page");
+    let [_, list] = &page["cells"].as_array().unwrap()[..] else {
+        panic!("two cells on the matrix page");
     };
     assert_eq!(
         (&list["widget"], &list["col"], &list["cols"], &list["rows"]),

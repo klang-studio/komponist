@@ -257,6 +257,9 @@ devices-widget-action-menu = Action Menu
 devices-widget-param-list = Parameter List
 
 # Placeholder: widget kind.
+devices-widget-param-grid = Parameter Grid
+
+# Placeholder: widget kind.
 devices-widget-column-select = Column Select
 
 # Placeholder: widget kind.
@@ -339,3 +342,9 @@ devices-param-list-rows = { $first }–{ $last }
 
 # Device card, parameter list (#462): the accessible name of the switch between pages of rows.
 devices-param-list-pages = Rows
+
+# Device card, parameter grid (#460): the accessible name of a cell, `$cell` its name („Op 2 → Op 1“), `$value` its value text („4 %“).
+devices-param-grid-cell = { $cell }, { $value }
+
+# Device card, parameter grid (#460): what a switched-on Boolean cell shows.
+devices-param-grid-on = on

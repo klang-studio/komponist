@@ -188,6 +188,19 @@ pub(crate) fn draw_cell(
         });
         return;
     }
+    if let CellParam::Grid(grid) = &cell.param {
+        super::param_grid::draw(
+            cu,
+            out,
+            card,
+            palette,
+            grid,
+            &ctx,
+            (cell.col, cell.row),
+            rect,
+        );
+        return;
+    }
     if let CellParam::Select { key, count } = &cell.param {
         match cell.widget {
             WidgetKind::Segment => select_segment(cu, card, cell, key, *count, &ctx, rect),
@@ -584,7 +597,7 @@ fn slot(cu: &Ui, cell: &Cell, what: &str) -> Id {
 }
 
 /// `text` split into the number and its trailing unit: „420 Hz“ → („420“, „Hz“), „L 14“ stays whole.
-fn split_unit(text: &str, native: bool) -> (&str, &str) {
+pub(super) fn split_unit(text: &str, native: bool) -> (&str, &str) {
     if native && let Some(number) = text.strip_suffix('%') {
         return (number.trim_end(), "%");
     }
@@ -1206,13 +1219,61 @@ fn select_segment(
 
 /// A native selector stores only its index. Its localized labels remain in the layout.
 pub(super) fn native_selection_id(card: &Card, key: &str) -> Id {
-    let shared = card.native_page().is_some_and(|page| {
+    selection_slot(card, (!shares(card, key)).then_some(card.page), key)
+}
+
+/// Whether the shown page has selector `key` as a shared one.
+fn shares(card: &Card, key: &str) -> bool {
+    card.native_page().is_some_and(|page| {
         page.cells
             .iter()
             .filter_map(|cell| cell.selector.as_ref())
             .any(|selector| selector.key == key && selector.shared)
-    });
-    selection_slot(card, (!shared).then_some(card.page), key)
+    })
+}
+
+/// The entry (0-based) selected of the selection `key` with `count` entries that a parameter
+/// grid's rows select (#460): the shared native selector `key` of `card`, whichever page shows
+/// it, else a [`CellParam::Select`] or [`CellParam::Choice`] of its layout read from `ctx`.
+pub(super) fn selected_index(
+    cu: &egui::Context,
+    card: &Card,
+    ctx: &ParamContext,
+    key: &str,
+    count: usize,
+) -> usize {
+    if card.native_layout.is_some() {
+        return native_selection(cu, selection_slot(card, None, key), count);
+    }
+    let choice = card
+        .layout
+        .pages
+        .iter()
+        .flat_map(|page| &page.cells)
+        .find_map(|cell| match &cell.param {
+            CellParam::Choice {
+                key: k, options, ..
+            } if *k == key => Some(options),
+            _ => None,
+        });
+    match choice {
+        Some(options) => ctx
+            .get(key)
+            .and_then(|v| options.iter().position(|(value, _)| *value == v))
+            .unwrap_or(0),
+        None => selected_entry(ctx, key, u8::try_from(count).unwrap_or(u8::MAX)) - 1,
+    }
+}
+
+/// Selects entry `index` (0-based) of the selection `key` that a parameter grid's rows select:
+/// the shared native selector `key` of `card` and the selectors linked with it, else the selection
+/// of its layout and the ones mirrored with it.
+pub(super) fn select_index(cu: &egui::Context, card: &Card, key: &str, index: usize) {
+    if card.native_layout.is_some() {
+        set_selection(cu, card, key, true, index);
+    } else {
+        select_in_context(cu, card, key, index);
+    }
 }
 
 /// The memory slot of selector `key`: one per page, `page` `None` for a shared one.
@@ -1225,23 +1286,33 @@ fn selection_slot(card: &Card, page: Option<usize>, key: &str) -> Id {
 /// (hexa's envelope dropdown after a click on operator column 3), and the one this selector
 /// names in `linked` while `index` is one of its options.
 pub(super) fn set_native_selection(cu: &egui::Context, card: &Card, key: &str, index: usize) {
-    cu.data_mut(|data| data.insert_temp(native_selection_id(card, key), index));
+    set_selection(cu, card, key, shares(card, key), index);
+}
+
+/// Selects option `index` of the native selector `key`, the shared one or the shown page's own,
+/// and the selectors linked with it. A shared selector's link counts from any page that shares it.
+fn set_selection(cu: &egui::Context, card: &Card, key: &str, shared: bool, index: usize) {
+    let own = selection_slot(card, (!shared).then_some(card.page), key);
+    cu.data_mut(|data| data.insert_temp(own, index));
     cu.request_repaint();
     let Some(layout) = &card.native_layout else {
         return;
     };
-    let linked = card.native_page().and_then(|page| {
-        page.cells
-            .iter()
-            .filter_map(|cell| cell.selector.as_ref())
-            .find(|selector| selector.key == key)?
-            .linked
-            .clone()
-    });
+    let declaring: Vec<&komponist_plugin_api::native_layout::Page> = if shared {
+        layout.pages.iter().collect()
+    } else {
+        card.native_page().into_iter().collect()
+    };
+    let linked: Vec<&str> = declaring
+        .into_iter()
+        .flat_map(|page| page.cells.iter().filter_map(|cell| cell.selector.as_ref()))
+        .filter(|selector| selector.key == key && selector.shared == shared)
+        .filter_map(|selector| selector.linked.as_deref())
+        .collect();
     for (number, page) in layout.pages.iter().enumerate() {
         for selector in page.cells.iter().filter_map(|cell| cell.selector.as_ref()) {
-            let follows = selector.linked.as_deref() == Some(key)
-                || linked.as_deref() == Some(selector.key.as_str());
+            let follows =
+                selector.linked.as_deref() == Some(key) || linked.contains(&selector.key.as_str());
             if follows && index < selector.options.len() {
                 let slot =
                     selection_slot(card, (!selector.shared).then_some(number), &selector.key);
