@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | [`envelope`] | `attack`, `decay`, `sustain`, `release`, `curve` | **normalised 0–1** (segment widths, level, curvature) |
 //! | [`eq`] | per band `b{n}_on`, `b{n}_freq`, `b{n}_gain`, `b{n}_q`, `b{n}_type` | 0/1, Hz, dB, Q, 0 LC · 1 LS · 2 bell · 3 HS · 4 HC |
-//! | [`filter`] | `cutoff`, `resonance`, `type` | Hz, 0–1, 0 TP 12 · 1 TP 24 · 2 BP · 3 HP |
+//! | [`filter`] | `cutoff`, `resonance`, `type`, `slope` | Hz, 0–1 (Q 0.707–25, exponential), 0 off · 1 LP · 2 BP · 3 HP · 4 notch, 0 12 dB · 1 24 dB |
 //! | [`transfer`] | `threshold`, `ratio`, `knee` | dB, ratio, 0 hard · 1 soft |
 //! | [`compressor`] | `threshold`, `ratio`, `knee` | dB, ratio, knee width in dB (0 hard) |
 //! | [`gr_history`] | none | display only: `Data` = input level 0–1, `Trace` = reduction in dB (≤ 0) |
@@ -27,6 +27,7 @@ use crate::Lang;
 use crate::widgets::metrics::device::graph as m;
 use komponist_device_dsp::comp_curve;
 use komponist_device_dsp::eq_curve::CURVE_RATE;
+use komponist_device_dsp::svf_curve;
 use komponist_device_dsp::va_curve;
 use komponist_device_dsp::wavetable;
 
@@ -245,51 +246,52 @@ pub fn eq_at(t: Lang, bands: usize, range_db: f64, rate: f64) -> GraphSpec {
 // ---------------------------------------------------------------------------------------------
 // Filter
 
-/// The magnitude in dB of the filter at `hz`: `type` 0 low pass 12 dB/oct, 1 low pass 24, 2 band
-/// pass, 3 high pass; resonance 0–1 sets Q from 0.5 to 10.
-pub fn filter_response(hz: f64, cutoff: f64, resonance: f64, typ: f64) -> f64 {
-    let r = hz / cutoff;
-    let q = 0.5 + 9.5 * resonance * resonance;
-    let stage = |r: f64, q: f64, kind: i32| {
-        let den = ((1.0 - r * r).powi(2) + (r / q).powi(2)).sqrt();
-        match kind {
-            2 => (r / q) / den,
-            3 => r * r / den,
-            _ => 1.0 / den,
-        }
-    };
-    let mag = match typ.round() as i32 {
-        0 => stage(r, q, 0),
-        1 => stage(r, q, 0) * stage(r, std::f64::consts::FRAC_1_SQRT_2, 0),
-        2 => stage(r, q, 2),
-        _ => stage(r, q, 3),
-    };
-    20.0 * mag.max(1e-9).log10()
+/// Slot indices of [`filter`].
+pub mod filter_slot {
+    /// Cutoff in Hz.
+    pub const CUTOFF: usize = 0;
+    /// Resonance 0–1.
+    pub const RESONANCE: usize = 1;
+    /// Type: `svf_curve::OFF`, `LOW_PASS`, `BAND_PASS`, `HIGH_PASS`, `NOTCH` (0–4).
+    pub const TYPE: usize = 2;
+    /// Slope: `svf_curve::SLOPE_12` or `SLOPE_24` (0–1).
+    pub const SLOPE: usize = 3;
 }
 
-/// `graph::filter`: log x 20 Hz–20 kHz, dB −36…+12 on y, the curve of the filter; one handle,
-/// Cutoff ↔ and Resonanz ↕.
+/// The magnitude in dB at `hz` of the filter the slots `p` of [`filter`] describe
+/// (`svf_curve::response_db`).
+pub fn filter_response(hz: f64, p: &[f64]) -> f64 {
+    use filter_slot::{CUTOFF, RESONANCE, SLOPE, TYPE};
+    svf_curve::response_db(hz, p[CUTOFF], p[RESONANCE], p[TYPE], p[SLOPE])
+}
+
+/// `graph::filter`: log x 20 Hz–20 kHz, dB −36…+12 on y, the live spectrum under the curve of
+/// the filter; one handle, Cutoff ↔ and Resonanz ↕. Off draws a flat line, curve and handle
+/// dimmed.
 pub fn filter(t: Lang) -> GraphSpec {
+    use filter_slot::{CUTOFF, RESONANCE, TYPE};
     let (px, py) = m::pad::EQ;
     let mut spec = GraphSpec::new(
         t.ui_graph_filter(),
         padded(Axis::new(AxisKind::Log, 20.0, 20_000.0), px).labelled(),
         padded(Axis::new(AxisKind::Db, -36.0, 12.0), py),
     );
-    spec.slots = slots(&["cutoff", "resonance", "type"]);
-    spec.layers = vec![Layer::Curve(Curve {
-        f: CurveFn::new(|x, p| filter_response(x, p[0], p[1], p[2])),
-        baseline: Some(0.0),
-        fill: true,
-    })];
+    spec.slots = slots(&["cutoff", "resonance", "type", "slope"]);
+    spec.layers = vec![
+        Layer::Data(DataKind::Spectrum),
+        Layer::Curve(Curve {
+            f: CurveFn::new(filter_response),
+            baseline: Some(0.0),
+            fill: true,
+        }),
+    ];
+    spec.dimmed = Some(Pred::new(|p| p[TYPE].round() == f64::from(svf_curve::OFF)));
     spec.handles = vec![
         Handle::dot(t.ui_graph_filter())
             .numbered(1)
-            .x(Bind::axis(0, t.ui_graph_cutoff()))
-            .y(Bind::knob(1, t.ui_graph_resonance(), false))
-            .at(PosFn::new(|p| {
-                (p[0], filter_response(p[0], p[0], p[1], p[2]))
-            })),
+            .x(Bind::axis(CUTOFF, t.ui_graph_cutoff()))
+            .y(Bind::knob(RESONANCE, t.ui_graph_resonance(), false))
+            .at(PosFn::new(|p| (p[CUTOFF], filter_response(p[CUTOFF], p)))),
     ];
     spec
 }
@@ -933,13 +935,34 @@ mod tests {
 
     #[test]
     fn filter_passes_the_pass_band_and_cuts_the_rest() {
-        let lp = |hz| filter_response(hz, 1000.0, 0.0, 1.0);
+        use svf_curve::{HIGH_PASS, LOW_PASS, OFF, SLOPE_12, SLOPE_24};
+        let at = |hz, resonance, kind: u32, slope: u32| {
+            let p = [1000.0, resonance, f64::from(kind), f64::from(slope)];
+            filter_response(hz, &p)
+        };
+        let lp = |hz| at(hz, 0.0, LOW_PASS, SLOPE_24);
         assert!(lp(50.0).abs() < 0.5);
         assert!(lp(8000.0) < -36.0);
         // Resonance lifts the peak at the cutoff.
-        assert!(filter_response(1000.0, 1000.0, 1.0, 0.0) > 12.0);
-        let hp = |hz| filter_response(hz, 1000.0, 0.0, 3.0);
+        assert!(at(1000.0, 1.0, LOW_PASS, SLOPE_12) > 12.0);
+        let hp = |hz| at(hz, 0.0, HIGH_PASS, SLOPE_12);
         assert!(hp(8000.0).abs() < 0.5 && hp(50.0) < -30.0);
+        assert_eq!(at(8000.0, 1.0, OFF, SLOPE_24), 0.0);
+    }
+
+    #[test]
+    fn an_off_filter_dims_its_curve_and_the_others_do_not() {
+        let spec = filter(Lang::De);
+        let dimmed = spec.dimmed.as_ref().unwrap();
+        for kind in 0..=svf_curve::NOTCH {
+            let p = [1000.0, 0.0, f64::from(kind), 0.0];
+            assert_eq!(dimmed.holds(&p), kind == svf_curve::OFF, "{kind}");
+        }
+        assert!(
+            spec.layers
+                .iter()
+                .any(|l| matches!(l, Layer::Data(DataKind::Spectrum)))
+        );
     }
 
     #[test]

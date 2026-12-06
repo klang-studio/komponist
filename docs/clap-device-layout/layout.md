@@ -28,7 +28,7 @@ availability and range rules as for controls.
 | --- | --- |
 | `envelope` | `attack`, `decay`, `sustain`, `release`, `curve` |
 | `eq` | `b1_on`, `b1_freq`, `b1_gain`, `b1_q`, `b1_type`, and the same slots for every band. Set `bands` to 1–8. |
-| `filter` | `cutoff`, `resonance`, `type` |
+| `filter` | `cutoff`, `resonance`, `type`, `slope`, and optionally `spectrum_enabled` |
 | `transfer` or `compressor` | `threshold`, `ratio`, `knee` |
 | `waveform` | `start` and `end` in milliseconds |
 | `xy` | `x` and `y`, both required |
@@ -38,6 +38,14 @@ availability and range rules as for controls.
 | `steps` | `on`, `len`, `loop_start`, `loop_end`, `release`, `mode`. The values come from a [device-data array](#device-data-and-action-menus). |
 | `sample_grid` | No parameter slots. The values come from a device-data array. |
 | `quantize` | `bits`, `rate` |
+
+A `filter` graph draws the response of a state-variable filter. Its `cutoff`
+slot is in Hz. `resonance` runs from 0 to 1 and maps exponentially onto Q 0.707
+to 25. `type` takes 0 for off, 1 low-pass, 2 band-pass, 3 high-pass and 4 notch.
+Off draws a flat line with the curve and handle dimmed. `slope` takes 0 for
+12 dB per octave and 1 for 24 dB per octave, which adds a Butterworth stage
+before the resonant one. Bind parameters whose values follow these numbers.
+An unbound `type` draws a low-pass, an unbound `slope` 12 dB.
 
 The [schema](schema.json) describes the structure and the
 [example](example.json) uses the layout from an independent C fixture.
@@ -451,7 +459,8 @@ segment uses `labels`.
 
 An EQ graph may also bind a Boolean `spectrum_enabled` slot while declaring
 this capability. The host leases the named `spectrum` stream only while the
-graph is visible and active and this parameter is on.
+graph is visible and active and this parameter is on. A `filter` graph binds
+`spectrum_enabled` the same way without the capability.
 
 ## Physical parameter display
 

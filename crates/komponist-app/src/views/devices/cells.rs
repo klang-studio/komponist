@@ -3939,11 +3939,21 @@ mod tests {
                 add(
                     "Typ",
                     ParamKind::Enum(vec![
-                        "TP 12".into(),
-                        "TP 24".into(),
+                        "Aus".into(),
+                        "TP".into(),
                         "BP".into(),
                         "HP".into(),
+                        "Notch".into(),
                     ]),
+                    1.0,
+                    1.0,
+                ),
+            )
+            .bind(
+                "slope",
+                add(
+                    "Flanke",
+                    ParamKind::Enum(vec!["12 dB".into(), "24 dB".into()]),
                     1.0,
                     1.0,
                 ),
