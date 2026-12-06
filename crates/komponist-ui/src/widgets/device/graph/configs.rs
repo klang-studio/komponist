@@ -266,15 +266,16 @@ pub fn filter_response(hz: f64, p: &[f64]) -> f64 {
 }
 
 /// `graph::filter`: log x 20 Hz–20 kHz, dB −36…+12 on y, the live spectrum under the curve of
-/// the filter; one handle, Cutoff ↔ and Resonanz ↕. Off draws a flat line, curve and handle
-/// dimmed.
+/// the filter; one handle on the curve at the cutoff, Cutoff ↔ and Resonanz ↕, kept inside the
+/// graph (a notch's centre lies far below it). Off draws a flat line, curve and handle dimmed.
 pub fn filter(t: Lang) -> GraphSpec {
     use filter_slot::{CUTOFF, RESONANCE, TYPE};
+    const MIN_DB: f64 = -36.0;
     let (px, py) = m::pad::EQ;
     let mut spec = GraphSpec::new(
         t.ui_graph_filter(),
         padded(Axis::new(AxisKind::Log, 20.0, 20_000.0), px).labelled(),
-        padded(Axis::new(AxisKind::Db, -36.0, 12.0), py),
+        padded(Axis::new(AxisKind::Db, MIN_DB, 12.0), py),
     );
     spec.slots = slots(&["cutoff", "resonance", "type", "slope"]);
     spec.layers = vec![
@@ -291,7 +292,9 @@ pub fn filter(t: Lang) -> GraphSpec {
             .numbered(1)
             .x(Bind::axis(CUTOFF, t.ui_graph_cutoff()))
             .y(Bind::knob(RESONANCE, t.ui_graph_resonance(), false))
-            .at(PosFn::new(|p| (p[CUTOFF], filter_response(p[CUTOFF], p)))),
+            .at(PosFn::new(|p| {
+                (p[CUTOFF], filter_response(p[CUTOFF], p).max(MIN_DB))
+            })),
     ];
     spec
 }
@@ -948,6 +951,17 @@ mod tests {
         let hp = |hz| at(hz, 0.0, HIGH_PASS, SLOPE_12);
         assert!(hp(8000.0).abs() < 0.5 && hp(50.0) < -30.0);
         assert_eq!(at(8000.0, 1.0, OFF, SLOPE_24), 0.0);
+    }
+
+    #[test]
+    fn the_filter_handle_sits_on_the_curve_and_stays_in_the_graph() {
+        let spec = filter(Lang::De);
+        let at = spec.handles[0].at.as_ref().unwrap();
+        let p = [1000.0, 0.5, f64::from(svf_curve::LOW_PASS), 0.0];
+        assert_eq!(at.at(&p), (1000.0, filter_response(1000.0, &p)));
+        // A notch's centre is −180 dB: the handle stays on the graph's floor.
+        let p = [1000.0, 0.0, f64::from(svf_curve::NOTCH), 0.0];
+        assert_eq!(at.at(&p), (1000.0, -36.0));
     }
 
     #[test]
