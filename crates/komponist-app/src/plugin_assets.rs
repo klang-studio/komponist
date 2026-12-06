@@ -27,8 +27,9 @@ pub(crate) struct State {
     /// Edits the device could not prepare yet, retried every frame until the deadline.
     waiting_asset_edits: HashMap<DeviceId, WaitingAssetEdit>,
     asset_edit_request: u64,
-    /// Parameters edited since the device's last confirmed document snapshot.
-    /// Devices that prepare their own file edits need this because those edits use saved state.
+    /// Parameters edited since the device's last confirmed document snapshot. The next card
+    /// gesture checkpoints them into the preceding undo step (#496), and devices that prepare
+    /// their own file edits wait for them because those edits use the saved state.
     unsnapshotted_params: HashMap<DeviceId, BTreeSet<u32>>,
     auditions: Vec<(Instant, TrackId, u8)>,
     waveform_preview: Option<WaveformPreview>,
@@ -405,19 +406,12 @@ impl App {
 
     /// A parameter edit of `device` went to the plugin; its snapshot is not in the document yet.
     pub(crate) fn remember_param_edit(&mut self, device: DeviceId, id: u32) {
-        if self
-            .session
-            .engine()
-            .host()
-            .supports_asset_edit_state(device)
-        {
-            self.dialogs
-                .plugin_assets
-                .unsnapshotted_params
-                .entry(device)
-                .or_default()
-                .insert(id);
-        }
+        self.dialogs
+            .plugin_assets
+            .unsnapshotted_params
+            .entry(device)
+            .or_default()
+            .insert(id);
     }
 
     pub(crate) fn pending_param_bases(&self, device: DeviceId) -> BTreeMap<u32, f64> {
