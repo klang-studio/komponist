@@ -8,6 +8,7 @@ mod parameter;
 mod parity_tests;
 #[doc(hidden)]
 pub mod presets;
+pub mod spectrum;
 
 use std::ffi::{CStr, c_void};
 use std::sync::Arc;
