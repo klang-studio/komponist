@@ -246,6 +246,71 @@ to its default.
 "parameter_value_tables": {"11": "targets"}
 ```
 
+## Parameter grids
+
+List `param-grids` in `required_capabilities` to show parameters in named rows
+and columns, such as the free FM routing of an operator synth: a row per
+modulator, a column per target and one for the output. The [schema](schema.json)
+describes the object.
+
+A `param_grid` cell spans three rows and three to fourteen columns and has no
+`half`, `disabled_by` or `enabled_when`. Its `param_grid` object contains:
+
+- localized `labels`, the grid title. `{0}` in it stands for the current value
+  text of the optional `title_param`, a CLAP parameter ID („FM routing ·
+  Algorithm {0}“ reads „FM routing · Algorithm 5“). Without `title_param` the
+  title has no placeholder;
+- `row_labels`, one to eight localized row names („Op 2“);
+- `columns`, one to eight, each with localized `labels`, the column title above
+  the cells („→1“), and optional localized `names` that stand for the column in
+  the cells' accessible names („Op 1“). Without `names` the title does;
+- `kinds`, one to four kinds of cells. Each has localized `names`, the
+  accessible name of its cells with `{row}` for the row name and an optional
+  `{column}` for the column name („{row} → {column}“ reads „Op 2 → Op 1“),
+  optional localized `marks`, a short text before the value („FB“), and an
+  optional `tone`: `track` (the default) fills the cell in the track colour,
+  `neutral` in grey;
+- `cells`, one list per row with one entry per column: `[parameter ID, kind]`
+  or `null` for an empty slot. A grid has at least one cell, and an ID appears
+  once in it;
+- an optional `selects`, the key of a shared selector (`panel-selections`) with
+  one option per row.
+
+Row names, column texts and marks hold no braces. A cell's parameter is either
+continuous (not `STEPPED`, without a stepped parameter display) or a Boolean (0
+to 1 in one step, `STEPPED`, not `ENUM`). A continuous cell is filled to its
+value and shows its value text without the unit after the kind's mark („4“,
+„FB 20“, only the mark at the lowest value). Dragging it up or down changes the
+value, a click sets it to its lowest value and back to the last value above
+that, and with the keyboard focus `+` and `−` change it by 1 %. A Boolean cell
+shows „on“ while it is on and is switched by a click or by `+` and `−`. An
+Alt-click sets a cell to its default. The arrow keys move the keyboard focus
+from cell to cell over empty slots. Screen readers get the kind's name with the
+value text („Op 2 → Op 1, 40 %“), a Boolean cell as a check box („Op 1
+audible“).
+
+With `selects`, the row of the selector's selected option has an outline, and a
+click on a row name or a cell taking the keyboard focus selects that row's
+option on every page, as the selector itself does. Each row name is an
+accessible radio button.
+
+```json
+{"widget": "param_grid", "col": 0, "row": 0, "cols": 5, "rows": 3,
+ "param_grid": {
+   "labels": {"en": "FM routing · Algorithm {0}", "de": "FM-Routing · Algorithmus {0}"},
+   "title_param": 1,
+   "row_labels": [{"en": "Op 1"}, {"en": "Op 2"}],
+   "columns": [{"labels": {"en": "→1"}, "names": {"en": "Op 1"}},
+               {"labels": {"en": "→2"}, "names": {"en": "Op 2"}},
+               {"labels": {"en": "OUT"}}],
+   "kinds": [{"names": {"en": "{row} → {column}"}},
+             {"names": {"en": "Feedback {row}"}, "marks": {"en": "FB"}, "tone": "neutral"},
+             {"names": {"en": "{row} audible", "de": "{row} hörbar"}}],
+   "cells": [[[11, 1], [12, 0], [13, 2]],
+             [[21, 0], [22, 1], [23, 2]]],
+   "selects": "op"}}
+```
+
 ## Sample waveforms
 
 A waveform graph can declare an optional `asset_slot` with the numeric ID of an
