@@ -12,7 +12,7 @@ pub mod display;
 #[doc(hidden)]
 pub use clap_sys as clap_abi;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, c_void};
 use std::fmt;
 use std::mem::MaybeUninit;
@@ -337,15 +337,18 @@ pub unsafe fn compile<P: ClapPlugin>(
     let mut action_menus = false;
     let mut param_lists = false;
     let mut param_grids = false;
-    // A numeric selection that another cell selects too is shared across pages: one on several
-    // pages, or one a parameter grid's rows select.
+    // A numeric selection on several pages is shared across them, and so is any selection a
+    // parameter grid's rows select (a numeric one or a named `Choice`).
     let mut numeric_selectors: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut grid_selections = BTreeSet::new();
     for cell in panel.grid.pages.iter().flat_map(|page| &page.cells) {
         match &cell.param {
             CellParam::Select { key, .. } => *numeric_selectors.entry(key).or_default() += 1,
             CellParam::Grid(GridBinding {
                 select: Some(key), ..
-            }) => *numeric_selectors.entry(key).or_default() += 1,
+            }) => {
+                grid_selections.insert(key.as_str());
+            }
             _ => {}
         }
     }
@@ -529,8 +532,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                     return Err(error("selector labels must match its options"));
                 }
                 let mut selector = json!({"key": key, "labels": title, "options": names});
-                let shared = matches!(cell.param, CellParam::Select { .. })
-                    && numeric_selectors.get(key).is_some_and(|count| *count > 1);
+                let shared = grid_selections.contains(key)
+                    || matches!(cell.param, CellParam::Select { .. })
+                        && numeric_selectors.get(key).is_some_and(|count| *count > 1);
                 if shared {
                     selector["shared"] = json!(true);
                 }

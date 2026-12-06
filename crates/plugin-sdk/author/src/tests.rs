@@ -340,6 +340,62 @@ fn a_parameter_grid_publishes_its_cells_and_compact_texts_and_shares_the_selecto
 }
 
 #[test]
+fn a_named_choice_that_a_parameter_grid_selects_is_shared() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let cell = |param: &str| {
+        Some(GridCell {
+            param: ParamId::new(param),
+            kind: 0,
+        })
+    };
+    let grid = GridBinding {
+        label: "Routing".into(),
+        title_param: None,
+        rows: vec!["A".into(), "B".into()],
+        columns: vec![GridColumn {
+            label: "OUT".into(),
+            name: None,
+        }],
+        kinds: vec![GridKind {
+            name: "{row} out".into(),
+            mark: None,
+            neutral: false,
+        }],
+        cells: vec![vec![cell("plain")], vec![cell("count")]],
+        select: Some("v".into()),
+    };
+    let mut panel = panel(Cell::span(
+        0,
+        0,
+        3,
+        3,
+        WidgetKind::ParamGrid,
+        CellParam::Grid(grid),
+    ));
+    panel.grid.pages[0].cols = 6;
+    panel.grid.pages[0].cells.push(Cell::half(
+        3,
+        0,
+        2,
+        Half::Top,
+        WidgetKind::Segment,
+        CellParam::Choice {
+            key: "v",
+            label: "View",
+            options: vec![("a", "A"), ("b", "B")],
+            headings: Vec::new(),
+            mirrors: None,
+        },
+    ));
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["pages"][0]["cells"][0]["param_grid"]["selects"], "v");
+    assert_eq!(value["pages"][0]["cells"][1]["selector"]["shared"], true);
+}
+
+#[test]
 fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();
