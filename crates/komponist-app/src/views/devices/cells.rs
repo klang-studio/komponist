@@ -3939,11 +3939,21 @@ mod tests {
                 add(
                     "Typ",
                     ParamKind::Enum(vec![
-                        "TP 12".into(),
-                        "TP 24".into(),
+                        "Aus".into(),
+                        "TP".into(),
                         "BP".into(),
                         "HP".into(),
+                        "Notch".into(),
                     ]),
+                    1.0,
+                    1.0,
+                ),
+            )
+            .bind(
+                "slope",
+                add(
+                    "Flanke",
+                    ParamKind::Enum(vec!["12 dB".into(), "24 dB".into()]),
                     1.0,
                     1.0,
                 ),
@@ -4570,7 +4580,14 @@ mod tests {
 
     #[test]
     fn a_dragged_waveform_edge_sends_milliseconds() {
-        let mut h = graph_harness_sized(all_graphs_card(false), egui::vec2(780.0, 160.0));
+        let card = all_graphs_card(false);
+        let wire = card
+            .params
+            .iter()
+            .find(|p| p.info.name == "Ende")
+            .expect("end param")
+            .wire;
+        let mut h = graph_harness_sized(card, egui::vec2(780.0, 160.0));
         h.get_by_role_and_label(Role::Slider, "Sample-Ende Position")
             .decrement_accesskit();
         h.run();
@@ -4579,7 +4596,9 @@ mod tests {
             .1
             .iter()
             .find_map(|a| match a {
-                Action::Plugin(PluginAction::SetParam { id: 308, value, .. }) => Some(*value),
+                Action::Plugin(PluginAction::SetParam { id, value, .. }) if *id == wire => {
+                    Some(*value)
+                }
                 _ => None,
             })
             .expect("end set");

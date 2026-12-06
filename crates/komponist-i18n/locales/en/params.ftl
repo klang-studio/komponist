@@ -354,7 +354,7 @@ label-hexa-routing-feedback-mark = FB
 label-hexa-routing-output = { $op } audible
 
 # hexa: accessible description of the voice filter's curve.
-label-hexa-filter-description = Frequency response of the filter with cutoff and resonance
+label-hexa-filter-description = Frequency response of the filter with cutoff and resonance over the spectrum of the filtered sound
 
 # hexa: the distortion effect.
 label-hexa-distortion = Distortion
@@ -564,8 +564,8 @@ param-eq-band-gain = Gain { $n }
 # EQ: Q of a band; `$n` is the band number.
 param-eq-band-q = Q { $n }
 
-# EQ: live spectrum switch.
-param-eq-analyse = Analysis
+# EQ and hexa's voice filter: live spectrum switch.
+param-analyse = Analysis
 
 # EQ band type: low cut.
 choice-eq-type-low-cut = Low cut

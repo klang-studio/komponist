@@ -14,7 +14,7 @@ use komponist_native_clap_sdk::{
 };
 
 use super::infos;
-use super::state::FM_ROUTING_KEY;
+use super::state::{FM_ROUTING_KEY, SPECTRUM_KEY};
 
 /// A catalog text.
 type Name = fn(Lang) -> &'static str;
@@ -247,13 +247,18 @@ pub(super) fn panel() -> Panel {
                         continue;
                     };
                     let texts = |f: fn(Lang) -> String| labels(&f(Lang::En), &f(Lang::De));
+                    let mut signal_taps = BTreeMap::new();
                     let (name, description, title_params) = match graph.config {
-                        // The voice filter's curve, its type and slope in the title.
-                        GraphConfig::Filter => (
-                            texts(|t| t.label_hexa_filter().into()),
-                            texts(|t| t.label_hexa_filter_description().into()),
-                            vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
-                        ),
+                        // The voice filter's curve over the spectrum of its output (#472), its
+                        // type and slope in the title.
+                        GraphConfig::Filter => {
+                            signal_taps.insert("spectrum".into(), SPECTRUM_KEY.into());
+                            (
+                                texts(|t| t.label_hexa_filter().into()),
+                                texts(|t| t.label_hexa_filter_description().into()),
+                                vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
+                            )
+                        }
                         // One name per entry of the envelope dropdown: „Op 2 · Amplitude“,
                         // „Mod 3 · Hüllkurve“.
                         GraphConfig::Envelope => {
@@ -286,7 +291,7 @@ pub(super) fn panel() -> Panel {
                             name,
                             description,
                             hide_title: false,
-                            signal_taps: Default::default(),
+                            signal_taps,
                             asset_slot: None,
                             waveform_markers: false,
                             waveform_toolbar: false,

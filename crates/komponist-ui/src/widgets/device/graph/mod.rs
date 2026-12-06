@@ -6,7 +6,8 @@
 //! `text.2`), `Data` (display only, hidden while bypassed), `Region`, `Curve` (1.5 px track colour,
 //! 14 % fill to the baseline), `Guide` (dashed), `Marker`, `Handle` (r 5, `surface.0`, 1.5 px
 //! `text.1`; selected 2 px accent), then the title. Bypass and disabled: curve and handles in
-//! `text.4`, no data.
+//! `text.4`, no data. While the configuration's `dimmed` condition holds (a filter that is off),
+//! curve and handles are `text.4` too, and the data stays.
 //!
 //! **Operation**: drag a handle like a knob (Shift fine, Ctrl coarse, Alt-click the default),
 //! value tooltip at the handle, the wheel over a handle moves its wheel binding, Tab changes the
@@ -848,7 +849,13 @@ impl<'a> Graph<'a> {
         let painter = ui.painter().with_clip_rect(rect);
         let ppp = ui.pixels_per_point();
         px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_1));
-        let curve_col = if look == Look::Normal {
+        // A configuration that dims itself (a filter that is off) draws its curve and handles as
+        // bypassed, but keeps its live data.
+        let curve_look = match look {
+            Look::Normal if spec.dimmed.as_ref().is_some_and(|d| d.holds(values)) => Look::Bypass,
+            look => look,
+        };
+        let curve_col = if curve_look == Look::Normal {
             track
         } else {
             color32(color::TEXT_4)
@@ -929,7 +936,7 @@ impl<'a> Graph<'a> {
                 is_sel,
                 st,
                 keyboard_focus == Some(i),
-                look,
+                curve_look,
                 track,
             );
         }

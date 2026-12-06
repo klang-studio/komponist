@@ -3043,6 +3043,7 @@ dependencies = [
  "assert_no_alloc",
  "hexa-core",
  "komponist-device-core",
+ "komponist-device-dsp",
  "komponist-engine",
  "komponist-i18n",
  "komponist-model",

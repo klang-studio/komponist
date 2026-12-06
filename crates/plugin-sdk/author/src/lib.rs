@@ -467,11 +467,13 @@ pub unsafe fn compile<P: ClapPlugin>(
                     panel.graph_variant_names.get(&index).map(Vec::as_slice),
                     &mut resolve_id,
                 )?);
+                // An EQ's spectrum switch belongs to the EQ band controls; a filter's does not.
                 eq_band_controls |= binding.select.is_some()
-                    || binding
-                        .bind
-                        .iter()
-                        .any(|(slot, _)| slot == "spectrum_enabled");
+                    || matches!(binding.config, GraphConfig::Eq { .. })
+                        && binding
+                            .bind
+                            .iter()
+                            .any(|(slot, _)| slot == "spectrum_enabled");
                 continue;
             }
             if let CellParam::Actions {

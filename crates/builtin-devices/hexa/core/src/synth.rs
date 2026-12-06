@@ -228,6 +228,18 @@ impl<const N: usize> Synth<N> {
     /// applies [`Self::finish`]. Events take effect at the start of the
     /// call. Only the common length of the two slices is written.
     pub fn render(&mut self, out_l: &mut [f32], out_r: &mut [f32]) {
+        self.render_tapped(out_l, out_r, |_, _| {});
+    }
+
+    /// [`Self::render`], handing the summed voices to `tap` before the
+    /// master effects: the output of the voice filters (komponist's
+    /// spectrum under the filter curve, #472).
+    pub fn render_tapped(
+        &mut self,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+        mut tap: impl FnMut(&[f32], &[f32]),
+    ) {
         let frames = out_l.len().min(out_r.len());
         let (out_l, out_r) = (&mut out_l[..frames], &mut out_r[..frames]);
         let (first, rest) = self.engines.split_first_mut().expect("N >= 1");
@@ -245,6 +257,7 @@ impl<const N: usize> Synth<N> {
                 add(r, &part_r[..n]);
             }
         }
+        tap(out_l, out_r);
         self.finish(out_l, out_r);
     }
 }

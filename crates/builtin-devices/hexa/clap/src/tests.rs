@@ -16,7 +16,7 @@ use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use komponist_hexa::device;
 use komponist_native_clap_sdk::display::{DisplayList, EXTENSION_ID as DISPLAY_ID, FmFrame};
-use komponist_native_clap_sdk::{NativeClapLayout, compile};
+use komponist_native_clap_sdk::{NativeClapLayout, compile, signal_taps};
 use nice_plug::wrapper::clap::Wrapper;
 
 use super::layout_contract::Instance;
@@ -479,6 +479,15 @@ unsafe extern "C" fn event_at(
 }
 
 fn render_notes(plugin: *const clap_plugin) -> [[f32; FRAMES]; 2] {
+    render_notes_tapped(plugin, None).0
+}
+
+/// [`render_notes`] with the spectrum tap of `taps` begun before the block and read after it
+/// (process, begin and read inside `assert_no_alloc`): the output and the tapped samples.
+fn render_notes_tapped(
+    plugin: *const clap_plugin,
+    taps: Option<&signal_taps::Extension>,
+) -> ([[f32; FRAMES]; 2], Vec<f32>) {
     let note = |sample: usize, type_| clap_event_note {
         header: clap_event_header {
             size: std::mem::size_of::<clap_event_note>() as u32,
@@ -531,14 +540,84 @@ fn render_notes(plugin: *const clap_plugin) -> [[f32; FRAMES]; 2] {
             FRAMES as u32
         ));
         assert!(((*plugin).start_processing.unwrap())(plugin));
-        assert_ne!(
-            ((*plugin).process.unwrap())(plugin, &block),
-            CLAP_PROCESS_ERROR
-        );
+        let mut tapped = [f32::NAN; signal_taps::MAX_BLOCK_SAMPLES];
+        let count = assert_no_alloc::assert_no_alloc(|| {
+            if let Some(taps) = taps {
+                taps.begin.unwrap()(plugin.cast(), 1);
+            }
+            assert_ne!(
+                ((*plugin).process.unwrap())(plugin, &block),
+                CLAP_PROCESS_ERROR
+            );
+            taps.map_or(0, |taps| {
+                taps.read.unwrap()(plugin.cast(), 0, tapped.as_mut_ptr(), tapped.len() as u32)
+            })
+        });
         ((*plugin).stop_processing.unwrap())(plugin);
         ((*plugin).deactivate.unwrap())(plugin);
+        (output, tapped[..count as usize].to_vec())
     }
-    output
+}
+
+/// The signal-tap extension of `instance`.
+fn signal_taps_of(instance: &Instance) -> &signal_taps::Extension {
+    // SAFETY: The plugin returns a static table or null for this ID.
+    unsafe {
+        ((*instance.0).get_extension.unwrap())(instance.0, signal_taps::EXTENSION_ID.as_ptr())
+            .cast::<signal_taps::Extension>()
+            .as_ref()
+            .expect("Hexa has signal taps")
+    }
+}
+
+#[test]
+fn the_filter_graph_gets_the_spectrum_of_the_voice_filters_while_analyse_is_on() {
+    let instance = Instance::new::<HexaPlugin>();
+    let taps = signal_taps_of(&instance);
+    let mut descriptor = signal_taps::Descriptor::EMPTY;
+    // SAFETY: The instance is live and the descriptor writable.
+    unsafe {
+        assert_eq!(taps.count.unwrap()(instance.0.cast()), 1);
+        assert_eq!(taps.info.unwrap()(instance.0.cast(), 0, &mut descriptor), 1);
+    }
+    assert!(descriptor.valid());
+    assert_eq!(
+        (descriptor.kind, descriptor.key()),
+        (signal_taps::SPECTRUM_SOURCE, Some(state::SPECTRUM_KEY))
+    );
+    // The filter graph names the stream and switches it with „Analyse“.
+    let layout = super::layout_contract::read_layout::<HexaPlugin>();
+    let graph = layout["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|page| page["cells"].as_array().unwrap())
+        .find(|cell| cell["graph"]["kind"] == "filter")
+        .map(|cell| &cell["graph"])
+        .unwrap();
+    assert_eq!(graph["signal_taps"]["spectrum"], state::SPECTRUM_KEY);
+    let ids = &layout["author_ids"];
+    for (slot, key) in [
+        ("slope", "filter_slope"),
+        ("spectrum_enabled", "filter_analyse"),
+    ] {
+        assert_eq!(graph["slots"][slot], ids[key], "{slot}");
+    }
+
+    // A block with a note: the voice filters' output, the whole block, sounding after the note.
+    let (output, tapped) = render_notes_tapped(instance.0, Some(taps));
+    assert_eq!(tapped.len(), FRAMES);
+    assert!(tapped[..NOTE_ON].iter().all(|&x| x == 0.0));
+    assert!(tapped[NOTE_ON + 64..].iter().any(|&x| x.abs() > 1e-4));
+    assert!(output[0][NOTE_ON + 64..].iter().any(|&x| x.abs() > 1e-4));
+    // Without a request nothing is read.
+    assert!(render_notes_tapped(instance.0, None).1.is_empty());
+
+    // „Analyse“ off: the device records nothing, as the EQ does.
+    let mut patch = default_patch();
+    patch.filters[0].analyse = false;
+    load_patch(&instance, &patch);
+    assert!(render_notes_tapped(instance.0, Some(taps)).1.is_empty());
 }
 
 const FRAMES: usize = 512;

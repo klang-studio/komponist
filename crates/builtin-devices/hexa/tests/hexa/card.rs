@@ -30,7 +30,7 @@ fn set(patch: &mut Patch, key: &str, v: f64) {
 fn ids_are_unique_wire_ids_round_trip_and_defaults_are_in_range() {
     let params = params();
     assert_eq!(params.len(), WIRE_COUNT);
-    assert_eq!(WIRE_COUNT, 506);
+    assert_eq!(WIRE_COUNT, 507);
     let mut keys: Vec<&str> = params.iter().map(|p| p.info.id.as_str()).collect();
     keys.sort_unstable();
     keys.dedup();
@@ -74,6 +74,7 @@ fn wire_ids_come_in_blocks() {
     assert_eq!(key(ROUTE_BASE), "mod1_dst");
     assert_eq!(key(FILTER_BASE - 1), "mod32_amt");
     assert_eq!(key(FILTER_BASE), "filter_type");
+    assert_eq!(key(FX_BASE - 1), "filter_analyse");
     assert_eq!(key(FX_BASE), "dist_type");
     assert_eq!(key(WIRE_COUNT as u32 - 1), "fx_level");
     assert_eq!(
@@ -85,7 +86,7 @@ fn wire_ids_come_in_blocks() {
             FILTER_BASE,
             FX_BASE
         ),
-        (10, 202, 258, 338, 466, 472)
+        (10, 202, 258, 338, 466, 473)
     );
     // No operator modulates itself through a depth: its feedback does that.
     assert!(!params().iter().any(|p| p.info.id.as_str() == "op3_to3"));
@@ -726,4 +727,90 @@ fn names_follow_the_blocks() {
     let field = Field::Op(0, OpField::Param(OpParam::Output));
     assert_eq!(field.key(), "op1_output");
     assert_eq!(Field::Global(Global::VoiceMode).key(), "voice_mode");
+}
+
+/// The level in dB of the voice filters' output (the signal Hexa taps for the spectrum under the
+/// filter curve) for a sine operator fixed at `hz`, with the filter `filter`. Renders through
+/// [`komponist_hexa::HexaProcessor::render_events_tapped`] inside `assert_no_alloc`.
+fn tapped_level_db(filter: hexa_core::FilterParams, hz: f32) -> f64 {
+    let mut patch = Patch::default();
+    // Operator 1 alone, a sine at `hz` whatever the note.
+    patch.operators[1].level = 0.0;
+    patch.operators[0].pitch_mode = hexa_core::PitchMode::Frequency;
+    patch.operators[0].frequency = hz;
+    patch.filters[0] = filter;
+    let mut p = activated(patch);
+    let n = crate::common::frames(0.4);
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    let mut tapped = Vec::with_capacity(n);
+    let start = komponist_processor::Event {
+        offset: 0,
+        kind: note_on(60),
+    };
+    assert_no_alloc(|| {
+        p.render_events_tapped(&[start], [&mut l, &mut r], &mut |l, r| {
+            tapped.extend(l.iter().zip(r).map(|(l, r)| 0.5 * (l + r)));
+        });
+    });
+    assert_eq!(tapped.len(), n);
+    // The last 0.2 s: the attack is over, the filter settled.
+    let tail = &tapped[n / 2..];
+    let power = tail.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / tail.len() as f64;
+    10.0 * power.max(1e-30).log10()
+}
+
+#[test]
+fn the_filter_curve_follows_the_voice_filter() {
+    use hexa_core::{FilterKind, FilterParams, FilterSlope};
+    use komponist_device_dsp::svf_curve;
+    const HZ: [f32; 7] = [125.0, 300.0, 700.0, 1000.0, 1500.0, 3000.0, 8000.0];
+    let off = FilterParams::DEFAULT;
+    let reference = HZ.map(|hz| tapped_level_db(off, hz));
+    // Off: the engine passes the voices unchanged, the curve is flat.
+    for (hz, level) in HZ.into_iter().zip(reference) {
+        assert_eq!(
+            svf_curve::response_db(f64::from(hz), 1000.0, 0.0, 0.0, 1.0),
+            0.0
+        );
+        assert!(level > -30.0, "{hz} Hz is audible");
+    }
+    let cases = [
+        (FilterKind::LowPass, FilterSlope::Db12, 0.0),
+        (FilterKind::LowPass, FilterSlope::Db24, 0.35),
+        (FilterKind::BandPass, FilterSlope::Db12, 0.5),
+        (FilterKind::BandPass, FilterSlope::Db24, 0.2),
+        (FilterKind::HighPass, FilterSlope::Db12, 0.6),
+        (FilterKind::HighPass, FilterSlope::Db24, 0.0),
+        (FilterKind::Notch, FilterSlope::Db12, 0.0),
+        (FilterKind::Notch, FilterSlope::Db24, 0.3),
+    ];
+    for (kind, slope, resonance) in cases {
+        let filter = FilterParams {
+            kind,
+            slope,
+            cutoff: 1000.0,
+            resonance,
+            ..FilterParams::DEFAULT
+        };
+        // The graph's slots as the card binds them: the parameters' values.
+        let mut patch = Patch::default();
+        patch.filters[0] = filter;
+        let slot = |key: &str| field(key).get(&patch);
+        for (hz, level) in HZ.into_iter().zip(reference) {
+            let engine = tapped_level_db(filter, hz) - level;
+            let curve = svf_curve::response_db(
+                f64::from(hz),
+                slot("filter_cutoff"),
+                slot("filter_resonance"),
+                slot("filter_type"),
+                slot("filter_slope"),
+            );
+            // Below the graph's floor (−36 dB) both only need to be deep.
+            let close = (engine - curve).abs() < 1.0 || engine < -40.0 && curve < -40.0;
+            assert!(
+                close,
+                "{kind:?} {slope:?} at {hz} Hz: engine {engine:.2} dB, curve {curve:.2} dB"
+            );
+        }
+    }
 }

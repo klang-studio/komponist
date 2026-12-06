@@ -26,7 +26,7 @@ should collect data only for the requested interval. With no leased stream,
 the host skips both callbacks and does not copy any samples.
 
 A graph's optional `signal_taps` object maps layer roles to inventory keys.
-An EQ can bind `spectrum` to a spectrum source. A compressor can bind `level` to
+An EQ or a filter can bind `spectrum` to a spectrum source. A compressor can bind `level` to
 a level history. A gain-reduction history can bind `level` and `reduction`.
 A vertical gain-reduction meter uses `reduction_tap` to name a reduction stream.
 A waveform with an `asset_slot` can bind `playhead` to a playhead-position stream.
