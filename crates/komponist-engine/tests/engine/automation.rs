@@ -585,6 +585,61 @@ fn cancel_write_restores_the_device_base_on_a_still_empty_lane() {
     }
 }
 
+/// #477: a value the plugin moved itself during a still uncommitted write is no new user edit, so
+/// discarding the take still restores the base.
+#[test]
+fn cancel_write_restores_the_base_after_a_dont_record_plugin_value() {
+    use komponist_processor::processor::{ParameterEdit, ParameterEditKind};
+
+    for mode in [AutomationMode::Touch, AutomationMode::Latch] {
+        let (project, owner, device) = source();
+        let target = parameter(device, 0);
+        let (project, _) = lane(&project, owner, target.clone(), mode, Vec::new());
+        let program = compile::build(&project, None, &parameters(true));
+        let slot = program.slots.slot(device).unwrap();
+        let edits = [(10, 0.5), (20, 0.6), (30, 0.7)].map(|(offset, value)| ParameterEdit {
+            offset,
+            kind: ParameterEditKind::Value {
+                id: 0,
+                value,
+                record: false,
+            },
+        });
+        let (tx, mut log) = rtrb::RingBuffer::new(64);
+        let mut rig = Rig::new(RATE, 2048);
+        rig.insert(
+            slot.0,
+            Probe {
+                pos: 0,
+                gain: 1.0,
+                log: Some(tx),
+                edits: Some(edits.into_iter()),
+            },
+        );
+        rig.set_program(&program);
+        let target = program.automation_target(owner, &target).unwrap();
+        rig.send(Command::Play);
+        rig.send(Command::Touch {
+            owner,
+            target,
+            begin: true,
+        });
+        rig.send(Command::SetParam {
+            slot,
+            id: 0,
+            value: 0.8,
+        });
+        rig.process(64, 64);
+        assert_eq!(log.pop().unwrap(), (0, 0, 0.8), "{mode:?}");
+
+        rig.send(Command::CancelAutomationWrite);
+        rig.process(64, 64);
+        assert_eq!(log.pop().unwrap(), (64, 0, 0.25), "{mode:?}");
+        rig.process(64, 64);
+        assert!(log.pop().is_err(), "{mode:?}");
+    }
+}
+
 #[test]
 fn restored_slot_reasserts_the_current_touch_or_latch_value() {
     for mode in [AutomationMode::Touch, AutomationMode::Latch] {

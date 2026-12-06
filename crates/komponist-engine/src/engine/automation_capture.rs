@@ -131,7 +131,7 @@ impl Core {
         let Some((lanes, state)) = self.locate_automation(owner) else {
             return false;
         };
-        state.cancel_restore(lanes, target);
+        state.cancel_restore(lanes, target, true);
         let Some((cursor, index)) = state.cursor(lanes, target) else {
             return false;
         };
@@ -465,8 +465,8 @@ impl Capture<'_> {
                     device: device.device,
                     wire_id,
                 };
-                if matches!(edit.kind, ParameterEditKind::Value { .. }) {
-                    state.cancel_restore(lanes, target);
+                if let ParameterEditKind::Value { record, .. } = edit.kind {
+                    state.cancel_restore(lanes, target, record);
                 }
                 let mut temporary = macros.is_some_and(|program| {
                     state.macros.plugin_edit(
