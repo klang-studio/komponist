@@ -10,6 +10,6 @@ description = "Test instrument for komponist: device-data arrays, an action menu
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
-clap-sys = "=0.5.0"
+clap-sys = "=0.6.0"
 # The device-data, layout and signal-tap codecs (precedent: the plugin SDK's path dependency).
 komponist-plugin-api = { path = "../../crates/komponist-plugin-api" }
