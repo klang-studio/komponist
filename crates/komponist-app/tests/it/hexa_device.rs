@@ -18,7 +18,7 @@ use komponist_model::DeviceId;
 use komponist_plugins::DeviceStatus;
 
 use crate::common::ui::{click_at, drag, harness, press_and_move, release};
-use crate::common::{author_wire_value, instrument_project, step_until};
+use crate::common::{author_wire_value, instrument_project, set_authored_param, step_until};
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
     app_with_hexa_edits(preset, &[])
@@ -554,6 +554,89 @@ fn the_pitch_knob_follows_the_pitch_mode_and_the_resonance_the_operator_type() {
     set(&mut h, "op2_type", 1.0);
     let resonance = card(&h).get_by_role_and_label(Role::Slider, "Resonanz 2");
     assert!(!resonance.accesskit_node().is_disabled());
+}
+
+/// How many samples of the voice filters' output Hexa has copied into the host's tap so far.
+fn filter_tapped(app: &App, device: DeviceId) -> u64 {
+    app.engine()
+        .host()
+        .signal_tap(device, "filter")
+        .expect("Hexa's spectrum tap")
+        .samples()
+        .written()
+}
+
+/// The filter graph's live spectrum (#472), as the EQ's: the tap runs while the Sound page is on
+/// screen and „Analyse“ is on, and the graph shows the spectrum of the voice filters' output.
+#[test]
+fn the_sound_page_taps_the_voice_filters_only_while_it_is_shown_and_analyse_is_on() {
+    use komponist_engine::Command;
+    const SECOND: usize = 48_000;
+    let (mut app, device) = app_with_hexa_edits("E-Piano", &[]);
+    let track = app.project().tracks[0].id;
+    page(&mut app, device, 1);
+    app.engine_mut().hold_engine().expect("engine held");
+    let mut h = harness(app);
+    h.run_steps(2);
+    let play = |h: &mut Harness<'_, App>, frames: usize| {
+        for _ in 0..frames.div_ceil(4800) {
+            assert!(h.state_mut().engine_mut().run_held(4800, &[], 0));
+            h.run_steps(2);
+        }
+    };
+    // Shown, a note: the view renews the lease, the audio thread copies.
+    h.state_mut().engine_mut().send(Command::LiveNote {
+        track,
+        key: 60,
+        velocity: 110,
+    });
+    play(&mut h, SECOND / 2);
+    let shown = filter_tapped(h.state(), device);
+    assert!(shown > 0, "the voice filters are tapped");
+    let mut latest = [0.0; 256];
+    let tap = h
+        .state()
+        .engine()
+        .host()
+        .signal_tap(device, "filter")
+        .unwrap();
+    assert!(tap.samples().read_latest(&mut latest).is_some());
+    assert!(
+        latest.iter().any(|x| x.abs() > 1e-4),
+        "the note is in the tap"
+    );
+
+    // „Analyse“ off: the tap stops.
+    set_authored_param(h.state_mut(), device, "filter_analyse", 0.0);
+    h.run_steps(2);
+    play(&mut h, 4800);
+    let off = filter_tapped(h.state(), device);
+    play(&mut h, SECOND / 2);
+    assert_eq!(
+        filter_tapped(h.state(), device),
+        off,
+        "analyse off stops the tap"
+    );
+
+    // On again, then another page: the lease runs out within half a second of audio.
+    set_authored_param(h.state_mut(), device, "filter_analyse", 1.0);
+    h.run_steps(2);
+    play(&mut h, 4800);
+    assert!(filter_tapped(h.state(), device) > off, "analyse on again");
+    page_to(&mut h, device, 0);
+    play(&mut h, SECOND);
+    let hidden = filter_tapped(h.state(), device);
+    play(&mut h, SECOND / 2);
+    assert_eq!(
+        filter_tapped(h.state(), device),
+        hidden,
+        "the operators page costs nothing"
+    );
+    h.state_mut().engine_mut().send(Command::LiveNote {
+        track,
+        key: 60,
+        velocity: 0,
+    });
 }
 
 /// Every control of the operators and sound pages is in the AccessKit tree under its name.
@@ -1292,6 +1375,39 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     shoot(&mut h, "operators");
     page_to(&mut h, device, 1);
     shoot(&mut h, "sound");
+    // The voice filter's other types and slopes (#472): the curve and the graph's name follow
+    // them; Aus draws a dimmed flat line.
+    for (name, kind, slope) in [
+        ("sound-filter-off", 0.0, 1.0),
+        ("sound-filter-lp12", 1.0, 0.0),
+        ("sound-filter-bp", 2.0, 0.0),
+        ("sound-filter-hp", 3.0, 1.0),
+        ("sound-filter-notch", 4.0, 0.0),
+    ] {
+        set_authored_param(h.state_mut(), device, "filter_type", kind);
+        set_authored_param(h.state_mut(), device, "filter_slope", slope);
+        h.run_steps(2);
+        let kinds = [
+            lang.value_off(),
+            lang.choice_hexa_low_pass(),
+            lang.choice_hexa_band_pass(),
+            lang.choice_hexa_high_pass(),
+            lang.choice_hexa_notch(),
+        ];
+        let title = format!(
+            "{} · {} · {}",
+            lang.label_hexa_filter(),
+            kinds[kind as usize],
+            ["12 dB", "24 dB"][slope as usize]
+        );
+        let graph = card_in(&h, lang).get_by_role_and_label(Role::Group, &title);
+        assert_eq!(
+            graph.accesskit_node().description().as_deref(),
+            Some(lang.label_hexa_filter_description()),
+            "{title}"
+        );
+        shoot(&mut h, name);
+    }
     page_to(&mut h, device, 2);
     assert_eq!(
         card_in(&h, lang)
