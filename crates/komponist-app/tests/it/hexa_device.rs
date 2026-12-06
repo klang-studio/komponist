@@ -1044,7 +1044,7 @@ fn last_sent(h: &Harness<'_, App>, device: DeviceId, key: &str) -> Option<f64> {
         .into_iter()
         .filter(|&(sent, _)| sent == id)
         .map(|(_, value)| value)
-        .last()
+        .next_back()
 }
 
 /// Waits until parameter `key` has the plain value `plain`.
