@@ -332,15 +332,16 @@ impl ModRoute {
     };
 
     /// Clamps the depth for the target; sources and targets that do not
-    /// exist become `None`, as do LFOs modulating LFOs. Kept in place, so a
-    /// matrix row stays where it is.
+    /// exist become `None`. Kept in place, so a matrix row stays where it is.
+    ///
+    /// A source that cannot drive the target (an LFO modulating an LFO) is
+    /// kept: the route is just not [active](Self::is_active). So a change of
+    /// one route field never changes another, which the host could not see
+    /// (#462, #467).
     pub fn sanitized(self) -> Self {
-        let early = self.target.lfo().is_some() || self.target.envelope().is_some();
         let exists = |source: ModSource| match source {
             ModSource::Lfo(i) if i >= MAX_LFOS => ModSource::None,
             ModSource::Envelope(i) if i >= MAX_ENVELOPES => ModSource::None,
-            ModSource::Lfo(_) if early => ModSource::None,
-            ModSource::Envelope(_) if self.target.envelope().is_some() => ModSource::None,
             other => other,
         };
         let target = match self.target {
@@ -356,9 +357,25 @@ impl ModRoute {
         }
     }
 
-    /// Whether the route changes anything.
+    /// Whether the route changes anything: a source, a target and a depth,
+    /// and a source and via that can drive the target.
     pub fn is_active(&self) -> bool {
-        self.source != ModSource::None && self.target.index().is_some() && self.depth != 0.0
+        self.source != ModSource::None
+            && self.target.index().is_some()
+            && self.depth != 0.0
+            && self.feeds(self.source)
+            && self.feeds(self.via)
+    }
+
+    /// Whether `source` can drive the target: the LFOs' parameters are summed
+    /// before the LFOs run and the modulation envelopes' before the envelopes,
+    /// so LFOs modulate neither and envelopes not the envelopes.
+    fn feeds(&self, source: ModSource) -> bool {
+        match source {
+            ModSource::Lfo(_) => self.target.lfo().is_none() && self.target.envelope().is_none(),
+            ModSource::Envelope(_) => self.target.envelope().is_none(),
+            _ => true,
+        }
     }
 
     /// Modulators this route needs (its source and via).
@@ -939,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitized_drops_missing_sources_and_lfo_loops() {
+    fn sanitized_drops_missing_sources_and_lfo_loops_are_inactive() {
         let r = route(
             ModSource::Lfo(3),
             ModTarget::OpPitch(0),
@@ -964,7 +981,8 @@ mod tests {
         )
         .sanitized();
         assert_eq!((r.source, r.depth), (ModSource::None, 0.0));
-        // LFOs never modulate LFOs, neither as source nor as via.
+        // LFOs never modulate LFOs, neither as source nor as via: such a
+        // route keeps its fields but does nothing.
         let r = route(
             ModSource::Lfo(0),
             ModTarget::LfoRate(1),
@@ -972,7 +990,25 @@ mod tests {
             ModSource::Lfo(2),
         )
         .sanitized();
-        assert_eq!((r.source, r.via), (ModSource::None, ModSource::None));
+        assert_eq!((r.source, r.via), (ModSource::Lfo(0), ModSource::Lfo(2)));
+        assert!(!r.is_active());
+        assert!(r.usage().is_empty(), "an inactive route runs no LFO");
+        let via = route(
+            ModSource::Velocity,
+            ModTarget::LfoRate(1),
+            1.0,
+            ModSource::Lfo(2),
+        );
+        assert!(!via.sanitized().is_active());
+        assert!(
+            route(
+                ModSource::Velocity,
+                ModTarget::LfoRate(1),
+                1.0,
+                ModSource::None
+            )
+            .is_active()
+        );
         let r = route(
             ModSource::Envelope(0),
             ModTarget::LfoRate(1),
@@ -1002,7 +1038,12 @@ mod tests {
         // Envelope stages: no modulators as sources; only envelopes that exist.
         let stage = ModTarget::ModEnvelope(0, 1);
         let r = route(ModSource::Envelope(0), stage, 0.5, ModSource::Lfo(0)).sanitized();
-        assert_eq!((r.source, r.via), (ModSource::None, ModSource::None));
+        assert_eq!(
+            (r.source, r.via),
+            (ModSource::Envelope(0), ModSource::Lfo(0))
+        );
+        assert!(!r.is_active());
+        assert!(route(ModSource::Velocity, stage, 0.5, ModSource::None).is_active());
         let r = route(
             ModSource::KeyTrack,
             ModTarget::ModEnvelope(MAX_ENVELOPES, 1),
@@ -1018,7 +1059,7 @@ mod tests {
             ModSource::None,
         )
         .sanitized();
-        assert_eq!(r.source, ModSource::None);
+        assert!(!r.is_active());
         let r = route(
             ModSource::Lfo(0),
             ModTarget::OpEnvelope(0, 1),

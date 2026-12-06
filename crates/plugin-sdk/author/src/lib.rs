@@ -25,13 +25,16 @@ use clap_sys::{
     },
     plugin::clap_plugin,
 };
+use komponist_model::params::Unit;
 use komponist_model::params::context::{BAND, placeholders};
+use komponist_model::params::layout::ListKind;
 use komponist_model::params::layout::validate;
 use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_api::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_DATA, CAP_EQ_BAND_CONTROLS,
-    CAP_FM_TOPOLOGY, CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAMETER_DISPLAY,
-    CAP_SOURCE_FRACTION_TRIM, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout, valid_author_id,
+    CAP_FM_TOPOLOGY, CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY,
+    CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
+    localized_label, valid_author_id,
 };
 use komponist_plugin_api::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -41,7 +44,11 @@ use serde_json::{Value, json};
 pub use komponist_device_core::layout;
 pub use komponist_model::params::{
     ParamId,
-    layout::{Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig, Half, Page, WidgetKind},
+    layout::{
+        Cell, CellParam, DeviceLayout, EntryUnit, GraphBinding, GraphConfig, Half, ListBinding,
+        ListColumn, ListKind as ListColumnKind, Page, TableEntry, TableGroup, ValueTable,
+        WidgetKind,
+    },
 };
 pub use komponist_plugin_api::device_assets;
 pub use komponist_plugin_api::effect_meter;
@@ -129,6 +136,38 @@ pub struct Panel {
     /// ID: one list per choice in CLAP plain-value order, each `(author ID, CLAP plain value)`.
     /// The host sets them in the same undo step and marks the choice while one differs.
     pub choice_settings: BTreeMap<ParamId, Vec<Vec<(ParamId, f64)>>>,
+    /// Translated texts of the grid's value tables, keyed by table key (#462). Without an entry
+    /// a table's texts of the grid stand in the default locale.
+    pub table_labels: BTreeMap<String, TableLabels>,
+    /// Translated texts of parameter lists, by zero-based page and cell indices (#462). Without
+    /// an entry a list's texts of the grid stand in the default locale.
+    pub list_labels: BTreeMap<(usize, usize), ListLabels>,
+}
+
+/// The translated texts of a [`ValueTable`], in its order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableLabels {
+    /// The full text of each entry.
+    pub entries: Vec<Labels>,
+    /// The menu text of each entry, where it has one.
+    pub menu_entries: Vec<Option<Labels>>,
+    /// The name of each group.
+    pub groups: Vec<Labels>,
+    /// The prefix of each group, where it has one.
+    pub prefixes: Vec<Option<Labels>>,
+}
+
+/// The translated texts of a [`ListBinding`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListLabels {
+    /// The list title.
+    pub label: Labels,
+    /// The name of a row, with `{n}` for its number.
+    pub row_label: Labels,
+    /// What a screen reader says about a filled row, see [`ListBinding::row_text`].
+    pub row_text: Option<Labels>,
+    /// One title per column.
+    pub columns: Vec<Labels>,
 }
 
 /// The device-data declarations of a panel. The values come through the device-data extension.
@@ -276,6 +315,7 @@ pub unsafe fn compile<P: ClapPlugin>(
     let mut cell_selections = false;
     let mut panel_selections = false;
     let mut action_menus = false;
+    let mut param_lists = false;
     let mut numeric_selectors = BTreeMap::new();
     for cell in panel.grid.pages.iter().flat_map(|page| &page.cells) {
         if let CellParam::Select { key, .. } = &cell.param {
@@ -626,6 +666,32 @@ pub unsafe fn compile<P: ClapPlugin>(
                 conditional_controls = true;
                 continue;
             }
+            if let CellParam::List(list) = &cell.param {
+                if cell.widget != WidgetKind::ParamList
+                    || cell.half.is_some()
+                    || cell.carrier.is_some()
+                    || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
+                {
+                    return Err(error("a parameter list needs an unconditional full cell"));
+                }
+                let mut rows = Vec::new();
+                for row in &list.rows {
+                    let mut ids = Vec::new();
+                    for id in row {
+                        ids.push(resolve_id(id)?);
+                    }
+                    rows.push(ids);
+                }
+                let mut list = compile_list(list, panel.list_labels.get(&index), panel)?;
+                list["rows"] = json!(rows);
+                cells.push(json!({
+                    "widget": "param_list", "col": cell.col, "row": cell.row,
+                    "cols": cell.cols, "rows": cell.rows, "param_list": list,
+                }));
+                param_lists = true;
+                continue;
+            }
             let widget = widget_name(cell.widget)?;
             let mut wire_cell = json!({
                 "widget": widget,
@@ -709,6 +775,17 @@ pub unsafe fn compile<P: ClapPlugin>(
         }
         pages.push(wire_page);
     }
+    let mut value_tables = serde_json::Map::new();
+    let mut parameter_value_tables = BTreeMap::new();
+    for table in &panel.grid.value_tables {
+        value_tables.insert(
+            table.key.clone(),
+            compile_table(table, panel.table_labels.get(&table.key), panel)?,
+        );
+        for id in &table.params {
+            parameter_value_tables.insert(resolve_id(id)?, table.key.clone());
+        }
+    }
     let mut parameter_alternates = BTreeMap::new();
     for (param, (alternate, when)) in &panel.parameter_alternates {
         let primary = resolve_id(param)?;
@@ -774,6 +851,14 @@ pub unsafe fn compile<P: ClapPlugin>(
     }
     if !parameter_alternates.is_empty() {
         document["parameter_alternates"] = json!(parameter_alternates);
+    }
+    if !value_tables.is_empty() {
+        capabilities.push(CAP_VALUE_TABLES);
+        document["value_tables"] = Value::Object(value_tables);
+        document["parameter_value_tables"] = json!(parameter_value_tables);
+    }
+    if param_lists {
+        capabilities.push(CAP_PARAM_LISTS);
     }
     if !parameter_display.is_empty() {
         capabilities.push(CAP_PARAMETER_DISPLAY);
@@ -852,6 +937,210 @@ pub unsafe fn compile<P: ClapPlugin>(
         })
         .map_err(|failure| error(failure.to_string()))?;
     Ok(bytes)
+}
+
+/// `text` in the panel's default locale.
+fn localized(panel: &Panel, text: &str) -> Labels {
+    [(panel.default_locale.clone(), text.to_owned())]
+        .into_iter()
+        .collect()
+}
+
+/// The wire unit of `unit`.
+fn display_unit(unit: Unit) -> DisplayUnit {
+    match unit {
+        Unit::None => DisplayUnit::None,
+        Unit::Hz => DisplayUnit::Hertz,
+        Unit::Ms => DisplayUnit::Milliseconds,
+        Unit::S => DisplayUnit::Seconds,
+        Unit::Db => DisplayUnit::Decibels,
+        Unit::DbWidth => DisplayUnit::DecibelWidth,
+        Unit::Percent => DisplayUnit::Percent,
+        Unit::Semitones => DisplayUnit::Semitones,
+        Unit::Cents => DisplayUnit::Cents,
+        Unit::Octaves => DisplayUnit::Octaves,
+        Unit::Ratio => DisplayUnit::Ratio,
+        Unit::Meters => DisplayUnit::Meters,
+    }
+}
+
+/// `labels` without the texts a host reads anyway from the ones left: most of a table's entries
+/// read the same in every language („Op 2 · Ratio“). A text goes only when a reader asking for
+/// its tag still gets it (`localized_label`: the tag, its primary language, the default locale);
+/// primary languages go first, so a regional text is checked against what stays.
+fn compact(labels: Labels, panel: &Panel) -> Labels {
+    let default = panel.default_locale.as_str();
+    let mut tags: Vec<String> = labels
+        .keys()
+        .filter(|tag| !tag.eq_ignore_ascii_case(default))
+        .cloned()
+        .collect();
+    tags.sort_by_key(|tag| tag.contains('-'));
+    let mut out = labels;
+    for tag in tags {
+        let mut without = out.clone();
+        without.remove(&tag);
+        if localized_label(&without, &tag, default) == localized_label(&out, &tag, default) {
+            out = without;
+        }
+    }
+    out
+}
+
+/// A value table on the wire, with `labels` or the grid's texts.
+fn compile_table(
+    table: &ValueTable,
+    labels: Option<&TableLabels>,
+    panel: &Panel,
+) -> Result<Value, LayoutError> {
+    if labels.is_some_and(|labels| {
+        labels.entries.len() != table.entries.len()
+            || labels.menu_entries.len() != table.entries.len()
+            || labels.groups.len() != table.groups.len()
+            || labels.prefixes.len() != table.groups.len()
+    }) {
+        return Err(error(format!(
+            "the labels of value table {} must match its entries and groups",
+            table.key
+        )));
+    }
+    let prefixes: Vec<Option<Labels>> = match labels {
+        Some(labels) => labels.prefixes.clone(),
+        None => table
+            .groups
+            .iter()
+            .map(|group| group.prefix.as_deref().map(|text| localized(panel, text)))
+            .collect(),
+    };
+    // The text of `labels` in `tag` as a host reads it.
+    let text = |labels: &Labels, tag: &str| {
+        localized_label(labels, tag, &panel.default_locale)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let entries: Vec<Value> = table
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let (full, menu) = match labels {
+                Some(labels) => (labels.entries[i].clone(), labels.menu_entries[i].clone()),
+                None => (
+                    localized(panel, &entry.label),
+                    entry
+                        .menu_label
+                        .as_deref()
+                        .map(|text| localized(panel, text)),
+                ),
+            };
+            let prefix = table
+                .path(i)
+                .into_iter()
+                .rev()
+                .find_map(|group| prefixes.get(group).cloned().flatten());
+            // A full text that is the prefix and the menu text in every language is left out.
+            let derived = prefix.zip(menu.as_ref()).is_some_and(|(prefix, menu)| {
+                panel.locales.iter().all(|tag| {
+                    text(&full, tag) == format!("{}{}", text(&prefix, tag), text(menu, tag))
+                })
+            });
+            let mut wire = json!({});
+            if !derived {
+                wire["labels"] = json!(compact(full, panel));
+            }
+            if let Some(menu) = menu {
+                wire["menu_labels"] = json!(compact(menu, panel));
+            }
+            if let Some(group) = entry.group {
+                wire["group"] = json!(group);
+            }
+            if let Some(unit) = entry.unit {
+                wire["unit"] = json!(unit);
+            }
+            wire
+        })
+        .collect();
+    let groups: Vec<Value> = table
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(i, group)| {
+            let mut wire = json!({
+                "labels": compact(
+                    labels.map_or_else(|| localized(panel, &group.label), |l| l.groups[i].clone()),
+                    panel,
+                ),
+            });
+            if let Some(parent) = group.parent {
+                wire["parent"] = json!(parent);
+            }
+            if let Some(prefix) = prefixes[i].clone() {
+                wire["prefix"] = json!(compact(prefix, panel));
+            }
+            wire
+        })
+        .collect();
+    let mut wire = json!({ "entries": entries });
+    if !groups.is_empty() {
+        wire["groups"] = json!(groups);
+    }
+    if !table.units.is_empty() {
+        wire["units"] = json!(
+            table
+                .units
+                .iter()
+                .map(|unit| json!({"max": unit.max, "unit": display_unit(unit.unit)}))
+                .collect::<Vec<_>>()
+        );
+    }
+    Ok(wire)
+}
+
+/// A parameter list on the wire without its rows, with `labels` or the grid's texts.
+fn compile_list(
+    list: &ListBinding,
+    labels: Option<&ListLabels>,
+    panel: &Panel,
+) -> Result<Value, LayoutError> {
+    if labels.is_some_and(|labels| labels.columns.len() != list.columns.len()) {
+        return Err(error("parameter list labels must match its columns"));
+    }
+    let columns: Vec<Value> = list
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(i, column)| {
+            let mut wire = json!({
+                "kind": match column.kind {
+                    ListKind::Choice => "choice",
+                    ListKind::Bipolar { .. } => "bipolar",
+                },
+                "labels": labels.map_or_else(|| localized(panel, &column.label), |l| l.columns[i].clone()),
+                "weight": column.weight,
+            });
+            if let ListKind::Bipolar {
+                unit_from: Some(from),
+            } = column.kind
+            {
+                wire["unit_from"] = json!(from);
+            }
+            wire
+        })
+        .collect();
+    let mut wire = json!({
+        "labels": labels.map_or_else(|| localized(panel, &list.label), |l| l.label.clone()),
+        "row_labels": labels.map_or_else(|| localized(panel, &list.row_label), |l| l.row_label.clone()),
+        "visible_rows": list.visible,
+        "columns": columns,
+    });
+    let row_text = match labels {
+        Some(labels) => labels.row_text.clone(),
+        None => list.row_text.as_deref().map(|text| localized(panel, text)),
+    };
+    if let Some(text) = row_text {
+        wire["row_text"] = json!(text);
+    }
+    Ok(wire)
 }
 
 type SelectionOptions<'a> = &'a [(&'static str, &'static str)];

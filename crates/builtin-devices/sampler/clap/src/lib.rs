@@ -144,7 +144,7 @@ fn pad_layout(lang: Lang) -> DeviceLayout {
             page
         })
         .collect();
-    DeviceLayout { pages }
+    DeviceLayout::paged(pages)
 }
 
 type DrumSamplerPlugin = Sampled<DrumSampler>;
