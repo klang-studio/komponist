@@ -141,7 +141,7 @@ rustix = { version = "1.1.6", features = ["mm", "thread", "process", "net"] }
 # Windows port: the Win32 API (shared memory, events, pipes, processes, MMCSS, LoadLibrary). MIT OR
 # Apache-2.0; already in the tree through winit, cpal and others, so the lock file gains no new crate.
 # Each crate enables only the API features it uses, under `[target.'cfg(windows)'.dependencies]`.
-windows-sys = "0.61.2"
+windows-sys = "0.101.0"
 # komponist-app build script (Windows hosts only): compiles the icon, version info and manifest resource with the
 # MSVC rc.exe. MIT.
 embed-resource = "3.0"
