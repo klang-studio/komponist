@@ -17,10 +17,10 @@
 //! | LFO n (1–8) | [`LFO_BASE`] + 7 · (n − 1) | 7 | `lfo{n}_shape`, `_rate`, `_delay`, `_fade`, `_phase`, `_key`, `_amount` |
 //! | Mod envelope n (1–8) | [`ENV_BASE`] + 10 · (n − 1) | 10 | `env{n}_delay` … `_loop` as an operator's envelope |
 //! | Route n (1–32) | [`ROUTE_BASE`] + 4 · (n − 1) | 4 | `mod{n}_dst`, `_src`, `_via`, `_amt` |
-//! | Filter | [`FILTER_BASE`] | 6 | `filter_type`, `_slope`, `_cutoff`, `_resonance`, `_drive`, `_key` |
+//! | Filter | [`FILTER_BASE`] | 7 | `filter_type`, `_slope`, `_cutoff`, `_resonance`, `_drive`, `_key`, `_analyse` |
 //! | Effects | [`FX_BASE`] | 34 | `dist_type`, `dist_mix`, `dist_drive`, `dist_tone`, `crush_mix`, `crush_bits`, `crush_rate`, `eq_low`, `eq_low_freq`, `eq_mid`, `eq_mid_freq`, `eq_mid_q`, `eq_high`, `eq_high_freq`, `chorus_mix`, `chorus_rate`, `chorus_depth`, `chorus_delay`, `delay_mode`, `delay_mix`, `delay_time`, `delay_feedback`, `delay_damping`, `reverb_mix`, `reverb_time`, `reverb_pre_delay`, `reverb_damping`, `fx1_pos` … `fx6_pos`, `fx_level` |
 //!
-//! [`WIRE_COUNT`] = 506. Model ids ([`ParamId`]) are the keys.
+//! [`WIRE_COUNT`] = 507. Model ids ([`ParamId`]) are the keys.
 //!
 //! # Fields
 //!
@@ -96,7 +96,7 @@ pub const FX_BASE: u32 = FILTER_BASE + FilterField::ALL.len() as u32;
 /// Number of parameters (wire ids `0 .. WIRE_COUNT`).
 pub const WIRE_COUNT: usize = FX_BASE as usize + FxField::ALL.len();
 
-const _: () = assert!(OP_COUNT == 32 && WIRE_COUNT == 506);
+const _: () = assert!(OP_COUNT == 32 && WIRE_COUNT == 507);
 
 /// How a value is shown, beyond its [`Unit`].
 #[derive(Clone, Copy, Debug)]
@@ -646,6 +646,7 @@ table! {
         Resonance = spec!("resonance", Lang::param_resonance, percent(), |f| f.resonance),
         Drive = spec!("drive", Lang::param_drive, percent(), |f| f.drive),
         Key = spec!("key", Lang::param_key, lin(filter::MIN_KEYTRACK as f64, filter::MAX_KEYTRACK as f64, Unit::Percent), |f| f.keytrack),
+        Analyse = spec!("analyse", Lang::param_analyse, bool |f| f.analyse),
     }
 }
 
@@ -1751,7 +1752,7 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
     ] {
         cells.push(tknob(col, 2, key));
     }
-    // The voice filter.
+    // The voice filter: its curve over the spectrum of the filtered sound (#472).
     cells.push(Cell::graph(
         6,
         0,
@@ -1760,7 +1761,9 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         GraphBinding::new(GraphConfig::Filter)
             .bind("cutoff", "filter_cutoff")
             .bind("resonance", "filter_resonance")
-            .bind("type", "filter_type"),
+            .bind("type", "filter_type")
+            .bind("slope", "filter_slope")
+            .bind("spectrum_enabled", "filter_analyse"),
     ));
     for (col, key) in [
         (6, "filter_resonance"),
@@ -1792,6 +1795,14 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         1,
         WidgetKind::KnobLarge,
         param("filter_cutoff"),
+    ));
+    cells.push(Cell::half(
+        9,
+        2,
+        2,
+        Half::Bottom,
+        WidgetKind::ToggleButton,
+        param("filter_analyse"),
     ));
     let sound = Page {
         name: t.page_hexa_sound().into(),

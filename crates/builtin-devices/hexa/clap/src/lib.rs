@@ -305,22 +305,32 @@ impl Plugin for HexaPlugin {
         let [left, right] = buffer.as_slice() else {
             return ProcessStatus::Error("expected stereo main output");
         };
+        // The voice filters' output goes to the spectrum while the host asks for it and the
+        // card's „Analyse“ is on, as the EQ does with its output.
+        let Self { dsp, params, .. } = self;
+        let mut tap = |l: &[f32], r: &[f32]| params.spectrum.record(l, r);
         let mut done = 0;
         while let Some(event) = context.next_event() {
             let at = (event.timing() as usize).clamp(done, left.len());
             if let Some(kind) = engine_event(event) {
                 if at > done {
-                    self.dsp
-                        .render_events(&[], [&mut left[done..at], &mut right[done..at]]);
+                    render(dsp, [&mut left[done..at], &mut right[done..at]], &mut tap);
                     done = at;
                 }
-                self.dsp
-                    .render_events(&[Event { offset: 0, kind }], [&mut [], &mut []]);
+                dsp.render_events(&[Event { offset: 0, kind }], [&mut [], &mut []]);
             }
         }
-        self.dsp
-            .render_events(&[], [&mut left[done..], &mut right[done..]]);
+        render(dsp, [&mut left[done..], &mut right[done..]], &mut tap);
         ProcessStatus::KeepAlive
+    }
+}
+
+/// Renders one span, tapping the voice filters' output while the patch's `analyse` is on.
+fn render(dsp: &mut HexaProcessor, out: [&mut [f32]; 2], tap: &mut impl FnMut(&[f32], &[f32])) {
+    if dsp.patch().filters[0].analyse {
+        dsp.render_events_tapped(&[], out, tap);
+    } else {
+        dsp.render_events(&[], out);
     }
 }
 
@@ -397,6 +407,10 @@ impl ClapPlugin for HexaPlugin {
         let display = komponist_native_clap_sdk::display::extension::<Self, HexaParams>(id);
         if !display.is_null() {
             return display;
+        }
+        let spectrum = komponist_bundled_clap_adapter::spectrum::extension::<Self, HexaParams>(id);
+        if !spectrum.is_null() {
+            return spectrum;
         }
         komponist_native_clap_sdk::extension::<Self>(id)
     }
