@@ -1556,7 +1556,7 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
         let mut h = harness(app);
         h.run_steps(5);
         for (key, short, full) in params {
-            let lane = lang.a11y_automation_lane(&format!("Hexa · {full}"), &track_name);
+            let lane = lang.a11y_automation_lane(format!("Hexa · {full}"), &track_name);
             assert!(
                 h.query_all_by_role_and_label(Role::Group, &lane)
                     .next()
