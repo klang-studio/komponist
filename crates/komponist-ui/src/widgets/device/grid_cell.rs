@@ -6,9 +6,10 @@
 //!
 //! A level cell holds a share of a continuous range (0 … 1): drag ↕ (up raises it; Shift fine,
 //! Ctrl coarse), a click sets it to 0 and back to the last value above zero, `+` and `−` step it by
-//! 1 %. A switch cell holds a Boolean: a click or `+` / `−` switch it. An Alt-click sets either to
-//! its default. Pressing a cell gives it keyboard focus; the arrow keys stay with it, and the grid
-//! moves the focus ([`arrow`]). AccessKit: a level cell is a `Slider` with the value text, a switch a `CheckBox`.
+//! 1 %. A switch cell holds a Boolean: a click switches it, `+` switches it on and `−` off. An
+//! Alt-click sets either to its default. Pressing a cell gives it keyboard focus; the arrow keys
+//! stay with it, and the grid moves the focus ([`arrow`]). AccessKit: a level cell is a `Slider`
+//! with the value text, a switch a `CheckBox`.
 
 use egui::{
     Color32, CursorIcon, Event, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, Vec2,
@@ -237,6 +238,9 @@ impl Widget for GridCell<'_> {
             if level {
                 let key = response.id.with("grid_cell_drag");
                 if response.drag_started() {
+                    if value > 0.0 {
+                        ctx.data_mut(|d| d.insert_temp(last, value));
+                    }
                     drag::grab_pointer(&ctx);
                     let d = ValueDrag::span(value, 0.0, 1.0, drag::KNOB_FULL_RANGE_PX);
                     ctx.data_mut(|m| m.insert_temp(key, d));
@@ -251,6 +255,9 @@ impl Widget for GridCell<'_> {
                     value = d.drag_px(f64::from(-delta.y), modifiers);
                     ctx.data_mut(|m| m.insert_temp(key, d));
                 } else if response.drag_stopped() {
+                    if value > 0.0 {
+                        ctx.data_mut(|d| d.insert_temp(last, value));
+                    }
                     drag::release_pointer(&ctx);
                     ctx.data_mut(|m| m.remove::<ValueDrag>(key));
                 }
@@ -276,6 +283,11 @@ impl Widget for GridCell<'_> {
             }
             if let Some(v) = set {
                 value = v;
+            }
+            // The value a click goes back to: the last one above 0 a step left, as a drag's start
+            // and end above 0 (a drag down to 0 keeps the value it started at).
+            if level && (steps != 0 || set.is_some()) && value > 0.0 {
+                ctx.data_mut(|d| d.insert_temp(last, value.min(1.0)));
             }
         }
         let value = if value.is_finite() {

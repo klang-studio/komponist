@@ -227,9 +227,9 @@ pub(super) fn draw(
         select = Some(r);
         cu.memory_mut(|mem| mem.request_focus(cell_id(card, cell, r, c)));
     }
-    if let (Some((key, current)), Some(r)) = (selected, select)
-        && r != current
-    {
+    // The selected row too: its option goes again to the selectors linked with the selection
+    // (hexa's envelope dropdown may show a modulation envelope meanwhile).
+    if let (Some((key, _)), Some(r)) = (selected, select) {
         select_index(cu.ctx(), card, key, r);
     }
 }

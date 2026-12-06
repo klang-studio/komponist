@@ -1287,9 +1287,11 @@ pub fn validate(
             }
             if let Some(grid) = grid {
                 let mut seen = BTreeSet::new();
+                // A grid takes no condition, as on the wire (#460).
                 let well_formed = cell.rows == ROWS
                     && cell.cols >= 3
                     && cell.half.is_none()
+                    && cell.enabled_when.is_none()
                     && (1..=MAX_GRID_ROWS).contains(&grid.rows.len())
                     && (1..=MAX_GRID_COLUMNS).contains(&grid.columns.len())
                     && (1..=MAX_GRID_KINDS).contains(&grid.kinds.len())
@@ -1906,6 +1908,17 @@ mod tests {
         rows.rows.push("Op 3".into());
         rows.cells.push(vec![None, None, None]);
         assert_eq!(bad(rows), grid_error, "two operators to select, three rows");
+        let mut conditional = grid_page(routing());
+        conditional.pages[0].cells[1].enabled_when = Some(Condition {
+            param: id("algorithm"),
+            min: 0.0,
+            max: 0.0,
+        });
+        assert_eq!(
+            validate(&conditional, &none, &all),
+            grid_error,
+            "a condition"
+        );
         let mut layout = grid_page(routing());
         layout.pages[0].cells[1].widget = WidgetKind::ParamList;
         assert_eq!(

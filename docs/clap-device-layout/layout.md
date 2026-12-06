@@ -283,7 +283,8 @@ value and shows its value text without the unit after the kind's mark („4“,
 „FB 20“, only the mark at the lowest value). Dragging it up or down changes the
 value, a click sets it to its lowest value and back to the last value above
 that, and with the keyboard focus `+` and `−` change it by 1 %. A Boolean cell
-shows „on“ while it is on and is switched by a click or by `+` and `−`. An
+shows „on“ while it is on. A click switches it, and with the keyboard focus
+`+` switches it on and `−` off. An
 Alt-click sets a cell to its default. The arrow keys move the keyboard focus
 from cell to cell over empty slots. Screen readers get the kind's name with the
 value text („Op 2 → Op 1, 40 %“), a Boolean cell as a check box („Op 1

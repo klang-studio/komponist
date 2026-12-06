@@ -1131,6 +1131,14 @@ fn a_drag_raises_a_route_and_a_click_takes_it_out_and_back() {
     // A second click brings the last depth back.
     click_at(&mut h, route.center());
     wait_for_value(&mut h, device, "op2_to1", 1.0);
+    // A route dragged down to 0 comes back at the depth the drag started at.
+    let route = card(&h)
+        .get_by_role_and_label(Role::Slider, "Op 4 → Op 3, 100 %")
+        .rect();
+    drag(&mut h, route.center(), route.center() + vec2(0.0, 240.0));
+    wait_for_value(&mut h, device, "op4_to3", 0.0);
+    click_at(&mut h, route.center());
+    wait_for_value(&mut h, device, "op4_to3", 1.0);
     // A click switches operator 2 on.
     let output = card(&h)
         .get_by_role_and_label(Role::CheckBox, "Op 2 hörbar")
@@ -1197,6 +1205,19 @@ fn the_arrows_walk_the_grid_plus_and_minus_step_and_a_row_selects_its_operator()
     click_at(&mut h, third.center());
     page_to(&mut h, device, MATRIX);
     assert!(row_selected(&h, Lang::De, "Op 3"));
+    // The selected row selects its operator again after the envelope page moved on to a
+    // modulation envelope.
+    page_to(&mut h, device, 2);
+    choose(&mut h, "Hüllkurve", "Mod 3");
+    page_to(&mut h, device, MATRIX);
+    assert!(row_selected(&h, Lang::De, "Op 3"));
+    let row = card(&h)
+        .get_by_role_and_label(Role::RadioButton, "Op 3")
+        .rect();
+    click_at(&mut h, row.center());
+    h.run_steps(2);
+    page_to(&mut h, device, 2);
+    assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
 }
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
