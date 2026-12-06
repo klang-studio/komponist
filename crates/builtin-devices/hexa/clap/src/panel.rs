@@ -1,6 +1,6 @@
 //! The bundle-owned pages (operators, sound, envelopes, matrix, effects): the FM canvas, the graph
 //! labels, the short control names, the translations of the envelope and LFO dropdowns (#461) and
-//! of the matrix's value tables and route list (#462).
+//! of the matrix's value tables and route list (#462) and FM routing grid (#460).
 
 use std::collections::BTreeMap;
 
@@ -9,7 +9,8 @@ use komponist_hexa::{CATALOG, device};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
 use komponist_native_clap_sdk::{
-    Canvas, FmCarrier, FmDiagram, GraphLabels, Labels, ListLabels, Panel, ParamId, TableLabels,
+    Canvas, FmCarrier, FmDiagram, GraphLabels, GridLabels, Labels, ListLabels, Panel, ParamId,
+    TableLabels,
 };
 
 use super::infos;
@@ -135,6 +136,48 @@ pub(super) fn panel() -> Panel {
     }
     for (page, (en_page, de_page)) in panel.grid.pages.iter().zip(&german.pages).enumerate() {
         for (index, (en, de)) in en_page.cells.iter().zip(&de_page.cells).enumerate() {
+            if let (CellParam::Grid(en), CellParam::Grid(de)) = (&en.param, &de.param) {
+                let both = |en: &Option<String>, de: &Option<String>| {
+                    en.as_ref().zip(de.as_ref()).map(|(en, de)| labels(en, de))
+                };
+                panel.grid_labels.insert(
+                    (page, index),
+                    GridLabels {
+                        label: labels(&en.label, &de.label),
+                        rows: en
+                            .rows
+                            .iter()
+                            .zip(&de.rows)
+                            .map(|(en, de)| labels(en, de))
+                            .collect(),
+                        columns: en
+                            .columns
+                            .iter()
+                            .zip(&de.columns)
+                            .map(|(en, de)| labels(&en.label, &de.label))
+                            .collect(),
+                        column_names: en
+                            .columns
+                            .iter()
+                            .zip(&de.columns)
+                            .map(|(en, de)| both(&en.name, &de.name))
+                            .collect(),
+                        kinds: en
+                            .kinds
+                            .iter()
+                            .zip(&de.kinds)
+                            .map(|(en, de)| labels(&en.name, &de.name))
+                            .collect(),
+                        marks: en
+                            .kinds
+                            .iter()
+                            .zip(&de.kinds)
+                            .map(|(en, de)| both(&en.mark, &de.mark))
+                            .collect(),
+                    },
+                );
+                continue;
+            }
             let (CellParam::List(en), CellParam::List(de)) = (&en.param, &de.param) else {
                 continue;
             };

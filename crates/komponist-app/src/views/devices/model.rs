@@ -45,6 +45,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::Canvas => lang.devices_widget_canvas(),
         K::ActionMenu => lang.devices_widget_action_menu(),
         K::ParamList => lang.devices_widget_param_list(),
+        K::ParamGrid => lang.devices_widget_param_grid(),
     }
 }
 
@@ -703,6 +704,16 @@ pub(super) fn native_card_layout(
                                 CellParam::List(native_list(native, list, lang)),
                             );
                         }
+                        if let Some(grid) = &cell.param_grid {
+                            return Cell::span(
+                                cell.col,
+                                cell.row,
+                                cell.cols,
+                                cell.rows,
+                                WidgetKind::ParamGrid,
+                                CellParam::Grid(native_grid(native, grid, lang)),
+                            );
+                        }
                         let widget = match cell.widget {
                             Widget::Knob => WidgetKind::Knob,
                             Widget::KnobLarge => WidgetKind::KnobLarge,
@@ -713,6 +724,7 @@ pub(super) fn native_card_layout(
                             Widget::MiniFader => WidgetKind::MiniFader,
                             Widget::Graph => unreachable!("validated graph binding"),
                             Widget::ParamList => unreachable!("validated parameter list"),
+                            Widget::ParamGrid => unreachable!("validated parameter grid"),
                             Widget::Canvas
                             | Widget::MeterGr
                             | Widget::PadGrid
@@ -832,6 +844,58 @@ fn native_list(
             .iter()
             .map(|row| row.iter().map(|&id| ParamId::plugin(id)).collect())
             .collect(),
+    }
+}
+
+/// A parameter grid of a native layout (#460) in `lang`.
+fn native_grid(
+    native: &NativeLayout,
+    grid: &komponist_plugin_api::native_layout::ParamGrid,
+    lang: Lang,
+) -> layout::GridBinding {
+    use komponist_plugin_api::native_layout::GridTone;
+    let text = |labels| {
+        native
+            .label(labels, lang.code())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    layout::GridBinding {
+        label: text(&grid.labels),
+        title_param: grid.title_param.map(ParamId::plugin),
+        rows: grid.row_labels.iter().map(text).collect(),
+        columns: grid
+            .columns
+            .iter()
+            .map(|column| layout::GridColumn {
+                label: text(&column.labels),
+                name: column.names.as_ref().map(text),
+            })
+            .collect(),
+        kinds: grid
+            .kinds
+            .iter()
+            .map(|kind| layout::GridKind {
+                name: text(&kind.names),
+                mark: kind.marks.as_ref().map(text),
+                neutral: kind.tone == GridTone::Neutral,
+            })
+            .collect(),
+        cells: grid
+            .cells
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| {
+                        cell.map(|(id, kind)| layout::GridCell {
+                            param: ParamId::plugin(id),
+                            kind,
+                        })
+                    })
+                    .collect()
+            })
+            .collect(),
+        select: grid.selects.clone(),
     }
 }
 

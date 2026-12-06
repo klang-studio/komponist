@@ -128,6 +128,32 @@ pub const SC_DOT: f32 = 6.0;
 
 /// The parameter list of a device card (#462): the modulation matrix of the Hexa parity proposal
 /// (mockup `4-matrix`, internal notes; the list is 416 × 200, its rows 20 high).
+/// The parameter grid (#460, [`super::param_grid`]): mockup `4-matrix` of the Hexa parity proposal
+/// (internal notes), `routing_svg` in its `gen.py`, in a grid of 296 × 208.
+pub mod param_grid {
+    use komponist_tokens::space;
+
+    /// Left of the first column: room for the row names (`left = 34`).
+    pub const COLUMNS_X: f32 = 34.0;
+    /// Top of the first row: room for the title and the column titles (`top = 40`).
+    pub const ROWS_Y: f32 = 40.0;
+    /// Room right of the last column and below the last row (`w - left - 6`, `h - top - 6`).
+    pub const PAD: f32 = 6.0;
+    /// Centre of the column titles above the cells (8 px titles on the baseline `top - 8`).
+    pub const COLUMN_TITLE_Y: f32 = 29.0;
+    /// Left of the row names (`x="8"`).
+    pub const ROW_NAME_X: f32 = space::SPACE_2;
+    /// Inset of a cell in its slot, left and right (`x + 1.5`, `cw - 3`) …
+    pub const CELL_INSET_X: f32 = 1.5;
+    /// … and top and bottom (`y + 2`, `rh - 4`).
+    pub const CELL_INSET_Y: f32 = 2.0;
+    /// Inset of the selected row's outline from the grid's left and right edges (`x="2"`,
+    /// `width="{w - 4}"`) …
+    pub const SELECTED_INSET_X: f32 = 2.0;
+    /// … and from its row's top and bottom (`y + 0.5`, `rh - 1`).
+    pub const SELECTED_INSET_Y: f32 = 0.5;
+}
+
 pub mod param_list {
     use komponist_tokens::space;
 

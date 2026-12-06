@@ -184,7 +184,8 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
 }
 
 /// The Keys' matrix (#462): velocity on two operator levels from the preset, and LFO 2 on the
-/// tuning through route 4 while the mod wheel is up.
+/// tuning through route 4 while the mod wheel is up. Its FM routing grid (#460) shows the
+/// preset's three pairs, algorithm 5, with feedback on operator 6.
 fn check_keys_vibrato(project: &Project, host: &dyn DeviceHost) {
     let hexa = &track_named(project, "Keys").channel.devices[0];
     let text = |name: &str| {
@@ -199,6 +200,12 @@ fn check_keys_vibrato(project: &Project, host: &dyn DeviceHost) {
         ["mod4_dst", "mod4_src", "mod4_via", "lfo2_shape"].map(text),
         ["Tune", "LFO 2", "Mod Wheel", "Sine"]
     );
+    assert_eq!(text("algorithm"), "5");
+    let value = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().value
+    };
+    assert!(value("op2_to1") > 0.0 && value("op6_to5") > 0.0 && value("op6_feedback") > 0.0);
 }
 
 /// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461), and its

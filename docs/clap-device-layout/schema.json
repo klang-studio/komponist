@@ -278,6 +278,26 @@
       }
     },
     {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-grids" } } }
+      },
+      "then": {
+        "properties": {
+          "pages": { "contains": { "properties": {
+            "cells": { "contains": { "properties": { "widget": { "const": "param_grid" } } } }
+          } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "widget": { "not": { "const": "param_grid" } } } } }
+          } } }
+        }
+      }
+    },
+    {
       "if": { "required": ["parameter_display"] },
       "then": {
         "required": ["required_capabilities"],
@@ -1149,6 +1169,99 @@
         ]
       }
     },
+    "param_grid_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "param_grid"],
+      "properties": {
+        "widget": { "const": "param_grid" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "row": { "const": 0 },
+        "cols": { "type": "integer", "minimum": 3, "maximum": 14 },
+        "rows": { "const": 3 },
+        "param_grid": {
+          "type": "object",
+          "required": ["labels", "row_labels", "columns", "kinds", "cells"],
+          "properties": {
+            "labels": { "$ref": "#/$defs/labels" },
+            "title_param": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+            "row_labels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/labels" }
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["labels"],
+                "properties": {
+                  "labels": { "$ref": "#/$defs/labels" },
+                  "names": { "$ref": "#/$defs/labels" }
+                }
+              }
+            },
+            "kinds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["names"],
+                "properties": {
+                  "names": { "$ref": "#/$defs/labels" },
+                  "marks": { "$ref": "#/$defs/labels" },
+                  "tone": { "enum": ["track", "neutral"] }
+                }
+              }
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                        { "type": "integer", "minimum": 0, "maximum": 3 }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              }
+            },
+            "selects": { "$ref": "#/$defs/selection_key" }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["half"] },
+          { "required": ["param_id"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["variants"] },
+          { "required": ["value_variants"] },
+          { "required": ["selector"] },
+          { "required": ["follows"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["enabled_when"] },
+          { "required": ["disabled_by"] }
+        ]
+      }
+    },
     "selection_key": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])"
@@ -1418,7 +1531,8 @@
           "$ref": "#/$defs/pad_grid_cell"
         },
         { "$ref": "#/$defs/action_menu_cell" },
-        { "$ref": "#/$defs/param_list_cell" }
+        { "$ref": "#/$defs/param_list_cell" },
+        { "$ref": "#/$defs/param_grid_cell" }
       ]
     },
     "pad_grid_cell": {

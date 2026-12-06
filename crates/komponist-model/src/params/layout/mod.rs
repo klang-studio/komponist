@@ -26,6 +26,12 @@ pub const MAX_LIST_VISIBLE_ROWS: u8 = 8;
 pub const MAX_LIST_PAGES: usize = 4;
 /// Columns of a [`ListBinding`].
 pub const MAX_LIST_COLUMNS: usize = 6;
+/// Rows of a [`GridBinding`].
+pub const MAX_GRID_ROWS: usize = 8;
+/// Columns of a [`GridBinding`].
+pub const MAX_GRID_COLUMNS: usize = 8;
+/// Kinds of cells of a [`GridBinding`].
+pub const MAX_GRID_KINDS: usize = 4;
 
 /// The widget a cell shows (WP-83 and WP-84 build them in `komponist_ui::widgets::device`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,6 +71,9 @@ pub enum WidgetKind {
     /// `param_list`, at least 4 columns × 3 rows (#462): rows of parameters, such as the routes of
     /// a modulation matrix, bound by [`CellParam::List`].
     ParamList,
+    /// `param_grid`, at least 3 columns × 3 rows (#460): a grid of parameters with named rows and
+    /// columns, such as the FM routing of an operator synth, bound by [`CellParam::Grid`].
+    ParamGrid,
 }
 
 /// Which half of a row a half cell takes.
@@ -157,6 +166,8 @@ pub enum CellParam {
     },
     /// The rows and columns of a [`WidgetKind::ParamList`] (#462).
     List(ListBinding),
+    /// The cells of a [`WidgetKind::ParamGrid`] (#460).
+    Grid(GridBinding),
     /// A widget that edits no single parameter (a label, a meter).
     None,
 }
@@ -206,6 +217,97 @@ pub enum ListKind {
         /// The index of a choice column.
         unit_from: Option<u8>,
     },
+}
+
+/// A grid of parameters (#460): named rows and columns with at most one parameter per cell,
+/// each drawn as a field filled to its value with the value as text. A continuous parameter is
+/// dragged up and down, a click sets it to 0 and back to its last value; a Boolean one is switched
+/// by a click. The rows can select an entry of a selection (the operator whose envelope shows).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridBinding {
+    /// The grid title, with `{0}` for the value text of [`GridBinding::title_param`]
+    /// („FM-Routing · Algorithmus {0}“).
+    pub label: String,
+    /// The parameter whose value text the title shows.
+    pub title_param: Option<ParamId>,
+    /// The name of each row („Op 2“).
+    pub rows: Vec<String>,
+    /// The columns.
+    pub columns: Vec<GridColumn>,
+    /// The kinds of cells, which [`GridCell::kind`] picks.
+    pub kinds: Vec<GridKind>,
+    /// One list per row, one entry per column: the cell's parameter, `None` for an empty slot.
+    pub cells: Vec<Vec<Option<GridCell>>>,
+    /// The placeholder of a [`CellParam::Select`] or [`CellParam::Choice`] with one entry per
+    /// row: a click on a row picks its entry, and the picked entry's row is outlined.
+    pub select: Option<String>,
+}
+
+/// A column of a [`GridBinding`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridColumn {
+    /// The column title („→1“).
+    pub label: String,
+    /// The column's name in the cells' accessible names („Op 1“); without it the title.
+    pub name: Option<String>,
+}
+
+/// A kind of cell of a [`GridBinding`]: how it is named and drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridKind {
+    /// The accessible name of a cell of this kind, with `{row}` and `{column}` for the names of
+    /// its row and column („{row} → {column}“, „Feedback {row}“).
+    pub name: String,
+    /// A short mark before the value text („FB“).
+    pub mark: Option<String>,
+    /// Filled in a neutral colour instead of the track colour (a feedback beside routes).
+    pub neutral: bool,
+}
+
+/// The parameter of a cell of a [`GridBinding`] and its [`GridKind`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridCell {
+    /// The parameter: continuous, or a Boolean.
+    pub param: ParamId,
+    /// The index of its kind in [`GridBinding::kinds`].
+    pub kind: u8,
+}
+
+impl GridBinding {
+    /// The parameters of the grid's cells.
+    pub fn params(&self) -> impl Iterator<Item = &ParamId> {
+        self.cells
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|cell| &cell.param)
+    }
+
+    /// The name of column `column`: its name, else its title.
+    pub fn column_name(&self, column: usize) -> &str {
+        self.columns
+            .get(column)
+            .map(|c| c.name.as_deref().unwrap_or(&c.label))
+            .unwrap_or_default()
+    }
+
+    /// The accessible name of the cell in row `row`, column `column` („Op 2 → Op 1“).
+    pub fn cell_name(&self, row: usize, column: usize) -> String {
+        let Some(Some(cell)) = self.cells.get(row).and_then(|cells| cells.get(column)) else {
+            return String::new();
+        };
+        let Some(kind) = self.kinds.get(usize::from(cell.kind)) else {
+            return String::new();
+        };
+        kind.name
+            .replace("{row}", self.rows.get(row).map_or("", String::as_str))
+            .replace("{column}", self.column_name(column))
+    }
+
+    /// The title with `value` (the value text of the title parameter) for `{0}`.
+    pub fn title(&self, value: Option<&str>) -> String {
+        self.label.replace("{0}", value.unwrap_or_default())
+    }
 }
 
 /// A shared list of the values of stepped parameters (#462): their texts, the submenus a menu
@@ -768,6 +870,7 @@ impl Cell {
             | CellParam::Choice { .. }
             | CellParam::Actions { .. }
             | CellParam::List(_)
+            | CellParam::Grid(_)
             | CellParam::None => Ok(None),
         }
     }
@@ -916,6 +1019,17 @@ pub enum LayoutError {
         /// The cell.
         cell: usize,
     },
+    /// A [`CellParam::Grid`] on another widget than a [`WidgetKind::ParamGrid`] or the other way
+    /// round, outside 3 rows and 3 columns or more, without rows, columns or kinds or with more
+    /// than the maximum, with a row of another length, a cell of a kind it lacks, a parameter
+    /// twice, a kind name without `{row}`, a `{0}` in the title without a title parameter, or a
+    /// row selection whose entries are not one per row.
+    BadGrid {
+        /// The page.
+        page: usize,
+        /// The cell.
+        cell: usize,
+    },
     /// A [`ValueTable`] that is not [valid](ValueTable::is_valid), without parameters, or whose
     /// key or parameters another table has too.
     BadTable {
@@ -956,6 +1070,9 @@ impl fmt::Display for LayoutError {
             ),
             LayoutError::BadList { page, cell } => {
                 write!(f, "page {page}, cell {cell}: parameter list")
+            }
+            LayoutError::BadGrid { page, cell } => {
+                write!(f, "page {page}, cell {cell}: parameter grid")
             }
             LayoutError::BadTable { table } => write!(f, "value table {table}"),
         }
@@ -1154,6 +1271,56 @@ pub fn validate(
                     errors.push(LayoutError::BadList { page: p, cell: c });
                 }
                 for id in list.rows.iter().flatten().filter(|id| !exists(id)) {
+                    errors.push(LayoutError::UnknownParam {
+                        page: p,
+                        cell: c,
+                        id: id.clone(),
+                    });
+                }
+            }
+            let grid = match &cell.param {
+                CellParam::Grid(grid) => Some(grid),
+                _ => None,
+            };
+            if (cell.widget == WidgetKind::ParamGrid) != grid.is_some() {
+                errors.push(LayoutError::BadGrid { page: p, cell: c });
+            }
+            if let Some(grid) = grid {
+                let mut seen = BTreeSet::new();
+                // A grid takes no condition, as on the wire (#460).
+                let well_formed = cell.rows == ROWS
+                    && cell.cols >= 3
+                    && cell.half.is_none()
+                    && cell.enabled_when.is_none()
+                    && (1..=MAX_GRID_ROWS).contains(&grid.rows.len())
+                    && (1..=MAX_GRID_COLUMNS).contains(&grid.columns.len())
+                    && (1..=MAX_GRID_KINDS).contains(&grid.kinds.len())
+                    && grid.kinds.iter().all(|kind| kind.name.contains("{row}"))
+                    && (grid.title_param.is_some() || !grid.label.contains("{0}"))
+                    && grid.cells.len() == grid.rows.len()
+                    && grid.cells.iter().all(|row| {
+                        row.len() == grid.columns.len()
+                            && row.iter().flatten().all(|cell| {
+                                usize::from(cell.kind) < grid.kinds.len()
+                                    && seen.insert(&cell.param)
+                            })
+                    })
+                    // A native layout's selectors are not in the model: the wire validator checks
+                    // that the selection exists.
+                    && grid.select.as_deref().is_none_or(|key| {
+                        selections
+                            .iter()
+                            .filter(|(k, _)| *k == key)
+                            .all(|(_, count)| *count == grid.rows.len())
+                    });
+                if !well_formed {
+                    errors.push(LayoutError::BadGrid { page: p, cell: c });
+                }
+                for id in grid
+                    .params()
+                    .chain(&grid.title_param)
+                    .filter(|id| !exists(id))
+                {
                     errors.push(LayoutError::UnknownParam {
                         page: p,
                         cell: c,
@@ -1615,6 +1782,159 @@ mod tests {
                 page: 0,
                 cell: 0,
                 id: id("mod2_amt")
+            }]
+        );
+    }
+
+    /// A 2 × 3 routing grid: depths, a feedback on the diagonal and an output column, its rows
+    /// selecting `env_op`.
+    fn routing() -> GridBinding {
+        let cell = |param: &str, kind| {
+            Some(GridCell {
+                param: id(param),
+                kind,
+            })
+        };
+        GridBinding {
+            label: "FM-Routing · Algorithmus {0}".into(),
+            title_param: Some(id("algorithm")),
+            rows: vec!["Op 1".into(), "Op 2".into()],
+            columns: vec![
+                GridColumn {
+                    label: "→1".into(),
+                    name: Some("Op 1".into()),
+                },
+                GridColumn {
+                    label: "→2".into(),
+                    name: Some("Op 2".into()),
+                },
+                GridColumn {
+                    label: "OUT".into(),
+                    name: None,
+                },
+            ],
+            kinds: vec![
+                GridKind {
+                    name: "{row} → {column}".into(),
+                    mark: None,
+                    neutral: false,
+                },
+                GridKind {
+                    name: "Feedback {row}".into(),
+                    mark: Some("FB".into()),
+                    neutral: true,
+                },
+                GridKind {
+                    name: "{row} hörbar".into(),
+                    mark: None,
+                    neutral: false,
+                },
+            ],
+            cells: vec![
+                vec![
+                    cell("op1_feedback", 1),
+                    cell("op1_to2", 0),
+                    cell("op1_output", 2),
+                ],
+                vec![cell("op2_to1", 0), None, cell("op2_output", 2)],
+            ],
+            select: Some(ENV_OP.into()),
+        }
+    }
+
+    fn grid_page(grid: GridBinding) -> DeviceLayout {
+        page(
+            6,
+            vec![
+                Cell::half(
+                    5,
+                    0,
+                    1,
+                    Half::Top,
+                    WidgetKind::Segment,
+                    CellParam::Select {
+                        key: ENV_OP,
+                        count: 2,
+                    },
+                ),
+                Cell::span(0, 0, 5, 3, WidgetKind::ParamGrid, CellParam::Grid(grid)),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_grid_names_its_cells_after_their_row_and_column() {
+        let grid = routing();
+        assert_eq!(grid.cell_name(1, 0), "Op 2 → Op 1");
+        assert_eq!(grid.cell_name(0, 0), "Feedback Op 1");
+        assert_eq!(grid.cell_name(0, 2), "Op 1 hörbar");
+        assert_eq!(grid.cell_name(1, 1), "", "an empty slot");
+        assert_eq!(grid.title(Some("5")), "FM-Routing · Algorithmus 5");
+        assert_eq!(grid.params().count(), 5);
+    }
+
+    #[test]
+    fn a_parameter_grid_needs_one_entry_per_row_and_column() {
+        let none = ParamContext::new();
+        assert_eq!(validate(&grid_page(routing()), &none, &all), vec![]);
+        let bad = |grid: GridBinding| validate(&grid_page(grid), &none, &all);
+        let grid_error = vec![LayoutError::BadGrid { page: 0, cell: 1 }];
+        let mut short = routing();
+        short.cells[1].pop();
+        assert_eq!(bad(short), grid_error);
+        let mut twice = routing();
+        twice.cells[1][1] = Some(GridCell {
+            param: id("op1_to2"),
+            kind: 0,
+        });
+        assert_eq!(bad(twice), grid_error);
+        let mut kind = routing();
+        kind.cells[1][1] = Some(GridCell {
+            param: id("op2_feedback"),
+            kind: 3,
+        });
+        assert_eq!(bad(kind), grid_error);
+        let mut nameless = routing();
+        nameless.kinds[0].name = "Route".into();
+        assert_eq!(bad(nameless), grid_error);
+        let mut untitled = routing();
+        untitled.title_param = None;
+        assert_eq!(bad(untitled), grid_error);
+        // A native layout's selectors are not in the model.
+        let mut selection = routing();
+        selection.select = Some("lfo_view".into());
+        assert_eq!(bad(selection), vec![]);
+        let mut rows = routing();
+        rows.rows.push("Op 3".into());
+        rows.cells.push(vec![None, None, None]);
+        assert_eq!(bad(rows), grid_error, "two operators to select, three rows");
+        let mut conditional = grid_page(routing());
+        conditional.pages[0].cells[1].enabled_when = Some(Condition {
+            param: id("algorithm"),
+            min: 0.0,
+            max: 0.0,
+        });
+        assert_eq!(
+            validate(&conditional, &none, &all),
+            grid_error,
+            "a condition"
+        );
+        let mut layout = grid_page(routing());
+        layout.pages[0].cells[1].widget = WidgetKind::ParamList;
+        assert_eq!(
+            validate(&layout, &none, &all),
+            vec![
+                LayoutError::BadList { page: 0, cell: 1 },
+                LayoutError::BadGrid { page: 0, cell: 1 },
+            ]
+        );
+        let known = |p: &ParamId| p.as_str() != "algorithm";
+        assert_eq!(
+            validate(&grid_page(routing()), &none, &known),
+            vec![LayoutError::UnknownParam {
+                page: 0,
+                cell: 1,
+                id: id("algorithm")
             }]
         );
     }

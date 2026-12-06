@@ -14,7 +14,7 @@
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
 //! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
 //! | Pad | see `VOLUMES_DB` | volt („Wide Pad“), EQ („Low Cut 80 Hz“); post-fader send to Reverb |
-//! | Keys | −8 dB | hexa („E-Piano“ with velocity on two operator levels and a mod-wheel vibrato: LFO 2 on the tuning, route 4 of its matrix, #462), Delay („Soft Tape“) |
+//! | Keys | −8 dB | hexa („E-Piano“ with velocity on two operator levels and a mod-wheel vibrato: LFO 2 on the tuning, route 4 of its matrix, #462; its FM routing grid shows the preset's algorithm 5 with feedback on operator 6, #460), Delay („Soft Tape“) |
 //! | Arp | −10 dB | Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
 //! | Glass Pluck | −24 dB | Sampler, tempo-synced melody, the cutoff on a Smooth Random LFO |
 //! | Glass Slices | −24 dB | Sampler, MIDI-triggered slices of the same recording, the same LFO |

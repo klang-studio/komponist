@@ -222,6 +222,180 @@ fn six_numeric_options_publish_shared_column_and_segment_selectors() {
 }
 
 #[test]
+fn a_parameter_grid_publishes_its_cells_and_compact_texts_and_shares_the_selector_it_selects() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let grid = GridBinding {
+        label: "Routing · {0}".into(),
+        title_param: Some(ParamId::new("mode")),
+        rows: vec!["Op 1".into(), "Op 2".into()],
+        columns: vec![
+            GridColumn {
+                label: "→1".into(),
+                name: Some("Op 1".into()),
+            },
+            GridColumn {
+                label: "OUT".into(),
+                name: None,
+            },
+        ],
+        kinds: vec![
+            GridKind {
+                name: "{row} → {column}".into(),
+                mark: None,
+                neutral: false,
+            },
+            GridKind {
+                name: "{row} audible".into(),
+                mark: Some("FB".into()),
+                neutral: true,
+            },
+        ],
+        cells: vec![
+            vec![
+                None,
+                Some(GridCell {
+                    param: ParamId::new("count"),
+                    kind: 1,
+                }),
+            ],
+            vec![
+                Some(GridCell {
+                    param: ParamId::new("plain"),
+                    kind: 0,
+                }),
+                None,
+            ],
+        ],
+        select: Some("op".into()),
+    };
+    let mut panel = panel(Cell::span(
+        0,
+        0,
+        3,
+        3,
+        WidgetKind::ParamGrid,
+        CellParam::Grid(grid),
+    ));
+    panel.grid.pages[0].cols = 6;
+    // The only selector of its key: the grid makes it shared.
+    panel.grid.pages[0].cells.push(Cell::half(
+        3,
+        0,
+        2,
+        Half::Top,
+        WidgetKind::Segment,
+        CellParam::Select {
+            key: "op",
+            count: 2,
+        },
+    ));
+    panel.grid_labels.insert(
+        (0, 0),
+        GridLabels {
+            label: bilingual("Routing · {0}", "Routing · {0}"),
+            rows: vec![bilingual("Op 1", "Op 1"), bilingual("Op 2", "Op 2")],
+            columns: vec![bilingual("→1", "→1"), bilingual("OUT", "OUT")],
+            column_names: vec![Some(bilingual("Op 1", "Op 1")), None],
+            kinds: vec![
+                bilingual("{row} → {column}", "{row} → {column}"),
+                bilingual("{row} audible", "{row} hörbar"),
+            ],
+            marks: vec![None, Some(bilingual("FB", "FB"))],
+        },
+    );
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let capabilities = value["required_capabilities"].as_array().unwrap();
+    assert!(
+        capabilities.contains(&json!(CAP_PARAM_GRIDS)),
+        "{capabilities:?}"
+    );
+    assert!(
+        capabilities.contains(&json!(CAP_PANEL_SELECTIONS)),
+        "{capabilities:?}"
+    );
+    let ids = value["author_ids"].as_object().unwrap();
+    let wire = |author: &str| ids[author].clone();
+    let cell = &value["pages"][0]["cells"][0];
+    assert_eq!(cell["widget"], "param_grid");
+    let wire_grid = &cell["param_grid"];
+    assert_eq!(
+        wire_grid["cells"],
+        json!([[null, [wire("count"), 1]], [[wire("plain"), 0], null]])
+    );
+    assert_eq!(wire_grid["title_param"], wire("mode"));
+    assert_eq!(wire_grid["selects"], "op");
+    // A text that reads the same in German is given once.
+    assert_eq!(wire_grid["row_labels"][1], json!({"en": "Op 2"}));
+    assert_eq!(
+        wire_grid["kinds"][1]["names"],
+        json!({"en": "{row} audible", "de": "{row} hörbar"})
+    );
+    assert_eq!(wire_grid["kinds"][1]["tone"], "neutral");
+    assert!(wire_grid["kinds"][0].get("tone").is_none());
+    assert!(wire_grid["columns"][1].get("names").is_none());
+    assert_eq!(value["pages"][0]["cells"][1]["selector"]["shared"], true);
+}
+
+#[test]
+fn a_named_choice_that_a_parameter_grid_selects_is_shared() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let cell = |param: &str| {
+        Some(GridCell {
+            param: ParamId::new(param),
+            kind: 0,
+        })
+    };
+    let grid = GridBinding {
+        label: "Routing".into(),
+        title_param: None,
+        rows: vec!["A".into(), "B".into()],
+        columns: vec![GridColumn {
+            label: "OUT".into(),
+            name: None,
+        }],
+        kinds: vec![GridKind {
+            name: "{row} out".into(),
+            mark: None,
+            neutral: false,
+        }],
+        cells: vec![vec![cell("plain")], vec![cell("count")]],
+        select: Some("v".into()),
+    };
+    let mut panel = panel(Cell::span(
+        0,
+        0,
+        3,
+        3,
+        WidgetKind::ParamGrid,
+        CellParam::Grid(grid),
+    ));
+    panel.grid.pages[0].cols = 6;
+    panel.grid.pages[0].cells.push(Cell::half(
+        3,
+        0,
+        2,
+        Half::Top,
+        WidgetKind::Segment,
+        CellParam::Choice {
+            key: "v",
+            label: "View",
+            options: vec![("a", "A"), ("b", "B")],
+            headings: Vec::new(),
+            mirrors: None,
+        },
+    ));
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["pages"][0]["cells"][0]["param_grid"]["selects"], "v");
+    assert_eq!(value["pages"][0]["cells"][1]["selector"]["shared"], true);
+}
+
+#[test]
 fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();

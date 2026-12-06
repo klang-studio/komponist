@@ -62,9 +62,9 @@ use komponist_device_core::value_texts;
 use komponist_i18n::Lang;
 use komponist_model::format::{MINUS, note_name};
 use komponist_model::params::layout::{
-    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, EntryUnit, GraphBinding, GraphConfig, Half,
-    LFO_VIEW, ListBinding, ListColumn, ListKind, Page, TableEntry, TableGroup, ValueTable,
-    WidgetKind,
+    Cell, CellParam, DeviceLayout, ENV_OP, ENV_VIEW, EntryUnit, GraphBinding, GraphConfig,
+    GridBinding, GridCell, GridColumn, GridKind, Half, LFO_VIEW, ListBinding, ListColumn, ListKind,
+    Page, TableEntry, TableGroup, ValueTable, WidgetKind,
 };
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
@@ -1433,6 +1433,66 @@ fn route_list(t: Lang) -> ListBinding {
     }
 }
 
+/// The FM routing grid of the Matrix page (#460): a row per modulator, a column per target and
+/// OUT; a cell is the depth `op{m}_to{k}`, the diagonal the operator's feedback, OUT whether it is
+/// audible. The rows select the operator (`env_op`), as the operator columns do; the title says
+/// the algorithm the routing matches.
+fn routing_grid(t: Lang) -> GridBinding {
+    let cell = |param: String, kind| {
+        Some(GridCell {
+            param: id(&param),
+            kind,
+        })
+    };
+    GridBinding {
+        label: t.label_hexa_routing("{0}"),
+        title_param: Some(id("algorithm")),
+        rows: (1..=OPERATORS).map(|m| t.label_hexa_op(m)).collect(),
+        columns: (1..=OPERATORS)
+            .map(|k| GridColumn {
+                label: t.label_hexa_routing_to(k),
+                name: Some(t.label_hexa_op(k)),
+            })
+            .chain(std::iter::once(GridColumn {
+                label: t.label_hexa_routing_out().into(),
+                name: None,
+            }))
+            .collect(),
+        kinds: vec![
+            GridKind {
+                name: t.label_hexa_routing_route("{row}", "{column}"),
+                mark: None,
+                neutral: false,
+            },
+            GridKind {
+                name: t.label_hexa_routing_feedback("{row}"),
+                mark: Some(t.label_hexa_routing_feedback_mark().into()),
+                neutral: true,
+            },
+            GridKind {
+                name: t.label_hexa_routing_output("{row}"),
+                mark: None,
+                neutral: false,
+            },
+        ],
+        cells: (1..=OPERATORS)
+            .map(|m| {
+                (1..=OPERATORS)
+                    .map(|k| {
+                        if k == m {
+                            cell(format!("op{m}_feedback"), 1)
+                        } else {
+                            cell(format!("op{m}_to{k}"), 0)
+                        }
+                    })
+                    .chain(std::iter::once(cell(format!("op{m}_output"), 2)))
+                    .collect()
+            })
+            .collect(),
+        select: Some(ENV_OP.into()),
+    }
+}
+
 fn source_names(t: Lang) -> Vec<String> {
     SOURCES.iter().map(|s| source_text(t, *s)).collect()
 }
@@ -1747,18 +1807,28 @@ pub fn layout_in(t: Lang) -> DeviceLayout {
         dividers: vec![6],
     };
 
-    // The left five columns stay free for the FM routing grid (#460).
+    // The FM routing grid (#460) left of the modulation matrix.
     let matrix = Page {
         name: t.page_hexa_matrix().into(),
         cols: 12,
-        cells: vec![Cell::span(
-            5,
-            0,
-            7,
-            3,
-            WidgetKind::ParamList,
-            CellParam::List(route_list(t)),
-        )],
+        cells: vec![
+            Cell::span(
+                0,
+                0,
+                5,
+                3,
+                WidgetKind::ParamGrid,
+                CellParam::Grid(routing_grid(t)),
+            ),
+            Cell::span(
+                5,
+                0,
+                7,
+                3,
+                WidgetKind::ParamList,
+                CellParam::List(route_list(t)),
+            ),
+        ],
         dividers: vec![4],
     };
 
