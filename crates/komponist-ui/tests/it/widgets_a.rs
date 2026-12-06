@@ -1123,3 +1123,63 @@ fn tab_away_from_a_tree_dropdown_closes_its_list() {
     h.run();
     assert_eq!(*h.state(), 0);
 }
+
+#[test]
+fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
+    use egui::accesskit::Role;
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeGroup, TreeItem};
+    let names: &'static [String] = Vec::leak((0..30).map(|g| format!("Gruppe {g}")).collect());
+    let groups: &'static [TreeGroup<'static>] = Vec::leak(
+        names
+            .iter()
+            .map(|label| TreeGroup {
+                label,
+                parent: None,
+            })
+            .collect(),
+    );
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        (0..30)
+            .map(|g| TreeItem {
+                label: "Eintrag",
+                group: Some(g),
+            })
+            .collect(),
+    );
+    let mut h = h(vec2(400.0, 200.0), 0_usize, move |ui, selected| {
+        snapshot::padded(ui, |ui| {
+            let _ = ui.add(TreeDropdown::new(
+                "Ziel", "Eintrag", selected, items, groups, 120.0,
+            ));
+        });
+    });
+    h.get_by_role_and_label(Role::ComboBox, "Ziel").focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_some());
+    // The wheel over the first panel scrolls „Gruppe 0“ out of view.
+    let row = h
+        .get_by_role_and_label(Role::MenuItem, "Gruppe 2")
+        .accesskit_node()
+        .bounding_box()
+        .expect("bounds");
+    h.hover_at(egui::pos2(
+        (row.x0 + 10.0) as f32,
+        ((row.y0 + row.y1) / 2.0) as f32,
+    ));
+    h.run();
+    for _ in 0..10 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, -3.0),
+            modifiers: Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run();
+    }
+    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_none());
+}

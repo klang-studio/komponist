@@ -645,8 +645,18 @@ impl Widget for TreeDropdown<'_> {
                     .get(panel)
                     .and_then(|&g| list.iter().position(|&r| r == Row::Group(g)))
                     .and_then(|r| rows.get(r).copied());
+                // A submenu whose group row scrolled out of its panel closes: nothing would show
+                // which group its rows belong to. The frame's margins (`space.1`) hold no row.
+                let shown = |row: &Rect| {
+                    row.bottom() > panel_rect.top() + space::SPACE_1
+                        && row.top() < panel_rect.bottom() - space::SPACE_1
+                };
                 match next_row {
-                    Some(row) => anchor = Some((panel_rect, row)),
+                    Some(row) if shown(&row) => anchor = Some((panel_rect, row)),
+                    Some(_) => {
+                        mem.close_after(panel);
+                        break;
+                    }
                     None => break,
                 }
                 panel += 1;
