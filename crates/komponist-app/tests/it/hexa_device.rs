@@ -1591,5 +1591,22 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
                 "{lang:?} {key}"
             );
         }
+        // Each option of a segment with a card label carries the full name too („Flanke: 24 dB“).
+        page_to(&mut h, device, 1);
+        let slope = lang.param_hexa_filter(lang.param_hexa_slope());
+        let options: Vec<_> = card_in(&h, lang)
+            .query_all_by_role(Role::RadioButton)
+            .filter(|node| {
+                node.accesskit_node().label().is_some_and(|label| {
+                    label.starts_with(&format!("{}: ", lang.param_hexa_slope()))
+                })
+            })
+            .map(|node| node.accesskit_node().description())
+            .collect();
+        assert_eq!(options.len(), 2, "{lang:?}");
+        assert!(
+            options.iter().all(|d| d.as_deref() == Some(slope.as_str())),
+            "{lang:?}"
+        );
     }
 }

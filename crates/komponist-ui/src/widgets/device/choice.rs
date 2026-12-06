@@ -179,6 +179,7 @@ pub struct Segment<'a> {
     selected: &'a mut usize,
     cols: u8,
     compact: Option<f32>,
+    description: Option<&'a str>,
 }
 
 impl<'a> Segment<'a> {
@@ -191,7 +192,16 @@ impl<'a> Segment<'a> {
             selected,
             cols: 1,
             compact: None,
+            description: None,
         }
+    }
+
+    /// The accessible description of the group and of each option: a device card's full
+    /// parameter name where its label is shorter (#471).
+    #[must_use]
+    pub fn description(mut self, description: Option<&'a str>) -> Self {
+        self.description = description;
+        self
     }
 
     /// The small switch of a graph or list header (#462, mockup `4-matrix`: the rows switch
@@ -277,7 +287,12 @@ impl Widget for Segment<'_> {
                 option.name.to_owned()
             };
             r.widget_info(|| WidgetInfo::selected(Role::RadioButton, !st.disabled, on, &name));
-            accesskit(&r, |node| node.set_selected(on));
+            accesskit(&r, |node| {
+                node.set_selected(on);
+                if let Some(description) = self.description {
+                    node.set_description(description);
+                }
+            });
             if live {
                 if r.clicked() {
                     r.request_focus();

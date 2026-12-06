@@ -59,13 +59,14 @@ card shows instead of the name, where the card names the rest around the
 control: „Resonanz“ under a filter curve for „Filter Resonanz“, „Attack“ under
 an envelope dropdown that shows „Mod 3“ for „Attack Mod 3“. The text applies
 under every option of the followed selection and every value of
-`value_variants`. A cell without a parameter binding cannot have card labels.
+`value_variants`. A parameter alternate that replaces the control shows its
+own name. A cell without a parameter binding cannot have card labels.
 
 The control's accessible name is the text the card shows, so speech output,
 voice control and the visible label agree. When it differs from the parameter's
-name, the host adds the name as the control's accessible description, which a
-screen reader announces after the control: „Attack, Schieberegler, 5.0 ms,
-Attack Mod 3“. Choose card labels that are unique among the controls shown
+name, the host adds the name as the accessible description of the control and
+of each option of a segment, which a screen reader announces after the
+control: „Attack, Schieberegler, 5.0 ms, Attack Mod 3“. Choose card labels that are unique among the controls shown
 together on a page, and name what they leave out on the same page, in a
 selector, a graph title or a heading.
 

@@ -478,12 +478,10 @@ pub(super) fn touch(
     change: Option<f64>,
 ) {
     let t = komponist_ui::lang(cu.ctx());
-    // A control the card names shorter than its parameter („Attack“ under „Hüllkurve: Mod 3“)
-    // describes itself with the full name, which screen readers announce after it (#471).
-    let full = card.param(&p.info.id).map_or(p.name(), Param::name);
-    if full != p.name() {
+    let full = full_name(card, p);
+    if let Some(description) = described(card, p) {
         cu.ctx()
-            .accesskit_node_builder(r.id, |node| node.set_description(full));
+            .accesskit_node_builder(r.id, |node| node.set_description(description));
     }
     let control = card.macros.get(&p.info.id);
     if let Some(control) = control {
@@ -573,6 +571,17 @@ pub(super) fn touch(
         }
         _ => {}
     }
+}
+
+/// The full name of the parameter the card shows as `p`, which may carry a shorter card label.
+fn full_name<'c>(card: &'c Card, p: &'c Param) -> &'c str {
+    card.param(&p.info.id).map_or(p.name(), Param::name)
+}
+
+/// The accessible description of a control the card names shorter than its parameter („Attack“
+/// under „Hüllkurve: Mod 3“): the full name, which screen readers announce after it (#471).
+fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
+    Some(full_name(card, p)).filter(|full| *full != p.name())
 }
 
 /// Opens the undo gesture of parameter `id` of the card's device.
@@ -931,7 +940,9 @@ fn segment(
     let mut selected = index_of(p.value, first, names.len());
     let r = cu.put(
         rect,
-        Segment::new(p.name(), &options, &mut selected).cols(cell.cols),
+        Segment::new(p.name(), &options, &mut selected)
+            .cols(cell.cols)
+            .description(described(card, p)),
     );
     touch(
         cu,
