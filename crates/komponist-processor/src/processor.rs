@@ -141,6 +141,11 @@ pub enum ParameterEditKind {
         id: u32,
         /// Plain value.
         value: f64,
+        /// False for a change the plugin made itself and flagged `CLAP_EVENT_DONT_RECORD` (one
+        /// parameter moving another, #477): it updates the host's state like an edit, but is
+        /// never recorded into automation, never punches in a lane and is no gesture (automation
+        /// touch, macro learning). True for an edit in the plugin's GUI and every other report.
+        record: bool,
     },
     /// An explicit plugin GUI gesture edge.
     Gesture {

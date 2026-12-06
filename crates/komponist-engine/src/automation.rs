@@ -909,11 +909,20 @@ impl State {
         std::mem::swap(&mut self.cursors, &mut self.reuse);
     }
 
-    /// A newer manual edit supersedes a pending one-shot base restore.
-    pub(crate) fn cancel_restore(&mut self, lanes: &[CompiledTarget], target: EngineTarget) {
+    /// A newer manual edit supersedes a pending one-shot base restore. A value the plugin moved
+    /// itself (`user_edit` false, #477) does too, but it is no user write: an uncommitted write
+    /// it follows still restores the base when the take is discarded.
+    pub(crate) fn cancel_restore(
+        &mut self,
+        lanes: &[CompiledTarget],
+        target: EngineTarget,
+        user_edit: bool,
+    ) {
         if let Some((cursor, _)) = self.cursor(lanes, target) {
             cursor.restore_base = false;
-            cursor.uncommitted_write = false;
+            if user_edit {
+                cursor.uncommitted_write = false;
+            }
         }
         self.restores.retain(|restore| restore.target != target);
     }

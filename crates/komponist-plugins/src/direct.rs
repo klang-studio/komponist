@@ -585,9 +585,11 @@ impl Processor for DirectProcessor {
 
 fn parameter_edit(event: &WireEvent, base: u32) -> Option<ParameterEdit> {
     let kind = match event.decode()? {
-        WireEventKind::ParamValue { id, value } if value.is_finite() => {
-            ParameterEditKind::Value { id, value }
-        }
+        WireEventKind::ParamValue { id, value } if value.is_finite() => ParameterEditKind::Value {
+            id,
+            value,
+            record: !event.is_dont_record(),
+        },
         WireEventKind::ParamGesture { id, begin } => ParameterEditKind::Gesture { id, begin },
         _ => return None,
     };

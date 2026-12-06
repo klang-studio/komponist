@@ -380,7 +380,7 @@ impl Rig {
             {
                 for (event, temporary) in events.iter() {
                     use komponist_processor::processor::ParameterEditKind;
-                    if let ParameterEditKind::Value { id, value } = event.kind {
+                    if let ParameterEditKind::Value { id, value, .. } = event.kind {
                         if temporary {
                             self.manager.preview_param(device, id, value);
                         } else {

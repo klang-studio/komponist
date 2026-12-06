@@ -627,9 +627,11 @@ impl EventProcessor for ExternalProcessor {
 
 fn parameter_edit(event: &WireEvent, completed: Option<u32>) -> Option<ParameterEdit> {
     let kind = match event.decode()? {
-        WireEventKind::ParamValue { id, value } if value.is_finite() => {
-            ParameterEditKind::Value { id, value }
-        }
+        WireEventKind::ParamValue { id, value } if value.is_finite() => ParameterEditKind::Value {
+            id,
+            value,
+            record: !event.is_dont_record(),
+        },
         WireEventKind::ParamGesture { id, begin } => ParameterEditKind::Gesture { id, begin },
         _ => return None,
     };
@@ -1002,6 +1004,17 @@ mod tests {
                             4,
                             WireEventKind::ParamValue { id: 7, value: 0.5 },
                         );
+                        // A value the plugin moved itself (#477) keeps its mark.
+                        assert!(
+                            server.push_output_event(WireEvent {
+                                reserved: req.seq,
+                                ..WireEvent::new(
+                                    5,
+                                    WireEventKind::ParamValue { id: 8, value: 0.75 }
+                                )
+                                .dont_record()
+                            })
+                        );
                     } else if i == 1 {
                         push(&mut server, req.seq, 11, note);
                     } else if i == 2 || i == 4 {
@@ -1039,7 +1052,22 @@ mod tests {
                 processor.pop_parameter_edit(),
                 Some(ParameterEdit {
                     offset: 4,
-                    kind: ParameterEditKind::Value { id: 7, value: 0.5 }
+                    kind: ParameterEditKind::Value {
+                        id: 7,
+                        value: 0.5,
+                        record: true
+                    }
+                }),
+            );
+            assert_eq!(
+                processor.pop_parameter_edit(),
+                Some(ParameterEdit {
+                    offset: 5,
+                    kind: ParameterEditKind::Value {
+                        id: 8,
+                        value: 0.75,
+                        record: false
+                    }
                 }),
             );
 
@@ -1151,7 +1179,11 @@ mod tests {
             processor.pop_parameter_edit(),
             Some(ParameterEdit {
                 offset: u32::MAX,
-                kind: ParameterEditKind::Value { id: 3, value: 0.5 }
+                kind: ParameterEditKind::Value {
+                    id: 3,
+                    value: 0.5,
+                    record: true
+                }
             }),
         );
     }

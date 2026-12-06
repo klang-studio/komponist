@@ -427,6 +427,113 @@ fn coupled_hexa_parameters_reach_the_host_and_undo_in_one_step() {
     assert_eq!(capture(&mut reopened, synth), fed);
 }
 
+/// #477: Hexa reports its coupled values as changes it made itself (`CLAP_EVENT_DONT_RECORD`).
+/// With the lanes of the moved parameters in Touch and playback running, an effect swap and the
+/// routing an algorithm writes reach the host and the document, but no lane records them; undo
+/// still restores every value an edit moved in one step.
+#[test]
+fn coupled_hexa_values_record_no_automation_and_undo_in_one_step() {
+    use komponist_app::TransportAction;
+    use komponist_app::views::automation::Action as Automation;
+    use komponist_model::automation::{AutomationMode, AutomationOwner, AutomationTarget};
+    use komponist_model::params::ParamId;
+
+    let (mut app, track, synth) = hexa_app("E-Piano");
+    capture(&mut app, synth);
+    let original = hexa_bases(&app, synth);
+    let owner = AutomationOwner::Track(track);
+    let lanes: Vec<AutomationTarget> = original
+        .keys()
+        .filter(|key| *key == "fx2_pos" || key.contains("_to"))
+        .map(|key| AutomationTarget::Param {
+            device: synth,
+            param: ParamId::plugin(author_parameter(&app, synth, key)),
+        })
+        .collect();
+    for target in &lanes {
+        app.dispatch(Action::Automation(Automation::ShowTarget {
+            owner,
+            replace: None,
+            target: target.clone(),
+            label: String::new(),
+        }));
+        let lane = app.project().track(track).unwrap().automation.lane(target);
+        app.dispatch(Action::Automation(Automation::Mode(
+            owner,
+            lane.unwrap().id,
+            AutomationMode::Touch,
+        )));
+    }
+    app.step();
+    let baseline = app.undo_text();
+    let recorded = |app: &App| {
+        let automation = &app.project().track(track).unwrap().automation;
+        lanes
+            .iter()
+            .filter(|target| {
+                !automation
+                    .lane(target)
+                    .unwrap()
+                    .points
+                    .as_slice()
+                    .is_empty()
+            })
+            .count()
+    };
+
+    app.dispatch(Action::Transport(TransportAction::TogglePlay));
+    let (fx1, fx2) = (original["fx1_pos"], original["fx2_pos"]);
+    let fx1_pos = author_parameter(&app, synth, "fx1_pos");
+    drag_param(&mut app, synth, fx1_pos, &[fx2]);
+    step_until(&mut app, "the displaced effect in the host", |app| {
+        author_base(app, synth, "fx2_pos") == fx1
+    });
+    let swapped = capture(&mut app, synth);
+    let after_swap = hexa_bases(&app, synth);
+    assert_eq!(moved(&original, &after_swap), ["fx1_pos", "fx2_pos"]);
+
+    let algorithm = author_parameter(&app, synth, "algorithm");
+    let other = if original["algorithm"] == 1.0 {
+        2.0
+    } else {
+        1.0
+    };
+    drag_param(&mut app, synth, algorithm, &[other]);
+    capture(&mut app, synth);
+    let after_algorithm = hexa_bases(&app, synth);
+    let routing = moved(&after_swap, &after_algorithm);
+    assert!(
+        routing.iter().any(|key| key.contains("_to")),
+        "the algorithm's routing reached the host: {routing:?}"
+    );
+    // Long enough for a recorded value's implicit touch to end.
+    let playing_until = std::time::Instant::now() + Duration::from_millis(700);
+    step_until(&mut app, "more playback", |_| {
+        std::time::Instant::now() >= playing_until
+    });
+    assert!(
+        app.engine().playhead() > komponist_model::Tick::ZERO,
+        "playing"
+    );
+    app.dispatch(Action::Transport(TransportAction::Stop));
+    // The stop reaches the engine thread, which ends the pass (the bridged control in
+    // `device_data` shows a recorded value arriving this way).
+    let settled = std::time::Instant::now() + Duration::from_millis(300);
+    step_until(&mut app, "the stopped transport", |app| {
+        app.transport() == komponist_engine::TransportState::Stopped
+            && std::time::Instant::now() >= settled
+    });
+    assert_eq!(recorded(&app), 0, "no lane recorded a coupled value");
+
+    undo(&mut app);
+    assert_eq!(state_of(&app, synth), Some(swapped));
+    wait_for_bases(&mut app, synth, &after_swap, "the algorithm undone");
+    undo(&mut app);
+    wait_for_bases(&mut app, synth, &original, "the swap undone");
+    assert_eq!(app.undo_text(), baseline);
+    assert_eq!(recorded(&app), 0);
+}
+
 /// #478: the engine hands a plugin's report on after the block that produced it, so it can arrive
 /// after a newer host edit of the same control. A report from before the edit does not replace
 /// it: the edit reaches the document instead of a capture that waits for the old value.
