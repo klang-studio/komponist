@@ -271,7 +271,7 @@ pub(crate) fn draw_cell(
         let name = named
             .and_then(|binding| {
                 let layout = card.native_layout.as_ref()?;
-                let labels = binding.labels.as_ref()?;
+                let labels = native?.card_labels.as_ref().or(binding.labels.as_ref())?;
                 layout.label(labels, komponist_ui::lang(cu.ctx()).code())
             })
             .or_else(|| {
@@ -304,9 +304,12 @@ pub(crate) fn draw_cell(
     if param.is_some_and(|p| waveform_slices::hides_control(card, p.wire)) {
         return;
     }
+    // The card shows the cell's card labels (#471), else the parameter's name.
     let localized = param.and_then(|param| {
         let layout = card.native_layout.as_ref()?;
-        let labels = if let Some(binding) = variant_control {
+        let labels = if let Some(labels) = native?.card_labels.as_ref() {
+            labels
+        } else if let Some(binding) = variant_control {
             binding.labels.as_ref()?
         } else {
             native?.labels.as_ref()?
@@ -475,6 +478,13 @@ pub(super) fn touch(
     change: Option<f64>,
 ) {
     let t = komponist_ui::lang(cu.ctx());
+    // A control the card names shorter than its parameter („Attack“ under „Hüllkurve: Mod 3“)
+    // describes itself with the full name, which screen readers announce after it (#471).
+    let full = card.param(&p.info.id).map_or(p.name(), Param::name);
+    if full != p.name() {
+        cu.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_description(full));
+    }
     let control = card.macros.get(&p.info.id);
     if let Some(control) = control {
         let range = control.driver.as_ref().map(|driver| {
@@ -556,7 +566,7 @@ pub(super) fn touch(
                             device: card.device,
                             param: p.info.id.clone(),
                         },
-                        label: format!("{} · {}", card.name, p.name()),
+                        label: format!("{} · {full}", card.name),
                     },
                 ));
             }

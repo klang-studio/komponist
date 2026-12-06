@@ -185,7 +185,8 @@ fn a_hexa_drag_is_one_step_that_never_recreates_the_processor_and_undo_follows_i
 
     let after = capture(&mut app, synth);
     assert_ne!(Some(&after), before.as_ref());
-    assert_eq!(app.undo_text().as_deref(), Some("Volume ändern"));
+    // Named in the UI language by the layout, not by the English CLAP name (#471).
+    assert_eq!(app.undo_text().as_deref(), Some("Lautstärke ändern"));
     let loud = peak(&mut app, track);
     assert!(loud > quiet * 1.2, "{quiet} → {loud}");
 
