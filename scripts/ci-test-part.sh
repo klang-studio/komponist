@@ -28,11 +28,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # #474). `devices::` also selects `internal_devices::` (substring), which is fine.
 IT_1OF2="hexa_device:: device_integration:: sidechain:: devices:: export:: shell:: general_sampler_ui::
     param_undo:: arrangement:: internal_presets::"
-# Thirds, from the per-test times of the Windows runner; the third part also holds the other crates' `it` suites.
+# Thirds, from the per-test times of the Windows runner (#474: 306, 395 and 220 s with routing, audio_editor and
+# browser in the second list); the third part also holds the other crates' `it` suites.
 IT_1OF3="hexa_device:: piano_roll:: sidechain:: mixer:: audio_warp:: internal_presets:: inspector::
     internal_devices:: recovery:: record::"
-IT_2OF3="device_integration:: shell:: arrangement:: export:: routing:: audio_editor:: step_seq::
-    general_sampler_ui:: device_frame:: browser::"
+IT_2OF3="device_integration:: shell:: arrangement:: export:: step_seq:: general_sampler_ui:: device_frame::"
 
 no_run=""
 if [ "${1:-}" = --no-run ]; then
