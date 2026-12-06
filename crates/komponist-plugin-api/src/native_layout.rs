@@ -551,7 +551,10 @@ impl Graph {
                             && matches!(suffix, "freq" | "gain" | "q" | "type" | "on")
                     })
             }
-            GraphKind::Filter => matches!(slot, "cutoff" | "resonance" | "type"),
+            GraphKind::Filter => matches!(
+                slot,
+                "cutoff" | "resonance" | "type" | "slope" | "spectrum_enabled"
+            ),
             GraphKind::Transfer | GraphKind::Compressor => {
                 matches!(slot, "threshold" | "ratio" | "knee")
             }
@@ -1687,7 +1690,8 @@ impl NativeLayout {
                                     || (graph
                                         .get("select_band")
                                         .is_none_or(|select| select.as_bool() == Some(false))
-                                        && graph["slots"].get("spectrum_enabled").is_none()),
+                                        && (graph["kind"] != "eq"
+                                            || graph["slots"].get("spectrum_enabled").is_none())),
                                 "EQ band controls capability",
                             )?;
                         }
@@ -2267,7 +2271,7 @@ impl NativeLayout {
                         graph.signal_taps.iter().all(|(role, name)| {
                             crate::signal_taps::valid_key(name)
                                 && match (graph.kind, role.as_str()) {
-                                    (GraphKind::Eq, "spectrum")
+                                    (GraphKind::Eq | GraphKind::Filter, "spectrum")
                                     | (GraphKind::Compressor | GraphKind::GrHistory, "level")
                                     | (GraphKind::GrHistory, "reduction") => true,
                                     (GraphKind::Waveform, "playhead") => graph.asset_slot.is_some(),
@@ -4709,6 +4713,47 @@ mod tests {
             parse(&value).unwrap_err(),
             LayoutError::Invalid("band controls require a selectable EQ graph"),
             "band controls require a selected graph"
+        );
+    }
+
+    #[test]
+    fn a_filter_binds_its_slope_and_a_switched_spectrum_without_a_capability() {
+        use serde_json::json;
+
+        let mut value: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        value["pages"][0]["columns"] = json!(3);
+        value["pages"][0]["cells"] = json!([
+            {"widget":"graph","col":0,"row":0,"cols":3,"rows":2,
+             "graph":{"kind":"filter","name":{"en":"Filter"},"description":{"en":"Filter"},
+                      "signal_taps":{"spectrum":"filter"},
+                      "slots":{"cutoff":1,"resonance":2,"type":3,"slope":4,
+                               "spectrum_enabled":5}}}
+        ]);
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&value).unwrap();
+        let params: Vec<_> = (1..=5)
+            .map(|id| match id {
+                3 => parameter(id, 4.0, 4, param_flags::STEPPED | param_flags::ENUM),
+                4 => parameter(id, 1.0, 1, param_flags::STEPPED | param_flags::ENUM),
+                5 => parameter(id, 1.0, 1, param_flags::STEPPED),
+                _ => parameter(id, 1.0, 0, 0),
+            })
+            .collect();
+        assert!(layout.validate_params(&params).is_ok());
+        // A filter has no level layer.
+        let mut level = value.clone();
+        level["pages"][0]["cells"][0]["graph"]["signal_taps"] = json!({"level": "filter"});
+        assert_eq!(
+            parse(&level).unwrap_err(),
+            LayoutError::Invalid("spectrum switch without tap")
+        );
+        level["pages"][0]["cells"][0]["graph"]["slots"]
+            .as_object_mut()
+            .unwrap()
+            .remove("spectrum_enabled");
+        assert_eq!(
+            parse(&level).unwrap_err(),
+            LayoutError::Invalid("graph signal taps")
         );
     }
 

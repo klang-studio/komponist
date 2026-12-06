@@ -79,6 +79,9 @@ pub struct FilterParams {
     /// How far the cutoff follows the note: 1.0 = one octave per octave,
     /// relative to [`KEYTRACK_CENTER`].
     pub keytrack: f32,
+    /// Whether the device card shows the spectrum of the filtered sound under the filter's curve
+    /// (komponist, #472). The DSP ignores it.
+    pub analyse: bool,
 }
 
 impl FilterParams {
@@ -89,6 +92,7 @@ impl FilterParams {
         resonance: 0.0,
         drive: 0.0,
         keytrack: 0.0,
+        analyse: true,
     };
 
     /// Clamps all values into their valid range; non-finite values fall back

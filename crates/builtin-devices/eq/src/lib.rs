@@ -193,7 +193,7 @@ fn params(t: Lang) -> Vec<ParamInfo> {
     // parameter existed shows it too.
     list.push(ParamInfo::new(
         "analyse",
-        t.param_eq_analyse(),
+        t.param_analyse(),
         ParamKind::Bool,
         1.0,
     ));

@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use crossbeam_queue::ArrayQueue;
 use komponist_bundled_clap_adapter::Parameters;
+use komponist_bundled_clap_adapter::spectrum::{SpectrumSource, SpectrumTap};
 use komponist_hexa::algorithms::{ALGORITHMS, detect, routing};
 use komponist_hexa::device::{Field, Global, OpField, OpParam, WIRE_COUNT};
 use komponist_hexa::{Patch, default_patch};
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 
 const PATCH_FIELD: &str = "hexa-patch-v1";
 pub(super) const FM_ROUTING_KEY: &str = "fm-routing";
+/// The signal tap of the voice filters' output, named by the filter graph's `signal_taps`.
+pub(super) const SPECTRUM_KEY: &str = "filter";
 
 /// The patch includes derived controls and fields that may never be exposed. The
 /// companion wrapper values distinguish new automation from stale overlapping values
@@ -56,6 +59,16 @@ pub(super) struct HexaParams {
     /// Accessed only by the host's control thread. Audio exchanges bounded
     /// fixed-size snapshots through the queues without allocating or locking.
     last: Mutex<Snapshot>,
+    /// The output of the voice filters for the spectrum under the filter curve (#472).
+    pub(super) spectrum: SpectrumTap,
+}
+
+impl SpectrumSource for HexaParams {
+    const KEY: &'static str = SPECTRUM_KEY;
+
+    fn spectrum(&self) -> &SpectrumTap {
+        &self.spectrum
+    }
 }
 
 impl HexaParams {
@@ -73,6 +86,7 @@ impl HexaParams {
             last: Mutex::new(snapshot),
             to_audio: ArrayQueue::new(1),
             from_audio: ArrayQueue::new(1),
+            spectrum: SpectrumTap::new(),
         }
     }
 

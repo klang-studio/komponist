@@ -95,21 +95,35 @@ impl HexaProcessor {
 
     /// Render one ordered span for either the built-in engine or the CLAP adapter.
     /// An empty span applies its frame-zero events without advancing the synth.
-    pub fn render_events(&mut self, events: &[Event], [left, right]: [&mut [f32]; 2]) {
+    pub fn render_events(&mut self, events: &[Event], out: [&mut [f32]; 2]) {
+        self.render_events_tapped(events, out, &mut |_, _| {});
+    }
+
+    /// [`Self::render_events`], handing the output of the voice filters (the summed voices before
+    /// the master effects) to `tap` span by span: the signal under Hexa's filter curve (#472).
+    /// RT-safe if `tap` is.
+    pub fn render_events_tapped(
+        &mut self,
+        events: &[Event],
+        [left, right]: [&mut [f32]; 2],
+        tap: &mut impl FnMut(&[f32], &[f32]),
+    ) {
         let frames = left.len();
         let mut done = 0;
         for event in events {
             let at = (event.offset as usize).clamp(done, frames);
             if at > done {
                 self.flush();
-                self.synth.render(&mut left[done..at], &mut right[done..at]);
+                self.synth
+                    .render_tapped(&mut left[done..at], &mut right[done..at], &mut *tap);
                 done = at;
             }
             self.apply(event.kind);
         }
         self.flush();
         if done < frames {
-            self.synth.render(&mut left[done..], &mut right[done..]);
+            self.synth
+                .render_tapped(&mut left[done..], &mut right[done..], &mut *tap);
         }
     }
 

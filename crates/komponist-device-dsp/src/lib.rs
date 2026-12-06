@@ -4,5 +4,6 @@
 
 pub mod comp_curve;
 pub mod eq_curve;
+pub mod svf_curve;
 pub mod va_curve;
 pub mod wavetable;

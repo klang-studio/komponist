@@ -537,7 +537,9 @@ pub enum GraphConfig {
         /// Bands.
         bands: u8,
     },
-    /// `graph::filter`.
+    /// `graph::filter` (#472): a state-variable filter's response over the live spectrum. Slots
+    /// `cutoff` (Hz), `resonance` (0–1), `type` (0 off · 1 LP · 2 BP · 3 HP · 4 notch), `slope`
+    /// (0 12 dB · 1 24 dB), `spectrum_enabled`; signal tap role `spectrum`.
     Filter,
     /// `graph::transfer`.
     Transfer,

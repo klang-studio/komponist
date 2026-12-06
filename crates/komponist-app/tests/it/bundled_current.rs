@@ -1379,7 +1379,7 @@ fn check_eq_panel(
         },
     );
     harness
-        .get_by_role_and_label(Role::Button, lang.param_eq_analyse())
+        .get_by_role_and_label(Role::Button, lang.param_analyse())
         .click();
     harness.run_steps(3);
     assert!(harness.state().dispatched().any(|action| matches!(
