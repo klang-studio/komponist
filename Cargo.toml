@@ -97,7 +97,7 @@ libm = "0.2"
 # UI (egui/eframe 0.37 family; versions must move together).
 egui = "0.37.0"
 eframe = { version = "0.37.0", features = ["wgpu", "inspection", "accesskit"] }
-egui_extras = { version = "0.37.0", features = ["svg"] }
+egui_extras = { version = "0.38.0", features = ["svg"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot", "eframe"] }
 # The image type of egui_kittest's `TestRenderer::render` (komponist-ui `snapshot::SharedRenderer`); the version
 # egui_kittest uses, so Cargo.lock gets no new crate.
