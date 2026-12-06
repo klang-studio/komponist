@@ -1193,3 +1193,78 @@ fn none_while_mapping_a_track_macro_maps_the_source_and_keeps_the_route() {
         assert!(!ids.contains(&id), "{key} changed while mapping");
     }
 }
+
+#[test]
+fn none_empties_a_route_whose_target_a_track_macro_drives_and_leaves_the_target_to_it() {
+    use komponist_app::views::track_macros::Action as Macro;
+    use komponist_model::automation::AutomationTarget;
+    use komponist_model::params::ParamId;
+    let (mut app, device) = app_with_matrix(Lang::De);
+    let track = app.project().tracks[0].id;
+    let dst = parameter(&app, device, "mod3_dst");
+    app.dispatch(Action::Macro(Macro::Map {
+        track,
+        index: 0,
+        target: AutomationTarget::Param {
+            device,
+            param: ParamId::plugin(dst),
+        },
+    }));
+    let mut h = harness(app);
+    h.run_steps(3);
+    let field = "Route 3 · Quelle";
+    let rect = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
+    click_at(&mut h, rect.center());
+    h.run_steps(3);
+    let none = h
+        .get_by_role_and_label(Role::Menu, field)
+        .get_by_role_and_label(Role::MenuItemRadio, "— (keine)")
+        .rect();
+    click_at(&mut h, none.center());
+    h.run_steps(1);
+    let ids: Vec<u32> = h
+        .state()
+        .dispatched()
+        .filter_map(|a| match a {
+            Action::Plugin(PluginAction::SetParam { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    // The source and the depth go back in one step (the via is at its default already): the
+    // route does not return with its old depth when a source is chosen again. The macro keeps
+    // the target.
+    for key in ["mod3_src", "mod3_amt"] {
+        let id = parameter(h.state(), device, key);
+        assert!(ids.contains(&id), "{key} was not reset: {ids:?}");
+    }
+    assert!(!ids.contains(&dst), "the driven target was written");
+}
+
+#[test]
+fn a_route_emptied_by_an_update_closes_the_list_of_its_target() {
+    let (app, device) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    let field = "Route 1 · Ziel";
+    let at = card(&h).get_by_role_and_label(Role::ComboBox, field).rect();
+    click_at(&mut h, at.center());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Menu, field);
+    // An update from outside the list (the host, an undo) empties the route's source: the row
+    // shows the source alone and its target's list closes.
+    let src = parameter(h.state(), device, "mod1_src");
+    let none = author_wire_value(h.state(), device, src, 0.0);
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::SetParam {
+            device,
+            id: src,
+            value: none,
+        }));
+    step_until(h.state_mut(), "route 1's source emptied", |app| {
+        parameter_value(app, device, src) == 0.0
+    });
+    h.run_steps(3);
+    assert_eq!(route_rows(&h, Lang::De)[0], "Route 1: leer");
+    assert!(h.query_by_role_and_label(Role::Menu, field).is_none());
+    assert_eq!(komponist_ui::widgets::floating::current(&h.ctx), None);
+}

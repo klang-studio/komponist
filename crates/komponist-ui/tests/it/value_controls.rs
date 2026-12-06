@@ -951,3 +951,31 @@ fn a_bipolar_bar_resets_to_its_parameters_default() {
     double_click(&mut h, c);
     assert!(near(*h.state(), 0.25), "{}", h.state());
 }
+
+#[test]
+fn a_bipolar_bar_with_an_id_keeps_it_when_widgets_before_it_go() {
+    use komponist_ui::widgets::device::bipolar::BipolarBar;
+    // (value, the bar's response ID, whether a bar is drawn before it)
+    let id = egui::Id::unique("route 3 depth");
+    let mut h = harness(
+        (0.0_f64, egui::Id::NULL, true),
+        move |ui, (value, seen, before)| {
+            if *before {
+                let mut other = 0.0;
+                ui.add(BipolarBar::new(
+                    &mut other,
+                    "Davor",
+                    "",
+                    egui::Color32::GREEN,
+                ));
+            }
+            *seen = ui
+                .add(BipolarBar::new(value, "Tiefe", "", egui::Color32::GREEN).id(id))
+                .id;
+        },
+    );
+    assert_eq!(h.state().1, id);
+    h.state_mut().2 = false;
+    h.run();
+    assert_eq!(h.state().1, id);
+}

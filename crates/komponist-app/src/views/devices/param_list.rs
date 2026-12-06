@@ -82,11 +82,13 @@ fn reach(p: &Param) -> f64 {
 }
 
 /// The text of a depth: `share` (−1 … +1) of `unit`'s range („+2.00 st“, „+24.0 st“), or of 100
-/// percent („+45 %“); signed, with the real minus.
+/// percent („+45 %“); signed, with the real minus. A percent unit's `max` is a fraction, as in the
+/// layout contract: 1.0 is 100 %.
 pub(super) fn depth_text(lang: Lang, share: f64, unit: Option<(f64, Unit)>) -> String {
     let (value, symbol, decimals) = match unit {
         Some((max, unit)) => {
-            let value = share * max;
+            let scale = if unit == Unit::Percent { 100.0 } else { 1.0 };
+            let value = share * max * scale;
             let decimals = if value.abs() < 10.0 {
                 2
             } else if value.abs() < 100.0 {
@@ -195,7 +197,8 @@ fn page_id(card: &Card, (col, row): (u8, u8)) -> Id {
     Id::NULL.with(("komponist_param_list_page", card.device.0, col, row))
 }
 
-/// The dropdown of row `r`, column `c` of `card`'s list at `cell`.
+/// The field (dropdown or depth bar) of row `r`, column `c` of `card`'s list at `cell`: the same
+/// ID however many rows above it are empty.
 fn field_id(card: &Card, (col, row): (u8, u8), r: usize, c: usize) -> Id {
     Id::NULL.with(("komponist_param_list_cell", card.device.0, col, row, r, c))
 }
@@ -391,6 +394,11 @@ fn draw_row<'c>(
     let mut lowest = Vec::new();
     for (c, column) in list.columns.iter().enumerate() {
         if empty && c > 0 {
+            // An empty row draws its source alone: a list another field of it had open (the
+            // source emptied by an update or an undo) closes with the field.
+            for c in c..list.columns.len() {
+                TreeDropdown::close(cu.ctx(), field_id(card, cell, r, c));
+            }
             break;
         }
         let (x0, x1) = spans[c];
@@ -435,15 +443,16 @@ fn draw_row<'c>(
                     continue;
                 }
                 let (min, _) = p.info.range();
-                // A track macro that maps or drives a parameter of the row takes the edit as for
-                // any other control: the source alone changes or the macro answers.
-                let redirected = params.iter().flatten().any(|q| {
-                    card.macros
-                        .get(&q.info.id)
-                        .is_some_and(|control| control.redirects())
-                });
+                // A track macro that maps or drives the source takes its edit (it answers or
+                // follows the macro), as for any other control.
+                let redirected = card
+                    .macros
+                    .get(&p.info.id)
+                    .is_some_and(|control| control.redirects());
                 if c == 0 && selected == 0 && !redirected {
-                    // „— (keine)“ empties the row: every parameter back to its default, one step.
+                    // „— (keine)“ empties the row in one step: the source to its lowest entry,
+                    // the other parameters back to their defaults; one a track macro drives
+                    // keeps following its macro (`set` leaves it).
                     out.push(begin_param(card, p.wire));
                     for q in params.iter().flatten() {
                         let value = if q.wire == p.wire {
@@ -489,6 +498,7 @@ fn draw_row<'c>(
                 let response = cu.put(
                     bar,
                     BipolarBar::new(&mut share, name, value.clone(), fill)
+                        .id(field_id(card, cell, r, c))
                         .size(bar.size())
                         .default_value(p.info.default / max),
                 );
@@ -559,5 +569,14 @@ mod tests {
         assert_eq!(depth_text(t, 0.45, None), "+45 %");
         assert_eq!(depth_text(t, 0.0, None), "0 %");
         assert_eq!(depth_text(Lang::En, 0.45, None), "+45%");
+        // A percent unit counts its largest depth as a fraction: 1.0 is 100 %.
+        assert_eq!(
+            depth_text(Lang::En, 0.5, Some((1.0, Unit::Percent))),
+            "+50.0%"
+        );
+        assert_eq!(
+            depth_text(t, -0.25, Some((0.5, Unit::Percent))),
+            "\u{2212}12.5 %"
+        );
     }
 }

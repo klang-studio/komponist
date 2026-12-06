@@ -7,7 +7,7 @@
 //! double-click and Alt-click the default, ↑ ↓ and the wheel step by 1 %. The caller shows the
 //! value text next to the bar; AccessKit gets it with the value: `Slider`.
 
-use egui::{Color32, CursorIcon, Rect, Response, Role, Sense, Ui, Vec2, Widget, pos2, vec2};
+use egui::{Color32, CursorIcon, Id, Rect, Response, Role, Sense, Ui, Vec2, Widget, pos2, vec2};
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 
@@ -98,6 +98,7 @@ pub struct BipolarBar<'a> {
     fill: Color32,
     size: Vec2,
     default: f64,
+    id: Option<Id>,
 }
 
 impl<'a> BipolarBar<'a> {
@@ -115,7 +116,15 @@ impl<'a> BipolarBar<'a> {
             fill,
             size: vec2(metrics::WIDTH, metrics::HEIGHT),
             default: 0.0,
+            id: None,
         }
+    }
+
+    /// Identifies the bar (and its drag) independently of the widgets placed before it.
+    #[must_use]
+    pub fn id(mut self, id: Id) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// The size of the bar's area (the default: [`metrics::WIDTH`] × [`metrics::HEIGHT`]).
@@ -135,10 +144,13 @@ impl<'a> BipolarBar<'a> {
 
 impl Widget for BipolarBar<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let (rect, mut response) = ui.allocate_exact_size(
-            self.size,
-            crate::widgets::sense(ui, Sense::click_and_drag()),
-        );
+        let sense = crate::widgets::sense(ui, Sense::click_and_drag());
+        let (rect, mut response) = if let Some(id) = self.id {
+            let (_, rect) = ui.allocate_space(self.size);
+            (rect, ui.interact(rect, id, sense))
+        } else {
+            ui.allocate_exact_size(self.size, sense)
+        };
         let ctx = ui.ctx().clone();
         let old = self.value.clamp(-1.0, 1.0);
         let mut value = old;
