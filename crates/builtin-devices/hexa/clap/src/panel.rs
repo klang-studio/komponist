@@ -1,5 +1,5 @@
 //! The bundle-owned pages (operators, sound, envelopes, matrix, effects): the FM canvas, the graph
-//! labels, the short control names, the translations of the envelope and LFO dropdowns (#461) and
+//! labels, the short card labels (#471), the translations of the envelope and LFO dropdowns (#461) and
 //! of the matrix's value tables and route list (#462) and FM routing grid (#460).
 
 use std::collections::BTreeMap;
@@ -30,8 +30,10 @@ pub(super) fn panel() -> Panel {
         ParamId::new(ENV_OP),
         labels(Lang::En.devices_operator(), Lang::De.devices_operator()),
     );
-    // The voice filter's controls sit under its curve: their cells name them without „Filter“
-    // (Hexa parity proposal, Klang page), which also fits the one-column knobs.
+    // The card names some controls shorter than their parameters, which keep their full names
+    // in the inspector, automation, macros and undo (#471). The voice filter's controls sit
+    // under its curve: their cells name them without „Filter“ (Hexa parity proposal, Klang
+    // page), which also fits the one-column knobs.
     let short: [(&str, Name); 6] = [
         ("filter_type", Lang::param_type),
         ("filter_slope", Lang::param_hexa_slope),
@@ -42,7 +44,7 @@ pub(super) fn panel() -> Panel {
     ];
     for (key, name) in short {
         panel
-            .parameter_labels
+            .card_labels
             .insert(ParamId::new(key), labels(name(Lang::En), name(Lang::De)));
     }
     // The Hüllkurven page names its controls without the envelope's or LFO's number, which the
@@ -52,7 +54,7 @@ pub(super) fn panel() -> Panel {
         let label = |t| device::page_label(t, param.field);
         if let (Some(en), Some(de)) = (label(Lang::En), label(Lang::De)) {
             panel
-                .parameter_labels
+                .card_labels
                 .insert(ParamId::new(param.info.id.as_str()), labels(&en, &de));
         }
     }

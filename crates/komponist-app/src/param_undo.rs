@@ -736,11 +736,17 @@ impl App {
         }
     }
 
+    /// The parameter's name: its native layout's in the UI language, not a card's shorter label
+    /// (#471), else the plugin's own.
     fn param_name(&self, device: DeviceId, id: u32) -> Option<String> {
-        self.session
-            .engine()
-            .host()
-            .params(device)?
+        let host = self.session.engine().host();
+        if let Some(name) = host
+            .native_layout(device)
+            .and_then(|layout| layout.parameter_name(id, self.lang.code()))
+        {
+            return Some(name.to_owned());
+        }
+        host.params(device)?
             .iter()
             .find(|p| p.id == id)
             .map(|p| p.name.clone())

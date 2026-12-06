@@ -466,6 +466,69 @@ fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
     assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
 }
 
+/// #471: card labels go to the cell whose parameters share them; the bindings keep the
+/// parameters' names, compacted to the default locale where the languages agree.
+#[test]
+fn card_labels_shorten_a_cell_and_leave_the_parameter_names_to_its_bindings() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let mut panel = panel(Cell::half(
+        0,
+        0,
+        2,
+        Half::Top,
+        WidgetKind::Segment,
+        CellParam::Choice {
+            key: "v",
+            label: "View",
+            options: vec![("plain", "Plain"), ("count", "Count")],
+            headings: Vec::new(),
+            mirrors: None,
+        },
+    ));
+    panel.grid.pages[0].cells.push(Cell::span(
+        0,
+        1,
+        1,
+        1,
+        WidgetKind::Knob,
+        CellParam::Template("{v}".into()),
+    ));
+    panel
+        .parameter_labels
+        .insert(ParamId::new("plain"), bilingual("Plain level", "Pegel"));
+    panel
+        .parameter_labels
+        .insert(ParamId::new("count"), bilingual("Count", "Count"));
+    for id in ["plain", "count"] {
+        panel
+            .card_labels
+            .insert(ParamId::new(id), bilingual("Value", "Wert"));
+    }
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let knob = &value["pages"][0]["cells"][1];
+    assert_eq!(knob["card_labels"], json!({"en": "Value", "de": "Wert"}));
+    assert_eq!(
+        knob["variants"][0]["labels"],
+        json!({"en": "Plain level", "de": "Pegel"})
+    );
+    assert_eq!(knob["variants"][1]["labels"], json!({"en": "Count"}));
+
+    // The parameters of a cell share their card labels or have none.
+    let mut partial = Panel {
+        card_labels: [(ParamId::new("plain"), bilingual("Value", "Wert"))].into(),
+        ..panel
+    };
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &partial) }.is_err());
+    // Every card label belongs to a control.
+    partial.card_labels = [(ParamId::new("mode"), bilingual("Mode", "Modus"))].into();
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &partial) }.is_err());
+}
+
 #[test]
 fn a_choice_dropdown_publishes_its_headings_its_link_and_graph_names_per_option() {
     type P = TestPlugin<ChoiceParams>;

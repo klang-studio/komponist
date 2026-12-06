@@ -1008,6 +1008,11 @@ pub(crate) fn native_param(
     known: Option<&ParamValue>,
 ) -> Param {
     let mut info = plugin_info(lang, wire);
+    // The layout's name of the parameter names it in every view; a cell's card labels only
+    // change the card (#471).
+    if let Some(name) = layout.parameter_name(wire.id, lang.code()) {
+        info.name = name.to_owned();
+    }
     if !layout.has_parameter_display()
         && !layout.has_eq_band_controls()
         && !layout.has_cell_selections()
@@ -1031,17 +1036,17 @@ pub(crate) fn native_param(
                 .collect(),
         );
     }
-    if let Some((labels, choices)) = layout
+    if let Some(choices) = layout
         .pages
         .iter()
         .flat_map(|page| &page.cells)
         .find_map(|cell| {
             if cell.param_id == Some(wire.id) {
-                Some((cell.labels.as_ref(), cell.choices.as_deref()))
+                Some(cell.choices.as_deref())
             } else {
                 cell.variant_bindings()
                     .find(|binding| binding.param_id == wire.id)
-                    .map(|binding| (binding.labels.as_ref(), binding.choices.as_deref()))
+                    .map(|binding| binding.choices.as_deref())
             }
         })
         .or_else(|| {
@@ -1049,12 +1054,9 @@ pub(crate) fn native_param(
                 .parameter_alternates()
                 .map(|alternate| &alternate.binding)
                 .find(|binding| binding.param_id == wire.id)
-                .map(|binding| (binding.labels.as_ref(), binding.choices.as_deref()))
+                .map(|binding| binding.choices.as_deref())
         })
     {
-        if let Some(label) = labels.and_then(|labels| layout.label(labels, lang.code())) {
-            info.name = label.to_owned();
-        }
         // A value table names the values (above); inline choices do not replace its names.
         if let Some(choices) = choices
             && choices.first().is_some_and(|choice| choice.value == 0)
