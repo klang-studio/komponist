@@ -999,7 +999,11 @@ pub struct Cell {
     pub disabled_by: Option<u32>,
     /// The values of another parameter in which this control is used; dimmed outside them.
     pub enabled_when: Option<EnabledWhen>,
+    /// The parameter's name, also in every view outside the card (inspector, automation, undo).
     pub labels: Option<Labels>,
+    /// A shorter text the card shows for the control instead of the parameter's name, under
+    /// every selection (#471: „Resonanz“ under the filter curve for „Filter Resonanz“).
+    pub card_labels: Option<Labels>,
     pub choices: Option<Vec<Choice>>,
     #[serde(default)]
     pub band_controls: Vec<ControlBinding>,
@@ -1708,7 +1712,8 @@ impl NativeLayout {
                         }
                         check(cell.get("half").is_none_or(Value::is_string), "half tag")?;
                         check(
-                            cell.get("labels").is_none_or(Value::is_object),
+                            cell.get("labels").is_none_or(Value::is_object)
+                                && cell.get("card_labels").is_none_or(Value::is_object),
                             "cell labels",
                         )?;
                         if let Some(choices) = cell.get("choices") {
@@ -2100,6 +2105,13 @@ impl NativeLayout {
                 }
                 if let Some(labels) = &cell.labels {
                     self.validate_labels(labels, &locales, false)?;
+                }
+                if let Some(labels) = &cell.card_labels {
+                    self.validate_labels(labels, &locales, false)?;
+                    check(
+                        cell.param_id.is_some() || cell.variant_bindings().next().is_some(),
+                        "card labels without a parameter control",
+                    )?;
                 }
                 self.validate_selection(cell, &selectors, &locales)?;
                 self.validate_value_variants(cell, &selectors, &locales)?;
@@ -3291,6 +3303,35 @@ impl NativeLayout {
     pub fn label<'a>(&self, labels: &'a Labels, requested: &str) -> Option<&'a str> {
         localized_label(labels, requested, &self.default_locale)
     }
+
+    /// The localized name of parameter `id`: the `labels` of the first control binding it that
+    /// has some (a cell, a variant, a band control, then an alternate), `None` for the CLAP name.
+    /// It names the parameter in every view; a cell's `card_labels` only change the card.
+    pub fn parameter_labels(&self, id: u32) -> Option<&Labels> {
+        self.pages
+            .iter()
+            .flat_map(|page| &page.cells)
+            .find_map(|cell| {
+                if cell.param_id == Some(id) {
+                    cell.labels.as_ref()
+                } else {
+                    cell.variant_bindings()
+                        .filter(|binding| binding.param_id == id)
+                        .find_map(|binding| binding.labels.as_ref())
+                }
+            })
+            .or_else(|| {
+                self.parameter_alternates()
+                    .map(|alternate| &alternate.binding)
+                    .filter(|binding| binding.param_id == id)
+                    .find_map(|binding| binding.labels.as_ref())
+            })
+    }
+
+    /// [`NativeLayout::parameter_labels`] in the language `requested`.
+    pub fn parameter_name(&self, id: u32, requested: &str) -> Option<&str> {
+        self.label(self.parameter_labels(id)?, requested)
+    }
 }
 
 fn is_toggle(p: &ParamInfo) -> bool {
@@ -3469,6 +3510,52 @@ mod tests {
         let labels = &layout.pages[0].labels;
         assert_eq!(layout.label(labels, "de-CH"), Some("Übersicht"));
         assert_eq!(layout.label(labels, "fr"), Some("Main"));
+    }
+
+    /// #471: a cell's `card_labels` are the card's text for its control; the parameter keeps the
+    /// name its `labels` give it, which the host shows in every other view.
+    #[test]
+    fn card_labels_shorten_the_card_and_leave_the_parameter_name() {
+        let mut document: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        let knob = &mut document["pages"][0]["cells"][0];
+        knob["labels"] = serde_json::json!({"en": "Input gain", "de": "Eingangspegel"});
+        knob["card_labels"] = serde_json::json!({"en": "Gain", "de": "Pegel"});
+        let layout = NativeLayout::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+        let cell = &layout.pages[0].cells[0];
+        assert_eq!(
+            layout.label(cell.card_labels.as_ref().unwrap(), "de"),
+            Some("Pegel")
+        );
+        assert_eq!(layout.parameter_name(42, "de"), Some("Eingangspegel"));
+        assert_eq!(layout.parameter_name(42, "fr"), Some("Input gain"));
+        assert_eq!(layout.parameter_name(7, "de"), Some("Modus"));
+        // Without labels the host uses the CLAP name.
+        assert_eq!(layout.parameter_name(8, "de"), None);
+
+        // Card labels need a parameter control and valid labels.
+        let mut selector = document.clone();
+        selector["pages"][0]["cells"][0]["card_labels"] = serde_json::json!({"fr": "Gain"});
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&selector).unwrap()).unwrap_err(),
+            LayoutError::Invalid("labels")
+        );
+        let meter = serde_json::json!({
+            "default_locale": "en", "locales": ["en"],
+            "pages": [{"key": "main", "labels": {"en": "Main"}, "columns": 4, "cells": [
+                {"widget": "meter_gr", "col": 3, "row": 0, "cols": 1, "rows": 3,
+                 "reduction_tap": "limiter-gr", "card_labels": {"en": "GR"}}
+            ]}]
+        });
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&meter).unwrap()).unwrap_err(),
+            LayoutError::Invalid("card labels without a parameter control")
+        );
+        let mut text = document;
+        text["pages"][0]["cells"][0]["card_labels"] = serde_json::json!("Gain");
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&text).unwrap()).unwrap_err(),
+            LayoutError::Invalid("cell labels")
+        );
     }
 
     /// A matrix of two routes (source, target, depth) over shared tables: the sources 0 none,

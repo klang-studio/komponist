@@ -96,8 +96,14 @@ pub struct Panel {
     /// Page labels in the same order as the pages of the grid.
     pub pages: Vec<PageLabels>,
     /// Optional translated labels keyed by nice-plug author parameter ID, or by the
-    /// context key of a selector.
+    /// context key of a selector. A parameter's labels are its name in every view of the host:
+    /// the card, the inspector, automation lanes, track macros and undo (#471).
     pub parameter_labels: BTreeMap<ParamId, Labels>,
+    /// Shorter texts for the card only, keyed by author ID (#471): a cell shows them instead of
+    /// the parameter's name where the cell's context names the rest („Resonanz“ under the filter
+    /// curve, „Attack“ under the envelope dropdown). Every parameter a cell binds needs the same
+    /// card labels, or none has any. Every entry must be bound by a control.
+    pub card_labels: BTreeMap<ParamId, Labels>,
     /// Labels for segments and dropdowns, keyed by author ID and ordered by the CLAP plain value.
     /// A selector uses its context key and option order. Each choice needs a label
     /// in the default locale.
@@ -330,6 +336,8 @@ pub unsafe fn compile<P: ClapPlugin>(
         Ok(wire_id)
     };
     let mut pages = Vec::new();
+    // The author IDs whose card labels a cell shows.
+    let mut carded = BTreeSet::new();
     let mut conditional_controls = false;
     let mut eq_band_controls = false;
     let mut cell_selections = false;
@@ -613,6 +621,12 @@ pub unsafe fn compile<P: ClapPlugin>(
                     "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
                     "follows": follows, "variants": variants,
                 });
+                card_labels(
+                    &mut wire_cell,
+                    panel,
+                    ids.iter().filter_map(|(_, id)| id.clone()),
+                    &mut carded,
+                )?;
                 if let Some(half) = cell.half {
                     wire_cell["half"] = json!(match half {
                         Half::Top => "top",
@@ -650,6 +664,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     None => vec![ParamContext::new()],
                 };
                 let mut entries = Vec::new();
+                let mut bound = Vec::new();
                 for context in &contexts {
                     let id_of = |template: &str| {
                         resolve(template, context).map_err(|failure| error(failure.to_string()))
@@ -658,14 +673,19 @@ pub unsafe fn compile<P: ClapPlugin>(
                     let mut variants = Vec::new();
                     for id in ids {
                         variants.push(match id {
-                            Some(template) => Value::Object(compile_control_binding(
-                                &id_of(template)?,
-                                cell.widget,
-                                panel,
-                                None,
-                                &inventory,
-                                &mut resolve_id,
-                            )?),
+                            Some(template) => {
+                                let id = id_of(template)?;
+                                let binding = compile_control_binding(
+                                    &id,
+                                    cell.widget,
+                                    panel,
+                                    None,
+                                    &inventory,
+                                    &mut resolve_id,
+                                )?;
+                                bound.push(id);
+                                Value::Object(binding)
+                            }
                             None => Value::Null,
                         });
                     }
@@ -676,6 +696,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
                     "value_variants": entries,
                 });
+                card_labels(&mut wire_cell, panel, bound, &mut carded)?;
                 if let Some((key, _)) = selector {
                     wire_cell["follows"] = json!(key);
                     cell_selections = true;
@@ -781,6 +802,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     Half::Bottom => "bottom",
                 });
             }
+            let mut bound = Vec::new();
             let mut binding = |id: &ParamId, full: Option<&[Labels]>| {
                 compile_control_binding(id, cell.widget, panel, full, &inventory, &mut resolve_id)
             };
@@ -797,6 +819,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     .map(|(value, _)| {
                         let id = resolve(template, &ParamContext::new().with(key, value))
                             .map_err(|failure| error(failure.to_string()))?;
+                        bound.push(id.clone());
                         binding(&id, None).map(Value::Object)
                     })
                     .collect::<Result<Vec<_>, LayoutError>>()?;
@@ -812,16 +835,20 @@ pub unsafe fn compile<P: ClapPlugin>(
                         let id = resolve(template, &ParamContext::new().with(BAND, band))
                             .map_err(|failure| error(failure.to_string()))?;
                         let full = panel.full_band_choice_labels.get(&id).map(Vec::as_slice);
+                        bound.push(id.clone());
                         binding(&id, full).map(Value::Object)
                     })
                     .collect::<Result<Vec<_>, LayoutError>>()?;
                 wire_cell["band_controls"] = Value::Array(controls);
             } else {
+                let id = fixed_binding(cell)?;
+                bound.push(id.clone());
                 wire_cell
                     .as_object_mut()
                     .expect("cell object")
-                    .extend(binding(fixed_binding(cell)?, None)?);
+                    .extend(binding(id, None)?);
             }
+            card_labels(&mut wire_cell, panel, bound, &mut carded)?;
             cells.push(wire_cell);
         }
         let mut wire_page = json!({
@@ -837,6 +864,9 @@ pub unsafe fn compile<P: ClapPlugin>(
             wire_page["headings"] = json!(headings);
         }
         pages.push(wire_page);
+    }
+    if let Some(id) = panel.card_labels.keys().find(|id| !carded.contains(*id)) {
+        return Err(error(format!("card labels of {id} without a control")));
     }
     let mut value_tables = serde_json::Map::new();
     let mut parameter_value_tables = BTreeMap::new();
@@ -1591,7 +1621,7 @@ fn compile_control_binding(
     let param_id = resolve_id(id)?;
     binding.insert("param_id".into(), json!(param_id));
     if let Some(labels) = panel.parameter_labels.get(id) {
-        binding.insert("labels".into(), json!(labels));
+        binding.insert("labels".into(), json!(compact(labels.clone(), panel)));
     }
     if matches!(widget, WidgetKind::Segment | WidgetKind::Dropdown) {
         let param = inventory
@@ -1638,6 +1668,33 @@ fn compile_control_binding(
         binding.insert("choices".into(), Value::Array(choices));
     }
     Ok(binding)
+}
+
+/// Sets the `card_labels` of the control cell `wire_cell` from [`Panel::card_labels`] of the
+/// parameters `bound` it binds: they agree, or none has card labels.
+fn card_labels(
+    wire_cell: &mut Value,
+    panel: &Panel,
+    bound: impl IntoIterator<Item = ParamId>,
+    carded: &mut BTreeSet<ParamId>,
+) -> Result<(), LayoutError> {
+    let mut labels = None;
+    for (index, id) in bound.into_iter().enumerate() {
+        let own = panel.card_labels.get(&id);
+        if index > 0 && own != labels {
+            return Err(error(format!(
+                "the parameters of a cell need the same card labels ({id})"
+            )));
+        }
+        labels = own;
+        if own.is_some() {
+            carded.insert(id);
+        }
+    }
+    if let Some(labels) = labels {
+        wire_cell["card_labels"] = json!(compact(labels.clone(), panel));
+    }
+    Ok(())
 }
 
 fn fixed_binding(cell: &Cell) -> Result<&ParamId, LayoutError> {

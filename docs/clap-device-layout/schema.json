@@ -636,6 +636,7 @@
         "labels": {
           "$ref": "#/$defs/labels"
         },
+        "card_labels": { "$ref": "#/$defs/labels" },
         "choices": {
           "type": "array",
           "minItems": 2,
@@ -1370,6 +1371,7 @@
         "half": { "enum": ["top", "bottom"] },
         "follows": { "$ref": "#/$defs/selection_key" },
         "enabled_when": { "$ref": "#/$defs/enabled_when" },
+        "card_labels": { "$ref": "#/$defs/labels" },
         "variants": {
           "type": "array",
           "minItems": 2,
@@ -1427,6 +1429,7 @@
         "half": { "enum": ["top", "bottom"] },
         "follows": { "$ref": "#/$defs/selection_key" },
         "enabled_when": { "$ref": "#/$defs/enabled_when" },
+        "card_labels": { "$ref": "#/$defs/labels" },
         "value_variants": {
           "type": "array",
           "minItems": 1,

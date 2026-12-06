@@ -1519,3 +1519,77 @@ fn a_route_emptied_mid_drag_lets_go_of_its_depth_bar() {
     assert_eq!(h.ctx.dragged_id(), None);
     release(&mut h, from + vec2(8.0, 0.0), egui::Modifiers::NONE);
 }
+
+/// #471: the card's short labels („Resonanz“ under the filter curve, „Attack“ under the envelope
+/// dropdown) stay on the card, where the full name is the control's accessible description; the
+/// inspector and the automation lanes name the parameters in full, in both languages.
+#[test]
+fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
+    use komponist_app::views::automation;
+    use komponist_model::automation::{AutomationOwner, AutomationTarget};
+    use komponist_model::params::ParamId;
+
+    for (lang, envelope) in [(Lang::De, "Hüllkurve"), (Lang::En, "Envelope")] {
+        let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[]);
+        let track = app.project().tracks[0].id;
+        let track_name = app.project().tracks[0].name.clone();
+        let owner = AutomationOwner::Track(track);
+        let resonance = lang.param_hexa_filter(lang.param_resonance());
+        let attack = lang.param_hexa_env(lang.param_attack(), 3);
+        let params = [
+            ("filter_resonance", lang.param_resonance(), &resonance),
+            ("env3_attack", lang.param_attack(), &attack),
+        ];
+        for (key, _, _) in params {
+            let id = parameter(&app, device, key);
+            app.dispatch(Action::Automation(automation::Action::ShowTarget {
+                owner,
+                replace: None,
+                target: AutomationTarget::Param {
+                    device,
+                    param: ParamId::plugin(id),
+                },
+                label: key.to_owned(),
+            }));
+        }
+        page(&mut app, device, 1);
+        let mut h = harness(app);
+        h.run_steps(5);
+        for (key, short, full) in params {
+            let lane = lang.a11y_automation_lane(format!("Hexa · {full}"), &track_name);
+            assert!(
+                h.query_all_by_role_and_label(Role::Group, &lane)
+                    .next()
+                    .is_some(),
+                "{lane}"
+            );
+            let id = parameter(h.state(), device, key);
+            h.state_mut().dispatch(Action::Ui(UiAction::TouchParam {
+                device,
+                param: ParamId::plugin(id),
+                dragging: false,
+            }));
+            h.run_steps(3);
+            let section = h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
+            let shown: Vec<String> = section
+                .query_all_by_role(Role::Label)
+                .filter_map(|node| node.value())
+                .collect();
+            assert!(shown.contains(full), "{lang:?} {key}: {shown:?}");
+            assert!(!shown.iter().any(|text| text == short), "{lang:?} {key}");
+            if key == "env3_attack" {
+                page_to(&mut h, device, 2);
+                open(&mut h, lang, envelope);
+                let entry = h.get_by_role_and_label(Role::ListBoxOption, "Mod 3").rect();
+                click_at(&mut h, entry.center());
+                h.run_steps(3);
+            }
+            let knob = card_in(&h, lang).get_by_role_and_label(Role::Slider, short);
+            assert_eq!(
+                knob.accesskit_node().description().as_deref(),
+                Some(full.as_str()),
+                "{lang:?} {key}"
+            );
+        }
+    }
+}

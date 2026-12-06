@@ -260,8 +260,15 @@ impl<'a> Catalog<'a> {
             device: device.id,
             param: info.id.clone(),
         };
+        let layout = host.native_layout(device.id);
+        // The layout's name of the parameter, not a card's shorter label (#471).
+        if let Some(name) =
+            layout.and_then(|layout| layout.parameter_name(wire.id, self.lang.code()))
+        {
+            info.name = name.to_owned();
+        }
         let label = format!("{prefix} · {}", info.name);
-        if let Some(layout) = host.native_layout(device.id)
+        if let Some(layout) = layout
             && let Some(display) = layout.parameter_display(wire.id)
         {
             info = crate::views::devices::model::native_param(self.lang, layout, wire, None).info;
@@ -395,7 +402,7 @@ impl<'a> Catalog<'a> {
                     .collect();
                 for target in &mut targets {
                     if let Some(info) = target.info.id.plugin_id().and_then(|id| modules.get(&id)) {
-                        target.label = format!("{name} · {} · {}", info.module, info.name);
+                        target.label = format!("{name} · {} · {}", info.module, target.info.name);
                     }
                 }
             }
