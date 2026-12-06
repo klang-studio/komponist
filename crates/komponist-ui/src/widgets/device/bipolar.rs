@@ -7,7 +7,9 @@
 //! double-click and Alt-click the default, ↑ ↓ and the wheel step by 1 %. The caller shows the
 //! value text next to the bar; AccessKit gets it with the value: `Slider`.
 
-use egui::{Color32, CursorIcon, Id, Rect, Response, Role, Sense, Ui, Vec2, Widget, pos2, vec2};
+use egui::{
+    Color32, Context, CursorIcon, Id, Rect, Response, Role, Sense, Ui, Vec2, Widget, pos2, vec2,
+};
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 
@@ -132,6 +134,19 @@ impl<'a> BipolarBar<'a> {
     pub fn size(mut self, size: Vec2) -> Self {
         self.size = size;
         self
+    }
+
+    /// Ends the drag of the bar `id` that is no longer drawn (its row emptied by an update while
+    /// the pointer held it): the pointer is shown and released again, which the bar does itself
+    /// only when it sees the drag stop. Returns whether the bar was being dragged.
+    pub fn abandon(ctx: &Context, id: Id) -> bool {
+        ctx.data_mut(|m| m.remove::<ValueDrag>(id.with("bipolar_drag")));
+        let dragged = ctx.is_being_dragged(id);
+        if dragged {
+            drag::release_pointer(ctx);
+            ctx.stop_dragging();
+        }
+        dragged
     }
 
     /// The value double-click and Alt-click reset to (−1 … +1; the default: 0, the centre).

@@ -17,7 +17,7 @@ use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_plugins::DeviceStatus;
 
-use crate::common::ui::{click_at, drag, harness};
+use crate::common::ui::{click_at, drag, harness, press_and_move, release};
 use crate::common::{author_wire_value, instrument_project, step_until};
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
@@ -1267,4 +1267,41 @@ fn a_route_emptied_by_an_update_closes_the_list_of_its_target() {
     assert_eq!(route_rows(&h, Lang::De)[0], "Route 1: leer");
     assert!(h.query_by_role_and_label(Role::Menu, field).is_none());
     assert_eq!(komponist_ui::widgets::floating::current(&h.ctx), None);
+}
+
+#[test]
+fn a_route_emptied_mid_drag_lets_go_of_its_depth_bar() {
+    let (app, device) = app_with_matrix(Lang::De);
+    let mut h = harness(app);
+    h.run_steps(3);
+    let bar = card(&h)
+        .query_all_by_role(Role::Slider)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Route 1 · "))
+        })
+        .expect("route 1's depth bar")
+        .rect();
+    let from = bar.center();
+    press_and_move(&mut h, from, from + vec2(8.0, 0.0), egui::Modifiers::NONE);
+    assert!(h.ctx.dragged_id().is_some(), "the bar is being dragged");
+    // The host (or an undo) empties the route's source while the button is still down: the bar
+    // is no longer drawn, so its drag ends here (the pointer shown again, the gesture closed).
+    let src = parameter(h.state(), device, "mod1_src");
+    let none = author_wire_value(h.state(), device, src, 0.0);
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::SetParam {
+            device,
+            id: src,
+            value: none,
+        }));
+    step_until(h.state_mut(), "route 1's source emptied", |app| {
+        parameter_value(app, device, src) == 0.0
+    });
+    h.step();
+    h.step();
+    assert_eq!(route_rows(&h, Lang::De)[0], "Route 1: leer");
+    assert_eq!(h.ctx.dragged_id(), None);
+    release(&mut h, from + vec2(8.0, 0.0), egui::Modifiers::NONE);
 }

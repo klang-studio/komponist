@@ -39,6 +39,7 @@ use super::layout::{ListBinding, ListKind, ValueTable};
 use super::metrics::param_list as m;
 use super::model::{Card, Param};
 use crate::actions::{Action, EditAction};
+use crate::views::gesture::abandon_gesture;
 
 /// The menu entries and groups of a value table, built once per pass and table.
 struct Menu<'t> {
@@ -175,6 +176,31 @@ fn widths(weights: &[f32], room: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Width of a depth's readout (`type.mono-xxs`).
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    let job = fonts::layout_job(text, &typography::MONO_XXS, egui::Color32::PLACEHOLDER);
+    ui.painter().layout_job(job).size().x
+}
+
+/// The width of a depth bar in a column `column` wide whose readout is `readout` wide, and
+/// whether the readout shows right of it. The bar keeps its width while both fit; in a narrower
+/// column it shrinks, down to [`m::DEPTH_BAR_MIN_W`], and below that it takes the column alone
+/// (its value stays with the bar's AccessKit node and the row's name).
+fn depth_fit(column: f32, readout: f32) -> (f32, bool) {
+    let room = column - readout - m::DEPTH_TEXT_GAP;
+    if room >= m::DEPTH_BAR_MIN_W {
+        (
+            komponist_ui::widgets::metrics::device::bipolar::WIDTH.min(room),
+            true,
+        )
+    } else {
+        (
+            komponist_ui::widgets::metrics::device::bipolar::WIDTH.min(column.max(0.0)),
+            false,
+        )
+    }
+}
+
 fn text(ui: &Ui, pos: Pos2, text: &str, style: &TypeStyle, colour: [u8; 4], right: bool) {
     let painter = ui.painter();
     let galley = painter.layout_job(fonts::layout_job(text, style, egui::Color32::PLACEHOLDER));
@@ -192,15 +218,30 @@ fn text(ui: &Ui, pos: Pos2, text: &str, style: &TypeStyle, colour: [u8; 4], righ
     );
 }
 
-/// The page of rows `card`'s list at `cell` shows, kept in egui memory.
+/// The page of rows `card`'s list at `cell` of the card's page shows, kept in egui memory: two
+/// lists at the same cell of different pages keep their own.
 fn page_id(card: &Card, (col, row): (u8, u8)) -> Id {
-    Id::NULL.with(("komponist_param_list_page", card.device.0, col, row))
+    Id::NULL.with((
+        "komponist_param_list_page",
+        card.device.0,
+        card.page,
+        col,
+        row,
+    ))
 }
 
 /// The field (dropdown or depth bar) of row `r`, column `c` of `card`'s list at `cell`: the same
 /// ID however many rows above it are empty.
 fn field_id(card: &Card, (col, row): (u8, u8), r: usize, c: usize) -> Id {
-    Id::NULL.with(("komponist_param_list_cell", card.device.0, col, row, r, c))
+    Id::NULL.with((
+        "komponist_param_list_cell",
+        card.device.0,
+        card.page,
+        col,
+        row,
+        r,
+        c,
+    ))
 }
 
 /// Draws the list `list` of `card` in `rect` (the cell at `col`, `row` of its page).
@@ -395,9 +436,13 @@ fn draw_row<'c>(
     for (c, column) in list.columns.iter().enumerate() {
         if empty && c > 0 {
             // An empty row draws its source alone: a list another field of it had open (the
-            // source emptied by an update or an undo) closes with the field.
+            // source emptied by an update or an undo) closes with the field, and a depth bar's
+            // drag ends with its gesture.
             for c in c..list.columns.len() {
-                TreeDropdown::close(cu.ctx(), field_id(card, cell, r, c));
+                let id = field_id(card, cell, r, c);
+                TreeDropdown::close(cu.ctx(), id);
+                let dragged = BipolarBar::abandon(cu.ctx(), id);
+                abandon_gesture(cu.ctx(), id, dragged, out);
             }
             break;
         }
@@ -487,13 +532,9 @@ fn draw_row<'c>(
                 let value = depth_text(t, share, unit);
                 texts.push(value.clone());
                 lowest.push(false);
-                let bar = Rect::from_min_size(
-                    egui::pos2(x0, row_rect.top()),
-                    vec2(
-                        komponist_ui::widgets::metrics::device::bipolar::WIDTH.min(x1 - x0),
-                        m::ROW_H,
-                    ),
-                );
+                let (bar_w, readout) = depth_fit(x1 - x0, text_width(cu, &value));
+                let bar =
+                    Rect::from_min_size(egui::pos2(x0, row_rect.top()), vec2(bar_w, m::ROW_H));
                 let fill = color32(palette.base);
                 let response = cu.put(
                     bar,
@@ -507,14 +548,16 @@ fn draw_row<'c>(
                 } else {
                     value
                 };
-                text(
-                    cu,
-                    egui::pos2(x1, mid),
-                    &shown,
-                    &typography::MONO_XXS,
-                    color::TEXT_1,
-                    true,
-                );
+                if readout {
+                    text(
+                        cu,
+                        egui::pos2(x1, mid),
+                        &shown,
+                        &typography::MONO_XXS,
+                        color::TEXT_1,
+                        true,
+                    );
+                }
                 touch(
                     cu,
                     out,
@@ -539,6 +582,19 @@ fn draw_row<'c>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_depth_bar_leaves_its_readout_room_or_takes_a_narrow_column_alone() {
+        let full = komponist_ui::widgets::metrics::device::bipolar::WIDTH;
+        // The matrix's depth column holds the bar and its readout side by side …
+        assert_eq!(depth_fit(100.0, 30.0), (full, true));
+        // … a narrower one shrinks the bar, never under the readout …
+        let (bar, shown) = depth_fit(60.0, 30.0);
+        assert!(shown && bar + m::DEPTH_TEXT_GAP + 30.0 <= 60.0, "{bar}");
+        assert!(bar >= m::DEPTH_BAR_MIN_W);
+        // … and one too narrow for both draws the bar alone.
+        assert_eq!(depth_fit(m::MIN_COLUMN_W, 30.0), (m::MIN_COLUMN_W, false));
+    }
 
     #[test]
     fn a_light_column_keeps_room_for_its_field() {

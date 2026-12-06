@@ -156,4 +156,10 @@ pub mod param_list {
     /// Least width of a column, whatever its weight: a dropdown's padding, caret and a dash, or
     /// a short bar (not in the mockup, whose columns are all wider; #462 review).
     pub const MIN_COLUMN_W: f32 = 28.0;
+    /// Least gap between a depth bar and its readout in a narrow column (not in the mockup, where
+    /// the bar ends at `358` and the readout ends right at `408` with room to spare; #462 review).
+    pub const DEPTH_TEXT_GAP: f32 = space::SPACE_1;
+    /// Least width of a depth bar beside its readout: below it the bar takes the column alone
+    /// (not in the mockup, whose bar is 40 wide; #462 review).
+    pub const DEPTH_BAR_MIN_W: f32 = space::SPACE_4;
 }
