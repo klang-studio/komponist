@@ -357,7 +357,5 @@ fn page_play(t: Lang) -> Page {
 }
 
 fn layout(t: Lang) -> DeviceLayout {
-    DeviceLayout {
-        pages: vec![page_sound(t), page_sequences(t), page_play(t)],
-    }
+    DeviceLayout::paged(vec![page_sound(t), page_sequences(t), page_play(t)])
 }

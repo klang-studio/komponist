@@ -156,6 +156,96 @@ offers the menu's current list in its context menu.
              [{"id": 20, "labels": {"en": "Major", "de": "Dur"}}]]}
 ```
 
+## Parameter lists and value tables
+
+List `param-lists` in `required_capabilities` to show rows of parameters, such
+as the routes of a modulation matrix. A parameter list needs `value-tables` as
+well. The [schema](schema.json) describes both objects.
+
+`value-tables` adds two top-level objects. `value_tables` maps up to eight keys
+(`[a-z][a-z0-9._-]{0,31}`) to shared lists of enum values.
+`parameter_value_tables` maps decimal CLAP parameter IDs to one of these keys.
+Declare a table once and use it for every parameter with these values. A matrix
+with 32 target parameters then carries its 182 targets once. Every table must be
+used by at least one parameter. Each parameter that uses a table must be an
+`ENUM` and `STEPPED` CLAP parameter from 0 with one step per entry, without a
+`parameter_display`, and a cell of the panel must bind it. The host names the parameter's values after the table's
+full texts, for example in automation lanes and the parameter inspector.
+
+A table contains:
+
+- `entries`, two to 256, one for each CLAP plain value from 0. An entry has its
+  full localized `labels` for a closed field and for screen readers
+  („Op 2 · Level“), optional shorter `menu_labels` for its submenu („Level“), an
+  optional `group` and an optional `unit` index;
+- optional `groups`, up to 64 submenus. Each group has localized `labels`, an
+  optional `parent` that is an earlier group, and an optional localized
+  `prefix`. Groups nest at most three levels deep. A group holds at least one
+  entry, and all of its entries, including those of its subgroups, follow each
+  other. The group's row then appears in its parent's menu where its first entry
+  is;
+- optional `units`, up to sixteen, each with a positive `max` and a display
+  `unit` (the units of [physical parameter display](#physical-parameter-display)).
+  A depth towards an entry with a unit covers ± `max` in that unit.
+
+An entry with `menu_labels` may leave out its `labels` if one of its groups has
+a `prefix`. The host then builds the full text from the prefix of the innermost
+such group followed by the menu text, in each language either one has („Op 2 · “
+and „Level“). Leave out a text in a locale only when the host's lookup without
+it finds the same text: the host falls back from a regional locale (`en-US`) to
+its primary language (`en`) and then to the default locale.
+
+A `param_list` cell spans three rows and four to fourteen columns and has no
+`half`. Its `param_list` object contains:
+
+- localized `labels`, the list title;
+- localized `row_labels`, the name of a row, with `{n}` for its 1-based number
+  („Route {n}“);
+- an optional localized `row_text`, what a screen reader announces about a
+  filled row after its name. `{0}` and the following placeholders stand for the
+  columns' value texts. The host leaves out a `[…]` part while a `choice`
+  column in it is at its lowest value: `{0}[ via {1}] → {2}, {3}` reads
+  „Velocity → Op 2 · Level, +45 %“ without a via source. A part with only
+  `bipolar` columns always shows. Each part holds a placeholder, and parts do not
+  nest. Without `row_text` the host joins the value texts with ` · `;
+- `visible_rows`, one to eight rows shown at a time. With more rows, the header
+  has a switch between pages of rows (1–8, 9–16 …), at most four pages;
+- `columns`, one to six, each with a `kind`, localized `labels` (the column
+  title) and a `weight` of 1–32, its share of the row width. The first column is
+  a `choice`;
+- `rows`, one to 32 and at most four times `visible_rows`, each listing one
+  CLAP parameter ID per column. An ID appears once in the list.
+
+A `choice` column shows a dropdown over the parameter's value table, with its
+groups as nested submenus. Its parameters must use value tables. A `bipolar`
+column shows a bar from the center of a continuous parameter with a range
+symmetric around zero, either its CLAP range or its parameter display. Its
+optional `unit_from` names a choice column: the host shows the value in the
+unit of that column's current entry („+2.00 st“ towards a pitch target). Without
+`unit_from`, or when the entry has no unit, the host shows a percentage of the
+largest value.
+
+A row whose first parameter is at its lowest value is empty. It shows only a
+dash. Choosing a value in its first column fills the row. Choosing the lowest
+value again in the first column of a filled row empties it in one undo step:
+the first parameter goes to its lowest value, every other parameter of the row
+to its default.
+
+```json
+"value_tables": {
+  "targets": {
+    "entries": [
+      {"labels": {"en": "—"}, "menu_labels": {"en": "— (none)"}},
+      {"menu_labels": {"en": "Level"}, "group": 0},
+      {"menu_labels": {"en": "Pitch"}, "group": 0, "unit": 0}
+    ],
+    "groups": [{"labels": {"en": "Op 1"}, "prefix": {"en": "Op 1 · "}}],
+    "units": [{"max": 48, "unit": "semitones"}]
+  }
+},
+"parameter_value_tables": {"11": "targets"}
+```
+
 ## Sample waveforms
 
 A waveform graph can declare an optional `asset_slot` with the numeric ID of an

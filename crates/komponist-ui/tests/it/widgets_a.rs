@@ -1005,3 +1005,211 @@ fn forced_samples_take_no_focus() {
     assert!(!h.get_by_label("Probe").is_focused());
     assert!(focus::is_visible(&h.ctx));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tree dropdown (#462)
+
+/// A tree dropdown over `n` flat entries „Entry 0“ …, in a window `height` high.
+fn tree_harness(n: usize, height: f32) -> egui_kittest::Harness<'static, (usize, bool)> {
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeItem};
+    let labels: &'static [String] = Vec::leak((0..n).map(|i| format!("Entry {i}")).collect());
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        labels
+            .iter()
+            .map(|label| TreeItem { label, group: None })
+            .collect(),
+    );
+    h(
+        vec2(240.0, height),
+        (0, true),
+        move |ui, (selected, enabled)| {
+            snapshot::padded(ui, |ui| {
+                let text = items[*selected].label;
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let _ = ui.add(TreeDropdown::new("Ziel", text, selected, items, &[], 120.0));
+                });
+            });
+        },
+    )
+}
+
+#[test]
+fn a_tree_dropdown_closes_its_list_when_it_turns_disabled() {
+    let mut h = tree_harness(4, 240.0);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .click();
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_some());
+    h.state_mut().1 = false;
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_none());
+    assert!(h.query_by_label("Entry 2").is_none());
+    assert_eq!(h.state().0, 0);
+}
+
+#[test]
+fn a_long_tree_list_scrolls_the_keyboards_row_into_view() {
+    let height = 200.0;
+    let mut h = tree_harness(40, height);
+    let field = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel");
+    field.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    for _ in 0..30 {
+        h.key_press(Key::ArrowDown);
+        h.run();
+    }
+    let row = h.get_by_label("Entry 30");
+    let bounds = row.accesskit_node().bounding_box().expect("bounds");
+    assert!(
+        bounds.y0 >= 0.0 && bounds.y1 <= f64::from(height),
+        "row 30 at {bounds:?}"
+    );
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().0, 30);
+}
+
+#[test]
+fn a_long_tree_list_opens_on_its_current_entry_in_view() {
+    let height = 200.0;
+    let mut h = tree_harness(40, height);
+    h.state_mut().0 = 35;
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let row = h.get_by_label("Entry 35");
+    let bounds = row.accesskit_node().bounding_box().expect("bounds");
+    assert!(
+        bounds.y0 >= 0.0 && bounds.y1 <= f64::from(height),
+        "row 35 at {bounds:?}"
+    );
+}
+
+#[test]
+fn tab_away_from_a_tree_dropdown_closes_its_list() {
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeItem};
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        ["A", "B", "C"]
+            .iter()
+            .map(|&label| TreeItem { label, group: None })
+            .collect(),
+    );
+    let mut h = h(vec2(240.0, 240.0), 0_usize, move |ui, selected| {
+        snapshot::padded(ui, |ui| {
+            let text = items[*selected].label;
+            let _ = ui.add(TreeDropdown::new("Ziel", text, selected, items, &[], 120.0));
+            let _ = ui.button("Probe");
+        });
+    });
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Ziel")
+        .focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_some());
+    h.key_press(Key::Tab);
+    h.run();
+    assert!(h.get_by_label("Probe").is_focused());
+    assert!(h.query_by_role(egui::accesskit::Role::Menu).is_none());
+    // Enter belongs to the button now: the list's highlighted entry is not chosen.
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(*h.state(), 0);
+}
+
+/// A tree dropdown with 30 groups of one entry each, open on „Gruppe 0“'s submenu.
+fn thirty_groups() -> egui_kittest::Harness<'static, usize> {
+    use egui::accesskit::Role;
+    use komponist_ui::widgets::tree_menu::{TreeDropdown, TreeGroup, TreeItem};
+    let names: &'static [String] = Vec::leak((0..30).map(|g| format!("Gruppe {g}")).collect());
+    let groups: &'static [TreeGroup<'static>] = Vec::leak(
+        names
+            .iter()
+            .map(|label| TreeGroup {
+                label,
+                parent: None,
+            })
+            .collect(),
+    );
+    let items: &'static [TreeItem<'static>] = Vec::leak(
+        (0..30)
+            .map(|g| TreeItem {
+                label: "Eintrag",
+                group: Some(g),
+            })
+            .collect(),
+    );
+    let mut h = h(vec2(400.0, 200.0), 0_usize, move |ui, selected| {
+        snapshot::padded(ui, |ui| {
+            let _ = ui.add(TreeDropdown::new(
+                "Ziel", "Eintrag", selected, items, groups, 120.0,
+            ));
+        });
+    });
+    h.get_by_role_and_label(Role::ComboBox, "Ziel").focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_some());
+    h
+}
+
+/// Turns the wheel over the first panel until „Gruppe 0“ is far out of view.
+fn scroll_first_panel(h: &mut egui_kittest::Harness<'static, usize>) {
+    let row = h
+        .get_by_role_and_label(egui::accesskit::Role::MenuItem, "Gruppe 2")
+        .accesskit_node()
+        .bounding_box()
+        .expect("bounds");
+    h.hover_at(egui::pos2(
+        (row.x0 + 10.0) as f32,
+        ((row.y0 + row.y1) / 2.0) as f32,
+    ));
+    h.run();
+    for _ in 0..10 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, -3.0),
+            modifiers: Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run();
+    }
+}
+
+#[test]
+fn a_submenu_closes_when_its_group_row_scrolls_out_of_view() {
+    let mut h = thirty_groups();
+    scroll_first_panel(&mut h);
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Menu, "Gruppe 0")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_keyboard_opens_a_group_scrolled_out_of_view_and_brings_its_row_back() {
+    use egui::accesskit::Role;
+    let mut h = thirty_groups();
+    scroll_first_panel(&mut h);
+    // The highlight is still on „Gruppe 0“, out of view: → opens it all the same.
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::Menu, "Gruppe 0").is_some());
+    let row = h
+        .get_by_role_and_label(Role::MenuItem, "Gruppe 0")
+        .accesskit_node()
+        .bounding_box()
+        .expect("bounds");
+    assert!(row.y0 >= 0.0 && row.y1 <= 200.0, "Gruppe 0 at {row:?}");
+}

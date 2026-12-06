@@ -181,6 +181,13 @@ pub(crate) fn draw_cell(
         }
         return;
     }
+    if let CellParam::List(list) = &cell.param {
+        // A list under a condition that is not met is dimmed and takes no input.
+        cu.add_enabled_ui(enabled(card, cell), |cu| {
+            super::param_list::draw(cu, out, card, palette, list, (cell.col, cell.row), rect);
+        });
+        return;
+    }
     if let CellParam::Select { key, count } = &cell.param {
         match cell.widget {
             WidgetKind::Segment => select_segment(cu, card, cell, key, *count, &ctx, rect),

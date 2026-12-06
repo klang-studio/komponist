@@ -73,7 +73,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     );
     wait_for_verified(&mut app, hexa, HEXA);
     let hexa_layout = app.engine().host().native_layout(hexa).unwrap();
-    assert_eq!(hexa_layout.pages.len(), 4);
+    assert_eq!(hexa_layout.pages.len(), 5);
     assert!(hexa_layout.has_canvas());
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     let mut h = harness(app);
@@ -124,8 +124,15 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     h.run_steps(3);
     assert_eq!(chosen(&h), Some(lang.label_hexa_op(5)));
     snapshot(&mut h, "hexa-envelopes", lang);
-    // The effects page names each effect on its position field (#463).
+    // The matrix page lists E-Piano's routes: velocity on operator 2's level first (#462).
     page(&mut h, hexa, 3);
+    let source = lang.devices_param_list_cell(lang.label_hexa_route(1), lang.param_hexa_source());
+    assert_eq!(
+        h.get_by_role_and_label(Role::ComboBox, &source).value(),
+        Some(lang.choice_hexa_velocity().to_owned())
+    );
+    // The effects page names each effect on its position field (#463).
+    page(&mut h, hexa, 4);
     h.get_by_role_and_label(Role::SpinButton, lang.label_hexa_delay());
     // The card reacts to the host's optimistic value. Commit Hexa's actual edit before
     // testing Volt's history so a late Hexa snapshot cannot become the next undo step.

@@ -44,6 +44,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::Graph => lang.devices_widget_graph(),
         K::Canvas => lang.devices_widget_canvas(),
         K::ActionMenu => lang.devices_widget_action_menu(),
+        K::ParamList => lang.devices_widget_param_list(),
     }
 }
 
@@ -692,6 +693,16 @@ pub(super) fn native_card_layout(
                                 Cell::graph(cell.col, cell.row, cell.cols, cell.rows, binding)
                             };
                         }
+                        if let Some(list) = &cell.param_list {
+                            return Cell::span(
+                                cell.col,
+                                cell.row,
+                                cell.cols,
+                                cell.rows,
+                                WidgetKind::ParamList,
+                                CellParam::List(native_list(native, list, lang)),
+                            );
+                        }
                         let widget = match cell.widget {
                             Widget::Knob => WidgetKind::Knob,
                             Widget::KnobLarge => WidgetKind::KnobLarge,
@@ -701,6 +712,7 @@ pub(super) fn native_card_layout(
                             Widget::Dropdown => WidgetKind::Dropdown,
                             Widget::MiniFader => WidgetKind::MiniFader,
                             Widget::Graph => unreachable!("validated graph binding"),
+                            Widget::ParamList => unreachable!("validated parameter list"),
                             Widget::Canvas
                             | Widget::MeterGr
                             | Widget::PadGrid
@@ -776,6 +788,117 @@ pub(super) fn native_card_layout(
                 dividers: page.dividers.clone(),
             })
             .collect(),
+        value_tables: native
+            .value_tables()
+            .map(|(key, table)| native_table(native, key, table, lang))
+            .collect(),
+    }
+}
+
+/// A parameter list of a native layout (#462) in `lang`.
+fn native_list(
+    native: &NativeLayout,
+    list: &komponist_plugin_api::native_layout::ParamList,
+    lang: Lang,
+) -> layout::ListBinding {
+    use komponist_plugin_api::native_layout::ListColumnKind;
+    let text = |labels| {
+        native
+            .label(labels, lang.code())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    layout::ListBinding {
+        label: text(&list.labels),
+        row_label: text(&list.row_labels),
+        row_text: list.row_text.as_ref().map(text),
+        visible: list.visible_rows,
+        columns: list
+            .columns
+            .iter()
+            .map(|column| layout::ListColumn {
+                label: text(&column.labels),
+                kind: match column.kind {
+                    ListColumnKind::Choice => layout::ListKind::Choice,
+                    ListColumnKind::Bipolar => layout::ListKind::Bipolar {
+                        unit_from: column.unit_from,
+                    },
+                },
+                weight: column.weight,
+            })
+            .collect(),
+        rows: list
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|&id| ParamId::plugin(id)).collect())
+            .collect(),
+    }
+}
+
+/// Value table `key` of a native layout (#462) in `lang`, with the parameters that use it.
+fn native_table(
+    native: &NativeLayout,
+    key: &str,
+    table: &komponist_plugin_api::native_layout::ValueTable,
+    lang: Lang,
+) -> layout::ValueTable {
+    let text = |labels| {
+        native
+            .label(labels, lang.code())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    layout::ValueTable {
+        key: key.to_owned(),
+        params: native
+            .value_table_parameters(key)
+            .map(ParamId::plugin)
+            .collect(),
+        entries: table
+            .entries
+            .iter()
+            .map(|entry| layout::TableEntry {
+                label: text(&entry.labels),
+                menu_label: entry.menu_labels.as_ref().map(text),
+                group: entry.group,
+                unit: entry.unit,
+            })
+            .collect(),
+        groups: table
+            .groups
+            .iter()
+            .map(|group| layout::TableGroup {
+                label: text(&group.labels),
+                parent: group.parent,
+                prefix: group.prefix.as_ref().map(text),
+            })
+            .collect(),
+        units: table
+            .units
+            .iter()
+            .map(|unit| layout::EntryUnit {
+                max: unit.max(),
+                unit: model_unit(unit.unit),
+            })
+            .collect(),
+    }
+}
+
+/// The model's unit of a native layout's display unit.
+fn model_unit(unit: DisplayUnit) -> Unit {
+    match unit {
+        DisplayUnit::None => Unit::None,
+        DisplayUnit::Hertz => Unit::Hz,
+        DisplayUnit::Milliseconds => Unit::Ms,
+        DisplayUnit::Seconds => Unit::S,
+        DisplayUnit::Percent => Unit::Percent,
+        DisplayUnit::Decibels => Unit::Db,
+        DisplayUnit::DecibelWidth => Unit::DbWidth,
+        DisplayUnit::Semitones => Unit::Semitones,
+        DisplayUnit::Cents => Unit::Cents,
+        DisplayUnit::Octaves => Unit::Octaves,
+        DisplayUnit::Meters => Unit::Meters,
+        DisplayUnit::Ratio => Unit::Ratio,
     }
 }
 
@@ -824,9 +947,25 @@ pub(crate) fn native_param(
     if !layout.has_parameter_display()
         && !layout.has_eq_band_controls()
         && !layout.has_cell_selections()
+        && !layout.has_value_tables()
         && layout.parameter_alternates().next().is_none()
     {
         return plugin_param(wire, info, known);
+    }
+    // A parameter of a value table (#462) is named after its entries' full texts.
+    if let Some(table) = layout.parameter_value_table(wire.id) {
+        info.kind = ParamKind::Enum(
+            table
+                .entries
+                .iter()
+                .map(|entry| {
+                    layout
+                        .label(&entry.labels, lang.code())
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .collect(),
+        );
     }
     if let Some((labels, choices)) = layout
         .pages
@@ -852,8 +991,10 @@ pub(crate) fn native_param(
         if let Some(label) = labels.and_then(|labels| layout.label(labels, lang.code())) {
             info.name = label.to_owned();
         }
+        // A value table names the values (above); inline choices do not replace its names.
         if let Some(choices) = choices
             && choices.first().is_some_and(|choice| choice.value == 0)
+            && layout.parameter_value_table(wire.id).is_none()
         {
             info.kind = ParamKind::Enum(
                 choices
@@ -887,20 +1028,7 @@ pub(crate) fn native_param(
                 steps: display.steps.unwrap_or(0),
             }
         };
-        info.unit = match display.unit {
-            DisplayUnit::None => Unit::None,
-            DisplayUnit::Hertz => Unit::Hz,
-            DisplayUnit::Milliseconds => Unit::Ms,
-            DisplayUnit::Seconds => Unit::S,
-            DisplayUnit::Percent => Unit::Percent,
-            DisplayUnit::Decibels => Unit::Db,
-            DisplayUnit::DecibelWidth => Unit::DbWidth,
-            DisplayUnit::Semitones => Unit::Semitones,
-            DisplayUnit::Cents => Unit::Cents,
-            DisplayUnit::Octaves => Unit::Octaves,
-            DisplayUnit::Meters => Unit::Meters,
-            DisplayUnit::Ratio => Unit::Ratio,
-        };
+        info.unit = model_unit(display.unit);
         info.default = display.default_value();
         let value = if raw == wire.default {
             // The normalized CLAP default can be rounded to single precision.
@@ -1281,6 +1409,29 @@ mod tests {
     }
 
     #[test]
+    fn a_value_table_names_its_parameter_over_inline_choices() {
+        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+            br#"{"default_locale":"en","locales":["en"],
+            "required_capabilities":["value-tables"],
+            "value_tables":{"t":{"entries":[{"labels":{"en":"Table A"}},{"labels":{"en":"Table B"}}]}},
+            "parameter_value_tables":{"1":"t"},
+            "pages":[{"key":"main","labels":{"en":"Main"},"columns":2,"cells":[
+                {"widget":"dropdown","col":0,"row":0,"cols":2,"rows":1,"half":"top","param_id":1,
+                 "choices":[{"value":0,"labels":{"en":"Inline A"}},{"value":1,"labels":{"en":"Inline B"}}]}
+            ]}]}"#,
+        )
+        .unwrap();
+        let mut wire = info(1, "Choice", param_flags::STEPPED | param_flags::ENUM);
+        wire.step_count = 1;
+        wire.default = 0.0;
+        let p = native_param(Lang::En, &layout, &wire, None);
+        assert_eq!(
+            p.info.kind,
+            ParamKind::Enum(vec!["Table A".into(), "Table B".into()])
+        );
+    }
+
+    #[test]
     fn native_metadata_uses_the_same_page_as_the_card_grid() {
         let project = demo_project();
         let host = komponist_session::device_host::PluginHost::headless_fixture();
@@ -1409,9 +1560,7 @@ mod tests {
             cells: Vec::new(),
             dividers: Vec::new(),
         };
-        card.layout = DeviceLayout {
-            pages: vec![page("Operatoren", 10), page("Hüllkurven", 8)],
-        };
+        card.layout = DeviceLayout::paged(vec![page("Operatoren", 10), page("Hüllkurven", 8)]);
         assert_eq!(card.frame_width(0.0), 612.0);
         card.page = 1;
         assert_eq!(

@@ -132,6 +132,10 @@ pub fn segment_look(on: bool, state: State) -> SegmentLook {
 /// The track of a segment control: `surface.1`, `radius.m`, 1 px padding, 1 px between the
 /// segments (`W_seg`: `padding:1px; gap:1px`; segments 16 high).
 pub fn segment_rects(track: Rect, n: usize) -> Vec<Rect> {
+    segment_rects_of(track, n, widget::segment::SEG_H)
+}
+
+fn segment_rects_of(track: Rect, n: usize, seg_h: f32) -> Vec<Rect> {
     let pad = widget::segment::PADDING;
     let inner = track.shrink(pad);
     let gap = pad;
@@ -141,7 +145,7 @@ pub fn segment_rects(track: Rect, n: usize) -> Vec<Rect> {
         .map(|i| {
             Rect::from_min_size(
                 pos2(inner.left() + i as f32 * (w + gap), inner.top()),
-                vec2(w, widget::segment::SEG_H),
+                vec2(w, seg_h),
             )
         })
         .collect()
@@ -174,6 +178,7 @@ pub struct Segment<'a> {
     options: &'a [SegmentOption<'a>],
     selected: &'a mut usize,
     cols: u8,
+    compact: Option<f32>,
 }
 
 impl<'a> Segment<'a> {
@@ -185,7 +190,17 @@ impl<'a> Segment<'a> {
             options,
             selected,
             cols: 1,
+            compact: None,
         }
+    }
+
+    /// The small switch of a graph or list header (#462, mockup `4-matrix`: the rows switch
+    /// „1–8 · 9–16 …“): `width` wide, a 16 px track with 14 px segments, `type.mono-xxs`, no label
+    /// above it.
+    #[must_use]
+    pub fn compact(mut self, width: f32) -> Self {
+        self.compact = Some(width);
+        self
     }
 
     /// Width in cells.
@@ -199,29 +214,53 @@ impl<'a> Segment<'a> {
 impl Widget for Segment<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let n = self.options.len();
-        let (cell, mut outer) = ui.allocate_exact_size(half_cell(self.cols), Sense::hover());
+        let size = match self.compact {
+            Some(width) => vec2(width, metrics::COMPACT_SEGMENT_TRACK_H),
+            None => half_cell(self.cols),
+        };
+        let (cell, mut outer) = ui.allocate_exact_size(size, Sense::hover());
         let has_label = !self.label.is_empty();
+        let shows_label = has_label && self.compact.is_none();
         let track = Rect::from_min_size(
             pos2(
                 cell.left(),
                 cell.top()
-                    + if has_label {
+                    + if shows_label {
                         widget::number::LABEL_H
                     } else {
                         0.0
                     },
             ),
-            vec2(cell.width(), widget::segment::TRACK_H),
+            vec2(
+                cell.width(),
+                self.compact.map_or(widget::segment::TRACK_H, |_| {
+                    metrics::COMPACT_SEGMENT_TRACK_H
+                }),
+            ),
         );
         let painter = ui.painter().clone();
-        paint_label(&painter, cell, self.label, !ui.is_enabled());
+        if shows_label {
+            paint_label(&painter, cell, self.label, !ui.is_enabled());
+        }
         px::fill(
             &painter,
             track,
             metrics::FIELD_RADIUS,
             color32(color::SURFACE_1),
         );
-        let rects = segment_rects(track, n);
+        let rects = match self.compact {
+            Some(_) => segment_rects_of(
+                track,
+                n,
+                metrics::COMPACT_SEGMENT_TRACK_H - 2.0 * widget::segment::PADDING,
+            ),
+            None => segment_rects(track, n),
+        };
+        let text_style = if self.compact.is_some() {
+            komponist_tokens::typography::MONO_XXS
+        } else {
+            LABEL
+        };
         let group = outer.id;
         let live = !is_still(ui) && ui.is_enabled();
         let mut choose = None;
@@ -278,7 +317,13 @@ impl Widget for Segment<'_> {
                 Some(g) => paint_glyph(&painter, *rect, g, look.text, ui),
                 None => {
                     let ppp = ui.pixels_per_point();
-                    let g = super::elided_galley(&painter, option.name, &LABEL, None, rect.width());
+                    let g = super::elided_galley(
+                        &painter,
+                        option.name,
+                        &text_style,
+                        None,
+                        rect.width(),
+                    );
                     painter.galley(
                         crate::widgets::text_pos_centered(*rect, &g, ppp),
                         g,

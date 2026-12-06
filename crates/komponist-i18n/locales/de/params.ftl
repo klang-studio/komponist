@@ -310,6 +310,28 @@ label-hexa-env = Hüllkurve { $n }
 # hexa: the voice filter as a group of modulation targets.
 label-hexa-filter = Filter
 
+# hexa: the global modulation targets (volume, tune, balance, glide) as a group.
+label-hexa-global = Global
+
+# hexa: an operator's envelope stages as a group of modulation targets.
+label-hexa-op-envelope = Hüllkurve
+
+# hexa: LFOs `$first` to `$last` as a group of modulation sources and targets.
+label-hexa-lfo-range = LFO { $first }–{ $last }
+
+# hexa: modulation envelopes `$first` to `$last` as a group of sources and targets.
+label-hexa-env-range = Hüllkurve { $first }–{ $last }
+
+# hexa: the title of the modulation matrix.
+label-hexa-modulation = Modulation
+
+# hexa: modulation route `$n`, a row of the matrix.
+label-hexa-route = Route { $n }
+
+# hexa: what a screen reader says about a route after its name: source, via (the part in
+# brackets is left out without one), target and depth („Velocity → Op 2 · Level, +45 %“).
+label-hexa-route-text = { $source }[ über { $via }] → { $target }, { $depth }
+
 # hexa: accessible description of the voice filter's curve.
 label-hexa-filter-description = Frequenzgang des Filters mit Cutoff und Resonanz
 
@@ -336,6 +358,9 @@ choice-hexa-target = { $group } · { $name }
 
 # hexa: no modulation source or target (an empty route).
 choice-hexa-none = —
+
+# hexa: the entry of a source or target menu that empties the route.
+choice-hexa-none-menu = — (keine)
 
 # hexa modulation source.
 choice-hexa-velocity = Velocity
@@ -457,7 +482,10 @@ page-hexa-sound = Klang
 # hexa card, page 3.
 page-hexa-envelopes = Hüllkurven
 
-# hexa card, the page with the master effects.
+# hexa card, page 4: the page with the modulation matrix.
+page-hexa-matrix = Matrix
+
+# hexa card, page 5: the page with the master effects.
 page-hexa-effects = Effekte
 
 # Title of hexa's envelope graph while it shows the envelope of operator `$op`.

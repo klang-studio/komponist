@@ -128,6 +128,16 @@ pub fn gesture_touch(
     });
 }
 
+/// Closes the gesture of the control `id` that is no longer drawn (a depth bar whose row an
+/// update emptied mid-drag or mid wheel burst): `dragged` says whether its drag was going on.
+/// The control would close it only when it sees the drag stop or the burst end.
+pub fn abandon_gesture(ctx: &egui::Context, id: egui::Id, dragged: bool, out: &mut Vec<Action>) {
+    let wheel = ctx.data_mut(|d| d.remove_temp::<f64>(id.with("komponist_wheel_gesture")));
+    if dragged || wheel.is_some() {
+        out.push(Action::Edit(EditAction::EndGesture));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use egui::{Context, Id, RawInput};

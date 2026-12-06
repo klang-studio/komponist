@@ -14,6 +14,7 @@ use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
+use komponist_hexa::device;
 use komponist_native_clap_sdk::display::{DisplayList, EXTENSION_ID as DISPLAY_ID, FmFrame};
 use komponist_native_clap_sdk::{NativeClapLayout, compile};
 use nice_plug::wrapper::clap::Wrapper;
@@ -59,7 +60,7 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
 }
 
 /// The compiled layout, author IDs included, stays below the contract's size limit, which must not
-/// grow again for Hexa (owner, #462, #463).
+/// grow again for Hexa (owner, #462, #463): shared value tables keep the matrix's menus small.
 #[test]
 fn the_layout_with_its_author_ids_stays_below_the_size_limit() {
     use komponist_native_clap_sdk::MAX_LAYOUT_BYTES;
@@ -87,12 +88,13 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
     let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let pages = native["pages"].as_array().unwrap();
-    assert_eq!(pages.len(), 4);
+    assert_eq!(pages.len(), 5);
     assert_eq!(pages[0]["labels"]["de"], "Operatoren");
     assert_eq!(pages[1]["labels"]["de"], "Klang");
     assert_eq!(pages[2]["labels"]["en"], "Envelopes");
-    assert_eq!(pages[3]["labels"]["de"], "Effekte");
-    assert_eq!(pages[3]["labels"]["en"], "Effects");
+    assert_eq!(pages[3]["labels"]["de"], "Matrix");
+    assert_eq!(pages[4]["labels"]["de"], "Effekte");
+    assert_eq!(pages[4]["labels"]["en"], "Effects");
     let selectors = |page: usize| -> Vec<&serde_json::Value> {
         pages[page]["cells"]
             .as_array()
@@ -190,6 +192,90 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
     );
 }
 
+/// The matrix page (#462): the route list on the right seven columns, its source and target
+/// parameters referring to the two shared value tables.
+#[test]
+fn the_matrix_lists_the_routes_over_shared_value_tables() {
+    let instance = Instance::new::<HexaPlugin>();
+    // SAFETY: This instance and its layout queries are confined to this thread.
+    let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };
+    let native: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let id = |key: &str| native["author_ids"][key].clone();
+    let page = &native["pages"][3];
+    assert_eq!(page["columns"], 12);
+    let [list] = &page["cells"].as_array().unwrap()[..] else {
+        panic!("one cell on the matrix page");
+    };
+    assert_eq!(
+        (&list["widget"], &list["col"], &list["cols"], &list["rows"]),
+        (&"param_list".into(), &5.into(), &7.into(), &3.into())
+    );
+    let list = &list["param_list"];
+    assert_eq!(list["labels"]["de"], "Modulation");
+    assert_eq!(list["row_labels"]["en"], "Route {n}");
+    assert_eq!(list["row_text"]["de"], "{0}[ über {1}] → {2}, {3}");
+    assert_eq!(list["visible_rows"], 8);
+    let columns = list["columns"].as_array().unwrap();
+    let titles: Vec<_> = columns.iter().map(|c| c["labels"]["de"].clone()).collect();
+    assert_eq!(titles, ["Quelle", "Via", "Ziel", "Tiefe"]);
+    assert_eq!(columns[3]["kind"], "bipolar");
+    assert_eq!(columns[3]["unit_from"], 2);
+    let rows = list["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 32);
+    assert_eq!(
+        rows[2],
+        serde_json::json!([
+            id("mod3_src"),
+            id("mod3_via"),
+            id("mod3_dst"),
+            id("mod3_amt")
+        ])
+    );
+    let tables = &native["parameter_value_tables"];
+    let table_of = |key: &str| tables[id(key).to_string()].clone();
+    assert_eq!(table_of("mod32_dst"), "targets");
+    assert_eq!(table_of("mod1_src"), "sources");
+    assert_eq!(table_of("mod7_via"), "sources");
+    assert_eq!(tables.as_object().unwrap().len(), 3 * 32);
+    let targets = &native["value_tables"]["targets"];
+    let entries = targets["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), device::TARGET_COUNT);
+    assert_eq!(entries[0]["menu_labels"]["de"], "— (keine)");
+    // „Op 2 · Level“ comes from the group's prefix and the menu text: 1 none, 4 global targets,
+    // 17 per operator.
+    let level = &entries[1 + 4 + 17];
+    assert!(level.get("labels").is_none());
+    assert_eq!(level["menu_labels"]["en"], "Level");
+    let group = level["group"].as_u64().unwrap() as usize;
+    assert_eq!(targets["groups"][group]["labels"]["en"], "Op 2");
+    assert_eq!(targets["groups"][group]["prefix"]["en"], "Op 2 · ");
+    // Tune: a depth in semitones.
+    let tune = &entries[2];
+    assert_eq!(tune["labels"]["en"], "Tune");
+    let unit = &targets["units"][tune["unit"].as_u64().unwrap() as usize];
+    assert_eq!(
+        (&unit["max"], &unit["unit"]),
+        (&48.0.into(), &"semitones".into())
+    );
+    let sources = &native["value_tables"]["sources"];
+    assert_eq!(
+        sources["entries"].as_array().unwrap().len(),
+        device::SOURCE_COUNT
+    );
+    // A text that reads the same in German is left to the default locale.
+    assert_eq!(
+        sources["groups"][0]["labels"],
+        serde_json::json!({"en": "LFO 1–8"})
+    );
+    assert_eq!(sources["groups"][1]["labels"]["en"], "Envelope 1–8");
+    // The depth is the share of the target's largest depth, symmetric around zero.
+    let depth = &native["parameter_display"][id("mod1_amt").to_string()];
+    assert_eq!(
+        (&depth["min"], &depth["max"]),
+        (&(-1.0).into(), &1.0.into())
+    );
+}
+
 /// The Effekte page (#463): every effect parameter once, each effect's position field named after
 /// the effect, the controls below it without the effect's name.
 #[test]
@@ -205,7 +291,7 @@ fn the_effects_page_has_every_effect_parameter_under_its_short_name() {
             .map(|(key, _)| key.clone())
             .unwrap()
     };
-    let cells = native["pages"][3]["cells"].as_array().unwrap();
+    let cells = native["pages"][4]["cells"].as_array().unwrap();
     let on_page: BTreeMap<String, (&str, &str, &str)> = cells
         .iter()
         .map(|cell| {

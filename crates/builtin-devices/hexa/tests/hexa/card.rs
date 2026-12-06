@@ -250,7 +250,7 @@ fn a_parameter_writes_the_patch_field_its_key_names() {
 }
 
 #[test]
-fn routes_are_sanitized_after_every_change() {
+fn a_route_field_never_changes_another_one() {
     let mut p = default_patch();
     let lfo1 = device::SOURCES
         .iter()
@@ -265,10 +265,83 @@ fn routes_are_sanitized_after_every_change() {
     // Half of the pitch's 48 semitones.
     assert_eq!(route.depth, 24.0);
     assert_eq!(field("mod1_amt").get(&p), 0.5);
-    // An LFO may not modulate an LFO: the source goes.
+    // Another target keeps the share of its largest depth: half of the cutoff's 96 semitones.
+    set(&mut p, "mod1_dst", target(ModTarget::Cutoff(0)));
+    assert_eq!(p.modulation[0].depth, 48.0);
+    assert_eq!(field("mod1_amt").get(&p), 0.5);
+    // An LFO may not modulate an LFO: the source stays, the route does nothing (#462, #467: the
+    // host would not see a change of `mod1_src`).
     set(&mut p, "mod1_dst", target(ModTarget::LfoRate(1)));
-    assert_eq!(p.modulation[0].source, ModSource::None);
+    let route = p.modulation[0];
+    assert_eq!(route.source, ModSource::Lfo(0));
+    assert!(!route.is_active());
+    assert_eq!(field("mod1_amt").get(&p), 0.5);
+    assert_eq!(field("mod1_src").get(&p), lfo1 as f64);
+    // Back on an operator it modulates again.
+    set(&mut p, "mod1_dst", target(ModTarget::OpLevel(2)));
+    assert!(p.modulation[0].is_active());
     assert_eq!(p, p.sanitized());
+}
+
+/// The matrix's menus (#462): every source and target once, in its parameter's value order, with
+/// the texts of the CLAP enumeration, in submenus at most three deep.
+#[test]
+fn the_value_tables_name_every_source_and_target_in_menus() {
+    use komponist_model::params::{ParamKind, Unit};
+    for t in Lang::ALL {
+        let layout = device::layout_in(t);
+        let [sources, targets] = &layout.value_tables[..] else {
+            panic!("two value tables");
+        };
+        for (table, key, count) in [
+            (sources, "mod1_src", device::SOURCE_COUNT),
+            (sources, "mod32_via", device::SOURCE_COUNT),
+            (targets, "mod5_dst", device::TARGET_COUNT),
+        ] {
+            assert!(table.is_valid(), "{}", table.key);
+            assert_eq!(layout.value_table(&ParamId::new(key)), Some(table));
+            let info = &device::param_in(t, &ParamId::new(key)).unwrap().info;
+            let ParamKind::Enum(names) = &info.kind else {
+                panic!("{key} is an enumeration");
+            };
+            let labels: Vec<_> = table.entries.iter().map(|e| e.label.clone()).collect();
+            assert_eq!(&labels, names, "{key} in {t:?}");
+            assert_eq!(labels.len(), count);
+        }
+        let index = |target: ModTarget| device::TARGETS.iter().position(|x| *x == target).unwrap();
+        // Op 2 › Hüllkurve › Attack, LFO 1–8 › LFO 3 › Rate.
+        let attack = index(ModTarget::OpEnvelope(1, 2));
+        let path: Vec<_> = targets
+            .path(attack)
+            .into_iter()
+            .map(|g| targets.groups[g].label.clone())
+            .collect();
+        assert_eq!(
+            path,
+            [t.label_hexa_op(2), t.label_hexa_op_envelope().into()]
+        );
+        assert_eq!(
+            targets
+                .prefix(attack)
+                .map(|p| p.to_owned() + targets.menu_label(attack).unwrap()),
+            Some(targets.entries[attack].label.clone()),
+            "the full text is the prefix and the menu text"
+        );
+        let rate = index(ModTarget::LfoRate(2));
+        assert_eq!(targets.path(rate).len(), 2);
+        let unit = |target| targets.unit(index(target)).map(|u| (u.max, u.unit));
+        assert_eq!(unit(ModTarget::Tune), Some((48.0, Unit::Semitones)));
+        assert_eq!(unit(ModTarget::Cutoff(0)), Some((96.0, Unit::Semitones)));
+        assert_eq!(unit(ModTarget::LfoRate(2)), Some((8.0, Unit::Octaves)));
+        assert_eq!(unit(ModTarget::OpLevel(0)), None);
+        assert_eq!(targets.menu_label(0), Some(t.choice_hexa_none_menu()));
+        let lfo = device::SOURCES
+            .iter()
+            .position(|s| *s == ModSource::Lfo(4))
+            .unwrap();
+        assert_eq!(sources.path(lfo), [0]);
+        assert!(sources.path(device::SOURCE_COUNT - 1).is_empty());
+    }
 }
 
 #[test]
@@ -437,7 +510,7 @@ fn the_layout_validates_for_every_operator_envelope_and_lfo() {
     };
     for t in Lang::ALL {
         let layout = device::layout_in(t);
-        assert_eq!(layout.pages.len(), 4);
+        assert_eq!(layout.pages.len(), 5);
         for ctx in contexts() {
             assert_eq!(validate(&layout, &ctx, &known), vec![], "{ctx:?}");
         }
@@ -452,6 +525,7 @@ fn the_layout_validates_for_every_operator_envelope_and_lfo() {
             ("Operatoren", 11),
             ("Klang", 11),
             ("Hüllkurven", 12),
+            ("Matrix", 12),
             ("Effekte", 12)
         ]
     );
@@ -560,7 +634,7 @@ fn the_effects_page_names_each_effect_on_its_position_field() {
     assert_eq!(label(Lang::De, "fx_level"), None);
     // The page holds every effect parameter once, the position fields at the head of the
     // effects' columns in the default order.
-    let page = &layout().pages[3];
+    let page = &layout().pages[4];
     let mut keys: Vec<_> = page
         .cells
         .iter()
