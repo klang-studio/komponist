@@ -1581,6 +1581,8 @@ mod tests {
         let list_error = vec![LayoutError::BadList { page: 0, cell: 0 }];
         let mut first_bipolar = routes();
         first_bipolar.columns.swap(0, 1);
+        // The depth still takes its unit from the choice, so only the first-column rule fails.
+        first_bipolar.columns[0].kind = ListKind::Bipolar { unit_from: Some(1) };
         for row in &mut first_bipolar.rows {
             row.swap(0, 1);
         }

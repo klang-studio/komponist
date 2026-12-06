@@ -2210,6 +2210,28 @@ impl NativeLayout {
     /// Fills in the full texts a document left out: the prefix of the entry's innermost group
     /// with one, then its menu text, in every language either has.
     fn complete_table_labels(&mut self) -> Result<(), LayoutError> {
+        // The sizes and the texts the full labels are made of first: a document within the byte
+        // limit could otherwise make the host copy one long prefix into thousands of entries.
+        let locales = self.locale_set();
+        for table in self.value_tables.values() {
+            check(
+                table.entries.len() <= MAX_TABLE_ENTRIES && table.groups.len() <= MAX_TABLE_GROUPS,
+                "value table",
+            )?;
+            for labels in table
+                .entries
+                .iter()
+                .filter_map(|entry| entry.menu_labels.as_ref())
+                .chain(
+                    table
+                        .groups
+                        .iter()
+                        .filter_map(|group| group.prefix.as_ref()),
+                )
+            {
+                self.validate_labels(labels, &locales, true)?;
+            }
+        }
         let default = self.default_locale.clone();
         for table in self.value_tables.values_mut() {
             for index in 0..table.entries.len() {
@@ -2226,9 +2248,13 @@ impl NativeLayout {
                 let (Some(prefix), Some(menu)) = (prefix, entry.menu_labels.as_ref()) else {
                     return Err(LayoutError::Invalid("value table entry labels"));
                 };
-                let tags: BTreeSet<&String> = prefix.keys().chain(menu.keys()).collect();
+                // One label per locale, however the two maps spell its tag („DE“, „de“).
+                let mut tags: BTreeMap<String, &String> = BTreeMap::new();
+                for tag in prefix.keys().chain(menu.keys()) {
+                    tags.entry(tag.to_ascii_lowercase()).or_insert(tag);
+                }
                 entry.labels = tags
-                    .into_iter()
+                    .into_values()
                     .map(|tag| {
                         let text = |labels: &Labels| {
                             localized_label(labels, tag, &default)
@@ -3422,10 +3448,12 @@ mod tests {
             CAP_VALUE_TABLES,
             CAP_PARAM_LISTS
         ]);
+        // The document lacks the data of the other features: it fails on the first of them,
+        // which it reaches only once every capability is recognised.
         let bytes = serde_json::to_vec(&document).unwrap();
-        assert_ne!(
+        assert_eq!(
             NativeLayout::parse(&bytes).unwrap_err(),
-            LayoutError::Invalid("capability list")
+            LayoutError::Invalid("parameter display map")
         );
         let mut document = matrix_layout();
         list(&mut document)["rows"] = serde_json::json!([[1, 2, 3]]);
@@ -3470,6 +3498,49 @@ mod tests {
         assert_eq!(
             NativeLayout::parse(&serde_json::to_vec(&document).unwrap()),
             Err(LayoutError::Invalid("value table entry labels"))
+        );
+    }
+
+    #[test]
+    fn a_full_text_names_a_locale_once_however_its_parts_spell_it() {
+        use serde_json::json;
+        let mut document = matrix_layout();
+        document["locales"] = json!(["en", "de"]);
+        let targets = &mut document["value_tables"]["targets"];
+        targets["groups"][0]["prefix"] = json!({"en": "Op 1 · ", "DE": "Op 1 · "});
+        targets["entries"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("labels");
+        targets["entries"][1]["menu_labels"] = json!({"en": "Level", "de": "Pegel"});
+        let layout = NativeLayout::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+        let labels = &layout.value_table("targets").unwrap().entries[1].labels;
+        assert_eq!(labels.len(), 2, "{labels:?}");
+        assert_eq!(localized_label(labels, "de", "en"), Some("Op 1 · Pegel"));
+        assert_eq!(localized_label(labels, "en", "en"), Some("Op 1 · Level"));
+    }
+
+    #[test]
+    fn a_prefix_too_long_fails_before_it_is_copied_into_the_entries() {
+        use serde_json::json;
+        let mut document = matrix_layout();
+        let targets = &mut document["value_tables"]["targets"];
+        targets["groups"][0]["prefix"] = json!({"en": "x".repeat(129)});
+        targets["entries"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("labels");
+        // Too many entries fail before their full texts are made, too.
+        let mut many = document.clone();
+        let entry = json!({"menu_labels": {"en": "Level"}, "group": 0});
+        many["value_tables"]["targets"]["entries"] = json!(vec![entry; MAX_TABLE_ENTRIES + 1]);
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&document).unwrap()),
+            Err(LayoutError::Invalid("labels"))
+        );
+        assert_eq!(
+            NativeLayout::parse(&serde_json::to_vec(&many).unwrap()),
+            Err(LayoutError::Invalid("value table"))
         );
     }
 
