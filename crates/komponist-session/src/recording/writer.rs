@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use komponist_engine::recording::{
-    CaptureEndpoints, CaptureSignals, Chunk, CycleWindow, Recorder, RecordingTrack,
+    CaptureEndpoints, CaptureFailure, CaptureSignals, Chunk, CycleWindow, Recorder, RecordingTrack,
     prepare_capture, queue_frames,
 };
 use komponist_model::{Tick, TrackId};
@@ -571,13 +571,13 @@ fn take_path(config: &RecordingConfig, id: &str, track: TrackId, lap: u32) -> Pa
         .directory
         .join(format!("take-{}-{id}-{}.wav", track.0, u64::from(lap) + 1))
 }
-fn error(code: u8) -> RecordingError {
-    match code {
-        1 => RecordingError::Overrun,
-        2 => RecordingError::Discontinuity,
-        3 => RecordingError::InputUnavailable,
-        4 => RecordingError::SampleRateChanged,
-        _ => RecordingError::SourceChanged,
+fn capture_error(failure: CaptureFailure) -> RecordingError {
+    match failure {
+        CaptureFailure::Overrun => RecordingError::Overrun,
+        CaptureFailure::Discontinuity => RecordingError::Discontinuity,
+        CaptureFailure::InputUnavailable => RecordingError::InputUnavailable,
+        CaptureFailure::SampleRateChanged => RecordingError::SampleRateChanged,
+        CaptureFailure::SourceChanged => RecordingError::SourceChanged,
     }
 }
 fn flush_all(all: &mut [BTreeMap<u32, Output>]) -> Result<(), RecordingError> {
@@ -1028,9 +1028,9 @@ pub fn prepare(config: RecordingConfig) -> io::Result<(Box<Recorder>, RecordingS
                                 Err(error.clone())
                             } else {
                                 match signals.failure() {
-                                    0 => flush_all(&mut all)
+                                    None => flush_all(&mut all)
                                         .map(|()| snapshot_outputs(&all, &config)),
-                                    code => Err(error(code)),
+                                    Some(failure) => Err(capture_error(failure)),
                                 }
                             };
                             let _ = reply.send(result);
@@ -1120,12 +1120,12 @@ pub fn prepare(config: RecordingConfig) -> io::Result<(Box<Recorder>, RecordingS
                 }
             }
             takes.sort_by_key(|t| (t.lap, t.track.0));
-            let code = signals.failure();
+            let capture_failure = signals.failure();
             if trace {
-                match code {
-                    1 => eprintln!("komponist: recording trace engine-queue-overrun code=1"),
-                    2 => eprintln!("komponist: recording trace engine-input-discontinuity code=2"),
-                    3 => eprintln!("komponist: recording trace engine-input-unavailable code=3"),
+                match capture_failure {
+                    Some(CaptureFailure::Overrun) => eprintln!("komponist: recording trace engine-queue-overrun code=1"),
+                    Some(CaptureFailure::Discontinuity) => eprintln!("komponist: recording trace engine-input-discontinuity code=2"),
+                    Some(CaptureFailure::InputUnavailable) => eprintln!("komponist: recording trace engine-input-unavailable code=3"),
                     _ => {}
                 }
             }
@@ -1133,8 +1133,8 @@ pub fn prepare(config: RecordingConfig) -> io::Result<(Box<Recorder>, RecordingS
                 Err(RecordingError::Cancelled)
             } else if let Some(e) = failure {
                 Err(e)
-            } else if code != 0 {
-                Err(error(code))
+            } else if let Some(failure) = capture_failure {
+                Err(capture_error(failure))
             } else {
                 Ok(RecordingResult { takes })
             };

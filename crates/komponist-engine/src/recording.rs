@@ -67,6 +67,22 @@ impl Chunk {
     }
 }
 
+/// The reason the realtime producer stopped a capture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CaptureFailure {
+    /// The bounded queue could not hold another chunk.
+    Overrun = 1,
+    /// Input frames were skipped.
+    Discontinuity = 2,
+    /// The input became unavailable.
+    InputUnavailable = 3,
+    /// The engine changed its sample rate.
+    SampleRateChanged = 4,
+    /// A captured track or its source changed.
+    SourceChanged = 5,
+}
+
 #[derive(Default)]
 struct Signals {
     ended: AtomicBool,
@@ -100,9 +116,17 @@ impl CaptureSignals {
         self.finish();
     }
 
-    /// Producer failure code, or zero if the producer reported no failure.
-    pub fn failure(&self) -> u8 {
-        self.0.failure.load(Ordering::Acquire)
+    /// The first failure reported by the producer, if any.
+    pub fn failure(&self) -> Option<CaptureFailure> {
+        match self.0.failure.load(Ordering::Acquire) {
+            0 => None,
+            1 => Some(CaptureFailure::Overrun),
+            2 => Some(CaptureFailure::Discontinuity),
+            3 => Some(CaptureFailure::InputUnavailable),
+            4 => Some(CaptureFailure::SampleRateChanged),
+            5 => Some(CaptureFailure::SourceChanged),
+            _ => unreachable!("only CaptureFailure discriminants are stored"),
+        }
     }
 }
 
@@ -239,7 +263,7 @@ impl Recorder {
                     && t.source.audio.input == lane.spec.input
             })
         }) {
-            self.fail(5);
+            self.fail(CaptureFailure::SourceChanged);
         }
     }
     pub(crate) fn input(&self, track: TrackId) -> Option<AudioInput> {
@@ -261,12 +285,13 @@ impl Recorder {
     pub(crate) fn finish(&self) {
         self.shared.0.ended.store(true, Ordering::Release);
     }
-    pub(crate) fn fail(&self, code: u8) {
-        let _ =
-            self.shared
-                .0
-                .failure
-                .compare_exchange(0, code, Ordering::AcqRel, Ordering::Relaxed);
+    pub(crate) fn fail(&self, failure: CaptureFailure) {
+        let _ = self.shared.0.failure.compare_exchange(
+            0,
+            failure as u8,
+            Ordering::AcqRel,
+            Ordering::Relaxed,
+        );
         self.finish();
     }
     /// Called by exactly one job for this track, per engine segment.
@@ -359,7 +384,7 @@ impl Recorder {
     fn push(&self, writer: &mut LaneWriter, chunk: Chunk, channels: usize) -> bool {
         let samples = &writer.scratch[..chunk.frames * channels];
         if writer.chunks.is_full() || writer.samples.slots() < samples.len() {
-            self.fail(1);
+            self.fail(CaptureFailure::Overrun);
             return false;
         }
         // The consumer only reads samples after receiving a descriptor. Once both checks
@@ -408,5 +433,43 @@ impl Recorder {
     #[doc(hidden)]
     pub fn active_for_test(&self) -> bool {
         self.active()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_capture_failure_is_preserved() {
+        use CaptureFailure::*;
+        for failure in [
+            Overrun,
+            Discontinuity,
+            InputUnavailable,
+            SampleRateChanged,
+            SourceChanged,
+        ] {
+            let signals = CaptureSignals::default();
+            let recorder = Recorder {
+                lanes: Vec::new(),
+                shared: signals.clone(),
+                rate: 48_000,
+                start: None,
+            };
+            assert_eq!(signals.failure(), None);
+            assert!(!signals.ended());
+
+            recorder.fail(failure);
+            assert!(signals.ended());
+            assert_eq!(signals.failure(), Some(failure));
+
+            recorder.fail(if failure == Overrun {
+                SourceChanged
+            } else {
+                Overrun
+            });
+            assert_eq!(signals.failure(), Some(failure));
+        }
     }
 }
