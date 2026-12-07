@@ -471,6 +471,10 @@ fn switch_click_and_space() {
     h.get_by_label("Normalisieren").click();
     h.run();
     assert!(*h.state());
+    assert_eq!(
+        h.get_by_label("Normalisieren").accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True),
+    );
     h.key_press(Key::Tab);
     h.run();
     h.key_press(Key::Space);
@@ -478,6 +482,11 @@ fn switch_click_and_space() {
     assert!(!*h.state());
     let node = h.get_by_label("Normalisieren");
     assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::Switch);
+    assert_eq!(
+        node.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False),
+    );
+    assert_eq!(node.accesskit_node().is_selected(), None);
 }
 
 #[derive(Default)]

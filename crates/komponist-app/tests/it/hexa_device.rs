@@ -556,6 +556,34 @@ fn the_pitch_knob_follows_the_pitch_mode_and_the_resonance_the_operator_type() {
     assert!(!resonance.accesskit_node().is_disabled());
 }
 
+#[test]
+fn analyse_exposes_a_toggle_in_both_languages() {
+    use egui::accesskit::Toggled;
+
+    for (lang, name) in [(Lang::De, "Filter Analyse"), (Lang::En, "Filter Analysis")] {
+        let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[("filter_analyse", 0.0)]);
+        page(&mut app, device, 1);
+        let mut h = harness(app);
+        h.run_steps(3);
+
+        for (toggled, next_value) in [(Toggled::False, 1.0), (Toggled::True, 0.0)] {
+            let button = card_in(&h, lang).get_by_role_and_label(Role::Button, name);
+            assert_eq!(button.accesskit_node().toggled(), Some(toggled), "{lang:?}");
+            assert_eq!(button.accesskit_node().is_selected(), None, "{lang:?}");
+            button.click_accesskit();
+            h.run_steps(3);
+            wait_for_value(&mut h, device, "filter_analyse", next_value);
+        }
+
+        let button = card_in(&h, lang).get_by_role_and_label(Role::Button, name);
+        assert_eq!(
+            button.accesskit_node().toggled(),
+            Some(Toggled::False),
+            "{lang:?}"
+        );
+    }
+}
+
 /// How many samples of the voice filters' output Hexa has copied into the host's tap so far.
 fn filter_tapped(app: &App, device: DeviceId) -> u64 {
     app.engine()

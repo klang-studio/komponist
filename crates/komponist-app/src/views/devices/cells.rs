@@ -3020,7 +3020,11 @@ mod tests {
         assert_eq!(segment.accesskit_node().is_selected(), Some(false));
         let switch = h.get_by_role_and_label(Role::Button, "Sync A");
         assert!(switch.accesskit_node().is_disabled());
-        assert_eq!(switch.accesskit_node().is_selected(), Some(false));
+        assert_eq!(
+            switch.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::False),
+        );
+        assert_eq!(switch.accesskit_node().is_selected(), None);
         let fader = h.get_by_role_and_label(Role::Slider, "Level A");
         assert!(fader.accesskit_node().is_disabled());
         assert_eq!(fader.value(), Some(empty.to_owned()));
