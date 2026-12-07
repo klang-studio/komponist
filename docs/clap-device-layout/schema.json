@@ -54,7 +54,7 @@
     "author_ids": {
       "type": "object",
       "minProperties": 1,
-      "maxProperties": 256,
+      "maxProperties": 1024,
       "propertyNames": {
         "type": "string",
         "minLength": 1,
@@ -71,7 +71,7 @@
     },
     "required_capabilities": {
       "type": "array",
-      "maxItems": 8,
+      "maxItems": 16,
       "uniqueItems": true,
       "items": {
         "type": "string",
@@ -81,7 +81,7 @@
     "parameter_alternates": {
       "type": "object",
       "minProperties": 1,
-      "maxProperties": 256,
+      "maxProperties": 1024,
       "propertyNames": { "pattern": "^(0|[1-9][0-9]{0,9})(?![\\s\\S])" },
       "additionalProperties": {
         "type": "object",
@@ -102,7 +102,7 @@
     "parameter_display": {
       "type": "object",
       "minProperties": 1,
-      "maxProperties": 256,
+      "maxProperties": 1024,
       "propertyNames": {
         "pattern": "^(0|[1-9][0-9]{0,9})(?![\\s\\S])"
       },
@@ -154,6 +154,20 @@
       "minItems": 1,
       "maxItems": 16,
       "items": { "$ref": "#/$defs/data_array" }
+    },
+    "value_tables": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 8,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9._-]{0,31}(?![\\s\\S])" },
+      "additionalProperties": { "$ref": "#/$defs/value_table" }
+    },
+    "parameter_value_tables": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1024,
+      "propertyNames": { "pattern": "^(0|[1-9][0-9]{0,9})(?![\\s\\S])" },
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,31}(?![\\s\\S])" }
     },
     "metadata": {
       "type": "object",
@@ -208,13 +222,79 @@
       }
     },
     {
+      "if": {
+        "not": {
+          "required": ["required_capabilities"],
+          "properties": { "required_capabilities": { "contains": { "const": "conditional-controls" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "value_variants": false } } }
+          } } }
+        }
+      }
+    },
+    {
       "if": { "required": ["pad_bank"] },
       "then": {
         "required": ["required_capabilities"],
         "properties": { "required_capabilities": { "contains": { "const": "pad-bank" } } }
       },
       "else": {
-        "properties": { "pages": { "maxItems": 4 } }
+        "properties": { "pages": { "maxItems": 5 } }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "value-tables" } } }
+      },
+      "then": { "required": ["value_tables", "parameter_value_tables"] },
+      "else": {
+        "not": { "anyOf": [{ "required": ["value_tables"] }, { "required": ["parameter_value_tables"] }] }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-lists" } } }
+      },
+      "then": {
+        "properties": {
+          "required_capabilities": { "contains": { "const": "value-tables" } },
+          "pages": { "contains": { "properties": {
+            "cells": { "contains": { "properties": { "widget": { "const": "param_list" } } } }
+          } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "widget": { "not": { "const": "param_list" } } } } }
+          } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-grids" } } }
+      },
+      "then": {
+        "properties": {
+          "pages": { "contains": { "properties": {
+            "cells": { "contains": { "properties": { "widget": { "const": "param_grid" } } } }
+          } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "widget": { "not": { "const": "param_grid" } } } } }
+          } } }
+        }
       }
     },
     {
@@ -274,10 +354,13 @@
           "pages": { "items": { "properties": {
             "cells": { "items": { "properties": {
               "widget": { "not": { "const": "column_selector" } },
-              "selector": { "properties": {
-                "shared": { "const": false },
-                "options": { "maxItems": 4 }
-              } },
+              "selector": {
+                "properties": {
+                  "shared": { "const": false },
+                  "options": { "maxItems": 4 }
+                },
+                "not": { "required": ["linked"] }
+              },
               "variants": { "maxItems": 4 },
               "graph": { "properties": { "variants": { "maxItems": 4 } } }
             } } }
@@ -553,6 +636,7 @@
         "labels": {
           "$ref": "#/$defs/labels"
         },
+        "card_labels": { "$ref": "#/$defs/labels" },
         "choices": {
           "type": "array",
           "minItems": 2,
@@ -688,7 +772,7 @@
         "variants": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "type": "object",
             "anyOf": [
@@ -928,7 +1012,7 @@
         "actions": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "type": "array",
             "minItems": 1,
@@ -961,6 +1045,224 @@
         ]
       }
     },
+    "value_table": {
+      "type": "object",
+      "required": ["entries"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": { "$ref": "#/$defs/labels" },
+              "menu_labels": { "$ref": "#/$defs/labels" },
+              "group": { "type": "integer", "minimum": 0, "maximum": 63 },
+              "unit": { "type": "integer", "minimum": 0, "maximum": 15 }
+            },
+            "anyOf": [{ "required": ["labels"] }, { "required": ["menu_labels", "group"] }]
+          }
+        },
+        "groups": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": ["labels"],
+            "properties": {
+              "labels": { "$ref": "#/$defs/labels" },
+              "parent": { "type": "integer", "minimum": 0, "maximum": 62 },
+              "prefix": { "$ref": "#/$defs/labels" }
+            }
+          }
+        },
+        "units": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["max", "unit"],
+            "properties": {
+              "max": { "type": "number", "exclusiveMinimum": 0 },
+              "unit": {
+                "enum": [
+                  "none", "hertz", "milliseconds", "percent", "decibels", "decibel_width",
+                  "ratio", "seconds", "semitones", "cents", "octaves", "meters"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "param_list_column": {
+      "type": "object",
+      "required": ["kind", "labels", "weight"],
+      "properties": {
+        "kind": { "enum": ["choice", "bipolar"] },
+        "labels": { "$ref": "#/$defs/labels" },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "unit_from": { "type": "integer", "minimum": 0, "maximum": 5 }
+      },
+      "if": { "properties": { "kind": { "const": "choice" } } },
+      "then": { "not": { "required": ["unit_from"] } }
+    },
+    "param_list_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "param_list"],
+      "properties": {
+        "widget": { "const": "param_list" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "row": { "const": 0 },
+        "cols": { "type": "integer", "minimum": 4, "maximum": 14 },
+        "rows": { "const": 3 },
+        "param_list": {
+          "type": "object",
+          "required": ["labels", "row_labels", "visible_rows", "columns", "rows"],
+          "properties": {
+            "labels": { "$ref": "#/$defs/labels" },
+            "row_labels": { "$ref": "#/$defs/labels" },
+            "row_text": { "$ref": "#/$defs/labels" },
+            "visible_rows": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "prefixItems": [
+                {
+                  "allOf": [
+                    { "$ref": "#/$defs/param_list_column" },
+                    { "properties": { "kind": { "const": "choice" } } }
+                  ]
+                }
+              ],
+              "items": { "$ref": "#/$defs/param_list_column" }
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+              }
+            }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["half"] },
+          { "required": ["param_id"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["variants"] },
+          { "required": ["value_variants"] },
+          { "required": ["selector"] },
+          { "required": ["follows"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["enabled_when"] },
+          { "required": ["disabled_by"] }
+        ]
+      }
+    },
+    "param_grid_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "param_grid"],
+      "properties": {
+        "widget": { "const": "param_grid" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "row": { "const": 0 },
+        "cols": { "type": "integer", "minimum": 3, "maximum": 14 },
+        "rows": { "const": 3 },
+        "param_grid": {
+          "type": "object",
+          "required": ["labels", "row_labels", "columns", "kinds", "cells"],
+          "properties": {
+            "labels": { "$ref": "#/$defs/labels" },
+            "title_param": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+            "row_labels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/labels" }
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["labels"],
+                "properties": {
+                  "labels": { "$ref": "#/$defs/labels" },
+                  "names": { "$ref": "#/$defs/labels" }
+                }
+              }
+            },
+            "kinds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["names"],
+                "properties": {
+                  "names": { "$ref": "#/$defs/labels" },
+                  "marks": { "$ref": "#/$defs/labels" },
+                  "tone": { "enum": ["track", "neutral"] }
+                }
+              }
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                        { "type": "integer", "minimum": 0, "maximum": 3 }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              }
+            },
+            "selects": { "$ref": "#/$defs/selection_key" }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["half"] },
+          { "required": ["param_id"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["variants"] },
+          { "required": ["value_variants"] },
+          { "required": ["selector"] },
+          { "required": ["follows"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["enabled_when"] },
+          { "required": ["disabled_by"] }
+        ]
+      }
+    },
     "selection_key": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])"
@@ -975,8 +1277,21 @@
         "options": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": { "$ref": "#/$defs/labels" }
+        },
+        "linked": { "$ref": "#/$defs/selection_key" },
+        "option_headings": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["before", "labels"],
+            "properties": {
+              "before": { "type": "integer", "minimum": 0, "maximum": 15 },
+              "labels": { "$ref": "#/$defs/labels" }
+            }
+          }
         }
       }
     },
@@ -1006,6 +1321,23 @@
         "cols": { "type": "integer", "minimum": 1, "maximum": 14 },
         "rows": { "const": 1 },
         "half": { "enum": ["top", "bottom"] },
+        "selector": {
+          "allOf": [{ "$ref": "#/$defs/selector_payload" }],
+          "not": { "required": ["option_headings"] }
+        }
+      },
+      "allOf": [{ "$ref": "#/$defs/unbound_selector" }]
+    },
+    "dropdown_selector_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "half", "selector"],
+      "properties": {
+        "widget": { "const": "dropdown_selector" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "cols": { "type": "integer", "minimum": 2, "maximum": 14 },
+        "rows": { "const": 1 },
+        "half": { "enum": ["top", "bottom"] },
         "selector": { "$ref": "#/$defs/selector_payload" }
       },
       "allOf": [{ "$ref": "#/$defs/unbound_selector" }]
@@ -1019,7 +1351,10 @@
         "row": { "type": "integer", "minimum": 0, "maximum": 2 },
         "cols": { "type": "integer", "minimum": 2, "maximum": 8 },
         "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
-        "selector": { "$ref": "#/$defs/selector_payload" }
+        "selector": {
+          "allOf": [{ "$ref": "#/$defs/selector_payload" }],
+          "not": { "required": ["option_headings"] }
+        }
       },
       "allOf": [{ "$ref": "#/$defs/unbound_selector" }],
       "not": { "required": ["half"] }
@@ -1036,10 +1371,11 @@
         "half": { "enum": ["top", "bottom"] },
         "follows": { "$ref": "#/$defs/selection_key" },
         "enabled_when": { "$ref": "#/$defs/enabled_when" },
+        "card_labels": { "$ref": "#/$defs/labels" },
         "variants": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 8,
+          "maxItems": 16,
           "contains": { "type": "object" },
           "items": {
             "type": ["object", "null"],
@@ -1063,7 +1399,9 @@
         "properties": { "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } } }
       },
       "else": {
-        "properties": { "variants": { "items": { "not": { "required": ["choices"] } } } }
+        "properties": {
+          "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+        }
       },
       "not": {
         "anyOf": [
@@ -1079,11 +1417,107 @@
         ]
       }
     },
+    "value_control": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "value_variants"],
+      "properties": {
+        "widget": { "enum": ["knob", "knob_large", "number", "toggle_button", "segment", "dropdown", "mini_fader"] },
+        "col": { "type": "integer", "minimum": 0, "maximum": 13 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 14 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "half": { "enum": ["top", "bottom"] },
+        "follows": { "$ref": "#/$defs/selection_key" },
+        "enabled_when": { "$ref": "#/$defs/enabled_when" },
+        "card_labels": { "$ref": "#/$defs/labels" },
+        "value_variants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["param_id", "variants"],
+            "properties": {
+              "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+              "variants": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "contains": { "type": "object" },
+                "items": {
+                  "type": ["object", "null"],
+                  "required": ["param_id"],
+                  "properties": {
+                    "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                    "labels": { "$ref": "#/$defs/labels" },
+                    "choices": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 16,
+                      "items": { "$ref": "#/$defs/choice" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        { "$ref": "#/$defs/control_geometry" },
+        {
+          "if": { "required": ["follows"] },
+          "then": { "properties": { "value_variants": { "minItems": 2 } } },
+          "else": { "properties": { "value_variants": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "widget": { "enum": ["segment", "dropdown"] } } },
+          "then": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "required": ["choices"] }] } }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value_variants": {
+                "items": {
+                  "properties": {
+                    "variants": { "items": { "anyOf": [{ "type": "null" }, { "not": { "required": ["choices"] } }] } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "not": {
+        "anyOf": [
+          { "required": ["param_id"] },
+          { "required": ["variants"] },
+          { "required": ["selector"] },
+          { "required": ["band_controls"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["disabled_by"] },
+          { "required": ["reduction_tap"] }
+        ]
+      }
+    },
     "cell": {
       "oneOf": [
         { "$ref": "#/$defs/selector_cell" },
+        { "$ref": "#/$defs/dropdown_selector_cell" },
         { "$ref": "#/$defs/column_selector_cell" },
         { "$ref": "#/$defs/selected_control" },
+        { "$ref": "#/$defs/value_control" },
         {
           "$ref": "#/$defs/control"
         },
@@ -1099,7 +1533,9 @@
         {
           "$ref": "#/$defs/pad_grid_cell"
         },
-        { "$ref": "#/$defs/action_menu_cell" }
+        { "$ref": "#/$defs/action_menu_cell" },
+        { "$ref": "#/$defs/param_list_cell" },
+        { "$ref": "#/$defs/param_grid_cell" }
       ]
     },
     "pad_grid_cell": {

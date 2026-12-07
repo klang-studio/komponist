@@ -23,3 +23,5 @@ komponist-engine.workspace = true
 assert_no_alloc.workspace = true
 # The engine tests' wait helpers (`parallel_support`'s meeting, #231).
 komponist-testkit.workspace = true
+# The voice filter against the curve the device card draws (`svf_curve`, #472).
+komponist-device-dsp.workspace = true

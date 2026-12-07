@@ -73,7 +73,7 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     );
     wait_for_verified(&mut app, hexa, HEXA);
     let hexa_layout = app.engine().host().native_layout(hexa).unwrap();
-    assert_eq!(hexa_layout.pages.len(), 3);
+    assert_eq!(hexa_layout.pages.len(), 5);
     assert!(hexa_layout.has_canvas());
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     let mut h = harness(app);
@@ -101,15 +101,39 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
     h.get_by_role_and_label(Role::Group, &lang.ui_fm_algorithm(7));
     snapshot(&mut h, "hexa-operators", lang);
     click(&mut h, Role::Slider, "Ratio 3");
+    // The sound page shows the selected operator, and its operator switch selects another one
+    // on every page (#459).
     page(&mut h, hexa, 1);
-    h.get_by_role_and_label(Role::Slider, &format!("{} 3", lang.param_attack()));
+    h.get_by_role_and_label(Role::Slider, "Fold 3");
     click(
         &mut h,
         Role::RadioButton,
-        &format!("{}: 5", lang.devices_operator()),
+        &format!("{}: 4", lang.devices_operator()),
     );
-    h.get_by_role_and_label(Role::Slider, &format!("{} 5", lang.param_attack()));
+    h.get_by_role_and_label(Role::Slider, "Fold 4");
+    page(&mut h, hexa, 2);
+    // The envelope dropdown follows the operator selection, and picking an operator there selects
+    // its envelope (#461).
+    let envelope = lang.label_hexa_envelope_view();
+    let chosen = |h: &Harness<'_, App>| h.get_by_role_and_label(Role::ComboBox, envelope).value();
+    assert_eq!(chosen(&h), Some(lang.label_hexa_op(4)));
+    h.get_by_role_and_label(Role::Slider, lang.param_attack());
+    click(&mut h, Role::ComboBox, envelope);
+    h.run_steps(3);
+    click(&mut h, Role::ListBoxOption, &lang.label_hexa_op(5));
+    h.run_steps(3);
+    assert_eq!(chosen(&h), Some(lang.label_hexa_op(5)));
     snapshot(&mut h, "hexa-envelopes", lang);
+    // The matrix page lists E-Piano's routes: velocity on operator 2's level first (#462).
+    page(&mut h, hexa, 3);
+    let source = lang.devices_param_list_cell(lang.label_hexa_route(1), lang.param_hexa_source());
+    assert_eq!(
+        h.get_by_role_and_label(Role::ComboBox, &source).value(),
+        Some(lang.choice_hexa_velocity().to_owned())
+    );
+    // The effects page names each effect on its position field (#463).
+    page(&mut h, hexa, 4);
+    h.get_by_role_and_label(Role::SpinButton, lang.label_hexa_delay());
     // The card reacts to the host's optimistic value. Commit Hexa's actual edit before
     // testing Volt's history so a late Hexa snapshot cannot become the next undo step.
     wait_for_value(h.state_mut(), hexa, algorithm, 7.0, "edit Hexa algorithm");

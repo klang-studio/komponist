@@ -88,12 +88,7 @@ impl Meter {
             let start = self.named_start.load(Ordering::Relaxed);
             let available = tap.written().saturating_sub(start) as usize;
             if descriptor.kind == signal_taps::SPECTRUM_SOURCE {
-                let count = available.min(out.len()).min(tap.capacity() / 2);
-                return if count > 0 && tap.read_latest(&mut out[..count]).is_some() {
-                    count as u32
-                } else {
-                    0
-                };
+                return crate::spectrum::read_since(tap, start, out);
             }
             let mut pairs = [[0.0; 2]; DETECTOR_FRAMES];
             let count = (available / 2).min(pairs.len()).min(out.len());

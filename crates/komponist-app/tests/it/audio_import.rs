@@ -87,6 +87,34 @@ fn multiple_files_make_separate_linked_tracks_and_undo_as_one_step() {
     assert_eq!(app.project().tracks.len(), 2);
 }
 
+/// #454: whether the pool was asked for the tempo of `path` (the analysis of a sine finds no
+/// tempo, so the state ends as `Ready(None)`; only `Idle` means nobody asked).
+fn tempo_requested(path: &Path) -> bool {
+    !matches!(
+        komponist_audiofile::FilePool::global()
+            .open(path)
+            .unwrap()
+            .tempo_state(),
+        komponist_audiofile::TempoState::Idle
+    )
+}
+
+#[test]
+fn import_requests_the_tempo_of_files_of_two_seconds_and_more() {
+    let dir = crate::export::scratch("audio-import-tempo");
+    let long = wav(&dir, "Loop.wav", 48_000, 2);
+    let short = wav(&dir, "Hit.wav", 48_000, 1);
+    let original = project();
+    let mut app = App::headless(original.clone());
+    import(&mut app, vec![long.clone(), short.clone()], None, 0);
+    assert_eq!(app.project().tracks.len(), 2);
+    assert!(tempo_requested(&long), "a loop is analysed on arrival");
+    assert!(!tempo_requested(&short), "a one-shot is not");
+    // The analysis never changes the project: undo removes exactly the import.
+    app.dispatch(Action::Edit(EditAction::Undo));
+    assert_eq!(**app.project(), original);
+}
+
 #[test]
 fn existing_track_imports_in_sequence_with_grid_or_free_placement() {
     let dir = crate::export::scratch("audio-import-sequence");
@@ -367,6 +395,10 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         release(&mut h, target, Modifiers::NONE);
         assert_eq!(h.state().project().tracks.len(), 1);
         assert!(h.state().project().tracks[0].is_audio());
+        assert!(
+            !tempo_requested(&dir.join("Shaker Loop.wav")),
+            "a drop of a 1 s file is not analysed"
+        );
         h.state_mut().dispatch(Action::Edit(EditAction::Undo));
         h.state_mut()
             .dispatch(Action::Edit(EditAction::NewMidiTrack));
@@ -455,4 +487,82 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         results.extend_harness(&mut h);
     }
     results.unwrap();
+}
+
+/// A file from the desktop file manager, as winit reports a drop.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// #451: a drag from the file manager reaches the window without a pointer position (winit 0.30
+/// reports none, and the file manager holds the pointer). Alone, such a drop lands nowhere;
+/// `DragState` adds the probed cursor, so the file becomes a clip on the track under it.
+#[test]
+fn a_desktop_drop_lands_on_the_track_under_the_probed_cursor() {
+    let dir = crate::export::scratch("audio-import-desktop-drop");
+    let path = wav(&dir, "Desktop Loop.wav", 48_000, 2);
+    let (p, track) = edits::add_audio_track(&project(), NewAudioTrack::default()).unwrap();
+    let name = p.track(track).unwrap().name.clone();
+    let mut h = harness(App::headless(p).with_lang(Lang::En));
+    let header = h
+        .get_all_by_role(Role::Row)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains(name.as_str()))
+        })
+        .expect("track row")
+        .rect();
+    let over_lane = egui::pos2(header.right() + 240.0, header.center().y);
+    let hovered = || {
+        vec![egui::HoveredFile {
+            path: Some(path.clone()),
+            ..Default::default()
+        }]
+    };
+    let drop = |h: &mut Harness<'static, App>| {
+        let input = h.input_mut();
+        input.hovered_files.clear();
+        input
+            .dropped_files
+            .push(std::sync::Arc::new(Dropped(path.clone())));
+    };
+
+    // What winit delivers: files, no pointer.
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.input_mut().hovered_files = hovered();
+    h.run_steps(2);
+    drop(&mut h);
+    h.run_steps(3);
+    assert!(h.state().project().track(track).unwrap().clips.is_empty());
+
+    // With the probe: its first position is not trusted, the second follows the drag.
+    let mut drag = komponist_app::file_drag::DragState::default();
+    for (t, pos) in [(0.0, over_lane - vec2(30.0, 0.0)), (0.1, over_lane)] {
+        h.input_mut().hovered_files = hovered();
+        drag.apply(h.input_mut(), Some(pos), t);
+        h.run_steps(2);
+    }
+    drop(&mut h);
+    assert_eq!(drag.apply(h.input_mut(), Some(over_lane), 0.2), None);
+    h.run_steps(3);
+    let clips = &h.state().project().track(track).unwrap().clips;
+    assert_eq!(clips.len(), 1);
+    let ClipContent::Audio(audio) = &clips[0].content else {
+        panic!("audio");
+    };
+    assert_eq!(audio.file.abs, path);
+    assert!(
+        tempo_requested(&path),
+        "a dropped loop is analysed on arrival"
+    );
 }

@@ -254,6 +254,12 @@ devices-widget-fm-algorithm = FM Algorithm
 devices-widget-action-menu = Action Menu
 
 # Placeholder: widget kind.
+devices-widget-param-list = Parameter List
+
+# Placeholder: widget kind.
+devices-widget-param-grid = Parameter Grid
+
+# Placeholder: widget kind.
 devices-widget-column-select = Column Select
 
 # Placeholder: widget kind.
@@ -321,3 +327,24 @@ devices-preset-saved = Preset saved.
 
 # Device card (#421): the value of a control that has no parameter under the selected option (Pixel's mode for the volume sequence).
 devices-unused-value = —
+
+# Device card, parameter list (#462): the accessible name of a filled row, `$row` its name („Route 3“), `$text` its values („Velocity → Op 2 · Level, +45 %“).
+devices-param-list-row = { $row }: { $text }
+
+# Device card, parameter list (#462): the accessible name of an empty row, `$row` its name („Route 7“).
+devices-param-list-empty = { $row }: empty
+
+# Device card, parameter list (#462): the accessible name of a control in a row, `$row` the row („Route 3“), `$column` the column („Ziel“).
+devices-param-list-cell = { $row } · { $column }
+
+# Device card, parameter list (#462): one page of rows on the switch in the list's header, rows `$first` to `$last`.
+devices-param-list-rows = { $first }–{ $last }
+
+# Device card, parameter list (#462): the accessible name of the switch between pages of rows.
+devices-param-list-pages = Rows
+
+# Device card, parameter grid (#460): the accessible name of a cell, `$cell` its name („Op 2 → Op 1“), `$value` its value text („4 %“).
+devices-param-grid-cell = { $cell }, { $value }
+
+# Device card, parameter grid (#460): what a switched-on Boolean cell shows.
+devices-param-grid-on = on

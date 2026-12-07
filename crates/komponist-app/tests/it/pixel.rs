@@ -295,6 +295,66 @@ fn choosing_a_chip_character_sets_the_chip_stage_in_one_step() {
     assert_authored_plain(app, device, "lowpass", 12_000.0);
 }
 
+/// #496: the chip choice arrives before the snapshot of the knob turns that preceded it, as in a
+/// fast build where the plugin's debounced snapshot (1 s after the last turn) has not fired yet.
+/// No frame runs between the turns and the choice, so the host cannot deliver that snapshot in
+/// between, whatever the build speed. The one snapshot that follows holds both edits; still the
+/// choice is one undo step named after the chip, and its undo keeps the turns.
+#[test]
+fn a_chip_choice_before_the_snapshot_of_earlier_turns_is_one_step_of_its_own() {
+    let Some((mut app, device)) = app_with_pixel(Lang::De) else {
+        return;
+    };
+    // Pixel reports „Init“ when it starts: the first turn marks it as changed in a step.
+    step_until(&mut app, "the start preset", |app| {
+        app.project()
+            .find_device(device)
+            .unwrap()
+            .2
+            .preset
+            .is_some()
+    });
+    let send = |app: &mut App, key: &str, plain: f64| {
+        let id = author_parameter(app, device, key);
+        let value = author_wire_value(app, device, id, plain);
+        app.dispatch(Action::Plugin(PluginAction::SetParam { device, id, value }));
+    };
+    for (key, value) in [
+        ("chip", 1.0),
+        ("bits", 4.0),
+        ("rate", 16_000.0),
+        ("lowpass", 12_000.0),
+    ] {
+        send(&mut app, key, value);
+    }
+    // The clean character as the card's dropdown sends it, with what it sets.
+    app.dispatch(Action::Plugin(PluginAction::BeginParamGesture {
+        device,
+        id: author_parameter(&app, device, "chip"),
+    }));
+    for (key, value) in [
+        ("chip", 0.0),
+        ("bits", 16.0),
+        ("rate", 48_000.0),
+        ("lowpass", 20_000.0),
+        ("smooth", 1.0),
+    ] {
+        send(&mut app, key, value);
+    }
+    app.dispatch(Action::Edit(EditAction::EndGesture));
+    super::bundled_synth_ui::capture_document_state(&mut app, device, "the choice in the project");
+    assert_authored_plain(&app, device, "bits", 16.0);
+    assert_eq!(app.undo_text().as_deref(), Some("Chip ändern"));
+    app.dispatch(Action::Edit(EditAction::Undo));
+    step_until(&mut app, "the turns before the choice", |app| {
+        let bits = author_parameter(app, device, "bits");
+        (author_base(app, device, "bits") - author_wire_value(app, device, bits, 4.0)).abs() < 1e-6
+    });
+    assert_authored_plain(&app, device, "chip", 1.0);
+    assert_authored_plain(&app, device, "rate", 16_000.0);
+    assert_authored_plain(&app, device, "lowpass", 12_000.0);
+}
+
 /// Runs frames until the chip dropdown reads `expected`.
 fn chip_reads(h: &mut Harness<'_, App>, expected: &str) {
     let deadline = std::time::Instant::now() + PATIENCE;

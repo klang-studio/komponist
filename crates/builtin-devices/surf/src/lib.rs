@@ -133,11 +133,7 @@ fn page_sound(t: Lang) -> Page {
             1,
             Half::Bottom,
             WidgetKind::Segment,
-            CellParam::Choice {
-                key: OSC_VIEW,
-                label: t.label_surf_osc(),
-                options: OSCILLATORS.to_vec(),
-            },
+            CellParam::choice(OSC_VIEW, t.label_surf_osc(), OSCILLATORS.to_vec()),
         ),
         Cell::half(
             1,
@@ -188,5 +184,6 @@ fn layout(t: Lang) -> DeviceLayout {
             komponist_volt::page_envelopes(t),
             page_matrix(t),
         ],
+        ..DeviceLayout::default()
     }
 }

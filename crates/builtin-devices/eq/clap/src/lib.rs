@@ -90,7 +90,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Eq {
         };
         let graphs = GraphLabels {
             name: labels(Lang::ui_graph_eq),
-            description: labels(Lang::param_eq_analyse),
+            description: labels(Lang::param_analyse),
             hide_title: true,
             signal_taps: [("spectrum".into(), SPECTRUM.into())].into(),
             asset_slot: None,

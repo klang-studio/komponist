@@ -734,6 +734,25 @@ destruction. Entries for surviving IDs keep their delivery and controller histor
 filters controller replies outside an active gesture, and newer control changes supersede stale
 updates from earlier blocks.
 
+A plugin may also change parameters itself when one parameter writes others. Hexa's effect
+positions swap two effects, its `algorithm` writes the operator routing, and the derived `feedback`
+and `algorithm` follow the fields they read. The plugin reports each moved value as a
+`CLAP_EVENT_PARAM_VALUE` output event without a gesture, from the `process` call that applied the
+change. The bundled devices use nice-plug's `ProcessContext::set_parameter` for this, which flags
+the event `CLAP_EVENT_DONT_RECORD`. Such values update the host's state like editor edits, in
+process and through the bridge: they become the new bases (temporary values while a lane of the
+parameter plays a curve or writes, as editor edits are), so the next snapshot captures the plugin's
+state at once and one undo step restores every value the edit moved. The flag travels with the
+value: the CLAP output sink marks the wire event (`WireEvent::dont_record`, a bit in `data[0]` that
+the bridge's output ring carries unchanged), and the processor reports it as
+`ParameterEditKind::Value { record: false }`. Automation capture leaves the parameter's lane alone
+for such a value: no implicit touch, no punch-in in Touch or Latch, no recorded point, no read
+override, and the lane does not send its own value back over the plugin's. A macro mapped to the
+parameter does not reassert after it, and macro mapping mode does not map it. VST3 has no such flag:
+a processor's `outputParameterChanges` are recorded like editor edits, since the VST3 SDK documents
+them as outgoing changes for automation and the host cannot tell a coupled change from one the
+plugin wants recorded.
+
 The engine publishes input/events and wakes the bridge, then collects completion within its
 block deadline budget (60% of the block period minus elapsed time). Late effects pass through;
 late instruments produce silence. Sequence numbers prevent stale output being reused. Eligible
@@ -848,8 +867,8 @@ dialog.
 
 The bundled devices use the normal document, processor and device-card interfaces:
 
-- **Hexa:** six-operator FM via `hexa-core`, sample-accurate events, serialized patches, macros and
-  factory presets.
+- **Hexa:** six-operator FM via `hexa-core`, sample-accurate events, serialized patches, one
+  parameter per patch field and factory presets.
 - **Volt:** subtractive synthesis with two oscillators, sub oscillator, filter and modulation.
 - **Surf:** wavetable synthesis on Volt's engine: the voice, filter, envelopes, LFOs, matrix and
   voice modes are shared (`Engine<O: Oscillators>`), only the two oscillators differ. Sixteen

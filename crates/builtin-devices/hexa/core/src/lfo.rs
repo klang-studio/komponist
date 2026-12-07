@@ -2,9 +2,9 @@
 //!
 //! Each LFO runs per voice. With `key_sync` its phase restarts on every
 //! note-on; without, a voice joins a free-running phase shared by all voices.
-//! A patch has a list of up to [`MAX_LFOS`] LFOs ([`LfoBank`]); parameters
-//! use them as modulation sources (see [`crate::modulation`]). LFOs that no
-//! parameter uses are not computed.
+//! A patch has [`MAX_LFOS`] LFOs; parameters use them as modulation sources
+//! (see [`crate::modulation`]). LFOs that no parameter uses are not computed:
+//! they neither start, nor advance, nor draw random values.
 //!
 //! Phase, wrap detection and shapes come from [`klang_synth::CyclicLfo`];
 //! Hexa keeps the timing (its truncating `increment()`, one step per block),
@@ -13,8 +13,8 @@
 //!
 //! # Random draws
 //!
-//! All LFOs of all voices draw from one generator ([`Lfos::seed`]), in the
-//! order in which they start and wrap. Every shape but Smooth Random draws one
+//! All used LFOs of all voices draw from one generator ([`Lfos::seed`]), in
+//! the order in which they start and wrap. Every shape but Smooth Random draws one
 //! value when an LFO starts and one on every wrap (the held value of
 //! [`LfoWaveform::SampleHold`]; the periodic shapes draw it too and ignore
 //! it, so adding Smooth Random left their sequence alone). Smooth Random draws two
@@ -149,9 +149,6 @@ impl Default for LfoParams {
     }
 }
 
-/// The LFOs of a patch.
-pub type LfoBank = crate::bank::Bank<LfoParams, MAX_LFOS>;
-
 /// Start of the random sequence of the LFOs, also in place of seed 0.
 const SEED: u32 = 0x2545_f491;
 
@@ -189,16 +186,19 @@ impl Lfos {
         self.rng = Rng::new(if seed == 0 { SEED } else { seed });
     }
 
-    /// Starts the LFOs of `voice` for a new note. All are started, so an LFO
-    /// that gets used while the note sounds has a sensible phase.
-    pub(crate) fn note_on(&mut self, voice: usize, params: &[LfoParams]) {
+    /// Starts the LFOs in `used` (bit mask) of `voice` for a new note, in
+    /// order. An LFO that gets used later while the note sounds starts then
+    /// ([`Lfos::start`]).
+    pub(crate) fn note_on(&mut self, voice: usize, params: &[LfoParams], used: u8) {
         self.age[voice] = 0.0;
         for (l, p) in params.iter().enumerate() {
-            self.start(l, voice, p);
+            if used & (1 << l) != 0 {
+                self.start(l, voice, p);
+            }
         }
     }
 
-    /// Starts LFO `l` of `voice`: at note-on, or when the LFO is added while
+    /// Starts LFO `l` of `voice`: at note-on, or when the LFO gets used while
     /// the voice sounds (then its fade-in counts from the note-on).
     pub(crate) fn start(&mut self, l: usize, voice: usize, p: &LfoParams) {
         let offset = crate::phase::from_unit(p.phase);
@@ -224,10 +224,13 @@ impl Lfos {
         [phase, self.level[l][voice], self.value[l][voice]]
     }
 
-    /// Advances the free-running phases by one block; call once per block.
-    pub(crate) fn advance_global(&mut self, params: &[LfoParams], block_seconds: f32) {
+    /// Advances the free-running phases of the LFOs in `used` (bit mask) by
+    /// one block; call once per block.
+    pub(crate) fn advance_global(&mut self, params: &[LfoParams], used: u8, block_seconds: f32) {
         for (l, p) in params.iter().enumerate() {
-            self.global[l] = self.global[l].wrapping_add(increment(p.rate, block_seconds));
+            if used & (1 << l) != 0 {
+                self.global[l] = self.global[l].wrapping_add(increment(p.rate, block_seconds));
+            }
         }
     }
 
@@ -376,7 +379,7 @@ mod tests {
             ..Default::default()
         }; 3];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         // Half a second = one period at 2 Hz: back near the start value.
         let blocks = (0.5 / BLOCK) as usize;
         let mut last = (0.0, 0.0);
@@ -388,14 +391,34 @@ mod tests {
     }
 
     #[test]
+    fn unused_lfos_neither_start_nor_draw_nor_run() {
+        // LFO 2 is random and unused: LFO 1's draws and the free-running
+        // phases are the same as without it.
+        let mut params = [lfo_params(LfoWaveform::SampleHold, 3.0); MAX_LFOS];
+        params[1].waveform = LfoWaveform::SmoothRandom;
+        let (mut used_one, mut only_one) = (Lfos::new(), Lfos::new());
+        for _ in 0..10 {
+            used_one.advance_global(&params, 0b01, BLOCK);
+            only_one.advance_global(&params[..1], 0b01, BLOCK);
+        }
+        assert_eq!(used_one.global[1], 0);
+        used_one.note_on(0, &params, 0b01);
+        only_one.note_on(0, &params[..1], 0b01);
+        used_one.note_on(1, &params, 0b01);
+        only_one.note_on(1, &params[..1], 0b01);
+        assert_eq!(used_one.position(0, 1), only_one.position(0, 1));
+        assert_eq!(used_one.position(1, 1), [0.0; 3]);
+    }
+
+    #[test]
     fn key_sync_restarts_free_running_follows_global() {
         let mut params = [LfoParams::default(); 3];
         params[1].key_sync = false;
         let mut lfos = Lfos::new();
         for _ in 0..100 {
-            lfos.advance_global(&params, BLOCK);
+            lfos.advance_global(&params, 0xff, BLOCK);
         }
-        lfos.note_on(3, &params);
+        lfos.note_on(3, &params, 0xff);
         assert_eq!(phase(&lfos, 0, 3), 0);
         assert_eq!(phase(&lfos, 1, 3), lfos.global[1]);
         assert_ne!(lfos.global[1], 0);
@@ -409,7 +432,7 @@ mod tests {
             ..Default::default()
         }; 3];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         assert_eq!(lfos.value[0][0], 0.0);
         let (_, end) = lfos.advance_voice(0, &params, 0b111, ALL, NO_ENV, 0.25);
         assert!((end[0].abs() - 0.25).abs() < 1e-6, "{}", end[0]);
@@ -425,7 +448,7 @@ mod tests {
             ..Default::default()
         }; 3];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         let first = lfos.value[0][0];
         let (_, end) = lfos.advance_voice(0, &params, 0b111, ALL, NO_ENV, 0.4);
         assert_eq!(end[0], first);
@@ -448,7 +471,7 @@ mod tests {
         ];
         let r = draws(6);
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         // Smooth Random: held, then next; the sine after it: one value.
         let random = &lfos.lfo[0][0];
         assert_eq!((random.held(), random.next_random()), (r[0], r[1]));
@@ -471,7 +494,7 @@ mod tests {
             let params = [lfo_params(waveform, 1.0)];
             let r = draws(3);
             let mut lfos = Lfos::new();
-            lfos.note_on(0, &params);
+            lfos.note_on(0, &params, 0xff);
             assert_eq!(lfos.lfo[0][0].held(), r[0], "{waveform:?}");
             lfos.advance_voice(0, &params, 1, ALL, NO_ENV, 0.6);
             assert_eq!(lfos.lfo[0][0].held(), r[0], "{waveform:?}");
@@ -485,7 +508,7 @@ mod tests {
     fn smooth_random_glides_across_wraps_within_range() {
         let params = [lfo_params(LfoWaveform::SmoothRandom, 3.0)];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         let mut last = lfos.value[0][0];
         let (mut wraps, mut low, mut high) = (0, f32::MAX, f32::MIN);
         // A little over two seconds at 3 Hz: six wraps.
@@ -510,7 +533,7 @@ mod tests {
     fn unused_lfos_are_not_advanced() {
         let params = [LfoParams::default(); 2];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         let (_, end) = lfos.advance_voice(0, &params, 0b10, ALL, NO_ENV, BLOCK);
         assert_eq!(end[0], 0.0);
         assert_eq!(phase(&lfos, 0, 0), 0);
@@ -543,7 +566,7 @@ mod tests {
             ..Default::default()
         }];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         let half = offset(ModTarget::LfoAmount(0), 0.5);
         let (_, end) = lfos.advance_voice(0, &params, 1, ALL, (&half, &half), BLOCK);
         assert_eq!(end[0], 0.5);
@@ -551,8 +574,8 @@ mod tests {
         // One octave faster: twice the phase step.
         let params = [LfoParams::default()];
         let octave = offset(ModTarget::LfoRate(0), 1.0);
-        lfos.note_on(1, &params);
-        lfos.note_on(2, &params);
+        lfos.note_on(1, &params, 0xff);
+        lfos.note_on(2, &params, 0xff);
         lfos.advance_voice(1, &params, 1, ALL, NO_ENV, BLOCK);
         lfos.advance_voice(2, &params, 1, ALL, (&octave, &octave), BLOCK);
         assert!(phase(&lfos, 0, 2).abs_diff(2 * phase(&lfos, 0, 1)) <= 2);
@@ -586,7 +609,7 @@ mod tests {
             ..Default::default()
         }];
         let mut lfos = Lfos::new();
-        lfos.note_on(0, &params);
+        lfos.note_on(0, &params, 0xff);
         let (_, end) = lfos.advance_voice(0, &params, 1, ALL, NO_ENV, 0.4);
         assert_eq!(end[0], 0.0, "still delayed");
         let (_, end) = lfos.advance_voice(0, &params, 1, ALL, NO_ENV, 0.35);
@@ -601,7 +624,7 @@ mod tests {
             phase: 0.25,
             ..Default::default()
         }];
-        lfos.note_on(1, &params);
+        lfos.note_on(1, &params, 0xff);
         assert!(
             (lfos.value[0][1] - 1.0).abs() < 1e-3,
             "{}",

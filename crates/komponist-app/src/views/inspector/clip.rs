@@ -70,15 +70,7 @@ pub(super) fn section(
                 ClipContent::Step(step) => step_fields(ui, ctx, project, col, clip, step),
                 ClipContent::Audio(a) => {
                     insp.audio_source.refresh(a, ctx, ui.ctx());
-                    super::audio::fields(
-                        ui,
-                        ctx,
-                        project,
-                        col,
-                        clip,
-                        a,
-                        insp.audio_source.file.is_some(),
-                    );
+                    super::audio::fields(ui, ctx, project, col, clip, a, &insp.audio_source);
                 }
             }
             if let ClipContent::Audio(audio) = &clip.content {

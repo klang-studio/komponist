@@ -284,7 +284,9 @@ pub struct RtThread {
 }
 
 /// Successful audio input and plugin output carry different evidence. A report from the same
-/// block can describe how the plugin rounded an input. A later report supersedes that evidence.
+/// block can describe how the plugin rounded an input. A report from a later block is a change
+/// the plugin made itself after it took the input: the input still arrived, and the plugin's
+/// reported value is the one a snapshot records (#478).
 #[derive(Debug, Default)]
 pub(crate) struct ParamDelivery {
     input: Option<(u32, f64)>,
@@ -334,13 +336,14 @@ impl ParamDelivery {
     }
 
     pub fn confirms_input(&self, expected: f64, actual: f64) -> bool {
-        let Some((block, value)) = self.input else {
+        let Some((_, value)) = self.input else {
             return false;
         };
+        // An input clears the report, so a report here comes from the input's block or later.
         value == expected
-            && self.report.is_none_or(|(reported_in, reported)| {
-                reported_in == block && same_param_value(actual, reported)
-            })
+            && self
+                .report
+                .is_none_or(|(_, reported)| same_param_value(actual, reported))
     }
 }
 
@@ -1174,8 +1177,10 @@ mod tests {
         );
     }
 
+    /// A later report is the plugin's own change after it took the input (#478): the input is
+    /// confirmed with the reported value, and only with it.
     #[test]
-    fn a_later_plugin_report_supersedes_input_evidence() {
+    fn a_later_plugin_report_keeps_the_input_confirmed_at_the_reported_value() {
         let mut delivery = ParamDelivery::default();
         delivery.record_input(1, 0.403);
         delivery.record_report(1, 0.4);
@@ -1183,7 +1188,9 @@ mod tests {
         delivery.record_report(2, 0.4);
         assert!(delivery.confirms_input(0.403, 0.4));
         delivery.record_report(3, 0.8);
-        assert!(!delivery.confirms_input(0.403, 0.8));
+        assert!(delivery.confirms_input(0.403, 0.8));
+        assert!(!delivery.confirms_input(0.403, 0.4), "the plugin moved on");
+        assert!(!delivery.confirms_input(0.5, 0.8), "another input");
     }
 
     /// The host repeating an unchanged value and the plugin echoing it is no change: only values

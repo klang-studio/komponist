@@ -11,7 +11,7 @@ use komponist_tokens::{Icon, color, widget};
 
 use super::{LABEL, half_cell, paint_label};
 use crate::state::State;
-use crate::widgets::dropdown::{Dropdown, Item};
+use crate::widgets::dropdown::{Dropdown, Item, RowDetails};
 use crate::widgets::metrics::{self as wm, device as metrics};
 use crate::widgets::{accesskit, is_still, sense};
 use crate::{focus, icons, px};
@@ -132,6 +132,10 @@ pub fn segment_look(on: bool, state: State) -> SegmentLook {
 /// The track of a segment control: `surface.1`, `radius.m`, 1 px padding, 1 px between the
 /// segments (`W_seg`: `padding:1px; gap:1px`; segments 16 high).
 pub fn segment_rects(track: Rect, n: usize) -> Vec<Rect> {
+    segment_rects_of(track, n, widget::segment::SEG_H)
+}
+
+fn segment_rects_of(track: Rect, n: usize, seg_h: f32) -> Vec<Rect> {
     let pad = widget::segment::PADDING;
     let inner = track.shrink(pad);
     let gap = pad;
@@ -141,7 +145,7 @@ pub fn segment_rects(track: Rect, n: usize) -> Vec<Rect> {
         .map(|i| {
             Rect::from_min_size(
                 pos2(inner.left() + i as f32 * (w + gap), inner.top()),
-                vec2(w, widget::segment::SEG_H),
+                vec2(w, seg_h),
             )
         })
         .collect()
@@ -174,6 +178,8 @@ pub struct Segment<'a> {
     options: &'a [SegmentOption<'a>],
     selected: &'a mut usize,
     cols: u8,
+    compact: Option<f32>,
+    description: Option<&'a str>,
 }
 
 impl<'a> Segment<'a> {
@@ -185,7 +191,26 @@ impl<'a> Segment<'a> {
             options,
             selected,
             cols: 1,
+            compact: None,
+            description: None,
         }
+    }
+
+    /// The accessible description of the group and of each option: a device card's full
+    /// parameter name where its label is shorter (#471).
+    #[must_use]
+    pub fn description(mut self, description: Option<&'a str>) -> Self {
+        self.description = description;
+        self
+    }
+
+    /// The small switch of a graph or list header (#462, mockup `4-matrix`: the rows switch
+    /// „1–8 · 9–16 …“): `width` wide, a 16 px track with 14 px segments, `type.mono-xxs`, no label
+    /// above it.
+    #[must_use]
+    pub fn compact(mut self, width: f32) -> Self {
+        self.compact = Some(width);
+        self
     }
 
     /// Width in cells.
@@ -199,29 +224,53 @@ impl<'a> Segment<'a> {
 impl Widget for Segment<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let n = self.options.len();
-        let (cell, mut outer) = ui.allocate_exact_size(half_cell(self.cols), Sense::hover());
+        let size = match self.compact {
+            Some(width) => vec2(width, metrics::COMPACT_SEGMENT_TRACK_H),
+            None => half_cell(self.cols),
+        };
+        let (cell, mut outer) = ui.allocate_exact_size(size, Sense::hover());
         let has_label = !self.label.is_empty();
+        let shows_label = has_label && self.compact.is_none();
         let track = Rect::from_min_size(
             pos2(
                 cell.left(),
                 cell.top()
-                    + if has_label {
+                    + if shows_label {
                         widget::number::LABEL_H
                     } else {
                         0.0
                     },
             ),
-            vec2(cell.width(), widget::segment::TRACK_H),
+            vec2(
+                cell.width(),
+                self.compact.map_or(widget::segment::TRACK_H, |_| {
+                    metrics::COMPACT_SEGMENT_TRACK_H
+                }),
+            ),
         );
         let painter = ui.painter().clone();
-        paint_label(&painter, cell, self.label, !ui.is_enabled());
+        if shows_label {
+            paint_label(&painter, cell, self.label, !ui.is_enabled());
+        }
         px::fill(
             &painter,
             track,
             metrics::FIELD_RADIUS,
             color32(color::SURFACE_1),
         );
-        let rects = segment_rects(track, n);
+        let rects = match self.compact {
+            Some(_) => segment_rects_of(
+                track,
+                n,
+                metrics::COMPACT_SEGMENT_TRACK_H - 2.0 * widget::segment::PADDING,
+            ),
+            None => segment_rects(track, n),
+        };
+        let text_style = if self.compact.is_some() {
+            komponist_tokens::typography::MONO_XXS
+        } else {
+            LABEL
+        };
         let group = outer.id;
         let live = !is_still(ui) && ui.is_enabled();
         let mut choose = None;
@@ -238,7 +287,12 @@ impl Widget for Segment<'_> {
                 option.name.to_owned()
             };
             r.widget_info(|| WidgetInfo::selected(Role::RadioButton, !st.disabled, on, &name));
-            accesskit(&r, |node| node.set_selected(on));
+            accesskit(&r, |node| {
+                node.set_selected(on);
+                if let Some(description) = self.description {
+                    node.set_description(description);
+                }
+            });
             if live {
                 if r.clicked() {
                     r.request_focus();
@@ -278,7 +332,13 @@ impl Widget for Segment<'_> {
                 Some(g) => paint_glyph(&painter, *rect, g, look.text, ui),
                 None => {
                     let ppp = ui.pixels_per_point();
-                    let g = super::elided_galley(&painter, option.name, &LABEL, None, rect.width());
+                    let g = super::elided_galley(
+                        &painter,
+                        option.name,
+                        &text_style,
+                        None,
+                        rect.width(),
+                    );
                     painter.galley(
                         crate::widgets::text_pos_centered(*rect, &g, ppp),
                         g,
@@ -408,6 +468,7 @@ pub struct DropdownCell<'a> {
     cols: u8,
     open_still: Option<Option<usize>>,
     placeholder: Option<&'a str>,
+    details: &'a [RowDetails<'a>],
 }
 
 impl<'a> DropdownCell<'a> {
@@ -420,7 +481,16 @@ impl<'a> DropdownCell<'a> {
             cols: 2,
             open_still: None,
             placeholder: None,
+            details: &[],
         }
+    }
+
+    /// Headings in the open list, one [`RowDetails`] per item (#461: „Operatoren“ above Op 1,
+    /// „Modulation“ above Mod 1). The list then grows to show every row the window has room for.
+    #[must_use]
+    pub fn headings(mut self, details: &'a [RowDetails<'a>]) -> Self {
+        self.details = details;
+        self
     }
 
     /// An action menu (`WidgetKind::ActionMenu`, #424): the field shows `text` instead of a value
@@ -452,6 +522,7 @@ impl Widget for DropdownCell<'_> {
         let name = self.label;
         let (items, selected, open_still) = (self.items, self.selected, self.open_still);
         let placeholder = self.placeholder;
+        let details = self.details;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let (label, _) =
@@ -463,6 +534,9 @@ impl Widget for DropdownCell<'_> {
             }
             if let Some(text) = placeholder {
                 dd = dd.placeholder(text);
+            }
+            if !details.is_empty() {
+                dd = dd.fitting_list(f32::INFINITY, details);
             }
             ui.add(dd)
         })

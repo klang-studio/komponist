@@ -54,7 +54,7 @@ length delimits the bytes for validation.
 
 The payload is a single UTF-8 JSON object with unique member names. Integer fields use JSON
 number tokens without a fraction or exponent. It declares 1–8 locales, a default locale and
-1–4 pages, or one page per pad for a pad-selected panel. Page keys are unique within the
+1–5 pages, or one page per pad for a pad-selected panel. Page keys are unique within the
 document, stable across updates and match `[a-z][a-z0-9_-]{0,31}`. Pages and cells appear in
 array order. Each page has 1–14 columns, exactly 3 available rows and 1–84 cells.
 
@@ -106,11 +106,14 @@ and may omit the default locale. Each label contains 1–128 UTF-8 bytes, includ
 non-whitespace character and excludes C0 and C1 controls. Labels are displayed as plain text.
 
 For a localized label, look up the requested locale, then its primary language subtag, then
-`default_locale`. A cell with no matching label uses the CLAP parameter name.
+`default_locale`. A cell with no matching label uses the CLAP parameter name. A control's
+labels name its parameter in every view of the host; a shorter text for the card alone goes
+into the cell's `card_labels` (see
+[parameter names and card labels](layout.md#parameter-names-and-card-labels)).
 
 ## Layout validation
 
-The optional `author_ids` map contains one to 256 stable author keys mapped to numeric
+The optional `author_ids` map contains one to 1024 stable author keys mapped to numeric
 CLAP IDs. It must be a bijection with the live parameter inventory. Keys are nonblank
 UTF-8 strings of at most 128 bytes without control characters.
 

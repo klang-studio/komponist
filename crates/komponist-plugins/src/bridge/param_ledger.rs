@@ -110,6 +110,12 @@ impl ParamLedger {
         }
     }
 
+    pub(super) fn awaits_host_edit(&self, id: u32) -> bool {
+        self.snapshots_preserve_bases()
+            && self.pending_param_serials.contains_key(&id)
+            && !self.macro_params.contains_key(&id)
+    }
+
     pub(super) fn plugin_edit_allowed(&self, id: u32, value: f64) -> bool {
         self.snapshots_preserve_bases()
             && value.is_finite()

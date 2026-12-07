@@ -125,3 +125,67 @@ pub const ADD_GLYPH_GAP: f32 = space::SPACE_2;
 /// The sidechain chip in a device head (WP-104, routing proposal 08-sidechain-kopf (internal notes),
 /// variant C, not in the handoff): the source dot's diameter …
 pub const SC_DOT: f32 = 6.0;
+
+/// The parameter list of a device card (#462): the modulation matrix of the Hexa parity proposal
+/// (mockup `4-matrix`, internal notes; the list is 416 × 200, its rows 20 high).
+/// The parameter grid (#460, [`super::param_grid`]): mockup `4-matrix` of the Hexa parity proposal
+/// (internal notes), `routing_svg` in its `gen.py`, in a grid of 296 × 208.
+pub mod param_grid {
+    use komponist_tokens::space;
+
+    /// Left of the first column: room for the row names (`left = 34`).
+    pub const COLUMNS_X: f32 = 34.0;
+    /// Top of the first row: room for the title and the column titles (`top = 40`).
+    pub const ROWS_Y: f32 = 40.0;
+    /// Room right of the last column and below the last row (`w - left - 6`, `h - top - 6`).
+    pub const PAD: f32 = 6.0;
+    /// Centre of the column titles above the cells (8 px titles on the baseline `top - 8`).
+    pub const COLUMN_TITLE_Y: f32 = 29.0;
+    /// Left of the row names (`x="8"`).
+    pub const ROW_NAME_X: f32 = space::SPACE_2;
+    /// Inset of a cell in its slot, left and right (`x + 1.5`, `cw - 3`) …
+    pub const CELL_INSET_X: f32 = 1.5;
+    /// … and top and bottom (`y + 2`, `rh - 4`).
+    pub const CELL_INSET_Y: f32 = 2.0;
+    /// Inset of the selected row's outline from the grid's left and right edges (`x="2"`,
+    /// `width="{w - 4}"`) …
+    pub const SELECTED_INSET_X: f32 = 2.0;
+    /// … and from its row's top and bottom (`y + 0.5`, `rh - 1`).
+    pub const SELECTED_INSET_Y: f32 = 0.5;
+}
+
+pub mod param_list {
+    use komponist_tokens::space;
+
+    /// Height of the head: title, rows switch and column titles down to the line under them
+    /// (`line y1="40"`).
+    pub const HEADER_H: f32 = 40.0;
+    /// Top of the column titles (`text y="34"` is the baseline of the 8 px titles).
+    pub const COLUMN_TITLE_TOP: f32 = 26.0;
+    /// Height of a row (`y = 40 + 20 · i`).
+    pub const ROW_H: f32 = 20.0;
+    /// Left of the row numbers and the „#“ (`x="8"`).
+    pub const NUMBER_X: f32 = space::SPACE_2;
+    /// Left of the first column (`rect x="20"`).
+    pub const COLUMNS_X: f32 = 20.0;
+    /// Room right of the last column (`text x="408"` in 416).
+    pub const PAD_RIGHT: f32 = space::SPACE_2;
+    /// Gap between two columns (`72` wide at `20`, the next at `96`).
+    pub const COLUMN_GAP: f32 = space::SPACE_1;
+    /// Inset of the lines under the head and between the rows (`x1="4"`, `x2="412"`).
+    pub const LINE_INSET: f32 = space::SPACE_1;
+    /// The rows switch: distance from the right edge and the top (`rect x="273" y="3"
+    /// width="138"`) …
+    pub const SWITCH_POS: [f32; 2] = [5.0, 3.0];
+    /// … and the width of one of its pages (`138` for four, `34` a segment).
+    pub const SWITCH_PAGE_W: f32 = 34.0;
+    /// Least width of a column, whatever its weight: a dropdown's padding, caret and a dash, or
+    /// a short bar (not in the mockup, whose columns are all wider; #462 review).
+    pub const MIN_COLUMN_W: f32 = 28.0;
+    /// Least gap between a depth bar and its readout in a narrow column (not in the mockup, where
+    /// the bar ends at `358` and the readout ends right at `408` with room to spare; #462 review).
+    pub const DEPTH_TEXT_GAP: f32 = space::SPACE_1;
+    /// Least width of a depth bar beside its readout: below it the bar takes the column alone
+    /// (not in the mockup, whose bar is 40 wide; #462 review).
+    pub const DEPTH_BAR_MIN_W: f32 = space::SPACE_4;
+}

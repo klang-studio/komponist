@@ -43,6 +43,8 @@ pub mod frame;
 pub mod layout;
 pub mod metrics;
 pub mod model;
+mod param_grid;
+mod param_list;
 mod sidechain;
 mod viewport;
 mod waveform_slices;

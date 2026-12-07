@@ -36,6 +36,8 @@ pub(super) fn assert_packaged_showcase(
     let host = app.engine().host();
     check_device_catalog(project, host);
     check_factory_presets(project, host, factory);
+    check_lead_wobble(project, host);
+    check_keys_vibrato(project, host);
     check_song(project);
     check_routing(project);
     check_audio_tracks(project);
@@ -146,7 +148,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
             &[
                 (0, "A Minor Pentatonic"),
                 (1, "Sixteenths Up/Down"),
-                (2, "Synth Pluck"),
+                (2, "Dual Filter Pluck"),
                 (3, "Eighth Ping-Pong"),
             ],
         ),
@@ -166,14 +168,70 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .unwrap()
                 .state
                 .expect("factory preset state");
-            // The Bass preset is deliberately gentler for the demo's pre-fader kick.
+            // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
+            // mod-wheel wobble and the Keys a mod-wheel vibrato.
+            let edited = matches!(
+                (track, expected),
+                ("Bass", "Ducking") | ("Lead", "Saw Lead") | ("Keys", "E-Piano")
+            );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
-                track != "Bass" || expected != "Ducking",
+                !edited,
                 "{track}: {expected}"
             );
         }
     }
+}
+
+/// The Keys' matrix (#462): velocity on two operator levels from the preset, and LFO 2 on the
+/// tuning through route 4 while the mod wheel is up. Its FM routing grid (#460) shows the
+/// preset's three pairs, algorithm 5, with feedback on operator 6.
+fn check_keys_vibrato(project: &Project, host: &dyn DeviceHost) {
+    let hexa = &track_named(project, "Keys").channel.devices[0];
+    let text = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().text.clone()
+    };
+    assert_eq!(
+        ["mod1_src", "mod1_dst", "mod2_src", "mod2_dst"].map(text),
+        ["Velocity", "Op 2 · Level", "Velocity", "Op 4 · Level"]
+    );
+    assert_eq!(
+        ["mod4_dst", "mod4_src", "mod4_via", "lfo2_shape"].map(text),
+        ["Tune", "LFO 2", "Mod Wheel", "Sine"]
+    );
+    assert_eq!(text("algorithm"), "5");
+    let value = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().value
+    };
+    assert!(value("op2_to1") > 0.0 && value("op6_to5") > 0.0 && value("op6_feedback") > 0.0);
+}
+
+/// The Lead's LFO 2 moves the cutoff through route 4 while the mod wheel is up (#461), and its
+/// distortion adds a little grit (#463).
+fn check_lead_wobble(project: &Project, host: &dyn DeviceHost) {
+    let hexa = &track_named(project, "Lead").channel.devices[0];
+    let text = |name: &str| {
+        let id = authored_control(host, hexa.id, name);
+        host.param_value(hexa.id, id).unwrap().text.clone()
+    };
+    assert_eq!(
+        ["mod4_dst", "mod4_src", "mod4_via", "lfo2_shape"].map(text),
+        ["Filter · Cutoff", "LFO 2", "Mod Wheel", "Triangle"]
+    );
+    assert_eq!(text("mod4_amt"), "+13%");
+    // Quarter notes at 124 BPM, on the log range 0.01 … 50 Hz.
+    let rate = authored_control(host, hexa.id, "lfo2_rate");
+    let position = host.param_value(hexa.id, rate).unwrap().value;
+    let expected = (124.0_f64 / 60.0 / 0.01).ln() / (50.0_f64 / 0.01).ln();
+    assert!((position - expected).abs() < 1e-4, "{position}");
+    // A little grit from Hexa's own distortion, first in its chain, and the FX level taking the
+    // louder lead back down (#463).
+    assert_eq!(
+        ["dist_type", "dist_mix", "dist_drive", "fx1_pos", "fx_level"].map(text),
+        ["Soft", "25.0 %", "12.00 dB", "Pos. 1", "50.0 %"]
+    );
 }
 
 fn check_song(showcase: &Project) {
@@ -512,6 +570,35 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     check_pixel(&project);
 }
 
+/// The Lead of the demo built from the verified development fixtures has the mod-wheel wobble and
+/// the grit of its distortion.
+#[test]
+fn the_fixture_demo_lead_moves_the_cutoff_with_the_mod_wheel() {
+    let host = komponist_session::device_host::PluginHost::headless_fixture();
+    if !host
+        .catalog()
+        .entries()
+        .iter()
+        .any(|entry| entry.plugin.id == format!("{DEVICE_PREFIX}hexa"))
+    {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "Hexa is missing from the fixture catalog"
+        );
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let mut project = bundled_demo(&host, &scratch("lead-demo").join("kit")).unwrap();
+    project.tracks.retain(|track| track.name == "Lead");
+    let lead = track_named(&project, "Lead").channel.devices[0].id;
+    let mut app = App::headless(project.clone());
+    step_until(&mut app, "the Lead's Hexa", |app| {
+        let host = app.engine().host();
+        host.status(lead) == DeviceStatus::Ok && host.native_layout(lead).is_some()
+    });
+    check_lead_wobble(&project, app.engine().host());
+}
+
 #[test]
 #[ignore = "slow analysis, run by hand"]
 fn render_levels() {
@@ -629,6 +716,25 @@ fn check_warp(project: &Project) {
         (256000, 48000, 2)
     );
     assert_eq!(a.source_frames(c.length, project.tempo), 256000);
+    // #454: the same loop unfitted, as an import leaves it: Fixed at the project tempo, muted, so
+    // the editor suggests the detected 90 BPM without changing the mix.
+    let raw = &pulse.clips[1];
+    let ClipContent::Audio(r) = &raw.content else {
+        panic!("audio")
+    };
+    assert_eq!(raw.name, "Pulse 90 Raw");
+    assert_eq!(
+        (raw.start, raw.length),
+        (
+            komponist_model::Tick(12 * BAR),
+            komponist_model::Tick(2 * BAR)
+        )
+    );
+    assert!(raw.mute);
+    assert!(!r.warp_enabled());
+    assert_eq!(r.time_mode, komponist_model::ClipTimeMode::Fixed);
+    assert_eq!(r.original_tempo, project.tempo);
+    assert_eq!(r.file.abs, a.file.abs);
 }
 
 fn check_automation(project: &Project, host: &dyn DeviceHost) {

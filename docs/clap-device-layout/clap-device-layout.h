@@ -12,7 +12,7 @@ extern "C" {
 #define KOMPONIST_CLAP_EXT_DEVICE_LAYOUT "org.klang-studio.komponist.device-layout"
 
 /* Maximum UTF-8 JSON payload size in bytes. The payload has no NUL terminator. */
-#define KOMPONIST_CLAP_LAYOUT_MAX_BYTES UINT32_C(65536)
+#define KOMPONIST_CLAP_LAYOUT_MAX_BYTES UINT32_C(131072)
 
 #define KOMPONIST_CLAP_LAYOUT_OK UINT32_C(0)
 #define KOMPONIST_CLAP_LAYOUT_ABSENT UINT32_C(1)

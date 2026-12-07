@@ -28,7 +28,7 @@ availability and range rules as for controls.
 | --- | --- |
 | `envelope` | `attack`, `decay`, `sustain`, `release`, `curve` |
 | `eq` | `b1_on`, `b1_freq`, `b1_gain`, `b1_q`, `b1_type`, and the same slots for every band. Set `bands` to 1–8. |
-| `filter` | `cutoff`, `resonance`, `type` |
+| `filter` | `cutoff`, `resonance`, `type`, `slope`, and optionally `spectrum_enabled` |
 | `transfer` or `compressor` | `threshold`, `ratio`, `knee` |
 | `waveform` | `start` and `end` in milliseconds |
 | `xy` | `x` and `y`, both required |
@@ -39,8 +39,44 @@ availability and range rules as for controls.
 | `sample_grid` | No parameter slots. The values come from a device-data array. |
 | `quantize` | `bits`, `rate` |
 
+A `filter` graph draws the response of a state-variable filter. Its `cutoff`
+slot is in Hz. `resonance` runs from 0 to 1 and maps exponentially onto Q 0.707
+to 25. `type` takes 0 for off, 1 low-pass, 2 band-pass, 3 high-pass and 4 notch.
+Off draws a flat line with the curve and handle dimmed. `slope` takes 0 for
+12 dB per octave and 1 for 24 dB per octave, which adds a Butterworth stage
+before the resonant one. Bind parameters whose values follow these numbers.
+An unbound `type` draws a low-pass, an unbound `slope` 12 dB.
+
 The [schema](schema.json) describes the structure and the
 [example](example.json) uses the layout from an independent C fixture.
+
+## Parameter names and card labels
+
+A control's `labels` are its parameter's localized name: on a cell with a
+`param_id`, on each entry of its `variants`, `value_variants` or
+`band_controls`, and on a parameter alternate. The host names the parameter
+with them in every view, not only on the card: the inspector's parameter
+section and the status line, automation lanes with their parameter chooser and
+its search, track macro mappings and undo entries („Filter Resonanz ändern“).
+Where no control binds the parameter with `labels`, these views use the CLAP
+parameter name; the rows of a `param_list` and the cells of a `param_grid`
+carry no parameter names.
+
+A control cell may add `card_labels`, a shorter localized text that only the
+card shows instead of the name, where the card names the rest around the
+control: „Resonanz“ under a filter curve for „Filter Resonanz“, „Attack“ under
+an envelope dropdown that shows „Mod 3“ for „Attack Mod 3“. The text applies
+under every option of the followed selection and every value of
+`value_variants`. A parameter alternate that replaces the control shows its
+own name. A cell without a parameter binding cannot have card labels.
+
+The control's accessible name is the text the card shows, so speech output,
+voice control and the visible label agree. When it differs from the parameter's
+name, the host adds the name as the accessible description of the control and
+of each option of a segment, which a screen reader announces after the
+control: „Attack, Schieberegler, 5.0 ms, Attack Mod 3“. Choose card labels that are unique among the controls shown
+together on a page, and name what they leave out on the same page, in a
+selector, a graph title or a heading.
 
 ## Cell selections and synth graphs
 
@@ -62,11 +98,24 @@ option. The regular
 `graph.slots` apply to every option and must be distinct from the variant
 slots.
 
-Add both `panel-selections` and `cell-selections` to use up to eight
+Add both `panel-selections` and `cell-selections` to use up to sixteen
 options. Set `selector.shared` to `true` on each page that shares the
 selection. Selectors with the same shared key must have the same number
 and order of options. Each following cell still declares its selector on
 its own page. Shared and page-local selections use independent state.
+
+A `dropdown_selector` cell is a selector drawn as a dropdown, two or more
+columns wide in a half cell. Its `selector.option_headings` can list
+headings in the open list, each an object with `before`, the zero-based
+option the heading stands above, and localized `labels`, in ascending
+order. Only a dropdown selector has headings.
+
+With `panel-selections`, `selector.linked` can name the key of another
+selector of the panel, on any page, with no more options than this one.
+Its options are this selector's first options, in order: picking one of
+them here picks it there, and picking an option there picks it here. An
+envelope dropdown with six operator envelopes and eight modulation
+envelopes links to the operator selector this way.
 
 The same capabilities allow a `column_selector` overlay. Give it one option
 per column, omit `half`, and list it first on the page. It can span one to
@@ -141,6 +190,162 @@ offers the menu's current list in its context menu.
  "key": "template", "follows": "lane", "labels": {"en": "Template", "de": "Vorlage"},
  "actions": [[{"id": 1, "labels": {"en": "Pluck", "de": "Zupfen"}}],
              [{"id": 20, "labels": {"en": "Major", "de": "Dur"}}]]}
+```
+
+## Parameter lists and value tables
+
+List `param-lists` in `required_capabilities` to show rows of parameters, such
+as the routes of a modulation matrix. A parameter list needs `value-tables` as
+well. The [schema](schema.json) describes both objects.
+
+`value-tables` adds two top-level objects. `value_tables` maps up to eight keys
+(`[a-z][a-z0-9._-]{0,31}`) to shared lists of enum values.
+`parameter_value_tables` maps decimal CLAP parameter IDs to one of these keys.
+Declare a table once and use it for every parameter with these values. A matrix
+with 32 target parameters then carries its 182 targets once. Every table must be
+used by at least one parameter. Each parameter that uses a table must be an
+`ENUM` and `STEPPED` CLAP parameter from 0 with one step per entry, without a
+`parameter_display`, and a cell of the panel must bind it. The host names the parameter's values after the table's
+full texts, for example in automation lanes and the parameter inspector.
+
+A table contains:
+
+- `entries`, two to 256, one for each CLAP plain value from 0. An entry has its
+  full localized `labels` for a closed field and for screen readers
+  („Op 2 · Level“), optional shorter `menu_labels` for its submenu („Level“), an
+  optional `group` and an optional `unit` index;
+- optional `groups`, up to 64 submenus. Each group has localized `labels`, an
+  optional `parent` that is an earlier group, and an optional localized
+  `prefix`. Groups nest at most three levels deep. A group holds at least one
+  entry, and all of its entries, including those of its subgroups, follow each
+  other. The group's row then appears in its parent's menu where its first entry
+  is;
+- optional `units`, up to sixteen, each with a positive `max` and a display
+  `unit` (the units of [physical parameter display](#physical-parameter-display)).
+  A depth towards an entry with a unit covers ± `max` in that unit.
+
+An entry with `menu_labels` may leave out its `labels` if one of its groups has
+a `prefix`. The host then builds the full text from the prefix of the innermost
+such group followed by the menu text, in each language either one has („Op 2 · “
+and „Level“). Leave out a text in a locale only when the host's lookup without
+it finds the same text: the host falls back from a regional locale (`en-US`) to
+its primary language (`en`) and then to the default locale.
+
+A `param_list` cell spans three rows and four to fourteen columns and has no
+`half`. Its `param_list` object contains:
+
+- localized `labels`, the list title;
+- localized `row_labels`, the name of a row, with `{n}` for its 1-based number
+  („Route {n}“);
+- an optional localized `row_text`, what a screen reader announces about a
+  filled row after its name. `{0}` and the following placeholders stand for the
+  columns' value texts. The host leaves out a `[…]` part while a `choice`
+  column in it is at its lowest value: `{0}[ via {1}] → {2}, {3}` reads
+  „Velocity → Op 2 · Level, +45 %“ without a via source. A part with only
+  `bipolar` columns always shows. Each part holds a placeholder, and parts do not
+  nest. Without `row_text` the host joins the value texts with ` · `;
+- `visible_rows`, one to eight rows shown at a time. With more rows, the header
+  has a switch between pages of rows (1–8, 9–16 …), at most four pages;
+- `columns`, one to six, each with a `kind`, localized `labels` (the column
+  title) and a `weight` of 1–32, its share of the row width. The first column is
+  a `choice`;
+- `rows`, one to 32 and at most four times `visible_rows`, each listing one
+  CLAP parameter ID per column. An ID appears once in the list.
+
+A `choice` column shows a dropdown over the parameter's value table, with its
+groups as nested submenus. Its parameters must use value tables. A `bipolar`
+column shows a bar from the center of a continuous parameter with a range
+symmetric around zero, either its CLAP range or its parameter display. Its
+optional `unit_from` names a choice column: the host shows the value in the
+unit of that column's current entry („+2.00 st“ towards a pitch target). Without
+`unit_from`, or when the entry has no unit, the host shows a percentage of the
+largest value.
+
+A row whose first parameter is at its lowest value is empty. It shows only a
+dash. Choosing a value in its first column fills the row. Choosing the lowest
+value again in the first column of a filled row empties it in one undo step:
+the first parameter goes to its lowest value, every other parameter of the row
+to its default.
+
+```json
+"value_tables": {
+  "targets": {
+    "entries": [
+      {"labels": {"en": "—"}, "menu_labels": {"en": "— (none)"}},
+      {"menu_labels": {"en": "Level"}, "group": 0},
+      {"menu_labels": {"en": "Pitch"}, "group": 0, "unit": 0}
+    ],
+    "groups": [{"labels": {"en": "Op 1"}, "prefix": {"en": "Op 1 · "}}],
+    "units": [{"max": 48, "unit": "semitones"}]
+  }
+},
+"parameter_value_tables": {"11": "targets"}
+```
+
+## Parameter grids
+
+List `param-grids` in `required_capabilities` to show parameters in named rows
+and columns, such as the free FM routing of an operator synth: a row per
+modulator, a column per target and one for the output. The [schema](schema.json)
+describes the object.
+
+A `param_grid` cell spans three rows and three to fourteen columns and has no
+`half`, `disabled_by` or `enabled_when`. Its `param_grid` object contains:
+
+- localized `labels`, the grid title. `{0}` in it stands for the current value
+  text of the optional `title_param`, a CLAP parameter ID („FM routing ·
+  Algorithm {0}“ reads „FM routing · Algorithm 5“). Without `title_param` the
+  title has no placeholder;
+- `row_labels`, one to eight localized row names („Op 2“);
+- `columns`, one to eight, each with localized `labels`, the column title above
+  the cells („→1“), and optional localized `names` that stand for the column in
+  the cells' accessible names („Op 1“). Without `names` the title does;
+- `kinds`, one to four kinds of cells. Each has localized `names`, the
+  accessible name of its cells with `{row}` for the row name and an optional
+  `{column}` for the column name („{row} → {column}“ reads „Op 2 → Op 1“),
+  optional localized `marks`, a short text before the value („FB“), and an
+  optional `tone`: `track` (the default) fills the cell in the track colour,
+  `neutral` in grey;
+- `cells`, one list per row with one entry per column: `[parameter ID, kind]`
+  or `null` for an empty slot. A grid has at least one cell, and an ID appears
+  once in it;
+- an optional `selects`, the key of a shared selector (`panel-selections`) with
+  one option per row.
+
+Row names, column texts and marks hold no braces. A cell's parameter is either
+continuous (not `STEPPED`, without a stepped parameter display) or a Boolean (0
+to 1 in one step, `STEPPED`, not `ENUM`). A continuous cell is filled to its
+value and shows its value text without the unit after the kind's mark („4“,
+„FB 20“, only the mark at the lowest value). Dragging it up or down changes the
+value, a click sets it to its lowest value and back to the last value above
+that, and with the keyboard focus `+` and `−` change it by 1 %. A Boolean cell
+shows „on“ while it is on. A click switches it, and with the keyboard focus
+`+` switches it on and `−` off. An
+Alt-click sets a cell to its default. The arrow keys move the keyboard focus
+from cell to cell over empty slots. Screen readers get the kind's name with the
+value text („Op 2 → Op 1, 40 %“), a Boolean cell as a check box („Op 1
+audible“).
+
+With `selects`, the row of the selector's selected option has an outline, and a
+click on a row name or a cell taking the keyboard focus selects that row's
+option on every page, as the selector itself does. Each row name is an
+accessible radio button.
+
+```json
+{"widget": "param_grid", "col": 0, "row": 0, "cols": 5, "rows": 3,
+ "param_grid": {
+   "labels": {"en": "FM routing · Algorithm {0}", "de": "FM-Routing · Algorithmus {0}"},
+   "title_param": 1,
+   "row_labels": [{"en": "Op 1"}, {"en": "Op 2"}],
+   "columns": [{"labels": {"en": "→1"}, "names": {"en": "Op 1"}},
+               {"labels": {"en": "→2"}, "names": {"en": "Op 2"}},
+               {"labels": {"en": "OUT"}}],
+   "kinds": [{"names": {"en": "{row} → {column}"}},
+             {"names": {"en": "Feedback {row}"}, "marks": {"en": "FB"}, "tone": "neutral"},
+             {"names": {"en": "{row} audible", "de": "{row} hörbar"}}],
+   "cells": [[[11, 1], [12, 0], [13, 2]],
+             [[21, 0], [22, 1], [23, 2]]],
+   "selects": "op"}}
 ```
 
 ## Sample waveforms
@@ -254,7 +459,8 @@ segment uses `labels`.
 
 An EQ graph may also bind a Boolean `spectrum_enabled` slot while declaring
 this capability. The host leases the named `spectrum` stream only while the
-graph is visible and active and this parameter is on.
+graph is visible and active and this parameter is on. A `filter` graph binds
+`spectrum_enabled` the same way without the capability.
 
 ## Physical parameter display
 
@@ -334,6 +540,29 @@ A `dropdown` choice can list `settings`, up to eight objects with a
 `param_id` and a CLAP plain `value`: picking the choice also sets them, in the
 same undo step (a character preset of an output stage). While one of them
 differs from its value, the closed dropdown marks the choice as changed.
+
+With the same capability, a `knob`, `knob_large`, `number`, `segment`,
+`toggle_button`, `dropdown` or `mini_fader` can declare `value_variants`
+instead of `param_id`: the control edits a different parameter for each value
+of a stepped CLAP parameter (an enum, a Boolean or an integer), such as one
+pitch knob that edits a ratio, a semitone offset or a frequency by the pitch
+mode. Each entry has the followed parameter's `param_id` and `variants`, one
+control binding per CLAP plain value from the lowest (2 to 16 entries, as
+many as the parameter has values). A binding is `null` where the control has
+no parameter under that value; the host then shows the control in place,
+dimmed and without a value. Without `follows` the cell has exactly one entry.
+With `follows` it has one entry per option of that selector, so the followed
+parameter may itself change with the selection (the pitch mode of the
+selected operator). The cell declares no `labels`, `choices`, `variants` or
+`disabled_by` of its own; the bindings carry them.
+
+```json
+{"widget": "knob", "col": 0, "row": 1, "cols": 1, "rows": 1,
+ "value_variants": [{"param_id": 7, "variants": [
+   {"param_id": 40, "labels": {"en": "Ratio"}},
+   {"param_id": 41, "labels": {"en": "Semitones"}},
+   null]}]}
+```
 
 With the same capability, `parameter_alternates` can give a knob or number a
 second parameter when an independent Boolean CLAP parameter is on. The map uses

@@ -11,6 +11,8 @@
 //! | meter_gr | 1 × 3 | [`meter_gr`] |
 //! | pad_grid | n × m | [`pad_grid`] |
 //! | fm_algorithm | n × m | [`fm_algorithm`] |
+//! | param_list's depth (bipolar bar) | in a list row | [`bipolar`] |
+//! | param_grid's cell | in a grid | [`grid_cell`] |
 //! | graph (envelope, eq, filter, transfer, waveform, xy, lfo, quantize) | min 2 × 1 | [`graph`] |
 //! | graph from device data (steps, sample grid) | min 2 × 1 | [`graph::steps`], [`graph::sample_grid`] |
 //!
@@ -21,10 +23,12 @@
 //! options ([`knob_cell`], [`super::knob::ModArc`]) that nothing sets yet (owner decision
 //! 2026-11-14: automation and modulation are only prepared).
 
+pub mod bipolar;
 pub mod choice;
 pub mod fm_algorithm;
 pub mod gallery;
 pub mod graph;
+pub mod grid_cell;
 pub mod knob_cell;
 pub mod meter_gr;
 pub mod mini_fader;

@@ -2,7 +2,8 @@
 //!
 //! Controls and navigation (WP-20): [`button`], [`toggle`] (track toggles M S R I), [`switch`],
 //! [`dropdown`], [`tabs`] (tab bar and segmented control), [`panel_header`], [`context_menu`] and
-//! [`tooltip`] (hover tooltip with shortcut).
+//! [`tooltip`] (hover tooltip with shortcut); [`tree_menu`] (dropdown with nested group menus,
+//! #462).
 //!
 //! Value controls and meters (WP-21): [`number_field`] (draggable number field), [`knob`],
 //! [`fader`] (with the DBT taper and the value under it) and [`meter`] (level meter with peak
@@ -22,6 +23,9 @@
 //! Inline rename (WP #37): [`rename_field`], the one field of the track header, the inspector and
 //! the mixer strip.
 //!
+//! Suggestions (#454): [`suggestion`], the chip and the row surface of a value the app found and
+//! offers to apply (the detected tempo of an audio source).
+//!
 //! Floating parts (dropdown list, context menu) are egui [`Area`](egui::Area)s on the
 //! foreground layer; at most one is open at a time ([`floating`]).
 
@@ -36,11 +40,13 @@ pub mod number_field;
 pub mod panel_header;
 pub mod popover;
 pub mod rename_field;
+pub mod suggestion;
 pub mod switch;
 pub mod tabs;
 pub mod text_field;
 pub mod toggle;
 pub mod tooltip;
+pub mod tree_menu;
 pub mod value_menu;
 
 use std::sync::Arc;
@@ -112,6 +118,38 @@ pub mod metrics {
     pub const MEDIUM: u16 = 500;
     /// CSS weight of IBM Plex semibold (bundled for Sans and Mono).
     pub const SEMIBOLD: u16 = 600;
+
+    /// Suggestion chip and row (#454): `.chip.sug` and `.sugrow` of the tempo-suggestion proposal's
+    /// mockups (variant A, internal notes).
+    pub mod suggestion {
+        use komponist_tokens::space;
+
+        /// Horizontal padding of the chip (`padding:0 7px`).
+        pub const PADDING_X: f32 = 7.0;
+        /// Gap between the chip's text and its caret (`gap:6px`).
+        pub const CARET_GAP: f32 = space::SPACE_1_5;
+        /// Opacity of `accent` for the border at rest: the mockup's `#2b4f6b` is `accent` at about
+        /// 25 % over `accent.surface`.
+        pub const BORDER_OPACITY: f32 = 0.25;
+        /// Padding of the inspector row: left before the text, right after the last button
+        /// (`.sugrow` `padding: 5px 6px 5px 8px`).
+        pub const ROW_PADDING_X: [f32; 2] = [space::SPACE_2, space::SPACE_1_5];
+    }
+
+    /// Parameter list rows (#462): the fields of the modulation matrix (Hexa parity proposal,
+    /// mockup `4-matrix`, internal notes) and the menus of [`super::tree_menu`].
+    pub mod param_list {
+        use komponist_tokens::space;
+
+        /// Height of a field in a row (`rect height="15"` in a 20 px row).
+        pub const FIELD_H: f32 = 15.0;
+        /// Horizontal padding of a field's text and caret (`x + 4`, the caret at `right − 8`
+        /// with its 6 px).
+        pub const FIELD_PADDING_X: f32 = space::SPACE_1;
+        /// Room a group row keeps right of its text for the ▸ (the turned [`super::CARET`] and
+        /// a 4 px gap, as the context menu's submenu rows).
+        pub const MENU_CARET_ROOM: f32 = super::CARET[1] + space::SPACE_1;
+    }
 
     /// Number field (WP-21): `nf` in `Designsystem.dc.html`.
     pub mod number_field {
@@ -185,6 +223,9 @@ pub mod metrics {
         pub const FIELD_RADIUS: f32 = radius::M;
         /// Corner radius of one segment (`W_seg` `border-radius:2px`).
         pub const SEGMENT_RADIUS: f32 = radius::S;
+        /// Track height of a compact segment switch (#462, mockup `4-matrix`: the rows switch
+        /// `height="16"` with 14 px segments inside its 1 px padding).
+        pub const COMPACT_SEGMENT_TRACK_H: f32 = 16.0;
         /// Horizontal padding of a dropdown field (`W_drop` `padding:0 6px`).
         pub const DROPDOWN_PADDING_X: f32 = space::SPACE_1_5;
         /// Space above the knob in a knob cell (`W_knob` `padding-top:2px`).
@@ -214,6 +255,30 @@ pub mod metrics {
             pub const TRACK_TOP: f32 = 4.0;
             /// Gap between the name and the value under the fader (`gap:1px`).
             pub const TEXT_GAP: f32 = 1.0;
+        }
+
+        /// The bipolar bar of a parameter list row (#462, mockup `4-matrix`: `line x1="318"
+        /// x2="358"` and its tick and fill).
+        pub mod bipolar {
+            /// Default width of the bar (`318 … 358`).
+            pub const WIDTH: f32 = 40.0;
+            /// Default height of its area: a list row (20).
+            pub const HEIGHT: f32 = 20.0;
+            /// Thickness of the track (`stroke-width="2"`).
+            pub const TRACK_H: f32 = 2.0;
+            /// Height of the centre tick (`y1 = y − 4`, `y2 = y + 4`).
+            pub const TICK_H: f32 = 8.0;
+            /// Thickness of the value (`stroke-width="3"`).
+            pub const FILL_H: f32 = 3.0;
+        }
+
+        /// A cell of a parameter grid (#460, mockup `4-matrix`, `routing_svg`: `opacity
+        /// 0.25 + 0.55·v` of a cell's fill).
+        pub mod grid_cell {
+            /// Opacity of the fill of a value just above zero.
+            pub const FILL_ALPHA_MIN: f32 = 0.25;
+            /// Opacity the fill gains up to the full value.
+            pub const FILL_ALPHA_RANGE: f32 = 0.55;
         }
 
         /// Gain-reduction meter (`W_gr`).

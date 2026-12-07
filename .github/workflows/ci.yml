@@ -1,13 +1,28 @@
 # CI: formatting, clippy, tests (incl. the test plugins and the GUI tests under Xvfb) on every push to
 # main and on every pull request, on Linux; clippy and tests (incl. the test plugins) on macOS arm64 too
-# (epic #41: macOS 14.4+, Apple Silicon only) and on Windows x86_64. The Linux, macOS and Windows jobs are the
+# (epic #41: macOS 14.4+, Apple Silicon only) and on Windows x86_64. The Linux, macOS and Windows result jobs are the
 # required checks for main (repository ruleset).
 # Local equivalent: scripts/check.sh + scripts/check-gui.sh.
+#
+# Every platform runs as parallel part jobs plus a result job (#474). The tests are CPU-bound (4 test threads keep
+# the 4 vCPUs busy; 8 threads were slower), so a runner per part is what shortens the wait. Each part pays the setup,
+# the cache restore and its build again; it builds its tests while the test plugins and bundled devices build (their
+# release build is the longest step, 2-5 min). scripts/ci-test-part.sh splits `cargo test --workspace` so that the
+# parts of a platform together run each of its tests once:
+#   rest     the workspace tests outside the `it` suites (libraries, binaries, doc tests, the other test targets);
+#            on Linux and macOS also the checks (fmt, clippy, device boundary, plugin SDK, test-plugin fixtures),
+#            on Linux the GUI tests
+#   it-…     the `it` suites in halves (Linux, macOS: it-1of2, it-2of2) or thirds (Windows: it-1of3 …)
+#   checks   Windows only: the checks, in a job of their own, since its runner builds slowest
+# The result job carries the required check's name ("Linux x86_64: fmt, clippy, tests", ...) and fails unless every
+# part passed, so the ruleset needs no change. Parts do not cancel each other (fail-fast off): a red run lists the
+# failures of all parts. Time budgets: a part job has 40 min (Linux), 60 min (macOS) or 70 min (Windows), its Test
+# step 30, 40 or 45 min. A run takes 3 + 3 + 5 part jobs; the free plan runs 20 jobs (5 on macOS) at a time.
 #
 # Snapshot tests (egui_kittest, wgpu) render with lavapipe, the software Vulkan driver of Mesa, on the runner.
 # The committed kittest.toml sets the Linux tolerance (anti-aliasing differs in single pixels between lavapipe and
 # local GPU drivers, #373) and renders every snapshot without comparing it on macOS and Windows (other pixels). If
-# CI fails on snapshots, look at the "snapshot-diffs" artifact first.
+# CI fails on snapshots, look at the "snapshot-diffs-<part>" artifact first.
 name: CI
 
 # Documentation and README media changes need no build, except the two docs files that code and tests read:
@@ -47,18 +62,27 @@ env:
   WGPU_BACKEND: vulkan
 
 jobs:
-  # One job per platform, named "<OS> <arch>: <checks>" (like the release jobs), so further platforms slot in.
+  # One job per platform and part, named "<OS> <arch> <part>", and one result job per platform named
+  # "<OS> <arch>: <checks>" (like the release jobs), so further platforms slot in. The part jobs keep the job ids of
+  # the former single jobs: rust-cache's key starts with the job id, so all parts of a platform share one cache,
+  # which the `rest` part saves on main (it builds clippy, the SDK and every dependency of the tests).
   linux-x86_64:
-    name: "Linux x86_64: fmt, clippy, tests"
+    name: "Linux x86_64 ${{ matrix.part }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, it-1of2, it-2of2]
+    env:
+      PART: ${{ matrix.part }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The device boundary check compares against the base commit of this Git history.
-          fetch-depth: 0
+          # The device boundary check (rest part) compares against the base commit of this Git history.
+          fetch-depth: ${{ matrix.part == 'rest' && '0' || '1' }}
 
       # The build list of the README (docs: libfontconfig1-dev is missing there: yeslogic-fontconfig-sys),
       # plus the runtime pieces of the tests: lavapipe, Xvfb (check-gui.sh starts it), xkbcommon-x11 for winit.
@@ -86,12 +110,14 @@ jobs:
           # Save the dependency builds of a red run too, so a failing test does not make the next run cold.
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
 
       - name: Format
+        if: matrix.part == 'rest'
         run: cargo fmt --all --check
 
       - name: Check built-in device boundary
+        if: matrix.part == 'rest'
         env:
           DEVICE_BOUNDARY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -99,18 +125,24 @@ jobs:
           scripts/check-device-boundary.sh --against "$DEVICE_BOUNDARY_BASE"
 
       - name: Clippy
+        if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
       # every komponist-bundled-* crate.
       - name: Clippy (plugin SDK)
+        if: matrix.part == 'rest'
         run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
       # The SDK workflow (native-clap-sdk.yml) runs these on all three OSes; here they gate the main workflow too.
       - name: Test (plugin SDK)
+        if: matrix.part == 'rest'
         run: cargo test --manifest-path crates/plugin-sdk/Cargo.toml --workspace
 
+      # The standalone CLAP fixture steps run single `it` tests of komponist-app and -bridge with a fixture of their
+      # own, in the it-1of2 part.
       - name: Check out CLAP headers for the standalone preset fixture
+        if: matrix.part == 'it-1of2'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: free-audio/clap
@@ -119,6 +151,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify standalone CLAP preset interoperability
+        if: matrix.part == 'it-1of2'
         run: |
           fixture="$RUNNER_TEMP/clap-preset-fixture"
           test-plugins/native-layout/c-fixture/build.sh target/clap-preset-headers/include \
@@ -129,19 +162,30 @@ jobs:
             cargo test --locked -p komponist-bridge --test it an_unsolicited_preset_supersedes
 
       - name: Verify standalone CLAP parameter presentation
+        if: matrix.part == 'it-1of2'
         env:
           KOMPONIST_LAYOUT_FIXTURE: ${{ runner.temp }}/clap-preset-fixture/layout-fixture.clap
         run: cargo test --locked -p komponist-app --test it native_layout_is_discovered_edited_saved_and_revalidated
 
-      # Without the bundles the plugin tests skip silently.
-      - name: Build test plugins
-        run: scripts/build-test-plugins.sh
+      # Without the bundles the plugin tests skip silently. Every part runs plugin tests. Their release build and
+      # the part's test build use different target folders (target/<triple>/release and test-plugins/target, beside
+      # target/debug) and run at the same time: each leaves cores idle on its slowest crates and its links.
+      - name: Build test plugins and tests
+        run: |
+          scripts/build-test-plugins.sh > "$RUNNER_TEMP/test-plugins.log" 2>&1 &
+          plugins=$!
+          status=0
+          scripts/ci-test-part.sh --no-run "$PART" || status=$?
+          wait "$plugins" || { status=$?; cat "$RUNNER_TEMP/test-plugins.log"; }
+          exit "$status"
 
       - name: Test plugin fixtures
+        if: matrix.part == 'rest'
         working-directory: test-plugins
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Exercise the SDK plugin and standard-only fallback in komponist
+        if: matrix.part == 'it-1of2'
         run: |
           sdk=crates/plugin-sdk/Cargo.toml
           native="$RUNNER_TEMP/sdk-native-layout"
@@ -153,27 +197,32 @@ jobs:
             cargo test --locked -p komponist-app --test it sdk_example_uses_native_layout_and_falls_back
 
       - name: Verify standalone CLAP layout graph snapshots
+        if: matrix.part == 'it-1of2'
         env:
           KOMPONIST_LAYOUT_FIXTURE: ${{ runner.temp }}/clap-preset-fixture/layout-fixture.clap
         run: cargo test --locked -p komponist-app --test it standalone_clap_layout_renders_three_graphs
 
       # A hanging test (2026-11-15: dispatch::dialogs_take_the_focus_and_give_it_back) would otherwise
-      # hold the job for its full hour. After TEST_WATCHDOG seconds the watchdog prints the backtraces
-      # of every thread of the running test binaries and fails the step.
+      # hold the job for its full budget. After TEST_WATCHDOG seconds the watchdog prints the backtraces
+      # of every thread of the running test binaries (and of the processes they started from target/debug) and
+      # fails the step; a part's tests take a few minutes, so 20 min means a hang. Test binaries live in
+      # target/debug/build/<crate>/<hash>/out/ since cargo's new build-dir layout, not in target/debug/deps/, where
+      # the watchdog looked until #474 and found nothing (the killed runs of 2026-12-06 printed no backtrace).
       - name: Test
         timeout-minutes: 30
         env:
           TEST_WATCHDOG: "1200"
         run: |
-          cargo test --locked --workspace --no-fail-fast &
+          scripts/ci-test-part.sh "$PART" &
           tests=$!
           (
             sleep "$TEST_WATCHDOG"
             echo "::error::tests still running after ${TEST_WATCHDOG}s, dumping backtraces"
-            for pid in $(pgrep -f '/target/debug/deps/'); do
-              echo "=== $(tr '\0' ' ' < /proc/$pid/cmdline)"
+            for pid in $(pgrep -f "$PWD/target/debug/"); do
+              echo "=== $(tr '\0' ' ' < "/proc/$pid/cmdline")"
               sudo gdb -p "$pid" -batch -ex 'thread apply all bt' 2>/dev/null | grep -vE '^\[(New|Thread debugging)|^Using host'
             done
+            pkill -P "$tests" || true
             kill "$tests"
           ) &
           watchdog=$!
@@ -184,27 +233,49 @@ jobs:
 
       # Starts its own Xvfb per test binary, builds the test plugins again (cached), scratch HOME.
       - name: GUI tests
+        if: matrix.part == 'rest'
         run: scripts/check-gui.sh
 
       - name: Upload snapshot diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: snapshot-diffs
+          name: snapshot-diffs-${{ matrix.part }}
           path: |
             crates/**/tests/snapshots/*.new.png
             crates/**/tests/snapshots/*.diff.png
           if-no-files-found: ignore
           retention-days: 14
 
+  # The required check: green only when every Linux part passed. It does not run on a cancelled run (a newer push).
+  linux-x86_64-result:
+    name: "Linux x86_64: fmt, clippy, tests"
+    needs: linux-x86_64
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.linux-x86_64.result }}
+        run: |
+          echo "Linux parts: $RESULT"
+          test "$RESULT" = success
+
   # macOS arm64 (epic #41, issue #48). Formatting is checked once, on Linux. No GUI tests: they need Xvfb
   # (scripts/check-gui.sh is Linux only). Snapshots render with Metal and are not compared (kittest.toml [mac]).
+  # The runner has 3 vCPUs and builds the test plugins slowest (4-5 min). The free plan runs at most 5 macOS jobs
+  # at a time; a CI run takes three of them.
   macos-arm64:
-    name: "macOS arm64: clippy, tests"
+    name: "macOS arm64 ${{ matrix.part }}"
     runs-on: macos-15
-    timeout-minutes: 75
-    # A required check for main, like the Linux and Windows jobs (repository ruleset).
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, it-1of2, it-2of2]
     env:
+      PART: ${{ matrix.part }}
       # The workflow-wide lavapipe setting is for Linux; here wgpu uses Metal.
       WGPU_BACKEND: metal
     steps:
@@ -226,30 +297,42 @@ jobs:
             test-plugins -> target
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
 
       - name: Check built-in device boundary
+        if: matrix.part == 'rest'
         run: scripts/check-device-boundary.sh
 
       - name: Clippy
+        if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
       # every komponist-bundled-* crate.
       - name: Clippy (plugin SDK)
+        if: matrix.part == 'rest'
         run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
-      # Without the bundles the plugin tests skip silently.
-      - name: Build test plugins
-        run: scripts/build-test-plugins.sh
+      # Without the bundles the plugin tests skip silently. Every part runs plugin tests. Their release build and
+      # the part's test build use different target folders (target/<triple>/release and test-plugins/target, beside
+      # target/debug) and run at the same time: each leaves cores idle on its slowest crates and its links.
+      - name: Build test plugins and tests
+        run: |
+          scripts/build-test-plugins.sh > "$RUNNER_TEMP/test-plugins.log" 2>&1 &
+          plugins=$!
+          status=0
+          scripts/ci-test-part.sh --no-run "$PART" || status=$?
+          wait "$plugins" || { status=$?; cat "$RUNNER_TEMP/test-plugins.log"; }
+          exit "$status"
 
       - name: Test plugin fixtures
+        if: matrix.part == 'rest'
         working-directory: test-plugins
         run: cargo test --workspace --locked --no-fail-fast
 
       # No gdb and no /proc on macOS for a watchdog like the Linux job's: the step timeout ends a hang.
-      # --no-fail-fast: every test binary runs and a red run lists all its failures, not only the
-      # first binary's (until #94 the crates after komponist-app never ran here).
+      # --no-fail-fast (in scripts/ci-test-part.sh): every test binary runs and a red run lists all its failures,
+      # not only the first binary's (until #94 the crates after komponist-app never ran here).
       - name: Test
         timeout-minutes: 40
         env:
@@ -259,31 +342,61 @@ jobs:
           # or deadlocked audio thread; the timing checks are the release soak and the perf suites
           # (docs/PERFORMANCE.md).
           KOMPONIST_SOAK_MIN_CALLBACKS: "50"
-        run: cargo test --locked --workspace --no-fail-fast
+        run: scripts/ci-test-part.sh "$PART"
 
       # The timer leeway of os_sync waits differs between macOS versions and with how idle the
       # machine is (#101); only this runner shows macOS 15. Print what the leeway checks measured
       # (timer baseline, bare kernel wait, compensated wait, learned leeway), also when they pass.
       - name: Timer leeway report
-        if: always()
+        if: always() && matrix.part == 'rest'
         timeout-minutes: 5
         run: >-
           cargo test --locked -p komponist-rt -p komponist-ipc --lib a_timed_out_wait_ends_close_to_its_deadline
           -- --nocapture
 
+  # The required check: green only when every macOS part passed. Runs on Linux: starts faster and does not count
+  # towards the macOS job limit.
+  macos-arm64-result:
+    name: "macOS arm64: clippy, tests"
+    needs: macos-arm64
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.macos-arm64.result }}
+        run: |
+          echo "macOS parts: $RESULT"
+          test "$RESULT" = success
+
   # Windows x86_64 (port in progress, branch `windows`). Formatting is checked once, on Linux. No GUI tests
   # (scripts/check-gui.sh is Linux only). Snapshots render without a GPU (wgpu falls back to WARP on DX12) and are not
   # compared (kittest.toml [windows]). The gate passes locally on Windows 11 (with Vulkan, scripts/check.sh).
+  # Slow attempts of this job (22 vs 34 min on one commit, #474) were slow throughout, builds as much as tests (build
+  # steps and Test step all about 1.6x): a slower runner, not tests waiting on timeouts. Linux shows the same now
+  # and then.
   windows-x86_64:
-    name: "Windows x86_64: clippy, tests"
+    name: "Windows x86_64 ${{ matrix.part }}"
     runs-on: windows-2025
-    timeout-minutes: 90
-    # A required check for main, like the Linux and macOS jobs (repository ruleset).
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, rest, it-1of3, it-2of3, it-3of3]
     env:
+      PART: ${{ matrix.part }}
       # The workflow-wide lavapipe setting is for Linux.
       WGPU_BACKEND: dx12
       # A test binary ended abnormally once without a failing test (exit code 2173): show where.
       RUST_BACKTRACE: "1"
+      # Library tests that run alone in the "Timing tests" step and are skipped in the "Test" step (full paths
+      # inside their crates, see there).
+      TIMING_TESTS: >-
+        signal::tests::exact_event_waits_end_at_their_deadline
+        host_loop::tests::timers_fire_periodically_and_stop
+        host_loop::tests::short_waits_end_near_their_deadline
+        win_loop::tests::timers_fire_periodically_and_stop
     defaults:
       run:
         # Git Bash, for the bash scripts (the default on Windows runners is PowerShell).
@@ -316,86 +429,81 @@ jobs:
             ${{ env.DEV_DRIVE_WORKSPACE }} -> target
             ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins -> target
           cache-on-failure: true
+          # The checks part has a cache of its own (clippy's check builds, no test builds), saved by itself.
+          key: ${{ matrix.part == 'checks' && 'checks' || '' }}
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (matrix.part == 'rest' || matrix.part == 'checks') }}
 
       - name: Check built-in device boundary
+        if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: scripts/check-device-boundary.sh
 
       - name: Clippy
+        if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
       # every komponist-bundled-* crate.
       - name: Clippy (plugin SDK)
+        if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
-      # Without the bundles the plugin tests skip silently.
-      - name: Build test plugins
+      # Without the bundles the plugin tests skip silently. Every part but checks runs plugin tests. Their release
+      # build and the part's test build use different target folders and run at the same time (see the Linux job).
+      - name: Build test plugins and tests
+        if: matrix.part != 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: scripts/build-test-plugins.sh
+        run: |
+          scripts/build-test-plugins.sh > "$RUNNER_TEMP/test-plugins.log" 2>&1 &
+          plugins=$!
+          status=0
+          scripts/ci-test-part.sh --no-run "$PART" || status=$?
+          wait "$plugins" || { status=$?; cat "$RUNNER_TEMP/test-plugins.log"; }
+          exit "$status"
 
       - name: Test plugin fixtures
+        if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/test-plugins
         run: cargo test --workspace --locked --no-fail-fast
 
-      # A step of its own, so the Test step below times the test run alone (#179).
-      - name: Build tests
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: cargo test --locked --workspace --no-run
-
-      # Run the IPC deadline check before the two workspace test groups contend for the runner.
-      # The unit-test group skips this one case below; the same test build and bounds apply here.
-      - name: IPC timing test
+      # Tests that measure how close waits end to their deadlines run alone, before the workspace tests contend for
+      # the runner; the rest part's Test step skips them, and their bounds are unchanged. Under load a woken thread
+      # waits tens of ms for a CPU: 2 ms waits of the hosting loop took a median of 34-38 ms and a 10 ms timer fired
+      # 3-5 times in 105 ms, although both main loops wait on a high-resolution waitable timer (#466).
+      - name: Timing tests
+        if: matrix.part == 'rest'
         timeout-minutes: 5
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: >-
-          cargo test --locked --workspace --lib signal::tests::exact_event_waits_end_at_their_deadline
-          -- --exact --nocapture
+        run: |
+          # shellcheck disable=SC2086 # one word per test name
+          cargo test --locked --workspace --lib -- --exact --nocapture $TIMING_TESTS
 
       # DX12/WARP terminated parallel kittest renderings (exit 2173, no Rust panic) while every harness created
       # a wgpu device of its own, so the UI suite ran one test at a time (#260). Snapshot harnesses now share one
-      # device per test process (komponist_ui::snapshot::renderer), and every suite runs in parallel again.
-      #
-      # `cargo test` runs one test binary after another, and a binary's slow last tests leave the 4 vCPUs idle,
-      # so the eight `it` suites (komponist-app's alone is 60 % of the test time) run next to the other targets
-      # (#179). Every invocation selects the whole workspace, so features and binaries are those of the build
-      # step, and together they select exactly the targets of `cargo test --workspace`. The soak test measures
-      # real-time callbacks and runs alone, last. Output lines carry the group's name.
+      # device per test process (komponist_ui::snapshot::renderer), their renders take turns (#466), and every
+      # suite runs in parallel again. The `it` suites run in three parts, each on a runner of its own.
       - name: Test
+        if: matrix.part != 'checks'
         timeout-minutes: 45
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
-          others=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '[.packages[].targets[]
-            | select(.kind == ["test"] and .test and .name != "it" and .name != "soak") | "--test=\(.name)"]
-            | unique | join(" ")')
-          group() {
-            local name=$1
-            shift
-            echo "[$name] started at $(date +%T)"
-            "$@" 2>&1 | sed -u "s/^/[$name] /"
-          }
-          status=0
-          group it cargo test --locked --workspace --no-fail-fast --test it &
-          it=$!
-          # shellcheck disable=SC2086 # one word per target option
-          group rest cargo test --locked --workspace --no-fail-fast --lib --bins $others \
-            -- --skip signal::tests::exact_event_waits_end_at_their_deadline || status=$?
-          group doc cargo test --locked --workspace --no-fail-fast --doc || status=$?
-          echo "[rest] done at $(date +%T)"
-          wait "$it" || status=$?
-          echo "[it] done at $(date +%T)"
-          group soak cargo test --locked --workspace --no-fail-fast --test soak || status=$?
-          exit "$status"
+          skips=""
+          if [ "$PART" = rest ]; then
+            # shellcheck disable=SC2086 # one word per test name
+            skips=$(printf -- '--skip %s ' $TIMING_TESTS)
+          fi
+          # shellcheck disable=SC2086 # one word per skip option
+          scripts/ci-test-part.sh "$PART" $skips
 
       # ASIO (W8, cargo feature `asio`): off in the steps above, so the plain build needs no LLVM. These two build
       # komponist-audio with it. bindgen needs libclang: the windows-2025 image has LLVM 20 (per the runner-images
       # readme; C:\Program Files\LLVM is its default path, assumed here). Steinberg's ASIO SDK (host subset, GPLv3 option) is
       # vendored in vendor/asio-sdk and selected by CPAL_ASIO_DIR in .cargo/config.toml: no download. No ASIO device is opened. Untested until pushed.
       - name: Clippy and tests with ASIO
+        if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
@@ -422,3 +530,18 @@ jobs:
               Start-Sleep -Seconds 1
             }
           }
+
+  # The required check: green only when every Windows part passed (runs on Linux, which starts faster).
+  windows-x86_64-result:
+    name: "Windows x86_64: clippy, tests"
+    needs: windows-x86_64
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.windows-x86_64.result }}
+        run: |
+          echo "Windows parts: $RESULT"
+          test "$RESULT" = success

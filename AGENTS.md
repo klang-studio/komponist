@@ -37,8 +37,16 @@ scripts/worktree.sh remove kp-wt-WP-60            # after the merge
 
 Each worktree builds into its own `target/`, which `scripts/worktree.sh` makes a symlink into
 `$KOMPONIST_TARGET_ROOT/<name>/` when that variable is set (on the owner's machine an NVMe folder, set in the
-untracked `scripts/local.env`), so build I/O stays off the encrypted system disk. The first
-build of egui/wgpu takes a few minutes.
+untracked `scripts/local.env` of the main checkout), so build I/O stays off the encrypted system disk. The same goes
+for the target folders of the separate cargo workspaces (`crates/plugin-sdk/target`, `test-plugins/target`,
+`fuzz/target`; the list is `BUILD_DIRS` in the script). The first build of egui/wgpu takes a few minutes.
+
+`scripts/worktree.sh link` sets up the same symlinks in the checkout it runs from (in `komponist/`: under
+`$KOMPONIST_TARGET_ROOT/komponist/`); `scripts/worktree.sh link <name>` does it for a worktree created before a
+target folder was added to the list. It is idempotent and never moves or deletes build output: a real target folder
+that already holds a build stays where it is, and the script prints the `mv` command that moves it to the NVMe and
+exits with status 1. Without `KOMPONIST_TARGET_ROOT`, and where symlinks are unavailable (Git Bash without Developer
+Mode), the folders stay normal ones.
 
 **Build load (owner, 2026-11-14):** builds froze the owner's desktop. Therefore: at most **2 agents
 build at the same time**; `.cargo/config.toml` caps cargo at 6 jobs; while working, iterate narrowly
@@ -47,7 +55,7 @@ before reporting. `check.sh`, `check-gui.sh` and `run.sh` take a shared build lo
 priority, so the gate may wait for another worktree: start it with `run_in_background`.
 
 **Never run `cargo clean` in a worktree or in `komponist/`:** it deletes the `target` symlink and the next build lands on
-the system disk again. Remove build output with `scripts/worktree.sh remove` (worktrees) or by deleting the NVMe folder.
+the system disk again (`scripts/worktree.sh link` restores the symlinks before the next build). Remove build output with `scripts/worktree.sh remove` (worktrees) or by deleting the NVMe folder.
 
 **Test binaries (WP-66):** every file in a crate's `tests/` is its own binary that links egui/wgpu again, so
 each crate has **one** integration binary, `tests/it/main.rs`, with one `mod` per topic (shared helpers such as
@@ -121,7 +129,11 @@ Changes land on `main` only through pull requests that are green on all three re
 `main`; owner, 2026-11-28): "Linux x86_64: fmt, clippy, tests", "macOS arm64: clippy, tests" and "Windows x86_64:
 clippy, tests". A red Windows job blocks a merge exactly like a red Linux or macOS job. The checks appear on a pull
 request only some seconds after a push, and a new push cancels the running ones (concurrency group): when you wait for
-CI, wait until all three exist and are done, and push follow-up commits only after that.
+CI, wait until all three exist and are done, and push follow-up commits only after that. Each of the three is a result
+job over parallel part jobs of its platform (#474): "Linux x86_64 rest", "… it-1of2" and "… it-2of2", the same three on
+macOS, and "Windows x86_64 checks", "… rest", "… it-1of3", "… it-2of3", "… it-3of3"; the split of the tests is
+`scripts/ci-test-part.sh`. A result job appears only once its parts have finished, so wait for the three names above,
+not for any check starting with "Linux x86_64". A failure is in the part job's log.
 
 ## Bundled devices in a worktree
 
@@ -137,6 +149,7 @@ them under `target/test-plugins/<os>/headless-bundles` for the tests. Release pa
 |---|---|
 | `scripts/run.sh [args]` | Builds the thirteen bundled device CLAPs, stages them with their manifest, builds `komponist` (release) with the manifest hash and starts it with the arguments (`--demo`, `--null-audio`, `--open-plugin NAME`, `--scale F`); `--build-only` prints the staged executable instead of starting it. The devices are only found next to an executable built this way, so a plain `cargo run -p komponist-app` starts with an empty device catalog and a warning. The plugin bridge is part of the executable (`komponist --bridge`, WP-94), used for third-party plugins only: bundled devices run in-process (D11). |
 | `scripts/worktree.sh add\|remove <name> [branch]` | Creates an agent worktree in `../.claude/worktrees/` with its build folders on the NVMe, or removes it with them. |
+| `scripts/worktree.sh link [<name>]` | Makes the target folders of this checkout (or of worktree `<name>`) symlinks into the NVMe build folder; prints how to move a real one instead of touching it. |
 | `scripts/check.sh` | The gate before every report: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. |
 | `../.claude/komponist/scripts/render-reference.sh` | (internal, historical) Renders the handoff `.dc.html` files with headless Chromium into `../.claude/komponist/design/reference/*.png` (needs network for the Google fonts). |
 | `scripts/build-klopfer.sh` | Optional, not needed to build komponist: bundles a klopfer checkout (`$KLOPFER_DIR`, default `../klopfer`) with `cargo xtask bundle klopfer --release` for the plugin tests that use an installed Klopfer (they skip without it), and prints the bundle paths. |

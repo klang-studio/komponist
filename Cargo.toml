@@ -85,7 +85,7 @@ hexa-core = { path = "crates/builtin-devices/hexa/core", features = ["serde"] }
 # The Sampler's RT engine, vendored from klopfer's `dsp` crate (WP-87).
 sampler-core = { path = "crates/builtin-devices/sampler-shared/core" }
 
-nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "4a376c7f60775da0455ba0c72c1a7b7d2d56dbdc", default-features = false }
+nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 
 # Public DSP library, pinned to one commit. To work on both locally, see docs/INSTALL.md.
 # klang-synth (opt-in synth blocks, plugins only) lives in the same repository and must share the
@@ -99,6 +99,9 @@ egui = "0.37.0"
 eframe = { version = "0.37.0", features = ["wgpu", "inspection", "accesskit"] }
 egui_extras = { version = "0.37.0", features = ["svg"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot", "eframe"] }
+# The image type of egui_kittest's `TestRenderer::render` (komponist-ui `snapshot::SharedRenderer`); the version
+# egui_kittest uses, so Cargo.lock gets no new crate.
+image = { version = "0.25", default-features = false }
 # eframe 0.37 does not re-export winit. Same version as egui-winit uses; only for
 # `EventLoopBuilderExtX11::with_x11()` in komponist-ui's eframe setup (Linux only; the x11
 # feature does nothing on macOS).
@@ -160,7 +163,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Exact pins, moved here from the crates that used them (#241, rule 8): sha2 in komponist-plugins,
 # crossbeam-queue in the bundled CLAP devices.
-sha2 = "=0.11.2"
+sha2 = "=0.11.3"
 crossbeam-queue = "=0.3.14"
 postcard = "1.1.3"
 base64 = "0.23.1"
@@ -187,6 +190,9 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+# Optimised dependencies (egui, wgpu, the software renderer) shorten the app's GUI tests by about a
+# third (komponist-app `it`: 398 s → 263 s locally, #474, #496). Workspace crates stay unoptimised.
+opt-level = 1
 
 # The DSP crates render audio in their tests (hexa-core's preset tests took 3 minutes unoptimised on CI,
 # 2026-11-15). Optimised, they also keep debug builds of the app usable. Applies to `cargo test` too.

@@ -4,6 +4,7 @@
 //! later.
 
 use egui::{Id, Ui, Vec2, vec2};
+use komponist_device_dsp::svf_curve;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 use komponist_tokens::TrackPalette;
 use komponist_tokens::egui_support::color32;
@@ -198,10 +199,11 @@ fn eq_demo(size: Vec2) -> Demo {
     }
 }
 
-fn filter(kind: f64) -> Demo {
+/// The filter demo: `kind` and `slope` as `svf_curve` numbers them.
+fn filter(kind: u32, slope: u32) -> Demo {
     Demo {
         spec: configs::filter(Lang::De),
-        values: vec![900.0, 0.45, kind],
+        values: vec![900.0, 0.45, f64::from(kind), f64::from(slope)],
         infos: vec![
             SlotInfo::from_param(
                 &param(
@@ -223,9 +225,10 @@ fn filter(kind: f64) -> Demo {
                 ),
                 false,
             ),
-            SlotInfo::new(0.0, 3.0, 1.0),
+            SlotInfo::new(0.0, 4.0, 1.0),
+            SlotInfo::new(0.0, 1.0, 0.0),
         ],
-        data: Vec::new(),
+        data: spectrum(),
         size: size_of(4),
         // `BASS` in the generator.
         hue: 250,
@@ -443,8 +446,11 @@ fn filter_card(ui: &mut Ui) {
     config_card(
         ui,
         "graph_filter",
-        &filter(1.0),
-        Some(("Hochpass", &filter(3.0))),
+        &filter(svf_curve::LOW_PASS, svf_curve::SLOPE_24),
+        Some((
+            "Hochpass 12 dB",
+            &filter(svf_curve::HIGH_PASS, svf_curve::SLOPE_12),
+        )),
     );
 }
 
@@ -915,7 +921,7 @@ pub fn cards() -> Vec<Card> {
             .ix(&[
                 ("X", "log, 20 Hz – 20 kHz"),
                 ("Y", "dB, −36 bis +12"),
-                ("Ebenen", "Kurve, Modulationsbereich"),
+                ("Ebenen", "Spektrum, Kurve; Aus gedimmt"),
                 ("Griffe", "ein Griff: Cutoff ↔, Resonanz ↕"),
             ])
             .content(filter_card),

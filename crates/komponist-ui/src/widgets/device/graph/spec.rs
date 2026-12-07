@@ -829,6 +829,9 @@ pub struct GraphSpec {
     /// The title sits in the bottom right corner instead of the top left, where a curve hanging
     /// from the top would cover it (the reduction history).
     pub title_bottom_right: bool,
+    /// While this holds for the slots, curves, regions, guides and handles draw dimmed as on a
+    /// bypassed device (`text.4`) and stay operable; live data stays (a filter that is off).
+    pub dimmed: Option<Pred>,
 }
 
 impl GraphSpec {
@@ -848,6 +851,7 @@ impl GraphSpec {
             deletable: false,
             grid_inside: false,
             title_bottom_right: false,
+            dimmed: None,
         }
     }
 

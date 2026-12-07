@@ -12,7 +12,7 @@ use clack_host::events::event_types::{
     ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent,
 };
 use clack_host::events::io::{InputEventBuffer, OutputEventBuffer, TryPushError};
-use clack_host::events::{Match, Pckn};
+use clack_host::events::{EventFlags, Match, Pckn};
 use clack_host::prelude::*;
 use komponist_ipc::{WireEvent, WireEventKind};
 
@@ -119,13 +119,19 @@ impl<F: FnMut(WireEvent) -> bool> OutputEventBuffer for WireSink<F> {
         let time = self.frames.map_or(0, |_| event.header().time());
         let wire = if let Some(e) = event.as_event::<ParamValueEvent>() {
             e.param_id().map(|id| {
-                WireEvent::new(
+                let wire = WireEvent::new(
                     time,
                     WireEventKind::ParamValue {
                         id: id.get(),
                         value: e.value(),
                     },
-                )
+                );
+                // A change the plugin made itself; the engine keeps it out of automation (#477).
+                if e.header().flags().contains(EventFlags::DONT_RECORD) {
+                    wire.dont_record()
+                } else {
+                    wire
+                }
             })
         } else if let Some(e) = event.as_event::<ParamGestureBeginEvent>() {
             e.param_id().map(|id| {
@@ -472,5 +478,42 @@ mod tests {
                 ),
             ]
         );
+        assert!(out.iter().all(|event| !event.is_dont_record()));
+    }
+
+    /// #477: a value the plugin flags `CLAP_EVENT_DONT_RECORD` keeps the mark on the wire, in a
+    /// process call and a flush alike.
+    #[test]
+    fn sink_keeps_the_dont_record_flag() {
+        let id = ClapId::new(5);
+        let mut raw = *ParamValueEvent::new(4, id, Pckn::match_all(), 0.25).as_raw();
+        raw.header.flags = clap_sys::events::CLAP_EVENT_DONT_RECORD;
+        let flagged = ParamValueEvent::from_raw(&raw);
+        let plain = ParamValueEvent::new(6, id, Pckn::match_all(), 0.5);
+        for flush in [false, true] {
+            let mut out = Vec::new();
+            let push = |event| {
+                out.push(event);
+                true
+            };
+            let mut sink = if flush {
+                WireSink::flush(push)
+            } else {
+                WireSink::process(8, false, push)
+            };
+            sink.try_push(flagged.as_ref()).unwrap();
+            sink.try_push(plain.as_ref()).unwrap();
+            let marks: Vec<_> = out
+                .iter()
+                .map(|e| (e.decode().unwrap(), e.is_dont_record()))
+                .collect();
+            assert_eq!(
+                marks,
+                [
+                    (WireEventKind::ParamValue { id: 5, value: 0.25 }, true),
+                    (WireEventKind::ParamValue { id: 5, value: 0.5 }, false),
+                ]
+            );
+        }
     }
 }

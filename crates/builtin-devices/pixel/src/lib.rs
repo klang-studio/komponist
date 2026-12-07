@@ -277,11 +277,7 @@ fn page_sequences(t: Lang) -> Page {
             7,
             Half::Bottom,
             Segment,
-            CellParam::Choice {
-                key: SEQ_VIEW,
-                label: t.label_pixel_sequence(),
-                options: sequence_choices(t),
-            },
+            CellParam::choice(SEQ_VIEW, t.label_pixel_sequence(), sequence_choices(t)),
         ),
         per_lane(7, 2, 1, Half::Bottom, Number, "amount"),
         seq(8, 0, 2, Half::Top, ToggleButton, "on"),
@@ -361,7 +357,5 @@ fn page_play(t: Lang) -> Page {
 }
 
 fn layout(t: Lang) -> DeviceLayout {
-    DeviceLayout {
-        pages: vec![page_sound(t), page_sequences(t), page_play(t)],
-    }
+    DeviceLayout::paged(vec![page_sound(t), page_sequences(t), page_play(t)])
 }

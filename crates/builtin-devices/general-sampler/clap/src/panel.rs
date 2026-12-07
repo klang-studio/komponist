@@ -91,6 +91,7 @@ fn layout(lang: Lang) -> DeviceLayout {
                 ],
             ),
         ],
+        ..DeviceLayout::default()
     }
 }
 

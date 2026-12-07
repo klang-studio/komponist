@@ -21,8 +21,7 @@ use crate::state::{self, HexaStateError};
 /// - `NoteOn` / `NoteOff`: `Synth::note_on` / `note_off` (omni: channel and note id are not
 ///   used; hexa pairs notes by key).
 /// - `Midi`: `Synth::midi` (sustain pedal, mod wheel, pitch bend, aftertouch, CC 120/123).
-/// - `Param`: a [`Field`] by wire id: one of the 8 macros (0–7) or a parameter of the device card
-///   ([`crate::device`]); unknown ids are ignored. Parameter changes at one offset are
+/// - `Param`: a [`Field`] by wire id ([`crate::device`]); unknown ids are ignored. Parameter changes at one offset are
 ///   collected on a copy of the patch and applied with one `Synth::set_patch` before the next
 ///   rendered frame or note (hexa glides ratios, levels and volume over 10 ms).
 /// - `AllNotesOff`: MIDI All Notes Off: every key and the sustain pedal are released, the
@@ -96,21 +95,35 @@ impl HexaProcessor {
 
     /// Render one ordered span for either the built-in engine or the CLAP adapter.
     /// An empty span applies its frame-zero events without advancing the synth.
-    pub fn render_events(&mut self, events: &[Event], [left, right]: [&mut [f32]; 2]) {
+    pub fn render_events(&mut self, events: &[Event], out: [&mut [f32]; 2]) {
+        self.render_events_tapped(events, out, &mut |_, _| {});
+    }
+
+    /// [`Self::render_events`], handing the output of the voice filters (the summed voices before
+    /// the master effects) to `tap` span by span: the signal under Hexa's filter curve (#472).
+    /// RT-safe if `tap` is.
+    pub fn render_events_tapped(
+        &mut self,
+        events: &[Event],
+        [left, right]: [&mut [f32]; 2],
+        tap: &mut impl FnMut(&[f32], &[f32]),
+    ) {
         let frames = left.len();
         let mut done = 0;
         for event in events {
             let at = (event.offset as usize).clamp(done, frames);
             if at > done {
                 self.flush();
-                self.synth.render(&mut left[done..at], &mut right[done..at]);
+                self.synth
+                    .render_tapped(&mut left[done..at], &mut right[done..at], &mut *tap);
                 done = at;
             }
             self.apply(event.kind);
         }
         self.flush();
         if done < frames {
-            self.synth.render(&mut left[done..], &mut right[done..]);
+            self.synth
+                .render_tapped(&mut left[done..], &mut right[done..], &mut *tap);
         }
     }
 
