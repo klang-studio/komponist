@@ -762,7 +762,7 @@ impl App {
             .native_layout(device)
             .and_then(|layout| layout.parameter_name(id, self.lang.code()))
         {
-            return Some(name.to_owned());
+            return Some(name.into_owned());
         }
         host.params(device)?
             .iter()

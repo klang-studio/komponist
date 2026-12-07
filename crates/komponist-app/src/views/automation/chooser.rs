@@ -265,7 +265,7 @@ impl<'a> Catalog<'a> {
         if let Some(name) =
             layout.and_then(|layout| layout.parameter_name(wire.id, self.lang.code()))
         {
-            info.name = name.to_owned();
+            info.name = name.into_owned();
         }
         let label = format!("{prefix} · {}", info.name);
         if let Some(layout) = layout

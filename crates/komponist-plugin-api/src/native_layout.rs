@@ -1,5 +1,6 @@
 //! Owned metadata for the native CLAP device-layout contract. Used on control threads only.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CStr;
 use std::fmt;
@@ -3332,9 +3333,46 @@ impl NativeLayout {
             })
     }
 
-    /// [`NativeLayout::parameter_labels`] in the language `requested`.
-    pub fn parameter_name(&self, id: u32, requested: &str) -> Option<&str> {
-        self.label(self.parameter_labels(id)?, requested)
+    /// The name in `requested`. Explicit control labels take precedence over names
+    /// composed from a parameter grid or list. A grid uses its accessible cell name;
+    /// a list joins the numbered row name and the column title.
+    pub fn parameter_name(&self, id: u32, requested: &str) -> Option<Cow<'_, str>> {
+        let label = |labels| self.label(labels, requested);
+        if let Some(name) = self.parameter_labels(id).and_then(label) {
+            return Some(Cow::Borrowed(name));
+        }
+        let name = self
+            .pages
+            .iter()
+            .flat_map(|page| &page.cells)
+            .find_map(|cell| {
+                if let Some(grid) = &cell.param_grid {
+                    let (row, column, kind) =
+                        grid.cells.iter().enumerate().find_map(|(row, cells)| {
+                            cells.iter().enumerate().find_map(|(column, cell)| {
+                                let (parameter, kind) = (*cell)?;
+                                (parameter == id).then_some((row, column, usize::from(kind)))
+                            })
+                        })?;
+                    let row = label(grid.row_labels.get(row)?)?;
+                    let column = grid.columns.get(column)?;
+                    let column = label(column.names.as_ref().unwrap_or(&column.labels))?;
+                    let template = label(&grid.kinds.get(kind)?.names)?;
+                    Some(template.replace("{row}", row).replace("{column}", column))
+                } else if let Some(list) = &cell.param_list {
+                    let (row, column) = list.rows.iter().enumerate().find_map(|(row, ids)| {
+                        ids.iter()
+                            .position(|&parameter| parameter == id)
+                            .map(|column| (row, column))
+                    })?;
+                    let row = label(&list.row_labels)?.replace("{n}", &(row + 1).to_string());
+                    let column = label(&list.columns.get(column)?.labels)?;
+                    Some(format!("{row} · {column}"))
+                } else {
+                    None
+                }
+            })?;
+        Some(Cow::Owned(name))
     }
 }
 
@@ -3530,9 +3568,15 @@ mod tests {
             layout.label(cell.card_labels.as_ref().unwrap(), "de"),
             Some("Pegel")
         );
-        assert_eq!(layout.parameter_name(42, "de"), Some("Eingangspegel"));
-        assert_eq!(layout.parameter_name(42, "fr"), Some("Input gain"));
-        assert_eq!(layout.parameter_name(7, "de"), Some("Modus"));
+        assert_eq!(
+            layout.parameter_name(42, "de").as_deref(),
+            Some("Eingangspegel")
+        );
+        assert_eq!(
+            layout.parameter_name(42, "fr").as_deref(),
+            Some("Input gain")
+        );
+        assert_eq!(layout.parameter_name(7, "de").as_deref(), Some("Modus"));
         // Without labels the host uses the CLAP name.
         assert_eq!(layout.parameter_name(8, "de"), None);
 

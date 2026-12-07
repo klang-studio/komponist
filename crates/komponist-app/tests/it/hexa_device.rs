@@ -1726,3 +1726,76 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
         );
     }
 }
+
+#[test]
+fn grid_and_list_parameter_names_reach_the_inspector_and_automation_picker() {
+    use komponist_app::views::automation;
+    use komponist_model::automation::{AutomationOwner, AutomationTarget};
+    use komponist_model::params::ParamId;
+
+    for lang in [Lang::De, Lang::En] {
+        let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &[]);
+        let track = &app.project().tracks[0];
+        let owner = AutomationOwner::Track(track.id);
+        let track_name = track.name.clone();
+        let route = parameter(&app, device, "op2_to1");
+        app.dispatch(Action::Automation(automation::Action::ShowTarget {
+            owner,
+            replace: None,
+            target: AutomationTarget::Param {
+                device,
+                param: ParamId::plugin(route),
+            },
+            label: "op2_to1".into(),
+        }));
+        let mut h = harness(app);
+        h.run_steps(5);
+        let lane = lang.a11y_automation_lane("Hexa · Op 2 → Op 1", &track_name);
+        let cases = [
+            ("op2_to1", "Op 2 → Op 1".to_owned()),
+            // The operator page already provides an explicit name for this control.
+            ("op6_feedback", format!("{} 6", lang.param_feedback())),
+            ("op1_output", lang.label_hexa_routing_output("Op 1")),
+            ("mod7_amt", format!("Route 7 · {}", lang.param_hexa_depth())),
+        ];
+        for (key, name) in cases {
+            let id = parameter(h.state(), device, key);
+            h.state_mut().dispatch(Action::Ui(UiAction::TouchParam {
+                device,
+                param: ParamId::plugin(id),
+                dragging: false,
+            }));
+            h.run_steps(3);
+            let inspector =
+                h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
+            let shown: Vec<_> = inspector
+                .query_all_by_role(Role::Label)
+                .filter_map(|node| node.value())
+                .collect();
+            assert!(shown.contains(&name), "{lang:?} {key}: {shown:?}");
+
+            let anchor = h
+                .query_all_by_role_and_label(Role::Group, &lane)
+                .find_map(|group| {
+                    group
+                        .query_all_by_role_and_label(Role::ComboBox, lang.a11y_automation_chooser())
+                        .next()
+                        .map(|chooser| chooser.rect().center())
+                })
+                .expect("lane header contains the automation picker");
+            click_at(&mut h, anchor);
+            h.get_by_role_and_label(Role::TextInput, lang.automation_search())
+                .type_text(&name);
+            h.run_steps(2);
+            let label = format!("Hexa · {name}");
+            assert!(
+                h.query_all_by_role_and_label(Role::ListBoxOption, &label)
+                    .next()
+                    .is_some(),
+                "{lang:?} {key}: {label}"
+            );
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+        }
+    }
+}
