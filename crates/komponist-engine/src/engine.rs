@@ -868,6 +868,20 @@ struct TrackState {
 }
 
 impl TrackState {
+    fn resolved_gain_pan(&self, track: &TrackProgram) -> (f32, f32) {
+        let resolve = |target, live, compiled| {
+            self.automation
+                .macros
+                .mixer_value(&track.macros, target)
+                .or(live)
+                .unwrap_or(compiled)
+        };
+        (
+            resolve(EngineTarget::Gain, self.gain, track.gain),
+            resolve(EngineTarget::Pan, self.pan, track.pan),
+        )
+    }
+
     fn new() -> TrackState {
         TrackState {
             automation: automation::State::new(),
@@ -924,6 +938,31 @@ struct CaptureTail {
     left: u32,
     total: u32,
     cycle: Option<(i64, i64)>,
+}
+
+/// Inputs shared by the event, track-job and master phases of one callback segment.
+struct Segment<'a> {
+    ctx: ProcessContext,
+    win: Window<'a>,
+    mixer_clock: MixerClock<'a>,
+    loop_samples: Option<(i64, i64)>,
+    midi: &'a [MidiInEvent],
+    frame0: usize,
+    recording: bool,
+    audio: AudioInputBuffer<'a>,
+    capture: Option<segment_input::SegmentCapture>,
+    capture_timing: CaptureTiming,
+}
+
+fn track_states<'a>(
+    program: &'a [Arc<TrackProgram>],
+    map: &'a [u16],
+    states: &'a [TrackState],
+) -> impl Iterator<Item = (&'a TrackProgram, &'a TrackState)> {
+    program
+        .iter()
+        .zip(map)
+        .map(|(track, &state)| (track.as_ref(), &states[usize::from(state)]))
 }
 
 struct Core {
@@ -1282,18 +1321,7 @@ impl TrackJobs<'_> {
         );
         state.failed = failed;
         state.stage_dropped += hook.dropped;
-        let gain = state
-            .automation
-            .macros
-            .mixer_value(&track.macros, EngineTarget::Gain)
-            .or(state.gain)
-            .unwrap_or(track.gain);
-        let pan = state
-            .automation
-            .macros
-            .mixer_value(&track.macros, EngineTarget::Pan)
-            .or(state.pan)
-            .unwrap_or(track.pan);
+        let (gain, pan) = state.resolved_gain_pan(track);
         let (open, muted) = match self.gates {
             Some(gates) => (gates.output_open(index), gates.muted(index)),
             None => {
@@ -2408,16 +2436,7 @@ impl Core {
                 Some(gates) => gates.output_open(i),
                 None => audible(track.mute, track.solo, any_solo),
             };
-            let gain = state
-                .automation
-                .macros
-                .mixer_value(&track.macros, EngineTarget::Gain)
-                .unwrap_or(track.gain);
-            let pan = state
-                .automation
-                .macros
-                .mixer_value(&track.macros, EngineTarget::Pan)
-                .unwrap_or(track.pan);
+            let (gain, pan) = state.resolved_gain_pan(track);
             state.fader = Fader::at(targets(gain, pan, open), open);
             state.post_on = false;
         }
@@ -2597,422 +2616,486 @@ impl Core {
             (song.map.sample_to_tick(corrected, rate), lap)
         };
 
+        if self.program.is_some() {
+            let segment = Segment {
+                ctx,
+                win,
+                mixer_clock,
+                loop_samples,
+                midi,
+                frame0,
+                recording,
+                audio: *audio,
+                capture,
+                capture_timing,
+            };
+            let kicked = self.prepare_segment_events(&segment, record_position);
+            self.run_segment_jobs(&segment, &kicked);
+            self.mix_segment_master(&segment, out_l, out_r);
+        } else {
+            out_l.fill(0.0);
+            out_r.fill(0.0);
+        }
+
+        // The metronome, after the master fader.
+        if transport.state == TransportState::CountIn || (transport.playing() && song.metronome) {
+            self.metronome
+                .run(out_l, out_r, transport.pos, &song.map, sample_rate);
+        } else {
+            self.metronome.render(out_l, out_r);
+        }
+        self.collect_parameter_edits(win);
+    }
+
+    fn prepare_segment_events(
+        &mut self,
+        segment: &Segment<'_>,
+        record_position: impl Fn(i64) -> (Tick, u32),
+    ) -> [bool; MAX_TRACKS] {
+        let count = self.track_count();
         let Core {
-            stream,
-            stream_tx,
+            program,
             recorder,
+            map,
+            tracks,
+            slots,
+            automation_time,
+            dropped,
+            stream_tx,
+            stream,
+            live,
+            live_notes,
+            events,
+            note_ids,
+            repeat_scratch,
+            outbox,
+            telemetry,
+            bufs,
+            routed,
+            ..
+        } = self;
+        let program = program.as_deref().expect("segment has a program");
+        let ctx = &segment.ctx;
+        let win = segment.win;
+        let n = ctx.frames as usize;
+        let sample_rate = ctx.sample_rate;
+        let loop_samples = segment.loop_samples;
+        let routing = &*program.routing;
+        let routed = *routed;
+        if segment.capture.is_some()
+            && let Some(rec) = recorder.as_deref()
+        {
+            rec.validate(&program.tracks[..count]);
+        }
+        let segment_midi = SegmentMidi {
+            hardware: segment.midi,
+            direct_notes: if segment.frame0 == 0 { live_notes } else { &[] },
+            first_frame: segment.frame0,
+            frames: n,
+            recording: segment.recording,
+        };
+        // 1. Every track's events, on this thread in track order (note ids, probability
+        // rolls and captured input stay deterministic). A bridge instrument at the head of
+        // a chain starts at once (`Processor::begin`), so it works while the chains run;
+        // not one with a sidechain, whose input exists only when its source is done.
+        let mut kicked = [false; MAX_TRACKS];
+        let tracks_and_states = program.tracks[..count].iter().zip(&map[..count]);
+        for (index, (track, &state)) in tracks_and_states.enumerate() {
+            let state = &mut tracks[usize::from(state)];
+            let stage_ready = track.instrument().is_some_and(|instrument| {
+                slots
+                    .get(instrument.slot.0 as usize)
+                    .is_some_and(|entry| entry.runs(instrument.bypass))
+            });
+            let running = |slot: SlotId| {
+                slots
+                    .get(slot.0 as usize)
+                    .is_some_and(|slot| slot.runs(slot.bypassed))
+                    && (stage_ready
+                        || !track.chain[..track.stage_count()]
+                            .iter()
+                            .any(|stage| stage.slot == slot))
+            };
+            *dropped += state
+                .automation
+                .prepare(&track.automation, win, *automation_time, running);
+            *dropped += state.automation.prepare_macros(
+                &track.macros,
+                &track.automation,
+                win,
+                *automation_time,
+                running,
+            );
+            if let Some(plan) = &track.audio {
+                // Audio clips: does the playhead continue the stream, or does it jump?
+                if plan.rate() == sample_rate.round() as u32 {
+                    state.voice.prepare(
+                        plan,
+                        Prepare {
+                            pos: win.start,
+                            n,
+                            playing: win.playing,
+                            lp: loop_samples,
+                            tx: stream_tx,
+                            offline: ctx.offline.then_some(&**stream),
+                        },
+                    );
+                } else {
+                    state.voice.clear();
+                }
+            }
+            if track.source.is_audio() {
+                state.events.clear();
+                continue;
+            }
+            *dropped += segment_midi.prepare(track, state, live);
+            // The instrument's events. On a track with MIDI effects, the sequencer's and
+            // the live notes enter the stage chain instead (tagged with the first stage's
+            // slot), and the track's job (`stage::run`) makes the instrument's events.
+            let staged = track.stage_count() > 0;
+            let first = track.instrument();
+            let instrument = first
+                .filter(|d| {
+                    slots
+                        .get(d.slot.0 as usize)
+                        .is_some_and(|s| s.runs(d.bypass))
+                })
+                .map(|d| d.slot);
+            let target = if staged {
+                track.chain.first().map(|d| d.slot)
+            } else {
+                instrument
+            };
+            events.clear();
+            state.seq.flushed_offs(target, events);
+            if !staged
+                && let Some(device) = first
+                && let Some(slot) = slots.get_mut(device.slot.0 as usize)
+            {
+                let all_off = core::mem::take(&mut slot.all_off);
+                if instrument.is_some() {
+                    if all_off {
+                        events.push(0, EventKind::AllNotesOff);
+                    }
+                    slot.params.drain_into(events, state.seq.reserved() + 2);
+                }
+            }
+            let id = track.id;
+            *dropped += state.seq.sequence(
+                track.notes.view(),
+                live,
+                &win,
+                target,
+                note_ids,
+                repeat_scratch,
+                events,
+                &mut |captured| {
+                    let (offset, key, velocity) = match captured {
+                        Captured::On {
+                            offset,
+                            key,
+                            velocity,
+                        } => (offset, key, Some(velocity)),
+                        Captured::Off { offset, key } => (offset, key, None),
+                    };
+                    let (tick, lap) = record_position(win.start + i64::from(offset));
+                    let origin = &mut state.capture_origin[usize::from(key)];
+                    let event = match velocity {
+                        Some(velocity) => {
+                            *origin = lap;
+                            EngineEvent::RecordedNoteOn {
+                                track: id,
+                                tick,
+                                lap,
+                                key,
+                                velocity,
+                            }
+                        }
+                        None => EngineEvent::RecordedNoteOff {
+                            track: id,
+                            tick,
+                            key,
+                        },
+                    };
+                    outbox.send_recorded(event, id, *origin, &mut state.capture_loss, telemetry);
+                },
+            );
+            state.events.clear();
+            let bypass_stage = !staged && !state.stage.holds_notes();
+            if bypass_stage && let Some(slot) = instrument {
+                *dropped += state.automation.add_events(slot, events);
+            }
+            state.events.extend_from_slice(events.events());
+            let sidechained = routed
+                && routing
+                    .sidechains(routing.node(index).sidechains)
+                    .iter()
+                    .any(|s| usize::from(s.device) == track.stage_count());
+            if bypass_stage
+                && !sidechained
+                && let Some(slot) = instrument
+                && let Some(processor) = slots
+                    .get_mut(slot.0 as usize)
+                    .and_then(|s| s.processor.as_mut())
+            {
+                let silence = &bufs.silence[..n];
+                kicked[index] = processor.begin(ctx, &state.events, [silence, silence]);
+            }
+        }
+        kicked
+    }
+
+    fn run_segment_jobs(&mut self, segment: &Segment<'_>, kicked: &[bool; MAX_TRACKS]) {
+        let count = self.track_count();
+        let Core {
+            program,
+            map,
+            tracks,
+            slots,
+            recorder,
+            order,
+            pos,
+            missing,
+            routed,
+            gates,
+            lanes,
+            edges,
+            send_gains,
+            pool,
+            exclusive,
+            ..
+        } = self;
+        let program = program.as_deref().expect("segment has a program");
+        let ctx = &segment.ctx;
+        let win = segment.win;
+        let n = ctx.frames as usize;
+        let sample_rate = ctx.sample_rate;
+        let rate = win.rate;
+        let deadline = ctx.deadline;
+        let mixer_clock = segment.mixer_clock;
+        let capture = segment.capture;
+        let frame0 = segment.frame0;
+        let routing = &*program.routing;
+        let routed = *routed;
+        let any_solo = track_states(&program.tracks[..count], &map[..count], tracks)
+            .any(|(track, state)| state.solo.unwrap_or(track.solo));
+        // 2. The jobs (bus sums, chains, fader, balance, meter, taps, delay compensation
+        // into each track's `out`): on the worker pool if there is one, no slot is in two
+        // chains and the segment is not tiny, else here. A job may start when the jobs it
+        // reads are done; among ready jobs the earlier in the routing's order first, kicked
+        // tracks last: their bridges work meanwhile.
+        let job_order: &[u16] = if routed { &routing.order } else { &[] };
+        let mut next = 0;
+        for late in [false, true] {
+            let indices = (0..count).map(|i| match job_order.get(i) {
+                Some(&index) => usize::from(index),
+                None => i,
+            });
+            for index in indices.filter(|&i| kicked[i] == late) {
+                order[next] = index as u16;
+                pos[index] = next as u16;
+                next += 1;
+            }
+        }
+        let mut ready = 0u128;
+        for j in 0..count {
+            let index = usize::from(order[j]);
+            let waits = if routed { routing.node(index).waits } else { 0 };
+            missing[index].store(waits, Ordering::Relaxed);
+            if waits == 0 {
+                ready |= 1 << j;
+            }
+        }
+        let gate_table = gates.as_ref().or(routing.gates.as_ref());
+        let jobs = TrackJobs {
+            tracks: &program.tracks[..count],
+            map: &map[..count],
+            order: &order[..count],
+            pos: &pos[..count],
+            missing: &missing[..count],
+            states: tracks.as_mut_ptr(),
+            // SAFETY: the slots are only reached through `jobs` until the jobs are done;
+            // concurrent jobs only when the chains are exclusive (checked below).
+            slots: unsafe { SharedSlots::new(slots) },
+            lanes: lanes.as_mut_ptr(),
+            lane_count: lanes.len(),
+            edges: Edges {
+                ptr: edges.as_mut_ptr(),
+                len: edges.len(),
+            },
+            routing,
+            routed,
+            gates: gate_table,
+            send_gains,
+            ctx,
+            mixer_clock,
+            any_solo,
+            n,
+            at_frame: win.start,
+            playing: win.playing,
+            rate: sample_rate.round() as u32,
+            audio: segment.audio,
+            frame0,
+            recorder: recorder.as_deref(),
+            capture,
+            capture_timing: &segment.capture_timing,
+        };
+        // SAFETY: `Pool::run_graph` gives every thread its own lane (0 here, 1 ..= threads
+        // for the workers, all < `lanes.len()`) and claims every job once, when it was
+        // published as ready (its inputs done); the chains are exclusive when it runs;
+        // nothing else touches the states, slots, edges and lanes until it returns.
+        // `run_serial` runs one job at a time on lane 0, also only when ready.
+        let job = |j: usize, lane: usize, publisher: &Publisher<'_>| unsafe {
+            jobs.run(j, lane, publisher)
+        };
+        match pool.as_mut() {
+            Some(pool) if *exclusive && count > 1 && n >= PARALLEL_MIN_FRAMES => {
+                // Waits for running jobs in slices of one period (counted when exceeded).
+                let period = if deadline.is_some() {
+                    std::time::Duration::from_secs_f64(n as f64 / rate)
+                } else {
+                    OFFLINE_WAIT
+                };
+                pool.run_graph(count, ready, &job, period);
+            }
+            _ => run_serial(count, ready, &job),
+        }
+    }
+
+    fn mix_segment_master(&mut self, segment: &Segment<'_>, out_l: &mut [f32], out_r: &mut [f32]) {
+        let count = self.track_count();
+        let Core {
             program,
             tracks,
             map,
             slots,
             bufs,
-            events,
             fx_events,
-            live,
-            live_notes,
-            repeat_scratch,
-            note_ids,
-            outbox,
-            telemetry,
-            master_fader,
-            master_gain,
-            master_pan,
-            master_automation,
-            automation_time,
-            metronome,
             unreported,
             dropped,
-            lanes,
-            pool,
-            order,
-            pos,
-            missing,
-            exclusive,
+            telemetry,
             routed,
-            gates,
-            send_gains,
+            automation_time,
             edges,
             side,
+            master_automation,
+            master_gain,
+            master_pan,
+            master_fader,
             ..
         } = self;
-
-        match program.as_deref() {
-            None => {
-                out_l.fill(0.0);
-                out_r.fill(0.0);
-            }
-            Some(program) => {
-                bufs.bus[0][..n].fill(0.0);
-                bufs.bus[1][..n].fill(0.0);
-                let count = program.tracks.len().min(MAX_TRACKS);
-                if capture.is_some()
-                    && let Some(rec) = recorder.as_deref()
-                {
-                    rec.validate(&program.tracks[..count]);
-                }
-                let any_solo = program.tracks[..count]
-                    .iter()
-                    .zip(&map[..count])
-                    .any(|(t, &s)| tracks[usize::from(s)].solo.unwrap_or(t.solo));
-                let routing = &*program.routing;
-                let routed = *routed;
-                let segment_midi = SegmentMidi {
-                    hardware: midi,
-                    direct_notes: if frame0 == 0 { live_notes } else { &[] },
-                    first_frame: frame0,
-                    frames: n,
-                    recording,
-                };
-                // 1. Every track's events, on this thread in track order (note ids, probability
-                // rolls and captured input stay deterministic). A bridge instrument at the head of
-                // a chain starts at once (`Processor::begin`), so it works while the chains run;
-                // not one with a sidechain, whose input exists only when its source is done.
-                let mut kicked = [false; MAX_TRACKS];
-                let tracks_and_states = program.tracks[..count].iter().zip(&map[..count]);
-                for (index, (track, &state)) in tracks_and_states.enumerate() {
-                    let state = &mut tracks[usize::from(state)];
-                    let stage_ready = track.instrument().is_some_and(|instrument| {
-                        slots
-                            .get(instrument.slot.0 as usize)
-                            .is_some_and(|entry| entry.runs(instrument.bypass))
-                    });
-                    let running = |slot: SlotId| {
-                        slots
-                            .get(slot.0 as usize)
-                            .is_some_and(|slot| slot.runs(slot.bypassed))
-                            && (stage_ready
-                                || !track.chain[..track.stage_count()]
-                                    .iter()
-                                    .any(|stage| stage.slot == slot))
-                    };
-                    *dropped +=
-                        state
-                            .automation
-                            .prepare(&track.automation, win, *automation_time, running);
-                    *dropped += state.automation.prepare_macros(
-                        &track.macros,
-                        &track.automation,
-                        win,
-                        *automation_time,
-                        running,
-                    );
-                    if let Some(plan) = &track.audio {
-                        // Audio clips: does the playhead continue the stream, or does it jump?
-                        if plan.rate() == sample_rate.round() as u32 {
-                            state.voice.prepare(
-                                plan,
-                                Prepare {
-                                    pos: transport.pos,
-                                    n,
-                                    playing: transport.playing(),
-                                    lp: loop_samples,
-                                    tx: stream_tx,
-                                    offline: deadline.is_none().then_some(&**stream),
-                                },
-                            );
-                        } else {
-                            state.voice.clear();
-                        }
-                    }
-                    if track.source.is_audio() {
-                        state.events.clear();
-                        continue;
-                    }
-                    *dropped += segment_midi.prepare(track, state, live);
-                    // The instrument's events. On a track with MIDI effects, the sequencer's and
-                    // the live notes enter the stage chain instead (tagged with the first stage's
-                    // slot), and the track's job (`stage::run`) makes the instrument's events.
-                    let staged = track.stage_count() > 0;
-                    let first = track.instrument();
-                    let instrument = first
-                        .filter(|d| {
-                            slots
-                                .get(d.slot.0 as usize)
-                                .is_some_and(|s| s.runs(d.bypass))
-                        })
-                        .map(|d| d.slot);
-                    let target = if staged {
-                        track.chain.first().map(|d| d.slot)
-                    } else {
-                        instrument
-                    };
-                    events.clear();
-                    state.seq.flushed_offs(target, events);
-                    if !staged
-                        && let Some(device) = first
-                        && let Some(slot) = slots.get_mut(device.slot.0 as usize)
-                    {
-                        let all_off = core::mem::take(&mut slot.all_off);
-                        if instrument.is_some() {
-                            if all_off {
-                                events.push(0, EventKind::AllNotesOff);
-                            }
-                            slot.params.drain_into(events, state.seq.reserved() + 2);
-                        }
-                    }
-                    let id = track.id;
-                    *dropped += state.seq.sequence(
-                        track.notes.view(),
-                        live,
-                        &win,
-                        target,
-                        note_ids,
-                        repeat_scratch,
-                        events,
-                        &mut |captured| {
-                            let (offset, key, velocity) = match captured {
-                                Captured::On {
-                                    offset,
-                                    key,
-                                    velocity,
-                                } => (offset, key, Some(velocity)),
-                                Captured::Off { offset, key } => (offset, key, None),
-                            };
-                            let (tick, lap) = record_position(win.start + i64::from(offset));
-                            let origin = &mut state.capture_origin[usize::from(key)];
-                            let event = match velocity {
-                                Some(velocity) => {
-                                    *origin = lap;
-                                    EngineEvent::RecordedNoteOn {
-                                        track: id,
-                                        tick,
-                                        lap,
-                                        key,
-                                        velocity,
-                                    }
-                                }
-                                None => EngineEvent::RecordedNoteOff {
-                                    track: id,
-                                    tick,
-                                    key,
-                                },
-                            };
-                            outbox.send_recorded(
-                                event,
-                                id,
-                                *origin,
-                                &mut state.capture_loss,
-                                telemetry,
-                            );
-                        },
-                    );
-                    state.events.clear();
-                    let bypass_stage = !staged && !state.stage.holds_notes();
-                    if bypass_stage && let Some(slot) = instrument {
-                        *dropped += state.automation.add_events(slot, events);
-                    }
-                    state.events.extend_from_slice(events.events());
-                    let sidechained = routed
-                        && routing
-                            .sidechains(routing.node(index).sidechains)
-                            .iter()
-                            .any(|s| usize::from(s.device) == track.stage_count());
-                    if bypass_stage
-                        && !sidechained
-                        && let Some(slot) = instrument
-                        && let Some(processor) = slots
-                            .get_mut(slot.0 as usize)
-                            .and_then(|s| s.processor.as_mut())
-                    {
-                        let silence = &bufs.silence[..n];
-                        kicked[index] = processor.begin(&ctx, &state.events, [silence, silence]);
-                    }
-                }
-                // 2. The jobs (bus sums, chains, fader, balance, meter, taps, delay compensation
-                // into each track's `out`): on the worker pool if there is one, no slot is in two
-                // chains and the segment is not tiny, else here. A job may start when the jobs it
-                // reads are done; among ready jobs the earlier in the routing's order first, kicked
-                // tracks last: their bridges work meanwhile.
-                let job_order: &[u16] = if routed { &routing.order } else { &[] };
-                let mut next = 0;
-                for late in [false, true] {
-                    let indices = (0..count).map(|i| match job_order.get(i) {
-                        Some(&index) => usize::from(index),
-                        None => i,
-                    });
-                    for index in indices.filter(|&i| kicked[i] == late) {
-                        order[next] = index as u16;
-                        pos[index] = next as u16;
-                        next += 1;
-                    }
-                }
-                let mut ready = 0u128;
-                for j in 0..count {
-                    let index = usize::from(order[j]);
-                    let waits = if routed { routing.node(index).waits } else { 0 };
-                    missing[index].store(waits, Ordering::Relaxed);
-                    if waits == 0 {
-                        ready |= 1 << j;
-                    }
-                }
-                let gate_table = gates.as_ref().or(routing.gates.as_ref());
-                let jobs = TrackJobs {
-                    tracks: &program.tracks[..count],
-                    map: &map[..count],
-                    order: &order[..count],
-                    pos: &pos[..count],
-                    missing: &missing[..count],
-                    states: tracks.as_mut_ptr(),
-                    // SAFETY: the slots are only reached through `jobs` until the jobs are done;
-                    // concurrent jobs only when the chains are exclusive (checked below).
-                    slots: unsafe { SharedSlots::new(slots) },
-                    lanes: lanes.as_mut_ptr(),
-                    lane_count: lanes.len(),
-                    edges: Edges {
-                        ptr: edges.as_mut_ptr(),
-                        len: edges.len(),
-                    },
-                    routing,
-                    routed,
-                    gates: gate_table,
-                    send_gains,
-                    ctx: &ctx,
-                    mixer_clock,
-                    any_solo,
-                    n,
-                    at_frame: transport.pos,
-                    playing: transport.playing(),
-                    rate: sample_rate.round() as u32,
-                    audio: *audio,
-                    frame0,
-                    recorder: recorder.as_deref(),
-                    capture,
-                    capture_timing: &capture_timing,
-                };
-                // SAFETY: `Pool::run_graph` gives every thread its own lane (0 here, 1 ..= threads
-                // for the workers, all < `lanes.len()`) and claims every job once, when it was
-                // published as ready (its inputs done); the chains are exclusive when it runs;
-                // nothing else touches the states, slots, edges and lanes until it returns.
-                // `run_serial` runs one job at a time on lane 0, also only when ready.
-                let job = |j: usize, lane: usize, publisher: &Publisher<'_>| unsafe {
-                    jobs.run(j, lane, publisher)
-                };
-                match pool.as_mut() {
-                    Some(pool) if *exclusive && count > 1 && n >= PARALLEL_MIN_FRAMES => {
-                        // Waits for running jobs in slices of one period (counted when exceeded).
-                        let period = if deadline.is_some() {
-                            std::time::Duration::from_secs_f64(n as f64 / rate)
-                        } else {
-                            OFFLINE_WAIT
-                        };
-                        pool.run_graph(count, ready, &job, period);
-                    }
-                    _ => run_serial(count, ready, &job),
-                }
-                // 3. The master bus: what outputs to it, summed in a fixed order (track order
-                // without routing), whichever thread ran the jobs.
-                let (mut underruns, mut pending) = (0u32, 0u32);
-                for (track, &state) in program.tracks[..count].iter().zip(&map[..count]) {
-                    let state = &tracks[usize::from(state)];
-                    *unreported |= state.failed;
-                    *dropped += state.stage_dropped;
-                    if track.audio.is_some() {
-                        underruns += u32::from(state.voice.underrun);
-                        pending += u32::from(!state.voice.primed);
-                    }
-                }
-                if underruns > 0 {
-                    telemetry
-                        .audio_underruns
-                        .fetch_add(underruns, Ordering::Relaxed);
-                }
-                telemetry.audio_pending.store(pending, Ordering::Relaxed);
-                let [bus_l, bus_r] = &mut bufs.bus;
-                let mut sum = |from: usize| {
-                    let state = &tracks[usize::from(map[from])];
-                    add(&mut bus_l[..n], &state.out[0][..n]);
-                    add(&mut bus_r[..n], &state.out[1][..n]);
-                };
-                if routed {
-                    for input in routing.inputs(routing.master.inputs) {
-                        sum(usize::from(input.from));
-                    }
-                } else {
-                    (0..count).for_each(sum);
-                }
-                // Master inserts, fader, meter, output.
-                let Bufs { a, bus, .. } = &mut *bufs;
-                a[0][..n].copy_from_slice(&bus[0][..n]);
-                a[1][..n].copy_from_slice(&bus[1][..n]);
-                let master = &program.master;
-                *dropped +=
-                    master_automation.prepare(&master.automation, win, *automation_time, |slot| {
-                        slots
-                            .get(slot.0 as usize)
-                            .is_some_and(|slot| slot.runs(slot.bypassed))
-                    });
-                let mut hook = Hook {
-                    sidechains: if routed {
-                        routing.sidechains(routing.master.sidechains)
-                    } else {
-                        &[]
-                    },
-                    head: None,
-                    states: tracks.as_ptr(),
-                    map: &map[..count],
-                    edges: Edges {
-                        ptr: edges.as_mut_ptr(),
-                        len: edges.len(),
-                    },
-                    side,
-                    n,
-                    automation: master_automation,
-                    dropped: 0,
-                };
-                let (result, failed) = run_chain(
-                    &master.chain,
-                    &mut **slots,
-                    &ctx,
-                    &[],
-                    fx_events,
-                    bufs,
-                    n,
-                    false,
-                    &mut hook,
-                );
-                *unreported |= failed;
-                *dropped += hook.dropped;
-                let (l, r) = bufs.pair(result, n);
-                let gain = master_gain.unwrap_or(master.gain);
-                let pan = master_pan.unwrap_or(master.pan);
-                let clock = mixer_clock.delayed(master.chain_latency);
-                let volume = MixerValues::new(
-                    master_automation,
-                    &master.automation,
-                    EngineTarget::Gain,
-                    clock,
-                );
-                let balance = MixerValues::new(
-                    master_automation,
-                    &master.automation,
-                    EngineTarget::Pan,
-                    clock,
-                );
-                master_fader.apply_automation(l, r, (gain, pan), !master.mute, volume, balance);
-                // One plugin's NaN or Inf must not reach the meter or the device (#217).
-                let bad = flush_non_finite(l) + flush_non_finite(r);
-                if bad > 0 {
-                    telemetry
-                        .non_finite_samples
-                        .fetch_add(bad, Ordering::Relaxed);
-                }
-                telemetry.master.record(peak(l), peak(r));
-                // The transport bar's scope (#34): only while it looks, and not in an export.
-                let tap = &telemetry.master_tap;
-                if !ctx.offline && tap.begin(n) {
-                    tap.push_mono(l, r);
-                }
-                out_l.copy_from_slice(l);
-                out_r.copy_from_slice(r);
+        let program = program.as_deref().expect("segment has a program");
+        let ctx = &segment.ctx;
+        let win = segment.win;
+        let n = ctx.frames as usize;
+        let routing = &*program.routing;
+        let routed = *routed;
+        let mixer_clock = segment.mixer_clock;
+        bufs.bus[0][..n].fill(0.0);
+        bufs.bus[1][..n].fill(0.0);
+        // 3. The master bus: what outputs to it, summed in a fixed order (track order
+        // without routing), whichever thread ran the jobs.
+        let (mut underruns, mut pending) = (0u32, 0u32);
+        for (track, state) in track_states(&program.tracks[..count], &map[..count], tracks) {
+            *unreported |= state.failed;
+            *dropped += state.stage_dropped;
+            if track.audio.is_some() {
+                underruns += u32::from(state.voice.underrun);
+                pending += u32::from(!state.voice.primed);
             }
         }
-        // The metronome, after the master fader.
-        if transport.state == TransportState::CountIn || (transport.playing() && song.metronome) {
-            metronome.run(out_l, out_r, transport.pos, &song.map, sample_rate);
+        if underruns > 0 {
+            telemetry
+                .audio_underruns
+                .fetch_add(underruns, Ordering::Relaxed);
+        }
+        telemetry.audio_pending.store(pending, Ordering::Relaxed);
+        let [bus_l, bus_r] = &mut bufs.bus;
+        let mut sum = |from: usize| {
+            let state = &tracks[usize::from(map[from])];
+            add(&mut bus_l[..n], &state.out[0][..n]);
+            add(&mut bus_r[..n], &state.out[1][..n]);
+        };
+        if routed {
+            for input in routing.inputs(routing.master.inputs) {
+                sum(usize::from(input.from));
+            }
         } else {
-            metronome.render(out_l, out_r);
+            (0..count).for_each(sum);
         }
-        self.collect_parameter_edits(win);
+        // Master inserts, fader, meter, output.
+        let Bufs { a, bus, .. } = &mut *bufs;
+        a[0][..n].copy_from_slice(&bus[0][..n]);
+        a[1][..n].copy_from_slice(&bus[1][..n]);
+        let master = &program.master;
+        *dropped += master_automation.prepare(&master.automation, win, *automation_time, |slot| {
+            slots
+                .get(slot.0 as usize)
+                .is_some_and(|slot| slot.runs(slot.bypassed))
+        });
+        let mut hook = Hook {
+            sidechains: if routed {
+                routing.sidechains(routing.master.sidechains)
+            } else {
+                &[]
+            },
+            head: None,
+            states: tracks.as_ptr(),
+            map: &map[..count],
+            edges: Edges {
+                ptr: edges.as_mut_ptr(),
+                len: edges.len(),
+            },
+            side,
+            n,
+            automation: master_automation,
+            dropped: 0,
+        };
+        let (result, failed) = run_chain(
+            &master.chain,
+            &mut **slots,
+            ctx,
+            &[],
+            fx_events,
+            bufs,
+            n,
+            false,
+            &mut hook,
+        );
+        *unreported |= failed;
+        *dropped += hook.dropped;
+        let (l, r) = bufs.pair(result, n);
+        let gain = master_gain.unwrap_or(master.gain);
+        let pan = master_pan.unwrap_or(master.pan);
+        let clock = mixer_clock.delayed(master.chain_latency);
+        let volume = MixerValues::new(
+            master_automation,
+            &master.automation,
+            EngineTarget::Gain,
+            clock,
+        );
+        let balance = MixerValues::new(
+            master_automation,
+            &master.automation,
+            EngineTarget::Pan,
+            clock,
+        );
+        master_fader.apply_automation(l, r, (gain, pan), !master.mute, volume, balance);
+        // One plugin's NaN or Inf must not reach the meter or the device (#217).
+        let bad = flush_non_finite(l) + flush_non_finite(r);
+        if bad > 0 {
+            telemetry
+                .non_finite_samples
+                .fetch_add(bad, Ordering::Relaxed);
+        }
+        telemetry.master.record(peak(l), peak(r));
+        // The transport bar's scope (#34): only while it looks, and not in an export.
+        let tap = &telemetry.master_tap;
+        if !ctx.offline && tap.begin(n) {
+            tap.push_mono(l, r);
+        }
+        out_l.copy_from_slice(l);
+        out_r.copy_from_slice(r);
     }
 }
 
