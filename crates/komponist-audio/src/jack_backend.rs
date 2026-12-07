@@ -1,12 +1,14 @@
 //! Explicit JACK routes use a single duplex client and the server's sample clock.
 
 mod active;
+mod capture_state;
 mod graph_worker;
 
 use self::active::ActiveClient;
+use self::capture_state::{CAPTURE_HISTORY_FRAMES, CapturePeriod, CaptureProtocol, LaneSnapshot};
 use self::graph_worker::{GraphSource, GraphWorker};
 use std::ffi::{CStr, c_char};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -20,8 +22,6 @@ use crate::{
     StreamParams, StreamStats, frames_to_duration,
 };
 
-// Bounded history for aligning two differently delayed JACK ports, in frames.
-pub(crate) const CAPTURE_HISTORY_FRAMES: usize = 8192;
 const ROUTE_RECHECK: Duration = Duration::from_secs(1);
 
 fn open(name: &str) -> Result<Client, AudioSystemError> {
@@ -320,77 +320,13 @@ impl CaptureTrace {
 struct Signals {
     shutdown: AtomicBool,
     graph_changed: AtomicBool,
-    capture: Vec<CaptureState>,
-    capture_revision: AtomicU64,
+    capture: CaptureProtocol,
     xrun: AtomicBool,
     trace: Option<CaptureTrace>,
     sample_rate: AtomicU32,
     period: AtomicU32,
     active_period: AtomicBool,
     playback_latency: AtomicU32,
-}
-
-// Keep readiness, a pending discontinuity and the graph revision in one atomic. A
-// control-thread reconciliation must never overwrite a newer capture-port event.
-const CAPTURE_READY: u64 = 1;
-const CAPTURE_GAP: u64 = 2;
-const CAPTURE_REVISION: u32 = 4;
-
-#[derive(Default)]
-struct CaptureState {
-    state: AtomicU64,
-    // The canonical peer expected for the upcoming graph operation.
-    peer: AtomicU32,
-}
-
-impl CaptureState {
-    fn changed(&self) {
-        let _ = self
-            .state
-            .try_update(Ordering::AcqRel, Ordering::Relaxed, |state| {
-                let revision = (state as u32).wrapping_add(CAPTURE_REVISION);
-                let flags = if state & (CAPTURE_READY | CAPTURE_GAP) != 0 {
-                    CAPTURE_GAP
-                } else {
-                    0
-                };
-                Some((state & !u64::from(u32::MAX)) | (u64::from(revision) & !3) | flags)
-            });
-    }
-
-    fn connection_event(&self, peer: jack::PortId, connected: bool) {
-        // A delayed notification for the intended initial connection cannot invalidate the
-        // controller's verification. Any other connection invalidates it before the next period.
-        if !connected || self.peer.load(Ordering::Acquire) != peer {
-            self.changed();
-        }
-    }
-
-    fn snapshot(&self) -> u64 {
-        self.state.load(Ordering::Acquire)
-    }
-
-    fn publish(&self, before: u64, latency: Option<u32>) -> bool {
-        let mut next = u64::from(before as u32) & !CAPTURE_READY;
-        if before & CAPTURE_READY != 0 && latency.is_none() {
-            next |= CAPTURE_GAP;
-        }
-        if let Some(latency) = latency {
-            next |= (u64::from(latency) << 32) | CAPTURE_READY;
-        }
-        self.state
-            .compare_exchange(before, next, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
-    }
-
-    fn take_period(&self) -> (Option<u32>, bool) {
-        let mut state = self.state.load(Ordering::Acquire);
-        if state & CAPTURE_GAP != 0 {
-            state = self.state.fetch_and(!CAPTURE_GAP, Ordering::AcqRel);
-        }
-        let latency = (state & CAPTURE_READY != 0).then_some((state >> 32) as u32);
-        (latency, state & CAPTURE_GAP != 0)
-    }
 }
 
 struct Notifications {
@@ -437,7 +373,7 @@ impl Notifications {
                     }
                 })
         {
-            self.signals.capture[index].connection_event(peer, connected);
+            self.signals.capture.lanes()[index].connection_event(peer, connected);
             if !connected && let Some(trace) = &self.signals.trace {
                 trace.note(TRACE_LINK_DISCONNECT);
             }
@@ -575,36 +511,6 @@ impl<P: AudioProcess> PeriodRenderer<P> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct CapturePeriod {
-    latencies: [u32; MAX_INPUT_CHANNELS],
-    available: u64,
-    discontinuous: u64,
-}
-
-impl Default for CapturePeriod {
-    fn default() -> Self {
-        Self {
-            latencies: [0; MAX_INPUT_CHANNELS],
-            available: 0,
-            discontinuous: 0,
-        }
-    }
-}
-
-impl CapturePeriod {
-    // Keep the last whole latency update if this callback overlapped the control thread's
-    // publication. Never restore a lane that a graph notification just made unavailable.
-    fn use_committed_timing(&mut self, before: u64, after: u64, committed: &mut Self) {
-        if before == after && before.is_multiple_of(2) {
-            *committed = *self;
-        } else {
-            self.available &= committed.available;
-            self.latencies = committed.latencies;
-        }
-    }
-}
-
 #[derive(Clone, Copy, Default)]
 struct Timing {
     playback_latency: Duration,
@@ -689,7 +595,7 @@ impl<P: AudioProcess> Duplex<P> {
             // Some JACK implementations ignore the rate callback's return value. Never hand
             // new-rate samples to the old engine. The control thread replaces this stream.
             if self.previous.take().is_some() {
-                for lane in &self.signals.capture {
+                for lane in self.signals.capture.lanes() {
                     lane.changed();
                 }
             }
@@ -703,8 +609,13 @@ impl<P: AudioProcess> Duplex<P> {
             previous.is_some_and(|before| before.missed_before(cycle, self.render.rate));
         let mut input = [&[][..]; MAX_INPUT_CHANNELS];
         let mut capture = CapturePeriod::default();
-        let revision = self.signals.capture_revision.load(Ordering::Acquire);
-        for (index, (port, lane)) in self.input.iter().zip(&self.signals.capture).enumerate() {
+        let revision = self.signals.capture.begin_read();
+        for (index, (port, lane)) in self
+            .input
+            .iter()
+            .zip(self.signals.capture.lanes())
+            .enumerate()
+        {
             let (latency, route_gap) = lane.take_period();
             let bit = 1 << index;
             if let Some(latency) = latency {
@@ -716,12 +627,9 @@ impl<P: AudioProcess> Duplex<P> {
                 capture.discontinuous |= bit;
             }
         }
-        fence(Ordering::Acquire);
-        capture.use_committed_timing(
-            revision,
-            self.signals.capture_revision.load(Ordering::Relaxed),
-            &mut self.committed_capture,
-        );
+        self.signals
+            .capture
+            .finish_period(revision, &mut capture, &mut self.committed_capture);
         let discontinuous =
             self.xrun_scope
                 .capture_gap(xrun && previous.is_some(), missed_period, false);
@@ -852,9 +760,7 @@ impl<P: AudioProcess + 'static> JackStream<P> {
             trace,
             sample_rate: AtomicU32::new(inactive_rate),
             period: AtomicU32::new(params.max_frames),
-            capture: (0..route.capture_channels)
-                .map(|_| CaptureState::default())
-                .collect(),
+            capture: CaptureProtocol::new(route.capture_channels),
             ..Signals::default()
         });
         let client = ActiveClient::new(
@@ -908,17 +814,11 @@ impl<P: AudioProcess + 'static> JackStream<P> {
     }
 
     pub(crate) fn available_channels(&self) -> u64 {
-        self.signals
-            .capture
-            .iter()
-            .enumerate()
-            .fold(0, |mask, (index, lane)| {
-                mask | (u64::from(lane.snapshot() & CAPTURE_READY != 0) << index)
-            })
+        self.signals.capture.available_channels()
     }
 
     pub(crate) fn input_route_available(&self, first: u16, count: u16) -> bool {
-        route_available(&self.signals, first, count)
+        self.signals.capture.route_available(first, count)
     }
 
     pub(crate) fn playback_connections(&self) -> [bool; 2] {
@@ -983,13 +883,18 @@ impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
         let desired = self.route.targets(&default_targets(client, &self.route));
         let mut capture_sources = Vec::with_capacity(self.capture.len());
         let mut playback_connected = [false; 2];
-        let mut pending = [(0, None); MAX_INPUT_CHANNELS];
-        for (index, (local, lane)) in self.capture.iter().zip(&self.signals.capture).enumerate() {
+        let mut pending = [(LaneSnapshot::default(), None); MAX_INPUT_CHANNELS];
+        for (index, (local, lane)) in self
+            .capture
+            .iter()
+            .zip(self.signals.capture.lanes())
+            .enumerate()
+        {
             let target = desired.capture.get(index).map(String::as_str);
             let automatic = self.route.capture.is_none();
             let mut before = lane.snapshot();
-            let invalidate = |before: &mut u64| {
-                if *before & CAPTURE_READY != 0 {
+            let invalidate = |before: &mut LaneSnapshot| {
+                if before.is_ready() {
                     lane.changed();
                     *before = lane.snapshot();
                     if let Some(trace) = &self.signals.trace {
@@ -1016,7 +921,7 @@ impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
             let peer = canonical_peer(client, target, JackDirection::Capture, &graph)
                 .and_then(|port| port_id(client, &port).map(|id| (port, id)));
             let new_peer = peer.as_ref().map_or(u32::MAX, |(_, id)| *id);
-            if lane.peer.swap(new_peer, Ordering::AcqRel) != new_peer {
+            if lane.replace_peer(new_peer) != new_peer {
                 invalidate(&mut before);
             }
             let peer = peer.as_ref().map(|(port, _)| port);
@@ -1041,27 +946,23 @@ impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
             );
             capture_sources.push(entry);
         }
-        // Publish related port latencies together. Graph queries and mutations above can
-        // block, so this odd revision covers just the bounded series of atomic updates.
-        self.signals.capture_revision.fetch_add(1, Ordering::AcqRel);
-        for (index, lane) in self.signals.capture.iter().enumerate() {
-            let (before, latency) = pending[index];
-            if !lane.publish(before, latency) {
-                self.signals.graph_changed.store(true, Ordering::Release);
-            } else if let Some(trace) = &self.signals.trace
-                && (before & CAPTURE_READY != 0) != latency.is_some()
-            {
-                trace.note(if latency.is_some() {
-                    TRACE_ROUTE_READY
-                } else {
-                    TRACE_ROUTE_UNAVAILABLE
-                });
+        self.signals.capture.publish_batch(|| {
+            for (index, lane) in self.signals.capture.lanes().iter().enumerate() {
+                let (before, latency) = pending[index];
+                if !lane.publish(before, latency) {
+                    self.signals.graph_changed.store(true, Ordering::Release);
+                } else if let Some(trace) = &self.signals.trace
+                    && before.is_ready() != latency.is_some()
+                {
+                    trace.note(if latency.is_some() {
+                        TRACE_ROUTE_READY
+                    } else {
+                        TRACE_ROUTE_UNAVAILABLE
+                    });
+                }
+                capture_sources[index].connected = lane.snapshot().is_ready();
             }
-            capture_sources[index].connected = lane.snapshot() & CAPTURE_READY != 0;
-        }
-        self.signals
-            .capture_revision
-            .fetch_add(1, Ordering::Release);
+        });
         let mut playback_latency = 0;
         let automatic = self.route.playback.iter().all(Option::is_none);
         for (index, (local, target)) in self.playback.iter().zip(&desired.playback).enumerate() {
@@ -1086,34 +987,6 @@ impl<P: AudioProcess + 'static> GraphSource for JackGraph<P> {
             capture_sources,
             playback_connected,
         }
-    }
-}
-
-/// Whether capture lanes `first..first + count` form a usable route. The lanes come from one
-/// whole graph publication: the graph worker publishes them inside an odd `capture_revision`, so
-/// a read that overlaps it, or that a publication passed, says no (the next poll asks again),
-/// as the RT consumer does (#279).
-fn route_available(signals: &Signals, first: u16, count: u16) -> bool {
-    let first = usize::from(first);
-    let end = first + usize::from(count);
-    let Some(lanes) = signals.capture.get(first..end) else {
-        return false;
-    };
-    let revision = signals.capture_revision.load(Ordering::Acquire);
-    if !revision.is_multiple_of(2) {
-        return false;
-    }
-    let states: [u64; 2] =
-        std::array::from_fn(|index| lanes.get(index).map_or(0, CaptureState::snapshot));
-    fence(Ordering::Acquire);
-    if signals.capture_revision.load(Ordering::Relaxed) != revision {
-        return false;
-    }
-    let latency = |state: u64| (state & CAPTURE_READY != 0).then_some((state >> 32) as u32);
-    match (count, latency(states[0]), latency(states[1])) {
-        (1, Some(_), _) => true,
-        (2, Some(left), Some(right)) => left.abs_diff(right) as usize <= CAPTURE_HISTORY_FRAMES,
-        _ => false,
     }
 }
 
@@ -1575,41 +1448,6 @@ mod tests {
     }
 
     #[test]
-    fn capture_uses_a_whole_latency_update_and_keeps_link_gaps_immediate() {
-        let mut committed = CapturePeriod {
-            available: 3,
-            ..CapturePeriod::default()
-        };
-        committed.latencies[..2].copy_from_slice(&[64, 256]);
-        let mut partial = committed;
-        partial.latencies[0] = 128;
-        partial.use_committed_timing(2, 3, &mut committed);
-        assert_eq!(&partial.latencies[..2], &[64, 256]);
-        assert_eq!(partial.available, 3);
-
-        let mut link_lost = partial;
-        link_lost.available = 1;
-        link_lost.discontinuous = 2;
-        link_lost.use_committed_timing(3, 3, &mut committed);
-        assert_eq!((link_lost.available, link_lost.discontinuous), (1, 2));
-
-        let mut settled = partial;
-        settled.latencies[..2].copy_from_slice(&[128, 320]);
-        settled.use_committed_timing(4, 4, &mut committed);
-        assert_eq!(&committed.latencies[..2], &[128, 320]);
-    }
-
-    #[test]
-    fn an_updated_latency_keeps_the_same_connected_capture_continuous() {
-        let lane = CaptureState::default();
-        assert!(lane.publish(lane.snapshot(), Some(64)));
-        assert!(lane.publish(lane.snapshot(), Some(256)));
-        assert_eq!(lane.take_period(), (Some(256), false));
-        assert!(lane.publish(lane.snapshot(), None));
-        assert_eq!(lane.take_period(), (None, true));
-    }
-
-    #[test]
     fn pipewire_driver_xrun_does_not_discard_locally_continuous_capture() {
         let now = Instant::now();
         let previous = Cycle {
@@ -1641,56 +1479,6 @@ mod tests {
         assert!(pipewire.capture_gap(true, missed_period, false));
         assert!(pipewire.capture_gap(false, missed_period, false));
         assert!(pipewire.capture_gap(false, continuous, true));
-    }
-
-    /// #279: the graph worker publishes stereo latencies inside an odd revision. A control-thread
-    /// read during or across a publication must not combine one new and one old lane.
-    #[test]
-    fn a_stereo_route_reads_both_lanes_from_one_publication() {
-        let signals = Signals {
-            capture: (0..2).map(|_| CaptureState::default()).collect(),
-            ..Signals::default()
-        };
-        let publish = |left, right| {
-            for (lane, latency) in signals.capture.iter().zip([left, right]) {
-                assert!(lane.publish(lane.snapshot(), Some(latency)));
-            }
-        };
-        publish(64, 128);
-        assert!(route_available(&signals, 0, 2));
-        assert!(route_available(&signals, 1, 1));
-        assert!(!route_available(&signals, 1, 2), "no third lane");
-        // A publication in progress: the pair may be torn.
-        signals.capture_revision.fetch_add(1, Ordering::AcqRel);
-        publish(9000, 9000);
-        assert!(!route_available(&signals, 0, 2));
-        assert!(!route_available(&signals, 0, 1));
-        signals.capture_revision.fetch_add(1, Ordering::Release);
-        assert!(route_available(&signals, 0, 2));
-        publish(0, 9000);
-        assert!(!route_available(&signals, 0, 2), "too far apart");
-    }
-
-    #[test]
-    fn capture_link_loss_invalidates_an_in_flight_graph_result_and_records_a_gap() {
-        let lane = CaptureState::default();
-        lane.peer.store(7, Ordering::Release);
-        assert!(lane.publish(lane.snapshot(), Some(64)));
-        assert_eq!(lane.take_period(), (Some(64), false));
-        lane.connection_event(7, true);
-        assert_eq!(lane.take_period(), (Some(64), false), "late initial link");
-        let before = lane.snapshot();
-        lane.connection_event(8, true);
-        assert!(!lane.publish(before, Some(64)));
-        assert_eq!(lane.take_period(), (None, true), "incoming mix rejected");
-
-        let other_lane = CaptureState::default();
-        assert!(other_lane.publish(other_lane.snapshot(), Some(256)));
-        assert_eq!(other_lane.take_period(), (Some(256), false));
-        assert!(lane.publish(lane.snapshot(), Some(64)));
-        lane.connection_event(7, false);
-        assert_eq!(lane.take_period(), (None, true));
-        assert_eq!(other_lane.take_period(), (Some(256), false));
     }
 
     struct Loopback {
