@@ -437,8 +437,8 @@ impl Widget for ToggleButton<'_> {
         }
         let on = *self.on;
         let st = State::of(ui, &response);
+        // egui maps WidgetInfo::selected to AccessKit's toggled property.
         response.widget_info(|| WidgetInfo::selected(Role::Button, !st.disabled, on, self.label));
-        accesskit(&response, |n| n.set_selected(on));
         let painter = ui.painter();
         paint_label(painter, cell, self.sub, st.disabled);
         let (fill, text, ring) = toggle_look(on, st);
