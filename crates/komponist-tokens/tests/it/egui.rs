@@ -44,21 +44,21 @@ fn icons_load_white_at_icon_size() {
     egui_extras::install_image_loaders(&ctx);
     let side = size::ICON as usize;
     let coverage =
-        |image: &egui::ColorImage| -> u32 { image.pixels.iter().map(|p| u32::from(p.a())).sum() };
+        |image: &egui::ColorImage| -> u32 { image.pixels().iter().map(|p| u32::from(p.a())).sum() };
     for &icon in Icon::ALL {
         let image = rasterise(&ctx, icon);
-        assert_eq!(image.size, [side, side], "{icon:?}");
+        assert_eq!(image.resolution(), [side, side], "{icon:?}");
         // White, premultiplied: every pixel is grey with r = g = b = a, so the tint decides the colour.
         assert!(
             image
-                .pixels
+                .pixels()
                 .iter()
                 .all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a()),
             "{icon:?} is not white"
         );
         // A 1.5 px stroke covers at least one pixel by more than half, even when it straddles two.
         assert!(
-            image.pixels.iter().any(|p| p.a() > 160),
+            image.pixels().iter().any(|p| p.a() > 160),
             "{icon:?} draws nothing solid"
         );
         // Stroke icons stay sparse on the 16 px grid.

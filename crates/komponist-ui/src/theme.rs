@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use egui::style::{Selection, TextCursorStyle, WidgetVisuals, Widgets};
+use egui::style::{
+    CodeVisuals, GridStyle, Selection, TableStyle, TextCursorStyle, WidgetVisuals, Widgets,
+};
 use egui::{
     CornerRadius, Margin, Shadow, Stroke, Style, TextStyle, Theme, ThemePreference, Visuals, vec2,
 };
@@ -98,7 +100,10 @@ pub fn visuals() -> Visuals {
         faint_bg_color: color32(color::SURFACE_2),
         extreme_bg_color: color32(color::SURFACE_0),
         text_edit_bg_color: Some(color32(color::SURFACE_2)),
-        code_bg_color: color32(color::SURFACE_2),
+        code: CodeVisuals {
+            bg_color: color32(color::SURFACE_2),
+            ..base.code
+        },
         warn_fg_color: color32(color::METER_LOUD),
         error_fg_color: color32(color::STATE_ERROR),
         window_corner_radius: corner_radius(radius::L),
@@ -117,7 +122,14 @@ pub fn visuals() -> Visuals {
         button_frame: true,
         collapsing_header_frame: false,
         indent_has_left_vline: false,
-        striped: false,
+        grid: GridStyle {
+            striped: false,
+            ..base.grid
+        },
+        table: TableStyle {
+            striped: false,
+            ..base.table
+        },
         slider_trailing_fill: false,
         interact_cursor: None,
         image_loading_spinners: false,

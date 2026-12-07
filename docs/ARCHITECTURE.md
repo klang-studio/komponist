@@ -28,7 +28,7 @@ with the guided tour in [ARCHITECTURE-GUIDE.md](ARCHITECTURE-GUIDE.md).
 
 ### 2.1 UI
 
-The UI uses **egui and eframe 0.37**, rendered by **wgpu**. eframe provides the event loop,
+The UI uses **egui and eframe 0.38**, rendered by **wgpu**. eframe provides the event loop,
 viewports, clipboard, input methods, AccessKit and inspection support. Dense editors use custom
 `Painter` canvases with their own geometry, hit testing and visible-object accessibility nodes.
 Linux uses X11, including XWayland on Wayland desktops, to embed plugin editors.
