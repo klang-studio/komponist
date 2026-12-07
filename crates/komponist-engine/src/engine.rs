@@ -113,6 +113,8 @@ const PARALLEL_MIN_FRAMES: usize = 32;
 /// looks again (offline renders have no deadline; nothing is counted as late).
 const OFFLINE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
+use crate::recording::CaptureFailure;
+
 mod automation_capture;
 mod segment_input;
 
@@ -1430,9 +1432,9 @@ impl TrackJobs<'_> {
             && let Some((rec, capture)) = take
         {
             if !available {
-                rec.fail(3);
+                rec.fail(CaptureFailure::InputUnavailable);
             } else if capture_gap {
-                rec.fail(2);
+                rec.fail(CaptureFailure::Discontinuity);
             } else {
                 let mut window = capture.window;
                 window.at = window.at.saturating_sub(i64::from(correction));
@@ -1613,7 +1615,7 @@ impl Core {
         if let Some(rec) = &self.recorder
             && rec.rate != self.sample_rate.round() as u32
         {
-            rec.fail(4);
+            rec.fail(CaptureFailure::SampleRateChanged);
         }
         if self.unreported {
             self.report_failures();
@@ -1858,7 +1860,7 @@ impl Core {
                 if let Some(rec) = &self.recorder
                     && rec.active()
                 {
-                    rec.fail(5);
+                    rec.fail(CaptureFailure::SourceChanged);
                 }
                 self.capture_tail = None;
             }
@@ -1896,7 +1898,7 @@ impl Core {
                     && rec.start.is_some()
                     && rec.active()
                 {
-                    rec.fail(5);
+                    rec.fail(CaptureFailure::SourceChanged);
                 }
                 if self.transport.playing() {
                     self.close_captures(self.transport.tick(&self.song, rate));
@@ -2307,7 +2309,7 @@ impl Core {
                 || song.loop_on != self.song.loop_on
                 || song.loop_range != self.song.loop_range)
         {
-            rec.fail(5);
+            rec.fail(CaptureFailure::SourceChanged);
             self.capture_tail = None;
         }
         if song.map != self.song.map {
