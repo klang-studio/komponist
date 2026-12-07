@@ -117,7 +117,7 @@ pub fn visuals() -> Visuals {
         text_cursor: TextCursorStyle {
             stroke: Stroke::new(line::WIDTH, color32(color::TEXT_1)),
             blink: false,
-            ..base.text_cursor.clone()
+            ..base.text_cursor
         },
         button_frame: true,
         collapsing_header_frame: false,
