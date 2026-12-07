@@ -58,9 +58,11 @@ A control's `labels` are its parameter's localized name: on a cell with a
 with them in every view, not only on the card: the inspector's parameter
 section and the status line, automation lanes with their parameter chooser and
 its search, track macro mappings and undo entries („Filter Resonanz ändern“).
-Where no control binds the parameter with `labels`, these views use the CLAP
-parameter name; the rows of a `param_list` and the cells of a `param_grid`
-carry no parameter names.
+Where no control binds the parameter with `labels`, a `param_grid` uses its
+localized accessible cell name and a `param_list` joins its localized, numbered
+row name and column title with ` · `. The host composes these names from existing
+layout metadata. Where there is no layout name, these views use the CLAP
+parameter name.
 
 A control cell may add `card_labels`, a shorter localized text that only the
 card shows instead of the name, where the card names the rest around the

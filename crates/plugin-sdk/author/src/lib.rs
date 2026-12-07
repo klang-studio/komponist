@@ -164,7 +164,7 @@ pub struct GridLabels {
     pub columns: Vec<Labels>,
     /// The name of each column, where it has one.
     pub column_names: Vec<Option<Labels>>,
-    /// The cell name template of each kind.
+    /// The localized cell name template of each kind, also used to name its parameters.
     pub kinds: Vec<Labels>,
     /// The mark of each kind, where it has one.
     pub marks: Vec<Option<Labels>>,
@@ -192,7 +192,7 @@ pub struct ListLabels {
     pub row_label: Labels,
     /// What a screen reader says about a filled row, see [`ListBinding::row_text`].
     pub row_text: Option<Labels>,
-    /// One title per column.
+    /// One title per column, also used with the numbered row name for parameter names.
     pub columns: Vec<Labels>,
 }
 

@@ -1011,7 +1011,7 @@ pub(crate) fn native_param(
     // The layout's name of the parameter names it in every view; a cell's card labels only
     // change the card (#471).
     if let Some(name) = layout.parameter_name(wire.id, lang.code()) {
-        info.name = name.to_owned();
+        info.name = name.into_owned();
     }
     if !layout.has_parameter_display()
         && !layout.has_eq_band_controls()
