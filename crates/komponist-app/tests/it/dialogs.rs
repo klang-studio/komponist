@@ -1197,7 +1197,7 @@ fn a_language_switch_clears_the_status_message() {
 
 /// The CPU readout depends on the machine; masked in the snapshots.
 fn mask_cpu(h: &mut Harness<'_, App>) {
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, de::TRANSPORT_CPU) {
+    if let Some(cpu) = h.query_by_role_and_label(Role::Status, h.state().lang().transport_cpu()) {
         let rect = cpu.rect();
         h.mask(rect.expand(2.0));
     }
@@ -1300,19 +1300,24 @@ fn s06_shows_the_module_file_name_and_never_the_class_id() {
 #[test]
 fn snapshots_of_s06_and_s10() {
     let mut results = SnapshotResults::new();
-    for ppp in [1.0, 2.0] {
-        let (project, missing) = s06();
-        let mut app = App::headless(project);
+    for (lang, ppp, name) in [
+        (Lang::De, 1.0, "dialogs-s06-1x"),
+        (Lang::De, 2.0, "dialogs-s06-2x"),
+        (Lang::En, 1.0, "dialogs-s06-en-1x"),
+    ] {
+        let (project, mut missing) = s06();
+        let notice =
+            lang.project_opened_problems(&project.name, lang.missing_title_plugins(missing.len()));
+        // On load the notice counts all missing plugins. The dialog lists missing instruments.
+        missing.retain(|plugin| plugin.role == DeviceRole::Instrument);
+        let mut app = App::headless(project).with_lang(lang);
         app.ui_mut().dialog = Some(Dialog::MissingPlugins(missing));
         app.ui_mut().focus = FocusArea::Dialog;
-        app.set_status(
-            "Night Drive geöffnet · 2 Plugins fehlen",
-            komponist_app::ui_state::StatusKind::Error,
-        );
+        app.set_status(notice, komponist_app::ui_state::StatusKind::Error);
         let mut h = harness_at(app, ppp);
         h.run_steps(3);
         mask_cpu(&mut h);
-        h.snapshot(format!("dialogs-s06-{ppp}x"));
+        h.snapshot(name);
         results.extend_harness(&mut h);
     }
     let mut app = App::headless(demo_project());

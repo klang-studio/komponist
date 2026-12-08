@@ -423,12 +423,16 @@ fn system_row(ui: &mut Ui, width: f32, row: &SystemRow) -> egui::Response {
         Health::Error => color::STATE_WARNING,
         Health::Idle => color::TEXT_3,
     };
-    dot(
-        ui,
-        pos2(rect.left() + m::DOT / 2.0, rect.center().y),
-        m::DOT,
-        color32(ink),
-    );
+    let center = pos2(rect.left() + m::DOT / 2.0, rect.center().y);
+    if ink == color::STATE_WARNING {
+        w::problem::paint_marker(
+            ui.painter(),
+            Rect::from_center_size(center, egui::Vec2::splat(m::DOT)),
+            color32(ink),
+        );
+    } else {
+        dot(ui, center, m::DOT, color32(ink));
+    }
     let mut x = rect.left() + m::DOT + m::SYSTEM_ROW_GAP;
     let painter = ui.painter().with_clip_rect(rect.expand(1.0));
     let label_width = label.size().x;
@@ -546,7 +550,7 @@ fn right_column(
     if let Some(message) = &model.message {
         let g = styled(
             &col,
-            message,
+            &w::problem::marked(message),
             &typography::SMALL,
             color32(color::STATE_WARNING),
             Some(width),
@@ -691,7 +695,14 @@ fn recent_row_ui(ui: &mut Ui, width: f32, row: &RecentRow, selected: bool) -> eg
     } else {
         color::TEXT_2
     };
-    let meta = styled(ui, &row.meta, &MONO_SMALL, color32(meta_color), None);
+    let marked;
+    let shown = if row.missing {
+        marked = w::problem::marked(&row.meta);
+        marked.as_str()
+    } else {
+        row.meta.as_str()
+    };
+    let meta = styled(ui, shown, &MONO_SMALL, color32(meta_color), None);
     painter.galley(
         w::text_pos(inner, &meta, meta_x, ppp),
         meta,

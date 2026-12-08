@@ -455,9 +455,9 @@ fn badge(ui: &Ui, rect: Rect, index: u8, fill: Color32, digits: Color32, missing
         digits,
     );
     if missing {
-        ui.painter().circle_filled(
-            r.right_top(),
-            ERROR_DOT / 2.0,
+        widgets::problem::paint_marker(
+            ui.painter(),
+            Rect::from_center_size(r.right_top(), egui::Vec2::splat(ERROR_DOT)),
             color32(color::STATE_WARNING),
         );
     }

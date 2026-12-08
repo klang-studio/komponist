@@ -501,7 +501,14 @@ pub fn show(ctx: &Context, b: &mut FileBrowser) -> Option<Output> {
                 } else {
                     color::STATE_WARNING
                 };
-                let g = styled(ui, message, &typography::SMALL, color32(ink), Some(inner));
+                let warning;
+                let shown = if ink == color::STATE_WARNING {
+                    warning = w::problem::marked(message);
+                    warning.as_str()
+                } else {
+                    message.as_str()
+                };
+                let g = styled(ui, shown, &typography::SMALL, color32(ink), Some(inner));
                 super::paint_text(ui, g, message);
             }
         });

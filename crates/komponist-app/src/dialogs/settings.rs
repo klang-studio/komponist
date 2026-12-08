@@ -1157,7 +1157,7 @@ fn jack_warning(ui: &mut Ui, text: &str, width: f32) {
     grid_row(ui, "", |ui| {
         let g = styled(
             ui,
-            text,
+            &w::problem::marked(text),
             &typography::SMALL,
             color32(color::STATE_WARNING),
             Some(width),
@@ -1350,10 +1350,12 @@ fn notice(ui: &mut Ui, t: Lang, model: &Model, width: f32, out: &mut Vec<Output>
     let height = text.size().y.max(size::CONTROL) + 2.0 * pad_y;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     px::fill(ui.painter(), rect, radius::M, super::error_surface());
-    dot(
-        ui,
-        pos2(rect.left() + pad_x + m::DOT / 2.0, rect.center().y),
-        m::DOT,
+    w::problem::paint_marker(
+        ui.painter(),
+        Rect::from_center_size(
+            pos2(rect.left() + pad_x + m::DOT / 2.0, rect.center().y),
+            egui::Vec2::splat(m::DOT),
+        ),
         color32(color::STATE_WARNING),
     );
     let text_pos = pos2(

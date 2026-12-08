@@ -6,7 +6,7 @@
 //! header with title (and „1 von 2“ when several copies wait) and ×, a body on `surface.1` with the
 //! text, the facts (when the copy was written; the project file's state and path) and, only when
 //! needed, a notice (the settings dialog's device notice on `surface.3`: a neutral dot when the file
-//! was saved after the copy, a red one when the file is gone), and the footer with „Verwerfen“ ·
+//! was saved after the copy, an amber triangle when the file is gone), and the footer with „Verwerfen“ ·
 //! „Später“ · „Wiederherstellen“ (destructive left, wait in the middle, primary right). Enter is
 //! „Wiederherstellen“, Esc and × are „Später“ (nothing is lost by closing). An unreadable copy
 //! names the reason and offers „Verwerfen“ · „Später“, „Später“ primary.
@@ -250,7 +250,7 @@ fn facts(ui: &mut Ui, width: f32, rows: &[(&str, String)]) {
     }
 }
 
-/// The notice: `surface.3`, a 6 px dot (`text.3`, or `state.error` for `error`) at the first line,
+/// The notice: `surface.3`, a dot or amber triangle at the first line,
 /// the text in `type.ui` / `text.2` wrapped beside it.
 fn notice(ui: &mut Ui, width: f32, text: &str, error: bool) {
     let [pad_x, pad_y] = m::NOTICE_PADDING;
@@ -266,20 +266,19 @@ fn notice(ui: &mut Ui, width: f32, text: &str, error: bool) {
     let height = g.size().y + 2.0 * pad_y;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_3));
-    let ink = if error {
-        color::STATE_WARNING
-    } else {
-        color::TEXT_3
-    };
-    dot(
-        ui,
-        pos2(
-            rect.left() + pad_x + m::DOT / 2.0,
-            rect.top() + pad_y + m::NOTICE_LINE_HEIGHT / 2.0,
-        ),
-        m::DOT,
-        color32(ink),
+    let center = pos2(
+        rect.left() + pad_x + m::DOT / 2.0,
+        rect.top() + pad_y + m::NOTICE_LINE_HEIGHT / 2.0,
     );
+    if error {
+        w::problem::paint_marker(
+            ui.painter(),
+            Rect::from_center_size(center, egui::Vec2::splat(m::DOT)),
+            color32(color::STATE_WARNING),
+        );
+    } else {
+        dot(ui, center, m::DOT, color32(color::TEXT_3));
+    }
     let pos = pos2(rect.left() + text_x, rect.top() + pad_y);
     let text_rect = Rect::from_min_size(pos, g.size());
     ui.painter().galley(

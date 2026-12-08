@@ -472,7 +472,7 @@ impl AudioEditor {
             let message = ctx.lang.audio_warp_error(reason);
             row.add(
                 egui::Label::new(
-                    egui::RichText::new(&message)
+                    egui::RichText::new(komponist_ui::widgets::problem::marked(&message))
                         .font(fonts::font_id(&typography::VALUE_S))
                         .color(color32(color::STATE_WARNING)),
                 )
