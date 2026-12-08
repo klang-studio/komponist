@@ -1,7 +1,7 @@
-//! The timeline paint functions (WP-22), rendered with `egui_kittest` (wgpu) at 1× and 2×.
+//! The timeline paint functions (WP-22), rendered with `egui_kittest` (wgpu).
 //!
 //! - One snapshot per state of the design system: 12 track headers, 12 clips, 11 notes
-//!   (`tests/snapshots/timeline-{header,clip,note}-<state>-{1x,2x}.png`).
+//!   (`tests/snapshots/timeline-{header,clip,note}-<state>-1x.png`).
 //! - Ruler and grid, and an S01-like arrangement and piano roll from the demo project
 //!   "Night Drive" for the side-by-side check with reference screen S01 (internal notes).
 //! - AccessKit: the gallery cards expose every painted header, clip and note with its German

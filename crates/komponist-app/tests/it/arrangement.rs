@@ -1169,6 +1169,24 @@ fn the_wheel_scrolls_and_ctrl_wheel_zooms() {
 }
 
 #[test]
+fn arrangement_clip_fits_its_track_row_below_the_ruler() {
+    let h = harness(App::headless(komponist_model::fixtures::demo_song()));
+    let row = header_rect(
+        &h,
+        &Lang::De.a11y_track_instrument("Lead", de::ARRANGEMENT_NO_INSTRUMENT),
+    );
+    let clip = clip_rect(&h, LEAD_A);
+    let ruler = rect_of(&h, Role::Slider, de::A11Y_RULER);
+    assert!(ruler.bottom() <= row.top(), "{ruler:?} overlaps {row:?}");
+    assert!(row.right() <= clip.left(), "{row:?} overlaps {clip:?}");
+    assert!(clip.height() > 0.0 && clip.width() > 0.0, "{clip:?}");
+    assert!(
+        clip.top() >= row.top() && clip.bottom() <= row.bottom(),
+        "{clip:?} leaves the track row {row:?}"
+    );
+}
+
+#[test]
 fn only_visible_tracks_and_clips_have_nodes() {
     let mut h = harness(demo());
     assert_eq!(h.query_all_by_role(Role::Row).count(), 6);

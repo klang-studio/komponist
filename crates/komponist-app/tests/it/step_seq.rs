@@ -224,6 +224,20 @@ fn step_pos(h: &Harness<'_, App>, row: &str, step: usize) -> Pos2 {
         .center()
 }
 
+#[test]
+fn step_grid_cells_follow_their_rows_and_columns() {
+    let h = step_harness(opened());
+    let cell = |row, step| h.get_by_label_contains(&step_label(row, step)).rect();
+    let kick = cell("Kick", 0);
+    let next = cell("Kick", 1);
+    let snare = cell("Snare", 0);
+    assert!(kick.width() > 0.0 && kick.height() > 0.0, "{kick:?}");
+    assert_eq!(kick.y_range(), next.y_range());
+    assert_eq!(kick.x_range(), snare.x_range());
+    assert!(kick.right() <= next.left(), "{kick:?} overlaps {next:?}");
+    assert!(kick.bottom() <= snare.top(), "{kick:?} overlaps {snare:?}");
+}
+
 /// The accessible name of step `step` of `row`.
 fn step_name(h: &Harness<'_, App>, row: &str, step: usize) -> String {
     h.get_by_label_contains(&step_label(row, step))

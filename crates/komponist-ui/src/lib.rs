@@ -20,7 +20,7 @@
 //!   by the bridge's own frame window (macOS).
 //! - [`timeline`]: paint functions of the timeline elements (track header, clip, note, ruler,
 //!   grid) with their accessibility names, for the canvases of wave 4.
-//! - `snapshot` (feature `snapshot`): the `egui_kittest` harness for snapshot tests at 1× and 2×.
+//! - `snapshot` (feature `snapshot`): the `egui_kittest` harness for snapshot tests.
 
 pub mod drag;
 pub mod focus;
