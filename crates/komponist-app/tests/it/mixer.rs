@@ -1048,8 +1048,8 @@ fn many_strips_scroll_sideways_and_the_master_stays() {
     app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let mut h = harness(app);
     let master = strip(&h, &Lang::De.mixer_strip("Master")).rect();
-    let inspector_left = W - h.state().ui().layout.inspector_width;
-    assert!((master.right() - inspector_left).abs() <= 2.0, "{master:?}");
+    let dock_right = W - h.state().ui().layout.inspector_width - komponist_tokens::size::PANEL_GAP;
+    assert!((master.right() - dock_right).abs() <= 1.0, "{master:?}");
     // Only the visible strips are there.
     assert!(
         h.query_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Spur 20"))
