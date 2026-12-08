@@ -846,7 +846,7 @@ impl crate::App {
             .ui
             .status
             .as_ref()
-            .filter(|s| s.kind == crate::ui_state::StatusKind::Error)
+            .filter(|s| s.kind == crate::ui_state::StatusKind::Problem)
             .map(|s| s.text.clone());
         Model {
             version: version_line(t),

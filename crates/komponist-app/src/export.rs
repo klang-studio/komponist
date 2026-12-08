@@ -21,9 +21,7 @@ use crate::dialogs::export::{
     self as view, DeviceRow, DeviceState, Output, ProgressView, SettingsView, Stage,
 };
 use crate::dialogs::file::{FileBrowser, Purpose};
-use crate::ui_state::{
-    Dialog, ExportDialog, ExportProgress, ExportStage, StatusKind, StatusMessage,
-};
+use crate::ui_state::{Dialog, ExportDialog, ExportProgress, ExportStage, StatusKind};
 use komponist_session::export::{ExportOutcome, ExportStartError, READY_TIMEOUT, RenderAssetIssue};
 
 mod flatten;
@@ -245,7 +243,7 @@ impl App {
             return;
         }
         if self.project().tracks.is_empty() {
-            self.set_status(self.lang.export_empty(), StatusKind::Error);
+            self.set_status(self.lang.export_empty(), StatusKind::Problem);
             return;
         }
         if !self.stop_for_export() {
@@ -283,7 +281,7 @@ impl App {
             return;
         };
         let Some(ticks) = self.export_ticks(settings.range) else {
-            self.set_status(self.lang.export_empty(), StatusKind::Error);
+            self.set_status(self.lang.export_empty(), StatusKind::Problem);
             return;
         };
         let Some(program) = self.session.engine().program() else {
@@ -293,7 +291,7 @@ impl App {
         let range = ExportJob::frames_of(&program.tempo_map, ticks, rate);
         let tail = ExportJob::tail_frames(settings.tail_seconds, rate);
         if range.is_empty() && tail == 0 {
-            self.set_status(self.lang.export_empty(), StatusKind::Error);
+            self.set_status(self.lang.export_empty(), StatusKind::Problem);
             return;
         }
         let job = ExportJob {
@@ -449,7 +447,7 @@ impl App {
             if flattening {
                 app.flatten_failed(reason);
             } else {
-                app.set_status(app.lang.export_failed(reason), StatusKind::Error);
+                app.set_status(app.lang.export_failed(reason), StatusKind::Problem);
             }
         };
         if !flattening && let Some(issue) = self.session.render_asset_issue(None) {
@@ -541,10 +539,10 @@ impl App {
             self.export.remember(path);
             self.set_status(
                 self.lang.export_finished_worker_crashed(file),
-                StatusKind::Error,
+                StatusKind::Problem,
             );
         } else {
-            self.set_status(self.lang.export_failed(reason), StatusKind::Error);
+            self.set_status(self.lang.export_failed(reason), StatusKind::Problem);
         }
     }
 
@@ -579,18 +577,18 @@ impl App {
                 let kind = if dropped.is_empty() && run.diagnostics.is_empty() {
                     StatusKind::Success
                 } else {
-                    StatusKind::Error
+                    StatusKind::Problem
                 };
                 let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                self.ui.status = Some(StatusMessage {
+                self.post_status(
                     text,
                     kind,
-                    since: Instant::now(),
-                    link: Some((
+                    Some((
                         self.lang.export_show_in_folder().to_owned(),
                         Box::new(Action::Project(ProjectAction::ShowInFolder(folder))),
                     )),
-                });
+                    None,
+                );
                 self.export.remember(path);
             }
             Err(ExportError::Cancelled) => {
@@ -598,24 +596,24 @@ impl App {
             }
             Err(ExportError::WavTooLarge) => self.set_status(
                 self.lang.export_failed(self.lang.export_wav_too_large()),
-                StatusKind::Error,
+                StatusKind::Problem,
             ),
             Err(ExportError::MissingAudio(path)) => self.set_status(
                 self.lang.export_missing_audio(path.display()),
-                StatusKind::Error,
+                StatusKind::Problem,
             ),
             Err(ExportError::Stretch { clip, reason }) => {
                 let (name, why) = self.warp_error(clip, reason);
-                self.set_status(self.lang.export_warp_failed(name, why), StatusKind::Error);
+                self.set_status(self.lang.export_warp_failed(name, why), StatusKind::Problem);
             }
             Err(error @ ExportError::DeviceFailed(id)) => {
                 let reason = self.session.render_device_asset_issue(id).map_or_else(
                     || error.to_string(),
                     |issue| self.render_asset_message(issue),
                 );
-                self.set_status(self.lang.export_failed(reason), StatusKind::Error);
+                self.set_status(self.lang.export_failed(reason), StatusKind::Problem);
             }
-            Err(e) => self.set_status(self.lang.export_failed(e), StatusKind::Error),
+            Err(e) => self.set_status(self.lang.export_failed(e), StatusKind::Problem),
         }
     }
 
@@ -664,7 +662,7 @@ impl App {
     /// `ProjectAction::ShowInFolder`: opens `folder` in the file manager; says why if it fails.
     pub(crate) fn show_in_folder(&mut self, folder: &Path) {
         if let Err(e) = (self.export.opener)(folder) {
-            self.set_status(self.lang.export_open_failed(e), StatusKind::Error);
+            self.set_status(self.lang.export_open_failed(e), StatusKind::Problem);
         }
     }
 

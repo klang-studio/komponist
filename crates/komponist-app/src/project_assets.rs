@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use komponist_model::asset_collection::{Collector, is_audio_file, samples_folder_name};
 use komponist_model::{AudioFile, ClipContent, Project};
 
+use crate::actions::{Action, ProjectAction};
 use crate::app::App;
 use crate::dialogs::file::Purpose;
 use crate::project_io::AfterSave;
@@ -49,7 +50,7 @@ impl App {
             .ui
             .status
             .as_ref()
-            .filter(|status| status.kind == StatusKind::Error)
+            .filter(|status| status.kind == StatusKind::Problem)
             .map(|status| status.text.clone());
         let copied = collector.log.iter().filter(|c| c.copied).count();
         let folder = samples_folder_name(file);
@@ -72,7 +73,7 @@ impl App {
                     self.lang
                         .status_collect_skipped(collector.skipped.len(), files)
                 ),
-                StatusKind::Error,
+                StatusKind::Problem,
             )
         };
         if !collector.unapproved_assets.is_empty() {
@@ -88,13 +89,21 @@ impl App {
                 .join(", ");
             let warning = self.lang.status_collect_unapproved(files);
             text = format!("{text} · {warning}");
-            kind = StatusKind::Error;
+            kind = StatusKind::Problem;
         }
         if let Some(warning) = save_warning {
             text = format!("{warning} · {text}");
-            kind = StatusKind::Error;
+            kind = StatusKind::Problem;
         }
-        self.set_status(text, kind);
+        let link = (copied > 0).then(|| {
+            (
+                self.lang.export_show_in_folder().to_owned(),
+                Box::new(Action::Project(ProjectAction::ShowInFolder(
+                    collector.samples_dir().to_path_buf(),
+                ))),
+            )
+        });
+        self.post_status(text, kind, link, None);
     }
 }
 

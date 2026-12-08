@@ -642,7 +642,7 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
         h.run_steps(2);
         // The status bar says it once the program is sent.
         let status = h.state().ui().status.clone().expect("a status message");
-        assert_eq!(status.kind, komponist_app::ui_state::StatusKind::Error);
+        assert_eq!(status.kind, komponist_app::ui_state::StatusKind::Problem);
         let expected = match lang {
             Lang::De => "1 Spur spielt nicht: mehr als 128 Spuren",
             _ => "1 track not played: more than 128 tracks",

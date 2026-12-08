@@ -92,7 +92,7 @@ impl App {
             let Some(root) = root else {
                 self.set_status(
                     self.lang.audio_record_folder_unavailable(),
-                    StatusKind::Error,
+                    StatusKind::Problem,
                 );
                 return false;
             };
@@ -103,7 +103,7 @@ impl App {
             match audio::provisional_directory(&root, &self.project().name, &date) {
                 Ok(directory) => directory,
                 Err(error) => {
-                    self.set_status(self.lang.audio_record_failed(error), StatusKind::Error);
+                    self.set_status(self.lang.audio_record_failed(error), StatusKind::Problem);
                     return false;
                 }
             }
@@ -146,7 +146,7 @@ impl App {
                 true
             }
             Err(error) => {
-                self.set_status(self.lang.audio_record_failed(error), StatusKind::Error);
+                self.set_status(self.lang.audio_record_failed(error), StatusKind::Problem);
                 false
             }
         }
@@ -196,7 +196,7 @@ impl App {
                         .map_or("undo-automation-record", Commit::label);
                     self.commit_recorded_take(label, automation.as_ref(), &commits, &[]);
                 }
-                self.set_status(self.lang.audio_record_failed(error), StatusKind::Error);
+                self.set_status(self.lang.audio_record_failed(error), StatusKind::Problem);
                 self.session.engine_mut().send(Command::StopRecording);
                 false
             }
@@ -222,7 +222,7 @@ impl App {
                     if let Some(notice) = unlinked_notice(&applied, self.lang) {
                         self.set_status(notice, StatusKind::Info);
                     } else if take.midi.as_ref().is_some_and(Commit::incomplete) {
-                        self.set_status(self.lang.record_notes_lost(), StatusKind::Error);
+                        self.set_status(self.lang.record_notes_lost(), StatusKind::Problem);
                     } else if applied.linked > 0 {
                         self.set_status(
                             self.lang.audio_record_complete(applied.linked),
@@ -230,10 +230,13 @@ impl App {
                         );
                     }
                 } else {
-                    self.set_status(self.lang.audio_record_apply_failed(), StatusKind::Error);
+                    self.set_status(self.lang.audio_record_apply_failed(), StatusKind::Problem);
                 }
                 if let Some(error) = take.move_failed {
-                    self.set_status(self.lang.audio_record_move_failed(error), StatusKind::Error);
+                    self.set_status(
+                        self.lang.audio_record_move_failed(error),
+                        StatusKind::Problem,
+                    );
                 }
                 committed
             }
@@ -308,20 +311,29 @@ impl App {
             staged = self.recording.audio.stage_for_save(project_dir);
         }
         staged.map_err(|error| {
-            self.set_status(self.lang.audio_record_failed(error), StatusKind::Error);
+            self.set_status(self.lang.audio_record_failed(error), StatusKind::Problem);
         })
     }
 
     pub(crate) fn recordings_saved(&mut self, staged: StagedRecordings) {
         let warnings = self.recording.audio.saved(staged);
         if let Some(error) = warnings.remove_failed {
-            self.set_status(self.lang.audio_record_move_failed(error), StatusKind::Error);
+            self.set_status(
+                self.lang.audio_record_move_failed(error),
+                StatusKind::Problem,
+            );
         } else if let Some(error) = warnings.relocate_failed {
-            self.set_status(self.lang.audio_record_move_failed(error), StatusKind::Error);
+            self.set_status(
+                self.lang.audio_record_move_failed(error),
+                StatusKind::Problem,
+            );
         } else {
-            let mut notice = warnings
-                .move_failed
-                .map(|error| (self.lang.audio_record_move_failed(error), StatusKind::Error));
+            let mut notice = warnings.move_failed.map(|error| {
+                (
+                    self.lang.audio_record_move_failed(error),
+                    StatusKind::Problem,
+                )
+            });
             if let Some(unlinked) = warnings.unlinked
                 && let Some(warning) = unlinked_notice(&unlinked, self.lang)
             {
@@ -985,7 +997,7 @@ mod tests {
         assert!(app.save_to(&root.join("Song.komponist")));
         assert!(original.is_file());
         assert!(app.provisional_recordings_folder().is_some());
-        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Error);
+        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Problem);
         std::fs::remove_file(root.join("Takes")).unwrap();
         assert!(app.save_to(&root.join("Song.komponist")));
         assert!(!original.is_file());
@@ -1113,7 +1125,7 @@ mod tests {
         app.recording.audio.stop();
         assert!(app.stage_recordings_for_save(&root).is_err());
         assert!(!app.recording.audio.is_active());
-        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Error);
+        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Problem);
         assert!(app.project().track(track).unwrap().clips.is_empty());
     }
 
@@ -1510,7 +1522,7 @@ mod tests {
             "no unflushed copy stays"
         );
         let status = app.ui.status.as_ref().unwrap();
-        assert_eq!(status.kind, StatusKind::Error, "{}", status.text);
+        assert_eq!(status.kind, StatusKind::Problem, "{}", status.text);
     }
 
     /// A take whose copy fails links its original WAV, and the status keeps the reason.
@@ -1537,7 +1549,7 @@ mod tests {
                 .contains(&audio.file.abs)
         );
         let status = app.ui.status.as_ref().unwrap();
-        assert_eq!(status.kind, StatusKind::Error, "{}", status.text);
+        assert_eq!(status.kind, StatusKind::Problem, "{}", status.text);
         assert_ne!(status.text, app.lang.audio_record_complete(1));
     }
 
@@ -1612,7 +1624,7 @@ mod tests {
         assert!(app.save_to(&root.join("Song.komponist")));
         assert!(link(&app).starts_with(root.join("Provisional")));
         assert!(visible(&takes).is_empty(), "no copy in this Save");
-        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Error);
+        assert_eq!(app.ui.status.as_ref().unwrap().kind, StatusKind::Problem);
         assert!(app.save_to(&root.join("Song.komponist")));
         assert!(link(&app).starts_with(&takes), "the next Save copies");
     }

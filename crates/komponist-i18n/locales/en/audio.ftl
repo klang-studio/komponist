@@ -150,7 +150,6 @@ audio-clip-duration-value = Duration { $ratio }×
 audio-clip-duration-help = Output duration / source duration: { $ratio }× · original tempo / project tempo
 audio-clip-preserve-pitch = Preserve pitch
 audio-clip-original-speed = Original speed
-audio-source-time = Source { $source } ↔ Song { $song }
 audio-warp-error = Warp error observed: { $reason }
 audio-source-ruler-short = Source
 audio-song-ruler = Song

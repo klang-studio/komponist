@@ -256,7 +256,7 @@ impl App {
     }
 
     pub(super) fn flatten_failed(&mut self, reason: impl std::fmt::Display) {
-        self.set_status(self.lang.flatten_failed(reason), StatusKind::Error);
+        self.set_status(self.lang.flatten_failed(reason), StatusKind::Problem);
     }
 
     pub(super) fn flatten_error(&mut self, error: ExportError) {

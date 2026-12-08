@@ -1171,7 +1171,10 @@ impl App {
                             w.view = PluginView::Params;
                         }
                         let name = self.plugin_name(device);
-                        self.set_status(self.lang.plugin_frame_gui_failed(name), StatusKind::Error);
+                        self.set_status(
+                            self.lang.plugin_frame_gui_failed(name),
+                            StatusKind::Problem,
+                        );
                     }
                     Gui::Open => {
                         // The plugin closed its GUI itself: the frame closes too.

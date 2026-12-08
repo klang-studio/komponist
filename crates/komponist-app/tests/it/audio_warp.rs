@@ -625,21 +625,21 @@ fn source_readout_never_pairs_clamped_source_zero_with_an_unrelated_song_positio
         source(&path, 384000, 2);
         let (p, c) = project(&path, 384000, 2, true);
         let p = edits::set_audio_clip_warp(&p, c, true).unwrap();
-        let expected = t.audio_source_time(
+        let expected = t.status_audio_position(
+            "Pulse 90",
             "00:01.333",
             komponist_model::format::fmt_pos(Tick(4 * BAR), p.meter),
         );
-        let mut h = scene(p, c, t, 1600.0, 1.0);
+        let mut h = crate::common::ui::harness_size(app(p, c, t), vec2(1600.0, 900.0), 1.0);
         h.run_steps(3);
-        peaks(&mut h);
         assert!(
             h.query_by_role_and_label(Role::Label, &expected).is_some(),
             "out-of-clip playhead uses valid clip anchor"
         );
-        // Opening fits the clip. Zoom out explicitly to expose empty space beyond the source.
-        h.state_mut().ui.waveform.px_per_bar = 400.0;
+        // A wider viewport exposes empty space beyond the source without changing the mapping.
+        h.state_mut().ui_mut().waveform.px_per_bar = 400.0;
         h.run_steps(2);
-        h.state_mut().ui.waveform.scroll_tick = (4 * BAR) as f64;
+        h.state_mut().ui_mut().waveform.scroll_tick = (4 * BAR) as f64;
         h.run_steps(2);
         let canvas = h
             .get_by_role_and_label(Role::Group, &t.audio_waveform_title("Pulse 90"))

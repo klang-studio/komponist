@@ -130,7 +130,7 @@ impl Arrangement {
                 ui.input_mut(|i| i.raw.dropped_files.clear());
                 ctx.send(Action::Ui(UiAction::ShowStatus {
                     text: reason.to_owned(),
-                    kind: StatusKind::Error,
+                    kind: StatusKind::Problem,
                 }));
             }
             return;

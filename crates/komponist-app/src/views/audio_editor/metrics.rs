@@ -46,8 +46,8 @@ pub const MODE_ROW_MIN: f32 =
     MODE_W + TEMPO_W + BARS_W + DURATION_W + space::SPACE_1 * 3.0 + space::SPACE_2 * 2.0;
 /// Below this width the file chip and explanatory pitch text give way to essential controls.
 pub const FILE_ROW_MIN: f32 = 960.0;
-/// Read-only source/song mapping footer, one compact row.
-pub const SOURCE_READOUT_H: f32 = size::PANEL_HEADER;
+/// One compact row for a warp problem.
+pub const PROBLEM_ROW_H: f32 = size::PANEL_HEADER;
 /// Source clock labels must not collide at the narrow dock width (approved dual ruler).
 pub const SOURCE_LABEL_MIN_W: f32 = 112.0;
 

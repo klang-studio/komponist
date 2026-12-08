@@ -46,7 +46,7 @@ impl App {
             _ => None,
         };
         if let Some(reason) = reason {
-            self.set_status(reason, StatusKind::Error);
+            self.set_status(reason, StatusKind::Problem);
             false
         } else {
             true

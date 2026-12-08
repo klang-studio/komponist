@@ -602,7 +602,7 @@ fn a_failed_render_leaves_the_original_project_history_and_no_wav() {
     assert!(!app.doc().is_dirty());
     assert!(app.doc().undo_label().is_none());
     assert!(dir.path().read_dir().unwrap().next().is_none());
-    assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Error);
+    assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Problem);
     assert!(!app.engine().is_detached());
 }
 
@@ -624,7 +624,7 @@ fn a_panic_in_the_flatten_render_rebuilds_the_engine() {
             app.ui().status.as_ref().map(|s| (s.text.clone(), s.kind)),
             Some((
                 lang.flatten_failed(lang.export_worker_crashed()),
-                StatusKind::Error
+                StatusKind::Problem
             ))
         );
         assert!(!app.engine().is_detached());
@@ -1141,7 +1141,7 @@ fn oversized_clip_automation_reports_the_limit_before_rendering() {
         let mut app = App::headless(project.clone()).with_lang(lang);
         app.dispatch(Action::Edit(EditAction::FlattenMidiTrack(track)));
         let status = app.ui().status.as_ref().unwrap();
-        assert_eq!(status.kind, StatusKind::Error);
+        assert_eq!(status.kind, StatusKind::Problem);
         assert_eq!(
             status.text,
             lang.flatten_failed(lang.flatten_automation_too_large())

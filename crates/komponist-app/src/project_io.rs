@@ -443,7 +443,7 @@ impl App {
                 else {
                     self.set_status(
                         "Bundled CLAP devices are unavailable".to_owned(),
-                        StatusKind::Error,
+                        StatusKind::Problem,
                     );
                     return;
                 };
@@ -539,7 +539,7 @@ impl App {
                 self.set_status(
                     self.lang
                         .project_open_failed(&file, project_io_reason(&e, self.lang)),
-                    StatusKind::Error,
+                    StatusKind::Problem,
                 );
             }
         }
@@ -573,6 +573,8 @@ impl App {
             self.session.engine().host().catalog(),
         );
         if missing.is_empty() && audio.is_empty() && assets.is_empty() {
+            self.messages
+                .resolve(crate::panels::statusbar::Condition::ProjectFiles);
             let text = match &repaired {
                 Some(repaired) => self.lang.project_opened_repaired(&name, repaired),
                 None => self.lang.project_opened(&name),
@@ -593,9 +595,12 @@ impl App {
             Some(repaired) => format!("{n} · {repaired}"),
             None => n,
         };
-        self.set_status(
+        self.messages.missing_files_revision = Some(self.doc().revision());
+        self.post_status(
             self.lang.project_opened_problems(&name, n),
-            StatusKind::Error,
+            StatusKind::Problem,
+            None,
+            Some(crate::panels::statusbar::Condition::ProjectFiles),
         );
         // A dialog the user opened meanwhile (a late check after a scan) is not replaced; the
         // status bar says it. A running export keeps its dialog on top: S06 waits for it.
@@ -609,6 +614,32 @@ impl App {
             && self.dialogs.overlay.is_none()
         {
             self.open_dialog(Dialog::MissingPlugins(missing));
+        }
+    }
+
+    /// Recheck a reported problem when project contents or catalog availability change.
+    pub(crate) fn resolve_missing_project_files(&mut self) {
+        if self.messages.missing_files_revision.is_none() {
+            return;
+        }
+        let project = self.project();
+        let host = self.engine().host();
+        let dir = self.project_dir();
+        if host.missing_plugins(project).is_empty()
+            && crate::dialogs::missing_plugins::missing_audio(project, dir.as_deref()).is_empty()
+            && crate::dialogs::missing_plugins::missing_assets(
+                self.lang,
+                project,
+                dir.as_deref(),
+                host.catalog(),
+            )
+            .is_empty()
+        {
+            self.messages.missing_files_revision = None;
+            self.messages
+                .resolve(crate::panels::statusbar::Condition::ProjectFiles);
+        } else {
+            self.messages.missing_files_revision = Some(self.doc().revision());
         }
     }
 
@@ -903,7 +934,7 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(", ");
             let detail = self.lang.project_save_plugin_pending(devices);
-            self.set_status(self.lang.project_save_failed(detail), StatusKind::Error);
+            self.set_status(self.lang.project_save_failed(detail), StatusKind::Problem);
             return false;
         }
         for (device, state) in &snapshots {
@@ -930,7 +961,7 @@ impl App {
             )
         {
             eprintln!("komponist: collecting samples failed: {error}");
-            self.set_status(self.lang.status_collect_failed(error), StatusKind::Error);
+            self.set_status(self.lang.status_collect_failed(error), StatusKind::Problem);
             return false;
         }
         let mut recordings = match self.stage_recordings_for_save(&new_dir) {
@@ -1081,7 +1112,7 @@ impl App {
             // The status bar clips from the right; the project path can be arbitrarily long.
             warnings.push(std::mem::take(&mut status.text));
             status.text = warnings.join(" · ");
-            status.kind = StatusKind::Error;
+            status.kind = StatusKind::Problem;
         }
     }
 
@@ -1092,7 +1123,7 @@ impl App {
         let warning = self.lang.project_save_not_durable();
         if let Some(status) = &mut self.ui.status {
             status.text = format!("{} · {warning}", status.text);
-            status.kind = StatusKind::Error;
+            status.kind = StatusKind::Problem;
         }
     }
 
@@ -1101,7 +1132,7 @@ impl App {
         self.set_status(
             self.lang
                 .project_save_failed(project_io_reason(&error, self.lang)),
-            StatusKind::Error,
+            StatusKind::Problem,
         );
         false
     }
@@ -1292,7 +1323,7 @@ impl App {
             self.set_status(
                 self.lang
                     .audio_file_replace_failed(self.lang.audio_file_no_audio()),
-                StatusKind::Error,
+                StatusKind::Problem,
             );
             return;
         };
@@ -1301,7 +1332,7 @@ impl App {
             self.set_status(
                 self.lang
                     .audio_file_replace_failed(self.lang.audio_file_too_short()),
-                StatusKind::Error,
+                StatusKind::Problem,
             );
             return;
         }

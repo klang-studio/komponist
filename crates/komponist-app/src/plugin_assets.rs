@@ -145,7 +145,7 @@ impl App {
     }
 
     fn report_unavailable_plugin_file(&mut self) {
-        self.set_status(self.lang.plugin_file_unavailable(), StatusKind::Error);
+        self.set_status(self.lang.plugin_file_unavailable(), StatusKind::Problem);
     }
 
     fn update_plugin_assets(
@@ -372,7 +372,10 @@ impl App {
 
     fn report_asset_edit_failed(&mut self, device: DeviceId) {
         let name = self.device_name(device);
-        self.set_status(self.lang.status_state_load_failed(&name), StatusKind::Error);
+        self.set_status(
+            self.lang.status_state_load_failed(&name),
+            StatusKind::Problem,
+        );
     }
 
     fn commit_plugin_asset_edit(

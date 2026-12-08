@@ -604,7 +604,9 @@ fn click_selects_a_clip_and_its_track() {
     );
     let node = h.get_by_role_and_label(Role::GridCell, LEAD_A);
     assert_eq!(node.accesskit_node().is_selected(), Some(true));
-    h.get_by_role_and_label(Role::Status, &Lang::De.status_clips_selected(1));
+    let selection_name = Lang::De.status_clips_selected(1);
+    let selected = h.get_by_role_and_label(Role::Label, &selection_name);
+    assert!(selected.rect().top() >= crate::common::ui::H - komponist_tokens::size::STATUSBAR);
     // Strg-click adds another, a click on empty lane space clears and selects that track.
     let at = clip_rect(&h, KEYS_1).center();
     click_with(&mut h, at, Modifiers::COMMAND);

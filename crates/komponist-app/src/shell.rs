@@ -161,10 +161,9 @@ impl App {
         }
 
         let status = statusbar::model(self, Instant::now());
-        if statusbar::show(ui, l.status, &status)
-            && let Some((_, action)) = self.ui.status.as_ref().and_then(|s| s.link.clone())
+        if let Some(action) = statusbar::show(ui, l.status, &status, &mut self.messages, self.lang)
         {
-            self.dispatch(*action);
+            self.dispatch(action);
         }
 
         for edge in &l.edges {

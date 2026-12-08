@@ -665,7 +665,7 @@ impl App {
         self.dialogs.after_param_text = None;
         self.set_status(
             self.lang.devices_parameter_text_failed(),
-            crate::ui_state::StatusKind::Error,
+            crate::ui_state::StatusKind::Problem,
         );
     }
 

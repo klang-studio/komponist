@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui::{Context, Event, FocusDirection, Ui};
 use komponist_audio::{AudioState, AudioSystemError, InputConfig};
@@ -76,7 +76,7 @@ use crate::recording::RecordingController;
 use crate::settings::{PanelSettings, Settings};
 use crate::ui_state::{
     Dialog, DockTab, FocusArea, InspectorRename, Panel, PluginView, PluginWindow, Screen,
-    StatusKind, StatusMessage, Tool, UiState,
+    StatusKind, Tool, UiState,
 };
 use crate::views::{Requests, Views};
 use crate::windows::plugin_frame::{self, PluginFrames};
@@ -117,6 +117,7 @@ pub const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct App {
     pub(crate) session: Session,
     pub(crate) ui: UiState,
+    pub(crate) messages: crate::panels::statusbar::StatusLog,
     pub(crate) views: Views,
     pub(crate) keymap: Keymap,
     pub(crate) meters: Meters,
@@ -235,6 +236,7 @@ impl App {
         App {
             session: Session::new(doc, engine),
             ui,
+            messages: Default::default(),
             views: Views::new(),
             keymap: Keymap::default_bindings(),
             meters: Meters::new(),
@@ -418,30 +420,35 @@ impl App {
 
     /// Shows a message in the status bar.
     pub fn set_status(&mut self, text: impl Into<String>, kind: StatusKind) {
-        self.ui.status = Some(StatusMessage {
-            text: text.into(),
-            kind,
-            since: Instant::now(),
-            link: None,
-        });
+        self.post_status(text.into(), kind, None, None);
     }
 
-    /// Tells in the status bar that the saved audio input could not be started (at startup), with
-    /// the shortcut of the settings, and logs the reason.
+    pub(crate) fn post_status(
+        &mut self,
+        text: String,
+        kind: StatusKind,
+        link: Option<(String, Box<Action>)>,
+        condition: Option<crate::panels::statusbar::Condition>,
+    ) {
+        self.messages.refresh(self.ui.status.as_ref());
+        if let Some(message) = self.messages.post(text, kind, link, condition) {
+            self.ui.status = Some(message);
+        }
+    }
+
+    /// Reports why the saved input could not start.
     pub fn report_audio_input_failed(&mut self, error: &AudioSystemError) {
         log::warn!("audio input not started: {error}");
-        let shortcut = self
-            .keymap
-            .label_for(
-                &Action::Ui(UiAction::OpenSettings(
-                    crate::ui_state::SettingsSection::Audio,
-                )),
-                self.lang,
-            )
-            .unwrap_or_default();
-        self.set_status(
-            self.lang.status_audio_input_failed(&shortcut),
-            StatusKind::Error,
+        let condition = self
+            .engine()
+            .audio_input_error()
+            .is_some()
+            .then_some(crate::panels::statusbar::Condition::AudioInput);
+        self.post_status(
+            self.lang.audio_input_open_failed(error),
+            StatusKind::Problem,
+            None,
+            condition,
         );
     }
 
@@ -460,7 +467,7 @@ impl App {
     /// Tells in the status bar that the audio engine panicked and a new one was built from the
     /// document (#210, `EngineSync::take_rebuild_notice`).
     pub fn report_engine_rebuilt(&mut self) {
-        self.set_status(self.lang.status_engine_rebuilt(), StatusKind::Error);
+        self.set_status(self.lang.status_engine_rebuilt(), StatusKind::Problem);
     }
 
     /// The engine was rebuilt after a panic with the playhead at `at` (#210). An automation
@@ -503,7 +510,7 @@ impl App {
         if let Some(text) =
             crate::diagnostics::summary(self.lang, self.session.engine().diagnostics())
         {
-            self.set_status(text, StatusKind::Error);
+            self.set_status(text, StatusKind::Problem);
         }
     }
 
@@ -563,6 +570,7 @@ impl App {
         self.poll_export();
         self.flush_queue();
         self.sync_project();
+        crate::panels::statusbar::sync(self);
     }
 
     // --------------------------------------------------------------------------------------------
@@ -612,6 +620,7 @@ impl App {
         let mut root = ui.new_child(egui::UiBuilder::new().max_rect(screen));
         root.set_clip_rect(screen);
         self.shell.panel_drag = false;
+        self.ui.waveform.readout = None;
         self.draw_shell(&mut root);
         self.shell.requests = Requests::default();
         self.flush_queue();
@@ -657,6 +666,7 @@ impl App {
 
     fn poll_engine(&mut self, now: f64) {
         self.poll_events();
+        crate::panels::statusbar::sync(self);
         // The meters do not show an export's render.
         if !self.session.engine().is_detached() {
             self.meters.update(self.session.engine(), now);
@@ -715,7 +725,7 @@ impl App {
         self.finish_startup_track_actions();
         match rebuilt {
             Some(true) => {
-                self.set_status(self.lang.status_engine_rebuilt_take(), StatusKind::Error)
+                self.set_status(self.lang.status_engine_rebuilt_take(), StatusKind::Problem)
             }
             Some(false) => self.report_engine_rebuilt(),
             None => {}
@@ -724,7 +734,7 @@ impl App {
 
     fn report_engine_poll_notices(&mut self, notices: Notices) {
         // One message per frame. Report a rebuilt engine last so it takes precedence.
-        let error_shown = matches!(&self.ui.status, Some(s) if s.kind == StatusKind::Error);
+        let error_shown = matches!(&self.ui.status, Some(s) if s.kind == StatusKind::Problem);
         match worker_notice(
             notices.device_stream,
             notices.rebuilt,
@@ -773,7 +783,7 @@ impl App {
                     self.lang,
                 ) {
                     self.finish_take_at(at);
-                    self.set_status(self.lang.record_interrupted(), StatusKind::Error);
+                    self.set_status(self.lang.record_interrupted(), StatusKind::Problem);
                 }
             }
             TakeEvent::Midi(event) => self
@@ -868,7 +878,7 @@ impl App {
         if let Some(next) = recordings
             .project_with_audio_take(&project, &crate::recording::MidiTakeNames(self.lang))
             .map_err(|error| {
-                self.set_status(self.lang.audio_record_failed(error), StatusKind::Error);
+                self.set_status(self.lang.audio_record_failed(error), StatusKind::Problem);
             })?
         {
             project = next;
@@ -911,7 +921,7 @@ impl App {
             self.ui_action(UiAction::OpenClip(first));
         }
         if commit.incomplete() {
-            self.set_status(self.lang.record_notes_lost(), StatusKind::Error);
+            self.set_status(self.lang.record_notes_lost(), StatusKind::Problem);
         } else if let Some((take, notes)) = commit.summary() {
             self.set_status(self.lang.record_recorded(take, notes), StatusKind::Success);
         }
@@ -973,11 +983,17 @@ impl App {
                     }
                     CapturedEditResult::Rejected(EditStatus::Unchanged) => {}
                     CapturedEditResult::Rejected(_) => {
-                        self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
+                        self.set_status(
+                            self.lang.devices_marker_edit_failed(),
+                            StatusKind::Problem,
+                        );
                     }
                     CapturedEditResult::Failed(message) => {
                         log::error!("marker edit for device {}: {message}", device.0);
-                        self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
+                        self.set_status(
+                            self.lang.devices_marker_edit_failed(),
+                            StatusKind::Problem,
+                        );
                     }
                 }
             }
@@ -998,12 +1014,12 @@ impl App {
                     }
                     CapturedEditResult::Rejected(_) => {
                         self.param_undo.data_labels.remove(device);
-                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
+                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Problem);
                     }
                     CapturedEditResult::Failed(message) => {
                         self.param_undo.data_labels.remove(device);
                         log::error!("device-data edit for device {}: {message}", device.0);
-                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
+                        self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Problem);
                     }
                 }
             }
@@ -1036,12 +1052,16 @@ impl App {
             PluginManagerEvent::ClapPresetFailed { device, message } => {
                 self.frame_preset_finished(*device, false);
                 log::error!("preset load for device {}: {message}", device.0);
-                self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
+                self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Problem);
             }
             PluginManagerEvent::StatusChanged {
                 device,
                 status: DeviceStatus::Ok,
-            } => self.device_up(*device),
+            } => {
+                self.messages
+                    .resolve(crate::panels::statusbar::Condition::Device(*device));
+                self.device_up(*device);
+            }
             PluginManagerEvent::StateApplied { device } => {
                 self.param_undo.cancel_text_edits(*device);
                 self.invalidate_retiring_snapshot(*device);
@@ -1059,18 +1079,28 @@ impl App {
                     FailReason::Unresponsive => self.lang.status_device_unresponsive(&name),
                     FailReason::LoadFailed(_) => self.lang.status_device_load_failed(&name),
                 };
-                self.set_status(text, StatusKind::Error);
+                self.post_status(
+                    text,
+                    StatusKind::Problem,
+                    Some((
+                        self.lang.status_message_show_device().into(),
+                        Box::new(Action::Ui(UiAction::RevealDevice(*device))),
+                    )),
+                    Some(crate::panels::statusbar::Condition::Device(*device)),
+                );
             }
             PluginManagerEvent::BundledDevicesUnavailable => {
                 self.set_status(
                     self.lang.status_bundled_devices_unavailable(),
-                    StatusKind::Error,
+                    StatusKind::Problem,
                 );
             }
             PluginManagerEvent::ScanFinished(_) => {
                 let newly_missing = self.sync_catalog_devices();
                 if self.dialogs.missing_check || newly_missing {
                     self.check_missing_plugins();
+                } else {
+                    self.resolve_missing_project_files();
                 }
             }
             PluginManagerEvent::RtPriorityChanged {
@@ -1098,7 +1128,7 @@ impl App {
                 log::warn!("{name}: state not loaded: {message}");
                 if *retained {
                     let text = self.lang.status_state_load_failed(&name);
-                    self.set_status(text, StatusKind::Error);
+                    self.set_status(text, StatusKind::Problem);
                 }
             }
             PluginManagerEvent::Log {
@@ -1381,7 +1411,7 @@ impl App {
             return true;
         };
         if let Err(e) = self.settings.save(&path) {
-            self.set_status(e.to_string(), StatusKind::Error);
+            self.set_status(e.to_string(), StatusKind::Problem);
             return false;
         }
         // Any write saves the panel sizes in `settings` too.
@@ -1921,7 +1951,7 @@ impl App {
             state => {
                 if !self.project().tracks.iter().any(|t| t.arm) {
                     let Some(&track) = self.ui.selection.tracks.iter().next() else {
-                        self.set_status(self.lang.record_no_track(), StatusKind::Error);
+                        self.set_status(self.lang.record_no_track(), StatusKind::Problem);
                         return;
                     };
                     if !self.audio_arm_allowed(track) {
@@ -2008,7 +2038,7 @@ impl App {
                 t.status_edit_failed().to_owned()
             }
         };
-        self.set_status(text, StatusKind::Error);
+        self.set_status(text, StatusKind::Problem);
         self.shell.last_error = Some(error);
     }
 
@@ -2949,7 +2979,7 @@ impl App {
                     .edit_waveform_markers(device, slot, request)
                     .is_err()
                 {
-                    self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Error);
+                    self.set_status(self.lang.devices_marker_edit_failed(), StatusKind::Problem);
                 }
             }
             PluginAction::RequestDeviceData { device } => {
@@ -2972,7 +3002,7 @@ impl App {
                 {
                     self.param_undo.data_labels.insert(device, label);
                 } else {
-                    self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Error);
+                    self.set_status(self.lang.devices_data_edit_failed(), StatusKind::Problem);
                 }
             }
             PluginAction::ApplyClapPreset { device, source } => {
@@ -2985,7 +3015,10 @@ impl App {
                         .load_clap_preset(&target, &source)
                     {
                         self.frame_preset_finished(device, false);
-                        self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
+                        self.set_status(
+                            self.lang.devices_preset_load_failed(),
+                            StatusKind::Problem,
+                        );
                     }
                 }
             }
@@ -3108,7 +3141,7 @@ impl App {
                         None => {
                             self.set_status(
                                 self.lang.status_midi_fx_need_track(),
-                                StatusKind::Error,
+                                StatusKind::Problem,
                             );
                             return;
                         }
@@ -3117,7 +3150,7 @@ impl App {
                     DropTarget::Chain { channel, index } => (channel, index),
                 };
                 if channel == ChannelRef::Master {
-                    self.set_status(self.lang.status_midi_fx_need_track(), StatusKind::Error);
+                    self.set_status(self.lang.status_midi_fx_need_track(), StatusKind::Problem);
                     return;
                 }
                 let spec = NewDevice {
@@ -3137,7 +3170,7 @@ impl App {
                         Some(t) => (ChannelRef::Track(t), None),
                         None => {
                             // Prototype `dropNew`.
-                            self.set_status(self.lang.status_fx_need_track(), StatusKind::Error);
+                            self.set_status(self.lang.status_fx_need_track(), StatusKind::Problem);
                             return;
                         }
                     },
@@ -3206,6 +3239,8 @@ impl App {
         // while the project opens.
         self.recording.reset_take();
         self.clear_automation_capture();
+        self.messages.refresh(self.ui.status.as_ref());
+        self.messages.document_replaced();
         self.session
             .replace_project(doc, path)
             .expect("the engine is attached for project replacement");
@@ -3293,7 +3328,7 @@ impl App {
             let _ = set_input(self.session.engine_mut(), previous);
         }
         if let Some(problem) = problem {
-            self.set_status(problem, StatusKind::Error);
+            self.set_status(problem, StatusKind::Problem);
         }
     }
 
@@ -3307,7 +3342,7 @@ impl App {
         {
             self.set_status(
                 self.lang.settings_audio_driver_change_recording(),
-                StatusKind::Error,
+                StatusKind::Problem,
             );
             return;
         }
@@ -3332,7 +3367,7 @@ impl App {
                 None
             };
             if let Some(message) = message {
-                self.set_status(message, StatusKind::Error);
+                self.set_status(message, StatusKind::Problem);
                 return;
             }
         }
@@ -3345,7 +3380,10 @@ impl App {
             SettingsAction::SetJackCaptureAutomatic => {
                 let input = Some(komponist_audio::InputConfig::default());
                 if let Err(error) = self.session.engine_mut().set_audio_input(input.clone()) {
-                    self.set_status(self.lang.audio_input_open_failed(error), StatusKind::Error);
+                    self.set_status(
+                        self.lang.audio_input_open_failed(error),
+                        StatusKind::Problem,
+                    );
                     return;
                 }
                 self.settings.audio_input = input;
@@ -3363,7 +3401,10 @@ impl App {
                         AudioState::NoDevice { .. }
                     )
                 {
-                    self.set_status(self.lang.audio_input_open_failed(error), StatusKind::Error);
+                    self.set_status(
+                        self.lang.audio_input_open_failed(error),
+                        StatusKind::Problem,
+                    );
                 }
             }
             SettingsAction::ChooseTrackAudioInput {
@@ -3395,7 +3436,7 @@ impl App {
                     log::warn!("MIDI input {name}: {error}");
                     self.set_status(
                         self.lang.status_midi_enable_failed(&name),
-                        StatusKind::Error,
+                        StatusKind::Problem,
                     );
                 }
                 self.settings.midi_disabled.retain(|n| *n != name);
@@ -3431,8 +3472,9 @@ impl App {
                 let lang = language.resolve(sys_locale::get_locale().as_deref());
                 if lang != self.lang {
                     self.lang = lang;
-                    // Status messages are formatted text of the old language.
+                    // Keep the received texts in history and retire transient notices in the old language.
                     self.ui.status = None;
+                    self.messages.retire_notices();
                 }
                 self.save_settings();
             }
@@ -3933,7 +3975,7 @@ mod tests {
             assert!(rect.bottom() < first_recent.top());
             assert_eq!(
                 h.state().ui.status.as_ref().map(|s| s.kind),
-                Some(StatusKind::Error)
+                Some(StatusKind::Problem)
             );
         }
     }
@@ -3946,7 +3988,7 @@ mod tests {
         app.step();
         let after = app.ui.status.as_ref().expect("status kept");
         assert_eq!(Some(&after.text), shown.as_ref());
-        assert_eq!(after.kind, StatusKind::Error);
+        assert_eq!(after.kind, StatusKind::Problem);
     }
 
     #[test]
@@ -4136,7 +4178,7 @@ mod tests {
         app.drain_events();
         assert_eq!(
             app.ui.status.as_ref().map(|s| (s.text.as_str(), s.kind)),
-            Some((app.lang.status_engine_rebuilt(), StatusKind::Error))
+            Some((app.lang.status_engine_rebuilt(), StatusKind::Problem))
         );
         // Both notices were handled in that drain.
         assert!(app.session.engine_mut().take_midi_changes().is_empty());

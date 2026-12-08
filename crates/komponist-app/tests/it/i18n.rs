@@ -7,7 +7,7 @@ use std::time::Instant;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use komponist_app::actions::{EditAction, ProjectAction};
+use komponist_app::actions::{EditAction, ProjectAction, SelectMode, SelectionChange};
 use komponist_app::panels::statusbar;
 use komponist_app::ui_state::{FocusArea, StatusKind};
 use komponist_app::undo_label;
@@ -120,9 +120,24 @@ fn the_status_bar_follows_the_language() {
         .dispatch(Action::Ui(UiAction::OpenClip(lead.clips[0].id)));
     h.run_steps(2);
     assert_eq!(h.state().ui().focus, FocusArea::PianoRoll);
+    let komponist_model::ClipContent::Midi(midi) = &lead.clips[0].content else {
+        panic!("Lead A is a MIDI clip");
+    };
+    let notes = midi
+        .active()
+        .notes
+        .iter()
+        .take(2)
+        .map(|note| note.id)
+        .collect();
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+            notes,
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(2);
     let s = status(&h);
-    assert!(s.left.starts_with("Lead A · 0 of "), "{}", s.left);
-    assert!(s.left.ends_with(" notes selected"), "{}", s.left);
+    assert_eq!(s.left, "Lead A · 2 notes selected");
     // The null backend of the headless app: the output line says "samples" and the chip text.
     assert_eq!(s.right, "No audio device · 48 kHz · 256 samples · 5.3 ms");
     assert_eq!(en::STATUS_AUDIO_STOPPED, "Audio stopped");
@@ -140,7 +155,7 @@ fn status_messages_are_english() {
     assert_eq!(text, "New project created");
     // R without an armed or selected track.
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
-    app.set_status(Lang::En.record_no_track(), StatusKind::Error);
+    app.set_status(Lang::En.record_no_track(), StatusKind::Problem);
     assert_eq!(app.ui().status.as_ref().unwrap().text, "No track armed");
     assert_eq!(Lang::En.status_midi_connected("HDA"), "HDA connected",);
     assert_eq!(Lang::En.status_midi_disconnected("HDA"), "HDA disconnected",);
@@ -150,11 +165,11 @@ fn status_messages_are_english() {
     );
     assert_eq!(
         Lang::En.record_recorded("Take 1", 14),
-        "Take 1 recorded · 14 notes · Q quantizes"
+        "Take 1 recorded · 14 notes"
     );
     assert_eq!(
         Lang::En.record_recorded("Take 1", 1),
-        "Take 1 recorded · 1 note · Q quantizes"
+        "Take 1 recorded · 1 note"
     );
     assert_eq!(
         Lang::En.status_collected(2, "Night Drive Samples"),

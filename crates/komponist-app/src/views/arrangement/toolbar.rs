@@ -1,6 +1,5 @@
 //! The arrangement's tools in its panel header (`Screens.dc.html` shell markup): "Raster" with
-//! the grid dropdown, the Snap icon toggle, then on the right the selection info ("Aufnahme · Lead"
-//! while recording), a separator and the zoom buttons − +.
+//! the grid dropdown, the Snap icon toggle, then on the right the recording information, a separator and the zoom buttons − +.
 
 use egui::{Align, Layout, Role, Sense, Ui, WidgetInfo, vec2};
 use komponist_tokens::egui_support::color32;
@@ -78,13 +77,6 @@ pub fn show(ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
         );
         px::fill(ui.painter(), rect, 0.0, color32(color::LINE_1));
         ui.add_space(metrics::TOOL_GAP - metrics::ZOOM_BUTTON_GAP);
-        let n = ctx
-            .ui
-            .selection
-            .clips
-            .iter()
-            .filter(|c| ctx.project.find_clip(**c).is_some())
-            .count();
         if let Some(rec) = ctx.recording {
             let tracks: Vec<&str> = rec
                 .tracks()
@@ -92,8 +84,6 @@ pub fn show(ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
                 .map(|t| t.name.as_str())
                 .collect();
             info(ui, &ctx.lang.record_info(tracks.join(", ")));
-        } else if n > 0 {
-            info(ui, &t.status_clips_selected(n));
         }
     });
 }

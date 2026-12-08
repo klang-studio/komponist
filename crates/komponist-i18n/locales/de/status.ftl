@@ -21,20 +21,12 @@ status-recording = ● Aufnahme läuft · { $tracks }
 # Left side during the count-in.
 status-count-in = Vorzähler …
 
-# Left side in the piano roll; German keeps "Noten" for one note (verbatim S01).
-status-notes-selected = { $clip } · { $selected } von { $total } { $total ->
-        [one] Noten
-       *[other] Noten
+status-notes-selected = { $clip } · { $selected ->
+        [one] 1 Note
+       *[other] { $selected } Noten
     } ausgewählt
-
-# Left side in the step sequencer with a selected step; `$step` counts from 1.
-status-step-selected = { $clip } · Step { $step } von { $length }
-
-# Left side in the step sequencer without a selected step; German keeps "Steps" for one step.
-status-steps-set = { $clip } · { $count } { $count ->
-        [one] Steps
-       *[other] Steps
-    } gesetzt
+status-step-selected = { $clip } · Step { $step } · { $row }
+status-audio-position = { $clip } · Quelle { $source } ↔ Song { $song }
 
 # Left side with a selected track (also in the maximized mixer).
 status-track-selected = { $name } ausgewählt
@@ -51,8 +43,20 @@ status-clips-selected = { $count ->
        *[other] { $count } Clips
     } ausgewählt
 
-# Left side of a project that is new or has unsaved changes.
-status-project-unsaved = { $name } · nicht gespeichert
+# Message history and the audio status button.
+status-audio-compact = { $rate } · { $ms } ms
+status-audio-stopped-device = Audio angehalten · kein Audio-Gerät
+status-audio-settings = Audio-Einstellungen · { $status }
+status-messages = Meldungen
+status-messages-count = Meldungen · { $count }
+status-messages-session = Meldungen dieser Sitzung
+status-messages-clear = Leeren
+status-messages-empty = Keine Meldungen
+status-message-dismiss = Problemmeldung schließen
+status-message-show-device = Gerät zeigen
+status-message-info = Information · { $text }
+status-message-success = Erfolg · { $text }
+status-message-problem = Problem · { $text }
 
 ## Messages (`App::set_status`).
 
@@ -133,18 +137,13 @@ status-edit-macro-full = Nicht möglich: Spur-Makro { $n } hat schon 16 Zuordnun
 # Errors only a bug can cause; the details go to the log.
 status-edit-failed = Bearbeitung nicht möglich
 status-midi-enable-failed = MIDI-Eingang „{ $device }“ lässt sich nicht öffnen
-status-audio-input-failed = Audio-Eingang lässt sich nicht starten · Einstellungen { $shortcut }
 
 ## Crash recovery (#227, crash-recovery proposal (internal notes)).
 
-# A recovered copy opened; `$time` is "heute 14:32", `$shortcut` the save shortcut ("Strg S"), `$file` the file name.
-status-recovered = Änderungen von { $time } wiederhergestellt · { $shortcut } speichert sie in „{ $file }“
-
-# Same for a project that was never saved.
-status-recovered-untitled = Änderungen von { $time } wiederhergestellt · { $shortcut } speichert sie als neues Projekt
-
-# Same for a project whose file is gone: saving asks for a location.
-status-recovered-elsewhere = Änderungen von { $time } wiederhergestellt · { $shortcut } fragt nach einem Ort zum Speichern
+# A recovered copy opened. The time is the localized time of the recovery copy.
+status-recovered = Änderungen von { $time } wiederhergestellt · „{ $file }“
+status-recovered-untitled = Änderungen von { $time } wiederhergestellt · unbenanntes Projekt
+status-recovered-elsewhere = Änderungen von { $time } wiederhergestellt · Originaldatei fehlt
 
 # The recovery copy could not be written (once per session); `$reason` is one of the `project-reason-*` texts.
 status-recovery-write-failed = Sicherungskopie lässt sich nicht schreiben: { $reason }

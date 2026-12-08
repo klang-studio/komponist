@@ -73,6 +73,7 @@ pub struct AudioEditor {
 }
 impl View for AudioEditor {
     fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
+        ctx.ui.waveform.readout = None;
         if ctx.audio_recording.is_some() && self.gesture.take().is_some() {
             ctx.send(Action::Edit(EditAction::CancelGesture));
         }
@@ -128,9 +129,20 @@ impl View for AudioEditor {
             pos2(gutter.right(), ruler.bottom()),
             vec2(ruler.width(), m::RULER_H),
         );
+        let stretch_error = ctx.engine.program().and_then(|p| {
+            p.tracks
+                .iter()
+                .filter_map(|t| t.audio.as_ref())
+                .find_map(|p| p.stretch_error(clip.id))
+        });
+        let footer_height = if stretch_error.is_some() {
+            m::PROBLEM_ROW_H
+        } else {
+            0.0
+        };
         let canvas = Rect::from_min_max(
             pos2(gutter.right(), source_ruler.bottom()),
-            rest.max - vec2(0.0, m::SOURCE_READOUT_H),
+            rest.max - vec2(0.0, footer_height),
         );
         if let Some(previous) = self.last_ppb
             && previous != ctx.ui.waveform.px_per_bar
@@ -366,7 +378,32 @@ impl View for AudioEditor {
         if playhead >= clip.start && playhead <= clip.end() {
             paint_playhead(&painter, axis.x(playhead), canvas.y_range());
         }
-        self.source_axis(ui, ctx, clip, a, mapping, axis, source_ruler, canvas, rest);
+        self.source_axis(ui, ctx, a, mapping, axis, source_ruler, rest);
+        ctx.ui.waveform.readout = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|p| canvas.contains(*p) || source_ruler.contains(*p))
+            .map(|p| (clip.id, Tick(axis.tick_at(p.x).round() as i64)));
+        if let Some(error) = stretch_error {
+            let footer = Rect::from_min_max(pos2(rest.left(), canvas.bottom()), rest.max);
+            let mut row = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(footer.shrink2(vec2(space::SPACE_2, 0.0)))
+                    .id_salt("audio-source-problem")
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            let reason = crate::audio_error::reason(ctx.lang, error);
+            let message = ctx.lang.audio_warp_error(reason);
+            row.add(
+                egui::Label::new(
+                    egui::RichText::new(komponist_ui::widgets::problem::marked(&message))
+                        .font(fonts::font_id(&typography::VALUE_S))
+                        .color(color32(color::STATE_WARNING)),
+                )
+                .truncate(),
+            )
+            .on_hover_text(&message)
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, &message));
+        }
         let ruler_response = ui.interact(
             ruler,
             Id::unique(("audio-editor-ruler", clip.id.0)),
@@ -388,12 +425,10 @@ impl AudioEditor {
         &self,
         ui: &mut Ui,
         ctx: &ViewCtx<'_>,
-        clip: &Clip,
         a: &AudioClip,
         mapping: mapping::Mapping<'_>,
         axis: TimeAxis,
         ruler: Rect,
-        canvas: Rect,
         rest: Rect,
     ) {
         let painter = ui.painter().with_clip_rect(ruler.intersect(ui.clip_rect()));
@@ -423,10 +458,7 @@ impl AudioEditor {
             }
             tick += stride;
         }
-        let key = Rect::from_min_max(
-            pos2(rest.left(), ruler.top()),
-            pos2(canvas.left(), ruler.bottom()),
-        );
+        let key = Rect::from_min_max(pos2(rest.left(), ruler.top()), ruler.left_bottom());
         ui.painter().text(
             key.center(),
             Align2::CENTER_CENTER,
@@ -434,53 +466,6 @@ impl AudioEditor {
             fonts::font_id(&typography::VALUE_S),
             color32(color::TEXT_3),
         );
-        let at = ui
-            .input(|i| i.pointer.hover_pos())
-            .filter(|p| canvas.contains(*p) || ruler.contains(*p))
-            .map_or(ctx.engine.playhead().max(clip.start).min(clip.end()), |p| {
-                Tick(axis.tick_at(p.x).round() as i64)
-            });
-        let at = if mapping.contains_song(at) {
-            at
-        } else {
-            clip.start
-        };
-        let text = ctx.lang.audio_source_time(
-            komponist_model::format::fmt_time(mapping.source_seconds(at)),
-            komponist_model::format::fmt_pos(at, ctx.project.meter),
-        );
-        let footer = Rect::from_min_max(pos2(rest.left(), canvas.bottom()), rest.max);
-        let mut row = ui.new_child(
-            UiBuilder::new()
-                .max_rect(footer.shrink2(vec2(space::SPACE_2, 0.0)))
-                .id_salt("audio-source-readout")
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        let response = row.label(
-            egui::RichText::new(&text)
-                .font(fonts::font_id(&typography::VALUE_S))
-                .color(color32(color::TEXT_2)),
-        );
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-        if let Some(error) = ctx.engine.program().and_then(|p| {
-            p.tracks
-                .iter()
-                .filter_map(|t| t.audio.as_ref())
-                .find_map(|p| p.stretch_error(clip.id))
-        }) {
-            let reason = crate::audio_error::reason(ctx.lang, error);
-            let message = ctx.lang.audio_warp_error(reason);
-            row.add(
-                egui::Label::new(
-                    egui::RichText::new(komponist_ui::widgets::problem::marked(&message))
-                        .font(fonts::font_id(&typography::VALUE_S))
-                        .color(color32(color::STATE_WARNING)),
-                )
-                .truncate(),
-            )
-            .on_hover_text(&message)
-            .widget_info(|| WidgetInfo::labeled(Role::Label, true, &message));
-        }
     }
     fn missing(&self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
