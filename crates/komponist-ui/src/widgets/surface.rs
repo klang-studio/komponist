@@ -59,3 +59,18 @@ pub(super) fn raised(painter: &Painter, rect: Rect, radius: f32, fill: Color32) 
     px::fill(painter, rect, radius, fill);
     top_edge(painter, rect, radius, color32(color::BUTTON_TOP_HIGHLIGHT));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locked_opacity_preserves_any_stronger_parent_fade() {
+        let ctx = egui::Context::default();
+        let mut painter = ctx.layer_painter(egui::LayerId::background());
+        assert_eq!(field_painter(&painter, false).opacity(), 1.0);
+        assert_eq!(field_painter(&painter, true).opacity(), LOCKED_OPACITY);
+        painter.set_opacity(0.25);
+        assert_eq!(field_painter(&painter, true).opacity(), 0.25);
+    }
+}

@@ -906,24 +906,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn field_colours_follow_dd_base() {
+    fn field_colours_follow_the_recessed_design() {
         let rest = field_look(false, State::REST);
-        assert_eq!(rest.fill, color32(color::SURFACE_3));
+        assert_eq!(rest.fill, color32(color::WELL));
         assert_eq!(rest.caret, color32(color::TEXT_2));
         let hover = field_look(false, State::HOVERED);
         assert_eq!(
             (hover.fill, hover.caret),
-            (color32(color::SURFACE_4), color32(color::TEXT_1))
+            (color32(color::SURFACE_0), color32(color::TEXT_1))
         );
         let open = field_look(true, State::REST);
-        assert_eq!(open.fill, color32(color::SURFACE_5));
+        assert_eq!(open.fill, color32(color::SURFACE_0));
         let dis = field_look(false, State::DISABLED);
         assert_eq!(
             (dis.fill, dis.text, dis.caret),
             (
-                color32(color::SURFACE_2),
-                color32(color::TEXT_4),
-                color32(color::TEXT_4)
+                color32(color::WELL),
+                color32(color::TEXT_1),
+                color32(color::TEXT_2)
             )
         );
     }

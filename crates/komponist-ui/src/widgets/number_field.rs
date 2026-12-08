@@ -1441,23 +1441,23 @@ mod tests {
     #[test]
     fn looks_follow_the_design() {
         let rest = look(State::REST, false);
-        assert_eq!(rest.fill, color32(color::SURFACE_2));
+        assert_eq!(rest.fill, color32(color::WELL));
         assert_eq!(rest.unit, color32(color::TEXT_3));
         assert_eq!(rest.bar, None);
-        assert_eq!(look(State::HOVERED, false).fill, color32(color::SURFACE_3));
+        assert_eq!(look(State::HOVERED, false).fill, color32(color::SURFACE_0));
         let drag = look(State::PRESSED, false);
-        assert_eq!(drag.fill, color32(color::SURFACE_3));
+        assert_eq!(drag.fill, color32(color::WELL));
         assert_eq!(drag.bar, Some(color32(color::ACCENT_SURFACE)));
         let edit = look(State::REST, true);
-        assert_eq!(edit.fill, color32(color::SURFACE_0));
+        assert_eq!(edit.fill, color32(color::WELL));
         assert!(edit.editing && !edit.focus_ring);
         assert!(look(State::FOCUSED, false).focus_ring);
         let dis = look(State::DISABLED, false);
         assert_eq!(
             (dis.value, dis.unit),
-            (color32(color::TEXT_4), color32(color::TEXT_4))
+            (color32(color::TEXT_1), color32(color::TEXT_3))
         );
-        assert_eq!(dis.fill, color32(color::SURFACE_2));
+        assert_eq!(dis.fill, color32(color::WELL));
     }
 
     #[test]

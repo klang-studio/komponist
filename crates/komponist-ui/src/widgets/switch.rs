@@ -128,11 +128,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn colours_follow_sw() {
+    fn switch_palette_preserves_the_value_when_locked() {
         let off = look(false, State::REST);
         assert_eq!(
             (off.track, off.knob),
-            (color32(color::SURFACE_3), color32(color::TEXT_2))
+            (color32(color::WELL), color32(color::TEXT_2))
         );
         let hover = look(false, State::HOVERED);
         assert_eq!(
@@ -147,7 +147,7 @@ mod tests {
         let dis = look(true, State::DISABLED);
         assert_eq!(
             (dis.track, dis.knob),
-            (color32(color::SURFACE_2), color32(color::TEXT_4))
+            (color32(color::ACCENT), color32(color::ACCENT_INK))
         );
         assert!(look(false, State::FOCUSED).focus_ring);
         assert_eq!(size::SWITCH[1] - 2.0 * INSET, 12.0, "12 px knob");
