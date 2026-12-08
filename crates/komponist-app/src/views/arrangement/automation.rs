@@ -288,7 +288,7 @@ impl State {
         };
         let track_name = track.map_or(t.automation_master(), |track| track.name.as_str());
         let access = if let Some(warning) = &warning {
-            t.a11y_automation_lane_missing(label, track_name, warning.trim_start_matches("⚠ "))
+            t.a11y_automation_lane_missing(label, track_name, warning)
         } else {
             t.a11y_automation_lane(label, track_name)
         };
@@ -406,7 +406,8 @@ impl State {
                 || crate::views::automation::percentage(t, effective_now),
                 |target| target.format(effective_now),
             );
-            let detail = warning.as_deref().or(driven.as_deref()).unwrap_or(&value);
+            let marked = warning.as_deref().map(widgets::problem::marked);
+            let detail = marked.as_deref().or(driven.as_deref()).unwrap_or(&value);
             let style = typography::SMALL;
             let mut right = header.right() - space::SPACE_1;
             if writing {
@@ -433,7 +434,7 @@ impl State {
                 pos2(left, top + CHIP_HEIGHT),
                 text,
                 color32(if warning.is_some() {
-                    color::STATE_ERROR
+                    color::STATE_WARNING
                 } else if muted {
                     color::TEXT_3
                 } else {

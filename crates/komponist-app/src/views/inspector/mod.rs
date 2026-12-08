@@ -293,10 +293,17 @@ fn meta_text(ui: &mut Ui, row: Rect, meta: Meta<'_>) -> Option<Response> {
         Meta::Text(t) => (t, color::TEXT_3, false),
         Meta::Action(t) => (t, color::TEXT_2, true),
         Meta::Record(t) => (t, color::STATE_RECORD, false),
-        Meta::Error(t, _) => (t, color::STATE_ERROR, false),
+        Meta::Error(t, _) => (t, color::STATE_WARNING, false),
     };
     let style = typography::VALUE_S;
-    let g = w::galley(ui, text, fonts::font_id(&style), style.line_height);
+    let marked;
+    let shown = if ink == color::STATE_WARNING {
+        marked = w::problem::marked(text);
+        marked.as_str()
+    } else {
+        text
+    };
+    let g = w::galley(ui, shown, fonts::font_id(&style), style.line_height);
     let ppp = ui.pixels_per_point();
     let pos = w::text_pos(row, &g, row.right() - g.size().x, ppp);
     let r = Rect::from_min_size(pos, g.size());

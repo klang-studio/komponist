@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(Lang::De.status_clips_selected(2), "2 Clips ausgewählt");
         assert_eq!(
             Lang::De.arrangement_plugin_missing("Vital"),
-            "⚠ Plugin fehlt: Vital"
+            "Plugin fehlt: Vital"
         );
         assert_eq!(
             count_line(Lang::De, &demo_project()),

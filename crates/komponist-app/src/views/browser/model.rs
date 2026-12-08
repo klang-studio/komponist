@@ -26,8 +26,6 @@ use crate::settings::Favorites;
 use crate::ui_state::{BrowserSegment, DockTab};
 use crate::views::catalog_plugin_tag;
 
-/// Hint in the search field while it has text (`searchHint`): a key name.
-pub const SEARCH_CLEAR: &str = "Esc";
 /// Tag of a take row.
 pub const TAKE_TAG: &str = "MIDI";
 /// Tag of an export row (`browserView`: `plain(n,'WAV')`).

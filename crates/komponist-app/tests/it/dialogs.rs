@@ -918,10 +918,7 @@ fn a_repaired_project_says_so_in_the_status_bar() {
     let clean = dir.join("Sauber.komponist");
     save_and_open(&clean, &Project::new("Sauber"));
     app.dispatch(Action::Project(ProjectAction::OpenPath(clean)));
-    assert_eq!(
-        app.ui().status.as_ref().unwrap().text,
-        "Sauber geöffnet · Leertaste spielt"
-    );
+    assert_eq!(app.ui().status.as_ref().unwrap().text, "Sauber geöffnet");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

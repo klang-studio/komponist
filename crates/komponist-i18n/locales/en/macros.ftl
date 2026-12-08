@@ -7,8 +7,6 @@ macros-unused = unused
 macros-map = Map
 macros-map-tip = Map: choose a track macro, then move parameters
 macros-map-chip = Map · { $source }
-macros-map-hint = Move parameters to map them
-macros-map-hint-esc = Esc ends
 macros-show-in-devices = show in devices
 macros-targets = { $n ->
         [one] 1 target

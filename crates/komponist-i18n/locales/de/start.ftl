@@ -27,9 +27,6 @@ start-recent = Zuletzt geöffnet
 # S09 filter field: name and hint.
 start-filter = Filtern
 
-# S09 keyboard hint under the list.
-start-hint = ↑ ↓ wählen · Enter öffnet · Entf entfernt aus der Liste · Projekte lassen sich auch per Drag and Drop öffnen
-
 # S09 empty list.
 start-no-recent = Noch keine Projekte geöffnet.
 

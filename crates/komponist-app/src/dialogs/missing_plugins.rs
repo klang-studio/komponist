@@ -369,7 +369,7 @@ fn title_row(ui: &mut Ui, title: &str) {
         ui,
         pos2(rect.left() + m::DOT / 2.0, rect.center().y),
         m::DOT,
-        color32(color::STATE_ERROR),
+        color32(color::STATE_WARNING),
     );
     let pos = pos2(rect.left() + m::DOT + m::TITLE_GAP, rect.top());
     let text_rect = Rect::from_min_size(pos, g.size());

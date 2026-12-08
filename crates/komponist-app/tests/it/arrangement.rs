@@ -1191,7 +1191,6 @@ fn only_visible_tracks_and_clips_have_nodes() {
 fn an_empty_project_shows_the_hint_and_its_primary_action() {
     let mut h = harness(App::headless(komponist_model::fixtures::empty_project()));
     h.get_by_role_and_label(Role::Label, de::ARRANGEMENT_EMPTY_TITLE);
-    h.get_by_role_and_label(Role::Label, de::ARRANGEMENT_EMPTY_TEXT);
     h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON);
     h.get_by_label_contains("0 Spuren");
     h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_OPEN_PROJECT);
@@ -2265,15 +2264,4 @@ fn hiding_one_automation_lane_preserves_its_points_and_its_neighbour() {
     h.state_mut()
         .dispatch(show(AutomationTarget::Volume, de::PARAM_VOLUME));
     h.run_steps(2);
-    let canvas = h
-        .get_all_by_role_and_label(Role::Group, &volume)
-        .map(|node| node.rect())
-        .max_by(|a, b| a.left().total_cmp(&b.left()))
-        .unwrap();
-    h.event(Event::PointerMoved(canvas.center()));
-    h.run_steps(2);
-    assert!(h.state().ui().automation_hint);
-    h.event(Event::PointerMoved(pos2(0.0, 0.0)));
-    h.run_steps(2);
-    assert!(!h.state().ui().automation_hint);
 }

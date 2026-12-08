@@ -396,16 +396,6 @@ impl Editor {
                 px::fill(&painter, outside, 0.0, color32(color::CANVAS_OUTSIDE_CLIP));
             }
         }
-        if contour.is_empty() && paint.overrides.is_empty() && editable.is_positive() {
-            painter.text(
-                editable.center(),
-                egui::Align2::CENTER_CENTER,
-                ctx.lang.automation_lane_empty(),
-                komponist_ui::fonts::font_id(&komponist_tokens::typography::SMALL),
-                color32(color::TEXT_3),
-            );
-        }
-
         if !editable.is_positive() {
             return;
         }
@@ -508,7 +498,6 @@ impl Editor {
         }
 
         if response.hovered() {
-            ctx.ui.automation_hint = true;
             ui.ctx()
                 .set_cursor_icon(if hovered.is_some() || handle.is_some() {
                     egui::CursorIcon::Grab

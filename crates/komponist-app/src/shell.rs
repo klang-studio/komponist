@@ -84,7 +84,6 @@ impl App {
             return;
         }
         px::fill(ui.painter(), screen, 0.0, color32(color::GAP));
-        self.ui.automation_hint = false;
         let l = layout::compute(screen, &self.ui.layout);
         self.focus_on_press(ui, &l);
 
@@ -448,18 +447,12 @@ impl App {
         body_ui.set_clip_rect(body);
         let area = self.dock_area();
         match self.dock_body() {
-            DockBody::NoClip => centered_text(
-                &mut body_ui,
-                body,
-                self.lang.shell_no_clip_open(),
-                Some(self.lang.shell_no_clip_hint()),
-            ),
-            DockBody::NoTrack => centered_text(
-                &mut body_ui,
-                body,
-                self.lang.shell_no_track(),
-                Some(self.lang.shell_no_track_hint()),
-            ),
+            DockBody::NoClip => {
+                centered_text(&mut body_ui, body, self.lang.shell_no_clip_open(), None)
+            }
+            DockBody::NoTrack => {
+                centered_text(&mut body_ui, body, self.lang.shell_no_track(), None)
+            }
             kind => self.with_view(area, |views, ctx| {
                 let view: &mut dyn View = match kind {
                     DockBody::StepSeq => &mut *views.step_seq,

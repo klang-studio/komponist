@@ -764,7 +764,7 @@ fn standalone_clap_preset_selection_follows_loads_reports_and_saving() {
 #[test]
 fn scanned_device_metadata_and_availability_follow_the_bundle() {
     use komponist_app::settings::Favorites;
-    use komponist_app::ui_state::{BrowserSegment, Dialog};
+    use komponist_app::ui_state::BrowserSegment;
     use komponist_app::views::browser::model::{self, Input, RowKind};
     use komponist_i18n::Lang;
     use komponist_model::ChannelRef;
@@ -951,11 +951,10 @@ fn scanned_device_metadata_and_availability_follow_the_bundle() {
         app.engine().device_status(device) == DeviceStatus::Missing
     });
     assert!(app.engine().host().catalog().resolve(&plugin).is_none());
-    assert!(matches!(
-        &app.ui().dialog,
-        Some(Dialog::MissingPlugins(missing))
-            if missing.len() == 1 && missing[0].device == device && missing[0].plugin == plugin
-    ));
+    assert!(app.ui().dialog.is_none());
+    let notice = app.ui().status.as_ref().unwrap();
+    assert_eq!(notice.kind, StatusKind::Error);
+    assert!(notice.text.contains(&app.lang().missing_title_plugins(1)));
     let saved = app.project().clone();
     let saved_device = saved.find_device(device).unwrap().2;
     assert_eq!(saved_device.plugin.id, plugin.id);
@@ -973,9 +972,7 @@ fn scanned_device_metadata_and_availability_follow_the_bundle() {
         app.engine().device_status(device) == DeviceStatus::Ok
     });
     assert!(app.engine().host().catalog().resolve(&plugin).is_some());
-    assert!(
-        matches!(&app.ui().dialog, Some(Dialog::MissingPlugins(missing)) if missing.is_empty())
-    );
+    assert!(app.ui().dialog.is_none());
     assert_eq!(app.project(), &saved);
     assert_eq!(app.engine().host().param_base(device, 42), Some(0.75));
     app.shutdown();

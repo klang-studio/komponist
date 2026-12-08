@@ -474,7 +474,7 @@ impl AudioEditor {
                 egui::Label::new(
                     egui::RichText::new(&message)
                         .font(fonts::font_id(&typography::VALUE_S))
-                        .color(color32(color::STATE_ERROR)),
+                        .color(color32(color::STATE_WARNING)),
                 )
                 .truncate(),
             )
@@ -484,7 +484,12 @@ impl AudioEditor {
     }
     fn missing(&self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        px::fill(&painter, rect, 0.0, color32(color::STATE_ERROR_SURFACE));
+        px::fill(
+            &painter,
+            rect,
+            0.0,
+            komponist_ui::widgets::problem::background(),
+        );
         let step = komponist_ui::widgets::metrics::timeline::HATCH_ON
             + komponist_ui::widgets::metrics::timeline::HATCH_OFF;
         let mut x = rect.left() - rect.height();
@@ -519,11 +524,10 @@ impl AudioEditor {
         let message = ctx
             .lang
             .audio_clip_missing(a.file.abs.file_name().unwrap_or_default().to_string_lossy());
-        let message = message.trim_start_matches('⚠').trim();
         let galley = painter.layout_no_wrap(
             message.to_owned(),
             fonts::font_id(&typography::UI),
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
         let icon_w = komponist_tokens::size::ICON;
         let title_w = galley.size().x + icon_w + space::SPACE_1;
@@ -532,16 +536,15 @@ impl AudioEditor {
             pos2(x, inner.top()),
             vec2(title_w, typography::UI.line_height),
         );
-        komponist_ui::icons::paint_in(
-            &content,
+        komponist_ui::widgets::problem::paint_marker(
+            &painter,
             Rect::from_min_size(title.min, vec2(icon_w, icon_w)),
-            komponist_tokens::Icon::TriangleExclamationPoint,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
         painter.galley(
             title.min + vec2(icon_w + space::SPACE_1, 0.0),
             galley,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
         content
             .interact(
@@ -549,7 +552,7 @@ impl AudioEditor {
                 Id::unique(("audio-missing-message", clip.id.0)),
                 Sense::hover(),
             )
-            .widget_info(|| WidgetInfo::labeled(Role::Label, true, message));
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, &message));
         let path = self.source.path(a).display().to_string();
         let path_rect = Rect::from_min_size(
             pos2(inner.left(), title.bottom() + m::BANNER_GAP),

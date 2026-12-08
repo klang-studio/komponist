@@ -1,6 +1,4 @@
-//! The browser (WP-44): the left panel with search, segments, the plugin / preset / file list and
-//! the footer (`Screens.dc.html` `br()`, `B()`, `browserAll`, `browserSearch`, `segs`; `ks-view.js`
-//! `browserView`; `Prototyp.dc.html` `brActivate`, `brDrag`).
+//! The browser (WP-44) provides search and the plugin, preset and file lists.
 //!
 //! | Input | What happens |
 //! |---|---|
@@ -18,8 +16,6 @@
 mod files;
 pub mod metrics;
 pub mod model;
-
-use std::sync::Arc;
 
 use egui::{
     Area, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
@@ -78,7 +74,6 @@ struct Layout {
     search: Rect,
     segments: Rect,
     list: Rect,
-    foot: Rect,
 }
 
 impl View for Browser {
@@ -100,14 +95,7 @@ impl View for Browser {
             self.query = ctx.ui.browser.query.clone();
         }
 
-        let foot_text = if segment == BrowserSegment::Files {
-            ctx.lang.browser_foot_files()
-        } else if self.query.trim().is_empty() {
-            ctx.lang.browser_foot()
-        } else {
-            ctx.lang.browser_foot_search()
-        };
-        let layout = layout(ui, foot_text);
+        let layout = layout(ui);
         let catalog = ctx.engine.host().catalog();
         let exports = model::export_names(ctx.exports);
         let project_rows = model::rows(
@@ -141,14 +129,12 @@ impl View for Browser {
         self.search_field(ui, ctx, layout.search);
         segments(ui, ctx, layout.segments);
         self.list(ui, ctx, layout.list, &rows);
-        footer(ui, layout.foot, foot_text);
         drag_ghost(ui.ctx(), ctx.engine.host().catalog());
     }
 }
 
-/// Search field and segments at the top (padding 8, gap 8), the footer at the bottom, the list
-/// between.
-fn layout(ui: &Ui, foot_text: &str) -> Layout {
+/// The search field and segments sit above the scrollable browser list.
+fn layout(ui: &Ui) -> Layout {
     let r = ui.max_rect();
     let pad = metrics::TOP_PAD;
     let search = Rect::from_min_size(
@@ -159,17 +145,14 @@ fn layout(ui: &Ui, foot_text: &str) -> Layout {
         pos2(search.left(), search.bottom() + pad),
         vec2(search.width(), komponist_tokens::size::CONTROL),
     );
-    let foot_h = foot_galley(ui, foot_text, r.width()).size().y + 2.0 * metrics::FOOT_PAD_Y;
-    let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - foot_h), r.max);
     let list = Rect::from_min_max(
         pos2(r.left() + metrics::LIST_PAD_X, segments.bottom() + pad),
-        pos2(r.right() - metrics::LIST_PAD_X, foot.top()),
+        pos2(r.right() - metrics::LIST_PAD_X, r.bottom()),
     );
     Layout {
         search,
         segments,
         list,
-        foot,
     }
 }
 
@@ -296,18 +279,6 @@ impl Browser {
         if active {
             px::outline(painter, rect, radius::M, -1.0, color32(color::ACCENT));
         }
-        let hint = if self.query.is_empty() {
-            ctx.keymap
-                .label_for(&Action::Ui(UiAction::FocusBrowserSearch), ctx.lang)
-                .unwrap_or_default()
-        } else {
-            model::SEARCH_CLEAR.to_owned()
-        };
-        let hint_g = w::styled_galley(ui, &hint, &typography::VALUE_S);
-        let hint_x = rect.right() - metrics::SEARCH_PAD_X - hint_g.size().x;
-        let pos = w::text_pos(rect, &hint_g, hint_x, ui.pixels_per_point());
-        ui.painter().galley(pos, hint_g, color32(color::TEXT_4));
-
         let style = typography::UI;
         let font = fonts::font_id(&style);
         let row_h = ui.fonts_mut(|f| f.row_height(&font));
@@ -315,7 +286,7 @@ impl Browser {
         let field = Rect::from_min_max(
             pos2(left, rect.center().y - row_h / 2.0),
             pos2(
-                hint_x - metrics::SEARCH_PAD_X,
+                rect.right() - metrics::SEARCH_PAD_X,
                 rect.center().y + row_h / 2.0,
             ),
         );
@@ -339,6 +310,14 @@ impl Browser {
         let response = ui.put(field, edit);
         ui.ctx()
             .accesskit_node_builder(response.id, |n| n.set_label(ctx.lang.browser_search()));
+        if let Some(shortcut) = ctx
+            .keymap
+            .label_for(&Action::Ui(UiAction::FocusBrowserSearch), ctx.lang)
+        {
+            w::tooltip::Tip::new(ctx.lang.browser_search())
+                .shortcut(&shortcut)
+                .attach(&response);
+        }
         if response.changed() {
             ctx.send(Action::Ui(UiAction::SetBrowserQuery(self.query.clone())));
         }
@@ -713,33 +692,6 @@ fn paint_row(
         _ => color::TEXT_1,
     };
     painter.galley(w::text_pos(rect, &g, name_x, ppp), g, color32(text));
-}
-
-fn foot_galley(ui: &Ui, text: &str, width: f32) -> Arc<egui::Galley> {
-    let style = typography::SMALL;
-    let mut job = fonts::layout_job(text, &style, color32(color::TEXT_3));
-    job.wrap.max_width = (width - 2.0 * metrics::FOOT_PAD_X).max(0.0);
-    ui.painter().layout_job(job)
-}
-
-/// The footer (`br().foot`): a 1 px `surface.0` line on top, `type.small` in `text.3`.
-fn footer(ui: &mut Ui, rect: Rect, text: &str) {
-    let g = foot_galley(ui, text, rect.width());
-    let painter = ui.painter();
-    px::hline(
-        painter,
-        rect.x_range(),
-        rect.top(),
-        color32(color::SURFACE_0),
-    );
-    let ppp = ui.pixels_per_point();
-    let pos = pos2(
-        px::snap(rect.left() + metrics::FOOT_PAD_X, ppp),
-        px::snap(rect.top() + metrics::FOOT_PAD_Y, ppp),
-    );
-    let r = ui.allocate_rect(Rect::from_min_size(pos, g.size()), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-    ui.painter().galley(pos, g, color32(color::TEXT_3));
 }
 
 /// While a plugin is dragged: its name at the pointer, in a tooltip frame.

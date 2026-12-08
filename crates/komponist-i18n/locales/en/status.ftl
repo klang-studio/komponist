@@ -18,17 +18,8 @@ status-pdc-shortfall = Latency compensation incomplete · Up to { $frames } { $f
 # Left side while recording; `$tracks` are the armed track names. The leading "● " is painted as a dot.
 status-recording = ● Recording · { $tracks }
 
-# Middle text while recording.
-status-recording-hint = R or Space stops · Esc discards the take
-
 # Left side during the count-in.
 status-count-in = Count-in…
-
-# Middle text while a device parameter is dragged.
-status-param-hint = Alt+click: default · Right-click: enter value
-
-# Same on macOS: ⌥ instead of Alt.
-status-param-hint-mac = ⌥+click: default · Right-click: enter value
 
 # Left side in the piano roll; German keeps "Noten" for one note (verbatim S01).
 status-notes-selected = { $clip } · { $selected } of { $total } { $total ->
@@ -36,20 +27,8 @@ status-notes-selected = { $clip } · { $selected } of { $total } { $total ->
        *[other] notes
     } selected
 
-# Middle text in the piano roll.
-status-notes-hint = Ctrl+drag a note: velocity · Alt+drag: copy
-
-# Same on macOS: ⌘ instead of Ctrl.
-status-notes-hint-mac = ⌘+drag a note: velocity · ⌥+drag: copy
-
 # Left side in the step sequencer with a selected step; `$step` counts from 1.
 status-step-selected = { $clip } · Step { $step } of { $length }
-
-# Middle text in the step sequencer with a selected step.
-status-step-hint = Click sets a step · Drag ↕ on a step: velocity · Alt+click: probability
-
-# Same on macOS: ⌥ instead of Alt.
-status-step-hint-mac = Click sets a step · Drag ↕ on a step: velocity · ⌥+click: probability
 
 # Left side in the step sequencer without a selected step; German keeps "Steps" for one step.
 status-steps-set = { $clip } · { $count ->
@@ -57,14 +36,8 @@ status-steps-set = { $clip } · { $count ->
        *[other] { $count } steps
     } set
 
-# Middle text in the step sequencer without a selected step.
-status-steps-hint = Space plays the pattern
-
 # Left side with a selected track (also in the maximized mixer).
 status-track-selected = { $name } selected
-
-# Middle text in the maximized mixer.
-status-mixer-hint = Tab: back to the arrangement · Click a red indicator to reset it
 
 # Left side in the device chain.
 status-devices = { $name } · { $count ->
@@ -72,35 +45,14 @@ status-devices = { $name } · { $count ->
        *[other] { $count } devices
     }
 
-# Middle text in the device chain.
-status-devices-hint = Drag a device: reorder · Alt+click a switch: bypass
-
-# Same on macOS: ⌥ instead of Alt.
-status-devices-hint-mac = Drag a device: reorder · ⌥+click a switch: bypass
-
 # Left side with selected clips.
 status-clips-selected = { $count ->
         [one] 1 clip
        *[other] { $count } clips
     } selected
 
-# Middle text with selected clips.
-status-clips-hint = Drag moves · Alt+drag copies · right edge trims · Ctrl+D duplicates · Del deletes
-
-# Same on macOS: ⌘ instead of Ctrl.
-status-clips-hint-mac = Drag moves · ⌥+drag copies · right edge trims · ⌘D duplicates · Del deletes
-
-# Middle text with a selected track.
-status-track-hint = Double-click in the track to add a clip · R records
-
 # Left side of a project that is new or has unsaved changes.
 status-project-unsaved = { $name } · unsaved
-
-# Middle text of a project without tracks.
-status-empty-hint = Ctrl+T: MIDI track · Ctrl+Shift+T: Audio track · Ctrl+S: save
-
-# Same on macOS: ⌘ instead of Ctrl.
-status-empty-hint-mac = ⌘T: MIDI track · ⌘⇧T: Audio track · ⌘S: save
 
 ## Messages (`App::set_status`).
 
@@ -164,17 +116,12 @@ status-collect-failed = Collecting failed: { $reason }
 
 # Editing cannot create an object once the project ID counter is exhausted.
 status-id-space-exhausted = No unused object IDs remain in this project.
-# Audio clip editing and refused drops.
-status-audio-clips-hint = Drag moves · Alt+drag copies · Edges trim · Corners: fades · Line: gain · Ctrl+E splits · Ctrl+D duplicates · Del deletes
-status-audio-clips-hint-mac = Drag moves · ⌥+drag copies · Edges trim · Corners: fades · Line: gain · ⌘ E splits · ⌘ D duplicates · Del deletes
 status-drop-refused-midi = MIDI tracks don’t take audio files.
 status-drop-refused-audio = Audio tracks don’t take MIDI clips.
 
 # Linked audio import and browsing (epic #8).
 status-collect-skipped = { $count } files were not collected: unsupported audio files · { $files }
-status-collect-unapproved = Plugin files were not collected. Select them in the device to approve copying. { $files }
-
-status-macros-mapping = Map: move parameters to map them to { $source } · Click another macro to switch · Esc ends
+status-collect-unapproved = These plugin files are not approved for copying. { $files }
 status-macros-locked = { $param } is controlled by { $source }
 status-macros-moved = { $param }: now { $source }
 

@@ -801,18 +801,7 @@ fn drop_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: &Track) {
     if komponist_ui::focus::ring_visible(&resp) {
         komponist_ui::focus::paint_ring(ui.painter(), r, 0.0);
     }
-    let style = typography::SMALL;
-    let mut job = fonts::layout_job(t.devices_drop_hint(), &style, color32(ink));
-    job.wrap.max_width = rect.width() - 2.0 * metrics::DROP_AREA_PAD;
-    job.halign = egui::Align::Center;
-    let g = ui.painter().layout_job(job);
-    // The „+“ above the hint, both centred as one block.
-    let block = metrics::ADD_GLYPH + metrics::ADD_GLYPH_GAP + g.size().y;
-    let top = rect.center().y - block / 2.0;
-    let glyph = Rect::from_center_size(
-        pos2(rect.center().x, top + metrics::ADD_GLYPH / 2.0),
-        vec2(metrics::ADD_GLYPH, metrics::ADD_GLYPH),
-    );
+    let glyph = Rect::from_center_size(rect.center(), egui::Vec2::splat(metrics::ADD_GLYPH));
     let glyph = px::snap_rect(glyph, ppp);
     let plus = egui::Stroke::new(metrics::ADD_GLYPH_STROKE, color32(ink));
     ui.painter().line_segment(
@@ -829,11 +818,6 @@ fn drop_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: &Track) {
         ],
         plus,
     );
-    let pos = pos2(
-        px::snap(rect.center().x, ppp),
-        px::snap(top + metrics::ADD_GLYPH + metrics::ADD_GLYPH_GAP, ppp),
-    );
-    ui.painter().galley(pos, g, color32(ink));
     add_menu::show(
         ui,
         ctx,

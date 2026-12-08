@@ -9,9 +9,6 @@ arrangement-new-track-button = New Track…
 # S10: title of the empty-project hint.
 arrangement-empty-title = Empty Project
 
-# S10: its text.
-arrangement-empty-text = Drag an instrument from the browser here. This creates a MIDI track with that instrument.
-
 # S10: the primary action.
 arrangement-add-midi-track = Add MIDI Track
 
@@ -22,7 +19,7 @@ arrangement-open-project = Open Project
 arrangement-rename = Track name
 
 # Instrument line of a track without instrument (design system `headers`).
-arrangement-no-instrument = Drag an instrument here
+arrangement-no-instrument = No instrument
 
 # Instrument line of a track muted by a solo elsewhere.
 arrangement-implied-mute = muted by solo
@@ -40,16 +37,16 @@ arrangement-height-grip = Track height · { $track }
 arrangement-meter = Level { $track }
 
 # Instrument line: the plugin is missing (design system `headers`, "plugin fehlt").
-arrangement-plugin-missing = ⚠ Plugin missing: { $plugin }
+arrangement-plugin-missing = Plugin missing: { $plugin }
 
 # Instrument line: the plugin crashed (S05 "abgestürzt").
-arrangement-plugin-crashed = ⚠ Plugin crashed: { $plugin }
+arrangement-plugin-crashed = Plugin crashed: { $plugin }
 
 # Instrument line: loading failed, no crash.
-arrangement-plugin-load-failed = ⚠ Plugin failed to load: { $plugin }
+arrangement-plugin-load-failed = Plugin failed to load: { $plugin }
 
 # Instrument line: the plugin stopped answering.
-arrangement-plugin-unresponsive = ⚠ Plugin not responding: { $plugin }
+arrangement-plugin-unresponsive = Plugin not responding: { $plugin }
 
 # Instrument line while the plugin loads (prototype `arrView`).
 arrangement-plugin-loading = { $plugin } · loading…
@@ -96,5 +93,3 @@ arrangement-delete = Delete
 # Accessible name of the header context menu of a track.
 arrangement-track-menu = Track
 arrangement-flatten-track = Flatten to Audio
-
-arrangement-new-track-hint-audio = Drag an instrument or audio file here · { $midi } · { $audio }

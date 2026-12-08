@@ -34,7 +34,25 @@ pub(super) fn section(
     let position = model::position(index, project.tracks.len());
     // A track the engine leaves out says so instead of its position or kind (#92).
     let not_played = crate::diagnostics::for_track(ctx.engine.diagnostics(), index)
-        .map(|d| crate::diagnostics::detail(t, d));
+        .map(|d| crate::diagnostics::detail(t, d))
+        .or_else(|| {
+            let (_, instrument) = track.channel.instrument()?;
+            let name = crate::views::catalog_plugin_name(
+                t,
+                ctx.engine.host().catalog(),
+                &instrument.plugin,
+            );
+            match ctx.engine.device_status(instrument.id) {
+                komponist_plugins::DeviceStatus::Missing => {
+                    Some(t.arrangement_plugin_missing(name))
+                }
+                komponist_plugins::DeviceStatus::Crashed(reason) => {
+                    let (_, detail) = crate::views::devices::model::failure_texts(t, &reason);
+                    Some(detail)
+                }
+                _ => None,
+            }
+        });
     let chip = komponist_tokens::track::base_color(track.hue.0);
     let (title, meta) = if track.is_bus() {
         (
@@ -485,9 +503,16 @@ fn device_row(
     let (tag_text, tag_ink) = match (late, row.status) {
         (Some(_), _) => (t.late_label(), color::METER_LOUD),
         (None, RowStatus::Ok | RowStatus::Loading) => (row.tag(t, tag), color::TEXT_3),
-        (None, _) => (row.tag(t, tag), color::STATE_ERROR),
+        (None, _) => (row.tag(t, tag), color::STATE_WARNING),
     };
-    let g = komponist_ui::widgets::galley(ui, tag_text, fonts::font_id(&style), style.line_height);
+    let marked;
+    let shown = if tag_ink == color::STATE_WARNING {
+        marked = komponist_ui::widgets::problem::marked(tag_text);
+        marked.as_str()
+    } else {
+        tag_text
+    };
+    let g = komponist_ui::widgets::galley(ui, shown, fonts::font_id(&style), style.line_height);
     let pos = komponist_ui::widgets::text_pos(
         inner,
         &g,
@@ -499,7 +524,7 @@ fn device_row(
 
     // Name.
     let ink = if failed {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else if row.bypass {
         color::TEXT_3
     } else {

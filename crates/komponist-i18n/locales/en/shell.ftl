@@ -19,13 +19,7 @@ shell-inspector-edge = Inspector width
 shell-dock-edge = Dock height
 
 # Empty editor tab, title (S02/S10 `isEmpty`).
-shell-no-clip-open = No Clip Open
-
-# Empty editor tab, hint below the title.
-shell-no-clip-hint = Double-click a clip to open it here, as a Piano Roll or Step Sequencer.
+shell-no-clip-open = No clip selected
 
 # Devices tab without a selected track, title.
 shell-no-track = No Track Selected
-
-# Devices tab without a selected track, hint below the title.
-shell-no-track-hint = Click a track header and this tab shows its device chain.

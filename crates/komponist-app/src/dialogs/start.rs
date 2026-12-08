@@ -420,7 +420,7 @@ fn system_row(ui: &mut Ui, width: f32, row: &SystemRow) -> egui::Response {
     }
     let ink = match row.health {
         Health::Ok => color::STATE_PLAY,
-        Health::Error => color::STATE_ERROR,
+        Health::Error => color::STATE_WARNING,
         Health::Idle => color::TEXT_3,
     };
     dot(
@@ -548,7 +548,7 @@ fn right_column(
             &col,
             message,
             &typography::SMALL,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
             Some(width),
         );
         super::paint_text(&mut col, g, message);
@@ -582,15 +582,6 @@ fn right_column(
     let selected = shown.get(view.selected).map(|&index| &model.recent[index]);
     view.selected_path = selected.map(|row| row.path.clone());
     view.selected_copy = selected.and_then(copy_key).cloned();
-    col.add_space(m::RIGHT_GAP + m::HINT_TOP);
-    let g = styled(
-        &col,
-        t.start_hint(),
-        &typography::SMALL,
-        color32(color::TEXT_3),
-        Some(width),
-    );
-    super::paint_text(&mut col, g, t.start_hint());
 }
 
 /// What opening `row` means: its file, or, with a waiting copy, the prompt for that copy first.
@@ -696,7 +687,7 @@ fn recent_row_ui(ui: &mut Ui, width: f32, row: &RecentRow, selected: bool) -> eg
     );
     // Meta and date.
     let meta_color = if row.missing {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_2
     };

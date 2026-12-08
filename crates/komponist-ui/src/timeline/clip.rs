@@ -448,8 +448,8 @@ pub fn paint_clip_with_header_reserve(
         .is_some_and(|a| a.file == super::AudioFileState::Missing)
     {
         c.head = color32(model.palette.dim);
-        c.body = color32(color::STATE_ERROR_SURFACE);
-        c.name = color32(color::STATE_ERROR);
+        c.body = crate::widgets::problem::background();
+        c.name = color32(color::STATE_WARNING);
     }
     let k = radius::M;
     let head_h = size::CLIP_HEADER.min(r.height());

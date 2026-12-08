@@ -1,8 +1,7 @@
 //! What lies around and over the tracks: the "Neue Spur" area below them, the S10 hint of an
 //! empty project, the insert line of a track drag and the drop target of a browser drag.
 
-use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, Id, Painter, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Id, Painter, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_i18n::Lang;
 use komponist_model::{Project, TrackId};
 use komponist_tokens::egui_support::color32;
@@ -30,18 +29,7 @@ impl Arrangement {
         }
         let ppp = ui.pixels_per_point();
         let [pad_x, pad_y] = metrics::NEW_TRACK_PADDING;
-        let shortcut = ctx
-            .keymap
-            .label_for(&Action::Edit(EditAction::NewMidiTrack), ctx.lang)
-            .unwrap_or_default();
         let t = ctx.lang;
-        let audio_shortcut = ctx
-            .keymap
-            .label_for(&Action::Edit(EditAction::NewAudioTrack), ctx.lang)
-            .unwrap_or_default();
-        let hint = t.arrangement_new_track_hint_audio(&shortcut, &audio_shortcut);
-        let hint = hint.trim_end();
-
         let inset = metrics::NEW_TRACK_BOX_INSET;
         let height = (left.height() - 2.0 * inset).min(metrics::NEW_TRACK_MIN_HEIGHT);
         if height <= 0.0 {
@@ -56,10 +44,16 @@ impl Arrangement {
         response.widget_info(|| {
             WidgetInfo::labeled(Role::Button, true, t.arrangement_new_track_button())
         });
-        w::accesskit(&response, |n| n.set_description(hint));
+        let shortcut = ctx
+            .keymap
+            .label_for(&Action::Edit(EditAction::NewMidiTrack), t);
+        if let Some(shortcut) = shortcut.as_deref() {
+            w::tooltip::Tip::new(t.arrangement_new_track_button())
+                .shortcut(shortcut)
+                .attach(&response);
+        }
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let hot = response.hovered() || response.is_pointer_button_down_on();
-        let ink = if hot { color::TEXT_2 } else { color::TEXT_3 };
         let edge = if hot {
             px::fill(ui.painter(), boxed, 0.0, color32(color::SURFACE_2));
             color::SURFACE_5
@@ -72,21 +66,12 @@ impl Arrangement {
         }
 
         let x = px::snap(left.left() + pad_x, ppp);
-        let mut y = px::snap(left.top() + pad_y, ppp);
-        let title_ink = if hot { color::TEXT_1 } else { color::TEXT_2 };
-        for (text, style, c) in [
-            (t.arrangement_new_track(), typography::UI, title_ink),
-            (hint, typography::SMALL, ink),
-        ] {
-            let mut job = fonts::layout_job(text, &style, color32(c));
-            job.wrap.max_width = (left.width() - 2.0 * pad_x).max(0.0);
-            let galley = ui.painter().layout_job(job);
-            let r = Rect::from_min_size(pos2(x, y), galley.size());
-            y = px::snap(r.bottom() + metrics::NEW_TRACK_GAP, ppp);
-            ui.painter()
-                .with_clip_rect(boxed.intersect(ui.clip_rect()))
-                .galley(r.min, galley, color32(c));
-        }
+        let y = px::snap(left.top() + pad_y, ppp);
+        let ink = if hot { color::TEXT_1 } else { color::TEXT_2 };
+        let galley = w::styled_galley(ui, t.arrangement_new_track(), &typography::UI);
+        ui.painter()
+            .with_clip_rect(boxed.intersect(ui.clip_rect()))
+            .galley(pos2(x, y), galley, color32(ink));
         if response.clicked() {
             ctx.send(Action::Ui(UiAction::OpenNewTrackDialog));
         }
@@ -159,27 +144,8 @@ impl Arrangement {
         }
         let t = ctx.lang;
         let title = w::styled_galley(ui, t.arrangement_empty_title(), &typography::TITLE);
-        let mut job = LayoutJob::single_section(
-            t.arrangement_empty_text().to_owned(),
-            TextFormat {
-                font_id: fonts::font_id(&typography::BODY),
-                line_height: Some(typography::BODY.line_height),
-                color: color32(color::TEXT_2),
-                ..Default::default()
-            },
-        );
-        job.wrap = TextWrapping {
-            max_width: width,
-            ..Default::default()
-        };
-        let text = ui.painter().layout_job(job);
-        let gap = metrics::EMPTY_HINT_GAP;
-        let total = title.size().y
-            + gap
-            + text.size().y
-            + gap
-            + metrics::EMPTY_BUTTONS_TOP
-            + metrics::EMPTY_BUTTON_HEIGHT;
+        let gap = metrics::EMPTY_HINT_GAP + metrics::EMPTY_BUTTONS_TOP;
+        let total = title.size().y + gap + metrics::EMPTY_BUTTON_HEIGHT;
         let x = px::snap(area.center().x - width / 2.0, ppp);
         let mut y = px::snap(area.center().y - total / 2.0, ppp);
 
@@ -188,12 +154,6 @@ impl Arrangement {
             .galley(title_rect.min, title, color32(color::TEXT_1));
         label_node(ui, title_rect, t.arrangement_empty_title());
         y = px::snap(title_rect.bottom() + gap, ppp);
-        let text_rect = Rect::from_min_size(pos2(x, y), text.size());
-        ui.painter()
-            .galley(text_rect.min, text, Color32::PLACEHOLDER);
-        label_node(ui, text_rect, t.arrangement_empty_text());
-        y = px::snap(text_rect.bottom() + gap + metrics::EMPTY_BUTTONS_TOP, ppp);
-
         let shortcut = ctx
             .keymap
             .label_for(&Action::Edit(EditAction::NewMidiTrack), ctx.lang);
@@ -247,17 +207,7 @@ fn hint_button(
         Kind::Secondary => fonts::emphasis_font_id(&style),
     };
     let text = w::galley(ui, label, font, style.line_height);
-    let sc = shortcut.map(|s| {
-        w::galley(
-            ui,
-            s,
-            w::font_at(&typography::VALUE_S, wm::MEDIUM),
-            typography::VALUE_S.line_height,
-        )
-    });
-    let inner = text.size().x.ceil()
-        + sc.as_ref()
-            .map_or(0.0, |g| metrics::EMPTY_SHORTCUT_GAP + g.size().x.ceil());
+    let inner = text.size().x.ceil();
     let rect = Rect::from_min_size(
         at,
         vec2(
@@ -285,11 +235,11 @@ fn hint_button(
     }
     let x = rect.left() + metrics::EMPTY_BUTTON_PADDING_X;
     let pos = w::text_pos(rect, &text, x, ppp);
-    let text_right = pos.x + text.size().x;
     painter.galley(pos, text, look.text);
-    if let Some(sc) = sc {
-        let pos = w::text_pos(rect, &sc, text_right + metrics::EMPTY_SHORTCUT_GAP, ppp);
-        painter.galley(pos, sc, look.text);
+    if let Some(shortcut) = shortcut {
+        w::tooltip::Tip::new(label)
+            .shortcut(shortcut)
+            .attach(&response);
     }
     if look.focus_ring {
         focus::paint_ring(painter, rect, radius::M);

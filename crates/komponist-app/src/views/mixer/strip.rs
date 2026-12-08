@@ -704,11 +704,18 @@ fn slot_widget(ui: &mut Ui, s: &Strip, insert: &Insert, rect: Rect) -> Response 
         SlotState::Crashed
         | SlotState::LoadFailed
         | SlotState::Unresponsive
-        | SlotState::Missing => color::STATE_ERROR,
+        | SlotState::Missing => color::STATE_WARNING,
         SlotState::Loading => color::TEXT_3,
         SlotState::Ok if insert.late.is_some() => color::METER_LOUD,
         SlotState::Ok if insert.bypass || s.dim => color::TEXT_3,
         SlotState::Ok => color::TEXT_1,
+    };
+    let marked;
+    let text_name = if ink == color::STATE_WARNING {
+        marked = w::problem::marked(&insert.name);
+        marked.as_str()
+    } else {
+        &insert.name
     };
     let style = typography::UI_XS;
     let font = if insert.instrument {
@@ -719,7 +726,7 @@ fn slot_widget(ui: &mut Ui, s: &Strip, insert: &Insert, rect: Rect) -> Response 
     text(
         ui,
         rect.shrink2(vec2(m::SLOT_PAD_X, 0.0)),
-        &insert.name,
+        text_name,
         font,
         style.line_height,
         color32(ink),

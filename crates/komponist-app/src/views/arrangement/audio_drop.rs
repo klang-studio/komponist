@@ -112,7 +112,7 @@ impl Arrangement {
                         [pos2(x, rect.bottom()), pos2(x + rect.height(), rect.top())],
                         Stroke::new(
                             metrics::AUDIO_DROP_HATCH_WIDTH,
-                            color32(color::STATE_ERROR_SURFACE),
+                            komponist_ui::widgets::problem::background(),
                         ),
                     );
                     x += space::SPACE_2;

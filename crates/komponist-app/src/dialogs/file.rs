@@ -499,7 +499,7 @@ pub fn show(ctx: &Context, b: &mut FileBrowser) -> Option<Output> {
                 let ink = if b.replace.is_some() {
                     color::TEXT_2
                 } else {
-                    color::STATE_ERROR
+                    color::STATE_WARNING
                 };
                 let g = styled(ui, message, &typography::SMALL, color32(ink), Some(inner));
                 super::paint_text(ui, g, message);

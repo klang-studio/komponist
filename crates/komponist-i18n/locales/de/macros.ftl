@@ -7,8 +7,6 @@ macros-unused = frei
 macros-map = Zuordnen
 macros-map-tip = Zuordnen: Spur-Makro wählen, dann Parameter bewegen
 macros-map-chip = Zuordnen · { $source }
-macros-map-hint = Parameter bewegen, um sie zuzuordnen
-macros-map-hint-esc = Esc beendet
 macros-show-in-devices = in Geräten zeigen
 macros-targets = { $n ->
         [one] 1 Ziel

@@ -111,9 +111,6 @@ settings-language-en = English
 # S07 label of the computer keyboard switch.
 settings-keyboard-midi = Computer keyboard plays notes
 
-# S07 hint under that switch (prototype start screen "Tastatur").
-settings-keyboard-hint = A W S E D F T G Z H U J K play notes while a track is armed or this switch is on.
-
 # S07 scan summary while a scan runs.
 settings-scan-running = Scanning…
 

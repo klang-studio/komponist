@@ -27,9 +27,6 @@ start-recent = Recent
 # S09 filter field: name and hint.
 start-filter = Filter
 
-# S09 keyboard hint under the list.
-start-hint = ↑ ↓ choose · Enter opens · Del removes from the list · You can also open projects by drag and drop
-
 # S09 empty list.
 start-no-recent = No projects opened yet.
 

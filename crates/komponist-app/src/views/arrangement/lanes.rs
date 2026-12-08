@@ -719,7 +719,12 @@ impl Arrangement {
                 .position(|t| t.clips.iter().any(|c| c.id == e.clip))
             {
                 let r = geometry.clip_rect(i, clip);
-                px::vline(painter, r.right(), r.y_range(), color32(color::STATE_ERROR));
+                px::vline(
+                    painter,
+                    r.right(),
+                    r.y_range(),
+                    color32(color::STATE_WARNING),
+                );
                 tooltip::show_value(
                     ui.ctx(),
                     Id::unique("audio-eof"),

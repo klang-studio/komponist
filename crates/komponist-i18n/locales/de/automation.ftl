@@ -30,15 +30,12 @@ automation-shape-curve = Kurve
 automation-shape-hold = Halten
 automation-delete-points = Punkte löschen
 automation-tooltip = { $param } · { $value } · { $pos }
-automation-param-missing = ⚠ Parameter fehlt
-automation-not-automatable = ⚠ nicht automatisierbar
-automation-not-on-track = ⚠ Gerät nicht auf dieser Spur
+automation-param-missing = Parameter fehlt
+automation-not-automatable = nicht automatisierbar
+automation-not-on-track = Gerät nicht auf dieser Spur
 automation-clip = Automation
 automation-clip-remove = Clip-Automation entfernen
-automation-lane-hint = Doppelklick: Punkt · Strg-Ziehen: zeichnen · Alt-Ziehen: Kopie · Shift: fein
-automation-lane-hint-mac = Doppelklick: Punkt · ⌘-Ziehen: zeichnen · ⌥-Ziehen: Kopie · Shift: fein
 automation-override-hint = Automatisiert: gilt bis zur nächsten Wiedergabe · Touch oder Latch schreibt
-automation-lane-empty = Doppelklick setzt einen Punkt
 automation-points = { $n ->
     [one] 1 Punkt
     *[other] { $n } Punkte

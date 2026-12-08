@@ -194,9 +194,9 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
         ),
         Message::Crashed(reason) => {
             let (title, text) = failure_texts(komponist_ui::lang(ui.ctx()), reason);
-            (title.to_owned(), color::STATE_ERROR, Some(text))
+            (title.to_owned(), color::STATE_WARNING, Some(text))
         }
-        Message::Missing(name) => (t.plugin_frame_missing(name), color::STATE_ERROR, None),
+        Message::Missing(name) => (t.plugin_frame_missing(name), color::STATE_WARNING, None),
     };
     let crashed = matches!(msg, Message::Crashed(_));
     let detail = detail.as_deref();
@@ -244,7 +244,7 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
         // The crashed card's red top edge (`inset 0 2px 0` `state.error`).
         let r = response.response.rect;
         let edge = Rect::from_min_size(r.min, vec2(r.width(), m::CRASH_EDGE));
-        px::fill(ui.painter(), edge, 0.0, color32(color::STATE_ERROR));
+        px::fill(ui.painter(), edge, 0.0, color32(color::STATE_WARNING));
     }
     clicked
 }

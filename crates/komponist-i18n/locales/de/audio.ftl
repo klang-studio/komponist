@@ -1,5 +1,5 @@
 # Audio clips in the arrangement and their editing handles.
-audio-clip-missing = ⚠ Datei fehlt: { $file }
+audio-clip-missing = Datei fehlt: { $file }
 audio-clip-missing-short = Datei fehlt
 audio-clip-peaks = Wellenform wird berechnet …
 audio-clip-end-of-file = Ende der Datei erreicht
@@ -63,7 +63,7 @@ status-audio-imported =
     }
 missing-audio-files = Dateien fehlen
 missing-plugins-and-files = Plugins und Dateien fehlen
-missing-audio-text = Im Projekt „{ $project }“ fehlen verknüpfte Audio-Dateien. Öffne einen Clip und wähle „Datei ersetzen …“, um seine Datei wiederzufinden. Die Clips bleiben erhalten.
+missing-audio-text = Im Projekt „{ $project }“ fehlen verknüpfte Audio-Dateien. Die Clips bleiben erhalten.
 missing-continue-files = Fortfahren
 missing-audio-open-clip = Clip öffnen
 missing-audio-chip = AUDIO
@@ -89,7 +89,7 @@ audio-input-clear = Kein Eingang
 audio-input-loop = würde eine Schleife bilden
 audio-input-no-device = Kein Audio-Eingang verfügbar
 audio-input-open-settings = Audio-Einstellungen öffnen …
-audio-arm-no-input = Kein Eingang gewählt · Klick auf die Eingangszeile
+audio-arm-no-input = Kein Eingang gewählt
 audio-arm-unavailable = { $name } · nicht verfügbar
 audio-input-open-failed = Audio-Eingang lässt sich nicht öffnen · { $why }
 audio-input-meter = Eingangspegel { $track }

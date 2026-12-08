@@ -17,7 +17,7 @@ use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, Painter, Rect, Role, Stroke, StrokeKind, pos2, vec2};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography::{self, TypeStyle};
-use komponist_tokens::{Icon, TrackPalette, color, line, radius, size, space};
+use komponist_tokens::{TrackPalette, color, line, radius, size, space};
 
 use super::Access;
 use crate::Lang;
@@ -32,11 +32,10 @@ use crate::{fonts, px, theme, widgets};
 pub struct HeaderModel<'a> {
     /// Track name (`type.track`).
     pub name: &'a str,
-    /// Second line: instrument, "stumm durch Solo", "Instrument hierher ziehen",
+    /// Second line: instrument, "stumm durch Solo", "Kein Instrument",
     /// "Plugin fehlt: Vital".
     pub instrument: &'a str,
-    /// The second line is an error: `state.error` instead of `text.3`, with ⚠ in front (drawn as
-    /// icon; a leading "⚠ " in [`Self::instrument`] is dropped).
+    /// The second line is an amber problem with a decorative triangle.
     pub instrument_error: bool,
     /// Colours of the track hue.
     pub palette: &'a TrackPalette,
@@ -234,7 +233,7 @@ fn paint_texts(painter: &Painter, l: &HeaderLayout, model: &HeaderModel<'_>) {
         color::TEXT_1
     };
     let inst_color = if model.instrument_error {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_3
     };
@@ -249,33 +248,22 @@ fn paint_texts(painter: &Painter, l: &HeaderLayout, model: &HeaderModel<'_>) {
     let y = top + name_style.line_height + metrics::HEADER_TEXT_GAP;
     let mut text_x = x;
     if model.instrument_error {
-        // "⚠ Plugin fehlt: Vital": the ⚠ as icon, centred on the line.
         let s = metrics::HEADER_WARNING_ICON;
         let icon = Rect::from_min_size(
             pos2(x, px::snap(y + (inst_style.line_height - s) / 2.0, ppp)),
             vec2(s, s),
         );
-        super::paint_icon(
-            &clip,
-            icon,
-            Icon::TriangleExclamationPoint,
-            color32(inst_color),
-        );
+        crate::widgets::problem::paint_marker(&clip, icon, color32(inst_color));
         text_x = px::snap(icon.max.x + space::SPACE_1, ppp);
     }
     let inst = one_line(
         painter,
-        instrument_text(model),
+        model.instrument,
         &inst_style,
         color32(inst_color),
         (l.text.max.x - text_x).max(0.0),
     );
     clip.galley(pos2(text_x, y), inst, Color32::PLACEHOLDER);
-}
-
-/// The instrument line without a leading ⚠ (drawn as icon when [`HeaderModel::instrument_error`]).
-fn instrument_text<'a>(model: &HeaderModel<'a>) -> &'a str {
-    super::strip_symbol(model.instrument, '⚠')
 }
 
 /// `text` laid out in `style` on one line of at most `width`, cut with "…".
@@ -334,7 +322,7 @@ pub fn paint_toggle(painter: &Painter, rect: Rect, kind: ToggleKind, on: bool, i
 /// Accessible name and role of a header: `Spur Lead, hexa`, `Spur Strings, Plugin fehlt:
 /// Vital` (role row, selectable).
 pub fn header_access(t: Lang, model: &HeaderModel<'_>, state: State) -> Access {
-    let instrument = instrument_text(model);
+    let instrument = model.instrument;
     let name = if instrument.is_empty() {
         t.a11y_track(model.name)
     } else {
@@ -412,7 +400,7 @@ mod tests {
         assert_eq!(a.selected, Some(true));
         let m = HeaderModel::new("MIDI 3", "", &p);
         assert_eq!(header_access(Lang::De, &m, State::REST).name, "Spur MIDI 3");
-        let mut m = HeaderModel::new("Strings", "⚠ Plugin fehlt: Vital", &p);
+        let mut m = HeaderModel::new("Strings", "Plugin fehlt: Vital", &p);
         m.instrument_error = true;
         assert_eq!(
             header_access(Lang::De, &m, State::REST).name,

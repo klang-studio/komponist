@@ -267,7 +267,7 @@ fn notice(ui: &mut Ui, width: f32, text: &str, error: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_3));
     let ink = if error {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_3
     };

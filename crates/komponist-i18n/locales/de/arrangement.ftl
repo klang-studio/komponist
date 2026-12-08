@@ -9,9 +9,6 @@ arrangement-new-track-button = Neue Spur …
 # S10: title of the empty-project hint.
 arrangement-empty-title = Leeres Projekt
 
-# S10: its text.
-arrangement-empty-text = Ziehe ein Instrument aus dem Browser hierher. Das legt eine MIDI-Spur mit diesem Instrument an.
-
 # S10: the primary action.
 arrangement-add-midi-track = MIDI-Spur hinzufügen
 
@@ -22,7 +19,7 @@ arrangement-open-project = Projekt öffnen
 arrangement-rename = Spurname
 
 # Instrument line of a track without instrument (design system `headers`).
-arrangement-no-instrument = Instrument hierher ziehen
+arrangement-no-instrument = Kein Instrument
 
 # Instrument line of a track muted by a solo elsewhere.
 arrangement-implied-mute = stumm durch Solo
@@ -40,16 +37,16 @@ arrangement-height-grip = Spurhöhe · { $track }
 arrangement-meter = Pegel { $track }
 
 # Instrument line: the plugin is missing (design system `headers`, "plugin fehlt").
-arrangement-plugin-missing = ⚠ Plugin fehlt: { $plugin }
+arrangement-plugin-missing = Plugin fehlt: { $plugin }
 
 # Instrument line: the plugin crashed (S05 "abgestürzt").
-arrangement-plugin-crashed = ⚠ Plugin abgestürzt: { $plugin }
+arrangement-plugin-crashed = Plugin abgestürzt: { $plugin }
 
 # Instrument line: loading failed, no crash.
-arrangement-plugin-load-failed = ⚠ Plugin lässt sich nicht laden: { $plugin }
+arrangement-plugin-load-failed = Plugin lässt sich nicht laden: { $plugin }
 
 # Instrument line: the plugin stopped answering.
-arrangement-plugin-unresponsive = ⚠ Plugin hängt: { $plugin }
+arrangement-plugin-unresponsive = Plugin hängt: { $plugin }
 
 # Instrument line while the plugin loads (prototype `arrView`).
 arrangement-plugin-loading = { $plugin } · lädt …
@@ -96,5 +93,3 @@ arrangement-delete = Löschen
 # Accessible name of the header context menu of a track.
 arrangement-track-menu = Spur
 arrangement-flatten-track = In Audiospur umwandeln
-
-arrangement-new-track-hint-audio = Instrument oder Audio-Datei hierher ziehen · { $midi } · { $audio }
