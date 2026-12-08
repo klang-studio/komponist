@@ -233,6 +233,8 @@ mod demo {
     pub const RECORD: f32 = 10.0;
     /// Caret ▾ width and height.
     pub const CARET: [f32; 2] = [8.0, 5.0];
+    /// Small comparison size from the new-look icon-set proposal (N2).
+    pub const SMALL_ICON: f32 = 14.0;
     /// Minimum column width of the size and shortcut tables.
     pub const TABLE_COLUMN: f32 = 240.0;
     /// Minimum column width of the shortcut table.
@@ -1009,14 +1011,28 @@ fn shortcuts(ui: &mut Ui) {
     table(ui, demo::SHORTCUT_COLUMN, &cells);
 }
 
-/// All icons and the drawn transport symbols, tinted text.2.
+/// Every icon at the two new-look display sizes, on surface.1.
 pub fn icon_examples(ui: &mut Ui) {
-    let tint = color32(color::TEXT_2);
+    let legend = crate::lang(ui.ctx()).gallery_icon_sizes(demo::SMALL_ICON, size::ICON);
+    text_in(ui, &legend, &typography::VALUE_S, color::TEXT_2);
+    let tint = color32(color::TEXT_1);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(space::SPACE_4, space::SPACE_3);
         for &icon in Icon::ALL {
-            icon_cell(ui, icon.name(), |ui, r| icons::paint(ui, r, icon, tint));
+            icon_cell(ui, icon.name(), 2.0 * size::CONTROL, |ui, rect| {
+                for (offset, side) in [(-0.5, demo::SMALL_ICON), (0.5, size::ICON)] {
+                    let center = rect.center() + vec2(offset * size::CONTROL, 0.0);
+                    let glyph = Rect::from_center_size(center, Vec2::splat(side));
+                    icons::paint_in(ui, glyph, icon, tint);
+                }
+            });
         }
+    });
+}
+
+fn transport_symbols(ui: &mut Ui) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(space::SPACE_4, space::SPACE_3);
         type PaintIn = fn(&Ui, Rect);
         let shapes: [(&str, PaintIn); 5] = [
             ("play", |ui, r| {
@@ -1041,48 +1057,45 @@ pub fn icon_examples(ui: &mut Ui) {
             }),
         ];
         for (name, paint) in shapes {
-            icon_cell(ui, name, paint);
+            icon_cell(ui, name, size::CONTROL, |ui, r| {
+                px::fill(ui.painter(), r, radius::M, color32(color::SURFACE_2));
+                paint(ui, r);
+            });
         }
     });
 }
 
-fn icon_cell(ui: &mut Ui, name: &str, paint: impl FnOnce(&Ui, Rect)) {
+fn icon_cell(ui: &mut Ui, name: &str, sample_width: f32, paint: impl FnOnce(&Ui, Rect)) {
     // A fixed cell size, so the wrapping row knows when to break.
     let w = text_width(ui, name, &typography::VALUE_S)
-        .max(size::CONTROL)
+        .max(sample_width)
         .ceil();
     let h = size::CONTROL + space::SPACE_1 + typography::VALUE_S.line_height;
     ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Min), |ui| {
         ui.set_min_size(vec2(w, h));
         ui.spacing_mut().item_spacing.y = space::SPACE_1;
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(size::CONTROL), Sense::hover());
-        px::fill(ui.painter(), r, radius::M, color32(color::SURFACE_2));
+        let (r, _) = ui.allocate_exact_size(vec2(sample_width, size::CONTROL), Sense::hover());
         paint(ui, r);
         text(ui, name, &typography::VALUE_S);
     });
 }
 
-fn icon_note(ui: &mut Ui) {
-    text_in(
-        ui,
-        "Icons: Vorschlag Lucide (ISC-Lizenz) auf 16-px-Raster mit 1,5 px Strich, als SVG \
-         lieferbar. Transport-Symbole (Play, Stop, Record) bleiben geometrische Grundformen. Das \
-         Icon-Set lege ich mit den Screens fest.",
-        &typography::UI,
-        color::TEXT_3,
-    );
-    icon_examples(ui);
-}
-
-/// 07 Globale Shortcuts, with the icon set.
-pub fn shortcuts_and_icons() -> Section {
+/// 07 Globale Shortcuts, including drawn transport symbols.
+pub fn shortcuts_and_symbols() -> Section {
     Section::new("07", "Globale Shortcuts")
         .group(Group::full(
             Card::label("Globale Shortcuts").content(shortcuts),
         ))
         .group(Group::full(
-            Card::label("Icons · Lucide 16 px · Transport als Grundformen").content(icon_note),
+            Card::label(crate::Lang::De.gallery_transport_symbols()).content(transport_symbols),
         ))
+}
+
+pub fn icon_set() -> Section {
+    let t = crate::Lang::De;
+    Section::new("08", t.gallery_icons()).group(Group::full(
+        Card::label(t.gallery_icon_samples()).content(icon_examples),
+    ))
 }
 
 #[cfg(test)]

@@ -272,8 +272,9 @@ pub fn designsystem() -> Vec<Section> {
                 .content(crate::widgets::tooltip::gallery)
                 .owner("WP-20"),
         ])),
-        tokens::shortcuts_and_icons(),
+        tokens::shortcuts_and_symbols(),
         crate::widgets::device::gallery::section(),
+        tokens::icon_set(),
     ]
 }
 
