@@ -40,7 +40,7 @@ class Client:
                 return msg["result"]
 
     def call(self, tool, **args):
-        res = self._rpc("tools/call", {"name": tool, "arguments": args})
+        res = self._rpc("tools/call", {"name": f"ui_{tool}", "arguments": args})
         texts = [c["text"] for c in res.get("content", []) if c.get("type") == "text"]
         text = texts[0] if texts else ""
         if res.get("isError"):
