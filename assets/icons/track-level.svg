@@ -1,0 +1,5 @@
+<!-- @license komponist-original - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <rect x="1.5" y="4" width="4" height="8" rx="1.2" fill="currentColor" />
+  <rect x="6.8" y="5.5" width="7.7" height="5" rx="1.2" fill="currentColor" opacity=".55" />
+</svg>

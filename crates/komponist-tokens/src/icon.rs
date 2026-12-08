@@ -1,17 +1,16 @@
-//! The Lucide icon subset (`assets/icons/`, ISC licence).
+//! The komponist and Lucide icon set (`assets/icons/`, ISC licence).
 
 macro_rules! icons {
     ($( $(#[$doc:meta])* $variant:ident => $name:literal, )*) => {
-        /// An icon of the UI: a Lucide SVG prepared for egui.
+        /// An icon of the UI, prepared as an SVG for egui.
         ///
         /// [`svg_bytes`](Self::svg_bytes) returns the SVG with a 16 × 16 px intrinsic size
-        /// (`size.icon`), a 1.5 px stroke at that size, and a **white** stroke: draw it with egui's
+        /// (`size.icon`) and **white** artwork. Draw it with egui's
         /// image tint to give it a colour, e.g.
         /// `egui::Image::from_bytes(icon.uri(), icon.svg_bytes()).tint(text_colour)` (needs the
         /// egui_extras SVG loader). `assets/icons/README.md` maps every icon to the screens.
         ///
-        /// The variants hide the file names, so the icon set can be replaced (the handoff calls
-        /// Lucide a proposal). Play, Stop and Record are not icons: they are drawn as shapes.
+        /// Play, Stop and Record are drawn as shapes.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Icon {
             $( $(#[$doc])* $variant, )*
@@ -21,7 +20,7 @@ macro_rules! icons {
             /// Every icon, in declaration order.
             pub const ALL: &'static [Icon] = &[ $( Icon::$variant, )* ];
 
-            /// Lucide name (`"chevron-down"`); `star-filled` is the filled `star`.
+            /// Stable asset name, such as `"chevron-down"`.
             pub const fn name(self) -> &'static str {
                 match self {
                     $( Icon::$variant => $name, )*
@@ -109,6 +108,54 @@ icons! {
     Volume2 => "volume-2",
     /// `spline`: arrangement and clip automation.
     Spline => "spline",
+    /// Quantize.
+    AlignStartVertical => "align-start-vertical",
+    /// Step probability, with enlarged solid pips.
+    Dice3 => "dice-3",
+    /// Audio playback mode.
+    Gauge => "gauge",
+    /// Keyboard for a piano roll clip.
+    PianoRollTab => "piano-roll-tab",
+    /// Step grid for a step sequencer clip.
+    StepGrid => "step-grid",
+    /// Waveform for an audio clip.
+    WaveformTab => "waveform-tab",
+    /// Editor tab with no clip selected.
+    ClipOutline => "clip-outline",
+    /// Devices tab.
+    DeviceCards => "device-cards",
+    /// Mixer view and compact mixer tab.
+    Mixer => "mixer",
+    /// Inspector project level.
+    ProjectLevel => "project-level",
+    /// Inspector track level.
+    TrackLevel => "track-level",
+    /// Inspector bus level.
+    BusLevel => "bus-level",
+    /// Inspector master level.
+    MasterLevel => "master-level",
+    /// Inspector notes level.
+    NotesLevel => "notes-level",
+    /// Note pitch.
+    Pitch => "pitch",
+    /// Note or step length.
+    Length => "length",
+    /// Note or step velocity.
+    Velocity => "velocity",
+    /// Step sequencer swing.
+    Swing => "swing",
+    /// Step repetitions.
+    Ratchet => "ratchet",
+    /// Audio clip gain.
+    Gain => "gain",
+    /// Audio clip fade in.
+    FadeIn => "fade-in",
+    /// Audio clip fade out.
+    FadeOut => "fade-out",
+    /// Audio clip source start.
+    SourceStart => "source-start",
+    /// Audio clip original tempo.
+    OriginalTempo => "original-tempo",
 }
 
 /// Licence of the icons (Lucide ISC, plus MIT for the icons derived from Feather), for an about or
@@ -146,7 +193,6 @@ mod tests {
             })
             .collect();
         assert_eq!(files, names);
-        assert_eq!(Icon::ALL.len(), 31);
     }
 
     #[test]
@@ -165,22 +211,41 @@ mod tests {
     fn icons_are_prepared() {
         for &icon in Icon::ALL {
             let svg = text(icon);
-            let licence = if icon == Icon::AudioWaveform {
-                "@license komponist-original"
-            } else {
+            let normalized_stroke = svg.contains("viewBox=\"0 0 24 24\"");
+            let licence = if normalized_stroke && icon != Icon::AudioWaveform {
                 "@license lucide-static"
+            } else {
+                "@license komponist-original"
             };
             assert!(svg.contains(licence), "{icon:?} lost its licence header");
+            let (_, root) = svg.split_once("<svg").unwrap();
+            let (root, _) = root.split_once('>').unwrap();
             assert!(
-                svg.contains("width=\"16\"") && svg.contains("height=\"16\""),
+                root.contains("width=\"16\"") && root.contains("height=\"16\""),
                 "{icon:?}"
             );
-            assert!(svg.contains("stroke=\"#ffffff\""), "{icon:?}");
-            assert!(svg.contains("stroke-width=\"2.25\""), "{icon:?}");
+            assert!(svg.contains("#ffffff"), "{icon:?}");
             assert!(!svg.contains("currentColor"), "{icon:?}");
-            let filled = svg.contains("fill=\"#ffffff\"");
-            assert_eq!(filled, icon == Icon::StarFilled, "{icon:?}");
+            if normalized_stroke {
+                assert!(root.contains("stroke=\"#ffffff\""), "{icon:?}");
+                assert!(root.contains("stroke-width=\"2.25\""), "{icon:?}");
+                assert_eq!(
+                    root.contains("fill=\"#ffffff\""),
+                    icon == Icon::StarFilled,
+                    "{icon:?}"
+                );
+            }
         }
         assert!(LICENSE.starts_with("ISC License"));
+    }
+
+    #[test]
+    fn probability_pips_are_solid_circles() {
+        let svg = text(Icon::Dice3);
+        for (x, y) in [(16, 8), (12, 12), (8, 16)] {
+            assert!(svg.contains(&format!(
+                "<circle cx=\"{x}\" cy=\"{y}\" r=\"2\" fill=\"#ffffff\" stroke=\"none\""
+            )));
+        }
     }
 }
