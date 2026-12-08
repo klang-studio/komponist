@@ -826,10 +826,20 @@ fn visible_notes_have_accesskit_nodes() {
     h.get_by_role_and_label(Role::GridCell, "Note C4, 9.1.000");
     let a4 = h.get_by_role_and_label(Role::GridCell, "Note A4, 9.1.120");
     assert_eq!(a4.accesskit_node().is_selected(), Some(true));
-    h.get_by_role_and_label(Role::Grid, de::PIANO_ROLL_NOTES);
-    h.get_by_role_and_label(Role::Group, de::PIANO_ROLL_KEYBOARD);
-    h.get_by_role_and_label(Role::Group, de::PIANO_ROLL_VELOCITY_LANE);
-    dock_node(&h, Role::Slider, "Lineal");
+    let grid = h
+        .get_by_role_and_label(Role::Grid, de::PIANO_ROLL_NOTES)
+        .rect();
+    let keyboard = h
+        .get_by_role_and_label(Role::Group, de::PIANO_ROLL_KEYBOARD)
+        .rect();
+    let lane = h
+        .get_by_role_and_label(Role::Group, de::PIANO_ROLL_VELOCITY_LANE)
+        .rect();
+    let ruler = dock_node(&h, Role::Slider, "Lineal").rect();
+    assert!(grid.contains_rect(a4.rect()), "{grid:?} / {:?}", a4.rect());
+    assert!(keyboard.right() <= grid.left(), "{keyboard:?} / {grid:?}");
+    assert!(ruler.bottom() <= grid.top(), "{ruler:?} / {grid:?}");
+    assert!(grid.bottom() <= lane.top(), "{grid:?} / {lane:?}");
     // Only visible notes: none below the lowest visible key.
     let g = geometry(&h, clip);
     let hidden = notes_of(h.state(), clip)

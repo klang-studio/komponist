@@ -16,7 +16,7 @@ use komponist_ui::{State, focus, px};
 
 #[test]
 fn sample_snapshots() {
-    let mut shots = snapshot::Snapshots::new();
+    let mut shots = snapshot::Snapshots::at_both_scales();
     shots.add("state-examples", None, gallery_shell::state_examples);
     shots.add("shapes", None, gallery_shell::shape_examples);
     shots.finish();
@@ -42,7 +42,7 @@ fn icon_gallery_snapshots() {
 
 #[test]
 fn base_widget_gallery_snapshots() {
-    let mut shots = snapshot::Snapshots::new();
+    let mut shots = snapshot::Snapshots::at_both_scales();
     for (name, lang) in [
         ("base-widget-gallery", komponist_ui::Lang::De),
         ("base-widget-gallery-en", komponist_ui::Lang::En),

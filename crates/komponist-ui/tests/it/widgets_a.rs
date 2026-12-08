@@ -1,5 +1,5 @@
-//! WP-20 widgets (controls and navigation): a snapshot per component × state at 1× and 2×
-//! (`tests/snapshots/<component>-<variant>-<state>-{1x,2x}.png`), the gallery cards, and the
+//! WP-20 widgets (controls and navigation): a snapshot per component × state at 1×
+//! (`tests/snapshots/<component>-<variant>-<state>-1x.png`), the gallery cards, and the
 //! interaction tests (keyboard, pointer, AccessKit).
 
 use egui::{Key, Modifiers, Ui, vec2};

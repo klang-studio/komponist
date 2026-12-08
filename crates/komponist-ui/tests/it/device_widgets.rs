@@ -1,4 +1,4 @@
-//! WP-83 device widgets: the gallery page „Geräte-Widgets“ card by card (snapshots at 1× and 2×),
+//! WP-83 device widgets: the gallery page „Geräte-Widgets“ card by card (snapshots at 1×),
 //! sizes against the generator's geometry, interaction and AccessKit of every widget.
 
 use egui::Ui;
