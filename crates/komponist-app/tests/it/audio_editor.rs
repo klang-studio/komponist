@@ -9,12 +9,9 @@ use komponist_i18n::Lang;
 use komponist_model::{
     AudioClip, AudioFile, ClipContent, ClipId, Meter, Project, Tempo, Tick, edits,
 };
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
-use crate::common::ui::{double_click, drag};
+use crate::common::ui::{double_click, drag, snapshot_dir};
 use crate::common::{PATIENCE, wait_until};
 
 const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
@@ -67,13 +64,6 @@ fn project(path: &Path, channels: u16) -> (Project, ClipId) {
     )
     .unwrap()
 }
-fn reference_app(path: &Path, channels: u16, lang: Lang) -> (App, ClipId) {
-    let (p, id) = project(path, channels);
-    let mut app = App::headless(p).with_lang(lang);
-    app.dispatch(Action::Ui(UiAction::OpenClip(id)));
-    (app, id)
-}
-
 fn app(path: &Path, channels: u16, lang: Lang) -> (App, ClipId) {
     let (p, id) = project(path, channels);
     let mut app = App::headless(p).with_lang(lang);
@@ -144,15 +134,21 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
                 >= 2
         );
         let controls = h.get_by_role_and_label(Role::Toolbar, lang.audio_waveform_controls());
+        let source = controls
+            .get_by_role_and_label(Role::SpinButton, lang.audio_clip_source_start())
+            .rect();
+        let inspector_gain = h
+            .get_by_role_and_label(Role::Group, lang.inspector_section_clip())
+            .get_by_role_and_label(Role::SpinButton, lang.audio_clip_gain())
+            .rect();
+        let waveform = canvas.rect();
         assert!(
-            controls
-                .query_by_role_and_label(Role::SpinButton, lang.audio_clip_source_start())
-                .is_some()
+            source.bottom() <= waveform.top(),
+            "{source:?} / {waveform:?}"
         );
         assert!(
-            h.get_by_role_and_label(Role::Group, lang.inspector_section_clip())
-                .query_by_role_and_label(Role::SpinButton, lang.audio_clip_gain())
-                .is_some()
+            waveform.right() <= inspector_gain.left(),
+            "{waveform:?} / {inspector_gain:?}"
         );
         assert_eq!(data(&h, id).file.channels, 2);
     }
@@ -476,7 +472,7 @@ fn audio_editor_snapshots() {
             if !missing {
                 wav(&path, 384000, channels);
             }
-            let (mut app, id) = reference_app(&path, channels, lang);
+            let (mut app, id) = app(&path, channels, lang);
             app.dispatch(Action::Edit(EditAction::SetAudioClipProp {
                 clip: id,
                 prop: edits::AudioClipProp::FadeIn(Tick(480)),
@@ -489,61 +485,55 @@ fn audio_editor_snapshots() {
                 clip: id,
                 prop: edits::AudioClipProp::TimeMode(komponist_model::ClipTimeMode::RePitch),
             }));
-            let base = Project::clone(app.project());
-            for ppp in [1.0, 2.0] {
-                let mut app = App::headless(base.clone()).with_lang(lang);
-                app.dispatch(Action::Ui(UiAction::OpenClip(id)));
-                let mut h = komponist_ui::snapshot::builder(ppp)
-                    .with_size(vec2(1920.0, 1080.0))
-                    .with_options(SnapshotOptions::new().output_path(
-                        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots"),
-                    ))
-                    .renderer(komponist_ui::snapshot::renderer())
-                    .build_ui_state(|ui, app: &mut App| app.show(ui), app);
-                h.run_steps(3);
-                wait_peaks(&mut h, lang);
-                let suffix = if lang == Lang::En { "-en" } else { "" };
-                let name = format!("audio-editor-{slug}{suffix}-{ppp}x");
-                if std::env::var_os("KOMPONIST_AUDIO_EDITOR_PREVIEW").is_some() {
-                    h.render()
-                        .unwrap()
-                        .save(std::env::temp_dir().join(format!("komponist-{name}.png")))
-                        .unwrap();
-                }
-                // CPU telemetry and resolved scratch paths vary by run; retain their layout
-                // while masking data-dependent pixels with fixed-width rectangles.
-                let cpu = h
-                    .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                    .rect();
-                h.mask(cpu.expand(2.0));
-                let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-                let path_label = resolved.display().to_string();
-                let waveform_name = lang.audio_waveform_title("Verse");
-                let waveform = h.get_by_role_and_label(Role::Group, &waveform_name).rect();
-                let stable_path_mask = |rect: egui::Rect| {
-                    if waveform.contains(rect.center()) {
-                        // The centered missing-file banner label grows with the scratch PID.
-                        // Keep its mask tied to the editor, not the path's glyph width.
-                        egui::Rect::from_x_y_ranges(waveform.x_range(), rect.y_range())
-                    } else {
-                        // Inspector path rows already have fixed field bounds.
-                        rect
-                    }
-                };
-                let mut masks: Vec<_> = h
-                    .query_all_by_role_and_label(Role::Label, &path_label)
-                    .map(|n| stable_path_mask(n.rect()))
-                    .collect();
-                masks.extend(
-                    h.query_all_by_role_and_label(Role::Label, lang.audio_file_path())
-                        .map(|n| stable_path_mask(n.rect())),
-                );
-                for rect in masks {
-                    h.mask(rect);
-                }
-                h.snapshot(name);
-                results.extend_harness(&mut h);
+            // Fit the editor, arrangement and inspector into a smaller desktop reference.
+            let mut h = komponist_ui::snapshot::builder(1.0)
+                .with_size(vec2(1440.0, 900.0))
+                .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
+                .renderer(komponist_ui::snapshot::renderer())
+                .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+            h.run_steps(3);
+            wait_peaks(&mut h, lang);
+            let suffix = if lang == Lang::En { "-en" } else { "" };
+            let name = format!("audio-editor-{slug}{suffix}-1x");
+            if std::env::var_os("KOMPONIST_AUDIO_EDITOR_PREVIEW").is_some() {
+                h.render()
+                    .unwrap()
+                    .save(std::env::temp_dir().join(format!("komponist-{name}.png")))
+                    .unwrap();
             }
+            // CPU telemetry and resolved scratch paths vary by run; retain their layout
+            // while masking data-dependent pixels with fixed-width rectangles.
+            let cpu = h
+                .get_by_role_and_label(Role::Status, lang.transport_cpu())
+                .rect();
+            h.mask(cpu.expand(2.0));
+            let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            let path_label = resolved.display().to_string();
+            let waveform_name = lang.audio_waveform_title("Verse");
+            let waveform = h.get_by_role_and_label(Role::Group, &waveform_name).rect();
+            let stable_path_mask = |rect: egui::Rect| {
+                if waveform.contains(rect.center()) {
+                    // The centered missing-file banner label grows with the scratch PID.
+                    // Keep its mask tied to the editor, not the path's glyph width.
+                    egui::Rect::from_x_y_ranges(waveform.x_range(), rect.y_range())
+                } else {
+                    // Inspector path rows already have fixed field bounds.
+                    rect
+                }
+            };
+            let mut masks: Vec<_> = h
+                .query_all_by_role_and_label(Role::Label, &path_label)
+                .map(|n| stable_path_mask(n.rect()))
+                .collect();
+            masks.extend(
+                h.query_all_by_role_and_label(Role::Label, lang.audio_file_path())
+                    .map(|n| stable_path_mask(n.rect())),
+            );
+            for rect in masks {
+                h.mask(rect);
+            }
+            h.snapshot(name);
+            results.extend_harness(&mut h);
         }
     }
     results.unwrap();

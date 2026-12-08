@@ -1,6 +1,6 @@
 //! WP-21 value controls and meters, rendered and driven with `egui_kittest`.
 //!
-//! - Snapshots per state at 1× and 2× (`tests/snapshots/number-field-*`, `knob-*`, `fader-*`,
+//! - Snapshots per state (`tests/snapshots/number-field-*`, `knob-*`, `fader-*`,
 //!   `meter-*`) and of the three gallery cards.
 //! - Interaction: drag math (1 px = 1 step, Shift fine, Ctrl coarse, knob 200 px, fader absolute: the
 //!   thumb follows the pointer without a jump), Alt-click default, double-click text entry (Enter applies,
@@ -70,7 +70,7 @@ fn knob_states() {
 
 #[test]
 fn fader_states() {
-    let mut shots = snapshot::Snapshots::new();
+    let mut shots = snapshot::Snapshots::at_both_scales();
     for (_, st) in State::CONTROL_STATES {
         shots.add_state("fader", st, None, |ui| {
             let mut db = -3.2;

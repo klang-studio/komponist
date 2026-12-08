@@ -1135,7 +1135,10 @@ h.get_by_role_and_label(Role::Row, &format!("Spur {}, Hexa", p.tracks[0].name));
 ```
 
 Snapshot tests call `h.snapshot("shell-s01-1x")`, which compares with
-`tests/snapshots/shell-s01-1x.png`.
+`tests/snapshots/shell-s01-1x.png`. The widget snapshot helper defaults to 1×. Keep 2×
+references for scenes where device-pixel alignment matters, and size the viewport to the
+content under test. Assert layout relationships through AccessKit node bounds so the same
+geometry is checked on Linux, macOS and Windows.
 
 Look at the PNGs you produce (rule 7), in German *and* English (`-en` snapshots): nothing may be
 cut off. Only Linux updates reference images; never run `UPDATE_SNAPSHOTS` on macOS or Windows.

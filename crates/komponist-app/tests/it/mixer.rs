@@ -1055,8 +1055,12 @@ fn many_strips_scroll_sideways_and_the_master_stays() {
         h.query_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Spur 20"))
             .is_none()
     );
-    // Over the name row: the fader and the pan knob take the wheel themselves.
     let drums = strip(&h, &Lang::De.mixer_strip("Drums")).rect();
+    let bass = strip(&h, &Lang::De.mixer_strip("Bass")).rect();
+    assert!(drums.right() <= bass.left(), "{drums:?} overlaps {bass:?}");
+    assert_eq!(drums.y_range(), bass.y_range());
+    assert_eq!(bass.y_range(), master.y_range());
+    // Over the name row: the fader and the pan knob take the wheel themselves.
     h.hover_at(drums.center_top() + vec2(0.0, 12.0));
     h.step();
     h.event(Event::MouseWheel {

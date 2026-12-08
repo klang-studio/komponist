@@ -2,7 +2,7 @@
 //!
 //! - `NumberField::key` ("Länge 16 Steps"), `Dropdown::label` / `compact` ("Raster 1/16"),
 //!   `Button::chip` ("Quantisieren Q"), the small compact and the 28 / 32 px dialog buttons,
-//!   `Segmented::tips`: sizes, text, interaction, snapshots at 1× and 2×.
+//!   `Segmented::tips`: sizes, text, interaction, snapshots at 1×.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2, vec2};
 use egui_kittest::Harness;
