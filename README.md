@@ -236,5 +236,5 @@ komponist is licensed under the **GNU General Public License, version 3 or (at y
   (the Sampler engine) is a copy of the `dsp` crate of klopfer. Both authors license the copies under
   GPL-3.0-or-later; the crates' READMEs record the provenance. The projects continue separately.
 - The DSP library [klang-dsp](https://github.com/klang-studio/klang-dsp) is a git dependency.
-- The UI uses **IBM Plex Sans** and **IBM Plex Mono** (© IBM Corp.), unmodified, under the
-  [SIL Open Font License 1.1](assets/fonts/OFL.txt). See [assets/fonts/README.md](assets/fonts/README.md).
+- The UI uses **Komponist Sans**, derived from Inter, and **IBM Plex Mono** under the SIL Open Font License 1.1.
+  See the [Inter licence](assets/fonts/OFL-Inter.txt), [Plex licence](assets/fonts/OFL.txt) and [font provenance](assets/fonts/README.md).

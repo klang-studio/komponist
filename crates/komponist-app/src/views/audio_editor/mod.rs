@@ -342,7 +342,7 @@ impl View for AudioEditor {
                 pos2(x, canvas.top() + space::SPACE_1),
                 align,
                 text,
-                fonts::font_id(&typography::MONO_XS),
+                fonts::font_id(&typography::VALUE_XS),
                 color32(color::TEXT_3),
             );
         }
@@ -503,7 +503,7 @@ impl AudioEditor {
             vec2(
                 (rect.width() - 2.0 * m::BANNER_PAD).clamp(0.0, m::BANNER_CONTENT_W),
                 typography::UI.line_height
-                    + typography::MONO_XS.line_height
+                    + typography::VALUE_XS.line_height
                     + size::CONTROL
                     + 3.0 * m::BANNER_GAP,
             ),
@@ -553,7 +553,7 @@ impl AudioEditor {
         let path = self.source.path(a).display().to_string();
         let path_rect = Rect::from_min_size(
             pos2(inner.left(), title.bottom() + m::BANNER_GAP),
-            vec2(inner.width(), typography::MONO_XS.line_height),
+            vec2(inner.width(), typography::VALUE_XS.line_height),
         );
         let mut path_ui = content.new_child(
             UiBuilder::new()
@@ -564,7 +564,7 @@ impl AudioEditor {
             .add(
                 egui::Label::new(
                     egui::RichText::new(&path)
-                        .font(fonts::font_id(&typography::MONO_XS))
+                        .font(fonts::font_id(&typography::VALUE_XS))
                         .color(color32(color::TEXT_3)),
                 )
                 .truncate(),
@@ -938,7 +938,7 @@ impl AudioEditor {
                 pos,
                 align,
                 text,
-                fonts::font_id(&typography::MONO_XS),
+                fonts::font_id(&typography::VALUE_XS),
                 color32(color::TEXT_3),
             );
         }

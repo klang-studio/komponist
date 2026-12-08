@@ -104,7 +104,7 @@ pub struct Tick {
     pub value: f64,
     /// `line.2` instead of `line.1`.
     pub major: bool,
-    /// The label (x axis: at the bottom, y axis: at the left), `type.mono-xs` `text.2`.
+    /// The label (x axis: at the bottom, y axis: at the left), `type.value-xs` `text.2`.
     pub label: Option<String>,
 }
 

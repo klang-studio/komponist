@@ -584,13 +584,13 @@ mod tests {
     }
 
     #[test]
-    fn letters_in_mono_semibold() {
-        // `tgl`: Mono 10, `fontWeight: 600`.
+    fn letters_in_sans_semibold() {
+        // Track toggles use the semibold value face.
         assert_eq!(
             crate::widgets::toggle_letter_font(),
             egui::FontId::new(
                 typography::VALUE_S.size,
-                egui::FontFamily::Name("IBMPlexMono-SemiBold".into())
+                egui::FontFamily::Name("KomponistSans-SemiBold".into())
             )
         );
     }

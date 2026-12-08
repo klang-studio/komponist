@@ -86,10 +86,10 @@ pub mod layout {
     pub const RAIL_WIDTH: f32 = size::CONTROL;
     /// The caret of a rail sits this far below its top (`padding-top:10px`).
     pub const RAIL_CARET_TOP: f32 = 10.0;
-    /// Gap between panels, where the surface.0 ground shows as a 1 px line (`gap:1px`).
-    pub const GAP: f32 = 1.0;
+    /// Four pixels of the shell gap colour between panels (new look decision).
+    pub const GAP: f32 = size::PANEL_GAP;
     /// Half width of the grab zone around a panel edge for resizing. An interaction size, not a
-    /// design value: the edge itself is the 1 px gap.
+    /// design value.
     pub const GRAB: f32 = 3.0;
 }
 

@@ -5,7 +5,7 @@
 //!
 //! The grid is a `surface.1` panel (`radius.m`) with its title at the top left
 //! (`type.graph-title`, the title parameter's value text in it), the column titles above the cells
-//! (`type.mono-xs`, `text.2`, centred), the row names left of them (`type.mono-xxs`, `text.2`) and
+//! (`type.value-xs`, `text.2`, centred), the row names left of them (`type.value-xxs`, `text.2`) and
 //! a [`GridCell`] per filled slot: filled in the track colour, or in `text.2` for a neutral kind,
 //! its text the value without its unit after the kind's mark („4“, „FB 20“, „FB“ at 0) or, for a
 //! Boolean, „an“ while it is on.
@@ -147,7 +147,7 @@ pub(super) fn draw(
             cu,
             egui::pos2(left + (c as f32 + 0.5) * cw, rect.top() + m::COLUMN_TITLE_Y),
             &column.label,
-            &typography::MONO_XS,
+            &typography::VALUE_XS,
             color::TEXT_2,
             true,
         );
@@ -178,7 +178,7 @@ pub(super) fn draw(
             cu,
             egui::pos2(rect.left() + m::ROW_NAME_X, row_rect.center().y),
             row_name,
-            &typography::MONO_XXS,
+            &typography::VALUE_XXS,
             color::TEXT_2,
             false,
         );

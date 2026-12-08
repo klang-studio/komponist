@@ -3,13 +3,15 @@
 //! (S09). The views fill the panels ([`crate::views`]); the dialogs come from
 //! [`crate::dialogs`] (the export dialog through [`crate::export`]).
 
+use std::f32::consts::FRAC_PI_2;
 use std::time::Instant;
 
+use egui::epaint::Mesh;
 use egui::{
     Align, CursorIcon, Id, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, size, space, typography};
+use komponist_tokens::{color, radius, size, space, typography};
 use komponist_ui::icons::{self, Caret};
 use komponist_ui::state::{self, State};
 use komponist_ui::widgets::panel_header::PanelHeader;
@@ -24,6 +26,40 @@ use crate::metrics::layout::RAIL_CARET_TOP;
 use crate::panels::{dock, statusbar, transport};
 use crate::ui_state::{DockTab, FocusArea, Panel, Screen};
 use crate::views::{View, ViewCtx, centered_text};
+
+/// Covers the corners of panels whose children paint into a rectangular clip.
+fn paint_panel_corners(painter: &egui::Painter, rect: Rect) {
+    let rect = px::snap_rect(rect, painter.pixels_per_point());
+    let radius = radius::L.min(rect.width().min(rect.height()) / 2.0);
+    if radius <= 0.0 {
+        return;
+    }
+    let ink = color32(color::GAP);
+    let mut mesh = Mesh::default();
+    // One segment per point of radius keeps the edge smooth at high pixel densities.
+    let segments = radius.ceil() as u32;
+    for (corner, direction) in [
+        (rect.left_top(), vec2(1.0, 1.0)),
+        (rect.right_top(), vec2(-1.0, 1.0)),
+        (rect.left_bottom(), vec2(1.0, -1.0)),
+        (rect.right_bottom(), vec2(-1.0, -1.0)),
+    ] {
+        let start = mesh.vertices.len() as u32;
+        mesh.colored_vertex(corner, ink);
+        for index in 0..=segments {
+            let angle = FRAC_PI_2 * index as f32 / segments as f32;
+            let (sin, cos) = angle.sin_cos();
+            mesh.colored_vertex(
+                corner + radius * vec2(direction.x * (1.0 - cos), direction.y * (1.0 - sin)),
+                ink,
+            );
+        }
+        for index in 1..=segments {
+            mesh.add_triangle(start, start + index, start + index + 1);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
 
 /// Which view fills the dock body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,12 +77,13 @@ impl App {
     /// Draws the whole window (module docs) and queues what the user does.
     pub(crate) fn draw_shell(&mut self, ui: &mut Ui) {
         let screen = ui.max_rect();
-        px::fill(ui.painter(), screen, 0.0, color32(color::SURFACE_0));
         if self.ui.screen == Screen::Start {
+            px::fill(ui.painter(), screen, 0.0, color32(color::SURFACE_0));
             self.draw_start(ui, screen);
             self.draw_dialogs(&ui.ctx().clone());
             return;
         }
+        px::fill(ui.painter(), screen, 0.0, color32(color::GAP));
         self.ui.automation_hint = false;
         let l = layout::compute(screen, &self.ui.layout);
         self.focus_on_press(ui, &l);
@@ -82,6 +119,17 @@ impl App {
             self.arrangement(ui, r);
         }
         self.dock(ui, l.dock);
+        for panel in [
+            Some(l.browser.rect()),
+            Some(l.inspector.rect()),
+            l.arrangement,
+            Some(l.dock),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            paint_panel_corners(ui.painter(), panel);
+        }
 
         let status = statusbar::model(self, Instant::now());
         if statusbar::show(ui, l.status, &status)

@@ -5,10 +5,10 @@
 //!
 //! The list is a `surface.1` panel (`radius.m`) with its title at the top left
 //! (`type.graph-title`), a switch between pages of [`ListBinding::visible`] rows at the top right
-//! (only with more rows than that), the column titles (`type.mono-xs`, `text.3`) and a `line.0`
+//! (only with more rows than that), the column titles (`type.value-xs`, `text.3`) and a `line.0`
 //! under them, then the rows, 20 high with a `line.0` between them: the row number
-//! (`type.mono-xxs`, `text.3`), a [`TreeDropdown`] per choice column over the parameter's value
-//! table and a [`BipolarBar`] per bipolar column with its value right of it (`type.mono-xxs`).
+//! (`type.value-xxs`, `text.3`), a [`TreeDropdown`] per choice column over the parameter's value
+//! table and a [`BipolarBar`] per bipolar column with its value right of it (`type.value-xxs`).
 //!
 //! A row whose first parameter is at its lowest value is empty: it shows only „—“ in its first
 //! column (a bare field), and choosing a value there fills it. Choosing the lowest value („—
@@ -176,9 +176,9 @@ fn widths(weights: &[f32], room: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Width of a depth's readout (`type.mono-xxs`).
+/// Width of a depth's readout (`type.value-xxs`).
 fn text_width(ui: &Ui, text: &str) -> f32 {
-    let job = fonts::layout_job(text, &typography::MONO_XXS, egui::Color32::PLACEHOLDER);
+    let job = fonts::layout_job(text, &typography::VALUE_XXS, egui::Color32::PLACEHOLDER);
     ui.painter().layout_job(job).size().x
 }
 
@@ -320,12 +320,12 @@ pub(super) fn draw(
     let left = rect.left() + m::COLUMNS_X;
     let right = rect.right() - m::PAD_RIGHT;
     let spans = column_spans(list, left, right);
-    let title_y = rect.top() + m::COLUMN_TITLE_TOP + typography::MONO_XS.line_height / 2.0;
+    let title_y = rect.top() + m::COLUMN_TITLE_TOP + typography::VALUE_XS.line_height / 2.0;
     text(
         cu,
         egui::pos2(rect.left() + m::NUMBER_X, title_y),
         "#",
-        &typography::MONO_XS,
+        &typography::VALUE_XS,
         color::TEXT_3,
         false,
     );
@@ -338,7 +338,7 @@ pub(super) fn draw(
             cu,
             egui::pos2(x, title_y),
             &column.label,
-            &typography::MONO_XS,
+            &typography::VALUE_XS,
             color::TEXT_3,
             false,
         );
@@ -396,7 +396,7 @@ fn draw_row<'c>(
         cu,
         egui::pos2(row_rect.left() + m::NUMBER_X, mid),
         &(r + 1).to_string(),
-        &typography::MONO_XXS,
+        &typography::VALUE_XXS,
         color::TEXT_3,
         false,
     );
@@ -553,7 +553,7 @@ fn draw_row<'c>(
                         cu,
                         egui::pos2(x1, mid),
                         &shown,
-                        &typography::MONO_XXS,
+                        &typography::VALUE_XXS,
                         color::TEXT_1,
                         true,
                     );

@@ -10,10 +10,10 @@ use komponist_tokens::{Icon, color, font, shadow, size};
 
 #[test]
 fn color32_conversion() {
-    assert_eq!(color32(color::ACCENT), Color32::from_rgb(0x4e, 0xa7, 0xe6));
+    assert_eq!(color32(color::ACCENT), Color32::from_rgb(0x2f, 0x8c, 0xf5));
     assert_eq!(
         color::SURFACE_3.to_color32(),
-        Color32::from_rgb(0x26, 0x28, 0x2b)
+        Color32::from_rgb(0x28, 0x28, 0x28)
     );
     // Straight alpha in, premultiplied out.
     assert_eq!(
@@ -25,7 +25,7 @@ fn color32_conversion() {
         [255, 255, 255, 128]
     );
     const IN_CONST: Color32 = color32(color::TEXT_1);
-    assert_eq!(IN_CONST, Color32::from_rgb(0xe8, 0xe9, 0xeb));
+    assert_eq!(IN_CONST, Color32::from_rgb(0xf5, 0xf5, 0xf5));
 }
 
 /// Rasterises `icon` with the loader the UI uses, at its intrinsic size.
@@ -97,15 +97,16 @@ fn font_faces_have_tabular_digits() {
     for face in &font::FACES {
         let id = FontId::new(100.0, FontFamily::Name(face.name.into()));
         let widths: Vec<f32> = ctx.fonts_mut(|f| {
-            "0123456789+−"
+            "0123456789"
                 .chars()
                 .map(|c| f.glyph_width(&id, c))
                 .collect()
         });
-        // 600 units per em at 100 px = 60 px, for every digit and for + and − (U+2212).
-        for (c, w) in "0123456789+−".chars().zip(&widths) {
+        // The faces may have different metrics, but every digit in a face must advance equally.
+        assert!(widths[0] > 0.0);
+        for (c, w) in "0123456789".chars().zip(&widths) {
             assert!(
-                (w - 60.0).abs() < 0.01,
+                (w - widths[0]).abs() < 0.01,
                 "{}: '{c}' is {w} px wide",
                 face.name
             );

@@ -269,7 +269,7 @@ pub fn show(
                                 "{filename} · {}",
                                 source.metadata(a, ctx.lang)
                             ))
-                            .font(fonts::font_id(&typography::MONO_XS))
+                            .font(fonts::font_id(&typography::VALUE_XS))
                             .color(color32(color::TEXT_3)),
                         )
                         .truncate(),
@@ -352,7 +352,7 @@ pub fn show(
         };
         row.label(
             egui::RichText::new(text)
-                .font(fonts::font_id(&typography::MONO_XS))
+                .font(fonts::font_id(&typography::VALUE_XS))
                 .color(color32(color::TEXT_3)),
         );
     }

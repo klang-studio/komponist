@@ -250,7 +250,7 @@ fn live_toolbar(
                 ] {
                     ui.label(
                         egui::RichText::new(text)
-                            .font(fonts::font_id(&typography::MONO_XS))
+                            .font(fonts::font_id(&typography::VALUE_XS))
                             .color(color32(color::TEXT_2)),
                     );
                 }
@@ -267,7 +267,7 @@ fn live_toolbar(
                         egui::RichText::new(
                             p.path.file_name().unwrap_or_default().to_string_lossy(),
                         )
-                        .font(fonts::font_id(&typography::MONO_XS))
+                        .font(fonts::font_id(&typography::VALUE_XS))
                         .color(color32(color::TEXT_3)),
                     );
                 }

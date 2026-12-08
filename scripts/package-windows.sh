@@ -117,6 +117,8 @@ cp -R "$bundled_clap" "$dir/bundled-clap"
 "$dir/komponist.exe" --verify-bundled-clap
 rm -rf "$out/.signing"
 cp LICENSE "$dir/LICENSE"
+mkdir -p "$dir/font-licenses"
+cp assets/fonts/OFL-Inter.txt assets/fonts/OFL.txt assets/fonts/LICENSE-DejaVu.txt "$dir/font-licenses/"
 cat >"$dir/README.txt" <<README
 komponist $version for Windows 11 (x86_64)
 

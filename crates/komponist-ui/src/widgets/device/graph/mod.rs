@@ -2,7 +2,7 @@
 //! waveform, XY field and LFO shape. A [`GraphSpec`] ([`configs`] has the seven constructors)
 //! says what is on it; [`Graph`] draws it, handles the handles and reports what changed.
 //!
-//! **Drawing**, in this order: grid and axis labels (`line.1`, major `line.2`; `type.mono-xs`
+//! **Drawing**, in this order: grid and axis labels (`line.1`, major `line.2`; `type.value-xs`
 //! `text.2`), `Data` (display only, hidden while bypassed), `Region`, `Curve` (1.5 px track colour,
 //! 14 % fill to the baseline), `Guide` (dashed), `Marker`, `Handle` (r 5, `surface.0`, 1.5 px
 //! `text.1`; selected 2 px accent), then the title. Bypass and disabled: curve and handles in
@@ -1269,7 +1269,12 @@ fn paint_labels(painter: &Painter, spec: &GraphSpec, plot: &Plot, ppp: f32) {
     if spec.x.labels {
         for t in spec.x.ticks() {
             if let Some(label) = &t.label {
-                let g = text_galley(painter, label, &typography::MONO_XS, color32(color::TEXT_2));
+                let g = text_galley(
+                    painter,
+                    label,
+                    &typography::VALUE_XS,
+                    color32(color::TEXT_2),
+                );
                 let x = plot.x(&spec.x, t.value) + m::LABEL_DX;
                 let top = rect.bottom() - m::LABEL_BASELINE - g.size().y * 0.8;
                 painter.galley(
@@ -1283,7 +1288,12 @@ fn paint_labels(painter: &Painter, spec: &GraphSpec, plot: &Plot, ppp: f32) {
     if spec.y.labels {
         for t in spec.y.ticks() {
             if let Some(label) = &t.label {
-                let g = text_galley(painter, label, &typography::MONO_XS, color32(color::TEXT_2));
+                let g = text_galley(
+                    painter,
+                    label,
+                    &typography::VALUE_XS,
+                    color32(color::TEXT_2),
+                );
                 let y = plot.y(&spec.y, t.value);
                 painter.galley(
                     pos2(rect.left() + m::LABEL_DX, px::snap(y - g.size().y, ppp)),
@@ -1778,7 +1788,7 @@ fn paint_marker(
 }
 
 /// IN, OUT and GR of the level point (`standard-1.svg`): name (`type.device-label`) over value
-/// (`type.mono-xs`), in the strip right of the plot; GR in `meter.loud`. Without a level the
+/// (`type.value-xs`), in the strip right of the plot; GR in `meter.loud`. Without a level the
 /// values are dashes.
 fn paint_levels(
     painter: &Painter,
@@ -1812,7 +1822,7 @@ fn paint_levels(
         );
         let h = label.size().y;
         painter.galley(pos2(left, top), label, color32(color::TEXT_2));
-        let g = text_galley(painter, &text, &typography::MONO_XS, color32(col));
+        let g = text_galley(painter, &text, &typography::VALUE_XS, color32(col));
         painter.galley(pos2(left, top + h), g, color32(col));
     }
 }
@@ -1829,7 +1839,7 @@ fn paint_levels_note(painter: &Painter, plot: &Plot, name: &str, value: &str) {
     let value = text_galley(
         painter,
         value,
-        &typography::MONO_XXS,
+        &typography::VALUE_XXS,
         color32(color::TEXT_1),
     );
     let [dx, dy] = m::READOUT_INSET;
@@ -1884,7 +1894,7 @@ fn paint_handle(
             };
             painter.circle(pos, r, fill, stroke);
             if let Some(n) = h.number {
-                let g = text_galley(painter, &n.to_string(), &typography::MONO_XS, line_col);
+                let g = text_galley(painter, &n.to_string(), &typography::VALUE_XS, line_col);
                 let at = pos2(
                     pos.x - g.size().x / 2.0,
                     pos.y + m::NUMBER_BASELINE - g.size().y * 0.8,
@@ -2005,7 +2015,7 @@ fn paint_readout(
             let value = text_galley(
                 painter,
                 &(infos[slot].format)(values[slot]),
-                &typography::MONO_XXS,
+                &typography::VALUE_XXS,
                 color32(color::TEXT_1),
             );
             let w = name.size().x + m::READOUT_GAP + value.size().x;

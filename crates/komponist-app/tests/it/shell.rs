@@ -360,6 +360,20 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
 }
 
 #[test]
+fn snapshot_of_the_shell_in_english() {
+    let mut h = harness_at(s01().with_lang(komponist_i18n::Lang::En), 1.0);
+    run_until(&mut h, "the playhead at 10.2.120", |app| {
+        app.engine().playhead() == Tick(36_000)
+    });
+    h.run_steps(2);
+    let cpu = h
+        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
+        .rect();
+    h.mask(cpu.expand(2.0));
+    h.snapshot("shell-s01-en-1x");
+}
+
+#[test]
 fn snapshots_of_the_shell() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
