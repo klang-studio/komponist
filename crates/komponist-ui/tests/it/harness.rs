@@ -56,7 +56,7 @@ fn line_scene(ui: &mut Ui) {
 }
 
 fn pixel(img: &egui::ColorImage, x: usize, y: usize) -> Color32 {
-    img.pixels[y * img.size[0] + x]
+    img[(x, y)]
 }
 
 #[test]

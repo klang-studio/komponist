@@ -9,7 +9,7 @@
 //! [`Tip::attach`] shows the tooltip after 600 ms of hover, 6 px below the element (timing and
 //! gap from [`crate::tooltip`]); [`Tip::show_inline`] draws it in place (gallery).
 
-use egui::text::{LayoutJob, LayoutSection, TextFormat};
+use egui::text::{LayoutJob, TextFormat};
 use egui::{Frame, Margin, Response, Ui};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
@@ -72,18 +72,16 @@ impl<'a> Tip<'a> {
             fonts::text_format(&typography::SMALL, color32(color::TEXT_1)),
         );
         if let Some(sc) = self.shortcut {
-            let start = job.text.len();
-            job.text.push_str(sc);
-            job.sections.push(LayoutSection {
-                leading_space: metrics::SHORTCUT_GAP,
-                byte_range: egui::text::ByteIndex(start)..egui::text::ByteIndex(job.text.len()),
-                format: TextFormat {
+            job.append(
+                sc,
+                metrics::SHORTCUT_GAP,
+                TextFormat {
                     font_id: fonts::font_id(&typography::VALUE_S),
                     line_height: Some(typography::VALUE_S.line_height),
                     color: color32(color::TEXT_2),
                     ..Default::default()
                 },
-            });
+            );
         }
         job
     }

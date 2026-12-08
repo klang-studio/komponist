@@ -154,9 +154,13 @@ them under `target/test-plugins/<os>/headless-bundles` for the tests. Release pa
 | `../.claude/komponist/scripts/render-reference.sh` | (internal, historical) Renders the handoff `.dc.html` files with headless Chromium into `../.claude/komponist/design/reference/*.png` (needs network for the Google fonts). |
 | `scripts/build-klopfer.sh` | Optional, not needed to build komponist: bundles a klopfer checkout (`$KLOPFER_DIR`, default `../klopfer`) with `cargo xtask bundle klopfer --release` for the plugin tests that use an installed Klopfer (they skip without it), and prints the bundle paths. |
 
-The `egui` MCP server (`egui-mcp` from `egui_mcp` 0.3.0, matching egui 0.37) is configured in
+The `egui` MCP server (`egui-mcp` from `egui_mcp` 0.4.0, matching egui 0.38) is configured in
 `.mcp.json`. It attaches to a running app or gallery started with `EGUI_INSPECTION=1`
-(127.0.0.1:5719).
+(127.0.0.1:5719). To build the matching server from upstream:
+
+```bash
+cargo install --locked --git https://github.com/rerun-io/egui_crates.git --rev c68390ac4aaf193147f76be0cd3a5d8fbc4c48f4 egui_mcp
+```
 
 ## Design references
 

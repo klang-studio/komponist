@@ -11,7 +11,7 @@
 # (`egui-mcp`, see .mcp.json) and records the GIFs with ffmpeg x11grab. It never touches real audio or MIDI hardware
 # and plays no sound. Idempotent: files are overwritten. The scratch folder is made under $TMPDIR (default /tmp).
 #
-# Needs: xvfb-run, ffmpeg, ImageMagick (`magick` or `convert`), python3, `egui-mcp` (cargo install egui_mcp) on PATH.
+# Needs: xvfb-run, ffmpeg, ImageMagick (`magick` or `convert`), python3, `egui-mcp` (see AGENTS.md) on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
