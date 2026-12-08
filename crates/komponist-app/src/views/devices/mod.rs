@@ -102,6 +102,14 @@ impl Devices {
 }
 
 impl View for Devices {
+    fn header(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
+        if let Some(rect) = ctx.dock_tools
+            && let Some(track) = selected_track(ctx.project, &ctx.ui.selection.tracks)
+        {
+            add_button(ui, ctx, rect, track);
+        }
+    }
+
     fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
         let project = std::sync::Arc::clone(ctx.project);
         let Some(track) =
@@ -181,7 +189,12 @@ impl View for Devices {
 
         clipboard_events(ui, ctx);
         let rect = ui.max_rect();
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::HEADER_HEIGHT));
+        let header_height = if ctx.dock_tools.is_some() {
+            metrics::DOCK_BREADCRUMB_HEIGHT
+        } else {
+            metrics::HEADER_HEIGHT
+        };
+        let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_height));
         let dock_body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
         let pinned = (track_macros::card_width(ctx, track.id) + metrics::BODY_PAD * 2.0)
             .min((dock_body.width() - metrics::DROP_AREA_WIDTH).max(dock_body.width() / 2.0));
@@ -471,7 +484,11 @@ fn header_row(
         );
         g.size().x.ceil() + 2.0 * wm::BUTTON_PADDING_X
     };
-    let right_edge = rect.right() - metrics::HEADER_PAD_X - button_width;
+    let right_edge = if ctx.dock_tools.is_some() {
+        rect.right() - metrics::HEADER_PAD_X
+    } else {
+        rect.right() - metrics::HEADER_PAD_X - button_width
+    };
     let g = w::galley(
         ui,
         &track.name,
@@ -515,23 +532,13 @@ fn header_row(
     }
     ui.painter().galley(pos, g, color32(color::TEXT_1));
 
-    let right = Rect::from_min_max(
-        pos2(right_edge, rect.top()),
-        pos2(rect.right() - metrics::HEADER_PAD_X, rect.bottom()),
-    );
-    let mut row = ui.new_child(
-        UiBuilder::new()
-            .max_rect(right)
-            .layout(egui::Layout::right_to_left(egui::Align::Center)),
-    );
-    let add = row.add(Button::new(t.devices_add()));
-    add_menu::show(
-        ui,
-        ctx,
-        &add,
-        ChannelRef::Track(track.id),
-        add_menu::Anchor::Below,
-    );
+    if ctx.dock_tools.is_none() {
+        let right = Rect::from_min_max(
+            pos2(right_edge, rect.top()),
+            pos2(rect.right() - metrics::HEADER_PAD_X, rect.bottom()),
+        );
+        add_button(ui, ctx, right, track.id);
+    }
 
     // The chain, cut at the button.
     let chain_area = Rect::from_min_max(
@@ -583,6 +590,23 @@ fn header_row(
         }
         x = chip.right();
     }
+}
+
+fn add_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: TrackId) {
+    let mut row = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .id_salt("devices-add-button")
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    let add = row.add(Button::new(ctx.lang.devices_add()));
+    add_menu::show(
+        ui,
+        ctx,
+        &add,
+        ChannelRef::Track(track),
+        add_menu::Anchor::Below,
+    );
 }
 
 /// The chain's geometry for one frame.

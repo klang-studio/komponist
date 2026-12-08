@@ -74,7 +74,7 @@ fn lengths() {
     );
     assert_eq!(size::dock::DEFAULT, 320.0);
     assert_eq!(size::dock::MAX_VIEWPORT_HEIGHT_FRACTION, 0.7);
-    assert_eq!(size::dock::COLLAPSED, 28.0);
+    assert_eq!(size::dock::COLLAPSED, 32.0);
     assert_eq!(size::key::DEFAULT, 12.0);
     assert_eq!(size::TOGGLE, [18.0, 16.0]);
     assert_eq!(size::FADER_THUMB_COMPACT, [24.0, 28.0]);

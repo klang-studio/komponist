@@ -146,7 +146,7 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
     ] {
         assert!(all.iter().any(|l| l.starts_with(want)), "{want}: {all:?}");
     }
-    assert!(all.iter().any(|l| l == de::RECORD_LIVE), "{all:?}");
+    h.get_by_role_and_label(Role::Tab, "Aufnahme · Piano Roll · live");
     assert!(status_left(&h).starts_with("● Aufnahme läuft · "));
     assert!(status_left(&h).ends_with(" · Take 1"));
     assert_eq!(h.state().ui().focus, FocusArea::PianoRoll);
@@ -480,7 +480,17 @@ fn edits_and_undo_go_on_while_recording_and_deleted_tracks_drop_their_take() {
 /// playhead at 14.3 with three keys held.
 #[test]
 fn snapshot_next_to_s02() {
-    let mut app = App::headless(demo_project());
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (lang, name) in [(Lang::De, "record-s02-1x"), (Lang::En, "record-s02-en-1x")] {
+        let mut h = recording_snapshot(lang);
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+fn recording_snapshot(lang: Lang) -> Harness<'static, App> {
+    let mut app = App::headless(demo_project()).with_lang(lang);
     let lead = app.project().tracks[2].clone();
     // S02 has no "Lead B" at bar 13, and the loop is off.
     app.dispatch(Action::Edit(EditAction::RemoveClips(vec![
@@ -537,8 +547,8 @@ fn snapshot_next_to_s02() {
     h.run_steps(2);
     assert_eq!(h.state().transport(), TransportState::Recording);
     let cpu = h
-        .get_by_role_and_label(Role::Status, de::TRANSPORT_CPU)
+        .get_by_role_and_label(Role::Status, lang.transport_cpu())
         .rect();
     h.mask(cpu.expand(2.0));
-    h.snapshot("record-s02-1x");
+    h
 }

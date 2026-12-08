@@ -139,9 +139,13 @@ pub struct Areas {
 impl Areas {
     /// The split of `rect` for `rows` rows.
     pub fn of(rect: Rect, rows: usize) -> Areas {
+        Self::with_toolbar_height(rect, rows, m::TOOLBAR_HEIGHT)
+    }
+
+    /// The split with a stand-alone toolbar or the shared dock row.
+    pub fn with_toolbar_height(rect: Rect, rows: usize, toolbar_height: f32) -> Areas {
         let lw = line::WIDTH;
-        let toolbar =
-            Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + m::TOOLBAR_HEIGHT));
+        let toolbar = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + toolbar_height));
         let numbers_top = toolbar.bottom() + lw;
         let numbers = Rect::from_min_max(
             pos2(rect.left(), numbers_top),
@@ -227,19 +231,23 @@ impl View for StepSequencer {
             self.palette = None;
         }
         let palette = self.palette.get_or_insert_with(|| TrackPalette::new(hue));
-        let base = Areas::of(rect, open.pattern.rows.len());
+        let toolbar_height = ctx
+            .dock_tools
+            .map_or(m::TOOLBAR_HEIGHT, |tools| tools.height());
+        let base = Areas::with_toolbar_height(rect, open.pattern.rows.len(), toolbar_height);
         let available = rect.bottom() - base.rows.top() - row_pitch() - m::LANE_MIN_HEIGHT;
         let automation_height = self.automation.height(clip, available);
-        let areas = Areas::of(
+        let areas = Areas::with_toolbar_height(
             Rect::from_min_max(
                 rect.min,
                 pos2(rect.right(), rect.bottom() - automation_height),
             ),
             open.pattern.rows.len(),
+            toolbar_height,
         );
         let button = toolbar::show(
             ui,
-            areas.toolbar,
+            ctx.dock_tools.unwrap_or(areas.toolbar),
             &open,
             ctx,
             &mut self.toolbar,

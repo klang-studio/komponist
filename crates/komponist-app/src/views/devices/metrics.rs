@@ -7,6 +7,8 @@ use komponist_tokens::{device, size, space};
 
 /// The chain head's height (`device.chain.header_h`).
 pub const HEADER_HEIGHT: f32 = device::chain::HEADER_H;
+/// Without the add button, the breadcrumb fits one control height and the cards still fit at the default dock height.
+pub const DOCK_BREADCRUMB_HEIGHT: f32 = size::CONTROL;
 /// Horizontal padding of the chain head (`devicesChain()` `padding:0 8px`).
 pub const HEADER_PAD_X: f32 = space::SPACE_2;
 /// Gap between colour mark, track name and the chain (`devicesChain()` `gap:10px`).

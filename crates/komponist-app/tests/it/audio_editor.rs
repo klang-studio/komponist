@@ -126,6 +126,8 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
         let mut h = harness(app);
         wait_peaks(&mut h, lang);
         assert_eq!(h.state().ui().focus, FocusArea::Waveform);
+        let dock_tab = lang.dock_tab_title("Verse", lang.dock_waveform());
+        h.get_by_role_and_label(Role::Tab, &dock_tab);
         let title = lang.audio_waveform_title("Verse");
         let canvas = h.get_by_role_and_label(Role::Group, &title);
         assert!(

@@ -452,13 +452,17 @@ impl App {
     }
 
     fn dock(&mut self, ui: &mut Ui, rect: Rect) {
-        let strip = Rect::from_min_size(rect.min, vec2(rect.width(), size::TAB));
+        let strip = Rect::from_min_size(
+            rect.min,
+            vec2(rect.width(), crate::metrics::dock::ROW_HEIGHT),
+        );
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_1));
         let mut strip_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(strip)
                 .id_salt("komponist_dock_strip"),
         );
-        dock::tab_strip(
+        let tools = dock::tab_strip(
             &mut strip_ui,
             strip,
             self.session.document().project(),
@@ -471,8 +475,19 @@ impl App {
         if !self.ui.layout.dock_open {
             return;
         }
-        let body = Rect::from_min_max(pos2(rect.left(), strip.bottom()), rect.max);
-        px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));
+
+        let kind = self.dock_body();
+        let area = self.dock_area();
+        // Clip editors occupy the full dock and place their first toolbar in the available
+        // part of the shared row. The other views start immediately below the row.
+        let body = if matches!(
+            kind,
+            DockBody::PianoRoll | DockBody::StepSeq | DockBody::Waveform
+        ) {
+            rect
+        } else {
+            Rect::from_min_max(pos2(rect.left(), strip.bottom()), rect.max)
+        };
         let mut body_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(body)
@@ -480,8 +495,7 @@ impl App {
                 .layout(Layout::top_down(Align::Min)),
         );
         body_ui.set_clip_rect(body);
-        let area = self.dock_area();
-        match self.dock_body() {
+        match kind {
             DockBody::NoClip => {
                 centered_text(&mut body_ui, body, self.lang.shell_no_clip_open(), None)
             }
@@ -489,10 +503,14 @@ impl App {
                 centered_text(&mut body_ui, body, self.lang.shell_no_track(), None)
             }
             kind => self.with_view(area, |views, ctx| {
+                ctx.dock_tools = Some(tools);
                 let view: &mut dyn View = match kind {
                     DockBody::StepSeq => &mut *views.step_seq,
                     DockBody::Waveform => &mut *views.waveform,
-                    DockBody::Devices => &mut *views.devices,
+                    DockBody::Devices => {
+                        views.devices.header(ui, ctx);
+                        &mut *views.devices
+                    }
                     DockBody::Mixer => &mut *views.mixer,
                     _ => &mut *views.piano_roll,
                 };

@@ -98,6 +98,7 @@ pub fn show(
             .id_salt("komponist_piano_roll_toolbar")
             .layout(Layout::left_to_right(Align::Center)),
     );
+    row.set_clip_rect(rect.intersect(ui.clip_rect()));
     row.spacing_mut().item_spacing = vec2(m::TOOLBAR_GAP, 0.0);
 
     // Tools.
@@ -140,12 +141,16 @@ pub fn show(
     }
 
     // Grid, snap, quantise.
+    let docked = ctx.dock_tools.is_some();
     let labels = grid::items(t);
     let mut selected = grid::index(pr.grid);
-    if row
-        .add(Dropdown::new(t.view_grid(), &mut selected, &labels).label(t.view_grid()))
-        .changed()
-    {
+    let grid = Dropdown::new(t.view_grid(), &mut selected, &labels);
+    let grid = if docked {
+        grid.icon(Icon::Grid3x3).compact()
+    } else {
+        grid.label(t.view_grid())
+    };
+    if row.add(grid).changed() {
         ctx.send(Action::Ui(UiAction::SetGrid {
             target: GridTarget::PianoRoll,
             grid: grid::GRIDS[selected],
@@ -162,7 +167,11 @@ pub fn show(
         .keymap
         .label_for(&quantize, ctx.lang)
         .unwrap_or_default();
-    let mut button = Button::new(t.piano_roll_quantize());
+    let mut button = if docked {
+        Button::icon(Icon::AlignStartVertical, t.piano_roll_quantize()).compact()
+    } else {
+        Button::new(t.piano_roll_quantize())
+    };
     if !shortcut.is_empty() {
         button = button.shortcut(&shortcut);
     }
@@ -170,29 +179,31 @@ pub fn show(
         ctx.send(quantize);
     }
 
-    // Divider, selection info, fields.
-    let (r, _) = row.allocate_exact_size(
-        vec2(
-            2.0 * m::DIVIDER_MARGIN + px::line_width(ppp),
-            m::DIVIDER_HEIGHT,
-        ),
-        Sense::hover(),
-    );
-    px::vline(
-        row.painter(),
-        r.center().x,
-        r.y_range(),
-        color32(color::LINE_1),
-    );
-    let text = if info.live {
-        ctx.lang.record_live().to_owned()
-    } else {
-        edit::selection_text(ctx.lang, info.selected.len(), info.total)
-    };
-    let galley = widgets::styled_galley(&row, &text, &typography::LABEL);
-    let (r, response) = row.allocate_exact_size(galley.size(), Sense::hover());
-    row.painter().galley(r.min, galley, color32(color::TEXT_3));
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    // The stand-alone toolbar keeps its context; the dock has a status bar.
+    if !docked {
+        let (r, _) = row.allocate_exact_size(
+            vec2(
+                2.0 * m::DIVIDER_MARGIN + px::line_width(ppp),
+                m::DIVIDER_HEIGHT,
+            ),
+            Sense::hover(),
+        );
+        px::vline(
+            row.painter(),
+            r.center().x,
+            r.y_range(),
+            color32(color::LINE_1),
+        );
+        let text = if info.live {
+            ctx.lang.record_live().to_owned()
+        } else {
+            edit::selection_text(ctx.lang, info.selected.len(), info.total)
+        };
+        let galley = widgets::styled_galley(&row, &text, &typography::LABEL);
+        let (r, response) = row.allocate_exact_size(galley.size(), Sense::hover());
+        row.painter().galley(r.min, galley, color32(color::TEXT_3));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    }
 
     if !info.selected.is_empty() {
         fields(&mut row, ctx, info, drag);
@@ -222,7 +233,8 @@ pub fn show(
                 ctx.send(action);
             }
         }
-        (!info.live).then(|| crate::views::automation::toolbar_button(ui, t, automation_shown))
+        (!info.live)
+            .then(|| crate::views::automation::toolbar_button(ui, t, automation_shown, docked))
     })
     .inner
 }

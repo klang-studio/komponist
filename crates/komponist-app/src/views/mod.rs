@@ -79,6 +79,8 @@ pub struct ViewCtx<'a> {
     pub keymap: &'a Keymap,
     /// Whether this view's area has the keyboard focus (the shell draws the accent line).
     pub focused: bool,
+    /// Available tools space in the dock row, between its tabs and outer actions.
+    pub dock_tools: Option<egui::Rect>,
     /// One-shot requests from the dispatcher to views.
     pub requests: Requests,
     /// The take being recorded (WP-51): the arrangement and the piano roll draw it.
@@ -133,6 +135,7 @@ impl<'a> ViewCtx<'a> {
             meters,
             keymap,
             focused: false,
+            dock_tools: None,
             requests: Requests::default(),
             recording: None,
             automation_capture: None,

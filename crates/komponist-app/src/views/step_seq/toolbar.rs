@@ -6,13 +6,13 @@
 //! "Länge" (1–32 steps), "Swing" (0–75 %) and the step's "Vel" (1–127), "Wahr." (0–100 %) and
 //! "Ratch." (1–4) are the design system's [`NumberField`] with the key inside; a drag on one is
 //! one undo step. "Auflösung" is a [`Dropdown`] with a label. The step
-//! info and its fields show the step under the cursor while it is set (`fields` is empty for an
-//! off step); with only a row selected the info shows the row's name.
+//! fields show the step under the cursor while it is set (`fields` is empty for an off step).
+//! The shared dock row leaves the step and row name to the status bar.
 
 use egui::{Align, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_model::edits::{StepClipProp, StepProp};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, line, typography};
+use komponist_tokens::{Icon, color, line, typography};
 use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::dropdown::{Dropdown, Item};
 use komponist_ui::widgets::number_field::NumberField;
@@ -30,6 +30,8 @@ use crate::views::ViewCtx;
 struct Spec<'a> {
     /// The key shown inside ("Länge").
     key: &'a str,
+    /// Key icon in the shared T2 row.
+    icon: Icon,
     /// The accessible name ("Länge", "Wahrscheinlichkeit").
     name: &'a str,
     /// The value.
@@ -60,18 +62,25 @@ struct Out {
 }
 
 /// Adds the field to `ui` and reports what the user did.
-fn field(ui: &mut Ui, spec: Spec<'_>) -> Out {
+fn field(ui: &mut Ui, spec: Spec<'_>, shared_row: bool) -> Out {
     let mut value = spec.value;
-    let response = ui.add(
-        NumberField::new(&mut value, spec.name)
-            .key(spec.key)
-            .unit(spec.unit)
-            .range(spec.min..=spec.max)
-            .step(1.0)
-            .decimals(0)
-            .default_value(spec.default)
-            .width(spec.width),
-    );
+    let width = if shared_row {
+        spec.width - m::SHARED_FIELD_WIDTH_REDUCTION
+    } else {
+        spec.width
+    };
+    let field = NumberField::new(&mut value, spec.name)
+        .unit(spec.unit)
+        .range(spec.min..=spec.max)
+        .step(1.0)
+        .decimals(0)
+        .default_value(spec.default)
+        .width(width);
+    let response = ui.add(if shared_row {
+        field.icon(spec.icon)
+    } else {
+        field.key(spec.key)
+    });
     let mut out = Out {
         drag_started: response.drag_started(),
         drag_stopped: response.drag_stopped(),
@@ -158,6 +167,7 @@ pub fn show(
     // Länge.
     let spec = Spec {
         key: t.step_seq_length_key(),
+        icon: Icon::Length,
         name: t.step_seq_length(),
         value: f64::from(pattern.length_steps),
         min: 1.0,
@@ -166,7 +176,7 @@ pub fn show(
         unit: t.step_seq_steps(),
         width: m::FIELD_LENGTH_WIDTH,
     };
-    let out = field(&mut row, spec);
+    let out = field(&mut row, spec, ctx.dock_tools.is_some());
     handle(Field::Length, out, spec.value, ctx, state, |v| {
         Action::Edit(EditAction::SetStepClipProp {
             clip,
@@ -180,6 +190,7 @@ pub fn show(
     // Swing.
     let spec = Spec {
         key: t.step_seq_swing(),
+        icon: Icon::Swing,
         name: t.step_seq_swing(),
         value: f64::from(pattern::swing_percent(pattern.swing)),
         min: 0.0,
@@ -188,7 +199,7 @@ pub fn show(
         unit: super::PERCENT,
         width: m::FIELD_SWING_WIDTH,
     };
-    let out = field(&mut row, spec);
+    let out = field(&mut row, spec, ctx.dock_tools.is_some());
     handle(Field::Swing, out, spec.value, ctx, state, |v| {
         Action::Edit(EditAction::SetStepClipProp {
             clip,
@@ -210,19 +221,21 @@ pub fn show(
 
     // Step info and the fields of the selected step.
     if let Some(cursor) = open.cursor {
-        let name = &open.names[cursor.row];
-        let text = match cursor.step {
-            Some(step) => t.step_seq_step_info(step + 1, name),
-            None => name.clone(),
-        };
-        let galley = widgets::styled_galley(&row, &text, &typography::LABEL);
-        let (r, response) = row.allocate_exact_size(galley.size(), Sense::hover());
-        row.painter().galley(
-            pos2(px::snap(r.left(), ppp), px::snap(r.top(), ppp)),
-            galley,
-            color32(color::TEXT_3),
-        );
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        if ctx.dock_tools.is_none() {
+            let name = &open.names[cursor.row];
+            let text = match cursor.step {
+                Some(step) => t.step_seq_step_info(step + 1, name),
+                None => name.clone(),
+            };
+            let galley = widgets::styled_galley(&row, &text, &typography::LABEL);
+            let (r, response) = row.allocate_exact_size(galley.size(), Sense::hover());
+            row.painter().galley(
+                pos2(px::snap(r.left(), ppp), px::snap(r.top(), ppp)),
+                galley,
+                color32(color::TEXT_3),
+            );
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        }
         if let Some(step) = cursor.step
             && let Some(s) = pattern.rows[cursor.row].steps.get(step).filter(|s| s.on)
         {
@@ -237,7 +250,12 @@ pub fn show(
             if ui.add(Button::new(t.step_seq_to_midi()).tip(tip)).clicked() {
                 ctx.send(Action::Edit(EditAction::StepClipToMidi(clip)));
             }
-            crate::views::automation::toolbar_button(ui, t, automation_shown)
+            crate::views::automation::toolbar_button(
+                ui,
+                t,
+                automation_shown,
+                ctx.dock_tools.is_some(),
+            )
         })
         .inner;
 
@@ -273,6 +291,7 @@ fn step_fields(
             Field::Velocity,
             Spec {
                 key: t.step_seq_velocity_key(),
+                icon: Icon::Velocity,
                 name: t.step_seq_velocity(),
                 value: f64::from(s.velocity),
                 min: 1.0,
@@ -286,6 +305,7 @@ fn step_fields(
             Field::Probability,
             Spec {
                 key: t.step_seq_probability_key(),
+                icon: Icon::Dice3,
                 name: t.step_seq_probability(),
                 value: f64::from(s.probability),
                 min: 0.0,
@@ -299,6 +319,7 @@ fn step_fields(
             Field::Ratchet,
             Spec {
                 key: t.step_seq_ratchet_key(),
+                icon: Icon::Ratchet,
                 name: t.step_seq_ratchet(),
                 value: f64::from(s.ratchet),
                 min: 1.0,
@@ -310,7 +331,7 @@ fn step_fields(
         ),
     ];
     for (f, spec) in specs {
-        let out = field(row, spec);
+        let out = field(row, spec, ctx.dock_tools.is_some());
         handle(f, out, spec.value, ctx, state, |v| {
             let v = v as u8;
             set(match f {
@@ -376,10 +397,12 @@ fn resolution(row: &mut Ui, open: &Open<'_>, ctx: &mut ViewCtx<'_>) {
         .map(|r| Item::new(pattern::resolution_label(t, *r)))
         .collect();
     let mut selected = pattern::resolution_index(open.pattern.resolution);
-    let response = row.add(
-        Dropdown::new(t.step_seq_resolution(), &mut selected, &items)
-            .label(t.step_seq_resolution()),
-    );
+    let dropdown = Dropdown::new(t.step_seq_resolution(), &mut selected, &items);
+    let response = row.add(if ctx.dock_tools.is_some() {
+        dropdown.icon(Icon::Grid3x3).compact()
+    } else {
+        dropdown.label(t.step_seq_resolution())
+    });
     if response.changed()
         && let Some(res) = RESOLUTIONS.get(selected)
     {

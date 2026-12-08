@@ -13,7 +13,6 @@ use acceptance_support::*;
 use egui::accesskit::Role;
 use egui::{Key, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
 use komponist_app::App;
 use komponist_app::ui_state::Tool;
 use komponist_app::views::piano_roll::geometry::Geometry;
@@ -96,12 +95,15 @@ fn notes_of(app: &App, clip: ClipId) -> Vec<Note> {
 fn geometry(h: &Harness<'_, App>, clip: ClipId) -> Geometry {
     let app = h.state();
     let (_, c) = app.project().find_clip(clip).unwrap();
-    let name = format!("{} · Piano Roll", c.name);
-    let top = h.get_by_role_and_label(Role::Tab, &name).rect().bottom();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(W, H));
     let dock = komponist_app::layout::compute(screen, &app.ui().layout).dock;
-    let body = egui::Rect::from_min_max(pos2(dock.left(), top), dock.max);
-    Geometry::new(body, &app.ui().piano_roll, c.start, app.project().meter)
+    Geometry::with_toolbar_height(
+        dock,
+        &app.ui().piano_roll,
+        c.start,
+        app.project().meter,
+        komponist_tokens::size::dock::COLLAPSED,
+    )
 }
 
 fn note(app: &App, clip: ClipId, pitch: u8) -> Note {

@@ -434,18 +434,36 @@ pub fn segmented_frame<R>(
     focus_ring: impl FnOnce(&R) -> bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
-    segmented_frame_with_row_height(ui, name, None, focus_ring, add)
+    segmented_frame_with_row_height(ui, name, Role::RadioGroup, None, focus_ring, add)
+}
+
+/// The segmented well for a tab list whose items are drawn by its caller.
+pub fn segmented_tab_frame<R>(
+    ui: &mut Ui,
+    name: &str,
+    focus_ring: impl FnOnce(&R) -> bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    segmented_frame_with_row_height(
+        ui,
+        name,
+        Role::TabList,
+        Some(size::CONTROL_COMPACT),
+        focus_ring,
+        add,
+    )
 }
 
 fn segmented_frame_with_row_height<R>(
     ui: &mut Ui,
     name: &str,
+    role: Role,
     row_height: Option<f32>,
     focus_ring: impl FnOnce(&R) -> bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
     let builder = UiBuilder::new()
-        .accessibility_role(Role::RadioGroup)
+        .accessibility_role(role)
         .accessibility_label(name);
     let r = ui.scope_builder(builder, |ui| {
         Frame::new()
@@ -701,6 +719,7 @@ impl Widget for Segmented<'_> {
         let r = segmented_frame_with_row_height(
             ui,
             self.name,
+            Role::RadioGroup,
             row_height,
             |(_, ring): &(Option<usize>, bool)| *ring,
             |ui| {

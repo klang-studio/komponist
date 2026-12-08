@@ -118,10 +118,27 @@ fn the_empty_project_hint_speaks_english() {
 fn the_piano_roll_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.ui_mut().layout.sizes[2].dock = Some(500.0);
-    let clip = app.project().tracks[2].clips[0].id;
+    let clip = &app.project().tracks[2].clips[0];
+    let komponist_model::ClipContent::Midi(midi) = &clip.content else {
+        panic!("the demo lead is a MIDI clip");
+    };
+    let (clip, name, notes) = (
+        clip.id,
+        clip.name.clone(),
+        midi.active()
+            .notes
+            .iter()
+            .take(2)
+            .map(|note| note.id)
+            .collect(),
+    );
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
+    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+        notes,
+        mode: komponist_app::actions::SelectMode::Replace,
+    })));
     let h = ui::harness(app);
-    // Toolbar: tools, quantize button with its shortcut chip, grid.
+    // Toolbar: tool names, quantize and grid are accessible in the shared row.
     has!(h, en::PIANO_ROLL_PENCIL);
     has!(h, en::PIANO_ROLL_POINTER);
     has!(h, en::PIANO_ROLL_ERASER);
@@ -139,8 +156,8 @@ fn the_piano_roll_speaks_english() {
     has_role!(h, Role::Button, "Key C4");
     has!(h, en::PIANO_ROLL_NOTES);
     has!(h, en::PIANO_ROLL_VELOCITY_LANE);
-    // The info of the toolbar counts in English.
-    assert!(h.query_all_by_label_contains(" notes").next().is_some());
+    let selection = Lang::En.status_notes_selected(&name, 2);
+    has!(h, &selection);
     assert!(h.query_by_label_contains(" Noten").is_none());
     // Status text and undo labels.
     assert_eq!(Lang::En.piano_roll_velocity_status(88), "Velocity 88");
