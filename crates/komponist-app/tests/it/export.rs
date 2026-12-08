@@ -1397,9 +1397,8 @@ fn the_dialog_exports_and_the_status_bar_link_opens_the_folder() {
     h.run_steps(2);
     assert_eq!(*opened.lock().unwrap(), std::slice::from_ref(&target));
 
-    // Projekt › Exporte lists it (segment "Dateien").
-    h.get_by_role_and_label(Role::RadioButton, "Dateien")
-        .click();
+    // Projekt › Exporte lists it in the Files sidebar.
+    h.get_by_role_and_label(Role::Button, "Dateien").click();
     h.run_steps(3);
     h.get_by_label("Night Drive.wav");
     assert!(h.query_by_label(de::BROWSER_NO_EXPORTS).is_none());

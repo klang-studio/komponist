@@ -99,7 +99,11 @@ fn panels_toggle_and_resize_within_their_ranges() {
     a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
     a.dispatch(ui(UiAction::TogglePanel(Panel::Dock)));
     let l = a.ui().layout;
-    assert!(!l.browser_open && !l.inspector_open && !l.dock_open);
+    assert_eq!(
+        l.sidebar,
+        Some(komponist_app::ui_state::SidebarArea::Inspector)
+    );
+    assert!(!l.dock_open);
     a.dispatch(ui(UiAction::ResizePanel {
         panel: Panel::Browser,
         size: 9999.0,
@@ -113,23 +117,22 @@ fn panels_toggle_and_resize_within_their_ranges() {
         size: 450.0,
     }));
     let l = a.ui().layout;
-    assert_eq!(l.browser_width, size::browser::MAX);
-    assert_eq!(l.inspector_width, size::inspector::MIN);
-    assert_eq!(l.dock_height, 450.0);
+    assert_eq!(l.sizes[2].sidebar, Some(size::browser::MIN));
+    assert_eq!(l.sizes[2].dock, Some(450.0));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Dock)));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Browser)));
     let l = a.ui().layout;
-    assert_eq!(l.dock_height, size::dock::DEFAULT);
-    assert_eq!(l.browser_width, size::browser::DEFAULT);
+    assert_eq!(l.sizes[2].dock, None);
+    assert_eq!(l.sizes[2].sidebar, None);
 }
 
 #[test]
-fn tab_maximises_the_mixer_and_restores_the_layout() {
+fn tab_switches_the_centre_and_preserves_the_dock_tab() {
     let mut a = app();
     a.dispatch(ui(UiAction::ToggleMixer));
     let l = a.ui().layout;
-    assert_eq!(l.dock_tab, DockTab::Mixer);
-    assert!(l.dock_maximized && l.dock_open);
+    assert_eq!(l.dock_tab, DockTab::Editor);
+    assert!(l.mixer_view && l.dock_open);
     assert_eq!(a.ui().focus, FocusArea::Mixer);
     a.dispatch(ui(UiAction::ToggleMixer));
     let l = a.ui().layout;
@@ -156,7 +159,7 @@ fn tab_maximises_the_mixer_and_restores_the_layout() {
 #[test]
 fn hidden_panels_hand_the_focus_back() {
     let mut a = app();
-    a.dispatch(ui(UiAction::Focus(FocusArea::Inspector)));
+    a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
     a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
     assert_eq!(a.ui().focus, FocusArea::Arrangement);
     a.dispatch(ui(UiAction::ToggleDockMaximized));

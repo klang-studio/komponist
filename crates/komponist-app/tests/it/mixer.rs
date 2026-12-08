@@ -156,7 +156,7 @@ fn peak_while(h: &mut Harness<'_, App>, track: TrackId, frames: usize) -> f32 {
 // S04 "Tab": mixer maximised ↔ previous layout; the mixer tab also works in the normal dock.
 
 #[test]
-fn tab_maximises_the_mixer_and_the_normal_dock_shows_it_too() {
+fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
     let mut app = App::headless(demo_project());
     app.dispatch(Action::Ui(UiAction::Focus(FocusArea::Arrangement)));
     let mut h = harness(app);
@@ -166,7 +166,7 @@ fn tab_maximises_the_mixer_and_the_normal_dock_shows_it_too() {
     );
     h.key_press(egui::Key::Tab);
     h.run_steps(2);
-    assert!(h.state().ui().layout.dock_maximized);
+    assert!(h.state().ui().layout.mixer_view);
     // Every track and the master; the send area is there before the first bus (owner decision
     // 2026-11-15).
     for name in ["Drums", "Bass", "Lead", "Pad", "Keys", "Arp", "Master"] {
@@ -183,6 +183,7 @@ fn tab_maximises_the_mixer_and_the_normal_dock_shows_it_too() {
 
     // The mixer tab in the normal dock: the lean strip shows name, M S R, fader and values; no
     // sends, inserts or instrument line; a small pan knob stands in the values row (Q8).
+    h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
     h.run_steps(2);
@@ -564,7 +565,7 @@ fn vertical_arrows_adjust_the_hovered_mixer_control() {
         h.key_press_modifiers(Modifiers::COMMAND, key);
         h.run_steps(2);
         assert_eq!(h.state().project().tracks[0].channel.volume_db, expected);
-        assert!(h.state().ui().layout.dock_maximized);
+        assert!(h.state().ui().layout.mixer_view);
     }
 
     click_at(&mut h, fader);
@@ -1048,7 +1049,7 @@ fn many_strips_scroll_sideways_and_the_master_stays() {
     app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let mut h = harness(app);
     let master = strip(&h, &Lang::De.mixer_strip("Master")).rect();
-    let dock_right = W - h.state().ui().layout.inspector_width - komponist_tokens::size::PANEL_GAP;
+    let dock_right = W;
     assert!((master.right() - dock_right).abs() <= 1.0, "{master:?}");
     // Only the visible strips are there.
     assert!(
@@ -1122,7 +1123,7 @@ fn tab_always_leaves_the_maximised_mixer_even_over_a_focus_ring() {
     assert!(h.ctx.memory(|m| m.focused().is_some()));
     h.key_press(egui::Key::Tab);
     h.run_steps(2);
-    assert!(!h.state().ui().layout.dock_maximized, "Tab left the mixer");
+    assert!(!h.state().ui().layout.mixer_view, "Tab left the mixer");
 }
 
 #[test]
@@ -1135,7 +1136,7 @@ fn shift_tab_still_moves_the_widget_focus_in_the_maximised_mixer() {
     h.key_press_modifiers(Modifiers::SHIFT, egui::Key::Tab);
     h.run_steps(2);
     assert!(
-        h.state().ui().layout.dock_maximized,
+        h.state().ui().layout.mixer_view,
         "Shift Tab moves the focus"
     );
 }
@@ -1307,7 +1308,7 @@ fn the_strips_context_menu_renames() {
 #[test]
 fn f2_renames_the_selected_track_in_the_maximised_mixer() {
     let mut h = harness(s04());
-    assert!(h.state().ui().layout.dock_maximized);
+    assert!(h.state().ui().layout.mixer_view);
     rename_ends_by_the_rules(&mut h, |h| {
         h.key_press(egui::Key::F2);
         h.run_steps(3);

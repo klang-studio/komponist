@@ -192,7 +192,18 @@ pub fn paint_track_header_with_reserve(
     state: State,
     reserve: f32,
 ) {
-    let l = header_layout_with_reserve(rect, reserve);
+    let layout = header_layout_with_reserve(rect, reserve);
+    paint_track_header_in_layout(painter, model, state, &layout, ToggleKind::ALL.len());
+}
+
+/// Paints a header with the geometry and exposed toggle count of its current width class.
+pub fn paint_track_header_in_layout(
+    painter: &Painter,
+    model: &HeaderModel<'_>,
+    state: State,
+    l: &HeaderLayout,
+    toggles: usize,
+) {
     let dimmed = model.dimmed();
 
     let surface = state::surface_for(if state.selected { 3 } else { 2 }, state);
@@ -215,8 +226,8 @@ pub fn paint_track_header_with_reserve(
     };
     px::fill(painter, l.color_bar, 0.0, color32(bar));
 
-    paint_texts(painter, &l, model);
-    for (kind, r) in ToggleKind::ALL.into_iter().zip(l.toggles) {
+    paint_texts(painter, l, model);
+    for (kind, r) in ToggleKind::ALL.into_iter().zip(l.toggles).take(toggles) {
         paint_toggle(painter, r, kind, model.is_on(kind), model.is_implied(kind));
     }
     let silent = MeterState::new();

@@ -5,19 +5,21 @@
 
 use crate::fake_host;
 
+use egui::Modifiers;
 use egui::accesskit::{Role, Toggled};
-use egui::{Modifiers, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::settings::Settings;
-use komponist_app::ui_state::{BrowserSegment, DockTab, FocusArea};
+use komponist_app::ui_state::{BrowserSegment, DockTab, FocusArea, SidebarArea};
 use komponist_app::{Action, App, EditAction, PluginAction, SettingsAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ClipId, PluginRef};
 
-use crate::common::ui::{click_at, double_click, drag, harness, harness_at, key, run_until_ui};
+use crate::common::ui::{
+    click_at, double_click, drag, harness, harness_at, harness_size, key, run_until_ui,
+};
 use fake_host::{FakeHost, plugin, screens_catalog};
 
 /// The demo with the S01/S05 catalog; Dragonfly Hall Reverb starred as in S01.
@@ -159,7 +161,7 @@ fn segments_filter_the_list() {
     assert!(rows.contains(&"Dragonfly Hall Reverb".to_owned()));
     assert!(!rows.contains(&"Surge XT".to_owned()));
     h.get_by_role_and_label(Role::Label, "Hall und Delay");
-    let files = h.get_by_role_and_label(Role::RadioButton, "Dateien").rect();
+    let files = h.get_by_role_and_label(Role::Button, "Dateien").rect();
     click_at(&mut h, files.center());
     h.get_by_role_and_label(Role::Label, de::BROWSER_NO_TAKES);
     h.get_by_role_and_label(Role::Label, de::BROWSER_NO_EXPORTS);
@@ -206,7 +208,9 @@ fn large_file_browser_creates_visible_nodes_and_scrolls_to_a_keyboard_mark() {
         std::fs::create_dir(directory.path().join(folder_name(index))).unwrap();
     }
     let mut app = app();
-    app.ui_mut().browser.segment = BrowserSegment::Files;
+    app.dispatch(Action::Ui(UiAction::SetBrowserSegment(
+        BrowserSegment::Files,
+    )));
     app.ui_mut().browser.directory = Some(directory.path().to_path_buf());
     let mut h = harness(app);
     let first = folder_name(0);
@@ -412,11 +416,42 @@ fn a_row_dragged_onto_a_track_header_loads_the_instrument() {
 }
 
 #[test]
+fn a_drag_can_reach_a_track_behind_the_compact_browser_and_closes_it() {
+    let mut h = harness_size(app(), egui::vec2(1024.0, 700.0), 1.0);
+    h.run_steps(3);
+    let keys = h.state().project().tracks[4].id;
+    let target = h
+        .get_all_by_role(Role::Row)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Spur Keys"))
+        })
+        .unwrap()
+        .rect()
+        .center();
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Browser)));
+    h.run_steps(3);
+    let from = row(&h, "Surge XT").center();
+    drag(&mut h, from, target);
+    assert_eq!(
+        adds(h.state()),
+        [(plugin(&screens_catalog(), "surge"), DropTarget::Track(keys))]
+    );
+    assert_eq!(h.state().ui().layout.overlay, None);
+}
+
+#[test]
 fn a_row_dragged_onto_the_empty_area_makes_a_track() {
     let mut h = harness(app());
     let tracks = h.state().project().tracks.len();
     let row = row(&h, "Surge XT");
-    drag(&mut h, row.center(), pos2(900.0, 650.0));
+    let drop = h
+        .get_by_role_and_label(Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON)
+        .rect()
+        .center();
+    drag(&mut h, row.center(), drop);
     assert_eq!(h.state().project().tracks.len(), tracks + 1);
 }
 
@@ -432,10 +467,10 @@ fn takes_are_listed_and_open_their_clip() {
     let mut app = App::headless(p).with_device_host(Box::new(FakeHost::new()));
     // Files also shows filesystem navigation. Use an empty fixture directory so this take
     // interaction never depends on the owner's home folder or its directory count.
-    app.ui_mut().browser.directory = Some(crate::export::scratch("browser-takes"));
     app.dispatch(Action::Ui(UiAction::SetBrowserSegment(
         BrowserSegment::Files,
     )));
+    app.ui_mut().browser.directory = Some(crate::export::scratch("browser-takes"));
     let mut h = harness(app);
     let rows = row_names(&h);
     assert_eq!(

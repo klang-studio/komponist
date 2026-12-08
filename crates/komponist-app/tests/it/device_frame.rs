@@ -292,8 +292,7 @@ fn alt_drag_on_a_head_copies_instead_of_moving() {
 #[test]
 fn the_chain_head_lists_the_devices_and_a_click_scrolls_there() {
     let (mut app, _, ids) = lead();
-    app.ui_mut().layout.browser_width = komponist_tokens::size::browser::MAX;
-    app.ui_mut().layout.inspector_width = komponist_tokens::size::inspector::MAX;
+    app.ui_mut().layout.sizes[2].sidebar = Some(komponist_tokens::size::browser::MAX);
     // Enough devices that the chain scrolls: copy the EQ a few times.
     let track = app.project().tracks[2].id;
     for _ in 0..3 {
@@ -331,7 +330,7 @@ fn the_chain_head_lists_the_devices_and_a_click_scrolls_there() {
 #[test]
 fn below_a_320_px_dock_the_chain_scrolls_vertically() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.dock_height = size::dock::MIN;
+    app.ui_mut().layout.sizes[2].dock = Some(size::dock::MIN);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
     // Over the frame's left edge: no knob, fader or field takes the wheel there.
@@ -353,7 +352,7 @@ fn below_a_320_px_dock_the_chain_scrolls_vertically() {
 #[test]
 fn at_320_px_nothing_scrolls() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.dock_height = size::dock::DEFAULT;
+    app.ui_mut().layout.sizes[2].dock = Some(size::dock::DEFAULT);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
     h.hover_at(before.center());
@@ -397,9 +396,8 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
         ui.plugin_windows.is_empty(),
         "no plugin window for an internal device"
     );
-    // A foreign plugin keeps opening its window.
-    h.state_mut().dispatch(Action::Ui(UiAction::ToggleMixer));
-    h.run_steps(3);
+    // The centre stays on the mixer, and a foreign plugin still opens its window.
+    assert!(h.state().ui().layout.mixer_view);
     let eq = h
         .get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"))
         .get_by_role_and_label(Role::Button, &Lang::De.mixer_insert("LSP Para EQ x8"))
@@ -423,8 +421,7 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
 #[test]
 fn the_reveal_centres_a_device_in_a_long_chain() {
     let (mut app, track, ids) = lead();
-    app.ui_mut().layout.browser_width = komponist_tokens::size::browser::MAX;
-    app.ui_mut().layout.inspector_width = komponist_tokens::size::inspector::MAX;
+    app.ui_mut().layout.sizes[2].sidebar = Some(komponist_tokens::size::browser::MAX);
     for _ in 0..4 {
         app.dispatch(Action::Edit(EditAction::CopyDevice {
             device: ids[1],

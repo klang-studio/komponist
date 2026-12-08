@@ -14,7 +14,7 @@
 //! | Strg N / O / S | global | `Project(New / Open / Save)` |
 //! | Strg Shift S | global | `Project(SaveAs)` |
 //! | Strg Shift E | global | `Project(OpenExportDialog)` |
-//! | Strg 1 / 2 / 3 | global | `Ui(TogglePanel(Browser / Inspector / Dock))` |
+//! | Strg 1 / 2 / 3 / J | global | `Ui(TogglePanel(Browser / Files / Inspector / Dock))` |
 //! | Strg ↑ | global | `Ui(ToggleDockMaximized)` |
 //! | Strg Tab | global | `Ui(NextTab)` |
 //! | Strg F | global | `Ui(FocusBrowserSearch)` |
@@ -410,10 +410,15 @@ impl Keymap {
             (
                 KeyChord::command(Key::Num2),
                 Global,
-                u(UiAction::TogglePanel(Panel::Inspector)),
+                u(UiAction::TogglePanel(Panel::Files)),
             ),
             (
                 KeyChord::command(Key::Num3),
+                Global,
+                u(UiAction::TogglePanel(Panel::Inspector)),
+            ),
+            (
+                KeyChord::command(Key::J),
                 Global,
                 u(UiAction::TogglePanel(Panel::Dock)),
             ),

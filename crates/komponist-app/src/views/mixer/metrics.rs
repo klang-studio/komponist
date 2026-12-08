@@ -21,10 +21,6 @@ use komponist_ui::widgets::fader::FaderSize;
 use komponist_ui::widgets::meter::Style as MeterStyle;
 use komponist_ui::widgets::metrics::meter as meter_metrics;
 
-/// Width of a track strip (`size.mixer-strip`, `width:80`).
-pub const STRIP_WIDTH: f32 = size::MIXER_STRIP;
-/// Width of the master strip (`width:isM?96:80`).
-pub const MASTER_WIDTH: f32 = 96.0;
 /// Gap between the strips, in which `surface.0` shows (`gap:1px; background:#111214`).
 pub const STRIP_GAP: f32 = line::WIDTH;
 /// Height of the colour bar at the top (`bar:{height:3}`).
@@ -284,7 +280,7 @@ mod tests {
     fn the_fader_group_fits_the_strip() {
         // Fader 54 (scale 20, gap 2, thumb 32), gap 6, meter 9.
         assert_eq!(fader_group_width(true), 69.0);
-        assert!(fader_group_width(true) <= STRIP_WIDTH);
+        assert!(fader_group_width(true) <= crate::layout::SizeClass::Wide.mixer_strip_width());
         assert_eq!(fader_group_width(false), 47.0);
         // The taper's closest points are 0.14 apart, the labels 12 high.
         assert!(scale_fits(200.0) && scale_fits(86.0));

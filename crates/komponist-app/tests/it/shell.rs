@@ -1,7 +1,9 @@
 //! The shell through `egui_kittest`: shortcuts, panels, edges, dock, focus, playback, the
 //! accessibility tree and the snapshot next to S01.
 
-use crate::common::ui::{H, W, click_at, double_click, drag, harness, harness_at, run_until};
+use crate::common::ui::{
+    H, click_at, double_click, drag, harness, harness_at, harness_size, run_until,
+};
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -9,7 +11,7 @@ use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::ProjectAction;
 use komponist_app::app::key_to_egui;
 use komponist_app::keymap::{KeyScope, Keymap};
-use komponist_app::ui_state::{DockTab, FocusArea, Panel, SettingsSection};
+use komponist_app::ui_state::{DockTab, FocusArea, Panel, SettingsSection, SidebarArea};
 use komponist_app::{Action, App, UiAction};
 use komponist_engine::TransportState;
 use komponist_i18n::{Lang, de, en};
@@ -68,7 +70,10 @@ fn every_shortcut_dispatches_its_action() {
 fn tab_toggles_the_mixer_only_from_a_canvas() {
     let mut h = harness(demo());
     // Click into the inspector: Tab moves the widget focus there, the layout stays.
-    let inspector = pos2(W - 100.0, 500.0);
+    h.get_by_role_and_label(Role::Button, de::SHELL_INSPECTOR)
+        .click();
+    h.run_steps(2);
+    let inspector = pos2(100.0, 500.0);
     click_at(&mut h, inspector);
     assert_eq!(h.state().ui().focus, FocusArea::Inspector);
     h.key_press(egui::Key::Tab);
@@ -81,8 +86,8 @@ fn tab_toggles_the_mixer_only_from_a_canvas() {
     h.key_press(egui::Key::Tab);
     h.run_steps(2);
     let l = h.state().ui().layout;
-    assert_eq!(l.dock_tab, DockTab::Mixer);
-    assert!(l.dock_maximized);
+    assert_eq!(l.dock_tab, DockTab::Editor);
+    assert!(l.mixer_view);
     h.key_press(egui::Key::Tab);
     h.run_steps(2);
     assert!(!h.state().ui().layout.dock_maximized);
@@ -93,20 +98,20 @@ fn panels_collapse_and_open_again() {
     let mut h = harness(demo());
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num1);
     h.run_steps(2);
-    assert!(!h.state().ui().layout.browser_open);
+    assert_eq!(h.state().ui().layout.sidebar, None);
     // The rail opens it again.
     h.get_by_role_and_label(Role::Button, de::SHELL_BROWSER)
         .click();
     h.run_steps(2);
-    assert!(h.state().ui().layout.browser_open);
-    // The inspector's header collapses it.
+    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Browser));
+    // The inspector replaces the browser in the sidebar.
     h.get_by_role_and_label(Role::Button, de::SHELL_INSPECTOR)
         .click();
     h.run_steps(2);
-    assert!(!h.state().ui().layout.inspector_open);
+    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Inspector));
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num2);
     h.run_steps(2);
-    assert!(h.state().ui().layout.inspector_open);
+    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Files));
     // The dock's caret collapses it to its tab strip, a tab opens it.
     h.get_by_role_and_label(Role::Button, de::DOCK_COLLAPSE)
         .click();
@@ -154,32 +159,31 @@ fn edges_resize_panels_and_double_click_resets() {
     };
     let from = edge(&h, de::SHELL_BROWSER_EDGE);
     drag(&mut h, from, pos2(330.0, from.y));
-    assert_eq!(h.state().ui().layout.browser_width, 330.0);
+    assert_eq!(h.state().ui().layout.sizes[2].sidebar, Some(330.0));
     let from = edge(&h, de::SHELL_BROWSER_EDGE);
     drag(&mut h, from, pos2(900.0, from.y));
-    assert_eq!(h.state().ui().layout.browser_width, size::browser::MAX);
+    assert_eq!(
+        h.state().ui().layout.sizes[2].sidebar,
+        Some(size::browser::MAX)
+    );
     let from = edge(&h, de::SHELL_BROWSER_EDGE);
     double_click(&mut h, from);
-    assert_eq!(h.state().ui().layout.browser_width, size::browser::DEFAULT);
-    let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
-    drag(&mut h, from, pos2(1600.0, from.y));
-    assert_eq!(h.state().ui().layout.inspector_width, 320.0);
+    assert_eq!(h.state().ui().layout.sizes[2].sidebar, None);
     let from = edge(&h, de::SHELL_DOCK_EDGE);
-    drag(&mut h, from, pos2(from.x, 600.0));
+    drag(&mut h, from, pos2(from.x, 515.0));
     let dock_bottom = H - size::STATUSBAR - size::PANEL_GAP;
-    assert_eq!(h.state().ui().layout.dock_height, dock_bottom - 600.0);
+    assert_eq!(
+        h.state().ui().layout.sizes[2].dock,
+        Some(dock_bottom - 515.0)
+    );
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     drag(&mut h, from, pos2(from.x, 60.0));
-    assert_eq!(h.state().ui().layout.dock_height, H * 0.7);
+    assert_eq!(h.state().ui().layout.sizes[2].dock, Some(H * 0.7));
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     double_click(&mut h, from);
-    assert_eq!(h.state().ui().layout.dock_height, size::dock::DEFAULT);
+    assert_eq!(h.state().ui().layout.sizes[2].dock, None);
     // The edges are splitters with names.
-    for name in [
-        de::SHELL_BROWSER_EDGE,
-        de::SHELL_INSPECTOR_EDGE,
-        de::SHELL_DOCK_EDGE,
-    ] {
+    for name in [de::SHELL_BROWSER_EDGE, de::SHELL_DOCK_EDGE] {
         h.get_by_role_and_label(Role::Splitter, name);
     }
 }
@@ -298,11 +302,11 @@ fn panel_sizes_are_saved_in_the_settings() {
         panel: Panel::Browser,
         size: 300.0,
     }));
-    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::J);
     h.run_steps(2);
     let saved = komponist_app::settings::Settings::load(&path).unwrap();
-    assert_eq!(saved.panels.browser_width, 300.0);
-    assert!(!saved.panels.dock_open);
+    assert_eq!(saved.panels.sizes[2].sidebar, Some(300.0));
+    assert!(!saved.panels.show_dock);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -339,15 +343,15 @@ fn a_splitter_drag_saves_the_settings_once_at_its_end() {
         h.step();
         assert!(
             !path.exists(),
-            "frame {i} of the drag wrote the settings (width {})",
-            h.state().ui().layout.browser_width
+            "frame {i} of the drag wrote the settings (width {:?})",
+            h.state().ui().layout.sizes[2].sidebar
         );
     }
-    assert_eq!(h.state().ui().layout.browser_width, 320.0);
+    assert_eq!(h.state().ui().layout.sizes[2].sidebar, Some(320.0));
     h.drop_at(to);
     h.run_steps(2);
     let saved = komponist_app::settings::Settings::load(&path).unwrap();
-    assert_eq!(saved.panels.browser_width, 320.0);
+    assert_eq!(saved.panels.sizes[2].sidebar, Some(320.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -401,7 +405,7 @@ fn snapshots_of_the_shell() {
 
     // Everything collapsed: rails and the 28 px tab strip.
     let mut app = demo();
-    for panel in [Panel::Browser, Panel::Inspector, Panel::Dock] {
+    for panel in [Panel::Browser, Panel::Dock] {
         app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));
     }
     let mut h = harness_at(app, 1.0);
@@ -443,7 +447,7 @@ fn the_count_in_button_shows_no_digit_while_off() {
     for off in [false, true] {
         for ppp in [1.0, 2.0] {
             let mut app = demo();
-            for panel in [Panel::Browser, Panel::Inspector, Panel::Dock] {
+            for panel in [Panel::Browser, Panel::Dock] {
                 app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));
             }
             if off {
@@ -487,7 +491,7 @@ fn the_count_in_button_has_room_for_two_digits() {
     let mut project = demo_project();
     project.count_in_bars = 12;
     let mut app = App::headless(project);
-    for panel in [Panel::Browser, Panel::Inspector, Panel::Dock] {
+    for panel in [Panel::Browser, Panel::Dock] {
         app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));
     }
     let mut h = harness_at(app, 2.0);
@@ -751,4 +755,70 @@ fn the_menu_lists_the_open_plugin_windows_under_fenster() {
                 .any(|a| *a == Action::Plugin(komponist_app::PluginAction::FocusWindow(surge)))
         );
     }
+}
+
+#[test]
+fn compact_sidebar_closes_after_escape_or_an_outside_click() {
+    let mut h = harness_size(demo(), egui::vec2(1024.0, 700.0), 1.0);
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.overlay, None);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num2);
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.overlay, Some(SidebarArea::Files));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.overlay, None);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.overlay, Some(SidebarArea::Inspector));
+    click_at(&mut h, pos2(820.0, 300.0));
+    assert_eq!(h.state().ui().layout.overlay, None);
+}
+
+#[test]
+fn compact_clip_open_maximises_editor_and_escape_restores_the_centre() {
+    let mut h = harness_size(demo(), egui::vec2(1280.0, 800.0), 1.0);
+    h.run_steps(3);
+    let clip = h.state().project().tracks[2].clips[0].id;
+    h.state_mut().dispatch(Action::Ui(UiAction::OpenClip(clip)));
+    h.run_steps(3);
+    assert!(h.state().ui().layout.dock_maximized);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(!h.state().ui().layout.dock_maximized);
+}
+
+#[test]
+fn responsive_shell_snapshots_in_both_languages() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for (width, height) in [(1600.0, 1000.0), (1280.0, 800.0), (1024.0, 700.0)] {
+            let mut app = demo().with_lang(lang);
+            let clip = app.project().tracks[2].clips[0].id;
+            app.dispatch(Action::Ui(UiAction::Select(
+                komponist_app::actions::SelectionChange::Clips {
+                    clips: vec![clip],
+                    mode: komponist_app::actions::SelectMode::Replace,
+                },
+            )));
+            let mut h = harness_size(app, egui::vec2(width, height), 1.0);
+            h.run_steps(3);
+            let panel = if width < 1200.0 {
+                Panel::Browser
+            } else {
+                Panel::Inspector
+            };
+            h.state_mut()
+                .dispatch(Action::Ui(UiAction::TogglePanel(panel)));
+            h.run_steps(3);
+            let cpu = h
+                .get_by_role_and_label(Role::Status, lang.transport_cpu())
+                .rect();
+            h.mask(cpu.expand(2.0));
+            h.snapshot(format!("shell-layout-c-{width}x{height}{suffix}-1x"));
+            results.extend_harness(&mut h);
+        }
+    }
+    results.unwrap();
 }

@@ -37,11 +37,10 @@ fn dock_node<'h>(h: &'h Harness<'_, App>, role: Role, label: &'h str) -> egui_ki
 }
 
 /// The toolbar's field `label`: the inspector (WP-43) shows the clip's fields under the same
-/// names, so take the one left of it.
+/// names, so take the one right of it.
 fn toolbar_field<'h>(h: &'h Harness<'_, App>, label: &'h str) -> egui_kittest::Node<'h> {
-    let inspector = W - h.state().ui().layout.inspector_width;
     h.query_all_by_role_and_label(Role::SpinButton, label)
-        .find(|n| n.rect().right() <= inspector)
+        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
         .unwrap_or_else(|| panic!("no toolbar field {label}"))
 }
 
@@ -52,7 +51,7 @@ const TEST_DOCK: f32 = 500.0;
 /// The demo with Lead A (bars 9–10) open in the piano roll, the dock [`TEST_DOCK`] high.
 fn reference_lead_a() -> (App, ClipId) {
     let mut app = App::headless(demo_project());
-    app.ui_mut().layout.dock_height = TEST_DOCK;
+    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip)
@@ -60,7 +59,7 @@ fn reference_lead_a() -> (App, ClipId) {
 
 fn lead_a() -> (App, ClipId) {
     let mut app = App::headless(demo_project());
-    app.ui_mut().layout.dock_height = TEST_DOCK;
+    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip)
@@ -617,7 +616,7 @@ fn dragging_clip_section_edges_resizes_without_editing_the_clip() {
     )
     .unwrap();
     let mut app = App::headless(project);
-    app.ui_mut().layout.dock_height = TEST_DOCK;
+    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     // A splitter drag must stay separate from note and envelope editing even in pencil mode.
     app.ui_mut().piano_roll.tool = Tool::Pencil;
@@ -892,7 +891,7 @@ fn notes_and_keys_light_up_while_playing() {
 /// playhead at 10.2.120, stopped.
 fn s01() -> App {
     let (mut app, clip) = reference_lead_a();
-    app.ui_mut().layout.dock_height = size::dock::DEFAULT;
+    app.ui_mut().layout.sizes[2].dock = Some(size::dock::DEFAULT);
     let notes = notes_of(&app, clip);
     select(&mut app, vec![notes[6].id, notes[7].id]);
     app.dispatch(Action::Transport(TransportAction::Locate(Tick(36_000))));
@@ -948,7 +947,7 @@ fn snapshots_of_the_piano_roll() {
     // Akzentfläche"): key height 24 shows names, key height 4 fills the selection with accent.
     for (name, key_height, px_per_bar) in [("keys-24", 24.0, 640.0), ("keys-4", 4.0, 160.0)] {
         let mut app = s01();
-        app.ui_mut().layout.dock_height = TEST_DOCK;
+        app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
         app.ui_mut().piano_roll.key_height = key_height;
         app.ui_mut().piano_roll.px_per_bar = px_per_bar;
         let mut h = harness_at(app, 1.0);
@@ -1270,7 +1269,7 @@ fn held_keyboard_notes_light_their_keys() {
 fn held_midi_input_notes_light_their_keys() {
     let (source, receiver) = komponist_audio::TestMidiSource::new();
     let mut app = App::headless_with_midi(demo_project(), receiver);
-    app.ui_mut().layout.dock_height = TEST_DOCK;
+    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     let mut h = harness(app);
@@ -1500,7 +1499,7 @@ fn lead_a_with_clip_automation() -> (App, ClipId, komponist_model::automation::P
         add_clip_automation(&project, clip, target.clone(), de::PARAM_PAN.into()).unwrap();
     let project = set_clip_points(&project, clip, &target, points.clone()).unwrap();
     let mut app = App::headless(project);
-    app.ui_mut().layout.dock_height = TEST_DOCK;
+    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip, points)
 }

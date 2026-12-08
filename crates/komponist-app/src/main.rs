@@ -252,6 +252,7 @@ fn run_app() -> eframe::Result {
     let first = demo.unwrap_or_else(|| new_project::empty_project(lang));
     let title = komponist_app::app::window_title(&first.name);
     let mut options = RunOptions::new(WORDMARK, title);
+    options.min_inner_size = Some(komponist_app::metrics::layout::MIN_WINDOW.into());
     options.app_id = APP_ID.to_owned();
     options.pixels_per_point = args.scale.or(settings.ui_scale);
     let mut app = App::new(Document::new(first), engine, settings, settings_path).with_lang(lang);

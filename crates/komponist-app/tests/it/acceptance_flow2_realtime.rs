@@ -32,7 +32,7 @@ fn wait(h: &mut Harness<'_, App>, ms: u64) {
 fn real_time_midi_input_records_the_played_notes() {
     let (midi, receiver) = TestMidiSource::new();
     let mut app = App::headless_with_midi(empty_project(), receiver);
-    app.ui_mut().layout.dock_height = 500.0;
+    app.ui_mut().layout.sizes[2].dock = Some(500.0);
     let mut h = harness(app);
     ctrl(&mut h, Key::T);
     assert!(h.state().project().tracks[0].arm);

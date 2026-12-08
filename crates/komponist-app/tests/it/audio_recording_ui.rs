@@ -206,7 +206,8 @@ impl AudioDevices for CaptureDevices {
         self.0.clone()
     }
 }
-fn harness(app: App) -> Harness<'static, App> {
+fn harness(mut app: App) -> Harness<'static, App> {
+    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
     let snapshots = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let mut h = komponist_ui::snapshot::builder::<App>(1.0)
         .with_size(vec2(1280.0, 800.0))
@@ -281,6 +282,8 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
             mode: SelectMode::Replace,
         })));
         let mut h = harness(app);
+        h.set_size(vec2(1440.0, 800.0));
+        h.run_steps(3);
         let input_name = lang.audio_input_tip(lang.audio_input_mono(1));
         let input = h
             .get_all_by_role_and_label(Role::Button, &input_name)

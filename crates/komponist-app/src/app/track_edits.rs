@@ -200,7 +200,7 @@ impl App {
     /// name, so a later switch to the arrangement does not open a stale rename.
     fn request_rename(&mut self, id: TrackId) {
         let l = &self.ui.layout;
-        let arrangement_hidden = l.dock_open && l.dock_maximized;
+        let arrangement_hidden = l.mixer_view || (l.dock_open && l.dock_maximized);
         self.ui.arrangement.rename_request = (!arrangement_hidden).then_some(id);
     }
 

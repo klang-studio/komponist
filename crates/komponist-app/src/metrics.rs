@@ -77,19 +77,34 @@ pub mod dock {
     pub const ACTIONS_GAP: f32 = space::SPACE_0_5;
 }
 
-/// Layout 2a (`ks-view.js` `geo`, `Prototyp.dc.html`).
+/// Layout C and sidebar S2 (internal layout and sidebar decisions).
 pub mod layout {
     use super::size;
 
-    /// A collapsed browser or inspector becomes a rail this wide (`geo`: `brW = panels.br ? 260 :
-    /// 24`).
-    pub const RAIL_WIDTH: f32 = size::CONTROL;
-    /// The caret of a rail sits this far below its top (`padding-top:10px`).
-    pub const RAIL_CARET_TOP: f32 = 10.0;
-    /// Four pixels of the shell gap colour between panels (new look decision).
+    /// S2's permanent sidebar rail.
+    pub const RAIL_WIDTH: f32 = 32.0;
+    /// A dragged sidebar overlay leaves the drop target visible.
+    pub const OVERLAY_DRAG_OPACITY: f32 = 0.35;
+    /// Window widths at which layout C docks the sidebar.
+    pub const MEDIUM_WIDTH: f32 = 1200.0;
+    pub const WIDE_WIDTH: f32 = 1440.0;
+    /// Total sidebar width, including the rail, in each width class.
+    pub const SIDEBAR_WIDTHS: [f32; 3] = [260.0, 260.0, 300.0];
+    /// Track header and mixer strip widths by size class.
+    pub const TRACK_HEADER_WIDTHS: [f32; 3] = [180.0, 180.0, 224.0];
+    pub const MIXER_STRIP_WIDTHS: [f32; 3] = [84.0, 92.0, 104.0];
+    /// Layout C's minimum window.
+    pub const MIN_WINDOW: [f32; 2] = [1024.0, 700.0];
+    /// Explicitly opening an editor maximises the dock below this height.
+    pub const MAXIMISE_EDITOR_BELOW: f32 = 860.0;
+    /// Effect buses start folded below this window height (overview finding 10).
+    pub const FOLD_BUSES_BELOW: f32 = 800.0;
+    /// Default dock share of the body between transport and status.
+    pub const DOCK_FRACTION: f32 = 0.45;
+    /// Minimum height of the device chain's dock.
+    pub const DEVICE_DOCK_MIN: f32 = 290.0;
+    /// Panel separation and the splitter's interactive hit zone.
     pub const GAP: f32 = size::PANEL_GAP;
-    /// Half width of the grab zone around a panel edge for resizing. An interaction size, not a
-    /// design value.
     pub const GRAB: f32 = 3.0;
 }
 

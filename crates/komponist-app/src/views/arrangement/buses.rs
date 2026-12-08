@@ -10,7 +10,7 @@
 use egui::{Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_model::automation::{AutomationMode, AutomationOwner};
 use komponist_model::edits::TrackProp;
-use komponist_model::{Hue, Project, Track, TrackId, TrackOutput, routing};
+use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackOutput, routing};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, space, typography};
 use komponist_ui::State;
@@ -25,7 +25,7 @@ use komponist_i18n::Lang;
 use super::cache::Palettes;
 use super::geometry::{Geometry, RowKind};
 use super::{Arrangement, Rename, metrics};
-use crate::actions::{Action, EditAction};
+use crate::actions::{Action, EditAction, UiAction};
 use crate::views::routing as rt;
 use crate::views::{ViewCtx, elided_galley};
 use komponist_ui::widgets::rename_field::RenameState;
@@ -275,7 +275,7 @@ impl Arrangement {
     }
 
     /// The label row of the „Busse“ section below „Neue Spur“.
-    pub(super) fn section_label(&mut self, ui: &mut Ui, lang: Lang, g: &Geometry) {
+    pub(super) fn section_label(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, g: &Geometry) {
         let Some(area) = g.section else {
             return;
         };
@@ -284,21 +284,38 @@ impl Arrangement {
         }
         let left = Rect::from_x_y_ranges(g.header_x, area.y_range());
         px::fill(ui.painter(), left, 0.0, color32(color::SURFACE_1));
-        let style = typography::LABEL;
-        let gal = w::styled_galley(ui, lang.routing_buses(), &style);
+        let folded = ctx.ui.arrangement.effect_buses_folded();
+        let name = ctx.lang.routing_buses();
+        let caret = if folded {
+            icons::Caret::Right
+        } else {
+            icons::Caret::Down
+        };
+        let [w, h] = w::metrics::CARET;
+        let icon = Rect::from_center_size(
+            pos2(left.left() + space::SPACE_2 + w / 2.0, left.center().y),
+            vec2(w, h),
+        );
+        let ink = color32(color::TEXT_3);
+        icons::paint_caret(ui.painter(), icon, caret, ink);
+        let caption = w::styled_galley(ui, name, &typography::LABEL);
         let pos = w::text_pos(
             left,
-            &gal,
-            left.left() + metrics::NEW_TRACK_PADDING[0],
+            &caption,
+            icon.right() + space::SPACE_1,
             ui.pixels_per_point(),
         );
-        ui.painter().galley(pos, gal, color32(color::TEXT_3));
-        let r = ui.interact(
+        ui.painter().galley(pos, caption, ink);
+        let response = ui.interact(
             left,
-            ui.scope_id().with("komponist_arrangement_section"),
-            Sense::hover(),
+            ui.scope_id().with("effect-bus-section"),
+            Sense::click(),
         );
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, lang.routing_buses()));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+        w::accesskit(&response, |node| node.set_expanded(!folded));
+        if response.clicked() {
+            ctx.send(Action::Ui(UiAction::ToggleBusSection));
+        }
     }
 
     /// The header's context menu; returns what was chosen.
@@ -314,6 +331,9 @@ impl Arrangement {
             Rename,
             Flatten,
             Record,
+            Properties,
+            Monitor,
+            MonitorMode(MonitorMode),
             Color(usize),
             Group,
             SendNew,
@@ -369,7 +389,16 @@ impl Arrangement {
         }
         let t = ctx.lang;
         send_entries.push(Entry::action(t.routing_new_bus(), Pick::SendNew));
+        let monitor_modes = [
+            (t.ui_monitor_menu_off(), MonitorMode::Off),
+            (t.ui_monitor_menu_auto(), MonitorMode::Auto),
+            (t.ui_monitor_menu_on(), MonitorMode::On),
+        ]
+        .map(|(label, mode)| {
+            Entry::action(label, Pick::MonitorMode(mode)).checked(track.audio.monitor == mode)
+        });
         let mut entries: Vec<Entry<'_, Pick>> = vec![
+            Entry::action(t.arrangement_properties(), Pick::Properties),
             Entry::action(t.routing_rename(), Pick::Rename),
             Entry::colors(
                 t.routing_color(),
@@ -391,6 +420,14 @@ impl Arrangement {
                 entries.push(Entry::action(t.routing_delete_bus(), Pick::Delete));
             }
         } else {
+            if ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width()
+            {
+                entries.push(if track.is_audio() {
+                    Entry::submenu(t.ui_toggle_monitor(), &monitor_modes)
+                } else {
+                    Entry::action(t.ui_toggle_monitor(), Pick::Monitor).checked(track.monitor)
+                });
+            }
             entries.push(Entry::action(t.routing_group_tracks(), Pick::Group).shortcut(&shortcut));
             entries.push(Entry::action(t.routing_send_to_new_bus(), Pick::SendNew));
             entries.push(Entry::submenu(t.routing_send_to(), &send_entries));
@@ -450,6 +487,15 @@ impl Arrangement {
         let picked = ContextMenu::new(name, &entries).show_on(response)?;
         Some(match picked {
             Pick::Rename => MenuAction::Rename,
+            Pick::Properties => MenuAction::Inspect,
+            Pick::Monitor => MenuAction::Edit(Action::Edit(EditAction::SetTrackProp {
+                tracks: vec![track.id],
+                prop: TrackProp::Monitor(!track.monitor),
+            })),
+            Pick::MonitorMode(mode) => MenuAction::Edit(Action::Edit(EditAction::SetTrackProp {
+                tracks: vec![track.id],
+                prop: TrackProp::MonitorMode(mode),
+            })),
             Pick::Flatten => MenuAction::Edit(Action::Edit(EditAction::FlattenMidiTrack(track.id))),
             Pick::Record => MenuAction::Edit(Action::Edit(EditAction::RecordBus(track.id))),
             Pick::Color(i) => MenuAction::Edit(Action::Edit(EditAction::SetTrackProp {
@@ -485,6 +531,7 @@ impl Arrangement {
 
 /// What a header context menu asks for.
 pub(super) enum MenuAction {
+    Inspect,
     /// Edit the name in place.
     Rename,
     /// Open the parameter chooser of this track.
@@ -497,6 +544,27 @@ impl MenuAction {
     /// Carries the choice out.
     pub(super) fn apply(self, arrangement: &mut Arrangement, ctx: &mut ViewCtx<'_>, track: &Track) {
         match self {
+            MenuAction::Inspect => {
+                if !ctx.ui.selection.tracks.contains(&track.id)
+                    || !ctx.ui.selection.clips.is_empty()
+                {
+                    ctx.send(Action::Ui(UiAction::Select(
+                        crate::actions::SelectionChange::Clips {
+                            clips: Vec::new(),
+                            mode: crate::actions::SelectMode::Replace,
+                        },
+                    )));
+                    ctx.send(Action::Ui(UiAction::Select(
+                        crate::actions::SelectionChange::Tracks {
+                            tracks: vec![track.id],
+                            mode: crate::actions::SelectMode::Replace,
+                        },
+                    )));
+                }
+                ctx.send(Action::Ui(UiAction::OpenSidebar(
+                    crate::ui_state::SidebarArea::Inspector,
+                )));
+            }
             MenuAction::Rename => {
                 arrangement.rename = Some(Rename {
                     track: track.id,

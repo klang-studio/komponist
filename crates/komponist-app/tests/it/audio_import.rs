@@ -8,7 +8,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
 use komponist_app::dialogs::file::{Entry, FileBrowser, Output, Purpose};
 use komponist_app::ui_state::{BrowserSegment, StatusKind};
-use komponist_app::{Action, App, EditAction, ProjectAction};
+use komponist_app::{Action, App, EditAction, ProjectAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewAudioTrack};
 use komponist_model::{ClipContent, Meter, Project, Tempo, Tick};
@@ -357,7 +357,9 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         });
         wav(&dir, "Shaker Loop.wav", 48_000, 1);
         let mut app = App::headless(project()).with_lang(lang);
-        app.ui_mut().browser.segment = BrowserSegment::Files;
+        app.dispatch(Action::Ui(UiAction::SetBrowserSegment(
+            BrowserSegment::Files,
+        )));
         app.ui_mut().browser.directory = Some(dir.clone());
         let mut h = harness(app);
         run_until_ui(&mut h, "the file in the browser", |h| {
@@ -427,19 +429,27 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         let mut app = App::headless(project()).with_lang(lang);
         let source = wav(&dir, "Missing.wav", 48_000, 1);
         import(&mut app, vec![source.clone()], None, 0);
-        let clip = app.project().tracks[0].clips[0].id;
-        std::fs::remove_file(source).unwrap();
+        let clip = &app.project().tracks[0].clips[0];
+        let waveform_name = lang.audio_waveform_title(&clip.name);
+        let clip = clip.id;
+        std::fs::remove_file(&source).unwrap();
+        app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
         app.ui_mut().dialog = Some(komponist_app::ui_state::Dialog::MissingPlugins(Vec::new()));
         let mut h = harness(app);
         h.get_by_role_and_label(Role::Button, lang.missing_audio_open_clip());
-        // The dimmed inspector still paints the scratch filename behind the modal. Its
-        // process-specific directory is not part of the missing-files UI contract.
-        let source_path = h
+        // Both views behind the modal show the scratch path. Tie its mask to the fixed
+        // inspector field and the waveform width because the centred text varies by PID.
+        let inspector_path = h
             .get_all_by_role(Role::Label)
             .find(|node| node.accesskit_node().label().as_deref() == Some(lang.audio_file_path()))
             .expect("inspector source path remains exposed behind the modal")
             .rect();
-        h.mask(source_path);
+        let waveform = h.get_by_role_and_label(Role::Group, &waveform_name);
+        let editor_path = waveform.get_by_value(&source.to_string_lossy()).rect();
+        let editor_mask =
+            egui::Rect::from_x_y_ranges(waveform.rect().x_range(), editor_path.y_range());
+        h.mask(inspector_path);
+        h.mask(editor_mask);
         mask_cpu(&mut h, lang);
         h.snapshot(if lang == Lang::De {
             "audio-missing-files-1x"

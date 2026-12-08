@@ -812,11 +812,10 @@ fn click_selects_and_the_context_menu_removes() {
 
 #[test]
 fn shift_wheel_in_the_body_scrolls_a_long_chain() {
-    // Wide side panels leave the chain less room than its 1364 px.
-    let (mut app, ..) = s05();
-    app.ui_mut().layout.browser_width = komponist_tokens::size::browser::MAX;
-    app.ui_mut().layout.inspector_width = komponist_tokens::size::inspector::MAX;
-    let mut h = harness(app);
+    // A medium window leaves the chain less room than its content width.
+    let (app, ..) = s05();
+    let mut h = crate::common::ui::harness_size(app, vec2(1280.0, 1000.0), 1.0);
+    h.run_steps(3);
     let first = h
         .get_by_role_and_label(Role::Group, &Lang::De.devices_card("Surge XT"))
         .rect();
@@ -1323,7 +1322,7 @@ mod add_menu {
         let field = search(&h).expect("search").rect();
         assert!(!field.intersects(button), "{field:?} covers {button:?}");
         assert!(
-            (field.left() - button.left()).abs() < 8.0,
+            field.left() <= button.left() + 8.0 && field.right() >= button.left(),
             "{field:?} {button:?}"
         );
         assert!(field.right() <= h.ctx.content_rect().right());

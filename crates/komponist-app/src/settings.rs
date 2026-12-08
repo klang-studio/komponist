@@ -254,76 +254,43 @@ impl Favorites {
     }
 }
 
-/// The persisted part of [`PanelLayout`]: sizes and which panels are open. Maximise and the
-/// active dock tab are per session.
+/// Sidebar selection and user-adjusted sizes for the three window size classes.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PanelSettings {
-    /// Browser open.
-    pub browser_open: bool,
-    /// Browser width.
-    pub browser_width: f32,
-    /// Inspector open.
-    pub inspector_open: bool,
-    /// Inspector width.
-    pub inspector_width: f32,
-    /// Dock open.
-    pub dock_open: bool,
-    /// Dock height.
-    pub dock_height: f32,
+    pub sidebar: Option<crate::ui_state::SidebarArea>,
+    pub sizes: [crate::ui_state::PanelSizes; 3],
+    pub show_dock: bool,
 }
 
 impl Default for PanelSettings {
-    fn default() -> PanelSettings {
-        PanelSettings::from_layout(&PanelLayout::default())
+    fn default() -> Self {
+        Self::from_layout(&PanelLayout::default())
     }
 }
 
 impl PanelSettings {
-    /// The persisted part of `layout`.
-    pub fn from_layout(layout: &PanelLayout) -> PanelSettings {
-        PanelSettings {
-            browser_open: layout.browser_open,
-            browser_width: layout.browser_width,
-            inspector_open: layout.inspector_open,
-            inspector_width: layout.inspector_width,
-            dock_open: layout.dock_open,
-            dock_height: layout.dock_height,
+    pub fn from_layout(layout: &PanelLayout) -> Self {
+        Self {
+            sidebar: layout.sidebar,
+            sizes: layout.sizes,
+            show_dock: layout.dock_open,
         }
     }
 
-    /// Writes these values into `layout`, clamping sizes to their token ranges (a hand-edited
-    /// file cannot break the layout). The dock height is clamped to its minimum here; the window
-    /// height limit applies at layout time.
     pub fn apply_to(&self, layout: &mut PanelLayout) {
-        let clamp = |v: f32, min: f32, max: f32, default: f32| {
-            if v.is_finite() {
-                v.clamp(min, max)
-            } else {
-                default
-            }
-        };
-        layout.browser_open = self.browser_open;
-        layout.browser_width = clamp(
-            self.browser_width,
-            size::browser::MIN,
-            size::browser::MAX,
-            size::browser::DEFAULT,
-        );
-        layout.inspector_open = self.inspector_open;
-        layout.inspector_width = clamp(
-            self.inspector_width,
-            size::inspector::MIN,
-            size::inspector::MAX,
-            size::inspector::DEFAULT,
-        );
-        layout.dock_open = self.dock_open;
-        layout.dock_height = clamp(
-            self.dock_height,
-            size::dock::MIN,
-            f32::MAX,
-            size::dock::DEFAULT,
-        );
+        layout.sidebar = self.sidebar;
+        layout.sizes = self.sizes.map(|sizes| crate::ui_state::PanelSizes {
+            sidebar: sizes
+                .sidebar
+                .filter(|v| v.is_finite())
+                .map(crate::layout::clamp_sidebar),
+            dock: sizes
+                .dock
+                .filter(|v| v.is_finite())
+                .map(|v| v.max(size::dock::MIN)),
+        });
+        layout.dock_open = self.show_dock;
     }
 }
 
@@ -662,8 +629,11 @@ mod tests {
         let dir = temp_dir("missing");
         let s = Settings::load(&dir.join(FILE_NAME)).unwrap();
         assert_eq!(s, Settings::default());
-        assert_eq!(s.panels.browser_width, size::browser::DEFAULT);
-        assert_eq!(s.panels.dock_height, size::dock::DEFAULT);
+        assert_eq!(
+            s.panels.sidebar,
+            Some(crate::ui_state::SidebarArea::Browser)
+        );
+        assert!(s.panels.sizes.iter().all(|sizes| sizes.dock.is_none()));
     }
 
     #[test]
@@ -676,8 +646,8 @@ mod tests {
         s.midi_disabled.push("Midi Through Port-0".into());
         s.midi_enabled.push("IAC Driver Bus 1".into());
         s.ui_scale = Some(2.0);
-        s.panels.browser_open = false;
-        s.panels.dock_height = 400.0;
+        s.panels.sidebar = None;
+        s.panels.sizes[2].dock = Some(400.0);
         s.export = Some(default_export("Night Drive", dir.clone()));
         s.favorites.toggle(&PluginRef {
             format: PluginFormat::Clap,
@@ -744,19 +714,14 @@ mod tests {
     #[test]
     fn panel_sizes_are_clamped_to_the_tokens() {
         let mut layout = PanelLayout::default();
-        PanelSettings {
-            browser_open: true,
-            browser_width: 9000.0,
-            inspector_open: false,
-            inspector_width: 10.0,
-            dock_open: true,
-            dock_height: f32::NAN,
-        }
-        .apply_to(&mut layout);
-        assert_eq!(layout.browser_width, size::browser::MAX);
-        assert_eq!(layout.inspector_width, size::inspector::MIN);
-        assert!(!layout.inspector_open);
-        assert_eq!(layout.dock_height, size::dock::DEFAULT);
+        let mut settings = PanelSettings::default();
+        settings.sizes[0].sidebar = Some(9000.0);
+        settings.sizes[1].sidebar = Some(10.0);
+        settings.sizes[2].dock = Some(f32::NAN);
+        settings.apply_to(&mut layout);
+        assert_eq!(layout.sizes[0].sidebar, Some(size::browser::MAX));
+        assert_eq!(layout.sizes[1].sidebar, Some(size::browser::MIN));
+        assert_eq!(layout.sizes[2].dock, None);
     }
 
     #[test]

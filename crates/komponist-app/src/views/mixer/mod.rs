@@ -41,7 +41,7 @@ use komponist_ui::px;
 use komponist_ui::widgets::rename_field::RenameState;
 use komponist_ui::widgets::toggle::{ToggleEvent, ToggleKind};
 
-use self::metrics::{self as m, MASTER_WIDTH, STRIP_GAP, STRIP_WIDTH, Tier};
+use self::metrics::{self as m, STRIP_GAP, Tier};
 pub(crate) use self::strip::dashed_rect;
 use self::strip::toggle_prop;
 pub use self::strip::{Rows, SlotDrag};
@@ -202,9 +202,11 @@ impl View for Mixer {
         } else {
             Tier::for_height(body.height())
         };
+        let width_class = crate::layout::SizeClass::for_width(ui.ctx().content_rect().width());
+        let strip_width = width_class.mixer_strip_width();
         let master_rect =
-            Rect::from_min_max(pos2(body.right() - MASTER_WIDTH, strips_top), body.max);
-        let pitch = STRIP_WIDTH + STRIP_GAP;
+            Rect::from_min_max(pos2(body.right() - strip_width, strips_top), body.max);
+        let pitch = strip_width + STRIP_GAP;
         let buses_width = buses.len() as f32 * pitch;
         let buses_left = master_rect.left() - STRIP_GAP - buses_width + STRIP_GAP;
         let area_right = if buses.is_empty() {
@@ -227,7 +229,7 @@ impl View for Mixer {
                     .is_some_and(|t| ctx.ui.selection.tracks.contains(&t))
             });
             if let Some(i) = first {
-                scroll = model::scroll_to_strip(i, pitch, STRIP_WIDTH, area.width(), scroll)
+                scroll = model::scroll_to_strip(i, pitch, strip_width, area.width(), scroll)
                     .clamp(0.0, max_scroll);
             }
             self.last_selection.clone_from(&ctx.ui.selection.tracks);
@@ -239,12 +241,12 @@ impl View for Mixer {
             .enumerate()
             .filter_map(|(i, s)| {
                 let x = area.left() + i as f32 * pitch - scroll;
-                Some((s.track()?, Rangef::new(x, x + STRIP_WIDTH)))
+                Some((s.track()?, Rangef::new(x, x + strip_width)))
             })
             .collect();
         spans.extend(buses.iter().enumerate().filter_map(|(i, s)| {
             let x = buses_left + i as f32 * pitch;
-            Some((s.track()?, Rangef::new(x, x + STRIP_WIDTH)))
+            Some((s.track()?, Rangef::new(x, x + strip_width)))
         }));
         let mut events = Vec::new();
         let bus_clip = Rect::from_min_max(pos2(buses_left, strips_top), body.max);
@@ -254,7 +256,7 @@ impl View for Mixer {
                 continue;
             }
             let rect = Rect::from_x_y_ranges(*span, strips_top..=body.bottom());
-            let rect = Rect::from_min_size(rect.min, vec2(STRIP_WIDTH, body.bottom() - strips_top));
+            let rect = Rect::from_min_size(rect.min, vec2(strip_width, body.bottom() - strips_top));
             for (kind, event) in strip::show(ui, ctx, s, rect, clip, tier, &mut self.rename) {
                 events.push((*track, kind, event));
             }

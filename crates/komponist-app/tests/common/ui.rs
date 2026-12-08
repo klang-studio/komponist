@@ -33,8 +33,13 @@ pub fn snapshot_dir() -> PathBuf {
 /// `app` in a [`W`] × [`H`] harness at `pixels_per_point`, with 60 Hz frames (so two clicks fit
 /// egui's double-click window) and snapshots in [`snapshot_dir`]; no frame run yet.
 pub fn harness_at(app: App, pixels_per_point: f32) -> Harness<'static, App> {
+    harness_size(app, vec2(W, H), pixels_per_point)
+}
+
+/// A harness at a specified logical window size.
+pub fn harness_size(app: App, size: egui::Vec2, pixels_per_point: f32) -> Harness<'static, App> {
     komponist_ui::snapshot::builder::<App>(pixels_per_point)
-        .with_size(vec2(W, H))
+        .with_size(size)
         .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
         .with_max_steps(64)
         .with_step_dt(1.0 / 60.0)

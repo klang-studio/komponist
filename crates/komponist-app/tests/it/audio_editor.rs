@@ -67,6 +67,7 @@ fn project(path: &Path, channels: u16) -> (Project, ClipId) {
 fn app(path: &Path, channels: u16, lang: Lang) -> (App, ClipId) {
     let (p, id) = project(path, channels);
     let mut app = App::headless(p).with_lang(lang);
+    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
     app.dispatch(Action::Ui(UiAction::OpenClip(id)));
     (app, id)
 }
@@ -147,7 +148,7 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
             "{source:?} / {waveform:?}"
         );
         assert!(
-            waveform.right() <= inspector_gain.left(),
+            inspector_gain.right() <= waveform.left(),
             "{waveform:?} / {inspector_gain:?}"
         );
         assert_eq!(data(&h, id).file.channels, 2);
