@@ -1,19 +1,20 @@
 # Icons
 
-A subset of [Lucide](https://lucide.dev), unmodified, from the npm package
+Lucide assets come from the npm package
 [`lucide-static@1.72.0`](https://www.npmjs.com/package/lucide-static/v/1.72.0)
 (`package/icons/*.svg`; tarball integrity
 `sha512-QhdZ60O7Zcs/e8gw40uMfEn055xZTHBZoNi0xb+/1R2dTd0v4FXS46VL6rKSwC+V92tLBiqsAbCcijy7Wy4j4w==`).
 Licence: ISC, with MIT for the icons derived from Feather; see `LICENSE` (copied from the package).
 
-The handoff proposes Lucide but says the set is not final (HANDOFF §5, Designsystem §07). The
-`komponist_tokens::Icon` enum hides the file names, so the set can be replaced later.
+Original componist drawings are under ISC. The new-look handoff §5 and the area proposals are
+the sources for the new glyphs.
 
 ## What the crate does with them
 
-`crates/komponist-tokens/build.rs` reads every `*.svg` here and writes a prepared copy to
-`OUT_DIR`; `Icon::svg_bytes()` returns that copy. The preparation only touches attributes of the
-root `<svg>` element:
+`crates/komponist-tokens/build.rs` prepares the SVGs in `OUT_DIR` for `Icon::svg_bytes()`.
+It sets the intrinsic size to `size.icon` and resolves every `currentColor` fill and stroke to
+white so the caller can tint the result. Drawings on native 14 and 16 px canvases keep their
+stroke widths and opacities. Icons on a 24 px canvas use these settings:
 
 | Attribute | Lucide | Prepared | Why |
 |---|---|---|---|
@@ -22,7 +23,7 @@ root `<svg>` element:
 | `stroke` | `currentColor` | `#ffffff` | resvg renders `currentColor` black; white lets egui's image tint set the colour |
 | `fill` (only `star-filled`) | `none` | `#ffffff` | filled favourite star ★ next to the outline ☆ |
 
-`star-filled` is the only derived icon; it has no file of its own.
+`star-filled` is generated from `star.svg`.
 
 ## Icon list and where the screens use them
 
@@ -66,6 +67,17 @@ table maps each one to a Lucide icon. Play, Stop and Record stay geometric shape
 | `Timer` | `timer` | "Vorzähler 1" | transport bar (S01–S08, S10); icon with the bar count beside it (owner decision 2026-11-15, no Lucide icon says count-in; `timer` = time before the start) |
 | `Volume2` | `volume-2` | track toggle "Monitoring" (I) | arrangement track header (owner decision 2026-11-14: icon instead of the letter, ARCHITECTURE §13 item 8) |
 | `Spline` | `spline` (adapted) | automation toggle and clip marker | arrangement, piano roll and step sequencer |
+
+## New-look additions
+
+| Use | Variants | Source |
+|---|---|---|
+| Quantize, probability, audio mode | `AlignStartVertical`, `Dice3`, `Gauge` | Lucide. Probability uses three filled circles of radius 2 on the 24 px canvas. |
+| Dock tabs and inspector clip kinds | `PianoRollTab`, `StepGrid`, `WaveformTab`, `ClipOutline`, `DeviceCards` | Dock tab and editor studies |
+| Mixer view and dock tab | `Mixer` | Header H2 study |
+| Inspector levels | `ProjectLevel`, `TrackLevel`, `BusLevel`, `MasterLevel`, `NotesLevel` | Inspector K4b study |
+| Note and step fields | `Pitch`, `Length`, `Velocity`, `Swing`, `Ratchet` | Piano roll and step sequencer studies |
+| Audio fields | `Gain`, `FadeIn`, `FadeOut`, `SourceStart`, `OriginalTempo` | Audio editor study |
 
 ## Updating
 

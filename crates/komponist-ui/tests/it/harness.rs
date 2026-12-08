@@ -23,6 +23,24 @@ fn sample_snapshots() {
 }
 
 #[test]
+fn icon_gallery_snapshots() {
+    let mut shots = snapshot::Snapshots::new();
+    for (name, lang) in [
+        ("icon-gallery", komponist_ui::Lang::De),
+        ("icon-gallery-en", komponist_ui::Lang::En),
+    ] {
+        shots.add(name, Some(vec2(920.0, 440.0)), |ui| {
+            komponist_ui::set_lang(ui.ctx(), lang);
+            egui::Frame::new()
+                .fill(color32(color::SURFACE_1))
+                .inner_margin(egui::Margin::same(komponist_tokens::space::SPACE_4 as i8))
+                .show(ui, gallery_shell::icon_examples);
+        });
+    }
+    shots.finish();
+}
+
+#[test]
 fn widget_in_state() {
     let mut shots = snapshot::Snapshots::new();
     for (_, state) in State::CONTROL_STATES {
@@ -148,7 +166,7 @@ fn gallery_is_named_and_navigates() {
         .build_ui_state(|ui, g| g.show(ui), Gallery::designsystem());
     h.run();
     h.check_accessibility();
-    assert_eq!(h.state().sections().len(), 8);
+    assert_eq!(h.state().sections().len(), 9);
     let first = h.render().expect("render");
     let out = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
     first.save(out.join("gallery-top.png")).unwrap();
@@ -178,4 +196,8 @@ fn gallery_is_named_and_navigates() {
         .click();
     h.run();
     h.get_by_label_contains("Klicks 1");
+
+    h.get_by_label("08 Icons").click();
+    h.run();
+    assert_eq!(h.state().current(), Some(8));
 }
