@@ -451,7 +451,7 @@ fn badge(ui: &Ui, rect: Rect, index: u8, fill: Color32, digits: Color32, missing
         r.center(),
         egui::Align2::CENTER_CENTER,
         u16::from(index) + 1,
-        fonts::font_id(&typography::MONO_XXS),
+        fonts::font_id(&typography::VALUE_XXS),
         digits,
     );
     if missing {

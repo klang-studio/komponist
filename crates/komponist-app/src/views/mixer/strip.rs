@@ -11,7 +11,7 @@ use komponist_model::edits::{ChannelProp, TrackProp};
 use komponist_model::format::{fmt_db, fmt_pan};
 use komponist_model::{ChannelRef, DeviceId, PluginRef};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, radius, size, typography};
+use komponist_tokens::{color, radius, size, track, typography};
 use komponist_ui::state::{self, State};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::fader::{DbValue, Fader};
@@ -428,7 +428,7 @@ pub(super) fn show(
     events
 }
 
-/// Background, colour bar and the name row's selection fill.
+/// Background and track-colour bar.
 fn paint_frame(ui: &Ui, s: &Strip, rows: &Rows, rect: Rect) {
     let painter = ui.painter();
     let ground = if s.is_master() || (s.is_bus() && !s.selected) {
@@ -445,9 +445,6 @@ fn paint_frame(ui: &Ui, s: &Strip, rows: &Rows, rect: Rect) {
         None => color::TEXT_2,
     };
     px::fill(painter, rows.bar, 0.0, color32(bar));
-    if s.selected {
-        px::fill(painter, rows.name, 0.0, color32(color::ACCENT_SURFACE));
-    }
 }
 
 /// Name (a button that selects the track) and the instrument line.
@@ -485,7 +482,20 @@ fn name_and_line(
         text_x,
         rows.name.top() + m::NAME_TOP..=rows.name.top() + m::NAME_TOP + style.line_height,
     );
-    let ink = if s.dim { color::TEXT_3 } else { color::TEXT_1 };
+    let fill = s
+        .hue
+        .map_or(color::SURFACE_4, |hue| track::mixer_name_color(hue, s.dim));
+    px::fill(
+        ui.painter(),
+        line_rect.expand2(vec2(radius::S, 0.0)),
+        radius::S,
+        color32(fill),
+    );
+    let ink = if s.dim {
+        color::TEXT_2
+    } else {
+        color::TEXT_WHITE
+    };
     text(
         ui,
         line_rect,

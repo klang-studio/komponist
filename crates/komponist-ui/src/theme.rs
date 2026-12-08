@@ -99,12 +99,12 @@ pub fn visuals() -> Visuals {
         hyperlink_color: color32(color::ACCENT),
         faint_bg_color: color32(color::SURFACE_2),
         extreme_bg_color: color32(color::SURFACE_0),
-        text_edit_bg_color: Some(color32(color::SURFACE_2)),
+        text_edit_bg_color: Some(color32(color::WELL)),
         code: CodeVisuals {
             bg_color: color32(color::SURFACE_2),
             ..base.code
         },
-        warn_fg_color: color32(color::METER_LOUD),
+        warn_fg_color: color32(color::STATE_WARNING),
         error_fg_color: color32(color::STATE_ERROR),
         window_corner_radius: corner_radius(radius::L),
         window_shadow: float,
@@ -191,11 +191,12 @@ mod tests {
     use super::*;
     use egui::FontFamily;
 
-    /// `true` if `family` is a bundled Plex family or one of egui's two defaults (which
-    /// `fonts::definitions` maps to Plex).
-    fn is_plex(family: &FontFamily) -> bool {
+    /// `true` if `family` is a bundled family or one of egui's defaults.
+    fn is_bundled(family: &FontFamily) -> bool {
         match family {
-            FontFamily::Name(name) => name.starts_with("IBMPlex"),
+            FontFamily::Name(name) => komponist_tokens::font::FACES
+                .iter()
+                .any(|face| face.name == name.as_ref()),
             FontFamily::Proportional | FontFamily::Monospace => true,
         }
     }
@@ -220,7 +221,7 @@ mod tests {
         assert_eq!(s.visuals.window_shadow.offset, [0, 6]);
         assert_eq!(s.visuals.window_shadow.blur, 16);
         assert_eq!(s.visuals.window_shadow.color.a(), 0x73);
-        assert_eq!(s.visuals.window_corner_radius, CornerRadius::same(6));
+        assert_eq!(s.visuals.window_corner_radius, CornerRadius::same(8));
         assert_eq!(s.spacing.interact_size.y, 24.0);
         assert_eq!(s.spacing.menu_width, 220.0);
     }
@@ -231,7 +232,7 @@ mod tests {
         for (name, ts) in typography::ALL {
             let id = &s.text_styles[&text_style(name)];
             assert_eq!(id.size, ts.size, "{name}");
-            assert!(is_plex(&id.family), "{name}");
+            assert!(is_bundled(&id.family), "{name}");
             assert_eq!(text_style_of(&ts), Some(text_style(name)));
         }
         for t in [
@@ -241,7 +242,7 @@ mod tests {
             TextStyle::Small,
             TextStyle::Monospace,
         ] {
-            assert!(is_plex(&s.text_styles[&t].family), "{t:?}");
+            assert!(is_bundled(&s.text_styles[&t].family), "{t:?}");
         }
     }
 }

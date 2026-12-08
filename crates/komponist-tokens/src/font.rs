@@ -1,8 +1,7 @@
-//! Bundled fonts: IBM Plex Sans (400/500/600) and IBM Plex Mono (400/500/600), SIL OFL 1.1.
+//! Bundled fonts: Komponist Sans (400/500/600) and IBM Plex Mono (500), SIL OFL 1.1.
 //!
 //! The family names come from `font.*` in `tokens.json`; [`crate::typography`] picks family and
-//! weight per text style. Mono 600 belongs to no text style: it sets the letters M S R I of the
-//! track toggles (`tgl` in the design data, `fontWeight: 600`). All faces have tabular digits in
+//! weight per text style. Plex Mono is reserved for the large transport position. All faces have tabular digits in
 //! their default glyphs (equal advance for `0`–`9`), so numbers line up without OpenType
 //! features, which egui does not apply. Source, versions and the check are in
 //! `assets/fonts/README.md`.
@@ -12,14 +11,14 @@ include!(concat!(env!("OUT_DIR"), "/font.rs"));
 /// Font family of a text style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
-    /// IBM Plex Sans: UI text.
+    /// Komponist Sans, derived from Inter: UI text and values.
     Sans,
-    /// IBM Plex Mono: values (positions, tempo, dB, …).
+    /// IBM Plex Mono: the large transport position.
     Mono,
 }
 
 impl Family {
-    /// Family name as in `tokens.json` (`"IBM Plex Sans"`, `"IBM Plex Mono"`).
+    /// Family name as in `tokens.json` (`"Komponist Sans"`, `"IBM Plex Mono"`).
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sans => SANS_FAMILY,
@@ -35,7 +34,7 @@ pub struct Face {
     pub family: Family,
     /// CSS weight: 400 regular, 500 medium, 600 semibold.
     pub weight: u16,
-    /// PostScript-style name, unique per face (`"IBMPlexSans-Medium"`); a good key for egui's
+    /// PostScript-style name, unique per face (`"KomponistSans-Medium"`); a good key for egui's
     /// `FontDefinitions::font_data`.
     pub name: &'static str,
     /// The TrueType file.
@@ -59,13 +58,11 @@ macro_rules! face {
 }
 
 /// All embedded faces.
-pub const FACES: [Face; 6] = [
-    face!(Sans, 400, "IBMPlexSans-Regular"),
-    face!(Sans, 500, "IBMPlexSans-Medium"),
-    face!(Sans, 600, "IBMPlexSans-SemiBold"),
-    face!(Mono, 400, "IBMPlexMono-Regular"),
+pub const FACES: [Face; 4] = [
+    face!(Sans, 400, "KomponistSans-Regular"),
+    face!(Sans, 500, "KomponistSans-Medium"),
+    face!(Sans, 600, "KomponistSans-SemiBold"),
     face!(Mono, 500, "IBMPlexMono-Medium"),
-    face!(Mono, 600, "IBMPlexMono-SemiBold"),
 ];
 
 /// Name of [`KEYS_BYTES`] in egui's `FontDefinitions::font_data`.
@@ -125,19 +122,13 @@ mod tests {
     fn lookup() {
         assert_eq!(
             face(Family::Sans, 600).unwrap().name,
-            "IBMPlexSans-SemiBold"
+            "KomponistSans-SemiBold"
         );
         assert_eq!(face(Family::Mono, 500).unwrap().name, "IBMPlexMono-Medium");
-        assert_eq!(
-            face(Family::Mono, 600).unwrap().name,
-            "IBMPlexMono-SemiBold"
-        );
-        assert!(face(Family::Mono, 700).is_none());
-        for family in [Family::Sans, Family::Mono] {
-            for weight in [400, 500, 600] {
-                assert!(face(family, weight).is_some(), "{family:?} {weight}");
-            }
+        for weight in [400, 500, 600] {
+            assert!(face(Family::Sans, weight).is_some());
         }
+        assert!(face(Family::Mono, 400).is_none());
         assert!(LICENSE.contains("SIL OPEN FONT LICENSE Version 1.1"));
         assert!(LICENSE.contains("Reserved Font Name \"Plex\""));
     }

@@ -77,12 +77,12 @@ pub(super) fn show(
         t.audio_file_in_project()
     };
     frame(ui, x, y, t.audio_file(), Meta::Text(state), |ui, col| {
-        let rect = col.take(typography::MONO_XS.line_height * 2.0);
+        let rect = col.take(typography::VALUE_XS.line_height * 2.0);
         let g = crate::views::elided_galley(
             ui,
             &path,
-            komponist_ui::fonts::font_id(&typography::MONO_XS),
-            typography::MONO_XS.line_height,
+            komponist_ui::fonts::font_id(&typography::VALUE_XS),
+            typography::VALUE_XS.line_height,
             rect.width(),
         );
         ui.painter().galley(

@@ -43,6 +43,26 @@ fn real_tokens_generate() {
 }
 
 #[test]
+fn secondary_text_contrasts_with_the_panel_surface() {
+    use komponist_tokens::color::{SURFACE_1, TEXT_3};
+
+    let luminance = |gray: u8| ((f64::from(gray) / 255.0 + 0.055) / 1.055).powf(2.4);
+    let [panel, panel_green, panel_blue, 255] = SURFACE_1 else {
+        panic!("expected an opaque panel token");
+    };
+    let [text, text_green, text_blue, 255] = TEXT_3 else {
+        panic!("expected an opaque text token");
+    };
+    assert_eq!([panel_green, panel_blue], [panel; 2]);
+    assert_eq!([text_green, text_blue], [text; 2]);
+    let contrast = (luminance(text) + 0.05) / (luminance(panel) + 0.05);
+    assert!(
+        contrast >= 4.5,
+        "expected at least 4.5:1, got {contrast:.2}:1"
+    );
+}
+
+#[test]
 fn unknown_group_fails() {
     let e = error_after(|t| t["opacity"] = json!({ "disabled": 0.4 }));
     assert!(e.contains("unknown token group `opacity`"), "{e}");
@@ -120,19 +140,19 @@ fn komponist_additions_generate() {
     }
     let color = &generated.files["color.rs"];
     for line in [
-        "pub const LINE_0: Srgba = [0x23, 0x24, 0x27, 0xff];",
+        "pub const LINE_0: Srgba = [0x26, 0x26, 0x26, 0xff];",
         "pub const LINE: [Srgba; 3] = [LINE_0, LINE_1, LINE_2];",
         "pub const STATE_RECORD_INK: Srgba = [0xf2, 0xa6, 0xa8, 0xff];",
-        "pub const CANVAS_LANE_SELECTED: Srgba = [0x1a, 0x1c, 0x1f, 0xff];",
-        "pub const CANVAS_BLACK_KEY_ROW: Srgba = [0x1a, 0x1b, 0x1d, 0xff];",
-        // rgba(17,18,20,0.6): alpha 0.6 × 255 = 153.
-        "pub const CANVAS_OUTSIDE_CLIP: Srgba = [0x11, 0x12, 0x14, 0x99];",
-        // rgba(78,167,230,0.10): alpha 0.10 × 255 = 25.5 → 26.
-        "pub const CANVAS_BOX_SELECT: Srgba = [0x4e, 0xa7, 0xe6, 0x1a];",
-        // rgba(232,233,235,0.16): alpha 0.16 × 255 = 40.8 → 41.
-        "pub const CANVAS_CLIP_EDGE_SELECTED: Srgba = [0xe8, 0xe9, 0xeb, 0x29];",
-        "pub const CANVAS_STEP_GROUP_ALT: Srgba = [0x22, 0x23, 0x26, 0xff];",
-        "pub const CANVAS_STRIP_SELECTED: Srgba = [0x1a, 0x1f, 0x26, 0xff];",
+        "pub const CANVAS_LANE_SELECTED: Srgba = [0x22, 0x22, 0x22, 0xff];",
+        "pub const CANVAS_BLACK_KEY_ROW: Srgba = [0x1b, 0x1b, 0x1b, 0xff];",
+        // rgba(18,18,18,0.6): alpha 0.6 × 255 = 153.
+        "pub const CANVAS_OUTSIDE_CLIP: Srgba = [0x12, 0x12, 0x12, 0x99];",
+        // rgba(47,140,245,0.10): alpha 0.10 × 255 = 25.5 → 26.
+        "pub const CANVAS_BOX_SELECT: Srgba = [0x2f, 0x8c, 0xf5, 0x1a];",
+        // rgba(245,245,245,0.16): alpha 0.16 × 255 = 40.8 → 41.
+        "pub const CANVAS_CLIP_EDGE_SELECTED: Srgba = [0xf5, 0xf5, 0xf5, 0x29];",
+        "pub const CANVAS_STEP_GROUP_ALT: Srgba = [0x23, 0x23, 0x23, 0xff];",
+        "pub const CANVAS_STRIP_SELECTED: Srgba = [0x1f, 0x1f, 0x1f, 0xff];",
         "pub const STATE_ERROR_SURFACE: Srgba = [0x2c, 0x1c, 0x1e, 0xff];",
         // rgba(8,9,10,0.62): alpha 0.62 × 255 = 158.1 → 158.
         "pub const OVERLAY_SCRIM: Srgba = [0x08, 0x09, 0x0a, 0x9e];",

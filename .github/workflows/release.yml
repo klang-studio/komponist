@@ -75,6 +75,8 @@ jobs:
           cp assets/io.github.klang_studio.komponist.desktop assets/io.github.klang_studio.komponist.metainfo.xml assets/komponist-mime.xml "dist/$name/assets/"
           install -m755 scripts/install-desktop.sh "dist/$name/scripts/"
           cp LICENSE README.md "dist/$name/"
+          mkdir -p "dist/$name/assets/fonts"
+          cp assets/fonts/OFL-Inter.txt assets/fonts/OFL.txt assets/fonts/LICENSE-DejaVu.txt "dist/$name/assets/fonts/"
           cp -R dist/.bundled-clap-stage "dist/$name/bundled-clap"
           tar -C dist -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"

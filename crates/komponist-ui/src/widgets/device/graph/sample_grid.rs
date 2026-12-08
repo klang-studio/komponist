@@ -205,7 +205,7 @@ impl<'a> SampleGrid<'a> {
         if self.view.editable && !disabled {
             let col = color32(color::TEXT_3);
             let note = t.ui_steps_size(geo.n, geo.levels());
-            let g = painter.layout_job(fonts::layout_job(&note, &typography::MONO_XS, col));
+            let g = painter.layout_job(fonts::layout_job(&note, &typography::VALUE_XS, col));
             let [right, baseline] = m::SIZE_NOTE;
             let at = pos2(
                 rect.right() - right - g.size().x,

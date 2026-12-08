@@ -240,18 +240,22 @@ fn frame_states_next_to_s05() {
 }
 
 #[test]
-fn the_header_fits_the_s05_frame_width() {
+fn the_header_controls_fit_the_measured_frame_width() {
     let mut h = frame_harness(
         frame(surge_header(), BodyModel::Loading),
         [metrics::GUI_AREA[0], 200.0],
         1.0,
     );
     h.run();
-    let width = h.state().natural_width;
-    assert!(
-        width > 500.0 && width <= metrics::GUI_AREA[0],
-        "header needs {width} pt"
-    );
+    // The window host reserves at least the header's measured width.
+    let width = h.state().natural_width.ceil().max(metrics::GUI_AREA[0]);
+    h.set_size(vec2(width, 200.0));
+    h.run();
+    let save = h.get_by_label(de::PLUGIN_FRAME_SAVE).rect();
+    let view = h.get_by_label(de::PLUGIN_FRAME_VIEW_PLUGIN).rect();
+    let close = h.get_by_label(de::DIALOG_CLOSE).rect();
+    assert!(save.right() < view.left(), "{save:?} overlaps {view:?}");
+    assert!(close.right() <= width, "{close:?} outside {width} pt");
 }
 
 // ------------------------------------------------------------------------------------------------

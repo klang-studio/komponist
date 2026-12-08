@@ -360,6 +360,11 @@ fn the_dropdown_lists_the_factory_presets_of_its_own_device() {
     ] {
         let (app, _, device) = app_with(id);
         let mut h = harness(app);
+        // Long chains can put a device's preset button outside the viewport.
+        let reveal = h
+            .get_by_role_and_label(Role::Button, &Lang::De.devices_reveal(name))
+            .rect();
+        click_at(&mut h, reveal.center());
         open_menu(&mut h, name);
         let items: Vec<_> = h
             .query_all_by_role(Role::MenuItem)

@@ -1,14 +1,24 @@
 # design
 
-- `tokens.json`: all design tokens, the single source of truth. It is the handoff's `tokens.json`
-  (`../klang-studio-handoff/`) plus the komponist additions listed below; `komponist-tokens`
-  generates its constants from it and rejects keys it does not know.
+- `tokens.json`: all design tokens, the single source of truth. `komponist-tokens`
+  generates its constants from this file. The new look decision governs the shared palette,
+  track colours, type and radii.
 - `device-tokens.json`: the device frame, grid and widget metrics from the device handoff.
 
-## komponist additions to the handoff tokens
+## New look tokens
+
+The look proposal (internal notes) sets the neutral palette, Inter-based type and rounded shell.
+`color.well`, `color.well.inset-shadow` and `color.button.top-highlight` describe the recessed and
+raised control treatments. `color.gap` and `size.panel-gap` describe the shell gutters, and
+`color.state.warning` supplies the amber for problems. Track header tints mix the hue at 24% in
+OKLCH. Clip headers use `track.$formula.clip-head` and `color.text.white`.
+`type.header-position` is the large Plex Mono position. The other numeric styles use Komponist
+Sans with tabular digits.
+
+## Historical sources for earlier additions
 
 Colours, one shadow and six type styles the design data uses but the handoff's `tokens.json` lacks. Each value is copied from
-the design data, not chosen; existing tokens are unchanged. Paths are relative to
+the historical design data. For current values, use `tokens.json`. Paths are relative to
 `../klang-studio-handoff/reference/`; the name after the file is the script variable or function
 in its `<script>` block.
 
@@ -33,20 +43,16 @@ in its `<script>` block.
 | `type.ui-xs` | Sans 10 / 12, 400, plain case, no tracking, caller-selected ink | Existing mixer instrument and insert text (S04, `instS` and insert slots) and compact routing names (approved in #446) | Mixer instrument, insert and bus input labels, routing output targets and send names. Instrument inserts keep their explicit semibold weight. |
 | `type.device-label` | Sans 10 / 12, 400, `text.2` | `geraete_page_generator.py` `lbl()` (`font-size:10px;line-height:12px`, colour `text.2` per `device-tokens.json` `widget.label`) | Name above or below a device widget (WP-83) |
 | `type.graph-title` | Sans 9 / 12, 600, caps, +0.08 em, `text.2` | `geraete_page_generator.py` `display()` (`font-size:9px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase`); `widget.graph.title`; line 12 as `lbl()` | Title of a graph or display (WP-83, WP-84) |
-| `type.mono-xs` | Mono 8 / 10, 400, `text.2` | `device-tokens.json` `widget.graph.axis_labels` / `handle.number_font` ("mono 8 text.2"); line 10 is not given (own choice, one line of the 8 px text) | Axis labels and handle numbers of the graph (WP-84) |
-| `type.mono-xxs` | Mono 9 / 12, 400, `text.2` | `geraete_page_generator.py` `W_num` (`font-size:9px`, `text.2`), `W_pads` (`font-size:9px`); line 12 as `lbl()` | Unit in a number field, note in a pad, label of a meter bar (WP-83) |
+| `type.value-xs` | Mono 8 / 10, 400, `text.2` | `device-tokens.json` `widget.graph.axis_labels` / `handle.number_font` ("mono 8 text.2"); line 10 is not given (own choice, one line of the 8 px text) | Axis labels and handle numbers of the graph (WP-84) |
+| `type.value-xxs` | Mono 9 / 12, 400, `text.2` | `geraete_page_generator.py` `W_num` (`font-size:9px`, `text.2`), `W_pads` (`font-size:9px`); line 12 as `lbl()` | Unit in a number field, note in a pad, label of a meter bar (WP-83) |
 
 In Rust: `TrackPalette::{key_playing, note_muted, clip_handle}` (formulas in
 `komponist_tokens::track::formula`), `color::STATE_RECORD_INK`, `color::LINE_0` (with
 `color::LINE`, the line scale as an array), `color::CANVAS_*`, `color::STATE_ERROR_SURFACE`,
-`color::OVERLAY_SCRIM`, `shadow::DIALOG` and `typography::{BODY, UI_XS, DEVICE_LABEL, GRAPH_TITLE, MONO_XS, MONO_XXS}`. The three formulas have no
+`color::OVERLAY_SCRIM`, `shadow::DIALOG` and `typography::{BODY, UI_XS, DEVICE_LABEL, GRAPH_TITLE, VALUE_XS, VALUE_XXS}`. The three formulas have no
 precomputed entries in `track.colors`; `komponist-tokens` checks `TrackPalette` against the output
 of the prototype's `hex()` for all 14 hues instead (`added_formulas_match_the_prototype` in
 `crates/komponist-tokens/src/track.rs`).
-
-komponist adds `type.body`, `type.ui-xs` and the four device styles to the handoff's type scale. IBM Plex Mono SemiBold (600), which the design data uses for the
-track toggle letters (`tgl`: Mono 10, `fontWeight: 600`), is bundled as a font face, not as a
-type token (`assets/fonts/README.md`).
 
 ### Design colours that are still no token
 

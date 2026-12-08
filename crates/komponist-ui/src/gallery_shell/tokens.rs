@@ -289,7 +289,7 @@ const SURFACES: &[ColorRow] = &[
     (
         "surface.0",
         Swatch::Color(color::SURFACE_0),
-        "Fensterhintergrund, Fugen zwischen Panels, Pegel-Bahn",
+        "Fensterhintergrund",
     ),
     (
         "surface.1",
@@ -299,7 +299,7 @@ const SURFACES: &[ColorRow] = &[
     (
         "surface.2",
         Swatch::Color(color::SURFACE_2),
-        "Spur-Header, Panel-Kopf, Eingabefelder",
+        "Spur-Header, Panel-Kopf",
     ),
     (
         "surface.3",
@@ -316,6 +316,12 @@ const SURFACES: &[ColorRow] = &[
         Swatch::Color(color::SURFACE_5),
         "Gedrückt, Tooltip",
     ),
+    (
+        "well",
+        Swatch::Color(color::WELL),
+        "Vertiefte Eingabefelder",
+    ),
+    ("gap", Swatch::Color(color::GAP), "Fugen zwischen Panels"),
 ];
 
 const TEXT_AND_LINES: &[ColorRow] = &[
@@ -385,6 +391,11 @@ const STATES: &[ColorRow] = &[
         "Mute aktiv (neutral)",
     ),
     (
+        "state.warning",
+        Swatch::Color(color::STATE_WARNING),
+        "Warnung",
+    ),
+    (
         "state.error",
         Swatch::Color(color::STATE_ERROR),
         "Fehler: Gerät fehlt, Plugin abgestürzt",
@@ -412,6 +423,16 @@ const METERS: &[ColorRow] = &[
 ];
 
 const SHADOWS: &[ColorRow] = &[
+    (
+        "well.inset-shadow",
+        Swatch::Color(color::WELL_INSET_SHADOW),
+        "Innenschatten der Eingabefelder",
+    ),
+    (
+        "button.top-highlight",
+        Swatch::Color(color::BUTTON_TOP_HIGHLIGHT),
+        "Helle Oberkante der Schaltflächen",
+    ),
     (
         "shadow.float",
         Swatch::ShadowFloat,
@@ -617,7 +638,7 @@ pub fn colors() -> Section {
 // ---------------------------------------------------------------------------------------------
 // 02 Typografie, Abstände, Radien, Linien, Maße
 
-const TYPE_SAMPLES: [(&str, TypeStyle, &str); 8] = [
+const TYPE_SAMPLES: &[(&str, TypeStyle, &str)] = &[
     ("type.title", typography::TITLE, "WAV exportieren"),
     ("type.track", typography::TRACK, "Lead · Drums · Pad"),
     ("type.ui", typography::UI, "Quantisieren auf 1/16"),
@@ -627,7 +648,12 @@ const TYPE_SAMPLES: [(&str, TypeStyle, &str); 8] = [
         typography::LABEL,
         "Raster · Snap · Instrument",
     ),
-    ("type.value.l", typography::VALUE_L, "17.3.240  00:41.250"),
+    (
+        "type.header-position",
+        typography::HEADER_POSITION,
+        "17.3.240",
+    ),
+    ("type.value.l", typography::VALUE_L, "00:41.250"),
     ("type.value.m", typography::VALUE_M, "124.00  −3.2 dB  C#4"),
     (
         "type.value.s",
@@ -862,7 +888,7 @@ pub fn typography_and_sizes() -> Section {
             page::CARDS_COMPONENTS,
             vec![
                 Card::label(
-                    "Schriftstufen · IBM Plex Sans / IBM Plex Mono (OFL), Zahlen immer mit tnum",
+                    "Schriftstufen · Komponist Sans / IBM Plex Mono (OFL), Zahlen immer mit tnum",
                 )
                 .content(type_scale),
                 Card::label("Abstände · space.*").content(spacing),
@@ -1072,9 +1098,9 @@ mod tests {
 
     #[test]
     fn values_come_from_tokens() {
-        assert_eq!(hex(color::ACCENT), "#4ea7e6");
+        assert_eq!(hex(color::ACCENT), "#2f8cf5");
         assert_eq!(swatch_value(Swatch::ShadowFloat), "0 6 16 / 45%");
-        assert_eq!(swatch_value(Swatch::ShadowEdge), "#111214");
+        assert_eq!(swatch_value(Swatch::ShadowEdge), "#121212");
         assert_eq!(range([56.0, 32.0, 160.0]), "56 · 32–160");
     }
 }

@@ -168,6 +168,7 @@ fn gen_track(track: &Value) -> Result<String> {
         let name = const_ident(key)?;
         match key.as_str() {
             "base" | "body" | "dim" | "ink" | "ink-dim" | "note-playing" | "clip-head-hover"
+            | "clip-head" | "header-tint" | "muted-body" | "mixer-name" | "mixer-name-muted"
             | "key-playing" | "note-muted" | "clip-handle" => {
                 let (l, c) = parse_oklch_lc(text, &path)?;
                 writeln!(out, "    /// `{path}` = `{text}`.").unwrap();
@@ -176,6 +177,20 @@ fn gen_track(track: &Value) -> Result<String> {
                     "    pub const {name}: LightnessChroma = LightnessChroma {{ l: {}, c: {} }};",
                     f64_lit(l),
                     f64_lit(c)
+                )
+                .unwrap();
+            }
+            "header-tint-share" => {
+                let percent = text
+                    .strip_suffix('%')
+                    .and_then(|value| value.parse::<u8>().ok())
+                    .filter(|value| *value <= 100)
+                    .ok_or_else(|| format!("{path}: expected a percentage from 0% to 100%"))?;
+                doc(&mut out, &format!("`{path}` = `{text}`."));
+                writeln!(
+                    out,
+                    "    pub const {name}: f64 = {};",
+                    f64_lit(f64::from(percent) / 100.0)
                 )
                 .unwrap();
             }
@@ -229,6 +244,12 @@ fn gen_track(track: &Value) -> Result<String> {
     }
     for key in [
         "base",
+        "clip-head",
+        "header-tint",
+        "header-tint-share",
+        "muted-body",
+        "mixer-name",
+        "mixer-name-muted",
         "body",
         "dim",
         "ink",

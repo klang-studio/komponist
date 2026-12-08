@@ -74,22 +74,22 @@ pub(super) fn fields(
         toolbar::duration(ui, a, project, ctx.lang, false);
     });
     if a.warp_enabled() {
-        let r = col.take(typography::MONO_XS.line_height);
+        let r = col.take(typography::VALUE_XS.line_height);
         label(
             ui,
             r,
             ctx.lang.audio_clip_preserve_pitch(),
-            &typography::MONO_XS,
+            &typography::VALUE_XS,
             None,
             color::TEXT_3,
         );
     } else if a.time_mode == komponist_model::ClipTimeMode::RePitch {
-        let r = col.take(typography::MONO_XS.line_height);
+        let r = col.take(typography::VALUE_XS.line_height);
         label(
             ui,
             r,
             &toolbar::factor(a, project, ctx.lang),
-            &typography::MONO_XS,
+            &typography::VALUE_XS,
             None,
             color::TEXT_3,
         );
@@ -131,14 +131,14 @@ pub(super) fn file_section(
         ctx.lang.audio_file(),
         Meta::Text(state),
         |ui, col| {
-            let r = col.take(typography::MONO_XS.line_height * 2.0);
+            let r = col.take(typography::VALUE_XS.line_height * 2.0);
             let text = path.display().to_string();
             let ink = komponist_tokens::egui_support::color32(color::TEXT_3);
             let mut job = egui::text::LayoutJob::single_section(
                 text.clone(),
                 egui::text::TextFormat {
-                    font_id: komponist_ui::fonts::font_id(&typography::MONO_XS),
-                    line_height: Some(typography::MONO_XS.line_height),
+                    font_id: komponist_ui::fonts::font_id(&typography::VALUE_XS),
+                    line_height: Some(typography::VALUE_XS.line_height),
                     color: ink,
                     ..Default::default()
                 },

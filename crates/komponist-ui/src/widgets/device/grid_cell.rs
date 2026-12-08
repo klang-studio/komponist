@@ -1,7 +1,7 @@
 //! Grid cell (#460): one cell of a parameter grid, such as a route of Hexa's FM routing (Hexa
 //! parity proposal, mockup `4-matrix`, internal notes). A `surface.3` field (`radius.s`, one
 //! surface up under the pointer) filled to its value in the given colour, from a faint to a strong
-//! tint, with its text centred (`type.mono-xxs`; `text.1` while the value is above zero, else
+//! tint, with its text centred (`type.value-xxs`; `text.1` while the value is above zero, else
 //! `text.4`).
 //!
 //! A level cell holds a share of a continuous range (0 … 1): drag ↕ (up raises it; Shift fine,
@@ -90,7 +90,7 @@ pub fn paint(ui: &Ui, rect: Rect, text: &str, l: &Look) {
     if !text.is_empty() {
         let galley = painter.layout_job(fonts::layout_job(
             text,
-            &typography::MONO_XXS,
+            &typography::VALUE_XXS,
             Color32::PLACEHOLDER,
         ));
         let at = rect.center() - galley.size() / 2.0;

@@ -196,7 +196,13 @@ pub fn paint_track_header_with_reserve(
     let l = header_layout_with_reserve(rect, reserve);
     let dimmed = model.dimmed();
 
-    px::fill(painter, l.body, 0.0, state::row_fill(2, state));
+    let surface = state::surface_for(if state.selected { 3 } else { 2 }, state);
+    let fill = if dimmed {
+        surface
+    } else {
+        color32(model.palette.header_tint(surface.r()))
+    };
+    px::fill(painter, l.body, 0.0, fill);
     px::fill(painter, l.separator, 0.0, color32(color::SURFACE_0));
     // Keyboard focus: an inset 1 px accent line. The colour bar and the rest of the content are
     // painted over it, as CSS paints children over an inset box shadow.

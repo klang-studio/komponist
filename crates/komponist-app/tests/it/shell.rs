@@ -147,24 +147,32 @@ fn dock_strip_speaks_english() {
 #[test]
 fn edges_resize_panels_and_double_click_resets() {
     let mut h = harness(demo());
-    let edge_y = 500.0;
-    // Browser: right edge at 260 (+ the 1 px gap).
-    drag(&mut h, pos2(260.5, edge_y), pos2(330.0, edge_y));
+    let edge = |h: &Harness<'_, App>, name: &str| {
+        h.get_by_role_and_label(Role::Splitter, name)
+            .rect()
+            .center()
+    };
+    let from = edge(&h, de::SHELL_BROWSER_EDGE);
+    drag(&mut h, from, pos2(330.0, from.y));
     assert_eq!(h.state().ui().layout.browser_width, 330.0);
-    drag(&mut h, pos2(330.5, edge_y), pos2(900.0, edge_y));
+    let from = edge(&h, de::SHELL_BROWSER_EDGE);
+    drag(&mut h, from, pos2(900.0, from.y));
     assert_eq!(h.state().ui().layout.browser_width, size::browser::MAX);
-    double_click(&mut h, pos2(size::browser::MAX + 0.5, edge_y));
+    let from = edge(&h, de::SHELL_BROWSER_EDGE);
+    double_click(&mut h, from);
     assert_eq!(h.state().ui().layout.browser_width, size::browser::DEFAULT);
-    // Inspector: left edge at 1920 − 280.
-    drag(&mut h, pos2(1639.5, edge_y), pos2(1600.0, edge_y));
+    let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
+    drag(&mut h, from, pos2(1600.0, from.y));
     assert_eq!(h.state().ui().layout.inspector_width, 320.0);
-    // Dock: top edge at 1057 − 320; 70 % of the window at most.
-    let top = 1057.0 - size::dock::DEFAULT - 0.5;
-    drag(&mut h, pos2(900.0, top), pos2(900.0, 600.0));
-    assert_eq!(h.state().ui().layout.dock_height, 457.0);
-    drag(&mut h, pos2(900.0, 599.5), pos2(900.0, 60.0));
+    let from = edge(&h, de::SHELL_DOCK_EDGE);
+    drag(&mut h, from, pos2(from.x, 600.0));
+    let dock_bottom = H - size::STATUSBAR - size::PANEL_GAP;
+    assert_eq!(h.state().ui().layout.dock_height, dock_bottom - 600.0);
+    let from = edge(&h, de::SHELL_DOCK_EDGE);
+    drag(&mut h, from, pos2(from.x, 60.0));
     assert_eq!(h.state().ui().layout.dock_height, H * 0.7);
-    double_click(&mut h, pos2(900.0, 1057.0 - H * 0.7 - 0.5));
+    let from = edge(&h, de::SHELL_DOCK_EDGE);
+    double_click(&mut h, from);
     assert_eq!(h.state().ui().layout.dock_height, size::dock::DEFAULT);
     // The edges are splitters with names.
     for name in [
@@ -317,7 +325,11 @@ fn a_splitter_drag_saves_the_settings_once_at_its_end() {
     let mut h = harness(app);
     assert!(!path.exists(), "nothing changed yet");
     // The browser's right edge, dragged in steps.
-    let (from, to) = (pos2(260.5, 500.0), pos2(320.0, 500.0));
+    let from = h
+        .get_by_role_and_label(Role::Splitter, de::SHELL_BROWSER_EDGE)
+        .rect()
+        .center();
+    let to = pos2(320.0, from.y);
     h.hover_at(from);
     h.step();
     h.drag_at(from);
@@ -357,6 +369,20 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
         .get_by_role_and_label(Role::Status, de::TRANSPORT_CPU)
         .rect();
     h.mask(cpu.expand(2.0));
+}
+
+#[test]
+fn snapshot_of_the_shell_in_english() {
+    let mut h = harness_at(s01().with_lang(komponist_i18n::Lang::En), 1.0);
+    run_until(&mut h, "the playhead at 10.2.120", |app| {
+        app.engine().playhead() == Tick(36_000)
+    });
+    h.run_steps(2);
+    let cpu = h
+        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
+        .rect();
+    h.mask(cpu.expand(2.0));
+    h.snapshot("shell-s01-en-1x");
 }
 
 #[test]

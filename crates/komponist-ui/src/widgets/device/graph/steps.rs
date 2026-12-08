@@ -224,7 +224,7 @@ impl<'a> Steps<'a> {
         let mut focused_marker = None;
         let handles = self.handles(&geo);
         let label_w = |s: &str| {
-            let job = fonts::layout_job(s, &typography::MONO_XS, color32(color::TEXT_2));
+            let job = fonts::layout_job(s, &typography::VALUE_XS, color32(color::TEXT_2));
             ui.painter().layout_job(job).size().x
         };
         let widths = (label_w(&loop_label(t)), label_w(t.ui_steps_release()));
@@ -927,7 +927,7 @@ fn paint_values(
                     let label = text(
                         painter,
                         &view.text(value),
-                        &typography::MONO_XS,
+                        &typography::VALUE_XS,
                         color32(color::TEXT_2),
                     );
                     let ly = if v >= 0 || !zero_in {
@@ -1057,9 +1057,9 @@ fn paint_strip(
 ) {
     let [label_dy, _] = m::STRIP_LABEL;
     let baseline = geo.strip_top + label_dy;
-    let label = |s: &str, col: Color32| text(painter, s, &typography::MONO_XS, col);
+    let label = |s: &str, col: Color32| text(painter, s, &typography::VALUE_XS, col);
     let place = |g: &std::sync::Arc<egui::Galley>, x: f32| {
-        // The baseline of `type.mono-xs` sits at about 0.8 of its line.
+        // The baseline of `type.value-xs` sits at about 0.8 of its line.
         snap_pos(pos2(x, baseline - g.size().y * 0.8), ppp)
     };
     if let Some((a, b)) = looped {
@@ -1141,7 +1141,7 @@ fn paint_gutter(painter: &Painter, geo: &StepGeo, view: &DataView<'_>, ppp: f32)
     let col = color32(color::TEXT_3);
     let right = geo.x0 - m::GUTTER_LABEL_GAP;
     let put = |s: &str, center_y: f32| {
-        let g = text(painter, s, &typography::MONO_XS, col);
+        let g = text(painter, s, &typography::VALUE_XS, col);
         let lowest = geo.rect.bottom() - g.size().y;
         if lowest < geo.strip_top {
             // A graph too short for the labels draws none.
@@ -1185,7 +1185,7 @@ fn paint_ruler(painter: &Painter, geo: &StepGeo, ppp: f32) {
     let col = color32(color::TEXT_3);
     let [dx, baseline] = m::RULER;
     for i in (0..geo.visible).step_by(step) {
-        let g = text(painter, &(i + 1).to_string(), &typography::MONO_XS, col);
+        let g = text(painter, &(i + 1).to_string(), &typography::VALUE_XS, col);
         let y = geo.rect.bottom() - baseline - g.size().y * 0.8;
         painter.galley(snap_pos(pos2(geo.sx(i) + dx, y), ppp), g, col);
     }
