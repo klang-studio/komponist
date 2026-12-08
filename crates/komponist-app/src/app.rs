@@ -36,6 +36,9 @@ pub(crate) mod recovery;
 mod track_edits;
 mod track_macro_edits;
 
+use crate::layout::SizeClass;
+use crate::ui_state::SidebarArea;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -178,6 +181,9 @@ pub(crate) struct ShellState {
     /// A splitter is being dragged this frame: the panel sizes are written once it is released,
     /// not on every frame of the drag (#221).
     pub(crate) panel_drag: bool,
+    pub(crate) size_class: SizeClass,
+    viewport_height: Option<f32>,
+    editor_opening: bool,
     /// The last edit that failed (diagnostics, tests).
     last_error: Option<EditError>,
     /// The window title last sent ("komponist · Night Drive").
@@ -587,9 +593,22 @@ impl App {
         self.poll_engine(ctx.input(|i| i.time));
         self.poll_export();
         komponist_ui::widgets::number_field::prepare_value_control_input(&ctx);
-        self.handle_keys(&ctx);
         // The whole window, whatever frame the host put around `ui` (kittest adds a margin).
         let screen = ctx.content_rect();
+        let size_class = SizeClass::for_width(screen.width());
+        if self.shell.size_class != size_class {
+            self.ui.layout.overlay = None;
+            self.shell.size_class = size_class;
+            self.refocus_hidden();
+        }
+        self.shell.viewport_height = Some(screen.height());
+        self.ui.arrangement.header_width = size_class.track_header_width();
+        self.ui.arrangement.short_window =
+            screen.height() < crate::metrics::layout::FOLD_BUSES_BELOW;
+        if std::mem::take(&mut self.shell.editor_opening) {
+            self.maximise_editor_if_compact();
+        }
+        self.handle_keys(&ctx);
         let mut root = ui.new_child(egui::UiBuilder::new().max_rect(screen));
         root.set_clip_rect(screen);
         self.shell.panel_drag = false;
@@ -1414,18 +1433,30 @@ impl App {
         let text_focused = ctx.text_edit_focused();
         let text_focus_just_lost =
             std::mem::replace(&mut self.shell.text_edit_focused, text_focused) && !wants;
-        // Tab always leaves the maximised mixer, even while a widget has the focus (ring) (owner
-        // decision Q9, 2026-11-14); a text field or a dialog keeps its Tab, and every other key
-        // stays with the focused widget.
-        let layout = &self.ui.layout;
+        // Tab leaves the mixer while a focused control owns the other keys.
         let tab_only = wants
-            && layout.dock_open
-            && layout.dock_maximized
-            && layout.dock_tab == DockTab::Mixer
+            && self.ui.layout.mixer_view
             && self.ui.dialog.is_none()
             && self.dialogs.overlay.is_none()
             && !text_focused;
-        if wants && !tab_only {
+        if !text_focused
+            && !text_focus_just_lost
+            && self.ui.dialog.is_none()
+            && self.dialogs.overlay.is_none()
+            && komponist_ui::widgets::floating::current(ctx).is_none()
+            && (self.ui.layout.overlay.is_some() || self.ui.layout.dock_maximized)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            if self.ui.layout.overlay.is_some() {
+                self.close_sidebar();
+            } else {
+                self.ui.layout.dock_maximized = false;
+                self.ui.focus = if self.ui.layout.mixer_view {
+                    FocusArea::Mixer
+                } else {
+                    FocusArea::Arrangement
+                };
+            }
             return;
         }
         let start = self.ui.screen == Screen::Start;
@@ -1456,7 +1487,7 @@ impl App {
             // A held note ends on release even if the layer turned off meanwhile.
             let held =
                 physical.is_some_and(|k| self.shell.held_notes.iter().any(|(h, _, _)| *h == k));
-            let layer = self.keyboard_midi_active() && !ctrl && !modifiers.alt;
+            let layer = !wants && self.keyboard_midi_active() && !ctrl && !modifiers.alt;
             if let Some(k) = physical
                 && let Some(note) = keymap::note_for(k)
                 && (layer || (held && !pressed))
@@ -1502,6 +1533,9 @@ impl App {
             let Some(action) = self.keymap.lookup(chord, self.ui.focus).cloned() else {
                 continue;
             };
+            if wants && !tab_only && !matches!(&action, Action::Ui(UiAction::TogglePanel(_))) {
+                continue;
+            }
             if (floating && k == Key::Escape)
                 || (text_focus_just_lost && k == Key::Escape)
                 || (self.dialogs.overlay.is_some() && !closes_dialog(&action))
@@ -2057,7 +2091,7 @@ impl App {
             .flatten()
             .filter(|c| self.project().find_clip(*c).is_some());
         if let Some(clip) = clip {
-            self.ui.layout.inspector_open = true;
+            self.open_sidebar(SidebarArea::Inspector);
             self.ui.inspector.rename_request = Some(InspectorRename::Clip(clip));
             return;
         }
@@ -2065,14 +2099,14 @@ impl App {
             return;
         };
         let l = &self.ui.layout;
-        let arrangement = !(l.dock_open && l.dock_maximized);
-        let mixer = l.dock_open && l.dock_tab == DockTab::Mixer;
+        let arrangement = !l.mixer_view && !(l.dock_open && l.dock_maximized);
+        let mixer = l.mixer_view || (l.dock_open && l.dock_tab == DockTab::Mixer);
         if mixer && (!arrangement || self.ui.focus == FocusArea::Mixer) {
             self.ui.mixer.rename_request = Some(track);
         } else if arrangement {
             self.ui.arrangement.rename_request = Some(track);
         } else {
-            self.ui.layout.inspector_open = true;
+            self.open_sidebar(SidebarArea::Inspector);
             self.ui.inspector.rename_request = Some(InspectorRename::Track(track));
         }
     }
@@ -2345,53 +2379,87 @@ impl App {
             self.ui.selection.anchor_track = tracks.iter().next().copied();
             self.ui.selection.tracks = tracks;
         }
+        let selected = &self.ui.selection.clips;
+        let editor_clip = clips
+            .iter()
+            .rev()
+            .copied()
+            .find(|clip| selected.contains(clip))
+            .or_else(|| self.ui.editor.clip.filter(|clip| selected.contains(clip)))
+            .or_else(|| selected.iter().next_back().copied());
+        self.set_editor_clip(editor_clip);
         self.update_time_range();
+    }
+
+    fn set_editor_clip(&mut self, clip: Option<komponist_model::ClipId>) {
+        if self.ui.editor.clip == clip {
+            return;
+        }
+        let content = clip
+            .and_then(|clip| self.project().find_clip(clip))
+            .map(|(_, clip)| &clip.content);
+        let empty_midi =
+            matches!(content, Some(ClipContent::Midi(m)) if m.active().notes.is_empty());
+        let audio = matches!(content, Some(ClipContent::Audio(_)));
+        self.ui.selection.notes.clear();
+        self.ui.selection.step = None;
+        self.ui.editor.clip = clip;
+        if audio {
+            self.ui.waveform.fit_clip = true;
+        }
+        if empty_midi {
+            self.ui.piano_roll.tool = Tool::Pencil;
+        }
     }
 
     fn ui_action(&mut self, action: UiAction) {
         let layout = &mut self.ui.layout;
         match action {
             UiAction::TogglePanel(panel) => {
-                match panel {
-                    Panel::Browser => layout.browser_open = !layout.browser_open,
-                    Panel::Inspector => layout.inspector_open = !layout.inspector_open,
-                    Panel::Dock => {
-                        layout.dock_open = !layout.dock_open;
-                        if !layout.dock_open {
-                            layout.dock_maximized = false;
-                            layout.before_mixer = None;
-                        }
+                if let Some(area) = panel.sidebar_area() {
+                    if self.shell.size_class.sidebar(&self.ui.layout) == Some(area) {
+                        self.close_sidebar();
+                    } else {
+                        self.open_sidebar(area);
                     }
+                } else {
+                    layout.dock_open = !layout.dock_open;
+                    if !layout.dock_open {
+                        layout.dock_maximized = false;
+                    }
+                    self.refocus_hidden();
                 }
-                self.refocus_hidden();
             }
             UiAction::ToggleDockMaximized => {
                 layout.dock_maximized = !layout.dock_maximized;
                 layout.dock_open = true;
-                layout.before_mixer = None;
                 self.refocus_hidden();
             }
             UiAction::ToggleMixer => {
-                if layout.dock_tab == DockTab::Mixer && layout.dock_maximized {
-                    let (tab, maximized) = layout.before_mixer.take().unwrap_or_default();
-                    layout.dock_tab = tab;
-                    layout.dock_maximized = maximized;
-                    self.ui.focus = FocusArea::Arrangement;
-                    self.refocus_hidden();
+                layout.mixer_view = !layout.mixer_view;
+                layout.dock_maximized = false;
+                self.ui.focus = if layout.mixer_view {
+                    FocusArea::Mixer
                 } else {
-                    let previous = if layout.dock_tab == DockTab::Mixer {
-                        DockTab::Editor
-                    } else {
-                        layout.dock_tab
-                    };
-                    layout.before_mixer = Some((previous, layout.dock_maximized));
-                    layout.dock_tab = DockTab::Mixer;
-                    layout.dock_maximized = true;
-                    layout.dock_open = true;
-                    self.ui.focus = FocusArea::Mixer;
-                }
+                    FocusArea::Arrangement
+                };
             }
             UiAction::SetDockTab(tab) => self.set_dock_tab(tab),
+            UiAction::OpenSidebar(area) => self.open_sidebar(area),
+            UiAction::OpenBrowser(segment) => {
+                let area = if segment == crate::ui_state::BrowserSegment::Files {
+                    SidebarArea::Files
+                } else {
+                    SidebarArea::Browser
+                };
+                self.open_sidebar(area);
+                self.ui.browser.segment = segment;
+                self.shell.requests.focus_browser_search = true;
+            }
+            UiAction::ToggleBusSection => {
+                let arrangement = &mut self.ui.arrangement;
+                arrangement.buses_folded = Some(!arrangement.effect_buses_folded());
+            }
             UiAction::ToggleMacroMapping => {
                 if let Some(track) = self
                     .ui
@@ -2458,35 +2526,42 @@ impl App {
                     sel.clips.clear();
                     sel.step = None;
                     sel.time_range = None;
+                    self.set_editor_clip(None);
                 }
             }
             UiAction::OpenClip(clip) => {
                 let Some((_, c)) = self.project().find_clip(clip) else {
                     return;
                 };
-                let empty_midi =
-                    matches!(&c.content, ClipContent::Midi(m) if m.active().notes.is_empty());
                 if matches!(&c.content, ClipContent::Audio(_)) {
                     self.ui.waveform.fit_clip = true;
                 }
-                if self.ui.editor.clip != Some(clip) {
-                    self.ui.selection.notes.clear();
-                    self.ui.selection.step = None;
-                }
-                self.ui.editor.clip = Some(clip);
-                if empty_midi {
-                    self.ui.piano_roll.tool = Tool::Pencil;
-                }
                 self.select_clips(vec![clip], SelectMode::Replace);
                 self.set_dock_tab(DockTab::Editor);
+                if self.shell.viewport_height.is_none() {
+                    self.shell.editor_opening = true;
+                }
+                self.maximise_editor_if_compact();
                 self.ui.focus = self.ui.editor_area(self.session.document().project());
             }
             UiAction::FocusBrowserSearch => {
-                self.ui.layout.browser_open = true;
-                self.ui.focus = FocusArea::Browser;
+                let area = self
+                    .shell
+                    .size_class
+                    .sidebar(&self.ui.layout)
+                    .filter(|area| *area == SidebarArea::Files)
+                    .unwrap_or(SidebarArea::Browser);
+                self.open_sidebar(area);
                 self.shell.requests.focus_browser_search = true;
             }
-            UiAction::SetBrowserSegment(segment) => self.ui.browser.segment = segment,
+            UiAction::SetBrowserSegment(segment) => {
+                if segment == crate::ui_state::BrowserSegment::Files {
+                    self.open_sidebar(SidebarArea::Files);
+                } else {
+                    self.select_browser_area(SidebarArea::Browser);
+                    self.ui.browser.segment = segment;
+                }
+            }
             UiAction::SetBrowserQuery(query) => {
                 self.ui.browser.query = query;
                 self.ui.browser.highlighted = None;
@@ -2524,24 +2599,20 @@ impl App {
             }
             UiAction::ResetMeters { track, all } => self.meters.reset(track, all),
             UiAction::ResizePanel { panel, size } => {
-                let layout = &mut self.ui.layout;
-                match panel {
-                    Panel::Browser => {
-                        layout.browser_width = crate::layout::clamp_side(panel, size);
-                    }
-                    Panel::Inspector => {
-                        layout.inspector_width = crate::layout::clamp_side(panel, size);
-                    }
-                    Panel::Dock => {
-                        layout.dock_height = size.max(komponist_tokens::size::dock::MIN);
-                    }
+                let sizes = &mut layout.sizes[self.shell.size_class.index()];
+                if panel == Panel::Dock {
+                    sizes.dock = Some(size.max(komponist_tokens::size::dock::MIN));
+                } else {
+                    sizes.sidebar = Some(crate::layout::clamp_sidebar(size));
                 }
             }
             UiAction::ResetPanelSize(panel) => {
-                self.ui_action(UiAction::ResizePanel {
-                    panel,
-                    size: crate::layout::default_size(panel),
-                });
+                let sizes = &mut layout.sizes[self.shell.size_class.index()];
+                if panel == Panel::Dock {
+                    sizes.dock = None;
+                } else {
+                    sizes.sidebar = None;
+                }
             }
             UiAction::ToggleDeviceCollapsed { device, all } => {
                 self.toggle_device_collapsed(device, all);
@@ -2563,8 +2634,50 @@ impl App {
         }
     }
 
-    /// SetDockTab: opens the dock; leaving the mixer that Tab maximised restores the layout
-    /// (prototype `setDockTab`).
+    pub(crate) fn open_sidebar(&mut self, area: SidebarArea) {
+        if self.shell.size_class == SizeClass::Compact {
+            self.ui.layout.overlay = Some(area);
+        } else {
+            self.ui.layout.sidebar = Some(area);
+        }
+        self.select_browser_area(area);
+        self.ui.focus = area.focus();
+    }
+
+    pub(crate) fn select_browser_area(&mut self, area: SidebarArea) {
+        use crate::ui_state::BrowserSegment;
+        if area != SidebarArea::Inspector
+            && (area == SidebarArea::Files) != (self.ui.browser.segment == BrowserSegment::Files)
+        {
+            std::mem::swap(&mut self.ui.browser, &mut self.ui.inactive_browser);
+            self.ui.browser.favorites = self.settings.favorites.clone();
+        }
+    }
+
+    pub(crate) fn close_sidebar(&mut self) {
+        if self.shell.size_class == SizeClass::Compact {
+            self.ui.layout.overlay = None;
+        } else {
+            self.ui.layout.sidebar = None;
+        }
+        self.refocus_hidden();
+    }
+
+    fn maximise_editor_if_compact(&mut self) {
+        if self
+            .shell
+            .viewport_height
+            .is_some_and(|h| h < crate::metrics::layout::MAXIMISE_EDITOR_BELOW)
+            && self.ui.layout.dock_tab == DockTab::Editor
+            && self.ui.layout.dock_open
+            && self.ui.layout.sizes[self.shell.size_class.index()]
+                .dock
+                .is_none()
+        {
+            self.ui.layout.dock_maximized = true;
+        }
+    }
+
     fn set_dock_tab(&mut self, tab: DockTab) {
         let layout = &mut self.ui.layout;
         layout.dock_open = true;
@@ -2572,13 +2685,7 @@ impl App {
             self.ui.track_macros.mapping = None;
         }
         layout.dock_tab = tab;
-        if tab != DockTab::Mixer
-            && layout.dock_maximized
-            && let Some((_, maximized)) = layout.before_mixer.take()
-        {
-            layout.dock_maximized = maximized;
-        }
-        if self.ui.focus.in_dock() {
+        if self.ui.focus.in_dock() && !(self.ui.focus == FocusArea::Mixer && layout.mixer_view) {
             self.ui.focus = self.dock_area();
         }
     }
@@ -2587,7 +2694,7 @@ impl App {
     fn next_tab(&mut self) {
         use crate::ui_state::BrowserSegment as B;
         match self.ui.focus {
-            area if area.in_dock() => {
+            area if area.in_dock() && !(area == FocusArea::Mixer && self.ui.layout.mixer_view) => {
                 let next = match self.ui.layout.dock_tab {
                     DockTab::Editor => DockTab::Devices,
                     DockTab::Devices => DockTab::Mixer,
@@ -2601,8 +2708,8 @@ impl App {
                 b.segment = match b.segment {
                     B::All => B::Instruments,
                     B::Instruments => B::Effects,
-                    B::Effects => B::Files,
-                    B::Files => B::All,
+                    B::Effects => B::All,
+                    B::Files => B::Files,
                 };
             }
             _ => {}
@@ -2614,15 +2721,19 @@ impl App {
     fn refocus_hidden(&mut self) {
         let l = &self.ui.layout;
         let hidden = match self.ui.focus {
-            FocusArea::Browser => !l.browser_open,
-            FocusArea::Inspector => !l.inspector_open,
-            FocusArea::Arrangement => l.dock_open && l.dock_maximized,
+            area @ (FocusArea::Browser | FocusArea::Inspector) => {
+                self.shell.size_class.sidebar(l).map(SidebarArea::focus) != Some(area)
+            }
+            FocusArea::Arrangement => l.mixer_view || (l.dock_open && l.dock_maximized),
+            FocusArea::Mixer if l.mixer_view => l.dock_open && l.dock_maximized,
             area if area.in_dock() => !l.dock_open,
             _ => false,
         };
         if hidden {
             self.ui.focus = if l.dock_open && l.dock_maximized {
                 self.dock_area()
+            } else if l.mixer_view {
+                FocusArea::Mixer
             } else {
                 FocusArea::Arrangement
             };
@@ -3711,16 +3822,19 @@ mod tests {
             Settings::default(),
             Some(path.clone()),
         );
-        app.ui.layout.browser_width = 300.0;
+        app.ui.layout.sizes[2].sidebar = Some(300.0);
         app.persist_panels();
         assert!(!path.exists());
-        assert_ne!(app.shell.saved_panels.unwrap().browser_width, 300.0);
+        assert_ne!(
+            app.shell.saved_panels.unwrap().sizes[2].sidebar,
+            Some(300.0)
+        );
         std::fs::remove_file(&blocker).unwrap();
         app.persist_panels();
         assert!(!path.exists(), "not retried every frame");
         app.shutdown();
         let saved = Settings::load(&path).unwrap();
-        assert_eq!(saved.panels.browser_width, 300.0);
+        assert_eq!(saved.panels.sizes[2].sidebar, Some(300.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3740,7 +3854,11 @@ mod tests {
             Settings::default(),
             Some(path.clone()),
         );
-        let width = |path: &std::path::Path| Settings::load(path).unwrap().panels.browser_width;
+        let width = |path: &std::path::Path| {
+            Settings::load(path).unwrap().panels.sizes[2]
+                .sidebar
+                .unwrap()
+        };
         let blocker = dir.join("blocked");
         std::fs::write(&blocker, b"").unwrap();
         let set_width = |app: &mut App, width: f32, writable: bool| {
@@ -3749,7 +3867,7 @@ mod tests {
             } else {
                 blocker.join("settings.json")
             });
-            app.ui.layout.browser_width = width;
+            app.ui.layout.sizes[2].sidebar = Some(width);
             app.persist_panels();
         };
         // A (300) is saved, B (320) fails, the layout goes back to A, another setting is saved.

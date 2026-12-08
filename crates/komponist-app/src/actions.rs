@@ -671,11 +671,17 @@ pub enum SettingsAction {
 /// View actions.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiAction {
-    /// Ctrl 1 / 2 / 3: browser / inspector / dock in or out.
+    /// Ctrl/Command 1, 2, 3 or J: toggle Browser, Files, Inspector or the dock.
     TogglePanel(Panel),
+    /// Show a specific sidebar area.
+    OpenSidebar(crate::ui_state::SidebarArea),
+    /// Open the browser at a particular filter and focus its search.
+    OpenBrowser(BrowserSegment),
+    /// Fold or unfold the arrangement's effect buses.
+    ToggleBusSection,
     /// Ctrl ↑: maximise the dock (hides the arrangement) or restore.
     ToggleDockMaximized,
-    /// Tab with a canvas focused: mixer maximised ↔ previous layout (ARCHITECTURE §13.1).
+    /// Tab with a canvas focused: switch the centre between arrangement and mixer.
     ToggleMixer,
     /// Ctrl/Command Shift M: toggle mapping mode for the selected track.
     ToggleMacroMapping,

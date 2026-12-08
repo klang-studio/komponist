@@ -13,10 +13,10 @@ use komponist_model::edits::{ChannelProp, ExclusiveFlag, TrackProp};
 use komponist_model::{Project, Track, TrackId, routing};
 use komponist_plugins::{DeviceStatus, FailReason};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::typography;
+use komponist_tokens::{space, typography};
 use komponist_ui::State;
 use komponist_ui::timeline::{
-    HeaderModel, header_access, header_layout_with_reserve, paint_track_header_with_reserve,
+    HeaderModel, header_access, header_layout_with_reserve, paint_track_header_in_layout,
 };
 use komponist_ui::widgets::meter::{Meter, MeterState};
 use komponist_ui::widgets::metrics::timeline as tm;
@@ -124,7 +124,7 @@ impl Arrangement {
                 self.height_grip(ui, ctx, project, g, i, mods.alt);
             }
         }
-        self.section_label(ui, ctx.lang, g);
+        self.section_label(ui, ctx, g);
         if let Some(Drag::Reorder { .. }) = self.drag {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
@@ -162,12 +162,29 @@ impl Arrangement {
             gates.is_some_and(|g| !track.channel.solo && g.output(track.id).solo_muted);
         let compact_input =
             track.is_audio() && rect.height() < crate::views::audio_inputs::metrics::INPUT_LINE_MIN;
-        let reserve = if compact_input {
+        let compact =
+            ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width();
+        let hidden_toggle_width = komponist_tokens::size::TOGGLE[0] + space::SPACE_0_5;
+        let reserve = if compact {
+            if compact_input {
+                komponist_tokens::size::ICON - hidden_toggle_width
+            } else {
+                -hidden_toggle_width
+            }
+        } else if compact_input {
             metrics::AUTOMATION_HEADER_RESERVE + komponist_tokens::size::ICON
         } else {
             metrics::AUTOMATION_HEADER_RESERVE
         };
-        let l = header_layout_with_reserve(rect, reserve);
+        let mut l = header_layout_with_reserve(rect, reserve);
+        let toggle_count = if compact && !track.is_bus() {
+            for rect in &mut l.toggles[..3] {
+                *rect = rect.translate(egui::vec2(hidden_toggle_width, 0.0));
+            }
+            3
+        } else {
+            ToggleKind::ALL.len()
+        };
         let name = if track.is_bus() {
             self.bus_header(
                 ui,
@@ -206,7 +223,7 @@ impl Arrangement {
                 implied_mute,
                 meter: None,
             };
-            paint_track_header_with_reserve(ui.painter(), rect, &model, state, reserve);
+            paint_track_header_in_layout(ui.painter(), &model, state, &l, toggle_count);
             let access = header_access(komponist_ui::lang(ui.ctx()), &model, state);
             register(&response, &access);
             if track.is_audio() {
@@ -301,8 +318,11 @@ impl Arrangement {
                 crate::views::audio_inputs::record_bus_button(ui, ctx, track, record, true);
             }
         } else {
-            let rects: Vec<(ToggleKind, Rect)> =
-                ToggleKind::ALL.into_iter().zip(l.toggles).collect();
+            let rects: Vec<_> = ToggleKind::ALL
+                .into_iter()
+                .zip(l.toggles)
+                .take(toggle_count)
+                .collect();
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
         }
         let ink = color32(self.palettes.get(track.hue.0).base);
@@ -310,14 +330,18 @@ impl Arrangement {
             RowKind::EffectBus => l.toggles[2].left(),
             _ => l.toggles[0].left(),
         };
-        let automation = self.automation.owner_toggle(
-            ui,
-            ctx,
-            AutomationOwner::Track(track.id),
-            anchor,
-            l.body.center().y,
-            ink,
-        );
+        let automation = if compact {
+            None
+        } else {
+            self.automation.owner_toggle(
+                ui,
+                ctx,
+                AutomationOwner::Track(track.id),
+                anchor,
+                l.body.center().y,
+                ink,
+            )
+        };
         // A secondary click on the automation toggle still opens the track's menu.
         let menu = automation.map_or_else(|| response.clone(), |toggle| response.union(toggle));
         if let Some(action) = self.header_menu(ctx, project, track, &menu) {

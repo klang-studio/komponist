@@ -14,6 +14,7 @@ use egui::{Modifiers, Pos2, Rect, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
+use komponist_app::ui_state::{Panel, SidebarArea};
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::edits::{self, NewBus, SendProp};
@@ -114,10 +115,9 @@ fn the_full_mixer_with_groups_buses_and_sends() {
         (Lang::De, "routing-mixer-full-1x"),
         (Lang::En, "routing-mixer-full-en-1x"),
     ] {
-        let mut app = app_with(routed()).with_lang(lang);
+        let mut app = mixer_app(routed()).with_lang(lang);
         let lead = id_of(app.project(), "Lead");
         select(&mut app, lead);
-        app.dispatch(Action::Ui(UiAction::ToggleMixer));
         let mut h = harness(app);
         mask_cpu(&mut h);
         h.snapshot(name);
@@ -149,6 +149,7 @@ fn the_arrangement_with_folder_and_busse_section() {
     let mut app = app_with(project);
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
+    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
     let mut h = harness(app);
     for name in ["Hall", "Delay"] {
         assert!(
@@ -194,6 +195,7 @@ fn edits_of<'a>(app: &'a App, f: impl Fn(&EditAction) -> bool + 'a) -> Vec<&'a E
 
 fn mixer_app(p: Project) -> App {
     let mut app = app_with(p);
+    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
     app.dispatch(Action::Ui(UiAction::ToggleMixer));
     app
 }
@@ -286,10 +288,7 @@ fn ctrl_g_keeps_no_pending_rename_while_the_arrangement_is_hidden() {
     select_many(&mut app, &[drums, bass]);
     let mut h = harness(app);
     let l = &h.state().ui().layout;
-    assert!(
-        l.dock_open && l.dock_maximized,
-        "the mixer hides the arrangement"
-    );
+    assert!(l.mixer_view, "the mixer hides the arrangement");
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::G);
     h.run_steps(3);
     let p = h.state().project();
@@ -299,7 +298,7 @@ fn ctrl_g_keeps_no_pending_rename_while_the_arrangement_is_hidden() {
     // Back in the arrangement no name field opens late.
     h.state_mut().dispatch(Action::Ui(UiAction::ToggleMixer));
     h.run_steps(3);
-    assert!(!h.state().ui().layout.dock_maximized);
+    assert!(!h.state().ui().layout.mixer_view);
     assert!(
         h.query_by_role_and_label(Role::TextInput, "Spurname")
             .is_none(),
@@ -336,7 +335,7 @@ fn send_to_new_bus_creates_a_bus_and_a_send_at_minus_6_post() {
     );
     // It stands in the „Busse“ section and one undo removes both.
     assert!(
-        h.query_by_role_and_label(Role::Label, de::ROUTING_BUSES)
+        h.query_by_role_and_label(Role::Button, de::ROUTING_BUSES)
             .is_some()
     );
     h.state_mut().dispatch(Action::Edit(EditAction::Undo));
@@ -466,7 +465,9 @@ fn routed_with_output_to_hall() -> Project {
 
 #[test]
 fn deleting_a_bus_from_its_menu_needs_no_confirmation() {
-    let h = harness(app_with(routed_with_output_to_hall()));
+    let mut app = app_with(routed_with_output_to_hall());
+    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
+    let h = harness(app);
     deleted_bus_comes_back_with_one_undo(h, |h| {
         let at = header_rect(h, "Hall").center();
         menu_choice(h, at, de::ROUTING_DELETE_BUS);
@@ -648,7 +649,9 @@ fn a_strip_dropped_elsewhere_or_on_a_looping_bus_changes_nothing() {
 
 #[test]
 fn clips_are_refused_on_buses() {
-    let mut h = harness(app_with(routed()));
+    let mut app = app_with(routed());
+    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
+    let mut h = harness(app);
     let p = Arc::clone(h.state().project());
     let (group, hall) = (id_of(&p, "Rhythmus"), id_of(&p, "Hall"));
     // The model refuses.
@@ -857,6 +860,7 @@ fn the_pre_post_switch_of_the_inspector_flips_the_tap() {
     let p = routed();
     let (lead, hall) = (id_of(&p, "Lead"), id_of(&p, "Hall"));
     let mut app = app_with(p);
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, lead);
     let mut h = harness(app);
     let name = Lang::De.routing_send_tap("Lead", "Hall", "pre");
@@ -1077,6 +1081,7 @@ fn the_dock_strips_show_the_routing_chip_and_its_popover() {
     let p = routed();
     let lead = id_of(&p, "Lead");
     let mut app = app_with(p);
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, lead);
     app.dispatch(Action::Ui(UiAction::SetDockTab(
         komponist_app::ui_state::DockTab::Mixer,
@@ -1142,6 +1147,7 @@ fn the_inspector_shows_the_routing_section() {
     let p = routed();
     let lead = id_of(&p, "Lead");
     let mut app = app_with(p);
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, lead);
     let mut h = harness(app);
     h.get_by_role_and_label(Role::Group, de::ROUTING_ROUTING);
@@ -1159,6 +1165,7 @@ fn the_inspector_of_a_bus_lists_its_inputs() {
     let p = routed();
     let hall = id_of(&p, "Hall");
     let mut app = app_with(p);
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, hall);
     let mut h = harness(app);
     h.get_by_role_and_label(Role::Group, "Bus");
@@ -1202,6 +1209,7 @@ fn a_project_without_buses_has_the_send_area_but_no_bus_furniture() {
     // The routing section and the send area are there (owner, 2026-11-15); the label band over
     // the buses and the dock chip need a bus or a route.
     let mut app = app_with(demo_project());
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     let h = harness(app);
@@ -1265,6 +1273,7 @@ fn the_first_bus_comes_from_the_plus_in_the_mixer() {
 #[test]
 fn the_first_bus_comes_from_the_plus_in_the_inspector() {
     let mut app = app_with(demo_project());
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     first_bus_through_the_plus(harness(app), lead);
@@ -1275,6 +1284,7 @@ fn the_plus_lists_the_buses_and_the_new_bus_below() {
     let p = routed();
     let pad = id_of(&p, "Pad");
     let mut app = app_with(p);
+    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, pad);
     let mut h = harness(app);
     let plus = h

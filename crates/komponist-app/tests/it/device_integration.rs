@@ -26,6 +26,11 @@ use crate::common::{
 };
 use crate::fake_host::FakeHost;
 
+fn with_inspector(mut app: App) -> App {
+    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    app
+}
+
 fn chain(app: &App, track: TrackId) -> Vec<(DeviceId, String)> {
     app.project()
         .track(track)
@@ -112,7 +117,7 @@ fn knob(h: &Harness<'_, App>, name: &str) -> Rect {
 #[test]
 fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_status_line() {
     let (app, _, hall) = app_with_hall();
-    let mut h = harness(app);
+    let mut h = harness(with_inspector(app));
     h.run_steps(30);
     // Nothing touched: no "Parameter" section.
     assert!(
@@ -287,7 +292,7 @@ fn double_click_resets_a_knob_and_the_wheel_turns_it() {
 #[test]
 fn touching_another_parameter_replaces_the_selection() {
     let (app, _, _) = app_with_hall();
-    let mut h = harness(app);
+    let mut h = harness(with_inspector(app));
     h.run_steps(30);
     for name in ["Decay", "Mix"] {
         let k = knob(&h, name);
@@ -737,7 +742,7 @@ fn a_long_choice_range_stays_inside_the_inspector() {
             param: ParamId::plugin(author_parameter(&app, device, "lfo_shape")),
             dragging: false,
         }));
-        let mut h = harness(app);
+        let mut h = harness(with_inspector(app));
         h.run_steps(30);
 
         let shapes = [
@@ -841,7 +846,7 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
             })
     });
 
-    let mut h = harness(app);
+    let mut h = harness(with_inspector(app));
     h.run_steps(30);
     h.get_by_role_and_label(Role::Group, &Lang::De.devices_card("Hexa"))
         .get_by_role_and_label(Role::Group, de::DEVICES_FM_FREE);
@@ -1035,7 +1040,7 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         let mut app = App::headless(project).with_lang(lang);
         select_track(&mut app, track);
         app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
-        let mut missing = harness(app);
+        let mut missing = harness(with_inspector(app));
         assert_mapping_count(missing.state(), 3);
         snapshot(&mut missing, "missing");
         results.extend_harness(&mut missing);
@@ -1059,7 +1064,7 @@ fn track_macro_mapping_range_inversion_and_bend_are_undoable() {
         target: target.clone(),
     }));
     app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
-    let mut h = harness(app);
+    let mut h = harness(with_inspector(app));
     let mapping = |h: &Harness<'_, App>| {
         h.state().project().track(track).unwrap().macros.0[0].mappings[0].clone()
     };
@@ -1148,7 +1153,7 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
         min: 0.5,
         max: 0.5,
     }));
-    let mut h = harness(app);
+    let mut h = harness(with_inspector(app));
     let bounds = |h: &Harness<'_, App>| {
         let mapping = &h.state().project().track(track).unwrap().macros.0[0].mappings[0];
         (mapping.min, mapping.max)

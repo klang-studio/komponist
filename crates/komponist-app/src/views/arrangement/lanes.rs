@@ -1009,9 +1009,7 @@ fn paint_presented_clip(
             node.set_description(ctx.lang.automation_title())
         });
     }
-    if let ClipContent::Audio(audio) = &clip.content {
-        audio_clip_menu(ui, ctx, clip, audio, &node);
-    }
+    clip_menu(ui, ctx, clip, &node);
     if let Some(audio) = model.audio {
         present_audio_controls(ui, ctx.lang, frame, clip, presentation, audio);
     }
@@ -1267,13 +1265,12 @@ fn paint_recorded_midi_clip(
     }
 }
 
-/// The audio clip's approved context menu. The canvas retains primary drag handling;
+/// The clip context menu, with file actions for audio clips. The canvas retains primary drag handling;
 /// a secondary click explicitly opens the stable clip node's menu.
-fn audio_clip_menu(
+fn clip_menu(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
     clip: &komponist_model::Clip,
-    audio: &komponist_model::AudioClip,
     node: &egui::Response,
 ) {
     use crate::actions::ProjectAction;
@@ -1289,6 +1286,20 @@ fn audio_clip_menu(
             ctx.send(select_clips(vec![clip.id], SelectMode::Replace));
         }
     }
+    let properties = Entry::action(
+        ctx.lang.arrangement_properties(),
+        Action::Ui(UiAction::OpenSidebar(
+            crate::ui_state::SidebarArea::Inspector,
+        )),
+    );
+    let ClipContent::Audio(audio) = &clip.content else {
+        if let Some(action) =
+            ContextMenu::new(ctx.lang.arrangement_properties(), &[properties]).show_on(node)
+        {
+            ctx.send(action);
+        }
+        return;
+    };
     let path = audio
         .file
         .resolve(ctx.project_dir)
@@ -1315,6 +1326,7 @@ fn audio_clip_menu(
         split.disabled()
     };
     let entries = [
+        properties,
         Entry::action(
             ctx.lang.audio_clip_context_mute(),
             Action::Edit(EditAction::SetClipsMuted {

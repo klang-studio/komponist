@@ -144,8 +144,10 @@ fn dragging_a_segment_handle_bends_it() {
 fn ctrl_drag_draws_a_curve_over_the_points_it_crosses() {
     let (mut h, track) = harness();
     let original = points(&h, track);
-    let from = pos2(580.0, 175.0);
-    drag_with(&mut h, from, pos2(780.0, 165.0), Modifiers::COMMAND);
+    let positions = point_positions(&h);
+    let from = pos2(egui::lerp(positions[0].x..=positions[1].x, 0.35), 185.0);
+    let to = pos2(egui::lerp(positions[1].x..=positions[2].x, 0.65), 165.0);
+    drag_with(&mut h, from, to, Modifiers::COMMAND);
     let drawn = points(&h, track);
     // The drawn stroke replaces the middle point and keeps the outer ones.
     assert_eq!(drawn.first(), original.first());

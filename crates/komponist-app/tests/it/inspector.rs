@@ -11,7 +11,7 @@ use egui::{Event, Modifiers, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, Node, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
-use komponist_app::ui_state::{DockTab, Panel};
+use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
@@ -22,6 +22,11 @@ use fake_host::FakeHost;
 const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
 /// The demo as S01 shows it: Lead A loops over 2.0.0.
+fn inspect(mut app: App) -> App {
+    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    app
+}
+
 fn s01_project() -> Project {
     let p = demo_project();
     let lead_a = p.tracks[2].clips[0].id;
@@ -99,7 +104,7 @@ fn clip_of(app: &App, id: ClipId) -> komponist_model::Clip {
 #[test]
 fn the_clip_fields_show_and_change_the_clip() {
     let (app, clip, _) = s01();
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let c = de::INSPECTOR_SECTION_CLIP;
     section(&h, c).get_by_role_and_label(Role::Label, "Lead A");
     section(&h, c).get_by_role_and_label(Role::Label, de::INSPECTOR_CLIP_MIDI);
@@ -214,7 +219,7 @@ fn f2(h: &mut Harness<'_, App>) {
 #[test]
 fn f2_renames_the_selected_clip_in_the_inspector_by_the_same_rules() {
     let (app, clip, _) = s01();
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     f2(&mut h);
     type_and_end(&mut h, "Hook", egui::Key::Enter);
     assert_eq!(clip_of(h.state(), clip).name, "Hook");
@@ -237,11 +242,17 @@ fn f2_renames_the_selected_clip_in_the_inspector_by_the_same_rules() {
 #[test]
 fn f2_on_a_clip_shows_a_hidden_inspector() {
     let (mut app, clip, _) = s01();
-    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Inspector)));
+    app.ui_mut().layout.sidebar = None;
     let mut h = harness(app);
-    assert!(!h.state().ui().layout.inspector_open);
+    assert_ne!(
+        h.state().ui().layout.sidebar,
+        Some(komponist_app::ui_state::SidebarArea::Inspector)
+    );
     f2(&mut h);
-    assert!(h.state().ui().layout.inspector_open);
+    assert_eq!(
+        h.state().ui().layout.sidebar,
+        Some(komponist_app::ui_state::SidebarArea::Inspector)
+    );
     type_and_end(&mut h, "Hook", egui::Key::Enter);
     assert_eq!(clip_of(h.state(), clip).name, "Hook");
 }
@@ -256,7 +267,7 @@ fn f2_renames_the_track_here_when_the_arrangement_and_the_mixer_are_hidden() {
     // Dock maximised on the editor tab: no arrangement, no mixer.
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Editor)));
     app.dispatch(Action::Ui(UiAction::ToggleDockMaximized));
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     assert!(h.state().ui().layout.dock_maximized);
     f2(&mut h);
     type_and_end(&mut h, "Melodie", egui::Key::Enter);
@@ -276,7 +287,7 @@ fn the_takes_of_a_loop_recording_are_listed_and_selectable() {
     let mut app2 = App::headless(p).with_device_host(Box::new(FakeHost::new()));
     app2.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     app = app2;
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let list = section(&h, de::INSPECTOR_SECTION_CLIP)
         .get_by_role_and_label(Role::ListBox, de::INSPECTOR_CLIP_TAKES);
     let rows: Vec<(String, Option<bool>)> = list
@@ -317,7 +328,7 @@ fn a_step_clip_shows_pattern_resolution_swing_and_always_loops() {
     let mut app = App::headless(demo_project());
     let beat_b = app.project().tracks[0].clips[2].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(beat_b)));
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let c = de::INSPECTOR_SECTION_CLIP;
     section(&h, c).get_by_role_and_label(Role::Label, de::INSPECTOR_CLIP_STEP);
     assert_eq!(
@@ -356,7 +367,7 @@ fn the_take_being_recorded_shows_while_recording() {
         komponist_app::TransportAction::ToggleCountIn,
     ));
     app.engine_mut().hold_engine().expect("engine held");
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     h.key_press(egui::Key::R);
     h.step();
     assert!(h.state_mut().engine_mut().run_held(48_000, &[], 0));
@@ -375,7 +386,7 @@ fn the_take_being_recorded_shows_while_recording() {
 #[test]
 fn the_track_section_sets_colour_instrument_input_and_channel() {
     let (app, _, lead) = s01();
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let t = de::INSPECTOR_SECTION_TRACK;
     section(&h, t).get_by_role_and_label(Role::Label, "3 / 6");
     let green = Lang::De.inspector_swatch("Grün");
@@ -442,7 +453,7 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
         tracks: vec![pad_id],
         mode: SelectMode::Replace,
     })));
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let d = de::INSPECTOR_SECTION_DEVICES;
     let row = |name: &str| Lang::De.inspector_device(name);
     assert_eq!(value_in(&h, d, Role::Button, &row("Surge XT")), "CLAP");
@@ -486,7 +497,7 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
     );
     h.run_steps(140);
     assert_eq!(value_in(&h, d, Role::Button, &row("Surge XT")), "CLAP");
-    // "+ Effekt": the add menu below the link, for the inspected track; one undo step.
+    // "+ Effekt" opens the effects browser for the inspected track.
     let before = h
         .state()
         .project()
@@ -497,14 +508,14 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
         .len();
     click_in(&mut h, d, Role::Link, de::INSPECTOR_DEVICES_ADD_EFFECT);
     h.run_steps(3);
-    let search = de::DEVICES_ADD_SEARCH;
+    let search = de::BROWSER_SEARCH;
     let field = h.get_by_role_and_label(Role::TextInput, search);
     assert!(field.accesskit_node().is_focused());
     h.event(egui::Event::Text("delay".into()));
     h.run_steps(2);
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert!(h.query_by_role_and_label(Role::TextInput, search).is_none());
+    assert!(h.query_by_role_and_label(Role::TextInput, search).is_some());
     let devices = &h.state().project().track(pad_id).unwrap().channel.devices;
     assert_eq!(devices.len(), before + 1);
     assert!(
@@ -535,7 +546,7 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
 #[test]
 fn the_compact_channel_strip_controls_the_track() {
     let (app, _, lead) = s01();
-    let mut h = harness(app);
+    let mut h = harness(inspect(app));
     let k = de::INSPECTOR_SECTION_CHANNEL;
     let fader = in_section(&h, k, Role::Slider, de::INSPECTOR_CHANNEL_VOLUME);
     drag(&mut h, fader.center(), fader.center() + vec2(0.0, 30.0));
@@ -568,7 +579,7 @@ fn the_compact_channel_strip_controls_the_track() {
 
 #[test]
 fn with_nothing_selected_the_project_shows() {
-    let mut h = harness(App::headless(demo_project()));
+    let mut h = harness(inspect(App::headless(demo_project())));
     let p = de::INSPECTOR_SECTION_PROJECT;
     section(&h, p).get_by_role_and_label(Role::Label, "Night Drive");
     assert_eq!(
@@ -627,7 +638,7 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
             tracks: vec![last],
             mode: SelectMode::Replace,
         })));
-        let mut h = harness(app);
+        let mut h = harness(inspect(app));
         h.run_steps(2);
         // The status bar says it once the program is sent.
         let status = h.state().ui().status.clone().expect("a status message");
@@ -678,7 +689,7 @@ fn snapshots_next_to_the_s01_inspector() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let (app, ..) = s01();
-        let mut h = harness_at(app, ppp);
+        let mut h = harness_at(inspect(app), ppp);
         h.run_steps(4);
         mask_cpu(&mut h);
         h.snapshot(format!("inspector-s01-{ppp}x"));
@@ -688,7 +699,7 @@ fn snapshots_next_to_the_s01_inspector() {
     let mut app = App::headless(demo_project()).with_device_host(Box::new(FakeHost::new()));
     let beat_b = app.project().tracks[0].clips[2].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(beat_b)));
-    let mut h = harness_at(app, 1.0);
+    let mut h = harness_at(inspect(app), 1.0);
     h.run_steps(4);
     mask_cpu(&mut h);
     h.snapshot("inspector-s03-1x");

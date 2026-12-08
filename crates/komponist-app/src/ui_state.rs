@@ -96,6 +96,7 @@ pub struct UiState {
     pub track_macros: TrackMacrosView,
     /// Browser panel.
     pub browser: BrowserView,
+    pub(crate) inactive_browser: BrowserView,
     /// Inspector panel.
     pub inspector: InspectorView,
     /// Start screen (S09).
@@ -128,6 +129,10 @@ impl UiState {
             devices: DevicesView::default(),
             track_macros: TrackMacrosView::default(),
             browser: BrowserView::default(),
+            inactive_browser: BrowserView {
+                segment: BrowserSegment::Files,
+                ..BrowserView::default()
+            },
             inspector: InspectorView::default(),
             start: StartView::default(),
             dialog: None,
@@ -208,18 +213,15 @@ impl TrackMacrosView {
 }
 
 impl Default for PanelLayout {
-    /// Everything open at the token defaults, editor tab, not maximised.
-    fn default() -> PanelLayout {
-        PanelLayout {
-            browser_open: true,
-            browser_width: size::browser::DEFAULT,
-            inspector_open: true,
-            inspector_width: size::inspector::DEFAULT,
+    fn default() -> Self {
+        Self {
+            sidebar: Some(SidebarArea::Browser),
+            overlay: None,
+            sizes: [PanelSizes::default(); 3],
             dock_open: true,
-            dock_height: size::dock::DEFAULT,
             dock_maximized: false,
             dock_tab: DockTab::Editor,
-            before_mixer: None,
+            mixer_view: false,
         }
     }
 }
@@ -229,6 +231,9 @@ impl Default for ArrangementView {
     fn default() -> ArrangementView {
         ArrangementView {
             px_per_bar: metrics::arrangement::PX_PER_BAR,
+            header_width: metrics::layout::TRACK_HEADER_WIDTHS[2],
+            buses_folded: None,
+            short_window: false,
             scroll_tick: 0.0,
             scroll_y: 0.0,
             v_zoom: 1.0,
@@ -278,12 +283,58 @@ pub enum Screen {
 /// Collapsible side panels and the dock (Ctrl 1 / 2 / 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Panel {
-    /// Browser (left).
+    /// Device and preset browser.
     Browser,
-    /// Inspector (right).
+    /// Files and project audio.
+    Files,
+    /// Inspector.
     Inspector,
-    /// Dock (bottom).
+    /// Editor and devices dock.
     Dock,
+}
+
+/// The content selected on the sidebar rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SidebarArea {
+    Browser,
+    Files,
+    Inspector,
+}
+
+impl SidebarArea {
+    pub fn panel(self) -> Panel {
+        match self {
+            Self::Browser => Panel::Browser,
+            Self::Files => Panel::Files,
+            Self::Inspector => Panel::Inspector,
+        }
+    }
+
+    pub fn focus(self) -> FocusArea {
+        match self {
+            Self::Browser | Self::Files => FocusArea::Browser,
+            Self::Inspector => FocusArea::Inspector,
+        }
+    }
+}
+
+impl Panel {
+    pub fn sidebar_area(self) -> Option<SidebarArea> {
+        match self {
+            Self::Browser => Some(SidebarArea::Browser),
+            Self::Files => Some(SidebarArea::Files),
+            Self::Inspector => Some(SidebarArea::Inspector),
+            Self::Dock => None,
+        }
+    }
+}
+
+/// User-set panel sizes in one window size class.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PanelSizes {
+    pub sidebar: Option<f32>,
+    pub dock: Option<f32>,
 }
 
 /// Tabs of the dock ("Editor · Geräte · Mixer · +").
@@ -298,27 +349,20 @@ pub enum DockTab {
     Mixer,
 }
 
-/// Layout 2a: sizes in design px.
+/// The state of one project window's sidebar, centre and dock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanelLayout {
-    /// Browser visible.
-    pub browser_open: bool,
-    /// Browser width (`size.browser`: default 260, 200 ..= 420).
-    pub browser_width: f32,
-    /// Inspector visible.
-    pub inspector_open: bool,
-    /// Inspector width (`size.inspector`: default 280, 240 ..= 360).
-    pub inspector_width: f32,
-    /// Dock expanded (collapsed = the 28 px tab bar only).
+    /// Sidebar area on windows at least 1200 points wide.
+    pub sidebar: Option<SidebarArea>,
+    /// Transient overlay on smaller windows.
+    pub overlay: Option<SidebarArea>,
+    /// Size overrides in compact, medium and wide windows.
+    pub sizes: [PanelSizes; 3],
     pub dock_open: bool,
-    /// Dock height (`size.dock`: default 320, 200 … 70 % of the window; double-click = default).
-    pub dock_height: f32,
-    /// Dock maximised (arrangement hidden; Ctrl ↑, Tab for the mixer).
     pub dock_maximized: bool,
-    /// Active dock tab.
     pub dock_tab: DockTab,
-    /// Tab and maximise state to return to when Tab leaves the mixer.
-    pub before_mixer: Option<(DockTab, bool)>,
+    /// Whether the main centre view shows the mixer.
+    pub mixer_view: bool,
 }
 
 /// The current selection. Track selection is shared by arrangement, mixer and inspector.
@@ -357,6 +401,11 @@ pub struct StepCursor {
 pub struct ArrangementView {
     /// Horizontal zoom in design px per bar (prototype `barW`, 24 ..= 160 at 4/4).
     pub px_per_bar: f32,
+    /// Track column width of the current window size class.
+    pub header_width: f32,
+    /// The user's choice for the arrangement's effect buses, when set.
+    pub buses_folded: Option<bool>,
+    pub short_window: bool,
     /// Horizontal scroll: tick at the left edge of the timeline.
     pub scroll_tick: f64,
     /// Vertical scroll in design px.
@@ -375,6 +424,12 @@ pub struct ArrangementView {
         komponist_model::automation::AutomationOwner,
         komponist_model::automation::LaneId,
     )>,
+}
+
+impl ArrangementView {
+    pub fn effect_buses_folded(&self) -> bool {
+        self.buses_folded.unwrap_or(self.short_window)
+    }
 }
 
 /// The editor tab.

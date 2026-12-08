@@ -35,11 +35,10 @@ use crate::actions::{Action, SettingsAction, UiAction};
 use crate::ui_state::BrowserSegment;
 use crate::views::{View, ViewCtx, elided_galley, group_bounds};
 
-const SEGMENTS: [BrowserSegment; 4] = [
+const SEGMENTS: [BrowserSegment; 3] = [
     BrowserSegment::All,
     BrowserSegment::Instruments,
     BrowserSegment::Effects,
-    BrowserSegment::Files,
 ];
 
 /// The browser view. Its view state is [`crate::ui_state::BrowserView`]; here are only the text
@@ -72,7 +71,7 @@ impl Browser {
 /// The rects of the panel body.
 struct Layout {
     search: Rect,
-    segments: Rect,
+    segments: Option<Rect>,
     list: Rect,
 }
 
@@ -95,7 +94,7 @@ impl View for Browser {
             self.query = ctx.ui.browser.query.clone();
         }
 
-        let layout = layout(ui);
+        let layout = layout(ui, segment != BrowserSegment::Files);
         let catalog = ctx.engine.host().catalog();
         let exports = model::export_names(ctx.exports);
         let project_rows = model::rows(
@@ -127,26 +126,33 @@ impl View for Browser {
         };
         self.keys(ui, ctx, &rows, search_focused);
         self.search_field(ui, ctx, layout.search);
-        segments(ui, ctx, layout.segments);
+        if let Some(rect) = layout.segments {
+            segments(ui, ctx, rect);
+        }
         self.list(ui, ctx, layout.list, &rows);
         drag_ghost(ui.ctx(), ctx.engine.host().catalog());
     }
 }
 
 /// The search field and segments sit above the scrollable browser list.
-fn layout(ui: &Ui) -> Layout {
+fn layout(ui: &Ui, has_segments: bool) -> Layout {
     let r = ui.max_rect();
     let pad = metrics::TOP_PAD;
     let search = Rect::from_min_size(
         pos2(r.left() + pad, r.top() + pad),
         vec2(r.width() - 2.0 * pad, metrics::SEARCH_HEIGHT),
     );
-    let segments = Rect::from_min_size(
-        pos2(search.left(), search.bottom() + pad),
-        vec2(search.width(), komponist_tokens::size::CONTROL),
-    );
+    let segments = has_segments.then(|| {
+        Rect::from_min_size(
+            pos2(search.left(), search.bottom() + pad),
+            vec2(search.width(), komponist_tokens::size::CONTROL),
+        )
+    });
     let list = Rect::from_min_max(
-        pos2(r.left() + metrics::LIST_PAD_X, segments.bottom() + pad),
+        pos2(
+            r.left() + metrics::LIST_PAD_X,
+            segments.map_or(search.bottom(), |rect| rect.bottom()) + pad,
+        ),
         pos2(r.right() - metrics::LIST_PAD_X, r.bottom()),
     );
     Layout {
@@ -261,8 +267,7 @@ impl Browser {
         }
     }
 
-    /// The search field (`searchS`): `surface.2`, with text or focus `surface.0` and a 1 px accent
-    /// edge inside; the hint on the right ("Strg F", "Esc").
+    /// The search field: `surface.2`, with text or focus `surface.0` and a 1 px accent edge.
     fn search_field(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect) {
         if ctx.requests.focus_browser_search {
             ui.memory_mut(|m| m.request_focus(search_id()));
@@ -387,7 +392,8 @@ impl Browser {
 
 /// The segments "Alle · Instr. · Effekte · Dateien", equally wide over the panel (`segs`).
 fn segments(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect) {
-    let items = model::segment_labels(ctx.lang).map(Item::new);
+    let [all, instruments, effects, _] = model::segment_labels(ctx.lang);
+    let items = [all, instruments, effects].map(Item::new);
     let mut selected = SEGMENTS
         .iter()
         .position(|s| *s == ctx.ui.browser.segment)

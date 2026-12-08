@@ -117,7 +117,7 @@ fn the_empty_project_hint_speaks_english() {
 #[test]
 fn the_piano_roll_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
-    app.ui_mut().layout.dock_height = 500.0;
+    app.ui_mut().layout.sizes[2].dock = Some(500.0);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     let h = ui::harness(app);
@@ -367,6 +367,10 @@ fn renaming_a_track_speaks_english_in_the_mixer_the_menu_and_on_f2() {
 #[test]
 fn the_inspector_speaks_english() {
     let mut h = demo_in(Lang::En);
+    h.state_mut().dispatch(Action::Ui(UiAction::TogglePanel(
+        komponist_app::ui_state::Panel::Inspector,
+    )));
+    h.run_steps(3);
     // Nothing selected: the project and the hint.
     has!(h, en::INSPECTOR_SECTION_PROJECT);
     has!(h, en::INSPECTOR_NOTHING_SELECTED);
@@ -508,7 +512,11 @@ fn english_chain() -> App {
 
 #[test]
 fn the_device_cards_show_english_names_parameters_and_value_words() {
-    let h = ui::harness(english_chain());
+    let mut h = ui::harness(english_chain());
+    h.state_mut().dispatch(Action::Ui(UiAction::TogglePanel(
+        komponist_app::ui_state::Panel::Inspector,
+    )));
+    h.run_steps(3);
     // Names: Hexa stays, Hall is Reverb, and the format chip shows CLAP.
     for name in ["Hexa", "EQ", "Reverb"] {
         h.get_by_role_and_label(Role::Group, &Lang::En.devices_card(name));

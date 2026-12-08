@@ -659,7 +659,8 @@ fn authored_waveform_wheel_zooms_at_the_pointer_and_pans_without_scrolling_the_d
 }
 
 fn check_waveform_wheel_routing(harness: &mut Harness<'_, App>, device: DeviceId, lang: Lang) {
-    harness.set_size(vec2(1600.0, 1080.0));
+    // Leave enough height for the waveform and make the chain overflow horizontally.
+    harness.set_size(vec2(1200.0, 1080.0));
     harness.run_steps(3);
     run_until_ui(harness, "the slice waveform to be ready", |harness| {
         harness

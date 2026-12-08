@@ -91,5 +91,6 @@ arrangement-group-collapse = Collapse group
 arrangement-delete = Delete
 
 # Accessible name of the header context menu of a track.
+arrangement-properties = Properties
 arrangement-track-menu = Track
 arrangement-flatten-track = Flatten to Audio

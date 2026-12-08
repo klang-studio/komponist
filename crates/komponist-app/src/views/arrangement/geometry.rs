@@ -262,7 +262,7 @@ impl Geometry {
         view: &ArrangementView,
         hidden: &BTreeSet<LaneId>,
     ) -> Geometry {
-        let header_x = Rangef::new(body.left(), body.left() + size::TRACK_HEADER);
+        let header_x = Rangef::new(body.left(), body.left() + view.header_width);
         let lane_x = Rangef::new(header_x.max, body.right().max(header_x.max));
         let ruler_y = Rangef::new(body.top(), body.top() + size::RULER);
         let count = Rect::from_x_y_ranges(header_x, ruler_y);
@@ -321,6 +321,10 @@ impl Geometry {
             below += metrics::SECTION_LABEL;
             for ((row, &(h, kind, _)), track) in rows.iter_mut().zip(&plan).zip(&project.tracks) {
                 if kind == RowKind::EffectBus {
+                    if view.effect_buses_folded() {
+                        row.kind = RowKind::Hidden;
+                        continue;
+                    }
                     row.y = Rangef::new(below, below + h);
                     below += h;
                     place_automation(

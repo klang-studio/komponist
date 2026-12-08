@@ -1,7 +1,4 @@
-//! Draws layout 2a: transport bar, browser, arrangement, dock, inspector, status bar, the
-//! collapsed rails, the resize edges, the focus areas with their accent line; or the start screen
-//! (S09). The views fill the panels ([`crate::views`]); the dialogs come from
-//! [`crate::dialogs`] (the export dialog through [`crate::export`]).
+//! The layout C shell and its responsive sidebar, centre view and dock.
 
 use std::f32::consts::FRAC_PI_2;
 use std::time::Instant;
@@ -11,20 +8,18 @@ use egui::{
     Align, CursorIcon, Id, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, radius, size, space, typography};
-use komponist_ui::icons::{self, Caret};
-use komponist_ui::state::{self, State};
-use komponist_ui::widgets::panel_header::PanelHeader;
+use komponist_tokens::{Icon, color, radius, size, space, typography};
+use komponist_ui::px;
+use komponist_ui::widgets as w;
+use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::tooltip::Tip;
-use komponist_ui::widgets::{self as w, metrics as wm};
-use komponist_ui::{focus, px};
 
 use crate::actions::{Action, UiAction};
 use crate::app::App;
-use crate::layout::{self, Edge, Side};
-use crate::metrics::layout::RAIL_CARET_TOP;
+use crate::layout::{self, Edge, SizeClass};
+use crate::metrics::layout as m;
 use crate::panels::{dock, statusbar, transport};
-use crate::ui_state::{DockTab, FocusArea, Panel, Screen};
+use crate::ui_state::{DockTab, FocusArea, Panel, Screen, SidebarArea};
 use crate::views::{View, ViewCtx, centered_text};
 
 /// Covers the corners of panels whose children paint into a rectangular clip.
@@ -84,7 +79,27 @@ impl App {
             return;
         }
         px::fill(ui.painter(), screen, 0.0, color32(color::GAP));
-        let l = layout::compute(screen, &self.ui.layout);
+        let mut l = layout::compute(screen, &self.ui.layout);
+        let compact = self.shell.size_class == SizeClass::Compact;
+        let ctx = ui.ctx().clone();
+        let dragging =
+            compact && self.ui.layout.overlay.is_some() && egui::DragAndDrop::has_any_payload(&ctx);
+        if compact && let Some((_, rect)) = l.sidebar {
+            let outside = ctx.input(|i| {
+                i.pointer.any_pressed()
+                    && i.pointer
+                        .press_origin()
+                        .is_some_and(|p| !rect.contains(p) && !l.rail.contains(p))
+            });
+            if outside
+                && self.ui.dialog.is_none()
+                && self.dialogs.overlay.is_none()
+                && w::floating::current(&ctx).is_none()
+            {
+                self.close_sidebar();
+                l = layout::compute(screen, &self.ui.layout);
+            }
+        }
         self.focus_on_press(ui, &l);
 
         let provisional_recordings = self
@@ -106,28 +121,39 @@ impl App {
         };
         transport::show(ui, l.transport, &model, &mut self.meters, &mut self.queue);
 
-        match l.browser {
-            Side::Open(r) => self.side_panel(ui, r, Panel::Browser),
-            Side::Rail(r) => self.rail(ui, r, Panel::Browser),
+        self.rail(ui, l.rail);
+        if !compact && let Some((area, rect)) = l.sidebar {
+            self.side_panel(ui, rect, area);
         }
-        match l.inspector {
-            Side::Open(r) => self.side_panel(ui, r, Panel::Inspector),
-            Side::Rail(r) => self.rail(ui, r, Panel::Inspector),
-        }
-        if let Some(r) = l.arrangement {
-            self.arrangement(ui, r);
+        if let Some(rect) = l.arrangement {
+            if self.ui.layout.mixer_view {
+                self.main_mixer(ui, rect);
+            } else {
+                self.arrangement(ui, rect);
+            }
         }
         self.dock(ui, l.dock);
-        for panel in [
-            Some(l.browser.rect()),
-            Some(l.inspector.rect()),
-            l.arrangement,
-            Some(l.dock),
-        ]
-        .into_iter()
-        .flatten()
-        {
+        for panel in [l.arrangement, Some(l.dock)].into_iter().flatten() {
             paint_panel_corners(ui.painter(), panel);
+        }
+
+        if compact && let Some((area, rect)) = l.sidebar {
+            egui::Area::new(Id::unique("sidebar-overlay"))
+                .fixed_pos(rect.min)
+                .default_size(rect.size())
+                .order(egui::Order::Foreground)
+                .constrain(false)
+                .interactable(!dragging)
+                .show(&ctx, |ui| {
+                    ui.set_min_size(rect.size());
+                    if dragging {
+                        ui.set_opacity(m::OVERLAY_DRAG_OPACITY);
+                    }
+                    self.side_panel(ui, rect, area);
+                });
+        }
+        if dragging && ui.input(|input| input.pointer.any_released()) {
+            self.close_sidebar();
         }
 
         let status = statusbar::model(self, Instant::now());
@@ -160,12 +186,14 @@ impl App {
         };
         let area = if l.transport.contains(pos) {
             Some(FocusArea::Transport)
-        } else if l.browser.is_open() && l.browser.rect().contains(pos) {
-            Some(FocusArea::Browser)
-        } else if l.inspector.is_open() && l.inspector.rect().contains(pos) {
-            Some(FocusArea::Inspector)
+        } else if let Some((area, _)) = l.sidebar.filter(|(_, rect)| rect.contains(pos)) {
+            Some(area.focus())
         } else if l.arrangement.is_some_and(|r| r.contains(pos)) {
-            Some(FocusArea::Arrangement)
+            Some(if self.ui.layout.mixer_view {
+                FocusArea::Mixer
+            } else {
+                FocusArea::Arrangement
+            })
         } else if l.dock.contains(pos) && self.ui.layout.dock_open {
             Some(self.dock_area())
         } else {
@@ -220,94 +248,94 @@ impl App {
         f(&mut self.views, &mut ctx)
     }
 
-    fn side_panel(&mut self, ui: &mut Ui, rect: Rect, panel: Panel) {
-        let t = self.lang;
-        let (title, area) = match panel {
-            Panel::Browser => (t.shell_browser(), FocusArea::Browser),
-            _ => (t.shell_inspector(), FocusArea::Inspector),
-        };
-        let toggle = Action::Ui(UiAction::TogglePanel(panel));
-        let shortcut = self
-            .keymap
-            .label_for(&toggle, self.lang)
-            .unwrap_or_default();
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(title));
-        child.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let mut open = true;
-        let focused = self.ui.focus == area;
-        let header = self.with_view(area, |views, ctx| {
-            PanelHeader::new(title, &mut open)
-                .focused(focused)
-                .shortcut(&shortcut)
-                .show(&mut child, |ui| {
-                    let view: &mut dyn View = match panel {
-                        Panel::Browser => &mut *views.browser,
-                        _ => &mut *views.inspector,
-                    };
-                    view.header(ui, ctx);
-                })
-        });
-        if header.changed() {
-            self.queue.push(toggle);
-        }
-        let body = Rect::from_min_max(pos2(rect.left(), header.rect.bottom()), rect.max);
+    fn side_panel(&mut self, ui: &mut Ui, rect: Rect, area: SidebarArea) {
+        self.select_browser_area(area);
+        let title = self.sidebar_name(area);
+        let header = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
+        let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
+        px::fill(ui.painter(), header, 0.0, color32(color::SURFACE_2));
         px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));
+        let title_galley = w::styled_galley(ui, title, &typography::LABEL);
+        let at = w::text_pos(
+            header,
+            &title_galley,
+            header.left() + space::SPACE_2,
+            ui.pixels_per_point(),
+        );
+        ui.painter()
+            .galley(at, title_galley, color32(color::TEXT_2));
         let mut body_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(body)
-                .id_salt((title, "body"))
+                .id_salt(("sidebar-body", area.panel()))
                 .layout(Layout::top_down(Align::Min)),
         );
         body_ui.set_clip_rect(body);
-        self.with_view(area, |views, ctx| match panel {
-            Panel::Browser => views.browser.show(&mut body_ui, ctx),
-            _ => views.inspector.show(&mut body_ui, ctx),
+        self.with_view(area.focus(), |views, ctx| match area {
+            SidebarArea::Browser | SidebarArea::Files => views.browser.show(&mut body_ui, ctx),
+            SidebarArea::Inspector => views.inspector.show(&mut body_ui, ctx),
         });
     }
 
-    /// A collapsed side panel: a 24 px rail with ▸ (browser) or ◂ (inspector); a click opens it.
-    fn rail(&mut self, ui: &mut Ui, rect: Rect, panel: Panel) {
-        let name = match panel {
-            Panel::Browser => self.lang.shell_browser(),
-            _ => self.lang.shell_inspector(),
-        };
-        let id = Id::unique(("komponist_rail", name));
-        let response = ui.interact(rect, id, Sense::click());
-        let st = State::of(ui, &response);
-        let painter = ui.painter();
-        px::fill(painter, rect, 0.0, state::surface_for(2, st));
-        let ink = state::text_for(color::TEXT_2, st);
-        let [cw, ch] = wm::CARET;
-        let caret = Rect::from_min_size(
-            pos2(rect.center().x - ch / 2.0, rect.top() + RAIL_CARET_TOP),
-            vec2(ch, cw),
+    fn sidebar_name(&self, area: SidebarArea) -> &'static str {
+        match area {
+            SidebarArea::Browser => self.lang.shell_browser(),
+            SidebarArea::Files => self.lang.browser_segment_files(),
+            SidebarArea::Inspector => self.lang.shell_inspector(),
+        }
+    }
+
+    /// The same sidebar controls at every window size.
+    fn rail(&mut self, ui: &mut Ui, rect: Rect) {
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
+        let active = self.shell.size_class.sidebar(&self.ui.layout);
+        let mut rail = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink(space::SPACE_0_5))
+                .id_salt("sidebar-rail")
+                .layout(Layout::top_down(Align::Center)),
         );
-        let caret = px::snap_rect(caret, ui.pixels_per_point());
-        if panel == Panel::Browser {
-            icons::paint_caret(painter, caret, Caret::Right, ink);
-        } else {
-            let points = vec![
-                caret.right_top(),
-                pos2(caret.left(), caret.center().y),
-                caret.right_bottom(),
-            ];
-            painter.add(egui::Shape::convex_polygon(points, ink, egui::Stroke::NONE));
+        rail.spacing_mut().item_spacing.y = space::SPACE_0_5;
+        for (area, icon) in [
+            (SidebarArea::Browser, Icon::DeviceCards),
+            (SidebarArea::Files, Icon::Folder),
+            (SidebarArea::Inspector, Icon::TrackLevel),
+        ] {
+            if area == SidebarArea::Inspector {
+                rail.separator();
+            }
+            let name = self.sidebar_name(area);
+            let action = Action::Ui(UiAction::TogglePanel(area.panel()));
+            let response = rail.add(
+                Button::icon(icon, name)
+                    .frameless(2)
+                    .on(active == Some(area)),
+            );
+            w::accesskit(&response, |node| node.set_expanded(active == Some(area)));
+            let shortcut = self.keymap.label_for(&action, self.lang);
+            let tip = Tip::new(name);
+            if let Some(shortcut) = shortcut.as_deref() {
+                tip.shortcut(shortcut).attach(&response);
+            } else {
+                tip.attach(&response);
+            }
+            if response.clicked() {
+                self.queue.push(action);
+            }
         }
-        if st.focused {
-            focus::paint_ring(painter, rect, 0.0);
-        }
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-        w::accesskit(&response, |n| n.set_expanded(false));
-        let toggle = Action::Ui(UiAction::TogglePanel(panel));
-        let shortcut = self.keymap.label_for(&toggle, self.lang);
-        let tip = match shortcut.as_deref() {
-            Some(sc) => Tip::new(name).shortcut(sc),
-            None => Tip::new(name),
-        };
-        tip.attach(&response);
-        if response.clicked() {
-            self.queue.push(toggle);
-        }
+    }
+
+    fn main_mixer(&mut self, ui: &mut Ui, rect: Rect) {
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect)
+                .id_salt("main-mixer")
+                .layout(Layout::top_down(Align::Min)),
+        );
+        child.set_clip_rect(rect);
+        self.with_view(FocusArea::Mixer, |views, ctx| {
+            views.mixer.show(&mut child, ctx)
+        });
     }
 
     /// The arrangement panel: its header (title, accent line when focused, the view's toolbar)
@@ -345,7 +373,10 @@ impl App {
 
         // The view's toolbar right of the 208 px title column (`width:208px` + gap 8).
         let tools = Rect::from_min_max(
-            pos2(header.left() + size::TRACK_HEADER, header.top()),
+            pos2(
+                header.left() + self.shell.size_class.track_header_width(),
+                header.top(),
+            ),
             pos2(header.right() - space::SPACE_2, header.bottom()),
         );
         let mut tools_ui = ui.new_child(
@@ -359,7 +390,8 @@ impl App {
         });
 
         let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
-        self.shell.timeline_width = (body.width() - size::TRACK_HEADER).max(0.0);
+        self.shell.timeline_width =
+            (body.width() - self.shell.size_class.track_header_width()).max(0.0);
         px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));
         let mut body_ui = ui.new_child(
             UiBuilder::new()
@@ -469,7 +501,7 @@ impl App {
     /// A resize edge: drag resizes within the token range, double-click resets.
     fn edge(&mut self, ui: &mut Ui, edge: &Edge, screen: Rect) {
         let name = match edge.panel {
-            Panel::Browser => self.lang.shell_browser_edge(),
+            Panel::Browser | Panel::Files => self.lang.shell_browser_edge(),
             Panel::Inspector => self.lang.shell_inspector_edge(),
             Panel::Dock => self.lang.shell_dock_edge(),
         };
@@ -485,10 +517,13 @@ impl App {
         if response.dragged() {
             self.shell.panel_drag = true;
         }
-        let current = match edge.panel {
-            Panel::Browser => self.ui.layout.browser_width,
-            Panel::Inspector => self.ui.layout.inspector_width,
-            Panel::Dock => layout::clamp_dock(self.ui.layout.dock_height, screen.height()),
+        let geometry = layout::compute(screen, &self.ui.layout);
+        let current = if edge.panel == Panel::Dock {
+            geometry.dock.height()
+        } else {
+            geometry
+                .sidebar
+                .map_or(m::RAIL_WIDTH, |(_, rect)| rect.right() - screen.left())
         };
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Splitter, true, name);
@@ -501,7 +536,7 @@ impl App {
         } else if response.dragged()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            let size = layout::size_at(edge.panel, pos, screen);
+            let size = layout::size_at(edge.panel, pos, screen, self.ui.layout.dock_tab);
             if size != current {
                 self.queue.push(Action::Ui(UiAction::ResizePanel {
                     panel: edge.panel,

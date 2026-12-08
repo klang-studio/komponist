@@ -255,7 +255,7 @@ impl App {
         self.select_tracks(vec![track], SelectMode::Replace);
         self.ui.track_macros.selected.insert(track, index);
         self.ui.track_macros.collapsed.remove(&track);
-        self.ui.layout.inspector_open = true;
+        self.open_sidebar(crate::ui_state::SidebarArea::Inspector);
         self.set_status(
             self.lang.status_macros_locked(&descriptor.info.name, name),
             StatusKind::Info,

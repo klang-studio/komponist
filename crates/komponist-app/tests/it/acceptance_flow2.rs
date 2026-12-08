@@ -55,7 +55,7 @@ fn run(h: &mut Harness<'_, App>, ms: usize, midi: &[(usize, [u8; 3])]) {
 /// transport button; the dock tall enough for the piano roll tests.
 fn rig() -> Harness<'static, App> {
     let mut app = App::headless(empty_project());
-    app.ui_mut().layout.dock_height = 500.0;
+    app.ui_mut().layout.sizes[2].dock = Some(500.0);
     let mut h = harness(app);
     ctrl(&mut h, Key::T);
     assert!(h.state().project().tracks[0].arm);

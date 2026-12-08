@@ -91,5 +91,6 @@ arrangement-group-collapse = Gruppe einklappen
 arrangement-delete = Löschen
 
 # Accessible name of the header context menu of a track.
+arrangement-properties = Eigenschaften
 arrangement-track-menu = Spur
 arrangement-flatten-track = In Audiospur umwandeln
