@@ -39,8 +39,10 @@ pub mod meter;
 pub mod number_field;
 pub mod panel_header;
 pub mod popover;
+pub mod problem;
 pub mod rename_field;
 pub mod suggestion;
+mod surface;
 pub mod switch;
 pub mod tabs;
 pub mod text_field;
@@ -149,6 +151,26 @@ pub mod metrics {
         /// Room a group row keeps right of its text for the ▸ (the turned [`super::CARET`] and
         /// a 4 px gap, as the context menu's submenu rows).
         pub const MENU_CARET_ROOM: f32 = super::CARET[1] + space::SPACE_1;
+    }
+
+    /// Paint metrics from the new-look base widgets, inspector and device proposals.
+    pub mod base {
+        /// Locked fields retain 42% opacity (inspector I2 and devices W1).
+        pub const LOCKED_OPACITY: f32 = 0.42;
+        /// Opacity of the amber problem background (status bar M2).
+        pub const PROBLEM_OPACITY: f32 = 0.10;
+        /// Diameter of the lamp on a raised toggle (devices W1).
+        pub const LAMP_DIAMETER: f32 = 4.0;
+        /// Glyph size of the icon at the start of an editor field (piano-roll study).
+        pub const FIELD_ICON: f32 = 14.0;
+        /// Piano-roll grid resolution field (piano-roll decision, icon fields).
+        pub const GRID_FIELD_WIDTH: f32 = 80.0;
+        /// Piano-roll note field (piano-roll decision, icon fields).
+        pub const PITCH_FIELD_WIDTH: f32 = 96.0;
+        /// Piano-roll note length field (piano-roll decision, icon fields).
+        pub const LENGTH_FIELD_WIDTH: f32 = 66.0;
+        /// Piano-roll velocity field (piano-roll decision, icon fields).
+        pub const VELOCITY_FIELD_WIDTH: f32 = 58.0;
     }
 
     /// Number field (WP-21): `nf` in `Designsystem.dc.html`.

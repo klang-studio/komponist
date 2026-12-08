@@ -2,10 +2,10 @@
 //!
 //! | | track | knob |
 //! |---|---|---|
-//! | off | surface.3 | text.2, left |
+//! | off | well | text.2, left |
 //! | off, hover | surface.4 | text.1 |
 //! | on | accent | accent.ink, right |
-//! | disabled | surface.2 | text.4 |
+//! | disabled | 42% opacity | 42% opacity |
 //!
 //! Click, Enter or Space (when focused) flips it; the response is `changed()` then. Focus ring
 //! after keyboard input, following the pill.
@@ -30,14 +30,12 @@ pub struct SwitchLook {
 
 /// The [`SwitchLook`] of a switch that is `on`, in `state`.
 pub fn look(on: bool, state: State) -> SwitchLook {
-    let (track, knob) = if state.disabled {
-        (color::SURFACE_2, color::TEXT_4)
-    } else if on {
+    let (track, knob) = if on {
         (color::ACCENT, color::ACCENT_INK)
     } else if state.hovered || state.pressed {
         (color::SURFACE_4, color::TEXT_1)
     } else {
-        (color::SURFACE_3, color::TEXT_2)
+        (color::WELL, color::TEXT_2)
     };
     SwitchLook {
         track: color32(track),
@@ -67,7 +65,7 @@ impl Widget for Switch<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::from(size::SWITCH), super::sense(ui, Sense::click()));
-        if response.clicked() {
+        if !super::is_still(ui) && response.enabled() && response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();
         }
@@ -78,9 +76,13 @@ impl Widget for Switch<'_> {
 
         if ui.is_rect_visible(rect) {
             let l = look(on, st);
-            let painter = ui.painter();
+            let painter = &super::surface::field_painter(ui.painter(), st.disabled);
             let pill = rect.height() / 2.0;
-            px::fill(painter, rect, pill, l.track);
+            if on {
+                px::fill(painter, rect, pill, l.track);
+            } else {
+                super::surface::well(painter, rect, pill, l.track);
+            }
             let d = rect.height() - 2.0 * INSET;
             let x = if on {
                 rect.right() - INSET - d / 2.0

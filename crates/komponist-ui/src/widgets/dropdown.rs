@@ -6,10 +6,12 @@
 //!
 //! | | surface | text | caret |
 //! |---|---|---|---|
-//! | rest | surface.3 | text.1 | text.2 |
-//! | hover | surface.4 | text.1 | text.1 |
-//! | open / pressed | surface.5 | text.1 | text.1 |
-//! | disabled | surface.2 | text.4 | text.4 |
+//! | rest | well | text.1 | text.2 |
+//! | hover | surface.0 | text.1 | text.1 |
+//! | open / pressed | surface.0 | text.1 | text.1 |
+//! | disabled | well | text.1 | text.2 |
+//!
+//! The disabled field is drawn at 42% opacity.
 //!
 //! [`Dropdown::label`] puts a key inside the box before the value ("Raster 1/16 ▾", `text.3`,
 //! 10 px gap) as the toolbars draw it; [`Dropdown::compact`] makes the field 20 high for panel
@@ -90,15 +92,14 @@ pub struct FieldLook {
 /// The [`FieldLook`] of a field in `state`, `open` or not.
 pub fn field_look(open: bool, state: State) -> FieldLook {
     let focus_ring = state.focused && !state.disabled;
-    let (fill, text, caret) = if state.disabled {
-        (color::SURFACE_2, color::TEXT_4, color::TEXT_4)
-    } else if open || state.pressed {
-        (color::SURFACE_5, color::TEXT_1, color::TEXT_1)
-    } else if state.hovered {
-        (color::SURFACE_4, color::TEXT_1, color::TEXT_1)
+    let active = !state.disabled && (open || state.pressed || state.hovered);
+    let fill = if active {
+        color::SURFACE_0
     } else {
-        (color::SURFACE_3, color::TEXT_1, color::TEXT_2)
+        color::WELL
     };
+    let text = color::TEXT_1;
+    let caret = if active { color::TEXT_1 } else { color::TEXT_2 };
     FieldLook {
         fill: color32(fill),
         text: color32(text),
@@ -280,6 +281,7 @@ pub struct Dropdown<'a> {
     width: Option<f32>,
     still_open: Option<Option<usize>>,
     label: Option<&'a str>,
+    icon: Option<komponist_tokens::Icon>,
     compact: bool,
     device: bool,
     list_height: Option<f32>,
@@ -301,6 +303,7 @@ impl<'a> Dropdown<'a> {
             width: None,
             still_open: None,
             label: None,
+            icon: None,
             compact: false,
             device: false,
             list_height: None,
@@ -340,6 +343,14 @@ impl<'a> Dropdown<'a> {
     /// the toolbars draw it. Field text is then `type.small`; the list stays `type.ui`.
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = Some(label);
+        self.icon = None;
+        self
+    }
+
+    /// Replaces the visible label with an icon while retaining the field's accessible name.
+    pub fn icon(mut self, icon: komponist_tokens::Icon) -> Self {
+        self.icon = Some(icon);
+        self.label = None;
         self
     }
 
@@ -374,7 +385,7 @@ impl<'a> Dropdown<'a> {
 
     /// The text style of the field.
     fn field_style(&self) -> typography::TypeStyle {
-        if self.label.is_some() || self.compact || self.device {
+        if self.label.is_some() || self.icon.is_some() || self.compact || self.device {
             typography::SMALL
         } else {
             typography::UI
@@ -449,6 +460,9 @@ impl<'a> Dropdown<'a> {
         };
         let field = 2.0 * space::SPACE_2
             + self.label_width(ui)
+            + self
+                .icon
+                .map_or(0.0, |_| metrics::base::FIELD_ICON + space::SPACE_1)
             + widest(self.field_style())
             + space::SPACE_3
             + metrics::CARET[0];
@@ -489,57 +503,46 @@ impl<'a> Dropdown<'a> {
         (*self.selected < self.items.len() && self.placeholder.is_none()).then_some(*self.selected)
     }
 
-    fn paint_field(&self, ui: &Ui, rect: Rect, response: &Response, mut l: FieldLook) {
-        if ui.is_enabled()
-            && let Some((fill, ink)) = self.field_tint
-        {
+    fn paint_field(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        response: &Response,
+        mut l: FieldLook,
+        disabled: bool,
+    ) {
+        if !disabled && let Some((fill, ink)) = self.field_tint {
             l.fill = fill.unwrap_or(l.fill);
             l.text = ink;
             l.caret = ink;
         }
         let style = self.field_style();
-        let painter = ui.painter();
+        let painter = &super::surface::field_painter(ui.painter(), disabled);
         let ppp = ui.pixels_per_point();
-        px::fill(painter, rect, radius::M, l.fill);
+        super::surface::well(painter, rect, radius::M, l.fill);
         let mut x = rect.left() + self.pad_x();
+        if let Some(icon) = self.icon {
+            let side = metrics::base::FIELD_ICON;
+            let position = egui::pos2(x, rect.center().y - side / 2.0);
+            let glyph = Rect::from_min_size(position, egui::Vec2::splat(side));
+            super::surface::field_icon(ui, glyph, icon, l.caret, disabled);
+            x += side + space::SPACE_1;
+        }
         if let Some(label) = self.label {
             let galley = super::galley(ui, label, fonts::font_id(&style), style.line_height);
             let pos = super::text_pos(rect, &galley, x, ppp);
             x += galley.size().x.ceil() + metrics::DROPDOWN_LABEL_GAP;
-            let colour = if l.text == color32(color::TEXT_4) {
-                l.text
-            } else {
-                color32(color::TEXT_3)
-            };
-            painter.galley(pos, galley, colour);
+            painter.galley(pos, galley, color32(color::TEXT_3));
         }
-        let galley = if self.list_height.is_some() {
-            let room = rect.right() - self.pad_x() - self.caret_size()[0] - space::SPACE_2 - x;
-            fitted_galley(ui, self.current_label(), &style, room)
-        } else {
-            super::galley(
-                ui,
-                self.current_label(),
-                fonts::font_id(&style),
-                style.line_height,
-            )
-        };
-        if galley.elided {
+        let room = rect.right() - self.pad_x() - self.caret_size()[0] - space::SPACE_1 - x;
+        let galley = fitted_galley(ui, self.current_label(), &style, room);
+        if self.icon.is_some() {
+            super::tooltip::Tip::new(self.name).attach(response);
+        } else if galley.elided {
             super::tooltip::Tip::new(self.current_label()).attach(response);
         }
         let pos = super::text_pos(rect, &galley, x, ppp);
-        if self.device {
-            // Long values are cut before the caret.
-            let room = rect.right() - self.pad_x() - self.caret_size()[0] - space::SPACE_1 - x;
-            painter
-                .with_clip_rect(Rect::from_min_max(
-                    egui::pos2(x, rect.top()),
-                    egui::pos2(x + room.max(0.0), rect.bottom()),
-                ))
-                .galley(pos, galley, l.text);
-        } else {
-            painter.galley(pos, galley, l.text);
-        }
+        painter.galley(pos, galley, l.text);
         let [w, h] = self.caret_size();
         let caret = px::snap_rect(
             Rect::from_min_size(
@@ -791,7 +794,13 @@ impl Dropdown<'_> {
         });
         super::accesskit(&response, |n| n.set_expanded(open || still_open));
         if ui.is_rect_visible(rect) {
-            self.paint_field(ui, rect, &response, field_look(open || still_open, st));
+            self.paint_field(
+                ui,
+                rect,
+                &response,
+                field_look(open || still_open, st),
+                st.disabled,
+            );
         }
 
         if open {

@@ -281,3 +281,16 @@ gallery-icons = Icons
 gallery-icon-samples = SVG
 gallery-transport-symbols = Transport
 gallery-icon-sizes = { $small } px left · { $standard } px right
+
+# Base widget gallery
+gallery-base-widgets = Base widgets
+gallery-base-add-effect = Add effect
+gallery-base-pointer = Pointer
+gallery-base-pencil = Pencil
+gallery-base-tool = Tool
+gallery-base-loop = Loop
+gallery-base-active = Active
+gallery-base-missing-plugin = Plug-in missing
+gallery-base-dismiss = Dismiss message
+gallery-base-tempo = Tempo
+gallery-base-locked = Locked

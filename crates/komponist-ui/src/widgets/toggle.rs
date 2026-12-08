@@ -423,7 +423,61 @@ impl<'a> TrackToggle<'a> {
     }
 }
 
-/// The "Toggle" card of the gallery: the M S R I table (aus, hover, an, sonderfall), the
+/// A raised toggle whose lamp shows the current state in the supplied track colour.
+pub struct LampToggle<'a> {
+    on: &'a mut bool,
+    label: &'a str,
+    lit: Color32,
+}
+
+impl<'a> LampToggle<'a> {
+    /// Creates a toggle with a stable visible and accessible label.
+    pub fn new(on: &'a mut bool, label: &'a str, lit: Color32) -> Self {
+        Self { on, label, lit }
+    }
+}
+
+impl egui::Widget for LampToggle<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let galley = super::galley(
+            ui,
+            self.label,
+            crate::fonts::font_id(&typography::UI),
+            typography::UI.line_height,
+        );
+        let pad = space::SPACE_2;
+        let lamp = super::metrics::base::LAMP_DIAMETER;
+        let start = 2.0 * pad + lamp;
+        let width = start + galley.size().x.ceil() + pad;
+        let (rect, mut response) = ui.allocate_exact_size(
+            egui::vec2(width, size::CONTROL),
+            super::sense(ui, Sense::click()),
+        );
+        if !super::is_still(ui) && response.enabled() && response.clicked() {
+            *self.on = !*self.on;
+            response.mark_changed();
+        }
+        let st = State::of(ui, &response);
+        let on = *self.on;
+        response.widget_info(|| WidgetInfo::selected(Role::Button, !st.disabled, on, self.label));
+        let painter = &super::surface::field_painter(ui.painter(), st.disabled);
+        let fill = state::surface_for(3, st);
+        super::surface::raised(painter, rect, radius::M, fill);
+        let lamp_x = rect.left() + pad + lamp / 2.0;
+        painter.circle_filled(
+            egui::pos2(lamp_x, rect.center().y),
+            lamp / 2.0,
+            if on { self.lit } else { color32(color::TEXT_4) },
+        );
+        let pos = super::text_pos(rect, &galley, rect.left() + start, ui.pixels_per_point());
+        painter.galley(pos, galley, color32(color::TEXT_2));
+        if st.focused && !st.disabled {
+            focus::paint_ring(painter, rect, radius::M);
+        }
+        response
+    }
+}
+
 /// switches, then a live row.
 pub fn gallery(ui: &mut Ui) {
     ui.spacing_mut().item_spacing.y = space::SPACE_4;

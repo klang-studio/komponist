@@ -268,12 +268,12 @@ impl<'a> TreeDropdown<'a> {
     }
 
     fn paint_field(&self, ui: &Ui, rect: Rect, open: bool, st: State) {
-        let painter = ui.painter();
+        let painter = &super::surface::field_painter(ui.painter(), st.disabled);
         let ppp = ui.pixels_per_point();
         let bare = self.bare && !open && !st.hovered && !st.focused && !st.pressed;
         let l = field_look(open, st);
         if !bare {
-            px::fill(painter, rect, radius::S, l.fill);
+            super::surface::well(painter, rect, radius::S, l.fill);
         }
         let style: TypeStyle = typography::UI_XS;
         let pad = metrics::param_list::FIELD_PADDING_X;
