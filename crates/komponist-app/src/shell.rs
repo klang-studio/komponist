@@ -106,10 +106,14 @@ impl App {
             .provisional_recordings_folder()
             .map(std::path::Path::to_path_buf);
         let menu = self.menu_snapshot();
+        let (undo, redo) = (self.undo_text(), self.redo_text());
         let model = transport::TransportModel {
             provisional_recordings: provisional_recordings.as_deref(),
             project: self.session.document().project(),
             dirty: self.session.document().is_dirty(),
+            undo: undo.as_deref(),
+            redo: redo.as_deref(),
+            mixer: self.ui.layout.mixer_view,
             state: self.session.engine().transport(),
             playhead: self.session.engine().playhead(),
             cpu: self.session.engine().stats().cpu_load(),

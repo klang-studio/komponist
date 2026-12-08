@@ -1381,10 +1381,9 @@ fn standalone_clap_layout_renders_three_graphs() {
         // These diagnostics depend on the test machine's audio scheduling.
         h.state_mut().ui_mut().status = None;
         h.step();
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
+        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+            h.mask(cpu.rect().expand(2.0));
+        }
         h.snapshot(format!("standalone-clap-layout-{}", lang.code()));
         snapshots.extend_harness(&mut h);
         h.state_mut().shutdown();

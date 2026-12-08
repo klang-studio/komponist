@@ -799,7 +799,7 @@ fn provisional_recordings_chip_is_persistent_and_fits_the_transport_in_both_lang
             keymap: komponist_app::keymap::Keymap::default_bindings(),
         };
         let mut h = komponist_ui::snapshot::builder::<Bar>(1.0)
-            .with_size(vec2(1280.0, komponist_tokens::size::TRANSPORT))
+            .with_size(vec2(1280.0, komponist_app::metrics::transport::HEIGHT))
             .with_options(SnapshotOptions::new().output_path(
                 std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots"),
             ))
@@ -813,6 +813,9 @@ fn provisional_recordings_chip_is_persistent_and_fits_the_transport_in_both_lang
                         true,
                     );
                     let model = TransportModel {
+                        undo: None,
+                        redo: None,
+                        mixer: false,
                         project: &state.project,
                         dirty: true,
                         state: komponist_engine::TransportState::Stopped,
@@ -835,18 +838,13 @@ fn provisional_recordings_chip_is_persistent_and_fits_the_transport_in_both_lang
         let chip = h
             .get_by_role_and_label(Role::Label, lang.audio_recordings_provisional())
             .rect();
-        let mark = h
-            .get_by_role_and_label(Role::Label, transport::WORDMARK)
+        let play = h
+            .get_by_role_and_label(Role::Button, lang.transport_play())
             .rect();
-        assert!(
-            chip.right() <= mark.left() + komponist_app::metrics::transport::WORDMARK_WIDTH + 1.0
-        );
-        assert!(
-            chip.right()
-                < h.get_by_role_and_label(Role::Button, lang.transport_play())
-                    .rect()
-                    .left()
-        );
+        let master = h
+            .get_by_role_and_label(Role::Meter, lang.transport_master())
+            .rect();
+        assert!(play.right() < chip.left() && chip.right() < master.left());
         h.run_steps(3);
         h.get_by_role_and_label(Role::Label, lang.audio_recordings_provisional());
         h.snapshot(format!(

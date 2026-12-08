@@ -124,6 +124,14 @@ icons! {
     ClipOutline => "clip-outline",
     /// Devices tab.
     DeviceCards => "device-cards",
+    /// Arrangement view.
+    ArrangementView => "arrangement-view",
+    /// Go to the project start.
+    TransportStart => "transport-start",
+    /// Undo the last project edit.
+    Undo => "undo",
+    /// Reapply the last undone project edit.
+    Redo => "redo",
     /// Mixer view and compact mixer tab.
     Mixer => "mixer",
     /// Inspector project level.

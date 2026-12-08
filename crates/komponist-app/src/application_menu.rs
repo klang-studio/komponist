@@ -225,6 +225,23 @@ impl Snapshot {
         }
     }
 
+    /// The project button carries application and window commands where AppKit does not own them.
+    pub(crate) fn header_application(&self) -> &[Item] {
+        if self.backend == Backend::AppKit {
+            &[]
+        } else {
+            &self.application
+        }
+    }
+
+    pub(crate) fn header_window(&self) -> &[Item] {
+        if self.backend == Backend::AppKit {
+            &[]
+        } else {
+            &self.window
+        }
+    }
+
     pub fn native_application(&self) -> &[Item] {
         if self.backend != Backend::Egui {
             &self.application

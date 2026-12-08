@@ -1,4 +1,4 @@
-## Transport bar (`Screens.dc.html` shell markup and `tp`): names of the controls, tooltips, readouts and the "⋯" menu.
+## H2 project and transport header.
 
 # Play button: name and tooltip.
 transport-play = Play
@@ -39,8 +39,8 @@ transport-cpu-value = { $pct }%
 # Name of the master meter.
 transport-master = Master level
 
-# Name of the "⋯" menu button.
-transport-menu = Menu
+# Name of the project menu button.
+transport-menu = Project Menu
 
 # Chip without an audio device (S07) and the status bar's text for it.
 transport-no-device = No audio device
@@ -48,7 +48,7 @@ transport-no-device = No audio device
 # AccessKit text of the project name while the project has unsaved changes.
 transport-project-unsaved = { $name }, unsaved
 
-## The "⋯" menu (prototype `menu`).
+## The project menu.
 
 # Menu item: new project.
 transport-menu-new = New Project
@@ -83,7 +83,7 @@ transport-count-in-tip = Count-in: { $bars } { $bars ->
 transport-count-in-off-tip = Count-in: off
 
 ## The master display left of the CPU readout (#34, master-scope proposal, variant A): its accessible name says
-## the picture, the tooltip (also its accessible description) what it shows and how to switch.
+## the picture and the tooltip (also its accessible description) describes what it shows.
 
 # Name of the master display while it shows the waveform.
 transport-scope-oscilloscope = Master display: oscilloscope
@@ -92,7 +92,15 @@ transport-scope-oscilloscope = Master display: oscilloscope
 transport-scope-spectrum = Master display: spectrum
 
 # Tooltip and description of the master display while it shows the waveform.
-transport-scope-oscilloscope-tip = Shows the master output as a waveform. Click to switch to the spectrum.
+transport-scope-oscilloscope-tip = Shows the master output as a waveform.
 
 # Tooltip and description of the master display while it shows the spectrum.
-transport-scope-spectrum-tip = Shows the frequency spectrum of the master output. Click to switch to the waveform.
+transport-scope-spectrum-tip = Shows the frequency spectrum of the master output.
+
+transport-start = Go to Start
+transport-undo = Undo
+transport-redo = Redo
+transport-view = View
+transport-meter-caption = Meter
+transport-tempo-caption = BPM
+transport-cpu-detail = CPU · { $load }

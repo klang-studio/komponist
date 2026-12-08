@@ -279,8 +279,12 @@ fn recover_opens_the_copy_dirty_under_its_file_and_ctrl_s_writes_that_file() {
         "{}",
         status.text
     );
-    // The project's accessible name says it is unsaved.
-    h.get_by_label(&Lang::De.transport_project_unsaved("Night Drive"));
+    // The project menu exposes the unsaved state.
+    let project = h.get_by_role_and_label(Role::Button, Lang::De.transport_menu());
+    assert_eq!(
+        project.accesskit_node().description().as_deref(),
+        Some(Lang::De.transport_project_unsaved("Night Drive").as_str()),
+    );
     // The copy stays until the first save.
     wait(&mut h, &clock, recovery::QUIET);
     assert_eq!(
