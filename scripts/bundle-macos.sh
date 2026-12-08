@@ -82,6 +82,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m755 "$exe" "$app/Contents/MacOS/komponist"
 # Nested signatures already exist and are part of the manifest's file hashes.
 ditto "$bundled_clap" "$app/Contents/Resources/bundled-clap"
+font_licenses="$app/Contents/Resources/font-licenses"
+mkdir -p "$font_licenses"
+cp assets/fonts/OFL-Inter.txt assets/fonts/OFL.txt assets/fonts/LICENSE-DejaVu.txt "$font_licenses/"
 sed "s/@VERSION@/$version/g" assets/macos/Info.plist.in >"$app/Contents/Info.plist"
 for lang in de en; do
     mkdir -p "$app/Contents/Resources/$lang.lproj"

@@ -1,14 +1,14 @@
 //! Clips in the arrangement (design system `clipO`, `CV`, `clips`; `ks-view.js` `clipView`):
-//! height = track − 6, head 14 (`size.clip-header`) in the track colour `base`, body `body`,
-//! content in `ink` (L 0.88), `radius.m`.
+//! height = track − 6, head 14 (`size.clip-header`) in `clip-head` with white text, body in
+//! `body`, content in `ink` and corners at `radius.m`.
 //!
 //! States ([`ClipState`] and [`ClipModel`]):
 //!
 //! | State | Look |
 //! |---|---|
 //! | hover | head `clip-head-hover`, trim handles at both ends (`clip-handle`), loop handle top right (`text.1`) |
-//! | selected | 1 px accent ring, colours stay |
-//! | muted | head `dim`, body `surface.2`, content and name `text.3` |
+//! | selected | 1 px white ring, colours stay |
+//! | muted | head `dim`, body `muted-body`, content and name `text.3` |
 //! | recording | head `state.record`, body `state.record-surface`, content `state.record-ink`, name `text.1`, 1 px `text.1` head line on the right |
 //! | looped | repetitions in `ink-dim`, joints as 1 px `surface.0` lines, ▾ mark in the head |
 //! | trimming | 2 px accent on the dragged edge |
@@ -407,7 +407,7 @@ pub fn clip_colors(model: &ClipModel<'_>, state: ClipState) -> ClipColors {
     } else if model.muted {
         ClipColors {
             head: color32(p.dim),
-            body: color32(color::SURFACE_2),
+            body: color32(p.muted_body),
             ink: color32(color::TEXT_3),
             ink_repeat: color32(p.ink_dim),
             name: color32(color::TEXT_3),
@@ -417,12 +417,12 @@ pub fn clip_colors(model: &ClipModel<'_>, state: ClipState) -> ClipColors {
             head: color32(if state.hovered {
                 p.clip_head_hover
             } else {
-                p.base
+                p.clip_head
             }),
             body: color32(p.body),
             ink: color32(p.ink),
             ink_repeat: color32(p.ink_dim),
-            name: color32(color::SURFACE_0),
+            name: color32(color::TEXT_WHITE),
         }
     }
 }
@@ -526,7 +526,7 @@ pub fn paint_clip_with_header_reserve(
         q.rect(e, color32(color::ACCENT));
     }
     if state.selected {
-        q.ring(r, k, 0.0, color32(color::ACCENT));
+        q.ring(r, k, 0.0, color32(color::TEXT_WHITE));
     }
     q.paint(painter);
 
@@ -769,7 +769,7 @@ mod tests {
         let c = clip_colors(&m, ClipState::REST);
         assert_eq!(
             (c.head, c.body, c.ink),
-            (color32(p.base), color32(p.body), color32(p.ink))
+            (color32(p.clip_head), color32(p.body), color32(p.ink))
         );
         assert_eq!(
             clip_colors(&m, ClipState::HOVERED).head,
@@ -781,7 +781,7 @@ mod tests {
             (c.head, c.body, c.name),
             (
                 color32(p.dim),
-                color32(color::SURFACE_2),
+                color32(p.muted_body),
                 color32(color::TEXT_3)
             )
         );

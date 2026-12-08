@@ -21,7 +21,6 @@ use komponist_engine::{MidiInEvent, MidiPort, TransportState};
 use komponist_i18n::de;
 use komponist_model::fixtures::empty_project;
 use komponist_model::{ClipContent, ClipId, Note, Project, Tick};
-use komponist_tokens::size;
 
 const FRAMES_PER_MS: usize = 48;
 
@@ -99,11 +98,9 @@ fn geometry(h: &Harness<'_, App>, clip: ClipId) -> Geometry {
     let (_, c) = app.project().find_clip(clip).unwrap();
     let name = format!("{} · Piano Roll", c.name);
     let top = h.get_by_role_and_label(Role::Tab, &name).rect().bottom();
-    let l = app.ui().layout;
-    let body = egui::Rect::from_min_max(
-        pos2(l.browser_width + 1.0, top),
-        pos2(W - l.inspector_width - 1.0, H - size::STATUSBAR - 1.0),
-    );
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(W, H));
+    let dock = komponist_app::layout::compute(screen, &app.ui().layout).dock;
+    let body = egui::Rect::from_min_max(pos2(dock.left(), top), dock.max);
     Geometry::new(body, &app.ui().piano_roll, c.start, app.project().meter)
 }
 

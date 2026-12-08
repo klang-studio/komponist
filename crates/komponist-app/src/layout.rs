@@ -8,11 +8,10 @@
 //! ```
 //!
 //! [`compute`] turns the window rect and [`PanelLayout`] into panel rects; it is pure, so the
-//! sizes are tested without pixels. Panels sit 1 px apart on `surface.0`, which shows as the
-//! lines between them. A collapsed browser or inspector becomes a 24 px rail; a collapsed dock
+//! sizes are tested without pixels. The shell paints the 4 px gaps between panels using `color.gap`. A collapsed browser or inspector becomes a 24 px rail; a collapsed dock
 //! keeps its 28 px tab strip; a maximised dock fills the centre and hides the arrangement.
 //!
-//! The 1 px gaps are the resize edges ([`Edge`]): dragging changes the size within the token
+//! The gaps are the resize edges ([`Edge`]): dragging changes the size within the token
 //! range, a double-click resets it to the token default.
 
 use egui::{Rect, pos2};
@@ -232,17 +231,17 @@ mod tests {
         assert!(l.browser.is_open());
         assert_eq!(
             (b.left(), b.width(), b.top(), b.bottom()),
-            (0.0, 260.0, 45.0, 1057.0)
+            (0.0, 260.0, 48.0, 1054.0)
         );
         let i = l.inspector.rect();
         assert_eq!((i.left(), i.width()), (1640.0, 280.0));
         let a = l.arrangement.unwrap();
-        assert_eq!((a.left(), a.right()), (261.0, 1639.0));
+        assert_eq!((a.left(), a.right()), (264.0, 1636.0));
         assert_eq!(l.dock.height(), 320.0);
-        assert_eq!(l.dock.bottom(), 1057.0);
-        assert_eq!(a.bottom() + 1.0, l.dock.top());
-        // 1012 px between transport and status bar, as in the prototype's `geo`.
-        assert_eq!(b.height(), 1012.0);
+        assert_eq!(l.dock.bottom(), 1054.0);
+        assert_eq!(a.bottom() + 4.0, l.dock.top());
+        // 1006 px between the gaps below transport and above status.
+        assert_eq!(b.height(), 1006.0);
         assert_eq!(l.edges.len(), 3);
     }
 
@@ -257,13 +256,13 @@ mod tests {
         let l = compute(screen(), &layout);
         assert_eq!(
             l.browser,
-            Side::Rail(Rect::from_min_max(pos2(0.0, 45.0), pos2(24.0, 1057.0)))
+            Side::Rail(Rect::from_min_max(pos2(0.0, 48.0), pos2(24.0, 1054.0)))
         );
         assert_eq!(l.inspector.rect().width(), 24.0);
         assert_eq!(l.dock.height(), size::dock::COLLAPSED);
         assert!(l.edges.is_empty(), "collapsed panels have no resize edge");
         let a = l.arrangement.unwrap();
-        assert_eq!(a.width(), 1920.0 - 2.0 * 24.0 - 2.0);
+        assert_eq!(a.width(), 1920.0 - 2.0 * 24.0 - 8.0);
     }
 
     #[test]
@@ -274,7 +273,7 @@ mod tests {
         };
         let l = compute(screen(), &layout);
         assert_eq!(l.arrangement, None);
-        assert_eq!(l.dock.height(), 1012.0);
+        assert_eq!(l.dock.height(), 1006.0);
         assert!(l.edges.iter().all(|e| e.panel != Panel::Dock));
         // Collapsing wins over maximising.
         let l = compute(
@@ -317,7 +316,7 @@ mod tests {
             size::inspector::MAX
         );
         // Dock: its top edge at the pointer; bottom is above the status bar.
-        assert_eq!(size_at(Panel::Dock, pos2(800.0, 657.0), s), 400.0);
+        assert_eq!(size_at(Panel::Dock, pos2(800.0, 654.0), s), 400.0);
         assert_eq!(size_at(Panel::Dock, pos2(800.0, 10.0), s), 1080.0 * 0.7);
         assert_eq!(default_size(Panel::Dock), size::dock::DEFAULT);
     }

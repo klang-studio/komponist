@@ -109,7 +109,7 @@ pub fn paint_pad(painter: &Painter, rect: Rect, pad: &Pad<'_>, look: &PadLook) {
         look.bar,
     );
     let name_style = typography::SMALL;
-    let note_style = typography::MONO_XXS;
+    let note_style = typography::VALUE_XXS;
     let name = elided_galley(
         painter,
         pad.name,

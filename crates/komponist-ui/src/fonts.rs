@@ -1,14 +1,13 @@
-//! Fonts: the embedded IBM Plex faces as egui font families, one family per face.
+//! Fonts: the bundled faces as egui font families, one family per face.
 //!
 //! egui picks a face only by family, so every bundled face (`komponist_tokens::font::FACES`) gets
-//! its own [`FontFamily::Name`], keyed by the face name (`"IBMPlexSans-SemiBold"`). A text style
+//! its own [`FontFamily::Name`], keyed by the face name (`"KomponistSans-SemiBold"`). A text style
 //! of the design system ([`TypeStyle`]) maps to the family of its face with [`font_id`]; size,
 //! line height, letter spacing, case and default colour come from the style as well
 //! ([`text_format`], [`rich_text`], [`layout_job`]).
 //!
-//! `FontFamily::Proportional` is Plex Sans 400 and `FontFamily::Monospace` Plex Mono 400, so plain
-//! egui text uses the design fonts too. The four-glyph `KomponistKeys` (⌘ ⇧ ⌥ ⌃) and egui's default fonts stay in the list as
-//! fallbacks for the few symbols Plex does not have, so no glyph is drawn as tofu.
+//! Egui's default text starts with Komponist Sans. The large transport position names the Plex Mono
+//! face explicitly. Komponist Keys (⌘ ⇧ ⌥ ⌃) and egui's built-in fonts supply fallback glyphs.
 
 use std::sync::Arc;
 
@@ -25,11 +24,12 @@ pub fn face_family(face: &Face) -> FontFamily {
 }
 
 /// The egui family for `family` at `weight`, falling back to the regular (400) face if that
-/// weight is not bundled.
+/// weight is not bundled. The transport face uses medium weight.
 pub fn family(family: Family, weight: u16) -> FontFamily {
     let face = font::face(family, weight)
         .or_else(|| font::face(family, 400))
-        .expect("the regular face of every family is bundled");
+        .or_else(|| font::face(family, 500))
+        .expect("every family has a default face");
     face_family(face)
 }
 
@@ -86,8 +86,8 @@ pub fn rich_text(text: &str, style: &TypeStyle) -> RichText {
         .color(style_color(style))
 }
 
-/// The spec line of a text style as the design system writes it: `"Sans 16/20 · 600"`,
-/// `"Sans 12/16 · 400 / 500"`, `"Sans 10/12 · 600 · caps +0.08em"`, `"Mono 20/24 · 500 · tnum"`.
+/// The spec line of a text style as the design system writes it: `"Sans 16/20 · 600 · tnum"`,
+/// `"Sans 12.5/16 · 400 / 500"`, `"Sans 10/12 · 600 · caps +0.08em · tnum"`, `"Mono 20/24 · 500 · tnum"`.
 pub fn spec(style: &TypeStyle) -> String {
     let family = match style.family {
         Family::Sans => "Sans",
@@ -101,9 +101,7 @@ pub fn spec(style: &TypeStyle) -> String {
     if style.uppercase {
         parts.push(format!("caps +{}em", style.tracking_em));
     }
-    if style.family == Family::Mono {
-        parts.push("tnum".to_owned());
-    }
+    parts.push("tnum".to_owned());
     parts.join(" · ")
 }
 
@@ -127,7 +125,7 @@ pub fn definitions() -> FontDefinitions {
             Arc::new(FontData::from_static(face.bytes)),
         );
     }
-    // The ⌘ ⇧ ⌥ ⌃ of the macOS shortcut labels: after Plex, before egui's fonts.
+    // The ⌘ ⇧ ⌥ ⌃ of the macOS shortcut labels precede egui's fallbacks.
     defs.font_data.insert(
         font::KEYS_NAME.to_owned(),
         Arc::new(FontData::from_static(font::KEYS_BYTES)),
@@ -135,10 +133,10 @@ pub fn definitions() -> FontDefinitions {
     for face in &font::FACES {
         let mut list = vec![face.name.to_owned()];
         if face.family == Family::Mono {
-            // Symbols Plex Mono lacks: Plex Sans of the same weight before egui's fonts.
+            // Symbols Plex Mono lacks: Komponist Sans of the same weight before egui's fonts.
             let sans = font::face(Family::Sans, face.weight)
                 .or_else(|| font::face(Family::Sans, 400))
-                .expect("Plex Sans 400 is bundled");
+                .expect("Komponist Sans 400 is bundled");
             list.push(sans.name.to_owned());
         }
         list.push(font::KEYS_NAME.to_owned());
@@ -148,17 +146,13 @@ pub fn definitions() -> FontDefinitions {
 
     let regular = |family| {
         font::face(family, 400)
-            .expect("the regular face of every family is bundled")
+            .expect("every family has a default face")
             .name
             .to_owned()
     };
     let mut proportional = vec![regular(Family::Sans), font::KEYS_NAME.to_owned()];
     proportional.extend(fallback_sans);
-    let mut monospace = vec![
-        regular(Family::Mono),
-        regular(Family::Sans),
-        font::KEYS_NAME.to_owned(),
-    ];
+    let mut monospace = vec![regular(Family::Sans), font::KEYS_NAME.to_owned()];
     monospace.extend(fallback_mono);
     defs.families.insert(FontFamily::Proportional, proportional);
     defs.families.insert(FontFamily::Monospace, monospace);
@@ -185,11 +179,11 @@ mod tests {
         }
         assert_eq!(
             defs.families[&FontFamily::Proportional][0],
-            "IBMPlexSans-Regular"
+            "KomponistSans-Regular"
         );
         assert_eq!(
             defs.families[&FontFamily::Monospace][0],
-            "IBMPlexMono-Regular"
+            "KomponistSans-Regular"
         );
     }
 
@@ -218,15 +212,15 @@ mod tests {
     fn styles_map_to_their_faces() {
         assert_eq!(
             font_id(&typography::TITLE),
-            FontId::new(16.0, FontFamily::Name("IBMPlexSans-SemiBold".into()))
+            FontId::new(16.0, FontFamily::Name("KomponistSans-SemiBold".into()))
         );
         assert_eq!(
-            font_id(&typography::VALUE_L),
-            FontId::new(20.0, FontFamily::Name("IBMPlexMono-Medium".into()))
+            font_id(&typography::HEADER_POSITION),
+            FontId::new(21.0, FontFamily::Name("IBMPlexMono-Medium".into()))
         );
         assert_eq!(
             emphasis_font_id(&typography::UI).family,
-            FontFamily::Name("IBMPlexSans-Medium".into())
+            FontFamily::Name("KomponistSans-Medium".into())
         );
         assert_eq!(
             emphasis_font_id(&typography::SMALL),
@@ -234,20 +228,26 @@ mod tests {
         );
         assert_eq!(
             family(Family::Mono, 600),
-            FontFamily::Name("IBMPlexMono-SemiBold".into())
+            FontFamily::Name("IBMPlexMono-Medium".into())
         );
         assert_eq!(
             family(Family::Mono, 700),
-            FontFamily::Name("IBMPlexMono-Regular".into())
+            FontFamily::Name("IBMPlexMono-Medium".into())
         );
     }
 
     #[test]
     fn spec_lines() {
-        assert_eq!(spec(&typography::TITLE), "Sans 16/20 · 600");
-        assert_eq!(spec(&typography::UI), "Sans 12/16 · 400 / 500");
-        assert_eq!(spec(&typography::LABEL), "Sans 10/12 · 600 · caps +0.08em");
-        assert_eq!(spec(&typography::VALUE_L), "Mono 20/24 · 500 · tnum");
+        assert_eq!(spec(&typography::TITLE), "Sans 16/20 · 600 · tnum");
+        assert_eq!(spec(&typography::UI), "Sans 12.5/16 · 400 / 500 · tnum");
+        assert_eq!(
+            spec(&typography::LABEL),
+            "Sans 10/12 · 600 · caps +0.08em · tnum"
+        );
+        assert_eq!(
+            spec(&typography::HEADER_POSITION),
+            "Mono 21/24 · 500 · tnum"
+        );
     }
 
     #[test]

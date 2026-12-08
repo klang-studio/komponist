@@ -81,11 +81,9 @@ fn geometry(h: &Harness<'_, App>, clip: ClipId) -> Geometry {
     // The dock body: below the tab strip, between browser and inspector, above the status bar.
     let name = format!("{} · Piano Roll", c.name);
     let top = h.get_by_role_and_label(Role::Tab, &name).rect().bottom();
-    let l = app.ui().layout;
-    let left = l.browser_width + 1.0;
-    let right = W - l.inspector_width - 1.0;
-    let bottom = H - size::STATUSBAR - 1.0;
-    let body = Rect::from_min_max(pos2(left, top), pos2(right, bottom));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(W, H));
+    let dock = komponist_app::layout::compute(screen, &app.ui().layout).dock;
+    let body = Rect::from_min_max(pos2(dock.left(), top), dock.max);
     Geometry::new(body, &app.ui().piano_roll, c.start, app.project().meter)
 }
 

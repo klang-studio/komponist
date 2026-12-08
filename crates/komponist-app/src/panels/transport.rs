@@ -3,7 +3,7 @@
 //! Left to right, 16 apart, padding 0 12, on `surface.1`: wordmark "komponist" (`type.track`),
 //! project name (`type.ui`, `text.2`) and the unsaved dot; Play / Stop / Record (30 × 28,
 //! geometric shapes); Loop, Metronom, Vorzähler 1 (icon toggle buttons, count-in with its bar count); the padded position
-//! `fmt_pos` (`type.value.l`) and the time (`type.value.m`, `text.3`); the tempo field (BPM);
+//! `fmt_pos` (`type.header-position`) and the time (`type.value.m`, `text.3`); the tempo field (BPM);
 //! the meter "4/4". On the right: "Kein Audio-Gerät" (only without device), the master display
 //! (oscilloscope or spectrum, #34), CPU load, the master meter, the "⋯" menu. The texts come from `locales/*/transport.ftl` (`docs/I18N.md`); German
 //! is quoted here.
@@ -531,7 +531,7 @@ fn position(ui: &mut Ui, model: &TransportModel<'_>) {
         model.state,
         TransportState::Recording | TransportState::CountIn
     );
-    let pos_g = w::styled_galley(ui, &pos, &typography::VALUE_L);
+    let pos_g = w::styled_galley(ui, &pos, &typography::HEADER_POSITION);
     let time_g = w::styled_galley(ui, &time, &typography::VALUE_M);
     let rects = paint_on_baseline(
         ui,

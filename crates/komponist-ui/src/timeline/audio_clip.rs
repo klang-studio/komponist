@@ -131,7 +131,7 @@ pub(super) fn paint_badge(
         if let Some((take, count)) = audio.takes.filter(|_| head.width() >= m::CLIP_TAKES_MIN_W) {
             let galley = painter.layout_no_wrap(
                 format!("{take}/{count}"),
-                fonts::font_id(&typography::MONO_XS),
+                fonts::font_id(&typography::VALUE_XS),
                 ink,
             );
             let width = galley.size().x + 2.0 * m::CLIP_BADGE_PAD_X;
@@ -160,7 +160,7 @@ pub(super) fn paint_badge(
     } else {
         audio.repitch_label.to_owned()
     };
-    let font = fonts::font_id(&typography::MONO_XS);
+    let font = fonts::font_id(&typography::VALUE_XS);
     let galley = painter.layout_no_wrap(label, font, ink);
     let glyph = if head.width() >= m::CLIP_BADGE_MIN_W {
         m::CLIP_BADGE_H

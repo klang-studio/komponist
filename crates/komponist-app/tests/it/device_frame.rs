@@ -65,13 +65,15 @@ fn a_frame_is_244_high_and_as_wide_as_its_columns() {
     for name in ["Hexa", "LSP Para EQ x8", "TAL-Chorus-LX"] {
         let f = frame(&h, name);
         assert_eq!(f.height(), device::frame::TOTAL_H, "{name}");
-        // hexa's first page has eleven columns (#459), the others four.
+        // Hexa's first page has eleven columns (#459), the others four. Plugin
+        // headers may make a frame wider than the grid so their controls fit.
         let columns = if name == "Hexa" { 11.0 } else { 4.0 };
-        assert_eq!(
-            f.width(),
-            16.0 + 60.0 * columns - 4.0,
-            "{name}: {columns} columns"
-        );
+        let grid_width = 16.0 + 60.0 * columns - 4.0;
+        if name == "Hexa" {
+            assert_eq!(f.width(), grid_width);
+        } else {
+            assert!(f.width() >= grid_width, "{name}: {columns} columns");
+        }
     }
     // Head 28 + body 216 (the head's bottom line is inside the head).
     assert_eq!(

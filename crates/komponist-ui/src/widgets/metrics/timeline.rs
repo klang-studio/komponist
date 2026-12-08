@@ -50,7 +50,7 @@ pub const GAIN_HIT: f32 = 6.0;
 pub const GAIN_LINE_WIDTH: f32 = 1.0;
 /// Fade ramps stay drawn without hover from this length on (`SPEC.md` D3 B: „fade > 6 px“).
 pub const FADE_VISIBLE_MIN: f32 = 6.0;
-/// Audio clip badge (Re-Pitch): height in the 14 px head (`SPEC.md` §10; mono-xs 8 px text).
+/// Audio clip badge (Re-Pitch): height in the 14 px head (`SPEC.md` §10; value-xs 8 px text).
 pub const CLIP_BADGE_H: f32 = 10.0;
 /// Audio clip: from this clip width on the Re-Pitch badge shows the original tempo („⇅ 120“),
 /// below it only „RP“ (`SPEC.md` D2 B).

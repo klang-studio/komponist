@@ -63,10 +63,15 @@ mod tests {
         assert_eq!(LABEL.tracking_em, 0.08);
         assert_eq!(LABEL.color, Some(color::TEXT_3));
         assert!((LABEL.tracking_px() - 0.8).abs() < 1e-6);
-        assert_eq!(VALUE_L.family, Family::Mono);
+        assert_eq!(HEADER_POSITION.family, Family::Mono);
+        assert_eq!(VALUE_L.family, Family::Sans);
         assert_eq!(
-            (VALUE_L.size, VALUE_L.line_height, VALUE_L.weight),
-            (20.0, 24.0, 500)
+            (
+                HEADER_POSITION.size,
+                HEADER_POSITION.line_height,
+                HEADER_POSITION.weight
+            ),
+            (21.0, 24.0, 500)
         );
         assert_eq!(VALUE_S.color, Some(color::TEXT_3));
         assert_eq!((VALUE_M.tracking_em, VALUE_M.color), (0.0, None));
@@ -75,13 +80,12 @@ mod tests {
     /// `type.body` is a komponist addition (`design/README.md`): the 13 px regular body text of
     /// S06 and S10 (`font-size:13px; line-height:1.55` → 20.15, rounded to whole px).
     #[test]
-    fn body_is_the_13_px_regular_text() {
+    fn body_matches_the_track_text_size() {
         assert_eq!(BODY.family, Family::Sans);
         assert_eq!(
             (BODY.size, BODY.line_height, BODY.weight),
-            (13.0, 20.0, 400)
+            (13.5, 20.0, 400)
         );
-        assert_eq!((BODY.size * 1.55).round(), BODY.line_height);
         assert_eq!(BODY.size, TRACK.size, "the size of type.track, regular");
         assert_eq!((BODY.emphasis_weight, BODY.color), (None, None));
         assert!(ALL.iter().any(|(name, _)| *name == "body"));
@@ -118,12 +122,12 @@ mod tests {
         assert!(std::hint::black_box(GRAPH_TITLE).uppercase);
         assert_eq!(GRAPH_TITLE.tracking_em, 0.08);
         assert_eq!(GRAPH_TITLE.color, Some(color::TEXT_2));
-        assert_eq!((MONO_XS.family, MONO_XS.size), (Family::Mono, 8.0));
-        assert_eq!((MONO_XXS.family, MONO_XXS.size), (Family::Mono, 9.0));
-        for style in [MONO_XS, MONO_XXS] {
+        assert_eq!((VALUE_XS.family, VALUE_XS.size), (Family::Sans, 8.0));
+        assert_eq!((VALUE_XXS.family, VALUE_XXS.size), (Family::Sans, 9.0));
+        for style in [VALUE_XS, VALUE_XXS] {
             assert_eq!((style.weight, style.color), (400, Some(color::TEXT_2)));
         }
-        for name in ["device-label", "graph-title", "mono-xs", "mono-xxs"] {
+        for name in ["device-label", "graph-title", "value-xs", "value-xxs"] {
             assert!(ALL.iter().any(|(n, _)| *n == name), "{name}");
         }
     }

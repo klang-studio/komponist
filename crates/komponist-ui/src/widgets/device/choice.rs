@@ -205,7 +205,7 @@ impl<'a> Segment<'a> {
     }
 
     /// The small switch of a graph or list header (#462, mockup `4-matrix`: the rows switch
-    /// „1–8 · 9–16 …“): `width` wide, a 16 px track with 14 px segments, `type.mono-xxs`, no label
+    /// „1–8 · 9–16 …“): `width` wide, a 16 px track with 14 px segments, `type.value-xxs`, no label
     /// above it.
     #[must_use]
     pub fn compact(mut self, width: f32) -> Self {
@@ -267,7 +267,7 @@ impl Widget for Segment<'_> {
             None => segment_rects(track, n),
         };
         let text_style = if self.compact.is_some() {
-            komponist_tokens::typography::MONO_XXS
+            komponist_tokens::typography::VALUE_XXS
         } else {
             LABEL
         };

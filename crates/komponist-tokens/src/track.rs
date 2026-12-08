@@ -1,7 +1,7 @@
 //! Track colours (`track.*`): hue list, auto-assign order, oklch formulas and [`TrackPalette`].
 //!
 //! All 14 hues share lightness and chroma, so every track colour is computed from its hue with the
-//! formulas of `track.$formula` ([`formula`]). Clip head = `base`, clip body = `body`, content =
+//! formulas of `track.$formula` ([`formula`]). Clip head = `clip-head`, clip body = `body`, content =
 //! `ink`, muted = `dim`; note lightness follows velocity. `key-playing`, `note-muted` and
 //! `clip-handle` are komponist additions taken from the design data (`design/README.md`).
 
@@ -50,7 +50,7 @@ impl NoteFormula {
 pub struct PrecomputedColors {
     /// Hue in degrees.
     pub hue: u16,
-    /// Clip head, track colour bar.
+    /// Track colour bar.
     pub base: Srgba,
     /// Clip body.
     pub body: Srgba,
@@ -77,6 +77,18 @@ pub fn dim_color(hue: u16) -> Srgba {
     track_color(hue, formula::DIM)
 }
 
+/// The name fill of a mixer strip.
+pub fn mixer_name_color(hue: u16, muted: bool) -> Srgba {
+    track_color(
+        hue,
+        if muted {
+            formula::MIXER_NAME_MUTED
+        } else {
+            formula::MIXER_NAME
+        },
+    )
+}
+
 fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
     oklch_to_srgb(f.l, f.c, f64::from(hue))
 }
@@ -89,8 +101,12 @@ fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
 pub struct TrackPalette {
     /// Hue in degrees.
     pub hue: u16,
-    /// Clip head and track colour bar (`base`).
+    /// Track colour bar (`base`).
     pub base: Srgba,
+    /// Clip header.
+    pub clip_head: Srgba,
+    /// Body of a muted clip.
+    pub muted_body: Srgba,
     /// Clip body (`body`).
     pub body: Srgba,
     /// Muted clip (`dim`).
@@ -136,6 +152,8 @@ impl TrackPalette {
         Self {
             hue,
             base: lc(formula::BASE),
+            clip_head: lc(formula::CLIP_HEAD),
+            muted_body: lc(formula::MUTED_BODY),
             body: lc(formula::BODY),
             dim: lc(formula::DIM),
             ink: lc(formula::INK),
@@ -163,6 +181,22 @@ impl TrackPalette {
             notes,
             notes_hover,
         }
+    }
+
+    /// Mixes the track hue into a neutral header surface in OKLCH.
+    pub fn header_tint(&self, gray: u8) -> Srgba {
+        let gray = f64::from(gray) / 255.0;
+        let linear = if gray <= 0.04045 {
+            gray / 12.92
+        } else {
+            ((gray + 0.055) / 1.055).powf(2.4)
+        };
+        let share = formula::HEADER_TINT_SHARE;
+        oklch_to_srgb(
+            linear.cbrt() * (1.0 - share) + formula::HEADER_TINT.l * share,
+            formula::HEADER_TINT.c * share,
+            f64::from(self.hue),
+        )
     }
 
     /// Note colour for `velocity`; velocities above 127 count as 127.
@@ -260,8 +294,12 @@ mod tests {
 
     #[test]
     fn formulas_from_tokens() {
-        assert_eq!(formula::BASE, LightnessChroma { l: 0.70, c: 0.12 });
-        assert_eq!(formula::INK, LightnessChroma { l: 0.88, c: 0.084 });
+        assert_eq!(formula::BASE, LightnessChroma { l: 0.72, c: 0.17 });
+        assert_eq!(formula::CLIP_HEAD, LightnessChroma { l: 0.56, c: 0.14 });
+        assert_eq!(formula::BODY, LightnessChroma { l: 0.48, c: 0.125 });
+        assert_eq!(formula::MUTED_BODY.c, 0.03);
+        assert_eq!(formula::HEADER_TINT_SHARE, 0.24);
+        assert_eq!(formula::INK, LightnessChroma { l: 0.93, c: 0.05 });
         assert_eq!(
             formula::NOTE,
             NoteFormula {
@@ -274,7 +312,7 @@ mod tests {
         assert_eq!(formula::NOTE_PLAYING, LightnessChroma { l: 0.92, c: 0.06 });
         assert_eq!(
             formula::CLIP_HEAD_HOVER,
-            LightnessChroma { l: 0.77, c: 0.12 }
+            LightnessChroma { l: 0.63, c: 0.14 }
         );
         assert_eq!(formula::KEY_PLAYING, LightnessChroma { l: 0.82, c: 0.10 });
         assert_eq!(formula::NOTE_MUTED, LightnessChroma { l: 0.55, c: 0.08 });

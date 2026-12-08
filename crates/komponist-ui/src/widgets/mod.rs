@@ -112,11 +112,11 @@ pub mod metrics {
     /// Box of the speaker icon that replaces the letter I on the monitoring toggle (the
     /// 18 × 16 toggle leaves no room for the 16 px icon).
     pub const TOGGLE_MONITOR_ICON: f32 = 12.0;
-    /// CSS weight of IBM Plex regular.
+    /// Regular CSS weight.
     pub const REGULAR: u16 = 400;
-    /// CSS weight of IBM Plex medium (bundled for Sans and Mono).
+    /// Medium CSS weight.
     pub const MEDIUM: u16 = 500;
-    /// CSS weight of IBM Plex semibold (bundled for Sans and Mono).
+    /// Semibold CSS weight.
     pub const SEMIBOLD: u16 = 600;
 
     /// Suggestion chip and row (#454): `.chip.sug` and `.sugrow` of the tempo-suggestion proposal's
@@ -659,7 +659,7 @@ pub fn font_at(style: &TypeStyle, weight: u16) -> FontId {
     }
 }
 
-/// The font of the letters M S R I of track toggles: `type.value.s` (Mono 10) at semibold, as
+/// The font of the letters M S R I of track toggles: `type.value.s` at semibold, as
 /// `tgl` sets them (`fontWeight: 600`).
 pub fn toggle_letter_font() -> FontId {
     font_at(&typography::VALUE_S, metrics::SEMIBOLD)

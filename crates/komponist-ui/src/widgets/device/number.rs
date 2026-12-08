@@ -1,6 +1,6 @@
 //! `number`: the compact number field of a half cell (`W_num`): label above (`type.device-label`),
 //! below it a field of 18 px (`surface.3`, hover `surface.4`, text entry `surface.0` with a 1 px
-//! accent ring), the value in `type.value.s` `text.1` left, the unit in `type.mono-xxs` `text.2`
+//! accent ring), the value in `type.value.s` `text.1` left, the unit in `type.value-xxs` `text.2`
 //! right, 5 px padding.
 //!
 //! Operation as the number field of the design system ([`super::super::number_field`]): drag ↕
@@ -26,8 +26,8 @@ use crate::widgets::number_field::{
 };
 use crate::{focus, fonts, px};
 
-/// The unit's style: `type.mono-xxs` (`W_num` `font-size:9px`).
-pub const UNIT: typography::TypeStyle = typography::MONO_XXS;
+/// The unit's style: `type.value-xxs` (`W_num` `font-size:9px`).
+pub const UNIT: typography::TypeStyle = typography::VALUE_XXS;
 
 /// Share of the range one keyboard step moves without a `step` (as the knob).
 const KEY_STEP: f64 = 0.01;

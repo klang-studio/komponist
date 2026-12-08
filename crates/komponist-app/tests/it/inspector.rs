@@ -662,6 +662,18 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
 }
 
 #[test]
+fn snapshot_of_the_s01_inspector_in_english() {
+    let (app, ..) = s01();
+    let mut h = harness_at(app.with_lang(komponist_i18n::Lang::En), 1.0);
+    h.run_steps(4);
+    let cpu = h
+        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
+        .rect();
+    h.mask(cpu.expand(2.0));
+    h.snapshot("inspector-s01-en-1x");
+}
+
+#[test]
 fn snapshots_next_to_the_s01_inspector() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
