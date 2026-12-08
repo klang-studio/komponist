@@ -1,8 +1,8 @@
 //! Snapshot tests with `egui_kittest` (feature `snapshot`, on for this crate's tests).
 //!
-//! Every snapshot is rendered with the wgpu renderer at **1× and 2×** (`pixels_per_point`), with
-//! the komponist setup ([`crate::install`]) and without the mouse cursor, into
-//! `crates/komponist-ui/tests/snapshots/<name>-1x.png` and `<name>-2x.png`:
+//! Snapshots use the wgpu renderer, the komponist setup ([`crate::install`]) and no mouse cursor.
+//! The default is 1× (`pixels_per_point`), written to `tests/snapshots/<name>-1x.png`.
+//! Use [`Snapshots::at_both_scales`] for scenes that exercise device-pixel alignment at 2×.
 //!
 //! ```ignore
 //! use komponist_ui::{State, snapshot};
@@ -11,7 +11,7 @@
 //! fn button_states() {
 //!     let mut shots = snapshot::Snapshots::new();
 //!     for (_, state) in State::CONTROL_STATES {
-//!         // tests/snapshots/button-<state>-1x.png and -2x.png
+//!         // tests/snapshots/button-<state>-1x.png
 //!         shots.add_state("button", state, None, |ui| {
 //!             button(ui, "Quantisieren");
 //!         });
@@ -42,7 +42,7 @@ use crate::state::{self, State};
 
 pub use egui_kittest;
 
-/// The scales every snapshot is rendered at.
+/// The reference scales for tests that exercise device-pixel alignment.
 pub const SCALES: [f32; 2] = [1.0, 2.0];
 
 /// `crates/komponist-ui/tests/snapshots`.
@@ -173,6 +173,7 @@ pub fn padded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// Collects the results of several snapshots, so that one test reports (and with
 /// `UPDATE_SNAPSHOTS=1` writes) all of them before it fails.
 pub struct Snapshots {
+    scales: &'static [f32],
     results: SnapshotResults,
 }
 
@@ -183,25 +184,33 @@ impl Default for Snapshots {
 }
 
 impl Snapshots {
-    /// No snapshots yet.
+    /// Collects snapshots at 1×.
     pub fn new() -> Self {
         Self {
+            scales: &[1.0],
             results: SnapshotResults::new(),
         }
     }
 
-    /// Renders `app` at 1× and 2× and compares with `tests/snapshots/<name>-1x.png` and
-    /// `-2x.png`; `size` in points, or `None` to fit the contents.
+    /// Collects snapshots at 1× and 2× for a scene where pixel alignment matters.
+    pub fn at_both_scales() -> Self {
+        Self {
+            scales: &SCALES,
+            results: SnapshotResults::new(),
+        }
+    }
+
+    /// Renders `app` at the configured scales. `size` is in points, or `None` to fit the contents.
     pub fn add(&mut self, name: &str, size: Option<Vec2>, mut app: impl FnMut(&mut Ui)) {
-        for ppp in SCALES {
+        for &ppp in self.scales {
             let mut h = harness(size, ppp, &mut app);
             h.snapshot(file_stem(name, ppp));
             self.results.extend_harness(&mut h);
         }
     }
 
-    /// Renders a widget in a forced `state` ("render widget in state X") at 1× and 2× into
-    /// `tests/snapshots/<name>-<state slug>-1x.png` / `-2x.png` ([`State::slug`]).
+    /// Renders a widget in a forced `state` at the configured scales, using [`State::slug`] in
+    /// the snapshot name.
     pub fn add_state(
         &mut self,
         name: &str,
@@ -220,7 +229,7 @@ impl Snapshots {
     }
 }
 
-/// One snapshot at 1× and 2× ([`Snapshots::add`]); panics if it is missing or differs.
+/// One snapshot at 1× ([`Snapshots::add`]); panics if it is missing or differs.
 #[track_caller]
 pub fn snapshot(name: &str, size: Option<Vec2>, app: impl FnMut(&mut Ui)) {
     let mut s = Snapshots::new();
@@ -228,7 +237,7 @@ pub fn snapshot(name: &str, size: Option<Vec2>, app: impl FnMut(&mut Ui)) {
     s.finish();
 }
 
-/// One widget in a forced state at 1× and 2× ([`Snapshots::add_state`]).
+/// One widget in a forced state at 1× ([`Snapshots::add_state`]).
 #[track_caller]
 pub fn snapshot_state(name: &str, state: State, size: Option<Vec2>, app: impl FnMut(&mut Ui)) {
     let mut s = Snapshots::new();
