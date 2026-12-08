@@ -81,6 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true
           # The device boundary check (rest part) compares against the base commit of this Git history.
           fetch-depth: ${{ matrix.part == 'rest' && '0' || '1' }}
 
@@ -121,6 +122,11 @@ jobs:
         env:
           DEVICE_BOUNDARY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          # A force push can leave the previous tip outside the fetched history.
+          if [[ -n "$DEVICE_BOUNDARY_BASE" && ! "$DEVICE_BOUNDARY_BASE" =~ ^0+$ ]] && \
+              ! git cat-file -e "$DEVICE_BOUNDARY_BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$DEVICE_BOUNDARY_BASE"
+          fi
           python3 -B scripts/test-device-boundary.py
           scripts/check-device-boundary.sh --against "$DEVICE_BOUNDARY_BASE"
 
@@ -283,6 +289,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true
 
       # Xcode command line tools, bash and rustup come with the runner image; no system packages needed.
       # rust-toolchain.toml: pinned version + rustfmt + clippy.
@@ -406,6 +413,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true
 
       # A Dev Drive (ReFS on a VHDX) for the build: NTFS overhead on cargo's many small files made the Windows
       # build the slowest (#251). The checkout is copied there, and every later step works in

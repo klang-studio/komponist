@@ -141,6 +141,9 @@ dependencies that are pinned by `rev`. Bump them by hand:
 
 ## Test fixtures in a fresh worktree
 
+Git LFS supplies the UI snapshot references. Install Git LFS, then run `git lfs install` and
+`git lfs pull` before running the test gate in an existing checkout.
+
 Run `scripts/build-test-plugins.sh` to build the CLAP and VST3 fixtures for the local platform and
 stage the thirteen shipped CLAP bundles with their manifest for headless tests. Then run
 `scripts/check.sh`. The gate refreshes the fixtures and sets `KOMPONIST_REQUIRE_FIXTURES=1` so
