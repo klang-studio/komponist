@@ -189,6 +189,28 @@ pub fn input_button(
     track: &Track,
     rect: Rect,
 ) -> Response {
+    show_input_button(ui, ctx, project, track, rect, false)
+}
+
+/// The R2 input line includes the track's armed state when the source is available.
+pub(super) fn arrangement_input_button(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    project: &Project,
+    track: &Track,
+    rect: Rect,
+) -> Response {
+    show_input_button(ui, ctx, project, track, rect, true)
+}
+
+fn show_input_button(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    project: &Project,
+    track: &Track,
+    rect: Rect,
+    in_arrangement: bool,
+) -> Response {
     let t = ctx.lang;
     if rect.height() >= size::CONTROL {
         px::fill(ui.painter(), rect, radius::S, color32(color::SURFACE_3));
@@ -215,6 +237,12 @@ pub fn input_button(
         t.audio_input_unavailable(&label)
     };
     let enabled = ctx.audio_recording.is_none();
+    let armed = in_arrangement && track.arm && available && track.audio.input != AudioInput::None;
+    let status = if armed && enabled {
+        t.arrangement_audio_input_armed(&text)
+    } else {
+        text.clone()
+    };
     let response = ui.interact(
         rect,
         ui.scope_id().with(("audio_input", track.id.0)),
@@ -231,6 +259,8 @@ pub fn input_button(
     });
     let ink = if !available {
         color::STATE_WARNING
+    } else if armed {
+        color::TEXT_3
     } else if track.arm {
         color::ACCENT
     } else if track.audio.input == AudioInput::None {
@@ -242,16 +272,20 @@ pub fn input_button(
         pos2(rect.left(), rect.center().y - size::ICON / 2.0),
         vec2(size::ICON, size::ICON),
     );
-    if available {
-        icons::paint_in(ui, icon, Icon::AudioWaveform, color32(ink));
-    } else {
+    if !available {
         let marker =
             Rect::from_center_size(icon.center(), egui::Vec2::splat(typography::SMALL.size));
         w::problem::paint_marker(ui.painter(), marker, color32(ink));
+    } else if !armed {
+        icons::paint_in(ui, icon, Icon::AudioWaveform, color32(ink));
     }
     if rect.width() > 2.0 * size::ICON {
-        let x = icon.right() + space::SPACE_1;
-        let compact = if rect.width() < HEADER_INPUT_WIDTH && jack.is_none() {
+        let x = if armed {
+            rect.left()
+        } else {
+            icon.right() + space::SPACE_1
+        };
+        let compact = if !armed && rect.width() < HEADER_INPUT_WIDTH && jack.is_none() {
             match track.audio.input {
                 AudioInput::Hardware(h) if h.stereo => {
                     format!("{}+{}", u32::from(h.first) + 1, u32::from(h.first) + 2)
@@ -263,7 +297,7 @@ pub fn input_button(
                 AudioInput::None => text.clone(),
             }
         } else {
-            text.clone()
+            status.clone()
         };
         let galley = super::elided_galley(
             ui,
@@ -282,7 +316,7 @@ pub fn input_button(
         .as_ref()
         .and_then(|source| source.detail.as_ref())
         .map(|source| format!("{} · {source}", t.audio_input_tip2()));
-    Tip::new(&text)
+    Tip::new(&status)
         .detail(details.as_deref().unwrap_or_else(|| t.audio_input_tip2()))
         .attach(&response);
     let popup = response.id.with("chooser");

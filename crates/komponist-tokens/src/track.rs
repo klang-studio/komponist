@@ -185,16 +185,24 @@ impl TrackPalette {
 
     /// Mixes the track hue into a neutral header surface in OKLCH.
     pub fn header_tint(&self, gray: u8) -> Srgba {
+        self.neutral_tint(gray, formula::HEADER_TINT, formula::HEADER_TINT_SHARE)
+    }
+
+    /// Mixes the base track colour into a neutral surface in OKLCH.
+    pub fn base_tint(&self, gray: u8, share: f64) -> Srgba {
+        self.neutral_tint(gray, formula::BASE, share)
+    }
+
+    fn neutral_tint(&self, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
         let gray = f64::from(gray) / 255.0;
         let linear = if gray <= 0.04045 {
             gray / 12.92
         } else {
             ((gray + 0.055) / 1.055).powf(2.4)
         };
-        let share = formula::HEADER_TINT_SHARE;
         oklch_to_srgb(
-            linear.cbrt() * (1.0 - share) + formula::HEADER_TINT.l * share,
-            formula::HEADER_TINT.c * share,
+            linear.cbrt() * (1.0 - share) + tint.l * share,
+            tint.c * share,
             f64::from(self.hue),
         )
     }

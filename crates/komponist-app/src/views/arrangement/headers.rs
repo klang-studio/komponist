@@ -16,7 +16,8 @@ use komponist_tokens::egui_support::color32;
 use komponist_tokens::{space, typography};
 use komponist_ui::State;
 use komponist_ui::timeline::{
-    HeaderModel, header_access, header_layout_with_reserve, paint_track_header_in_layout,
+    HeaderLayout, HeaderModel, header_access, header_layout_with_reserve,
+    paint_track_header_in_layout,
 };
 use komponist_ui::widgets::meter::{Meter, MeterState};
 use komponist_ui::widgets::metrics::timeline as tm;
@@ -88,10 +89,30 @@ pub fn toggle_on(track: &Track, kind: ToggleKind) -> bool {
     }
 }
 
-/// The name line of a header at `rect` (where the rename field goes): the text column, one
-/// `type.track` line high, as `paint_track_header` centres name and instrument.
-fn name_rect(rect: Rect, ppp: f32, reserve: f32) -> Rect {
-    let l = header_layout_with_reserve(rect, reserve);
+/// The name and controls share the first line. The second line runs up to the meter (R2).
+fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
+    let hidden_toggle_width = komponist_tokens::size::TOGGLE[0] + space::SPACE_0_5;
+    let reserve = if compact {
+        -hidden_toggle_width
+    } else {
+        metrics::AUTOMATION_HEADER_RESERVE
+    };
+    let mut l = header_layout_with_reserve(rect, reserve);
+    let name = name_rect(&l, ppp);
+    for toggle in l
+        .toggles
+        .iter_mut()
+        .take(if compact { 3 } else { ToggleKind::ALL.len() })
+    {
+        let x = if compact { hidden_toggle_width } else { 0.0 };
+        *toggle = toggle.translate(egui::vec2(x, name.center().y - toggle.center().y));
+    }
+    l.status.max.x = l.meter_area.left() - space::SPACE_1;
+    l
+}
+
+/// The editable name on the first line, aligned with the shared header painter.
+fn name_rect(l: &HeaderLayout, ppp: f32) -> Rect {
     let block = typography::TRACK.line_height + tm::HEADER_TEXT_GAP + typography::SMALL.line_height;
     let top = px::snap(l.body.center().y - block / 2.0, ppp);
     Rect::from_min_max(
@@ -116,14 +137,18 @@ impl Arrangement {
         let gates = any_solo.then(|| routing::gates(project));
         let mods = ui.input(|i| i.modifiers);
         let rows: Vec<usize> = g.visible_rows().collect();
+        let clip = ui.clip_rect();
         for &i in &rows {
+            ui.set_clip_rect(clip.intersect(g.row_clip(i)));
             self.header(ui, ctx, project, g, i, gates.as_ref(), mods);
         }
+        ui.set_clip_rect(clip.intersect(g.flow));
         for &i in &rows {
             if g.rows[i].takes_clips() {
                 self.height_grip(ui, ctx, project, g, i, mods.alt);
             }
         }
+        ui.set_clip_rect(clip);
         self.section_label(ui, ctx, g);
         if let Some(Drag::Reorder { .. }) = self.drag {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -160,31 +185,14 @@ impl Arrangement {
         };
         let implied_mute =
             gates.is_some_and(|g| !track.channel.solo && g.output(track.id).solo_muted);
-        let compact_input =
-            track.is_audio() && rect.height() < crate::views::audio_inputs::metrics::INPUT_LINE_MIN;
         let compact =
             ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width();
-        let hidden_toggle_width = komponist_tokens::size::TOGGLE[0] + space::SPACE_0_5;
-        let reserve = if compact {
-            if compact_input {
-                komponist_tokens::size::ICON - hidden_toggle_width
-            } else {
-                -hidden_toggle_width
-            }
-        } else if compact_input {
-            metrics::AUTOMATION_HEADER_RESERVE + komponist_tokens::size::ICON
+        let l = if track.is_bus() {
+            header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE)
         } else {
-            metrics::AUTOMATION_HEADER_RESERVE
+            track_layout(rect, compact, ppp)
         };
-        let mut l = header_layout_with_reserve(rect, reserve);
-        let toggle_count = if compact && !track.is_bus() {
-            for rect in &mut l.toggles[..3] {
-                *rect = rect.translate(egui::vec2(hidden_toggle_width, 0.0));
-            }
-            3
-        } else {
-            ToggleKind::ALL.len()
-        };
+        let toggle_count = if compact { 3 } else { ToggleKind::ALL.len() };
         let name = if track.is_bus() {
             self.bus_header(
                 ui,
@@ -197,7 +205,7 @@ impl Arrangement {
                 implied_mute,
                 &response,
             );
-            buses::bus_name_rect(rect, ppp, row.kind)
+            buses::bus_name_rect(rect, ppp, row.kind, compact)
         } else {
             let (instrument, error) = if track.is_audio() {
                 (String::new(), false)
@@ -227,25 +235,20 @@ impl Arrangement {
             let access = header_access(komponist_ui::lang(ui.ctx()), &model, state);
             register(&response, &access);
             if track.is_audio() {
-                let name = name_rect(rect, ppp, reserve);
-                let input = if !compact_input {
-                    Rect::from_min_size(
-                        pos2(l.text.left(), name.bottom() + tm::HEADER_TEXT_GAP),
-                        egui::vec2(l.text.width(), typography::SMALL.line_height),
-                    )
-                } else {
-                    Rect::from_center_size(
-                        pos2(
-                            l.toggles[0].left()
-                                - metrics::AUTOMATION_HEADER_RESERVE
-                                - komponist_tokens::size::ICON / 2.0,
-                            rect.center().y,
-                        ),
-                        egui::vec2(komponist_tokens::size::ICON, komponist_tokens::size::ICON),
-                    )
-                };
-                crate::views::audio_inputs::input_button(ui, ctx, project, track, input);
-                if !compact_input && (track.arm || crate::views::audio_inputs::monitoring(track)) {
+                let name = name_rect(&l, ppp);
+                let input = Rect::from_min_size(
+                    pos2(l.status.left(), name.bottom() + tm::HEADER_TEXT_GAP),
+                    egui::vec2(l.status.width(), typography::SMALL.line_height),
+                );
+                crate::views::audio_inputs::arrangement_input_button(
+                    ui, ctx, project, track, input,
+                );
+                if (track.arm || crate::views::audio_inputs::monitoring(track))
+                    && input.bottom()
+                        + space::SPACE_0_5
+                        + crate::views::audio_inputs::metrics::INPUT_BAR
+                        <= l.body.bottom()
+                {
                     let bar = Rect::from_min_size(
                         pos2(
                             input.left(),
@@ -260,7 +263,7 @@ impl Arrangement {
                     crate::views::audio_inputs::input_meter(ui, ctx, track, bar);
                 }
             }
-            name_rect(rect, ppp, reserve)
+            name_rect(&l, ppp)
         };
 
         // Select, rename, reorder.
@@ -338,7 +341,7 @@ impl Arrangement {
                 ctx,
                 AutomationOwner::Track(track.id),
                 anchor,
-                l.body.center().y,
+                l.toggles[0].center().y,
                 ink,
             )
         };
@@ -596,7 +599,8 @@ mod tests {
     #[test]
     fn name_field_sits_on_the_name_line() {
         let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
-        let n = name_rect(r, 1.0, metrics::AUTOMATION_HEADER_RESERVE);
+        let layout = track_layout(r, false, 1.0);
+        let n = name_rect(&layout, 1.0);
         assert_eq!(n.left(), 13.0);
         assert_eq!(n.height(), 16.0);
         // Block of 16 + 1 + 14 centred in the 55 px body: top at 12.

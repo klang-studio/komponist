@@ -341,58 +341,8 @@ impl App {
         });
     }
 
-    /// The arrangement panel: its header (title, accent line when focused, the view's toolbar)
-    /// and the view below.
-    fn arrangement(&mut self, ui: &mut Ui, rect: Rect) {
-        let focused = self.ui.focus == FocusArea::Arrangement;
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
-        let painter = ui.painter();
-        px::fill(painter, header, 0.0, color32(color::SURFACE_2));
-        if focused {
-            px::hline(
-                painter,
-                header.x_range(),
-                header.top(),
-                color32(color::ACCENT),
-            );
-        }
-        let title_color = if focused {
-            color::TEXT_1
-        } else {
-            color::TEXT_2
-        };
-        let t = self.lang;
-        let title = w::styled_galley(ui, t.shell_arrangement(), &typography::LABEL);
-        let x = header.left() + space::SPACE_2;
-        let pos = w::text_pos(header, &title, x, ui.pixels_per_point());
-        let title_rect = Rect::from_min_size(pos, title.size());
-        ui.painter().galley(pos, title, color32(title_color));
-        let r = ui.interact(
-            title_rect,
-            Id::unique("komponist_arrangement_title"),
-            Sense::hover(),
-        );
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, t.shell_arrangement()));
-
-        // The view's toolbar right of the 208 px title column (`width:208px` + gap 8).
-        let tools = Rect::from_min_max(
-            pos2(
-                header.left() + self.shell.size_class.track_header_width(),
-                header.top(),
-            ),
-            pos2(header.right() - space::SPACE_2, header.bottom()),
-        );
-        let mut tools_ui = ui.new_child(
-            UiBuilder::new()
-                .max_rect(tools)
-                .id_salt("komponist_arrangement_tools")
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        self.with_view(FocusArea::Arrangement, |views, ctx| {
-            views.arrangement.header(&mut tools_ui, ctx)
-        });
-
-        let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
+    /// The arrangement, starting with its ruler and the R2 corner tools.
+    fn arrangement(&mut self, ui: &mut Ui, body: Rect) {
         self.shell.timeline_width =
             (body.width() - self.shell.size_class.track_header_width()).max(0.0);
         px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));

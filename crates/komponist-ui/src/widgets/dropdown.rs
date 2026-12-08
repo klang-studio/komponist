@@ -279,6 +279,8 @@ pub struct Dropdown<'a> {
     items: &'a [Item<'a>],
     id: Option<Id>,
     width: Option<f32>,
+    padding_x: Option<f32>,
+    field_value: Option<&'a str>,
     still_open: Option<Option<usize>>,
     label: Option<&'a str>,
     icon: Option<komponist_tokens::Icon>,
@@ -301,6 +303,8 @@ impl<'a> Dropdown<'a> {
             items,
             id: None,
             width: None,
+            padding_x: None,
+            field_value: None,
             still_open: None,
             label: None,
             icon: None,
@@ -367,8 +371,23 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Sets the horizontal field padding without changing the popup rows.
+    pub fn padding_x(mut self, padding: f32) -> Self {
+        self.padding_x = Some(padding);
+        self
+    }
+
+    /// Shows a short value in the field while retaining the full option name in the list and
+    /// accessibility tree.
+    pub fn field_value(mut self, value: &'a str) -> Self {
+        self.field_value = Some(value);
+        self
+    }
+
     fn pad_x(&self) -> f32 {
-        if self.device {
+        if let Some(padding) = self.padding_x {
+            padding
+        } else if self.device {
             super::metrics::device::DROPDOWN_PADDING_X
         } else {
             space::SPACE_2
@@ -458,7 +477,7 @@ impl<'a> Dropdown<'a> {
                 .fold(0.0_f32, f32::max)
                 .ceil()
         };
-        let field = 2.0 * space::SPACE_2
+        let field = 2.0 * self.padding_x.unwrap_or(space::SPACE_2)
             + self.label_width(ui)
             + self
                 .icon
@@ -535,9 +554,15 @@ impl<'a> Dropdown<'a> {
             painter.galley(pos, galley, color32(color::TEXT_3));
         }
         let room = rect.right() - self.pad_x() - self.caret_size()[0] - space::SPACE_1 - x;
-        let galley = fitted_galley(ui, self.current_label(), &style, room);
+        let label = self.current_label();
+        let galley = fitted_galley(ui, self.field_value.unwrap_or(label), &style, room);
         if self.icon.is_some() {
-            super::tooltip::Tip::new(self.name).attach(response);
+            let tip = super::tooltip::Tip::new(self.name);
+            if self.field_value.is_some() || galley.elided {
+                tip.detail(label).attach(response);
+            } else {
+                tip.attach(response);
+            }
         } else if galley.elided {
             super::tooltip::Tip::new(self.current_label()).attach(response);
         }

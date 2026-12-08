@@ -108,6 +108,8 @@ pub struct HeaderLayout {
     pub color_bar: Rect,
     /// Name and instrument line, each clipped with an ellipsis.
     pub text: Rect,
+    /// Horizontal bounds for the second line.
+    pub status: Rect,
     /// The toggles M S R I (`size.toggle`), in [`ToggleKind::ALL`] order. WP-40 places the
     /// interactive WP-20 toggles exactly here.
     pub toggles: [Rect; 4],
@@ -172,6 +174,7 @@ pub fn header_layout_with_reserve(rect: Rect, reserve: f32) -> HeaderLayout {
         separator,
         color_bar,
         text,
+        status: text,
         toggles,
         meter,
         meter_area,
@@ -257,11 +260,15 @@ fn paint_texts(painter: &Painter, l: &HeaderLayout, model: &HeaderModel<'_>) {
     let name = one_line(painter, model.name, &name_style, color32(name_color), width);
     clip.galley(pos2(x, top), name, Color32::PLACEHOLDER);
     let y = top + name_style.line_height + metrics::HEADER_TEXT_GAP;
-    let mut text_x = x;
+    let clip = painter.with_clip_rect(l.status.intersect(painter.clip_rect()));
+    let mut text_x = px::snap(l.status.left(), ppp);
     if model.instrument_error {
         let s = metrics::HEADER_WARNING_ICON;
         let icon = Rect::from_min_size(
-            pos2(x, px::snap(y + (inst_style.line_height - s) / 2.0, ppp)),
+            pos2(
+                text_x,
+                px::snap(y + (inst_style.line_height - s) / 2.0, ppp),
+            ),
             vec2(s, s),
         );
         crate::widgets::problem::paint_marker(&clip, icon, color32(inst_color));
@@ -272,7 +279,7 @@ fn paint_texts(painter: &Painter, l: &HeaderLayout, model: &HeaderModel<'_>) {
         model.instrument,
         &inst_style,
         color32(inst_color),
-        (l.text.max.x - text_x).max(0.0),
+        (l.status.max.x - text_x).max(0.0),
     );
     clip.galley(pos2(text_x, y), inst, Color32::PLACEHOLDER);
 }

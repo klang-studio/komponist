@@ -486,14 +486,36 @@ impl<'a, A: Clone> ContextMenu<'a, A> {
     /// returns the action chosen in this pass, if any (the menu closes then).
     pub fn show_on(self, target: &Response) -> Option<A> {
         let ctx = target.ctx.clone();
-        let id = Self::id_for(target.id);
-        if target.secondary_clicked() {
+        let opening = target.secondary_clicked();
+        if opening {
             let pos = target
                 .interact_pointer_pos()
                 .or_else(|| ctx.pointer_latest_pos())
                 .unwrap_or_else(|| target.rect.center());
             Self::open_at(&ctx, target.id, pos);
         }
+        self.show(target, opening, None)
+    }
+
+    /// Toggles a menu below `button` on a primary click, including keyboard activation.
+    pub fn show_below(self, button: &Response) -> Option<A> {
+        let ctx = &button.ctx;
+        let opening = button.clicked();
+        if opening {
+            if Self::is_open(ctx, button.id) {
+                let id = Self::id_for(button.id);
+                floating::close(ctx, id);
+                ctx.data_mut(|d| d.remove::<MenuState>(id));
+                return None;
+            }
+            Self::open_at(ctx, button.id, button.rect.left_bottom());
+        }
+        self.show(button, opening, Some(button.rect))
+    }
+
+    fn show(self, target: &Response, opening: bool, anchor: Option<Rect>) -> Option<A> {
+        let ctx = target.ctx.clone();
+        let id = Self::id_for(target.id);
         if !floating::is_open(&ctx, id) {
             return None;
         }
@@ -625,7 +647,9 @@ impl<'a, A: Clone> ContextMenu<'a, A> {
         if chosen.is_some() {
             close = true;
         }
-        if !close && super::pressed_outside(&ctx, &st.rects) && !target.secondary_clicked() {
+        let [main, sub] = st.rects;
+        let inside = [main, sub, anchor.unwrap_or(Rect::NOTHING)];
+        if !close && !opening && super::pressed_outside(&ctx, &inside) {
             close = true;
         }
         if close {

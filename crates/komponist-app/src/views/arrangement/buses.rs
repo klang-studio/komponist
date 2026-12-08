@@ -1,7 +1,7 @@
 //! Groups and buses in the arrangement (WP-103; routing proposal 05-arrangement, 09-anlegen, owner
 //! decision 5 A): a group is a folder row with its members indented below it and a 3 px bracket in
-//! its colour; effect buses stand in a „Busse“ section below „Neue Spur“. Neither holds clips: a
-//! group's lane shows the silhouette of its members' clips, a bus's lane is hatched.
+//! its colour. Effect buses occupy a pinned section above Master, with hatched lanes. A folded
+//! group's lane shows the silhouette of its members' clips.
 //!
 //! The header context menu of tracks and buses is here too (`09-anlegen`: „In Gruppe
 //! zusammenfassen“, „Send zu neuem Bus“, „Send an …“, „Ausgang“; „Gruppe auflösen“ and the
@@ -20,8 +20,6 @@ use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::widgets::{self as w, accesskit};
 use komponist_ui::{focus, fonts, icons, px, state};
 
-use komponist_i18n::Lang;
-
 use super::cache::Palettes;
 use super::geometry::{Geometry, RowKind};
 use super::{Arrangement, Rename, metrics};
@@ -34,64 +32,39 @@ use komponist_ui::widgets::rename_field::RenameState;
 struct BusLayout {
     /// The fold triangle's hit area (groups).
     fold: Option<Rect>,
-    /// The folder icon (groups).
-    folder: Option<Rect>,
-    /// The name: one `type.track` line.
+    /// The name band, which has space for its track or send count.
     name: Rect,
-    /// The line below the name („2 Spuren“; groups).
-    sub: Option<Rect>,
 }
 
-fn bus_layout(rect: Rect, ppp: f32, kind: RowKind) -> BusLayout {
+fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> BusLayout {
     let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
     let group = matches!(kind, RowKind::Group { .. });
     let mut x = l.color_bar.max.x + space::SPACE_1;
     let cy = l.body.center().y;
-    let (mut fold, mut folder) = (None, None);
-    if group {
-        let f = Rect::from_center_size(
+    let fold = group.then(|| {
+        let hit = Rect::from_center_size(
             pos2(x + metrics::FOLD_HIT / 2.0, cy),
             vec2(metrics::FOLD_HIT, metrics::FOLD_HIT),
         );
-        x = f.right() + space::SPACE_0_5;
-        let i = Rect::from_center_size(
-            pos2(x + metrics::FOLDER_ICON / 2.0, cy),
-            vec2(metrics::FOLDER_ICON, metrics::FOLDER_ICON),
-        );
-        x = i.right() + space::SPACE_1_5;
-        fold = Some(f);
-        folder = Some(i);
-    }
-    // Effect buses place the automation icon directly before M and S.
-    let right = if group {
-        l.toggles[0].left() - space::SPACE_1
-    } else {
-        l.toggles[2].left() - metrics::AUTOMATION_HEADER_RESERVE
-    };
-    let name_h = typography::TRACK.line_height;
-    let sub_h = typography::SMALL.line_height;
-    let block = if group {
-        name_h + komponist_ui::widgets::metrics::timeline::HEADER_TEXT_GAP + sub_h
-    } else {
-        name_h
-    };
-    let top = px::snap(cy - block / 2.0, ppp);
-    let name = Rect::from_min_max(pos2(x, top), pos2(right.max(x), top + name_h));
-    let sub = group.then(|| {
-        let y = top + name_h + komponist_ui::widgets::metrics::timeline::HEADER_TEXT_GAP;
-        Rect::from_min_max(pos2(x, y), pos2(right.max(x), y + sub_h))
+        x = hit.right() + space::SPACE_0_5;
+        hit
     });
-    BusLayout {
-        fold,
-        folder,
-        name,
-        sub,
-    }
+    let control = if group { l.toggles[0] } else { l.toggles[2] };
+    let reserve = if compact {
+        space::SPACE_1
+    } else {
+        metrics::AUTOMATION_HEADER_RESERVE
+    };
+    let right = control.left() - reserve;
+    let name_h = typography::TRACK.line_height;
+    let top = px::snap(cy - name_h / 2.0, ppp);
+    let name = Rect::from_min_max(pos2(x, top), pos2(right.max(x), top + name_h));
+    BusLayout { fold, name }
 }
 
 /// The rename field's place in a bus header.
-pub(super) fn bus_name_rect(rect: Rect, ppp: f32, kind: RowKind) -> Rect {
-    bus_layout(rect, ppp, kind).name
+pub(super) fn bus_name_rect(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> Rect {
+    bus_layout(rect, ppp, kind, compact).name
 }
 
 /// The 3 px bracket in the colour of each group a member row is inside, one per level, in the
@@ -118,8 +91,8 @@ pub(super) fn paint_brackets(
 
 impl Arrangement {
     /// Paints a group's or effect bus's header at `rect` and handles its fold triangle: `surface.1`
-    /// ground, the colour bar, then (group) triangle, folder, name and „n Spuren“, or (effect bus)
-    /// the name alone. M, S and the meter are placed by the caller.
+    /// ground with the track tint, the colour bar, and the name beside the track or send count.
+    /// Groups add a fold arrow. M, S and the meter are placed by the caller.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn bus_header(
         &mut self,
@@ -135,11 +108,21 @@ impl Arrangement {
     ) {
         let ppp = ui.pixels_per_point();
         let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
-        let lay = bus_layout(rect, ppp, kind);
+        let compact =
+            ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width();
+        let lay = bus_layout(rect, ppp, kind, compact);
         let dim = track.channel.mute || implied_mute;
         let palette = self.palettes.get(track.hue.0);
         let painter = ui.painter();
-        px::fill(painter, l.body, 0.0, state::row_fill(1, state));
+        let surface = state::row_fill(1, state);
+        let fill = if dim {
+            surface
+        } else if lay.fold.is_some() {
+            color32(palette.base_tint(surface.r(), metrics::GROUP_TINT_SHARE))
+        } else {
+            color32(palette.header_tint(surface.r()))
+        };
+        px::fill(painter, l.body, 0.0, fill);
         px::fill(painter, l.separator, 0.0, color32(color::SURFACE_0));
         if state.focused {
             px::inner_border(painter, l.body, color32(color::ACCENT));
@@ -151,6 +134,14 @@ impl Arrangement {
             color32(if dim { palette.dim } else { palette.base }),
         );
         let ink = if dim { color::TEXT_3 } else { color::TEXT_1 };
+        let suffix = if lay.fold.is_some() {
+            ctx.lang
+                .routing_tracks(routing::group_members(project, track.id).len())
+        } else {
+            ctx.lang
+                .routing_sends_count(rt::input_sends(project, track.id))
+        };
+        let count = w::styled_galley(ui, &suffix, &typography::SMALL);
         let name = elided_galley(
             ui,
             &track.name,
@@ -158,38 +149,18 @@ impl Arrangement {
             typography::TRACK.line_height,
             lay.name.width(),
         );
+        let suffix_x = lay.name.left() + name.size().x + space::SPACE_1;
         ui.painter().galley(lay.name.min, name, color32(ink));
+        if suffix_x + count.size().x <= lay.name.right() {
+            let at = w::text_pos(lay.name, &count, suffix_x, ppp);
+            ui.painter()
+                .with_clip_rect(lay.name.intersect(ui.clip_rect()))
+                .galley(at, count, color32(color::TEXT_3));
+        }
 
         let folded = matches!(kind, RowKind::Group { folded: true });
-        if let RowKind::Group { .. } = kind {
-            if let Some(sub) = lay.sub {
-                let text = ctx
-                    .lang
-                    .routing_tracks(routing::group_members(project, track.id).len());
-                let g = elided_galley(
-                    ui,
-                    &text,
-                    fonts::font_id(&typography::SMALL),
-                    typography::SMALL.line_height,
-                    sub.width(),
-                );
-                ui.painter().galley(sub.min, g, color32(color::TEXT_3));
-            }
-            if let Some(folder) = lay.folder {
-                icons::paint_in(
-                    ui,
-                    folder,
-                    if folded {
-                        komponist_tokens::Icon::Folder
-                    } else {
-                        komponist_tokens::Icon::FolderOpen
-                    },
-                    color32(color::TEXT_2),
-                );
-            }
-            if let Some(fold) = lay.fold {
-                self.fold_button(ui, ctx, project, track, fold, folded);
-            }
+        if let Some(fold) = lay.fold {
+            self.fold_button(ui, ctx, project, track, fold, folded);
         }
         let access = match kind {
             RowKind::Group { folded } => Access::selectable(
@@ -205,6 +176,7 @@ impl Arrangement {
             ),
         };
         super::register(response, &access);
+        Tip::new(&track.name).detail(&suffix).attach(response);
     }
 
     /// The fold triangle: a click folds or unfolds the group, Alt+click all groups.
@@ -274,7 +246,7 @@ impl Arrangement {
         }
     }
 
-    /// The label row of the „Busse“ section below „Neue Spur“.
+    /// The fold control of the pinned bus section.
     pub(super) fn section_label(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, g: &Geometry) {
         let Some(area) = g.section else {
             return;
@@ -283,7 +255,7 @@ impl Arrangement {
             return;
         }
         let left = Rect::from_x_y_ranges(g.header_x, area.y_range());
-        px::fill(ui.painter(), left, 0.0, color32(color::SURFACE_1));
+        px::fill(ui.painter(), area, 0.0, color32(color::SURFACE_2));
         let folded = ctx.ui.arrangement.effect_buses_folded();
         let name = ctx.lang.routing_buses();
         let caret = if folded {
@@ -298,7 +270,13 @@ impl Arrangement {
         );
         let ink = color32(color::TEXT_3);
         icons::paint_caret(ui.painter(), icon, caret, ink);
-        let caption = w::styled_galley(ui, name, &typography::LABEL);
+        let count = ctx
+            .project
+            .tracks
+            .iter()
+            .filter(|track| track.is_bus() && !track.is_group())
+            .count();
+        let caption = w::styled_galley(ui, &format!("{name}  {count}"), &typography::LABEL);
         let pos = w::text_pos(
             left,
             &caption,
@@ -583,83 +561,40 @@ impl MenuAction {
 // Lanes
 // ------------------------------------------------------------------------------------------------
 
-/// A group's lane: the silhouette of the clips of its members (all levels), display only. An
-/// effect bus's lane is hatched and says what it is.
-pub(super) fn paint_bus_lane(ui: &Ui, lang: Lang, project: &Project, g: &Geometry, i: usize) {
+/// Collapsed groups preview the silhouette of their members' clips. Effect buses have hatched
+/// lanes because they do not hold clips.
+pub(super) fn paint_bus_lane(ui: &Ui, project: &Project, g: &Geometry, i: usize) {
     let row = g.rows[i];
-    let lane = g.lane(i).intersect(g.tracks);
+    let lane = g.lane(i).intersect(g.row_clip(i));
     if !lane.is_positive() {
         return;
     }
     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
-    let Some(bus) = project.track(row.track) else {
-        return;
-    };
     match row.kind {
-        RowKind::Group { .. } => {
+        RowKind::Group { folded: true } => {
             let (t0, t1) = g.visible_ticks();
             let inset = metrics::SILHOUETTE_INSET;
             let area = g.lane(i);
-            let body = Rect::from_x_y_ranges(
-                area.x_range(),
-                area.top() + inset..=area.bottom() - inset - px::line_width(ui.pixels_per_point()),
-            );
-            let mut label = None;
+            let band =
+                area.top() + inset..=area.bottom() - inset - px::line_width(ui.pixels_per_point());
             for member in project.tracks.iter().filter(|t| {
-                !t.is_bus() && routing::group_ancestors(project, t.id).contains(&bus.id)
+                !t.is_bus() && routing::group_ancestors(project, t.id).contains(&row.track)
             }) {
                 for clip in member
                     .clips
                     .iter()
                     .filter(|c| c.end() >= t0 && c.start <= t1)
                 {
-                    let r = Rect::from_x_y_ranges(
+                    let silhouette = Rect::from_x_y_ranges(
                         g.axis.x(clip.start)..=g.axis.x(clip.end()),
-                        body.y_range(),
-                    )
-                    .shrink2(vec2(0.5, 0.0));
-                    px::fill(&painter, r, radius::S, color32(color::SURFACE_3));
-                    if label.is_none() && r.width() > 120.0 {
-                        label = Some(r);
-                    }
+                        band.clone(),
+                    );
+                    px::fill(&painter, silhouette, radius::S, color32(color::SURFACE_3));
                 }
             }
-            // The label goes over the silhouette, after all of it is painted.
-            if let Some(r) = label {
-                let g2 = w::galley(
-                    ui,
-                    lang.routing_group_lane(),
-                    fonts::font_id(&typography::SMALL),
-                    typography::SMALL.line_height,
-                );
-                let pos = w::text_pos(
-                    r,
-                    &g2,
-                    r.left().max(lane.left()) + space::SPACE_1_5,
-                    ui.pixels_per_point(),
-                );
-                painter.galley(pos, g2, color32(color::TEXT_3));
-            }
         }
-        RowKind::EffectBus => {
-            hatch(&painter, g.lane(i));
-            let sends = rt::input_sends(project, bus.id);
-            let text = lang.routing_bus_lane(sends);
-            let gal = w::galley(
-                ui,
-                &text,
-                fonts::font_id(&typography::SMALL),
-                typography::SMALL.line_height,
-            );
-            let pos = w::text_pos(
-                g.lane(i),
-                &gal,
-                g.lane(i).left().max(lane.left()) + space::SPACE_2,
-                ui.pixels_per_point(),
-            );
-            painter.galley(pos, gal, color32(color::TEXT_3));
-        }
-        RowKind::Track | RowKind::Hidden => {}
+        RowKind::EffectBus => hatch(&painter, g.lane(i)),
+        RowKind::Group { folded: false } | RowKind::Track | RowKind::Hidden => {}
     }
 }
 

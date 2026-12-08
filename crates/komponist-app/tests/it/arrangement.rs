@@ -1212,7 +1212,7 @@ fn an_empty_project_shows_the_hint_and_its_primary_action() {
     let mut h = harness(App::headless(komponist_model::fixtures::empty_project()));
     h.get_by_role_and_label(Role::Label, de::ARRANGEMENT_EMPTY_TITLE);
     h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON);
-    h.get_by_label_contains("0 Spuren");
+    assert!(h.query_by_label("0 Spuren").is_none());
     h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_OPEN_PROJECT);
     h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_ADD_MIDI_TRACK)
         .click();
@@ -1250,25 +1250,21 @@ fn snapshot_of_an_empty_project_next_to_s10() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// "Neue Spur": the box below the tracks and its dialog
+// The R2 add menu and the configurable track dialog
 
 mod new_track {
     use komponist_i18n::de;
 
     use super::*;
 
-    fn new_track_box(h: &Harness<'_, App>) -> Rect {
-        rect_of(h, Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON)
-    }
-
     fn dialog_open(h: &Harness<'_, App>) -> bool {
         h.query_by_role_and_label(Role::Dialog, de::NEW_TRACK_TITLE)
             .is_some()
     }
 
-    fn open_by_click(h: &mut Harness<'_, App>) {
-        let at = new_track_box(h).center();
-        click_at(h, at);
+    fn open_dialog(h: &mut Harness<'_, App>) {
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::OpenNewTrackDialog));
         h.run_steps(3);
         assert!(dialog_open(h));
     }
@@ -1301,12 +1297,12 @@ mod new_track {
     }
 
     #[test]
-    fn a_click_opens_the_dialog_and_esc_cancels_without_a_change() {
+    fn escape_cancels_the_dialog_without_a_change() {
         let mut h = harness(demo());
         let before = names_of(&h);
         let undo_before = undo_text(&h);
         assert!(!dialog_open(&h));
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         // Hexa is chosen, the name is the automatic one, the count 1.
         let sel = h.get_by_role_and_label(Role::ListBoxOption, "Hexa");
         assert!(sel.accesskit_node().is_selected() == Some(true));
@@ -1318,7 +1314,7 @@ mod new_track {
         assert_eq!(names_of(&h), before);
         assert_eq!(undo_text(&h), undo_before);
         // "Abbrechen" does the same.
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         h.get_by_role_and_label(Role::Button, de::DIALOG_CANCEL)
             .click();
         h.run_steps(3);
@@ -1327,7 +1323,7 @@ mod new_track {
     }
 
     #[test]
-    fn enter_and_space_on_the_focused_box_open_the_dialog() {
+    fn enter_and_space_on_the_focused_button_open_the_add_menu() {
         for key in [egui::Key::Enter, egui::Key::Space] {
             let mut h = harness(demo());
             h.get_by_role_and_label(Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON)
@@ -1335,19 +1331,35 @@ mod new_track {
             h.run_steps(2);
             h.key_press(key);
             h.run_steps(3);
-            assert!(dialog_open(&h), "{key:?}");
+            h.get_by_role_and_label(Role::MenuItem, de::ARRANGEMENT_MIDI_TRACK_MENU);
+            h.get_by_role_and_label(Role::MenuItem, de::ARRANGEMENT_AUDIO_TRACK_MENU);
+            h.get_by_role_and_label(Role::MenuItem, de::ARRANGEMENT_GROUP_SELECTION_MENU);
+            h.get_by_role_and_label(Role::MenuItem, Lang::De.routing_kind_effect_bus());
+            assert!(!dialog_open(&h), "{key:?}");
         }
+    }
+
+    #[test]
+    fn the_add_menu_creates_a_midi_track() {
+        let mut h = harness(demo());
+        let count = h.state().project().tracks.len();
+        let at = rect_of(&h, Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON).center();
+        click_at(&mut h, at);
+        let midi = rect_of(&h, Role::MenuItem, de::ARRANGEMENT_MIDI_TRACK_MENU).center();
+        click_at(&mut h, midi);
+        assert_eq!(h.state().project().tracks.len(), count + 1);
+        assert!(!dialog_open(&h));
     }
 
     #[test]
     fn one_track_with_hexa_is_what_a_drop_makes() {
         let mut dropped = harness(demo());
-        let at = new_track_box(&dropped).center();
+        let at = crate::common::ui::arrangement_drop_area(&dropped).center();
         drop_plugin(hexa(dropped.state()), at, &mut dropped);
         assert!(!dialog_open(&dropped), "a drop does not open the dialog");
 
         let mut h = harness(demo());
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         h.get_by_role_and_label(Role::Button, de::NEW_TRACK_CREATE)
             .click();
         h.run_steps(3);
@@ -1379,10 +1391,7 @@ mod new_track {
     #[test]
     fn three_tracks_without_instrument_are_numbered_and_one_undo_removes_them() {
         let mut h = harness(App::headless(komponist_model::fixtures::empty_project()));
-        let at = new_track_box(&h).center();
-        click_at(&mut h, at);
-        h.run_steps(3);
-        assert!(dialog_open(&h));
+        open_dialog(&mut h);
         let none = option(&h, de::NEW_TRACK_NO_INSTRUMENT).center();
         click_at(&mut h, none);
         h.get_by_role_and_label(Role::SpinButton, de::NEW_TRACK_COUNT)
@@ -1409,7 +1418,7 @@ mod new_track {
     #[test]
     fn a_typed_name_numbers_the_tracks_and_the_instrument_choice_is_remembered() {
         let mut h = harness(demo());
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         type_in(&mut h, de::NEW_TRACK_NAME, "Lead");
         h.get_by_role_and_label(Role::SpinButton, de::NEW_TRACK_COUNT)
             .set_value_accesskit(2.0);
@@ -1422,7 +1431,7 @@ mod new_track {
         let names = names_of(&h);
         assert_eq!(names[6..], ["Lead 1", "Lead 2"]);
         // The next dialog starts with "Kein Instrument".
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         let none = h.get_by_role_and_label(Role::ListBoxOption, de::NEW_TRACK_NO_INSTRUMENT);
         assert!(none.accesskit_node().is_selected() == Some(true));
     }
@@ -1430,7 +1439,7 @@ mod new_track {
     #[test]
     fn the_search_filters_the_instruments() {
         let mut h = harness(demo());
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         assert!(
             h.query_by_role_and_label(Role::ListBoxOption, "Hexa")
                 .is_some()
@@ -1462,35 +1471,41 @@ mod new_track {
     #[test]
     fn arrow_keys_move_the_choice() {
         let mut h = harness(demo());
-        open_by_click(&mut h);
+        open_dialog(&mut h);
         h.key_press(egui::Key::ArrowUp);
         h.run_steps(2);
         let none = h.get_by_role_and_label(Role::ListBoxOption, de::NEW_TRACK_NO_INSTRUMENT);
         assert!(none.accesskit_node().is_selected() == Some(true));
     }
 
-    fn mask_cpu(h: &mut Harness<'_, App>) {
+    fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
         // The CPU readout depends on the machine.
         let cpu = h
-            .get_by_role_and_label(Role::Status, de::TRANSPORT_CPU)
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
             .rect();
         h.mask(cpu.expand(2.0));
     }
 
     #[test]
-    fn snapshots_of_the_box_and_the_dialog() {
+    fn snapshots_of_the_add_menu_and_dialog() {
         let mut results = SnapshotResults::new();
+        for (lang, snapshot) in [
+            (Lang::De, "arrangement-add-menu-1x"),
+            (Lang::En, "arrangement-add-menu-en-1x"),
+        ] {
+            let mut h = harness(demo().with_lang(lang));
+            let at = rect_of(&h, Role::Button, lang.arrangement_new_track_button()).center();
+            click_at(&mut h, at);
+            h.run_steps(3);
+            h.get_by_role_and_label(Role::MenuItem, lang.arrangement_midi_track_menu());
+            mask_cpu(&mut h, lang);
+            h.snapshot(snapshot);
+            results.extend_harness(&mut h);
+        }
         let mut h = harness(demo());
-        let at = new_track_box(&h).center();
-        h.event(Event::PointerMoved(at));
+        open_dialog(&mut h);
         h.run_steps(3);
-        mask_cpu(&mut h);
-        h.snapshot("arrangement-new-track-hover-1x");
-        results.extend_harness(&mut h);
-        let mut h = harness(demo());
-        open_by_click(&mut h);
-        h.run_steps(3);
-        mask_cpu(&mut h);
+        mask_cpu(&mut h, Lang::De);
         h.snapshot("new-track-dialog-1x");
         results.extend_harness(&mut h);
         results.unwrap();
@@ -2004,7 +2019,7 @@ fn opening_an_offscreen_automation_lane_reveals_its_drop_target() {
 }
 
 #[test]
-fn compact_audio_header_keeps_input_and_automation_controls_separate() {
+fn short_audio_header_uses_its_full_second_line_for_the_input() {
     use komponist_model::edits::{self, NewAudioTrack, TrackProp};
 
     let lang = Lang::De;
@@ -2018,9 +2033,10 @@ fn compact_audio_header_keeps_input_and_automation_controls_separate() {
     let toggle = h
         .get_all_by_role_and_label(Role::Button, lang.automation_show())
         .map(|node| node.rect())
-        .find(|rect| rect.y_range().intersects(input.y_range()))
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
         .unwrap();
-    assert!(input.right() < toggle.left());
+    assert!(toggle.bottom() <= input.top(), "{toggle:?}, {input:?}");
+    assert!(input.right() > toggle.right(), "{toggle:?}, {input:?}");
 }
 
 #[test]

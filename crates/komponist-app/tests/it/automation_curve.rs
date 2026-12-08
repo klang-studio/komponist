@@ -145,8 +145,14 @@ fn ctrl_drag_draws_a_curve_over_the_points_it_crosses() {
     let (mut h, track) = harness();
     let original = points(&h, track);
     let positions = point_positions(&h);
-    let from = pos2(egui::lerp(positions[0].x..=positions[1].x, 0.35), 185.0);
-    let to = pos2(egui::lerp(positions[1].x..=positions[2].x, 0.65), 165.0);
+    let from = pos2(
+        egui::lerp(positions[0].x..=positions[1].x, 0.35),
+        positions[0].y - 5.0,
+    );
+    let to = pos2(
+        egui::lerp(positions[1].x..=positions[2].x, 0.65),
+        positions[1].y,
+    );
     drag_with(&mut h, from, to, Modifiers::COMMAND);
     let drawn = points(&h, track);
     // The drawn stroke replaces the middle point and keeps the outer ones.

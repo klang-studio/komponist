@@ -146,11 +146,14 @@ fn the_arrangement_with_folder_and_busse_section() {
         Points::new(vec![Point::linear(Tick::ZERO, 0.85)]),
     )
     .unwrap();
-    let mut app = app_with(project);
-    let lead = id_of(app.project(), "Lead");
-    select(&mut app, lead);
-    app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
-    let mut h = harness(app);
+    let arrangement = |lang| {
+        let mut app = app_with(project.clone()).with_lang(lang);
+        let lead = id_of(app.project(), "Lead");
+        select(&mut app, lead);
+        app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
+        harness(app)
+    };
+    let mut h = arrangement(lang);
     for name in ["Hall", "Delay"] {
         assert!(
             h.query_by_role_and_label(Role::Button, &lang.routing_record_bus_name(name))
@@ -162,8 +165,25 @@ fn the_arrangement_with_folder_and_busse_section() {
     let master = h
         .get_by_role_and_label(Role::Group, lang.a11y_automation_master())
         .rect();
+    let mut results = SnapshotResults::new();
     mask_cpu(&mut h);
     h.snapshot("routing-arrangement-1x");
+    results.extend_harness(&mut h);
+    let mut english = arrangement(Lang::En);
+    mask_cpu(&mut english);
+    english.snapshot("routing-arrangement-en-1x");
+    results.extend_harness(&mut english);
+    let fold = h.get_by_role_and_label(Role::Button, lang.routing_buses());
+    assert_eq!(fold.accesskit_node().data().is_expanded(), Some(true));
+    fold.click();
+    h.run_steps(3);
+    let fold = h.get_by_role_and_label(Role::Button, lang.routing_buses());
+    assert_eq!(fold.accesskit_node().data().is_expanded(), Some(false));
+    assert_eq!(
+        h.get_by_role_and_label(Role::Group, lang.a11y_automation_master())
+            .rect(),
+        master
+    );
     let toggle = h
         .get_all_by_role_and_label(Role::Button, lang.automation_show())
         .find(|node| master.contains_rect(node.rect()))
@@ -171,6 +191,7 @@ fn the_arrangement_with_folder_and_busse_section() {
     toggle.click();
     h.run_steps(2);
     assert!(h.state().project().master_automation.shown);
+    results.unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------

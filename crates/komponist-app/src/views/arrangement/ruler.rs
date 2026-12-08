@@ -1,16 +1,15 @@
-//! The ruler row shows the track count over the headers and the bar numbers and playhead over
-//! the lanes. Clicking or dragging the ruler sets the playhead.
+//! The ruler above the lanes. Clicking or dragging sets the playhead.
 
 use egui::{Id, Sense, Ui};
 use komponist_engine::TransportState;
 use komponist_model::{Project, Tick};
+use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, typography};
+use komponist_ui::px;
 use komponist_ui::timeline::{RulerKind, RulerModel, paint_ruler, ruler_access};
-use komponist_ui::{px, widgets as w};
 
 use super::geometry::Geometry;
-use super::{Arrangement, Drag, count_line, metrics};
+use super::{Arrangement, Drag};
 use crate::actions::{Action, TransportAction};
 use crate::views::ViewCtx;
 
@@ -34,26 +33,7 @@ impl Arrangement {
         project: &Project,
         g: &Geometry,
     ) {
-        let ppp = ui.pixels_per_point();
         let painter = ui.painter().clone();
-        px::fill(&painter, g.count, 0.0, color32(color::SURFACE_2));
-        let count = count_line(ctx.lang, project);
-        let galley = w::styled_galley(ui, &count, &typography::VALUE_S);
-        let pos = w::text_pos(
-            g.count,
-            &galley,
-            g.count.left() + metrics::COUNT_PADDING_X,
-            ppp,
-        );
-        let count_rect = egui::Rect::from_min_size(pos, galley.size());
-        painter.galley(pos, galley, color32(color::TEXT_3));
-        let node = ui.interact(
-            count_rect,
-            Id::unique("komponist_arrangement_count"),
-            Sense::hover(),
-        );
-        node.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &count));
-
         let recording = matches!(
             ctx.engine.telemetry().transport(),
             TransportState::Recording | TransportState::CountIn
@@ -69,12 +49,14 @@ impl Arrangement {
         px::hline(
             &painter,
             g.body.x_range(),
-            g.ruler.bottom(),
+            g.ruler.bottom() - px::line_width(ui.pixels_per_point()),
             color32(color::SURFACE_0),
         );
 
+        let mut seek_area = g.ruler;
+        seek_area.max.x = super::toolbar::zoom_rect(g.ruler).left();
         let response = ui.interact(
-            g.ruler,
+            seek_area,
             Id::unique("komponist_arrangement_ruler"),
             Sense::click_and_drag(),
         );

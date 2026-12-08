@@ -763,7 +763,7 @@ pub enum UiAction {
         /// On or off.
         on: bool,
     },
-    /// Click, Enter or Space on the "Neue Spur" box below the tracks: open the dialog for new tracks.
+    /// Open the configurable dialog for new tracks.
     OpenNewTrackDialog,
     /// Esc / close in a dialog.
     CloseDialog,
