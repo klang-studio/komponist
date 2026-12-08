@@ -964,12 +964,11 @@ fn snapshots_of_the_tempo_suggestion_in_both_languages() {
             .get_all_by_role(Role::Label)
             .filter(|n| n.accesskit_node().label().as_deref() == Some(t.audio_file_path()))
             .map(|n| n.rect())
-            .chain(
-                h.query_by_role_and_label(Role::Status, t.transport_cpu())
-                    .map(|n| n.rect().expand(2.0)),
-            )
             .collect();
-        assert_eq!(masks.len(), 2, "the file path and the CPU load are masked");
+        assert_eq!(masks.len(), 1, "the inspector's file path is masked");
+        if let Some(cpu) = h.query_by_role_and_label(Role::Status, t.transport_cpu()) {
+            h.mask(cpu.rect().expand(2.0));
+        }
         for rect in masks {
             h.mask(rect);
         }

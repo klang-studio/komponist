@@ -38,7 +38,7 @@ fn the_transport_bar_speaks_english() {
     h.get_by_role_and_label(Role::Button, en::TRANSPORT_MENU);
     h.get_by_role_and_label(Role::Status, en::TRANSPORT_POSITION);
     h.get_by_role_and_label(Role::Status, en::TRANSPORT_TIME);
-    h.get_by_role_and_label(Role::Status, en::TRANSPORT_METER);
+    h.get_by_role_and_label(Role::SpinButton, en::TRANSPORT_METER);
     // The readout has a "%" without a space in English.
     let cpu = h.get_by_role_and_label(Role::Status, en::TRANSPORT_CPU);
     let value = cpu.accesskit_node().value().unwrap_or_default().to_owned();

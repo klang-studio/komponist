@@ -154,11 +154,14 @@ fn save_as_asks_before_replacing_a_file() {
 fn undo_back_to_the_saved_state_is_clean_again() {
     let dir = scratch("undo-clean");
     let mut h = harness(app_in(&dir, demo_project()));
-    // The unsaved mark is the project node's accessible name.
+    // The project menu's accessible description contains the full name and unsaved state.
     let unsaved = |h: &Harness<'_, App>| {
-        let name = h.state().project().name.clone();
-        h.query_by_label(&Lang::De.transport_project_unsaved(&name))
-            .is_some()
+        let name = Lang::De.transport_project_unsaved(&h.state().project().name);
+        h.get_by_role_and_label(Role::Button, Lang::De.transport_menu())
+            .accesskit_node()
+            .description()
+            .as_deref()
+            == Some(name.as_str())
     };
     let action = |h: &mut Harness<'_, App>, a: EditAction| {
         h.state_mut().dispatch(Action::Edit(a));

@@ -25,7 +25,6 @@ use komponist_model::fixtures::demo_project;
 use komponist_model::{Document, Project};
 use komponist_processor::{SampleTap, tap};
 use komponist_session::engine_sync::EngineSync;
-use komponist_tokens::{size, space};
 
 /// The demo on the null backend, saving its settings to `path`.
 fn app_saving_to(path: &std::path::Path, settings: Settings) -> App {
@@ -128,7 +127,7 @@ struct Bar {
 }
 
 const RATE: f32 = 48_000.0;
-const BAR_WIDTH: f32 = 1280.0;
+const BAR_WIDTH: f32 = 1600.0;
 
 fn bar(mode: MasterDisplay, ppp: f32) -> Harness<'static, Bar> {
     let tap = Arc::new(SampleTap::new(tap::DEFAULT_CAPACITY));
@@ -145,7 +144,7 @@ fn bar(mode: MasterDisplay, ppp: f32) -> Harness<'static, Bar> {
         pushed: 0,
     };
     komponist_ui::snapshot::builder::<Bar>(ppp)
-        .with_size(vec2(BAR_WIDTH, size::TRANSPORT))
+        .with_size(vec2(BAR_WIDTH, komponist_app::metrics::transport::HEIGHT))
         .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(
@@ -158,6 +157,9 @@ fn bar(mode: MasterDisplay, ppp: f32) -> Harness<'static, Bar> {
                     true,
                 );
                 let model = TransportModel {
+                    undo: None,
+                    redo: None,
+                    mixer: false,
                     provisional_recordings: None,
                     project: &bar.project,
                     dirty: false,
@@ -208,8 +210,8 @@ fn snapshots_of_the_master_display_with_a_known_signal() {
         assert_eq!(display.size(), vec2(m::SCOPE_WIDTH, m::SCOPE_HEIGHT));
         assert_eq!(
             cpu.left() - display.right(),
-            space::SPACE_4,
-            "16 px to „CPU“"
+            m::GUTTER,
+            "H2 gutter between the scope and CPU"
         );
         assert!(h.state().tap.is_wanted(), "the display renews the lease");
         h.snapshot(format!("transport-scope-sine-{ppp}x"));

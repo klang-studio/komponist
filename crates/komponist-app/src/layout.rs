@@ -86,7 +86,10 @@ pub fn compute(screen: Rect, layout: &PanelLayout) -> Layout {
     let class = SizeClass::for_width(screen.width());
     let sizes = layout.sizes[class.index()];
     let (x0, x1) = (screen.left(), screen.right());
-    let transport = Rect::from_min_max(screen.min, pos2(x1, screen.top() + size::TRANSPORT));
+    let transport = Rect::from_min_max(
+        screen.min,
+        pos2(x1, screen.top() + crate::metrics::transport::HEIGHT),
+    );
     let status = Rect::from_min_max(pos2(x0, screen.bottom() - size::STATUSBAR), screen.max);
     let body = Rect::from_min_max(
         pos2(x0, transport.bottom() + m::GAP),

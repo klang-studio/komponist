@@ -90,3 +90,6 @@ cp package/LICENSE assets/icons/LICENSE
 
 Then add or rename the variant in `crates/komponist-tokens/src/icon.rs`; the tests check that every
 file here has a variant and every variant has a file.
+
+The H2 header uses the original `ArrangementView`, `TransportStart`, `Undo`, and `Redo` icons for the
+centre view switch, transport and edit history. The Mixer segment shares `Mixer` with the dock.

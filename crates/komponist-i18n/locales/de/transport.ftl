@@ -1,4 +1,4 @@
-## Transport bar (`Screens.dc.html` shell markup and `tp`): names of the controls, tooltips, readouts and the "⋯" menu.
+## H2 project and transport header.
 
 # Play button: name and tooltip.
 transport-play = Wiedergabe
@@ -39,8 +39,8 @@ transport-cpu-value = { $pct } %
 # Name of the master meter.
 transport-master = Pegel Master
 
-# Name of the "⋯" menu button.
-transport-menu = Menü
+# Name of the project menu button.
+transport-menu = Projektmenü
 
 # Chip without an audio device (S07) and the status bar's text for it.
 transport-no-device = Kein Audio-Gerät
@@ -48,7 +48,7 @@ transport-no-device = Kein Audio-Gerät
 # AccessKit text of the project name while the project has unsaved changes.
 transport-project-unsaved = { $name }, nicht gespeichert
 
-## The "⋯" menu (prototype `menu`).
+## The project menu.
 
 # Menu item: new project.
 transport-menu-new = Neues Projekt
@@ -83,7 +83,7 @@ transport-count-in-tip = Vorzähler: { $bars } { $bars ->
 transport-count-in-off-tip = Vorzähler: aus
 
 ## The master display left of the CPU readout (#34, master-scope proposal, variant A): its accessible name says
-## the picture, the tooltip (also its accessible description) what it shows and how to switch.
+## the picture and the tooltip (also its accessible description) describes what it shows.
 
 # Name of the master display while it shows the waveform.
 transport-scope-oscilloscope = Master-Anzeige: Oszilloskop
@@ -92,7 +92,15 @@ transport-scope-oscilloscope = Master-Anzeige: Oszilloskop
 transport-scope-spectrum = Master-Anzeige: Spektrum
 
 # Tooltip and description of the master display while it shows the waveform.
-transport-scope-oscilloscope-tip = Zeigt den Master-Ausgang als Wellenform. Klick wechselt zur Spektrum-Anzeige.
+transport-scope-oscilloscope-tip = Zeigt den Master-Ausgang als Wellenform.
 
 # Tooltip and description of the master display while it shows the spectrum.
-transport-scope-spectrum-tip = Zeigt das Frequenzspektrum des Master-Ausgangs. Klick wechselt zur Wellenform.
+transport-scope-spectrum-tip = Zeigt das Frequenzspektrum des Master-Ausgangs.
+
+transport-start = Zum Anfang
+transport-undo = Rückgängig
+transport-redo = Wiederholen
+transport-view = Ansicht
+transport-meter-caption = Takt
+transport-tempo-caption = BPM
+transport-cpu-detail = CPU · { $load }

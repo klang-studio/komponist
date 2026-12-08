@@ -7,14 +7,26 @@
 
 use komponist_tokens::{size, space};
 
-/// Transport bar (`Screens.dc.html` shell markup and `tp`).
+/// H2 transport and project header (header proposal).
 pub mod transport {
     use super::{size, space};
 
-    /// Width of the wordmark box ("komponist" + project name + dirty dot): `width:236px`.
-    pub const WORDMARK_WIDTH: f32 = 236.0;
-    /// Gap between wordmark, project name and dirty dot: `gap:10px`.
-    pub const WORDMARK_GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
+    /// H2's 48-point header, including the meter and project groups.
+    pub const HEIGHT: f32 = 48.0;
+    /// H2's outer gutter and the gap between the three groups.
+    pub const GUTTER: f32 = space::SPACE_3;
+    /// Project selector, including the tile, name, dirty dot and chevron.
+    pub const PROJECT_WIDTH: f32 = 148.0;
+    /// Icon and icon-and-text variants of the two-way view switch.
+    pub const VIEW_WIDTH: [f32; 2] = [76.0, 194.0];
+    /// Stable width of the display cells for position, BPM and time signature.
+    pub const DISPLAY_WIDTHS: [f32; 3] = [118.0, 75.0, 59.0];
+    /// The sunken display has room for a value and a small caption under it.
+    pub const DISPLAY_HEIGHT: f32 = 36.0;
+    /// H2 nudges the centre group to 52% at the minimum window width.
+    pub const COMPACT_CENTRE: f32 = 0.52;
+    /// The two editable display fields share one width-wise inset.
+    pub const DISPLAY_INSET: f32 = space::SPACE_0_5;
     /// The dirty dot: `dirtyS` `width:5, height:5`.
     pub const DIRTY_DOT: f32 = 5.0;
     /// Play, stop and record buttons: `playS` / `recS` `width:30, height:28`.
@@ -29,13 +41,7 @@ pub mod transport {
     pub const RECORD_DOT: f32 = 10.0;
     /// Separator between groups: `width:1px; height:20px`.
     pub const SEPARATOR_HEIGHT: f32 = size::CONTROL_COMPACT;
-    /// Position and time box: `width:200px`, gap 10.
-    pub const POSITION_WIDTH: f32 = 200.0;
-    /// Gap between position and time: `gap:10px`.
-    pub const POSITION_GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
-    /// Tempo field: `height:24px; width:92px`.
-    pub const TEMPO_WIDTH: f32 = 92.0;
-    /// "Kein Audio-Gerät" chip: dot `width:6px; height:6px`.
+    /// Legacy status bar indicator diameter.
     pub const ERROR_DOT: f32 = 6.0;
     /// CPU bar: `width:48px; height:4px; border-radius:2px`.
     pub const CPU_BAR: [f32; 2] = [48.0, 4.0];
@@ -52,7 +58,7 @@ pub mod transport {
     pub const SCOPE_WIDTH: f32 = 88.0;
     /// Height of the master display: the bar's height less `space.1` above and below (36), taller
     /// than the bar's controls (owner, 2026-11-15: it need not keep their margins).
-    pub const SCOPE_HEIGHT: f32 = size::TRANSPORT - 2.0 * space::SPACE_1;
+    pub const SCOPE_HEIGHT: f32 = HEIGHT - 2.0 * space::SPACE_1;
     /// Inset of the picture inside the 1 px frame: „Abstand 3 px zum Rahmen“.
     pub const SCOPE_INSET: f32 = 3.0;
     /// Length of the oscilloscope window in seconds: „Fenster 30 ms, Trigger auf steigenden

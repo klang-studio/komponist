@@ -108,6 +108,7 @@ struct Deco<'a> {
     extra: TabExtra<'a>,
     accent_line: bool,
     icon: Option<Icon>,
+    icon_label: bool,
     /// A fixed width instead of the text's ([`Segmented::equal_width`]).
     width: Option<f32>,
 }
@@ -288,6 +289,11 @@ fn item_deco(
     let width = deco.width.unwrap_or_else(|| {
         let content_width = if deco.icon.is_some() {
             size::ICON
+                + if deco.icon_label {
+                    space::SPACE_1 + medium.size().x.ceil()
+                } else {
+                    0.0
+                }
         } else {
             mark_w + medium.size().x.ceil() + secondary_w
         };
@@ -324,7 +330,23 @@ fn item_deco(
         let medium_w = medium.size().x.ceil();
         let galley = if l.medium { medium } else { regular };
         if let Some(icon) = deco.icon {
-            crate::icons::paint(ui, rect, icon, l.text);
+            if deco.icon_label {
+                let x = rect.center().x - (size::ICON + space::SPACE_1 + medium_w) / 2.0;
+                let glyph = egui::Rect::from_min_size(
+                    egui::pos2(x, rect.center().y - size::ICON / 2.0),
+                    egui::Vec2::splat(size::ICON),
+                );
+                crate::icons::paint(ui, glyph, icon, l.text);
+                let label_x = glyph.right() + space::SPACE_1;
+                let mut job = fonts::layout_job(text, &style, l.text);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(
+                    (rect.right() - label_x - shape.padding()).max(0.0),
+                );
+                let galley = painter.layout_job(job);
+                painter.galley(super::text_pos(rect, &galley, label_x, ppp), galley, l.text);
+            } else {
+                crate::icons::paint(ui, rect, icon, l.text);
+            }
         } else if extra.is_empty() && dotted.is_none() {
             let pos = super::text_pos_centered(rect, &galley, ppp);
             painter.galley(pos, galley, l.text);
@@ -489,7 +511,7 @@ fn show_entries(
     accent_line: bool,
     width: Option<f32>,
     tips: &[Tip<'_>],
-    icons: &[Icon],
+    (icons, icon_labels): (&[Icon], bool),
 ) -> (Option<usize>, bool) {
     let mut chosen = None;
     let mut focus_to = None;
@@ -501,6 +523,7 @@ fn show_entries(
             accent_line,
             width,
             icon: icons.get(i).copied(),
+            icon_label: icon_labels,
         };
         let (r, st) = item_deco(
             ui,
@@ -591,7 +614,7 @@ impl Widget for TabBar<'_> {
                     self.accent_line,
                     None,
                     &[],
-                    &[],
+                    (&[], false),
                 )
             })
             .inner
@@ -615,6 +638,7 @@ pub struct Segmented<'a> {
     equal_width: bool,
     tips: &'a [Tip<'a>],
     icons: &'a [Icon],
+    icon_labels: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -627,6 +651,7 @@ impl<'a> Segmented<'a> {
             equal_width: false,
             tips: &[],
             icons: &[],
+            icon_labels: false,
         }
     }
 
@@ -640,6 +665,12 @@ impl<'a> Segmented<'a> {
     /// Displays an icon instead of text for each supplied index. Item labels remain accessible.
     pub fn icons(mut self, icons: &'a [Icon]) -> Self {
         self.icons = icons;
+        self
+    }
+
+    /// Keep each item's visible text beside its icon.
+    pub fn icon_labels(mut self, show: bool) -> Self {
+        self.icon_labels = show;
         self
     }
 
@@ -683,7 +714,7 @@ impl Widget for Segmented<'_> {
                     false,
                     segment_width,
                     tips,
-                    self.icons,
+                    (self.icons, self.icon_labels),
                 )
             },
         );

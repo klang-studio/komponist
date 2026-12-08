@@ -812,13 +812,140 @@ fn responsive_shell_snapshots_in_both_languages() {
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::TogglePanel(panel)));
             h.run_steps(3);
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.0));
+            if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+                h.mask(cpu.rect().expand(2.0));
+            }
             h.snapshot(format!("shell-layout-c-{width}x{height}{suffix}-1x"));
             results.extend_harness(&mut h);
         }
     }
     results.unwrap();
+}
+
+#[test]
+fn h2_centres_the_transport_and_leaves_clearance_at_the_minimum_width() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for (width, height) in [(1600.0, 1000.0), (1024.0, 700.0)] {
+            let wide = width == 1600.0;
+            let mut app = demo().with_lang(lang);
+            app.dispatch(Action::Edit(komponist_app::EditAction::SetProjectProp(
+                komponist_model::edits::ProjectProp::Tempo(komponist_model::Tempo::new(125.0)),
+            )));
+            let mut h = harness_size(app, egui::vec2(width, height), 1.0);
+            h.run_steps(3);
+
+            let start = h
+                .get_by_role_and_label(Role::Button, lang.transport_start())
+                .rect();
+            let record = h
+                .get_by_role_and_label(Role::Button, lang.transport_record())
+                .rect();
+            let readout = h
+                .get_by_role_and_label(Role::Status, lang.transport_position())
+                .rect();
+            let tempo = h
+                .get_by_role_and_label(Role::SpinButton, lang.transport_tempo())
+                .rect();
+            let signature = h
+                .get_by_role_and_label(Role::SpinButton, lang.transport_meter())
+                .rect();
+            let count_in = h.get_by_label(lang.transport_count_in()).rect();
+            let view = h.get_by_role_and_label(Role::RadioGroup, lang.transport_view());
+            let mixer = view
+                .get_by_role_and_label(Role::RadioButton, lang.dock_mixer())
+                .rect();
+            let master = h
+                .get_by_role_and_label(Role::Meter, lang.transport_master())
+                .rect();
+            assert!(mixer.right() <= start.left() && record.right() < readout.left());
+            assert!(readout.right() <= tempo.left() && tempo.right() < signature.left());
+            assert!(signature.right() < count_in.left() && count_in.right() < master.left());
+            let centre = start.left().midpoint(count_in.right());
+            assert!(
+                (centre / width - if wide { 0.5 } else { 0.52 }).abs() < 0.006,
+                "{centre}"
+            );
+
+            let cpu = h.query_by_role_and_label(Role::Status, lang.transport_cpu());
+            assert_eq!(cpu.is_some(), wide);
+            assert_eq!(
+                h.query_by_role_and_label(Role::Status, lang.transport_time())
+                    .is_some(),
+                wide
+            );
+            assert_eq!(
+                h.query_by_role_and_label(Role::Button, lang.transport_undo())
+                    .is_some(),
+                wide
+            );
+            if let Some(cpu) = cpu {
+                h.mask(cpu.rect().expand(2.0));
+            } else {
+                let meter = h.get_by_role_and_label(Role::Meter, lang.transport_master());
+                assert!(
+                    meter
+                        .accesskit_node()
+                        .description()
+                        .unwrap_or_default()
+                        .contains(lang.transport_cpu())
+                );
+            }
+            h.snapshot(format!("header-h2-{width}{suffix}-1x"));
+            results.extend_harness(&mut h);
+        }
+    }
+    results.unwrap();
+}
+
+#[test]
+fn h2_header_edits_the_meter_and_switches_the_centre() {
+    let lang = Lang::En;
+    let mut h = harness(demo().with_lang(lang));
+    let undo = |h: &Harness<'_, App>| {
+        h.get_by_role_and_label(Role::Button, lang.transport_undo())
+            .rect()
+    };
+    let redo = |h: &Harness<'_, App>| {
+        h.get_by_role_and_label(Role::Button, lang.transport_redo())
+            .rect()
+    };
+    assert!(
+        h.get_by_role_and_label(Role::Button, lang.transport_undo())
+            .accesskit_node()
+            .is_disabled()
+    );
+    let time_signature = h
+        .get_by_role_and_label(Role::SpinButton, lang.transport_meter())
+        .rect();
+    double_click(&mut h, time_signature.center());
+    h.input_mut().events.push(Event::Text("7/8".to_owned()));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(
+        h.state().project().meter,
+        komponist_model::Meter { num: 7, den: 8 }
+    );
+
+    let position = undo(&h).center();
+    click_at(&mut h, position);
+    assert_eq!(h.state().project().meter, komponist_model::Meter::FOUR_FOUR);
+    let position = redo(&h).center();
+    click_at(&mut h, position);
+    assert_eq!(
+        h.state().project().meter,
+        komponist_model::Meter { num: 7, den: 8 }
+    );
+
+    let mixer = h
+        .get_by_role_and_label(Role::RadioButton, lang.dock_mixer())
+        .rect();
+    click_at(&mut h, mixer.center());
+    assert!(h.state().ui().layout.mixer_view);
+    let arrangement = h
+        .get_by_role_and_label(Role::RadioButton, lang.shell_arrangement())
+        .rect();
+    click_at(&mut h, arrangement.center());
+    assert!(!h.state().ui().layout.mixer_view);
 }
