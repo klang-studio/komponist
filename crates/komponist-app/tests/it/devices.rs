@@ -644,7 +644,7 @@ fn a_failed_load_or_a_hang_does_not_read_abgestuerzt_on_the_card() {
 }
 
 #[test]
-fn a_missing_plugin_is_a_red_placeholder_that_keeps_its_state() {
+fn a_missing_plugin_keeps_its_state_in_the_placeholder() {
     // The shipped instruments load while the external effects remain unknown.
     let project = common::song_with_shipped_instruments(
         &komponist_session::device_host::PluginHost::headless_fixture(),

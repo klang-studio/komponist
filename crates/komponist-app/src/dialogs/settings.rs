@@ -825,7 +825,7 @@ fn sections(
     display(ui, t, model, out);
     gap_and_divider(ui, width);
     anchor(ui, SettingsSection::Keyboard);
-    keyboard(ui, t, model, width, out);
+    keyboard(ui, t, model, out);
 }
 
 fn gap_and_divider(ui: &mut Ui, width: f32) {
@@ -1078,7 +1078,7 @@ fn output_device(ui: &mut Ui, t: Lang, model: &Model, field_width: f32, out: &mu
         let r = ui.add(Dropdown::new(t.settings_device(), &mut device, &items).width(field_width));
         if model.no_device.is_some() {
             // `box-shadow: inset 0 0 0 1px #ff5a5f` (`state.error`).
-            px::inner_border(ui.painter(), r.rect, color32(color::STATE_ERROR));
+            px::inner_border(ui.painter(), r.rect, color32(color::STATE_WARNING));
         }
         if r.changed()
             && let Some(entry) = model.devices.get(device)
@@ -1157,9 +1157,9 @@ fn jack_warning(ui: &mut Ui, text: &str, width: f32) {
     grid_row(ui, "", |ui| {
         let g = styled(
             ui,
-            text,
+            &w::problem::marked(text),
             &typography::SMALL,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
             Some(width),
         );
         super::paint_text(ui, g, text);
@@ -1304,7 +1304,7 @@ fn jack_dropdown(
                 .option_ids(&ids),
         );
         if !entries[selected].available {
-            px::inner_border(ui.painter(), response.rect, color32(color::STATE_ERROR));
+            px::inner_border(ui.painter(), response.rect, color32(color::STATE_WARNING));
         }
         if response.changed() {
             changed = Some(entries[selected].name.clone());
@@ -1350,11 +1350,13 @@ fn notice(ui: &mut Ui, t: Lang, model: &Model, width: f32, out: &mut Vec<Output>
     let height = text.size().y.max(size::CONTROL) + 2.0 * pad_y;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     px::fill(ui.painter(), rect, radius::M, super::error_surface());
-    dot(
-        ui,
-        pos2(rect.left() + pad_x + m::DOT / 2.0, rect.center().y),
-        m::DOT,
-        color32(color::STATE_ERROR),
+    w::problem::paint_marker(
+        ui.painter(),
+        Rect::from_center_size(
+            pos2(rect.left() + pad_x + m::DOT / 2.0, rect.center().y),
+            egui::Vec2::splat(m::DOT),
+        ),
+        color32(color::STATE_WARNING),
     );
     let text_pos = pos2(
         rect.left() + pad_x + m::DOT + m::NOTICE_GAP,
@@ -1590,7 +1592,7 @@ fn language_row(ui: &mut Ui, t: Lang, current: Language, out: &mut Vec<Output>) 
     });
 }
 
-fn keyboard(ui: &mut Ui, t: Lang, model: &Model, width: f32, out: &mut Vec<Output>) {
+fn keyboard(ui: &mut Ui, t: Lang, model: &Model, out: &mut Vec<Output>) {
     section_label(ui, t.settings_keyboard());
     ui.add_space(m::SECTION_INNER_GAP);
     ui.horizontal(|ui| {
@@ -1612,14 +1614,6 @@ fn keyboard(ui: &mut Ui, t: Lang, model: &Model, width: f32, out: &mut Vec<Outpu
         );
         super::paint_text(ui, g, t.settings_keyboard_midi());
     });
-    let g = styled(
-        ui,
-        t.settings_keyboard_hint(),
-        &typography::SMALL,
-        color32(color::TEXT_3),
-        Some(width),
-    );
-    super::paint_text(ui, g, t.settings_keyboard_hint());
 }
 
 #[cfg(test)]

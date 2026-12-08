@@ -105,7 +105,7 @@ pub fn visuals() -> Visuals {
             ..base.code
         },
         warn_fg_color: color32(color::STATE_WARNING),
-        error_fg_color: color32(color::STATE_ERROR),
+        error_fg_color: color32(color::STATE_WARNING),
         window_corner_radius: corner_radius(radius::L),
         window_shadow: float,
         window_fill: color32(color::SURFACE_3),

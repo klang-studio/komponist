@@ -177,7 +177,7 @@ fn the_start_screen_speaks_english() {
     h.get_by_role_and_label(Role::Button, en::START_TEMPLATE);
     h.get_by_label(en::START_SYSTEM);
     h.get_by_role_and_label(Role::Label, en::START_RECENT);
-    h.get_by_label(en::START_HINT);
+    assert!(h.query_by_label_contains("Enter opens").is_none());
     h.get_by_role_and_label(Role::TextInput, en::START_FILTER);
     assert_eq!(en::START_OPEN, "Open Project…");
     assert!(h.query_by_label(de::START_NEW).is_none());

@@ -19,8 +19,6 @@ pub const ZOOM_BUTTON_GAP: f32 = space::SPACE_0_5;
 
 /// "Neue Spur" below the tracks: padding (`padding:16px 14px`), horizontal and vertical.
 pub const NEW_TRACK_PADDING: [f32; 2] = [space::SPACE_3 + space::SPACE_0_5, space::SPACE_4];
-/// "Neue Spur": gap between title and hint (`gap:4px`).
-pub const NEW_TRACK_GAP: f32 = space::SPACE_1;
 /// The "Neue Spur" box: its distance to the header column's edges (the box is a button; not a design
 /// value, the screens show text only).
 pub const NEW_TRACK_BOX_INSET: f32 = space::SPACE_1;
@@ -45,8 +43,6 @@ pub const EMPTY_BUTTON_GAP: f32 = space::SPACE_2;
 pub const EMPTY_BUTTON_HEIGHT: f32 = 28.0;
 /// S10: button padding (`padding:0 12px`).
 pub const EMPTY_BUTTON_PADDING_X: f32 = space::SPACE_3;
-/// S10: gap between "MIDI-Spur hinzufügen" and its shortcut (`gap:10px`).
-pub const EMPTY_SHORTCUT_GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
 
 /// Clip: width of the highlighted right edge of a selected clip (`clipView` `edge`: `width:6`).
 pub const CLIP_EDGE_WIDTH: f32 = 6.0;

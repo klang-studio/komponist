@@ -55,12 +55,6 @@ browser-no-takes = No recordings yet
 # No exports yet (`browserView`).
 browser-no-exports = No exports yet
 
-# Footer without search (`br()` `foot`, S01).
-browser-foot = Drag onto a track to load the instrument. Drag onto empty space to create a new track.
-
-# Footer while searching (S05 `foot`).
-browser-foot-search = Enter adds the marked effect to the selected track. Star: favorite.
-
 # Effect category label.
 browser-category-eq-filter = EQ and Filter
 
@@ -91,9 +85,6 @@ browser-preset-hit = { $name } · { $plugin }
 
 # Accessible name of a row's star.
 browser-star = Favorite: { $name }
-
-# Linked audio import and browsing (epic #8).
-browser-foot-files = Drag an audio file onto an audio track to add a clip. Drag it onto empty space to add a new audio track.
 browser-file-meta = { $duration } · { $channels }
 browser-audio-files = Audio Files
 browser-audio-mono = mono

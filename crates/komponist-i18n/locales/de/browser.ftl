@@ -55,12 +55,6 @@ browser-no-takes = Noch keine Aufnahmen
 # No exports yet (`browserView`).
 browser-no-exports = Noch keine Exporte
 
-# Footer without search (`br()` `foot`, S01).
-browser-foot = Auf eine Spur ziehen lädt das Instrument. Auf leere Fläche ziehen legt eine neue Spur an.
-
-# Footer while searching (S05 `foot`).
-browser-foot-search = Enter fügt den markierten Effekt an die ausgewählte Spur an. Stern: Favorit.
-
 # Effect category label.
 browser-category-eq-filter = EQ und Filter
 
@@ -91,9 +85,6 @@ browser-preset-hit = { $name } · { $plugin }
 
 # Accessible name of a row's star.
 browser-star = Favorit: { $name }
-
-# Linked audio import and browsing (epic #8).
-browser-foot-files = Audio-Datei auf eine Audio-Spur ziehen legt einen Clip an. Auf leere Fläche ziehen legt eine neue Audio-Spur an.
 browser-file-meta = { $duration } · { $channels }
 browser-audio-files = Audio-Dateien
 browser-audio-mono = mono

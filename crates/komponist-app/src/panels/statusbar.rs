@@ -1,15 +1,8 @@
-//! Status bar (`size.statusbar` 22; `Screens.dc.html` `stt`, `ks-view.js` `statusView`).
+//! Status bar. The left slot shows the transport, selection or latest message. The right slot
+//! shows the audio output and any real-time priority warning.
 //!
-//! Left: what is selected or happening (`type.small`, `text.2`; red while recording or on an
-//! error); next to it the hint for the current context (`text.3`); right: the audio output
-//! ("PipeWire · 48 kHz · 256 Samples · 5.3 ms", `type.value.s`; "· ohne Echtzeit-Priorität" in the
-//! warning colour when the audio thread got none). A status message
-//! ([`crate::ui_state::StatusMessage`]) replaces the left text for 7 s; a finished export's
-//! message carries the link „Im Ordner zeigen“ right after it, in `accent` (S08 "fertig ·
-//! Statuszeile", prototype `linkS`). Texts come from `locales/*/status.ftl` (`docs/I18N.md`), verbatim from the screens in German;
-//! a
-//! leading "● " (recording) is painted as a dot in the text colour, the fonts have no ●
-//! (`ks-view.js` `statusView` `dotS`).
+//! Status messages replace the left text for seven seconds. Export messages can link to their
+//! output folder. Problems are amber with a triangle, and recording uses a red dot.
 
 use std::time::Instant;
 
@@ -24,10 +17,9 @@ use komponist_ui::{px, widgets as w};
 
 use crate::app::{App, STATUS_DURATION};
 use crate::metrics::transport::ERROR_DOT;
-use crate::platform::Platform;
 use crate::ui_state::{FocusArea, StatusKind};
 
-/// The three texts of the status bar and their colours.
+/// The status text and audio output, with their colours.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusModel {
     /// Left text.
@@ -38,8 +30,6 @@ pub struct StatusModel {
     pub ok_dot: bool,
     /// A link after the left text ("Im Ordner zeigen"); [`show`] reports a click.
     pub link: Option<String>,
-    /// The hint next to it.
-    pub mid: String,
     /// The audio output, right-aligned.
     pub right: String,
     /// Colour of the right text.
@@ -85,61 +75,29 @@ pub fn model(app: &App, now: Instant) -> StatusModel {
         left_color: color::TEXT_2,
         ok_dot: false,
         link: None,
-        mid: String::new(),
+
         right: String::new(),
         right_color: color::TEXT_3,
     };
-    let mapping_hint = app
-        .ui()
-        .track_macros
-        .mapping
-        .and_then(|id| app.project().track(id))
-        .map(|track| {
-            let index = app.ui().track_macros.selected(track.id);
-            let source = crate::views::track_macros::reference(
-                t,
-                index,
-                &track.macros.0[usize::from(index)],
-            );
-            t.status_macros_mapping(source)
-        });
-    match app.engine().audio_state() {
+    let audio = app.engine().audio_state();
+    match audio {
         // Without real-time priority dropouts are likely: said at the right, in the warning
         // colour (S07 explains it).
         AudioState::Running { config, .. } if app.engine().stats().realtime_denied() => {
             s.right = format!("{} · {}", fmt_output(config, t), t.status_no_realtime());
-            s.right_color = color::METER_LOUD;
+            s.right_color = color::STATE_WARNING;
         }
         AudioState::Running { config, .. } => s.right = fmt_output(config, t),
         AudioState::NoDevice { .. } => {
-            s.left = t.transport_no_device().to_owned();
-            s.left_color = color::STATE_ERROR;
             s.right = t.status_audio_stopped().to_owned();
-            s.right_color = color::STATE_ERROR;
-            s.mid = mapping_hint.unwrap_or_default();
-            return s;
+            s.right_color = color::STATE_WARNING;
         }
         AudioState::Stopped => s.right = t.status_audio_stopped().to_owned(),
     }
     context(app, &mut s);
-    if app.ui().automation_hint
-        && matches!(
-            app.transport(),
-            TransportState::Stopped | TransportState::Playing
-        )
-        && !app
-            .ui()
-            .devices
-            .touched
-            .as_ref()
-            .is_some_and(|touch| touch.dragging)
-    {
-        s.mid = Platform::current()
-            .pick(t.automation_lane_hint(), t.automation_lane_hint_mac())
-            .to_owned();
-    }
-    if let Some(hint) = mapping_hint {
-        s.mid = hint;
+    if matches!(audio, AudioState::NoDevice { .. }) {
+        s.left = t.transport_no_device().to_owned();
+        s.left_color = color::STATE_WARNING;
     }
     if let Some(msg) = &app.ui().status
         && now.saturating_duration_since(msg.since) < STATUS_DURATION
@@ -148,7 +106,7 @@ pub fn model(app: &App, now: Instant) -> StatusModel {
         s.ok_dot = msg.kind == StatusKind::Success;
         s.link = msg.link.as_ref().map(|(label, _)| label.clone());
         s.left_color = match msg.kind {
-            StatusKind::Error => color::STATE_ERROR,
+            StatusKind::Error => color::STATE_WARNING,
             StatusKind::Success | StatusKind::Info => color::TEXT_2,
         };
     } else if matches!(
@@ -157,7 +115,7 @@ pub fn model(app: &App, now: Instant) -> StatusModel {
     ) {
         if let Some(error) = app.engine().audio_input_error() {
             s.left = t.audio_input_open_failed(error);
-            s.left_color = color::STATE_ERROR;
+            s.left_color = color::STATE_WARNING;
         } else if let Some(program) = app.engine().program()
             && program.routing.pdc_shortfall > 0
             && !app
@@ -168,16 +126,15 @@ pub fn model(app: &App, now: Instant) -> StatusModel {
                 .is_some_and(|touch| touch.dragging)
         {
             s.left = t.status_pdc_shortfall(program.routing.pdc_shortfall);
-            s.left_color = color::METER_LOUD;
+            s.left_color = color::STATE_WARNING;
         }
     }
     s
 }
 
-/// Left and middle text from the transport, focus and selection.
+/// Context from the transport, focus and selection.
 fn context(app: &App, s: &mut StatusModel) {
     let t = app.lang();
-    let platform = Platform::current();
     let p = app.project();
     let ui = app.ui();
     let sel = &ui.selection;
@@ -209,7 +166,6 @@ fn context(app: &App, s: &mut StatusModel) {
                 s.left.push_str(&take);
             }
             s.left_color = color::STATE_RECORD;
-            s.mid = t.status_recording_hint().to_owned();
             return;
         }
         TransportState::CountIn => {
@@ -230,9 +186,6 @@ fn context(app: &App, s: &mut StatusModel) {
         )
     {
         s.left = format!("{} · {}", param.name, param.value);
-        s.mid = Platform::current()
-            .pick(t.status_param_hint(), t.status_param_hint_mac())
-            .to_owned();
         return;
     }
     let open = ui.editor.clip.and_then(|c| p.find_clip(c));
@@ -242,9 +195,6 @@ fn context(app: &App, s: &mut StatusModel) {
             if let ClipContent::Midi(midi) = &clip.content {
                 let total = midi.active().notes.len();
                 s.left = t.status_notes_selected(&clip.name, sel.notes.len(), total);
-                s.mid = platform
-                    .pick(t.status_notes_hint(), t.status_notes_hint_mac())
-                    .to_owned();
                 return;
             }
         }
@@ -254,9 +204,6 @@ fn context(app: &App, s: &mut StatusModel) {
                 match sel.step.and_then(|c| c.step) {
                     Some(step) => {
                         s.left = t.status_step_selected(&clip.name, step + 1, len);
-                        s.mid = Platform::current()
-                            .pick(t.status_step_hint(), t.status_step_hint_mac())
-                            .to_owned();
                     }
                     None => {
                         let set: usize = steps
@@ -265,7 +212,6 @@ fn context(app: &App, s: &mut StatusModel) {
                             .map(|r| r.steps.iter().take(len).filter(|st| st.on).count())
                             .sum();
                         s.left = t.status_steps_set(&clip.name, set);
-                        s.mid = t.status_steps_hint().to_owned();
                     }
                 }
                 return;
@@ -275,15 +221,11 @@ fn context(app: &App, s: &mut StatusModel) {
             if let Some(tr) = track {
                 s.left = t.status_track_selected(&tr.name);
             }
-            s.mid = t.status_mixer_hint().to_owned();
             return;
         }
         (FocusArea::Devices, _) => {
             if let Some(tr) = track {
                 s.left = t.status_devices(&tr.name, tr.channel.devices.len());
-                s.mid = Platform::current()
-                    .pick(t.status_devices_hint(), t.status_devices_hint_mac())
-                    .to_owned();
                 return;
             }
         }
@@ -291,30 +233,14 @@ fn context(app: &App, s: &mut StatusModel) {
     }
     if !sel.clips.is_empty() {
         s.left = t.status_clips_selected(sel.clips.len());
-        let audio = sel.clips.iter().any(|id| {
-            p.find_clip(*id)
-                .is_some_and(|(_, c)| matches!(c.content, komponist_model::ClipContent::Audio(_)))
-        });
-        s.mid = if audio {
-            platform.pick(t.status_audio_clips_hint(), t.status_audio_clips_hint_mac())
-        } else {
-            platform.pick(t.status_clips_hint(), t.status_clips_hint_mac())
-        }
-        .to_owned();
     } else if let Some(tr) = track {
         s.left = t.status_track_selected(&tr.name);
-        s.mid = t.status_track_hint().to_owned();
     } else {
         s.left = if app.project_path().is_none() || app.doc().is_dirty() {
             t.status_project_unsaved(&p.name)
         } else {
             p.name.clone()
         };
-        if p.tracks.is_empty() {
-            s.mid = platform
-                .pick(t.status_empty_hint(), t.status_empty_hint_mac())
-                .to_owned();
-        }
     }
 }
 
@@ -326,7 +252,14 @@ pub fn show(ui: &mut Ui, rect: Rect, model: &StatusModel) -> bool {
     let inner = rect.shrink2(vec2(space::SPACE_3, 0.0));
     let clip = painter.with_clip_rect(inner);
 
-    let right = w::styled_galley(ui, &model.right, &typography::VALUE_S);
+    let marked_right;
+    let shown_right = if model.right_color == color::STATE_WARNING {
+        marked_right = w::problem::marked(&model.right);
+        marked_right.as_str()
+    } else {
+        &model.right
+    };
+    let right = w::styled_galley(ui, shown_right, &typography::VALUE_S);
     let right_x = inner.right() - right.size().x;
     let right_rect = Rect::from_min_size(w::text_pos(inner, &right, right_x, ppp), right.size());
     let mut x = inner.left();
@@ -350,7 +283,6 @@ pub fn show(ui: &mut Ui, rect: Rect, model: &StatusModel) -> bool {
     for (i, (text, col)) in [
         (model.left.as_str(), model.left_color),
         (link, color::ACCENT),
-        (model.mid.as_str(), color::TEXT_3),
     ]
     .into_iter()
     .enumerate()
@@ -358,7 +290,11 @@ pub fn show(ui: &mut Ui, rect: Rect, model: &StatusModel) -> bool {
         if text.is_empty() {
             continue;
         }
-        let shown = if i == 0 {
+        let marked;
+        let shown = if i == 0 && col == color::STATE_WARNING {
+            marked = w::problem::marked(text);
+            marked.as_str()
+        } else if i == 0 {
             rec_text.unwrap_or(text)
         } else {
             text
@@ -445,10 +381,10 @@ mod tests {
                     );
                     let model = StatusModel {
                         left: message.into(),
-                        left_color: color::STATE_ERROR,
+                        left_color: color::STATE_WARNING,
                         ok_dot: false,
                         link: None,
-                        mid: String::new(),
+
                         right: "PipeWire · 48 kHz · 256 samples · 5.3 ms".into(),
                         right_color: color::TEXT_3,
                     };
@@ -538,7 +474,7 @@ mod tests {
             let warning = lang.status_pdc_shortfall(frames);
             let status = model(&app, Instant::now());
             assert_eq!(status.left, warning);
-            assert_eq!(status.left_color, color::METER_LOUD);
+            assert_eq!(status.left_color, color::STATE_WARNING);
             let mut h = komponist_ui::snapshot::builder(1.0)
                 .with_size(vec2(1000.0, 36.0))
                 .build_ui_state(

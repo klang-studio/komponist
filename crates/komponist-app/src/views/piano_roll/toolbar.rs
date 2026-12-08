@@ -164,7 +164,7 @@ pub fn show(
         .unwrap_or_default();
     let mut button = Button::new(t.piano_roll_quantize());
     if !shortcut.is_empty() {
-        button = button.chip(&shortcut);
+        button = button.shortcut(&shortcut);
     }
     if row.add(button).clicked() {
         ctx.send(quantize);

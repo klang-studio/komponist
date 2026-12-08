@@ -113,14 +113,13 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
                     Some(Ok(target)) => (Some(target), None),
                     Some(Err(error)) => {
                         let warning = error.warning(lang).map(|warning| {
-                            let reason = warning.trim_start_matches('⚠').trim_start();
                             let hint = if matches!(error, TargetResolveError::PluginUnavailable(_))
                             {
                                 lang.macros_plugin_missing_hint()
                             } else {
                                 lang.macros_mapping_kept()
                             };
-                            format!("{reason} · {hint}")
+                            format!("{warning} · {hint}")
                         });
                         (None, warning)
                     }
@@ -131,7 +130,7 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
                     details_height.max(
                         ui.painter()
                             .layout(
-                                warning.clone(),
+                                komponist_ui::widgets::problem::marked(warning),
                                 fonts::font_id(&typography::SMALL),
                                 color32(color::TEXT_3),
                                 col.width(),
@@ -411,7 +410,7 @@ fn mapping_row(
         title,
         &typography::UI,
         color32(if warning.is_some() {
-            color::STATE_ERROR
+            color::STATE_WARNING
         } else {
             color::TEXT_1
         }),
@@ -424,7 +423,11 @@ fn mapping_row(
     }
     if let Some(warning) = warning {
         let hint_rect = Rect::from_min_max(pos2(row.left(), line.bottom()), row.max);
-        wrapping_text(ui, hint_rect, &warning);
+        wrapping_text(
+            ui,
+            hint_rect,
+            &komponist_ui::widgets::problem::marked(&warning),
+        );
         caption_response.on_hover_text(warning);
         return;
     }

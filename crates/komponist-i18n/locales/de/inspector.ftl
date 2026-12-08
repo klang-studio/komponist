@@ -34,7 +34,7 @@ inspector-section-project = Projekt
 inspector-section-selection = Auswahl
 
 # Text of the empty selection (S10).
-inspector-nothing-selected = Nichts ausgewählt. Wenn nichts gewählt ist, zeigt der Inspector die Projekt-Einstellungen.
+inspector-nothing-selected = Nichts ausgewählt
 
 # Clip kind of a MIDI clip (`meta:'MIDI'`).
 inspector-clip-midi = MIDI

@@ -445,7 +445,7 @@ fn ctrl_a_selects_all_and_delete_deletes() {
     h.run_steps(2);
     assert!(notes_of(h.state(), clip).is_empty());
     // The empty clip shows its hint.
-    h.get_by_role_and_label(Role::Label, de::PIANO_ROLL_EMPTY_HINT);
+    assert!(h.query_by_label_contains("Stift: Klick").is_none());
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -803,7 +803,7 @@ fn an_empty_clip_opens_with_the_pencil() {
     let (app, clip) = empty_clip_app();
     assert_eq!(app.ui().piano_roll.tool, Tool::Pencil);
     let mut h = harness(app);
-    h.get_by_role_and_label(Role::Label, de::PIANO_ROLL_EMPTY_HINT);
+    assert!(h.query_by_label_contains("Stift: Klick").is_none());
     h.get_by_role_and_label(Role::Button, "Taste C4");
     h.get_by_role_and_label(Role::Label, "0 Noten");
     let g = geometry(&h, clip);

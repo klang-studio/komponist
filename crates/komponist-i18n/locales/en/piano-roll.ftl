@@ -36,9 +36,6 @@ piano-roll-keyboard = Keyboard
 # Accessible name of the velocity lane.
 piano-roll-velocity-lane = Velocity lane
 
-# Shown in an empty clip (`Prototyp.dc.html` `pr.emptyS`).
-piano-roll-empty-hint = Pencil: click adds a note · Pointer: double-click · Keys A–K play
-
 # Accessible name of a key of the keyboard; `$note` is the note name ("C4").
 piano-roll-key = Key { $note }
 

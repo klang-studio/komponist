@@ -81,17 +81,13 @@ fn the_arrangement_speaks_english() {
     assert!(
         h.query_all_by_label_contains("Drag an instrument or audio file here")
             .next()
-            .is_some()
-            || description(
-                &h.get_by_role_and_label(Role::Button, en::ARRANGEMENT_NEW_TRACK_BUTTON)
-            )
-            .starts_with("Drag an instrument or audio file here")
+            .is_none()
     );
     // Status and text builders.
     assert_eq!(Lang::En.arrangement_count_tracks(1), "1 track",);
     assert_eq!(
         Lang::En.arrangement_plugin_missing("Vital"),
-        "⚠ Plugin missing: Vital"
+        "Plugin missing: Vital"
     );
     assert_eq!(
         Lang::En.arrangement_height_grip("Lead"),
@@ -114,7 +110,6 @@ fn the_empty_project_hint_speaks_english() {
     let app = App::headless(komponist_model::Project::new("Empty")).with_lang(Lang::En);
     let h = ui::harness(app);
     has!(h, en::ARRANGEMENT_EMPTY_TITLE);
-    has!(h, en::ARRANGEMENT_EMPTY_TEXT);
     has_role!(h, Role::Button, en::ARRANGEMENT_ADD_MIDI_TRACK);
     has_role!(h, Role::Button, en::ARRANGEMENT_OPEN_PROJECT);
 }
@@ -220,8 +215,6 @@ fn the_browser_speaks_english() {
     // Section headers and the footer.
     has!(h, en::BROWSER_INSTRUMENTS);
     has!(h, en::BROWSER_PROJECT);
-    has!(h, en::BROWSER_FOOT);
-    assert!(h.query_by_label(de::BROWSER_FOOT).is_none());
     // Search results and the star.
     assert_eq!(Lang::En.browser_hits(1, "hall"), "1 result for “hall”");
     assert_eq!(Lang::En.browser_hits(3, "hall"), "3 results for “hall”");

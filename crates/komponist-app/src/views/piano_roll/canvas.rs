@@ -301,7 +301,7 @@ impl PianoRoll {
         self.paint_keys(&painter, f);
         let hovered = self.hovered_note(f, &grid, p);
         let t = ctx.lang;
-        let visible = self.paint_grid(t, &painter, f, hovered);
+        let visible = self.paint_grid(&painter, f, hovered);
         self.paint_lane(t, &painter, f);
         self.tooltips(ui, f);
 
@@ -910,7 +910,6 @@ impl PianoRoll {
     /// AccessKit nodes.
     fn paint_grid(
         &self,
-        t: Lang,
         painter: &egui::Painter,
         frame: &Frame<'_>,
         hovered: Option<NoteId>,
@@ -1009,22 +1008,6 @@ impl PianoRoll {
             px::inner_border(&painter, r, color32(color::ACCENT));
         }
         self.paint_playhead(&painter, frame, geometry.grid);
-        if frame.notes.is_empty()
-            && !frame.live
-            && !matches!(self.gesture, Some(Gesture::Pencil(_)))
-        {
-            let galley = painter.layout_job(fonts::layout_job(
-                t.piano_roll_empty_hint(),
-                &typography::UI,
-                color32(color::TEXT_3),
-            ));
-            let pos = empty_hint_pos(geometry.grid, galley.size());
-            painter.galley(
-                pos2(px::snap(pos.x, ppp), px::snap(pos.y, ppp)),
-                galley,
-                Color32::PLACEHOLDER,
-            );
-        }
         visible
     }
 
@@ -1218,23 +1201,6 @@ impl PianoRoll {
                 access.selected,
             );
         }
-        if frame.notes.is_empty() && !frame.live {
-            let galley = notes.painter().layout_job(fonts::layout_job(
-                t.piano_roll_empty_hint(),
-                &typography::UI,
-                Color32::PLACEHOLDER,
-            ));
-            let r =
-                Rect::from_min_size(empty_hint_pos(geometry.grid, galley.size()), galley.size());
-            node(
-                &mut notes,
-                base_id("empty"),
-                r,
-                Role::Label,
-                t.piano_roll_empty_hint(),
-                None,
-            );
-        }
         if let Some(lane) = geometry.lane {
             // The group's node is created with the child `Ui`; the lane has no child nodes.
             let group = ui.new_child(
@@ -1270,14 +1236,6 @@ fn node(ui: &mut Ui, id: Id, rect: Rect, role: Role, name: &str, selected: Optio
         ui.ctx()
             .accesskit_node_builder(id, |n| n.set_selected(selected));
     }
-}
-
-/// Where the empty-clip hint sits: centred, its top at 45 % of the grid (`emptyS`: `top:'45%'`).
-fn empty_hint_pos(grid: Rect, size: egui::Vec2) -> Pos2 {
-    pos2(
-        grid.center().x - size.x / 2.0,
-        grid.top() + grid.height() * m::EMPTY_HINT_TOP,
-    )
 }
 
 fn ruler_model(f: &Frame<'_>) -> RulerModel {

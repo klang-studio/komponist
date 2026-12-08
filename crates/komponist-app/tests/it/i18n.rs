@@ -9,7 +9,6 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use komponist_app::actions::{EditAction, ProjectAction};
 use komponist_app::panels::statusbar;
-use komponist_app::platform::Platform;
 use komponist_app::ui_state::{FocusArea, StatusKind};
 use komponist_app::undo_label;
 use komponist_app::{Action, App, UiAction};
@@ -111,7 +110,6 @@ fn the_panels_and_the_empty_dock_speak_english() {
     )));
     h.run_steps(2);
     h.get_by_label(en::SHELL_NO_TRACK);
-    h.get_by_label(en::SHELL_NO_TRACK_HINT);
 }
 
 #[test]
@@ -125,11 +123,6 @@ fn the_status_bar_follows_the_language() {
     let s = status(&h);
     assert!(s.left.starts_with("Lead A · 0 of "), "{}", s.left);
     assert!(s.left.ends_with(" notes selected"), "{}", s.left);
-    let hint = Platform::current().pick(
-        "Ctrl+drag a note: velocity · Alt+drag: copy",
-        "⌘+drag a note: velocity · ⌥+drag: copy",
-    );
-    assert_eq!(s.mid, hint);
     // The null backend of the headless app: the output line says "samples" and the chip text.
     assert_eq!(s.right, "No audio device · 48 kHz · 256 samples · 5.3 ms");
     assert_eq!(en::STATUS_AUDIO_STOPPED, "Audio stopped");
@@ -144,18 +137,11 @@ fn status_messages_are_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.dispatch(Action::Project(ProjectAction::New));
     let text = app.ui().status.as_ref().unwrap().text.clone();
-    let created = Platform::current().pick(
-        "New project created · Ctrl+T adds a MIDI track",
-        "New project created · ⌘T adds a MIDI track",
-    );
-    assert_eq!(text, created);
+    assert_eq!(text, "New project created");
     // R without an armed or selected track.
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.set_status(Lang::En.record_no_track(), StatusKind::Error);
-    assert_eq!(
-        app.ui().status.as_ref().unwrap().text,
-        "No track armed · R in the track header"
-    );
+    assert_eq!(app.ui().status.as_ref().unwrap().text, "No track armed");
     assert_eq!(Lang::En.status_midi_connected("HDA"), "HDA connected",);
     assert_eq!(Lang::En.status_midi_disconnected("HDA"), "HDA disconnected",);
     assert_eq!(
@@ -210,48 +196,11 @@ fn undo_labels_follow_the_language() {
     );
 }
 
-#[test]
-fn the_macos_hints_name_command_and_option_and_the_linux_hints_name_ctrl_and_alt() {
-    for t in Lang::ALL {
-        // Hints with the shortcut modifier: ⌘ on macOS, Ctrl / Strg elsewhere.
-        let mac = [
-            t.project_new_created_mac(),
-            t.status_notes_hint_mac(),
-            t.status_clips_hint_mac(),
-            t.status_empty_hint_mac(),
-            t.routing_popover_hint_mac(),
-        ];
-        let pc = [
-            t.project_new_created(),
-            t.status_notes_hint(),
-            t.status_clips_hint(),
-            t.status_empty_hint(),
-            t.routing_popover_hint(),
-        ];
-        for (mac, pc) in mac.into_iter().zip(pc) {
-            assert!(mac.contains('⌘'), "{t:?}: {mac}");
-            assert!(
-                !mac.contains("Ctrl") && !mac.contains("Strg"),
-                "{t:?}: {mac}"
-            );
-            assert!(
-                !pc.contains('⌘') && (pc.contains("Ctrl") || pc.contains("Strg")),
-                "{t:?}: {pc}"
-            );
-        }
-    }
-}
-
 /// Every prose hint that names the Option key writes ⌥ on macOS and Alt elsewhere (#81).
 #[test]
 fn the_macos_hints_write_the_option_key_as_a_glyph() {
     for t in Lang::ALL {
         let pairs = [
-            (t.status_param_hint(), t.status_param_hint_mac()),
-            (t.status_notes_hint(), t.status_notes_hint_mac()),
-            (t.status_step_hint(), t.status_step_hint_mac()),
-            (t.status_devices_hint(), t.status_devices_hint_mac()),
-            (t.status_clips_hint(), t.status_clips_hint_mac()),
             (t.mixer_slot_detail(), t.mixer_slot_detail_mac()),
             (t.mixer_peak_detail(), t.mixer_peak_detail_mac()),
             (t.ui_toggle_solo_detail(), t.ui_toggle_solo_detail_mac()),

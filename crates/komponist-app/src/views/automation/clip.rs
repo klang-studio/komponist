@@ -280,12 +280,16 @@ impl ClipEditor {
             })
             .flatten()
             .unwrap_or(base);
-        let value = warning.clone().or(driven).unwrap_or_else(|| {
-            target.as_ref().map_or_else(
-                || percentage(lang, current),
-                |target| target.format(current),
-            )
-        });
+        let value = warning
+            .as_deref()
+            .map(komponist_ui::widgets::problem::marked)
+            .or(driven)
+            .unwrap_or_else(|| {
+                target.as_ref().map_or_else(
+                    || percentage(lang, current),
+                    |target| target.format(current),
+                )
+            });
         let available = Rect::from_min_max(
             pos2(chooser.right() + space::SPACE_1, bar.top()),
             pos2(mode_rect.left(), bar.bottom()),
@@ -305,7 +309,7 @@ impl ClipEditor {
                 pos,
                 galley,
                 color32(if warning.is_some() {
-                    color::STATE_ERROR
+                    color::STATE_WARNING
                 } else {
                     color::TEXT_2
                 }),

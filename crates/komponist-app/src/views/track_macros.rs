@@ -455,8 +455,11 @@ fn badge(ui: &Ui, rect: Rect, index: u8, fill: Color32, digits: Color32, missing
         digits,
     );
     if missing {
-        ui.painter()
-            .circle_filled(r.right_top(), ERROR_DOT / 2.0, color32(color::STATE_ERROR));
+        widgets::problem::paint_marker(
+            ui.painter(),
+            Rect::from_center_size(r.right_top(), egui::Vec2::splat(ERROR_DOT)),
+            color32(color::STATE_WARNING),
+        );
     }
 }
 
@@ -593,10 +596,7 @@ pub(super) fn card(ui: &mut Ui, ctx: &mut ViewCtx<'_>, body: Rect, track: &Track
     }
     let selected = &track.macros.0[usize::from(ctx.ui.track_macros.selected(track.id))];
     let (title, detail) = if ctx.ui.track_macros.mapping == Some(track.id) {
-        (
-            lang.macros_map_hint().to_owned(),
-            lang.macros_map_hint_esc().to_owned(),
-        )
+        (lang.macros_map().to_owned(), String::new())
     } else {
         (
             lang.macros_targets(selected.mappings.len()),

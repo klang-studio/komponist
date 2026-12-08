@@ -420,15 +420,19 @@ fn system_row(ui: &mut Ui, width: f32, row: &SystemRow) -> egui::Response {
     }
     let ink = match row.health {
         Health::Ok => color::STATE_PLAY,
-        Health::Error => color::STATE_ERROR,
+        Health::Error => color::STATE_WARNING,
         Health::Idle => color::TEXT_3,
     };
-    dot(
-        ui,
-        pos2(rect.left() + m::DOT / 2.0, rect.center().y),
-        m::DOT,
-        color32(ink),
-    );
+    let center = pos2(rect.left() + m::DOT / 2.0, rect.center().y);
+    if ink == color::STATE_WARNING {
+        w::problem::paint_marker(
+            ui.painter(),
+            Rect::from_center_size(center, egui::Vec2::splat(m::DOT)),
+            color32(ink),
+        );
+    } else {
+        dot(ui, center, m::DOT, color32(ink));
+    }
     let mut x = rect.left() + m::DOT + m::SYSTEM_ROW_GAP;
     let painter = ui.painter().with_clip_rect(rect.expand(1.0));
     let label_width = label.size().x;
@@ -546,9 +550,9 @@ fn right_column(
     if let Some(message) = &model.message {
         let g = styled(
             &col,
-            message,
+            &w::problem::marked(message),
             &typography::SMALL,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
             Some(width),
         );
         super::paint_text(&mut col, g, message);
@@ -582,15 +586,6 @@ fn right_column(
     let selected = shown.get(view.selected).map(|&index| &model.recent[index]);
     view.selected_path = selected.map(|row| row.path.clone());
     view.selected_copy = selected.and_then(copy_key).cloned();
-    col.add_space(m::RIGHT_GAP + m::HINT_TOP);
-    let g = styled(
-        &col,
-        t.start_hint(),
-        &typography::SMALL,
-        color32(color::TEXT_3),
-        Some(width),
-    );
-    super::paint_text(&mut col, g, t.start_hint());
 }
 
 /// What opening `row` means: its file, or, with a waiting copy, the prompt for that copy first.
@@ -696,11 +691,18 @@ fn recent_row_ui(ui: &mut Ui, width: f32, row: &RecentRow, selected: bool) -> eg
     );
     // Meta and date.
     let meta_color = if row.missing {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_2
     };
-    let meta = styled(ui, &row.meta, &MONO_SMALL, color32(meta_color), None);
+    let marked;
+    let shown = if row.missing {
+        marked = w::problem::marked(&row.meta);
+        marked.as_str()
+    } else {
+        row.meta.as_str()
+    };
+    let meta = styled(ui, shown, &MONO_SMALL, color32(meta_color), None);
     painter.galley(
         w::text_pos(inner, &meta, meta_x, ppp),
         meta,

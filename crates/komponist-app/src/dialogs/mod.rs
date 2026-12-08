@@ -419,7 +419,7 @@ pub(crate) fn button_row(ui: &mut Ui, width: f32, buttons: Vec<ActionButton<'_>>
 
 /// The S07 error notice box (`background:#2c1c1e`, i.e. `color.state.error-surface`).
 pub(crate) fn error_surface() -> Color32 {
-    color32(color::STATE_ERROR_SURFACE)
+    komponist_ui::widgets::problem::background()
 }
 
 // ------------------------------------------------------------------------------------------------

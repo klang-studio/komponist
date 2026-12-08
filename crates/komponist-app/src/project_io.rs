@@ -55,7 +55,6 @@ use crate::dialogs::file::{FileBrowser, Purpose};
 use crate::dialogs::new_project::{self, Answer};
 use crate::dialogs::{Overlay, Pending};
 use crate::param_undo::replay_deferred_plugins;
-use crate::platform::Platform;
 use crate::ui_state::{Dialog, FocusArea, Screen, SettingsSection, StatusKind};
 
 /// File name of the recent list inside the config directory.
@@ -436,11 +435,7 @@ impl App {
                 if !self.open_document(Document::new(new_project::empty_project(self.lang)), None) {
                     return;
                 }
-                let created = Platform::current().pick(
-                    self.lang.project_new_created(),
-                    self.lang.project_new_created_mac(),
-                );
-                self.set_status(created, StatusKind::Info);
+                self.set_status(self.lang.project_new_created(), StatusKind::Info);
             }
             Pending::Template => {
                 let Some((drums, hexa)) =
@@ -580,7 +575,7 @@ impl App {
         if missing.is_empty() && audio.is_empty() && assets.is_empty() {
             let text = match &repaired {
                 Some(repaired) => self.lang.project_opened_repaired(&name, repaired),
-                None => self.lang.project_opened_ready(&name),
+                None => self.lang.project_opened(&name),
             };
             self.set_status(text, StatusKind::Info);
             return;
@@ -605,7 +600,11 @@ impl App {
         // A dialog the user opened meanwhile (a late check after a scan) is not replaced; the
         // status bar says it. A running export keeps its dialog on top: S06 waits for it.
         let exporting = self.is_exporting() && matches!(self.ui.dialog, Some(Dialog::Export(_)));
-        if self.ui.screen == Screen::Project
+        let mut missing = missing;
+        missing.retain(|device| device.role == komponist_model::DeviceRole::Instrument);
+        let needs_recovery = !audio.is_empty() || !assets.is_empty() || !missing.is_empty();
+        if needs_recovery
+            && self.ui.screen == Screen::Project
             && (self.ui.dialog.is_none() || exporting)
             && self.dialogs.overlay.is_none()
         {

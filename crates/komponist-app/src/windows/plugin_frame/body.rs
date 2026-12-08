@@ -194,9 +194,9 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
         ),
         Message::Crashed(reason) => {
             let (title, text) = failure_texts(komponist_ui::lang(ui.ctx()), reason);
-            (title.to_owned(), color::STATE_ERROR, Some(text))
+            (title.to_owned(), color::STATE_WARNING, Some(text))
         }
-        Message::Missing(name) => (t.plugin_frame_missing(name), color::STATE_ERROR, None),
+        Message::Missing(name) => (t.plugin_frame_missing(name), color::STATE_WARNING, None),
     };
     let crashed = matches!(msg, Message::Crashed(_));
     let detail = detail.as_deref();
@@ -215,7 +215,14 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
             .id_salt("komponist_frame_message")
             .layout(Layout::top_down_justified(Align::Center)),
     );
-    let height = estimate_height(&column, inner_width, &title, detail, crashed);
+    let warning;
+    let shown = if title_color == color::STATE_WARNING {
+        warning = w::problem::marked(&title);
+        warning.as_str()
+    } else {
+        title.as_str()
+    };
+    let height = estimate_height(&column, inner_width, shown, detail, crashed);
     let top = (area.height() - height).max(0.0) / 2.0;
     column.add_space(top);
     let response = frame.show(&mut column, |ui| {
@@ -223,10 +230,11 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
         ui.spacing_mut().item_spacing = vec2(0.0, m::MESSAGE_GAP);
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             let style = typography::UI;
-            let title_text = egui::RichText::new(&title)
+            let title_text = egui::RichText::new(shown)
                 .font(w::font_at(&style, wm::SEMIBOLD))
                 .color(color32(title_color));
-            ui.label(title_text);
+            ui.label(title_text)
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &title));
             if let Some(detail) = detail {
                 let text =
                     fonts::rich_text(detail, &typography::SMALL).color(color32(color::TEXT_2));
@@ -241,10 +249,10 @@ fn message(ui: &mut Ui, t: Lang, rect: Rect, msg: Message<'_>) -> bool {
         });
     });
     if crashed {
-        // The crashed card's red top edge (`inset 0 2px 0` `state.error`).
+        // The crashed card's amber top edge.
         let r = response.response.rect;
         let edge = Rect::from_min_size(r.min, vec2(r.width(), m::CRASH_EDGE));
-        px::fill(ui.painter(), edge, 0.0, color32(color::STATE_ERROR));
+        px::fill(ui.painter(), edge, 0.0, color32(color::STATE_WARNING));
     }
     clicked
 }

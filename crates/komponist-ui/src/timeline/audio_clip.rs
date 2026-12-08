@@ -236,24 +236,23 @@ pub(super) fn paint_controls(
     }
     if audio.file == AudioFileState::Missing {
         let icon = crate::widgets::metrics::timeline::HEADER_WARNING_ICON;
-        super::paint_icon(
+        crate::widgets::problem::paint_marker(
             &painter,
             Rect::from_center_size(
                 pos2(b.left() + m::CLIP_HEAD_PAD_X + icon / 2.0, b.center().y),
                 vec2(icon, icon),
             ),
-            komponist_tokens::Icon::TriangleExclamationPoint,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
     }
     if !audio.message.is_empty() {
         let ink = color32(if audio.file == AudioFileState::Missing {
-            color::STATE_ERROR
+            color::STATE_WARNING
         } else {
             color::TEXT_3
         });
         let galley = painter.layout_no_wrap(
-            super::strip_symbol(audio.message, '⚠').to_owned(),
+            audio.message.to_owned(),
             fonts::font_id(&typography::LABEL),
             ink,
         );

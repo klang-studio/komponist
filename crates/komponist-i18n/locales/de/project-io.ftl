@@ -1,19 +1,15 @@
 ## Project files: status messages of new, open and save, and the reasons a file fails (`project_io.rs`).
 
 # New project created (S10).
-project-new-created = Neues Projekt angelegt · Strg T legt eine MIDI-Spur an
+project-new-created = Neues Projekt angelegt
 
 # Same on macOS: ⌘ instead of Strg.
-project-new-created-mac = Neues Projekt angelegt · ⌘T legt eine MIDI-Spur an
 
 # A project file could not be opened; `$file` is the file name, `$reason` one of the `project-reason-*` texts.
 project-open-failed = „{ $file }“ lässt sich nicht öffnen: { $reason }
 
 # A project opened; the plugin check is still pending.
 project-opened = { $name } geöffnet
-
-# A project opened and nothing is missing.
-project-opened-ready = { $name } geöffnet · Leertaste spielt
 
 # A project opened with missing plugins or samples; `$problems` says which (dialog title text).
 project-opened-problems = { $name } geöffnet · { $problems }
@@ -37,7 +33,7 @@ project-saving = Speichert …
 
 # Saving failed; `$reason` is one of the `project-reason-*` texts.
 project-save-failed = Speichern fehlgeschlagen: { $reason }
-project-save-plugin-pending = Zustand von { $device } ist noch nicht verfügbar. Beende gegebenenfalls den temporären Automations-Eingriff und speichere erneut.
+project-save-plugin-pending = Zustand von { $device } ist noch nicht verfügbar.
 project-save-plugin-cached = Vorheriger Plug-in-Zustand gespeichert: { $devices }
 project-save-plugin-missing-state = Kein Plug-in-Zustand verfügbar: { $devices }
 

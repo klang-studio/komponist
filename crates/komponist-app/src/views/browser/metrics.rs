@@ -31,10 +31,6 @@ pub const ICON: f32 = 10.0;
 pub const TAG_PAD_X: f32 = space::SPACE_1;
 /// Vertical padding of a tag (`padding:'1px 4px'`).
 pub const TAG_PAD_Y: f32 = 1.0;
-/// Footer padding (`padding:10px 12px`): horizontal …
-pub const FOOT_PAD_X: f32 = space::SPACE_3;
-/// … and vertical.
-pub const FOOT_PAD_Y: f32 = space::SPACE_2 + space::SPACE_0_5;
 /// Offset of the drag ghost from the pointer (not in the design: the browser's own drag image
 /// sits at the pointer; a small offset keeps the drop position visible).
 pub const GHOST_OFFSET: f32 = space::SPACE_3;

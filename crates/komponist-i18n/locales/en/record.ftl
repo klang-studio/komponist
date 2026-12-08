@@ -4,7 +4,7 @@
 record-live = live
 
 # R without an armed or selected track (status message).
-record-no-track = No track armed · R in the track header
+record-no-track = No track armed
 
 # Name of a take. Made in the current language when the take is recorded, content afterwards.
 record-take = Take { $number }

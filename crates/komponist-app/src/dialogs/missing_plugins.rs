@@ -21,7 +21,7 @@ use komponist_ui::widgets::button::Kind;
 use komponist_ui::widgets::{self as w, metrics as wm};
 
 use super::metrics::{dialog as dm, missing as m};
-use super::{ActionButton, button_row, dot, galley, label_node, modal, styled};
+use super::{ActionButton, button_row, galley, label_node, modal, styled};
 
 /// One missing device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -357,7 +357,7 @@ fn indented(ui: &mut Ui, left: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The red dot and the title.
+/// The problem marker beside the title.
 fn title_row(ui: &mut Ui, title: &str) {
     let g = styled(ui, title, &typography::TITLE, color32(color::TEXT_1), None);
     let height = g.size().y;
@@ -365,11 +365,13 @@ fn title_row(ui: &mut Ui, title: &str) {
         vec2(m::DOT + m::TITLE_GAP + g.size().x, height),
         Sense::hover(),
     );
-    dot(
-        ui,
-        pos2(rect.left() + m::DOT / 2.0, rect.center().y),
-        m::DOT,
-        color32(color::STATE_ERROR),
+    w::problem::paint_marker(
+        ui.painter(),
+        Rect::from_center_size(
+            pos2(rect.left() + m::DOT / 2.0, rect.center().y),
+            egui::Vec2::splat(m::DOT),
+        ),
+        color32(color::STATE_WARNING),
     );
     let pos = pos2(rect.left() + m::DOT + m::TITLE_GAP, rect.top());
     let text_rect = Rect::from_min_size(pos, g.size());

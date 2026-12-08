@@ -230,7 +230,7 @@ pub fn input_button(
         node.set_has_popup(egui::accesskit::HasPopup::Menu)
     });
     let ink = if !available {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else if track.arm {
         color::ACCENT
     } else if track.audio.input == AudioInput::None {
@@ -242,16 +242,13 @@ pub fn input_button(
         pos2(rect.left(), rect.center().y - size::ICON / 2.0),
         vec2(size::ICON, size::ICON),
     );
-    icons::paint_in(
-        ui,
-        icon,
-        if available {
-            Icon::AudioWaveform
-        } else {
-            Icon::TriangleExclamationPoint
-        },
-        color32(ink),
-    );
+    if available {
+        icons::paint_in(ui, icon, Icon::AudioWaveform, color32(ink));
+    } else {
+        let marker =
+            Rect::from_center_size(icon.center(), egui::Vec2::splat(typography::SMALL.size));
+        w::problem::paint_marker(ui.painter(), marker, color32(ink));
+    }
     if rect.width() > 2.0 * size::ICON {
         let x = icon.right() + space::SPACE_1;
         let compact = if rect.width() < HEADER_INPUT_WIDTH && jack.is_none() {
@@ -705,7 +702,7 @@ pub fn input_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect
         fill,
         0.0,
         color32(if clipped {
-            color::STATE_ERROR
+            color::METER_CLIP
         } else {
             color::STATE_PLAY
         }),

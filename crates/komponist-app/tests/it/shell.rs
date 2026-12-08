@@ -411,20 +411,25 @@ fn snapshots_of_the_shell() {
     results.extend_harness(&mut h);
 
     // S04: Tab from the arrangement, mixer maximised, Lead selected.
-    let mut app = demo();
-    let lead = app.project().tracks[2].id;
-    app.dispatch(Action::Ui(UiAction::Select(
-        komponist_app::actions::SelectionChange::Tracks {
-            tracks: vec![lead],
-            mode: komponist_app::actions::SelectMode::Replace,
-        },
-    )));
-    app.dispatch(Action::Ui(UiAction::ToggleMixer));
-    let mut h = harness_at(app, 1.0);
-    h.run_steps(3);
-    mask_cpu(&mut h);
-    h.snapshot("shell-mixer-1x");
-    results.extend_harness(&mut h);
+    for (lang, name) in [
+        (Lang::De, "shell-mixer-1x"),
+        (Lang::En, "shell-mixer-en-1x"),
+    ] {
+        let mut app = demo().with_lang(lang);
+        let lead = app.project().tracks[2].id;
+        app.dispatch(Action::Ui(UiAction::Select(
+            komponist_app::actions::SelectionChange::Tracks {
+                tracks: vec![lead],
+                mode: komponist_app::actions::SelectMode::Replace,
+            },
+        )));
+        app.dispatch(Action::Ui(UiAction::ToggleMixer));
+        let mut h = harness_at(app, 1.0);
+        h.run_steps(3);
+        mask_cpu(&mut h);
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
     results.unwrap();
 }
 

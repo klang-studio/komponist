@@ -846,12 +846,19 @@ fn device_rows(ui: &mut Ui, t: Lang, width: f32, rows: &[DeviceRow]) {
         let inner = rect.shrink2(vec2(m::DEVICE_PADDING_X, 0.0));
         let (state, ink) = match row.state {
             DeviceState::Loading => (t.export_loading(), color::TEXT_2),
-            DeviceState::Missing => (t.export_missing(), color::STATE_ERROR),
-            DeviceState::Crashed => (t.export_crashed(), color::STATE_ERROR),
-            DeviceState::LoadFailed => (t.export_load_failed(), color::STATE_ERROR),
-            DeviceState::Unresponsive => (t.export_unresponsive(), color::STATE_ERROR),
+            DeviceState::Missing => (t.export_missing(), color::STATE_WARNING),
+            DeviceState::Crashed => (t.export_crashed(), color::STATE_WARNING),
+            DeviceState::LoadFailed => (t.export_load_failed(), color::STATE_WARNING),
+            DeviceState::Unresponsive => (t.export_unresponsive(), color::STATE_WARNING),
         };
-        let st = styled(ui, state, &typography::UI, color32(ink), None);
+        let warning;
+        let shown = if ink == color::STATE_WARNING {
+            warning = w::problem::marked(state);
+            warning.as_str()
+        } else {
+            state
+        };
+        let st = styled(ui, shown, &typography::UI, color32(ink), None);
         let st_pos = w::text_pos(inner, &st, inner.right() - st.size().x, ppp);
         let room = st_pos.x - inner.left() - space::SPACE_3;
         let name = super::styled_line(ui, &row.name, &typography::UI, color32(color::TEXT_1), room);

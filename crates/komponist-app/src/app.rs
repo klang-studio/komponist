@@ -1232,11 +1232,12 @@ impl App {
             .iter()
             .any(|dialog| matches!(dialog, Some(Dialog::MissingPlugins(_))))
         {
-            let missing = self
+            let mut missing = self
                 .session
                 .engine()
                 .host()
                 .missing_plugins(self.session.document().project());
+            missing.retain(|device| device.role == komponist_model::DeviceRole::Instrument);
             for dialog in [active, queued] {
                 if let Some(Dialog::MissingPlugins(plugins)) = dialog {
                     plugins.clone_from(&missing);
@@ -3123,7 +3124,6 @@ impl App {
         self.ui.arrangement.scroll_y = 0.0;
         self.ui.arrangement.automation_reveal = None;
         self.ui.hidden_automation_lanes.clear();
-        self.ui.automation_hint = false;
         self.ui.screen = Screen::Project;
         self.ui.dialog = None;
         self.shell.focus_before_dialog = None;

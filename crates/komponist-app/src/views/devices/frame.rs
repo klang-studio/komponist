@@ -188,7 +188,7 @@ fn expanded(
         cu.painter().rect_filled(
             px::snap_rect(edge, ppp),
             top_corners(),
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
     }
     let id = cu.scope_id().with("head");
@@ -208,7 +208,7 @@ fn expanded(
                     body,
                     t.devices_state_warning(),
                     None,
-                    color::STATE_ERROR,
+                    color::STATE_WARNING,
                 );
                 let tip_rect = Rect::from_min_max(body.min, pos2(body.right(), y));
                 let r = cu.interact(tip_rect, cu.scope_id().with("warning"), Sense::hover());
@@ -253,7 +253,7 @@ fn expanded(
         }
         CardState::Crashed(reason) => {
             let (title, text) = failure_texts(t, reason);
-            let y = message(cu, card, body, title, Some(&text), color::STATE_ERROR);
+            let y = message(cu, card, body, title, Some(&text), color::STATE_WARNING);
             let at = Rect::from_min_size(
                 pos2(body.left() + metrics::MESSAGE_PAD, y),
                 vec2(body.width(), size::CONTROL),
@@ -274,7 +274,7 @@ fn expanded(
                 body,
                 t.devices_missing(),
                 Some(t.devices_missing_text()),
-                color::STATE_ERROR,
+                color::STATE_WARNING,
             );
         }
     }
@@ -292,7 +292,7 @@ fn expanded(
             row,
             &label,
             &typography::SMALL,
-            color32(color::STATE_ERROR),
+            color32(color::STATE_WARNING),
         );
         let response = cu.interact(
             row,
@@ -557,7 +557,7 @@ fn head_controls(
     let ink = if card.bypass || card.state == CardState::Loading {
         color::TEXT_3
     } else if card.state == CardState::Missing {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_1
     };
@@ -636,7 +636,7 @@ fn format_tag(row: &mut Ui, card: &Card) {
     let tag_color = if card.late.is_some() {
         color::METER_LOUD
     } else if missing {
-        color::STATE_ERROR
+        color::STATE_WARNING
     } else {
         color::TEXT_3
     };
@@ -1089,9 +1089,16 @@ fn message(
     let width = card.width - 2.0 * pad;
     let mut y = body.top() + pad;
     let style = typography::UI;
+    let marked;
+    let shown = if title_color == color::STATE_WARNING {
+        marked = w::problem::marked(title);
+        marked.as_str()
+    } else {
+        title
+    };
     let g = w::galley(
         cu,
-        title,
+        shown,
         w::font_at(&style, wm::SEMIBOLD),
         style.line_height,
     );

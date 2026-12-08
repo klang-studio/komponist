@@ -101,8 +101,6 @@ pub const CELL_GAP: f32 = 2.0;
 /// Dash and gap of the drop slot's 1 px dashed border (Chromium draws CSS `dashed` at 1 px as 3
 /// on, 3 off).
 pub const DASH: [f32; 2] = [3.0, 3.0];
-/// Padding of the drop slot's hint (`dvDrop` `padding:12px`).
-pub const DROP_AREA_PAD: f32 = space::SPACE_3;
 /// The insert line while dragging (`dvDrop`: `width:2`, centred in the gap).
 pub const INSERT_LINE: f32 = space::SPACE_0_5;
 
@@ -119,8 +117,6 @@ pub const ADD_MENU_GAP: f32 = space::SPACE_1;
 pub const ADD_GLYPH: f32 = 12.0;
 /// … stroke …
 pub const ADD_GLYPH_STROKE: f32 = 1.5;
-/// … and the gap to the hint.
-pub const ADD_GLYPH_GAP: f32 = space::SPACE_2;
 
 /// The sidechain chip in a device head (WP-104, routing proposal 08-sidechain-kopf (internal notes),
 /// variant C, not in the handoff): the source dot's diameter …

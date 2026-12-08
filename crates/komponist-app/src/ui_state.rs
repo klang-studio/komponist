@@ -80,7 +80,6 @@ pub struct UiState {
     /// Arrangement lanes individually hidden for this editing session.
     pub hidden_automation_lanes: BTreeSet<LaneId>,
     /// The automation canvas under the pointer supplies a status hint for this frame.
-    pub automation_hint: bool,
     /// Which clip the editor tab shows.
     pub editor: EditorView,
     /// Piano roll view.
@@ -121,7 +120,6 @@ impl UiState {
             selection: Selection::default(),
             arrangement: ArrangementView::default(),
             hidden_automation_lanes: BTreeSet::new(),
-            automation_hint: false,
             editor: EditorView::default(),
             piano_roll: PianoRollView::default(),
             waveform: WaveformView::default(),
@@ -713,14 +711,14 @@ pub enum StatusKind {
     Info,
     /// Success (green).
     Success,
-    /// Error (red).
+    /// Problem (amber).
     Error,
 }
 
 /// A message in the status bar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusMessage {
-    /// German UI text, verbatim from the screens where specified.
+    /// Localized UI text.
     pub text: String,
     /// Kind.
     pub kind: StatusKind,

@@ -1,19 +1,15 @@
 ## Project files: status messages of new, open and save, and the reasons a file fails (`project_io.rs`).
 
 # New project created (S10).
-project-new-created = New project created · Ctrl+T adds a MIDI track
+project-new-created = New project created
 
 # Same on macOS: ⌘ instead of Ctrl.
-project-new-created-mac = New project created · ⌘T adds a MIDI track
 
 # A project file could not be opened; `$file` is the file name, `$reason` one of the `project-reason-*` texts.
 project-open-failed = “{ $file }” could not be opened: { $reason }
 
 # A project opened; the plugin check is still pending.
 project-opened = { $name } opened
-
-# A project opened and nothing is missing.
-project-opened-ready = { $name } opened · Space plays
 
 # A project opened with missing plugins or samples; `$problems` says which (dialog title text).
 project-opened-problems = { $name } opened · { $problems }
@@ -37,7 +33,7 @@ project-saving = Saving…
 
 # Saving failed; `$reason` is one of the `project-reason-*` texts.
 project-save-failed = Saving failed: { $reason }
-project-save-plugin-pending = The state of { $device } is still pending. End any temporary automation override and save again.
+project-save-plugin-pending = The state of { $device } is still pending.
 project-save-plugin-cached = Saved Previous Plugin State: { $devices }
 project-save-plugin-missing-state = No Plugin State Available: { $devices }
 

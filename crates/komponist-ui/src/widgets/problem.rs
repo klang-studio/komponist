@@ -10,6 +10,31 @@ use crate::theme::corner_radius;
 use super::button::Button;
 use super::metrics::base::PROBLEM_OPACITY;
 
+/// The faint amber background of a problem field.
+pub fn background() -> egui::Color32 {
+    color32(color::STATE_WARNING).gamma_multiply(PROBLEM_OPACITY)
+}
+
+/// A compact problem marker for surfaces with fixed geometry.
+pub fn marked(message: &str) -> String {
+    format!("▲ {message}")
+}
+
+/// Paints the triangular warning marker into an existing icon box.
+pub fn paint_marker(painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32) {
+    let half = rect.width().min(rect.height()) / 2.0;
+    let center = rect.center();
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            center + egui::vec2(0.0, -half),
+            center + egui::vec2(half, half),
+            center + egui::vec2(-half, half),
+        ],
+        ink,
+        egui::Stroke::NONE,
+    ));
+}
+
 /// An amber problem label. The triangle is decorative and the supplied message is readable by
 /// assistive technology.
 pub fn label(ui: &mut Ui, message: &str) -> Response {
@@ -28,9 +53,8 @@ pub fn label(ui: &mut Ui, message: &str) -> Response {
 /// A problem on a faint amber background. Returns the response of the dismiss button so the
 /// caller can clear the problem. Both strings come from the caller's catalog.
 pub fn field(ui: &mut Ui, message: &str, dismiss_name: &str) -> Response {
-    let ink = color32(color::STATE_WARNING);
     Frame::new()
-        .fill(ink.gamma_multiply(PROBLEM_OPACITY))
+        .fill(background())
         .corner_radius(corner_radius(radius::M))
         .inner_margin(Margin {
             left: space::SPACE_2 as i8,

@@ -46,9 +46,6 @@ devices-missing-text = Nicht installiert oder nicht in einem Plugin-Ordner. Die 
 # A state that failed to load (WP-45 note, the status bar's text).
 devices-state-warning = Zustand konnte nicht geladen werden
 
-# The drop area after the last card.
-devices-drop-hint = Effekt aus dem Browser hierher ziehen
-
 # Accessible name of the drop box, which also opens the add menu.
 devices-add-device = Gerät hinzufügen
 

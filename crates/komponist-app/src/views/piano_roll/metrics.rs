@@ -100,6 +100,3 @@ pub const MAX_NOTE_NODES: usize = 512;
 /// pattern on the 1x snapshots), and it is the threshold the ruler labels already use (not a
 /// design value).
 pub const GRID_MIN_SPACING: f32 = space::SPACE_2;
-
-/// Vertical position of the clip empty-state hint, measured as a fraction of the grid height.
-pub(super) const EMPTY_HINT_TOP: f32 = 0.45;

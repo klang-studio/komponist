@@ -775,32 +775,23 @@ fn paint_master_scope(
 }
 
 fn no_device_chip(ui: &mut Ui, t: Lang) {
+    let label = w::problem::marked(t.transport_no_device());
     let font = w::font_at(&typography::SMALL, wm::MEDIUM);
-    let text = w::galley(
-        ui,
-        t.transport_no_device(),
-        font,
-        typography::SMALL.line_height,
-    );
-    let width = wm::BUTTON_PADDING_X * 2.0 + m::ERROR_DOT + space::SPACE_2 + text.size().x.ceil();
+    let text = w::galley(ui, &label, font, typography::SMALL.line_height);
+    let width = wm::BUTTON_PADDING_X * 2.0 + text.size().x.ceil();
     let (rect, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
     let painter = ui.painter();
     px::fill(
         painter,
         rect,
         radius::M,
-        color32(color::STATE_ERROR_SURFACE),
+        komponist_ui::widgets::problem::background(),
     );
-    let dot = pos2(
-        rect.left() + wm::BUTTON_PADDING_X + m::ERROR_DOT / 2.0,
-        rect.center().y,
-    );
-    painter.circle_filled(dot, m::ERROR_DOT / 2.0, color32(color::STATE_ERROR));
-    let x = rect.left() + wm::BUTTON_PADDING_X + m::ERROR_DOT + space::SPACE_2;
+    let x = rect.left() + wm::BUTTON_PADDING_X;
     painter.galley(
         w::text_pos(rect, &text, x, ui.pixels_per_point()),
         text,
-        color32(color::TEXT_1),
+        color32(color::STATE_WARNING),
     );
     text_node(ui, rect, "no_device", t.transport_no_device());
 }
