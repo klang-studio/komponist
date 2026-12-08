@@ -1128,12 +1128,13 @@ fn without_a_device_play_is_off_and_s07_offers_a_retry() {
         audio: config,
         ..Settings::default()
     };
-    let mut app = App::new(Document::new(demo_project()), engine, settings, None);
+    let app = App::new(Document::new(demo_project()), engine, settings, None);
     assert!(!app.audio_ok());
-    app.dispatch(Action::Ui(UiAction::OpenSettings(SettingsSection::Audio)));
     let mut h = harness(app);
-    // The red notice in the transport bar, the status bar and S07.
-    assert!(h.get_all_by_label("Kein Audio-Gerät").count() >= 2);
+    h.get_by_label("Kein Audio-Gerät");
+    let audio = Lang::De.status_audio_settings(Lang::De.status_audio_stopped_device());
+    h.get_by_role_and_label(Role::Button, &audio).click();
+    h.run_steps(3);
     h.get_by_value(de::SETTINGS_NO_DEVICE_NOTICE);
     h.state_mut().clear_dispatched();
     h.get_by_label(de::SETTINGS_RETRY).click();
@@ -1316,7 +1317,7 @@ fn snapshots_of_s06_and_s10() {
         let mut app = App::headless(project).with_lang(lang);
         app.ui_mut().dialog = Some(Dialog::MissingPlugins(missing));
         app.ui_mut().focus = FocusArea::Dialog;
-        app.set_status(notice, komponist_app::ui_state::StatusKind::Error);
+        app.set_status(notice, komponist_app::ui_state::StatusKind::Problem);
         let mut h = harness_at(app, ppp);
         h.run_steps(3);
         mask_cpu(&mut h);

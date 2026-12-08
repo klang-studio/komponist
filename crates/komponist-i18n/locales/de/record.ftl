@@ -22,4 +22,4 @@ record-info = Aufnahme · { $tracks }
 record-recorded = { $take } aufgenommen · { $notes ->
         [one] 1 Note
        *[other] { $notes } Noten
-    } · Q quantisiert
+    }

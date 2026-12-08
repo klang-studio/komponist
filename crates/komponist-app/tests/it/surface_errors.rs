@@ -54,7 +54,7 @@ fn user_actionable_edit_errors_show_their_message_in_both_languages() {
         ];
         for (error, text) in cases {
             app.record_edit_error(error.clone());
-            assert_eq!(status(&app), (text, StatusKind::Error), "{error:?}");
+            assert_eq!(status(&app), (text, StatusKind::Problem), "{error:?}");
             assert_eq!(app.last_error(), Some(&error));
         }
     }
@@ -87,7 +87,7 @@ fn bug_only_edit_errors_show_the_generic_text() {
             app.record_edit_error(error.clone());
             assert_eq!(
                 status(&app),
-                (lang.status_edit_failed().to_owned(), StatusKind::Error)
+                (lang.status_edit_failed().to_owned(), StatusKind::Problem)
             );
             assert_eq!(app.last_error(), Some(&error));
         }
@@ -111,7 +111,7 @@ fn a_routing_cycle_from_the_dispatch_reaches_the_status_bar() {
         status(&app),
         (
             Lang::De.status_edit_routing_cycle().to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         )
     );
 }
@@ -179,28 +179,23 @@ fn a_midi_input_that_cannot_be_opened_shows_a_status() {
             status(&app),
             (
                 lang.status_midi_enable_failed("Ghost Keys"),
-                StatusKind::Error
+                StatusKind::Problem
             )
         );
     }
 }
 
 #[test]
-fn a_saved_audio_input_that_does_not_start_shows_a_status_with_the_settings_shortcut() {
+fn a_saved_audio_input_that_does_not_start_reports_its_reason() {
     for lang in LANGS {
         let mut app = App::headless(demo_project()).with_lang(lang);
         app.report_audio_input_failed(&AudioSystemError::NoDevice("gone".into()));
         let (text, kind) = status(&app);
-        assert_eq!(kind, StatusKind::Error);
-        let shortcut = app
-            .keymap()
-            .label_for(
-                &Action::Ui(UiAction::OpenSettings(SettingsSection::Audio)),
-                lang,
-            )
-            .expect("the settings have a shortcut");
-        assert_eq!(text, lang.status_audio_input_failed(&shortcut));
-        assert!(text.contains(&shortcut), "{text}");
+        assert_eq!(kind, StatusKind::Problem);
+        assert_eq!(
+            text,
+            lang.audio_input_open_failed(AudioSystemError::NoDevice("gone".into()))
+        );
     }
 }
 

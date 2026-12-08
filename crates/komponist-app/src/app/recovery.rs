@@ -22,7 +22,6 @@ use std::time::{Instant, SystemTime};
 
 use komponist_model::Document;
 
-use crate::actions::{Action, ProjectAction};
 use crate::app::App;
 use crate::dialogs::recovery::{Answer, Model, Variant};
 use crate::dialogs::start::RecentRow;
@@ -117,7 +116,7 @@ impl App {
             let reason = file_io_reason(&error, self.lang);
             self.set_status(
                 self.lang.status_recovery_write_failed(reason),
-                StatusKind::Error,
+                StatusKind::Problem,
             );
         }
         if let Some(due) = due {
@@ -329,10 +328,10 @@ impl App {
             return;
         };
         match self.ui.status.as_mut() {
-            Some(status) if status.kind == StatusKind::Error => {
+            Some(status) if status.kind == StatusKind::Problem => {
                 status.text = format!("{} · {text}", status.text);
             }
-            _ => self.set_status(text, StatusKind::Error),
+            _ => self.set_status(text, StatusKind::Problem),
         }
     }
 
@@ -389,25 +388,18 @@ impl App {
                 (Some(then), Some(now)) => format::day_and_time(t, &then, &now),
                 _ => String::new(),
             };
-            let shortcut = self
-                .keymap
-                .label_for(&Action::Project(ProjectAction::Save), t)
-                .unwrap_or_default();
             let text = match original.as_deref() {
-                Some(_) if self.recovery_ui.save_asks => {
-                    t.status_recovered_elsewhere(time, shortcut)
-                }
+                Some(_) if self.recovery_ui.save_asks => t.status_recovered_elsewhere(time),
                 Some(path) => t.status_recovered(
                     time,
-                    shortcut,
                     path.file_name()
                         .map_or_else(String::new, |f| f.to_string_lossy().into_owned()),
                 ),
-                None => t.status_recovered_untitled(time, shortcut),
+                None => t.status_recovered_untitled(time),
             };
             // What the S06 check found (missing plugins or files) stays, after the recovery.
             match self.ui.status.as_mut() {
-                Some(status) if status.kind == StatusKind::Error => {
+                Some(status) if status.kind == StatusKind::Problem => {
                     status.text = format!("{text} · {}", status.text);
                 }
                 _ => self.set_status(text, StatusKind::Info),

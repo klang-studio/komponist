@@ -219,7 +219,7 @@ fn an_unreadable_clap_pad_blocks_wav_export() {
     assert!(!app.engine().is_detached());
     let lang = app.lang();
     let status = app.ui().status.as_ref().unwrap();
-    assert_eq!(status.kind, StatusKind::Error);
+    assert_eq!(status.kind, StatusKind::Problem);
     assert_eq!(
         status.text,
         lang.export_failed(lang.flatten_pad_failed(name, 1, "corrupt"))
@@ -329,7 +329,10 @@ fn missing_audio_aborts_export_with_a_localized_status_and_restores_the_engine()
         export(&mut app, export_settings(&dir, ExportRange::Song));
         assert_eq!(
             status(&app),
-            (lang.export_missing_audio(path.display()), StatusKind::Error)
+            (
+                lang.export_missing_audio(path.display()),
+                StatusKind::Problem
+            )
         );
         assert!(app.exported().is_empty());
         assert!(!dir.join("out/Night Drive.wav").exists());
@@ -402,7 +405,7 @@ fn a_warp_error_names_the_clip_and_localizes_the_reason() {
                 "Export failed · Warp in audio clip “{label}” · The audio contains invalid samples"
             ),
         };
-        assert_eq!(status(&app), (expected, StatusKind::Error));
+        assert_eq!(status(&app), (expected, StatusKind::Problem));
         assert!(app.exported().is_empty());
         assert!(!dir.join("out/Night Drive.wav").exists());
     }
@@ -486,7 +489,7 @@ fn the_finished_message_names_the_tracks_the_engine_left_out() {
             "Night Drive.wav exportiert · 00:04 · 24 bit · 1 Spur spielt nicht: mehr als 128 \
              Spuren"
                 .to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         )
     );
 }
@@ -1159,7 +1162,7 @@ fn a_device_that_drops_out_of_the_render_is_named() {
         status(&app),
         (
             "Night Drive.wav exportiert · 00:01 · 24 bit · Kaputt-Hall ist ausgefallen".to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         )
     );
 }
@@ -1222,7 +1225,7 @@ fn a_panic_on_the_export_worker_leaves_a_playing_session() {
         };
         assert_eq!(
             status(&app),
-            (crashed.clone(), StatusKind::Error),
+            (crashed.clone(), StatusKind::Problem),
             "{plugin}"
         );
         assert!(app.ui().dialog.is_none());

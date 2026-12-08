@@ -103,6 +103,13 @@ fn status_left(h: &Harness<'_, App>) -> String {
     statusbar::model(h.state(), Instant::now()).left
 }
 
+fn status_message(h: &Harness<'_, App>) -> String {
+    statusbar::model(h.state(), Instant::now())
+        .message
+        .unwrap()
+        .text
+}
+
 #[test]
 fn midi_input_becomes_take_1_in_one_undo_step() {
     let (mut h, track) = rig(false);
@@ -166,10 +173,7 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
     assert!(ui.selection.clips.contains(&clip.id) && ui.selection.clips.len() == 1);
     assert_eq!(ui.focus, FocusArea::PianoRoll);
     assert_eq!(h.state().undo_text().as_deref(), Some("Take 1"));
-    assert_eq!(
-        status_left(&h),
-        "Take 1 aufgenommen · 2 Noten · Q quantisiert"
-    );
+    assert_eq!(status_message(&h), "Take 1 aufgenommen · 2 Noten");
     h.step();
     assert!(
         labels(&h)
@@ -259,10 +263,7 @@ fn loop_recording_makes_a_take_per_lap() {
     // The clip is named after the take that plays.
     assert_eq!(clips[0].name, "Take 2");
     assert_eq!(h.state().undo_text().as_deref(), Some("Take 2"));
-    assert_eq!(
-        status_left(&h),
-        "Take 2 aufgenommen · 1 Note · Q quantisiert"
-    );
+    assert_eq!(status_message(&h), "Take 2 aufgenommen · 1 Note");
 
     // The inspector (WP-43) lists `takes` and picks one with `SelectTake`.
     let clip = clips[0].id;
@@ -395,10 +396,7 @@ fn a_recording_without_notes_keeps_an_empty_clip() {
     assert_eq!(clips[0].name, "Take 1");
     assert_eq!((clips[0].start, clips[0].length), (Tick::ZERO, Tick(BAR)));
     assert!(take_notes(&p, track, 0, 0).is_empty());
-    assert_eq!(
-        status_left(&h),
-        "Take 1 aufgenommen · 0 Noten · Q quantisiert"
-    );
+    assert_eq!(status_message(&h), "Take 1 aufgenommen · 0 Noten");
 }
 
 #[test]
@@ -407,7 +405,7 @@ fn r_arms_the_selected_track_with_monitoring_or_asks_for_one() {
     key(&mut h, egui::Key::R);
     run(&mut h, 10, &[]);
     assert_eq!(h.state().transport(), TransportState::Stopped);
-    assert_eq!(status_left(&h), de::RECORD_NO_TRACK);
+    assert_eq!(status_message(&h), de::RECORD_NO_TRACK);
 
     let lead = h.state().project().tracks[2].id;
     h.state_mut().dispatch(Action::Ui(UiAction::Select(

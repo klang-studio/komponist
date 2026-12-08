@@ -1,39 +1,37 @@
-//! Status bar. The left slot shows the transport, selection or latest message. The right slot
-//! shows the audio output and any real-time priority warning.
-//!
-//! Status messages replace the left text for seven seconds. Export messages can link to their
-//! output folder. Problems are amber with a triangle, and recording uses a red dot.
+//! Status bar M2 (statusbar proposal, internal notes).
+
+mod log;
+mod view;
 
 use std::time::Instant;
 
-use egui::{Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_audio::{AudioState, HostKind, StreamConfig};
 use komponist_engine::TransportState;
 use komponist_i18n::Lang;
 use komponist_model::ClipContent;
-use komponist_tokens::egui_support::color32;
-use komponist_tokens::{Srgba, color, space, typography};
-use komponist_ui::{px, widgets as w};
+use komponist_tokens::{Srgba, color};
 
-use crate::app::{App, STATUS_DURATION};
-use crate::metrics::transport::ERROR_DOT;
-use crate::ui_state::{FocusArea, StatusKind};
+use crate::app::App;
+use crate::ui_state::{FocusArea, StatusKind, StatusMessage};
 
-/// The status text and audio output, with their colours.
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) use log::{Condition, StatusLog};
+pub(crate) use view::show;
+
+/// The current context, message and audio output, in that order.
+#[derive(Debug, Clone, PartialEq)]
 pub struct StatusModel {
-    /// Left text.
+    /// Selection or recording.
     pub left: String,
-    /// Colour of the left text.
+    /// Colour of the selection or recording text.
     pub left_color: Srgba,
-    /// A green dot before the left text (a success message).
-    pub ok_dot: bool,
-    /// A link after the left text ("Im Ordner zeigen"); [`show`] reports a click.
-    pub link: Option<String>,
-    /// The audio output, right-aligned.
+    /// Posted message, independent of the context.
+    pub message: Option<StatusMessage>,
+    /// Full audio readout.
     pub right: String,
-    /// Colour of the right text.
+    /// Colour of the audio readout.
     pub right_color: Srgba,
+    right_compact: Option<String>,
+    audio_running: bool,
 }
 
 /// "48 kHz", "44.1 kHz".
@@ -58,13 +56,17 @@ pub fn fmt_output(config: &StreamConfig, t: Lang) -> String {
         HostKind::Alsa => "ALSA",
         HostKind::Null => t.transport_no_device(),
     };
-    let ms = f64::from(config.buffer_frames) * 1000.0 / f64::from(config.sample_rate.max(1));
     t.status_output(
         host,
         fmt_rate(config.sample_rate),
         config.buffer_frames,
-        format!("{ms:.1}"),
+        fmt_latency(config),
     )
+}
+
+fn fmt_latency(config: &StreamConfig) -> String {
+    let ms = f64::from(config.buffer_frames) * 1000.0 / f64::from(config.sample_rate.max(1));
+    format!("{ms:.1}")
 }
 
 /// What the status bar shows for `app` at `now`.
@@ -73,63 +75,73 @@ pub fn model(app: &App, now: Instant) -> StatusModel {
     let mut s = StatusModel {
         left: String::new(),
         left_color: color::TEXT_2,
-        ok_dot: false,
-        link: None,
-
+        message: app.messages.current(now).cloned(),
         right: String::new(),
         right_color: color::TEXT_3,
+        right_compact: None,
+        audio_running: false,
     };
-    let audio = app.engine().audio_state();
-    match audio {
-        // Without real-time priority dropouts are likely: said at the right, in the warning
-        // colour (S07 explains it).
-        AudioState::Running { config, .. } if app.engine().stats().realtime_denied() => {
-            s.right = format!("{} · {}", fmt_output(config, t), t.status_no_realtime());
+    match app.engine().audio_state() {
+        AudioState::Running { config, .. } => {
+            s.audio_running = true;
+            s.right = fmt_output(config, t);
+            s.right_compact =
+                Some(t.status_audio_compact(fmt_rate(config.sample_rate), fmt_latency(config)));
+            if app.engine().stats().realtime_denied() {
+                s.right = format!("{} · {}", t.status_no_realtime(), s.right);
+                s.right_color = color::STATE_WARNING;
+            }
+        }
+        AudioState::NoDevice { .. } => {
+            s.right = t.status_audio_stopped_device().to_owned();
             s.right_color = color::STATE_WARNING;
         }
-        AudioState::Running { config, .. } => s.right = fmt_output(config, t),
-        AudioState::NoDevice { .. } => {
+        AudioState::Stopped => {
             s.right = t.status_audio_stopped().to_owned();
             s.right_color = color::STATE_WARNING;
         }
-        AudioState::Stopped => s.right = t.status_audio_stopped().to_owned(),
     }
     context(app, &mut s);
-    if matches!(audio, AudioState::NoDevice { .. }) {
-        s.left = t.transport_no_device().to_owned();
-        s.left_color = color::STATE_WARNING;
-    }
-    if let Some(msg) = &app.ui().status
-        && now.saturating_duration_since(msg.since) < STATUS_DURATION
+    s
+}
+
+/// Keep conditions in the log once, even when the status bar is offscreen.
+pub(crate) fn sync(app: &mut App) {
+    app.messages.refresh(app.ui.status.as_ref());
+    if app
+        .messages
+        .missing_files_revision
+        .is_some_and(|checked| checked != app.doc().revision())
     {
-        s.left = msg.text.clone();
-        s.ok_dot = msg.kind == StatusKind::Success;
-        s.link = msg.link.as_ref().map(|(label, _)| label.clone());
-        s.left_color = match msg.kind {
-            StatusKind::Error => color::STATE_WARNING,
-            StatusKind::Success | StatusKind::Info => color::TEXT_2,
-        };
-    } else if matches!(
-        app.transport(),
-        TransportState::Stopped | TransportState::Playing
-    ) {
-        if let Some(error) = app.engine().audio_input_error() {
-            s.left = t.audio_input_open_failed(error);
-            s.left_color = color::STATE_WARNING;
-        } else if let Some(program) = app.engine().program()
-            && program.routing.pdc_shortfall > 0
-            && !app
-                .ui()
-                .devices
-                .touched
-                .as_ref()
-                .is_some_and(|touch| touch.dragging)
-        {
-            s.left = t.status_pdc_shortfall(program.routing.pdc_shortfall);
-            s.left_color = color::STATE_WARNING;
+        app.resolve_missing_project_files();
+    }
+    let t = app.lang();
+    let input = app
+        .engine()
+        .audio_input_error()
+        .map(|error| t.audio_input_open_failed(error));
+    let shortfall = app
+        .engine()
+        .program()
+        .map_or(0, |program| program.routing.pdc_shortfall);
+    for (condition, text) in [
+        (Condition::AudioInput, input),
+        (
+            Condition::Compensation,
+            (shortfall > 0).then(|| t.status_pdc_shortfall(shortfall)),
+        ),
+    ] {
+        if let Some(text) = text {
+            app.messages
+                .post(text, StatusKind::Problem, None, Some(condition));
+        } else {
+            app.messages.resolve(condition);
         }
     }
-    s
+    let project = app.session.document().project();
+    app.messages.resolve_where(
+        |condition| matches!(condition, Condition::Device(id) if project.find_device(id).is_none()),
+    );
 }
 
 /// Context from the transport, focus and selection.
@@ -191,29 +203,54 @@ fn context(app: &App, s: &mut StatusModel) {
     let open = ui.editor.clip.and_then(|c| p.find_clip(c));
     let track = sel.tracks.iter().next().and_then(|t| p.track(*t));
     match (ui.focus, open) {
-        (FocusArea::PianoRoll, Some((_, clip))) => {
-            if let ClipContent::Midi(midi) = &clip.content {
-                let total = midi.active().notes.len();
-                s.left = t.status_notes_selected(&clip.name, sel.notes.len(), total);
-                return;
+        (FocusArea::PianoRoll, Some((_, clip)))
+            if matches!(clip.content, ClipContent::Midi(_)) && !sel.notes.is_empty() =>
+        {
+            s.left = t.status_notes_selected(&clip.name, sel.notes.len());
+            return;
+        }
+        (FocusArea::StepSequencer, Some((track, clip))) => {
+            if let ClipContent::Step(steps) = &clip.content
+                && let Some(cursor) = sel.step.filter(|cursor| cursor.clip == clip.id)
+                && let Some(step) = cursor.step
+                && step < usize::from(steps.length_steps)
+            {
+                use crate::step_rows::{device_note_names, instrument, row_names};
+
+                let names = row_names(
+                    steps,
+                    &device_note_names(instrument(track), app.engine().host()),
+                );
+                if let Some(row) = names.get(cursor.row) {
+                    s.left = t.status_step_selected(&clip.name, step + 1, row);
+                    return;
+                }
             }
         }
-        (FocusArea::StepSequencer, Some((_, clip))) => {
-            if let ClipContent::Step(steps) = &clip.content {
-                let len = usize::from(steps.length_steps);
-                match sel.step.and_then(|c| c.step) {
-                    Some(step) => {
-                        s.left = t.status_step_selected(&clip.name, step + 1, len);
-                    }
-                    None => {
-                        let set: usize = steps
-                            .rows
-                            .iter()
-                            .map(|r| r.steps.iter().take(len).filter(|st| st.on).count())
-                            .sum();
-                        s.left = t.status_steps_set(&clip.name, set);
-                    }
-                }
+        (FocusArea::Waveform, Some((_, clip))) => {
+            if let ClipContent::Audio(audio) = &clip.content {
+                use crate::views::audio_editor::mapping::Mapping;
+                use komponist_model::format::{fmt_pos, fmt_time};
+
+                let mapping = Mapping::new(clip, audio, p.tempo);
+                let song = ui
+                    .waveform
+                    .readout
+                    .filter(|(id, _)| *id == clip.id)
+                    .map_or_else(
+                        || app.engine().playhead().clamp(clip.start, clip.end()),
+                        |(_, tick)| tick,
+                    );
+                let song = if mapping.contains_song(song) {
+                    song
+                } else {
+                    clip.start
+                };
+                s.left = t.status_audio_position(
+                    &clip.name,
+                    fmt_time(mapping.source_seconds(song)),
+                    fmt_pos(song, p.meter),
+                );
                 return;
             }
         }
@@ -235,114 +272,16 @@ fn context(app: &App, s: &mut StatusModel) {
         s.left = t.status_clips_selected(sel.clips.len());
     } else if let Some(tr) = track {
         s.left = t.status_track_selected(&tr.name);
-    } else {
-        s.left = if app.project_path().is_none() || app.doc().is_dirty() {
-            t.status_project_unsaved(&p.name)
-        } else {
-            p.name.clone()
-        };
     }
-}
-
-/// Draws the status bar into `rect`; returns whether the link was clicked.
-pub fn show(ui: &mut Ui, rect: Rect, model: &StatusModel) -> bool {
-    let painter = ui.painter().clone();
-    let ppp = ui.pixels_per_point();
-    px::fill(&painter, rect, 0.0, color32(color::SURFACE_1));
-    let inner = rect.shrink2(vec2(space::SPACE_3, 0.0));
-    let clip = painter.with_clip_rect(inner);
-
-    let marked_right;
-    let shown_right = if model.right_color == color::STATE_WARNING {
-        marked_right = w::problem::marked(&model.right);
-        marked_right.as_str()
-    } else {
-        &model.right
-    };
-    let right = w::styled_galley(ui, shown_right, &typography::VALUE_S);
-    let right_x = inner.right() - right.size().x;
-    let right_rect = Rect::from_min_size(w::text_pos(inner, &right, right_x, ppp), right.size());
-    let mut x = inner.left();
-    let rec_text = model.left.strip_prefix("● ");
-    let dot = if model.ok_dot {
-        Some(color::STATE_PLAY)
-    } else {
-        rec_text.map(|_| model.left_color)
-    };
-    if let Some(dot) = dot {
-        let c = pos2(x + ERROR_DOT / 2.0, inner.center().y);
-        clip.circle_filled(c, ERROR_DOT / 2.0, color32(dot));
-        x += ERROR_DOT + space::SPACE_2;
-    }
-    let left_limit = (right_rect.left() - space::SPACE_4).max(inner.left());
-    let left_bounds = Rect::from_x_y_ranges(inner.left()..=left_limit, inner.y_range());
-    let text_clip = clip.with_clip_rect(left_bounds);
-    let mut parts = Vec::new();
-    let mut link_rect = None;
-    let link = model.link.as_deref().unwrap_or("");
-    for (i, (text, col)) in [
-        (model.left.as_str(), model.left_color),
-        (link, color::ACCENT),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if text.is_empty() {
-            continue;
-        }
-        let marked;
-        let shown = if i == 0 && col == color::STATE_WARNING {
-            marked = w::problem::marked(text);
-            marked.as_str()
-        } else if i == 0 {
-            rec_text.unwrap_or(text)
-        } else {
-            text
-        };
-        let g = w::styled_galley(ui, shown, &typography::SMALL);
-        let pos = w::text_pos(inner, &g, x, ppp);
-        let r = Rect::from_min_size(pos, g.size());
-        x += g.size().x + space::SPACE_4;
-        text_clip.galley(pos, g, color32(col));
-        if i == 1 {
-            link_rect = Some(r.intersect(inner));
-        } else if i == 0 {
-            parts.push((r.intersect(left_bounds), text, r.right() > left_limit));
-        } else {
-            parts.push((r.intersect(inner), text, false));
-        }
-    }
-    clip.galley(right_rect.min, right, color32(model.right_color));
-    parts.push((right_rect, model.right.as_str(), false));
-    for (i, (r, text, clipped)) in parts.into_iter().enumerate() {
-        if text.is_empty() || r.width() <= 0.0 {
-            continue;
-        }
-        let id = ui.scope_id().with(("komponist_status", i));
-        let response = ui.interact(r, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-        if clipped {
-            response.on_hover_ui(|ui| {
-                let screen_width = ui.ctx().content_rect().width() - 2.0 * space::SPACE_4;
-                ui.set_max_width(ui.spacing().tooltip_width.min(screen_width.max(1.0)));
-                ui.add(egui::Label::new(text).wrap());
-            });
-        }
-    }
-    let Some(r) = link_rect.filter(|r| r.width() > 0.0) else {
-        return false;
-    };
-    let id = ui.scope_id().with("komponist_status_link");
-    let response = ui
-        .interact(r, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, link));
-    response.clicked()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Rect, vec2};
+    use komponist_tokens::space;
+
+    use crate::app::STATUS_DURATION;
 
     #[test]
     fn output_text_matches_s01() {
@@ -382,13 +321,14 @@ mod tests {
                     let model = StatusModel {
                         left: message.into(),
                         left_color: color::STATE_WARNING,
-                        ok_dot: false,
-                        link: None,
+                        message: None,
 
                         right: "PipeWire · 48 kHz · 256 samples · 5.3 ms".into(),
                         right_color: color::TEXT_3,
+                        audio_running: true,
+                        right_compact: Some("48 kHz · 5.3 ms".into()),
                     };
-                    show(ui, rect, &model);
+                    show(ui, rect, &model, &mut StatusLog::default(), Lang::En);
                 });
             let left = h.get_by_label(message).rect().center();
             h.event(egui::Event::PointerMoved(left));
@@ -473,8 +413,9 @@ mod tests {
             wait_for_shortfall(&mut app, frames);
             let warning = lang.status_pdc_shortfall(frames);
             let status = model(&app, Instant::now());
-            assert_eq!(status.left, warning);
-            assert_eq!(status.left_color, color::STATE_WARNING);
+            let current = status.message.as_ref().unwrap();
+            assert_eq!(current.text, warning);
+            assert_eq!(current.kind, StatusKind::Problem);
             let mut h = komponist_ui::snapshot::builder(1.0)
                 .with_size(vec2(1000.0, 36.0))
                 .build_ui_state(
@@ -483,13 +424,15 @@ mod tests {
                             ui.min_rect().min,
                             vec2(ui.available_width(), komponist_tokens::size::STATUSBAR),
                         );
-                        show(ui, rect, status);
+                        show(ui, rect, status, &mut StatusLog::default(), lang);
                     },
                     status,
                 );
             h.run_steps(2);
             let left = h.get_by_label(&warning).rect();
-            let right = h.get_by_label(&h.state().right).rect();
+            let right = h
+                .get_by_label(&lang.status_audio_settings(&h.state().right))
+                .rect();
             assert!(left.right() + space::SPACE_4 < right.left());
             if let Some(dir) = &preview {
                 h.render()
@@ -503,7 +446,11 @@ mod tests {
                 bypass: true,
             }));
             wait_for_shortfall(&mut app, 0);
-            assert_ne!(model(&app, Instant::now()).left, warning);
+            assert!(
+                model(&app, Instant::now())
+                    .message
+                    .is_none_or(|message| message.text != warning)
+            );
         }
     }
 
@@ -513,5 +460,318 @@ mod tests {
         assert_eq!(Lang::De.status_clips_selected(3), "3 Clips ausgewählt");
         assert_eq!(Lang::En.status_clips_selected(1), "1 clip selected");
         assert_eq!(Lang::En.status_clips_selected(3), "3 clips selected");
+    }
+
+    #[test]
+    fn problems_persist_until_dismissed_or_resolved_and_history_can_be_cleared() {
+        let mut log = StatusLog::default();
+        let info = log
+            .post("Connected".into(), StatusKind::Info, None, None)
+            .unwrap();
+        let old = info.since + STATUS_DURATION;
+        assert!(log.current(old).is_none());
+        assert_eq!(log.history().count(), 1);
+        let source = Condition::AudioInput;
+        let problem = log
+            .post("Input lost".into(), StatusKind::Problem, None, Some(source))
+            .unwrap();
+        let success = log
+            .post("Saved".into(), StatusKind::Success, None, None)
+            .unwrap();
+        assert_eq!(
+            log.current(success.since + STATUS_DURATION).unwrap().id,
+            problem.id
+        );
+        assert!(log.history().any(|entry| entry.unread));
+        log.read();
+        assert!(log.history().all(|entry| !entry.unread));
+        log.clear(success.since);
+        assert_eq!(log.history().count(), 0);
+        assert_eq!(log.current(success.since).unwrap().id, problem.id);
+        log.dismiss(problem.id);
+        assert!(
+            log.post("Input lost".into(), StatusKind::Problem, None, Some(source))
+                .is_none()
+        );
+        assert_eq!(log.current(success.since).unwrap().id, success.id);
+        log.resolve(source);
+        let next = log
+            .post("Input lost".into(), StatusKind::Problem, None, Some(source))
+            .unwrap();
+        assert_ne!(next.id, problem.id);
+        assert_eq!(log.current(next.since).unwrap().id, next.id);
+        log.resolve(source);
+        assert!(log.current(next.since + STATUS_DURATION).is_none());
+        assert_eq!(log.history().count(), 1);
+    }
+
+    #[test]
+    fn statusbar_m2_snapshots_in_both_languages() {
+        use egui::{Rect, Role};
+        use egui_kittest::{SnapshotOptions, SnapshotResults, kittest::Queryable as _};
+
+        use crate::actions::{Action, UiAction};
+        use crate::ui_state::SettingsSection;
+
+        let config = StreamConfig {
+            host: HostKind::PipeWire,
+            ..StreamConfig::default()
+        };
+        let mut results = SnapshotResults::new();
+        for lang in [Lang::De, Lang::En] {
+            let suffix = if lang == Lang::En { "-en" } else { "" };
+            let options = SnapshotOptions::new().output_path(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots"),
+            );
+            let mut messages = StatusLog::default();
+            let clip = lang.status_notes_selected("Lead A", 2);
+            let audio_action = Action::Ui(UiAction::OpenSettings(SettingsSection::Audio));
+            let folder_action = Action::Project(crate::actions::ProjectAction::ShowInFolder(
+                std::path::PathBuf::from("Samples"),
+            ));
+            let info = messages
+                .post(
+                    lang.status_midi_connected("Arturia KeyStep"),
+                    StatusKind::Info,
+                    None,
+                    None,
+                )
+                .unwrap();
+            let success = messages
+                .post(
+                    lang.status_collected(3, "Samples"),
+                    StatusKind::Success,
+                    Some((
+                        lang.export_show_in_folder().into(),
+                        Box::new(folder_action.clone()),
+                    )),
+                    None,
+                )
+                .unwrap();
+            let problem = messages
+                .post(
+                    lang.status_device_crashed("Airwindows Consolidated"),
+                    StatusKind::Problem,
+                    Some((
+                        lang.status_message_show_device().into(),
+                        Box::new(Action::Ui(UiAction::RevealDevice(
+                            komponist_model::DeviceId(2),
+                        ))),
+                    )),
+                    Some(Condition::Device(komponist_model::DeviceId(2))),
+                )
+                .unwrap();
+            messages.set_fixture_times();
+            let right = fmt_output(&config, lang);
+            let config = config.clone();
+            let settings_name = lang.status_audio_settings(&right);
+            let settings_action = audio_action.clone();
+            let state = (messages, None);
+            let mut h = komponist_ui::snapshot::builder(1.0)
+                .with_options(options)
+                .with_size(vec2(1024.0, 262.0))
+                .build_ui_state(
+                    move |ui, (log, action)| {
+                        let screen = ui.ctx().content_rect();
+                        let height = komponist_tokens::size::STATUSBAR;
+                        let width = screen.width();
+                        for (i, message) in [info.clone(), success.clone()].into_iter().enumerate()
+                        {
+                            ui.push_id(i, |ui| {
+                                let rect = Rect::from_min_size(
+                                    egui::pos2(screen.left(), (height + space::SPACE_2) * i as f32),
+                                    vec2(width, height),
+                                );
+                                let model = StatusModel {
+                                    left: if i == 0 {
+                                        String::new()
+                                    } else {
+                                        lang.status_clips_selected(3)
+                                    },
+                                    left_color: color::TEXT_2,
+                                    right: right.clone(),
+                                    right_color: color::TEXT_3,
+                                    message: Some(message),
+                                    audio_running: true,
+                                    right_compact: Some(lang.status_audio_compact(
+                                        fmt_rate(config.sample_rate),
+                                        fmt_latency(&config),
+                                    )),
+                                };
+                                // The rows are separate examples in the snapshot. Their logs are closed.
+                                let _ = show(ui, rect, &model, &mut StatusLog::default(), lang);
+                            });
+                        }
+                        ui.push_id("interactive", |ui| {
+                            let rect = Rect::from_min_size(
+                                egui::pos2(screen.left(), screen.bottom() - height),
+                                vec2(width, height),
+                            );
+                            let model = StatusModel {
+                                left: clip.clone(),
+                                left_color: color::TEXT_2,
+                                right: right.clone(),
+                                right_color: color::TEXT_3,
+                                message: log.current(Instant::now() + STATUS_DURATION).cloned(),
+                                audio_running: true,
+                                right_compact: Some(lang.status_audio_compact(
+                                    fmt_rate(config.sample_rate),
+                                    fmt_latency(&config),
+                                )),
+                            };
+                            if let Some(clicked) = show(ui, rect, &model, log, lang) {
+                                *action = Some(clicked);
+                            }
+                        });
+                    },
+                    state,
+                );
+            h.run_steps(3);
+            // The dismiss and the two right-hand actions fit without touching each other.
+            let shown = h.get_by_label(&problem.text).rect();
+            let dismiss = h.get_by_role_and_label(Role::Button, lang.status_message_dismiss());
+            assert!(shown.right() <= dismiss.rect().left());
+            h.snapshot(format!("statusbar-m2-kinds{suffix}"));
+            h.set_size(vec2(1600.0, 262.0));
+            h.run_steps(3);
+            h.snapshot(format!("statusbar-m2-wide{suffix}"));
+            h.set_size(vec2(1024.0, 262.0));
+            h.run_steps(3);
+
+            let counter = lang.status_messages_count(3);
+            h.get_by_role_and_label(Role::Button, &counter).click();
+            h.run_steps(4);
+            let problem_row = h
+                .get_by_label(&lang.status_message_problem(&problem.text))
+                .rect();
+            let success_row = h
+                .get_by_label(&lang.status_message_success(lang.status_collected(3, "Samples")))
+                .rect();
+            let info_row = h
+                .get_by_label(
+                    &lang.status_message_info(lang.status_midi_connected("Arturia KeyStep")),
+                )
+                .rect();
+            assert!(
+                problem_row.bottom() < success_row.top() && success_row.bottom() < info_row.top()
+            );
+            h.event(egui::Event::PointerGone);
+            h.run_steps(2);
+            h.snapshot(format!("statusbar-m2-history{suffix}"));
+            h.query_all_by_role_and_label(Role::Link, lang.export_show_in_folder())
+                .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+                .unwrap()
+                .click();
+            h.run_steps(3);
+            assert_eq!(h.state().1, Some(folder_action));
+
+            h.get_by_role_and_label(Role::Button, &counter).click();
+            h.run_steps(3);
+            h.get_by_role_and_label(Role::Button, lang.status_messages_clear())
+                .click();
+            h.run_steps(3);
+            h.get_by_label(lang.status_messages_empty());
+            assert!(h.query_by_label(&problem.text).is_some());
+            h.key_press(egui::Key::Escape);
+            h.run_steps(3);
+            assert!(h.query_by_label(lang.status_messages_empty()).is_none());
+            h.query_all_by_role_and_label(Role::Button, &settings_name)
+                .max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+                .unwrap()
+                .click();
+            h.run_steps(3);
+            assert_eq!(h.state().1, Some(settings_action));
+            h.get_by_role_and_label(Role::Button, lang.status_message_dismiss())
+                .click();
+            h.run_steps(3);
+            assert!(h.query_by_label(&problem.text).is_none());
+            let cleared_count = lang.status_messages_count(0);
+            assert!(
+                h.query_all_by_role_and_label(Role::Button, &cleared_count)
+                    .any(|node| node.rect().top() > 200.0)
+            );
+            results.extend_harness(&mut h);
+        }
+        results.unwrap();
+    }
+
+    #[test]
+    fn missing_effect_is_reported_once_and_resolves_after_removal() {
+        use crate::actions::{Action, EditAction};
+        use komponist_model::edits::{self, NewDevice, NewTrack};
+        use komponist_model::{ChannelRef, DeviceRole, PluginFormat, PluginRef, Project};
+
+        let (project, track) = edits::add_track(
+            &Project::new("One effect"),
+            NewTrack {
+                name: Some("Lead".into()),
+                hue: None,
+                instrument: None,
+                index: None,
+                arm_exclusive: false,
+            },
+        )
+        .unwrap();
+        let (project, device) = edits::insert_device(
+            &project,
+            ChannelRef::Track(track),
+            0,
+            NewDevice {
+                role: DeviceRole::Effect,
+                plugin: PluginRef {
+                    format: PluginFormat::Clap,
+                    id: "org.komponist.nonexistent.effect".into(),
+                    name: "Missing effect".into(),
+                    vendor: "".into(),
+                    version: "".into(),
+                    module: Box::default(),
+                },
+                state: None,
+                sidechain: None,
+                preset: None,
+            },
+        )
+        .unwrap();
+        let mut app = App::headless(project).with_lang(Lang::En);
+        app.check_missing_plugins();
+        assert!(app.ui().dialog.is_none());
+        let past_expiry = Instant::now() + STATUS_DURATION;
+        let id = model(&app, past_expiry).message.unwrap().id;
+        app.check_missing_plugins();
+        assert_eq!(
+            app.messages
+                .history()
+                .filter(|entry| entry.message.kind == StatusKind::Problem)
+                .count(),
+            1
+        );
+        assert_eq!(model(&app, past_expiry).message.unwrap().id, id);
+
+        app.dispatch(Action::Edit(EditAction::RemoveDevice(device)));
+        app.step();
+        assert!(model(&app, past_expiry).message.is_none());
+        assert!(app.messages.history().any(|entry| entry.message.id == id));
+    }
+
+    #[test]
+    fn clicking_the_audio_status_opens_audio_settings() {
+        use crate::ui_state::{Dialog, SettingsSection};
+        use egui::Role;
+        use egui_kittest::kittest::Queryable as _;
+
+        let lang = Lang::En;
+        let app = App::headless(komponist_model::Project::new("Empty")).with_lang(lang);
+        let expected = lang.status_audio_settings(model(&app, Instant::now()).right);
+        let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_size(vec2(1024.0, 760.0))
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        h.run_steps(3);
+        assert!(model(h.state(), Instant::now()).left.is_empty());
+        h.get_by_role_and_label(Role::Button, &expected).click();
+        h.run_steps(4);
+        assert!(matches!(
+            h.state().ui().dialog,
+            Some(Dialog::Settings(SettingsSection::Audio))
+        ));
     }
 }

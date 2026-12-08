@@ -21,20 +21,12 @@ status-recording = ● Recording · { $tracks }
 # Left side during the count-in.
 status-count-in = Count-in…
 
-# Left side in the piano roll; German keeps "Noten" for one note (verbatim S01).
-status-notes-selected = { $clip } · { $selected } of { $total } { $total ->
+status-notes-selected = { $clip } · { $selected } { $selected ->
         [one] note
        *[other] notes
     } selected
-
-# Left side in the step sequencer with a selected step; `$step` counts from 1.
-status-step-selected = { $clip } · Step { $step } of { $length }
-
-# Left side in the step sequencer without a selected step; German keeps "Steps" for one step.
-status-steps-set = { $clip } · { $count ->
-        [one] 1 step
-       *[other] { $count } steps
-    } set
+status-step-selected = { $clip } · Step { $step } · { $row }
+status-audio-position = { $clip } · Source { $source } ↔ Song { $song }
 
 # Left side with a selected track (also in the maximized mixer).
 status-track-selected = { $name } selected
@@ -51,8 +43,20 @@ status-clips-selected = { $count ->
        *[other] { $count } clips
     } selected
 
-# Left side of a project that is new or has unsaved changes.
-status-project-unsaved = { $name } · unsaved
+# Message history and the audio status button.
+status-audio-compact = { $rate } · { $ms } ms
+status-audio-stopped-device = Audio stopped · no audio device
+status-audio-settings = Audio settings · { $status }
+status-messages = Messages
+status-messages-count = Messages · { $count }
+status-messages-session = Messages this session
+status-messages-clear = Clear
+status-messages-empty = No messages
+status-message-dismiss = Dismiss problem
+status-message-show-device = Show device
+status-message-info = Information · { $text }
+status-message-success = Success · { $text }
+status-message-problem = Problem · { $text }
 
 ## Messages (`App::set_status`).
 
@@ -133,18 +137,13 @@ status-edit-macro-full = Not possible: track macro { $n } already has 16 mapping
 # Errors only a bug can cause; the details go to the log.
 status-edit-failed = Edit not possible
 status-midi-enable-failed = Cannot open MIDI input “{ $device }”
-status-audio-input-failed = Cannot start audio input · Settings { $shortcut }
 
 ## Crash recovery (#227, crash-recovery proposal (internal notes)).
 
-# A recovered copy opened; `$time` is "today 14:32", `$shortcut` the save shortcut ("Ctrl+S"), `$file` the file name.
-status-recovered = Recovered changes from { $time } · { $shortcut } saves them to “{ $file }”
-
-# Same for a project that was never saved.
-status-recovered-untitled = Recovered changes from { $time } · { $shortcut } saves them as a new project
-
-# Same for a project whose file is gone: saving asks for a location.
-status-recovered-elsewhere = Recovered changes from { $time } · { $shortcut } asks where to save them
+# A recovered copy opened. The time is the localized time of the recovery copy.
+status-recovered = Recovered changes from { $time } · “{ $file }”
+status-recovered-untitled = Recovered changes from { $time } · untitled project
+status-recovered-elsewhere = Recovered changes from { $time } · original file missing
 
 # The recovery copy could not be written (once per session); `$reason` is one of the `project-reason-*` texts.
 status-recovery-write-failed = Cannot write the recovery copy: { $reason }

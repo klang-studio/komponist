@@ -223,23 +223,31 @@ fn clicks_focus_areas_and_the_status_bar_follows() {
     let tab = h.get_by_role_and_label(Role::Tab, "Lead A · Piano Roll");
     assert_eq!(tab.accesskit_node().is_selected(), Some(true));
     assert_eq!(h.state().ui().focus, FocusArea::PianoRoll);
-    let notes = match &lead.clips[0].content {
-        komponist_model::ClipContent::Midi(m) => m.active().notes.len(),
-        komponist_model::ClipContent::Step(_) | komponist_model::ClipContent::Audio(_) => {
-            unreachable!()
-        }
+    let komponist_model::ClipContent::Midi(midi) = &lead.clips[0].content else {
+        unreachable!("Lead A is a MIDI clip");
     };
-    h.get_by_role_and_label(
-        Role::Label,
-        &format!("Lead A · 0 von {notes} Noten ausgewählt"),
-    );
+    let notes = midi
+        .active()
+        .notes
+        .iter()
+        .take(2)
+        .map(|note| note.id)
+        .collect();
+    h.state_mut().dispatch(Action::Ui(UiAction::Select(
+        komponist_app::actions::SelectionChange::Notes {
+            notes,
+            mode: komponist_app::actions::SelectMode::Replace,
+        },
+    )));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Label, "Lead A · 2 Noten ausgewählt");
     click_at(&mut h, pos2(800.0, 300.0));
     assert_eq!(h.state().ui().focus, FocusArea::Arrangement);
     h.get_by_role_and_label(Role::Label, "1 Clip ausgewählt");
     // The null backend of the headless app.
     h.get_by_role_and_label(
-        Role::Label,
-        "Kein Audio-Gerät · 48 kHz · 256 Samples · 5.3 ms",
+        Role::Button,
+        &Lang::De.status_audio_settings("Kein Audio-Gerät · 48 kHz · 256 Samples · 5.3 ms"),
     );
 }
 

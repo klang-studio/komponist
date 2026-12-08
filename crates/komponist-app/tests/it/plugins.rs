@@ -299,7 +299,7 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
         status.text,
         "kp-test-crash abgestürzt · die Spur läuft ohne dieses Gerät weiter"
     );
-    assert_eq!(status.kind, StatusKind::Error);
+    assert_eq!(status.kind, StatusKind::Problem);
     // The track plays on: the synth through the failed slot, every other device unaffected.
     let after = level(&mut app, drums, Duration::from_millis(1500));
     assert!(after > 0.05, "Drums after the crash: {after}");
@@ -690,7 +690,8 @@ fn standalone_clap_preset_selection_follows_loads_reports_and_saving() {
     }));
     step_until(&mut app, "the reported failure", |app| {
         app.ui().status.as_ref().is_some_and(|status| {
-            status.kind == StatusKind::Error && status.text == Lang::De.devices_preset_load_failed()
+            status.kind == StatusKind::Problem
+                && status.text == Lang::De.devices_preset_load_failed()
         })
     });
     assert_eq!(
@@ -953,7 +954,7 @@ fn scanned_device_metadata_and_availability_follow_the_bundle() {
     assert!(app.engine().host().catalog().resolve(&plugin).is_none());
     assert!(app.ui().dialog.is_none());
     let notice = app.ui().status.as_ref().unwrap();
-    assert_eq!(notice.kind, StatusKind::Error);
+    assert_eq!(notice.kind, StatusKind::Problem);
     assert!(notice.text.contains(&app.lang().missing_title_plugins(1)));
     let saved = app.project().clone();
     let saved_device = saved.find_device(device).unwrap().2;

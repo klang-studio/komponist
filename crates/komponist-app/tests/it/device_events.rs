@@ -974,7 +974,7 @@ fn a_reported_preset_and_its_snapshot_are_one_step_and_an_edit_marks_it_modified
         status_text(&app),
         Some((
             "Das Preset lässt sich nicht laden.".to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         ))
     );
 }
@@ -1263,7 +1263,7 @@ fn save_withholds_a_capture_that_races_a_preset_report() {
     }
     app.dispatch(Action::Project(ProjectAction::Save));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
-    assert_eq!(status_text(&app).unwrap().1, StatusKind::Error);
+    assert_eq!(status_text(&app).unwrap().1, StatusKind::Problem);
     assert!(state(&app, device).is_none());
 }
 
@@ -1699,17 +1699,17 @@ fn crashes_and_warnings_go_to_the_status_bar() {
             signal: Some(11),
         }),
         Some("Surge XT abgestürzt · die Spur läuft ohne dieses Gerät weiter"),
-        StatusKind::Error,
+        StatusKind::Problem,
     );
     expect(
         crashed(FailReason::Unresponsive),
         Some("Surge XT hängt · die Spur läuft ohne dieses Gerät weiter"),
-        StatusKind::Error,
+        StatusKind::Problem,
     );
     expect(
         crashed(FailReason::LoadFailed("no such file".into())),
         Some("Surge XT lässt sich nicht laden"),
-        StatusKind::Error,
+        StatusKind::Problem,
     );
     for retained in [true, false] {
         expect(
@@ -1719,7 +1719,7 @@ fn crashes_and_warnings_go_to_the_status_bar() {
                 retained,
             },
             retained.then_some("Surge XT: Zustand konnte nicht geladen werden"),
-            StatusKind::Error,
+            StatusKind::Problem,
         );
     }
     for (granted, detail, work_interval_error) in [
@@ -1887,7 +1887,7 @@ fn saving_reports_cached_and_missing_plugin_states_without_losing_fresh_states()
 
     app.dispatch(Action::Project(ProjectAction::Save));
     let (status, kind) = status_text(&app).unwrap();
-    assert_eq!(kind, StatusKind::Error);
+    assert_eq!(kind, StatusKind::Problem);
     assert!(
         status.contains("Vorheriger Plug-in-Zustand gespeichert: Surge XT"),
         "{status}"
@@ -1909,7 +1909,7 @@ fn saving_reports_cached_and_missing_plugin_states_without_losing_fresh_states()
 
     app.dispatch(Action::Project(ProjectAction::CollectAndSave));
     let (status, kind) = status_text(&app).unwrap();
-    assert_eq!(kind, StatusKind::Error);
+    assert_eq!(kind, StatusKind::Problem);
     assert!(
         status.contains("Vorheriger Plug-in-Zustand gespeichert: Surge XT"),
         "{status}"
@@ -1928,7 +1928,7 @@ fn saving_reports_cached_and_missing_plugin_states_without_losing_fresh_states()
     }
     app.dispatch(Action::Project(ProjectAction::Save));
     let (status, kind) = status_text(&app).unwrap();
-    assert_eq!(kind, StatusKind::Error);
+    assert_eq!(kind, StatusKind::Problem);
     assert!(status.starts_with("Speichern fehlgeschlagen"), "{status}");
     assert!(status.contains("Surge XT"), "{status}");
     assert_eq!(state(&app, fresh), Some(next));
@@ -2009,7 +2009,7 @@ fn a_panicked_engine_is_rebuilt_and_reported() {
         Some((
             "Audio-Engine abgestürzt · aus dem Projekt neu aufgebaut, die Wiedergabe ist gestoppt"
                 .to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         ))
     );
     let script = script.borrow();
@@ -2100,7 +2100,7 @@ fn a_take_running_when_the_engine_panics_is_kept() {
         status_text(&app),
         Some((
             Lang::De.status_engine_rebuilt_take().to_owned(),
-            StatusKind::Error
+            StatusKind::Problem
         ))
     );
     // The new engine: stopped where the old one was.
@@ -2730,5 +2730,8 @@ fn save_and_quit_waits_for_a_value_entry_started_during_the_save() {
     // The entry came back without a value: the user is told, and the quit does not go on
     // silently (as for a value entry pending at the first save).
     let failed = h.state().lang().devices_parameter_text_failed().to_owned();
-    assert_eq!(status_text(h.state()).unwrap(), (failed, StatusKind::Error));
+    assert_eq!(
+        status_text(h.state()).unwrap(),
+        (failed, StatusKind::Problem)
+    );
 }

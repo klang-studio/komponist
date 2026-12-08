@@ -188,7 +188,7 @@ impl App {
             } else {
                 self.lang.status_drop_refused_midi()
             };
-            self.set_status(text, StatusKind::Error);
+            self.set_status(text, StatusKind::Problem);
             return;
         }
         let dir = self.project_dir();
@@ -199,7 +199,7 @@ impl App {
                 Err(why) => {
                     self.set_status(
                         self.lang.status_audio_import_failed(path.display(), why),
-                        StatusKind::Error,
+                        StatusKind::Problem,
                     );
                     return;
                 }

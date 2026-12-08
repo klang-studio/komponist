@@ -107,7 +107,7 @@ impl App {
                     DeviceRole::MidiEffect => self.lang.status_midi_fx_need_track(),
                     _ => self.lang.status_fx_need_track(),
                 },
-                StatusKind::Error,
+                StatusKind::Problem,
             );
             return;
         }
@@ -117,7 +117,7 @@ impl App {
             .host()
             .prepare_clap_preset(&plugin, &source)
         else {
-            self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
+            self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Problem);
             return;
         };
         let preparation = Preparation::Running(job);
@@ -161,7 +161,7 @@ impl App {
                         "komponist: preparing a preset from {}: {error}",
                         request.plugin.name
                     );
-                    self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
+                    self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Problem);
                 }
                 Preparation::Running(_) => unreachable!("running preparations were retained"),
             }
@@ -293,7 +293,7 @@ impl App {
 
     fn user_preset_save_failed(&mut self, error: &str) {
         eprintln!("komponist: saving a preset: {error}");
-        self.set_status(self.lang.devices_preset_save_failed(), StatusKind::Error);
+        self.set_status(self.lang.devices_preset_save_failed(), StatusKind::Problem);
     }
 
     pub(super) fn poll_user_presets(&mut self) {
@@ -333,7 +333,7 @@ impl App {
             });
             if let Err(error) = result {
                 eprintln!("komponist: loading a preset: {error}");
-                self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Error);
+                self.set_status(self.lang.devices_preset_load_failed(), StatusKind::Problem);
             }
         }
         if let Some(writer) = &self.user_presets.write

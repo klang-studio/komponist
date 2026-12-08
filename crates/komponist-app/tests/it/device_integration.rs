@@ -935,7 +935,7 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
     release(&mut h, to, Modifiers::NONE);
     let status = statusbar::model(h.state(), Instant::now());
     assert_eq!(
-        status.left,
+        status.message.unwrap().text,
         Lang::De.status_macros_locked("Decay", Lang::De.macros_slot(1))
     );
     assert_eq!(

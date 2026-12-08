@@ -48,7 +48,7 @@ fn arm_refuses_missing_and_unavailable_inputs_without_disarming_other_tracks() {
         }));
         assert!(app.project().track(armed).unwrap().arm);
         assert!(!app.project().track(target).unwrap().arm);
-        assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Error);
+        assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Problem);
         app.dispatch(Action::Edit(EditAction::SetTrackProp {
             tracks: vec![target],
             prop: TrackProp::Arm(true),

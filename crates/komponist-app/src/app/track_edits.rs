@@ -130,7 +130,10 @@ impl App {
             }
         }
         if matches!(&prop, TrackProp::AudioInput(_)) && self.audio_recording().is_some() {
-            self.set_status(self.lang.audio_input_change_recording(), StatusKind::Error);
+            self.set_status(
+                self.lang.audio_input_change_recording(),
+                StatusKind::Problem,
+            );
             return;
         }
         if prop == TrackProp::Arm(true)

@@ -153,7 +153,7 @@ fn import_cuts_overlap_but_refuses_midi_and_invalid_files_without_partial_edits(
         0,
     );
     assert_eq!(app.project(), &before);
-    assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Error);
+    assert_eq!(app.ui().status.as_ref().unwrap().kind, StatusKind::Problem);
     app.dispatch(Action::Edit(EditAction::NewMidiTrack));
     let midi = app.project().tracks.last().unwrap().id;
     let before = app.project().clone();
@@ -281,7 +281,7 @@ fn collect_reports_skipped_non_audio_sources_in_both_languages() {
         app.dispatch(Action::Project(ProjectAction::CollectAndSave));
         crate::common::finish_save(&mut app);
         let status = app.ui().status.as_ref().unwrap();
-        assert_eq!(status.kind, StatusKind::Error);
+        assert_eq!(status.kind, StatusKind::Problem);
         assert!(
             status
                 .text

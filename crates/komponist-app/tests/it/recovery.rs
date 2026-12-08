@@ -273,9 +273,7 @@ fn recover_opens_the_copy_dirty_under_its_file_and_ctrl_s_writes_that_file() {
     let status = app.ui().status.as_ref().unwrap();
     assert!(
         status.text.starts_with("Änderungen von ")
-            && status
-                .text
-                .ends_with("speichert sie in „Night Drive.komponist“"),
+            && status.text.ends_with("· „Night Drive.komponist“"),
         "{}",
         status.text
     );

@@ -13,7 +13,7 @@ use std::time::Instant;
 use komponist_model::automation::{Lane, LaneId};
 use komponist_model::params::ParamId;
 use komponist_model::{
-    ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, TickRange, TrackId,
+    ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, TrackId,
 };
 use komponist_plugins::MissingPlugin;
 use komponist_tokens::size;
@@ -767,12 +767,13 @@ pub enum StatusKind {
     /// Success (green).
     Success,
     /// Problem (amber).
-    Error,
+    Problem,
 }
 
 /// A message in the status bar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusMessage {
+    pub(crate) id: usize,
     /// Localized UI text.
     pub text: String,
     /// Kind.
@@ -786,6 +787,8 @@ pub struct StatusMessage {
 /// Audio source editor view state; positions are source-local timeline ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WaveformView {
+    /// Song position under the pointer in the current waveform, for the status bar.
+    pub readout: Option<(ClipId, Tick)>,
     /// Fit the opened clip once the editor's available width is known.
     pub fit_clip: bool,
     /// Horizontal points per bar.
@@ -796,6 +799,7 @@ pub struct WaveformView {
 impl Default for WaveformView {
     fn default() -> Self {
         Self {
+            readout: None,
             fit_clip: true,
             px_per_bar: crate::views::audio_editor::metrics::PPB_DEFAULT,
             scroll_tick: 0.0,
