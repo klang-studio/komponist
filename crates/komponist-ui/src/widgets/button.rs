@@ -521,7 +521,11 @@ impl Widget for Button<'_> {
             let l = self.colours(st);
             let painter = ui.painter();
             if let Some(fill) = l.fill {
-                px::fill(painter, rect, radius::M, fill);
+                if self.appearance.frameless.is_some() {
+                    px::fill(painter, rect, radius::M, fill);
+                } else {
+                    super::surface::raised(painter, rect, radius::M, fill);
+                }
             }
             let ppp = ui.pixels_per_point();
             match (self.content, galley) {

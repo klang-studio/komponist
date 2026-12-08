@@ -12,8 +12,8 @@
 //! | inactive | – | text.3 |
 //! | disabled | – | text.4 |
 //!
-//! **Segmented control** (`Umschalter`): a `surface.2` box, 24 high, `radius.m`, padding and gap
-//! 2; segments 20 high, padding 0 10, `radius.s`, `type.small` size. Active: surface.4, text.1,
+//! **Segmented control** (`Umschalter`): a recessed well, 24 high, `radius.m`, padding and gap
+//! 2; segments 20 high, padding 0 10, `radius.s`, `type.small` size. Active: raised surface.4, text.1,
 //! medium; hover: surface.3, text.1; inactive: text.2. The focus ring goes around the box.
 //! [`Segmented::equal_width`] stretches the box over the available width and gives every segment
 //! the same width (the S01 browser: `grid-template-columns: repeat(4, 1fr)`).
@@ -314,7 +314,11 @@ fn item_deco(
         let l = shape.look(active, st);
         let painter = ui.painter();
         if let Some(fill) = l.fill {
-            px::fill(painter, rect, shape.radius(), fill);
+            if matches!(shape, Shape::Segment) && active {
+                super::surface::raised(painter, rect, shape.radius(), fill);
+            } else {
+                px::fill(painter, rect, shape.radius(), fill);
+            }
         }
         let ppp = ui.pixels_per_point();
         let medium_w = medium.size().x.ceil();
@@ -423,7 +427,7 @@ fn segmented_frame_with_row_height<R>(
         .accessibility_label(name);
     let r = ui.scope_builder(builder, |ui| {
         Frame::new()
-            .fill(color32(color::SURFACE_2))
+            .fill(color32(color::WELL))
             .corner_radius(corner_radius(radius::M))
             .inner_margin(Margin::same(space::SPACE_0_5 as i8))
             .show(ui, |ui| {
@@ -438,6 +442,7 @@ fn segmented_frame_with_row_height<R>(
             })
     });
     let frame = r.inner;
+    super::surface::well_edge(ui.painter(), frame.response.rect, radius::M);
     if focus_ring(&frame.inner) {
         focus::paint_ring(ui.painter(), frame.response.rect, radius::M);
     }
@@ -507,10 +512,12 @@ fn show_entries(
             deco,
         );
         ring |= st.focused;
-        if !super::is_still(ui)
-            && let Some(tip) = tips.get(i)
-        {
-            tip.attach(&r);
+        if !super::is_still(ui) {
+            if let Some(tip) = tips.get(i) {
+                tip.attach(&r);
+            } else if deco.icon.is_some() {
+                Tip::new(it.label).attach(&r);
+            }
         }
         if r.clicked() && it.enabled && !active {
             chosen = Some(i);

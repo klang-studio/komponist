@@ -7,7 +7,7 @@
 //! - The gallery shell: every interactive node has a name, the navigation works.
 
 use egui::{Color32, Id, Key, LayerId, Order, Rect, Ui, pos2, vec2};
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 use komponist_ui::gallery_shell::{self, Gallery};
@@ -38,6 +38,80 @@ fn icon_gallery_snapshots() {
         });
     }
     shots.finish();
+}
+
+#[test]
+fn base_widget_gallery_snapshots() {
+    let mut shots = snapshot::Snapshots::new();
+    for (name, lang) in [
+        ("base-widget-gallery", komponist_ui::Lang::De),
+        ("base-widget-gallery-en", komponist_ui::Lang::En),
+    ] {
+        shots.add(name, Some(vec2(700.0, 144.0)), |ui| {
+            komponist_ui::set_lang(ui.ctx(), lang);
+            egui::Frame::new()
+                .fill(color32(color::SURFACE_1))
+                .inner_margin(egui::Margin::same(komponist_tokens::space::SPACE_4 as i8))
+                .show(ui, gallery_shell::base_widget_examples);
+        });
+    }
+    shots.finish();
+}
+
+#[test]
+fn base_widget_gallery_is_accessible_and_interactive() {
+    use egui::accesskit::{Role, Toggled};
+    for t in [komponist_ui::Lang::De, komponist_ui::Lang::En] {
+        let mut h = snapshot::builder(1.0)
+            .with_size(vec2(700.0, 144.0))
+            .build_ui(|ui| {
+                komponist_ui::set_lang(ui.ctx(), t);
+                gallery_shell::base_widget_examples(ui);
+            });
+        h.run();
+
+        h.get_by_role_and_label(Role::ComboBox, t.view_grid())
+            .click();
+        h.run();
+        h.get_by_label("1/8").click();
+        h.run();
+
+        let field = h.get_by_role_and_label(Role::SpinButton, t.piano_roll_velocity());
+        field.click();
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        h.get_by_role_and_label(Role::TextInput, &t.ui_number_entry(t.piano_roll_velocity()));
+        h.key_press(Key::Escape);
+        h.run();
+        assert_eq!(
+            h.get_by_role_and_label(Role::SpinButton, t.piano_roll_velocity())
+                .accesskit_node()
+                .numeric_value(),
+            Some(75.0),
+        );
+        assert!(
+            h.get_by_role_and_label(Role::SpinButton, t.gallery_base_tempo())
+                .accesskit_node()
+                .is_disabled()
+        );
+
+        for (role, label) in [
+            (Role::Switch, t.gallery_base_loop()),
+            (Role::Button, t.gallery_base_active()),
+        ] {
+            let toggle = h.get_by_role_and_label(role, label);
+            assert_eq!(toggle.accesskit_node().toggled(), Some(Toggled::True));
+            toggle.click();
+            h.run();
+            let switch = h.get_by_role_and_label(role, label);
+            assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::False));
+        }
+        h.get_by_role_and_label(Role::Button, t.gallery_base_dismiss())
+            .click();
+        h.run();
+        assert!(h.query_by_label(t.gallery_base_dismiss()).is_none());
+    }
 }
 
 #[test]

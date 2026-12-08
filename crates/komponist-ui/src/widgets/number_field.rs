@@ -2,7 +2,7 @@
 //! `ix.number`), and what all value controls share.
 //!
 //! [`NumberField`]: h 24 (`size.control`), px 8 (`space.2`), `radius.m`, value in `type.value.m`,
-//! unit right-aligned in `text.3`.
+//! unit muted next to the value in a recessed well.
 //!
 //! | Input | What happens (`ix.number`) |
 //! |---|---|
@@ -17,7 +17,7 @@
 //! ("Länge 16 Steps", "Vel 66"): the key left in `type.value.s` `text.3`, the value right in
 //! `type.value.m` with its unit after it. Text entry then starts right of the key.
 //!
-//! AccessKit: role `SpinButton`, the German name the caller gives, the value as number and as text
+//! AccessKit: role `SpinButton`, the localized name the caller gives, the value as number and as text
 //! with unit ("124.00 BPM"), range and step; increment, decrement and set-value requests work.
 //!
 //! The rest of this module is shared by the value controls ([`super::knob`], [`super::fader`]):
@@ -87,11 +87,12 @@ pub struct NumberField<'a> {
     format: Option<Formatter<'a>>,
     parse: Option<Parser<'a>>,
     key: Option<String>,
+    icon: Option<komponist_tokens::Icon>,
     text_entry: bool,
 }
 
 impl<'a> NumberField<'a> {
-    /// A field for `value` with the German accessible `name` ("Tempo"). Range 0..=100, step 1,
+    /// A field for `value` with the localized accessible `name` ("Tempo"). Range 0..=100, step 1,
     /// default = the range start, until set otherwise.
     pub fn new<N: Numeric>(value: &'a mut N, name: impl Into<String>) -> Self {
         Self {
@@ -106,6 +107,7 @@ impl<'a> NumberField<'a> {
             format: None,
             parse: None,
             key: None,
+            icon: None,
             text_entry: true,
         }
     }
@@ -115,6 +117,16 @@ impl<'a> NumberField<'a> {
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
+        self.icon = None;
+        self
+    }
+
+    /// Replaces the visible label with an icon. The field name stays available to
+    /// assistive technology and in its tooltip.
+    #[must_use]
+    pub fn icon(mut self, icon: komponist_tokens::Icon) -> Self {
+        self.icon = Some(icon);
+        self.key = None;
         self
     }
 
@@ -214,12 +226,10 @@ pub struct Look {
     pub focus_ring: bool,
 }
 
-/// The look of a number field in `state`, `editing` when its text entry is open (`numbers`):
-/// rest `surface.2`, hover and drag `surface.3` (drag with value bar), text entry `surface.0`
-/// with accent ring, disabled `text.4` for value and unit.
+/// The recessed field palette, including the drag bar and focus and entry outlines.
 pub fn look(state: State, editing: bool) -> Look {
     let base = Look {
-        fill: color32(color::SURFACE_2),
+        fill: color32(color::WELL),
         value: color32(color::TEXT_1),
         unit: color32(color::TEXT_3),
         bar: None,
@@ -228,14 +238,11 @@ pub fn look(state: State, editing: bool) -> Look {
     };
     if state.disabled {
         Look {
-            value: color32(color::TEXT_4),
-            unit: color32(color::TEXT_4),
             focus_ring: false,
             ..base
         }
     } else if editing {
         Look {
-            fill: color32(color::SURFACE_0),
             editing: true,
             focus_ring: false,
             ..base
@@ -243,13 +250,12 @@ pub fn look(state: State, editing: bool) -> Look {
     } else if state.pressed {
         // The design shows dragging on surface.3 with the value bar, not two steps up.
         Look {
-            fill: color32(color::SURFACE_3),
             bar: Some(color32(color::ACCENT_SURFACE)),
             ..base
         }
     } else if state.hovered {
         Look {
-            fill: color32(color::SURFACE_3),
+            fill: color32(color::SURFACE_0),
             ..base
         }
     } else {
@@ -259,16 +265,10 @@ pub fn look(state: State, editing: bool) -> Look {
 
 /// Text style of the value.
 pub const VALUE_TEXT: TypeStyle = typography::VALUE_M;
-/// Text style of the unit. The design sets it in Mono 11, which has no token; `value.s` (Mono 10,
-/// `text.3`) is the nearest (contract change request).
+/// Text style of the muted unit.
 pub const UNIT_TEXT: TypeStyle = typography::VALUE_S;
 
-/// Paints a number field into `rect`: background, value bar up to `fraction` (0–1) of the width
-/// if the look has one, value text left, unit right, rings. With `look.editing` and `value` not
-/// empty, the value is painted preselected (still pictures of the text entry; the live field
-/// paints an empty `value` and shows a text edit instead). A value wider than the room left of the
-/// unit is cut with "…" (CSS `text-overflow: ellipsis`); returns whether it was, so the caller can
-/// offer the full text (tooltip).
+/// Paints a value with its unit in a well. Returns whether the value was elided.
 pub fn paint(
     painter: &Painter,
     rect: Rect,
@@ -277,38 +277,63 @@ pub fn paint(
     unit: &str,
     fraction: f32,
 ) -> bool {
-    let ppp = painter.pixels_per_point();
     let r = paint_base(painter, rect, look, fraction);
+    let elided = paint_value(painter, r, look, value, unit, false);
+    paint_rings(painter, r, look);
+    elided
+}
+
+fn paint_value(
+    painter: &Painter,
+    r: Rect,
+    look: &Look,
+    value: &str,
+    unit: &str,
+    right_aligned: bool,
+) -> bool {
+    let ppp = painter.pixels_per_point();
     let pad = space::SPACE_2;
-    let mut right = r.right() - pad;
-    if !unit.is_empty() {
-        let g = painter.layout_job(fonts::layout_job(unit, &UNIT_TEXT, Color32::PLACEHOLDER));
-        right -= g.size().x;
-        let pos = text_pos(r, &g, right, ppp);
-        painter.galley(pos, g, look.unit);
-        right -= pad;
-    }
+    let left = r.left() + pad;
+    let right = r.right() - pad;
+    let unit_galley = (!unit.is_empty())
+        .then(|| painter.layout_job(fonts::layout_job(unit, &UNIT_TEXT, Color32::PLACEHOLDER)));
+    let unit_room = unit_galley
+        .as_ref()
+        .map_or(0.0, |g| g.size().x + space::SPACE_1);
+    let mut unit_x = right;
     let mut elided = false;
     if !value.is_empty() {
         let mut job = fonts::layout_job(value, &VALUE_TEXT, Color32::PLACEHOLDER);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((right - r.left() - pad).max(0.0));
+        job.wrap = egui::text::TextWrapping::truncate_at_width((right - left - unit_room).max(0.0));
         let g = painter.layout_job(job);
         elided = g.elided;
-        let pos = text_pos(r, &g, r.left() + pad, ppp);
+        let x = if right_aligned {
+            (right - unit_room - g.size().x).max(left)
+        } else {
+            left
+        };
+        let pos = text_pos(r, &g, x, ppp);
+        unit_x = x + g.size().x + space::SPACE_1;
         if look.editing {
-            // `background: accent.surface; padding: 0 1px` around the preselected value.
             let sel = Rect::from_min_size(pos, g.size()).expand2(vec2(px::line_width(ppp), 0.0));
             painter.rect_filled(sel, CornerRadius::ZERO, color32(color::ACCENT_SURFACE));
         }
         painter.galley(pos, g, look.value);
     }
-    if look.editing {
-        paint_entry_ring(painter, r, radius::M);
-    }
-    if look.focus_ring {
-        focus::paint_ring(painter, r, radius::M);
+    if let Some(g) = unit_galley {
+        let pos = text_pos(r, &g, unit_x.min(right - g.size().x), ppp);
+        painter.galley(pos, g, look.unit);
     }
     elided
+}
+
+fn paint_rings(painter: &Painter, rect: Rect, look: &Look) {
+    if look.editing {
+        paint_entry_ring(painter, rect, radius::M);
+    }
+    if look.focus_ring {
+        focus::paint_ring(painter, rect, radius::M);
+    }
 }
 
 /// Background and value bar of a field: returns the pixel-snapped rect.
@@ -331,6 +356,7 @@ fn paint_base(painter: &Painter, rect: Rect, look: &Look, fraction: f32) -> Rect
             painter.rect_filled(bar_rect, cr, bar);
         }
     }
+    super::surface::well_edge(painter, r, radius::M);
     r
 }
 
@@ -352,23 +378,19 @@ pub fn paint_keyed(
     value: &str,
     fraction: f32,
 ) {
-    let ppp = painter.pixels_per_point();
     let r = paint_base(painter, rect, look, fraction);
-    let pad = space::SPACE_2;
-    let k = painter.layout_job(fonts::layout_job(key, &UNIT_TEXT, Color32::PLACEHOLDER));
-    let pos = text_pos(r, &k, r.left() + pad, ppp);
-    painter.galley(pos, k, look.unit);
-    if !value.is_empty() {
-        let v = painter.layout_job(fonts::layout_job(value, &VALUE_TEXT, Color32::PLACEHOLDER));
-        let pos = text_pos(r, &v, r.right() - pad - v.size().x, ppp);
-        painter.galley(pos, v, look.value);
-    }
-    if look.editing {
-        paint_entry_ring(painter, r, radius::M);
-    }
-    if look.focus_ring {
-        focus::paint_ring(painter, r, radius::M);
-    }
+    let remaining = paint_key(painter, r, key, look.unit);
+    paint_value(painter, remaining, look, value, "", true);
+    paint_rings(painter, r, look);
+}
+
+fn paint_key(painter: &Painter, rect: Rect, key: &str, ink: Color32) -> Rect {
+    let galley = painter.layout_job(fonts::layout_job(key, &UNIT_TEXT, Color32::PLACEHOLDER));
+    let x = rect.left() + space::SPACE_2;
+    let pos = text_pos(rect, &galley, x, painter.pixels_per_point());
+    let right = (x + galley.size().x).min(rect.right());
+    painter.galley(pos, galley, ink);
+    Rect::from_min_max(pos2(right, rect.top()), rect.max)
 }
 
 /// The 1 px accent ring inside a field in text entry (`box-shadow: inset 0 0 0 1px accent`).
@@ -392,6 +414,9 @@ impl Widget for NumberField<'_> {
         let old = (self.get_set)(None);
         let mut value = old;
         let live = !is_still(ui) && response.enabled();
+        if !response.enabled() && entry::is_open(&ctx, id) {
+            entry::discard(&ctx, id);
+        }
 
         if live && !entry::is_open(&ctx, id) {
             match value_control_click(&response, DoubleClick::TextEntry) {
@@ -429,21 +454,23 @@ impl Widget for NumberField<'_> {
         let lk = look(st, editing);
         let fraction = normalized(value.clamp(min, max), min, max) as f32;
         let text = self.text(value.clamp(min, max));
-        let painter = ui.painter();
+        let painter = &super::surface::field_painter(ui.painter(), st.disabled);
         let shown = if editing { "" } else { &text };
-        let keyed_text;
         if let Some(key) = &self.key {
-            // While typing, the unit alone stays at the right edge.
-            keyed_text = if self.unit.is_empty() || editing {
-                if editing {
-                    self.unit.clone()
-                } else {
-                    shown.to_owned()
-                }
-            } else {
-                format!("{shown} {}", self.unit)
-            };
-            paint_keyed(painter, rect, &lk, key, &keyed_text, fraction);
+            let r = paint_base(painter, rect, &lk, fraction);
+            let remaining = paint_key(painter, r, key, lk.unit);
+            paint_value(painter, remaining, &lk, shown, &self.unit, true);
+            paint_rings(painter, r, &lk);
+        } else if let Some(icon) = self.icon {
+            let r = paint_base(painter, rect, &lk, fraction);
+            let side = super::metrics::base::FIELD_ICON;
+            let position = pos2(r.left() + space::SPACE_2, r.center().y - side / 2.0);
+            let glyph = Rect::from_min_size(position, egui::Vec2::splat(side));
+            super::surface::field_icon(ui, glyph, icon, lk.unit, st.disabled);
+            let value_rect = Rect::from_min_max(pos2(glyph.right(), r.top()), r.max);
+            paint_value(painter, value_rect, &lk, shown, &self.unit, false);
+            paint_rings(painter, r, &lk);
+            super::tooltip::Tip::new(&self.name).attach(&response);
         } else {
             paint(painter, rect, &lk, shown, &self.unit, fraction);
         }
@@ -455,11 +482,17 @@ impl Widget for NumberField<'_> {
             };
             let left = match &self.key {
                 Some(key) => keyed_entry_left(ui.painter(), rect, key),
+                None if self.icon.is_some() => {
+                    rect.left() + 2.0 * space::SPACE_2 + super::metrics::base::FIELD_ICON
+                }
                 None => rect.left() + space::SPACE_2,
             };
             let text_rect = Rect::from_min_max(
                 pos2(left, rect.top()),
-                pos2(rect.right() - space::SPACE_2 - unit_w, rect.bottom()),
+                pos2(
+                    (rect.right() - space::SPACE_2 - unit_w).max(left),
+                    rect.bottom(),
+                ),
             );
             match entry::show(ui, id, text_rect, &self.name) {
                 entry::Outcome::Editing => {}
@@ -1272,7 +1305,7 @@ pub fn still(
         ui.allocate_exact_size(vec2(metrics::WIDTH, size::CONTROL), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, false, name));
     paint(
-        ui.painter(),
+        &super::surface::field_painter(ui.painter(), state.disabled),
         rect,
         &look(state, editing),
         value,
@@ -1408,23 +1441,23 @@ mod tests {
     #[test]
     fn looks_follow_the_design() {
         let rest = look(State::REST, false);
-        assert_eq!(rest.fill, color32(color::SURFACE_2));
+        assert_eq!(rest.fill, color32(color::WELL));
         assert_eq!(rest.unit, color32(color::TEXT_3));
         assert_eq!(rest.bar, None);
-        assert_eq!(look(State::HOVERED, false).fill, color32(color::SURFACE_3));
+        assert_eq!(look(State::HOVERED, false).fill, color32(color::SURFACE_0));
         let drag = look(State::PRESSED, false);
-        assert_eq!(drag.fill, color32(color::SURFACE_3));
+        assert_eq!(drag.fill, color32(color::WELL));
         assert_eq!(drag.bar, Some(color32(color::ACCENT_SURFACE)));
         let edit = look(State::REST, true);
-        assert_eq!(edit.fill, color32(color::SURFACE_0));
+        assert_eq!(edit.fill, color32(color::WELL));
         assert!(edit.editing && !edit.focus_ring);
         assert!(look(State::FOCUSED, false).focus_ring);
         let dis = look(State::DISABLED, false);
         assert_eq!(
             (dis.value, dis.unit),
-            (color32(color::TEXT_4), color32(color::TEXT_4))
+            (color32(color::TEXT_1), color32(color::TEXT_3))
         );
-        assert_eq!(dis.fill, color32(color::SURFACE_2));
+        assert_eq!(dis.fill, color32(color::WELL));
     }
 
     #[test]

@@ -87,6 +87,13 @@ impl Widget for TextField<'_> {
         }
         let response = ui
             .scope(|ui| {
+                if !ui.is_enabled() {
+                    ui.set_opacity(
+                        ui.painter()
+                            .opacity()
+                            .min(super::metrics::base::LOCKED_OPACITY),
+                    );
+                }
                 // egui draws the focused contour with `selection.stroke`.
                 ui.visuals_mut().selection.stroke =
                     Stroke::new(line::WIDTH, color32(color::ACCENT));
@@ -94,6 +101,10 @@ impl Widget for TextField<'_> {
             })
             .inner;
         let enabled = response.enabled();
+        if !response.has_focus() {
+            let painter = &super::surface::field_painter(ui.painter(), !enabled);
+            super::surface::well_edge(painter, response.rect, komponist_tokens::radius::S);
+        }
         response.widget_info(|| WidgetInfo::labeled(Role::TextInput, enabled, &self.name));
         response
     }

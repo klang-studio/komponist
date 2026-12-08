@@ -10,8 +10,10 @@
 //! [`Card::content`] in [`designsystem`] (one line per card). A content function draws the
 //! component in every state, e.g. with [`crate::state::force`].
 
+mod base_widgets;
 mod tokens;
 
+pub use base_widgets::base_widget_examples;
 pub use tokens::{icon_examples, ix, shape_examples, track_colors};
 
 use egui::epaint::RectShape;
@@ -182,12 +184,20 @@ impl Section {
 
 /// The sections of `Designsystem.dc.html`. WP-20/21/22 set the content of their cards here.
 pub fn designsystem() -> Vec<Section> {
+    localized_sections(crate::Lang::De)
+}
+
+fn localized_sections(lang: crate::Lang) -> Vec<Section> {
     let components = |cards: Vec<Card>| Group::grid(page::CARDS_COMPONENTS, cards);
     vec![
         tokens::colors(),
         tokens::typography_and_sizes(),
         tokens::state_rules(),
-        Section::new("04", "Bedienelemente").group(components(vec![
+        Section::new("04", "Bedienelemente")
+            .group(Group::full(
+                Card::label(lang.gallery_base_widgets()).content(base_widget_examples),
+            ))
+            .group(components(vec![
             Card::new("Button")
                 .spec("h 24 · px 10 · radius.m · ui-medium")
                 .ix(ix::BUTTON)
@@ -300,6 +310,11 @@ impl Gallery {
         Self::new(designsystem())
     }
 
+    /// The gallery with the localized samples in `lang`.
+    pub fn localized(lang: crate::Lang) -> Self {
+        Self::new(localized_sections(lang))
+    }
+
     /// The sections.
     pub fn sections(&self) -> &[Section] {
         &self.sections
@@ -312,6 +327,11 @@ impl Gallery {
 
     /// Draws the whole page into `ui`: navigation bar on top, the sections below.
     pub fn show(&mut self, ui: &mut Ui) {
+        let lang = crate::lang(ui.ctx());
+        ui.ctx()
+            .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                node.set_language(lang.code());
+            });
         egui::Panel::top("komponist_gallery_nav")
             .exact_size(size::TRANSPORT)
             .resizable(false)
