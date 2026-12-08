@@ -1,4 +1,4 @@
-//! Icons: the Lucide subset of `komponist-tokens` through the egui_extras SVG loader, and the
+//! Icons: the SVG set from `komponist-tokens` through the egui_extras SVG loader, and the
 //! symbols the design draws as plain shapes (Play, Stop, Record, the carets ▾ ▸).
 //!
 //! Icons are white SVGs with a 16 px intrinsic size; [`image`] tints them. [`install`] registers

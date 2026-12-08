@@ -275,3 +275,9 @@ ui-steps-shift-right = Shift Right
 
 # Context menu: sets every step up to the length to the default value.
 ui-steps-clear = Clear
+
+# Icon gallery
+gallery-icons = Icons
+gallery-icon-samples = SVG
+gallery-transport-symbols = Transport
+gallery-icon-sizes = { $small } px left · { $standard } px right

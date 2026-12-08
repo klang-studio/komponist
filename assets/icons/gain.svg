@@ -1,0 +1,6 @@
+<!-- @license komponist-original - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1.5 9.5h11" opacity=".5" />
+  <path d="M1.5 5.5h11" />
+  <circle cx="7" cy="5.5" r="1.8" fill="currentColor" stroke="none" />
+</svg>

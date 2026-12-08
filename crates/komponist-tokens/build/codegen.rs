@@ -858,37 +858,43 @@ fn gen_device_object(
 // ---------------------------------------------------------------------------------------------
 // Icons
 
-/// Prepares a Lucide SVG for egui: intrinsic size `size` px, a stroke of `stroke_px` at that size,
-/// white stroke (and fill, if `filled`) so egui's image tint colours it.
-///
-/// Only attributes of the root `<svg>` element change; the file must look like a Lucide icon
-/// (24 × 24 view box, `currentColor` stroke of width 2), otherwise this is an error.
+/// Sets the intrinsic icon size and makes the SVG white for egui's image tint.
+/// Lucide icons use a 24 px view box and a normalized stroke. Original 14 and 16 px
+/// drawings keep their approved stroke widths and relative opacity.
 pub fn prepare_icon(svg: &str, size: f64, stroke_px: f64, filled: bool) -> Result<String> {
     let start = svg.find("<svg").ok_or("no <svg> element")?;
     let end = start + svg[start..].find('>').ok_or("unterminated <svg> element")?;
     let (head, rest) = (&svg[..start], &svg[end..]);
     let mut tag = svg[start..end].to_string();
 
-    if attr_value(&tag, "viewBox")? != "0 0 24 24" {
-        return Err("expected viewBox=\"0 0 24 24\"".into());
-    }
+    let canvas = match attr_value(&tag, "viewBox")? {
+        "0 0 24 24" => "24",
+        "0 0 16 16" => "16",
+        "0 0 14 14" => "14",
+        _ => return Err("expected a 14, 16 or 24 px square view box".into()),
+    };
     let size_lit = svg_number(size);
-    tag = replace_attr(&tag, "width", "24", &size_lit)?;
-    tag = replace_attr(&tag, "height", "24", &size_lit)?;
-    tag = replace_attr(&tag, "stroke", "currentColor", "#ffffff")?;
-    tag = replace_attr(
-        &tag,
-        "stroke-width",
-        "2",
-        &svg_number(stroke_px * 24.0 / size),
-    )?;
+    tag = replace_attr(&tag, "width", canvas, &size_lit)?;
+    tag = replace_attr(&tag, "height", canvas, &size_lit)?;
+    if canvas == "24" {
+        tag = replace_attr(&tag, "stroke", "currentColor", "#ffffff")?;
+        tag = replace_attr(
+            &tag,
+            "stroke-width",
+            "2",
+            &svg_number(stroke_px * 24.0 / size),
+        )?;
+    }
     if filled {
         tag = replace_attr(&tag, "fill", "none", "#ffffff")?;
     }
-    if rest.contains("currentColor") {
-        return Err("`currentColor` below the root element".into());
+    let prepared = format!("{head}{tag}{rest}")
+        .replace("fill=\"currentColor\"", "fill=\"#ffffff\"")
+        .replace("stroke=\"currentColor\"", "stroke=\"#ffffff\"");
+    if prepared.contains("currentColor") {
+        return Err("expected `currentColor` in a fill or stroke attribute".into());
     }
-    Ok(format!("{head}{tag}{rest}"))
+    Ok(prepared)
 }
 
 /// The value of attribute `name` in the start tag `tag`.

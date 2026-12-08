@@ -239,6 +239,20 @@ fn prepare_icon_rewrites_the_root_attributes() {
 }
 
 #[test]
+fn prepare_icon_preserves_native_geometry_and_opacity() {
+    let svg = "<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\">\
+               <path d=\"M1 1h2\" stroke=\"currentColor\" stroke-width=\"1.3\" opacity=\".5\" />\
+               <circle cx=\"4\" cy=\"4\" r=\"2\" fill=\"currentColor\" /></svg>";
+    let out = generator::prepare_icon(svg, 16.0, 1.5, false).unwrap();
+    assert_eq!(
+        out,
+        "<svg width=\"16\" height=\"16\" viewBox=\"0 0 14 14\" fill=\"none\">\
+         <path d=\"M1 1h2\" stroke=\"#ffffff\" stroke-width=\"1.3\" opacity=\".5\" />\
+         <circle cx=\"4\" cy=\"4\" r=\"2\" fill=\"#ffffff\" /></svg>"
+    );
+}
+
+#[test]
 fn prepare_icon_rejects_unexpected_files() {
     let base = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" \
                 stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M1 1\" /></svg>";
@@ -247,7 +261,7 @@ fn prepare_icon_rejects_unexpected_files() {
         base.replace("viewBox=\"0 0 24 24\"", "viewBox=\"0 0 16 16\""),
         base.replace("stroke-width=\"2\"", "stroke-width=\"1.5\""),
         base.replace(" stroke=\"currentColor\"", ""),
-        base.replace("<path", "<path stroke=\"currentColor\""),
+        base.replace("<path", "<path style=\"stroke:currentColor\""),
         "<g />".to_string(),
     ] {
         assert!(
