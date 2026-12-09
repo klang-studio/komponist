@@ -248,15 +248,14 @@ pub(super) fn panel() -> Panel {
                     };
                     let texts = |f: fn(Lang) -> String| labels(&f(Lang::En), &f(Lang::De));
                     let mut signal_taps = BTreeMap::new();
-                    let (name, description, title_params) = match graph.config {
-                        // The voice filter's curve over the spectrum of its output (#472), its
-                        // type and slope in the title.
+                    let (name, description) = match graph.config {
+                        // The voice filter curve over its output spectrum. The fields below
+                        // already show the filter type and slope.
                         GraphConfig::Filter => {
                             signal_taps.insert("spectrum".into(), SPECTRUM_KEY.into());
                             (
                                 texts(|t| t.label_hexa_filter().into()),
                                 texts(|t| t.label_hexa_filter_description().into()),
-                                vec![ParamId::new("filter_type"), ParamId::new("filter_slope")],
                             )
                         }
                         // One name per entry of the envelope dropdown: „Op 2 · Amplitude“,
@@ -274,14 +273,12 @@ pub(super) fn panel() -> Panel {
                             (
                                 labels(&name(Lang::En, 0), &name(Lang::De, 0)),
                                 texts(|t| t.graph_description_hexa_envelope().into()),
-                                Vec::new(),
                             )
                         }
-                        // The host titles it „LFO 1 · Sinus“ from the selection and the shape.
+                        // The host adds the selected LFO number. The field below shows its shape.
                         GraphConfig::LfoShape => (
                             texts(|t| t.ui_graph_lfo_shape().into()),
                             texts(|t| t.graph_description_hexa_lfo().into()),
-                            Vec::new(),
                         ),
                         _ => unreachable!("hexa graph"),
                     };
@@ -298,7 +295,7 @@ pub(super) fn panel() -> Panel {
                             waveform_slice_controls: None,
                             audition_note: None,
                             trim_unit: None,
-                            title_params,
+                            title_params: Vec::new(),
                         },
                     );
                 }

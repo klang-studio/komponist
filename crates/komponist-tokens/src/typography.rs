@@ -116,7 +116,14 @@ mod tests {
             (DEVICE_LABEL.family, DEVICE_LABEL.weight),
             (Family::Sans, 400)
         );
-        assert_eq!((DEVICE_LABEL.size, DEVICE_LABEL.line_height), (10.0, 12.0));
+        assert_eq!((DEVICE_LABEL.size, DEVICE_LABEL.line_height), (10.5, 12.0));
+        assert_eq!((DEVICE_VALUE.size, DEVICE_VALUE.weight), (11.0, 500));
+        assert_eq!(
+            (DEVICE_VALUE_LARGE.size, DEVICE_VALUE_LARGE.weight),
+            (13.0, 500)
+        );
+        assert_eq!(DEVICE_GRAPH_TITLE.size, 10.0);
+        assert_eq!(DEVICE_GRAPH_TITLE.color, Some(color::TEXT_3));
         assert_eq!(DEVICE_LABEL.color, Some(color::TEXT_2));
         assert_eq!((GRAPH_TITLE.size, GRAPH_TITLE.weight), (9.0, 600));
         assert!(std::hint::black_box(GRAPH_TITLE).uppercase);

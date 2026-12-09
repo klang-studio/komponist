@@ -26,8 +26,8 @@ use crate::widgets::number_field::{
 };
 use crate::{focus, fonts, px};
 
-/// The unit's style: `type.value-xxs` (`W_num` `font-size:9px`).
-pub const UNIT: typography::TypeStyle = typography::VALUE_XXS;
+/// W1 sets units in the same type as values, with quieter ink.
+pub const UNIT: typography::TypeStyle = typography::DEVICE_VALUE;
 
 /// Share of the range one keyboard step moves without a `step` (as the knob).
 const KEY_STEP: f64 = 0.01;
@@ -133,23 +133,14 @@ pub struct Look {
     pub focus_ring: bool,
 }
 
-/// The look in `state`, `editing` or not: `surface.3`, hover and drag `surface.4`, text entry
-/// `surface.0` + ring, disabled `text.4`.
+/// The number well deepens on hover and during text entry, which adds an accent ring.
 pub fn look(state: State, editing: bool) -> Look {
-    let fill = if state.disabled {
-        color::SURFACE_2
-    } else if editing {
+    let fill = if !state.disabled && (editing || state.hovered || state.pressed) {
         color::SURFACE_0
-    } else if state.hovered || state.pressed {
-        color::SURFACE_4
     } else {
-        color::SURFACE_3
+        color::WELL
     };
-    let (value, unit) = if state.disabled {
-        (color::TEXT_4, color::TEXT_4)
-    } else {
-        (color::TEXT_1, color::TEXT_2)
-    };
+    let (value, unit) = (color::TEXT_1, color::TEXT_3);
     Look {
         fill: color32(fill),
         value: color32(value),
@@ -159,31 +150,41 @@ pub fn look(state: State, editing: bool) -> Look {
     }
 }
 
-/// Paints the field (not the label) into `field`: ground, value left, unit right. An empty
-/// `value` with `look.editing` leaves room for the live text edit.
+/// Paints the well and the inline value and unit. Editing leaves room for the live text edit.
 pub fn paint_field(painter: &Painter, field: Rect, look: &Look, value: &str, unit: &str) {
     let ppp = painter.pixels_per_point();
     let r = px::snap_rect(field, ppp);
-    px::fill(painter, r, metrics::FIELD_RADIUS, look.fill);
+    crate::widgets::surface::well(painter, r, metrics::FIELD_RADIUS, look.fill);
     let pad = widget::number::PADDING_X;
-    let mut right = r.right() - pad;
     let inner = painter.with_clip_rect(r);
-    if !unit.is_empty() {
-        let g = painter.layout_job(fonts::layout_job(unit, &UNIT, egui::Color32::PLACEHOLDER));
-        let pos = crate::widgets::text_pos(r, &g, right - g.size().x, ppp);
-        right -= g.size().x + space::SPACE_1;
-        inner.galley(pos, g, look.unit);
-    }
-    if !value.is_empty() {
+    if look.editing {
+        if !unit.is_empty() {
+            let g = painter.layout_job(fonts::layout_job(unit, &UNIT, egui::Color32::PLACEHOLDER));
+            let x = r.right() - pad - g.size().x;
+            inner.galley(crate::widgets::text_pos(r, &g, x, ppp), g, look.unit);
+        }
+    } else if !value.is_empty() {
+        let unit = (!unit.is_empty()).then(|| {
+            painter.layout_job(fonts::layout_job(unit, &UNIT, egui::Color32::PLACEHOLDER))
+        });
+        let unit_width = unit.as_ref().map_or(0.0, |g| g.size().x + space::SPACE_0_5);
+        let x = r.left() + pad;
         let g = super::elided_galley(
             painter,
             value,
             &VALUE,
             None,
-            (right - r.left() - pad).max(0.0),
+            (r.width() - 2.0 * pad - unit_width).max(0.0),
         );
-        let pos = crate::widgets::text_pos(r, &g, r.left() + pad, ppp);
-        inner.galley(pos, g, look.value);
+        let unit_x = x + g.size().x + space::SPACE_0_5;
+        inner.galley(crate::widgets::text_pos(r, &g, x, ppp), g, look.value);
+        if let Some(unit) = unit {
+            inner.galley(
+                crate::widgets::text_pos(r, &unit, unit_x, ppp),
+                unit,
+                look.unit,
+            );
+        }
     }
     if look.editing {
         number_field::paint_entry_ring(painter, r, metrics::FIELD_RADIUS);

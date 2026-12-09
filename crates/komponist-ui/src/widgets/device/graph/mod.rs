@@ -848,7 +848,7 @@ impl<'a> Graph<'a> {
         let track = self.track;
         let painter = ui.painter().with_clip_rect(rect);
         let ppp = ui.pixels_per_point();
-        px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_1));
+        crate::widgets::surface::well(ui.painter(), rect, radius::M, color32(color::WELL));
         // A configuration that dims itself (a filter that is off) draws its curve and handles as
         // bypassed, but keeps its live data.
         let curve_look = match look {
@@ -1632,7 +1632,7 @@ fn paint_stack(
         }
         (line, floor)
     };
-    let background = color32(color::SURFACE_1);
+    let background = color32(color::WELL);
     let frame = |q: f64| {
         let (line, floor) = cycle(q);
         painter.add(strip(&line, &floor, background));
@@ -1879,7 +1879,7 @@ fn paint_handle(
     let line_col = if dim {
         color32(color::TEXT_4)
     } else {
-        color32(color::TEXT_1)
+        color32(color::TEXT_WHITE)
     };
     let accent = color32(color::ACCENT);
     let ppp = painter.pixels_per_point();
@@ -2044,8 +2044,8 @@ fn paint_title(ui: &Ui, painter: &Painter, spec: &GraphSpec, rect: Rect) {
     let g = text_galley(
         painter,
         &spec.title,
-        &typography::GRAPH_TITLE,
-        color32(color::TEXT_2),
+        &typography::DEVICE_GRAPH_TITLE,
+        color32(color::TEXT_3),
     );
     let [dx, dy] = m::TITLE_POS;
     let at = if spec.title_bottom_right {
@@ -2059,7 +2059,7 @@ fn paint_title(ui: &Ui, painter: &Painter, spec: &GraphSpec, rect: Rect) {
     painter.galley(
         pos2(px::snap(at.x, ppp), px::snap(at.y, ppp)),
         g,
-        color32(color::TEXT_2),
+        color32(color::TEXT_3),
     );
 }
 

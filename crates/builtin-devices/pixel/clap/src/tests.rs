@@ -543,13 +543,13 @@ fn the_layout_declares_the_arrays_the_menus_and_the_chip_settings() {
         ]
     );
     let cells = |page: usize| layout["pages"][page]["cells"].as_array().unwrap().clone();
-    // Sound: the wave graph names the shape, the wave template dims unless the shape is custom.
+    // Sound: the wave has a stable title and the wave template dims unless the shape is custom.
     let sound = cells(0);
     let wave = sound
         .iter()
         .find(|cell| cell["graph"]["kind"] == "sample_grid")
         .unwrap();
-    assert_eq!(wave["graph"]["title_params"][0], ids["shape"]);
+    assert!(wave["graph"].get("title_params").is_none());
     assert_eq!(wave["graph"]["name"]["de"], "Welle");
     assert_eq!(
         wave["graph"]["actions"], "wave_template",

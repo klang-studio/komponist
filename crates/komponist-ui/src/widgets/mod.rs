@@ -256,8 +256,6 @@ pub mod metrics {
         pub const KNOB_CELL_GAP: f32 = space::SPACE_0_5;
         /// Room kept left and right of a knob name (`max-width:52px` in 56).
         pub const KNOB_CELL_NAME_INSET: f32 = space::SPACE_0_5;
-        /// Gap between the automation dot and the name (`gap:3px`).
-        pub const KNOB_CELL_DOT_GAP: f32 = 3.0;
         /// Horizontal padding of a toggle button's text (`padding` of `W_tbtn` is 0; the text is
         /// only cut before it touches the edge). 2 px, so „Lookahead“ and „Auto-Mkp.“ (51 and 49 px
         /// in `type.device-label` semibold) fit the 56 px of one column (WP-93).
@@ -336,8 +334,6 @@ pub mod metrics {
             pub const TEXT_GAP: f32 = 1.0;
             /// Opacity of the note (`opacity:.8`).
             pub const NOTE_OPACITY: f32 = 0.8;
-            /// Lightness and chroma of a playing pad (`okl(.92, .06, hue)`, `widget.pad_grid.playing`).
-            pub const PLAYING_LC: (f64, f64) = (0.92, 0.06);
         }
 
         /// FM algorithm display (`W_alg`).

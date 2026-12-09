@@ -119,37 +119,20 @@ pub fn paint(painter: &Painter, cell: Rect, fraction: f32, fill: Fill, state: St
 
 /// Paints name and value centred at the bottom of the cell (`bottom:0`, `gap:1px`).
 pub fn paint_texts(painter: &Painter, cell: Rect, name: &str, value: &str, disabled: bool) {
-    let name_col = if disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_2
-    };
-    let value_col = if disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_1
-    };
+    let painter = crate::widgets::surface::field_painter(painter, disabled);
     let value_y = cell.bottom() - VALUE.line_height;
     let name_y = value_y - metrics::TEXT_GAP - LABEL.line_height;
     let w = cell.width();
     paint_centered(
-        painter,
+        &painter,
         pos2(cell.center().x, name_y),
         name,
         &LABEL,
         None,
         w,
-        color32(name_col),
+        color32(color::TEXT_2),
     );
-    paint_centered(
-        painter,
-        pos2(cell.center().x, value_y),
-        value,
-        &VALUE,
-        None,
-        w,
-        color32(value_col),
-    );
+    super::paint_value_centered(&painter, pos2(cell.center().x, value_y), value, w);
 }
 
 /// A mini fader: `ui.add(MiniFader::new(&mut level, "Op 1").rows(2).fill(Fill::Neutral))`.

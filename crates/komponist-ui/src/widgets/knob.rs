@@ -50,7 +50,7 @@ const SEGMENT_DEGREES: f32 = 3.0;
 /// room for "20.0 kHz".
 const ENTRY_MIN_WIDTH: f32 = 2.0 * size::KNOB;
 
-/// The two knob sizes.
+/// Knob sizes for the general UI and device controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KnobSize {
     /// Ø 28 (`size.knob`).
@@ -58,7 +58,9 @@ pub enum KnobSize {
     Normal,
     /// Ø 20 (`size.knob-small`).
     Small,
-    /// Ø 44 (`widget.knob_large.diameter`): the large knob of a device cell.
+    /// Ø 30 (`widget.knob.diameter`): the standard knob of a device cell.
+    Device,
+    /// Ø 46 (`widget.knob_large.diameter`): the large knob of a device cell.
     Large,
 }
 
@@ -68,6 +70,7 @@ impl KnobSize {
         match self {
             Self::Normal => size::KNOB,
             Self::Small => size::KNOB_SMALL,
+            Self::Device => komponist_tokens::widget::knob::DIAMETER,
             Self::Large => komponist_tokens::widget::knob_large::DIAMETER,
         }
     }
@@ -445,7 +448,18 @@ impl Widget for Knob<'_> {
 
         let st = State::of(ui, &response);
         let mut look = look(st);
-        if let Some(color) = self.arc_color {
+        if matches!(self.size, KnobSize::Device | KnobSize::Large) {
+            // Device controls dim through their painter, retaining the legible W1 foreground.
+            if st.disabled {
+                look = self::look(State::REST);
+            }
+            if !st.focused
+                && !st.pressed
+                && let Some(color) = self.arc_color
+            {
+                look.arc = color;
+            }
+        } else if let Some(color) = self.arc_color {
             look.arc = color;
         }
         paint_with(

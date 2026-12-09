@@ -766,6 +766,7 @@ param-sampler-mode = Modus { $pad }
 
 # Sampler: tuning of pad `$pad`.
 param-sampler-tune = Tune { $pad }
+param-sampler-card-tune = Tune
 
 # Sampler: decay of pad `$pad`.
 param-sampler-decay = Decay { $pad }

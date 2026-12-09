@@ -59,6 +59,17 @@ impl SampledDefinition for DrumSampler {
         panel.device_labels = Some(komponist_bundled_clap_adapter::device_labels(
             &Self::SPEC.catalog,
         ));
+        // The pad heading identifies the current pad. Keep the full names for automation
+        // and the host's parameter list, and use the short W1 label on the card.
+        for pad in 1..=PADS {
+            panel.card_labels.insert(
+                ParamId::new(format!("pad{pad}_tune")),
+                [Lang::En, Lang::De]
+                    .into_iter()
+                    .map(|lang| (lang.code().into(), lang.param_sampler_card_tune().into()))
+                    .collect(),
+            );
+        }
         if cfg!(feature = "fixture-without-parameter-display") {
             panel.parameter_display.clear();
         }

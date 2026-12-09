@@ -331,7 +331,7 @@ impl<'a> Steps<'a> {
         // --- Drawing.
         let painter = ui.painter().with_clip_rect(rect);
         let ppp = ui.pixels_per_point();
-        px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_1));
+        crate::widgets::surface::well(ui.painter(), rect, radius::M, color32(color::WELL));
         let opacity = if self.on { 1.0 } else { m::OFF_OPACITY };
         let colors = Colors::new(self.palette, self.look, opacity);
         let moved = |marker: StepMarker, step: u16| {
@@ -1195,8 +1195,8 @@ fn paint_title(painter: &Painter, title: &str, rect: Rect, ppp: f32) {
     if title.is_empty() {
         return;
     }
-    let col = color32(color::TEXT_2);
-    let g = text(painter, title, &typography::GRAPH_TITLE, col);
+    let col = color32(color::TEXT_3);
+    let g = text(painter, title, &typography::DEVICE_GRAPH_TITLE, col);
     let [dx, dy] = TITLE_POS;
     painter.galley(
         snap_pos(pos2(rect.left() + dx, rect.top() + dy), ppp),

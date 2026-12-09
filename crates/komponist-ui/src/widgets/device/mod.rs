@@ -97,8 +97,8 @@ pub fn half_cell(cols: u8) -> Vec2 {
 
 /// The text style of labels and the colour a label has: `type.device-label`.
 pub const LABEL: TypeStyle = typography::DEVICE_LABEL;
-/// The style of values in a cell: `type.value.s` (Mono 10/12) in `text.1` (`val()`).
-pub const VALUE: TypeStyle = typography::VALUE_S;
+/// The W1 style for device values.
+pub const VALUE: TypeStyle = typography::DEVICE_VALUE;
 
 /// `text` as one line in `style` (at `weight` if given), cut with „…“ to fit `max_width`.
 pub fn elided_galley(
@@ -136,21 +136,47 @@ pub fn elided_galley(
     lay(&(chars[..lo].iter().collect::<String>() + "\u{2026}"))
 }
 
+/// A display value and its trailing unit. CLAP displays can supply compact percentages.
+pub fn split_value_unit(text: &str, compact_percent: bool) -> (&str, &str) {
+    if compact_percent && let Some(number) = text.strip_suffix('%') {
+        return (number.trim_end(), "%");
+    }
+    match text.rsplit_once(' ') {
+        Some((number, unit)) if unit.starts_with(|c: char| !c.is_ascii_digit()) => (number, unit),
+        _ => (text, ""),
+    }
+}
+
+/// A value with its unit in quieter ink. The original formatted value still goes to AccessKit.
+fn value_galley(painter: &Painter, text: &str, style: &TypeStyle, width: f32) -> Arc<Galley> {
+    let (value, unit) = split_value_unit(text, true);
+    let mut job = fonts::layout_job(value, style, color32(color::TEXT_1));
+    if !unit.is_empty() {
+        job.append(
+            unit,
+            super::metrics::device::KNOB_CELL_GAP,
+            fonts::text_format(style, color32(color::TEXT_3)),
+        );
+    }
+    let full = painter.layout_job(job);
+    if full.size().x <= width {
+        full
+    } else {
+        elided_galley(painter, text, style, None, width)
+    }
+}
+
 /// Paints a label (`lbl()`: `type.device-label`, `text.2`, cut to the width) at the top left of
-/// `rect`; `disabled` uses `text.4`.
+/// `rect`. Disabled labels keep their normal ink at the locked opacity.
 pub fn paint_label(painter: &Painter, rect: Rect, text: &str, disabled: bool) {
     if text.is_empty() {
         return;
     }
+    let painter = crate::widgets::surface::field_painter(painter, disabled);
     let ppp = painter.pixels_per_point();
-    let g = elided_galley(painter, text, &LABEL, None, rect.width());
-    let col = if disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_2
-    };
+    let g = elided_galley(&painter, text, &LABEL, None, rect.width());
     let pos = pos2(px::snap(rect.left(), ppp), px::snap(rect.top(), ppp));
-    painter.galley(pos, g, color32(col));
+    painter.galley(pos, g, color32(color::TEXT_2));
 }
 
 /// Paints `text` in `style` centred horizontally on `at.x`, its top at `at.y`; returns its height.
@@ -174,7 +200,9 @@ pub fn paint_centered(
 /// The look options of a knob cell that nothing sets yet (automation, MIDI learn, modulation).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KnobCellOptions {
-    /// The 5 px dot in front of the name (`knob.automation_dot`, `track.base`): the colour.
+    /// Track colour of the idle value arc.
+    pub value_color: Option<Color32>,
+    /// Colour of the automation dot at the top right of the cell.
     pub automation_dot: Option<Color32>,
     /// MIDI learn: `accent.surface` cell with a 1 px accent ring (`knob.learn`).
     pub learn: bool,
@@ -229,41 +257,44 @@ pub fn paint_knob_cell(
         px::outline(painter, cell, radius::M, -1.0, color32(color::ACCENT));
     }
     let max_w = cell.width() - 2.0 * super::metrics::device::KNOB_CELL_NAME_INSET;
-    let name_col = if options.disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_2
-    };
-    let dot = options
-        .automation_dot
-        .map(|c| (widget::knob::automation_dot::SIZE, c));
-    let dot_w = dot.map_or(0.0, |(s, _)| s + super::metrics::device::KNOB_CELL_DOT_GAP);
-    let g = elided_galley(painter, name, &LABEL, None, max_w - dot_w);
-    let total = dot_w + g.size().x;
-    let x0 = cell.center().x - total / 2.0;
-    if let Some((s, c)) = dot {
-        let center = pos2(x0 + s / 2.0, layout.name_y + LABEL.line_height / 2.0);
-        painter.circle_filled(center, s / 2.0, c);
-    }
+    let g = elided_galley(painter, name, &LABEL, None, max_w);
+    let x = cell.center().x - g.size().x / 2.0;
     painter.galley(
-        pos2(px::snap(x0 + dot_w, ppp), px::snap(layout.name_y, ppp)),
+        pos2(px::snap(x, ppp), px::snap(layout.name_y, ppp)),
         g,
-        color32(name_col),
+        color32(color::TEXT_2),
     );
-    let val_col = if options.disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_1
-    };
-    paint_centered(
+    paint_automation_dot(painter, cell, options.automation_dot);
+    paint_value_centered(
         painter,
         pos2(cell.center().x, layout.value_y),
         value,
-        &VALUE,
-        None,
         cell.width(),
-        color32(val_col),
     );
+}
+
+fn paint_value_centered(painter: &Painter, at: Pos2, value: &str, width: f32) {
+    let ppp = painter.pixels_per_point();
+    let g = value_galley(painter, value, &VALUE, width);
+    let x = at.x - g.size().x / 2.0;
+    painter.galley(
+        pos2(px::snap(x, ppp), px::snap(at.y, ppp)),
+        g,
+        color32(color::TEXT_1),
+    );
+}
+
+/// W1 places the automation dot in the top-right corner of a knob cell.
+pub fn paint_automation_dot(painter: &Painter, cell: Rect, color: Option<Color32>) {
+    if let Some(color) = color {
+        let radius = widget::knob::automation_dot::SIZE / 2.0;
+        let inset = super::metrics::device::KNOB_CELL_NAME_INSET + radius;
+        painter.circle_filled(
+            pos2(cell.right() - inset, cell.top() + inset),
+            radius,
+            color,
+        );
+    }
 }
 
 #[cfg(test)]

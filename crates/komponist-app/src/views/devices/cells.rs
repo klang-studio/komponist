@@ -289,6 +289,7 @@ pub(crate) fn draw_cell(
     // A control whose value the device does not use now (pulse width without the pulse shape)
     // is dimmed and takes no input.
     if !enabled(card, cell) {
+        cu.visuals_mut().disabled_alpha = komponist_ui::widgets::metrics::base::LOCKED_OPACITY;
         let mut inner = cell.clone();
         inner.enabled_when = None;
         cu.add_enabled_ui(false, |cu| {
@@ -330,12 +331,12 @@ pub(crate) fn draw_cell(
     }
     let drawn = match (cell.widget, param) {
         (WidgetKind::Knob | WidgetKind::KnobLarge, Some(p)) => {
-            knob(cu, out, card, cell, p, rect);
+            knob(cu, out, card, cell, p, palette, rect);
             true
         }
         (WidgetKind::Number, Some(p)) => number(cu, out, card, cell, p, rect),
         (WidgetKind::Segment, Some(p)) => segment(cu, out, card, cell, p, rect),
-        (WidgetKind::ToggleButton, Some(p)) => toggle(cu, out, card, cell, p, rect),
+        (WidgetKind::ToggleButton, Some(p)) => toggle(cu, out, card, cell, p, palette, rect),
         (WidgetKind::Dropdown, Some(p)) => dropdown(cu, out, card, cell, p, rect),
         (WidgetKind::MiniFader, Some(p)) => {
             mini_fader(cu, out, card, cell, p, palette, rect);
@@ -376,6 +377,7 @@ fn enabled(card: &Card, cell: &Cell) -> bool {
 /// shorter card label (#471).
 fn unused_control(cu: &mut Ui, cell: &Cell, name: &str, description: Option<&str>, rect: Rect) {
     let empty = komponist_ui::lang(cu.ctx()).devices_unused_value();
+    cu.visuals_mut().disabled_alpha = komponist_ui::widgets::metrics::base::LOCKED_OPACITY;
     let response = cu.add_enabled_ui(false, |cu| match cell.widget {
         WidgetKind::Dropdown | WidgetKind::ActionMenu => {
             let mut none = usize::MAX;
@@ -639,15 +641,7 @@ fn slot(cu: &Ui, cell: &Cell, what: &str) -> Id {
 }
 
 /// `text` split into the number and its trailing unit: „420 Hz“ → („420“, „Hz“), „L 14“ stays whole.
-pub(super) fn split_unit(text: &str, native: bool) -> (&str, &str) {
-    if native && let Some(number) = text.strip_suffix('%') {
-        return (number.trim_end(), "%");
-    }
-    match text.rsplit_once(' ') {
-        Some((number, unit)) if unit.starts_with(|c: char| !c.is_ascii_digit()) => (number, unit),
-        _ => (text, ""),
-    }
-}
+pub(super) use komponist_ui::widgets::device::split_value_unit as split_unit;
 
 /// Keep a value editor attached to its wire parameter when a cell is rebound.
 fn put_param_editor(
@@ -709,10 +703,42 @@ fn commit_param_text(
     }
 }
 
+/// Pan and symmetric signed pitch-like ranges have their zero at the centre.
+fn bipolar_knob(info: &komponist_model::params::ParamInfo) -> bool {
+    match info.kind {
+        ParamKind::Float {
+            scale: Scale::Pan, ..
+        } => true,
+        ParamKind::Float {
+            min,
+            max,
+            scale: Scale::Lin,
+            ..
+        } => min < 0.0 && min == -max,
+        ParamKind::Int { min, max } => min < 0 && min.checked_neg() == Some(max),
+        _ => false,
+    }
+}
+
 /// A knob, driven in normalised space (so log and dB parameters turn evenly).
-fn knob(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, p: &Param, rect: Rect) {
+fn knob(
+    cu: &mut Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    cell: &Cell,
+    p: &Param,
+    palette: &TrackPalette,
+    rect: Rect,
+) {
     let info = &p.info;
     let mut value = info.to_normalized(p.value);
+    let mix_ab = info.id.as_str() == "osc_mix"
+        || card
+            .native_layout
+            .as_ref()
+            .and_then(|layout| layout.author_ids())
+            .and_then(|ids| ids.get("osc_mix"))
+            .is_some_and(|wire| *wire == p.wire);
     let text_entry = std::cell::RefCell::new(None);
     let mut w = KnobCell::new(&mut value, p.name().to_owned())
         .default_value(info.default_normalized())
@@ -721,13 +747,7 @@ fn knob(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, p: &Param,
                 .get(&p.info.id)
                 .is_some_and(crate::views::track_macros::Control::redirects),
         )
-        .bipolar(matches!(
-            info.kind,
-            ParamKind::Float {
-                scale: Scale::Pan,
-                ..
-            }
-        ))
+        .bipolar(mix_ab || bipolar_knob(info))
         .format(|n| p.text_at(info.to_plain(n)));
     if card
         .parameter_display(p)
@@ -749,11 +769,19 @@ fn knob(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, p: &Param,
         .is_some_and(|flag| flag.value >= 0.5);
     w = w.options(KnobCellOptions {
         disabled: unused,
-        automation_dot: card.automation.get(&p.info.id).copied(),
+        value_color: Some(color32(palette.base)),
+        automation_dot: card
+            .automation
+            .contains_key(&p.info.id)
+            .then(|| color32(palette.base)),
         modulation: card
             .macros
             .get(&p.info.id)
-            .and_then(|control| control.modulation()),
+            .and_then(|control| control.modulation())
+            .map(|mut arc| {
+                arc.color = color32(palette.ink);
+                arc
+            }),
         ..KnobCellOptions::default()
     });
     let r = put_param_editor(cu, rect, cell, p, w);
@@ -1016,13 +1044,19 @@ fn toggle(
     card: &Card,
     cell: &Cell,
     p: &Param,
+    palette: &TrackPalette,
     rect: Rect,
 ) -> bool {
     if card.native_layout.is_none() && !matches!(p.info.kind, ParamKind::Bool) {
         return false;
     }
     let mut on = p.value >= 0.5;
-    let r = cu.put(rect, ToggleButton::new(p.name(), &mut on).cols(cell.cols));
+    let r = cu.put(
+        rect,
+        ToggleButton::new(p.name(), &mut on)
+            .lamp_color(color32(palette.base))
+            .cols(cell.cols),
+    );
     touch(
         cu,
         out,
@@ -1830,42 +1864,34 @@ fn graph(
             .or_else(|| slot_param(card, binding, ctx, slot))
     };
     let mut title = resolve(&binding.title, ctx).map_or(String::new(), |t| t.as_str().to_owned());
-    // volt: the filter names its type, the LFO its number and shape.
-    let text_of = |slot: &str| lookup(slot).map(|p| p.text_at(p.value));
+    // The title names the graph and its context. The parameter fields show its settings.
     match binding.config {
-        GraphConfig::FilterVa => {
-            if let Some(kind) = text_of("type") {
-                title = format!("{} · {kind}", t.devices_filter());
+        GraphConfig::FilterVa if lookup("type").is_some() => {
+            title = t.devices_filter().to_owned();
+        }
+        GraphConfig::LfoShape if lookup("shape").is_some() => {
+            if let Some(index) = selected {
+                title = format!("{} {}", t.devices_lfo(), index + 1);
+            } else if let Some(n) = ctx.get(LFO_VIEW) {
+                title = format!("{} {n}", t.devices_lfo());
             }
         }
-        GraphConfig::LfoShape => {
-            if let Some(shape) = text_of("shape") {
-                if let Some(index) = selected {
-                    title = format!("{} {} · {shape}", t.devices_lfo(), index + 1);
-                } else if let Some(n) = ctx.get(LFO_VIEW) {
-                    title = format!("{} {n} · {shape}", t.devices_lfo());
-                }
-            }
-        }
-        // surf: „Osz A · Vokale“.
-        GraphConfig::Wavetable => {
-            if let Some(table) = text_of("table") {
-                let label = native
-                    .and_then(|cell| {
-                        let key = cell.follows.as_deref()?;
-                        let page = card.native_page()?;
-                        let selector = page
-                            .cells
-                            .iter()
-                            .filter_map(|cell| cell.selector.as_ref())
-                            .find(|selector| selector.key == key)?;
-                        let labels = selector.options.get(selected?)?;
-                        card.native_layout.as_ref()?.label(labels, t.code())
-                    })
-                    .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
-                if let Some(label) = label {
-                    title = format!("{} {label} · {table}", t.devices_osc());
-                }
+        GraphConfig::Wavetable if lookup("table").is_some() => {
+            let label = native
+                .and_then(|cell| {
+                    let key = cell.follows.as_deref()?;
+                    let page = card.native_page()?;
+                    let selector = page
+                        .cells
+                        .iter()
+                        .filter_map(|cell| cell.selector.as_ref())
+                        .find(|selector| selector.key == key)?;
+                    let labels = selector.options.get(selected?)?;
+                    card.native_layout.as_ref()?.label(labels, t.code())
+                })
+                .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
+            if let Some(label) = label {
+                title = format!("{} {label}", t.devices_osc());
             }
         }
         _ => {}
@@ -3104,12 +3130,12 @@ mod tests {
             h.run();
             h.get_by_role_and_label(Role::Group, graph);
             let painted_text = |label: &str| {
-                let label = label.to_uppercase();
                 h.output().shapes.iter().any(|shape| {
                     matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
                 })
             };
             assert!(painted_text("Equalizer"));
+            assert!(!painted_text("EQUALIZER"));
             assert!(!painted_text(graph));
             h.state_mut().0.page = 1;
             h.run();
