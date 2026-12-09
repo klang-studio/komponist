@@ -48,6 +48,16 @@ pub const SCALE_WIDTH: f32 = komponist_ui::widgets::metrics::fader::SCALE_WIDTH 
 
 /// The label band over pinned effect buses (mixer proposal), shared by both modes.
 pub const BUS_LABEL_BAND: f32 = typography::LABEL.line_height + space::SPACE_1;
+/// Height of one group nesting level (mixer proposal, G1).
+pub const GROUP_TAB_HEIGHT: f32 = 18.0;
+/// Tint of the body of a group strip (mixer proposal, G1).
+pub const GROUP_BODY_TINT: f64 = 0.16;
+/// Diameter of a folded member's colour dot (mixer proposal, G1).
+pub const GROUP_DOT: f32 = space::SPACE_1;
+/// Room beyond a folded strip for its label, dots and count (mixer proposal, folded G1).
+pub const GROUP_FOLD_ALLOWANCE: f32 = space::SPACE_8 + space::SPACE_2;
+/// Additional members appear in the accessible count once the folded tab fills.
+pub const GROUP_MAX_DOTS: usize = 6;
 /// The free space between the scrolling tracks and the buses (`02-mixer-voll`: the buses do not
 /// move when tracks are added).
 pub const BUS_GAP: f32 = space::SPACE_2;

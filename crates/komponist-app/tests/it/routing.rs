@@ -747,6 +747,78 @@ fn effect_bus_strips_are_pinned_after_tracks_and_groups_before_the_master() {
     let _ = group;
 }
 
+#[test]
+fn the_mixer_joins_group_tabs_to_their_strips_and_folds_members() {
+    use komponist_app::ui_state::DockTab;
+
+    let p = routed();
+    let outer = NewBus {
+        name: Some("Synths".to_owned()),
+        ..NewBus::group(vec![id_of(&p, "Melodie"), id_of(&p, "Keys")])
+    };
+    let (p, _) = edits::add_bus(&p, outer).unwrap();
+    let rhythm = id_of(&p, "Rhythmus");
+    let drums = id_of(&p, "Drums");
+    let bass = id_of(&p, "Bass");
+    let mut snapshots = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        for fullscreen in [false, true] {
+            let app = if fullscreen {
+                mixer_app(p.clone()).with_lang(lang)
+            } else {
+                let mut app = app_with(p.clone()).with_lang(lang);
+                app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+                app
+            };
+            let mut h = harness(app);
+            let tab = |h: &Harness<'_, App>, name: &str| {
+                let label = lang.arrangement_group_fold(name, "collapse");
+                // In the compact mode the arrangement has a fold button above the mixer.
+                h.get_all_by_role_and_label(Role::Button, &label)
+                    .map(|node| node.rect())
+                    .max_by(|a, b| a.top().total_cmp(&b.top()))
+                    .expect("group tab")
+            };
+            let outer = tab(&h, "Synths");
+            let inner = tab(&h, "Melodie");
+            let lead = strip_rect(&h, &lang.mixer_strip("Lead"));
+            assert!(outer.bottom() <= inner.top());
+            assert!(inner.right() >= lead.right());
+            let outer_strip = strip_rect(&h, &lang.routing_bus_strip("Synths"));
+            assert_eq!(outer.left(), outer_strip.left());
+            let hall = strip_rect(&h, &lang.routing_bus_strip("Hall"));
+            let fold = tab(&h, "Rhythmus");
+            click_at(&mut h, fold.center());
+            assert!(h.state().project().track(rhythm).unwrap().folded);
+            for name in ["Drums", "Bass"] {
+                assert!(
+                    h.query_by_role_and_label(Role::Group, &lang.mixer_strip(name))
+                        .is_none()
+                );
+            }
+            assert_eq!(
+                h.state().project().track(drums).unwrap().output,
+                TrackOutput::Bus(rhythm)
+            );
+            assert_eq!(
+                h.state().project().track(bass).unwrap().output,
+                TrackOutput::Bus(rhythm)
+            );
+            assert_eq!(strip_rect(&h, &lang.routing_bus_strip("Hall")), hall);
+            let mode = if fullscreen { "fullscreen" } else { "compact" };
+            let suffix = if lang == Lang::En { "-en" } else { "" };
+            mask_cpu(&mut h);
+            h.snapshot(format!("mixer-groups-{mode}{suffix}-1x"));
+            snapshots.extend_harness(&mut h);
+            h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+            h.run_steps(2);
+            assert!(!h.state().project().track(rhythm).unwrap().folded);
+            strip_rect(&h, &lang.mixer_strip("Drums"));
+        }
+    }
+    snapshots.unwrap();
+}
+
 /// A project with one effect bus „Bus 1“ fed by Lead (−6 dB post) and nothing else routed.
 fn lead_to_a_bus() -> (Project, TrackId, TrackId) {
     let p = demo_project();

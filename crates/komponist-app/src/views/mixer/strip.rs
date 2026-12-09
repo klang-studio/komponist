@@ -374,16 +374,28 @@ fn strip_color(s: &Strip) -> [u8; 4] {
 fn paint_frame(ui: &Ui, s: &Strip, rows: &Rows, rect: Rect) {
     let painter = ui.painter();
     let surface = color::SURFACE_1;
-    let ground = if s.selected {
-        s.hue.map_or(color::SURFACE_2, |h| {
-            track::base_tint(h, surface[0], m::SELECTION_TINT, s.dim)
-        })
+    let share = if s.selected {
+        m::SELECTION_TINT
+    } else if s.is_group() {
+        m::GROUP_BODY_TINT
     } else {
+        0.0
+    };
+    let ground = if share == 0.0 {
         surface
+    } else {
+        s.hue.map_or(color::SURFACE_2, |h| {
+            track::base_tint(h, surface[0], share, s.dim)
+        })
     };
     px::fill(painter, rect, 0.0, color32(ground));
     let ink = color32(strip_color(s));
-    px::fill(painter, rows.bar, 0.0, ink);
+    if s.is_group() {
+        let head = Rect::from_x_y_ranges(rect.x_range(), rect.top()..=rows.line.bottom());
+        px::fill(painter, head, 0.0, super::groups::header_tint(s));
+    } else {
+        px::fill(painter, rows.bar, 0.0, ink);
+    }
     if s.selected {
         painter.rect_stroke(
             rect,
@@ -405,10 +417,15 @@ fn name_and_line(
 ) {
     let style = typography::UI;
     let ink = if s.dim { color::TEXT_3 } else { color::TEXT_1 };
+    let display = if s.is_group() {
+        ctx.lang.routing_kind_group()
+    } else {
+        &s.name
+    };
     text(
         ui,
         rows.name,
-        &s.name,
+        display,
         w::font_at(&style, wm::SEMIBOLD),
         style.line_height,
         color32(ink),
@@ -473,7 +490,7 @@ fn name_and_line(
     {
         let project = std::sync::Arc::clone(ctx.project);
         crate::views::audio_inputs::input_button(ui, ctx, &project, &track, rows.line);
-    } else if !s.line.is_empty() {
+    } else if !s.is_group() && !s.line.is_empty() {
         source_text(ui, rows.line, &s.line, color::TEXT_3);
     }
 }

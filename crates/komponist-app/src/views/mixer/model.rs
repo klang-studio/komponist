@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use egui::Rangef;
 use komponist_i18n::Lang;
 use komponist_model::routing as model_routing;
 use komponist_model::{Channel, ChannelRef, Device, DeviceId, DeviceRole, Project, TrackId};
@@ -17,11 +18,14 @@ use komponist_session::device_host::DeviceHost;
 /// `strip` wide), starting from `scroll`: the least change.
 pub fn scroll_to_strip(index: usize, pitch: f32, strip: f32, width: f32, scroll: f32) -> f32 {
     let left = index as f32 * pitch;
-    let right = left + strip;
-    if right - scroll > width {
-        right - width
-    } else if left < scroll {
-        left
+    scroll_to_span(Rangef::new(left, left + strip), width, scroll)
+}
+
+pub(super) fn scroll_to_span(span: Rangef, width: f32, scroll: f32) -> f32 {
+    if span.max - scroll > width {
+        span.max - width
+    } else if span.min < scroll {
+        span.min
     } else {
         scroll
     }
@@ -179,6 +183,11 @@ impl Strip {
         matches!(self.kind, StripKind::Bus { .. })
     }
 
+    /// Whether this bus is a group with its own tab.
+    pub fn is_group(&self) -> bool {
+        matches!(self.kind, StripKind::Bus { group: true })
+    }
+
     /// Whether this is a pinned effect bus.
     pub fn is_effect_bus(&self) -> bool {
         matches!(self.kind, StripKind::Bus { group: false })
@@ -273,6 +282,11 @@ pub fn strips(
         .tracks
         .iter()
         .filter(|t| !t.is_bus() || t.folder)
+        .filter(|t| {
+            model_routing::group_ancestors(project, t.id)
+                .iter()
+                .all(|id| project.track(*id).is_none_or(|parent| !parent.folded))
+        })
         .map(|t| strip(t))
         .collect();
     out.extend(

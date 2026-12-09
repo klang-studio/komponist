@@ -1,5 +1,6 @@
 //! The compact dock mixer and the fullscreen centre mixer share strip geometry and selection.
 
+mod groups;
 pub mod metrics;
 pub mod model;
 mod strip;
@@ -179,14 +180,15 @@ impl Mixer {
             .position(model::Strip::is_effect_bus)
             .unwrap_or(rest.len());
         let (tracks, buses) = rest.split_at(bus_from);
-        let band = if buses.is_empty() {
+        let width_class = crate::layout::SizeClass::for_width(ui.ctx().content_rect().width());
+        let strip_width = width_class.mixer_strip_width();
+        let groups = groups::Layout::new(ui, &project, tracks, strip_width, ctx.lang);
+        let bus_band = if buses.is_empty() {
             0.0
         } else {
             m::BUS_LABEL_BAND
         };
-        let strips_top = body.top() + band;
-        let width_class = crate::layout::SizeClass::for_width(ui.ctx().content_rect().width());
-        let strip_width = width_class.mixer_strip_width();
+        let strips_top = body.top() + groups.band.max(bus_band);
         let master_rect =
             Rect::from_min_max(pos2(body.right() - m::MASTER_WIDTH, strips_top), body.max);
         let pitch = strip_width + STRIP_GAP;
@@ -215,40 +217,39 @@ impl Mixer {
 
         let bus_area =
             Rect::from_min_max(pos2(buses_left, strips_top), pos2(bus_right, body.bottom()));
-        let extent = |strips: &[model::Strip], area: Rect| {
-            (strips.len() as f32 * pitch - STRIP_GAP - area.width()).max(0.0)
-        };
-        let max_scroll = extent(tracks, area);
-        let max_bus_scroll = extent(buses, bus_area);
+        let max_scroll = (groups.width - area.width()).max(0.0);
+        let max_bus_scroll = (buses_width - STRIP_GAP - bus_area.width()).max(0.0);
         let mut scroll = ctx.ui.mixer.scroll_x.clamp(0.0, max_scroll);
         let mut bus_scroll = ctx.ui.mixer.bus_scroll_x.clamp(0.0, max_bus_scroll);
         if self.last_selection != ctx.ui.selection.tracks {
             // A strip selected in another view comes into view in its own viewport.
-            let reveal = |strips: &[model::Strip], area: Rect, current, max| {
-                strips
-                    .iter()
-                    .position(|s| s.selected)
-                    .map_or(current, |index| {
-                        model::scroll_to_strip(index, pitch, strip_width, area.width(), current)
-                            .clamp(0.0, max)
-                    })
-            };
-            scroll = reveal(tracks, area, scroll, max_scroll);
-            bus_scroll = reveal(buses, bus_area, bus_scroll, max_bus_scroll);
+            if let Some(index) = tracks.iter().position(|s| s.selected) {
+                scroll = model::scroll_to_span(groups.columns[index], area.width(), scroll)
+                    .clamp(0.0, max_scroll);
+            }
+            if let Some(index) = buses.iter().position(|s| s.selected) {
+                bus_scroll =
+                    model::scroll_to_strip(index, pitch, strip_width, bus_area.width(), bus_scroll)
+                        .clamp(0.0, max_bus_scroll);
+            }
             self.last_selection.clone_from(&ctx.ui.selection.tracks);
         }
-        let spans_in = |strips: &[model::Strip], area: Rect, scroll| {
-            strips
-                .iter()
-                .enumerate()
-                .filter_map(move |(i, s)| {
-                    let x = area.left() + i as f32 * pitch - scroll;
-                    Some((s.track()?, Rangef::new(x, x + strip_width)))
-                })
-                .collect::<Vec<_>>()
-        };
-        let mut spans = spans_in(tracks, area, scroll);
-        spans.extend(spans_in(buses, bus_area, bus_scroll));
+        let offset = area.left() - scroll;
+        let mut spans: Vec<_> = tracks
+            .iter()
+            .zip(&groups.columns)
+            .filter_map(|(strip, column)| {
+                Some((
+                    strip.track()?,
+                    Rangef::new(column.min + offset, column.max + offset),
+                ))
+            })
+            .collect();
+        spans.extend(buses.iter().enumerate().filter_map(|(index, strip)| {
+            let x = buses_left + index as f32 * pitch - bus_scroll;
+            Some((strip.track()?, Rangef::new(x, x + strip_width)))
+        }));
+        groups.show(ui, ctx, area, body.top(), scroll);
         let mut events = Vec::new();
         for (s, (track, span)) in rest.iter().zip(&spans) {
             let clip = if s.is_effect_bus() { bus_area } else { area };
@@ -267,7 +268,7 @@ impl Mixer {
                 ctx.lang,
                 Rect::from_min_max(
                     pos2(buses_left, body.top()),
-                    pos2(master_rect.left(), strips_top),
+                    pos2(master_rect.left(), body.top() + bus_band),
                 ),
             );
         }
