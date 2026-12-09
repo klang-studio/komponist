@@ -203,21 +203,8 @@ pub struct Input<'a> {
     pub collapsed: &'a BTreeSet<String>,
     /// The project (linked audio sources and takes).
     pub project: &'a Project,
-    /// The file names of this session's exports, oldest first.
-    pub exports: &'a [String],
-}
-
-/// The file names of `exports` for [`Input::exports`].
-pub fn export_names(exports: &[std::path::PathBuf]) -> Vec<String> {
-    exports
-        .iter()
-        .map(|p| {
-            p.file_name().map_or_else(
-                || p.display().to_string(),
-                |f| f.to_string_lossy().into_owned(),
-            )
-        })
-        .collect()
+    /// This session's WAV exports, oldest first.
+    pub exports: &'a [std::path::PathBuf],
 }
 
 /// The folder key of `label` in `section`: ids, not texts, so a language switch keeps the
@@ -657,8 +644,23 @@ fn exports(input: &Input<'_>, query: &str) -> Vec<Row> {
     input
         .exports
         .iter()
-        .filter(|name| name.to_lowercase().contains(query))
-        .map(|name| Row::new(RowKind::Plain, name.as_str(), EXPORT_TAG, 0))
+        .filter_map(|path| {
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            name.to_lowercase().contains(query).then(|| {
+                Row::new(
+                    RowKind::AudioFile {
+                        path: path.clone(),
+                        file: None,
+                    },
+                    name,
+                    EXPORT_TAG,
+                    0,
+                )
+            })
+        })
         .collect()
 }
 
@@ -1138,13 +1140,11 @@ mod tests {
             std::path::PathBuf::from("/out/Night Drive.wav"),
             std::path::PathBuf::from("/out/Loop.wav"),
         ];
-        let exports = export_names(&paths);
-        assert_eq!(exports, ["Night Drive.wav", "Loop.wav"]);
         let with = |segment, query| {
             rows(
                 Lang::De,
                 &Input {
-                    exports: &exports,
+                    exports: &paths,
                     ..input(&c, &f, &collapsed, &p, segment, query)
                 },
             )
@@ -1155,7 +1155,7 @@ mod tests {
             ["Exporte", "Night Drive.wav", "Loop.wav"]
         );
         assert_eq!(files[5].tag, EXPORT_TAG);
-        assert_eq!(files[5].kind, RowKind::Plain);
+        assert!(matches!(&files[5].kind, RowKind::AudioFile { path, .. } if path == &paths[0]));
         let hits = with(BrowserSegment::Files, "loop");
         assert_eq!(names_of(&hits[4..]), ["Exporte", "Loop.wav"]);
         let all = with(BrowserSegment::All, "loop");

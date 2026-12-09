@@ -766,6 +766,7 @@ fn takes_are_listed_and_open_their_clip() {
         rows,
         [
             Lang::De.browser_parent_folder(),
+            Lang::De.browser_project_audio(),
             "Take 1 · Lead",
             "Take 2 · Lead"
         ]
@@ -778,4 +779,105 @@ fn takes_are_listed_and_open_their_clip() {
             .any(|a| *a == Action::Edit(EditAction::SelectTake { clip, take: 1 }))
     );
     assert_eq!(h.state().ui().editor.clip, Some(clip));
+}
+
+#[test]
+fn files_preview_defaults_on_and_space_only_controls_the_focused_file() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let dir = tempfile::tempdir().unwrap();
+        let audio_path = dir.path().join("Sweep.wav");
+        let samples: Vec<_> = (0..24_000)
+            .map(|i| (i as f32 * 0.16).sin() * i as f32 / 24_000.0 * 0.8)
+            .collect();
+        komponist_audiofile::fixtures::write_wav(&audio_path, &samples, 48_000).unwrap();
+
+        let mut app = app().with_lang(lang);
+        app.dispatch(Action::Project(
+            komponist_app::actions::ProjectAction::ImportAudioPaths {
+                paths: vec![audio_path],
+                target: None,
+                at: komponist_model::Tick(0),
+            },
+        ));
+        select_track(&mut app, 2);
+        app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Files)));
+        app.ui_mut().browser.directory = Some("../komponist-audiofile/tests/fixtures".into());
+        app.engine_mut().hold_engine().unwrap();
+        let mut h = harness(app);
+        run_until_ui(&mut h, "the preview file is listed", |h| {
+            h.query_by_role_and_label(Role::ListItem, "Sweep.wav")
+                .is_some()
+        });
+        let file = h.get_by_role_and_label(Role::ListItem, "Sweep.wav").rect();
+        let auto = lang.browser_preview_auto();
+        assert_eq!(
+            h.get_by_role_and_label(Role::Button, auto)
+                .accesskit_node()
+                .data()
+                .toggled(),
+            Some(Toggled::True)
+        );
+
+        click_at(&mut h, file.center());
+        let playing = |h: &Harness<'_, App>| {
+            !h.get_by_role_and_label(Role::Button, lang.browser_preview_stop())
+                .accesskit_node()
+                .data()
+                .is_disabled()
+        };
+        assert!(playing(&h));
+        key(&mut h, egui::Key::Space);
+        assert!(!playing(&h));
+        key(&mut h, egui::Key::Space);
+        assert!(playing(&h));
+        assert_eq!(
+            h.state().engine().transport(),
+            komponist_engine::TransportState::Stopped
+        );
+
+        let stop = h
+            .get_by_role_and_label(Role::Button, lang.browser_preview_stop())
+            .rect();
+        click_at(&mut h, stop.center());
+        assert!(!playing(&h));
+        let button = h.get_by_role_and_label(Role::Button, auto).rect();
+        click_at(&mut h, button.center());
+        click_at(&mut h, file.center());
+        assert!(!playing(&h));
+        let search = h
+            .get_by_role_and_label(Role::TextInput, lang.browser_search())
+            .rect();
+        click_at(&mut h, search.center());
+        key(&mut h, egui::Key::Space);
+        assert!(!playing(&h));
+        assert_eq!(
+            h.state().engine().transport(),
+            komponist_engine::TransportState::Stopped
+        );
+
+        // Drive the held engine to a fixed position once the waveform is available.
+        click_at(&mut h, file.center());
+        key(&mut h, egui::Key::Space);
+        let waveform = lang.browser_preview_waveform();
+        run_until_ui(&mut h, "the preview waveform is loaded", |h| {
+            h.query_by_role_and_label(Role::Image, waveform).is_some()
+        });
+        assert!(h.state_mut().engine_mut().run_held(12_000, &[], 0));
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::Label, &lang.browser_preview_position("0:00.2"));
+        assert!(playing(&h));
+        click_at(&mut h, button.center());
+        h.hover_at(egui::pos2(0.0, 0.0));
+        h.run_steps(2);
+        mask_cpu(&mut h);
+        let name = if lang == Lang::En {
+            "files-preview-en"
+        } else {
+            "files-preview"
+        };
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }

@@ -69,7 +69,6 @@ struct Memory {
 }
 
 fn rows(ctx: &ViewCtx<'_>, query: &str, effects_only: bool) -> Vec<Row> {
-    let no_exports: [String; 0] = [];
     picker_rows(
         ctx.lang,
         &Input {
@@ -79,7 +78,7 @@ fn rows(ctx: &ViewCtx<'_>, query: &str, effects_only: bool) -> Vec<Row> {
             query,
             collapsed: &BTreeSet::new(),
             project: ctx.project,
-            exports: &no_exports,
+            exports: &[],
         },
         effects_only,
     )

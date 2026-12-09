@@ -239,6 +239,7 @@ impl App {
         ctx.audio_recording = self.recording.audio();
         ctx.provisional_recordings = provisional_recordings.as_deref();
         ctx.exports = self.export.done();
+        ctx.file_preview = Some(&self.file_preview);
         let midi = self.session.engine().telemetry().held_input_keys();
         ctx.held_notes = self
             .shell

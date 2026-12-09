@@ -50,6 +50,8 @@ pub enum Command {
     /// Install a new program. The old one comes back as `Garbage::Program`. Sounding notes keep
     /// their scheduled note-offs (active-notes table), so a swap never cuts or hangs a note.
     SetProgram(Box<Program>),
+    /// Replace or stop the Files audition. The old endpoint is retired on the host.
+    SetFilePreview(Option<crate::file_preview::FilePreview>),
     /// Put a processor (already activated at the engine's sample rate) into `slot`. An occupied
     /// slot's processor is replaced and comes back as `Garbage::Processor`.
     InsertProcessor {
@@ -194,6 +196,7 @@ impl fmt::Debug for Command {
             Command::Record { from } => f.debug_struct("Record").field("from", from).finish(),
             Command::StopRecording => f.write_str("StopRecording"),
             Command::SetProgram(_) => f.write_str("SetProgram(..)"),
+            Command::SetFilePreview(_) => f.write_str("SetFilePreview(..)"),
             Command::InsertProcessor { slot, .. } => f
                 .debug_struct("InsertProcessor")
                 .field("slot", slot)
@@ -409,6 +412,8 @@ pub enum EngineEvent {
 pub enum Garbage {
     /// A replaced program.
     Program(Box<Program>),
+    /// A replaced file audition endpoint.
+    FilePreview(crate::file_preview::FilePreview),
     /// A stopped or replaced audio recording endpoint.
     Recorder(Box<crate::recording::Recorder>),
     /// A removed or replaced processor, with the slot it left.
@@ -419,6 +424,7 @@ impl fmt::Debug for Garbage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Garbage::Program(_) => f.write_str("Program(..)"),
+            Garbage::FilePreview(_) => f.write_str("FilePreview(..)"),
             Garbage::Recorder(_) => f.write_str("Recorder(..)"),
             Garbage::Processor(slot, _) => f.debug_tuple("Processor").field(slot).finish(),
         }

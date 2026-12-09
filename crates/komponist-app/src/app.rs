@@ -121,6 +121,7 @@ pub struct App {
     pub(crate) views: Views,
     pub(crate) keymap: Keymap,
     pub(crate) meters: Meters,
+    pub(crate) file_preview: crate::views::browser::preview::Preview,
     pub(crate) settings: Settings,
     settings_path: Option<PathBuf>,
     /// Actions queued by the shell and the views during this frame.
@@ -240,6 +241,7 @@ impl App {
             views: Views::new(),
             keymap: Keymap::default_bindings(),
             meters: Meters::new(),
+            file_preview: Default::default(),
             settings,
             settings_path,
             queue: Vec::new(),
@@ -615,6 +617,9 @@ impl App {
             screen.height() < crate::metrics::layout::FOLD_BUSES_BELOW;
         if std::mem::take(&mut self.shell.editor_opening) {
             self.maximise_editor_if_compact();
+        }
+        if !self.files_visible() {
+            self.clear_file_preview();
         }
         self.handle_keys(&ctx);
         let mut root = ui.new_child(egui::UiBuilder::new().max_rect(screen));
@@ -1496,6 +1501,12 @@ impl App {
         // A widget reached with Tab (focus ring visible) takes Space, Enter, arrows and Tab.
         let widget_keys =
             komponist_ui::focus::is_visible(ctx) && ctx.memory(|m| m.focused().is_some());
+        let file_space = self.files_visible()
+            && self.ui.focus == FocusArea::Browser
+            && self.ui.dialog.is_none()
+            && self.dialogs.overlay.is_none()
+            && !floating
+            && crate::views::browser::preview::row_focused(ctx);
         for event in events {
             let Event::Key {
                 key,
@@ -1545,6 +1556,9 @@ impl App {
                     alt: modifiers.alt,
                 },
             };
+            if file_space && k == Key::Space && !modifiers.any() {
+                continue;
+            }
             let navigation = matches!(
                 k,
                 Key::Space
@@ -2553,6 +2567,14 @@ impl App {
                 self.ui.browser.segment = segment;
                 self.shell.requests.focus_browser_search = true;
             }
+            UiAction::PreviewFile { path, file, toggle } => {
+                if self.files_visible() {
+                    let dir = self.project_dir();
+                    self.file_preview
+                        .audition(self.session.engine_mut(), path, file, dir, toggle);
+                }
+            }
+            UiAction::StopFilePreview => self.file_preview.stop(self.session.engine_mut()),
             UiAction::ToggleBusSection => {
                 let arrangement = &mut self.ui.arrangement;
                 arrangement.buses_folded = Some(!arrangement.effect_buses_folded());
@@ -2731,6 +2753,16 @@ impl App {
                 dragging,
             } => self.touch_param(device, param, dragging),
         }
+    }
+
+    fn files_visible(&self) -> bool {
+        self.ui.screen == Screen::Project
+            && self.shell.size_class.sidebar(&self.ui.layout) == Some(SidebarArea::Files)
+    }
+
+    fn clear_file_preview(&mut self) {
+        self.file_preview.stop(self.session.engine_mut());
+        self.file_preview = Default::default();
     }
 
     pub(crate) fn open_sidebar(&mut self, area: SidebarArea) {
@@ -3309,6 +3341,7 @@ impl App {
             return false;
         }
         self.stop_waveform_preview();
+        self.clear_file_preview();
         self.release_keyboard_notes_if(|_| true);
         // Plugin GUIs close in their bridges before the reset releases the bridges.
         self.close_all_plugin_frames();

@@ -917,3 +917,53 @@ fn bench_audio_streams() {
         );
     }
 }
+
+#[test]
+fn file_preview_uses_master_gain_without_playing_transport_and_skips_offline_render() {
+    use komponist_engine::file_preview::FilePreview;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preview.wav");
+    komponist_audiofile::fixtures::write_wav(&path, &vec![0.5; 960], 24_000).unwrap();
+
+    let mut rig = Rig::new(48_000.0, 256);
+    let mut program = program(120.0, vec![]);
+    program.master.gain = 0.5;
+    rig.set_program(&program);
+    rig.process(256, 256);
+    let replay = path.clone();
+    let (preview, status) = FilePreview::start(move || path, 48_000).unwrap();
+    rig.send(Command::SetFilePreview(Some(preview)));
+
+    let offline = rig.render(256, 256);
+    assert!(rig.l[offline].iter().all(|&sample| sample == 0.0));
+    assert_eq!(status.position(), 0.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while status.active() && std::time::Instant::now() < deadline {
+        rig.process(256, 256);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(!status.active());
+    assert!(!status.failed());
+    assert!((status.position() - 0.04).abs() < 1e-8);
+    assert!(rig.l.iter().any(|&sample| (sample - 0.25).abs() < 0.002));
+    assert_eq!(rig.l, rig.r);
+    assert_eq!(
+        rig.handle.telemetry().transport(),
+        komponist_engine::TransportState::Stopped
+    );
+
+    let (preview, status) = FilePreview::start(move || replay, 48_000).unwrap();
+    rig.send(Command::SetFilePreview(Some(preview)));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while status.position() == 0.0 && std::time::Instant::now() < deadline {
+        rig.process(256, 256);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(status.position() > 0.0 && status.active());
+    rig.send(Command::SetFilePreview(None));
+    let after_stop = rig.process(256, 256);
+    assert!(rig.l[after_stop].iter().all(|&sample| sample == 0.0));
+    assert!(!status.active());
+    assert_eq!(rig.garbage, 2);
+}

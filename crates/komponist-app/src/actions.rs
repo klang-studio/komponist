@@ -694,6 +694,17 @@ pub enum UiAction {
     OpenSidebar(crate::ui_state::SidebarArea),
     /// Open the browser at a particular filter and focus its search.
     OpenBrowser(BrowserSegment),
+    /// Audition a file from Files. The keyboard toggles the same source; clicking starts it.
+    PreviewFile {
+        /// Entry path, used directly for filesystem entries and exports.
+        path: std::path::PathBuf,
+        /// A project link can resolve at its relative or absolute location.
+        file: Option<komponist_model::AudioFile>,
+        /// Space toggles a running preview of this row.
+        toggle: bool,
+    },
+    /// Stop the Files audition without moving the song transport.
+    StopFilePreview,
     /// Fold or unfold the arrangement's effect buses.
     ToggleBusSection,
     /// Ctrl ↑: maximise the dock (hides the arrangement) or restore.

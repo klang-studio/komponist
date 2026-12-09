@@ -16,6 +16,7 @@
 mod files;
 pub mod metrics;
 pub mod model;
+pub(crate) mod preview;
 
 use egui::{
     Area, Id, Key, Modifiers, Order, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
@@ -84,7 +85,8 @@ impl Browser {
 struct Layout {
     search: Rect,
     star: Option<Rect>,
-    footer: Option<Rect>,
+    footer: Rect,
+    preview: Option<Rect>,
     segments: Option<Rect>,
     list: Rect,
 }
@@ -112,7 +114,6 @@ impl View for Browser {
 
         let layout = layout(ui, segment != BrowserSegment::Files);
         let catalog = ctx.engine.host().catalog();
-        let exports = model::export_names(ctx.exports);
         let mut project_rows = model::rows_filtered(
             ctx.lang,
             &Input {
@@ -122,7 +123,7 @@ impl View for Browser {
                 query: &self.query,
                 collapsed: &ctx.ui.browser.collapsed,
                 project: ctx.project,
-                exports: &exports,
+                exports: ctx.exports,
             },
             ctx.ui.browser.favorites_only,
             ctx.project_dir,
@@ -188,8 +189,9 @@ impl View for Browser {
         if let Some(rect) = layout.star {
             star_filter(ui, ctx, rect);
         }
-        if let Some(rect) = layout.footer {
-            target_footer(ui, ctx, rect);
+        target_footer(ui, ctx, layout.footer);
+        if let Some(rect) = layout.preview {
+            preview::footer(ui, ctx, rect);
         }
         if let Some(rect) = layout.segments {
             segments(ui, ctx, rect);
@@ -222,10 +224,17 @@ fn layout(ui: &Ui, has_segments: bool) -> Layout {
             vec2(metrics::SEARCH_HEIGHT, metrics::SEARCH_HEIGHT),
         )
     });
-    let footer = has_segments.then(|| {
+    let footer = Rect::from_min_max(
+        pos2(r.left(), (r.bottom() - metrics::FOOTER_HEIGHT).max(r.top())),
+        r.right_bottom(),
+    );
+    let preview = (!has_segments).then(|| {
         Rect::from_min_max(
-            pos2(r.left(), (r.bottom() - metrics::FOOTER_HEIGHT).max(r.top())),
-            r.right_bottom(),
+            pos2(
+                r.left(),
+                (footer.top() - metrics::PREVIEW_HEIGHT).max(r.top()),
+            ),
+            pos2(r.right(), footer.top()),
         )
     });
     let segments = has_segments.then(|| {
@@ -241,13 +250,14 @@ fn layout(ui: &Ui, has_segments: bool) -> Layout {
         ),
         pos2(
             r.right() - metrics::LIST_PAD_X,
-            footer.map_or(r.bottom(), |rect| rect.top()),
+            preview.unwrap_or(footer).top(),
         ),
     );
     Layout {
         search,
         star,
         footer,
+        preview,
         segments,
         list,
     }
@@ -566,7 +576,10 @@ impl Browser {
         search_focused: bool,
     ) {
         let free = ctx.focused && ui.memory(|m| m.focused().is_none());
-        if !search_focused && !free {
+        let file_focused = ctx.focused
+            && ctx.ui.browser.segment == BrowserSegment::Files
+            && preview::row_focused(ui.ctx());
+        if !search_focused && !free && !file_focused {
             return;
         }
         let (down, up, enter) = ui.input_mut(|i| {
@@ -708,8 +721,16 @@ impl Browser {
                         ));
                         let marked = mark == Some(index);
                         let response = row_ui(ui, ctx, id, row, width, marked, &self.query);
-                        if marked && scroll_to_mark && index >= file_count {
-                            response.scroll_to_me(None);
+                        if marked && scroll_to_mark {
+                            if ctx.ui.browser.segment == BrowserSegment::Files
+                                && !ui.memory(|m| m.has_focus(search_id()))
+                            {
+                                response.request_focus();
+                                preview::remember_focused_row(&response);
+                            }
+                            if index >= file_count {
+                                response.scroll_to_me(None);
+                            }
                         }
                         if response.clicked() && row.selectable() {
                             ctx.ui.browser.highlighted = Some(index);
@@ -801,7 +822,30 @@ fn row_ui(
         }
         _ => Sense::click(),
     };
+    let audition = ctx.ui.browser.segment == BrowserSegment::Files
+        && matches!(row.kind, RowKind::AudioFile { .. });
+    let toggle_preview = audition
+        && ctx.focused
+        && ui.memory(|m| m.has_focus(id))
+        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
     let response = ui.interact(rect, id, sense);
+    if audition {
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.has_focus() {
+            preview::remember_focused_row(&response);
+        }
+        if (toggle_preview || (response.clicked() && !ctx.ui.browser.manual_file_preview))
+            && let RowKind::AudioFile { path, file } = &row.kind
+        {
+            ctx.send(Action::Ui(UiAction::PreviewFile {
+                path: path.clone(),
+                file: file.clone(),
+                toggle: toggle_preview,
+            }));
+        }
+    }
     let indent = f32::from(row.level) * metrics::LEVEL_INDENT;
     let x0 = rect.left() + metrics::ROW_PAD_X + indent;
     let icon_rect = Rect::from_center_size(

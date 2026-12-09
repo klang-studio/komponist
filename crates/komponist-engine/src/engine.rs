@@ -376,6 +376,7 @@ impl Engine {
             outbox: Outbox::new(event_tx, CAPTURE_RESERVE),
             telemetry: telemetry.clone(),
             program: None,
+            file_preview: None,
             recorder: None,
             capture_tail: None,
             capture_lap: 0,
@@ -459,6 +460,7 @@ impl Engine {
         let (from, to) = (f64::from(core.sample_rate), f64::from(sample_rate));
         core.transport.rescale((&map, from), (&map, to));
         core.sample_rate = sample_rate;
+        core.file_preview = None;
         core.telemetry.master_tap.set_rate(sample_rate);
         core.finish_cut();
         core.metronome.silence();
@@ -981,6 +983,7 @@ struct Core {
     outbox: Outbox,
     telemetry: Arc<Telemetry>,
     program: Option<Box<Program>>,
+    file_preview: Option<crate::file_preview::FilePreview>,
     song: Song,
     transport: Transport,
     /// Track states; `map[i]` is the state of program track `i`.
@@ -1594,6 +1597,7 @@ fn retires(command: &Command) -> bool {
     matches!(
         command,
         Command::SetProgram(_)
+            | Command::SetFilePreview(_)
             | Command::SetRecorder(_)
             | Command::InsertProcessor { .. }
             | Command::RemoveProcessor { .. }
@@ -1962,6 +1966,11 @@ impl Core {
                     }
                     TransportState::CountIn => self.transport.state = TransportState::Playing,
                     TransportState::Stopped | TransportState::Playing => {}
+                }
+            }
+            Command::SetFilePreview(preview) => {
+                if let Some(old) = std::mem::replace(&mut self.file_preview, preview) {
+                    self.outbox.retire(Garbage::FilePreview(old));
                 }
             }
             Command::SetProgram(program) => {
@@ -2966,6 +2975,7 @@ impl Core {
         let count = self.track_count();
         let Core {
             program,
+            file_preview,
             tracks,
             map,
             slots,
@@ -3022,6 +3032,11 @@ impl Core {
             }
         } else {
             (0..count).for_each(sum);
+        }
+        if !ctx.offline
+            && let Some(preview) = file_preview
+        {
+            preview.mix(ctx.sample_rate, &mut bus_l[..n], &mut bus_r[..n]);
         }
         // Master inserts, fader, meter, output.
         let Bufs { a, bus, .. } = &mut *bufs;
