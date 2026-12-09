@@ -84,3 +84,7 @@ mixer-more-sends =
 
 # Source line while a track records.
 mixer-recording = ● nimmt auf
+
+# Source line when an instrument cannot sound.
+mixer-instrument-missing = { $name } fehlt
+mixer-instrument-failed = { $name } gestört

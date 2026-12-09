@@ -321,11 +321,7 @@ pub(super) fn show(
         select(ctx, s, mods);
     }
     paint_frame(ui, s, &rows, rect);
-    name_and_line(ui, ctx, s, &rows, mods, tier, rename);
-    if let (Some(input), Some(track)) = (input, audio_track.as_ref()) {
-        let project = std::sync::Arc::clone(ctx.project);
-        crate::views::audio_inputs::input_button(ui, ctx, &project, track, input);
-    }
+    name_and_line(ui, ctx, s, &rows, mods, rename);
     if let Some(label) = rows.inserts_label {
         let g = w::styled_galley(ui, ctx.lang.mixer_inserts(), &typography::LABEL);
         let pos = w::text_pos(label, &g, label.left(), ui.pixels_per_point());
@@ -462,7 +458,12 @@ fn name_and_line(
             color::STATE_RECORD,
         );
     } else if let Some(insert) = trouble {
-        let label = w::problem::marked(&format!("{} · {}", insert.name, insert.detail(ctx.lang)));
+        let label = if insert.state == SlotState::Missing {
+            ctx.lang.mixer_instrument_missing(&insert.name)
+        } else {
+            ctx.lang.mixer_instrument_failed(&insert.name)
+        };
+        let label = w::problem::marked(&label);
         source_text(ui, rows.line, &label, color::STATE_WARNING);
     } else if let Some(track) = s
         .track()

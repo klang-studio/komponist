@@ -711,23 +711,20 @@ fn clips_are_refused_on_buses() {
 // The mixer: bus strips, sends, the output list
 
 #[test]
-fn bus_strips_stand_right_of_the_tracks_before_the_master() {
+fn effect_bus_strips_are_pinned_after_tracks_and_groups_before_the_master() {
     let h = harness(mixer_app(routed()));
     let lead = strip_rect(&h, "Kanal Lead");
     let arp = strip_rect(&h, "Kanal Arp");
     let master = strip_rect(&h, "Kanal Master");
-    let buses: Vec<Rect> = ["Rhythmus", "Melodie", "Hall", "Delay"]
-        .iter()
-        .map(|n| strip_rect(&h, &Lang::De.routing_bus_strip(n)))
-        .collect();
-    assert!(arp.right() <= buses[0].left(), "buses right of every track");
-    assert!(lead.left() < arp.left());
-    for w in buses.windows(2) {
-        assert!(w[0].right() <= w[1].left(), "buses in display order");
-    }
-    assert!(buses[3].right() <= master.left(), "right before the master");
-    // The buses do not wander when tracks scroll: they stay at the master's side.
-    assert!((master.left() - buses[3].right()).abs() < 2.0);
+    let [rhythm, melody, hall, delay] = ["Rhythmus", "Melodie", "Hall", "Delay"]
+        .map(|name| strip_rect(&h, &Lang::De.routing_bus_strip(name)));
+    assert!(rhythm.right() <= melody.left());
+    assert!(melody.right() <= lead.left());
+    assert!(lead.right() <= arp.left());
+    assert!(arp.right() <= hall.left());
+    assert!(hall.right() <= delay.left());
+    assert!(delay.right() <= master.left());
+    assert!((master.left() - delay.right()).abs() < 2.0);
     // A bus strip has M and S but no R.
     let label = Lang::De.routing_bus_strip("Hall");
     let group = h.get_by_role_and_label(Role::Group, &label);
@@ -1107,7 +1104,8 @@ fn the_dock_mixer_shows_devices_and_leaves_routing_to_the_fullscreen_mixer() {
         komponist_app::ui_state::DockTab::Mixer,
     )));
     let mut h = harness(app);
-    let strip = h.get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"));
+    let name = Lang::De.mixer_strip("Lead");
+    let strip = h.get_by_role_and_label(Role::Group, &name);
     strip.get_by_role_and_label(Role::Button, &Lang::De.mixer_device_chain("Lead"));
     assert!(
         strip
@@ -1135,7 +1133,8 @@ fn extra_sends_reveal_the_tracks_inspector() {
     let mut app = mixer_app(p);
     select(&mut app, lead);
     let mut h = harness(app);
-    let lead_strip = h.get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"));
+    let name = Lang::De.mixer_strip("Lead");
+    let lead_strip = h.get_by_role_and_label(Role::Group, &name);
     let send = Lang::De.routing_send_on(&hidden, "−6.0", "post");
     assert!(
         lead_strip

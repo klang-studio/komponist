@@ -347,7 +347,6 @@ mod tests {
                 midi: false,
                 bypass: false,
                 state,
-                internal: false,
                 late: None,
             }
             .detail(Lang::De)

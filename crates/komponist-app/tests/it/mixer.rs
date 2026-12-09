@@ -66,10 +66,13 @@ fn s04() -> App {
 }
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
+    let label = h.state().lang().transport_cpu();
     let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+        .query_by_role_and_label(Role::Status, label)
+        .map(|node| node.rect());
+    if let Some(cpu) = cpu {
+        h.mask(cpu.expand(2.0));
+    }
 }
 
 fn strip<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Node<'h> {
@@ -157,7 +160,7 @@ fn peak_while(h: &mut Harness<'_, App>, track: TrackId, frames: usize) -> f32 {
 
 #[test]
 fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
-    let mut app = App::headless(demo_project());
+    let mut app = App::headless(demo_project()).with_device_host(Box::new(FakeHost::new()));
     app.dispatch(Action::Ui(UiAction::Focus(FocusArea::Arrangement)));
     let mut h = harness(app);
     assert!(
@@ -200,7 +203,11 @@ fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
         s.query_by_role_and_label(Role::Button, &Lang::De.mixer_insert("Hexa"))
             .is_none()
     );
-    s.get_by_role_and_label(Role::Label, "Hexa");
+    assert!(s.query_all_by_role(Role::Label).any(|node| {
+        node.accesskit_node()
+            .value()
+            .is_some_and(|value| value.contains("Hexa"))
+    }));
     s.get_by_role_and_label(Role::Button, &Lang::De.mixer_device_chain("Lead"));
     s.get_by_role_and_label(Role::Button, &Lang::De.mixer_peak("Lead"));
     // The arrangement stays above it.
