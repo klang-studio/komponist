@@ -76,7 +76,7 @@ jobs:
         part: [rest, it-1of2, it-2of2]
     env:
       PART: ${{ matrix.part }}
-      UPDATE_SNAPSHOTS: ${{ github.head_ref == 'wp/529-new-look' && 'force' || '0' }}
+      UPDATE_SNAPSHOTS: ${{ github.head_ref == 'wp/529-new-look' && '1' || '0' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

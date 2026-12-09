@@ -555,6 +555,7 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
         }
     }
 
+    let badge_width = control.as_ref().map_or(0.0, Control::badge_width);
     if inspector {
         let source = ctx.project.track(info.track).cloned();
         let hue = source.as_ref().map(|track| track.hue.0);
@@ -576,7 +577,7 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
                 )));
             }
         }
-        paint_inspector_send(ui, &r, body, &shown, hue);
+        paint_inspector_send(ui, &r, body, &shown, hue, badge_width);
     } else {
         let fill = ctx.project.track(info.track).map(|track| {
             let gray = color::WELL[0];
@@ -587,7 +588,7 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
             };
             color32(komponist_tokens::TrackPalette::new(track.hue.0).base_tint(gray, share))
         });
-        paint_row(ui, &r, body, info, !wide, fill);
+        paint_row(ui, &r, body, info, !wide, fill, badge_width);
     }
     if let Some(control) = &control {
         if control.candidate() {
@@ -719,8 +720,10 @@ fn paint_inspector_send(
     rect: Rect,
     info: &SendInfo,
     hue: Option<u16>,
+    badge_width: f32,
 ) {
-    let level = inspector_level_rect(rect);
+    let mut level = inspector_level_rect(rect);
+    level.max.x -= badge_width;
     let state = State::of(ui, response);
     let mut look = w::number_field::look(state, false);
     if info.enabled {
@@ -771,6 +774,7 @@ fn paint_row(
     info: &SendInfo,
     compact: bool,
     fill: Option<egui::Color32>,
+    badge_width: f32,
 ) {
     let st = State::of(ui, r);
     let ground = if st.hovered {
@@ -809,7 +813,7 @@ fn paint_row(
     let value = info.value_text(lang, compact);
     let vstyle = typography::VALUE_S;
     let vg = w::galley(ui, &value, fonts::font_id(&vstyle), vstyle.line_height);
-    let vx = rect.right() - pad - vg.size().x;
+    let vx = rect.right() - badge_width - pad - vg.size().x;
     let ink = if info.enabled {
         color::TEXT_2
     } else {

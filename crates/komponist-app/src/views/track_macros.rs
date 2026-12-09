@@ -271,6 +271,11 @@ impl Control {
         }
     }
 
+    /// Space at the right edge occupied by the driver badge.
+    pub(crate) fn badge_width(&self) -> f32 {
+        self.driver.as_ref().map_or(0.0, |_| BADGE + BADGE_INSET)
+    }
+
     pub(crate) fn decorate(&self, ui: &Ui, r: &Response, rect: Rect, range: Option<&str>) {
         let lang = komponist_ui::lang(ui.ctx());
         if let Some(driver) = &self.driver {
