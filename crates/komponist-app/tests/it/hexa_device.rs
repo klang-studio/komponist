@@ -1660,7 +1660,7 @@ fn a_route_emptied_mid_drag_lets_go_of_its_depth_bar() {
 
 /// #471: the card's short labels („Resonanz“ under the filter curve, „Attack“ under the envelope
 /// dropdown) stay on the card, where the full name is the control's accessible description; the
-/// inspector and the automation lanes name the parameters in full, in both languages.
+/// automation lanes name the parameters in full, in both languages.
 #[test]
 fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
     use komponist_app::views::automation;
@@ -1702,20 +1702,6 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
                     .is_some(),
                 "{lane}"
             );
-            let id = parameter(h.state(), device, key);
-            h.state_mut().dispatch(Action::Ui(UiAction::TouchParam {
-                device,
-                param: ParamId::plugin(id),
-                dragging: false,
-            }));
-            h.run_steps(3);
-            let section = h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
-            let shown: Vec<String> = section
-                .query_all_by_role(Role::Label)
-                .filter_map(|node| node.value())
-                .collect();
-            assert!(shown.contains(full), "{lang:?} {key}: {shown:?}");
-            assert!(!shown.iter().any(|text| text == short), "{lang:?} {key}");
             if key == "env3_attack" {
                 page_to(&mut h, device, 2);
                 open(&mut h, lang, envelope);
@@ -1751,7 +1737,7 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
 }
 
 #[test]
-fn grid_and_list_parameter_names_reach_the_inspector_and_automation_picker() {
+fn grid_and_list_parameter_names_reach_the_automation_picker() {
     use komponist_app::views::automation;
     use komponist_model::automation::{AutomationOwner, AutomationTarget};
     use komponist_model::params::ParamId;
@@ -1775,29 +1761,13 @@ fn grid_and_list_parameter_names_reach_the_inspector_and_automation_picker() {
         let mut h = harness(app);
         h.run_steps(5);
         let lane = lang.a11y_automation_lane("Hexa · Op 2 → Op 1", &track_name);
-        let cases = [
-            ("op2_to1", "Op 2 → Op 1".to_owned()),
-            // The operator page already provides an explicit name for this control.
-            ("op6_feedback", format!("{} 6", lang.param_feedback())),
-            ("op1_output", lang.label_hexa_routing_output("Op 1")),
-            ("mod7_amt", format!("Route 7 · {}", lang.param_hexa_depth())),
+        let names = [
+            "Op 2 → Op 1".to_owned(),
+            format!("{} 6", lang.param_feedback()),
+            lang.label_hexa_routing_output("Op 1"),
+            format!("Route 7 · {}", lang.param_hexa_depth()),
         ];
-        for (key, name) in cases {
-            let id = parameter(h.state(), device, key);
-            h.state_mut().dispatch(Action::Ui(UiAction::TouchParam {
-                device,
-                param: ParamId::plugin(id),
-                dragging: false,
-            }));
-            h.run_steps(3);
-            let inspector =
-                h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
-            let shown: Vec<_> = inspector
-                .query_all_by_role(Role::Label)
-                .filter_map(|node| node.value())
-                .collect();
-            assert!(shown.contains(&name), "{lang:?} {key}: {shown:?}");
-
+        for name in names {
             let anchor = h
                 .query_all_by_role_and_label(Role::Group, &lane)
                 .find_map(|group| {
@@ -1816,7 +1786,7 @@ fn grid_and_list_parameter_names_reach_the_inspector_and_automation_picker() {
                 h.query_all_by_role_and_label(Role::ListBoxOption, &label)
                     .next()
                     .is_some(),
-                "{lang:?} {key}: {label}"
+                "{lang:?}: {label}"
             );
             h.key_press(egui::Key::Escape);
             h.run_steps(2);

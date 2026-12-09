@@ -1171,7 +1171,7 @@ fn the_inspector_shows_the_routing_section() {
     app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, lead);
     let mut h = harness(app);
-    h.get_by_role_and_label(Role::Group, de::ROUTING_ROUTING);
+    h.get_by_role_and_label(Role::Group, de::INSPECTOR_GROUP_SIGNAL_PATH);
     h.get_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"));
     h.get_by_role_and_label(
         Role::Slider,
@@ -1234,7 +1234,7 @@ fn a_project_without_buses_has_the_send_area_but_no_bus_furniture() {
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     let h = harness(app);
-    h.get_by_role_and_label(Role::Group, de::ROUTING_ROUTING);
+    h.get_by_role_and_label(Role::Group, de::INSPECTOR_GROUP_SIGNAL_PATH);
     h.get_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Master"));
     plus_of(&h, "Lead");
     let mut app = mixer_app(demo_project());

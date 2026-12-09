@@ -300,6 +300,7 @@ fn click_mode(mods: Modifiers) -> SelectMode {
 /// so the inspector shows the track (as a header click does).
 fn select(ctx: &mut ViewCtx<'_>, s: &Strip, mods: Modifiers) {
     let Some(track) = s.track() else {
+        ctx.send(Action::Ui(UiAction::Select(SelectionChange::Master)));
         return;
     };
     let mode = click_mode(mods);
@@ -512,7 +513,11 @@ fn name_and_line(
     };
     let r = ui.interact(rows.name, ui.scope_id().with("name"), sense);
     if s.is_master() {
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &s.name));
+        let selected = s.selected;
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &s.name));
+        if r.clicked() {
+            select(ctx, s, mods);
+        }
     } else {
         let selected = s.selected;
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &s.name));

@@ -36,10 +36,6 @@ automation-not-on-track = Gerät nicht auf dieser Spur
 automation-clip = Automation
 automation-clip-remove = Clip-Automation entfernen
 automation-override-hint = Automatisiert: gilt bis zur nächsten Wiedergabe · Touch oder Latch schreibt
-automation-points = { $n ->
-    [one] 1 Punkt
-    *[other] { $n } Punkte
-    }
 automation-master = Master
 automation-master-summary = Master · { $n ->
     [0] keine Effekte

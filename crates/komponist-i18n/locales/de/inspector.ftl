@@ -9,24 +9,6 @@ inspector-section-track = Spur
 # Section "Bus" of a selected bus or group (routing proposal 07-inspektor C).
 inspector-section-bus = Bus
 
-# Section "Geräte".
-inspector-section-devices = Geräte
-
-# Section "Parameter" (a touched device parameter, WP-89).
-inspector-section-parameter = Parameter
-
-# Parameter field "Wert".
-inspector-param-value = Wert
-
-# Parameter field "Standard".
-inspector-param-default = Standard
-
-# Parameter field "Bereich".
-inspector-param-range = Bereich
-
-# Section "Kanal".
-inspector-section-channel = Kanal
-
 # Section "Projekt" (nothing selected).
 inspector-section-project = Projekt
 
@@ -98,25 +80,13 @@ inspector-track-input = Eingang
 inspector-track-all-inputs = Alle MIDI-Eingänge
 
 # Dropdown "Kanal" (MIDI channel).
-inspector-track-midi-channel = Kanal
+inspector-track-midi-channel = MIDI-Kanal
 
 # Its default entry.
 inspector-track-omni = Omni
 
-# Meta action of "Geräte" (`meta:'+ Effekt'`).
-inspector-devices-add-effect = + Effekt
-
 # Meta action of "Kanal" (`meta:'im Mixer zeigen'`).
-inspector-channel-show-in-mixer = im Mixer zeigen
-
-# The level in the compact strip.
-inspector-channel-volume = Lautstärke
-
-# The pan knob.
-inspector-channel-pan = Pan
-
-# The meter of the compact strip.
-inspector-channel-meter = Pegel
+inspector-channel-show-in-mixer = Im Mixer zeigen
 
 # Project field "Tempo".
 inspector-project-tempo = Tempo
@@ -132,24 +102,6 @@ inspector-project-tracks = Spuren
 
 # Unit of the project length.
 inspector-project-bars = Takte
-
-# Accessible name of the power square of a device row (as the device card's switch).
-inspector-device-active = Aktiv
-
-# Tooltip detail of the power square of a bypassed device.
-inspector-device-bypass = Bypass
-
-# Status of a crashed device (S05 `D('Airwindows Cons.','abgestürzt',{err:1})`).
-inspector-device-crashed = abgestürzt
-
-# Status of a device that failed to load. Short on purpose (owner decision Q5, 2026-11-14); the card and the plugin frame keep "Lässt sich nicht laden".
-inspector-device-load-failed = lädt nicht
-
-# Status of a device that stopped answering (as the card's "Hängt").
-inspector-device-unresponsive = hängt
-
-# Status of a missing device (by analogy, S06 "Plugin fehlt").
-inspector-device-missing = fehlt
 
 # Accessible name of the name field while renaming.
 inspector-rename = Name
@@ -198,7 +150,23 @@ inspector-bus-summary = Empfängt von { $count } { $count ->
         [one] Spur
        *[other] Spuren
     }
-inspector-note-row = { $pitch } · { $position }
 inspector-mixed = gemischt
 
 inspector-track-silent = spielt nicht · { $detail }
+
+inspector-group-source = Quelle
+inspector-group-receives = Empfängt von
+inspector-group-signal-path = Signalweg
+inspector-group-time = Zeit
+inspector-group-contents = Inhalt
+inspector-group-audio = Audio
+inspector-group-mixer = Mixer
+
+inspector-mixer-summary = { $level } dB · Pan { $pan } · { $count ->
+    [one] 1 Gerät
+   *[other] { $count } Geräte
+    }
+
+inspector-output-stereo = Kanäle 1–2
+
+inspector-project-clips = Clips

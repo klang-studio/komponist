@@ -8,24 +8,18 @@ mod channel;
 mod clip;
 mod head;
 pub(crate) mod levels;
-mod macros;
 pub mod metrics;
 pub mod model;
-mod param;
+mod notes;
 mod project;
 mod routing;
 mod track;
 
 use std::sync::Arc;
 
-use egui::{
-    Align, Layout, Rangef, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
-use komponist_i18n::Lang;
-use komponist_model::DeviceId;
+use egui::{Align, Layout, Rangef, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Srgba, color, radius, size, typography};
-use komponist_ui::state::State;
 use komponist_ui::widgets::number_field;
 use komponist_ui::widgets::rename_field::{RenameField, RenameOutcome, RenameState};
 use komponist_ui::widgets::{self as w, metrics as wm};
@@ -34,7 +28,6 @@ use komponist_ui::{fonts, px};
 use self::levels::Levels;
 use self::metrics as m;
 use crate::ui_state::{InspectorLevel, InspectorRename};
-use crate::views::late::LateTracker;
 use crate::views::{View, ViewCtx, elided_galley, group_bounds};
 
 /// What is being renamed in the inspector.
@@ -59,8 +52,6 @@ pub struct Inspector {
     /// Vertical scroll and measured section height per level.
     scroll: std::collections::HashMap<InspectorLevel, (f32, f32)>,
     rename: Option<Rename>,
-    /// Per device: the late-block count last seen and when it last grew (egui time).
-    late: LateTracker,
     audio_takes: audio_takes::State,
     audio_source: crate::views::audio_editor::source::Source,
 }
@@ -123,8 +114,11 @@ impl View for Inspector {
             project::section(ui, ctx, &project, x, &mut y);
         } else if header.has_objects() {
             head::objects(ui, ctx, &header, x, &mut y);
+        } else if level == InspectorLevel::Master {
+            channel::master_output(ui, ctx, x, &mut y);
+            channel::section(ui, ctx, x, &mut y, None);
         } else if level == InspectorLevel::Notes {
-            head::notes(ui, ctx, &levels, x, &mut y);
+            notes::show(ui, ctx, &levels, x, &mut y);
         } else if level == InspectorLevel::Clip {
             if let Some((track, _)) = levels.recording {
                 if track.is_audio() {
@@ -153,25 +147,10 @@ impl View for Inspector {
             .find(|track| levels::track_level(track) == level)
         {
             track::section(ui, ctx, &project, x, &mut y, track);
-            track::devices_section(self, ui, ctx, &project, x, &mut y, track);
-            macros::section(ui, ctx, x, &mut y, track);
-            if let Some(touched) = param::touched(ctx, track.id) {
-                param::section(ui, ctx, x, &mut y, &touched);
-            }
-            if !(ctx.ui.layout.dock_open
-                && ctx.ui.layout.dock_tab == crate::ui_state::DockTab::Mixer)
-            {
-                channel::section(ui, ctx, x, &mut y, track);
-            }
             routing::section(ui, ctx, &project, x, &mut y, track);
+            channel::section(ui, ctx, x, &mut y, Some(track));
         }
         self.scroll.insert(level, (scroll, y - top));
-        let live: Vec<DeviceId> = project
-            .tracks
-            .iter()
-            .flat_map(|t| t.channel.devices.iter().map(|d| d.id))
-            .collect();
-        self.late.retain(&live);
     }
 }
 
@@ -198,10 +177,6 @@ impl Col {
         self.y += height;
         r
     }
-
-    fn width(&self) -> f32 {
-        self.right - self.left
-    }
 }
 
 /// The meta text of a section title row.
@@ -211,12 +186,10 @@ enum Meta<'a> {
     None,
     /// Information in `text.3` ("MIDI", "3 / 6").
     Text(&'a str),
-    /// An action in `text.2` ("+ Effekt", "im Mixer zeigen").
-    Action(&'a str),
 }
 
 /// One section at `*y` across `x`: a group named `title` with its title row, `content` below,
-/// the padding and the 1 px `surface.0` line; moves `*y` below it and returns the meta action.
+/// the padding and a separator. Moves `*y` below it.
 fn frame(
     ui: &mut Ui,
     x: Rangef,
@@ -224,7 +197,7 @@ fn frame(
     title: &str,
     meta: Meta<'_>,
     content: impl FnOnce(&mut Ui, &mut Col),
-) -> Option<Response> {
+) {
     let top = *y;
     let clip = ui.clip_rect();
     let mut child = ui.new_child(
@@ -278,7 +251,7 @@ fn frame(
     child
         .painter()
         .galley(pos, g, fonts::style_color(&typography::LABEL));
-    let meta_response = meta_text(&mut child, row, meta);
+    meta_text(&mut child, row, meta);
     if expanded {
         content(&mut child, &mut col);
     }
@@ -288,43 +261,22 @@ fn frame(
     let rect = Rect::from_x_y_ranges(x, top..=bottom + lw);
     group_bounds(&child, rect);
     *y = bottom + lw;
-    meta_response
 }
 
 /// The meta text right in the title row; an action is a link.
-fn meta_text(ui: &mut Ui, row: Rect, meta: Meta<'_>) -> Option<Response> {
-    let (text, ink, action) = match meta {
-        Meta::None => return None,
-        Meta::Text(t) => (t, color::TEXT_3, false),
-        Meta::Action(t) => (t, color::TEXT_2, true),
-    };
+fn meta_text(ui: &mut Ui, row: Rect, meta: Meta<'_>) {
+    let Meta::Text(text) = meta else { return };
     let style = typography::VALUE_S;
-    let g = w::galley(ui, text, fonts::font_id(&style), style.line_height);
-    let ppp = ui.pixels_per_point();
-    let pos = w::text_pos(row, &g, row.right() - g.size().x, ppp);
-    let r = Rect::from_min_size(pos, g.size());
-    let sense = if action {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let response = ui.interact(r, ui.scope_id().with(("meta", text)), sense);
-    let st = State::of(ui, &response);
-    let ink = if action {
-        komponist_ui::state::text_for(ink, st)
-    } else {
-        color32(ink)
-    };
-    ui.painter().galley(pos, g, ink);
-    if action && st.focused {
-        komponist_ui::focus::paint_ring(ui.painter(), r, radius::S);
-    }
-    let role = if action { Role::Link } else { Role::Label };
-    response.widget_info(|| WidgetInfo::labeled(role, true, text));
-    if action && response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    action.then_some(response)
+    let galley = w::galley(ui, text, fonts::font_id(&style), style.line_height);
+    let pos = w::text_pos(
+        row,
+        &galley,
+        row.right() - galley.size().x,
+        ui.pixels_per_point(),
+    );
+    let rect = Rect::from_min_size(pos, galley.size());
+    ui.painter().galley(pos, galley, color32(color::TEXT_3));
+    access_label(ui, rect, ("meta", text), text);
 }
 
 /// Runs `add` in a child of `ui` filling `rect`, laid out left to right from its top-left corner
@@ -370,26 +322,28 @@ fn access_label(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
 }
 
-/// The cells of a two-column field grid with `n` fields: each its key rect and its field rect
-/// (`F`: key `type.small` `text.3`, 4 px, field 24 high; columns and rows 8 apart).
+/// One fixed-width label column and one field per row.
 fn field_grid(col: &mut Col, n: usize) -> Vec<(Rect, Rect)> {
-    let rows = n.div_ceil(2);
-    let h = rows as f32 * m::FIELD_HEIGHT + rows.saturating_sub(1) as f32 * m::FIELD_GAP;
-    let area = col.take(h);
-    let cw = (area.width() - m::FIELD_GAP) / 2.0;
+    let area = col.take(n as f32 * size::CONTROL + n.saturating_sub(1) as f32 * m::FIELD_GAP);
     (0..n)
-        .map(|i| {
-            let (c, r) = (i % 2, i / 2);
-            let x = area.left() + c as f32 * (cw + m::FIELD_GAP);
-            let y = area.top() + r as f32 * (m::FIELD_HEIGHT + m::FIELD_GAP);
-            let key = Rect::from_min_size(pos2(x, y), vec2(cw, typography::SMALL.line_height));
-            let field = Rect::from_min_size(
-                pos2(x, key.bottom() + m::FIELD_KEY_GAP),
-                vec2(cw, size::CONTROL),
-            );
-            (key, field)
+        .map(|index| {
+            let top = area.top() + index as f32 * (size::CONTROL + m::FIELD_GAP);
+            field_row(Rect::from_min_size(
+                pos2(area.left(), top),
+                vec2(area.width(), size::CONTROL),
+            ))
         })
         .collect()
+}
+
+fn field_row(row: Rect) -> (Rect, Rect) {
+    let label_right = (row.left() + m::LABEL_WIDTH).min(row.right());
+    let field_left = (label_right + m::FIELD_COLUMN_GAP).min(row.right());
+    let field_right = row.right().min(field_left + m::FIELD_WIDTH);
+    (
+        Rect::from_x_y_ranges(row.left()..=label_right, row.y_range()),
+        Rect::from_x_y_ranges(field_left..=field_right, row.y_range()),
+    )
 }
 
 /// Paints a field's key.
@@ -402,7 +356,7 @@ fn field_key(ui: &Ui, key: Rect, text: &str) {
 /// of a choice parameter, #382) is cut with "…"; the tooltip and the AccessKit label carry all of
 /// it.
 fn read_only_field(ui: &mut Ui, rect: Rect, key: &str, value: &str, unit: &str) {
-    let look = number_field::look(State::REST, false);
+    let look = number_field::look(komponist_ui::state::State::REST, false);
     let elided = number_field::paint(ui.painter(), rect, &look, value, unit, 0.0);
     let text = if unit.is_empty() {
         format!("{key} {value}")
@@ -416,32 +370,12 @@ fn read_only_field(ui: &mut Ui, rect: Rect, key: &str, value: &str, unit: &str) 
     }
 }
 
-/// An on/off field ("Loop an"): `accent.surface` when on (`F(…, hl)`), else the number field's
-/// look; a click switches it unless `fixed`. AccessKit: a check box named `key`.
-fn switch_field(ui: &mut Ui, t: Lang, rect: Rect, key: &str, on: bool, fixed: bool) -> bool {
-    let sense = if fixed {
-        Sense::hover()
-    } else {
-        Sense::click()
-    };
-    let response = ui.interact(rect, ui.scope_id().with(("switch", key)), sense);
-    let st = State::of(ui, &response).with_disabled(false);
-    let mut look = number_field::look(if fixed { State::REST } else { st }, false);
-    if on {
-        look.fill = color32(color::ACCENT_SURFACE);
-    }
-    let text = if on {
-        t.inspector_value_on()
-    } else {
-        t.inspector_value_off()
-    };
-    number_field::paint(ui.painter(), rect, &look, text, "", 0.0);
-    let enabled = !fixed;
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, key));
-    if !fixed && response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    !fixed && response.clicked()
+/// A Loop switch, locked while its value is fixed by the clip kind or recording.
+fn switch_field(ui: &mut Ui, rect: Rect, key: &str, mut on: bool, fixed: bool) -> bool {
+    place(ui, rect, ("switch", key), |ui| {
+        ui.add_enabled(!fixed, w::switch::Switch::new(&mut on, key))
+            .changed()
+    })
 }
 
 impl Inspector {

@@ -147,6 +147,9 @@ impl View for Mixer {
             &ctx.ui.selection.tracks,
             ctx.engine.host(),
         );
+        if let Some(master) = strips.last_mut().filter(|strip| strip.is_master()) {
+            master.selected = ctx.ui.selection.master;
+        }
         if self
             .rename
             .as_ref()

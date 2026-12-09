@@ -397,6 +397,10 @@ pub enum RowKind {
     /// Inspector and dock popover: the compact row, a „pre“ / „post“ chip and a „×“ button
     /// (`04-mixer-dock`, `07-inspektor`).
     Wide,
+    /// Inspector: keep the name beside a separate coloured level well.
+    Inspector,
+    /// A send displayed from the receiving bus.
+    InspectorInput,
 }
 
 /// The level drag in progress: the unquantised level at the press.
@@ -413,7 +417,9 @@ struct LevelDrag {
 /// - A click on the name opens the list of buses to point the send at.
 /// - Right click: „Vor Fader“, „Nach Fader“, switch off / on, „Entfernen“.
 pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect, kind: RowKind) {
-    let wide = kind == RowKind::Wide;
+    let incoming = kind == RowKind::InspectorInput;
+    let inspector = incoming || kind == RowKind::Inspector;
+    let wide = kind != RowKind::Compact;
     let tail = if wide {
         m::TAP_CHIP_WIDTH + m::REMOVE_WIDTH + 2.0 * m::PART_GAP
     } else {
@@ -433,7 +439,12 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
     });
     let info = mapped.as_ref().unwrap_or(info);
     let id_salt = ("komponist_send_row", info.id.0, wide);
-    let r = ui.interact(body, ui.scope_id().with(id_salt), Sense::click_and_drag());
+    let hit = if incoming {
+        inspector_level_rect(body)
+    } else {
+        body
+    };
+    let r = ui.interact(hit, ui.scope_id().with(id_salt), Sense::click_and_drag());
     let egui_ctx = ui.ctx().clone();
     let t = ctx.lang;
     let tap_key = if info.tap == Tap::Pre { "pre" } else { "post" };
@@ -453,7 +464,7 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
     // Level: drag, keys, wheel, default.
     let mods = ui.input(|i| i.modifiers);
     let [lo, hi] = [VOLUME_DB_MIN, VOLUME_DB_MAX];
-    let per_px = (m::FILL_RANGE_DB[1] - m::FILL_RANGE_DB[0]) / body.width().max(1.0);
+    let per_px = (m::FILL_RANGE_DB[1] - m::FILL_RANGE_DB[0]) / hit.width().max(1.0);
     let mut new_db = None;
     if r.drag_started() {
         egui_ctx.data_mut(|d| d.insert_temp(r.id, LevelDrag { raw: db }));
@@ -546,7 +557,31 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
         }
     }
 
-    paint_row(ui, &r, body, info, !wide);
+    if inspector {
+        let source = ctx.project.track(info.track).cloned();
+        let hue = source.as_ref().map(|track| track.hue.0);
+        let mut shown = info.clone();
+        if incoming && let Some(source) = &source {
+            shown.name.clone_from(&source.name);
+            shown.hue = source.hue.0;
+            let name_rect = Rect::from_x_y_ranges(body.left()..=hit.left(), body.y_range());
+            let select = ui.interact(name_rect, r.id.with("source"), Sense::click());
+            let detail = input_detail(t, info);
+            let name = t.inspector_input_row(&source.name, detail);
+            select.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            if focus::ring_visible(&select) {
+                focus::paint_ring(ui.painter(), name_rect, radius::S);
+            }
+            if select.clicked() {
+                ctx.send(Action::Ui(crate::actions::UiAction::InspectObject(
+                    crate::actions::InspectorObject::Track(source.id),
+                )));
+            }
+        }
+        paint_inspector_send(ui, &r, body, &shown, hue);
+    } else {
+        paint_row(ui, &r, body, info, !wide);
+    }
     if let Some(control) = &control {
         if control.candidate() {
             px::outline(ui.painter(), body, radius::S, 0.0, color32(color::ACCENT));
@@ -647,8 +682,73 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
             vec2(m::REMOVE_WIDTH, rect.height()),
         );
         tap_chip(ui, ctx, info, chip);
-        remove_button(ui, ctx, info, remove);
+        let hovered = ui.rect_contains_pointer(rect);
+        remove_button(ui, ctx, info, remove, !inspector || hovered);
     }
+}
+
+/// Inspector I2 reserves 64 points at the right of each send for its level well.
+const INSPECTOR_LEVEL_WIDTH: f32 = 64.0;
+
+fn inspector_level_rect(rect: Rect) -> Rect {
+    Rect::from_x_y_ranges(
+        (rect.right() - INSPECTOR_LEVEL_WIDTH).max(rect.left())..=rect.right(),
+        rect.y_range(),
+    )
+}
+
+fn input_detail(lang: Lang, info: &SendInfo) -> String {
+    let level = fmt_db(info.level_db);
+    if info.tap == Tap::Pre {
+        format!("{level} dB {}", lang.routing_pre_short())
+    } else {
+        format!("{level} dB")
+    }
+}
+
+fn paint_inspector_send(
+    ui: &Ui,
+    response: &Response,
+    rect: Rect,
+    info: &SendInfo,
+    hue: Option<u16>,
+) {
+    let level = inspector_level_rect(rect);
+    let state = State::of(ui, response);
+    let mut look = w::number_field::look(state, false);
+    if info.enabled {
+        look.bar = hue.map(|hue| color32(base_color(hue)).gamma_multiply(0.28));
+    }
+    let value = info.value_text(komponist_ui::lang(ui.ctx()), false);
+    w::number_field::paint(
+        ui.painter(),
+        level,
+        &look,
+        &value,
+        "",
+        fill_fraction(info.level_db),
+    );
+    let center = pos2(rect.left() + m::DOT / 2.0, rect.center().y);
+    dot(ui, center, Some(info.hue), info.enabled);
+    let left = center.x + m::DOT / 2.0 + m::DOT_GAP;
+    let style = typography::UI_XS;
+    let galley = elided_galley(
+        ui,
+        &info.name,
+        fonts::font_id(&style),
+        style.line_height,
+        (level.left() - m::PART_GAP - left).max(0.0),
+    );
+    let pos = w::text_pos(rect, &galley, left, ui.pixels_per_point());
+    ui.painter().galley(
+        pos,
+        galley,
+        color32(if info.enabled {
+            color::TEXT_1
+        } else {
+            color::TEXT_3
+        }),
+    );
 }
 
 /// A level rounded to a tenth of a dB (what the value shows).
@@ -761,7 +861,7 @@ fn tap_chip(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect) {
 }
 
 /// The „×“ of a wide row.
-fn remove_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect) {
+fn remove_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect, visible: bool) {
     let r = ui.interact(
         rect,
         ui.scope_id().with(("komponist_send_remove", info.id.0)),
@@ -777,12 +877,14 @@ fn remove_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect
     } else {
         color::TEXT_3
     };
-    icons::paint_in(
-        ui,
-        Rect::from_center_size(rect.center(), vec2(10.0, 10.0)),
-        komponist_tokens::Icon::X,
-        color32(ink),
-    );
+    if visible || st.focused {
+        icons::paint_in(
+            ui,
+            Rect::from_center_size(rect.center(), vec2(10.0, 10.0)),
+            komponist_tokens::Icon::X,
+            color32(ink),
+        );
+    }
     if st.focused {
         focus::paint_ring(ui.painter(), rect, radius::S);
     }
@@ -794,6 +896,22 @@ fn remove_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect
 /// The „+“ row of a send list: a dashed frame; a click opens the list of buses (the unusable ones
 /// grey) with „Neuer Effekt-Bus“ below (alone while the project has no bus); the choice goes out as `AddSend` / `SendToNewBus`.
 pub fn add_send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect, wide: bool) {
+    add_send(ui, ctx, track, rect, wide, false);
+}
+
+/// Add-send link in the Inspector's signal path.
+pub fn add_inspector_send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect) {
+    add_send(ui, ctx, track, rect, true, true);
+}
+
+fn add_send(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    track: &Track,
+    rect: Rect,
+    wide: bool,
+    inspector: bool,
+) {
     let r = ui.interact(
         rect,
         ui.scope_id().with(("komponist_add_send", track.id.0, wide)),
@@ -807,13 +925,28 @@ pub fn add_send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rec
     if st.hovered || st.pressed {
         px::fill(ui.painter(), rect, radius::S, state::surface_for(1, st));
     }
-    crate::views::mixer::dashed_rect(ui, rect, color32(color::LINE_1));
     let style = typography::SMALL;
-    let label = if wide { t.routing_add_send() } else { "+" };
-    let g = w::galley(ui, label, fonts::font_id(&style), style.line_height);
-    let pos = w::text_pos_centered(rect, &g, ui.pixels_per_point());
-    ui.painter()
-        .galley(pos, g, state::text_for(color::TEXT_3, st));
+    let label = if inspector {
+        format!("+ {}", t.routing_add_send())
+    } else if wide {
+        t.routing_add_send().to_owned()
+    } else {
+        "+".to_owned()
+    };
+    let g = w::galley(ui, &label, fonts::font_id(&style), style.line_height);
+    let (pos, ink) = if inspector {
+        (
+            w::text_pos(rect, &g, rect.left(), ui.pixels_per_point()),
+            color32(color::ACCENT),
+        )
+    } else {
+        crate::views::mixer::dashed_rect(ui, rect, color32(color::LINE_1));
+        (
+            w::text_pos_centered(rect, &g, ui.pixels_per_point()),
+            state::text_for(color::TEXT_3, st),
+        )
+    };
+    ui.painter().galley(pos, g, ink);
     if st.focused {
         focus::paint_ring(ui.painter(), rect, radius::S);
     }

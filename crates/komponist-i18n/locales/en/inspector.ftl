@@ -9,24 +9,6 @@ inspector-section-track = Track
 # Section "Bus" of a selected bus or group (routing proposal 07-inspektor C).
 inspector-section-bus = Bus
 
-# Section "Geräte".
-inspector-section-devices = Devices
-
-# Section "Parameter" (a touched device parameter, WP-89).
-inspector-section-parameter = Parameter
-
-# Parameter field "Wert".
-inspector-param-value = Value
-
-# Parameter field "Standard".
-inspector-param-default = Default
-
-# Parameter field "Bereich".
-inspector-param-range = Range
-
-# Section "Kanal".
-inspector-section-channel = Channel
-
 # Section "Projekt" (nothing selected).
 inspector-section-project = Project
 
@@ -98,25 +80,13 @@ inspector-track-input = Input
 inspector-track-all-inputs = All MIDI inputs
 
 # Dropdown "Kanal" (MIDI channel).
-inspector-track-midi-channel = Channel
+inspector-track-midi-channel = MIDI Channel
 
 # Its default entry.
 inspector-track-omni = Omni
 
-# Meta action of "Geräte" (`meta:'+ Effekt'`).
-inspector-devices-add-effect = + Effect
-
 # Meta action of "Kanal" (`meta:'im Mixer zeigen'`).
-inspector-channel-show-in-mixer = show in mixer
-
-# The level in the compact strip.
-inspector-channel-volume = Volume
-
-# The pan knob.
-inspector-channel-pan = Pan
-
-# The meter of the compact strip.
-inspector-channel-meter = Level
+inspector-channel-show-in-mixer = Show in Mixer
 
 # Project field "Tempo".
 inspector-project-tempo = Tempo
@@ -132,24 +102,6 @@ inspector-project-tracks = Tracks
 
 # Unit of the project length.
 inspector-project-bars = Bars
-
-# Accessible name of the power square of a device row (as the device card's switch).
-inspector-device-active = Active
-
-# Tooltip detail of the power square of a bypassed device.
-inspector-device-bypass = Bypass
-
-# Status of a crashed device (S05 `D('Airwindows Cons.','abgestürzt',{err:1})`).
-inspector-device-crashed = crashed
-
-# Status of a device that failed to load. Short on purpose (owner decision Q5, 2026-11-14); the card and the plugin frame keep "Lässt sich nicht laden".
-inspector-device-load-failed = failed to load
-
-# Status of a device that stopped answering (as the card's "Hängt").
-inspector-device-unresponsive = not responding
-
-# Status of a missing device (by analogy, S06 "Plugin fehlt").
-inspector-device-missing = missing
 
 # Accessible name of the name field while renaming.
 inspector-rename = Name
@@ -198,7 +150,23 @@ inspector-bus-summary = Receives from { $count } { $count ->
         [one] track
        *[other] tracks
     }
-inspector-note-row = { $pitch } · { $position }
 inspector-mixed = mixed
 
 inspector-track-silent = Silent · { $detail }
+
+inspector-group-source = Source
+inspector-group-receives = Receives from
+inspector-group-signal-path = Signal Path
+inspector-group-time = Time
+inspector-group-contents = Contents
+inspector-group-audio = Audio
+inspector-group-mixer = Mixer
+
+inspector-mixer-summary = { $level } dB · Pan { $pan } · { $count ->
+    [one] 1 device
+   *[other] { $count } devices
+    }
+
+inspector-output-stereo = Channels 1–2
+
+inspector-project-clips = Clips

@@ -883,6 +883,8 @@ pub enum InspectorObject {
 /// A change of the selection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SelectionChange {
+    /// Master in the arrangement or mixer.
+    Master,
     /// Tracks (headers, mixer strips; selection is synchronous between them).
     Tracks {
         /// Clicked or boxed tracks.

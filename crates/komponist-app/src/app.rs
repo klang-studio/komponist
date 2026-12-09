@@ -2367,6 +2367,7 @@ impl App {
     }
 
     fn select_tracks(&mut self, tracks: Vec<TrackId>, mode: SelectMode) {
+        self.ui.selection.master = false;
         let order: Vec<TrackId> = self.project().tracks.iter().map(|t| t.id).collect();
         let sel = &mut self.ui.selection;
         match mode {
@@ -2400,6 +2401,7 @@ impl App {
 
     fn select_clips(&mut self, clips: Vec<komponist_model::ClipId>, mode: SelectMode) {
         let sel = &mut self.ui.selection;
+        sel.master = false;
         match mode {
             SelectMode::Replace => sel.clips = clips.iter().copied().collect(),
             SelectMode::Toggle => {
@@ -3024,6 +3026,13 @@ impl App {
 
     fn select(&mut self, change: SelectionChange) {
         match change {
+            SelectionChange::Master => {
+                self.select_clips(Vec::new(), SelectMode::Replace);
+                self.ui.selection = crate::ui_state::Selection {
+                    master: true,
+                    ..Default::default()
+                };
+            }
             SelectionChange::Tracks { tracks, mode } => self.select_tracks(tracks, mode),
             SelectionChange::Clips { clips, mode } => self.select_clips(clips, mode),
             SelectionChange::Notes { notes, mode } => {

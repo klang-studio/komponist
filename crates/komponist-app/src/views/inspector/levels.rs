@@ -13,6 +13,7 @@ impl InspectorLevel {
             Self::Project => lang.inspector_section_project(),
             Self::Track => lang.inspector_section_track(),
             Self::Bus => lang.inspector_section_bus(),
+            Self::Master => lang.automation_master(),
             Self::Clip => lang.inspector_section_clip(),
             Self::Notes => lang.inspector_clip_notes(),
         };
@@ -43,6 +44,7 @@ pub(crate) struct Levels<'a> {
     pub(crate) recording: Option<(&'a Track, Option<&'a Clip>)>,
     pub(crate) extra_tracks: Vec<&'a Track>,
     pub(crate) notes: usize,
+    master: bool,
 }
 
 impl<'a> Levels<'a> {
@@ -85,6 +87,7 @@ impl<'a> Levels<'a> {
                 recording,
                 extra_tracks: Vec::new(),
                 notes: 0,
+                master: false,
             };
         }
         let clips: Vec<_> = selection
@@ -126,12 +129,14 @@ impl<'a> Levels<'a> {
             recording,
             extra_tracks,
             notes,
+            master: selection.master,
         }
     }
 
     pub(crate) fn has(&self, level: InspectorLevel) -> bool {
         match level {
             InspectorLevel::Project => true,
+            InspectorLevel::Master => self.master,
             InspectorLevel::Track | InspectorLevel::Bus => {
                 self.tracks.iter().any(|track| track_level(track) == level)
             }
@@ -145,6 +150,7 @@ impl<'a> Levels<'a> {
             InspectorLevel::Project,
             InspectorLevel::Track,
             InspectorLevel::Bus,
+            InspectorLevel::Master,
             InspectorLevel::Clip,
             InspectorLevel::Notes,
         ]
@@ -203,6 +209,7 @@ impl<'a> Levels<'a> {
             InspectorLevel::Project => (Icon::ProjectLevel, None),
             InspectorLevel::Track => (Icon::TrackLevel, base),
             InspectorLevel::Bus => (Icon::BusLevel, base),
+            InspectorLevel::Master => (Icon::MasterLevel, None),
             InspectorLevel::Clip => {
                 let icon = if let Some((track, clip)) = self.recording {
                     clip.map_or(

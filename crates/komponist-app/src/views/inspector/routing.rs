@@ -14,7 +14,7 @@ use komponist_ui::px;
 use komponist_ui::state::{self, State};
 use komponist_ui::widgets as w;
 
-use super::{Col, Meta, access_label, field_key, frame, label, metrics as m};
+use super::{Col, Meta, access_label, field_key, frame, label};
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};
 use crate::views::ViewCtx;
 use crate::views::routing::widgets::{self as rw, RowKind};
@@ -31,28 +31,35 @@ pub(super) fn section(
     track: &Track,
 ) {
     let t = ctx.lang;
-    frame(ui, x, y, t.routing_routing(), Meta::None, |ui, col| {
-        output_row(ui, ctx, col, track);
-        if track.is_bus() {
-            inputs(ui, ctx, col, project, track);
-        } else {
-            sends(ui, ctx, col, project, track);
-        }
-        sidechain_line(ui, t, col, project, track, ctx.engine.host().catalog());
-    });
-}
-
-/// „Ausgang“ and the output button over the rest of the row.
-fn output_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
-    let t = ctx.lang;
-    let row = col.take(size::CONTROL);
-    let key = Rect::from_x_y_ranges(row.left()..=row.left() + m::DD_KEY_WIDTH, row.y_range());
-    field_key(ui, key, t.routing_output());
-    let field = Rect::from_x_y_ranges(
-        row.left() + m::DD_KEY_WIDTH + m::DD_COLUMN_GAP..=row.right(),
-        row.y_range(),
+    if track.is_bus() {
+        frame(
+            ui,
+            x,
+            y,
+            t.inspector_group_receives(),
+            Meta::None,
+            |ui, col| {
+                inputs(ui, ctx, col, project, track);
+            },
+        );
+    }
+    frame(
+        ui,
+        x,
+        y,
+        t.inspector_group_signal_path(),
+        Meta::None,
+        |ui, col| {
+            let (key, field) = super::field_row(col.take(size::CONTROL));
+            field_key(ui, key, t.routing_output());
+            rw::output_button(ui, ctx, track, field, "inspector");
+            if track.is_bus() {
+                sidechain_line(ui, t, col, project, track, ctx.engine.host().catalog());
+            } else {
+                sends(ui, ctx, col, project, track);
+            }
+        },
     );
-    rw::output_button(ui, ctx, track, field, "inspector");
 }
 
 /// „Sends“, the rows and „+ Send hinzufügen“.
@@ -66,9 +73,9 @@ fn sends(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, project: &Project, t
         Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), rm::ROW_HEIGHT))
     };
     for (i, info) in infos.iter().enumerate() {
-        rw::send_row(ui, ctx, info, row_at(i), RowKind::Wide);
+        rw::send_row(ui, ctx, info, row_at(i), RowKind::Inspector);
     }
-    rw::add_send_row(ui, ctx, track, row_at(infos.len()), true);
+    rw::add_inspector_send_row(ui, ctx, track, row_at(infos.len()));
 }
 
 /// A bus's inputs: „Eingänge (3 Sends)“ and one row per input, a click selects the track.
@@ -101,6 +108,14 @@ fn inputs(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, project: &Project, 
             continue;
         };
         let row = col.take(rm::ROW_HEIGHT);
+        if let Some(send) = send
+            && let Some(info) = rt::sends_of(project, t)
+                .into_iter()
+                .find(|info| info.id == send)
+        {
+            rw::send_row(ui, ctx, &info, row, RowKind::InspectorInput);
+            continue;
+        }
         let r = ui.interact(
             row,
             ui.scope_id().with(("input", track.0, send.map(|s| s.0))),
@@ -116,19 +131,7 @@ fn inputs(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, project: &Project, 
             row.y_range(),
         );
         label(ui, name_rect, &t.name, &typography::UI, None, color::TEXT_1);
-        let detail = match send.and_then(|s| t.sends.iter().find(|x| x.id == s)) {
-            Some(s) => format!(
-                "{} dB {}",
-                komponist_model::format::fmt_db(s.level_db),
-                match s.tap {
-                    komponist_model::Tap::Pre => lang.routing_pre_short(),
-                    komponist_model::Tap::Post => "",
-                }
-            )
-            .trim_end()
-            .to_owned(),
-            None => lang.routing_output().to_owned(),
-        };
+        let detail = lang.routing_output().to_owned();
         let g = w::galley(
             ui,
             &detail,

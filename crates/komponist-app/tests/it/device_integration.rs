@@ -112,10 +112,10 @@ fn knob(h: &Harness<'_, App>, name: &str) -> Rect {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Parameter touch: inspector section and status line
+// Parameter touch in the status line
 
 #[test]
-fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_status_line() {
+fn touching_a_parameter_shows_it_while_dragging_in_the_status_line() {
     let (app, _, hall) = app_with_hall();
     let mut h = harness(with_inspector(app));
     h.run_steps(30);
@@ -131,7 +131,7 @@ fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_stat
         decay.center() - vec2(0.0, 30.0),
         Modifiers::NONE,
     );
-    // Held and moving: the status line has the name and the value, the hint the shortcuts.
+    // Held and moving: the status line has the name and the value.
     let touch = h.state().ui().devices.touched.clone().expect("touched");
     assert_eq!(
         (touch.device, touch.param),
@@ -144,26 +144,10 @@ fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_stat
     assert!(!h.state().ui().devices.touched.as_ref().unwrap().dragging);
     let status = statusbar::model(h.state(), Instant::now());
     assert!(!status.left.starts_with("Decay · "), "{}", status.left);
-    // The inspector shows name, place, value, default and range.
-    let section = h.get_by_role_and_label(Role::Group, "Parameter");
-    section.get_by_label("Decay");
-    let track = h.state().project().tracks[0].name.clone();
-    section.get_by_label(&format!("Hall · {track}"));
-    let readout = h
-        .get_by_role_and_label(Role::Slider, "Decay")
-        .value()
-        .unwrap();
-    section.get_by_label(&format!("Wert {readout}"));
-    assert!(section.query_by_label_contains("Standard ").is_some());
-    let range = section
-        .query_all_by_label_contains("Bereich ")
-        .next()
-        .expect("range field")
-        .accesskit_node();
-    let range = range.label().or_else(|| range.value()).unwrap_or_default();
-    assert!(range.contains(" bis "), "{range}");
-    section.get_by_label("Automation zeigen");
-    assert!(h.query_by_label_contains("MIDI lernen").is_none());
+    assert!(
+        h.query_by_role_and_label(Role::Group, "Parameter")
+            .is_none()
+    );
 }
 
 #[test]
@@ -722,62 +706,6 @@ fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     let mut results = SnapshotResults::new();
     h.snapshot("devices-parameter-touched-1x");
     results.extend_harness(&mut h);
-    results.unwrap();
-}
-
-/// #382: the range of a choice parameter with long option names (the Sampler's LFO shape) stays
-/// inside the inspector, cut with "…"; the field's AccessKit label and its tooltip carry every
-/// option.
-#[test]
-fn a_long_choice_range_stays_inside_the_inspector() {
-    let mut results = SnapshotResults::new();
-    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
-        let sampler = shipped(&App::headless(Project::new("Intern")), "general-sampler");
-        let (project, track, device) = crate::common::instrument_project("Intern", sampler);
-        let mut app = App::headless(project).with_lang(lang);
-        select_track(&mut app, track);
-        wait_for_layout(&mut app, device);
-        app.dispatch(Action::Ui(UiAction::TouchParam {
-            device,
-            param: ParamId::plugin(author_parameter(&app, device, "lfo_shape")),
-            dragging: false,
-        }));
-        let mut h = harness(with_inspector(app));
-        h.run_steps(30);
-
-        let shapes = [
-            lang.param_general_sampler_sine(),
-            lang.param_general_sampler_triangle(),
-            lang.param_general_sampler_saw_up(),
-            lang.param_general_sampler_saw_down(),
-            lang.param_general_sampler_square(),
-            lang.param_general_sampler_sample_hold(),
-            lang.param_general_sampler_smooth_random(),
-        ]
-        .join(" · ");
-        let key = lang.inspector_param_range();
-        let section = h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
-        section.get_by_label(lang.param_general_sampler_lfo_shape());
-        let bounds = section.rect();
-        let field = section.get_by_label(&format!("{key} {shapes}")).rect();
-        assert!(bounds.contains_rect(field), "{field:?} inside {bounds:?}");
-
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("inspector-param-choice-range{suffix}-1x"));
-        results.extend_harness(&mut h);
-
-        // Hovering the cut field shows the full list.
-        h.hover_at(field.center());
-        h.run_steps(60);
-        assert!(
-            h.query_all_by_label(&shapes)
-                .any(|node| node.accesskit_node().role() == Role::Label),
-            "tooltip with {shapes}"
-        );
-    }
     results.unwrap();
 }
 

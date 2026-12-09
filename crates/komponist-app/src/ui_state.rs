@@ -369,6 +369,8 @@ pub struct PanelLayout {
 /// The current selection. Track selection is shared by arrangement, mixer and inspector.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
+    /// The master channel is the sole selected object.
+    pub master: bool,
     /// Selected tracks.
     pub tracks: BTreeSet<TrackId>,
     /// Anchor of Shift-range selection of tracks.
@@ -617,6 +619,7 @@ pub enum InspectorLevel {
     Project,
     Track,
     Bus,
+    Master,
     Clip,
     Notes,
 }
