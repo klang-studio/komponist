@@ -215,7 +215,7 @@ pub struct Card {
     pub page: usize,
     /// Shown as the 28 px strip (set by the view).
     pub collapsed: bool,
-    /// Whether to show the preset dropdown.
+    /// Whether this device has a catalog preset inventory.
     pub presets: bool,
     pub(super) user_presets: bool,
     /// The selected entry in the preset inventory.
@@ -614,7 +614,7 @@ pub(crate) fn card(
         step_positions: None,
         page: 0,
         collapsed: false,
-        presets: bundled && !preset_entries.is_empty(),
+        presets: !preset_entries.is_empty(),
         user_presets: host.supports_user_presets(device.id),
         preset: selected.map(|(index, _)| index),
         preset_name: selected

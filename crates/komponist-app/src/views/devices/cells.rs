@@ -2629,7 +2629,7 @@ mod tests {
                 ),
                 param(5, "Level", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
             ],
-            has_gui: false,
+            bundled: false,
             open: false,
             layout: DeviceLayout::single(Page {
                 name: String::new(),

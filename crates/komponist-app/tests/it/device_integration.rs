@@ -366,7 +366,7 @@ fn the_context_menu_of_a_parameter_offers_automation_alongside_value_edits() {
 // Dock maximised
 
 #[test]
-fn a_maximised_dock_keeps_the_frames_244_high_and_leaves_the_space_below_empty() {
+fn a_maximised_dock_extends_the_cards_to_the_bottom() {
     let (app, _, _) = app_with_hall();
     let mut h = harness(app);
     h.run_steps(5);
@@ -383,15 +383,16 @@ fn a_maximised_dock_keeps_the_frames_244_high_and_leaves_the_space_below_empty()
     h.run_steps(5);
     assert!(h.state().ui().layout.dock_maximized);
     let maximised = frame(&h);
-    assert_eq!(maximised.height(), device::frame::TOTAL_H);
-    assert_eq!(normal.height(), maximised.height());
+    assert!(maximised.height() > normal.height());
     let chain_max = h
         .get_by_role_and_label(Role::Group, de::DEVICES_CHAIN)
         .rect();
     assert!(chain_max.height() > chain_normal.height() + 100.0);
-    // The frames sit at the top of the chain area (padding 10); below them nothing is drawn or
-    // reachable: the space is reserved for the automation of a later wave.
     assert_eq!(maximised.top() - chain_max.top(), device::chain::PADDING);
+    assert_eq!(
+        chain_max.bottom() - maximised.bottom(),
+        device::chain::PADDING
+    );
     assert!(h.state().ui().devices.scroll_y == 0.0);
 }
 
@@ -945,8 +946,11 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         h.state().project().track(track).unwrap().macros.0[0].value,
         value
     );
+    let free = Lang::De.macros_free(7);
     let next = h
-        .get_by_role_and_label(Role::Group, Lang::De.macros_title())
+        .get_all_by_role_and_label(Role::Group, Lang::De.macros_title())
+        .find(|group| group.query_by_role_and_label(Role::Label, &free).is_some())
+        .expect("the dock macro card")
         .get_by_role_and_label(Role::Button, Lang::De.macros_map())
         .rect();
     click_at(&mut h, next.center());

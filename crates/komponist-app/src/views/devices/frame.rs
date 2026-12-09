@@ -39,6 +39,7 @@ enum Menu {
     Remove,
     SaveUserPreset,
     LoadUserPreset,
+    ApplyPreset(usize),
     PickAsset(u32),
     ClearAsset(u32),
 }
@@ -336,7 +337,7 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
         + gap
         + device::frame::MENU_BUTTON[0]
         + metrics::HEAD_PAD_RIGHT;
-    if card.presets {
+    if card.bundled && card.presets {
         width += gap + preset_width(ui, &current_preset(t, card));
     }
     if let Some(tag) = tag_text(t, card) {
@@ -443,7 +444,7 @@ fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) ->
     if card.has_sidechain {
         sidechain::chip(&mut row, ctx, card);
     }
-    if card.presets {
+    if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
     }
 
@@ -661,14 +662,34 @@ fn preset_menu(
     response: &Response,
     presets: &[komponist_plugin_api::clap_presets::ClapPreset],
 ) -> Option<usize> {
+    with_preset_entries(
+        t,
+        presets,
+        |index| index,
+        |entries| {
+            ContextMenu::new(t.devices_preset(), entries)
+                .scrollable()
+                .show_on(response)
+        },
+    )
+}
+
+/// The same category and label rules for the bundled dropdown and external plugin menu.
+fn with_preset_entries<A: Clone, R>(
+    t: Lang,
+    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    action: impl Fn(usize) -> A,
+    show: impl FnOnce(&[Entry<'_, A>]) -> R,
+) -> R {
     let categories = komponist_plugin_api::clap_presets::categories(presets);
     let entries_for = |category| {
+        let action = &action;
         presets
             .iter()
             .enumerate()
             .filter(move |(_, preset)| preset.category() == category)
-            .map(|(index, preset)| {
-                Entry::action(preset.display_name(t.code()), index).elide_label()
+            .map(move |(index, preset)| {
+                Entry::action(preset.display_name(t.code()), action(index)).elide_label()
             })
     };
     let groups: Vec<Vec<_>> = categories
@@ -683,9 +704,7 @@ fn preset_menu(
         })
         .collect();
     entries.extend(entries_for(None));
-    ContextMenu::new(t.devices_preset(), &entries)
-        .scrollable()
-        .show_on(response)
+    show(&entries)
 }
 
 /// The page switch (`h 20`, padding 1, `surface.1`, segments `h 18`, `padding:0 7px`, the page
@@ -847,7 +866,30 @@ fn menu(
         );
     }
     let device = card.device;
-    match ContextMenu::new(t.devices_device(), &entries).show_on(head) {
+    let presets = if !card.bundled
+        && card.presets
+        && (ContextMenu::<Menu>::is_open(&head.ctx, head.id) || head.secondary_clicked())
+    {
+        ctx.project
+            .find_device(device)
+            .map_or(&[][..], |(_, _, device)| {
+                ctx.engine.host().clap_presets(device)
+            })
+    } else {
+        &[]
+    };
+    let selected = with_preset_entries(t, presets, Menu::ApplyPreset, |items| {
+        let mut entries = entries;
+        if !items.is_empty() {
+            entries.insert(1, Entry::scrollable_submenu(t.devices_preset(), items));
+        }
+        ContextMenu::new(t.devices_device(), &entries).show_on(head)
+    });
+    match selected {
+        Some(Menu::ApplyPreset(index)) => ctx.send(Action::Plugin(PluginAction::ApplyClapPreset {
+            device,
+            source: presets[index].source.clone(),
+        })),
         Some(Menu::Open) => ctx.send(Action::Plugin(PluginAction::OpenWindow(device))),
         Some(Menu::Bypass) => ctx.send(Action::Edit(EditAction::SetDeviceBypass {
             device,

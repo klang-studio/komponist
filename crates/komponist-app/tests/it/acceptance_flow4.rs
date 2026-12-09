@@ -69,7 +69,7 @@ fn a_plugin_loads_by_double_click_and_by_drag_and_offers_its_gui() {
             .all(|&d| app.engine().device_status(d) == DeviceStatus::Ok)
     });
 
-    // "Öffnen" on the synth's card asks for its window (on macOS the bridge owns it, #52).
+    // The synth card’s window toggle asks the bridge to show its editor.
     assert_eq!(
         h.state().engine().host().has_gui(synth.id),
         komponist_bridge::GUI_EMBEDDING
@@ -80,10 +80,11 @@ fn a_plugin_loads_by_double_click_and_by_drag_and_offers_its_gui() {
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     h.run_steps(3);
+    let lang = h.state().lang();
+    let card = lang.devices_card(&synth.plugin.name);
     let open = h
-        .get_all_by_role_and_label(Role::Button, "Öffnen")
-        .next()
-        .expect("Öffnen on a device card");
+        .get_by_role_and_label(Role::Group, &card)
+        .get_by_role_and_label(Role::Button, lang.devices_window());
     let at = open.rect().center();
     click_at(&mut h, at);
     assert!(
