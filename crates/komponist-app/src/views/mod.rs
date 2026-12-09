@@ -95,6 +95,7 @@ pub struct ViewCtx<'a> {
     /// This session's WAV exports of the project, oldest first (WP-53b): the browser lists them
     /// under Projekt › Exporte.
     pub exports: &'a [std::path::PathBuf],
+    pub(crate) file_preview: Option<&'a browser::preview::Preview>,
     /// MIDI keys held live right now, by the computer keyboard and on the MIDI inputs (engine
     /// telemetry, `Telemetry::held_input_keys`): the piano roll's keyboard lights them like the
     /// prototype's `app.held`.
@@ -142,6 +143,7 @@ impl<'a> ViewCtx<'a> {
             audio_recording: None,
             provisional_recordings: None,
             exports: &[],
+            file_preview: None,
             held_notes: Vec::new(),
             lang: Lang::default(),
             actions,

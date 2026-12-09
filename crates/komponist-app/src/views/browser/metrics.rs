@@ -21,6 +21,8 @@ pub const FILE_ROW_HEIGHT: f32 = size::CONTROL;
 pub const SEPARATOR_HEIGHT: f32 = space::SPACE_2;
 /// Browser P2 footer fits one target label and swatch.
 pub const FOOTER_HEIGHT: f32 = ROW_HEIGHT;
+/// Browser P2 Files preview footer: one compact control row with vertical padding.
+pub const PREVIEW_HEIGHT: f32 = size::CONTROL + space::SPACE_2;
 /// Browser P2 target colour swatch.
 pub const TARGET_SWATCH: f32 = space::SPACE_2;
 /// A section row ("FAVORITEN", `B()` with `sec`: `height:26`, text at the bottom).

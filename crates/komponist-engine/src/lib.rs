@@ -34,6 +34,7 @@ pub mod automation;
 pub mod compile;
 pub mod engine;
 pub mod export;
+pub mod file_preview;
 mod garbage;
 mod graph;
 mod macros;

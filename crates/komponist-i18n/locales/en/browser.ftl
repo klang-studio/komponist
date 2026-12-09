@@ -74,6 +74,11 @@ browser-hits =
 # Accessible name of a row's star.
 browser-star = Favorite: { $name }
 browser-file-meta = { $duration } · { $channels }
+browser-project-audio = In Project
+browser-no-project-audio = No linked audio files
+browser-audio-uses = { $count }×
+browser-project-audio-description = { $meta } · { $path }
+
 browser-audio-files = Audio Files
 browser-audio-mono = mono
 browser-audio-stereo = stereo
@@ -102,3 +107,9 @@ browser-failed-format = Format
 browser-failed-other = Error
 browser-retry-scan = Retry scan
 browser-drag-preset = { $name } · { $device }
+
+browser-preview-stop = Stop File Preview
+browser-preview-auto = Auto-Preview Files
+browser-preview-failed = Cannot play file
+browser-preview-position = File preview position: { $time }
+browser-preview-waveform = File preview waveform

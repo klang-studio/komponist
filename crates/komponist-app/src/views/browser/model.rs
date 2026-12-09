@@ -1,6 +1,7 @@
 //! The Browser P2 rows, their stable folder keys, and their activation actions.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use komponist_i18n::Lang;
 use komponist_ipc::PluginKind;
@@ -200,23 +201,10 @@ pub struct Input<'a> {
     pub query: &'a str,
     /// Collapsed folder keys.
     pub collapsed: &'a BTreeSet<String>,
-    /// The project (takes).
+    /// The project (linked audio sources and takes).
     pub project: &'a Project,
-    /// The file names of this session's exports, oldest first.
-    pub exports: &'a [String],
-}
-
-/// The file names of `exports` for [`Input::exports`].
-pub fn export_names(exports: &[std::path::PathBuf]) -> Vec<String> {
-    exports
-        .iter()
-        .map(|p| {
-            p.file_name().map_or_else(
-                || p.display().to_string(),
-                |f| f.to_string_lossy().into_owned(),
-            )
-        })
-        .collect()
+    /// This session's WAV exports, oldest first.
+    pub exports: &'a [std::path::PathBuf],
 }
 
 /// The folder key of `label` in `section`: ids, not texts, so a language switch keeps the
@@ -263,18 +251,23 @@ fn category_label(lang: Lang, category: EffectCategory) -> &'static str {
 
 /// The rows for the selected segment without a favourites filter.
 pub fn rows(lang: Lang, input: &Input<'_>) -> Vec<Row> {
-    rows_filtered(lang, input, false)
+    rows_filtered(lang, input, false, None)
 }
 
 /// The rows for the current Browser filter and query.
-pub(super) fn rows_filtered(lang: Lang, input: &Input<'_>, starred: bool) -> Vec<Row> {
+pub(super) fn rows_filtered(
+    lang: Lang,
+    input: &Input<'_>,
+    starred: bool,
+    project_dir: Option<&Path>,
+) -> Vec<Row> {
     let query = input.query.trim();
     if input.segment == BrowserSegment::Files {
-        files(lang, input, query)
+        files(lang, input, query, project_dir)
     } else if query.is_empty() && !starred {
         browse(lang, input)
     } else {
-        search(lang, input, query, starred)
+        search(lang, input, query, starred, project_dir)
     }
 }
 
@@ -616,18 +609,30 @@ fn takes(project: &Project, query: &str) -> Vec<Row> {
     rows
 }
 
-fn files(lang: Lang, input: &Input<'_>, query: &str) -> Vec<Row> {
-    let mut rows = vec![Row::section(lang.browser_takes())];
+fn files(lang: Lang, input: &Input<'_>, query: &str, project_dir: Option<&Path>) -> Vec<Row> {
+    let query = &query.to_lowercase();
+    let mut rows = Vec::new();
+    let audio = super::files::project_audio_rows(input.project, project_dir, lang, query);
+    if folder(
+        input,
+        "project-audio".to_owned(),
+        lang.browser_project_audio(),
+        audio.len(),
+        &mut rows,
+    ) {
+        push_or_empty(&mut rows, audio, lang.browser_no_project_audio(), 0);
+    }
+    rows.push(Row::section(lang.browser_takes()));
     push_or_empty(
         &mut rows,
-        takes(input.project, &query.to_lowercase()),
+        takes(input.project, query),
         lang.browser_no_takes(),
         0,
     );
     rows.push(Row::section(lang.browser_exports()));
     push_or_empty(
         &mut rows,
-        exports(input, &query.to_lowercase()),
+        exports(input, query),
         lang.browser_no_exports(),
         0,
     );
@@ -639,8 +644,23 @@ fn exports(input: &Input<'_>, query: &str) -> Vec<Row> {
     input
         .exports
         .iter()
-        .filter(|name| name.to_lowercase().contains(query))
-        .map(|name| Row::new(RowKind::Plain, name.as_str(), EXPORT_TAG, 0))
+        .filter_map(|path| {
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            name.to_lowercase().contains(query).then(|| {
+                Row::new(
+                    RowKind::AudioFile {
+                        path: path.clone(),
+                        file: None,
+                    },
+                    name,
+                    EXPORT_TAG,
+                    0,
+                )
+            })
+        })
         .collect()
 }
 
@@ -667,7 +687,13 @@ fn matching_entries<'a>(lang: Lang, catalog: &'a Catalog, query: &str) -> Vec<&'
     matches
 }
 
-fn search(lang: Lang, input: &Input<'_>, query: &str, starred: bool) -> Vec<Row> {
+fn search(
+    lang: Lang,
+    input: &Input<'_>,
+    query: &str,
+    starred: bool,
+    project_dir: Option<&Path>,
+) -> Vec<Row> {
     let all = input.segment == BrowserSegment::All;
     let mut rows = Vec::new();
     let hits = matching_entries(lang, input.catalog, query);
@@ -734,10 +760,12 @@ fn search(lang: Lang, input: &Input<'_>, query: &str, starred: bool) -> Vec<Row>
     }
     if all && !starred && !query.is_empty() {
         let lower = query.to_lowercase();
+        let audio = super::files::project_audio_rows(input.project, project_dir, lang, &lower);
         let takes = takes(input.project, &lower);
         let exports = exports(input, &lower);
-        if !takes.is_empty() || !exports.is_empty() {
+        if !audio.is_empty() || !takes.is_empty() || !exports.is_empty() {
             rows.push(Row::section(lang.browser_segment_files()));
+            rows.extend(audio);
             rows.extend(takes);
             rows.extend(exports);
         }
@@ -1094,6 +1122,8 @@ mod tests {
         assert_eq!(
             names_of(&files),
             [
+                "Im Projekt",
+                "Keine verknüpften Audio-Dateien",
                 "Takes",
                 "Noch keine Aufnahmen",
                 "Exporte",
@@ -1110,26 +1140,24 @@ mod tests {
             std::path::PathBuf::from("/out/Night Drive.wav"),
             std::path::PathBuf::from("/out/Loop.wav"),
         ];
-        let exports = export_names(&paths);
-        assert_eq!(exports, ["Night Drive.wav", "Loop.wav"]);
         let with = |segment, query| {
             rows(
                 Lang::De,
                 &Input {
-                    exports: &exports,
+                    exports: &paths,
                     ..input(&c, &f, &collapsed, &p, segment, query)
                 },
             )
         };
         let files = with(BrowserSegment::Files, "");
         assert_eq!(
-            names_of(&files[2..]),
+            names_of(&files[4..]),
             ["Exporte", "Night Drive.wav", "Loop.wav"]
         );
-        assert_eq!(files[3].tag, EXPORT_TAG);
-        assert_eq!(files[3].kind, RowKind::Plain);
+        assert_eq!(files[5].tag, EXPORT_TAG);
+        assert!(matches!(&files[5].kind, RowKind::AudioFile { path, .. } if path == &paths[0]));
         let hits = with(BrowserSegment::Files, "loop");
-        assert_eq!(names_of(&hits[2..]), ["Exporte", "Loop.wav"]);
+        assert_eq!(names_of(&hits[4..]), ["Exporte", "Loop.wav"]);
         let all = with(BrowserSegment::All, "loop");
         assert_eq!(names_of(&all), ["Dateien", "Loop.wav"]);
     }
@@ -1266,7 +1294,7 @@ mod tests {
                 .count(),
             1
         );
-        let starred = rows_filtered(Lang::De, &input, true);
+        let starred = rows_filtered(Lang::De, &input, true, None);
         assert_eq!(names_of(&starred), ["Effekte", "Dragonfly Hall Reverb"]);
         assert!(matches!(
             starred[1].kind,

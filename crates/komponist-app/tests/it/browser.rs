@@ -202,6 +202,78 @@ fn all_searches_the_current_files_directory_without_opening_it() {
 }
 
 #[test]
+fn files_list_a_link_once_and_keep_its_section_foldable_in_both_languages() {
+    for lang in [Lang::De, Lang::En] {
+        let dir = tempfile::tempdir().unwrap();
+        let samples = dir.path().join("samples");
+        let browsing = dir.path().join("browsing");
+        std::fs::create_dir(&samples).unwrap();
+        std::fs::create_dir(&browsing).unwrap();
+        let audio_path = samples.join("Shaker.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(&audio_path, spec).unwrap();
+        for _ in 0..4_800 {
+            wav.write_sample(0_i16).unwrap();
+        }
+        wav.finalize().unwrap();
+
+        let mut app = app().with_lang(lang);
+        for _ in 0..2 {
+            app.dispatch(Action::Project(
+                komponist_app::actions::ProjectAction::ImportAudioPaths {
+                    paths: vec![audio_path.clone()],
+                    target: None,
+                    at: komponist_model::Tick(0),
+                },
+            ));
+        }
+        let imported_sources = app
+            .project()
+            .tracks
+            .iter()
+            .flat_map(|track| track.clips.iter())
+            .filter_map(|clip| match &clip.content {
+                komponist_model::ClipContent::Audio(audio) => Some(&audio.file.abs),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(imported_sources, [&audio_path, &audio_path]);
+
+        app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Files)));
+        app.ui_mut().browser.directory = Some(browsing);
+        let mut h = harness(app);
+        let heading = h.get_by_role_and_label(Role::ListItem, lang.browser_project_audio());
+        let heading_center = heading.rect().center();
+        assert_eq!(heading.accesskit_node().data().is_expanded(), Some(true));
+        let item = h.get_by_role_and_label(Role::ListItem, "Shaker.wav");
+        let description = item.accesskit_node().description().unwrap();
+        assert!(description.contains(&lang.browser_audio_uses(2)));
+        assert!(description.contains(lang.browser_audio_mono()));
+
+        click_at(&mut h, heading_center);
+        assert!(
+            h.query_by_role_and_label(Role::ListItem, "Shaker.wav")
+                .is_none()
+        );
+        click_at(&mut h, heading_center);
+        h.get_by_role_and_label(Role::ListItem, "Shaker.wav");
+
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Browser)));
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::SetBrowserQuery("shaker".into())));
+        h.run();
+        h.get_by_role_and_label(Role::ListItem, "Shaker.wav");
+        h.get_by_role_and_label(Role::Heading, &lang.browser_hits(1, "shaker"));
+    }
+}
+
+#[test]
 fn a_preset_star_is_persisted_and_a_drag_names_its_track_target() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
@@ -694,6 +766,7 @@ fn takes_are_listed_and_open_their_clip() {
         rows,
         [
             Lang::De.browser_parent_folder(),
+            Lang::De.browser_project_audio(),
             "Take 1 · Lead",
             "Take 2 · Lead"
         ]
@@ -706,4 +779,105 @@ fn takes_are_listed_and_open_their_clip() {
             .any(|a| *a == Action::Edit(EditAction::SelectTake { clip, take: 1 }))
     );
     assert_eq!(h.state().ui().editor.clip, Some(clip));
+}
+
+#[test]
+fn files_preview_defaults_on_and_space_only_controls_the_focused_file() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let dir = tempfile::tempdir().unwrap();
+        let audio_path = dir.path().join("Sweep.wav");
+        let samples: Vec<_> = (0..24_000)
+            .map(|i| (i as f32 * 0.16).sin() * i as f32 / 24_000.0 * 0.8)
+            .collect();
+        komponist_audiofile::fixtures::write_wav(&audio_path, &samples, 48_000).unwrap();
+
+        let mut app = app().with_lang(lang);
+        app.dispatch(Action::Project(
+            komponist_app::actions::ProjectAction::ImportAudioPaths {
+                paths: vec![audio_path],
+                target: None,
+                at: komponist_model::Tick(0),
+            },
+        ));
+        select_track(&mut app, 2);
+        app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Files)));
+        app.ui_mut().browser.directory = Some("../komponist-audiofile/tests/fixtures".into());
+        app.engine_mut().hold_engine().unwrap();
+        let mut h = harness(app);
+        run_until_ui(&mut h, "the preview file is listed", |h| {
+            h.query_by_role_and_label(Role::ListItem, "Sweep.wav")
+                .is_some()
+        });
+        let file = h.get_by_role_and_label(Role::ListItem, "Sweep.wav").rect();
+        let auto = lang.browser_preview_auto();
+        assert_eq!(
+            h.get_by_role_and_label(Role::Button, auto)
+                .accesskit_node()
+                .data()
+                .toggled(),
+            Some(Toggled::True)
+        );
+
+        click_at(&mut h, file.center());
+        let playing = |h: &Harness<'_, App>| {
+            !h.get_by_role_and_label(Role::Button, lang.browser_preview_stop())
+                .accesskit_node()
+                .data()
+                .is_disabled()
+        };
+        assert!(playing(&h));
+        key(&mut h, egui::Key::Space);
+        assert!(!playing(&h));
+        key(&mut h, egui::Key::Space);
+        assert!(playing(&h));
+        assert_eq!(
+            h.state().engine().transport(),
+            komponist_engine::TransportState::Stopped
+        );
+
+        let stop = h
+            .get_by_role_and_label(Role::Button, lang.browser_preview_stop())
+            .rect();
+        click_at(&mut h, stop.center());
+        assert!(!playing(&h));
+        let button = h.get_by_role_and_label(Role::Button, auto).rect();
+        click_at(&mut h, button.center());
+        click_at(&mut h, file.center());
+        assert!(!playing(&h));
+        let search = h
+            .get_by_role_and_label(Role::TextInput, lang.browser_search())
+            .rect();
+        click_at(&mut h, search.center());
+        key(&mut h, egui::Key::Space);
+        assert!(!playing(&h));
+        assert_eq!(
+            h.state().engine().transport(),
+            komponist_engine::TransportState::Stopped
+        );
+
+        // Drive the held engine to a fixed position once the waveform is available.
+        click_at(&mut h, file.center());
+        key(&mut h, egui::Key::Space);
+        let waveform = lang.browser_preview_waveform();
+        run_until_ui(&mut h, "the preview waveform is loaded", |h| {
+            h.query_by_role_and_label(Role::Image, waveform).is_some()
+        });
+        assert!(h.state_mut().engine_mut().run_held(12_000, &[], 0));
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::Label, &lang.browser_preview_position("0:00.2"));
+        assert!(playing(&h));
+        click_at(&mut h, button.center());
+        h.hover_at(egui::pos2(0.0, 0.0));
+        h.run_steps(2);
+        mask_cpu(&mut h);
+        let name = if lang == Lang::En {
+            "files-preview-en"
+        } else {
+            "files-preview"
+        };
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }

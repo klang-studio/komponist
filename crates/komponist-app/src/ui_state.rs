@@ -607,6 +607,8 @@ pub struct BrowserView {
     pub favorites: Favorites,
     /// Show only starred entries.
     pub favorites_only: bool,
+    /// Files start in auto-preview mode; the toggle opts out for this project window.
+    pub manual_file_preview: bool,
 }
 
 /// A level in the Inspector's selection hierarchy.

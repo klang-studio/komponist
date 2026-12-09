@@ -557,7 +557,6 @@ impl crate::App {
                 let favorites = &self.ui.browser.favorites;
                 let project = self.session.document().project();
                 let instruments = |query: &str| {
-                    let no_exports: [String; 0] = [];
                     crate::views::browser::model::instrument_rows(
                         self.lang,
                         &crate::views::browser::model::Input {
@@ -567,7 +566,7 @@ impl crate::App {
                             query,
                             collapsed: &std::collections::BTreeSet::new(),
                             project,
-                            exports: &no_exports,
+                            exports: &[],
                         },
                     )
                 };

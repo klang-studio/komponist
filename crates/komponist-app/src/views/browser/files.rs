@@ -1,12 +1,13 @@
 //! File-system rows; directory enumeration and header reads never run on the UI thread.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use komponist_i18n::Lang;
-use komponist_model::AudioFile;
+use komponist_model::{AudioFile, ClipContent, Project};
 
 use super::model::{Row, RowKind};
 
@@ -136,16 +137,7 @@ impl Files {
             } else {
                 let meta = entry.file.as_ref().map_or_else(
                     || t.browser_file_unreadable().to_owned(),
-                    |file| {
-                        let seconds = file.duration_secs().round() as u64;
-                        let duration = format!("{:02}:{:02}", seconds / 60, seconds % 60);
-                        let channels = match file.channels {
-                            1 => t.browser_audio_mono().to_owned(),
-                            2 => t.browser_audio_stereo().to_owned(),
-                            n => t.browser_audio_channels(n),
-                        };
-                        t.browser_file_meta(duration, channels)
-                    },
+                    |file| audio_metadata(t, file),
                 );
                 rows.push(Row::new(
                     RowKind::AudioFile {
@@ -179,6 +171,70 @@ impl Files {
         }
         rows
     }
+}
+
+/// Sources of every audio clip take, including inactive takes. Use the same lexical location
+/// for links made before and after the project moved, without looking up paths during painting.
+pub(super) fn project_audio_rows(
+    project: &Project,
+    project_dir: Option<&Path>,
+    lang: Lang,
+    query: &str,
+) -> Vec<Row> {
+    let mut sources = BTreeMap::<_, (&AudioFile, usize)>::new();
+    for clip in project.tracks.iter().flat_map(|track| &track.clips) {
+        let ClipContent::Audio(audio) = &clip.content else {
+            continue;
+        };
+        for take in &audio.takes {
+            let path = match project_dir {
+                Some(dir) if !take.file.rel.as_os_str().is_empty() => {
+                    komponist_model::paths::normalize(&dir.join(&take.file.rel))
+                }
+                _ => take.file.abs.clone(),
+            };
+            sources.entry(path).or_insert((&take.file, 0)).1 += 1;
+        }
+    }
+
+    let mut rows: Vec<_> = sources
+        .into_iter()
+        .filter_map(|(path, (file, uses))| {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let folded_name = name.to_lowercase();
+            if !folded_name.contains(query) {
+                return None;
+            }
+            let description = lang.browser_project_audio_description(
+                audio_metadata(lang, file),
+                crate::dialogs::format::tilde(&path),
+            );
+            let mut row = Row::new(
+                RowKind::AudioFile {
+                    path,
+                    file: Some(file.clone()),
+                },
+                name,
+                lang.browser_audio_uses(uses),
+                0,
+            );
+            row.description = Some(description);
+            Some((folded_name, row))
+        })
+        .collect();
+    rows.sort_by(|(a, _), (b, _)| a.cmp(b));
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+fn audio_metadata(lang: Lang, file: &AudioFile) -> String {
+    let seconds = file.duration_secs().round() as u64;
+    let duration = format!("{:02}:{:02}", seconds / 60, seconds % 60);
+    let channels = match file.channels {
+        1 => lang.browser_audio_mono().to_owned(),
+        2 => lang.browser_audio_stereo().to_owned(),
+        n => lang.browser_audio_channels(n),
+    };
+    lang.browser_file_meta(duration, channels)
 }
 
 fn read_directory(dir: &std::path::Path) -> Result<Vec<Entry>, String> {
@@ -218,6 +274,48 @@ fn read_directory(dir: &std::path::Path) -> Result<Vec<Entry>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_audio_includes_inactive_takes_and_groups_rebased_links() {
+        let project_dir = std::env::temp_dir().join("moved-project");
+        let old_dir = std::env::temp_dir().join("old-project");
+        let source =
+            |dir: &Path, name| AudioFile::new(&dir.join(name), Some(dir), 96_000, 48_000, 2);
+        let shaker = source(&old_dir, "Shaker.wav");
+        let duplicate = source(&project_dir, "Shaker.wav");
+        let sweep = source(&old_dir, "Sweep.wav");
+        let mut project = komponist_model::fixtures::demo_project();
+        let track = Arc::make_mut(&mut project.tracks[0]);
+        let clip = Arc::make_mut(&mut track.clips[0]);
+        let mut audio = komponist_model::AudioClip::new(shaker, 0, project.tempo);
+        for file in [duplicate, sweep] {
+            audio.takes.push(komponist_model::AudioTake {
+                name: String::new(),
+                file,
+                offset: 0,
+            });
+        }
+        clip.content = ClipContent::Audio(audio);
+
+        let rows = project_audio_rows(&project, Some(&project_dir), Lang::En, "s");
+        assert_eq!(rows.len(), 2);
+        let [shaker, sweep] = rows.as_slice() else {
+            unreachable!();
+        };
+        assert_eq!(shaker.name, "Shaker.wav");
+        assert_eq!(shaker.tag, Lang::En.browser_audio_uses(2));
+        assert_eq!(sweep.name, "Sweep.wav");
+        assert_eq!(sweep.tag, Lang::En.browser_audio_uses(1));
+        assert!(shaker.description.as_ref().unwrap().contains("00:02"));
+        assert!(matches!(
+            &shaker.kind,
+            RowKind::AudioFile { path, .. } if path == &project_dir.join("Shaker.wav")
+        ));
+        assert_eq!(
+            project_audio_rows(&project, Some(&project_dir), Lang::De, "sweep").len(),
+            1
+        );
+    }
 
     #[test]
     fn large_directory_reuses_filtered_and_unfiltered_rows_until_the_inputs_change() {
