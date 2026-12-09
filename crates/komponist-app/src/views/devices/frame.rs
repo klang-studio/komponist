@@ -878,10 +878,16 @@ fn menu(
     } else {
         &[]
     };
+    let label = (!presets.is_empty()).then(|| {
+        card.preset_name.as_ref().map_or_else(
+            || t.devices_preset().into(),
+            |_| t.devices_preset_name(current_preset(t, card)),
+        )
+    });
     let selected = with_preset_entries(t, presets, Menu::ApplyPreset, |items| {
         let mut entries = entries;
-        if !items.is_empty() {
-            entries.insert(1, Entry::scrollable_submenu(t.devices_preset(), items));
+        if let Some(label) = label.as_deref() {
+            entries.insert(1, Entry::scrollable_submenu(label, items).elide_label());
         }
         ContextMenu::new(t.devices_device(), &entries).show_on(head)
     });
