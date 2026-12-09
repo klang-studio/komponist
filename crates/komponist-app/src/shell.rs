@@ -255,18 +255,22 @@ impl App {
         self.select_browser_area(area);
         let title = self.sidebar_name(area);
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
-        let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
-        px::fill(ui.painter(), header, 0.0, color32(color::SURFACE_2));
+        let body = if area == SidebarArea::Inspector {
+            rect
+        } else {
+            px::fill(ui.painter(), header, 0.0, color32(color::SURFACE_2));
+            let title_galley = w::styled_galley(ui, title, &typography::LABEL);
+            let at = w::text_pos(
+                header,
+                &title_galley,
+                header.left() + space::SPACE_2,
+                ui.pixels_per_point(),
+            );
+            ui.painter()
+                .galley(at, title_galley, color32(color::TEXT_2));
+            Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max)
+        };
         px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));
-        let title_galley = w::styled_galley(ui, title, &typography::LABEL);
-        let at = w::text_pos(
-            header,
-            &title_galley,
-            header.left() + space::SPACE_2,
-            ui.pixels_per_point(),
-        );
-        ui.painter()
-            .galley(at, title_galley, color32(color::TEXT_2));
         let mut body_ui = ui.new_child(
             UiBuilder::new()
                 .max_rect(body)
@@ -302,11 +306,7 @@ impl App {
         for (area, icon) in [
             (SidebarArea::Browser, Icon::DeviceCards),
             (SidebarArea::Files, Icon::Folder),
-            (SidebarArea::Inspector, Icon::TrackLevel),
         ] {
-            if area == SidebarArea::Inspector {
-                rail.separator();
-            }
             let name = self.sidebar_name(area);
             let action = Action::Ui(UiAction::TogglePanel(area.panel()));
             let response = rail.add(
@@ -326,6 +326,76 @@ impl App {
                 self.queue.push(action);
             }
         }
+        rail.separator();
+        let levels = self.inspector_levels();
+        let current = levels.active(&self.ui.inspector);
+        let available: Vec<_> = levels
+            .available()
+            .map(|level| (level, levels.appearance(level), level == levels.deepest()))
+            .collect();
+        let recording = levels.recording.is_some();
+        let valid = self
+            .ui
+            .inspector
+            .level
+            .is_some_and(|level| levels.has(level));
+        if !recording {
+            if !valid {
+                self.ui.inspector.level = None;
+            }
+            self.ui.inspector.recording_level = None;
+        }
+        let shortcut = self.keymap.label_for(
+            &Action::Ui(UiAction::TogglePanel(Panel::Inspector)),
+            self.lang,
+        );
+        for (level, (icon, ink), deepest) in available {
+            let name = level.name(self.lang);
+            let selected = active == Some(SidebarArea::Inspector) && level == current;
+            let background = selected.then(|| rail.painter().add(egui::Shape::Noop));
+            let response = rail.add(Button::icon(icon, &name).frameless(2).icon_tint(ink));
+            if let Some(background) = background {
+                rail.painter().set(
+                    background,
+                    egui::Shape::rect_filled(
+                        px::snap_rect(response.rect, rail.pixels_per_point()),
+                        radius::M,
+                        color32(color::SURFACE_3),
+                    ),
+                );
+                let marker = Rect::from_min_size(
+                    pos2(rect.left(), response.rect.center().y - size::ICON / 2.0),
+                    vec2(m::RAIL_ACTIVE_MARK, size::ICON),
+                );
+                px::fill(rail.painter(), marker, radius::S, color32(color::ACCENT));
+            }
+            w::accesskit(&response, |node| {
+                node.set_expanded(selected);
+                node.set_toggled(if selected {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                });
+            });
+            let tip = Tip::new(&name);
+            if let Some(shortcut) = shortcut.as_deref().filter(|_| deepest) {
+                tip.shortcut(shortcut).attach(&response);
+            } else {
+                tip.attach(&response);
+            }
+            if response.clicked() {
+                self.queue.push(Action::Ui(UiAction::InspectLevel(level)));
+            }
+        }
+    }
+
+    pub(crate) fn inspector_levels(&self) -> crate::views::inspector::levels::Levels<'_> {
+        crate::views::inspector::levels::Levels::new(
+            self.project(),
+            &self.ui,
+            self.recording.midi(),
+            self.recording.audio(),
+        )
     }
 
     fn main_mixer(&mut self, ui: &mut Ui, rect: Rect) {

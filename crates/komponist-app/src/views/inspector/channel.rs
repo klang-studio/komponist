@@ -23,7 +23,7 @@ use crate::views::track_macros::{Control, channel_control};
 /// The channel section of `track`.
 pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32, track: &Track) {
     let t = ctx.lang;
-    let (_, show) = frame(
+    let show = frame(
         ui,
         x,
         y,

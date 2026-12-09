@@ -34,13 +34,8 @@ inspector-section-project = Projekt
 inspector-section-selection = Auswahl
 
 # Text of the empty selection (S10).
-inspector-nothing-selected = Nichts ausgewählt
 
-# Clip kind of a MIDI clip (`meta:'MIDI'`).
-inspector-clip-midi = MIDI
 
-# Clip kind of a step clip (`meta:'STEP'`).
-inspector-clip-step = STEP
 
 # The clip being recorded (`meta:'nimmt auf'`).
 inspector-clip-recording = nimmt auf
@@ -177,3 +172,33 @@ inspector-take = Take { $n }
 
 # Accessible name of an input row of a bus.
 inspector-input-row = Eingang { $name }, { $detail }
+
+# Selection hierarchy and subject header (K4b).
+inspector-level = Inspector · { $level }
+inspector-path = { $name } auswählen
+inspector-colour = Spurfarbe
+inspector-fold = Abschnitt { $name }
+inspector-kind-midi-clip = MIDI-Clip
+inspector-kind-step-clip = Step-Clip
+inspector-kind-audio-clip = Audio-Clip
+inspector-kind-midi-track = MIDI-Spur
+inspector-kind-audio-track = Audio-Spur
+inspector-objects-count = { $count } Objekte
+inspector-clips-count = { $count } Clips
+inspector-tracks-count = { $count } Spuren
+inspector-steps-count = { $count } Steps
+inspector-bar = Takt { $bar }
+inspector-bar-range = Takt { $first }–{ $last }
+inspector-clip-summary = { $bars } · { $detail }
+inspector-track-summary = { $index } von { $total } Spuren · { $clips } { $clips ->
+        [one] Clip
+       *[other] Clips
+    }
+inspector-bus-summary = Empfängt von { $count } { $count ->
+        [one] Spur
+       *[other] Spuren
+    }
+inspector-note-row = { $pitch } · { $position }
+inspector-mixed = gemischt
+
+inspector-track-silent = spielt nicht · { $detail }

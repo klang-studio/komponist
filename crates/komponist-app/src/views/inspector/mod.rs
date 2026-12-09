@@ -1,28 +1,13 @@
-//! The inspector (WP-43): the right panel (S01 inspector; `Screens.dc.html` `sec`, `F`,
-//! `trackSec`, `swatchesFor`, `D` and the inspector markup; `ks-view.js` `inspView`).
-//!
-//! Sections top to bottom, each a group with a title (`type.label`), an optional meta text or
-//! action on the right, and a 1 px `surface.0` line below ([`model::Sections`] says which show):
-//!
-//! | Section | Content | Changes |
-//! |---|---|---|
-//! | Clip ([`clip`]) | name (double-click or F2 renames), Start, Länge, Loop an/aus, Loop-Länge, Transponieren, Velocity; the takes after loop recording; step clips: Pattern, Auflösung, Swing; the take being recorded ("nimmt auf") | `SetClipProp`, `SetClipLength`, `SetClipLoop`, `SetStepClipProp`, `SelectTake` |
-//! | Spur ([`track`]) | name, colour swatches, Instrument, Eingang, Kanal | `SetTrackProp` (Name, Hue, Input, MidiChannel), `Plugin(Add)` replaces the instrument |
-//! | Geräte ([`track`]) | the chain with power square, status and format tag; "+ Effekt" | `OpenWindow`, `SetDeviceBypass`, browser on Effekte |
-//! | Parameter ([`param`]) | the device parameter touched last: name, device · band/op · track, Wert, Standard, Bereich | – |
-//! | Kanal ([`channel`]) | compact strip: fader, meter, level, pan, M S; "im Mixer zeigen" | as the mixer strip |
-//! | Routing ([`routing`], WP-103) | with a bus in the project: Ausgang, the sends (level, pre / post, ×, "+"), "Sidechain-Quelle für:"; a bus lists its inputs and shows "Bus" instead of "Spur" | `SetOutput`, `AddSend`, `SetSend`, `RemoveSend` |
-//! | Projekt, Auswahl ([`project`]) | with nothing selected: Tempo, Taktart, Spuren, Länge | `SetProjectProp(Tempo)` |
-//!
-//! Number fields drag (1 px = one step), Shift fine, Alt-click default, double-click text entry;
-//! a drag is one undo step. The panel scrolls with the wheel when the sections are taller (not over
-//! the channel fader or pan knob: they take the wheel, owner decision 2026-11-15).
+//! The Inspector shows one K4b level of the shared selection. It keeps existing
+//! field controls and gives each level its own scroll and section state.
 
 mod audio;
 mod audio_recording;
 mod audio_takes;
 mod channel;
 mod clip;
+mod head;
+pub(crate) mod levels;
 mod macros;
 pub mod metrics;
 pub mod model;
@@ -46,9 +31,9 @@ use komponist_ui::widgets::rename_field::{RenameField, RenameOutcome, RenameStat
 use komponist_ui::widgets::{self as w, metrics as wm};
 use komponist_ui::{fonts, px};
 
+use self::levels::Levels;
 use self::metrics as m;
-use self::model::{ClipSection, Sections};
-use crate::ui_state::InspectorRename;
+use crate::ui_state::{InspectorLevel, InspectorRename};
 use crate::views::late::LateTracker;
 use crate::views::{View, ViewCtx, elided_galley, group_bounds};
 
@@ -71,10 +56,8 @@ struct Rename {
 /// The inspector view.
 #[derive(Debug, Default)]
 pub struct Inspector {
-    /// Vertical scroll in design px.
-    scroll: f32,
-    /// Height of the sections in the last frame.
-    content_height: f32,
+    /// Vertical scroll and measured section height per level.
+    scroll: std::collections::HashMap<InspectorLevel, (f32, f32)>,
     rename: Option<Rename>,
     /// Per device: the late-block count last seen and when it last grew (egui time).
     late: LateTracker,
@@ -93,104 +76,102 @@ impl View for Inspector {
     fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
         let project = Arc::clone(ctx.project);
         let body = ui.max_rect();
-        let mut recording: Vec<komponist_model::TrackId> = ctx
-            .recording
-            .map(|r| r.tracks().collect())
-            .unwrap_or_default();
-        recording.extend(ctx.audio_recording.into_iter().flat_map(|r| r.tracks()));
-        let sections = Sections::of(
-            &project,
-            &ctx.ui.selection.tracks,
-            &ctx.ui.selection.clips,
-            &recording,
-            &ctx.ui.layout,
-        );
+        let levels = Levels::new(&project, ctx.ui, ctx.recording, ctx.audio_recording);
+        let level = levels.active(&ctx.ui.inspector);
+        let header = head::Subject::new(&project, &levels, level, ctx.lang);
         if self
             .rename
             .as_ref()
-            .is_some_and(|r| !self.renaming_shown(r, &sections))
+            .is_some_and(|rename| header.rename.as_ref() != Some(&rename.target))
         {
             self.rename = None;
         }
-        // F2: the name of the clip or track goes into the edit mode.
         if let Some(request) = ctx.ui.inspector.rename_request.take() {
-            match request {
-                InspectorRename::Clip(c) if sections.clip == Some(ClipSection::Clip(c)) => {
-                    if let Some((_, clip)) = project.find_clip(c) {
-                        self.start_rename(RenameTarget::Clip(c), &clip.name);
-                    }
-                }
-                InspectorRename::Track(t) if sections.track == Some(t) => {
-                    if let Some(track) = project.track(t) {
-                        self.start_rename(RenameTarget::Track(t), &track.name);
-                    }
-                }
-                _ => {}
+            let target = match request {
+                InspectorRename::Clip(id) => RenameTarget::Clip(id),
+                InspectorRename::Track(id) => RenameTarget::Track(id),
+            };
+            if header.rename.as_ref() == Some(&target) {
+                self.start_rename(target, &header.name);
             }
         }
 
-        let max_scroll = (self.content_height - body.height()).max(0.0);
-        self.scroll = self.scroll.clamp(0.0, max_scroll);
+        let x = body.x_range();
+        let mut y = body.top();
+        head::show(self, ui, ctx, &header, x, &mut y);
+        let available = (body.bottom() - y).max(0.0);
+        let (scroll, height) = self.scroll.get(&level).copied().unwrap_or_default();
+        let max_scroll = (height - available).max(0.0);
+        let mut scroll = scroll.clamp(0.0, max_scroll);
+        let sections = Rect::from_min_max(pos2(body.left(), y), body.max);
         if max_scroll > 0.0
-            && ui.rect_contains_pointer(body)
+            && ui.rect_contains_pointer(sections)
             && !number_field::wheel_over_control(ui.ctx())
         {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             if d != 0.0 {
-                self.scroll = (self.scroll - d).clamp(0.0, max_scroll);
+                scroll = (scroll - d).clamp(0.0, max_scroll);
                 ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
             }
         }
-        let x = body.x_range();
-        let top = body.top() - self.scroll;
-        let mut y = top;
-        match sections.clip {
-            Some(ClipSection::Clip(id)) => {
-                clip::section(self, ui, ctx, &project, x, &mut y, id);
-                audio::file_section(ui, ctx, &project, x, &mut y, id, &mut self.audio_source);
-            }
-            Some(ClipSection::Recording(track)) => {
-                if project.track(track).is_some_and(|track| track.is_audio()) {
-                    audio_recording::show(ui, ctx, &project, x, &mut y, track);
+        let mut child = ui.new_child(UiBuilder::new().id_salt(level).max_rect(sections));
+        child.set_clip_rect(ui.clip_rect().intersect(sections));
+        let ui = &mut child;
+        let top = y - scroll;
+        y = top;
+        if level == InspectorLevel::Project {
+            project::section(ui, ctx, &project, x, &mut y);
+        } else if header.has_objects() {
+            head::objects(ui, ctx, &header, x, &mut y);
+        } else if level == InspectorLevel::Notes {
+            head::notes(ui, ctx, &levels, x, &mut y);
+        } else if level == InspectorLevel::Clip {
+            if let Some((track, _)) = levels.recording {
+                if track.is_audio() {
+                    audio_recording::show(ui, ctx, &project, x, &mut y, track.id);
                 } else {
-                    clip::recording_section(ui, ctx, &project, x, &mut y, track);
+                    clip::recording_section(ui, ctx, &project, x, &mut y, track.id);
                 }
+            } else if let [(_, clip)] = levels.clips.as_slice() {
+                clip::section(self, ui, ctx, &project, x, &mut y, clip.id);
+                audio::file_section(
+                    ui,
+                    ctx,
+                    &project,
+                    x,
+                    &mut y,
+                    clip.id,
+                    &mut self.audio_source,
+                );
+            } else {
+                clip::shared(ui, ctx, &project, x, &mut y, &levels.clips);
             }
-            None => {}
-        }
-        if let Some(track) = sections.track.and_then(|t| project.track(t)) {
-            track::section(self, ui, ctx, &project, x, &mut y, track);
+        } else if let Some(track) = levels
+            .tracks
+            .iter()
+            .copied()
+            .find(|track| levels::track_level(track) == level)
+        {
+            track::section(ui, ctx, &project, x, &mut y, track);
             track::devices_section(self, ui, ctx, &project, x, &mut y, track);
             macros::section(ui, ctx, x, &mut y, track);
             if let Some(touched) = param::touched(ctx, track.id) {
                 param::section(ui, ctx, x, &mut y, &touched);
             }
-            if sections.channel {
+            if !(ctx.ui.layout.dock_open
+                && ctx.ui.layout.dock_tab == crate::ui_state::DockTab::Mixer)
+            {
                 channel::section(ui, ctx, x, &mut y, track);
             }
             routing::section(ui, ctx, &project, x, &mut y, track);
         }
-        if sections.is_empty() {
-            project::section(ui, ctx, &project, x, &mut y);
-            project::selection_section(ui, ctx.lang, x, &mut y);
-        }
-        self.content_height = y - top;
+        self.scroll.insert(level, (scroll, y - top));
         let live: Vec<DeviceId> = project
             .tracks
             .iter()
             .flat_map(|t| t.channel.devices.iter().map(|d| d.id))
             .collect();
         self.late.retain(&live);
-    }
-}
-
-impl Inspector {
-    /// Whether the name being renamed is still on screen.
-    fn renaming_shown(&self, rename: &Rename, sections: &Sections) -> bool {
-        match rename.target {
-            RenameTarget::Clip(c) => sections.clip == Some(ClipSection::Clip(c)),
-            RenameTarget::Track(t) => sections.track == Some(t),
-        }
     }
 }
 
@@ -232,23 +213,18 @@ enum Meta<'a> {
     Text(&'a str),
     /// An action in `text.2` ("+ Effekt", "im Mixer zeigen").
     Action(&'a str),
-    /// The recording state in `state.record` ("nimmt auf").
-    Record(&'a str),
-    /// A problem in `state.error` with its explanation as tooltip ("spielt nicht", #92).
-    Error(&'a str, &'a str),
 }
 
 /// One section at `*y` across `x`: a group named `title` with its title row, `content` below,
-/// the padding and the 1 px `surface.0` line; moves `*y` below it. Returns what `content`
-/// returned and the response of a meta action.
-fn frame<R>(
+/// the padding and the 1 px `surface.0` line; moves `*y` below it and returns the meta action.
+fn frame(
     ui: &mut Ui,
     x: Rangef,
     y: &mut f32,
     title: &str,
     meta: Meta<'_>,
-    content: impl FnOnce(&mut Ui, &mut Col) -> R,
-) -> (R, Option<Response>) {
+    content: impl FnOnce(&mut Ui, &mut Col),
+) -> Option<Response> {
     let top = *y;
     let clip = ui.clip_rect();
     let mut child = ui.new_child(
@@ -271,19 +247,48 @@ fn frame<R>(
     let row = col.take(typography::LABEL.line_height);
     let ppp = child.pixels_per_point();
     let g = w::styled_galley(&child, title, &typography::LABEL);
-    let pos = w::text_pos(row, &g, row.left(), ppp);
+    let fold = child.scope_id().with("fold");
+    let mut expanded = child.data(|data| data.get_temp(fold)).unwrap_or(true);
+    let caret_width = m::HEAD_ICON + m::NAME_GAP;
+    let fold_width = (g.size().x + caret_width).min(row.width());
+    let fold_rect = Rect::from_min_size(row.min, vec2(fold_width, row.height()));
+    let response = child.interact(fold_rect, fold, Sense::click());
+    if response.clicked() {
+        expanded = !expanded;
+        child.data_mut(|data| data.insert_temp(fold, expanded));
+    }
+    let lang = komponist_ui::lang(child.ctx());
+    let name = lang.inspector_fold(title);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    w::accesskit(&response, |node| node.set_expanded(expanded));
+    if komponist_ui::focus::ring_visible(&response) {
+        komponist_ui::focus::paint_ring(child.painter(), fold_rect, radius::S);
+    }
+    let mark = Rect::from_center_size(
+        pos2(row.left() + m::HEAD_ICON / 2.0, row.center().y),
+        vec2(wm::CARET[0], wm::CARET[1]),
+    );
+    let caret = if expanded {
+        komponist_ui::icons::Caret::Down
+    } else {
+        komponist_ui::icons::Caret::Right
+    };
+    komponist_ui::icons::paint_caret(child.painter(), mark, caret, color32(color::TEXT_3));
+    let pos = w::text_pos(row, &g, row.left() + caret_width, ppp);
     child
         .painter()
         .galley(pos, g, fonts::style_color(&typography::LABEL));
     let meta_response = meta_text(&mut child, row, meta);
-    let out = content(&mut child, &mut col);
+    if expanded {
+        content(&mut child, &mut col);
+    }
     let bottom = col.y + m::PAD_Y;
     let lw = px::line_width(ppp);
     px::hline(child.painter(), x, bottom, color32(color::SURFACE_0));
     let rect = Rect::from_x_y_ranges(x, top..=bottom + lw);
     group_bounds(&child, rect);
     *y = bottom + lw;
-    (out, meta_response)
+    meta_response
 }
 
 /// The meta text right in the title row; an action is a link.
@@ -292,18 +297,9 @@ fn meta_text(ui: &mut Ui, row: Rect, meta: Meta<'_>) -> Option<Response> {
         Meta::None => return None,
         Meta::Text(t) => (t, color::TEXT_3, false),
         Meta::Action(t) => (t, color::TEXT_2, true),
-        Meta::Record(t) => (t, color::STATE_RECORD, false),
-        Meta::Error(t, _) => (t, color::STATE_WARNING, false),
     };
     let style = typography::VALUE_S;
-    let marked;
-    let shown = if ink == color::STATE_WARNING {
-        marked = w::problem::marked(text);
-        marked.as_str()
-    } else {
-        text
-    };
-    let g = w::galley(ui, shown, fonts::font_id(&style), style.line_height);
+    let g = w::galley(ui, text, fonts::font_id(&style), style.line_height);
     let ppp = ui.pixels_per_point();
     let pos = w::text_pos(row, &g, row.right() - g.size().x, ppp);
     let r = Rect::from_min_size(pos, g.size());
@@ -325,9 +321,6 @@ fn meta_text(ui: &mut Ui, row: Rect, meta: Meta<'_>) -> Option<Response> {
     }
     let role = if action { Role::Link } else { Role::Label };
     response.widget_info(|| WidgetInfo::labeled(role, true, text));
-    if let Meta::Error(_, detail) = meta {
-        komponist_ui::widgets::tooltip::Tip::new(detail).attach(&response);
-    }
     if action && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -449,39 +442,6 @@ fn switch_field(ui: &mut Ui, t: Lang, rect: Rect, key: &str, on: bool, fixed: bo
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     !fixed && response.clicked()
-}
-
-/// A name row: chip and the name in `type.track`; a double-click asks to rename (the caller
-/// opens the text field). Returns the name's rect and whether it was double-clicked.
-fn name_row(
-    ui: &mut Ui,
-    col: &mut Col,
-    name: &str,
-    chip: Srgba,
-    bar: bool,
-    renamable: bool,
-) -> (Rect, bool) {
-    let style = typography::TRACK;
-    let row = col.take(style.line_height);
-    let (cw, ch) = if bar {
-        (m::CHIP_BAR[0], m::CHIP_BAR[1])
-    } else {
-        (m::CHIP, m::CHIP)
-    };
-    let chip_rect = Rect::from_min_size(pos2(row.left(), row.center().y - ch / 2.0), vec2(cw, ch));
-    let r = if bar { 0.0 } else { radius::S };
-    px::fill(ui.painter(), chip_rect, r, color32(chip));
-    let text_rect =
-        Rect::from_x_y_ranges(chip_rect.right() + m::NAME_GAP..=row.right(), row.y_range());
-    label(ui, text_rect, name, &style, None, color::TEXT_1);
-    let sense = if renamable {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let response = ui.interact(text_rect, ui.scope_id().with("name"), sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
-    (text_rect, renamable && response.double_clicked())
 }
 
 impl Inspector {
