@@ -16,7 +16,8 @@
 //!
 //! | Where | Input | Action |
 //! |---|---|---|
-//! | ruler | press, drag | `Transport(Locate)` on beats (Shift: free) |
+//! | lower ruler half | press, drag | `Transport(Locate)` on beats (Shift: free) |
+//! | upper ruler half | drag or resize an edge | `Edit(SetArrangementLoopRange)` on release |
 //! | header | click / Shift / Strg | `Ui(Select(Tracks))` replace / range / toggle |
 //! | header name | double-click, F2 (first selected track), context menu „Umbenennen“ | rename in place, Enter applies, Esc discards, an empty name keeps the old one |
 //! | header | drag ↕ | `Edit(MoveTracks)` at the 2 px insert line |
@@ -72,6 +73,8 @@ use komponist_ui::widgets::rename_field::RenameState;
 enum Drag {
     /// Ruler: the playhead and the last tick sent during this gesture.
     Playhead { last: Option<Tick> },
+    /// A preview of the loop range until the pointer releases it.
+    LoopRange(ruler::LoopDrag),
     /// Clips moved or copied.
     Move(MoveDrag),
     /// The end of a clip.
@@ -450,7 +453,7 @@ impl Arrangement {
                     },
                 )));
             }
-            Drag::Playhead { .. } | Drag::Reorder { .. } => {}
+            Drag::Playhead { .. } | Drag::LoopRange(_) | Drag::Reorder { .. } => {}
         }
     }
 
@@ -504,6 +507,11 @@ impl Arrangement {
                     && let Some(to_index) = reorder_target(ctx.project, &tracks, slot)
                 {
                     ctx.send(Action::Edit(EditAction::MoveTracks { tracks, to_index }));
+                }
+            }
+            Drag::LoopRange(drag) => {
+                if let Some(edit) = drag.edit() {
+                    ctx.send(Action::Edit(edit));
                 }
             }
             Drag::Playhead { .. } | Drag::Box { .. } => {}

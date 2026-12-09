@@ -239,7 +239,14 @@ fn check_song(showcase: &Project) {
     assert_eq!(showcase.name, fixture.name);
     assert_eq!(showcase.tempo, fixture.tempo);
     assert!(!showcase.loop_on);
-    assert_eq!(showcase.loop_range, Project::new("").loop_range);
+    let bar = showcase.meter.ticks_per_bar();
+    assert_eq!(
+        showcase.loop_range,
+        komponist_model::TickRange::new(
+            komponist_model::Tick(8 * bar),
+            komponist_model::Tick(12 * bar)
+        ),
+    );
     // Buses, audio tracks and the sampler demonstration are additions to the original song.
     let songs: Vec<&Arc<Track>> = showcase
         .tracks

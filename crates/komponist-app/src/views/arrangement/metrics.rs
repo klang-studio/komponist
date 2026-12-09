@@ -89,3 +89,9 @@ pub(super) const AUTOMATION_HEADER_RESERVE: f32 =
 
 /// Dash length for the audio drop preview outline.
 pub const AUDIO_DROP_DASH: [f32; 2] = [3.0, 3.0];
+
+/// Grab distance on either side of the loop band's endpoint; shared with other timeline grips.
+pub const LOOP_EDGE_GRAB: f32 = space::SPACE_1;
+/// Faint lane tints beneath the loop band, from the arrangement loop-range decision.
+pub const LOOP_LANE_TINT_ACTIVE: f32 = 0.08;
+pub const LOOP_LANE_TINT_INACTIVE: f32 = 0.045;

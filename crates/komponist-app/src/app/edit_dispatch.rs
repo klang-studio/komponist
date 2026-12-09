@@ -20,6 +20,16 @@ impl App {
             }
             EditAction::EndGesture => self.end_gesture(),
             EditAction::CancelGesture => self.cancel_gesture(),
+            EditAction::SetArrangementLoopRange { range, edge } => {
+                let label = if edge {
+                    "undo-move-loop-range"
+                } else {
+                    "undo-set-loop-range"
+                };
+                self.apply(label, |project| {
+                    edits::set_project_prop(project, edits::ProjectProp::LoopRange(range))
+                });
+            }
             EditAction::DeleteSelection => self.delete_selection(),
 
             // Clips and takes.

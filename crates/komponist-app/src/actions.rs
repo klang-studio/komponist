@@ -111,6 +111,8 @@ pub enum EditAction {
     EndGesture,
     /// Esc during a drag: restore the state from `BeginGesture`.
     CancelGesture,
+    /// Set the arrangement loop range without changing whether playback loops.
+    SetArrangementLoopRange { range: TickRange, edge: bool },
 
     /// Entf: delete selected notes (editor focused), else selected clips, else selected tracks.
     DeleteSelection,

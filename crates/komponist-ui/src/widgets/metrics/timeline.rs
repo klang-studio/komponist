@@ -110,6 +110,10 @@ pub const NOTE_RING_MIN_HEIGHT: f32 = 4.0;
 
 /// Ruler: height of the loop bar at the bottom (`loopBar`: `height:2`).
 pub const RULER_LOOP_BAR: f32 = 2.0;
+/// Loop band height, using the arrangement study's top band spacing.
+pub const RULER_LOOP_BAND_HEIGHT: f32 = komponist_tokens::space::SPACE_2;
+/// Loop band inset from the top of the arrangement ruler.
+pub const RULER_LOOP_BAND_TOP: f32 = komponist_tokens::space::SPACE_0_5;
 /// Ruler: height of the clip range bar of the editor ruler (`clipRange`: `height:3`).
 pub const RULER_RANGE_BAR: f32 = 3.0;
 /// Ruler: beat ticks are drawn from this bar width on (`arrView`: `barW >= 40`).

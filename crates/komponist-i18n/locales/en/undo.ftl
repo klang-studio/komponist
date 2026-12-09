@@ -244,3 +244,6 @@ undo-device-data-flip = { $target }: Flip
 undo-device-data-shift-left = { $target }: Shift Left
 undo-device-data-shift-right = { $target }: Shift Right
 undo-device-data-clear = { $target }: Clear
+
+undo-set-loop-range = Set Loop Range
+undo-move-loop-range = Move Loop Edge

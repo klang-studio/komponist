@@ -6,9 +6,7 @@
 //!   the line), centred in the height above the bottom band. Zoomed out, numbers and lines thin
 //!   out to every 2nd, 4th, … bar.
 //! - Beat ticks: 4 px `line.1` at the bottom, from 40 px per bar on.
-//! - Arrangement: the loop range as `accent.surface` with a 2 px accent bar at the bottom; bar
-//!   numbers inside the loop in `text.1`, else `text.3`. The playhead cap (9 × 6, `text.1`, red
-//!   while recording) at the top.
+//! - Arrangement: a loop band along the top, with accent or neutral ends, and a playhead cap.
 //! - Editor (piano roll): numbers inside the clip in `text.2`, after it `text.4`; a 3 px bar in
 //!   the clip colour along the clip.
 //!
@@ -20,7 +18,7 @@ use komponist_model::format::fmt_pos;
 use komponist_model::{Meter, Tick, TickRange};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
-use komponist_tokens::{Srgba, color, space};
+use komponist_tokens::{Srgba, color, radius, space};
 
 use super::mesh::Quads;
 use super::{Access, TimeAxis};
@@ -31,10 +29,12 @@ use crate::{fonts, px};
 /// Which ruler.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RulerKind {
-    /// The arrangement ruler: loop range (when the loop is on) and playhead cap.
+    /// The arrangement ruler: optional loop band and playhead cap.
     Arrangement {
-        /// The loop range, `None` when the loop is off.
+        /// The loop range to display.
         loop_range: Option<TickRange>,
+        /// Whether playback loops through this range.
+        loop_on: bool,
     },
     /// The editor ruler of the piano roll: the clip's extent.
     Editor {
@@ -84,33 +84,16 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     q.quad(r, color32(color::SURFACE_1));
 
     let x_of = |t: Tick| px::snap(axis.x(t), ppp);
-    match model.kind {
-        RulerKind::Arrangement {
-            loop_range: Some(lr),
-        } if !lr.is_empty() => {
-            let (x0, x1) = (x_of(lr.start), x_of(lr.end));
-            q.quad(
-                Rect::from_min_max(pos2(x0, r.min.y), pos2(x1, r.max.y)),
-                color32(color::ACCENT_SURFACE),
-            );
-            q.quad(
-                Rect::from_min_max(
-                    pos2(x0, r.max.y - metrics::RULER_LOOP_BAR),
-                    pos2(x1, r.max.y),
-                ),
-                color32(color::ACCENT),
-            );
-        }
-        RulerKind::Editor { clip, clip_color } if !clip.is_empty() => {
-            q.quad(
-                Rect::from_min_max(
-                    pos2(x_of(clip.start), r.max.y - metrics::RULER_RANGE_BAR),
-                    pos2(x_of(clip.end), r.max.y),
-                ),
-                clip_color,
-            );
-        }
-        _ => {}
+    if let RulerKind::Editor { clip, clip_color } = model.kind
+        && !clip.is_empty()
+    {
+        q.quad(
+            Rect::from_min_max(
+                pos2(x_of(clip.start), r.max.y - metrics::RULER_RANGE_BAR),
+                pos2(x_of(clip.end), r.max.y),
+            ),
+            clip_color,
+        );
     }
 
     // Bars, beat ticks and numbers.
@@ -135,7 +118,17 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     let ticks = bar_px >= metrics::RULER_BEAT_TICKS_MIN_BAR;
     let beat_px = axis.width(Tick(meter.ticks_per_beat()));
     let tick_h = space::SPACE_1;
-    let label_h = r.height() - metrics::RULER_LOOP_BAR;
+    let label_area = if matches!(
+        model.kind,
+        RulerKind::Arrangement {
+            loop_range: Some(_),
+            ..
+        }
+    ) {
+        Rangef::new(r.center().y, r.bottom())
+    } else {
+        Rangef::new(r.top(), r.bottom() - metrics::RULER_LOOP_BAR)
+    };
     let mut labels = Vec::new();
     for bar in first_bar..=last_bar {
         let t = Tick(bar * per_bar);
@@ -161,13 +154,41 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     }
     q.paint(&painter);
 
+    if let RulerKind::Arrangement {
+        loop_range: Some(range),
+        loop_on,
+    } = model.kind
+        && !range.is_empty()
+    {
+        let x0 = x_of(range.start);
+        let x1 = x_of(range.end);
+        let y = r.top() + metrics::RULER_LOOP_BAND_TOP;
+        let height = metrics::RULER_LOOP_BAND_HEIGHT;
+        let (fill, edge) = if loop_on {
+            (color::ACCENT_SURFACE, color::ACCENT)
+        } else {
+            (color::SURFACE_3, color::TEXT_4)
+        };
+        let band = Rect::from_min_max(pos2(x0, y), pos2(x1, y + height));
+        px::fill(&painter, band, radius::S, color32(fill));
+        let grip = metrics::RULER_LOOP_BAR.min(band.width() / 2.0);
+        for x in [x0, x1 - grip] {
+            px::fill(
+                &painter,
+                Rect::from_min_size(pos2(x, y), vec2(grip, height)),
+                radius::S,
+                color32(edge),
+            );
+        }
+    }
+
     for (bar, x, c) in labels {
         let galley = painter.layout_job(fonts::layout_job(
             &(bar + 1).to_string(),
             &style,
             color32(c),
         ));
-        let y = r.min.y + (label_h - galley.size().y) / 2.0;
+        let y = label_area.center() - galley.size().y / 2.0;
         painter.galley(
             pos2(x + w + space::SPACE_1, px::snap(y, ppp)),
             galley,
@@ -195,6 +216,7 @@ fn label_color(kind: &RulerKind, bar_start: Tick) -> Srgba {
     match *kind {
         RulerKind::Arrangement {
             loop_range: Some(lr),
+            loop_on: true,
         } if in_range(lr, bar_start) => color::TEXT_1,
         RulerKind::Arrangement { .. } => color::TEXT_3,
         RulerKind::Editor { clip, .. } if in_range(clip, bar_start) => color::TEXT_2,
@@ -233,6 +255,7 @@ mod tests {
         let lr = TickRange::new(Tick(8 * 3840), Tick(12 * 3840));
         let arr = RulerKind::Arrangement {
             loop_range: Some(lr),
+            loop_on: true,
         };
         assert_eq!(label_color(&arr, Tick(8 * 3840)), color::TEXT_1);
         assert_eq!(label_color(&arr, Tick(12 * 3840)), color::TEXT_3);
@@ -249,7 +272,10 @@ mod tests {
         let m = RulerModel {
             axis: TimeAxis::per_bar(0.0, 72.0, Meter::FOUR_FOUR),
             meter: Meter::FOUR_FOUR,
-            kind: RulerKind::Arrangement { loop_range: None },
+            kind: RulerKind::Arrangement {
+                loop_range: None,
+                loop_on: false,
+            },
             playhead: Some(Tick(9 * 3840 + 960 + 480)),
             recording: false,
         };

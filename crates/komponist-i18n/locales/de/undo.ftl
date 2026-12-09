@@ -244,3 +244,6 @@ undo-device-data-flip = { $target }: Spiegeln
 undo-device-data-shift-left = { $target }: Nach links schieben
 undo-device-data-shift-right = { $target }: Nach rechts schieben
 undo-device-data-clear = { $target }: Leeren
+
+undo-set-loop-range = Loop-Bereich setzen
+undo-move-loop-range = Loop-Grenze verschieben

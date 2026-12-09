@@ -14,7 +14,7 @@ use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{
-    ClipId, Device, DeviceId, DeviceRole, Meter, PluginRef, Project, Tick, TrackId,
+    ClipId, Device, DeviceId, DeviceRole, Meter, PluginRef, Project, Tick, TickRange, TrackId,
 };
 use komponist_processor::Processor;
 use komponist_session::device_host::{
@@ -876,10 +876,10 @@ fn esc_during_a_drag_cancels_it() {
 // Ruler, zoom, grid, scroll
 
 #[test]
-fn ruler_sets_the_playhead_across_its_height() {
+fn ruler_lower_half_seeks_without_changing_the_loop() {
     let mut h = harness(demo());
     let ruler = rect_of(&h, Role::Slider, de::A11Y_RULER);
-    // Top half at bar 5 + a bit: on the beat.
+    // Click at bar 5 + a bit: on the beat.
     let x = x_of(&h, Tick(4 * BAR + 100));
     click_at(&mut h, pos2(x, ruler.top() + 4.0));
     run_until(&mut h, "a.engine().playhead() == Tick(4 * BAR)", |a| {
@@ -892,7 +892,7 @@ fn ruler_sets_the_playhead_across_its_height() {
         value_of(&h, Role::Slider, de::A11Y_RULER).as_deref(),
         Some("5.1.000")
     );
-    // Drag in the former loop strip while looping is off.
+    // The lower half still seeks while dragging.
     let y = ruler.bottom() - 3.0;
     let from = pos2(x_of(&h, Tick(2 * BAR)), y);
     let target = Tick(6 * BAR);
@@ -911,6 +911,95 @@ fn ruler_sets_the_playhead_across_its_height() {
     let p = project(&h);
     assert!(!p.loop_on);
     assert_eq!(p.loop_range, loop_range);
+}
+
+#[test]
+fn ruler_loop_sets_and_resizes_one_undo_step_per_drag() {
+    let mut h = harness(demo());
+    h.state_mut()
+        .dispatch(Action::Transport(TransportAction::ToggleLoop));
+    h.run_steps(2);
+    let initial = h.state().project().loop_range;
+    let seek = rect_of(&h, Role::Slider, de::A11Y_RULER);
+    let upper_y = seek.top() - seek.height() / 2.0;
+    let point = |h: &Harness<'_, App>, tick| pos2(x_of(h, Tick(tick)), upper_y);
+    // Use several moved frames before release. The preview does not edit the document.
+    let from = point(&h, 2 * BAR + 500);
+    let to = point(&h, 6 * BAR - 400);
+    crate::common::ui::press_and_move(&mut h, from, to, Modifiers::NONE);
+    assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
+    crate::common::ui::release(&mut h, to, Modifiers::NONE);
+    let set = TickRange::new(Tick(2 * BAR), Tick(6 * BAR));
+    assert_eq!(h.state().project().loop_range, set);
+    assert!(!h.state().project().loop_on);
+    assert_eq!(h.state().doc().undo_label(), Some("undo-set-loop-range"));
+    h.get_by_role_and_label(Role::Slider, "Loop, Takt 3–7");
+
+    let start = point(&h, set.start.0);
+    let new_start = point(&h, BAR);
+    drag(&mut h, start, new_start);
+    let moved = TickRange::new(Tick(BAR), set.end);
+    assert_eq!(h.state().project().loop_range, moved);
+    assert_eq!(h.state().doc().undo_label(), Some("undo-move-loop-range"));
+
+    let end = point(&h, moved.end.0);
+    let new_end = point(&h, 5 * BAR);
+    drag(&mut h, end, new_end);
+    assert_eq!(
+        h.state().project().loop_range,
+        TickRange::new(moved.start, Tick(5 * BAR))
+    );
+    undo(&mut h);
+    assert_eq!(h.state().project().loop_range, moved);
+    undo(&mut h);
+    assert_eq!(h.state().project().loop_range, set);
+    undo(&mut h);
+    assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
+    assert_eq!(h.state().engine().playhead(), Tick::ZERO);
+}
+
+#[test]
+fn ruler_loop_escape_discards_the_preview_and_clicking_does_not_edit() {
+    let mut h = harness(demo());
+    let initial = h.state().project().loop_range;
+    let seek = rect_of(&h, Role::Slider, de::A11Y_RULER);
+    let y = seek.top() - seek.height() / 2.0;
+    let from = pos2(x_of(&h, Tick(BAR + BAR / 2)), y);
+    let to = pos2(x_of(&h, Tick(4 * BAR)), y);
+    click_at(&mut h, from);
+    assert_eq!(h.state().project().loop_range, initial);
+
+    crate::common::ui::press_and_move(&mut h, from, to, Modifiers::NONE);
+    h.get_by_role_and_label(Role::Slider, "Loop, Takt 2–5");
+    crate::common::ui::key(&mut h, egui::Key::Escape);
+    crate::common::ui::release(&mut h, to, Modifiers::NONE);
+    assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
+}
+
+#[test]
+fn ruler_loop_snapshots_on_and_off_in_both_languages() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let mut h = harness(demo().with_lang(lang));
+        let span = lang.a11y_loop_range(lang.a11y_bars(9, 13));
+        h.get_by_role_and_label(Role::Slider, &span);
+        for state in ["on", "off"] {
+            let cpu = h
+                .get_by_role_and_label(Role::Status, lang.transport_cpu())
+                .rect();
+            h.mask(cpu.expand(2.0));
+            let suffix = if lang == Lang::En { "-en" } else { "" };
+            h.snapshot(format!("arrangement-loop-{state}-1x{suffix}"));
+            results.extend_harness(&mut h);
+            h.state_mut()
+                .dispatch(Action::Transport(TransportAction::ToggleLoop));
+            h.run_steps(2);
+        }
+    }
+    results.unwrap();
 }
 
 #[test]

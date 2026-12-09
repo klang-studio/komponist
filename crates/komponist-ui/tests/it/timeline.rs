@@ -113,6 +113,7 @@ fn rulers() {
             meter: M,
             kind: RulerKind::Arrangement {
                 loop_range: Some(TickRange::new(Tick(8 * 3840), Tick(12 * 3840))),
+                loop_on: true,
             },
             playhead: Some(playhead()),
             recording: false,
@@ -125,7 +126,10 @@ fn rulers() {
         let model = RulerModel {
             axis: TimeAxis::per_bar(r.min.x, 12.0, M),
             meter: M,
-            kind: RulerKind::Arrangement { loop_range: None },
+            kind: RulerKind::Arrangement {
+                loop_range: None,
+                loop_on: false,
+            },
             playhead: Some(Tick(40 * 3840)),
             recording: true,
         };
@@ -199,7 +203,8 @@ fn arrangement(ui: &mut Ui) {
             axis,
             meter: M,
             kind: RulerKind::Arrangement {
-                loop_range: project.loop_on.then_some(project.loop_range),
+                loop_range: Some(project.loop_range),
+                loop_on: project.loop_on,
             },
             playhead: Some(playhead()),
             recording: false,
