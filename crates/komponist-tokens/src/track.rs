@@ -117,6 +117,8 @@ pub struct TrackPalette {
     pub ink_dim: Srgba,
     /// Note that is playing right now (`note-playing`, precomputed as `play`).
     pub play: Srgba,
+    /// A set step in the running-light column (`step-playing`).
+    pub step_play: Srgba,
     /// Clip head under the mouse (`clip-head-hover`).
     pub clip_head_hover: Srgba,
     /// Trim handles at both ends of a hovered clip's body (`clip-handle`).
@@ -159,6 +161,7 @@ impl TrackPalette {
             ink: lc(formula::INK),
             ink_dim: lc(formula::INK_DIM),
             play: lc(formula::NOTE_PLAYING),
+            step_play: lc(formula::STEP_PLAYING),
             clip_head_hover: lc(formula::CLIP_HEAD_HOVER),
             clip_handle: lc(formula::CLIP_HANDLE),
             key_playing: lc(formula::KEY_PLAYING),

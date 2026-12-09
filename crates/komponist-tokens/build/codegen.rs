@@ -169,7 +169,7 @@ fn gen_track(track: &Value) -> Result<String> {
         match key.as_str() {
             "base" | "body" | "dim" | "ink" | "ink-dim" | "note-playing" | "clip-head-hover"
             | "clip-head" | "header-tint" | "muted-body" | "mixer-name" | "mixer-name-muted"
-            | "key-playing" | "note-muted" | "clip-handle" => {
+            | "key-playing" | "note-muted" | "clip-handle" | "step-playing" => {
                 let (l, c) = parse_oklch_lc(text, &path)?;
                 writeln!(out, "    /// `{path}` = `{text}`.").unwrap();
                 writeln!(

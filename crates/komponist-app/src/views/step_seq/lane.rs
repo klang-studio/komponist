@@ -1,12 +1,8 @@
-//! The lane below the rows (`Screens.dc.html` `stepSeq()` `lane` and the dock markup; `ks-view.js`
-//! `stepView` `lane`; `Prototyp.dc.html` `stepLane`): on the left the tabs Vel / Wahr. / Ratch.
-//! and "Zeile …", on the right one bar per step of that row, as high as its velocity (of 127),
-//! probability (of 100 %) or ratchet (of 4). The bar of the cursor's step is `accent`, the others
-//! have the note colour of their velocity; under each step a 2 px `surface.2` base line.
+//! Velocity, probability or ratchet bars for the selected row, aligned to the step grid.
 //!
-//! A press or drag in the bars sets the value of the set step under the pointer from the height
-//! (one undo step per drag) and moves the step cursor there. AccessKit: each bar of a set step is
-//! a slider ("Vel Step 5") that takes increment, decrement and set-value.
+//! A press or drag sets the value of the set step under the pointer from the height
+//! (one undo step per drag) and moves the step cursor there. Each set step is accessible
+//! as a named slider with increment, decrement and set-value actions.
 
 use egui::accesskit::{Action as AkAction, ActionData};
 use egui::epaint::CornerRadius;
@@ -15,13 +11,14 @@ use komponist_i18n::Lang;
 use komponist_model::edits::StepProp;
 use komponist_model::{ClipId, Step};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{TrackPalette, color, line, radius, typography};
+use komponist_tokens::{Icon, TrackPalette, color, line, radius, size, space};
 use komponist_ui::widgets::dropdown::Item;
 use komponist_ui::widgets::tabs::Segmented;
+use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::{px, widgets};
 
 use super::Open;
-use super::grid::Columns;
+use super::grid::{Columns, selection_outline};
 use super::metrics as m;
 use super::pattern::{self, changes};
 use crate::actions::{Action, EditAction, SelectionChange, UiAction};
@@ -31,12 +28,20 @@ use crate::views::ViewCtx;
 /// The lane tabs in order.
 pub const LANES: [StepLane; 3] = [StepLane::Velocity, StepLane::Probability, StepLane::Ratchet];
 
-/// The label of a lane tab (verbatim from the screen: "Vel", "Wahr.", "Ratch.").
-pub fn lane_label(lang: Lang, lane: StepLane) -> &'static str {
+/// The accessible name of a lane tab or a toolbar field.
+fn lane_label(lang: Lang, lane: StepLane) -> &'static str {
     match lane {
-        StepLane::Velocity => lang.step_seq_velocity_key(),
-        StepLane::Probability => lang.step_seq_probability_key(),
-        StepLane::Ratchet => lang.step_seq_ratchet_key(),
+        StepLane::Velocity => lang.step_seq_velocity(),
+        StepLane::Probability => lang.step_seq_probability(),
+        StepLane::Ratchet => lang.step_seq_ratchet(),
+    }
+}
+
+pub(super) fn lane_icon(lane: StepLane) -> Icon {
+    match lane {
+        StepLane::Velocity => Icon::Velocity,
+        StepLane::Probability => Icon::Dice3,
+        StepLane::Ratchet => Icon::Ratchet,
     }
 }
 
@@ -87,19 +92,18 @@ pub fn show(
     let ui = &mut ui;
     let lane = ctx.ui.step_seq.lane;
     let row = open.lane_row;
-    label_column(ui, rect, open, ctx, lane, row);
+    label_column(ui, rect, ctx, lane);
     let Some(model) = open.pattern.rows.get(row) else {
         return;
     };
 
     let cols = Columns::new(rect, open.steps());
     let top = rect.top() + m::LANE_PAD_TOP;
-    let base_bottom = rect.bottom() - m::LANE_PAD_BOTTOM;
-    let base_top = base_bottom - m::LANE_BASE_LINE;
-    let max_h = (base_top - top).max(0.0);
+    let base = rect.bottom() - m::LANE_PAD_BOTTOM;
+    let max_h = (base - top).max(0.0);
     let area = Rect::from_min_max(
         pos2(cols.left - m::CELL_GAP / 2.0, top),
-        pos2(cols.x(cols.count - 1).max + m::CELL_GAP / 2.0, base_bottom),
+        pos2(cols.x(cols.count - 1).max + m::CELL_GAP / 2.0, base),
     );
     let response = ui.interact(
         area,
@@ -112,13 +116,18 @@ pub fn show(
     for (i, step) in model.steps.iter().enumerate().take(open.steps()) {
         let x = cols.x(i);
         let painter = ui.painter();
-        px::fill(
+        let line = if open.starts_beat(i) {
+            color::LINE_1
+        } else {
+            color::SURFACE_2
+        };
+        px::vline(
             painter,
-            Rect::from_x_y_ranges(x, base_top..=base_bottom),
-            0.0,
-            color32(color::SURFACE_2),
+            x.min - m::CELL_GAP / 2.0,
+            rect.y_range(),
+            color32(line),
         );
-        let column = Rect::from_x_y_ranges(x, top..=base_bottom);
+        let column = Rect::from_x_y_ranges(x, top..=base);
         let node = ui.interact(
             column,
             Id::unique(("komponist_step_lane_bar", open.clip, row, i)),
@@ -129,14 +138,10 @@ pub fn show(
         }
         let h = (pattern::lane_fraction(lane, step) * max_h).round();
         if h > 0.0 {
-            let fill = if selected == Some(i) {
-                color32(color::ACCENT)
-            } else {
-                color32(palette.note(step.velocity))
-            };
+            let fill = color32(palette.note(step.velocity));
             let rad = radius::S.round() as u8;
             let bar = px::snap_rect(
-                Rect::from_x_y_ranges(x, base_top - h..=base_top),
+                Rect::from_x_y_ranges(x, base - h..=base),
                 ui.pixels_per_point(),
             );
             let corners = CornerRadius {
@@ -145,7 +150,10 @@ pub fn show(
                 sw: 0,
                 se: 0,
             };
-            ui.painter().rect_filled(bar, corners, fill);
+            painter.rect_filled(bar, corners, fill);
+            if selected == Some(i) {
+                selection_outline(painter, bar, corners);
+            }
         }
         // AccessKit.
         let v = value(lane, step);
@@ -211,7 +219,7 @@ pub fn show(
     {
         let step = &model.steps[i];
         if step.on {
-            let p = pattern::lane_prop(lane, (base_top - pos.y) / max_h);
+            let p = pattern::lane_prop(lane, (base - pos.y) / max_h);
             if changes(step, p) {
                 super::send_step(ctx, open.clip, row, i, p);
             }
@@ -232,17 +240,8 @@ pub fn show(
     }
 }
 
-/// The left column: `surface.2` with its right edge, the lane tabs and "Zeile …" below them
-/// (`padding:8px; gap:6px`). A lane lower than both centres the tabs and leaves the row name out.
-fn label_column(
-    ui: &mut Ui,
-    rect: Rect,
-    open: &Open<'_>,
-    ctx: &mut ViewCtx<'_>,
-    lane: StepLane,
-    row: usize,
-) {
-    let ppp = ui.pixels_per_point();
+/// Lane controls stay reachable even when the editor only has room for the minimum lane.
+fn label_column(ui: &mut Ui, rect: Rect, ctx: &mut ViewCtx<'_>, lane: StepLane) {
     let column = Rect::from_min_size(rect.min, vec2(m::HEADER_WIDTH, rect.height()));
     px::fill(ui.painter(), column, 0.0, color32(color::SURFACE_2));
     px::vline(
@@ -251,46 +250,28 @@ fn label_column(
         column.y_range(),
         color32(color::SURFACE_0),
     );
-    let items: Vec<Item<'_>> = LANES
-        .iter()
-        .map(|l| Item::new(lane_label(ctx.lang, *l)))
-        .collect();
+    let items = LANES.map(|lane| Item::new(lane_label(ctx.lang, lane)));
+    let icons = LANES.map(lane_icon);
+    let tips = LANES.map(|lane| Tip::new(lane_label(ctx.lang, lane)));
     let mut index = LANES.iter().position(|l| *l == lane).unwrap_or(0);
-    let name = open
-        .names
-        .get(row)
-        .map(|n| ctx.lang.step_seq_row(n))
-        .unwrap_or_default();
-    let label = widgets::styled_galley(ui, &name, &typography::SMALL);
-    // The tabs' height: a segment of `size.control-compact` in a 2 px frame.
-    let tabs_h = komponist_tokens::size::CONTROL_COMPACT + 2.0 * komponist_tokens::space::SPACE_0_5;
-    let full = 2.0 * m::LANE_LABEL_PAD + tabs_h + m::LANE_LABEL_GAP + label.size().y;
-    let tabs_top = if rect.height() >= full {
-        rect.top() + m::LANE_LABEL_PAD
-    } else {
-        rect.center().y - tabs_h / 2.0
-    };
+    let tabs_height = size::CONTROL_COMPACT + 2.0 * space::SPACE_0_5;
+    let pad = (rect.height() - tabs_height).max(0.0) / 2.0;
+    let top = rect.top() + pad.min(m::LANE_LABEL_PAD);
     let tabs_rect = Rect::from_min_max(
-        pos2(column.left() + m::LANE_LABEL_PAD, tabs_top),
-        pos2(column.right() - m::LANE_LABEL_PAD, tabs_top + tabs_h),
+        pos2(column.left() + m::LANE_LABEL_PAD, top),
+        pos2(column.right() - m::LANE_LABEL_PAD, top + tabs_height),
     );
     let mut tabs_ui = ui.new_child(UiBuilder::new().max_rect(tabs_rect));
     if tabs_ui
-        .add(Segmented::new(ctx.lang.step_seq_lane(), &mut index, &items))
+        .add(
+            Segmented::new(ctx.lang.step_seq_lane(), &mut index, &items)
+                .icons(&icons)
+                .tips(&tips),
+        )
         .changed()
         && let Some(l) = LANES.get(index)
     {
         ctx.send(Action::Ui(UiAction::SetStepLane(*l)));
-    }
-    if rect.height() >= full && !name.is_empty() {
-        let pos = pos2(
-            px::snap(column.left() + m::LANE_LABEL_PAD, ppp),
-            px::snap(tabs_rect.bottom() + m::LANE_LABEL_GAP, ppp),
-        );
-        let r = Rect::from_min_size(pos, label.size());
-        let response = ui.allocate_rect(r, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
-        ui.painter().galley(pos, label, color32(color::TEXT_3));
     }
 }
 

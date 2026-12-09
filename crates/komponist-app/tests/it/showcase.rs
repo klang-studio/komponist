@@ -290,6 +290,13 @@ fn check_song(showcase: &Project) {
             assert_eq!(notes(showcase), notes(&fixture), "track {i}");
         }
     }
+    let drums = track_named(showcase, "Drums");
+    let ClipContent::Step(beat_b) = &drums.clips[2].content else {
+        panic!("Beat B must use the step sequencer");
+    };
+    let hats = &beat_b.rows[3].steps;
+    assert!(hats[2].on && hats[10].on);
+    assert_eq!((hats[2].probability, hats[10].probability), (75, 50));
     // Unique ids across the project.
     let mut ids = Vec::new();
     for t in &showcase.tracks {

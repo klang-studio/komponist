@@ -4,17 +4,15 @@
 //!
 //! From top to bottom:
 //!
-//! - toolbar ([`toolbar`]): "Länge", "Auflösung", "Swing" │ "STEP n · Zeile", "Vel", "Wahr.",
-//!   "Ratch." of the selected step … "Als MIDI-Clip";
+//! - pattern controls, selected step fields, Automation and As MIDI Clip ([`toolbar`]);
 //! - step numbers, the current step brighter while playing ([`grid`]);
 //! - one row per pad: header (colour chip, name, note, M S; a press sounds the pad and selects
 //!   the row) and up to 32 steps whose brightness follows the velocity ([`grid`], gestures in
 //!   [`pattern`]);
-//! - the lane of the selected row with the tabs Vel / Wahr. / Ratch. ([`lane`]).
+//! - the selected row's lane with velocity, probability and ratchet tabs ([`lane`]).
 //!
 //! The running light: while the transport plays the open clip, the column of the current step
-//! brightens (`surface.4`) and set steps in it glow (`TrackPalette::play`) with a `text.1`
-//! contour. Row names come from the instrument's note names when it reports them
+//! brightens and set steps glow. Row names come from the instrument's note names when it reports them
 //! (`DevicePresentationHost::note_names`), else from the model; the small label right of the name is the
 //! sampler pad ("P1", S03) on a sampler track, else the note name ([`crate::step_rows`]).
 //!
@@ -25,7 +23,7 @@
 //!
 //! AccessKit: every visible step is a check box named like "Step 5, Kick, an, Velocity 100"
 //! (selected = the step cursor); row headers are buttons "Zeile Kick"; the toolbar fields are
-//! spin buttons; lane bars are sliders ("Vel Step 5").
+//! spin buttons; lane bars are sliders ("Velocity Step 5").
 
 pub mod grid;
 pub mod lane;
@@ -64,6 +62,8 @@ pub struct Open<'p> {
     pub cursor: Option<StepCursor>,
     /// The row the lane shows: the cursor's, else the first.
     pub lane_row: usize,
+    /// Beat length in project ticks.
+    ticks_per_beat: i64,
     /// The pattern index of the running light, while playing.
     pub current: Option<usize>,
 }
@@ -109,12 +109,22 @@ impl<'p> Open<'p> {
             cursor,
             lane_row,
             current,
+            ticks_per_beat: project.meter.ticks_per_beat(),
         })
     }
 
     /// Number of steps shown (the pattern length, 1 ..= 32).
     pub fn steps(&self) -> usize {
         usize::from(self.pattern.length_steps).clamp(1, komponist_model::project::MAX_STEPS)
+    }
+
+    /// The zero-based beat containing the step, relative to the pattern start.
+    fn beat(&self, step: usize) -> i64 {
+        (step as i64 * self.pattern.resolution.ticks().0) / self.ticks_per_beat
+    }
+
+    fn starts_beat(&self, step: usize) -> bool {
+        step == 0 || self.beat(step) != self.beat(step - 1)
     }
 
     /// The selected step of row `row`, if the cursor is on one.
@@ -152,7 +162,7 @@ impl Areas {
             pos2(rect.right(), numbers_top + m::NUMBERS_HEIGHT),
         );
         let rows_top = numbers.bottom() + lw;
-        let content = rows as f32 * row_pitch();
+        let content = rows as f32 * row_pitch(rect.width());
         let room = (rect.bottom() - rows_top - m::LANE_MIN_HEIGHT).max(0.0);
         let rows_rect = Rect::from_min_max(
             pos2(rect.left(), rows_top),
@@ -189,8 +199,16 @@ pub fn escape_pressed(ui: &Ui) -> bool {
 }
 
 /// Height of a row with its line.
-pub fn row_pitch() -> f32 {
-    m::ROW_HEIGHT + line::WIDTH
+fn row_pitch(width: f32) -> f32 {
+    row_height(width) + line::WIDTH
+}
+
+fn row_height(width: f32) -> f32 {
+    if width < crate::metrics::layout::MIN_WINDOW[0] {
+        m::COMPACT_ROW_HEIGHT
+    } else {
+        m::ROW_HEIGHT
+    }
 }
 
 /// The step sequencer view.
@@ -235,7 +253,8 @@ impl View for StepSequencer {
             .dock_tools
             .map_or(m::TOOLBAR_HEIGHT, |tools| tools.height());
         let base = Areas::with_toolbar_height(rect, open.pattern.rows.len(), toolbar_height);
-        let available = rect.bottom() - base.rows.top() - row_pitch() - m::LANE_MIN_HEIGHT;
+        let available =
+            rect.bottom() - base.rows.top() - row_pitch(rect.width()) - m::LANE_MIN_HEIGHT;
         let automation_height = self.automation.height(clip, available);
         let areas = Areas::with_toolbar_height(
             Rect::from_min_max(

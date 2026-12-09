@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use komponist_model::edits::{self, NewBus, SendProp};
+use komponist_model::edits::{self, NewBus, SendProp, StepProp};
 use komponist_model::fixtures::demo_song;
 use komponist_model::params::ParamId;
 use komponist_model::plugin_assets::AssetLink;
@@ -240,6 +240,18 @@ fn build(
     // Beat B and the two Lead A clips form the demo's four-bar loop.
     let bar = project.meter.ticks_per_bar();
     project.loop_range = TickRange::new(Tick(8 * bar), Tick(12 * bar));
+    // Let two quiet closed hats vary in the loop. The other hats and the beat stay in place.
+    let beat_b = project.tracks[0].clips[2].id;
+    for (step, probability) in [(2, 75), (10, 50)] {
+        project = edits::set_step(
+            &project,
+            beat_b,
+            3,
+            step,
+            StepProp::Probability(probability),
+        )
+        .map_err(|error| error.to_string())?;
+    }
     let mut d = Devices {
         host,
         next: project.next_id,
