@@ -863,7 +863,7 @@ pub fn note_demos() -> Vec<NoteDemo> {
             ],
         ),
         demo(
-            "zoom · Taste 4 · Auswahl = Akzentfläche",
+            "zoom · Taste 4",
             "zoom-key-4",
             120.0,
             24.0,
