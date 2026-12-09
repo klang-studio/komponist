@@ -24,8 +24,6 @@ browser-list = Browser list
 # Format and origin tag for a shipped CLAP in the browser and device pickers.
 browser-bundled-clap = Bundled CLAP
 
-# Section of the favourites.
-browser-favorites = Favorites
 
 # Section of the instruments.
 browser-instruments = Instruments
@@ -38,10 +36,7 @@ browser-midi-effects = MIDI Effects
 
 # Section of hexa's factory presets.
 browser-presets = Presets
-browser-provider-presets = Presets · { $plugin }
 
-# Section of the project's files (segment Alle).
-browser-project = Project
 
 # Folder and section of the recorded takes.
 browser-takes = Takes
@@ -67,21 +62,14 @@ browser-category-reverb-delay = Reverb and Delay
 # Effect category label.
 browser-category-modulation = Modulation
 
+browser-category-other = Other
+
 # The header of the search results: the number of hits for the query.
 browser-hits =
     { $count ->
         [one] 1 result for “{ $query }”
        *[other] { $count } results for “{ $query }”
     }
-
-# Header of the hexa presets that match the query.
-browser-presets-with = Presets matching “{ $query }”
-
-# Header of the other effects of a category while searching: "Kategorie Hall und Delay".
-browser-category = Category { $label }
-
-# A preset in search results: "Glas · Hexa".
-browser-preset-hit = { $name } · { $plugin }
 
 # Accessible name of a row's star.
 browser-star = Favorite: { $name }
@@ -95,3 +83,22 @@ browser-files-loading = Reading files…
 browser-files-unreadable = Cannot read folder: { $why }
 browser-no-audio-files = No audio files
 browser-file-unreadable = cannot be opened
+
+browser-star-filter = Favorites only
+browser-target = Target
+browser-no-target = No target
+browser-no-results-both = No results in the current filter and favorites
+browser-no-results-star = No results in favorites
+browser-no-results-segment = No results in the current filter
+browser-search-all = Search all
+browser-preset-context = { $plugin } · { $category }
+
+browser-scanning = Scanning plugins …
+browser-scan-progress = Scanning plugins · { $completed } / { $total }
+browser-not-loaded = ▲ Not loaded
+browser-failed-crash = Crash
+browser-failed-build = No build
+browser-failed-format = Format
+browser-failed-other = Error
+browser-retry-scan = Retry scan
+browser-drag-preset = { $name } · { $device }

@@ -1,17 +1,4 @@
-//! The browser's rows as data: what the list shows for a segment, a search text, the catalog,
-//! the favourites, the open folders and the project, and what activating a row does. Pure, so
-//! the list's structure is tested without pixels.
-//!
-//! | Segment | Without search (`browserAll`, `browserView`) | With search (`browserSearch`) |
-//! |---|---|---|
-//! | Alle | Favoriten · Instrumente · Effekte (category folders, then uncategorised effects) · Presets (category folders) · Projekt (Takes, Exporte) | „n Treffer für „q““ · Presets mit „q“ · Kategorie … |
-//! | Instr. | Instrumente · Presets | hits among the instruments · presets |
-//! | Effekte | Effekte with a sub-header per category (prototype) | hits among the effects · Kategorie … |
-//! | Dateien | Takes · Exporte | the takes and exports whose name contains the text |
-//!
-//! Folders start collapsed ([`default_collapsed`], S01 shows ▸); their keys are
-//! "section/label" ("Effekte/Dynamik"), so a preset category cannot collide with an effect
-//! category.
+//! The Browser P2 rows, their stable folder keys, and their activation actions.
 
 use std::collections::BTreeSet;
 
@@ -24,7 +11,7 @@ use komponist_plugins::{Catalog, CatalogEntry, EffectCategory, requires_bundled}
 use crate::actions::{Action, DropTarget, EditAction, PluginAction, UiAction};
 use crate::settings::Favorites;
 use crate::ui_state::{BrowserSegment, DockTab};
-use crate::views::catalog_plugin_tag;
+use crate::views::format_tag;
 
 /// Tag of a take row.
 pub const TAKE_TAG: &str = "MIDI";
@@ -37,7 +24,7 @@ pub fn segment_labels(lang: Lang) -> [&'static str; 4] {
         lang.browser_segment_all(),
         lang.browser_segment_instruments(),
         lang.browser_segment_effects(),
-        lang.browser_segment_files(),
+        lang.browser_presets(),
     ]
 }
 
@@ -47,11 +34,12 @@ pub fn take_row_name(take: &str, track: &str) -> String {
 }
 
 /// The effect categories in browser order.
-pub const CATEGORIES: [EffectCategory; 4] = [
+const CATEGORIES: [EffectCategory; 5] = [
     EffectCategory::EqFilter,
     EffectCategory::Dynamics,
     EffectCategory::ReverbDelay,
     EffectCategory::Modulation,
+    EffectCategory::Other,
 ];
 
 /// The language-independent id of an effect category, for folder keys.
@@ -68,8 +56,14 @@ fn category_id(category: EffectCategory) -> &'static str {
 /// What a row is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowKind {
-    /// A section header („FAVORITEN“).
+    /// A static heading for a flat result group.
     Section,
+    /// The boundary between bundled devices and installed plugins.
+    Separator,
+    /// Progress of the scanner in the place of the installed plugin rows.
+    ScanProgress(Option<komponist_plugins::ScanProgress>),
+    /// A failed probe with the full diagnostic as a tooltip and a retry menu.
+    ScanFailure(std::path::PathBuf),
     /// A filesystem directory.
     Directory(std::path::PathBuf),
     /// An audio file, with metadata when it can be opened.
@@ -99,6 +93,8 @@ pub enum RowKind {
     Preset {
         plugin: PluginRef,
         source: ClapPresetSource,
+        favorite: bool,
+        device_name: String,
     },
     /// A recorded take.
     Take {
@@ -118,6 +114,8 @@ pub struct Row {
     pub name: String,
     /// Device-authored description for the tooltip and accessibility tree.
     pub description: Option<String>,
+    /// Muted context (provider or category) in flat results.
+    pub suffix: Option<String>,
     /// The tag on the right: format ("CLAP"), count ("4"), "MIDI"; empty = none.
     pub tag: String,
     /// Folder depth (indent 12 per level).
@@ -135,6 +133,7 @@ impl Row {
             kind,
             name: name.into(),
             description: None,
+            suffix: None,
             tag: tag.into(),
             level,
         }
@@ -157,10 +156,13 @@ impl Row {
                 format!("plugin:{:?}:{bundled}:{}", plugin.format, plugin.id)
             }
             RowKind::Folder { key, .. } => format!("folder:{key}"),
-            RowKind::Preset { plugin, source } => format!(
+            RowKind::Preset { plugin, source, .. } => format!(
                 "preset:{:?}:{}:{}:{source:?}",
                 plugin.format, plugin.id, plugin.module
             ),
+            RowKind::Separator => "external-separator".to_owned(),
+            RowKind::ScanProgress(_) => "scan-progress".to_owned(),
+            RowKind::ScanFailure(path) => format!("scan-failure:{}", path.display()),
             RowKind::Directory(path) => format!("dir:{}", path.display()),
             RowKind::AudioFile { path, .. } => format!("audio:{}", path.display()),
             RowKind::Take { clip, take } => format!("take:{}:{take}", clip.0),
@@ -170,7 +172,10 @@ impl Row {
 
     /// Whether ↑ ↓ and a click can highlight it (everything but sections and plain text).
     pub fn selectable(&self) -> bool {
-        !matches!(self.kind, RowKind::Section | RowKind::Plain)
+        !matches!(
+            self.kind,
+            RowKind::Section | RowKind::Plain | RowKind::Separator | RowKind::ScanProgress(_)
+        )
     }
 
     /// Whether Enter or a double-click does something with it (plugins, presets, takes).
@@ -223,44 +228,53 @@ pub fn folder_key(section: &str, label: &str) -> String {
 /// The section ids of the folder keys.
 mod section {
     pub const EFFECTS: &str = "effects";
+    pub const MIDI_EFFECTS: &str = "midi-effects";
     pub const PRESETS: &str = "presets";
-    pub const PROJECT: &str = "project";
-    pub const TAKES: &str = "takes";
-    pub const EXPORTS: &str = "exports";
 }
 
-/// Every folder key, collapsed when the browser first shows (S01: all folders ▸).
+/// The categories, preset providers and failure groups closed on first display.
 pub fn default_collapsed(catalog: &Catalog) -> Vec<String> {
     let mut keys: Vec<String> = CATEGORIES
         .iter()
         .map(|c| folder_key(section::EFFECTS, category_id(*c)))
         .collect();
-    keys.extend(catalog.preset_entries().flat_map(preset_folder_keys));
-    keys.push(folder_key(section::PROJECT, section::TAKES));
-    keys.push(folder_key(section::PROJECT, section::EXPORTS));
+    keys.extend(
+        catalog
+            .preset_entries()
+            .map(|entry| preset_key(entry, None)),
+    );
+    keys.extend(
+        ["instruments", "effects", "midi-effects", "unclassified"]
+            .map(|area| folder_key("not-loaded", area)),
+    );
     keys
 }
 
-/// The browser label of an effect category, `None` for uncategorised effects.
-pub fn category_label(lang: Lang, category: EffectCategory) -> Option<&'static str> {
+/// The browser label of an effect category.
+fn category_label(lang: Lang, category: EffectCategory) -> &'static str {
     match category {
-        EffectCategory::EqFilter => Some(lang.browser_category_eq_filter()),
-        EffectCategory::Dynamics => Some(lang.browser_category_dynamics()),
-        EffectCategory::ReverbDelay => Some(lang.browser_category_reverb_delay()),
-        EffectCategory::Modulation => Some(lang.browser_category_modulation()),
-        EffectCategory::Other => None,
+        EffectCategory::EqFilter => lang.browser_category_eq_filter(),
+        EffectCategory::Dynamics => lang.browser_category_dynamics(),
+        EffectCategory::ReverbDelay => lang.browser_category_reverb_delay(),
+        EffectCategory::Modulation => lang.browser_category_modulation(),
+        EffectCategory::Other => lang.browser_category_other(),
     }
 }
 
-/// The rows for `input` (module docs).
+/// The rows for the selected segment without a favourites filter.
 pub fn rows(lang: Lang, input: &Input<'_>) -> Vec<Row> {
+    rows_filtered(lang, input, false)
+}
+
+/// The rows for the current Browser filter and query.
+pub(super) fn rows_filtered(lang: Lang, input: &Input<'_>, starred: bool) -> Vec<Row> {
     let query = input.query.trim();
     if input.segment == BrowserSegment::Files {
         files(lang, input, query)
-    } else if query.is_empty() {
+    } else if query.is_empty() && !starred {
         browse(lang, input)
     } else {
-        search(lang, input, query)
+        search(lang, input, query, starred)
     }
 }
 
@@ -272,7 +286,11 @@ fn plugin_row(lang: Lang, input: &Input<'_>, entry: &CatalogEntry, level: u8) ->
             favorite: input.favorites.contains(&entry.plugin),
         },
         entry_name(lang, entry),
-        catalog_plugin_tag(lang, &entry.plugin),
+        if requires_bundled(&entry.plugin) {
+            ""
+        } else {
+            format_tag(lang, entry.plugin.format)
+        },
         level,
     );
     row.description = entry.description(lang.code()).map(str::to_owned);
@@ -284,212 +302,278 @@ fn entry_name(lang: Lang, entry: &CatalogEntry) -> String {
 }
 
 fn folder(input: &Input<'_>, key: String, label: &str, count: usize, rows: &mut Vec<Row>) -> bool {
+    fold(input, key, label, count, 0, rows)
+}
+
+fn fold(
+    input: &Input<'_>,
+    key: String,
+    label: &str,
+    count: usize,
+    level: u8,
+    rows: &mut Vec<Row>,
+) -> bool {
     let expanded = !input.collapsed.contains(&key);
     rows.push(Row::new(
         RowKind::Folder { key, expanded },
         label,
         count.to_string(),
-        0,
+        level,
     ));
     expanded
 }
 
-fn is_instrument(e: &CatalogEntry) -> bool {
-    e.kind == PluginKind::Instrument
+fn is_instrument(entry: &CatalogEntry) -> bool {
+    entry.kind == PluginKind::Instrument
 }
 
-fn is_effect(e: &CatalogEntry) -> bool {
-    e.kind == PluginKind::Effect
+fn is_effect(entry: &CatalogEntry) -> bool {
+    entry.kind == PluginKind::Effect
 }
 
-fn is_midi_effect(e: &CatalogEntry) -> bool {
-    e.kind == PluginKind::MidiEffect
+fn is_midi_effect(entry: &CatalogEntry) -> bool {
+    entry.kind == PluginKind::MidiEffect
 }
 
-fn in_category(e: &CatalogEntry, category: EffectCategory) -> bool {
-    is_effect(e) && e.category.unwrap_or(EffectCategory::Other) == category
+fn in_category(entry: &CatalogEntry, category: EffectCategory) -> bool {
+    is_effect(entry) && entry.category.unwrap_or(EffectCategory::Other) == category
+}
+
+fn ordered<'a>(entries: impl Iterator<Item = &'a CatalogEntry>) -> Vec<&'a CatalogEntry> {
+    let mut entries: Vec<_> = entries.collect();
+    entries.sort_by_key(|entry| !requires_bundled(&entry.plugin));
+    entries
+}
+
+fn separator(rows: &mut Vec<Row>, level: u8) {
+    rows.push(Row::new(RowKind::Separator, "", "", level));
+}
+
+fn append_plugins(
+    lang: Lang,
+    input: &Input<'_>,
+    entries: Vec<&CatalogEntry>,
+    level: u8,
+    rows: &mut Vec<Row>,
+) {
+    let boundary = entries.partition_point(|entry| requires_bundled(&entry.plugin));
+    for (index, entry) in entries.into_iter().enumerate() {
+        if index == boundary && boundary > 0 {
+            separator(rows, level);
+        }
+        let mut row = plugin_row(lang, input, entry, level);
+        if !input.query.trim().is_empty()
+            && let Some(category) = entry
+                .category
+                .map(|category| category_label(lang, category))
+            && category
+                .to_lowercase()
+                .contains(&input.query.trim().to_lowercase())
+        {
+            row.suffix = Some(category.to_owned());
+        }
+        rows.push(row);
+    }
 }
 
 fn browse(lang: Lang, input: &Input<'_>) -> Vec<Row> {
     let entries = input.catalog.entries();
     let all = input.segment == BrowserSegment::All;
     let mut rows = Vec::new();
-    if all {
-        let favorites: Vec<&CatalogEntry> = entries
-            .iter()
-            .filter(|e| input.favorites.contains(&e.plugin))
-            .collect();
-        if !favorites.is_empty() {
-            rows.push(Row::section(lang.browser_favorites()));
-            rows.extend(favorites.iter().map(|e| plugin_row(lang, input, e, 0)));
-        }
-    }
     if all || input.segment == BrowserSegment::Instruments {
-        let instruments: Vec<&CatalogEntry> = entries.iter().filter(|e| is_instrument(e)).collect();
-        if !instruments.is_empty() {
-            rows.push(Row::section(lang.browser_instruments()));
-            rows.extend(instruments.iter().map(|e| plugin_row(lang, input, e, 0)));
+        let members = ordered(entries.iter().filter(|entry| is_instrument(entry)));
+        if !members.is_empty()
+            && folder(
+                input,
+                "instruments".into(),
+                lang.browser_instruments(),
+                members.len(),
+                &mut rows,
+            )
+        {
+            append_plugins(lang, input, members, 1, &mut rows);
         }
     }
     if all || input.segment == BrowserSegment::Effects {
-        effects(lang, input, entries, all, &mut rows);
-        let midi: Vec<&CatalogEntry> = entries.iter().filter(|e| is_midi_effect(e)).collect();
-        if !midi.is_empty() {
-            rows.push(Row::section(lang.browser_midi_effects()));
-            rows.extend(midi.iter().map(|e| plugin_row(lang, input, e, 0)));
+        effects(lang, input, entries, &mut rows);
+        let midi = ordered(entries.iter().filter(|entry| is_midi_effect(entry)));
+        if !midi.is_empty()
+            && folder(
+                input,
+                section::MIDI_EFFECTS.into(),
+                lang.browser_midi_effects(),
+                midi.len(),
+                &mut rows,
+            )
+        {
+            append_plugins(lang, input, midi, 1, &mut rows);
         }
     }
-    presets(lang, input, &mut rows);
-    if all {
-        rows.push(Row::section(lang.browser_project()));
-        let takes = takes(input.project, "");
-        let key = folder_key(section::PROJECT, section::TAKES);
-        if folder(input, key, lang.browser_takes(), takes.len(), &mut rows) {
-            push_or_empty(&mut rows, takes, lang.browser_no_takes(), 1);
-        }
-        let exports = exports(input, "");
-        let key = folder_key(section::PROJECT, section::EXPORTS);
-        if folder(input, key, lang.browser_exports(), exports.len(), &mut rows) {
-            push_or_empty(&mut rows, exports, lang.browser_no_exports(), 1);
-        }
+    if all || input.segment == BrowserSegment::Presets {
+        presets(lang, input, &mut rows);
     }
     rows
 }
 
-/// The effects (audio effects; the MIDI effects follow in their own section): category folders (Alle) or sub-headers (Effekte), then the uncategorised ones.
-fn effects(
-    lang: Lang,
-    input: &Input<'_>,
-    entries: &[CatalogEntry],
-    folders: bool,
-    rows: &mut Vec<Row>,
-) {
-    if !entries.iter().any(is_effect) {
+fn effects(lang: Lang, input: &Input<'_>, entries: &[CatalogEntry], rows: &mut Vec<Row>) {
+    let count = entries.iter().filter(|entry| is_effect(entry)).count();
+    if count == 0
+        || !folder(
+            input,
+            section::EFFECTS.into(),
+            lang.browser_effects(),
+            count,
+            rows,
+        )
+    {
         return;
     }
-    rows.push(Row::section(lang.browser_effects()));
     for category in CATEGORIES {
-        let label = category_label(lang, category).unwrap_or_default();
-        let members: Vec<&CatalogEntry> = entries
-            .iter()
-            .filter(|e| in_category(e, category))
-            .collect();
+        let members = ordered(entries.iter().filter(|entry| in_category(entry, category)));
         if members.is_empty() {
             continue;
         }
-        if folders {
-            let key = folder_key(section::EFFECTS, category_id(category));
-            if folder(input, key, label, members.len(), rows) {
-                rows.extend(members.iter().map(|e| plugin_row(lang, input, e, 1)));
-            }
-        } else {
-            rows.push(Row::plain(label, 0));
-            rows.extend(members.iter().map(|e| plugin_row(lang, input, e, 0)));
+        let label = category_label(lang, category);
+        let key = folder_key(section::EFFECTS, category_id(category));
+        if fold(input, key, label, members.len(), 1, rows) {
+            append_plugins(lang, input, members, 2, rows);
         }
     }
-    rows.extend(
-        entries
-            .iter()
-            .filter(|e| in_category(e, EffectCategory::Other))
-            .map(|e| plugin_row(lang, input, e, 0)),
-    );
 }
 
 fn preset_key(entry: &CatalogEntry, category: Option<&str>) -> String {
-    let group = category.unwrap_or(&entry.plugin.id);
-    folder_key(section::PRESETS, group)
+    let plugin = &entry.plugin;
+    let provider = format!(
+        "{:?}:{}:{}",
+        plugin.format,
+        requires_bundled(plugin),
+        plugin.id
+    );
+    let key = folder_key(section::PRESETS, &provider);
+    category.map_or_else(|| key.clone(), |category| folder_key(&key, category))
 }
 
-fn preset_folder_keys(entry: &CatalogEntry) -> impl Iterator<Item = String> + '_ {
-    let categories = komponist_plugin_api::clap_presets::categories(&entry.clap_presets);
-    let uncategorized = entry
-        .clap_presets
-        .iter()
-        .any(|preset| preset.category().is_none());
-    categories
-        .into_iter()
-        .map(|category| preset_key(entry, Some(category)))
-        .chain(uncategorized.then(|| preset_key(entry, None)))
-}
-
-fn preset_segment(segment: BrowserSegment, entry: &CatalogEntry) -> bool {
-    match segment {
-        BrowserSegment::Instruments => is_instrument(entry),
-        BrowserSegment::Effects => is_effect(entry) || is_midi_effect(entry),
-        _ => true,
-    }
+fn listed_presets(entry: &CatalogEntry) -> impl Iterator<Item = &ClapPreset> {
+    entry.clap_presets.iter().filter(|preset| {
+        !preset.name.eq_ignore_ascii_case("init")
+            && !preset
+                .category()
+                .is_some_and(|category| category.eq_ignore_ascii_case("init"))
+            && !preset
+                .source
+                .load_key
+                .as_deref()
+                .is_some_and(|key| key.eq_ignore_ascii_case(b"init"))
+    })
 }
 
 fn preset_row(
+    lang: Lang,
+    input: &Input<'_>,
     entry: &CatalogEntry,
     preset: &ClapPreset,
-    name: impl Into<String>,
     level: u8,
+    flat: bool,
 ) -> Row {
-    Row::new(
+    let device_name = entry_name(lang, entry);
+    let mut row = Row::new(
         RowKind::Preset {
             plugin: entry.plugin.clone(),
             source: preset.source.clone(),
+            favorite: input
+                .favorites
+                .contains_preset(&entry.plugin, &preset.source),
+            device_name: device_name.clone(),
         },
-        name,
+        preset.display_name(lang.code()),
         "",
         level,
-    )
+    );
+    if flat {
+        row.suffix = Some(preset.category().map_or_else(
+            || device_name.clone(),
+            |category| {
+                lang.browser_preset_context(
+                    &device_name,
+                    komponist_i18n::preset_category_text(lang, category),
+                )
+            },
+        ));
+    }
+    row
 }
 
-/// Presets grouped by provider category. Uncategorised presets use the provider's name.
 fn presets(lang: Lang, input: &Input<'_>, rows: &mut Vec<Row>) {
-    struct PresetFolder<'a> {
-        key: String,
-        label: String,
-        members: Vec<(&'a CatalogEntry, &'a ClapPreset)>,
-    }
-    let mut folders: Vec<PresetFolder<'_>> = Vec::new();
-    for entry in input
-        .catalog
-        .preset_entries()
-        .filter(|entry| preset_segment(input.segment, entry))
+    let providers = ordered(
+        input
+            .catalog
+            .preset_entries()
+            .filter(|entry| listed_presets(entry).next().is_some()),
+    );
+    let count = providers
+        .iter()
+        .flat_map(|entry| listed_presets(entry))
+        .count();
+    if count == 0
+        || !folder(
+            input,
+            section::PRESETS.into(),
+            lang.browser_presets(),
+            count,
+            rows,
+        )
     {
-        for preset in &entry.clap_presets {
+        return;
+    }
+    let boundary = providers.partition_point(|entry| requires_bundled(&entry.plugin));
+    for (index, entry) in providers.into_iter().enumerate() {
+        if index == boundary && boundary > 0 {
+            separator(rows, 1);
+        }
+        let members: Vec<_> = listed_presets(entry).collect();
+        if !fold(
+            input,
+            preset_key(entry, None),
+            &entry_name(lang, entry),
+            members.len(),
+            1,
+            rows,
+        ) {
+            continue;
+        }
+        let mut categories = Vec::new();
+        for preset in &members {
             let category = preset.category();
-            let key = preset_key(entry, category);
-            if let Some(folder) = folders.iter_mut().find(|folder| folder.key == key) {
-                folder.members.push((entry, preset));
-            } else {
-                let label = category.map_or_else(
-                    || entry_name(lang, entry),
-                    |group| komponist_i18n::preset_category_text(lang, group).to_owned(),
-                );
-                folders.push(PresetFolder {
-                    key,
-                    label,
-                    members: vec![(entry, preset)],
-                });
+            if !categories.contains(&category) {
+                categories.push(category);
             }
         }
-    }
-    let mut providers = input
-        .catalog
-        .preset_entries()
-        .filter(|entry| preset_segment(input.segment, entry));
-    if let Some(first) = providers.next() {
-        let label = if providers.next().is_none() {
-            lang.browser_provider_presets(entry_name(lang, first))
-        } else {
-            lang.browser_presets().to_owned()
-        };
-        rows.push(Row::section(label));
-    }
-    for PresetFolder {
-        key,
-        label,
-        members,
-    } in folders
-    {
-        if folder(input, key, &label, members.len(), rows) {
-            rows.extend(members.into_iter().map(|(entry, preset)| {
-                preset_row(entry, preset, preset.display_name(lang.code()), 1)
-            }));
+        for category in categories {
+            let matching = || {
+                members
+                    .iter()
+                    .copied()
+                    .filter(|preset| preset.category() == category)
+            };
+            let level = if let Some(category) = category {
+                let label = komponist_i18n::preset_category_text(lang, category);
+                if !fold(
+                    input,
+                    preset_key(entry, Some(category)),
+                    label,
+                    matching().count(),
+                    2,
+                    rows,
+                ) {
+                    continue;
+                }
+                3
+            } else {
+                2
+            };
+            rows.extend(
+                matching().map(|preset| preset_row(lang, input, entry, preset, level, false)),
+            );
         }
     }
 }
@@ -560,148 +644,158 @@ fn exports(input: &Input<'_>, query: &str) -> Vec<Row> {
         .collect()
 }
 
-fn search(lang: Lang, input: &Input<'_>, query: &str) -> Vec<Row> {
-    let segment_has = |e: &CatalogEntry| match input.segment {
-        BrowserSegment::Instruments => is_instrument(e),
-        BrowserSegment::Effects => is_effect(e) || is_midi_effect(e),
-        _ => true,
-    };
-    // The catalog matches the stored (German) names; the shown name counts as well, so "reverb" finds Hall.
-    let found = input.catalog.search(query);
-    let shown = query.to_lowercase();
-    let mut hits: Vec<&CatalogEntry> = input
-        .catalog
-        .entries()
-        .iter()
-        .filter(|e| {
-            found.iter().any(|f| f.plugin == e.plugin)
-                || entry_name(lang, e).to_lowercase().contains(&shown)
-        })
-        .filter(|e| segment_has(e))
-        .collect();
-    // A typed name takes precedence over metadata after the first letter of a search.
-    if shown.chars().nth(1).is_some() {
-        hits.sort_by_cached_key(|e| !entry_name(lang, e).to_lowercase().starts_with(&shown));
-    }
-    let mut rows = vec![Row::section(lang.browser_hits(hits.len(), query))];
-    rows.extend(hits.iter().map(|e| plugin_row(lang, input, e, 0)));
-
+fn matching_entries<'a>(lang: Lang, catalog: &'a Catalog, query: &str) -> Vec<&'a CatalogEntry> {
     let lower = query.to_lowercase();
-    let preset_matches: Vec<_> = input
-        .catalog
-        .preset_entries()
-        .filter(|entry| preset_segment(input.segment, entry))
-        .flat_map(|entry| {
-            let plugin = entry_name(lang, entry);
-            let lower = &lower;
-            entry
-                .clap_presets
-                .iter()
-                .filter(move |preset| {
-                    std::iter::once(preset.display_name(lang.code()))
-                        .chain(std::iter::once(&*preset.name))
-                        .any(|name| name.to_lowercase().contains(lower))
-                })
-                .map(move |preset| {
-                    preset_row(
-                        entry,
-                        preset,
-                        lang.browser_preset_hit(preset.display_name(lang.code()), &plugin),
-                        0,
-                    )
-                })
-        })
-        .collect();
-    if !preset_matches.is_empty() {
-        rows.push(Row::section(lang.browser_presets_with(query)));
-        rows.extend(preset_matches);
+    let found = catalog.search(query);
+    let mut matches = ordered(catalog.entries().iter().filter(|entry| {
+        lower.is_empty()
+            || found.iter().any(|hit| hit.plugin == entry.plugin)
+            || entry_name(lang, entry).to_lowercase().contains(&lower)
+            || entry
+                .category
+                .map(|cat| category_label(lang, cat))
+                .is_some_and(|cat| cat.to_lowercase().contains(&lower))
+    }));
+    if lower.chars().nth(1).is_some() {
+        matches.sort_by_cached_key(|entry| {
+            (
+                !requires_bundled(&entry.plugin),
+                !entry_name(lang, entry).to_lowercase().starts_with(&lower),
+            )
+        });
     }
-    if input.segment != BrowserSegment::Instruments {
-        for category in CATEGORIES {
-            let label = category_label(lang, category).unwrap_or_default();
-            if !label.to_lowercase().contains(&lower) {
-                continue;
-            }
-            let more: Vec<Row> = input
-                .catalog
-                .entries()
+    matches
+}
+
+fn search(lang: Lang, input: &Input<'_>, query: &str, starred: bool) -> Vec<Row> {
+    let all = input.segment == BrowserSegment::All;
+    let mut rows = Vec::new();
+    let hits = matching_entries(lang, input.catalog, query);
+    for (segment, label, matches_kind) in [
+        (
+            BrowserSegment::Instruments,
+            lang.browser_instruments(),
+            is_instrument as fn(&CatalogEntry) -> bool,
+        ),
+        (BrowserSegment::Effects, lang.browser_effects(), |entry| {
+            is_effect(entry) || is_midi_effect(entry)
+        }),
+    ] {
+        if all || segment == input.segment {
+            let members: Vec<_> = hits
                 .iter()
-                .filter(|e| in_category(e, category))
-                .filter(|e| !hits.iter().any(|h| h.plugin == e.plugin))
-                .map(|e| plugin_row(lang, input, e, 0))
+                .copied()
+                .filter(|entry| {
+                    matches_kind(entry) && (!starred || input.favorites.contains(&entry.plugin))
+                })
                 .collect();
-            if !more.is_empty() {
-                rows.push(Row::section(lang.browser_category(label)));
-                rows.extend(more);
+            if !members.is_empty() {
+                rows.push(Row::section(label));
+                append_plugins(lang, input, members, 0, &mut rows);
             }
+        }
+    }
+    if all || input.segment == BrowserSegment::Presets {
+        let lower = query.to_lowercase();
+        let mut matching = Vec::new();
+        let mut previous_bundled = true;
+        for entry in ordered(input.catalog.preset_entries()) {
+            for preset in listed_presets(entry) {
+                if starred
+                    && !input
+                        .favorites
+                        .contains_preset(&entry.plugin, &preset.source)
+                {
+                    continue;
+                }
+                let category = preset.category().unwrap_or_default();
+                if [
+                    preset.display_name(lang.code()),
+                    &preset.name,
+                    category,
+                    komponist_i18n::preset_category_text(lang, category),
+                ]
+                .iter()
+                .any(|text| text.to_lowercase().contains(&lower))
+                {
+                    let bundled = requires_bundled(&entry.plugin);
+                    if !bundled && previous_bundled && !matching.is_empty() {
+                        separator(&mut matching, 0);
+                    }
+                    previous_bundled = bundled;
+                    matching.push(preset_row(lang, input, entry, preset, 0, true));
+                }
+            }
+        }
+        if !matching.is_empty() {
+            rows.push(Row::section(lang.browser_presets()));
+            rows.extend(matching);
+        }
+    }
+    if all && !starred && !query.is_empty() {
+        let lower = query.to_lowercase();
+        let takes = takes(input.project, &lower);
+        let exports = exports(input, &lower);
+        if !takes.is_empty() || !exports.is_empty() {
+            rows.push(Row::section(lang.browser_segment_files()));
+            rows.extend(takes);
+            rows.extend(exports);
         }
     }
     rows
 }
 
-/// The rows of the chain's add menu: the catalog's instruments, effects (category sub-headers)
-/// and MIDI effects as the Effekte and Instr. segments list them, or with a search text the
-/// hits of the Alle segment ([`search`], so the matching is the browser's). Presets, folders,
-/// takes and files are left out; sections without a plugin vanish. `effects_only` keeps the audio
-/// effects (the master chain takes nothing else).
+/// The same plugin order and search in the device-chain picker, with static groups.
 pub fn picker_rows(lang: Lang, input: &Input<'_>, effects_only: bool) -> Vec<Row> {
-    let none = BTreeSet::new();
-    let with = |segment| {
-        rows(
-            lang,
-            &Input {
-                segment,
-                collapsed: &none,
-                ..*input
-            },
-        )
-    };
-    let all = if input.query.trim().is_empty() {
-        let mut all = with(BrowserSegment::Instruments);
-        all.extend(with(BrowserSegment::Effects));
-        all
-    } else {
-        with(BrowserSegment::All)
-    };
-    let is_plugin = |r: &Row| matches!(r.kind, RowKind::Plugin { .. });
-    let wanted = |r: &Row| match &r.kind {
-        RowKind::Plugin { kind, .. } => !effects_only || *kind == PluginKind::Effect,
-        RowKind::Section | RowKind::Plain => true,
-        _ => false,
-    };
-    let kept: Vec<Row> = all.into_iter().filter(wanted).collect();
-    // Per section (header up to the next header): keep it when a plugin is in it.
-    let mut out = Vec::new();
-    let mut start = 0;
-    while start < kept.len() {
-        let end = kept[start + 1..]
-            .iter()
-            .position(|r| r.kind == RowKind::Section)
-            .map_or(kept.len(), |n| start + 1 + n);
-        if kept[start..end].iter().any(is_plugin) {
-            out.extend_from_slice(&kept[start..end]);
+    let matches = matching_entries(lang, input.catalog, input.query.trim());
+    let mut rows = Vec::new();
+    for (label, kind) in [
+        (lang.browser_instruments(), PluginKind::Instrument),
+        (lang.browser_effects(), PluginKind::Effect),
+        (lang.browser_midi_effects(), PluginKind::MidiEffect),
+    ] {
+        if effects_only && kind != PluginKind::Effect {
+            continue;
         }
-        start = end;
+        let group: Vec<_> = matches
+            .iter()
+            .copied()
+            .filter(|entry| entry.kind == kind)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        rows.push(Row::section(label));
+        let picker_row = |entry: &CatalogEntry| {
+            let mut row = plugin_row(lang, input, entry, 0);
+            row.tag = crate::views::catalog_plugin_tag(lang, &entry.plugin).to_owned();
+            row
+        };
+        if kind != PluginKind::Effect || !input.query.trim().is_empty() {
+            rows.extend(group.into_iter().map(picker_row));
+            continue;
+        }
+        for category in CATEGORIES {
+            let mut members = group
+                .iter()
+                .copied()
+                .filter(|entry| in_category(entry, category))
+                .peekable();
+            if members.peek().is_some() && category != EffectCategory::Other {
+                rows.push(Row::plain(category_label(lang, category), 0));
+            }
+            rows.extend(members.map(picker_row));
+        }
     }
-    out
+    rows
 }
 
-/// The instruments of the catalog for the new-track dialog: the plugin rows of [`picker_rows`]
-/// that are instruments (so the search is the browser's), each plugin once, no section headers.
+/// The instruments of the catalog for the New Track dialog in Browser order.
 pub fn instrument_rows(lang: Lang, input: &Input<'_>) -> Vec<Row> {
-    let mut seen: Vec<PluginRef> = Vec::new();
-    picker_rows(lang, input, false)
+    matching_entries(lang, input.catalog, input.query.trim())
         .into_iter()
-        .filter(|r| {
-            let RowKind::Plugin { plugin, kind, .. } = &r.kind else {
-                return false;
-            };
-            if *kind != PluginKind::Instrument || seen.contains(plugin) {
-                return false;
-            }
-            seen.push(plugin.clone());
-            true
-        })
+        .filter(|entry| is_instrument(entry))
+        .map(|entry| plugin_row(lang, input, entry, 0))
         .collect()
 }
 
@@ -751,7 +845,7 @@ pub fn activate(row: &Row, project: &Project, track: Option<TrackId>) -> Vec<Act
                 target: DropTarget::NewTrack { index: None },
             })],
         },
-        RowKind::Preset { plugin, source } => {
+        RowKind::Preset { plugin, source, .. } => {
             let existing = track
                 .and_then(|track| project.track(track))
                 .and_then(|track| {
@@ -784,7 +878,10 @@ pub fn activate(row: &Row, project: &Project, track: Option<TrackId>) -> Vec<Act
         | RowKind::Plain
         | RowKind::Folder { .. }
         | RowKind::Directory(_)
-        | RowKind::AudioFile { .. } => Vec::new(),
+        | RowKind::AudioFile { .. }
+        | RowKind::Separator
+        | RowKind::ScanProgress(_)
+        | RowKind::ScanFailure(_) => Vec::new(),
     }
 }
 
@@ -905,25 +1002,23 @@ mod tests {
     }
 
     #[test]
-    fn all_lists_sections_like_s01() {
+    fn all_lists_counted_areas_with_folded_effect_categories() {
         let (c, f, p) = (catalog(), Favorites::default(), demo_project());
         let collapsed: BTreeSet<String> = default_collapsed(&c).into_iter().collect();
         let rows = rows(
             Lang::De,
             &input(&c, &f, &collapsed, &p, BrowserSegment::All, ""),
         );
-        let sections: Vec<&str> = rows
+        let areas: Vec<_> = rows
             .iter()
-            .filter(|r| r.kind == RowKind::Section)
-            .map(|r| r.name.as_str())
+            .filter(|row| row.level == 0 && matches!(row.kind, RowKind::Folder { .. }))
+            .map(|row| (row.name.as_str(), row.tag.as_str()))
             .collect();
-        assert_eq!(sections, ["Instrumente", "Effekte", "Projekt"]);
-        let n = names_of(&rows);
-        assert_eq!(&n[..2], ["Instrumente", "Surge XT"]);
+        assert_eq!(areas, [("Instrumente", "1"), ("Effekte", "7")]);
+        assert_eq!(rows[1].name, "Surge XT");
         assert_eq!(rows[1].tag, "CLAP");
-        // Category folders with counts, collapsed; the uncategorised effect after them.
-        let eq = rows.iter().find(|r| r.name == "EQ und Filter").unwrap();
-        assert_eq!(eq.tag, "1", "LSP Para EQ");
+        let eq = rows.iter().find(|row| row.name == "EQ und Filter").unwrap();
+        assert_eq!(eq.tag, "1");
         assert!(matches!(
             eq.kind,
             RowKind::Folder {
@@ -931,12 +1026,8 @@ mod tests {
                 ..
             }
         ));
-        let hall = rows.iter().find(|r| r.name == "Hall und Delay").unwrap();
-        assert_eq!(hall.tag, "3", "three scanned");
-        assert!(n.contains(&"kp-test-fx"));
-        assert!(!n.contains(&"Dragonfly Hall Reverb"));
-        // Projekt: Takes and Exporte folders.
-        assert_eq!(&n[n.len() - 2..], ["Takes", "Exporte"]);
+        assert!(!names_of(&rows).contains(&"Dragonfly Hall Reverb"));
+        assert!(!names_of(&rows).contains(&"Takes"));
     }
 
     #[test]
@@ -944,7 +1035,6 @@ mod tests {
         let (c, f, p) = (catalog(), Favorites::default(), demo_project());
         let mut collapsed: BTreeSet<String> = default_collapsed(&c).into_iter().collect();
         collapsed.remove(&folder_key("effects", "reverb-delay"));
-        collapsed.remove(&folder_key("project", "exports"));
         let rows = rows(
             Lang::De,
             &input(&c, &f, &collapsed, &p, BrowserSegment::All, ""),
@@ -961,9 +1051,8 @@ mod tests {
                 "LSP Delay"
             ]
         );
-        assert!(rows[i + 1..i + 4].iter().all(|r| r.level == 1));
+        assert!(rows[i + 1..i + 4].iter().all(|r| r.level == 2));
         assert_eq!(rows[i + 1].tag, "CLAP");
-        assert_eq!(rows.last().unwrap().name, de::BROWSER_NO_EXPORTS);
     }
 
     #[test]
@@ -996,7 +1085,7 @@ mod tests {
                 "LSP Compressor"
             ]
         );
-        assert_eq!(fx[1].kind, RowKind::Plain);
+        assert!(matches!(fx[1].kind, RowKind::Folder { expanded: true, .. }));
         assert!(!fx.iter().any(|r| r.name == de::BROWSER_PRESETS));
         let files = rows(
             Lang::De,
@@ -1041,38 +1130,32 @@ mod tests {
         assert_eq!(files[3].kind, RowKind::Plain);
         let hits = with(BrowserSegment::Files, "loop");
         assert_eq!(names_of(&hits[2..]), ["Exporte", "Loop.wav"]);
-        // Alle: the folder counts them and lists them inside.
-        let all = with(BrowserSegment::All, "");
-        let folder = all.iter().position(|r| r.name == "Exporte").unwrap();
-        assert_eq!(all[folder].tag, "2");
-        assert_eq!(all[folder + 1].name, "Night Drive.wav");
-        assert_eq!(all[folder + 1].level, 1);
+        let all = with(BrowserSegment::All, "loop");
+        assert_eq!(names_of(&all), ["Dateien", "Loop.wav"]);
     }
 
     #[test]
-    fn search_is_built_like_s05() {
+    fn search_flattens_categories_and_omits_empty_groups() {
         let (c, f, p) = (catalog(), Favorites::default(), demo_project());
-        let collapsed = BTreeSet::new();
-        let rows = rows(
+        let collapsed: BTreeSet<String> = default_collapsed(&c).into_iter().collect();
+        let hits = rows(
             Lang::De,
             &input(&c, &f, &collapsed, &p, BrowserSegment::Effects, "hall"),
         );
-        assert_eq!(rows[0].name, "1 Treffer für „hall“");
-        assert_eq!(names_of(&rows[1..2]), ["Dragonfly Hall Reverb"]);
-        let k = rows
-            .iter()
-            .position(|r| r.name == "Kategorie Hall und Delay")
-            .unwrap();
         assert_eq!(
-            names_of(&rows[k + 1..]),
-            ["Dragonfly Plate Reverb", "LSP Delay"]
+            names_of(&hits),
+            [
+                "Effekte",
+                "Dragonfly Hall Reverb",
+                "Dragonfly Plate Reverb",
+                "LSP Delay"
+            ]
         );
-        assert_eq!(effective_highlight(&rows, None, "hall"), Some(1));
-        assert_eq!(effective_highlight(&rows, Some(k + 1), "hall"), Some(k + 1));
-        assert_eq!(effective_highlight(&rows, Some(0), ""), None, "a section");
-        // Instruments: no categories, and no hit without a preset provider.
-        let rows = rows_for(&c, &f, &p, BrowserSegment::All, "glocke");
-        assert_eq!(rows[0].name, "0 Treffer für „glocke“");
+        assert_eq!(hits[2].suffix.as_deref(), Some("Hall und Delay"));
+        assert_eq!(effective_highlight(&hits, None, "hall"), Some(1));
+        assert_eq!(effective_highlight(&hits, Some(2), "hall"), Some(2));
+        assert_eq!(effective_highlight(&hits, Some(0), ""), None);
+        assert!(rows_for(&c, &f, &p, BrowserSegment::All, "glocke").is_empty());
     }
 
     fn rows_for(
@@ -1158,17 +1241,35 @@ mod tests {
     }
 
     #[test]
-    fn favourites_follow_the_settings() {
-        let (c, p) = (catalog(), demo_project());
-        let mut f = Favorites(Vec::new());
-        let rows = rows_for(&c, &f, &p, BrowserSegment::All, "");
-        assert_eq!(rows[0].name, "Instrumente", "no favourites, no section");
-        let hall = c.entries().iter().find(|e| e.plugin.id == "hall").unwrap();
-        f.toggle(&hall.plugin);
-        let rows = rows_for(&c, &f, &p, BrowserSegment::All, "");
-        assert_eq!(names_of(&rows[..2]), ["Favoriten", "Dragonfly Hall Reverb"]);
+    fn favourites_filter_without_listing_any_device_twice() {
+        let (catalog, project) = (catalog(), demo_project());
+        let mut favorites = Favorites(Vec::new());
+        let hall = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.plugin.id == "hall")
+            .unwrap();
+        favorites.toggle(&hall.plugin);
+        let collapsed = BTreeSet::new();
+        let input = input(
+            &catalog,
+            &favorites,
+            &collapsed,
+            &project,
+            BrowserSegment::All,
+            "",
+        );
+        let rows = rows(Lang::De, &input);
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.name == "Dragonfly Hall Reverb")
+                .count(),
+            1
+        );
+        let starred = rows_filtered(Lang::De, &input, true);
+        assert_eq!(names_of(&starred), ["Effekte", "Dragonfly Hall Reverb"]);
         assert!(matches!(
-            rows[1].kind,
+            starred[1].kind,
             RowKind::Plugin { favorite: true, .. }
         ));
     }
@@ -1218,6 +1319,8 @@ mod tests {
             RowKind::Preset {
                 plugin: plugin.clone(),
                 source: source.clone(),
+                favorite: false,
+                device_name: plugin.name.to_string(),
             },
             "x",
             "",

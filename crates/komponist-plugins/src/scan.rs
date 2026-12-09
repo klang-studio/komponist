@@ -34,7 +34,10 @@ use komponist_plugin_api::clap_presets::ClapPreset;
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-use crate::catalog::{CachedBundle, DirCount, PluginDirs, ScanCache, ScanReport, SkippedBundle};
+use crate::catalog::{
+    CachedBundle, DirCount, PluginDirs, ScanCache, ScanProgress, ScanReport, SkippedBundle,
+    SkippedBundleKind,
+};
 
 /// How deep the folder walk descends below a plugin folder.
 const MAX_DEPTH: usize = 8;
@@ -75,6 +78,7 @@ pub(crate) struct ScanOutcome {
 #[derive(Debug)]
 pub(crate) struct ScanJob {
     cancel: Arc<AtomicBool>,
+    progress: Arc<Mutex<Option<ScanProgress>>>,
     thread: Option<JoinHandle<()>>,
     result: mpsc::Receiver<ScanOutcome>,
 }
@@ -87,6 +91,8 @@ pub(crate) struct ScanSetup {
     pub dirs: PluginDirs,
     pub cache: ScanCache,
     pub cache_file: PathBuf,
+    /// Previously known roles for bundles that may still fail on retry.
+    pub previous_skips: Vec<SkippedBundle>,
     /// A scan limited to the private bundle directory keeps cached external plugins.
     pub bundled_only: Option<PathBuf>,
     pub parallel: usize,
@@ -97,21 +103,29 @@ impl ScanJob {
     /// Starts the scan on a background thread.
     pub(crate) fn start(setup: ScanSetup) -> ScanJob {
         let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Mutex::new(None));
         let (tx, result) = mpsc::channel();
         let flag = cancel.clone();
+        let counters = progress.clone();
         let thread = std::thread::Builder::new()
             .name("kp-plugin-scan".into())
             .spawn(move || {
-                if let Some(outcome) = run(&setup, &flag) {
+                if let Some(outcome) = run(&setup, &flag, &counters) {
                     let _ = tx.send(outcome);
                 }
             })
             .expect("spawn the plugin scan thread");
         ScanJob {
             cancel,
+            progress,
             thread: Some(thread),
             result,
         }
+    }
+
+    /// Bundle counts once the job has discovered the scan candidates.
+    pub(crate) fn progress(&self) -> Option<ScanProgress> {
+        *self.progress.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The outcome once the scan finished (non-blocking).
@@ -158,6 +172,27 @@ pub(crate) enum ScanFailure {
 }
 
 impl ScanFailure {
+    fn kind(&self) -> SkippedBundleKind {
+        match self {
+            Self::Crashed(_) => SkippedBundleKind::Crash,
+            Self::Unsupported(_) => SkippedBundleKind::Unsupported,
+            // The bridge reports loader paths in stderr. Only recognize its specific
+            // missing-module diagnostics. Other load errors still show their full reason.
+            Self::Exited { diagnostic, .. }
+                if diagnostic.ends_with(": no shared library")
+                    || diagnostic.ends_with(": no executable in Contents/MacOS")
+                    || diagnostic.ends_with(": no module DLL")
+                    || diagnostic.ends_with("(os error 2)")
+                        && diagnostic.contains("/Contents/")
+                    || diagnostic.ends_with("(os error 3)")
+                        && diagnostic.contains("\\Contents\\") =>
+            {
+                SkippedBundleKind::MissingBuild
+            }
+            _ => SkippedBundleKind::Other,
+        }
+    }
+
     fn cacheable(&self) -> bool {
         matches!(
             self,
@@ -214,8 +249,32 @@ impl Scanned {
     }
 }
 
+/// A failed probe has a browser role only if the previous descriptors agreed or an earlier
+/// scan already reported a known role for the same bundle.
+fn previous_kind(setup: &ScanSetup, path: &Path) -> Option<PluginKind> {
+    let prior = setup
+        .cache
+        .bundles
+        .iter()
+        .find(|bundle| bundle.path == path)
+        .map(|bundle| bundle.descriptors.as_slice());
+    if let Some([first, rest @ ..]) = prior {
+        return (first.kind != PluginKind::Other && rest.iter().all(|d| d.kind == first.kind))
+            .then_some(first.kind);
+    }
+    setup
+        .previous_skips
+        .iter()
+        .find(|skip| skip.path == path)
+        .and_then(|skip| skip.plugin_kind)
+}
+
 /// The scan thread; `None` when cancelled.
-fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
+fn run(
+    setup: &ScanSetup,
+    cancel: &AtomicBool,
+    progress: &Mutex<Option<ScanProgress>>,
+) -> Option<ScanOutcome> {
     let folders: Vec<(PluginFormat, &PathBuf)> = setup
         .dirs
         .clap
@@ -232,7 +291,12 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
             let path = match bundle_key(&raw) {
                 Ok(path) => path,
                 Err(reason) => {
-                    skipped.push(SkippedBundle { path: raw, reason });
+                    skipped.push(SkippedBundle {
+                        path: raw,
+                        reason,
+                        kind: SkippedBundleKind::Other,
+                        plugin_kind: None,
+                    });
                     continue;
                 }
             };
@@ -273,6 +337,11 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
                 .is_none_or(|result| !result.preset_discovery_complete)
         })
         .collect();
+    let total = found.len() + skipped.len();
+    *progress.lock().unwrap_or_else(|e| e.into_inner()) = Some(ScanProgress {
+        completed: total - queue.len(),
+        total,
+    });
     let workers = setup.parallel.max(1).min(queue.len());
     let queue = Mutex::new(queue);
     let (tx, rx) = mpsc::channel();
@@ -318,6 +387,11 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
                             }
                         }
                         let _ = tx.send((index, scanned));
+                        if let Some(counts) =
+                            progress.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+                        {
+                            counts.completed += 1;
+                        }
                     }
                 }
             });
@@ -359,13 +433,16 @@ fn run(setup: &ScanSetup, cancel: &AtomicBool) -> Option<ScanOutcome> {
             .iter()
             .filter(|d| d.kind != PluginKind::Other)
             .count();
-        let error = result.error.as_ref().map(ToString::to_string);
-        if let Some(reason) = &error {
+        let error = result.error.as_ref().map(|error| {
+            let reason = error.to_string();
             skipped.push(SkippedBundle {
                 path: bundle.path.clone(),
                 reason: reason.clone(),
+                kind: error.kind(),
+                plugin_kind: previous_kind(setup, &bundle.path),
             });
-        }
+            reason
+        });
         if result.cacheable() {
             cache.bundles.push(CachedBundle {
                 path: bundle.path.clone(),
@@ -975,10 +1052,26 @@ mod tests {
             Some(ScanFailure::Unsupported("unsupported: VST3".into()))
         );
         assert!(!unsupported.cacheable());
+        assert_eq!(
+            unsupported.error.unwrap().kind(),
+            SkippedBundleKind::Unsupported
+        );
+
+        let missing_build = interpret(
+            exit(Some(1), None),
+            b"",
+            b"komponist-bridge: /a/Y.vst3: load failed: Y.vst3/Contents/x86_64-linux: no shared library",
+            Path::new("/a/Y.vst3"),
+        );
+        assert_eq!(
+            missing_build.error.unwrap().kind(),
+            SkippedBundleKind::MissingBuild
+        );
 
         let crashed = interpret(exit(None, Some(11)), b"", b"", Path::new(BUNDLE));
         assert_eq!(crashed.error, Some(ScanFailure::Crashed(11)));
         assert!(crashed.cacheable());
+        assert_eq!(crashed.error.unwrap().kind(), SkippedBundleKind::Crash);
         // Windows: an NTSTATUS crash code reads as the exception.
         #[cfg(windows)]
         {
@@ -1041,11 +1134,20 @@ mod tests {
             },
             cache: ScanCache::default(),
             cache_file: scratch.path().join("cache.json"),
+            previous_skips: Vec::new(),
             bundled_only: None,
             parallel: 1,
             timeout: crate::catalog::SCAN_TIMEOUT,
         };
-        let outcome = run(&setup, &AtomicBool::new(false)).unwrap();
+        let progress = Mutex::new(None);
+        let outcome = run(&setup, &AtomicBool::new(false), &progress).unwrap();
+        assert_eq!(
+            *progress.lock().unwrap(),
+            Some(ScanProgress {
+                completed: 1,
+                total: 1
+            })
+        );
         assert!(attempted.is_file());
         assert_eq!(outcome.report.found, 1);
         assert!(outcome.report.skipped.is_empty());
@@ -1057,12 +1159,12 @@ mod tests {
             cache: outcome.cache,
             ..setup
         };
-        let retry = run(&setup, &AtomicBool::new(false)).unwrap();
+        let retry = run(&setup, &AtomicBool::new(false), &progress).unwrap();
         assert_eq!(retry.cache.descriptors()[0].id, "x.y");
         assert!(retry.cache.bundles[0].preset_discovery_complete);
         assert!(retry.cache.bundles[0].clap_presets.is_empty());
         setup.cache = retry.cache;
-        run(&setup, &AtomicBool::new(false)).unwrap();
+        run(&setup, &AtomicBool::new(false), &progress).unwrap();
         assert_eq!(
             std::fs::read_to_string(attempted).unwrap(),
             "descriptor\npreset\npreset\n"

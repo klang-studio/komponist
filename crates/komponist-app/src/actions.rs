@@ -509,6 +509,12 @@ pub enum PluginAction {
         source: komponist_plugin_api::clap_presets::ClapPresetSource,
         track: Option<TrackId>,
     },
+    /// Insert a preset at an arrangement drop target.
+    DropPreset {
+        plugin: PluginRef,
+        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        target: DropTarget,
+    },
     /// "Öffnen" on a device card or insert click: open the plugin window (own GUI, or the generic
     /// parameter view for plugins without one).
     OpenWindow(DeviceId),
@@ -663,6 +669,11 @@ pub enum SettingsAction {
     SetLanguage(crate::settings::Language),
     /// The star of a browser row: make the plugin a favourite, or remove it from the favourites.
     ToggleFavorite(PluginRef),
+    /// Toggle a discovered preset's browser star.
+    TogglePresetFavorite {
+        plugin: PluginRef,
+        source: komponist_model::clap_preset::ClapPresetSource,
+    },
     /// A click (or Space / Enter) on the transport bar's master display: oscilloscope ↔ spectrum
     /// (#34, remembered in the settings).
     ToggleMasterDisplay,

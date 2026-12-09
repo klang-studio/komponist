@@ -24,8 +24,6 @@ browser-list = Browser-Liste
 # Format and origin tag for a shipped CLAP in the browser and device pickers.
 browser-bundled-clap = CLAP intern
 
-# Section of the favourites.
-browser-favorites = Favoriten
 
 # Section of the instruments.
 browser-instruments = Instrumente
@@ -38,10 +36,7 @@ browser-midi-effects = MIDI-Effekte
 
 # Section of hexa's factory presets.
 browser-presets = Presets
-browser-provider-presets = Presets · { $plugin }
 
-# Section of the project's files (segment Alle).
-browser-project = Projekt
 
 # Folder and section of the recorded takes.
 browser-takes = Takes
@@ -67,21 +62,14 @@ browser-category-reverb-delay = Hall und Delay
 # Effect category label.
 browser-category-modulation = Modulation
 
+browser-category-other = Weitere
+
 # The header of the search results: the number of hits for the query.
 browser-hits =
     { $count ->
         [one] 1 Treffer für „{ $query }“
        *[other] { $count } Treffer für „{ $query }“
     }
-
-# Header of the hexa presets that match the query.
-browser-presets-with = Presets mit „{ $query }“
-
-# Header of the other effects of a category while searching: "Kategorie Hall und Delay".
-browser-category = Kategorie { $label }
-
-# A preset in search results: "Glas · Hexa".
-browser-preset-hit = { $name } · { $plugin }
 
 # Accessible name of a row's star.
 browser-star = Favorit: { $name }
@@ -95,3 +83,22 @@ browser-files-loading = Dateien werden gelesen …
 browser-files-unreadable = Ordner lässt sich nicht lesen: { $why }
 browser-no-audio-files = Keine Audio-Dateien
 browser-file-unreadable = lässt sich nicht öffnen
+
+browser-star-filter = Nur Favoriten
+browser-target = Ziel
+browser-no-target = Kein Ziel
+browser-no-results-both = Keine Treffer im gewählten Filter und in den Favoriten
+browser-no-results-star = Keine Treffer in den Favoriten
+browser-no-results-segment = Keine Treffer im gewählten Filter
+browser-search-all = Alle durchsuchen
+browser-preset-context = { $plugin } · { $category }
+
+browser-scanning = Plugins werden gesucht …
+browser-scan-progress = Plugins werden gesucht · { $completed } / { $total }
+browser-not-loaded = ▲ Nicht geladen
+browser-failed-crash = Absturz
+browser-failed-build = Kein Build
+browser-failed-format = Format
+browser-failed-other = Fehler
+browser-retry-scan = Erneut prüfen
+browser-drag-preset = { $name } · { $device }

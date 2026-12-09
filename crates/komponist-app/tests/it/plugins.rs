@@ -409,7 +409,7 @@ fn standalone_clap_preset_round_trips_through_catalog_browser_and_bridge() {
         &Input {
             catalog: host.catalog(),
             favorites: &Favorites::default(),
-            segment: BrowserSegment::Effects,
+            segment: BrowserSegment::Presets,
             query: "Testanhebung",
             collapsed: &BTreeSet::new(),
             project: &project,

@@ -73,7 +73,22 @@ pub(super) struct PendingPreset {
     plugin: PluginRef,
     source: ClapPresetSource,
     role: DeviceRole,
-    track: Option<TrackId>,
+    destination: PresetDestination,
+}
+
+#[derive(Clone, Copy)]
+enum PresetDestination {
+    NewTrack(Option<usize>),
+    Track(TrackId),
+}
+
+impl PresetDestination {
+    fn track(self) -> Option<TrackId> {
+        match self {
+            Self::Track(track) => Some(track),
+            Self::NewTrack(_) => None,
+        }
+    }
 }
 
 enum Preparation {
@@ -101,16 +116,63 @@ impl App {
         let Some(role) = self.session.engine().host().role(&plugin) else {
             return;
         };
-        if role != DeviceRole::Instrument && track.is_none() {
-            self.set_status(
-                match role {
-                    DeviceRole::MidiEffect => self.lang.status_midi_fx_need_track(),
-                    _ => self.lang.status_fx_need_track(),
-                },
-                StatusKind::Problem,
-            );
+        let destination = if role == DeviceRole::Instrument {
+            PresetDestination::NewTrack(None)
+        } else if let Some(track) = track {
+            PresetDestination::Track(track)
+        } else {
+            self.preset_needs_track(role);
             return;
-        }
+        };
+        self.prepare_preset(plugin, source, role, destination);
+    }
+
+    pub(super) fn drop_preset(
+        &mut self,
+        plugin: PluginRef,
+        source: ClapPresetSource,
+        target: DropTarget,
+    ) {
+        let Some(role) = self.session.engine().host().role(&plugin) else {
+            return;
+        };
+        let destination = match target {
+            DropTarget::NewTrack { index } if role == DeviceRole::Instrument => {
+                PresetDestination::NewTrack(index)
+            }
+            DropTarget::Track(track) => PresetDestination::Track(track),
+            DropTarget::NewTrack { .. } => {
+                let Some(track) = crate::views::browser::model::selected_track(
+                    self.project(),
+                    &self.ui.selection.tracks,
+                ) else {
+                    self.preset_needs_track(role);
+                    return;
+                };
+                PresetDestination::Track(track)
+            }
+            DropTarget::Chain { .. } => return,
+        };
+        self.prepare_preset(plugin, source, role, destination);
+    }
+
+    fn preset_needs_track(&mut self, role: DeviceRole) {
+        self.set_status(
+            match role {
+                DeviceRole::MidiEffect => self.lang.status_midi_fx_need_track(),
+                _ => self.lang.status_fx_need_track(),
+            },
+            StatusKind::Problem,
+        );
+    }
+
+    fn prepare_preset(
+        &mut self,
+        plugin: PluginRef,
+        source: ClapPresetSource,
+        role: DeviceRole,
+        destination: PresetDestination,
+    ) {
         let Some(job) = self
             .session
             .engine()
@@ -126,7 +188,7 @@ impl App {
             plugin,
             source,
             role,
-            track,
+            destination,
         });
         self.poll_preset_preparations();
     }
@@ -135,9 +197,7 @@ impl App {
         let mut blocked_tracks = std::collections::BTreeSet::new();
         for mut request in std::mem::take(&mut self.preset_preparations) {
             request.preparation.poll();
-            let destination = request
-                .track
-                .filter(|_| request.role != DeviceRole::Instrument);
+            let destination = request.destination.track();
             if destination.is_some_and(|track| blocked_tracks.contains(&track))
                 || matches!(request.preparation, Preparation::Running(_))
             {
@@ -151,7 +211,7 @@ impl App {
                     self.insert_prepared_preset(
                         request.plugin,
                         request.role,
-                        request.track,
+                        request.destination,
                         state,
                         preset,
                     );
@@ -172,16 +232,16 @@ impl App {
         &mut self,
         plugin: PluginRef,
         role: DeviceRole,
-        track: Option<TrackId>,
+        destination: PresetDestination,
         state: Vec<u8>,
         preset: DevicePreset,
     ) {
-        if role == DeviceRole::Instrument {
+        if let PresetDestination::NewTrack(index) = destination {
             let spec = NewTrack {
                 name: None,
                 hue: None,
                 instrument: Some(plugin),
-                index: None,
+                index,
                 arm_exclusive: true,
             };
             let names = default_names(self.lang);
@@ -199,7 +259,19 @@ impl App {
             }) {
                 self.select_tracks(vec![track], SelectMode::Replace);
             }
-        } else if let Some(track) = track.filter(|track| self.project().track(*track).is_some()) {
+        } else if let Some(track) = destination
+            .track()
+            .filter(|track| self.project().track(*track).is_some())
+        {
+            if role == DeviceRole::Instrument {
+                self.apply_with("undo-load-preset", |project| {
+                    let (project, device) = edits::replace_instrument(project, track, plugin)?;
+                    let project = edits::set_device_state(&project, device, Some(state.into()))?;
+                    let project = edits::set_device_preset(&project, device, Some(preset))?;
+                    Ok((project, ()))
+                });
+                return;
+            }
             let new = NewDevice {
                 role,
                 plugin,

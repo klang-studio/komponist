@@ -76,7 +76,7 @@ fn the_browser_lists_shipped_effects_and_a_double_click_adds_one() {
         BrowserSegment::Effects,
     )));
     let mut h = harness(app);
-    for name in ["EQ", "Delay", "Hall", "Limiter"] {
+    for name in ["EQ und Filter", "Dynamik", "Hall und Delay"] {
         assert!(
             h.query_all_by_role_and_label(Role::ListItem, name)
                 .next()

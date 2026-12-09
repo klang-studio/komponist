@@ -24,7 +24,7 @@ use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugins::{
     AssetEdit, AssetEditPreparation, Catalog, DeviceSnapshots, DeviceStatus, MissingPlugin,
     PluginDirs, PluginError, PluginManager, PluginManagerConfig, PluginManagerEvent,
-    ProcessorSetup, SaveSnapshots, ScanReport,
+    ProcessorSetup, SaveSnapshots, ScanProgress, ScanReport,
 };
 use komponist_processor::Processor;
 
@@ -286,6 +286,11 @@ pub trait PluginCatalogHost {
     /// Whether a scan runs (S07 "Neu scannen" shows progress).
     fn is_scanning(&self) -> bool {
         false
+    }
+
+    /// The current scan's bundle count, once discovery has finished.
+    fn scan_progress(&self) -> Option<ScanProgress> {
+        None
     }
 
     /// Whether the first scan is still cataloging an installed packaged plugin.
@@ -955,6 +960,10 @@ impl PluginCatalogHost for PluginHost {
 
     fn is_scanning(&self) -> bool {
         self.manager.is_scanning()
+    }
+
+    fn scan_progress(&self) -> Option<ScanProgress> {
+        self.manager.scan_progress()
     }
 
     fn awaiting_packaged_plugin(&self, clap_id: &str) -> bool {

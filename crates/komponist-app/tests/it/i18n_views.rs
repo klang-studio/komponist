@@ -230,14 +230,15 @@ fn the_browser_speaks_english() {
     }
     // Section headers and the footer.
     has!(h, en::BROWSER_INSTRUMENTS);
-    has!(h, en::BROWSER_PROJECT);
+    has!(h, en::BROWSER_NO_TARGET);
+    has!(h, en::BROWSER_STAR_FILTER);
     // Search results and the star.
     assert_eq!(Lang::En.browser_hits(1, "hall"), "1 result for “hall”");
     assert_eq!(Lang::En.browser_hits(3, "hall"), "3 results for “hall”");
     assert_eq!(Lang::En.browser_star("Dexed"), "Favorite: Dexed");
     assert_eq!(
-        Lang::En.browser_presets_with("hall"),
-        "Presets matching “hall”"
+        Lang::En.browser_preset_context("Reverb", "Hall"),
+        "Reverb · Hall"
     );
 }
 
@@ -600,13 +601,21 @@ fn bool_value_words_are_english_in_the_device_model() {
 fn the_browser_and_the_add_menu_show_english_names_and_categories() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
-    let h = ui::harness(app);
-    // A device name, a preset category and an effect category of the browser.
+    let mut h = ui::harness(app);
     has_role!(h, Role::ListItem, "Scale");
     assert!(h.query_all_by_label("Tonleiter").next().is_none());
+    has_role!(h, Role::ListItem, "Reverb and Delay");
+
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::SetBrowserSegment(
+            komponist_app::ui_state::BrowserSegment::Presets,
+        )));
+    h.run_steps(3);
+    let list = h.get_by_role_and_label(Role::List, en::BROWSER_LIST);
+    let hexa = list.get_by_role_and_label(Role::ListItem, "Hexa").rect();
+    ui::click_at(&mut h, hexa.center());
     has_role!(h, Role::ListItem, "Keys");
     assert!(h.query_all_by_label("Tasten").next().is_none());
-    has_role!(h, Role::ListItem, "Reverb and Delay");
     // The same names in the add menu.
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));

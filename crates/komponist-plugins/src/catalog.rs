@@ -515,6 +515,28 @@ pub struct DirCount {
     pub plugins: usize,
 }
 
+/// Number of bundles examined in the current scan, including cached bundles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress {
+    /// Bundles whose results are ready.
+    pub completed: usize,
+    /// Number of candidate bundles discovered.
+    pub total: usize,
+}
+
+/// Short reason shown in the browser alongside the full scan diagnostic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SkippedBundleKind {
+    /// The scanner process crashed.
+    Crash,
+    /// The bundle has no executable build the host can use.
+    MissingBuild,
+    /// The format is unsupported.
+    Unsupported,
+    /// A timeout or another load or scan failure.
+    Other,
+}
+
 /// A bundle the scan skipped.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SkippedBundle {
@@ -522,6 +544,10 @@ pub struct SkippedBundle {
     pub path: PathBuf,
     /// Why ("lässt sich nicht laden" in the UI): crash, timeout or error text.
     pub reason: String,
+    /// The short reason shown in the browser.
+    pub kind: SkippedBundleKind,
+    /// Previously catalogued kind if every descriptor in the bundle agreed.
+    pub plugin_kind: Option<PluginKind>,
 }
 
 /// Summary of a finished scan ("214 Plugins gefunden · letzter Scan heute 09:12 · 1 Plugin

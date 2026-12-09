@@ -49,8 +49,8 @@ use crate::bridge::{Bridge, SpawnSetup, StatePurpose, Timing, kill_and_reap};
 use crate::bundled_clap::{BundleVerificationError, BundledClap, VerifiedClap};
 use crate::captured_edit::{CaptureScope, CapturedEditResult};
 use crate::catalog::{
-    Catalog, PluginDirs, PluginLocation, SCAN_CACHE_FILE, SCAN_TIMEOUT, ScanCache, ScanReport,
-    requires_bundled,
+    Catalog, PluginDirs, PluginLocation, SCAN_CACHE_FILE, SCAN_TIMEOUT, ScanCache, ScanProgress,
+    ScanReport, requires_bundled,
 };
 use crate::device_assets::{AssetEditPreparation, AssetEditState, DeviceAssets};
 use crate::direct_device::DirectDevice;
@@ -670,6 +670,10 @@ impl PluginManager {
             dirs,
             cache: self.cache.clone(),
             cache_file: self.config.cache_file.clone(),
+            previous_skips: self
+                .last_scan
+                .as_ref()
+                .map_or_else(Vec::new, |report| report.skipped.clone()),
             bundled_only,
             parallel: self.config.parallel_scans,
             timeout: SCAN_TIMEOUT,
@@ -679,6 +683,11 @@ impl PluginManager {
     /// Whether a scan runs.
     pub fn is_scanning(&self) -> bool {
         self.scan.is_some()
+    }
+
+    /// The current scan's bundle count, once discovery has finished.
+    pub fn scan_progress(&self) -> Option<ScanProgress> {
+        self.scan.as_ref().and_then(ScanJob::progress)
     }
 
     /// Whether the first scan is still cataloging an installed packaged plugin.

@@ -198,6 +198,9 @@ pub struct Favorite {
     /// Whether this marks the packaged CLAP rather than an external copy of the same ID.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bundled: bool,
+    /// The discovered preset, or the device itself when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<komponist_model::clap_preset::ClapPresetSource>,
 }
 
 impl Favorite {
@@ -207,11 +210,16 @@ impl Favorite {
             format: plugin.format,
             id: plugin.id.clone(),
             bundled: komponist_plugins::requires_bundled(plugin),
+            preset: None,
         }
     }
 
     /// Whether `plugin` is this favourite.
     pub fn matches(&self, plugin: &PluginRef) -> bool {
+        self.preset.is_none() && self.matches_plugin(plugin)
+    }
+
+    fn matches_plugin(&self, plugin: &PluginRef) -> bool {
         self.format == plugin.format
             && self.id == plugin.id
             && self.bundled == komponist_plugins::requires_bundled(plugin)
@@ -230,6 +238,7 @@ impl Default for Favorites {
             format: PluginFormat::Clap,
             id: id.to_owned(),
             bundled: true,
+            preset: None,
         };
         Favorites(vec![
             packaged("org.klang-studio.komponist.hexa"),
@@ -239,6 +248,41 @@ impl Default for Favorites {
 }
 
 impl Favorites {
+    /// Whether this discovered preset is starred.
+    pub fn contains_preset(
+        &self,
+        plugin: &PluginRef,
+        source: &komponist_model::clap_preset::ClapPresetSource,
+    ) -> bool {
+        self.0.iter().any(|favorite| {
+            favorite.preset.as_ref() == Some(source) && favorite.matches_plugin(plugin)
+        })
+    }
+
+    /// Toggles a preset independently of its provider.
+    pub fn toggle_preset(
+        &mut self,
+        plugin: &PluginRef,
+        source: &komponist_model::clap_preset::ClapPresetSource,
+    ) {
+        let favorite = Self::preset(plugin, source);
+        if let Some(index) = self.0.iter().position(|row| row == &favorite) {
+            self.0.remove(index);
+        } else {
+            self.0.push(favorite);
+        }
+    }
+
+    fn preset(
+        plugin: &PluginRef,
+        source: &komponist_model::clap_preset::ClapPresetSource,
+    ) -> Favorite {
+        Favorite {
+            preset: Some(source.clone()),
+            ..Favorite::of(plugin)
+        }
+    }
+
     /// Whether `plugin` is a favourite.
     pub fn contains(&self, plugin: &PluginRef) -> bool {
         self.0.iter().any(|f| f.matches(plugin))

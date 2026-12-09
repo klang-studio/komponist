@@ -13,8 +13,16 @@ pub const SEARCH_HEIGHT: f32 = size::CONTROL;
 pub const SEARCH_PAD_X: f32 = space::SPACE_2;
 /// Horizontal padding of the row list (`padding:0 4px`).
 pub const LIST_PAD_X: f32 = space::SPACE_1;
-/// A plugin, preset or folder row (`B()`: `height:24`).
-pub const ROW_HEIGHT: f32 = size::CONTROL;
+/// An entry or folder row, from Browser P2.
+pub const ROW_HEIGHT: f32 = 25.0;
+/// File rows retain their current size until the Files area is redesigned.
+pub const FILE_ROW_HEIGHT: f32 = size::CONTROL;
+/// Separator spacing in the Browser P2 row list.
+pub const SEPARATOR_HEIGHT: f32 = space::SPACE_2;
+/// Browser P2 footer fits one target label and swatch.
+pub const FOOTER_HEIGHT: f32 = ROW_HEIGHT;
+/// Browser P2 target colour swatch.
+pub const TARGET_SWATCH: f32 = space::SPACE_2;
 /// A section row ("FAVORITEN", `B()` with `sec`: `height:26`, text at the bottom).
 pub const SECTION_HEIGHT: f32 = 26.0;
 /// Space below a section's text (`padding:'0 8px 4px'`).
@@ -34,3 +42,6 @@ pub const TAG_PAD_Y: f32 = 1.0;
 /// Offset of the drag ghost from the pointer (not in the design: the browser's own drag image
 /// sits at the pointer; a small offset keeps the drop position visible).
 pub const GHOST_OFFSET: f32 = space::SPACE_3;
+
+/// Refresh cadence while a plugin scan reports progress.
+pub const SCAN_REPAINT: std::time::Duration = std::time::Duration::from_millis(80);
