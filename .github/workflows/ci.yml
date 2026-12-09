@@ -76,6 +76,7 @@ jobs:
         part: [rest, it-1of2, it-2of2]
     env:
       PART: ${{ matrix.part }}
+      UPDATE_SNAPSHOTS: ${{ github.head_ref == 'wp/529-new-look' && 'force' || '0' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,6 +253,32 @@ jobs:
             crates/**/tests/snapshots/*.diff.png
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Collect regenerated Linux references
+        if: always() && github.head_ref == 'wp/529-new-look'
+        run: |
+          set -euo pipefail
+          snapshot_out="$RUNNER_TEMP/komponist-reference"
+          mkdir -p "$snapshot_out"
+          git rev-parse HEAD > "$snapshot_out/checkout.txt"
+          {
+            git diff --name-only --diff-filter=AM -z HEAD -- ':(glob)crates/*/tests/snapshots/*.png'
+            git ls-files --others --exclude-standard -z -- ':(glob)crates/*/tests/snapshots/*.png'
+          } | sort -zu | while IFS= read -r -d '' reference; do
+            case "$reference" in
+              *.diff.png|*.new.png|*.old.png) continue ;;
+            esac
+            cp --parents -- "$reference" "$snapshot_out"
+          done
+
+      - name: Upload regenerated Linux references
+        if: always() && github.head_ref == 'wp/529-new-look'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-references-${{ matrix.part }}
+          path: ${{ runner.temp }}/komponist-reference
+          if-no-files-found: error
+          retention-days: 7
 
   # The required check: green only when every Linux part passed. It does not run on a cancelled run (a newer push).
   linux-x86_64-result:
