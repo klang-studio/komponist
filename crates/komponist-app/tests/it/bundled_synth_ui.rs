@@ -233,7 +233,9 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
         Role::RadioButton,
         &format!("{}: LFO 2", lang.devices_lfo()),
     );
-    let graph = rect_of(&h, Role::Group, &format!("{} 2 ·", lang.devices_lfo()));
+    let graph = h
+        .get_by_role_and_label(Role::Group, &format!("{} 2", lang.devices_lfo()))
+        .rect();
     assert!(graph.is_positive());
     let first = alias(h.state(), volt, "lfo1_rate");
     let second = alias(h.state(), volt, "lfo2_rate");
@@ -353,13 +355,7 @@ fn check_surf(h: &mut Harness<'_, App>, lang: Lang) {
     let a_before = h.state().engine().host().param_base(surf, a).unwrap();
     let b_before = h.state().engine().host().param_base(surf, b).unwrap();
     h.run_steps(3);
-    let title = |osc| {
-        format!(
-            "{} {osc} · {}",
-            lang.devices_osc(),
-            lang.choice_surf_table_basic()
-        )
-    };
+    let title = |osc| format!("{} {osc}", lang.devices_osc());
     h.get_by_role_and_label(Role::Group, &title("A"));
     h.get_by_role_and_label(Role::Slider, lang.param_surf_position_a());
     snapshot(h, "surf-sound-a", lang);
@@ -393,7 +389,11 @@ fn check_surf(h: &mut Harness<'_, App>, lang: Lang) {
         Role::RadioButton,
         &format!("{}: LFO 2", lang.label_volt_lfo()),
     );
-    assert!(rect_of(h, Role::Group, &format!("{} 2 ·", lang.devices_lfo())).is_positive());
+    assert!(
+        h.get_by_role_and_label(Role::Group, &format!("{} 2", lang.devices_lfo()))
+            .rect()
+            .is_positive()
+    );
     snapshot(h, "surf-envelopes", lang);
     page(h, surf, 2);
     h.get_by_role_and_label(Role::ComboBox, &lang.param_volt_target(1));
