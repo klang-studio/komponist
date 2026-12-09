@@ -23,7 +23,9 @@ pub(super) const MACRO_CURVE_SIZE: [f32; 2] = [28.0, 18.0];
 /// Leave room for the signed value and the standard NumberField text-entry padding.
 pub(super) const MACRO_CURVE_ENTRY_WIDTH: f32 = 56.0;
 
-/// Match the device card width and keep its existing mapping controls on a single row.
-pub(super) const MAPPINGS_WIDTH: f32 = CARD_WIDTH;
+/// Width of the mapping editor before the card redesign, keeping its controls on one row.
+pub(super) const MAPPINGS_WIDTH: f32 = komponist_tokens::device::grid::PADDING * 2.0
+    + 4.0 * komponist_tokens::device::grid::CELL[0]
+    + 3.0 * komponist_tokens::device::grid::GAP;
 /// Space for several mapping rows in the compact window.
-pub(super) const MAPPINGS_MAX_HEIGHT: f32 = device::frame::TOTAL_H;
+pub(super) const MAPPINGS_MAX_HEIGHT: f32 = komponist_tokens::device::frame::TOTAL_H;
