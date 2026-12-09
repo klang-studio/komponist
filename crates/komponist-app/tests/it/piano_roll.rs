@@ -940,10 +940,9 @@ fn mask_cpu(h: &mut Harness<'_, App>) {
 }
 
 fn mask_cpu_for(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
+    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+        h.mask(cpu.rect().expand(2.0));
+    }
 }
 
 /// The same screen in English (#5).

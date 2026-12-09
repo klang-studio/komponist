@@ -88,6 +88,7 @@ pub struct NumberField<'a> {
     parse: Option<Parser<'a>>,
     key: Option<String>,
     icon: Option<komponist_tokens::Icon>,
+    compact_icon: bool,
     text_entry: bool,
 }
 
@@ -108,6 +109,7 @@ impl<'a> NumberField<'a> {
             parse: None,
             key: None,
             icon: None,
+            compact_icon: false,
             text_entry: true,
         }
     }
@@ -127,6 +129,13 @@ impl<'a> NumberField<'a> {
     pub fn icon(mut self, icon: komponist_tokens::Icon) -> Self {
         self.icon = Some(icon);
         self.key = None;
+        self
+    }
+
+    /// Tightens the icon and value spacing for a narrow field.
+    #[must_use]
+    pub fn compact_icon(mut self) -> Self {
+        self.compact_icon = true;
         self
     }
 
@@ -286,7 +295,7 @@ pub fn paint(
 enum ValueLayout {
     Plain,
     Keyed,
-    Icon,
+    CompactIcon,
 }
 
 fn paint_value(
@@ -299,7 +308,7 @@ fn paint_value(
 ) -> bool {
     let ppp = painter.pixels_per_point();
     let (left_padding, right_padding) = match layout {
-        ValueLayout::Icon => (space::SPACE_0_5, space::SPACE_1),
+        ValueLayout::CompactIcon => (space::SPACE_0_5, space::SPACE_1),
         _ => (space::SPACE_2, space::SPACE_2),
     };
     let left = r.left() + left_padding;
@@ -319,7 +328,7 @@ fn paint_value(
             painter.layout_job(job)
         };
         let mut g = layout_value(&VALUE_TEXT);
-        if g.elided && matches!(layout, ValueLayout::Icon) {
+        if g.elided && matches!(layout, ValueLayout::CompactIcon) {
             g = layout_value(&UNIT_TEXT);
         }
         elided = g.elided;
@@ -487,21 +496,19 @@ impl Widget for NumberField<'_> {
         } else if let Some(icon) = self.icon {
             let r = paint_base(painter, rect, &lk, fraction);
             let side = super::metrics::base::FIELD_ICON;
-            let position = pos2(r.left() + space::SPACE_1, r.center().y - side / 2.0);
+            let (padding, layout) = if self.compact_icon {
+                (space::SPACE_1, ValueLayout::CompactIcon)
+            } else {
+                (space::SPACE_2, ValueLayout::Plain)
+            };
+            let position = pos2(r.left() + padding, r.center().y - side / 2.0);
             let glyph = Rect::from_min_size(position, egui::Vec2::splat(side));
             super::surface::field_icon(ui, glyph, icon, lk.unit, st.disabled);
             let value_rect = Rect::from_min_max(pos2(glyph.right(), r.top()), r.max);
-            let elided = paint_value(
-                painter,
-                value_rect,
-                &lk,
-                shown,
-                &self.unit,
-                ValueLayout::Icon,
-            );
+            let elided = paint_value(painter, value_rect, &lk, shown, &self.unit, layout);
             paint_rings(painter, r, &lk);
             let tip = super::tooltip::Tip::new(&self.name);
-            if elided {
+            if self.compact_icon && elided {
                 tip.detail(shown).attach(&response);
             } else {
                 tip.attach(&response);
@@ -518,10 +525,12 @@ impl Widget for NumberField<'_> {
             let left = match &self.key {
                 Some(key) => keyed_entry_left(ui.painter(), rect, key),
                 None if self.icon.is_some() => {
-                    rect.left()
-                        + space::SPACE_1
-                        + super::metrics::base::FIELD_ICON
-                        + space::SPACE_0_5
+                    let padding = if self.compact_icon {
+                        space::SPACE_1 + space::SPACE_0_5
+                    } else {
+                        2.0 * space::SPACE_2
+                    };
+                    rect.left() + super::metrics::base::FIELD_ICON + padding
                 }
                 None => rect.left() + space::SPACE_2,
             };

@@ -281,6 +281,7 @@ fn fields(
         let mut shown = value as f64;
         let widget = NumberField::new(&mut shown, field.name(t))
             .icon(field.icon())
+            .compact_icon()
             .range(min as f64..=max as f64)
             .step(step as f64)
             .default_value(value as f64)
