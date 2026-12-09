@@ -336,13 +336,18 @@ mod tests {
     #[test]
     fn rows_take_what_the_lane_leaves() {
         // The dock body at the default height: 320 − 28 tab strip.
-        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 292.0));
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1288.0, 292.0));
         let a = Areas::of(rect, 8);
         assert_eq!(a.toolbar.height(), 28.0);
         assert_eq!(a.numbers.top(), 29.0);
         assert_eq!(a.rows.top(), 48.0);
         assert_eq!(a.rows.height(), 8.0 * 27.0);
         assert_eq!(a.lane.height(), 292.0 - 48.0 - 216.0);
+        // A compact editor displays the eight rows at 22 px plus one separator each.
+        let compact = Rect::from_min_size(rect.min, egui::vec2(980.0, rect.height()));
+        let a = Areas::of(compact, 8);
+        assert_eq!(a.rows.height(), 8.0 * 23.0);
+        assert_eq!(a.lane.height(), 292.0 - 48.0 - 184.0);
         // 16 rows do not fit: the lane keeps its minimum, the rows scroll.
         let a = Areas::of(rect, 16);
         assert_eq!(a.lane.height(), m::LANE_MIN_HEIGHT);
