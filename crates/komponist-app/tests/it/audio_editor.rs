@@ -141,7 +141,7 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
             .get_by_role_and_label(Role::SpinButton, lang.audio_clip_source_start())
             .rect();
         let inspector_gain = h
-            .get_by_role_and_label(Role::Group, lang.inspector_section_clip())
+            .get_by_role_and_label(Role::Group, lang.inspector_group_audio())
             .get_by_role_and_label(Role::SpinButton, lang.audio_clip_gain())
             .rect();
         let waveform = canvas.rect();

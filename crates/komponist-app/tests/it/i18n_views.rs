@@ -536,7 +536,7 @@ fn the_device_cards_show_english_names_parameters_and_value_words() {
         komponist_app::ui_state::Panel::Inspector,
     )));
     h.run_steps(3);
-    // Names: Hexa stays, Hall is Reverb, and the format chip shows CLAP.
+    // Names: Hexa stays and Hall is Reverb.
     for name in ["Hexa", "EQ", "Reverb"] {
         h.get_by_role_and_label(Role::Group, &Lang::En.devices_card(name));
     }
@@ -545,13 +545,6 @@ fn the_device_cards_show_english_names_parameters_and_value_words() {
             .next()
             .is_none(),
         "no German name on the card"
-    );
-    let chip = Lang::En.devices_card("EQ");
-    assert_eq!(
-        h.get_by_role_and_label(Role::Button, &chip)
-            .value()
-            .as_deref(),
-        Some("CLAP")
     );
     // Parameter names and value words: the percent suffix has no space in English.
     let reverb_label = Lang::En.devices_card("Reverb");

@@ -274,15 +274,19 @@ fn double_click_resets_a_knob_and_the_wheel_turns_it() {
 }
 
 #[test]
-fn touching_another_parameter_replaces_the_selection() {
-    let (app, _, _) = app_with_hall();
+fn touching_another_parameter_replaces_the_device_selection() {
+    let (app, _, hall) = app_with_hall();
     let mut h = harness(with_inspector(app));
     h.run_steps(30);
-    for name in ["Decay", "Mix"] {
+    for (name, key) in [("Decay", "decay"), ("Mix", "mix")] {
         let k = knob(&h, name);
         click_at(&mut h, k.center());
-        let section = h.get_by_role_and_label(Role::Group, "Parameter");
-        section.get_by_label(name);
+        let touched = h.state().ui().devices.touched.as_ref().unwrap();
+        assert_eq!(touched.device, hall);
+        assert_eq!(
+            touched.param,
+            ParamId::plugin(author_parameter(h.state(), hall, key))
+        );
     }
 }
 
