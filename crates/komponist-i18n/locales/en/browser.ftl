@@ -74,6 +74,11 @@ browser-hits =
 # Accessible name of a row's star.
 browser-star = Favorite: { $name }
 browser-file-meta = { $duration } · { $channels }
+browser-project-audio = In Project
+browser-no-project-audio = No linked audio files
+browser-audio-uses = { $count }×
+browser-project-audio-description = { $meta } · { $path }
+
 browser-audio-files = Audio Files
 browser-audio-mono = mono
 browser-audio-stereo = stereo

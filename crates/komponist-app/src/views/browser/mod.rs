@@ -125,6 +125,7 @@ impl View for Browser {
                 exports: &exports,
             },
             ctx.ui.browser.favorites_only,
+            ctx.project_dir,
         );
         let separate_files = segment == BrowserSegment::Files;
         let search_files = segment == BrowserSegment::All
@@ -145,10 +146,22 @@ impl View for Browser {
             self.files.rows(ui.ctx(), directory, ctx.lang, &self.query)
         });
         if search_files && let Some(files) = &filesystem_rows {
-            let hits = files
+            let found_paths: std::collections::BTreeSet<_> = project_rows
                 .iter()
-                .filter(|row| matches!(row.kind, RowKind::AudioFile { .. }));
-            if hits.clone().next().is_some() {
+                .filter_map(|row| match &row.kind {
+                    RowKind::AudioFile { path, .. } => Some(path),
+                    _ => None,
+                })
+                .collect();
+            let hits: Vec<_> = files
+                .iter()
+                .filter(|row| match &row.kind {
+                    RowKind::AudioFile { path, .. } => !found_paths.contains(path),
+                    _ => false,
+                })
+                .cloned()
+                .collect();
+            if !hits.is_empty() {
                 let name = ctx.lang.browser_segment_files();
                 if !project_rows
                     .iter()
@@ -156,7 +169,7 @@ impl View for Browser {
                 {
                     project_rows.push(Row::new(RowKind::Section, name, "", 0));
                 }
-                project_rows.extend(hits.cloned());
+                project_rows.extend(hits);
             }
         }
         if !separate_files && !ctx.ui.browser.favorites_only && self.query.trim().is_empty() {
@@ -804,9 +817,13 @@ fn row_ui(
                 activate(ctx, row);
             }
         }
-        RowKind::AudioFile { path, file } => {
+        RowKind::AudioFile { path, file } if response.drag_started() => {
+            let source = file
+                .as_ref()
+                .and_then(|file| file.resolve(ctx.project_dir))
+                .unwrap_or_else(|| path.clone());
             response.dnd_set_drag_payload(crate::audio_import::AudioDrag {
-                paths: vec![path.clone()],
+                paths: vec![source],
                 files: file.iter().cloned().collect(),
                 name: row.name.clone(),
                 meta: row.tag.clone(),
@@ -851,7 +868,11 @@ fn row_ui(
                 }
             });
         }
-        RowKind::Section | RowKind::Plain | RowKind::Separator | RowKind::ScanProgress(_) => {}
+        RowKind::AudioFile { .. }
+        | RowKind::Section
+        | RowKind::Plain
+        | RowKind::Separator
+        | RowKind::ScanProgress(_) => {}
     }
     let st = state::State::of(ui, &response).with_selected(marked);
     accessibility(&response, row, marked);
