@@ -23,7 +23,6 @@ use komponist_ui::{focus, fonts, icons, px};
 use super::metrics as m;
 use super::{SendInfo, Target};
 use crate::actions::{Action, EditAction};
-use crate::platform::Platform;
 use crate::views::track_macros::{Control, Pick as MacroPick};
 use crate::views::{ViewCtx, elided_galley};
 use komponist_tokens::track::base_color;
@@ -546,7 +545,16 @@ pub fn send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, info: &SendInfo, rect: Rect,
         }
     }
 
-    paint_row(ui, &r, body, info, !wide);
+    let fill = ctx.project.track(info.track).map(|track| {
+        let gray = color::WELL[0];
+        let share = if track.channel.mute {
+            0.0
+        } else {
+            m::SEND_FILL_TINT
+        };
+        color32(komponist_tokens::TrackPalette::new(track.hue.0).base_tint(gray, share))
+    });
+    paint_row(ui, &r, body, info, !wide, fill);
     if let Some(control) = &control {
         if control.candidate() {
             px::outline(ui.painter(), body, radius::S, 0.0, color32(color::ACCENT));
@@ -657,46 +665,77 @@ fn round_tenth(db: f32) -> f32 {
 }
 
 /// Paints the row: background, level fill, dot, name, value (orange before the fader).
-fn paint_row(ui: &Ui, r: &Response, rect: Rect, info: &SendInfo, compact: bool) {
+fn paint_row(
+    ui: &Ui,
+    r: &Response,
+    rect: Rect,
+    info: &SendInfo,
+    compact: bool,
+    fill: Option<egui::Color32>,
+) {
     let st = State::of(ui, r);
-    px::fill(ui.painter(), rect, radius::S, state::surface_for(2, st));
-    if info.enabled {
+    let ground = if st.hovered {
+        color::SURFACE_2
+    } else {
+        color::WELL
+    };
+    px::fill(ui.painter(), rect, radius::S, color32(ground));
+    if info.enabled
+        && let Some(fill) = fill
+    {
         let w_fill = px::snap(
             rect.width() * fill_fraction(info.level_db),
             ui.pixels_per_point(),
         );
         if w_fill > 0.0 {
             let bar = Rect::from_min_size(rect.min, vec2(w_fill, rect.height()));
-            px::fill(ui.painter(), bar, radius::S, color32(color::ACCENT_SURFACE));
+            px::fill(ui.painter(), bar, radius::S, fill);
         }
     }
     let ppp = ui.pixels_per_point();
-    let mut x = rect.left() + m::ROW_PAD_X;
+    let pad = if compact {
+        space::SPACE_1
+    } else {
+        m::ROW_PAD_X
+    };
+    let mut x = rect.left() + pad;
     dot(
         ui,
         pos2(x + m::DOT / 2.0, rect.center().y),
         Some(info.hue),
         info.enabled,
     );
-    x += m::DOT + m::DOT_GAP;
-    let value = info.value_text(komponist_ui::lang(ui.ctx()), compact);
+    x += m::DOT + space::SPACE_0_5;
+    let lang = komponist_ui::lang(ui.ctx());
+    let value = info.value_text(lang, compact);
     let vstyle = typography::VALUE_S;
     let vg = w::galley(ui, &value, fonts::font_id(&vstyle), vstyle.line_height);
-    let vx = rect.right() - m::ROW_PAD_X - vg.size().x;
-    let ink = match (info.enabled, info.tap) {
-        (false, _) => color::TEXT_3,
-        (true, Tap::Pre) => color::METER_LOUD,
-        (true, Tap::Post) => color::TEXT_2,
+    let vx = rect.right() - pad - vg.size().x;
+    let ink = if info.enabled {
+        color::TEXT_2
+    } else {
+        color::TEXT_3
     };
     let vpos = w::text_pos(rect, &vg, vx, ppp);
     ui.painter().galley(vpos, vg, color32(ink));
+    let name_end = if compact && info.tap == Tap::Pre {
+        let tag = w::styled_galley(ui, lang.routing_pre_short(), &typography::LABEL);
+        let tag_left = vx - tag.size().x - space::SPACE_1;
+        let pos = w::text_pos(rect, &tag, tag_left, ppp);
+        let tag_rect = Rect::from_min_size(pos, tag.size()).expand2(vec2(space::SPACE_0_5, 0.0));
+        px::fill(ui.painter(), tag_rect, radius::S, color32(color::SURFACE_4));
+        ui.painter().galley(pos, tag, color32(ink));
+        tag_rect.left()
+    } else {
+        vx
+    };
     let style = typography::UI_XS;
     let ng = elided_galley(
         ui,
         &info.name,
         fonts::font_id(&style),
         style.line_height,
-        vx - x - m::DOT_GAP,
+        (name_end - x - space::SPACE_0_5).max(0.0),
     );
     let npos = w::text_pos(rect, &ng, x, ppp);
     let name_ink = if info.enabled {
@@ -853,175 +892,6 @@ pub fn add_send_row(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rec
             None => {}
         }
     }
-}
-
-// ------------------------------------------------------------------------------------------------
-// The dock chip and its popover
-// ------------------------------------------------------------------------------------------------
-
-/// The routing chip of a lean strip (`04-mixer-dock`): an arrow and the output bus's dot, or the
-/// dots of the sends. Returns `true` while its popover is open. A click toggles the popover;
-/// Strg+click shows the track in the inspector (selects it).
-pub fn routing_chip(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    track: &Track,
-    rect: Rect,
-    chip: &super::ChipInfo,
-) {
-    let project = std::sync::Arc::clone(ctx.project);
-    let r = ui.interact(
-        rect,
-        ui.scope_id().with(("komponist_routing_chip", track.id.0)),
-        Sense::click(),
-    );
-    let egui_ctx = ui.ctx().clone();
-    let popover = r.id.with("komponist_routing_popover");
-    let open = floating::contains(&egui_ctx, popover);
-    let t = ctx.lang;
-    let out = super::output_of(t, &project, track);
-    let name = t.routing_chip(track.sends.len(), &track.name, &out.label);
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-    accesskit(&r, |n| {
-        n.set_has_popup(egui::accesskit::HasPopup::Dialog);
-        n.set_expanded(open);
-    });
-    if !open {
-        Tip::new(t.routing_routing())
-            .detail(
-                Platform::current().pick(t.routing_popover_hint(), t.routing_popover_hint_mac()),
-            )
-            .attach(&r);
-    }
-    let st = State::of(ui, &r);
-    let fill = if open {
-        color::SURFACE_5
-    } else if st.hovered {
-        color::SURFACE_4
-    } else {
-        color::SURFACE_3
-    };
-    px::fill(ui.painter(), rect, radius::S, color32(fill));
-    if st.focused {
-        focus::paint_ring(ui.painter(), rect, radius::S);
-    }
-    let cy = rect.center().y;
-    let d = m::CHIP_DOT;
-    let hue_dot = |x: f32, hue: u16| {
-        ui.painter()
-            .circle_filled(pos2(x, cy), d / 2.0, color32(base_color(hue)));
-    };
-    match chip.output {
-        Some(hue) => {
-            // Arrow + dot.
-            let a = pos2(rect.left() + 5.0, cy);
-            let stroke = egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_2));
-            ui.painter().line_segment([a, a + vec2(5.0, 0.0)], stroke);
-            ui.painter()
-                .line_segment([a + vec2(5.0, 0.0), a + vec2(3.0, -2.0)], stroke);
-            ui.painter()
-                .line_segment([a + vec2(5.0, 0.0), a + vec2(3.0, 2.0)], stroke);
-            hue_dot(rect.right() - 5.0, hue);
-        }
-        None => {
-            let n = chip.sends.len().min(2);
-            let total = n as f32 * d + (n.saturating_sub(1)) as f32 * 2.0;
-            let mut x = rect.center().x - total / 2.0 + d / 2.0;
-            for &h in chip.sends.iter().take(2) {
-                hue_dot(x, h);
-                x += d + 2.0;
-            }
-        }
-    }
-    if r.clicked() {
-        if ctx_command(&egui_ctx) {
-            ctx.send(Action::Ui(crate::actions::UiAction::Select(
-                crate::actions::SelectionChange::Tracks {
-                    tracks: vec![track.id],
-                    mode: crate::actions::SelectMode::Replace,
-                },
-            )));
-        } else if open {
-            floating::close(&egui_ctx, popover);
-        } else {
-            floating::open(&egui_ctx, popover);
-        }
-    }
-    if floating::contains(&egui_ctx, popover) {
-        show_popover(ctx, track, &r, popover);
-    }
-}
-
-/// Whether Strg is held.
-fn ctx_command(ctx: &Context) -> bool {
-    ctx.input(|i| i.modifiers.command || i.modifiers.ctrl)
-}
-
-/// The routing popover of the dock: title, the output button, the send rows, „+“, a hint.
-fn show_popover(ctx: &mut ViewCtx<'_>, track: &Track, chip: &Response, id: Id) {
-    let project = std::sync::Arc::clone(ctx.project);
-    let t = ctx.lang;
-    let title = t.routing_popover_title(&track.name);
-    popover(chip, id, &title, Align::Min, |ui| {
-        ui.set_width(m::POPOVER_WIDTH);
-        ui.spacing_mut().item_spacing.y = space::SPACE_1;
-        let pad = space::SPACE_1;
-        ui.add_space(pad);
-        section_label(ui, &title.to_uppercase());
-        labelled_row(ui, t.routing_output(), |ui, rect| {
-            output_button(ui, ctx, track, rect, "popover");
-        });
-        section_label(ui, t.routing_sends());
-        let sends = super::sends_of(&project, track);
-        let width = m::POPOVER_WIDTH - 2.0 * pad;
-        for info in &sends {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
-            send_row(ui, ctx, info, rect, RowKind::Wide);
-        }
-        if !track.is_bus() {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
-            add_send_row(ui, ctx, track, rect, true);
-        }
-        ui.add_space(pad);
-    });
-}
-
-/// A small section label in the popover (`type.label`, `text.3`).
-fn section_label(ui: &mut Ui, text: &str) {
-    let g = w::styled_galley(ui, text, &typography::LABEL);
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(m::POPOVER_WIDTH - 2.0 * space::SPACE_1, g.size().y),
-        Sense::hover(),
-    );
-    let pos = w::text_pos(
-        rect,
-        &g,
-        rect.left() + space::SPACE_0_5,
-        ui.pixels_per_point(),
-    );
-    ui.painter().galley(pos, g, color32(color::TEXT_3));
-}
-
-/// A row with a key on the left and a control in the rest.
-fn labelled_row(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui, Rect)) {
-    let width = m::POPOVER_WIDTH - 2.0 * space::SPACE_1;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, m::ROW_HEIGHT), Sense::hover());
-    let g = w::galley(
-        ui,
-        key,
-        fonts::font_id(&typography::SMALL),
-        typography::SMALL.line_height,
-    );
-    let key_w = 56.0;
-    let pos = w::text_pos(
-        rect,
-        &g,
-        rect.left() + space::SPACE_0_5,
-        ui.pixels_per_point(),
-    );
-    ui.painter().galley(pos, g, color32(color::TEXT_2));
-    let field = Rect::from_min_max(pos2(rect.left() + key_w, rect.top()), rect.max);
-    add(ui, field);
 }
 
 /// The track `id`'s hue as the strips draw it, for callers that only have the project.

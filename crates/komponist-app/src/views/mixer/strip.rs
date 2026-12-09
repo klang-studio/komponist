@@ -1,5 +1,4 @@
-//! One channel strip: painted top to bottom ([`Rows`]), with the WP-20/21 widgets (knob,
-//! toggles, fader, meter, level value) on their places, the insert slots and the reserved sends.
+//! One strip shared by the dock and fullscreen mixers.
 
 use egui::{
     Align, Layout, Modifiers, Pos2, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2,
@@ -14,7 +13,7 @@ use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, size, track, typography};
 use komponist_ui::state::{self, State};
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
-use komponist_ui::widgets::fader::{DbValue, Fader};
+use komponist_ui::widgets::fader::{self, DbValue, Fader};
 use komponist_ui::widgets::knob::Knob;
 use komponist_ui::widgets::meter::{Meter, MeterState};
 use komponist_ui::widgets::rename_field::{RenameField, RenameOutcome, RenameState};
@@ -24,9 +23,9 @@ use komponist_ui::widgets::value_menu;
 use komponist_ui::widgets::{self as w, metrics as wm};
 use komponist_ui::{fonts, px};
 
-use super::Rename;
-use super::metrics::{self as m, Tier};
+use super::metrics as m;
 use super::model::{Insert, SlotState, Strip, move_target_in, slot_at};
+use super::{Mode, Rename};
 use crate::actions::{
     Action, DropTarget, EditAction, PluginAction, SelectMode, SelectionChange, UiAction,
 };
@@ -51,93 +50,90 @@ pub struct SlotDrag {
     pub from: usize,
 }
 
-/// Where the parts of a strip lie (the `isMixer` markup, top to bottom).
+/// The fixed-height sections of a strip and the space left for its fader.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rows {
-    /// The colour bar.
+    /// Track colour bar.
     pub bar: Rect,
-    /// The name row with its padding (`accent.surface` when selected).
+    /// Track name.
     pub name: Rect,
-    /// The instrument line.
+    /// Track source or state.
     pub line: Rect,
-    /// "Inserts", if shown.
+    /// Device section label, fullscreen only.
     pub inserts_label: Option<Rect>,
-    /// The insert box.
+    /// Device list or one-line summary.
     pub inserts: Rect,
-    /// "Sends" and the two reserved rows, if shown.
+    /// Send section label and rows, fullscreen only.
     pub sends: Option<(Rect, Rect)>,
-    /// The pan knob (28 × 28 right of the pan value; Ø 20 at the right end of the values row in
-    /// the lean strip).
+    /// Pan knob and value.
     pub knob: Rect,
-    /// The pan value next to the knob (empty in the lean strip).
     pub pan_value: Rect,
-    /// The toggles row.
+    /// Mute, solo and arm.
     pub toggles: Rect,
-    /// The fader area (fader and meter).
+    /// Fader and meter.
     pub fader: Rect,
-    /// The values row (level left; peak right, or the pan knob in the lean strip).
+    /// Level and held peak.
     pub values: Rect,
-    /// The output button above the values row (a project with buses, full strip).
+    /// Output, fullscreen only.
     pub output: Option<Rect>,
 }
 
 impl Rows {
-    /// The rows of a strip at `rect` in `tier`.
-    pub fn new(rect: Rect, tier: Tier) -> Rows {
-        use typography::{LABEL, UI, VALUE_M, VALUE_S};
-        let (l, r) = (rect.left(), rect.right());
-        let inner =
-            |top: f32, h: f32| Rect::from_x_y_ranges(l + m::PAD_X..=r - m::PAD_X, top..=top + h);
-        let full = |top: f32, h: f32| Rect::from_x_y_ranges(l..=r, top..=top + h);
+    pub(crate) fn new(rect: Rect, mode: Mode) -> Rows {
+        use typography::{LABEL, UI, UI_XS, VALUE_M};
+        let full =
+            |top: f32, height: f32| Rect::from_x_y_ranges(rect.x_range(), top..=top + height);
+        let inner = |top: f32, height: f32| full(top, height).shrink2(vec2(m::PAD_X, 0.0));
+        let fullscreen = mode == Mode::Fullscreen;
         let bar = full(rect.top(), m::COLOR_BAR);
-        let name = full(bar.bottom(), m::NAME_TOP + UI.line_height + m::NAME_BOTTOM);
-        if tier.lean {
-            return Rows::lean(rect, bar, name);
-        }
-        let line = inner(
-            name.bottom() + m::INSTRUMENT_TOP,
-            typography::UI_XS.line_height,
-        );
+        let name = inner(bar.bottom() + m::NAME_TOP, UI.line_height);
+        let line = inner(name.bottom() + m::NAME_BOTTOM, UI_XS.line_height);
         let mut y = line.bottom() + m::INSERTS_LABEL_TOP;
-        let inserts_label = tier.inserts_label.then(|| {
-            let r = inner(y, LABEL.line_height);
-            y = r.bottom() + m::LABEL_BOTTOM;
-            r
+        let inserts_label = fullscreen.then(|| {
+            let label = inner(y, LABEL.line_height);
+            y = label.bottom() + m::LABEL_BOTTOM;
+            label
         });
-        let inserts = inner(y, tier.inserts_height());
+        let insert_rows = if fullscreen {
+            m::DEVICE_ROWS + 1
+        } else {
+            m::COMPACT_DEVICE_ROWS
+        };
+        let inserts = inner(y, m::rows_height(insert_rows));
         y = inserts.bottom();
-        let sends = tier.sends.then(|| {
+        let sends = fullscreen.then(|| {
             let label = inner(y + m::SENDS_LABEL_TOP, LABEL.line_height);
-            let rows = inner(
+            let area = inner(
                 label.bottom() + m::LABEL_BOTTOM,
-                m::rows_height(tier.send_rows.max(m::SEND_ROWS)),
+                m::rows_height(m::SEND_ROWS + 1),
             );
-            y = rows.bottom();
-            (label, rows)
+            y = area.bottom();
+            (label, area)
         });
-        // The pan value stands right of the knob, the pair spans the inner width.
+
+        let knob_size = size::KNOB_SMALL;
+        let pan_width = knob_size + m::PAN_GAP + m::PAN_VALUE_WIDTH;
         let knob = Rect::from_min_size(
-            pos2(l + m::PAD_X, y + m::PAN_TOP),
-            vec2(size::KNOB, size::KNOB),
+            pos2(rect.center().x - pan_width / 2.0, y + m::PAN_TOP),
+            vec2(knob_size, knob_size),
         );
-        let pan_value = Rect::from_x_y_ranges(
-            knob.right() + m::PAN_GAP..=r - m::PAD_X,
-            knob.center().y - VALUE_S.line_height / 2.0
-                ..=knob.center().y + VALUE_S.line_height / 2.0,
+        let pan_value = Rect::from_min_max(
+            pos2(knob.right() + m::PAN_GAP, knob.top()),
+            pos2(
+                knob.right() + m::PAN_GAP + m::PAN_VALUE_WIDTH,
+                knob.bottom(),
+            ),
         );
         let toggles = full(knob.bottom() + m::PAN_BOTTOM, m::TOGGLE[1]);
-        let values_h = m::VALUES_TOP + VALUE_M.line_height + m::VALUES_BOTTOM;
+
+        let bottom = rect.bottom() - m::VALUES_BOTTOM;
+        let output = fullscreen.then(|| inner(bottom - m::SLOT_HEIGHT, m::SLOT_HEIGHT));
         let values = inner(
-            rect.bottom() - values_h + m::VALUES_TOP,
+            bottom - if fullscreen { m::OUTPUT_ROW } else { 0.0 } - VALUE_M.line_height,
             VALUE_M.line_height,
         );
         let fader_top = toggles.bottom() + m::TOGGLES_BOTTOM;
-        let output = tier
-            .output
-            .then(|| inner(rect.bottom() - values_h - m::SLOT_HEIGHT, m::SLOT_HEIGHT));
-        let out_h = if tier.output { m::OUTPUT_ROW } else { 0.0 };
-        let fader_bottom = (rect.bottom() - values_h - out_h).max(fader_top);
-        let fader = full(fader_top, fader_bottom - fader_top);
+        let fader_bottom = (values.top() - m::VALUES_TOP).max(fader_top);
         Rows {
             bar,
             name,
@@ -148,53 +144,9 @@ impl Rows {
             knob,
             pan_value,
             toggles,
-            fader,
+            fader: full(fader_top, fader_bottom - fader_top),
             values,
             output,
-        }
-    }
-
-    /// Name, toggles, the fader down to the values row; the parts left out are
-    /// empty rects at the name's foot.
-    fn lean(rect: Rect, bar: Rect, name: Rect) -> Rows {
-        use typography::VALUE_M;
-        let l = rect.left();
-        let r = rect.right();
-        let d = size::KNOB_SMALL;
-        let nothing = Rect::from_min_size(
-            pos2(l + m::PAD_X, name.bottom()),
-            vec2(rect.width() - 2.0 * m::PAD_X, 0.0),
-        );
-        let toggles = Rect::from_x_y_ranges(
-            l..=r,
-            name.bottom() + m::INSERTS_LABEL_TOP
-                ..=name.bottom() + m::INSERTS_LABEL_TOP + m::TOGGLE[1],
-        );
-        let values_h = m::VALUES_TOP + VALUE_M.line_height + m::VALUES_BOTTOM;
-        let values = Rect::from_x_y_ranges(
-            l + m::PAD_X..=r - m::PAD_X,
-            rect.bottom() - values_h + m::VALUES_TOP
-                ..=rect.bottom() - values_h + m::VALUES_TOP + VALUE_M.line_height,
-        );
-        // The knob (Ø 20) is centred on the values row (16 px) and reaches into the paddings above
-        // and below it, so it costs the fader no height.
-        let knob =
-            Rect::from_center_size(pos2(r - m::PAD_X - d / 2.0, values.center().y), vec2(d, d));
-        let fader_top = toggles.bottom() + m::TOGGLES_BOTTOM;
-        let fader_bottom = (rect.bottom() - values_h).max(fader_top);
-        Rows {
-            bar,
-            name,
-            line: nothing,
-            inserts_label: None,
-            inserts: nothing,
-            sends: None,
-            knob,
-            pan_value: nothing,
-            toggles,
-            fader: Rect::from_x_y_ranges(l..=r, fader_top..=fader_bottom),
-            values,
-            output: None,
         }
     }
 }
@@ -317,15 +269,15 @@ fn select(ctx: &mut ViewCtx<'_>, s: &Strip, mods: Modifiers) {
 
 /// The "Busse" label over the bus strips, in `text.4` like the other section labels.
 pub(super) fn bus_label(ui: &mut Ui, lang: Lang, rect: Rect) {
-    let g = w::styled_galley(ui, lang.routing_buses(), &typography::LABEL);
+    let g = w::styled_galley(ui, lang.mixer_effect_buses(), &typography::LABEL);
     let pos = w::text_pos(rect, &g, rect.left() + m::PAD_X, ui.pixels_per_point());
-    ui.painter().galley(pos, g, color32(color::TEXT_4));
+    ui.painter().galley(pos, g, color32(color::TEXT_3));
     let r = ui.interact(
         rect,
         ui.scope_id().with("komponist_mixer_bus_label"),
         Sense::hover(),
     );
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, lang.routing_buses()));
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, lang.mixer_effect_buses()));
 }
 
 /// Draws strip `s` at `rect` (clipped to `clip`) and handles its controls. Returns the toggle
@@ -336,7 +288,7 @@ pub(super) fn show(
     s: &Strip,
     rect: Rect,
     clip: Rect,
-    tier: Tier,
+    mode: Mode,
     rename: &mut Option<Rename>,
 ) -> Vec<(ToggleKind, ToggleEvent)> {
     let key = match s.channel {
@@ -355,41 +307,13 @@ pub(super) fn show(
             }),
     );
     let ui = &mut ui;
-    ui.set_clip_rect(rect.intersect(clip));
+    ui.set_clip_rect(rect.intersect(clip).intersect(ui.clip_rect()));
     group_bounds(ui, rect);
     let selected = s.selected;
     ui.ctx()
         .accesskit_node_builder(ui.unique_id(), |n| n.set_selected(selected));
     let mods = ui.input(|i| i.modifiers);
-    let mut rows = Rows::new(rect, tier);
-    let audio_track = s
-        .track()
-        .and_then(|track| ctx.project.track(track))
-        .filter(|track| track.is_audio())
-        .cloned();
-    let input = if audio_track.is_some() && !tier.lean {
-        let dy = size::CONTROL + komponist_tokens::space::SPACE_1;
-        let input = Rect::from_min_size(
-            pos2(
-                rows.line.left(),
-                rows.line.bottom() + komponist_tokens::space::SPACE_1,
-            ),
-            vec2(rows.line.width(), size::CONTROL),
-        );
-        let shift = vec2(0.0, dy);
-        rows.inserts_label = rows.inserts_label.map(|r| r.translate(shift));
-        rows.inserts = rows.inserts.translate(shift);
-        rows.sends = rows
-            .sends
-            .map(|(a, b)| (a.translate(shift), b.translate(shift)));
-        rows.knob = rows.knob.translate(shift);
-        rows.pan_value = rows.pan_value.translate(shift);
-        rows.toggles = rows.toggles.translate(shift);
-        rows.fader.min.y = (rows.fader.top() + dy).min(rows.fader.bottom());
-        Some(input)
-    } else {
-        None
-    };
+    let rows = Rows::new(rect, mode);
 
     // The strip itself: a click selects the track.
     let bg = ui.interact(rect, ui.scope_id().with("strip"), Sense::CLICK);
@@ -408,97 +332,86 @@ pub(super) fn show(
         ui.painter()
             .galley(pos, g, fonts::style_color(&typography::LABEL));
         let r = ui.interact(label, ui.scope_id().with("inserts_label"), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, ctx.lang.mixer_inserts()));
+        let lang = ctx.lang;
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, lang.mixer_inserts()));
     }
-    inserts(ui, ctx, s, rows.inserts, tier);
+    match mode {
+        Mode::Compact => device_summary(ui, ctx, s, rows.inserts),
+        Mode::Fullscreen => inserts(ui, ctx, s, rows.inserts),
+    }
     if s.is_bus() {
         bus_drop(ui, ctx, s, rect);
     }
     if let Some((label, sends)) = rows.sends {
-        sends_area(ui, ctx, s, label, sends, tier);
+        sends_area(ui, ctx, s, label, sends);
     }
-    if let (Some(out), Some(track)) = (rows.output, s.track().and_then(|t| ctx.project.track(t))) {
-        let track = std::sync::Arc::clone(track);
-        routing_widgets::output_button(ui, ctx, &track, out, "strip");
+    if let Some(out) = rows.output {
+        if let Some(track) = s.track().and_then(|t| ctx.project.track(t)).cloned() {
+            routing_widgets::output_button(ui, ctx, &track, out, "strip");
+        } else {
+            px::fill(ui.painter(), out, radius::S, color32(color::WELL));
+            source_text(
+                ui,
+                out.shrink2(vec2(m::SLOT_PAD_X, 0.0)),
+                &s.line,
+                color::TEXT_2,
+            );
+        }
     }
-    pan(ui, ctx, s, &rows, tier);
+    pan(ui, ctx, s, &rows);
     let events = toggles(ui, ctx, s, rows.toggles);
-    fader_and_meter(ui, ctx, s, rows.fader, mods);
-    values(ui, ctx, s, rows.values, mods, tier);
+    fader_and_meter(ui, ctx, s, rows.fader, mods, mode);
+    values(ui, ctx, s, rows.values, mods);
     events
+}
+
+/// The colour of strip controls and content, dimmed when the signal is muted.
+fn strip_color(s: &Strip) -> [u8; 4] {
+    match s.hue {
+        Some(h) if s.dim => track::dim_color(h),
+        Some(h) => track::base_color(h),
+        None => color::TEXT_2,
+    }
 }
 
 /// Background and track-colour bar.
 fn paint_frame(ui: &Ui, s: &Strip, rows: &Rows, rect: Rect) {
     let painter = ui.painter();
-    let ground = if s.is_master() || (s.is_bus() && !s.selected) {
-        color::SURFACE_2
-    } else if s.selected {
-        color::CANVAS_STRIP_SELECTED
+    let surface = color::SURFACE_1;
+    let ground = if s.selected {
+        s.hue.map_or(color::SURFACE_2, |h| {
+            track::base_tint(h, surface[0], m::SELECTION_TINT, s.dim)
+        })
     } else {
-        color::SURFACE_1
+        surface
     };
     px::fill(painter, rect, 0.0, color32(ground));
-    let bar = match s.hue {
-        Some(h) if s.dim => komponist_tokens::track::dim_color(h),
-        Some(h) => komponist_tokens::track::base_color(h),
-        None => color::TEXT_2,
-    };
-    px::fill(painter, rows.bar, 0.0, color32(bar));
+    let ink = color32(strip_color(s));
+    px::fill(painter, rows.bar, 0.0, ink);
+    if s.selected {
+        painter.rect_stroke(
+            rect,
+            radius::S,
+            egui::Stroke::new(komponist_tokens::line::WIDTH, ink),
+            egui::StrokeKind::Inside,
+        );
+    }
 }
 
-/// Name (a button that selects the track) and the instrument line.
+/// Track name, rename affordance and source or state.
 fn name_and_line(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
     s: &Strip,
     rows: &Rows,
     mods: Modifiers,
-    tier: Tier,
     rename: &mut Option<Rename>,
 ) {
     let style = typography::UI;
-    // The lean (dock) strip's routing chip stands at the right end of the name row.
-    let chip = tier
-        .lean
-        .then(|| s.routing.as_ref().and_then(|r| r.chip.as_ref()))
-        .flatten();
-    let chip_rect = chip.map(|_| {
-        Rect::from_min_size(
-            pos2(
-                rows.name.right() - m::PAD_X - rm::CHIP[0],
-                rows.name.top() + m::NAME_TOP + style.line_height / 2.0 - rm::CHIP[1] / 2.0,
-            ),
-            vec2(rm::CHIP[0], rm::CHIP[1]),
-        )
-    });
-    let text_right = chip_rect.map_or(rows.name.right() - m::PAD_X, |c| c.left() - m::PAD_X);
-    let text_x = if tier.lean {
-        rows.name.left() + m::PAD_X..=text_right
-    } else {
-        rows.line.x_range().into()
-    };
-    let line_rect = Rect::from_x_y_ranges(
-        text_x,
-        rows.name.top() + m::NAME_TOP..=rows.name.top() + m::NAME_TOP + style.line_height,
-    );
-    let fill = s
-        .hue
-        .map_or(color::SURFACE_4, |hue| track::mixer_name_color(hue, s.dim));
-    px::fill(
-        ui.painter(),
-        line_rect.expand2(vec2(radius::S, 0.0)),
-        radius::S,
-        color32(fill),
-    );
-    let ink = if s.dim {
-        color::TEXT_2
-    } else {
-        color::TEXT_WHITE
-    };
+    let ink = if s.dim { color::TEXT_3 } else { color::TEXT_1 };
     text(
         ui,
-        line_rect,
+        rows.name,
         &s.name,
         w::font_at(&style, wm::SEMIBOLD),
         style.line_height,
@@ -520,8 +433,8 @@ fn name_and_line(
             select(ctx, s, mods);
         }
         if let Some(track) = s.track() {
-            name_rename(ui, ctx, s, track, &r, line_rect, rename);
-            // Dragged onto a bus strip it sets the track's output (`bus_drop`).
+            name_rename(ui, ctx, s, track, &r, rows.name, rename);
+            // Drag a strip onto a bus to set its output.
             let tracks = if selected {
                 ctx.project
                     .tracks
@@ -535,35 +448,48 @@ fn name_and_line(
             r.dnd_set_drag_payload(TrackDrag { tracks });
         }
     }
-    if let (Some(chip), Some(rect), Some(track)) = (
-        chip,
-        chip_rect,
-        s.track().and_then(|t| ctx.project.track(t)).cloned(),
-    ) {
-        routing_widgets::routing_chip(ui, ctx, &track, rect, chip);
-    }
-    // The lean strip has no instrument line (owner decision 2026-11-14): the name's tooltip and
-    // its AccessKit description carry it.
-    if tier.lean && !s.line.is_empty() {
-        Tip::new(&s.line).attach(&r);
-        let line = s.line.clone();
-        ui.ctx()
-            .accesskit_node_builder(r.id, |n| n.set_description(line));
-    }
-    let small = typography::UI_XS;
-    if !s.line.is_empty() && !tier.lean {
-        text(
+
+    let recording = s.track().is_some_and(|track| {
+        ctx.recording.is_some_and(|r| r.clip(track).is_some())
+            || ctx.audio_recording.is_some_and(|r| r.clip(track).is_some())
+    });
+    let trouble = s.inserts.iter().find(|i| i.instrument && i.state.failed());
+    if recording {
+        source_text(
             ui,
             rows.line,
-            &s.line,
-            fonts::font_id(&small),
-            small.line_height,
-            color32(color::TEXT_3),
-            false,
+            ctx.lang.mixer_recording(),
+            color::STATE_RECORD,
         );
-        let r = ui.interact(rows.line, ui.scope_id().with("line"), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &s.line));
+    } else if let Some(insert) = trouble {
+        let label = w::problem::marked(&format!("{} · {}", insert.name, insert.detail(ctx.lang)));
+        source_text(ui, rows.line, &label, color::STATE_WARNING);
+    } else if let Some(track) = s
+        .track()
+        .and_then(|id| ctx.project.track(id))
+        .filter(|track| track.is_audio())
+        .cloned()
+    {
+        let project = std::sync::Arc::clone(ctx.project);
+        crate::views::audio_inputs::input_button(ui, ctx, &project, &track, rows.line);
+    } else if !s.line.is_empty() {
+        source_text(ui, rows.line, &s.line, color::TEXT_3);
     }
+}
+
+fn source_text(ui: &mut Ui, rect: Rect, label: &str, ink: [u8; 4]) {
+    let style = typography::UI_XS;
+    text(
+        ui,
+        rect,
+        label,
+        fonts::font_id(&style),
+        style.line_height,
+        color32(ink),
+        false,
+    );
+    let response = ui.interact(rect, ui.scope_id().with(("source", label)), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
 }
 
 /// Rename in place (double-click on the name, "Umbenennen" in the name's context menu, F2) of a
@@ -643,16 +569,81 @@ fn rename_field(
 }
 
 /// The insert slots, "+", drag to reorder and drops from the browser.
-fn inserts(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, tier: Tier) {
-    let rows = tier.insert_rows;
-    let mut spans = Vec::with_capacity(s.inserts.len());
-    let alt = ui.input(|i| i.modifiers.alt);
-    for (i, insert) in s.inserts.iter().enumerate() {
-        let top = area.top() + i as f32 * (m::SLOT_HEIGHT + m::SLOT_GAP);
-        let slot = Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), m::SLOT_HEIGHT));
-        if i >= rows || slot.bottom() > area.bottom() + 0.5 {
-            break;
+fn device_summary(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect) {
+    if let Some(first) = s.inserts.first() {
+        let failed = s.inserts.iter().any(|i| i.state.failed());
+        let remaining = s.inserts.len() - 1;
+        let displayed = if failed {
+            w::problem::marked(&first.name)
+        } else {
+            first.name.clone()
+        };
+        let response = ui.interact(area, ui.scope_id().with("devices"), Sense::click());
+        let state = State::of(ui, &response);
+        px::fill(ui.painter(), area, radius::S, state::surface_for(2, state));
+        if state.focused {
+            komponist_ui::focus::paint_ring(ui.painter(), area, radius::S);
         }
+        let style = typography::UI_XS;
+        let ink = color32(if failed {
+            color::STATE_WARNING
+        } else {
+            color::TEXT_2
+        });
+        let mut name_rect = area.shrink2(vec2(m::SLOT_PAD_X, 0.0));
+        if remaining > 0 {
+            let suffix = w::styled_galley(ui, &format!("+{remaining}"), &style);
+            let x = name_rect.right() - suffix.size().x;
+            let pos = w::text_pos(name_rect, &suffix, x, ui.pixels_per_point());
+            ui.painter().galley(pos, suffix, ink);
+            name_rect.max.x = x - m::SLOT_GAP;
+        }
+        text(
+            ui,
+            name_rect,
+            &displayed,
+            fonts::font_id(&style),
+            style.line_height,
+            ink,
+            false,
+        );
+        let label = ctx.lang.mixer_device_chain(&s.name);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_description(displayed);
+        });
+        Tip::new(&label).attach(&response);
+        if response.clicked() {
+            ctx.send(Action::Ui(UiAction::RevealDevice(first.device)));
+        }
+    } else {
+        add_slot(ui, ctx, s, area);
+    }
+    drop_over(ui, ctx, s, area, &[], s.inserts.len());
+}
+
+fn inserts(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect) {
+    let mut spans = Vec::with_capacity(m::DEVICE_ROWS);
+    let stride = m::SLOT_HEIGHT + m::SLOT_GAP;
+    let scroll_id = ui.scope_id().with("devices_scroll");
+    let max_first = s.inserts.len().saturating_sub(m::DEVICE_ROWS);
+    let first = ui
+        .data(|d| d.get_temp::<usize>(scroll_id))
+        .unwrap_or_default()
+        .min(max_first);
+    let slots = |index: usize| {
+        let top = area.top() + index as f32 * stride;
+        Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), m::SLOT_HEIGHT))
+    };
+    let alt = ui.input(|i| i.modifiers.alt);
+    for (row, insert) in s
+        .inserts
+        .iter()
+        .skip(first)
+        .take(m::DEVICE_ROWS)
+        .enumerate()
+    {
+        let slot = slots(row);
         spans.push((slot.top(), slot.bottom()));
         let response = slot_widget(ui, s, insert, slot);
         if response.clicked() {
@@ -661,30 +652,32 @@ fn inserts(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, tier: Tier
                     device: insert.device,
                     bypass: !insert.bypass,
                 }));
-            } else if insert.internal {
-                ctx.send(Action::Ui(UiAction::RevealDevice(insert.device)));
             } else {
-                ctx.send(Action::Plugin(PluginAction::OpenWindow(insert.device)));
+                ctx.send(Action::Ui(UiAction::RevealDevice(insert.device)));
             }
         }
         if !insert.instrument {
             response.dnd_set_drag_payload(SlotDrag {
                 device: insert.device,
                 channel: s.channel,
-                from: i,
+                from: first + row,
             });
         }
     }
-    let n = s.inserts.len();
-    let plus_top = area.top() + n as f32 * (m::SLOT_HEIGHT + m::SLOT_GAP);
-    let plus = Rect::from_min_size(
-        pos2(area.left(), plus_top),
-        vec2(area.width(), m::SLOT_HEIGHT),
-    );
-    if n < rows && plus.bottom() <= area.bottom() + 0.5 {
-        add_slot(ui, ctx, s, plus);
+    add_slot(ui, ctx, s, slots(spans.len()));
+    drop_over(ui, ctx, s, area, &spans, first);
+    if max_first > 0 && ui.rect_contains_pointer(area) {
+        let delta = ui.input(|i| i.smooth_scroll_delta.y);
+        if delta != 0.0 {
+            let next = if delta < 0.0 {
+                (first + 1).min(max_first)
+            } else {
+                first.saturating_sub(1)
+            };
+            ui.data_mut(|d| d.insert_temp(scroll_id, next));
+            ui.input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+        }
     }
-    drop_over(ui, ctx, s, area, &spans);
 }
 
 /// One insert slot: `surface.3` for the instrument (semibold), `surface.2` for effects, the
@@ -723,9 +716,31 @@ fn slot_widget(ui: &mut Ui, s: &Strip, insert: &Insert, rect: Rect) -> Response 
     } else {
         fonts::font_id(&style)
     };
+    let mut name_rect = rect.shrink2(vec2(m::SLOT_PAD_X, 0.0));
+    if ink != color::STATE_WARNING {
+        let center = pos2(name_rect.left() + m::DEVICE_DOT / 2.0, rect.center().y);
+        if insert.bypass || insert.state != SlotState::Ok {
+            ui.painter().circle_stroke(
+                center,
+                m::DEVICE_DOT / 2.0,
+                egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_4)),
+            );
+        } else {
+            ui.painter().circle_filled(
+                center,
+                m::DEVICE_DOT / 2.0,
+                color32(if s.dim {
+                    color::TEXT_3
+                } else {
+                    color::METER_OK
+                }),
+            );
+        }
+        name_rect.min.x += m::DEVICE_DOT + m::SLOT_GAP;
+    }
     text(
         ui,
-        rect.shrink2(vec2(m::SLOT_PAD_X, 0.0)),
+        name_rect,
         text_name,
         font,
         style.line_height,
@@ -794,7 +809,14 @@ fn add_slot(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rect: Rect) {
 
 /// A slot of this strip or a browser plugin dragged over the strip: the 2 px accent line at the
 /// insert position (a ring around the instrument for an instrument), the action on release.
-fn drop_over(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, spans: &[(f32, f32)]) {
+fn drop_over(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    s: &Strip,
+    area: Rect,
+    spans: &[(f32, f32)],
+    first_visible: usize,
+) {
     let dnd = ui.ctx().clone();
     let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
         return;
@@ -806,12 +828,12 @@ fn drop_over(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, spans: &
     let released = ui.input(|i| i.pointer.any_released());
     let first = s.first_effect_slot();
     let slot = if area.contains(pos) {
-        slot_at(spans, pos.y)
+        first_visible + slot_at(spans, pos.y)
     } else {
         s.inserts.len()
     };
     let line_at = |ui: &Ui, slot: usize| {
-        let y = match spans.get(slot) {
+        let y = match spans.get(slot.saturating_sub(first_visible)) {
             Some((top, _)) => top - m::SLOT_GAP / 2.0,
             None => spans
                 .last()
@@ -824,7 +846,7 @@ fn drop_over(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, spans: &
         px::fill(ui.painter(), line, 0.0, color32(color::ACCENT));
     };
     if let Some(drag) = egui::DragAndDrop::payload::<SlotDrag>(&dnd) {
-        if drag.channel != s.channel || !area.contains(pos) {
+        if spans.is_empty() || drag.channel != s.channel || !area.contains(pos) {
             return;
         }
         // A MIDI effect stays in front of the instrument, any other effect behind it.
@@ -857,7 +879,7 @@ fn drop_over(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, spans: &
         return;
     };
     match place {
-        Placement::Instrument(at) => match spans.get(at) {
+        Placement::Instrument(at) => match spans.get(at.saturating_sub(first_visible)) {
             Some((top, bottom)) => {
                 let r = Rect::from_x_y_ranges(area.x_range(), *top..=*bottom);
                 state::paint_select_ring(ui.painter(), r, radius::S);
@@ -926,11 +948,9 @@ fn bus_drop(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rect: Rect) {
     }
 }
 
-/// "Sends" (a bus: "Eingänge") in `text.4`, then the send rows (WP-103, routing proposal 02-mixer-voll,
-/// send variant B): one compact row per send, then the dashed "+" row. A bus has one info row
-/// ("2 Spuren", "3 Sends") instead; it has no sends (owner decision 11 A). The list scrolls with
-/// the wheel when it has more rows than the strips show.
-fn sends_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, label: Rect, rows: Rect, tier: Tier) {
+/// The first two sends, then either add-send or a link to the complete list.
+fn sends_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, label: Rect, rows: Rect) {
+    let Some(routing) = &s.routing else { return };
     let title = if s.is_bus() {
         ctx.lang.routing_inputs()
     } else {
@@ -938,68 +958,56 @@ fn sends_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, label: Rect, rows: 
     };
     let g = w::styled_galley(ui, title, &typography::LABEL);
     let pos = w::text_pos(label, &g, label.left(), ui.pixels_per_point());
-    ui.painter().galley(pos, g, color32(color::TEXT_4));
-    let area = label.union(rows);
-    let r = ui.interact(area, ui.scope_id().with("sends"), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, title));
-    let Some(r) = s.routing.as_ref() else {
-        return;
-    };
-    let row_at = |i: usize| {
-        let top = rows.top() + i as f32 * (rm::ROW_HEIGHT + rm::ROW_GAP);
+    ui.painter().galley(pos, g, color32(color::TEXT_3));
+    let response = ui.interact(label, ui.scope_id().with("sends"), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, title));
+    let row_at = |index: usize| {
+        let top = rows.top() + index as f32 * (rm::ROW_HEIGHT + rm::ROW_GAP);
         Rect::from_min_size(pos2(rows.left(), top), vec2(rows.width(), rm::ROW_HEIGHT))
     };
-    if let Some(inputs) = &r.inputs {
-        // A bus: what feeds it, as text in a quiet row.
-        let rect = row_at(0);
-        px::fill(ui.painter(), rect, radius::S, color32(color::SURFACE_2));
-        let style = typography::UI_XS;
-        text(
-            ui,
-            rect.shrink2(vec2(m::SLOT_PAD_X, 0.0)),
-            inputs,
-            fonts::font_id(&style),
-            style.line_height,
-            color32(color::TEXT_2),
-            false,
-        );
-        let info = ui.interact(rect, ui.scope_id().with("inputs"), Sense::hover());
-        info.widget_info(|| WidgetInfo::labeled(Role::Label, true, inputs));
+    if let Some(inputs) = &routing.inputs {
+        source_text(ui, row_at(0), inputs, color::TEXT_2);
         return;
     }
-    let Some(track) = s.track().and_then(|t| ctx.project.track(t)).cloned() else {
+    let Some(track) = s.track().and_then(|id| ctx.project.track(id)).cloned() else {
         return;
     };
-    // The list: the sends, then the "+" row; scrolled by whole rows.
-    let items = r.sends.len() + 1;
-    let visible = tier
-        .send_rows
-        .max(m::SEND_ROWS)
-        .min(items.max(m::SEND_ROWS));
-    let scroll_id = ui.scope_id().with("send_scroll");
-    let mut first: usize = ui.data(|d| d.get_temp(scroll_id)).unwrap_or(0);
-    let max_first = items.saturating_sub(visible);
-    if ui.rect_contains_pointer(rows) && max_first > 0 {
-        let delta = ui.input(|i| i.smooth_scroll_delta.y);
-        if delta != 0.0 {
-            first = if delta < 0.0 {
-                (first + 1).min(max_first)
-            } else {
-                first.saturating_sub(1)
-            };
-            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
-        }
+    for (index, info) in routing.sends.iter().take(m::SEND_ROWS).enumerate() {
+        routing_widgets::send_row(
+            ui,
+            ctx,
+            info,
+            row_at(index),
+            routing_widgets::RowKind::Compact,
+        );
     }
-    first = first.min(max_first);
-    ui.data_mut(|d| d.insert_temp(scroll_id, first));
-    for slot in 0..visible {
-        let item = first + slot;
-        let rect = row_at(slot);
-        if let Some(info) = r.sends.get(item) {
-            routing_widgets::send_row(ui, ctx, info, rect, routing_widgets::RowKind::Compact);
-        } else if item == r.sends.len() {
-            routing_widgets::add_send_row(ui, ctx, &track, rect, false);
-        }
+    let hidden = routing.sends.len().saturating_sub(m::SEND_ROWS);
+    if hidden == 0 {
+        routing_widgets::add_send_row(ui, ctx, &track, row_at(routing.sends.len()), false);
+        return;
+    }
+    let rect = row_at(m::SEND_ROWS);
+    let response = ui.interact(rect, ui.scope_id().with("more_sends"), Sense::click());
+    let state = State::of(ui, &response);
+    px::fill(ui.painter(), rect, radius::S, state::surface_for(1, state));
+    if state.focused {
+        komponist_ui::focus::paint_ring(ui.painter(), rect, radius::S);
+    }
+    let style = typography::UI_XS;
+    text(
+        ui,
+        rect,
+        &format!("+{hidden}"),
+        fonts::font_id(&style),
+        style.line_height,
+        color32(color::TEXT_2),
+        true,
+    );
+    let label = ctx.lang.mixer_more_sends(hidden);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    Tip::new(&label).attach(&response);
+    if response.clicked() {
+        ctx.send(Action::Ui(UiAction::InspectTrackSends(track.id)));
     }
 }
 
@@ -1012,9 +1020,7 @@ fn automation_value(
 }
 
 fn automation_dot(ui: &Ui, at: egui::Pos2, s: &Strip) {
-    let ink = s.hue.map_or(color::TEXT_2, |hue| {
-        komponist_tokens::TrackPalette::new(hue).base
-    });
+    let ink = strip_color(s);
     ui.painter().circle_filled(
         at,
         komponist_tokens::widget::knob::automation_dot::SIZE / 2.0,
@@ -1024,7 +1030,7 @@ fn automation_dot(ui: &Ui, at: egui::Pos2, s: &Strip) {
 
 /// The pan knob ("Ziehen relativ, Shift fein, Doppelklick oder Alt-Klick Standard, Enter oder
 /// Rechtsklick Texteingabe") and its value.
-fn pan(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rows: &Rows, tier: Tier) {
+fn pan(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rows: &Rows) {
     let target = AutomationTarget::Pan;
     let control = Control::new(ctx, s.channel.into(), target.clone());
     let mapped = control.as_ref().and_then(Control::value);
@@ -1042,9 +1048,11 @@ fn pan(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rows: &Rows, tier: Tier) {
     let name = ctx.lang.mixer_pan(&s.name);
     let response = place(ui, rows.knob, "pan", |ui| {
         let knob = Knob::pan(&mut pan, &name)
+            .small()
+            .arc_color(color32(strip_color(s)))
             .modulation(control.as_ref().and_then(Control::modulation))
             .redirect(control.as_ref().is_some_and(Control::redirects));
-        ui.add(if tier.lean { knob.small() } else { knob })
+        ui.add(knob)
     });
     if !channel_control(ui, ctx, control.as_ref(), &response, "undo-pan", || {
         channel_edit(s, ChannelProp::Pan(pan))
@@ -1066,9 +1074,6 @@ fn pan(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, rows: &Rows, tier: Tier) {
     }
     if automated.is_some() {
         automation_dot(ui, rows.knob.left_top(), s);
-    }
-    if tier.lean {
-        return;
     }
     let style = typography::VALUE_S;
     text(
@@ -1192,15 +1197,37 @@ fn toggles(
     out
 }
 
-/// The fader with its scale, and the meter next to it whose bars span the fader's track.
-fn fader_and_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, mods: Modifiers) {
-    let ppp = ui.pixels_per_point();
-    let thumb = m::FADER.thumb();
-    let length = (area.height() - thumb.y).max(1.0);
-    let scale = m::scale_fits(length);
-    let left = px::snap(area.center().x - m::fader_group_width(scale) / 2.0, ppp);
-    let fader_w = komponist_ui::widgets::fader::Layout::desired_size(m::FADER, scale, length).x;
-    let fader_rect = Rect::from_min_size(pos2(left, area.top()), vec2(fader_w, area.height()));
+/// Shared between the strip and the scale gutter, so their taper points line up.
+pub(super) fn fader_layout(area: Rect, mode: Mode) -> fader::Layout {
+    let thumb = mode.fader_size().thumb();
+    let center = pos2(area.center().x - m::FADER_OFFSET, area.center().y);
+    let rect = Rect::from_center_size(center, vec2(thumb.x, area.height().max(thumb.y + 1.0)));
+    fader::Layout::new(rect, mode.fader_size(), false)
+}
+
+/// Fader with a track-colour rail fill, unity tick and stereo meter.
+fn fader_and_meter(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    s: &Strip,
+    area: Rect,
+    mods: Modifiers,
+    mode: Mode,
+) {
+    let layout = fader_layout(area, mode);
+    let thumb = layout.thumb;
+    let length = layout.track.height();
+    let fader_rect = Rect::from_min_size(
+        pos2(layout.thumb_left, layout.track.top() - thumb.y / 2.0),
+        vec2(thumb.x, length + thumb.y),
+    );
+    let zero = layout.y(fader::db_to_p(0.0));
+    let tick_right = fader_rect.left() - m::SLOT_GAP;
+    ui.painter().hline(
+        tick_right - m::UNITY_TICK..=tick_right,
+        zero,
+        egui::Stroke::new(komponist_tokens::line::WIDTH, color32(color::TEXT_4)),
+    );
     let control = Control::new(ctx, s.channel.into(), AutomationTarget::Volume);
     let mapped = control.as_ref().and_then(Control::value);
     let current = mapped
@@ -1216,8 +1243,8 @@ fn fader_and_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, mo
     let response = place(ui, fader_rect, "fader", |ui| {
         ui.add(
             Fader::new(&mut db, &name)
-                .size(m::FADER)
-                .scale(scale)
+                .size(mode.fader_size())
+                .fill_color(color32(strip_color(s)))
                 .selected(s.selected)
                 .track_length(length),
         )
@@ -1241,8 +1268,8 @@ fn fader_and_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, mo
     }
 
     let meter_left = fader_rect.right() + m::FADER_METER_GAP;
-    let top = area.top() + thumb.y / 2.0 - m::METER_LED;
-    let bottom = (area.bottom() - thumb.y / 2.0).max(top + 1.0);
+    let top = layout.track.top() - m::METER_LED;
+    let bottom = layout.track.bottom();
     let meter_rect =
         Rect::from_x_y_ranges(meter_left..=meter_left + m::METER.thickness(), top..=bottom);
     let mut silent = MeterState::new();
@@ -1282,8 +1309,8 @@ fn fader_and_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, area: Rect, mo
 
 /// The level (double-click: text entry, Alt-click: 0 dB, click: clears the clip indicator) and
 /// the peak value (click resets peak and clip, Alt-click all strips), red after clipping. The
-/// lean strip has the level only.
-fn values(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, row: Rect, mods: Modifiers, tier: Tier) {
+/// held peak is always visible.
+fn values(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, row: Rect, mods: Modifiers) {
     let control = Control::new(ctx, s.channel.into(), AutomationTarget::Volume);
     let mapped = control.as_ref().and_then(Control::value);
     let automated = mapped
@@ -1331,11 +1358,6 @@ fn values(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, row: Rect, mods: Modifi
         automation_dot(ui, level.left_top(), s);
     }
 
-    // The lean strip shows no peak value (the meter LED carries peak and clip; its click resets
-    // them) and puts the pan knob at the end of the row instead.
-    if tier.lean {
-        return;
-    }
     let (peak, clipped) = {
         let state = match s.track() {
             Some(t) => ctx.meters.track(t),
@@ -1351,7 +1373,7 @@ fn values(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, row: Rect, mods: Modifi
     let ppp = ui.pixels_per_point();
     let pos = w::text_pos(row, &g, row.right() - g.size().x, ppp);
     let r = Rect::from_min_size(pos, g.size());
-    let ink = if clipped {
+    let ink = if clipped || peak > 0.0 {
         color::METER_CLIP
     } else {
         color::TEXT_3
@@ -1359,7 +1381,7 @@ fn values(ui: &mut Ui, ctx: &mut ViewCtx<'_>, s: &Strip, row: Rect, mods: Modifi
     ui.painter().galley(pos, g, color32(ink));
     let response = ui.interact(r, ui.scope_id().with("peak"), Sense::click());
     let label = ctx.lang.mixer_peak(&s.name);
-    let value = format!("{shown} dB{}", if clipped { ", Clip" } else { "" });
+    let value = fader::db_text(peak);
     response.widget_info(|| {
         let mut info = WidgetInfo::labeled(Role::Button, true, &label);
         info.current_text_value = Some(value.clone());
@@ -1390,35 +1412,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_follow_the_markup() {
-        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(80.0, 980.0));
-        let r = Rows::new(rect, Tier::FULL);
-        assert_eq!(r.bar.height(), 3.0);
-        // Name: padding 4 (tightened, owner decision 2026-11-14), line 16, padding 2.
-        assert_eq!(r.name.height(), 22.0);
-        assert_eq!(r.line.left(), 6.0);
-        assert_eq!(r.inserts.height(), m::INSERTS_HEIGHT);
-        // Tier::FULL alone has no send area; the view adds it with `routed`.
-        assert!(r.sends.is_none());
-        assert_eq!(r.knob.size(), vec2(28.0, 28.0));
-        assert_eq!(r.knob.center().x, 20.0);
-        // The fader takes the rest; the values row ends 6 above the bottom.
-        assert_eq!(r.values.bottom(), 974.0);
-        assert!(r.fader.height() > 500.0);
-        assert_eq!(r.fader.bottom(), r.values.top() - m::VALUES_TOP);
-        // The normal dock: no sends.
-        let small = Rows::new(
-            Rect::from_min_size(pos2(0.0, 0.0), vec2(80.0, 292.0)),
-            Tier::for_height(292.0),
-        );
-        assert!(small.sends.is_none() && small.inserts_label.is_none());
-        // The lean strip's pan knob sits at the end of the values row and adds no height.
-        assert_eq!(small.knob.size(), vec2(size::KNOB_SMALL, size::KNOB_SMALL));
-        assert_eq!(small.knob.center().y, small.values.center().y);
-        assert_eq!(small.knob.right(), small.values.right());
-        assert!(small.knob.top() >= small.fader.bottom());
-        assert!(small.knob.bottom() <= 292.0);
-        assert!(small.fader.height() >= m::FADER_AREA_MIN - 0.5);
+    fn both_strip_layouts_put_controls_in_signal_order() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(84.0, 600.0));
+        let full = Rows::new(rect, Mode::Fullscreen);
+        let compact = Rows::new(rect, Mode::Compact);
+        assert!(full.inserts.height() > compact.inserts.height());
+        assert!(full.sends.unwrap().1.bottom() < full.knob.top());
+        assert!(full.output.unwrap().top() > full.values.bottom());
+        assert!(compact.sends.is_none() && compact.output.is_none());
+        assert!(compact.knob.bottom() < compact.toggles.top());
+        assert!(compact.fader.bottom() < compact.values.top());
+        assert!(full.fader.height() > 200.0);
     }
 
     #[test]

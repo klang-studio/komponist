@@ -688,6 +688,8 @@ pub enum UiAction {
     TogglePanel(Panel),
     /// Open an Inspector level, or collapse the active level.
     InspectLevel(InspectorLevel),
+    /// Show the selected track's routing section from a mixer's send overflow row.
+    InspectTrackSends(TrackId),
     /// Select only this breadcrumb or list entry in the project.
     InspectObject(InspectorObject),
     /// Show a specific sidebar area.

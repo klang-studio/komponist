@@ -1479,12 +1479,15 @@ impl App {
             && self.ui.dialog.is_none()
             && self.dialogs.overlay.is_none()
             && komponist_ui::widgets::floating::current(ctx).is_none()
-            && (self.ui.layout.overlay.is_some() || self.ui.layout.dock_maximized)
+            && (self.ui.layout.overlay.is_some()
+                || self.ui.layout.mixer_overlay
+                || self.ui.layout.dock_maximized)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.ui.layout.overlay.is_some() {
                 self.close_sidebar();
             } else {
+                self.ui.layout.mixer_overlay = false;
                 self.ui.layout.dock_maximized = false;
                 self.ui.focus = if self.ui.layout.mixer_view {
                     FocusArea::Mixer
@@ -2533,6 +2536,13 @@ impl App {
                     } else {
                         self.open_sidebar(area);
                     }
+                } else if layout.mixer_view {
+                    if layout.mixer_overlay {
+                        layout.mixer_overlay = false;
+                        self.ui.focus = FocusArea::Mixer;
+                    } else {
+                        self.set_dock_tab(DockTab::Devices);
+                    }
                 } else {
                     layout.dock_open = !layout.dock_open;
                     if !layout.dock_open {
@@ -2542,12 +2552,15 @@ impl App {
                 }
             }
             UiAction::ToggleDockMaximized => {
-                layout.dock_maximized = !layout.dock_maximized;
-                layout.dock_open = true;
-                self.refocus_hidden();
+                if !layout.mixer_view {
+                    layout.dock_maximized = !layout.dock_maximized;
+                    layout.dock_open = true;
+                    self.refocus_hidden();
+                }
             }
             UiAction::ToggleMixer => {
                 layout.mixer_view = !layout.mixer_view;
+                layout.mixer_overlay = false;
                 layout.dock_maximized = false;
                 self.ui.focus = if layout.mixer_view {
                     FocusArea::Mixer
@@ -2556,6 +2569,16 @@ impl App {
                 };
             }
             UiAction::SetDockTab(tab) => self.set_dock_tab(tab),
+            UiAction::InspectTrackSends(track) => {
+                self.select_clips(Vec::new(), SelectMode::Replace);
+                self.select_tracks(vec![track], SelectMode::Replace);
+                let level = crate::ui_state::InspectorLevel::Track;
+                self.ui.inspector.level = Some(level);
+                if self.inspector_levels().recording.is_some() {
+                    self.ui.inspector.recording_level = Some(level);
+                }
+                self.open_sidebar(SidebarArea::Inspector);
+            }
             UiAction::OpenSidebar(area) => self.open_sidebar(area),
             UiAction::OpenBrowser(segment) => {
                 let area = if segment == crate::ui_state::BrowserSegment::Files {
@@ -2811,6 +2834,14 @@ impl App {
 
     fn set_dock_tab(&mut self, tab: DockTab) {
         let layout = &mut self.ui.layout;
+        if layout.mixer_view {
+            if tab == DockTab::Devices {
+                layout.mixer_overlay = true;
+            } else {
+                layout.mixer_view = false;
+                layout.mixer_overlay = false;
+            }
+        }
         layout.dock_open = true;
         if layout.dock_tab != tab {
             self.ui.track_macros.mapping = None;
@@ -2857,8 +2888,8 @@ impl App {
                 self.shell.size_class.sidebar(l).map(SidebarArea::focus) != Some(area)
             }
             FocusArea::Arrangement => l.mixer_view || (l.dock_open && l.dock_maximized),
-            FocusArea::Mixer if l.mixer_view => l.dock_open && l.dock_maximized,
-            area if area.in_dock() => !l.dock_open,
+            FocusArea::Mixer if l.mixer_view => false,
+            area if area.in_dock() => !l.dock_open || (l.mixer_view && !l.mixer_overlay),
             _ => false,
         };
         if hidden {

@@ -468,14 +468,6 @@ fn the_routing_ui_speaks_english() {
         "Send Lead to Hall: Pre fader"
     );
     assert_eq!(
-        Lang::En.routing_chip(2, "Lead", "Master"),
-        "Routing Lead: output Master, 2 sends"
-    );
-    assert_eq!(
-        Lang::En.routing_chip(0, "Lead", "Master"),
-        "Routing Lead: output Master"
-    );
-    assert_eq!(
         Lang::En.routing_group_name("Rhythmus", "folded"),
         "Group Rhythmus, collapsed"
     );

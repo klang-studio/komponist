@@ -10,7 +10,7 @@ use komponist_model::{Channel, ChannelRef, Device, DeviceId, DeviceRole, Project
 use komponist_plugins::{DeviceStatus, FailReason};
 
 use crate::platform::Platform;
-use crate::views::routing::{self, ChipInfo, SendInfo, Target};
+use crate::views::routing::{self, SendInfo};
 use komponist_session::device_host::DeviceHost;
 
 /// The scroll that shows strip `index` whole in an area `width` wide (strips `pitch` apart, each
@@ -44,6 +44,13 @@ pub enum SlotState {
     Missing,
 }
 
+impl SlotState {
+    /// A device which cannot process its input.
+    pub fn failed(self) -> bool {
+        !matches!(self, Self::Ok | Self::Loading)
+    }
+}
+
 impl From<&DeviceStatus> for SlotState {
     fn from(status: &DeviceStatus) -> SlotState {
         match status {
@@ -72,8 +79,6 @@ pub struct Insert {
     pub bypass: bool,
     /// Runtime state.
     pub state: SlotState,
-    /// The device has a card in the device dock and provides no separate editor window.
-    pub internal: bool,
     /// Blocks that missed their deadline, while the slot shows "zu spät" (set by the view).
     pub late: Option<u64>,
 }
@@ -112,12 +117,8 @@ pub enum StripKind {
 /// The routing parts of a strip (wave 9): empty for the master.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Routing {
-    /// Where the output goes.
-    pub output: Target,
     /// The sends (tracks only; a bus has none, owner decision 11 A).
     pub sends: Vec<SendInfo>,
-    /// The dock chip, if the strip has one.
-    pub chip: Option<ChipInfo>,
     /// A bus: its inputs as the line „2 Spuren“ / „3 Sends“.
     pub inputs: Option<String>,
 }
@@ -178,6 +179,11 @@ impl Strip {
         matches!(self.kind, StripKind::Bus { .. })
     }
 
+    /// Whether this is a pinned effect bus.
+    pub fn is_effect_bus(&self) -> bool {
+        matches!(self.kind, StripKind::Bus { group: false })
+    }
+
     /// Number of MIDI effects at the head of the chain.
     pub fn midi_effect_count(&self) -> usize {
         self.inserts.iter().take_while(|i| i.midi).count()
@@ -201,14 +207,12 @@ fn inserts(lang: Lang, channel: &Channel, host: &dyn DeviceHost) -> Vec<Insert> 
             midi: d.role == DeviceRole::MidiEffect,
             bypass: d.bypass,
             state: SlotState::from(&host.status(d.id)),
-            internal: !host.has_gui(d.id) && host.native_layout(d.id).is_some(),
             late: None,
         })
         .collect()
 }
 
-/// The strips of `project`: the tracks in display order, then the buses in display order (they
-/// stand right before the master, owner decision 3 A), then the master. Mute and solo follow the
+/// The strips of `project`: tracks and groups in display order, then effect buses and master. Mute and solo follow the
 /// signal path ([`routing::gates`]): a strip is dim when its output is muted or solo-muted.
 pub fn strips(
     lang: Lang,
@@ -246,9 +250,7 @@ pub fn strips(
                 StripKind::Track
             },
             routing: Some(Routing {
-                output: routing::output_of(lang, project, t),
                 sends: routing::sends_of(project, t),
-                chip: routing::chip_info(project, t),
                 inputs: t.is_bus().then(|| routing::inputs_line(lang, project, t)),
             }),
             follows_solo,
@@ -270,14 +272,14 @@ pub fn strips(
     let mut out: Vec<Strip> = project
         .tracks
         .iter()
-        .filter(|t| !t.is_bus())
+        .filter(|t| !t.is_bus() || t.folder)
         .map(|t| strip(t))
         .collect();
     out.extend(
         project
             .tracks
             .iter()
-            .filter(|t| t.is_bus())
+            .filter(|t| t.is_bus() && !t.folder)
             .map(|t| strip(t)),
     );
     let m = &project.master;
@@ -300,19 +302,6 @@ pub fn strips(
         inserts: inserts(lang, m, host),
     });
     out
-}
-
-/// The most rows any strip's send list needs, `sends + 1` for the „+“ row, at least
-/// [`super::metrics::SEND_ROWS`] and at most the strip's cap. The send area is always there, also
-/// before the first bus (owner, 2026-11-15); 0 only without any track or bus strip.
-pub fn send_rows(strips: &[Strip]) -> usize {
-    use super::metrics::{SEND_ROWS, send_rows_for};
-    let most = strips
-        .iter()
-        .filter_map(|s| s.routing.as_ref())
-        .map(|r| r.sends.len() + 1)
-        .max();
-    most.map_or(0, |most| send_rows_for(most).max(SEND_ROWS))
 }
 
 /// The insert slot (0 ..= slots) for a pointer at `y`, given each slot's `(top, bottom)`: before

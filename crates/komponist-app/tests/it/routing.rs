@@ -1098,69 +1098,56 @@ fn the_new_track_dialog_creates_a_bus() {
 // Snapshots next to the mockups
 
 #[test]
-fn the_dock_strips_show_the_routing_chip_and_its_popover() {
+fn the_dock_mixer_shows_devices_and_leaves_routing_to_the_fullscreen_mixer() {
     let p = routed();
     let lead = id_of(&p, "Lead");
     let mut app = app_with(p);
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     select(&mut app, lead);
     app.dispatch(Action::Ui(UiAction::SetDockTab(
         komponist_app::ui_state::DockTab::Mixer,
     )));
     let mut h = harness(app);
-    h.run_steps(2);
-    // Drums outputs to a group: chip with arrow and dot; Pad has sends only: dots; Arp is in a
-    // group; the master and buses have no chip unless they output to a bus.
-    let chip = |name: &str, output: &str, sends: usize| Lang::De.routing_chip(sends, name, output);
-    for (n, o, s) in [
-        ("Drums", "Rhythmus", 1),
-        ("Pad", "Master", 1),
-        ("Keys", "Master", 1),
-    ] {
-        h.get_by_role_and_label(Role::Button, &chip(n, o, s));
-    }
-    // A track without routing has no chip.
-    assert!(h.query_all_by_role(Role::Button).all(|n| {
-        n.accesskit_node()
-            .label()
-            .is_none_or(|l| !l.starts_with("Routing Hall"))
-    }));
-    mask_cpu(&mut h);
-    h.snapshot("routing-dock-1x");
-    let lead_chip = h
-        .get_by_role_and_label(Role::Button, &chip("Lead", "Melodie", 2))
-        .rect();
-    click_at(&mut h, lead_chip.center());
-    // The popover has its own output button; the inspector shows another one.
-    let outputs = |h: &Harness<'_, App>| {
-        h.query_all_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"))
-            .count()
-    };
-    assert_eq!(outputs(&h), 2, "the popover is open");
-    mask_cpu(&mut h);
-    h.snapshot("routing-dock-popover-1x");
-
-    // The output target list is a child of the dock popover. Escape dismisses it first.
-    let output = Lang::De.routing_output_name("Melodie");
-    let title = Lang::De.routing_popover_title("Lead");
-    let pick = h
-        .get_by_role_and_label(Role::Menu, &title)
-        .get_by_role_and_label(Role::Button, &output)
-        .rect();
-    click_at(&mut h, pick.center());
-    h.get_by_role_and_label(Role::MenuItemRadio, "Master");
-    assert_eq!(outputs(&h), 2, "the parent remains open");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
+    let strip = h.get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"));
+    strip.get_by_role_and_label(Role::Button, &Lang::De.mixer_device_chain("Lead"));
     assert!(
-        h.query_by_role_and_label(Role::MenuItemRadio, "Master")
+        strip
+            .query_by_role_and_label(Role::Label, de::ROUTING_SENDS)
             .is_none()
     );
-    assert_eq!(outputs(&h), 2, "Escape dismissed only the child");
+    assert!(
+        strip
+            .query_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"))
+            .is_none()
+    );
+    mask_cpu(&mut h);
+    h.snapshot("routing-dock-1x");
+}
 
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
-    assert_eq!(outputs(&h), 1, "closed");
+#[test]
+fn extra_sends_reveal_the_tracks_inspector() {
+    let mut p = routed();
+    let lead = id_of(&p, "Lead");
+    let mut last_bus = TrackId(0);
+    for _ in 0..2 {
+        (p, last_bus) = edits::add_bus(&p, NewBus::effect(vec![lead])).unwrap();
+    }
+    let hidden = p.track(last_bus).unwrap().name.clone();
+    let mut app = mixer_app(p);
+    select(&mut app, lead);
+    let mut h = harness(app);
+    let lead_strip = h.get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"));
+    let send = Lang::De.routing_send_on(&hidden, "−6.0", "post");
+    assert!(
+        lead_strip
+            .query_by_role_and_label(Role::Slider, &send)
+            .is_none()
+    );
+    let more = lead_strip
+        .get_by_role_and_label(Role::Button, &Lang::De.mixer_more_sends(2))
+        .rect();
+    click_at(&mut h, more.center());
+    assert!(h.state().ui().selection.tracks.contains(&lead));
+    h.get_by_role_and_label(Role::Slider, &send);
 }
 
 #[test]
@@ -1228,7 +1215,7 @@ fn the_track_context_menu() {
 #[test]
 fn a_project_without_buses_has_the_send_area_but_no_bus_furniture() {
     // The routing section and the send area are there (owner, 2026-11-15); the label band over
-    // the buses and the dock chip need a bus or a route.
+    // the effect buses needs an effect bus.
     let mut app = app_with(demo_project());
     app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
     let lead = id_of(app.project(), "Lead");
@@ -1242,7 +1229,7 @@ fn a_project_without_buses_has_the_send_area_but_no_bus_furniture() {
     let h = harness(app);
     plus_of(&h, "Lead");
     assert!(
-        h.query_by_role_and_label(Role::Label, de::ROUTING_BUSES)
+        h.query_by_role_and_label(Role::Label, de::MIXER_EFFECT_BUSES)
             .is_none()
     );
 }

@@ -114,8 +114,13 @@ pub fn compute(screen: Rect, layout: &PanelLayout) -> Layout {
         body.max,
     );
 
-    let maximized = layout.dock_open && layout.dock_maximized;
-    let dock_height = match (layout.dock_open, maximized) {
+    let dock_open = if layout.mixer_view {
+        layout.mixer_overlay
+    } else {
+        layout.dock_open
+    };
+    let maximized = !layout.mixer_view && dock_open && layout.dock_maximized;
+    let dock_height = match (dock_open, maximized) {
         (false, _) => size::dock::COLLAPSED,
         (_, true) => center.height(),
         (true, false) => clamp_dock(
@@ -131,12 +136,16 @@ pub fn compute(screen: Rect, layout: &PanelLayout) -> Layout {
         ),
         center.max,
     );
-    let arrangement = (!maximized).then(|| {
-        Rect::from_min_max(
-            center.min,
-            pos2(center.right(), (dock.top() - m::GAP).max(center.top())),
-        )
-    });
+    let arrangement = if layout.mixer_view {
+        Some(center)
+    } else {
+        (!maximized).then(|| {
+            Rect::from_min_max(
+                center.min,
+                pos2(center.right(), (dock.top() - m::GAP).max(center.top())),
+            )
+        })
+    };
 
     let mut edges = Vec::new();
     if let Some((area, rect)) = sidebar
@@ -148,7 +157,7 @@ pub fn compute(screen: Rect, layout: &PanelLayout) -> Layout {
             grab: Rect::from_x_y_ranges(x - m::GRAB..=x + m::GRAB, body.y_range()),
         });
     }
-    if layout.dock_open && !maximized {
+    if dock_open && !maximized {
         let y = dock.top() - m::GAP / 2.0;
         edges.push(Edge {
             panel: Panel::Dock,

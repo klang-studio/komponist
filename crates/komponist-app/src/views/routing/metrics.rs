@@ -24,11 +24,5 @@ pub const PART_GAP: f32 = space::SPACE_1;
 pub const FILL_RANGE_DB: [f32; 2] = [-60.0, 6.0];
 /// Level change of one arrow key press on a focused row in dB (Shift: a tenth).
 pub const KEY_STEP_DB: f32 = 0.5;
-/// The dock strip's routing chip (`04-mixer-dock`: 22 × 16 px).
-pub const CHIP: [f32; 2] = [22.0, 16.0];
-/// Diameter of a dot in the chip (`04-mixer-dock`).
-pub const CHIP_DOT: f32 = 5.0;
-/// Width of the routing popover in the dock (`04-mixer-dock`: about 240 px).
-pub const POPOVER_WIDTH: f32 = 240.0;
-/// Most send rows a strip shows before the list scrolls (`03-send-varianten` B: from 4 sends on).
-pub const MAX_STRIP_SEND_ROWS: usize = 4;
+/// Track-colour contribution to the level fill of a send (mixer proposal).
+pub const SEND_FILL_TINT: f64 = 0.25;

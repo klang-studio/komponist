@@ -108,12 +108,6 @@ routing-effects-only = Buses take effects only.
 # Tooltip of a strip's "S" that only follows a solo.
 routing-solo-follows-tip = Follows solo because a soloed track feeds this bus.
 
-# Detail line of the dock chip's tooltip.
-routing-popover-hint = Ctrl+click the chip: full list in the inspector
-
-# Same on macOS: ⌘ instead of Ctrl.
-routing-popover-hint-mac = ⌘+click the chip: full list in the inspector
-
 # Inspector: nothing routes to this bus.
 routing-no-inputs = Nothing routed yet
 
@@ -143,17 +137,6 @@ routing-output-name = Output: { $target }
 
 # Accessible name of the output list.
 routing-output-list = Output { $track }
-
-# Accessible name of the dock chip.
-routing-chip =
-    { $sends ->
-        [0] Routing { $track }: output { $output }
-        [one] Routing { $track }: output { $output }, 1 send
-       *[other] Routing { $track }: output { $output }, { $sends } sends
-    }
-
-# Title of the dock popover.
-routing-popover-title = Routing · { $track }
 
 # Accessible name of a group header; `$state` is `folded` or `unfolded`.
 routing-group-name = Group { $name }, { $state ->

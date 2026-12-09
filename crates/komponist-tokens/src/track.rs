@@ -77,6 +77,12 @@ pub fn dim_color(hue: u16) -> Srgba {
     track_color(hue, formula::DIM)
 }
 
+/// Tint a neutral surface with a track colour, without allocating a note palette.
+pub fn base_tint(hue: u16, gray: u8, share: f64, muted: bool) -> Srgba {
+    let tint = if muted { formula::DIM } else { formula::BASE };
+    neutral_tint(hue, gray, tint, share)
+}
+
 /// The name fill of a mixer strip.
 pub fn mixer_name_color(hue: u16, muted: bool) -> Srgba {
     track_color(
@@ -91,6 +97,20 @@ pub fn mixer_name_color(hue: u16, muted: bool) -> Srgba {
 
 fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
     oklch_to_srgb(f.l, f.c, f64::from(hue))
+}
+
+fn neutral_tint(hue: u16, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
+    let gray = f64::from(gray) / 255.0;
+    let linear = if gray <= 0.04045 {
+        gray / 12.92
+    } else {
+        ((gray + 0.055) / 1.055).powf(2.4)
+    };
+    oklch_to_srgb(
+        linear.cbrt() * (1.0 - share) + tint.l * share,
+        tint.c * share,
+        f64::from(hue),
+    )
 }
 
 /// All colours of one track hue, computed with [`oklch_to_srgb`] from [`formula`].
@@ -185,26 +205,17 @@ impl TrackPalette {
 
     /// Mixes the track hue into a neutral header surface in OKLCH.
     pub fn header_tint(&self, gray: u8) -> Srgba {
-        self.neutral_tint(gray, formula::HEADER_TINT, formula::HEADER_TINT_SHARE)
+        neutral_tint(
+            self.hue,
+            gray,
+            formula::HEADER_TINT,
+            formula::HEADER_TINT_SHARE,
+        )
     }
 
     /// Mixes the base track colour into a neutral surface in OKLCH.
     pub fn base_tint(&self, gray: u8, share: f64) -> Srgba {
-        self.neutral_tint(gray, formula::BASE, share)
-    }
-
-    fn neutral_tint(&self, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
-        let gray = f64::from(gray) / 255.0;
-        let linear = if gray <= 0.04045 {
-            gray / 12.92
-        } else {
-            ((gray + 0.055) / 1.055).powf(2.4)
-        };
-        oklch_to_srgb(
-            linear.cbrt() * (1.0 - share) + tint.l * share,
-            tint.c * share,
-            f64::from(self.hue),
-        )
+        base_tint(self.hue, gray, share, false)
     }
 
     /// Note colour for `velocity`; velocities above 127 count as 127.

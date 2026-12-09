@@ -396,7 +396,7 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
         ui.plugin_windows.is_empty(),
         "no plugin window for an internal device"
     );
-    // The centre stays on the mixer, and a foreign plugin still opens its window.
+    // The centre stays on the mixer while the chain follows a third-party device.
     assert!(h.state().ui().layout.mixer_view);
     let eq = h
         .get_by_role_and_label(Role::Group, &Lang::De.mixer_strip("Lead"))
@@ -409,13 +409,8 @@ fn a_mixer_insert_of_an_internal_device_jumps_to_the_geraete_tab() {
         Modifiers::NONE,
         1,
     );
-    assert!(
-        h.state()
-            .ui()
-            .plugin_windows
-            .iter()
-            .any(|w| w.device == ids[1])
-    );
+    assert!(h.state().ui().selection.devices.contains(&ids[1]));
+    assert!(h.state().ui().plugin_windows.is_empty());
 }
 
 #[test]

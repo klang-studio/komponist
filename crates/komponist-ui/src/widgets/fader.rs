@@ -341,12 +341,31 @@ pub fn paint_thumb(painter: &Painter, rect: Rect, size: FaderSize, look: &Look) 
 
 /// Paints a whole fader at level `db` into `rect`: scale (if `scale`), track, thumb, focus ring.
 pub fn paint(painter: &Painter, rect: Rect, size: FaderSize, scale: bool, db: f32, look: &Look) {
+    paint_with_fill(painter, rect, size, scale, db, look, None);
+}
+
+fn paint_with_fill(
+    painter: &Painter,
+    rect: Rect,
+    size: FaderSize,
+    scale: bool,
+    db: f32,
+    look: &Look,
+    fill: Option<Color32>,
+) {
     let layout = Layout::new(rect, size, scale);
     if let Some(right) = layout.scale_right {
         paint_scale(painter, &layout, right);
     }
     px::fill(painter, layout.track, radius::S, look.track);
     let thumb = layout.thumb_rect(db);
+    if let Some(color) = fill {
+        let active = Rect::from_min_max(
+            pos2(layout.track.left(), thumb.center().y),
+            layout.track.max,
+        );
+        px::fill(painter, active, radius::S, color);
+    }
     paint_thumb(painter, thumb, size, look);
     if look.focus_ring {
         focus::paint_ring(painter, thumb, metrics::CORNER_RADIUS);
@@ -367,6 +386,7 @@ pub struct Fader<'a> {
     scale: bool,
     length: f32,
     selected: bool,
+    fill: Option<Color32>,
 }
 
 impl<'a> Fader<'a> {
@@ -380,6 +400,7 @@ impl<'a> Fader<'a> {
             scale: false,
             length: metrics::TRACK_LENGTH,
             selected: false,
+            fill: None,
         }
     }
 
@@ -387,6 +408,13 @@ impl<'a> Fader<'a> {
     #[must_use]
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Fill the rail below the cap in this colour.
+    #[must_use]
+    pub fn fill_color(mut self, color: Color32) -> Self {
+        self.fill = Some(color);
         self
     }
 
@@ -478,7 +506,15 @@ impl Widget for Fader<'_> {
         } else {
             look(st)
         };
-        paint(ui.painter(), rect, self.size, self.scale, shown, &lk);
+        paint_with_fill(
+            ui.painter(),
+            rect,
+            self.size,
+            self.scale,
+            shown,
+            &lk,
+            self.fill,
+        );
         let thumb = layout.thumb_rect(shown);
         if live && entry::is_open(&ctx, id) {
             if let entry::Outcome::Commit(t) =

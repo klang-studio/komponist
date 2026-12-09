@@ -1,30 +1,4 @@
-//! The mixer (WP-43): the dock's "Mixer" tab, normal height or maximised with Tab (S04;
-//! `Screens.dc.html` `mixer()`, `mxDb`, `mxScale`, the `isMixer` markup; `ks-view.js`
-//! `mixView`).
-//!
-//! One strip per track, 80 wide, left to right in track order on `surface.0` with 1 px gaps,
-//! then (WP-103) the bus strips right before the master under a "Busse" label, and the master strip
-//! (96) at the right edge. A strip ([`strip`]) shows the colour bar, name,
-//! instrument, the insert slots with "+", the reserved sends, the pan knob, M S R, the fader with
-//! the meter and the level and peak values. The strip of the selected track is
-//! `canvas.strip-selected` with its name row in `accent.surface`; selection is the same as the
-//! arrangement's. Strips that do not fit scroll sideways with the wheel; only visible strips are
-//! drawn and get AccessKit nodes ("Kanal Lead").
-//!
-//! | Input | What happens (S04 notes) |
-//! |---|---|
-//! | click on a strip | selects the track (Strg toggles, Shift extends), synchronous with the arrangement |
-//! | name of a track or bus strip | double-click, right click „Umbenennen“, F2 | rename in place (text field „Spurname“), Enter applies, Esc discards, an empty name keeps the old one; the same `SetTrackProp(Name)` as the header's |
-//! | fader / pan | drag relative, Shift fine, double-click or Alt-click default, Enter or right-click „Wert eingeben“ text entry, wheel one step (Shift fine); a drag or a wheel burst is one undo step, fast-path commands while it lasts |
-//! | M S R | as in the track headers: press, drag across strips, Alt-click S / R exclusive |
-//! | insert slot | click opens the plugin window (an internal device: the Geräte tab, scrolled to it), drag reorders (2 px accent line), Alt-click bypass |
-//! | "+" | opens the add menu below the slot ([`crate::views::devices::add_menu`]); on the master it lists audio effects only |
-//! | browser plugin dropped on a strip | effect: inserted at the line; instrument: replaces the track's instrument |
-//! | peak value / meter (LED) | click resets peak and clip, Alt-click all strips |
-//! | level value | double-click text entry, Alt-click 0 dB, click clears the clip indicator |
-//! | sends (WP-103, always; a project without bus offers „Neuer Effekt-Bus“ at the „+“) | one compact row per send ([`crate::views::routing::widgets::send_row`]): drag sets the level (one undo step, fast path while it lasts), click on the name changes the bus, right click pre / post / off / remove; the dashed "+" adds a send; a bus strip shows its inputs instead |
-//! | output button (WP-103) | above the level: the dropdown of the master, groups and buses; targets that would close a loop are grey with the reason |
-//! | routing chip (WP-103) | normal dock only: right end of the name row, opens the routing popover; Strg+click selects the track |
+//! The compact dock mixer and the fullscreen centre mixer share strip geometry and selection.
 
 pub mod metrics;
 pub mod model;
@@ -32,7 +6,7 @@ mod strip;
 
 use std::sync::Arc;
 
-use egui::{Rangef, Rect, Ui, pos2, vec2};
+use egui::{Rangef, Rect, Ui, pos2};
 use komponist_model::TrackId;
 use komponist_model::edits::ExclusiveFlag;
 use komponist_tokens::color;
@@ -41,19 +15,36 @@ use komponist_ui::px;
 use komponist_ui::widgets::rename_field::RenameState;
 use komponist_ui::widgets::toggle::{ToggleEvent, ToggleKind};
 
-use self::metrics::{self as m, STRIP_GAP, Tier};
+use self::metrics::{self as m, STRIP_GAP};
 pub(crate) use self::strip::dashed_rect;
 use self::strip::toggle_prop;
 pub use self::strip::{Rows, SlotDrag};
 use crate::actions::{Action, EditAction};
+use crate::views::ViewCtx;
 use crate::views::late::LateTracker;
-use crate::views::{View, ViewCtx};
+use komponist_ui::widgets::fader::{self, FaderSize};
 
 /// A strip's name being edited (double-click on the name, "Umbenennen", F2).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Rename {
     track: TrackId,
     edit: RenameState,
+}
+
+/// Which surface hosts the mixer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Compact,
+    Fullscreen,
+}
+
+impl Mode {
+    fn fader_size(self) -> FaderSize {
+        match self {
+            Self::Compact => FaderSize::Compact,
+            Self::Fullscreen => FaderSize::Normal,
+        }
+    }
 }
 
 /// The mixer view. Its view state is [`crate::ui_state::MixerView`] (scroll).
@@ -138,8 +129,8 @@ impl Mixer {
     }
 }
 
-impl View for Mixer {
-    fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
+impl Mixer {
+    pub(crate) fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, mode: Mode) {
         let project = Arc::clone(ctx.project);
         let mut strips = model::strips(
             ctx.lang,
@@ -182,101 +173,94 @@ impl View for Mixer {
         let Some((master, rest)) = strips.split_last() else {
             return;
         };
-        // Tracks scroll; the buses stand right before the master and stay where they are (owner
-        // decision 3 A). With buses a label band "Busse" lies over the buses and the strips below
-        // it start lower; without them nothing changes.
+        // Only effect buses stand in the pinned band. Groups scroll with the other tracks.
         let bus_from = rest
             .iter()
-            .position(model::Strip::is_bus)
+            .position(model::Strip::is_effect_bus)
             .unwrap_or(rest.len());
         let (tracks, buses) = rest.split_at(bus_from);
-        let send_rows = model::send_rows(&strips);
         let band = if buses.is_empty() {
             0.0
         } else {
             m::BUS_LABEL_BAND
         };
         let strips_top = body.top() + band;
-        let tier = if send_rows > 0 {
-            Tier::for_routed_height(body.height() - band, send_rows)
-        } else {
-            Tier::for_height(body.height())
-        };
         let width_class = crate::layout::SizeClass::for_width(ui.ctx().content_rect().width());
         let strip_width = width_class.mixer_strip_width();
         let master_rect =
-            Rect::from_min_max(pos2(body.right() - strip_width, strips_top), body.max);
+            Rect::from_min_max(pos2(body.right() - m::MASTER_WIDTH, strips_top), body.max);
         let pitch = strip_width + STRIP_GAP;
+        let track_left = body.left() + m::SCALE_WIDTH;
         let buses_width = buses.len() as f32 * pitch;
-        let buses_left = master_rect.left() - STRIP_GAP - buses_width + STRIP_GAP;
+        let bus_right = master_rect.left() - STRIP_GAP;
+        let bus_min = if tracks.is_empty() {
+            track_left
+        } else {
+            track_left + strip_width + m::BUS_GAP
+        };
+        let buses_left =
+            (bus_right - (buses_width - STRIP_GAP).max(0.0)).max(bus_min.min(bus_right));
         let area_right = if buses.is_empty() {
-            master_rect.left() - STRIP_GAP
+            bus_right
         } else {
             buses_left - m::BUS_GAP
         };
         let area = Rect::from_min_max(
-            pos2(body.left(), strips_top),
-            pos2(area_right, body.bottom()),
+            pos2(track_left, strips_top),
+            pos2(area_right.max(track_left), body.bottom()),
         );
-        let content = tracks.len() as f32 * pitch - STRIP_GAP;
-        let max_scroll = (content - area.width()).max(0.0);
+        let row_layout = Rows::new(master_rect, mode);
+        let layout = strip::fader_layout(row_layout.fader, mode);
+        fader::paint_scale(ui.painter(), &layout, track_left - m::PAD_X);
+
+        let bus_area =
+            Rect::from_min_max(pos2(buses_left, strips_top), pos2(bus_right, body.bottom()));
+        let extent = |strips: &[model::Strip], area: Rect| {
+            (strips.len() as f32 * pitch - STRIP_GAP - area.width()).max(0.0)
+        };
+        let max_scroll = extent(tracks, area);
+        let max_bus_scroll = extent(buses, bus_area);
         let mut scroll = ctx.ui.mixer.scroll_x.clamp(0.0, max_scroll);
+        let mut bus_scroll = ctx.ui.mixer.bus_scroll_x.clamp(0.0, max_bus_scroll);
         if self.last_selection != ctx.ui.selection.tracks {
-            // A track selected in the arrangement, inspector or by keys comes into view; the
-            // strip the user clicked here is visible already.
-            let first = tracks.iter().position(|s| {
-                s.track()
-                    .is_some_and(|t| ctx.ui.selection.tracks.contains(&t))
-            });
-            if let Some(i) = first {
-                scroll = model::scroll_to_strip(i, pitch, strip_width, area.width(), scroll)
-                    .clamp(0.0, max_scroll);
-            }
+            // A strip selected in another view comes into view in its own viewport.
+            let reveal = |strips: &[model::Strip], area: Rect, current, max| {
+                strips
+                    .iter()
+                    .position(|s| s.selected)
+                    .map_or(current, |index| {
+                        model::scroll_to_strip(index, pitch, strip_width, area.width(), current)
+                            .clamp(0.0, max)
+                    })
+            };
+            scroll = reveal(tracks, area, scroll, max_scroll);
+            bus_scroll = reveal(buses, bus_area, bus_scroll, max_bus_scroll);
             self.last_selection.clone_from(&ctx.ui.selection.tracks);
         }
-        ctx.ui.mixer.scroll_x = scroll;
-
-        let mut spans: Vec<(TrackId, Rangef)> = tracks
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| {
-                let x = area.left() + i as f32 * pitch - scroll;
-                Some((s.track()?, Rangef::new(x, x + strip_width)))
-            })
-            .collect();
-        spans.extend(buses.iter().enumerate().filter_map(|(i, s)| {
-            let x = buses_left + i as f32 * pitch;
-            Some((s.track()?, Rangef::new(x, x + strip_width)))
-        }));
+        let spans_in = |strips: &[model::Strip], area: Rect, scroll| {
+            strips
+                .iter()
+                .enumerate()
+                .filter_map(move |(i, s)| {
+                    let x = area.left() + i as f32 * pitch - scroll;
+                    Some((s.track()?, Rangef::new(x, x + strip_width)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut spans = spans_in(tracks, area, scroll);
+        spans.extend(spans_in(buses, bus_area, bus_scroll));
         let mut events = Vec::new();
-        let bus_clip = Rect::from_min_max(pos2(buses_left, strips_top), body.max);
         for (s, (track, span)) in rest.iter().zip(&spans) {
-            let clip = if s.is_bus() { bus_clip } else { area };
-            if span.max < clip.left() || span.min > clip.right() {
+            let clip = if s.is_effect_bus() { bus_area } else { area };
+            if span.max <= clip.left() || span.min >= clip.right() {
                 continue;
             }
             let rect = Rect::from_x_y_ranges(*span, strips_top..=body.bottom());
-            let rect = Rect::from_min_size(rect.min, vec2(strip_width, body.bottom() - strips_top));
-            for (kind, event) in strip::show(ui, ctx, s, rect, clip, tier, &mut self.rename) {
+            for (kind, event) in strip::show(ui, ctx, s, rect, clip, mode, &mut self.rename) {
                 events.push((*track, kind, event));
             }
         }
-        // The master has neither sends nor an output button.
-        let master_tier = Tier {
-            sends: false,
-            send_rows: 0,
-            output: false,
-            ..tier
-        };
-        strip::show(
-            ui,
-            ctx,
-            master,
-            master_rect,
-            body,
-            master_tier,
-            &mut self.rename,
-        );
+        strip::show(ui, ctx, master, master_rect, body, mode, &mut self.rename);
         if !buses.is_empty() {
             strip::bus_label(
                 ui,
@@ -291,18 +275,26 @@ impl View for Mixer {
             self.toggle(ctx, rest, &spans, track, kind, event);
         }
 
-        // The wheel scrolls the strips sideways.
-        if max_scroll > 0.0 && ui.rect_contains_pointer(area) {
-            let delta = ui.input(|i| i.smooth_scroll_delta);
-            let d = delta.x + delta.y;
-            if d != 0.0 {
-                ctx.ui.mixer.scroll_x = (scroll - d).clamp(0.0, max_scroll);
-                ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
-            }
-        }
+        // A wheel scrolls either the tracks or the effect-bus viewport under the pointer.
+        ctx.ui.mixer.scroll_x = horizontal_scroll(ui, area, scroll, max_scroll).unwrap_or(scroll);
+        ctx.ui.mixer.bus_scroll_x =
+            horizontal_scroll(ui, bus_area, bus_scroll, max_bus_scroll).unwrap_or(bus_scroll);
         if self.toggle_gesture && !ui.input(|i| i.pointer.primary_down()) {
             ctx.send(Action::Edit(EditAction::EndGesture));
             self.toggle_gesture = false;
         }
     }
+}
+
+fn horizontal_scroll(ui: &mut Ui, area: Rect, current: f32, max: f32) -> Option<f32> {
+    if max <= 0.0 || !ui.rect_contains_pointer(area) {
+        return None;
+    }
+    let delta = ui.input(|i| i.smooth_scroll_delta);
+    let distance = delta.x + delta.y;
+    if distance == 0.0 {
+        return None;
+    }
+    ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+    Some((current - distance).clamp(0.0, max))
 }
