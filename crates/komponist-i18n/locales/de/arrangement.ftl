@@ -1,9 +1,6 @@
 ## Arrangement (`Screens.dc.html` S01, S10; design system `headers`; `views/arrangement`). Routing texts of the buses are in `routing.ftl`, the grid and zoom buttons in `view-common.ftl`.
 
-# The area below the tracks (S01).
-arrangement-new-track = Neue Spur
-
-# Accessible name of the box that opens the dialog for new tracks.
+# Accessible name of the add-track menu button.
 arrangement-new-track-button = Neue Spur …
 
 # S10: title of the empty-project hint.
@@ -54,27 +51,6 @@ arrangement-plugin-loading = { $plugin } · lädt …
 # Instrument line of a bypassed instrument (prototype `arrView`).
 arrangement-plugin-bypassed = { $plugin } · aus
 
-# The count box: tracks that are no group and no bus.
-arrangement-count-tracks =
-    { $n ->
-        [one] 1 Spur
-       *[other] { $n } Spuren
-    }
-
-# The count box: groups, after the tracks (`05-arrangement`).
-arrangement-count-groups =
-    { $n ->
-        [one] 1 Gruppe
-       *[other] { $n } Gruppen
-    }
-
-# The count box: effect buses, after the groups.
-arrangement-count-buses =
-    { $n ->
-        [one] 1 Bus
-       *[other] { $n } Busse
-    }
-
 # Accessible name of the fold button of a group; `$action` is `expand` or `collapse`.
 arrangement-group-fold = Gruppe { $name } { $action ->
         [expand] ausklappen
@@ -94,3 +70,16 @@ arrangement-delete = Löschen
 arrangement-properties = Eigenschaften
 arrangement-track-menu = Spur
 arrangement-flatten-track = In Audiospur umwandeln
+
+# The add-track menu in the arrangement ruler.
+arrangement-midi-track-menu = MIDI-Spur
+arrangement-audio-track-menu = Audio-Spur
+arrangement-group-selection-menu = Gruppe aus Auswahl
+
+# Status of the selected input on an armed audio track.
+arrangement-audio-input-armed = { $input } · aufnahmebereit
+
+# Short triplet notation in the fixed-width grid field.
+arrangement-grid-quarter-triplet = 1/4T
+arrangement-grid-eighth-triplet = 1/8T
+arrangement-grid-sixteenth-triplet = 1/16T

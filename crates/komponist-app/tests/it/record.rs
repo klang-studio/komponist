@@ -136,13 +136,11 @@ fn midi_input_becomes_take_1_in_one_undo_step() {
     assert!(h.state().project().track(track).unwrap().clips.is_empty());
     h.step();
     let all = labels(&h);
-    let info = Lang::De.record_info(&h.state().project().tracks[0].name);
     for want in [
         "Clip Aufnahme · Take 1, Takt 2",
         "Aufnahme · Piano Roll · live",
         "Note C4, 2.1.025",
         "Note E4, 2.2.000",
-        &info,
     ] {
         assert!(all.iter().any(|l| l.starts_with(want)), "{want}: {all:?}");
     }

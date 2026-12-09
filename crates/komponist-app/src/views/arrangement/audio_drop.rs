@@ -91,8 +91,13 @@ impl Arrangement {
         if !g.tracks.contains(pos) {
             return;
         }
-        let track = g.row_at(pos.y).and_then(|i| project.tracks.get(i));
+        let row = g.row_at(pos.y);
+        let track = row.and_then(|i| project.tracks.get(i));
         let target = track.map(|t| t.id);
+        let empty = g.new_track();
+        if target.is_none() && !(empty.is_positive() && empty.contains(pos)) {
+            return;
+        }
         let released = ui.input(|i| i.pointer.any_released() || !i.raw.dropped_files.is_empty());
         if let Some(track) = track
             && !track.is_audio()
@@ -104,7 +109,10 @@ impl Arrangement {
             };
             ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
             if let Some(row) = g.row_at(pos.y) {
-                let rect = g.lane(row).intersect(ui.clip_rect());
+                let rect = g
+                    .lane(row)
+                    .intersect(g.row_clip(row))
+                    .intersect(ui.clip_rect());
                 let painter = ui.painter().with_clip_rect(rect);
                 let mut x = rect.left() - rect.height();
                 while x < rect.right() {
@@ -168,25 +176,24 @@ impl Arrangement {
                 )
             })
             .unwrap_or(Tick(project.meter.ticks_per_bar()));
-        let row = g.row_at(pos.y);
         let y = row.map(|i| g.rows[i].y).unwrap_or_else(|| {
-            let top = g.rows_end.max(g.tracks.top());
+            let top = empty.top();
             egui::Rangef::new(
                 top,
-                (top + komponist_tokens::size::track::DEFAULT).min(g.tracks.bottom()),
+                (top + komponist_tokens::size::track::DEFAULT).min(empty.bottom()),
             )
         });
-        let rect =
-            Rect::from_x_y_ranges(g.axis.x(at)..=g.axis.x(at + length), y).intersect(g.lanes());
+        let canvas = g.lanes().intersect(g.flow);
+        let rect = Rect::from_x_y_ranges(g.axis.x(at)..=g.axis.x(at + length), y).intersect(canvas);
         let painter = ui
             .painter()
-            .with_clip_rect(g.lanes().intersect(ui.clip_rect()));
+            .with_clip_rect(canvas.intersect(ui.clip_rect()));
         px::fill(&painter, rect, 0.0, color32(color::ACCENT_SURFACE));
         px::dashed_border(
             &painter,
             rect,
             color32(color::ACCENT),
-            metrics::NEW_TRACK_DASH,
+            metrics::AUDIO_DROP_DASH,
         );
         let label = browser.as_ref().map_or_else(
             || {
@@ -240,7 +247,8 @@ impl Arrangement {
                     g.header_x,
                     egui::Rangef::new(
                         y.min,
-                        (y.min + metrics::NEW_TRACK_MIN_HEIGHT).min(g.tracks.bottom()),
+                        (y.min + komponist_tokens::size::track::DEFAULT)
+                            .min(g.new_track().bottom()),
                     ),
                 ),
                 color32(color::ACCENT),

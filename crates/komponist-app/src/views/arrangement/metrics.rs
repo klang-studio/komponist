@@ -7,27 +7,17 @@
 
 use komponist_tokens::{size, space};
 
-/// The ruler row: "6 Spuren" box left of the ruler (`width:224px; padding:0 10px`).
-pub const COUNT_PADDING_X: f32 = space::SPACE_2 + space::SPACE_0_5;
-
-/// Gap between the tools of the panel header (`gap:8px`).
+/// Height of the arrangement ruler and its tools (R2 decision).
+pub const RULER_HEIGHT: f32 = 30.0;
+/// Grid field width in the wide ruler corner (arrangement README).
+pub const GRID_WIDTH: f32 = 80.0;
+/// Grid field width at 180 px track columns (arrangement README).
+pub const GRID_WIDTH_COMPACT: f32 = 76.0;
+/// Gap between the arrangement ruler tools.
 pub const TOOL_GAP: f32 = space::SPACE_2;
-/// Separator between the info text and the zoom buttons (`width:1px; height:16px`).
-pub const TOOL_SEPARATOR_HEIGHT: f32 = 16.0;
-/// Gap between the zoom buttons (`gap:2px`).
+/// Gap between the zoom buttons (arrangement tools).
 pub const ZOOM_BUTTON_GAP: f32 = space::SPACE_0_5;
 
-/// "Neue Spur" below the tracks: padding (`padding:16px 14px`), horizontal and vertical.
-pub const NEW_TRACK_PADDING: [f32; 2] = [space::SPACE_3 + space::SPACE_0_5, space::SPACE_4];
-/// The "Neue Spur" box: its distance to the header column's edges (the box is a button; not a design
-/// value, the screens show text only).
-pub const NEW_TRACK_BOX_INSET: f32 = space::SPACE_1;
-/// … and the dashes of its frame (always shown, brighter on hover), as the device chain's drop slot (`devices::metrics::DASH`).
-pub const NEW_TRACK_DASH: [f32; 2] = [3.0, 3.0];
-/// Room kept below the last track so "Neue Spur" stays reachable when the tracks fill the view
-/// (the screens show it in the free space below the tracks; not a design value).
-// Audio proposal §6 adds a wrapped file-drop hint beside both creation shortcuts.
-pub const NEW_TRACK_MIN_HEIGHT: f32 = size::track::DEFAULT + space::SPACE_6;
 /// One-pixel refusal hatch stroke (audio proposal mockup 08).
 pub const AUDIO_DROP_HATCH_WIDTH: f32 = 1.0;
 
@@ -44,8 +34,6 @@ pub const EMPTY_BUTTON_HEIGHT: f32 = 28.0;
 /// S10: button padding (`padding:0 12px`).
 pub const EMPTY_BUTTON_PADDING_X: f32 = space::SPACE_3;
 
-/// Clip: width of the highlighted right edge of a selected clip (`clipView` `edge`: `width:6`).
-pub const CLIP_EDGE_WIDTH: f32 = 6.0;
 /// Clip: the length is dragged within this distance of the right end (`clipDown`:
 /// `x > el.offsetWidth - 8`).
 pub const CLIP_EDGE_GRAB: f32 = 8.0;
@@ -73,13 +61,12 @@ pub const DROP_ONTO_MIDDLE: f32 = 0.5;
 pub const GROUP_ROW_FOLDED: f32 = size::track::DEFAULT;
 /// An effect bus's row in the „Busse“ section (`05-arrangement`: 32 px, `size.track.min`).
 pub const BUS_ROW: f32 = size::track::MIN;
-/// The „Busse“ section's label row between „Neue Spur“ and the buses (`05-arrangement`: a `type.label`
-/// line with `space.2` above and below).
-pub const SECTION_LABEL: f32 = space::SPACE_2 + 12.0 + space::SPACE_2;
-/// Size of the fold triangle's hit area in a group header (`05-arrangement`).
-pub const FOLD_HIT: f32 = 16.0;
-/// Size of the folder icon of a group header (`05-arrangement`).
-pub const FOLDER_ICON: f32 = 14.0;
+/// Height of the foldable pinned bus section header (overview finding 10).
+pub const SECTION_LABEL: f32 = size::MENU_ROW;
+/// Size of the group fold triangle's hit area.
+pub const FOLD_HIT: f32 = size::ICON;
+/// The group base colour's share in its header surface (overview finding 2).
+pub const GROUP_TINT_SHARE: f64 = 0.38;
 /// The silhouette of a group's lane: the clips' areas in `surface.3`, inset from the row's edges by
 /// this much (`05-arrangement`).
 pub const SILHOUETTE_INSET: f32 = space::SPACE_1;
@@ -99,3 +86,6 @@ pub const CLIP_AUTOMATION_THRESHOLD: f32 = 48.0;
 /// Space for the spline toggle in the header, with its own group gap.
 pub(super) const AUTOMATION_HEADER_RESERVE: f32 =
     crate::views::automation::TOGGLE_WIDTH + komponist_ui::widgets::metrics::TOGGLE_GROUP_GAP;
+
+/// Dash length for the audio drop preview outline.
+pub const AUDIO_DROP_DASH: [f32; 2] = [3.0, 3.0];

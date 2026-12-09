@@ -102,7 +102,7 @@ fn the_menu_items_are_title_case_in_english() {
 #[test]
 fn the_panels_and_the_empty_dock_speak_english() {
     let mut h = demo_in(Lang::En);
-    h.get_by_role_and_label(Role::Label, en::SHELL_ARRANGEMENT);
+    h.get_by_role_and_label(Role::Slider, en::A11Y_RULER);
     h.get_by_role_and_label(Role::Splitter, en::SHELL_DOCK_EDGE);
     h.get_by_role_and_label(Role::Splitter, en::SHELL_BROWSER_EDGE);
     h.state_mut().dispatch(Action::Ui(UiAction::SetDockTab(

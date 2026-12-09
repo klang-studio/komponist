@@ -287,8 +287,16 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
         let input_name = lang.audio_input_tip(lang.audio_input_mono(1));
         let input = h
             .get_all_by_role_and_label(Role::Button, &input_name)
-            .next()
-            .unwrap();
+            .find(|node| {
+                node.accesskit_node()
+                    .description()
+                    .is_some_and(|description| {
+                        description.starts_with(
+                            &lang.arrangement_audio_input_armed(lang.audio_input_mono(1)),
+                        )
+                    })
+            })
+            .expect("the arrangement input line exposes its armed state");
         input.click();
         h.run_steps(3);
         run_until_ui(&mut h, "the input in the list", |h| {

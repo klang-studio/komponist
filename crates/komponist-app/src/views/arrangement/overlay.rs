@@ -1,5 +1,4 @@
-//! What lies around and over the tracks: the "Neue Spur" area below them, the S10 hint of an
-//! empty project, the insert line of a track drag and the drop target of a browser drag.
+//! Drop targets, the track insert line and the empty project actions.
 
 use egui::{Id, Painter, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_i18n::Lang;
@@ -13,70 +12,10 @@ use komponist_ui::{focus, fonts, px, widgets as w};
 
 use super::geometry::Geometry;
 use super::{Arrangement, Drag, metrics};
-use crate::actions::{Action, DropTarget, EditAction, ProjectAction, UiAction};
+use crate::actions::{Action, DropTarget, EditAction, ProjectAction};
 use crate::views::ViewCtx;
 
 impl Arrangement {
-    /// "Neue Spur" with its hint in the header column below the last track (S01, S10), a button:
-    /// click, Enter or Space open the dialog for new tracks. At rest it has the device chain's drop
-    /// slot look (dashed `surface.4` frame, `text.3`); hovered or pressed it gets the brighter
-    /// one (`surface.2` fill, dashed `surface.5` frame, `text.2`), focused it gets the ring. A plugin dropped on it is handled by `drop_target`.
-    pub(super) fn new_track_area(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, g: &Geometry) {
-        let area = g.new_track();
-        let left = Rect::from_x_y_ranges(g.header_x, area.y_range());
-        if left.height() <= 0.0 {
-            return;
-        }
-        let ppp = ui.pixels_per_point();
-        let [pad_x, pad_y] = metrics::NEW_TRACK_PADDING;
-        let t = ctx.lang;
-        let inset = metrics::NEW_TRACK_BOX_INSET;
-        let height = (left.height() - 2.0 * inset).min(metrics::NEW_TRACK_MIN_HEIGHT);
-        if height <= 0.0 {
-            return;
-        }
-        let boxed = Rect::from_min_size(
-            left.min + vec2(inset, inset),
-            vec2(left.width() - 2.0 * inset, height),
-        );
-        let id = ui.scope_id().with("komponist_arrangement_new_track");
-        let response = ui.interact(boxed, id, Sense::click());
-        response.widget_info(|| {
-            WidgetInfo::labeled(Role::Button, true, t.arrangement_new_track_button())
-        });
-        let shortcut = ctx
-            .keymap
-            .label_for(&Action::Edit(EditAction::NewMidiTrack), t);
-        if let Some(shortcut) = shortcut.as_deref() {
-            w::tooltip::Tip::new(t.arrangement_new_track_button())
-                .shortcut(shortcut)
-                .attach(&response);
-        }
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let hot = response.hovered() || response.is_pointer_button_down_on();
-        let edge = if hot {
-            px::fill(ui.painter(), boxed, 0.0, color32(color::SURFACE_2));
-            color::SURFACE_5
-        } else {
-            color::SURFACE_4
-        };
-        px::dashed_border(ui.painter(), boxed, color32(edge), metrics::NEW_TRACK_DASH);
-        if focus::ring_visible(&response) {
-            focus::paint_ring(ui.painter(), boxed, 0.0);
-        }
-
-        let x = px::snap(left.left() + pad_x, ppp);
-        let y = px::snap(left.top() + pad_y, ppp);
-        let ink = if hot { color::TEXT_1 } else { color::TEXT_2 };
-        let galley = w::styled_galley(ui, t.arrangement_new_track(), &typography::UI);
-        ui.painter()
-            .with_clip_rect(boxed.intersect(ui.clip_rect()))
-            .galley(pos2(x, y), galley, color32(ink));
-        if response.clicked() {
-            ctx.send(Action::Ui(UiAction::OpenNewTrackDialog));
-        }
-    }
-
     /// The 2 px insert line while headers are dragged.
     pub(super) fn overlays(
         &mut self,
@@ -115,7 +54,10 @@ impl Arrangement {
         };
         match crate::views::routing::output_drop(lang, project, tracks, bus) {
             crate::views::routing::OutputDrop::Set => {
-                px::inner_border(ui.painter(), g.header(i), color32(color::ACCENT));
+                let painter = ui
+                    .painter()
+                    .with_clip_rect(ui.clip_rect().intersect(g.row_clip(i)));
+                px::inner_border(&painter, g.header(i), color32(color::ACCENT));
             }
             crate::views::routing::OutputDrop::Unchanged => {}
             crate::views::routing::OutputDrop::Refused(reason) => {
@@ -133,10 +75,9 @@ impl Arrangement {
         }
     }
 
-    /// S10: "Leeres Projekt" with its text and the actions "MIDI-Spur hinzufügen" (primary, with
-    /// its shortcut) and "Projekt öffnen", centred over the lanes.
+    /// S10: "Leeres Projekt" and the "MIDI-Spur hinzufügen" and "Projekt öffnen" actions.
     pub(super) fn empty_hint(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, g: &Geometry) {
-        let area = Rect::from_x_y_ranges(g.lane_x, g.tracks.y_range());
+        let area = Rect::from_x_y_ranges(g.lane_x, g.flow.y_range());
         let ppp = ui.pixels_per_point();
         let width = metrics::EMPTY_HINT_WIDTH.min(area.width() - 2.0 * space::SPACE_4);
         if width <= 0.0 {
@@ -251,10 +192,13 @@ fn hint_button(
 fn insert_line(painter: &Painter, g: &Geometry, y: f32) {
     let h = metrics::INSERT_LINE;
     let r = Rect::from_min_max(
-        pos2(g.body.left(), y - h / 2.0),
-        pos2(g.body.right(), y + h / 2.0),
-    );
-    px::fill(painter, r, 0.0, color32(color::ACCENT));
+        pos2(g.flow.left(), y - h / 2.0),
+        pos2(g.flow.right(), y + h / 2.0),
+    )
+    .intersect(g.flow);
+    if r.is_positive() {
+        px::fill(painter, r, 0.0, color32(color::ACCENT));
+    }
 }
 
 /// Shows where a dragged plugin would go: an accent frame around the track's header and lane,
@@ -263,9 +207,10 @@ pub(super) fn paint_drop_target(ui: &Ui, g: &Geometry, target: &DropTarget) {
     let painter = ui.painter();
     match target {
         DropTarget::Track(id) => {
-            if let Some(row) = g.rows.iter().find(|r| r.track == *id) {
-                let r = Rect::from_x_y_ranges(g.tracks.x_range(), row.y);
-                px::inner_border(painter, r, color32(color::ACCENT));
+            if let Some(i) = g.rows.iter().position(|row| row.track == *id) {
+                let rect = Rect::from_x_y_ranges(g.tracks.x_range(), g.rows[i].y);
+                let clip = painter.with_clip_rect(painter.clip_rect().intersect(g.row_clip(i)));
+                px::inner_border(&clip, rect, color32(color::ACCENT));
             }
         }
         DropTarget::NewTrack { .. } => insert_line(painter, g, g.rows_end),

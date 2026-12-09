@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use egui::{CornerRadius, CursorIcon, Id, Painter, Pos2, Rangef, Rect, Sense, Ui, pos2};
+use egui::{CursorIcon, Id, Painter, Pos2, Rangef, Rect, Sense, Ui, pos2};
 use komponist_i18n::Lang;
 use komponist_model::edits::{NewClip, NewClipContent};
 use komponist_model::format::fmt_length;
 use komponist_model::{Clip, ClipContent, ClipId, Grid, Project, TICKS_PER_STEP, Tick, Track};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{TrackPalette, color, radius};
+use komponist_tokens::{TrackPalette, color};
 use komponist_ui::px;
 use komponist_ui::timeline::clip::{body_height, paint_clip_with_header_reserve};
 use komponist_ui::timeline::{
@@ -108,9 +108,18 @@ impl Arrangement {
         let painter = ui.painter().clone();
         paint_backgrounds(&painter, ctx, project, g);
         for i in g.visible_rows() {
-            super::buses::paint_bus_lane(ui, ctx.lang, project, g, i);
+            super::buses::paint_bus_lane(ui, project, g, i);
         }
-        self.paint_clips(ui, &painter, ctx, project, g);
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.intersect(g.flow));
+        self.paint_clips(
+            ui,
+            &painter.with_clip_rect(g.flow.intersect(clip)),
+            ctx,
+            project,
+            g,
+        );
+        ui.set_clip_rect(clip);
     }
 
     fn canvas_input(
@@ -606,7 +615,7 @@ impl Arrangement {
             project,
             geometry,
             visible_ticks: geometry.visible_ticks(),
-            lanes: geometry.lanes().intersect(geometry.tracks),
+            lanes: geometry.lanes().intersect(geometry.flow),
             hovered,
             trimming,
             access_language: komponist_ui::lang(ui.ctx()),
@@ -994,9 +1003,6 @@ fn paint_presented_clip(
             komponist_tokens::Icon::Spline,
             color32(color::TEXT_1),
         );
-    }
-    if state.selected {
-        paint_selected_edge(painter, *rect);
     }
     let node = ui.interact(
         rect.intersect(frame.lanes),
@@ -1393,26 +1399,6 @@ fn clip_mode(mode: SelectMode) -> SelectMode {
     }
 }
 
-/// The right edge of a selected clip, where its length is dragged (`clipView` `edge`: 6 px,
-/// `text.1` at 16 %, inside the clip's rounded corners).
-fn paint_selected_edge(painter: &Painter, clip: Rect) {
-    let ppp = painter.pixels_per_point();
-    let r = px::snap_rect(clip, ppp);
-    let w = metrics::CLIP_EDGE_WIDTH.min(r.width() / 2.0);
-    let edge = Rect::from_min_max(pos2(r.right() - w, r.top()), r.max);
-    let k = radius::M as u8;
-    painter.rect_filled(
-        edge,
-        CornerRadius {
-            nw: 0,
-            ne: k,
-            sw: 0,
-            se: k,
-        },
-        color32(color::CANVAS_CLIP_EDGE_SELECTED),
-    );
-}
-
 /// Lane fills (selected tracks `canvas.lane-selected`, else the panel's `surface.1`), the bar
 /// grid over lanes and "Neue Spur", and the 1 px `surface.0` line under each lane.
 fn paint_backgrounds(painter: &Painter, ctx: &ViewCtx<'_>, project: &Project, g: &Geometry) {
@@ -1420,7 +1406,7 @@ fn paint_backgrounds(painter: &Painter, ctx: &ViewCtx<'_>, project: &Project, g:
         if ctx.ui.selection.tracks.contains(&project.tracks[i].id) {
             px::fill(
                 painter,
-                g.lane(i),
+                g.lane(i).intersect(g.row_clip(i)),
                 0.0,
                 color32(color::CANVAS_LANE_SELECTED),
             );
@@ -1428,10 +1414,12 @@ fn paint_backgrounds(painter: &Painter, ctx: &ViewCtx<'_>, project: &Project, g:
     }
     let spec = GridSpec::new(ctx.ui.arrangement.grid, metrics::GRID_MIN_SPACING);
     let lines = grid_lines(&g.axis, project.meter, g.lane_x, &spec);
-    paint_grid(painter, g.lanes(), &lines);
+    paint_grid(painter, g.lanes().intersect(g.flow), &lines);
     for i in g.visible_rows() {
         let y = g.rows[i].y.max - px::line_width(painter.pixels_per_point());
-        px::hline(painter, g.lane_x, y, color32(color::SURFACE_0));
+        if g.row_clip(i).y_range().contains(y) {
+            px::hline(painter, g.lane_x, y, color32(color::SURFACE_0));
+        }
     }
 }
 

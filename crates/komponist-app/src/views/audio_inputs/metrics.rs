@@ -8,7 +8,5 @@ pub const INPUT_BAR: f32 = 3.0;
 pub const HEADER_INPUT_WIDTH: f32 = 94.0;
 /// Small A marker in the monitoring button (audio proposal §5).
 pub const AUTO_MARK: f32 = 8.0;
-/// Header input line disappears below this row height (audio proposal §5).
-pub const INPUT_LINE_MIN: f32 = 44.0;
 /// Keep D9 within the viewport while allowing longer channel/device inventories to scroll.
 pub(crate) const MAX_ROWS: usize = 10;

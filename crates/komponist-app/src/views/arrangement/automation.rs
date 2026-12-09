@@ -127,10 +127,11 @@ impl State {
     ) {
         self.master(ui, ctx, project, g);
         let mut mode_width = None;
+        let clip = ui.clip_rect();
         for row in g
             .automation
             .iter()
-            .filter(|row| row.y.intersects(g.tracks.y_range()))
+            .filter(|row| row.y.intersects(g.automation_clip(row).y_range()))
         {
             if let Some(lanes) = crate::views::automation::lanes(project, row.owner)
                 && let Some(lane) = lanes.lanes.iter().find(|lane| lane.id == row.lane)
@@ -141,9 +142,11 @@ impl State {
                     .rfind(|lane| !ctx.ui.hidden_automation_lanes.contains(&lane.id))
                     .is_some_and(|last| last.id == lane.id);
                 let mode_width = *mode_width.get_or_insert_with(|| mode_chip_width(ui, ctx.lang));
+                ui.set_clip_rect(clip.intersect(g.automation_clip(row)));
                 self.lane(ui, ctx, project, g, row, lane, last, palettes, mode_width);
             }
         }
+        ui.set_clip_rect(clip);
         self.editor.finish_frame(ui, ctx);
         if self.resize.is_some() && !ui.input(|input| input.pointer.primary_down()) {
             self.resize = None;
