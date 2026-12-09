@@ -104,7 +104,9 @@ impl AudioEditor {
                 .round() as i64,
         );
         let rect = ui.max_rect();
-        let toolbar = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
+        let toolbar = ctx.dock_tools.unwrap_or_else(|| {
+            Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER))
+        });
         live_toolbar(ui, ctx, toolbar, track, progress, rate);
         let gutter = Rect::from_min_max(
             pos2(rect.left(), toolbar.bottom() + m::RULER_H),
@@ -219,12 +221,16 @@ fn live_toolbar(
     progress: Option<&komponist_session::recording::writer::RecordingProgress>,
     rate: u32,
 ) {
-    px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
+    if ctx.dock_tools.is_none() {
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
+    }
     let mut row = ui.new_child(
         UiBuilder::new()
             .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center))
             .id_salt(("audio-live-toolbar", track.id.0)),
     );
+    row.set_clip_rect(rect.intersect(ui.clip_rect()));
     egui::ScrollArea::horizontal()
         .id_salt("audio-live-toolbar-scroll")
         .max_height(size::PANEL_HEADER)

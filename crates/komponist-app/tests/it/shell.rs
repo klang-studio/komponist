@@ -132,6 +132,144 @@ fn panels_collapse_and_open_again() {
     assert!(!h.state().ui().layout.dock_maximized);
 }
 
+#[test]
+fn dock_editor_follows_selection_without_leaving_devices_and_opens_on_double_click() {
+    let mut h = harness_size(demo(), egui::vec2(1024.0, 700.0), 1.0);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Tab, de::DOCK_EDITOR);
+    h.get_by_label(de::SHELL_NO_CLIP_OPEN);
+    let first = h
+        .get_by_role_and_label(Role::GridCell, "Clip Bass, Takt 1–8")
+        .rect()
+        .center();
+    let second = h
+        .get_by_role_and_label(Role::GridCell, "Clip Beat A, Takt 1–4")
+        .rect()
+        .center();
+    click_at(&mut h, first);
+    h.get_by_role_and_label(Role::Tab, "Bass · Piano Roll");
+    assert!(!h.state().ui().layout.dock_maximized);
+
+    h.get_by_role_and_label(Role::Tab, de::DOCK_DEVICES).click();
+    h.run_steps(2);
+    click_at(&mut h, second);
+    assert_eq!(h.state().ui().layout.dock_tab, DockTab::Devices);
+    h.get_by_role_and_label(Role::Tab, "Beat A · Step Sequencer");
+
+    h.get_by_role_and_label(Role::Button, de::DOCK_COLLAPSE)
+        .click();
+    h.run_steps(2);
+    let second = h
+        .get_by_role_and_label(Role::GridCell, "Clip Beat A, Takt 1–4")
+        .rect()
+        .center();
+    double_click(&mut h, second);
+    assert_eq!(h.state().ui().layout.dock_tab, DockTab::Editor);
+    assert!(h.state().ui().layout.dock_open);
+    assert!(h.state().ui().layout.dock_maximized);
+    h.get_by_role_and_label(Role::Tab, "Beat A · Step Sequencer");
+}
+
+#[test]
+fn dock_uses_the_most_recent_clip_in_a_multiple_selection() {
+    use komponist_app::actions::{SelectMode, SelectionChange};
+
+    let mut app = demo();
+    let lead = app.project().tracks[2].clips[0].id;
+    let beat = app.project().tracks[0].clips[0].id;
+    assert!(beat < lead);
+    for (id, mode) in [(lead, SelectMode::Replace), (beat, SelectMode::Add)] {
+        app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+            clips: vec![id],
+            mode,
+        })));
+    }
+    let mut h = harness(app);
+    assert_eq!(h.state().ui().selection.clips.len(), 2);
+    assert_eq!(h.state().ui().editor.clip, Some(beat));
+    h.get_by_role_and_label(Role::Tab, "Beat A · Step Sequencer");
+    h.state_mut()
+        .dispatch(Action::Edit(komponist_app::EditAction::RemoveClips(vec![
+            beat,
+        ])));
+    h.run_steps(2);
+    assert_eq!(h.state().ui().editor.clip, Some(lead));
+    h.get_by_role_and_label(Role::Tab, "Lead A · Piano Roll");
+}
+
+#[test]
+fn dock_t2_tabs_share_one_row_in_both_languages() {
+    use komponist_app::actions::{SelectMode, SelectionChange};
+
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for (tab, mode) in [
+            (DockTab::Editor, "editor"),
+            (DockTab::Devices, "devices"),
+            (DockTab::Mixer, "mixer"),
+            (DockTab::Editor, "collapsed"),
+        ] {
+            let mut app = demo().with_lang(lang);
+            let clip = app.project().tracks[0].clips[0].id;
+            app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+                clips: vec![clip],
+                mode: SelectMode::Replace,
+            })));
+            app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Step {
+                clip,
+                row: 0,
+                step: Some(0),
+            })));
+            app.dispatch(Action::Ui(UiAction::SetDockTab(tab)));
+            if mode == "collapsed" {
+                app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
+            }
+            let mut h = harness_size(app, egui::vec2(1024.0, 700.0), 1.0);
+            h.run_steps(3);
+            let step = lang.dock_tab_title("Beat A", lang.dock_step_sequencer());
+            let tab_rect = h.get_by_role_and_label(Role::Tab, &step).rect();
+            let max_rect = h
+                .get_by_role_and_label(Role::Button, lang.dock_maximize())
+                .rect();
+            assert!(tab_rect.right() < max_rect.left());
+            assert!((tab_rect.center().y - max_rect.center().y).abs() <= 1.0);
+            if mode == "editor" {
+                let automation = h
+                    .get_by_role_and_label(Role::Button, lang.automation_clip())
+                    .rect();
+                let to_midi = h
+                    .get_by_role_and_label(Role::Button, lang.step_seq_to_midi())
+                    .rect();
+                let ratchet = h
+                    .get_by_role_and_label(Role::SpinButton, lang.step_seq_ratchet())
+                    .rect();
+                assert!(
+                    ratchet.right() <= automation.left(),
+                    "{lang:?}: {ratchet:?} overlaps {automation:?}"
+                );
+                assert!(automation.right() <= to_midi.left());
+                assert!(to_midi.right() < max_rect.left());
+            }
+            if tab == DockTab::Devices && mode == "devices" {
+                let add = h
+                    .get_by_role_and_label(Role::Button, lang.devices_add())
+                    .rect();
+                assert!((add.center().y - tab_rect.center().y).abs() <= 1.0);
+            }
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 700.0));
+            let dock = komponist_app::layout::compute(screen, &h.state().ui().layout).dock;
+            h.mask(egui::Rect::from_min_max(
+                egui::Pos2::ZERO,
+                pos2(screen.right(), dock.top()),
+            ));
+            h.snapshot(format!("dock-t2-{mode}{suffix}-1x"));
+            results.extend_harness(&mut h);
+        }
+    }
+    results.unwrap();
+}
+
 /// The dock strip is the i18n pilot: in English its tabs, buttons and accessible names switch.
 #[test]
 fn dock_strip_speaks_english() {
@@ -140,7 +278,7 @@ fn dock_strip_speaks_english() {
     h.get_by_role_and_label(Role::Tab, en::DOCK_DEVICES);
     h.get_by_role_and_label(Role::Tab, en::DOCK_MIXER);
     h.get_by_role_and_label(Role::Button, en::DOCK_MAXIMIZE);
-    h.get_by_role_and_label(Role::Button, en::DOCK_MORE);
+    h.get_by_role_and_label(Role::Tab, en::DOCK_EDITOR);
     h.get_by_role_and_label(Role::Button, en::DOCK_COLLAPSE)
         .click();
     h.run_steps(2);
@@ -411,7 +549,7 @@ fn snapshots_of_the_shell() {
         results.extend_harness(&mut h);
     }
 
-    // Everything collapsed: rails and the 28 px tab strip.
+    // Everything collapsed: rails and the shared dock row.
     let mut app = demo();
     for panel in [Panel::Browser, Panel::Dock] {
         app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));

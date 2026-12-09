@@ -112,7 +112,13 @@ impl View for AudioEditor {
         let extra = tempo::toolbar_width(ui, ctx.lang, suggestion);
         let toolbar_rect = Rect::from_min_size(
             body.min,
-            vec2(body.width(), toolbar::height(body.width(), extra)),
+            vec2(
+                body.width(),
+                toolbar::height(body.width(), extra)
+                    + ctx
+                        .dock_tools
+                        .map_or(0.0, |tools| tools.height() - size::PANEL_HEADER),
+            ),
         );
         toolbar::show(ui, toolbar_rect, ctx, clip, a, &self.source, suggestion);
         let rest = Rect::from_min_max(pos2(body.left(), toolbar_rect.bottom()), body.max);

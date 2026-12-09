@@ -13,6 +13,8 @@ pub const TOOLBAR_HEIGHT: f32 = size::PANEL_HEADER;
 pub const TOOLBAR_PAD_X: f32 = space::SPACE_2;
 /// Gap between the toolbar's controls (`gap:8px`).
 pub const TOOLBAR_GAP: f32 = space::SPACE_2;
+/// T2 shares toolbar width with the dock tabs. Remove the stand-alone field gutter on each side.
+pub const SHARED_FIELD_WIDTH_REDUCTION: f32 = 2.0 * space::SPACE_2;
 /// The divider before the step info: `width:1px; height:16px; margin:0 4px` in `line.1`.
 pub const DIVIDER_HEIGHT: f32 = space::SPACE_4;
 /// Margin left and right of the divider (`margin:0 4px`).

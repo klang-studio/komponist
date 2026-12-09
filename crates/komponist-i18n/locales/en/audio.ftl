@@ -15,7 +15,7 @@ a11y-audio-missing-suffix = , file missing
 a11y-audio-repitch-suffix = , Re-Pitch { $tempo } BPM
 
 # Audio source editor and file inspector.
-dock-waveform = Waveform
+dock-waveform = Audio
 inspector-clip-audio = AUDIO
 audio-clip-source-start = Source start
 audio-clip-gain = Gain

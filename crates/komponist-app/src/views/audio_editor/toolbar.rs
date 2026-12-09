@@ -222,8 +222,15 @@ pub fn show(
 ) {
     let project = std::sync::Arc::clone(ctx.project);
     let project = project.as_ref();
-    px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
-    let first = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
+    let first = ctx
+        .dock_tools
+        .unwrap_or_else(|| Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER)));
+    let background = if ctx.dock_tools.is_some() {
+        Rect::from_min_max(egui::pos2(rect.left(), first.bottom()), rect.max)
+    } else {
+        rect
+    };
+    px::fill(ui.painter(), background, 0.0, color32(color::SURFACE_2));
     // Compact icon buttons are 20 high but retain CONTROL (24) width.
     let controls_w = size::CONTROL * 3.0 + space::SPACE_0_5 * 2.0;
     let values = Rect::from_min_max(
@@ -261,7 +268,7 @@ pub fn show(
                         fields::number(ui, ctx, clip, a, field, width, true);
                     }
                 });
-                if rect.width() >= m::FILE_ROW_MIN {
+                if first.width() >= m::FILE_ROW_MIN {
                     let filename = a.file.abs.file_name().unwrap_or_default().to_string_lossy();
                     ui.add(
                         egui::Label::new(

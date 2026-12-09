@@ -385,12 +385,25 @@ impl ClipEditor {
     }
 }
 
-pub(crate) fn toolbar_button(ui: &mut Ui, lang: komponist_i18n::Lang, shown: bool) -> Response {
-    ui.add(
-        Button::icon(Icon::Spline, lang.automation_clip())
-            .badge(lang.automation_clip())
-            .on(shown),
-    )
+pub(crate) fn toolbar_button(
+    ui: &mut Ui,
+    lang: komponist_i18n::Lang,
+    shown: bool,
+    shared_row: bool,
+) -> Response {
+    let name = lang.automation_clip();
+    let button = Button::icon(Icon::Spline, name).on(shown);
+    if !shared_row {
+        return ui.add(button.badge(name));
+    }
+    let label = widgets::styled_galley(ui, name, &typography::VALUE_S);
+    let width = size::CONTROL + widgets::metrics::ICON_BADGE_GAP + label.size().x.ceil();
+    let button = button.compact();
+    ui.add(if ui.available_width() >= width {
+        button.badge(name)
+    } else {
+        button
+    })
 }
 
 fn repetitions(

@@ -2317,11 +2317,9 @@ impl App {
             .ui
             .editor
             .clip
-            .is_some_and(|c| p.find_clip(c).is_none())
+            .is_some_and(|clip| p.find_clip(clip).is_none())
         {
-            self.ui.editor.clip = None;
-            self.ui.selection.notes.clear();
-            self.ui.selection.step = None;
+            self.set_editor_clip(self.ui.selection.clips.iter().next_back().copied());
         }
         self.ui
             .track_macros
@@ -2439,6 +2437,15 @@ impl App {
         }
         if empty_midi {
             self.ui.piano_roll.tool = Tool::Pencil;
+        }
+        if self.ui.layout.dock_open
+            && self.ui.layout.dock_tab == DockTab::Editor
+            && matches!(
+                self.ui.focus,
+                FocusArea::PianoRoll | FocusArea::StepSequencer | FocusArea::Waveform
+            )
+        {
+            self.ui.focus = self.dock_area();
         }
     }
 

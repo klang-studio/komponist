@@ -78,12 +78,15 @@ fn geometry(h: &Harness<'_, App>, clip: ClipId) -> Geometry {
     let app = h.state();
     let (_, c) = app.project().find_clip(clip).unwrap();
     // The dock body: below the tab strip, between browser and inspector, above the status bar.
-    let name = format!("{} · Piano Roll", c.name);
-    let top = h.get_by_role_and_label(Role::Tab, &name).rect().bottom();
     let screen = Rect::from_min_size(Pos2::ZERO, vec2(W, H));
     let dock = komponist_app::layout::compute(screen, &app.ui().layout).dock;
-    let body = Rect::from_min_max(pos2(dock.left(), top), dock.max);
-    Geometry::new(body, &app.ui().piano_roll, c.start, app.project().meter)
+    Geometry::with_toolbar_height(
+        dock,
+        &app.ui().piano_roll,
+        c.start,
+        app.project().meter,
+        komponist_tokens::size::dock::COLLAPSED,
+    )
 }
 
 fn note_center(g: &Geometry, n: &Note) -> Pos2 {
@@ -439,11 +442,11 @@ fn ctrl_a_selects_all_and_delete_deletes() {
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
     h.run_steps(2);
     assert_eq!(h.state().ui().selection.notes.len(), total);
-    h.get_by_role_and_label(Role::Label, &format!("{total} Noten"));
+    h.get_by_label(&komponist_i18n::Lang::De.status_notes_selected("Lead A", total));
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
     assert!(notes_of(h.state(), clip).is_empty());
-    // The empty clip shows its hint.
+    // The empty clip stays free of instructions.
     assert!(h.query_by_label_contains("Stift: Klick").is_none());
 }
 
@@ -804,7 +807,7 @@ fn an_empty_clip_opens_with_the_pencil() {
     let mut h = harness(app);
     assert!(h.query_by_label_contains("Stift: Klick").is_none());
     h.get_by_role_and_label(Role::Button, "Taste C4");
-    h.get_by_role_and_label(Role::Label, "0 Noten");
+    assert!(notes_of(h.state(), clip).is_empty());
     let g = geometry(&h, clip);
     click_with(
         &mut h,

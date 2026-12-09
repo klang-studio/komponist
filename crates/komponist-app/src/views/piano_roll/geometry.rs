@@ -43,24 +43,37 @@ pub struct Geometry {
 
 impl Geometry {
     /// Most of the editor body a lane can occupy while leaving one full key visible.
-    pub(super) fn lane_height_limit(body: Rect, key_height: f32) -> f32 {
-        (body.height() - m::TOOLBAR_HEIGHT - m::RULER_HEIGHT - key_height).max(0.0)
+    pub(super) fn lane_height_limit(body: Rect, key_height: f32, toolbar_height: f32) -> f32 {
+        (body.height() - toolbar_height - m::RULER_HEIGHT - key_height).max(0.0)
     }
 
-    /// The layout of `body` (the dock below its tab strip) for `view` and a clip at `clip_start`.
+    /// A stand-alone piano roll with its own toolbar.
     pub fn new(body: Rect, view: &PianoRollView, clip_start: Tick, meter: Meter) -> Geometry {
+        Self::with_toolbar_height(body, view, clip_start, meter, m::TOOLBAR_HEIGHT)
+    }
+
+    /// The layout with a toolbar of the given height, including the shared dock row.
+    pub fn with_toolbar_height(
+        body: Rect,
+        view: &PianoRollView,
+        clip_start: Tick,
+        meter: Meter,
+        toolbar_height: f32,
+    ) -> Geometry {
         let (left, right) = (body.left(), body.right());
         let split = left + size::KEYBOARD;
         let toolbar = Rect::from_min_max(
             body.min,
-            pos2(right, (body.top() + m::TOOLBAR_HEIGHT).min(body.bottom())),
+            pos2(right, (body.top() + toolbar_height).min(body.bottom())),
         );
         let ruler_bottom = (toolbar.bottom() + m::RULER_HEIGHT).min(body.bottom());
         let lane_top = if view.velocity_lane {
             body.bottom()
-                - view
-                    .velocity_height
-                    .min(Self::lane_height_limit(body, view.key_height))
+                - view.velocity_height.min(Self::lane_height_limit(
+                    body,
+                    view.key_height,
+                    toolbar_height,
+                ))
         } else {
             body.bottom()
         };

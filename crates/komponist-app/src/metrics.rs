@@ -73,14 +73,19 @@ pub mod transport {
 
 /// Dock tab strip (`Screens.dc.html` shell markup, `dock`; `ks-view.js` `dockView`).
 pub mod dock {
-    use super::space;
+    use komponist_tokens::{size, space};
 
-    /// The "+" after the tabs: `padding:0 10px`.
-    pub const PLUS_PADDING_X: f32 = space::SPACE_2 + space::SPACE_0_5;
-    /// Right padding of the "Maximieren" group: `padding-right:4px`.
-    pub const ACTIONS_PADDING_RIGHT: f32 = space::SPACE_1;
-    /// Gap between "Maximieren" and the caret button: `gap:2px`.
-    pub const ACTIONS_GAP: f32 = space::SPACE_0_5;
+    /// T2 shares one row between the tabs, tools and dock actions, even when collapsed.
+    pub const ROW_HEIGHT: f32 = size::dock::COLLAPSED;
+    /// The dock proposal gives each editor-kind icon a 14-point square.
+    pub const TAB_ICON: f32 = 14.0;
+    /// Keep long, arbitrary clip names from crowding the editor tools.
+    pub const TAB_LABEL_MAX: f32 = 5.0 * size::CONTROL;
+    /// Reserve a small share of the row for the title at compact widths.
+    pub const TAB_LABEL_FRACTION: f32 = 0.12;
+    /// Inset and gap of the trailing dock actions, as in the header tool row.
+    pub const ACTIONS_PADDING_RIGHT: f32 = space::SPACE_2;
+    pub const ACTIONS_GAP: f32 = space::SPACE_1;
 }
 
 /// Layout C and sidebar S2 (internal layout and sidebar decisions).

@@ -192,7 +192,11 @@ impl View for PianoRoll {
         let meter = project.meter;
         let body = ui.max_rect();
 
-        let lane_budget = Geometry::lane_height_limit(body, ctx.ui.piano_roll.key_height);
+        let toolbar_height = ctx
+            .dock_tools
+            .map_or(metrics::TOOLBAR_HEIGHT, |tools| tools.height());
+        let lane_budget =
+            Geometry::lane_height_limit(body, ctx.ui.piano_roll.key_height, toolbar_height);
         let velocity_min = metrics::VELOCITY_MIN_HEIGHT.min(lane_budget);
         let automation_min = if live.is_none() {
             self.automation.minimum_height(clip)
@@ -205,7 +209,7 @@ impl View for PianoRoll {
                 velocity_height: view.velocity_height.min(velocity_max),
                 ..view
             };
-            Geometry::new(body, &view, clip.start, meter)
+            Geometry::with_toolbar_height(body, &view, clip.start, meter, toolbar_height)
         };
 
         let geo = geometry(ctx.ui.piano_roll);
@@ -312,7 +316,7 @@ impl View for PianoRoll {
         };
         if let Some(button) = toolbar::show(
             ui,
-            geo.toolbar,
+            ctx.dock_tools.unwrap_or(geo.toolbar),
             ctx,
             &info,
             &mut self.field_drag,

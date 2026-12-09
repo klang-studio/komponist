@@ -2,7 +2,7 @@
 //! toolbar, the lane, the accessibility tree, and the snapshot next to the S03 reference.
 
 use crate::common::ui::{self, H, W, button, click_with, double_click, harness_at, run_until};
-use egui::accesskit::Role;
+use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
@@ -416,7 +416,7 @@ fn shift_click_cycles_the_ratchet() {
 }
 
 /// WP-47a: a header click keeps the step column of the cursor (prototype `onHdr` sets only
-/// `sel.row`), so the toolbar shows the same step of the new row.
+/// `sel.row`), so the status bar reports the same step of the new row.
 #[test]
 fn a_header_click_keeps_the_step_column() {
     let mut h = step_harness(opened());
@@ -430,7 +430,7 @@ fn a_header_click_keeps_the_step_column() {
     h.run_steps(2);
     let cursor = h.state().ui().selection.step.unwrap();
     assert_eq!((cursor.clip, cursor.row, cursor.step), (clip, 1, Some(10)));
-    h.get_by_label("Step 11 · Snare");
+    h.get_by_label("Beat B · Step 11 · Snare");
 }
 
 /// WP-47a: velocity, probability and ratchet changes from the grid are announced in the status
@@ -492,12 +492,9 @@ fn a_row_header_sounds_its_pad_and_selects_the_row() {
     assert_eq!(
         h.get_by_role_and_label(Role::Button, "Zeile Snare")
             .accesskit_node()
-            .is_selected(),
-        None,
-        "buttons carry the selection as toggled"
+            .toggled(),
+        Some(Toggled::True)
     );
-    // The toolbar names the row.
-    h.get_by_label("Snare");
 
     // A held press sounds until the release.
     let at = h
@@ -662,11 +659,11 @@ fn toolbar_fields_change_the_pattern_and_the_selected_step() {
 
     // No step selected: no step fields.
     assert!(h.query_by_label(de::STEP_SEQ_VELOCITY).is_none());
-    // Select Closed Hat step 11 (set): "Step 11 · Closed Hat", Vel 52, Wahr. 100 %, Ratch. 1.
+    // Select Closed Hat step 11 and check its context in the status bar alongside the fields.
     h.get_by_label_contains(&step_label("Closed Hat", 10))
         .click_modifiers(Modifiers::SHIFT);
     h.run_steps(2);
-    h.get_by_label("Step 11 · Closed Hat");
+    h.get_by_label("Beat B · Step 11 · Closed Hat");
     let vel = h.get_by_role_and_label(Role::SpinButton, de::STEP_SEQ_VELOCITY);
     assert_eq!(vel.accesskit_node().numeric_value(), Some(52.0));
     vel.increment_accesskit();
