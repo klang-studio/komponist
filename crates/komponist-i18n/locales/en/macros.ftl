@@ -39,3 +39,15 @@ macros-a11y-mappings = { $n ->
 macros-a11y-candidate = Mappable: { $source }
 macros-a11y-min = Minimum, { $param }
 macros-a11y-max = Maximum, { $param }
+
+macros-a11y-mapping = Mapping { $param } ({ $device }), { $range }
+
+macros-bend-linear = linear
+
+macros-bend-tip = Curve: drag to bend · Alt+click: linear
+
+macros-bend-tip-mac = Curve: drag to bend · ⌥+click: linear
+
+macros-remove = Remove mapping
+
+macros-edit-mappings = Edit Mappings…

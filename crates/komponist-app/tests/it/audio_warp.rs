@@ -82,7 +82,7 @@ fn mode(h: &mut Harness<'_, App>, t: Lang, name: &str, inspector: bool) {
         Role::Toolbar
     };
     let label = if inspector {
-        t.inspector_section_clip()
+        t.inspector_group_audio()
     } else {
         t.audio_clip_mode()
     };
@@ -789,7 +789,7 @@ fn the_tempo_suggestion_shows_only_while_the_estimate_differs_and_applies_in_one
         );
         assert!(!chip.accesskit_node().is_disabled());
         // The inspector row: the text, „Übernehmen“ and ▾ with the same name as the chip.
-        let inspector = h.get_by_role_and_label(Role::Group, t.inspector_section_clip());
+        let inspector = h.get_by_role_and_label(Role::Group, t.inspector_group_audio());
         inspector.get_by_role_and_label(Role::Label, &t.audio_tempo_detected(bpm(estimate.bpm)));
         assert_eq!(
             inspector
@@ -835,7 +835,7 @@ fn the_tempo_suggestion_shows_only_while_the_estimate_differs_and_applies_in_one
         assert_eq!(h.state().undo_text(), None);
 
         // „Übernehmen“ in the inspector applies at once, one undo step too.
-        h.get_by_role_and_label(Role::Group, t.inspector_section_clip())
+        h.get_by_role_and_label(Role::Group, t.inspector_group_audio())
             .get_by_role_and_label(Role::Button, &apply)
             .click();
         h.run_steps(3);

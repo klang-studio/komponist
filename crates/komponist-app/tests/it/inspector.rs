@@ -711,6 +711,73 @@ fn selected_notes_add_a_level_and_the_shortcut_opens_the_deepest() {
 }
 
 #[test]
+fn the_notes_level_edits_every_selected_pitch_by_the_same_offset() {
+    use komponist_model::format::note_name;
+
+    let (mut app, clip, _) = s01();
+    let komponist_model::ClipContent::Midi(midi) = &clip_of(&app, clip).content else {
+        unreachable!()
+    };
+    let selected: Vec<_> = midi
+        .active()
+        .notes
+        .iter()
+        .take(2)
+        .map(|note| (note.id, note.pitch))
+        .collect();
+    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+        notes: selected.iter().map(|(id, _)| *id).collect(),
+        mode: SelectMode::Replace,
+    })));
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    let group = lang.inspector_clip_notes();
+    choose_level(&mut h, lang, group);
+    let pitch = lang.piano_roll_note();
+    let minimum = selected.iter().map(|(_, pitch)| *pitch).min().unwrap();
+    let maximum = selected.iter().map(|(_, pitch)| *pitch).max().unwrap();
+    assert_eq!(
+        value_in(&h, group, Role::SpinButton, pitch),
+        format!("{}–{}", note_name(minimum), note_name(maximum)),
+    );
+    enter(
+        &mut h,
+        group,
+        Role::SpinButton,
+        pitch,
+        &note_name(minimum + 2),
+    );
+    let pitches = |app: &App| {
+        let komponist_model::ClipContent::Midi(midi) = &clip_of(app, clip).content else {
+            unreachable!()
+        };
+        selected
+            .iter()
+            .map(|(id, _)| {
+                midi.active()
+                    .notes
+                    .iter()
+                    .find(|note| note.id == *id)
+                    .unwrap()
+                    .pitch
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pitches(h.state()),
+        selected
+            .iter()
+            .map(|(_, pitch)| pitch + 2)
+            .collect::<Vec<_>>()
+    );
+    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+    assert_eq!(
+        pitches(h.state()),
+        selected.iter().map(|(_, pitch)| *pitch).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn inspector_sections_fold_per_level() {
     let (app, ..) = s01();
     let mut h = harness(inspect(app));

@@ -1,5 +1,6 @@
 //! The track macro card and the controls shared by the devices, mixer and inspector.
 
+mod mappings;
 mod metrics;
 
 use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
@@ -853,6 +854,7 @@ pub(super) fn dial(
         Default,
         Enter,
         Rename,
+        Mappings,
         Clear,
         Automation,
     }
@@ -862,6 +864,11 @@ pub(super) fn dial(
         Entry::action(lang.automation_show_menu(), MacroPick::Automation),
         Entry::separator(),
         Entry::action(lang.macros_rename(), MacroPick::Rename),
+        if slot.mappings.is_empty() {
+            Entry::action(lang.macros_edit_mappings(), MacroPick::Mappings).disabled()
+        } else {
+            Entry::action(lang.macros_edit_mappings(), MacroPick::Mappings)
+        },
         if slot.mappings.is_empty() {
             Entry::action(lang.macros_remove_all(), MacroPick::Clear).disabled()
         } else {
@@ -894,12 +901,16 @@ pub(super) fn dial(
         Some(MacroPick::Enter) => {
             open_value_entry(ui.ctx(), response.id, percent(lang, f64::from(current)))
         }
+        Some(MacroPick::Mappings) => {
+            widgets::floating::open(ui.ctx(), response.id.with("macro-mappings"));
+        }
         Some(MacroPick::Clear) => ctx.send(AppAction::Macro(Action::Clear {
             track: track.id,
             index,
         })),
         _ => {}
     }
+    mappings::show(ui, ctx, &response, track, index);
 }
 
 fn centered_text(ui: &Ui, rect: Rect, text: &str, style: &typography::TypeStyle, color: Color32) {

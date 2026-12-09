@@ -936,7 +936,10 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         }));
         h.run_steps(3);
         assert_mapping_count(h.state(), 2);
+        open_macro_mappings(&mut h, lang, "Open");
         snapshot(&mut h, "list");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
         let name = lang.param_decay();
         let reverb = h.state().project().find_device(hall).unwrap().2;
         let device_name = h
@@ -970,10 +973,21 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
         let mut missing = harness(with_inspector(app));
         assert_mapping_count(missing.state(), 3);
+        open_macro_mappings(&mut missing, lang, "Open");
         snapshot(&mut missing, "missing");
         results.extend_harness(&mut missing);
     }
     results.unwrap();
+}
+
+fn open_macro_mappings(h: &mut Harness<'_, App>, lang: Lang, macro_name: &str) {
+    let label = lang.macros_a11y(1, macro_name);
+    let knob = h.get_by_role_and_label(Role::Slider, &label).rect();
+    right_click(h, knob.center());
+    h.get_by_role_and_label(Role::MenuItem, lang.macros_edit_mappings())
+        .click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Dialog, lang.macros_edit_mappings());
 }
 
 #[test]
@@ -992,7 +1006,8 @@ fn track_macro_mapping_range_inversion_and_bend_are_undoable() {
         target: target.clone(),
     }));
     app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
-    let mut h = harness(with_inspector(app));
+    let mut h = harness(app);
+    open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
     let mapping = |h: &Harness<'_, App>| {
         h.state().project().track(track).unwrap().macros.0[0].mappings[0].clone()
     };
@@ -1081,7 +1096,8 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
         min: 0.5,
         max: 0.5,
     }));
-    let mut h = harness(with_inspector(app));
+    let mut h = harness(app);
+    open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
     let bounds = |h: &Harness<'_, App>| {
         let mapping = &h.state().project().track(track).unwrap().macros.0[0].mappings[0];
         (mapping.min, mapping.max)
@@ -1136,6 +1152,11 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
     h.run_steps(3);
     release(&mut h, to, Modifiers::NONE);
     assert_eq!(bounds(&h), (low, high));
+    if h.query_by_role_and_label(Role::Dialog, Lang::De.macros_edit_mappings())
+        .is_none()
+    {
+        open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
+    }
 
     let min_handle = h.get_by_role_and_label(Role::Slider, &min).rect().center();
     click_at(&mut h, min_handle);

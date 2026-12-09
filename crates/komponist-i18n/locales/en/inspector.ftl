@@ -77,7 +77,7 @@ inspector-track-no-instrument = No Instrument
 inspector-track-input = Input
 
 # Its default entry.
-inspector-track-all-inputs = All MIDI inputs
+inspector-track-all-inputs = All MIDI
 
 # Dropdown "Kanal" (MIDI channel).
 inspector-track-midi-channel = MIDI Channel

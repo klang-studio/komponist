@@ -39,3 +39,15 @@ macros-a11y-mappings = { $n ->
 macros-a11y-candidate = Zuordenbar: { $source }
 macros-a11y-min = Minimum, { $param }
 macros-a11y-max = Maximum, { $param }
+
+macros-a11y-mapping = Zuordnung { $param } ({ $device }), { $range }
+
+macros-bend-linear = linear
+
+macros-bend-tip = Kurve: ziehen biegt · Alt-Klick: linear
+
+macros-bend-tip-mac = Kurve: ziehen biegt · ⌥-Klick: linear
+
+macros-remove = Zuordnung entfernen
+
+macros-edit-mappings = Zuordnungen bearbeiten …

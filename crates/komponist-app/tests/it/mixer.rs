@@ -1348,8 +1348,9 @@ fn f2_in_the_dock_mixer_follows_the_focus() {
 #[test]
 fn the_master_strip_cannot_be_renamed() {
     let mut h = harness(s04());
-    let at = in_strip(&h, "Master", Role::Label, "Master").center();
+    let at = in_strip(&h, "Master", Role::Button, "Master").center();
     double_click(&mut h, at);
+    assert!(h.state().ui().selection.master);
     assert!(!rename_field_open(&h));
 }
 

@@ -1468,6 +1468,17 @@ impl App {
         let text_focused = ctx.text_edit_focused();
         let text_focus_just_lost =
             std::mem::replace(&mut self.shell.text_edit_focused, text_focused) && !wants;
+        // A floating control can own an edit gesture as well as an Escape shortcut.
+        // Cancel an active pointer gesture before the popup handles dismissal.
+        if !text_focused
+            && self.session.document().in_gesture()
+            && ctx.input_mut(|input| {
+                input.pointer.primary_down()
+                    && input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+            })
+        {
+            self.dispatch(Action::Edit(EditAction::CancelGesture));
+        }
         // Tab leaves the mixer while a focused control owns the other keys.
         let tab_only = wants
             && self.ui.layout.mixer_view
