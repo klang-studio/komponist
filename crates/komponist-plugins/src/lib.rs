@@ -35,8 +35,8 @@ mod waveform_markers;
 
 pub use captured_edit::CapturedEditResult;
 pub use catalog::{
-    Catalog, CatalogEntry, EffectCategory, PluginDirs, PluginLocation, ScanCache, ScanReport,
-    requires_bundled,
+    Catalog, CatalogEntry, EffectCategory, PluginDirs, PluginLocation, ScanCache, ScanProgress,
+    ScanReport, SkippedBundleKind, requires_bundled,
 };
 pub use device_assets::{AssetEdit, AssetEditPreparation};
 pub use external::ExternalProcessor;

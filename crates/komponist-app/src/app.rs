@@ -2807,7 +2807,8 @@ impl App {
                 b.segment = match b.segment {
                     B::All => B::Instruments,
                     B::Instruments => B::Effects,
-                    B::Effects => B::All,
+                    B::Effects => B::Presets,
+                    B::Presets => B::All,
                     B::Files => B::Files,
                 };
             }
@@ -3099,6 +3100,13 @@ impl App {
                 track,
             } => {
                 self.add_from_preset(plugin, source, track);
+            }
+            PluginAction::DropPreset {
+                plugin,
+                source,
+                target,
+            } => {
+                self.drop_preset(plugin, source, target);
             }
             PluginAction::OpenWindow(device) => {
                 if !self.ui.plugin_windows.iter().any(|w| w.device == device) {
@@ -3549,6 +3557,11 @@ impl App {
             }
             SettingsAction::ToggleFavorite(plugin) => {
                 self.settings.favorites.toggle(&plugin);
+                self.ui.browser.favorites = self.settings.favorites.clone();
+                self.save_settings();
+            }
+            SettingsAction::TogglePresetFavorite { plugin, source } => {
+                self.settings.favorites.toggle_preset(&plugin, &source);
                 self.ui.browser.favorites = self.settings.favorites.clone();
                 self.save_settings();
             }

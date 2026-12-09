@@ -1852,6 +1852,8 @@ mod tests {
             skipped: vec![SkippedBundle {
                 path: "/x.clap".into(),
                 reason: "crash".into(),
+                kind: komponist_plugins::SkippedBundleKind::Crash,
+                plugin_kind: None,
             }],
             finished: now,
         };

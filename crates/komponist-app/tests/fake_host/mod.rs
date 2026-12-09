@@ -10,7 +10,9 @@ use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
 use komponist_plugin_api::params::param_flags;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugins::{
+    Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup, ScanProgress, ScanReport,
+};
 use komponist_processor::Processor;
 use komponist_session::device_host::{
     AssetHost, DevicePresentationHost, DeviceStateHost, OfflineRenderHost, ParameterHost,
@@ -30,6 +32,8 @@ pub type LateBlocks = Arc<Mutex<HashMap<DeviceId, u64>>>;
 pub struct FakeHost {
     bundled: Option<PluginHost>,
     catalog: Catalog,
+    scan_progress: Option<ScanProgress>,
+    scan_report: Option<ScanReport>,
     pub statuses: Statuses,
     params: HashMap<DeviceId, Vec<ParamInfo>>,
     values: HashMap<(DeviceId, u32), ParamValue>,
@@ -166,6 +170,13 @@ impl FakeHost {
         self
     }
 
+    /// Use a fixed scan state in a Browser harness.
+    pub fn with_scan(mut self, progress: Option<ScanProgress>, report: ScanReport) -> Self {
+        self.scan_progress = progress;
+        self.scan_report = Some(report);
+        self
+    }
+
     /// `device` reports `status`.
     pub fn status(self, device: DeviceId, status: DeviceStatus) -> FakeHost {
         self.statuses.lock().unwrap().insert(device, status);
@@ -298,6 +309,18 @@ impl PluginCatalogHost for FakeHost {
 
     fn catalog(&self) -> &Catalog {
         &self.catalog
+    }
+
+    fn is_scanning(&self) -> bool {
+        self.scan_progress.is_some()
+    }
+
+    fn scan_progress(&self) -> Option<ScanProgress> {
+        self.scan_progress
+    }
+
+    fn last_scan(&self) -> Option<&ScanReport> {
+        self.scan_report.as_ref()
     }
 }
 

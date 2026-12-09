@@ -572,7 +572,7 @@ impl DevicesView {
     }
 }
 
-/// Browser segments ("Alle · Instr. · Effekte · Dateien").
+/// Browser filters ("Alle · Instr. · Effekte · Presets") and the separate Files area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BrowserSegment {
     /// All.
@@ -582,6 +582,8 @@ pub enum BrowserSegment {
     Instruments,
     /// Effects.
     Effects,
+    /// Discovered presets.
+    Presets,
     /// Files (project takes and exports).
     Files,
 }
@@ -603,6 +605,8 @@ pub struct BrowserView {
     /// The favourites (starred rows), mirrored from [`crate::settings::Settings::favorites`];
     /// changed through `SettingsAction::ToggleFavorite`.
     pub favorites: Favorites,
+    /// Show only starred entries.
+    pub favorites_only: bool,
 }
 
 /// A level in the Inspector's selection hierarchy.

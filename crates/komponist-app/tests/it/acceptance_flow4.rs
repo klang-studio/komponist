@@ -49,6 +49,8 @@ fn a_plugin_loads_by_double_click_and_by_drag_and_offers_its_gui() {
     assert_eq!(synth.role, DeviceRole::Instrument);
 
     // Drag the effect onto the track header: it joins the track's chain.
+    let effects = row(&h, "Weitere").center();
+    click_at(&mut h, effects);
     let header = rect_of(&h, Role::Row, "Spur ");
     let from = row(&h, "kp-test-fx").center();
     drag(&mut h, from, header.center());

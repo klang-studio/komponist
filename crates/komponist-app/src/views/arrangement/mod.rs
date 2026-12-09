@@ -518,9 +518,16 @@ impl Arrangement {
             self.drop_device(ui, ctx, project, g);
             return;
         }
-        if !egui::DragAndDrop::has_payload_of_type::<PluginRef>(ui.ctx()) {
+        use super::browser::PresetDrag;
+        let preset = egui::DragAndDrop::payload::<PresetDrag>(ui.ctx());
+        let plugin = egui::DragAndDrop::payload::<PluginRef>(ui.ctx());
+        let Some(reference) = preset
+            .as_ref()
+            .map(|preset| &preset.plugin)
+            .or(plugin.as_deref())
+        else {
             return;
-        }
+        };
         let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
             return;
         };
@@ -531,11 +538,10 @@ impl Arrangement {
         // with the reason at the pointer.
         if let DropTarget::Track(id) = &target
             && project.track(*id).is_some_and(|t| t.is_bus())
-            && let Some(plugin) = egui::DragAndDrop::payload::<PluginRef>(ui.ctx())
             && ctx
                 .engine
                 .host()
-                .role(&plugin)
+                .role(reference)
                 .is_some_and(|r| r != komponist_model::DeviceRole::Effect)
         {
             if let Some(i) = g.row_at(pos.y) {
@@ -551,13 +557,23 @@ impl Arrangement {
             return;
         }
         overlay::paint_drop_target(ui, g, &target);
-        if ui.input(|i| i.pointer.any_released())
-            && let Some(plugin) = egui::DragAndDrop::take_payload::<PluginRef>(ui.ctx())
-        {
-            ctx.send(Action::Plugin(PluginAction::Add {
-                plugin: PluginRef::clone(&plugin),
-                target,
-            }));
+        if ui.input(|i| i.pointer.any_released()) {
+            let action = if let Some(preset) = preset {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                PluginAction::DropPreset {
+                    plugin: preset.plugin.clone(),
+                    source: preset.source.clone(),
+                    target,
+                }
+            } else if let Some(plugin) = egui::DragAndDrop::take_payload::<PluginRef>(ui.ctx()) {
+                PluginAction::Add {
+                    plugin: PluginRef::clone(&plugin),
+                    target,
+                }
+            } else {
+                return;
+            };
+            ctx.send(Action::Plugin(action));
         }
     }
 }
