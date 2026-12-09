@@ -345,7 +345,7 @@ fn pixel(img: &egui::ColorImage, x: usize, y: usize) -> Color32 {
 #[test]
 fn note_edges_are_crisp() {
     let palette = TrackPalette::new(150);
-    let fill = color32(palette.note(100));
+    let fill = color32(palette.piano_note(100));
     let bg = color32(color::SURFACE_1);
     for ppp in SCALES.into_iter().chain([1.5]) {
         let img = snapshot::render(vec2(80.0, 40.0), ppp, |ui| {

@@ -621,6 +621,20 @@ fn thumb_center(h: &Harness<'_, Faders>, db: f32) -> Pos2 {
 }
 
 #[test]
+fn fader_and_db_value_leave_automated_levels_unchanged_until_edited() {
+    let mut h = harness((), |ui, ()| {
+        let automated_db = -6.03;
+        let mut fader_db = automated_db;
+        let mut value_db = automated_db;
+        assert!(!ui.add(Fader::new(&mut fader_db, "Fader")).changed());
+        assert!(!ui.add(DbValue::new(&mut value_db, "Level")).changed());
+        assert_eq!(fader_db, automated_db);
+        assert_eq!(value_db, automated_db);
+    });
+    h.run_steps(3);
+}
+
+#[test]
 fn fader_drag_is_relative_with_the_taper() {
     let mut h = fader_harness(0.0);
     // 0 dB sits at 14 % of the 200 px track; 32 px down is 30 %: −6 dB.

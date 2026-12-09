@@ -17,7 +17,6 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use komponist_i18n::Lang;
 use komponist_model::format::note_name;
 use komponist_model::{Clip, Meter, Note, NoteId, Tick};
 
@@ -256,13 +255,6 @@ fn gcd(mut a: i64, mut b: i64) -> i64 {
     a
 }
 
-/// The selection info of the toolbar: "2 Noten" / "1 Note" selected, else all notes of the clip
-/// (`selT`).
-pub fn selection_text(lang: Lang, selected: usize, total: usize) -> String {
-    let n = if selected > 0 { selected } else { total };
-    lang.piano_roll_selection(n)
-}
-
 /// The note name of a key ("C4"), for keys and the "Note" field.
 pub fn key_name(pitch: u8) -> String {
     note_name(pitch)
@@ -496,17 +488,5 @@ mod tests {
         assert!(lane_targets(&notes, &none, 500.0, 100.0).is_empty());
         let sel: BTreeSet<NoteId> = [NoteId(2)].into();
         assert_eq!(lane_targets(&notes, &sel, 30.0, 100.0), [NoteId(2)]);
-    }
-
-    #[test]
-    fn labels() {
-        assert_eq!(fmt_note_length(Tick(480), M), "1/8");
-        assert_eq!(fmt_note_length(Tick(720), M), "3/16");
-        assert_eq!(fmt_note_length(Tick(3840), M), "1/1");
-        assert_eq!(fmt_note_length(Tick(320), M), "0.0.80");
-        assert_eq!(selection_text(Lang::De, 2, 17), "2 Noten");
-        assert_eq!(selection_text(Lang::De, 1, 17), "1 Note");
-        assert_eq!(selection_text(Lang::De, 0, 17), "17 Noten");
-        assert_eq!(key_name(69), "A4");
     }
 }

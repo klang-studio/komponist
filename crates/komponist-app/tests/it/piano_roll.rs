@@ -14,14 +14,14 @@ use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{FocusArea, Tool};
 use komponist_app::views::piano_roll::geometry::Geometry;
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
-use komponist_i18n::de;
+use komponist_i18n::{Lang, de};
 use komponist_model::edits::{NewClip, NewClipContent, NewNote};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ClipContent, ClipId, Grid, Meter, Note, NoteId, Project, Tick};
 
 use crate::common::ui::{
-    H, W, button, click_with, double_click, drag_with, harness, harness_at, press_and_move_with,
-    release, run_until,
+    H, W, button, click_with, double_click, drag_with, harness, harness_at, harness_size,
+    press_and_move_with, release, run_until,
 };
 use crate::common::{PATIENCE, wait_until};
 use komponist_tokens::size;
@@ -567,6 +567,40 @@ fn toolbar_fields_change_the_selection() {
 }
 
 #[test]
+fn toolbar_displays_ranges_and_moves_selected_values_together() {
+    let (mut app, clip) = lead_a();
+    let notes = notes_of(&app, clip);
+    select(&mut app, vec![notes[0].id, notes[2].id]);
+    let mut h = harness(app);
+    let value = |h: &Harness<'_, App>, label| toolbar_field(h, label).value();
+    assert_eq!(value(&h, de::PIANO_ROLL_NOTE).as_deref(), Some("C4–G4"));
+    assert_eq!(value(&h, de::PIANO_ROLL_LENGTH).as_deref(), Some("1/8–1/2"));
+    assert_eq!(
+        value(&h, de::PIANO_ROLL_VELOCITY).as_deref(),
+        Some("70–100")
+    );
+    let note = toolbar_field(&h, de::PIANO_ROLL_NOTE);
+    let length = toolbar_field(&h, de::PIANO_ROLL_LENGTH);
+    let velocity = toolbar_field(&h, de::PIANO_ROLL_VELOCITY);
+    assert!(note.rect().right() <= length.rect().left());
+    assert!(length.rect().right() <= velocity.rect().left());
+    note.increment_accesskit();
+    h.run_steps(2);
+    assert_eq!(value(&h, de::PIANO_ROLL_NOTE).as_deref(), Some("C#4–G#4"));
+    let start = toolbar_field(&h, de::PIANO_ROLL_VELOCITY).rect().center();
+    drag_with(&mut h, start, start - vec2(0.0, 40.0), Modifiers::NONE);
+    assert_eq!(
+        value(&h, de::PIANO_ROLL_VELOCITY).as_deref(),
+        Some("97–127")
+    );
+    undo(&mut h);
+    assert_eq!(
+        value(&h, de::PIANO_ROLL_VELOCITY).as_deref(),
+        Some("70–100")
+    );
+}
+
+#[test]
 fn keyboard_click_auditions_on_the_clip_track() {
     let (app, clip) = lead_a();
     let mut h = harness(app);
@@ -902,10 +936,13 @@ fn s01() -> App {
 }
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+    mask_cpu_for(h, Lang::De);
+}
+
+fn mask_cpu_for(h: &mut Harness<'_, App>, lang: Lang) {
+    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+        h.mask(cpu.rect().expand(2.0));
+    }
 }
 
 /// The same screen in English (#5).
@@ -917,10 +954,7 @@ fn snapshot_of_the_piano_roll_in_english() {
     });
     h.state_mut().ui_mut().piano_roll.top_key = 74;
     h.run_steps(3);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+    mask_cpu_for(&mut h, Lang::En);
     h.snapshot("piano-roll-s01-en-1x");
 }
 
@@ -946,8 +980,7 @@ fn snapshots_of_the_piano_roll() {
     h.snapshot("piano-roll-empty-1x");
     results.extend_harness(&mut h);
 
-    // Zoom levels (`notes`: "mit Name ab h 12, w 28", "zoom · Taste 4 · Auswahl =
-    // Akzentfläche"): key height 24 shows names, key height 4 fills the selection with accent.
+    // At 24 px note names fit. At 4 px a white selection outline is still visible.
     for (name, key_height, px_per_bar) in [("keys-24", 24.0, 640.0), ("keys-4", 4.0, 160.0)] {
         let mut app = s01();
         app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
@@ -962,6 +995,43 @@ fn snapshots_of_the_piano_roll() {
         h.snapshot(format!("piano-roll-{name}-1x"));
         results.extend_harness(&mut h);
     }
+    results.unwrap();
+}
+
+#[test]
+fn snapshots_of_the_compact_and_empty_piano_roll() {
+    let mut results = SnapshotResults::new();
+    let viewport = vec2(1024.0, 700.0);
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let mut app = s01().with_lang(lang);
+        app.ui_mut().layout.dock_maximized = false;
+        app.ui_mut().layout.sizes[0].dock = Some(290.0);
+        let mut h = harness_size(app, viewport, 1.0);
+        run_until(&mut h, "the playhead at 10.2.120", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
+        h.state_mut().ui_mut().piano_roll.top_key = 74;
+        h.run_steps(3);
+        let lane = dock_node(&h, Role::Group, lang.piano_roll_velocity_lane());
+        assert_eq!(lane.rect().height(), 48.0);
+        let length = toolbar_field(&h, lang.piano_roll_length());
+        let zoom = dock_node(&h, Role::Button, lang.view_zoom_out());
+        assert!(length.rect().right() < zoom.rect().left());
+        assert!(
+            length.rect().top() < zoom.rect().bottom()
+                && zoom.rect().top() < length.rect().bottom()
+        );
+        mask_cpu_for(&mut h, lang);
+        h.snapshot(format!("piano-roll-compact{suffix}-1x"));
+        results.extend_harness(&mut h);
+    }
+
+    let (app, _) = reference_empty_clip_app();
+    let mut h = harness_at(app.with_lang(Lang::En), 1.0);
+    h.run_steps(3);
+    mask_cpu_for(&mut h, Lang::En);
+    h.snapshot("piano-roll-empty-en-1x");
+    results.extend_harness(&mut h);
     results.unwrap();
 }
 

@@ -688,6 +688,8 @@ pub enum UiAction {
     TogglePanel(Panel),
     /// Open an Inspector level, or collapse the active level.
     InspectLevel(InspectorLevel),
+    /// Show the selected track's routing section from a mixer's send overflow row.
+    InspectTrackSends(TrackId),
     /// Select only this breadcrumb or list entry in the project.
     InspectObject(InspectorObject),
     /// Show a specific sidebar area.
@@ -835,8 +837,6 @@ pub enum UiAction {
     /// Click on an insert slot with an internal device: open the Geräte tab on its track and
     /// scroll the device into the middle.
     RevealDevice(DeviceId),
-    /// Click on a name in the chain head: scroll to the device.
-    ScrollToDevice(DeviceId),
     /// A parameter of a device was touched (pressed, dragged, clicked): the inspector shows it,
     /// the status line shows name and value while `dragging` (WP-89).
     TouchParam {
@@ -883,6 +883,8 @@ pub enum InspectorObject {
 /// A change of the selection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SelectionChange {
+    /// Master in the arrangement or mixer.
+    Master,
     /// Tracks (headers, mixer strips; selection is synchronous between them).
     Tracks {
         /// Clicked or boxed tracks.

@@ -1,26 +1,18 @@
-//! One device frame (device handoff §3, `geraete_page_generator.py` `frame()` and `collapsed()`):
-//! 244 high, a 28 px head and a 216 px body that draws the layout page's cells on the 56 × 64
-//! grid. Foreign plugins get the auto-layout in the same frame; a frame that is loading, crashed
-//! or missing shows its message in the body.
-//!
-//! The head holds the on/off square (10 × 10, `state.play` on), for instruments a 3 × 14 track
-//! colour bar and the `surface.3` head, the name, the page switch (two pages or more), the preset
-//! dropdown (hexa), the format tag and „Öffnen“ (foreign plugins) and the ⋯ menu. States:
-//! selected (1 px accent outline), bypassed (the body desaturated and at half opacity, **still
-//! operable**), collapsed (a 28 px strip with the name set vertically).
+//! The device card's shared header and state, followed by its device-specific controls.
+//! Bundled devices keep their 56 × 64 grid, while external plugin knobs reflow with dock height.
 
 use std::sync::Arc;
 
-use egui::epaint::{ColorMode, TextShape};
+use egui::epaint::ColorMode;
 use egui::{
-    Align, Color32, CornerRadius, Galley, Layout, Rect, Response, Role, Sense, Shape, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Color32, Galley, Layout, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
 use komponist_i18n::Lang;
 use komponist_model::Track;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
-use komponist_tokens::{Srgba, TrackPalette, color, device, radius, size};
+use komponist_tokens::{Icon, Srgba, TrackPalette, color, device, radius, size};
 use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::device::cell_rect;
@@ -47,6 +39,7 @@ enum Menu {
     Remove,
     SaveUserPreset,
     LoadUserPreset,
+    ApplyPreset(usize),
     PickAsset(u32),
     ClearAsset(u32),
 }
@@ -57,11 +50,11 @@ pub(super) struct Placed<'a> {
     pub track: &'a Track,
     /// Its index in the chain.
     pub index: usize,
-    /// Selected (accent outline).
+    /// Selected in the chain.
     pub selected: bool,
 }
 
-/// Draws `card` into `rect` (its width, 244 high) and handles its controls; returns the head's
+/// Draws `card` into the dock-height `rect` and handles its controls; returns the head's
 /// response (click selects, double-click collapses, drag reorders: the caller's part).
 pub(super) fn show(
     ui: &mut Ui,
@@ -88,23 +81,13 @@ pub(super) fn show(
         expanded(&mut cu, ctx, card, rect, at)
     };
     if at.selected {
-        // `0 0 0 1px accent` lies outside the frame: paint with the chain's clip, not the frame's.
+        // Use the chain clip for the outline outside the card.
         state::paint_select_ring(ui.painter(), rect, radius::M);
     }
     response
 }
 
-fn top_corners() -> CornerRadius {
-    let r = radius::M.round() as u8;
-    CornerRadius {
-        nw: r,
-        ne: r,
-        sw: 0,
-        se: 0,
-    }
-}
-
-/// The 28 px strip: the power square and the name set vertically (`collapsed()`).
+/// A compact strip with power and an expand control.
 fn collapsed(
     cu: &mut Ui,
     ctx: &mut ViewCtx<'_>,
@@ -130,31 +113,15 @@ fn collapsed(
         vec2(pw, ph),
     );
     power_switch(cu, ctx, card, power);
-    let style = typography::UI;
-    let g = w::galley(
-        cu,
-        &card.name,
-        w::font_at(&style, wm::SEMIBOLD),
-        style.line_height,
+    let icon = Rect::from_center_size(
+        pos2(
+            rect.center().x,
+            power.bottom() + metrics::COLLAPSED_GAP + size::ICON / 2.0,
+        ),
+        egui::Vec2::splat(size::ICON),
     );
-    let start = pos2(
-        px::snap(rect.center().x - g.size().y / 2.0, ppp),
-        px::snap(power.bottom() + metrics::COLLAPSED_GAP + g.size().x, ppp),
-    );
-    let text = Rect::from_min_size(
-        pos2(start.x, start.y - g.size().x),
-        vec2(g.size().y, g.size().x),
-    );
-    cu.allocate_rect(text, Sense::hover())
-        .widget_info(|| WidgetInfo::labeled(Role::Label, true, &card.name));
-    let ink = if card.bypass {
-        color::TEXT_3
-    } else {
-        color::TEXT_1
-    };
-    cu.painter().add(Shape::Text(
-        TextShape::new(start, g, color32(ink)).with_angle(-std::f32::consts::FRAC_PI_2),
-    ));
+    komponist_ui::icons::paint(cu, icon, Icon::ChevronRight, color32(color::TEXT_2));
+    Tip::new(&label).attach(&response);
     menu(ctx, card, &response, None, at);
     response
 }
@@ -170,30 +137,15 @@ fn expanded(
     let t = ctx.lang;
     let ppp = cu.pixels_per_point();
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), device::frame::HEAD_H));
-    if card.instrument {
-        cu.painter().rect_filled(
-            px::snap_rect(head, ppp),
-            top_corners(),
-            color32(color::SURFACE_3),
-        );
-    }
     px::hline(
         cu.painter(),
         head.x_range(),
         head.bottom() - px::line_width(ppp),
         color32(color::SURFACE_1),
     );
-    if matches!(card.state, CardState::Crashed(_)) {
-        let edge = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::CRASH_EDGE));
-        cu.painter().rect_filled(
-            px::snap_rect(edge, ppp),
-            top_corners(),
-            color32(color::STATE_WARNING),
-        );
-    }
     let id = cu.scope_id().with("head");
     let head_response = cu.interact(head, id, Sense::click_and_drag());
-    let menu_button = head_controls(cu, ctx, card, head, at);
+    let menu_button = head_controls(cu, ctx, card, head);
     menu(ctx, card, &head_response, Some(menu_button), at);
     asset_drop(cu, ctx, card, head);
 
@@ -245,7 +197,7 @@ fn expanded(
                 bar.min,
                 vec2(bar.width() * metrics::PROGRESS_FILL, bar.height()),
             );
-            px::fill(cu.painter(), fill, pill, color32(color::TEXT_2));
+            px::fill(cu.painter(), fill, pill, color32(color::ACCENT));
             let r = cu.interact(bar, cu.scope_id().with("progress"), Sense::hover());
             r.widget_info(|| {
                 WidgetInfo::labeled(Role::ProgressIndicator, true, t.devices_loading())
@@ -381,32 +333,22 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     let mut width = metrics::HEAD_PAD_LEFT
         + device::frame::POWER[0]
         + gap
-        + if card.instrument {
-            device::frame::TRACK_BAR[0] + gap
-        } else {
-            0.0
-        }
         + name.min(metrics::NAME_MIN_WIDTH)
         + gap
         + device::frame::MENU_BUTTON[0]
         + metrics::HEAD_PAD_RIGHT;
-    if card.presets {
-        width += gap + device::frame::preset_dropdown::MIN_W;
-    } else {
-        let tag = w::styled_galley(ui, card.tag, &typography::VALUE_S)
-            .size()
-            .x
-            + 2.0 * metrics::TAG_PAD_X;
-        width += gap + tag.ceil();
-        if let Some(label) = card.open_label(t) {
-            let g = w::galley(
-                ui,
-                label,
-                fonts::emphasis_font_id(&style),
-                style.line_height,
-            );
-            width += gap + g.size().x.ceil() + 2.0 * wm::BUTTON_PADDING_X;
-        }
+    if card.bundled && card.presets {
+        width += gap + preset_width(ui, &current_preset(t, card));
+    }
+    if let Some(tag) = tag_text(t, card) {
+        width += gap
+            + w::styled_galley(ui, tag, &typography::SMALL)
+                .size()
+                .x
+                .ceil();
+    }
+    if card.has_window_button() {
+        width += gap + device::frame::MENU_BUTTON[0];
     }
     if card.has_sidechain {
         width += gap + sidechain::chip_width(ui);
@@ -467,15 +409,8 @@ fn power_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, square: Rect) {
     }
 }
 
-/// Power square, track bar, name, page switch, preset, tag, „Öffnen“ and the ⋯ button. Returns the
-/// ⋯ button's response.
-fn head_controls(
-    cu: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    card: &Card,
-    head: Rect,
-    at: &Placed<'_>,
-) -> Response {
+/// Power, name, any page segments, and the controls on the right. Returns the menu button.
+fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) -> Response {
     let t = ctx.lang;
     let ppp = cu.pixels_per_point();
     let inner = Rect::from_min_max(
@@ -489,32 +424,30 @@ fn head_controls(
     );
     row.spacing_mut().item_spacing = vec2(metrics::HEAD_GAP, 0.0);
 
-    // Right side, from the right: ⋯, preset (hexa, internal devices with presets) or „Öffnen“ and format tag (foreign).
     let more = more_button(&mut row);
-    if card.presets {
+    if card.has_window_button() {
+        let window = row.add(
+            Button::icon(Icon::PluginWindow, t.devices_window())
+                .compact()
+                .width(device::frame::MENU_BUTTON[0])
+                .on(card.open),
+        );
+        if window.clicked() {
+            let action = if card.open {
+                PluginAction::CloseWindow(card.device)
+            } else {
+                PluginAction::OpenWindow(card.device)
+            };
+            ctx.send(Action::Plugin(action));
+        }
+    }
+    if card.has_sidechain {
+        sidechain::chip(&mut row, ctx, card);
+    }
+    if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
-        if card.has_sidechain {
-            sidechain::chip(&mut row, ctx, card);
-        }
-    } else {
-        if card.has_sidechain {
-            sidechain::chip(&mut row, ctx, card);
-        }
-        if let Some(label) = card.open_label(t) {
-            let b = row.add(Button::new(label).compact().on(card.open));
-            if b.clicked() {
-                let action = if card.open {
-                    PluginAction::CloseWindow(card.device)
-                } else {
-                    PluginAction::OpenWindow(card.device)
-                };
-                ctx.send(Action::Plugin(action));
-            }
-        }
-        format_tag(&mut row, card);
     }
 
-    // Left side: power, track bar, name, page switch in what is left.
     let rest = row.available_rect_before_wrap();
     let [pw, ph] = device::frame::POWER;
     let power = Rect::from_min_size(
@@ -522,27 +455,18 @@ fn head_controls(
         vec2(pw, ph),
     );
     power_switch(cu, ctx, card, power);
-    let mut x = power.right() + metrics::HEAD_GAP;
-    if card.instrument {
-        let [bw, bh] = device::frame::TRACK_BAR;
-        let bar = Rect::from_min_size(
-            pos2(x, px::snap(head.center().y - bh / 2.0, ppp)),
-            vec2(bw, bh),
-        );
-        px::fill(
-            cu.painter(),
-            bar,
-            komponist_tokens::radius::S / 2.0,
-            color32(TrackPalette::new(at.track.hue.0).base),
-        );
-        x = bar.right() + metrics::HEAD_GAP;
-    }
+    let x = power.right() + metrics::HEAD_GAP;
     let pages = card
         .has_page_switch()
         .then(|| page_switch_width(cu, &card.layout.pages));
     let pages_room = pages.map_or(0.0, |p| p + metrics::HEAD_GAP);
     let style = typography::UI;
-    let room = (rest.right() - x - pages_room - metrics::HEAD_GAP).max(0.0);
+    let tag =
+        tag_text(t, card).map(|label| (label, w::styled_galley(cu, label, &typography::SMALL)));
+    let tag_room = tag
+        .as_ref()
+        .map_or(0.0, |(_, galley)| galley.size().x + metrics::HEAD_GAP);
+    let room = (rest.right() - x - pages_room - tag_room - metrics::HEAD_GAP).max(0.0);
     let name = elided_galley(
         cu,
         &card.name,
@@ -552,24 +476,29 @@ fn head_controls(
     );
     let name_rect =
         Rect::from_min_size(pos2(x, head.center().y - name.size().y / 2.0), name.size());
-    cu.allocate_rect(name_rect, Sense::hover())
-        .widget_info(|| WidgetInfo::labeled(Role::Label, true, &card.name));
-    let ink = if card.bypass || card.state == CardState::Loading {
+    let response = cu.allocate_rect(name_rect, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &card.name));
+    if name.elided {
+        Tip::new(&card.name).attach(&response);
+    }
+    let ink = if card.bypass {
         color::TEXT_3
-    } else if card.state == CardState::Missing {
-        color::STATE_WARNING
     } else {
         color::TEXT_1
     };
     let pos = w::text_pos(name_rect, &name, name_rect.left(), ppp);
     cu.painter().galley(pos, name.clone(), color32(ink));
+    let mut left = name_rect.right() + metrics::HEAD_GAP;
     if let Some(width) = pages {
-        let left = name_rect.right() + metrics::HEAD_GAP;
         let switch = Rect::from_min_size(
             pos2(left, head.center().y - device::frame::PAGES_SEGMENT_H / 2.0),
             vec2(width, device::frame::PAGES_SEGMENT_H),
         );
         page_switch(cu, ctx, card, switch);
+        left = switch.right() + metrics::HEAD_GAP;
+    }
+    if let Some((label, galley)) = tag {
+        format_tag(cu, card, head, left, label, galley);
     }
     more
 }
@@ -607,89 +536,77 @@ fn more_button(row: &mut Ui) -> Response {
     r
 }
 
-/// The format tag on `surface.1` (`padding:1px 4px`); „zu spät“ while the device is late.
-fn format_tag(row: &mut Ui, card: &Card) {
-    let t = komponist_ui::lang(row.ctx());
-    let missing = card.state == CardState::Missing;
-    let tag_text = if card.late.is_some() {
-        t.late_label()
+/// The format tag belongs to external plugins. A late device shows its warning in that place.
+fn tag_text(lang: Lang, card: &Card) -> Option<&'static str> {
+    if card.late.is_some() {
+        Some(lang.late_label())
     } else {
-        card.tag
-    };
-    let tag = w::styled_galley(row, tag_text, &typography::VALUE_S);
-    let tag_size = vec2(
-        tag.size().x + 2.0 * metrics::TAG_PAD_X,
-        tag.size().y + 2.0 * metrics::TAG_PAD_Y,
-    );
-    let (tag_rect, tag_r) = row.allocate_exact_size(tag_size, Sense::hover());
-    tag_r.widget_info(|| WidgetInfo::labeled(Role::Label, true, tag_text));
-    if let Some(n) = card.late {
-        Tip::new(tag_text).detail(&t.late_blocks(n)).attach(&tag_r);
-        late::repaint_when_expired(row.ctx());
+        (!card.bundled).then_some(card.tag)
     }
-    px::fill(
-        row.painter(),
-        tag_rect,
-        radius::S,
-        color32(color::SURFACE_1),
-    );
-    let tag_color = if card.late.is_some() {
-        color::METER_LOUD
-    } else if missing {
+}
+
+fn format_tag(ui: &mut Ui, card: &Card, head: Rect, left: f32, label: &str, tag: Arc<Galley>) {
+    let pos = w::text_pos(head, &tag, left, ui.pixels_per_point());
+    let rect = Rect::from_min_size(pos, tag.size());
+    let response = ui.allocate_rect(rect, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
+    let ink = if let Some(n) = card.late {
+        let lang = komponist_ui::lang(ui.ctx());
+        Tip::new(label)
+            .detail(&lang.late_blocks(n))
+            .attach(&response);
+        late::repaint_when_expired(ui.ctx());
         color::STATE_WARNING
     } else {
         color::TEXT_3
     };
-    let pos = w::text_pos_centered(tag_rect, &tag, row.pixels_per_point());
-    row.painter().galley(pos, tag, color32(tag_color));
+    ui.painter().galley(pos, tag, color32(ink));
 }
 
-/// The preset dropdown (`h 20`, `96 … 150` wide, `surface.2` on an instrument's head, `padding:0
-/// 6px`, caret `text.2`): opens a menu of the factory presets by category.
-fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
-    let t = ctx.lang;
-    let known = card.preset_name.as_ref().map(|name| {
-        if card.preset_changed {
-            format!("{name}{}", model::CHANGED)
-        } else {
-            name.clone()
-        }
-    });
-    let current = known.as_deref().unwrap_or(t.devices_preset());
+fn current_preset(lang: Lang, card: &Card) -> std::borrow::Cow<'_, str> {
+    match &card.preset_name {
+        Some(name) if card.preset_changed => format!("{name}{}", model::CHANGED).into(),
+        Some(name) => name.as_str().into(),
+        None => lang.devices_preset().into(),
+    }
+}
+
+fn preset_width(ui: &Ui, current: &str) -> f32 {
     let style = typography::SMALL;
-    let name = known.as_deref().map_or_else(
-        || t.devices_preset().to_owned(),
-        |n| t.devices_preset_name(n),
-    );
-    let [caret_width, caret_height] = w::metrics::DROPDOWN_CARET;
-    let natural = w::galley(row, current, fonts::font_id(&style), style.line_height)
+    let natural = w::galley(ui, current, fonts::font_id(&style), style.line_height)
         .size()
         .x
         .ceil()
         + 2.0 * metrics::PRESET_PAD_X
         + metrics::HEAD_GAP
-        + caret_width;
-    let width = natural.clamp(
+        + w::metrics::DROPDOWN_CARET[0];
+    natural.clamp(
         device::frame::preset_dropdown::MIN_W,
         device::frame::preset_dropdown::MAX_W,
+    )
+}
+
+/// The recessed preset dropdown opens the bundled device's factory presets.
+fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
+    let t = ctx.lang;
+    let current = current_preset(t, card);
+    let name = card.preset_name.as_ref().map_or_else(
+        || t.devices_preset().to_owned(),
+        |_| t.devices_preset_name(current.as_ref()),
     );
+    let [caret_width, caret_height] = w::metrics::DROPDOWN_CARET;
+    let width = preset_width(row, current.as_ref());
+    let style = typography::SMALL;
     let (rect, r) = row.allocate_exact_size(
         vec2(width, device::frame::preset_dropdown::H),
         Sense::click(),
     );
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-    let base = if card.instrument {
-        color::SURFACE_2
-    } else {
-        color::SURFACE_3
-    };
     let open = ContextMenu::<usize>::is_open(row.ctx(), r.id);
-    let fill = if open {
-        color::SURFACE_5
-    } else if r.hovered() {
-        color::SURFACE_4
+    let fill = if open || r.hovered() {
+        color::SURFACE_0
     } else {
-        base
+        color::WELL
     };
     px::fill(row.painter(), rect, metrics::HEAD_RADIUS, color32(fill));
     if focus::ring_visible(&r) {
@@ -698,7 +615,7 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
     let text_room = rect.width() - 2.0 * metrics::PRESET_PAD_X - metrics::HEAD_GAP - caret_width;
     let g = elided_galley(
         row,
-        current,
+        current.as_ref(),
         fonts::font_id(&style),
         style.line_height,
         text_room,
@@ -745,14 +662,34 @@ fn preset_menu(
     response: &Response,
     presets: &[komponist_plugin_api::clap_presets::ClapPreset],
 ) -> Option<usize> {
+    with_preset_entries(
+        t,
+        presets,
+        |index| index,
+        |entries| {
+            ContextMenu::new(t.devices_preset(), entries)
+                .scrollable()
+                .show_on(response)
+        },
+    )
+}
+
+/// The same category and label rules for the bundled dropdown and external plugin menu.
+fn with_preset_entries<A: Clone, R>(
+    t: Lang,
+    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    action: impl Fn(usize) -> A,
+    show: impl FnOnce(&[Entry<'_, A>]) -> R,
+) -> R {
     let categories = komponist_plugin_api::clap_presets::categories(presets);
     let entries_for = |category| {
+        let action = &action;
         presets
             .iter()
             .enumerate()
             .filter(move |(_, preset)| preset.category() == category)
-            .map(|(index, preset)| {
-                Entry::action(preset.display_name(t.code()), index).elide_label()
+            .map(move |(index, preset)| {
+                Entry::action(preset.display_name(t.code()), action(index)).elide_label()
             })
     };
     let groups: Vec<Vec<_>> = categories
@@ -767,9 +704,7 @@ fn preset_menu(
         })
         .collect();
     entries.extend(entries_for(None));
-    ContextMenu::new(t.devices_preset(), &entries)
-        .scrollable()
-        .show_on(response)
+    show(&entries)
 }
 
 /// The page switch (`h 20`, padding 1, `surface.1`, segments `h 18`, `padding:0 7px`, the page
@@ -860,7 +795,7 @@ fn menu(
         );
     }
     let mut open = Entry::action(t.devices_open(), Menu::Open);
-    if card.open_label(t).is_none() {
+    if !card.has_window_button() {
         open = open.disabled();
     }
     let mut reload = Entry::action(t.devices_reload(), Menu::Reload);
@@ -931,7 +866,30 @@ fn menu(
         );
     }
     let device = card.device;
-    match ContextMenu::new(t.devices_device(), &entries).show_on(head) {
+    let presets = if !card.bundled
+        && card.presets
+        && (ContextMenu::<Menu>::is_open(&head.ctx, head.id) || head.secondary_clicked())
+    {
+        ctx.project
+            .find_device(device)
+            .map_or(&[][..], |(_, _, device)| {
+                ctx.engine.host().clap_presets(device)
+            })
+    } else {
+        &[]
+    };
+    let selected = with_preset_entries(t, presets, Menu::ApplyPreset, |items| {
+        let mut entries = entries;
+        if !items.is_empty() {
+            entries.insert(1, Entry::scrollable_submenu(t.devices_preset(), items));
+        }
+        ContextMenu::new(t.devices_device(), &entries).show_on(head)
+    });
+    match selected {
+        Some(Menu::ApplyPreset(index)) => ctx.send(Action::Plugin(PluginAction::ApplyClapPreset {
+            device,
+            source: presets[index].source.clone(),
+        })),
         Some(Menu::Open) => ctx.send(Action::Plugin(PluginAction::OpenWindow(device))),
         Some(Menu::Bypass) => ctx.send(Action::Edit(EditAction::SetDeviceBypass {
             device,

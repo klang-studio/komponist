@@ -174,30 +174,35 @@ pub fn tab_strip(
     if collapse.clicked() {
         actions.push(toggle);
     }
-    let max = Action::Ui(UiAction::ToggleDockMaximized);
-    let maximized = layout.dock_open && layout.dock_maximized;
-    let (icon, name, tip) = if maximized {
-        (Icon::Minimize2, t.dock_maximized(), t.dock_restore_tip())
+    let tools_end = if layout.mixer_view {
+        collapse.rect.left()
     } else {
-        (Icon::Maximize2, t.dock_maximize(), t.dock_maximize_tip())
+        let max = Action::Ui(UiAction::ToggleDockMaximized);
+        let maximized = layout.dock_open && layout.dock_maximized;
+        let (icon, name, tip) = if maximized {
+            (Icon::Minimize2, t.dock_maximized(), t.dock_restore_tip())
+        } else {
+            (Icon::Maximize2, t.dock_maximize(), t.dock_maximize_tip())
+        };
+        let shortcut = keymap.label_for(&max, t);
+        let mut tip = Tip::new(tip);
+        if let Some(sc) = shortcut.as_deref() {
+            tip = tip.shortcut(sc);
+        }
+        let button = Button::icon(icon, name)
+            .on(maximized)
+            .compact()
+            .frameless(1)
+            .tip(tip);
+        let maximize = trailing.add(button);
+        if maximize.clicked() {
+            actions.push(max);
+        }
+        maximize.rect.left()
     };
-    let shortcut = keymap.label_for(&max, t);
-    let mut tip = Tip::new(tip);
-    if let Some(sc) = shortcut.as_deref() {
-        tip = tip.shortcut(sc);
-    }
-    let button = Button::icon(icon, name)
-        .on(maximized)
-        .compact()
-        .frameless(1)
-        .tip(tip);
-    let maximize = trailing.add(button);
-    if maximize.clicked() {
-        actions.push(max);
-    }
 
     let left = segment.response.rect.right() + space::SPACE_2;
-    let right = (maximize.rect.left() - space::SPACE_2).max(left);
+    let right = (tools_end - space::SPACE_2).max(left);
     if layout.dock_open
         && (layout.dock_tab != DockTab::Editor
             || state.editor.clip.is_some()

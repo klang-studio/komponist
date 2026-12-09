@@ -1,4 +1,4 @@
-//! The routing UI shared by the mixer, the arrangement, the inspector and the dock popover
+//! The routing UI shared by the mixer, the arrangement and the inspector
 //! (WP-103; owner decisions on WP-100, routing proposal (internal notes), ARCHITECTURE §6.8).
 //!
 //! This module is data and widgets, no view: [`output_targets`] and [`send_targets`] list what a
@@ -252,26 +252,6 @@ pub fn output_of(lang: Lang, project: &Project, track: &Track) -> Target {
     }
 }
 
-/// What the dock strip's routing chip shows: an arrow and the output bus's dot, or the dots of the
-/// sends (up to two). `None` without a bus output and without sends: no chip.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChipInfo {
-    /// The output bus's hue, if the output is not the master.
-    pub output: Option<u16>,
-    /// The hues of the send targets, in list order.
-    pub sends: Vec<u16>,
-}
-
-/// The chip of `track`, if it has one.
-pub fn chip_info(project: &Project, track: &Track) -> Option<ChipInfo> {
-    let output = match track.output {
-        TrackOutput::Master => None,
-        TrackOutput::Bus(id) => project.track(id).map(|bus| bus.hue.0),
-    };
-    let sends: Vec<u16> = sends_of(project, track).iter().map(|s| s.hue).collect();
-    (output.is_some() || !sends.is_empty()).then_some(ChipInfo { output, sends })
-}
-
 /// The members of a group, then how many sends feed a bus: the second line of a bus strip
 /// („2 Spuren“ for a group, „3 Sends“ for an effect bus).
 pub fn inputs_line(lang: Lang, project: &Project, bus: &Track) -> String {
@@ -398,14 +378,10 @@ mod tests {
     }
 
     #[test]
-    fn chips_and_lines() {
+    fn routing_lines() {
         let p = demo_project();
         let drums = p.tracks[0].id;
-        assert_eq!(chip_info(&p, &p.tracks[0]), None);
         let (p, fx) = edits::add_bus(&p, NewBus::effect(vec![drums])).unwrap();
-        let chip = chip_info(&p, p.track(drums).unwrap()).unwrap();
-        assert_eq!(chip.output, None);
-        assert_eq!(chip.sends.len(), 1);
         assert_eq!(inputs_line(Lang::De, &p, p.track(fx).unwrap()), "1 Send");
         assert_eq!(
             Lang::De.routing_send_on("Hall", "\u{2212}6.0", "post"),

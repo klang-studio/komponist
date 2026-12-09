@@ -14,26 +14,24 @@ pub const TOOLBAR_HEIGHT: f32 = size::PANEL_HEADER;
 pub const TOOLBAR_PAD_X: f32 = space::SPACE_2;
 /// Gap between the toolbar's controls (`gap:8px`).
 pub const TOOLBAR_GAP: f32 = space::SPACE_2;
-/// The divider before the selection info: `width:1px; height:16px; margin:0 4px` in `line.1`.
-pub const DIVIDER_HEIGHT: f32 = space::SPACE_4;
-/// Margin left and right of the divider (`margin:0 4px`).
-pub const DIVIDER_MARGIN: f32 = space::SPACE_1;
 /// Gap between the zoom buttons at the right end (`gap:2px`).
 pub const ZOOM_GAP: f32 = space::SPACE_0_5;
 
-/// The "Vel" field: `fs('Vel','66',84)`.
-pub const FIELD_VELOCITY_WIDTH: f32 = 84.0;
-/// The "Länge" field: `fs('Länge','1/8',96)`.
-pub const FIELD_LENGTH_WIDTH: f32 = 96.0;
-/// The "Note" field: `fs('Note','A4',84)`.
-pub const FIELD_NOTE_WIDTH: f32 = 84.0;
+/// Default key-row height in the smallest window (piano-roll study G).
+pub const COMPACT_KEY_HEIGHT: f32 = 8.0;
+/// Default velocity lane height in the smallest window (piano-roll study V1 and G).
+pub const COMPACT_VELOCITY_HEIGHT: f32 = 48.0;
 
 /// The editor ruler: `height:18px` with a 1 px `surface.0` line at the bottom (inside the 18).
 /// Its left corner over the keyboard is `surface.2`.
 pub const RULER_HEIGHT: f32 = 18.0;
 
-/// Black keys are shorter than the white ones by `marginRight: b?16:0`.
-pub const BLACK_KEY_INSET: f32 = space::SPACE_4;
+/// Black keys cover 62% of the keyboard width (piano-roll study K1).
+pub const BLACK_KEY_WIDTH: f32 = 0.62;
+/// The tip of a black key has 2 px corners (piano-roll study K1).
+pub const BLACK_KEY_RADIUS: u8 = 2;
+/// C key labels appear starting at 8 px rows (piano-roll study K1).
+pub const KEY_LABEL_MIN_HEIGHT: f32 = 8.0;
 /// Right padding of the key names on the C keys (`paddingRight:5`).
 pub const KEY_LABEL_PAD: f32 = 5.0;
 
@@ -57,7 +55,7 @@ pub const VELOCITY_HEAD_SHORTEN: f32 = 3.0;
 pub const VELOCITY_HEAD_MAX_WIDTH: f32 = 14.0;
 /// … and at least this wide (`Math.max(3,…)` in `prView`).
 pub const VELOCITY_HEAD_MIN_WIDTH: f32 = 3.0;
-/// Padding of the lane's label column ("VEL" at the top, "127" at the bottom, `padding:6px`).
+/// Padding of the lane's label column (`padding:6px`; piano-roll study V1).
 pub const VELOCITY_LABEL_PAD: f32 = space::SPACE_1_5;
 /// A press in the lane takes the note whose start is nearest, if it is at most this far away
 /// (`prVel`: `bd*g.cw>10`).

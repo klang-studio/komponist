@@ -1010,7 +1010,13 @@ segments. The recording controller supplies completed passes as an `AutomationDr
 passes waiting for the audio writer. Playback sync composes them over the current document. The draft enters the document and its undo history when the
 take commits.
 Discarding the take removes its draft and restores playback from the document.
-The layout combines transport, browser, arrangement, inspector, resizable dock and status bar.
+The main window has a transport header, a sidebar rail, a centre view, a dock and a status bar.
+The rail opens Browser, Files or an Inspector level of the shared selection. The sidebar is
+persistent in the medium and wide size classes and overlays the centre in the compact class.
+The header switches the centre between Arrangement and Mixer. In Arrangement, the dock shares
+one toolbar row with its Editor, Devices and Mixer tab segment. The Editor follows the selected
+clip, which determines whether it shows the piano roll, step sequencer or waveform. In the
+centre Mixer, opening a track device brings up the device chain over the mixer.
 Keyboard chords map to actions by focus context and platform; macOS uses its platform modifiers.
 The session drain delivers the engine's events before ending a take on rebuild. It then polls
 device events, advances capture and invalidates the program after device status, parameter or
@@ -1093,8 +1099,9 @@ editors require platform window/input tooling because their contents are outside
    activation and PDC use the selected rate.
 6. **Naming:** the product is lowercase **komponist**; **klang-studio** names the project umbrella.
    Built-in display names include Hexa, Volt, Surf, Klopfer, Sampler and Presse.
-7. **Mixer:** the normal dock uses lean strips with name, toggles, fader and a small pan control;
-   the expanded mixer shows devices, sends and routing. Buses precede the master in mixer view.
+7. **Mixer:** the dock uses compact strips with a device summary, pan, track toggles, fader and
+   meter. The centre Mixer also shows device slots, sends and routing. Groups follow their member
+   tracks' order, with pinned effect buses and master at the right.
 8. **Track toggles:** mute/solo retain M/S labels. Record arm uses a record-circle symbol and
    monitoring a speaker, separated from M/S by an extra gap. Arm uses `state.record`; monitoring
    uses green `state.play`. Armed MIDI tracks monitor automatically, and the monitoring control

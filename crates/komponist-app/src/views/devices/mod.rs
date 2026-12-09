@@ -1,37 +1,6 @@
-//! The device chain (WP-44, frames and chain WP-82): the dock's "Geräte" tab for the selected track
-//! (device handoff §3 and §9; `Screens.dc.html` `devicesChain()`, `dvDrop`; `ks-view.js` `devView`).
-//!
-//! A chain head (track colour, track name, the devices as `a › b › c` with the visible ones on
-//! `surface.3`, „+ Gerät“) above the frames ([`frame`]), left to right in signal order, then the
-//! drop slot. Each frame is 244 high on a 56 × 64 grid ([`layout`]); foreign plugins get the
-//! auto-layout in the same frame. States: Lädt (progress, passthrough), Abgestürzt (red edge,
-//! "Neu laden"), Fehlt (red placeholder, state kept), bypassed (the body desaturated, half
-//! opacity, still operable), collapsed (28 px strip), selected (accent outline), and the warning
-//! when the stored state did not load.
-//!
-//! | Input | What happens |
-//! |---|---|
-//! | on/off square | `SetDeviceBypass` |
-//! | Öffnen / Parameter / Geöffnet | `OpenWindow` / `CloseWindow` |
-//! | page switch | `SetDevicePage` |
-//! | preset button (devices that advertise presets) | catalog presets: `ApplyClapPreset` (one undo step) |
-//! | ⋯ / right-click on the head | Öffnen, Bypass, Neu laden, Einklappen, Duplizieren, Entfernen |
-//! | knob, fader, graph handle, number field | `SetParam` into the device state, one undo step per drag or wheel burst (`BeginParamGesture` … `EndGesture`), one per click, key step, entry or reset |
-//! | touching a parameter (press, drag, click) | `Ui(TouchParam)`: the inspector's „Parameter“ section and, while dragging, the status line show it |
-//! | right-click on a parameter | „Auf Standard“ (the reset) and „Wert eingeben“ (text entry; not for choices and switches); no automation, MIDI learn or macro entries (prepared, not built) |
-//! | „+ Gerät“ in the head | opens the add menu ([`add_menu`]) below the button, for the selected track's chain |
-//! | click on the head | selects the device (Strg C / V / D, Entf, ← → act on it) |
-//! | double-click on the head | collapses or expands; with Alt every device of the chain |
-//! | click on a collapsed strip | expands it |
-//! | drag a head | reorder: a 2 px accent line marks the slot, the drop is `MoveDevice`; with Alt a copy (`CopyDevice`), also onto another track in the arrangement (the instrument only with Alt, onto a track without one) |
-//! | Strg C / Strg V | copy the selected devices / paste behind the selected device; both arrive as `Event::Copy` / `Event::Paste` from egui-winit (it swallows the key press), so the view reads them ([`clipboard_events`]); the keymap keeps the keys for kittest |
-//! | drop a browser plugin | effect: `Add` at the marked slot; MIDI effect: `Add` into the MIDI part left of the instrument; instrument: replaces the instrument |
-//! | click, Enter or Space on the drop slot | opens the add menu ([`add_menu`]): search field, the catalog's devices, Enter or click adds one at the end of the chain with the drop's rule ([`model::place_plugin`]), Esc closes |
-//! | click on a name in the chain head | scrolls to the device |
-//! | wheel over the chain head, Shift-wheel in the body | scrolls the chain sideways |
-//! | dock maximised | the frames stay 244 high at the top of the chain area; the space below stays empty and reserved for the automation of a later wave |
-//! | wheel in the body | scrolls up and down while the dock is lower than the chain (< 292 px area) |
-//! | Neu laden | `Reload` |
+//! The selected track's device dock. Cards have a shared height and follow signal order.
+//! Track macros stay pinned on the left. The dashed add slot follows the last device.
+//! Drag heads to reorder or Alt-drag to copy devices. The chain also accepts browser drops.
 
 pub(crate) mod add_menu;
 mod asset_waveform;
@@ -53,11 +22,9 @@ use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_model::params::ParamId;
 use komponist_model::{ChannelRef, DeviceId, PluginRef, Track, TrackId};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::typography;
-use komponist_tokens::{TrackPalette, color, device, radius, size};
+use komponist_tokens::{color, device, radius};
 use komponist_ui::widgets::button::Button;
-use komponist_ui::widgets::{self as w, metrics as wm};
-use komponist_ui::{fonts, px, state};
+use komponist_ui::{px, state};
 
 use self::frame::Placed;
 use self::model::{Card, Placement};
@@ -118,6 +85,9 @@ impl View for Devices {
             self.asset_waveforms.clear();
             return;
         };
+        let dock_body = ui.max_rect();
+        let card_height =
+            (dock_body.height() - 2.0 * metrics::BODY_PAD).max(device::frame::TOTAL_H);
         let mut cards = model::cards(ctx.lang, track, ctx.engine.host(), &ctx.ui.plugin_windows);
         let owner = komponist_model::automation::AutomationOwner::Track(track.id);
         let base = komponist_tokens::TrackPalette::new(track.hue.0).base;
@@ -171,13 +141,13 @@ impl View for Devices {
                 |bank| selected_pad(ui.ctx(), c.device).min(bank.pads.len().saturating_sub(1)),
             );
             c.collapsed = ctx.ui.devices.collapsed.contains(&c.device);
-            let fit = frame::head_width(ui, c);
-            c.width = c.frame_width(fit);
         }
         let now = ui.input(|i| i.time);
         for c in &mut cards {
             let running = c.state == model::CardState::Ok;
             c.late = self.late.state(ctx.engine.host(), c.device, running, now);
+            c.reflow_generic(card_height);
+            c.width = c.frame_width(frame::head_width(ui, c));
         }
         let ids: Vec<DeviceId> = cards.iter().map(|c| c.device).collect();
         self.late.retain(&ids);
@@ -188,15 +158,7 @@ impl View for Devices {
         self.seen = Some((track.id, ids));
 
         clipboard_events(ui, ctx);
-        let rect = ui.max_rect();
-        let header_height = if ctx.dock_tools.is_some() {
-            metrics::DOCK_BREADCRUMB_HEIGHT
-        } else {
-            metrics::HEADER_HEIGHT
-        };
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_height));
-        let dock_body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
-        let pinned = (track_macros::card_width(ctx, track.id) + metrics::BODY_PAD * 2.0)
+        let pinned = (track_macros::card_width(ctx, track) + metrics::BODY_PAD * 2.0)
             .min((dock_body.width() - metrics::DROP_AREA_WIDTH).max(dock_body.width() / 2.0));
         let macro_area = Rect::from_min_max(
             dock_body.min,
@@ -229,27 +191,17 @@ impl View for Devices {
                 model::reveal_scroll(spans[i], mode, body.width(), scroll_x, metrics::BODY_PAD)
                     .clamp(0.0, max_x);
         }
-        let vertical = model::scrolls_vertically(rect.height());
-        let content_h = 2.0 * metrics::BODY_PAD + device::frame::TOTAL_H;
-        let max_y = if vertical {
-            (content_h - body.height()).max(0.0)
-        } else {
-            0.0
-        };
+        let content_h = 2.0 * metrics::BODY_PAD + card_height;
+        let max_y = (content_h - body.height()).max(0.0);
         let scroll_y = ctx.ui.devices.scroll_y.clamp(0.0, max_y);
 
-        // The wheel: over the head sideways, in the body sideways with Shift (or a horizontal
-        // wheel) and up and down while the chain scrolls vertically. Over a knob, fader or number
-        // field the control takes it (Shift: fine adjust), so the body leaves it alone there.
+        // Controls and the sampler waveform handle their own scrolling. Elsewhere, a
+        // horizontal wheel scrolls the chain and the vertical wheel follows the available axis.
         let (mut scroll_x, mut scroll_y) = (scroll_x, scroll_y);
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        if let Some(pos) = pointer {
+        if let Some(pos) = pointer.filter(|pos| dock_body.contains(*pos)) {
             let delta = ui.input(|i| i.smooth_scroll_delta);
-            if header.contains(pos) && max_x > 0.0 && delta != egui::Vec2::ZERO {
-                scroll_x = (scroll_x - (delta.x + delta.y)).clamp(0.0, max_x);
-                ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
-            } else if delta != egui::Vec2::ZERO
-                && dock_body.contains(pos)
+            if delta != egui::Vec2::ZERO
                 && !komponist_ui::widgets::number_field::wheel_over_control(ui.ctx())
                 && !cards.iter().zip(&spans).any(|(card, (left, _))| {
                     let origin = pos2(
@@ -260,9 +212,17 @@ impl View for Devices {
                 })
             {
                 let mut used = egui::Vec2::ZERO;
-                if body.contains(pos) && max_x > 0.0 && delta.x != 0.0 {
-                    scroll_x = (scroll_x - delta.x).clamp(0.0, max_x);
+                if body.contains(pos) && max_x > 0.0 {
+                    let dx = if max_y > 0.0 {
+                        delta.x
+                    } else {
+                        delta.x + delta.y
+                    };
+                    scroll_x = (scroll_x - dx).clamp(0.0, max_x);
                     used.x = delta.x;
+                    if max_y == 0.0 {
+                        used.y = delta.y;
+                    }
                 }
                 if max_y > 0.0 && delta.y != 0.0 {
                     scroll_y = (scroll_y - delta.y).clamp(0.0, max_y);
@@ -397,14 +357,7 @@ impl View for Devices {
                 .collect();
         }
         self.asset_waveforms.retain_visible(ui.ctx());
-        header_row(ui, ctx, header, track, &cards, &visible);
-        track_macros::card(ui, ctx, macro_area, track, scroll_y);
-        px::vline(
-            ui.painter(),
-            macro_area.right(),
-            macro_area.y_range(),
-            color32(color::LINE_2),
-        );
+        track_macros::card(ui, ctx, macro_area, track, card_height, scroll_y);
         let view = ChainView {
             body,
             scroll_x,
@@ -413,6 +366,7 @@ impl View for Devices {
             max_y,
             content,
             content_h,
+            card_height,
             spans,
         };
         let (sx, sy) = chain(ui, ctx, &view, track, &cards);
@@ -444,154 +398,6 @@ fn clipboard_events(ui: &Ui, ctx: &mut ViewCtx<'_>) {
     }
 }
 
-/// The chain head: colour mark, track name, the devices as `a › b › c` (visible ones on
-/// `surface.3`, a click scrolls there), „+ Gerät“ (opens the add menu below the button).
-fn header_row(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    rect: Rect,
-    track: &Track,
-    cards: &[Card],
-    visible: &[bool],
-) {
-    let t = ctx.lang;
-    let ppp = ui.pixels_per_point();
-    px::hline(
-        ui.painter(),
-        rect.x_range(),
-        rect.bottom() - px::line_width(ppp),
-        color32(color::SURFACE_0),
-    );
-    let mut x = rect.left() + metrics::HEADER_PAD_X;
-    let mark = Rect::from_min_size(
-        pos2(x, rect.center().y - metrics::MARK / 2.0),
-        vec2(metrics::MARK, metrics::MARK),
-    );
-    px::fill(
-        ui.painter(),
-        mark,
-        radius::S,
-        color32(TrackPalette::new(track.hue.0).base),
-    );
-    x = mark.right() + metrics::HEADER_GAP;
-    let style = typography::UI;
-    let button_width = {
-        let g = w::galley(
-            ui,
-            t.devices_add(),
-            fonts::emphasis_font_id(&style),
-            style.line_height,
-        );
-        g.size().x.ceil() + 2.0 * wm::BUTTON_PADDING_X
-    };
-    let right_edge = if ctx.dock_tools.is_some() {
-        rect.right() - metrics::HEADER_PAD_X
-    } else {
-        rect.right() - metrics::HEADER_PAD_X - button_width
-    };
-    let g = w::galley(
-        ui,
-        &track.name,
-        w::font_at(&style, wm::SEMIBOLD),
-        style.line_height,
-    );
-    let pos = w::text_pos(rect, &g, x, ppp);
-    let r = ui.allocate_rect(Rect::from_min_size(pos, g.size()), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &track.name));
-    x = pos.x + g.size().x + metrics::HEADER_GAP;
-    let chip_width = (right_edge - x - 2.0 * metrics::HEADER_GAP) / 2.0 - 2.0 * metrics::CHIP_PAD_X;
-    if ctx.ui.track_macros.mapping == Some(track.id) && chip_width > 0.0 {
-        let index = ctx.ui.track_macros.selected(track.id);
-        let source = track_macros::reference(t, index, &track.macros.0[usize::from(index)]);
-        let chip = t.macros_map_chip(source);
-        let style = typography::SMALL;
-        let g = crate::views::elided_galley(
-            ui,
-            &chip,
-            fonts::font_id(&style),
-            style.line_height,
-            chip_width,
-        );
-        let at = w::text_pos(rect, &g, x + metrics::CHIP_PAD_X, ppp);
-        let chip_rect = Rect::from_min_size(at, g.size()).expand2(vec2(metrics::CHIP_PAD_X, 0.0));
-        px::fill(
-            ui.painter(),
-            chip_rect,
-            radius::S,
-            color32(color::ACCENT_SURFACE),
-        );
-        ui.painter().galley(at, g, color32(color::TEXT_1));
-        let response = ui.interact(
-            chip_rect,
-            ui.scope_id().with("macro-map-chip"),
-            Sense::hover(),
-        );
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &chip));
-        response.on_hover_text(chip);
-        x = chip_rect.right() + metrics::HEADER_GAP;
-    }
-    ui.painter().galley(pos, g, color32(color::TEXT_1));
-
-    if ctx.dock_tools.is_none() {
-        let right = Rect::from_min_max(
-            pos2(right_edge, rect.top()),
-            pos2(rect.right() - metrics::HEADER_PAD_X, rect.bottom()),
-        );
-        add_button(ui, ctx, right, track.id);
-    }
-
-    // The chain, cut at the button.
-    let chain_area = Rect::from_min_max(
-        pos2(x, rect.top()),
-        pos2(right_edge - metrics::HEADER_GAP, rect.bottom()),
-    );
-    let mut cu = ui.new_child(UiBuilder::new().max_rect(chain_area));
-    cu.set_clip_rect(chain_area.intersect(ui.clip_rect()));
-    let small = typography::UI;
-    let sep = w::galley(
-        &cu,
-        metrics::CHAIN_SEPARATOR,
-        fonts::font_id(&small),
-        small.line_height,
-    );
-    for (i, card) in cards.iter().enumerate() {
-        if i > 0 {
-            x += metrics::CHAIN_SEPARATOR_GAP;
-            let pos = w::text_pos(rect, &sep, x, ppp);
-            cu.painter()
-                .galley(pos, sep.clone(), color32(color::TEXT_3));
-            x += sep.size().x + metrics::CHAIN_SEPARATOR_GAP;
-        }
-        let g = w::galley(&cu, &card.name, fonts::font_id(&small), small.line_height);
-        let chip = Rect::from_min_size(
-            pos2(x, rect.center().y - size::CONTROL_COMPACT / 2.0),
-            vec2(
-                g.size().x + 2.0 * metrics::CHIP_PAD_X,
-                size::CONTROL_COMPACT,
-            ),
-        );
-        let r = cu.interact(
-            chip.intersect(chain_area),
-            cu.scope_id().with(("chain", card.device.0)),
-            Sense::click(),
-        );
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.devices_reveal(&card.name)));
-        let shown = visible.get(i).copied().unwrap_or(false);
-        if shown {
-            px::fill(cu.painter(), chip, radius::S, color32(color::SURFACE_3));
-        } else if r.hovered() {
-            px::fill(cu.painter(), chip, radius::S, color32(color::SURFACE_2));
-        }
-        let ink = if shown { color::TEXT_1 } else { color::TEXT_2 };
-        let pos = w::text_pos(chip, &g, chip.left() + metrics::CHIP_PAD_X, ppp);
-        cu.painter().galley(pos, g, color32(ink));
-        if r.clicked() {
-            ctx.send(Action::Ui(UiAction::ScrollToDevice(card.device)));
-        }
-        x = chip.right();
-    }
-}
-
 fn add_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: TrackId) {
     let mut row = ui.new_child(
         UiBuilder::new()
@@ -611,7 +417,7 @@ fn add_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: TrackId) {
 
 /// The chain's geometry for one frame.
 struct ChainView {
-    /// The area under the chain head.
+    /// The scrolling area beside the pinned macro card.
     body: Rect,
     scroll_x: f32,
     scroll_y: f32,
@@ -620,6 +426,7 @@ struct ChainView {
     /// Content size.
     content: f32,
     content_h: f32,
+    card_height: f32,
     /// `(left, right)` of every frame in the content.
     spans: Vec<(f32, f32)>,
 }
@@ -647,7 +454,7 @@ fn chain(
     cu.set_clip_rect(body.intersect(ui.clip_rect()));
     group_bounds(&cu, body);
     let top = body.top() + pad - view.scroll_y;
-    let bottom = top + device::frame::TOTAL_H;
+    let bottom = top + view.card_height;
     let origin = body.left() - view.scroll_x;
     let alt = ui.input(|i| i.modifiers.alt);
     let mut spans = Vec::with_capacity(cards.len());
@@ -801,7 +608,7 @@ fn scrollbar(ui: &mut Ui, body: Rect, vertical: bool, content: f32, scroll: f32,
     scroll
 }
 
-/// The drop area after the last card: a dashed `surface.4` frame with a „+“ and the hint. It is
+/// The drop area after the last card: a dashed frame with a plus. It is
 /// also a button: a click, Enter or Space opens the add menu ([`add_menu`]).
 fn drop_area(ui: &mut Ui, ctx: &mut ViewCtx<'_>, rect: Rect, track: &Track) {
     let t = ctx.lang;

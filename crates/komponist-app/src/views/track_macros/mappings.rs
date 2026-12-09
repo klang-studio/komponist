@@ -1,8 +1,8 @@
-//! Track macro details in the inspector, using the same slots as the device-chain card.
+//! The device macro's mapping editor, anchored to its dial.
 
-use egui::{Align, Rangef, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_model::automation::{AutomationOwner, bend as bend_curve};
-use komponist_model::macros::{MACRO_COUNT, Mapping};
+use komponist_model::macros::Mapping;
 use komponist_model::{Track, TrackId};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, TrackPalette, color, radius, size, space, typography};
@@ -13,225 +13,72 @@ use komponist_ui::widgets::number_field::{
 use komponist_ui::widgets::popover::{Outcome, Popover};
 use komponist_ui::{fonts, px, widgets};
 
-use super::{Meta, frame, metrics as m, place};
-use crate::actions::{Action, EditAction, UiAction};
+use super::metrics as m;
+use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
-use crate::views::automation::{Catalog, Target, TargetResolveError};
+use crate::views::automation::{Catalog, Target};
 use crate::views::gesture::gesture_actions;
 use crate::views::track_macros::{self as macros, Action as Macro};
 
 const NORMALIZED_STEP: f64 = 0.01;
 
-pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32, track: &Track) {
+pub(super) fn show(ui: &Ui, ctx: &mut ViewCtx<'_>, anchor: &Response, track: &Track, index: u8) {
     let lang = ctx.lang;
-    let index = ctx.ui.track_macros.selected(track.id);
+    let id = anchor.id.with("macro-mappings");
+    if !widgets::floating::contains(ui.ctx(), id) {
+        return;
+    }
     let slot = &track.macros.0[usize::from(index)];
-    let show = frame(
-        ui,
-        x,
-        y,
-        lang.macros_title(),
-        Meta::Action(lang.macros_show_in_devices()),
-        |ui, col| {
-            let grid = col.take(2.0 * m::MACRO_CELL_HEIGHT);
-            for index in 0..MACRO_COUNT {
-                let width = grid.width() / 4.0;
-                let min = grid.min
-                    + vec2(
-                        (index % 4) as f32 * width,
-                        (index / 4) as f32 * m::MACRO_CELL_HEIGHT,
-                    );
-                let rect = Rect::from_min_size(min, vec2(width, m::MACRO_CELL_HEIGHT));
-                macros::dial(ui, ctx, track, index as u8, rect, true);
-            }
-            let view = &ctx.ui.track_macros;
-            if !view.selected.contains_key(&track.id) && view.mapping != Some(track.id) {
-                return;
-            }
-            let row = col.take(size::CONTROL);
-            name_field(ui, ctx, row, track.id, index, &slot.name);
-            let row = col.take(size::CONTROL);
-            let mut value = macros::value(ctx, track, index);
-            let response = place(ui, row, ("slot-value", index), |ui| {
-                ui.add(
-                    NumberField::new(&mut value, lang.macros_value())
-                        .key(lang.macros_value())
-                        .width(row.width())
-                        .range(0.0..=1.0)
-                        .step(NORMALIZED_STEP)
-                        .format(|value| macros::percent(lang, value))
-                        .parse(macros::parse_percent),
-                )
-            });
-            let mut actions = Vec::new();
-            gesture_actions(
-                &response,
-                response.changed(),
-                || {
-                    Action::Macro(Macro::BeginValue {
-                        track: track.id,
-                        index,
-                    })
-                },
-                &mut actions,
-                |out| {
-                    out.push(Action::Macro(Macro::SetValue {
-                        track: track.id,
-                        index,
-                        value,
-                    }))
-                },
-            );
-            for action in actions {
-                ctx.send(action);
-            }
-            let row = col.take(size::CONTROL);
-            let mut controls = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(row)
-                    .id_salt("mapping-list")
-                    .layout(egui::Layout::right_to_left(Align::Center)),
-            );
-            macros::map_button(&mut controls, ctx, track.id);
-            macros::text(
-                ui,
-                Rect::from_x_y_ranges(row.left()..=controls.cursor().right(), row.y_range()),
-                &lang.macros_mappings(slot.mappings.len()),
-                &typography::LABEL,
-                color32(color::TEXT_2),
-            );
-            if slot.mappings.is_empty() {
-                let row = col.take(2.0 * typography::SMALL.line_height);
-                wrapping_text(ui, row, lang.macros_no_mappings());
-                return;
-            }
-            let value = macros::value(ctx, track, index);
-            for mapping in &slot.mappings {
-                let resolved = Catalog::new(ctx, AutomationOwner::Track(track.id))
-                    .map(|catalog| catalog.resolve(&mapping.target));
-                let (target, warning) = match resolved {
-                    Some(Ok(target)) => (Some(target), None),
-                    Some(Err(error)) => {
-                        let warning = error.warning(lang).map(|warning| {
-                            let hint = if matches!(error, TargetResolveError::PluginUnavailable(_))
-                            {
-                                lang.macros_plugin_missing_hint()
-                            } else {
-                                lang.macros_mapping_kept()
-                            };
-                            format!("{warning} · {hint}")
-                        });
-                        (None, warning)
+    let value = macros::value(ctx, track, index);
+    Popover::new(anchor, id, lang.macros_edit_mappings())
+        .role(Role::Dialog)
+        .max_height(m::MAPPINGS_MAX_HEIGHT, space::SPACE_3)
+        .show(|ui, height| {
+            ui.set_width(m::MAPPINGS_WIDTH);
+            egui::ScrollArea::vertical()
+                .max_height(height)
+                .show(ui, |ui| {
+                    for mapping in &slot.mappings {
+                        let resolved = Catalog::new(ctx, AutomationOwner::Track(track.id))
+                            .map(|catalog| catalog.resolve(&mapping.target));
+                        let (target, warning) = match resolved {
+                            Some(Ok(target)) => (Some(target), None),
+                            Some(Err(error)) => (None, error.warning(lang)),
+                            None => (None, None),
+                        };
+                        let details_height =
+                            m::MACRO_RANGE_HANDLE[1] + 2.0 * typography::SMALL.line_height;
+                        let height = size::CONTROL
+                            + warning.as_ref().map_or(details_height, |warning| {
+                                details_height.max(
+                                    ui.painter()
+                                        .layout(
+                                            widgets::problem::marked(warning),
+                                            fonts::font_id(&typography::SMALL),
+                                            color32(color::TEXT_3),
+                                            ui.available_width(),
+                                        )
+                                        .size()
+                                        .y,
+                                )
+                            });
+                        let (row, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), height),
+                            Sense::hover(),
+                        );
+                        mapping_row(
+                            ui,
+                            ctx,
+                            row,
+                            track,
+                            index,
+                            mapping,
+                            (target, warning),
+                            value,
+                        );
                     }
-                    None => (None, None),
-                };
-                let details_height = m::MACRO_RANGE_HANDLE[1] + 2.0 * typography::SMALL.line_height;
-                let details_height = warning.as_ref().map_or(details_height, |warning| {
-                    details_height.max(
-                        ui.painter()
-                            .layout(
-                                komponist_ui::widgets::problem::marked(warning),
-                                fonts::font_id(&typography::SMALL),
-                                color32(color::TEXT_3),
-                                col.width(),
-                            )
-                            .size()
-                            .y,
-                    )
                 });
-                let row = col.take(size::CONTROL + details_height);
-                mapping_row(
-                    ui,
-                    ctx,
-                    row,
-                    track,
-                    index,
-                    mapping,
-                    (target, warning),
-                    value,
-                );
-            }
-        },
-    );
-    if show.is_some_and(|r| r.clicked()) {
-        ctx.send(Action::Ui(UiAction::SetDockTab(
-            crate::ui_state::DockTab::Devices,
-        )));
-    }
-}
-
-fn name_field(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    row: Rect,
-    track: TrackId,
-    index: u8,
-    name: &str,
-) {
-    let lang = ctx.lang;
-    let label = Rect::from_min_size(row.min, vec2(row.width() / 4.0, row.height()));
-    macros::text(
-        ui,
-        label,
-        lang.macros_name(),
-        &typography::SMALL,
-        color32(color::TEXT_3),
-    );
-    let field = Rect::from_min_max(pos2(label.right(), row.top()), row.max);
-    let id = ui.scope_id().with(("track-macro-name", track, index));
-    let mut buffer = ui
-        .ctx()
-        .data(|d| d.get_temp::<String>(id))
-        .unwrap_or_else(|| name.to_owned());
-    let response = ui.put(
-        field,
-        egui::TextEdit::singleline(&mut buffer)
-            .id(id)
-            .font(fonts::font_id(&typography::UI))
-            .text_color(color32(color::TEXT_1))
-            .desired_width(field.width()),
-    );
-    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, lang.macros_name()));
-    let (enter, escape) = ui.input(|i| {
-        (
-            i.key_pressed(egui::Key::Enter),
-            i.key_pressed(egui::Key::Escape),
-        )
-    });
-    let focused = response.has_focus();
-    if !escape && (response.lost_focus() || (focused && enter)) {
-        let next = buffer.trim().to_owned();
-        if next != name {
-            ctx.send(Action::Macro(Macro::Rename {
-                track,
-                index,
-                name: next,
-            }));
-        }
-    }
-    ui.ctx().data_mut(|d| {
-        if focused && !enter && !escape {
-            d.insert_temp(id, buffer);
-        } else {
-            d.remove::<String>(id);
-        }
-    });
-    if focused && (enter || escape) {
-        response.surrender_focus();
-    }
-}
-
-fn wrapping_text(ui: &mut Ui, row: Rect, s: &str) {
-    place(ui, row, "description", |ui| {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(s)
-                    .font(fonts::font_id(&typography::SMALL))
-                    .color(color32(color::TEXT_3)),
-            )
-            .wrap(),
-        );
-    });
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -423,10 +270,18 @@ fn mapping_row(
     }
     if let Some(warning) = warning {
         let hint_rect = Rect::from_min_max(pos2(row.left(), line.bottom()), row.max);
-        wrapping_text(
-            ui,
-            hint_rect,
-            &komponist_ui::widgets::problem::marked(&warning),
+        let mut detail = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("warning")
+                .max_rect(hint_rect),
+        );
+        detail.add(
+            egui::Label::new(
+                egui::RichText::new(widgets::problem::marked(&warning))
+                    .font(fonts::font_id(&typography::SMALL))
+                    .color(color32(color::TEXT_3)),
+            )
+            .wrap(),
         );
         caption_response.on_hover_text(warning);
         return;
@@ -621,8 +476,9 @@ fn range_bar(
             (steps != 0).then_some(current + steps as f32 * NORMALIZED_STEP as f32)
         };
         if response.double_clicked() || (response.has_focus() && edit) {
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(id.with(("range-entry", is_min)), true));
+            let entry = id.with(("range-entry", is_min));
+            widgets::floating::open_in(ui, entry);
+            ui.data_mut(|d| d.insert_temp(entry, true));
         }
         if let Some(typed) = range_entry(
             ui, &response, is_min, id, &name, current, &formatter, target,
@@ -716,6 +572,7 @@ fn range_entry(
         Outcome::Escape => (false, true),
     };
     if dismiss {
+        widgets::floating::close(ui.ctx(), state);
         if let Some(id) = started {
             widgets::number_field::close_value_entry(ui.ctx(), id);
         }

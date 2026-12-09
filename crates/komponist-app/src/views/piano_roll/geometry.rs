@@ -168,6 +168,25 @@ impl Geometry {
         (i32::from(self.top_key) - row).clamp(0, 127) as u8
     }
 
+    pub(super) fn black_key_right(&self) -> f32 {
+        self.keys.left() + self.keys.width() * m::BLACK_KEY_WIDTH
+    }
+
+    /// Hit the exposed white key behind a black row, or the key covering the row.
+    pub(super) fn key_at(&self, at: Pos2) -> u8 {
+        let pitch = self.pitch_at_clamped(at.y);
+        if is_black(pitch) && at.x >= self.black_key_right() {
+            let midpoint = self.row_top(pitch) + self.key_height / 2.0;
+            if at.y < midpoint {
+                pitch + 1
+            } else {
+                pitch - 1
+            }
+        } else {
+            pitch
+        }
+    }
+
     /// The absolute tick at screen x.
     pub fn tick_at(&self, x: f32) -> f64 {
         self.axis.tick_at(x)
@@ -209,6 +228,10 @@ impl Geometry {
     }
 }
 
+pub(super) fn is_black(pitch: u8) -> bool {
+    matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +249,28 @@ mod tests {
     fn body() -> Rect {
         // The S01 dock body at the default dock height: 1378 × 292 below the tab strip.
         Rect::from_min_size(pos2(261.0, 765.0), vec2(1378.0, 292.0))
+    }
+
+    #[test]
+    fn black_key_rows_expose_the_adjacent_white_keys() {
+        let geometry = Geometry::new(
+            Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 320.0)),
+            &PianoRollView {
+                top_key: 72,
+                ..PianoRollView::default()
+            },
+            Tick::ZERO,
+            Meter::FOUR_FOUR,
+        );
+        let top = geometry.row_top(61);
+        let left = geometry.keys.left() + 1.0;
+        let right = geometry.keys.right() - 1.0;
+        assert_eq!(geometry.key_at(pos2(left, top + 1.0)), 61);
+        assert_eq!(geometry.key_at(pos2(right, top + 1.0)), 62);
+        assert_eq!(
+            geometry.key_at(pos2(right, top + geometry.key_height - 1.0)),
+            60
+        );
     }
 
     #[test]

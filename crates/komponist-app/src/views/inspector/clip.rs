@@ -40,31 +40,47 @@ pub(super) fn section(
     let Some((_, clip)) = project.find_clip(id) else {
         return;
     };
-    frame(
-        ui,
-        x,
-        y,
-        t.inspector_section_clip(),
-        Meta::None,
-        |ui, col| {
-            match &clip.content {
-                ClipContent::Midi(_) => midi_fields(ui, ctx, project, col, clip),
-                ClipContent::Step(step) => step_fields(ui, ctx, project, col, clip, step),
-                ClipContent::Audio(a) => {
-                    insp.audio_source.refresh(a, ctx, ui.ctx());
-                    super::audio::fields(ui, ctx, project, col, clip, a, &insp.audio_source);
-                }
-            }
-            if let ClipContent::Audio(audio) = &clip.content {
+    frame(ui, x, y, t.inspector_group_time(), Meta::None, |ui, col| {
+        let cells = field_grid(
+            col,
+            if matches!(clip.content, ClipContent::Audio(_)) {
+                2
+            } else {
+                3
+            },
+        );
+        position_fields(ui, ctx, project, &cells, clip);
+        let Some(&(key, field)) = cells.get(2) else {
+            return;
+        };
+        field_key(ui, key, t.inspector_clip_loop());
+        if matches!(clip.content, ClipContent::Step(_)) {
+            switch_field(ui, field, t.inspector_clip_loop(), true, true);
+        } else {
+            midi_loop(ui, ctx, project, field, clip);
+        }
+    });
+    let group = match &clip.content {
+        ClipContent::Midi(_) => t.inspector_clip_notes(),
+        ClipContent::Step(_) => t.inspector_clip_pattern(),
+        ClipContent::Audio(_) => t.inspector_group_audio(),
+    };
+    frame(ui, x, y, group, Meta::None, |ui, col| {
+        match &clip.content {
+            ClipContent::Midi(_) => midi_fields(ui, ctx, col, clip),
+            ClipContent::Step(step) => step_fields(ui, ctx, col, clip, step),
+            ClipContent::Audio(audio) => {
+                insp.audio_source.refresh(audio, ctx, ui.ctx());
+                super::audio::fields(ui, ctx, project, col, clip, audio, &insp.audio_source);
                 super::audio_takes::show(&mut insp.audio_takes, ui, ctx, col, clip, audio);
             }
-            takes(ui, ctx, col, clip);
-        },
-    );
+        }
+        takes(ui, ctx, col, clip);
+    });
 }
 
 /// Start and Länge, the first two fields of every clip.
-pub(super) fn position_fields(
+fn position_fields(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
     project: &Project,
@@ -117,18 +133,13 @@ pub(super) fn position_fields(
     });
 }
 
-/// MIDI clip: Start, Länge, Loop, Loop-Länge, Transponieren, Velocity.
-fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, col: &mut Col, clip: &Clip) {
+/// The MIDI loop switch and length share the time row.
+fn midi_loop(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, field: Rect, clip: &Clip) {
     let t = ctx.lang;
-    let cells = field_grid(col, 6);
-    position_fields(ui, ctx, project, &cells, clip);
     let id = clip.id;
     let meter = project.meter;
-
-    let (key, field) = cells[2];
-    field_key(ui, key, t.inspector_clip_loop());
     let looped = clip.loop_length.is_some();
-    if switch_field(ui, t, field, t.inspector_clip_loop(), looped, false) {
+    if switch_field(ui, field, t.inspector_clip_loop(), looped, false) {
         ctx.send(Action::Edit(EditAction::SetClipLoop {
             clip: id,
             loop_length: (!looped).then_some(clip.length),
@@ -136,8 +147,11 @@ fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, col: &mut 
         }));
     }
 
-    let (key, field) = cells[3];
-    field_key(ui, key, t.inspector_clip_loop_length());
+    let field = Rect::from_x_y_ranges(
+        (field.left() + komponist_tokens::size::SWITCH[0] + m::FIELD_COLUMN_GAP).min(field.right())
+            ..=field.right(),
+        field.y_range(),
+    );
     let loop_default = model::to_steps(clip.loop_length.unwrap_or(clip.length));
     let mut loop_len = loop_default;
     let r = place(ui, field, "loop_length", |ui| {
@@ -160,8 +174,14 @@ fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, col: &mut 
             length,
         })
     });
+}
 
-    let (key, field) = cells[4];
+/// Transposition and velocity shaping of a MIDI clip.
+fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, clip: &Clip) {
+    let t = ctx.lang;
+    let id = clip.id;
+    let cells = field_grid(col, 2);
+    let (key, field) = cells[0];
     field_key(ui, key, t.inspector_clip_transpose());
     let mut semis = f64::from(clip.transpose);
     let r = place(ui, field, "transpose", |ui| {
@@ -183,7 +203,7 @@ fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, col: &mut 
         })
     });
 
-    let (key, field) = cells[5];
+    let (key, field) = cells[1];
     field_key(ui, key, t.inspector_clip_velocity());
     let mut pct = f64::from(clip.velocity_pct);
     let r = place(ui, field, "velocity", |ui| {
@@ -206,21 +226,13 @@ fn midi_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, project: &Project, col: &mut 
     });
 }
 
-/// Step clip: Start, Länge, Pattern, Auflösung, Swing, Loop (always on: the pattern repeats).
-fn step_fields(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    project: &Project,
-    col: &mut Col,
-    clip: &Clip,
-    step: &StepClip,
-) {
+/// The step pattern's length, resolution and swing.
+fn step_fields(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, clip: &Clip, step: &StepClip) {
     let t = ctx.lang;
-    let cells = field_grid(col, 6);
-    position_fields(ui, ctx, project, &cells, clip);
+    let cells = field_grid(col, 3);
     let id = clip.id;
 
-    let (key, field) = cells[2];
+    let (key, field) = cells[0];
     field_key(ui, key, t.inspector_clip_pattern());
     let mut steps = f64::from(step.length_steps);
     let r = place(ui, field, "pattern", |ui| {
@@ -240,7 +252,7 @@ fn step_fields(
         })
     });
 
-    let (key, field) = cells[3];
+    let (key, field) = cells[1];
     field_key(ui, key, t.inspector_clip_resolution());
     let items: Vec<Item<'_>> = RESOLUTIONS
         .iter()
@@ -265,7 +277,7 @@ fn step_fields(
         }));
     }
 
-    let (key, field) = cells[4];
+    let (key, field) = cells[2];
     field_key(ui, key, t.inspector_clip_swing());
     let mut swing = f64::from((step.swing * 100.0).round());
     let r = place(ui, field, "swing", |ui| {
@@ -284,10 +296,6 @@ fn step_fields(
             prop: StepClipProp::Swing(swing as f32 / 100.0),
         })
     });
-
-    let (key, field) = cells[5];
-    field_key(ui, key, t.inspector_clip_loop());
-    switch_field(ui, t, field, t.inspector_clip_loop(), true, true);
 }
 
 /// The takes of a loop-recorded clip ("wählbar im Inspector"): one row each, the active one in

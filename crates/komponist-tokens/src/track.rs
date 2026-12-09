@@ -27,21 +27,28 @@ pub struct LightnessChroma {
     pub c: f64,
 }
 
-/// Note colour as a function of velocity: `oklch(l_min + l_range · vel / 127, c, h)`.
+/// Note colour as a function of velocity: `oklch(L(vel), C(vel), h)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteFormula {
     /// Lightness at velocity 0.
     pub l_min: f64,
     /// Lightness added at velocity 127.
     pub l_range: f64,
-    /// Chroma.
-    pub c: f64,
+    /// Chroma at velocity 0.
+    pub c_min: f64,
+    /// Chroma added at velocity 127.
+    pub c_range: f64,
 }
 
 impl NoteFormula {
     /// Lightness of a note with `velocity` (0–127).
     pub fn lightness(&self, velocity: u8) -> f64 {
         self.l_min + self.l_range * f64::from(velocity) / 127.0
+    }
+
+    /// Chroma of a note with `velocity` (0–127).
+    pub fn chroma(&self, velocity: u8) -> f64 {
+        self.c_min + self.c_range * f64::from(velocity) / 127.0
     }
 }
 
@@ -77,6 +84,12 @@ pub fn dim_color(hue: u16) -> Srgba {
     track_color(hue, formula::DIM)
 }
 
+/// Tint a neutral surface with a track colour, without allocating a note palette.
+pub fn base_tint(hue: u16, gray: u8, share: f64, muted: bool) -> Srgba {
+    let tint = if muted { formula::DIM } else { formula::BASE };
+    neutral_tint(hue, gray, tint, share)
+}
+
 /// The name fill of a mixer strip.
 pub fn mixer_name_color(hue: u16, muted: bool) -> Srgba {
     track_color(
@@ -93,10 +106,24 @@ fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
     oklch_to_srgb(f.l, f.c, f64::from(hue))
 }
 
+fn neutral_tint(hue: u16, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
+    let gray = f64::from(gray) / 255.0;
+    let linear = if gray <= 0.04045 {
+        gray / 12.92
+    } else {
+        ((gray + 0.055) / 1.055).powf(2.4)
+    };
+    oklch_to_srgb(
+        linear.cbrt() * (1.0 - share) + tint.l * share,
+        tint.c * share,
+        f64::from(hue),
+    )
+}
+
 /// All colours of one track hue, computed with [`oklch_to_srgb`] from [`formula`].
 ///
 /// Build one per hue at startup (`HUES.iter().map(|h| TrackPalette::new(h.degrees))`); `new`
-/// computes 2 × 128 note colours.
+/// computes the note colours for each velocity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackPalette {
     /// Hue in degrees.
@@ -117,6 +144,8 @@ pub struct TrackPalette {
     pub ink_dim: Srgba,
     /// Note that is playing right now (`note-playing`, precomputed as `play`).
     pub play: Srgba,
+    /// A set step in the running-light column (`step-playing`).
+    pub step_play: Srgba,
     /// Clip head under the mouse (`clip-head-hover`).
     pub clip_head_hover: Srgba,
     /// Trim handles at both ends of a hovered clip's body (`clip-handle`).
@@ -133,6 +162,8 @@ pub struct TrackPalette {
     pub wave_dim: Srgba,
     notes: [Srgba; 128],
     notes_hover: [Srgba; 128],
+    piano_notes: [Srgba; 128],
+    piano_notes_hover: [Srgba; 128],
 }
 
 impl TrackPalette {
@@ -140,15 +171,13 @@ impl TrackPalette {
     pub fn new(hue: u16) -> Self {
         let h = f64::from(hue);
         let lc = |f| track_color(hue, f);
-        let note = formula::NOTE;
-        let notes = std::array::from_fn(|v| oklch_to_srgb(note.lightness(v as u8), note.c, h));
-        let notes_hover = std::array::from_fn(|v| {
-            oklch_to_srgb(
-                note.lightness(v as u8) + formula::NOTE_HOVER_L_DELTA,
-                note.c,
-                h,
-            )
-        });
+        let note_colors = |formula: NoteFormula, hover: f64| {
+            std::array::from_fn(|v| {
+                let v = v as u8;
+                oklch_to_srgb(formula.lightness(v) + hover, formula.chroma(v), h)
+            })
+        };
+        let notes = note_colors(formula::NOTE, 0.0);
         Self {
             hue,
             base: lc(formula::BASE),
@@ -159,6 +188,7 @@ impl TrackPalette {
             ink: lc(formula::INK),
             ink_dim: lc(formula::INK_DIM),
             play: lc(formula::NOTE_PLAYING),
+            step_play: lc(formula::STEP_PLAYING),
             clip_head_hover: lc(formula::CLIP_HEAD_HOVER),
             clip_handle: lc(formula::CLIP_HANDLE),
             key_playing: lc(formula::KEY_PLAYING),
@@ -179,32 +209,25 @@ impl TrackPalette {
                 })
             },
             notes,
-            notes_hover,
+            notes_hover: note_colors(formula::NOTE, formula::NOTE_HOVER_L_DELTA),
+            piano_notes: note_colors(formula::PIANO_NOTE, 0.0),
+            piano_notes_hover: note_colors(formula::PIANO_NOTE, formula::NOTE_HOVER_L_DELTA),
         }
     }
 
     /// Mixes the track hue into a neutral header surface in OKLCH.
     pub fn header_tint(&self, gray: u8) -> Srgba {
-        self.neutral_tint(gray, formula::HEADER_TINT, formula::HEADER_TINT_SHARE)
+        neutral_tint(
+            self.hue,
+            gray,
+            formula::HEADER_TINT,
+            formula::HEADER_TINT_SHARE,
+        )
     }
 
     /// Mixes the base track colour into a neutral surface in OKLCH.
     pub fn base_tint(&self, gray: u8, share: f64) -> Srgba {
-        self.neutral_tint(gray, formula::BASE, share)
-    }
-
-    fn neutral_tint(&self, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
-        let gray = f64::from(gray) / 255.0;
-        let linear = if gray <= 0.04045 {
-            gray / 12.92
-        } else {
-            ((gray + 0.055) / 1.055).powf(2.4)
-        };
-        oklch_to_srgb(
-            linear.cbrt() * (1.0 - share) + tint.l * share,
-            tint.c * share,
-            f64::from(self.hue),
-        )
+        base_tint(self.hue, gray, share, false)
     }
 
     /// Note colour for `velocity`; velocities above 127 count as 127.
@@ -215,6 +238,16 @@ impl TrackPalette {
     /// Note colour under the mouse (`note-hover`: note lightness + 0.08).
     pub fn note_hover(&self, velocity: u8) -> Srgba {
         self.notes_hover[usize::from(velocity.min(127))]
+    }
+
+    /// Piano-roll N2 note colour, interpolated from quiet to loud in OKLCH.
+    pub fn piano_note(&self, velocity: u8) -> Srgba {
+        self.piano_notes[usize::from(velocity.min(127))]
+    }
+
+    /// Piano-roll N2 note colour under the pointer.
+    pub fn piano_note_hover(&self, velocity: u8) -> Srgba {
+        self.piano_notes_hover[usize::from(velocity.min(127))]
     }
 }
 
@@ -313,7 +346,8 @@ mod tests {
             NoteFormula {
                 l_min: 0.40,
                 l_range: 0.44,
-                c: 0.12
+                c_min: 0.12,
+                c_range: 0.0,
             }
         );
         assert_eq!(formula::NOTE_HOVER_L_DELTA, 0.08);
@@ -385,5 +419,16 @@ mod tests {
         let p = TrackPalette::new(250);
         let want = oklch_to_srgb(0.40 + 0.44 * 64.0 / 127.0 + 0.08, 0.12, 250.0);
         assert_eq!(p.note_hover(64), want);
+    }
+
+    #[test]
+    fn piano_note_chroma_and_lightness_follow_velocity() {
+        let palette = TrackPalette::new(150);
+        assert_eq!(palette.piano_note(0), oklch_to_srgb(0.36, 0.08, 150.0));
+        assert_eq!(palette.piano_note(127), oklch_to_srgb(0.82, 0.18, 150.0));
+        assert_eq!(
+            palette.piano_note_hover(127),
+            oklch_to_srgb(0.90, 0.18, 150.0)
+        );
     }
 }

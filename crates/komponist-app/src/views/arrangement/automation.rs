@@ -21,7 +21,7 @@ use komponist_ui::{fonts, px, widgets};
 use super::cache::Palettes;
 use super::geometry::{AutomationRow, Geometry};
 use super::metrics;
-use crate::actions::{Action, EditAction};
+use crate::actions::{Action, EditAction, SelectionChange, UiAction};
 use crate::meters::Meters;
 use crate::views::ViewCtx;
 use crate::views::automation::{
@@ -176,7 +176,21 @@ impl State {
         let layout = header_layout(header);
         let timeline = Rect::from_x_y_ranges(g.lane_x, g.master);
         let painter = child.painter();
-        px::fill(painter, header, 0.0, color32(color::SURFACE_2));
+        let selected = ctx.ui.selection.master;
+        let fill = if selected {
+            color::SURFACE_4
+        } else {
+            color::SURFACE_2
+        };
+        px::fill(painter, header, 0.0, color32(fill));
+        let target = Rect::from_x_y_ranges(header.left()..=layout.text.right(), header.y_range());
+        let selection = child.interact(target, group.id.with("select"), Sense::click());
+        selection.widget_info(|| {
+            WidgetInfo::selected(Role::Button, true, selected, lang.automation_master())
+        });
+        if selection.clicked() {
+            ctx.send(Action::Ui(UiAction::Select(SelectionChange::Master)));
+        }
         px::fill(painter, timeline, 0.0, color32(color::SURFACE_1));
         px::fill(painter, layout.color_bar, 0.0, color32(color::TEXT_3));
         painter.hline(
@@ -239,18 +253,13 @@ impl State {
             .header()
             .length(layout.meter.height()),
         );
-        let menu = child.interact(
-            layout.text,
-            Id::unique("arrangement-master-menu"),
-            Sense::click(),
-        );
         let modes =
             mode_names(lang).map(|(mode, label)| Entry::action(label, Menu::AllModes(mode)));
         let entries = [
             Entry::action(lang.automation_add_lane_menu(), Menu::Add),
             Entry::submenu(lang.automation_mode_all(), &modes),
         ];
-        match ContextMenu::new(lang.automation_master(), &entries).show_on(&menu) {
+        match ContextMenu::new(lang.automation_master(), &entries).show_on(&selection) {
             Some(Menu::Add) => self.request(AutomationOwner::Master),
             Some(Menu::AllModes(mode)) => ctx.send(Action::Automation(Automation::AllModes(
                 AutomationOwner::Master,

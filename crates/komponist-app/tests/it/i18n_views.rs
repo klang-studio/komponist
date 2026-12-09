@@ -160,8 +160,6 @@ fn the_piano_roll_speaks_english() {
     assert!(h.query_by_label_contains(" Noten").is_none());
     // Status text and undo labels.
     assert_eq!(Lang::En.piano_roll_velocity_status(88), "Velocity 88");
-    assert_eq!(Lang::En.piano_roll_selection(1), "1 note");
-    assert_eq!(Lang::En.piano_roll_selection(2), "2 notes");
     assert_eq!(undo_label::text(Lang::En, "undo-set-note"), "Set Note");
     assert_eq!(
         undo_label::text(Lang::En, "undo-delete-notes"),
@@ -303,8 +301,7 @@ fn the_add_menu_speaks_english() {
 #[test]
 fn the_mixer_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
-    app.ui_mut().layout.dock_maximized = true;
-    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+    app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let h = ui::harness(app);
     // The strip, its fader, its pan knob, the section labels.
     let strip = h.get_by_role_and_label(Role::Group, "Channel Lead");
@@ -398,11 +395,10 @@ fn the_inspector_speaks_english() {
     has!(h, en::INSPECTOR_PROJECT_TEMPO);
     // A track: its section and fields, the devices, the channel.
     select_track(&mut h, 2);
-    has!(h, en::INSPECTOR_SECTION_TRACK);
+    has!(h, en::INSPECTOR_GROUP_SOURCE);
     has!(h, en::INSPECTOR_TRACK_INSTRUMENT);
     has!(h, en::INSPECTOR_TRACK_INPUT);
-    has!(h, en::INSPECTOR_SECTION_DEVICES);
-    has!(h, en::INSPECTOR_SECTION_CHANNEL);
+    has!(h, en::INSPECTOR_GROUP_MIXER);
     h.get_by_role_and_label(Role::Button, en::INSPECTOR_COLOUR)
         .click();
     h.run_steps(3);
@@ -468,14 +464,6 @@ fn the_routing_ui_speaks_english() {
         "Send Lead to Hall: Pre fader"
     );
     assert_eq!(
-        Lang::En.routing_chip(2, "Lead", "Master"),
-        "Routing Lead: output Master, 2 sends"
-    );
-    assert_eq!(
-        Lang::En.routing_chip(0, "Lead", "Master"),
-        "Routing Lead: output Master"
-    );
-    assert_eq!(
         Lang::En.routing_group_name("Rhythmus", "folded"),
         "Group Rhythmus, collapsed"
     );
@@ -484,10 +472,9 @@ fn the_routing_ui_speaks_english() {
     let _ = Tap::Pre;
     // The mixer's section label of the buses and the output button.
     let mut app = App::headless(p).with_lang(Lang::En);
-    app.ui_mut().layout.dock_maximized = true;
-    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+    app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let h = ui::harness(app);
-    has_role!(h, Role::Label, en::ROUTING_BUSES);
+    has_role!(h, Role::Label, en::MIXER_EFFECT_BUSES);
     has_role!(h, Role::Button, &Lang::En.routing_add_send_name("Pad"));
     has_role!(h, Role::Button, &Lang::En.routing_output_name("Master"));
     // Undo labels of the routing edits.
@@ -537,7 +524,7 @@ fn the_device_cards_show_english_names_parameters_and_value_words() {
         komponist_app::ui_state::Panel::Inspector,
     )));
     h.run_steps(3);
-    // Names: Hexa stays, Hall is Reverb, and the format chip shows CLAP.
+    // Names: Hexa stays and Hall is Reverb.
     for name in ["Hexa", "EQ", "Reverb"] {
         h.get_by_role_and_label(Role::Group, &Lang::En.devices_card(name));
     }
@@ -546,13 +533,6 @@ fn the_device_cards_show_english_names_parameters_and_value_words() {
             .next()
             .is_none(),
         "no German name on the card"
-    );
-    let chip = Lang::En.devices_card("EQ");
-    assert_eq!(
-        h.get_by_role_and_label(Role::Button, &chip)
-            .value()
-            .as_deref(),
-        Some("CLAP")
     );
     // Parameter names and value words: the percent suffix has no space in English.
     let reverb_label = Lang::En.devices_card("Reverb");

@@ -15,8 +15,8 @@ piano-roll-eraser = Eraser
 # The quantise button.
 piano-roll-quantize = Quantize
 
-# Key of the velocity field and title of the velocity lane (`Vel`).
-piano-roll-velocity-key = Vel
+# Label of the velocity lane.
+piano-roll-velocity-label = Vel
 
 # Accessible name of the velocity field.
 piano-roll-velocity = Velocity
@@ -41,10 +41,3 @@ piano-roll-key = Key { $note }
 
 # Status text while the velocity is dragged.
 piano-roll-velocity-status = Velocity { $velocity }
-
-# The selection info of the toolbar: the selected notes, else all notes of the clip (`selT`).
-piano-roll-selection =
-    { $n ->
-        [one] 1 note
-       *[other] { $n } notes
-    }

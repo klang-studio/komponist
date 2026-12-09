@@ -100,12 +100,11 @@ pub const NOTE_INSET: f32 = 1.0;
 pub const NOTE_RADIUS_PER_HEIGHT: f32 = 1.0 / 3.0;
 /// Note: smallest width (`prView`: `Math.max(3, …)`).
 pub const NOTE_MIN_WIDTH: f32 = 3.0;
-/// Note: the name is shown from this size on ("mit Name ab h 12, w 28").
-pub const NOTE_LABEL_MIN: [f32; 2] = [28.0, 12.0];
+/// Note name requires a width of 28 px and a 12 px key row (piano-roll study N2).
+pub const NOTE_LABEL_MIN: [f32; 2] = [28.0, 12.0 - 2.0 * NOTE_INSET];
 /// Note: left padding of the name (`paddingLeft:3`).
 pub const NOTE_LABEL_PAD: f32 = 3.0;
-/// Note level of detail: from this height on, selection and playing are rings around the note;
-/// below it the note is filled instead ("zoom · Taste 4 · Auswahl = Akzentfläche").
+/// Playing and muted notes retain their rings from this height (design system zoom study).
 pub const NOTE_RING_MIN_HEIGHT: f32 = 4.0;
 
 /// Ruler: height of the loop bar at the bottom (`loopBar`: `height:2`).

@@ -290,6 +290,13 @@ fn check_song(showcase: &Project) {
             assert_eq!(notes(showcase), notes(&fixture), "track {i}");
         }
     }
+    let drums = track_named(showcase, "Drums");
+    let ClipContent::Step(beat_b) = &drums.clips[2].content else {
+        panic!("Beat B must use the step sequencer");
+    };
+    let hats = &beat_b.rows[3].steps;
+    assert!(hats[2].on && hats[10].on);
+    assert_eq!((hats[2].probability, hats[10].probability), (75, 50));
     // Unique ids across the project.
     let mut ids = Vec::new();
     for t in &showcase.tracks {
@@ -861,4 +868,148 @@ fn check_pixel(project: &Project) {
             .iter()
             .all(|(_, _, pitch, _)| [0, 2, 4, 7, 9].contains(&(pitch % 12)))
     );
+}
+
+// The four approved overview windows, using the shipped demo and the normal UI actions.
+#[test]
+fn the_demo_matches_the_new_look_overview() {
+    use egui::{Role, vec2};
+    use egui_kittest::SnapshotResults;
+    use egui_kittest::kittest::Queryable as _;
+    use komponist_app::actions::{SelectMode, SelectionChange};
+    use komponist_app::ui_state::{DockTab, SidebarArea};
+    use komponist_app::{Action, TransportAction, UiAction};
+    use komponist_i18n::Lang;
+
+    #[derive(Clone, Copy)]
+    enum Window {
+        PianoRoll,
+        Mixer,
+        CompactMixer,
+        Devices,
+    }
+
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "build the verified test plugins before running the overview snapshots",
+        );
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("new-look-overview")).unwrap();
+    // Keep decoded waveform data alive across the eight views so no arrangement snapshot
+    // captures the asynchronous pending state.
+    let _audio_files: Vec<_> = project
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .filter_map(|clip| {
+            let ClipContent::Audio(audio) = &clip.content else {
+                return None;
+            };
+            let file = komponist_audiofile::FilePool::global()
+                .open(&audio.file.abs)
+                .unwrap();
+            file.peaks().unwrap();
+            Some(file)
+        })
+        .collect();
+    let lead = track_named(&project, "Lead");
+    let lead_a = lead
+        .clips
+        .iter()
+        .find(|clip| clip.name == "Lead A")
+        .unwrap();
+    let ClipContent::Midi(midi) = &lead_a.content else {
+        panic!("Lead A is a MIDI clip");
+    };
+    let notes: Vec<_> = midi
+        .active()
+        .notes
+        .iter()
+        .skip(2)
+        .take(2)
+        .map(|note| note.id)
+        .collect();
+    assert_eq!(notes.len(), 2);
+
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for (window, name, size) in [
+            (Window::PianoRoll, "piano-roll", vec2(1600.0, 1000.0)),
+            (Window::Mixer, "mixer", vec2(1600.0, 1000.0)),
+            (Window::CompactMixer, "compact-mixer", vec2(1600.0, 1000.0)),
+            (Window::Devices, "smallest", vec2(1024.0, 700.0)),
+        ] {
+            let mut app = App::headless(project.clone()).with_lang(lang);
+            step_until(&mut app, "all overview devices ready", |app| {
+                all_devices(app.project()).all(|device| {
+                    let host = app.engine().host();
+                    host.verified_bundle(device.id).is_some()
+                        && host.status(device.id) == DeviceStatus::Ok
+                })
+            });
+            let mut harness = crate::common::ui::harness_size(app, size, 1.0);
+            harness.run_steps(3);
+            let app = harness.state_mut();
+            app.dispatch(Action::Transport(TransportAction::Locate(
+                lead_a.start + komponist_model::Tick(BAR + komponist_model::PPQ + 120),
+            )));
+            match window {
+                Window::PianoRoll => {
+                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                    app.dispatch(Action::Ui(UiAction::OpenClip(lead_a.id)));
+                    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+                        notes: notes.clone(),
+                        mode: SelectMode::Replace,
+                    })));
+                }
+                Window::Mixer => {
+                    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+                        tracks: vec![lead.id],
+                        mode: SelectMode::Replace,
+                    })));
+                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Browser)));
+                    app.dispatch(Action::Ui(UiAction::ToggleMixer));
+                }
+                Window::CompactMixer => {
+                    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+                        tracks: vec![lead.id],
+                        mode: SelectMode::Replace,
+                    })));
+                    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                }
+                Window::Devices => {
+                    app.dispatch(Action::Ui(UiAction::OpenClip(lead_a.id)));
+                    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+                    if app.ui().layout.dock_maximized {
+                        app.dispatch(Action::Ui(UiAction::ToggleDockMaximized));
+                    }
+                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                }
+            }
+            harness.run_steps(6);
+            if matches!(window, Window::PianoRoll) {
+                harness.get_by_label(&lang.status_notes_selected(&lead_a.name, notes.len()));
+            }
+            if let Some(cpu) = harness.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+                let rect = cpu.rect();
+                harness.mask(rect.expand(2.0));
+            }
+            let snapshot = format!("overview-demo-{name}{suffix}-1x");
+            if let Some(directory) = std::env::var_os("KOMPONIST_OVERVIEW_PREVIEW") {
+                harness
+                    .render()
+                    .unwrap()
+                    .save(PathBuf::from(directory).join(format!("{snapshot}.png")))
+                    .unwrap();
+            }
+            harness.snapshot(snapshot);
+            results.extend_harness(&mut harness);
+        }
+    }
+    results.unwrap();
 }

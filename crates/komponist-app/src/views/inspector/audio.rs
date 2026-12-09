@@ -22,22 +22,21 @@ pub(super) fn fields(
     source: &Source,
 ) {
     let available = source.file.is_some();
-    let mut cells = field_grid(col, 10);
+    let mut cells = field_grid(col, 8);
     // The tempo suggestion gets a row of its own below „Modus · Originaltempo“; the last row of
     // fields moves down by it (owner decision Q4).
     // One read of the analysis state per frame: the row and the room it takes agree.
     let suggestion = tempo::suggestion(a, source);
     let row = tempo::inspector_row_height(suggestion).map(|height| {
-        let top = cells[7].1.bottom() + metrics::FIELD_GAP;
+        let top = cells[5].1.bottom() + metrics::FIELD_GAP;
         let shift = height + metrics::FIELD_GAP;
-        for (key, field) in &mut cells[8..] {
+        for (key, field) in &mut cells[6..] {
             *key = key.translate(vec2(0.0, shift));
             *field = field.translate(vec2(0.0, shift));
         }
         col.y += shift;
         Rect::from_x_y_ranges(col.left..=col.right, top..=top + height)
     });
-    super::clip::position_fields(ui, ctx, project, &cells, clip);
     let number = |ui: &mut Ui, ctx: &mut ViewCtx<'_>, index: usize, kind: Field| {
         let (key, field) = cells[index];
         field_key(ui, key, kind.label(ctx.lang));
@@ -49,26 +48,26 @@ pub(super) fn fields(
         });
     };
     for (index, kind) in [
-        (2, Field::SourceStart),
-        (3, Field::Gain),
-        (4, Field::FadeIn),
-        (5, Field::FadeOut),
+        (0, Field::SourceStart),
+        (1, Field::Gain),
+        (2, Field::FadeIn),
+        (3, Field::FadeOut),
     ] {
         number(ui, ctx, index, kind);
     }
-    let (key, field) = cells[6];
+    let (key, field) = cells[4];
     field_key(ui, key, ctx.lang.audio_clip_mode());
     place(ui, field, "audio-mode", |ui| {
         ui.add_enabled_ui(available, |ui| {
             toolbar::mode(ui, ctx, clip, a, source, field.width(), false)
         });
     });
-    number(ui, ctx, 7, Field::Tempo);
+    number(ui, ctx, 5, Field::Tempo);
     if let Some(rect) = row {
         tempo::inspector_row(ui, rect, ctx, clip, source, suggestion);
     }
-    number(ui, ctx, 8, Field::Bars);
-    let (key, field) = cells[9];
+    number(ui, ctx, 6, Field::Bars);
+    let (key, field) = cells[7];
     field_key(ui, key, ctx.lang.audio_clip_duration());
     place(ui, field, "audio-duration", |ui| {
         toolbar::duration(ui, a, project, ctx.lang, false);

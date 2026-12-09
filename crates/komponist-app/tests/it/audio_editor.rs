@@ -141,7 +141,7 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
             .get_by_role_and_label(Role::SpinButton, lang.audio_clip_source_start())
             .rect();
         let inspector_gain = h
-            .get_by_role_and_label(Role::Group, lang.inspector_section_clip())
+            .get_by_role_and_label(Role::Group, lang.inspector_group_audio())
             .get_by_role_and_label(Role::SpinButton, lang.audio_clip_gain())
             .rect();
         let waveform = canvas.rect();
@@ -153,6 +153,22 @@ fn audio_opens_waveform_and_localized_controls_in_both_languages() {
             inspector_gain.right() <= waveform.left(),
             "{waveform:?} / {inspector_gain:?}"
         );
+        let source = data(&h, id);
+        let clip = h.state().project().find_clip(id).unwrap().1;
+        let mapping = komponist_app::views::audio_editor::mapping::Mapping::new(
+            clip,
+            &source,
+            h.state().project().tempo,
+        );
+        let time_at = |tick| komponist_model::format::fmt_time(mapping.source_seconds(tick));
+        let source_start = lang.audio_ruler_source_start(time_at(clip.start));
+        let source_end = lang.audio_ruler_source_end(time_at(clip.end()));
+        let start = h.get_by_role_and_label(Role::Label, &source_start).rect();
+        let end = h.get_by_role_and_label(Role::Label, &source_end).rect();
+        assert_eq!(start.center().y, end.center().y);
+        assert!(start.right() < end.left());
+        canvas.get_by_role_and_label(Role::Label, lang.audio_channel_left());
+        canvas.get_by_role_and_label(Role::Label, lang.audio_channel_right());
         assert_eq!(data(&h, id).file.channels, 2);
     }
 }
@@ -322,7 +338,7 @@ fn toolbar_gain_source_start_repitch_tempo_and_bars_edit_the_document() {
         h.state().project().find_clip(id).unwrap().1.start,
         Tick(BAR)
     );
-    h.get_by_role_and_label(Role::Toolbar, Lang::De.audio_clip_mode())
+    h.get_by_role_and_label(Role::Toolbar, Lang::De.audio_waveform_controls())
         .get_by_role_and_label(Role::ComboBox, Lang::De.audio_clip_mode())
         .click();
     h.run_steps(2);
@@ -466,10 +482,13 @@ fn audio_editor_snapshots() {
     let dir = crate::common::scratch("audio-editor-shots");
     let mut results = SnapshotResults::new();
     for lang in [Lang::De, Lang::En] {
-        for (slug, channels, missing) in [
-            ("mono", 1, false),
-            ("stereo", 2, false),
-            ("missing", 1, true),
+        let desktop = vec2(1440.0, 900.0);
+        let compact = vec2(1024.0, 700.0);
+        for (slug, channels, missing, viewport) in [
+            ("mono", 1, false, desktop),
+            ("stereo", 2, false, desktop),
+            ("missing", 1, true, desktop),
+            ("narrow", 2, false, compact),
         ] {
             let path = dir.join(format!("{slug}.wav"));
             if !missing {
@@ -490,12 +509,58 @@ fn audio_editor_snapshots() {
             }));
             // Fit the editor, arrangement and inspector into a smaller desktop reference.
             let mut h = komponist_ui::snapshot::builder(1.0)
-                .with_size(vec2(1440.0, 900.0))
+                .with_size(viewport)
                 .with_options(SnapshotOptions::new().output_path(snapshot_dir()))
                 .renderer(komponist_ui::snapshot::renderer())
                 .build_ui_state(|ui, app: &mut App| app.show(ui), app);
             h.run_steps(3);
             wait_peaks(&mut h, lang);
+            // Show the entire source with the clip window inside it.
+            let ruler = h
+                .get_all_by_role_and_label(Role::Slider, lang.a11y_ruler())
+                .map(|node| node.rect())
+                .max_by(|a, b| a.top().total_cmp(&b.top()))
+                .unwrap();
+            let project = h.state().project();
+            let clip = project.find_clip(id).unwrap().1;
+            let source = data(&h, id);
+            let mapping = komponist_app::views::audio_editor::mapping::Mapping::new(
+                clip,
+                &source,
+                project.tempo,
+            );
+            let bounds = mapping.bounds();
+            let per_bar = project.meter.ticks_per_bar() as f32;
+            let waveform = &mut h.state_mut().ui_mut().waveform;
+            waveform.px_per_bar = ruler.width() * per_bar / (bounds.end - bounds.start) as f32;
+            h.run_steps(3);
+
+            let toolbar = h.get_by_role_and_label(Role::Toolbar, lang.audio_waveform_controls());
+            let mode = toolbar.get_by_role_and_label(Role::ComboBox, lang.audio_clip_mode());
+            let tempo =
+                toolbar.get_by_role_and_label(Role::SpinButton, lang.audio_clip_original_tempo());
+            let gain = toolbar.get_by_role_and_label(Role::SpinButton, lang.audio_clip_gain());
+            assert_eq!(gain.rect().center().y, mode.rect().center().y);
+            assert_eq!(gain.rect().center().y, tempo.rect().center().y);
+            assert!(tempo.rect().right() <= toolbar.rect().right());
+            assert_eq!(
+                toolbar
+                    .query_by_role_and_label(Role::SpinButton, lang.audio_clip_bar_count())
+                    .is_some(),
+                viewport != compact,
+            );
+            if channels == 1 && !missing {
+                let name = lang.audio_waveform_title("Verse");
+                let wave = h.get_by_role_and_label(Role::Group, &name);
+                assert!(
+                    wave.query_by_role_and_label(Role::Label, lang.audio_channel_left())
+                        .is_none()
+                );
+                assert!(
+                    wave.query_by_role_and_label(Role::Label, lang.audio_channel_right())
+                        .is_none()
+                );
+            }
             let suffix = if lang == Lang::En { "-en" } else { "" };
             let name = format!("audio-editor-{slug}{suffix}-1x");
             if std::env::var_os("KOMPONIST_AUDIO_EDITOR_PREVIEW").is_some() {
@@ -506,10 +571,9 @@ fn audio_editor_snapshots() {
             }
             // CPU telemetry and resolved scratch paths vary by run; retain their layout
             // while masking data-dependent pixels with fixed-width rectangles.
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.0));
+            if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+                h.mask(cpu.rect().expand(2.0));
+            }
             let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             let path_label = resolved.display().to_string();
             let waveform_name = lang.audio_waveform_title("Verse");

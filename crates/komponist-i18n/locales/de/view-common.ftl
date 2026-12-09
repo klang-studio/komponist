@@ -55,9 +55,6 @@ late-blocks =
 
 ## Compile diagnostics: tracks and devices the engine leaves out (#92; `diagnostics.rs`, not in the design)
 
-# Status of a track or device the engine leaves out: the inspector's device row and track section.
-not-played-label = spielt nicht
-
 # Tooltip detail of a track or device the engine leaves out; `$reason` is one of the `not-played-reason-*` texts.
 not-played-detail = Spielt nicht: { $reason }
 

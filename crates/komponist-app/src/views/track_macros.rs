@@ -1,5 +1,6 @@
 //! The track macro card and the controls shared by the devices, mixer and inspector.
 
+mod mappings;
 mod metrics;
 
 use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
@@ -15,7 +16,7 @@ use komponist_ui::widgets::knob::{Knob, ModArc};
 use komponist_ui::widgets::number_field::{open_value_entry, parse_number, wheel_turned};
 use komponist_ui::{fonts, px, state, widgets};
 
-use self::metrics::{BADGE, BADGE_INSET, CARD_WIDTH, ERROR_DOT};
+use self::metrics::{BADGE, BADGE_INSET, ERROR_DOT};
 use crate::actions::Action as AppAction;
 use crate::views::{ViewCtx, elided_galley, group_bounds};
 
@@ -475,15 +476,6 @@ pub(super) fn text(ui: &Ui, rect: Rect, text: &str, style: &typography::TypeStyl
     ui.painter().galley(at, galley, color);
 }
 
-pub(super) fn map_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: TrackId) {
-    let lang = ctx.lang;
-    let r = ui.add(Button::new(lang.macros_map()).on(ctx.ui.track_macros.mapping == Some(track)));
-    r.clone().on_hover_text(lang.macros_map_tip());
-    if r.clicked() {
-        ctx.send(AppAction::Macro(Action::ToggleMapping { track }));
-    }
-}
-
 pub(super) fn percent(lang: Lang, value: f64) -> String {
     super::automation::percentage(lang, value as f32)
 }
@@ -493,22 +485,35 @@ pub(super) fn parse_percent(text: &str) -> Option<f64> {
 }
 
 /// Width occupied by the macro card before the scrolling chain.
-pub(super) fn card_width(ctx: &ViewCtx<'_>, track: TrackId) -> f32 {
-    if ctx.ui.track_macros.collapsed.contains(&track) {
-        device::frame::HEAD_H
-    } else {
-        CARD_WIDTH
+pub(super) fn card_width(ctx: &ViewCtx<'_>, track: &Track) -> f32 {
+    if ctx.ui.track_macros.collapsed.contains(&track.id) {
+        return device::frame::COLLAPSED_W;
     }
+    let count = track
+        .macros
+        .0
+        .iter()
+        .filter(|slot| !slot.mappings.is_empty())
+        .count();
+    let cols = count.div_ceil(metrics::CARD_ROWS).clamp(2, 4);
+    komponist_ui::widgets::device::device_width(cols as u8).max(metrics::CARD_MIN_WIDTH)
 }
 
-/// Draw the fixed-width card at the head of the device dock.
-pub(super) fn card(ui: &mut Ui, ctx: &mut ViewCtx<'_>, body: Rect, track: &Track, scroll: f32) {
+/// Draw the assigned macros in the first card of the device chain.
+pub(super) fn card(
+    ui: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    body: Rect,
+    track: &Track,
+    height: f32,
+    scroll: f32,
+) {
     let is_collapsed = ctx.ui.track_macros.collapsed.contains(&track.id);
-    let width = card_width(ctx, track.id);
+    let width = card_width(ctx, track);
     let pad = device::chain::PADDING;
     let r = Rect::from_min_size(
         pos2(body.left() + pad, body.top() + pad - scroll),
-        vec2(width, device::frame::TOTAL_H),
+        vec2(width, height),
     );
     let lang = ctx.lang;
     let mut ui = ui.new_child(
@@ -521,107 +526,158 @@ pub(super) fn card(ui: &mut Ui, ctx: &mut ViewCtx<'_>, body: Rect, track: &Track
     ui.set_clip_rect(ui.clip_rect().intersect(body));
     group_bounds(&ui, r);
     px::fill(ui.painter(), r, radius::M, color32(color::SURFACE_2));
+    let head = Rect::from_min_size(r.min, vec2(r.width(), device::frame::HEAD_H));
     if is_collapsed {
-        let hit = ui.interact(r, ui.scope_id().with("expand"), Sense::click());
-        hit.widget_info(|| {
-            WidgetInfo::labeled(
-                Role::Button,
-                true,
-                lang.devices_expand_name(lang.macros_title()),
-            )
-        });
-        hit.clone().on_hover_text(lang.macros_title());
-        let label = widgets::styled_galley(&ui, lang.macros_title(), &typography::UI);
-        let position = pos2(
-            r.center().x + label.size().y / 2.0,
-            r.top() + space::SPACE_2,
+        let buttons = head.shrink2(vec2(space::SPACE_0_5, 0.0));
+        let mut row = ui.new_child(
+            UiBuilder::new()
+                .max_rect(buttons)
+                .layout(egui::Layout::right_to_left(Align::Center)),
         );
-        let mut shape = egui::epaint::TextShape::new(position, label, color32(color::TEXT_1));
-        shape.angle = std::f32::consts::FRAC_PI_2;
-        ui.painter().add(shape);
-        if hit.clicked() {
+        let label = lang.devices_expand_name(lang.macros_title());
+        if row
+            .add(
+                Button::icon(komponist_tokens::Icon::ChevronRight, &label)
+                    .compact()
+                    .frameless(2),
+            )
+            .clicked()
+        {
             ctx.send(AppAction::Macro(Action::ToggleCollapsed {
                 track: track.id,
             }));
         }
         return;
     }
-    let head = Rect::from_min_size(r.min, vec2(r.width(), device::frame::HEAD_H));
-    px::fill(ui.painter(), head, radius::M, color32(color::SURFACE_3));
-    let mark = Rect::from_center_size(
-        pos2(head.left() + space::SPACE_1, head.center().y),
-        vec2(3.0, 14.0),
-    );
-    px::fill(
+    px::hline(
         ui.painter(),
-        mark,
-        0.0,
-        color32(TrackPalette::new(track.hue.0).base),
+        head.x_range(),
+        head.bottom() - px::line_width(ui.pixels_per_point()),
+        color32(color::SURFACE_1),
     );
-    let buttons = head.shrink2(vec2(space::SPACE_1, 0.0));
     let mut controls = ui.new_child(
         UiBuilder::new()
-            .max_rect(buttons)
+            .max_rect(head.shrink2(vec2(space::SPACE_1, 0.0)))
             .layout(egui::Layout::right_to_left(Align::Center)),
     );
-    let collapse = controls.add(Button::icon(
-        komponist_tokens::Icon::ChevronDown,
-        lang.devices_collapse(),
-    ));
-    if collapse.clicked() {
+    let more = controls.add(
+        Button::icon(komponist_tokens::Icon::Ellipsis, lang.devices_more())
+            .compact()
+            .frameless(2),
+    );
+    let entries = [Entry::action(lang.devices_collapse(), ())];
+    if ContextMenu::new(lang.macros_title(), &entries)
+        .show_below(&more)
+        .is_some()
+    {
         ctx.send(AppAction::Macro(Action::ToggleCollapsed {
             track: track.id,
         }));
     }
-    map_button(&mut controls, ctx, track.id);
-    let right = controls.cursor().right();
-    let label = Rect::from_x_y_ranges(mark.right() + space::SPACE_1..=right, head.y_range());
+    let [pw, ph] = device::frame::POWER;
+    let square = Rect::from_center_size(
+        pos2(
+            head.left() + device::frame::HEAD_PADDING[3] + pw / 2.0,
+            head.center().y,
+        ),
+        vec2(pw, ph),
+    );
+    px::fill(ui.painter(), square, radius::S, color32(color::STATE_PLAY));
+    let title = Rect::from_x_y_ranges(
+        square.right() + device::frame::HEAD_GAP..=more.rect.left(),
+        head.y_range(),
+    );
     text(
         &ui,
-        label,
+        title,
         lang.macros_title(),
         &typography::UI,
         color32(color::TEXT_1),
     );
+
+    let assigned: Vec<_> = track
+        .macros
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(i, slot)| (!slot.mappings.is_empty()).then_some(i))
+        .collect();
     let start = pos2(
         r.left() + device::grid::PADDING,
         head.bottom() + device::grid::PADDING,
     );
-    let step = vec2(device::grid::CELL[0], device::grid::CELL[1])
-        + vec2(device::grid::GAP, device::grid::GAP);
-    for index in 0..MACRO_COUNT {
-        let min = start + vec2((index % 4) as f32 * step.x, (index / 4) as f32 * step.y);
+    let step =
+        vec2(device::grid::CELL[0], device::grid::CELL[1]) + egui::Vec2::splat(device::grid::GAP);
+    let cols = assigned.len().div_ceil(metrics::CARD_ROWS).clamp(2, 4);
+    for (position, &index) in assigned.iter().enumerate() {
+        let min = start
+            + vec2(
+                (position % cols) as f32 * step.x,
+                (position / cols) as f32 * step.y,
+            );
         let cell = Rect::from_min_size(min, vec2(device::grid::CELL[0], device::grid::CELL[1]));
         dial(&mut ui, ctx, track, index as u8, cell, false);
     }
-    let selected = &track.macros.0[usize::from(ctx.ui.track_macros.selected(track.id))];
-    let (title, detail) = if ctx.ui.track_macros.mapping == Some(track.id) {
-        (lang.macros_map().to_owned(), String::new())
+    let mapping = ctx.ui.track_macros.mapping == Some(track.id);
+    let next_free = track
+        .macros
+        .0
+        .iter()
+        .position(|slot| slot.mappings.is_empty());
+    let summary = if mapping {
+        let index = ctx.ui.track_macros.selected(track.id);
+        lang.macros_map_chip(reference(lang, index, &track.macros.0[usize::from(index)]))
+    } else if assigned.is_empty() {
+        lang.macros_no_assignments().to_owned()
     } else {
-        (
-            lang.macros_targets(selected.mappings.len()),
-            selected
-                .mappings
-                .iter()
-                .map(|m| m.label.as_str())
-                .collect::<Vec<_>>()
-                .join(" · "),
-        )
+        lang.macros_free(MACRO_COUNT - assigned.len())
     };
-    let row = Rect::from_min_max(
-        start + vec2(0.0, 2.0 * step.y),
-        r.max - vec2(device::grid::PADDING, device::grid::PADDING),
+    let summary_rect = Rect::from_min_size(
+        start + vec2(0.0, assigned.len().div_ceil(cols) as f32 * step.y),
+        vec2(
+            r.width() - 2.0 * device::grid::PADDING,
+            typography::SMALL.line_height,
+        ),
     );
-    let style = typography::SMALL;
-    let first = Rect::from_min_size(row.min, vec2(row.width(), style.line_height));
-    text(&ui, first, &title, &style, color32(color::TEXT_1));
     text(
         &ui,
-        first.translate(vec2(0.0, style.line_height)),
-        &detail,
-        &style,
-        color32(color::TEXT_3),
+        summary_rect,
+        &summary,
+        &typography::SMALL,
+        color32(color::TEXT_2),
     );
+    let label = ui.interact(
+        summary_rect,
+        ui.scope_id().with("macro-summary"),
+        Sense::hover(),
+    );
+    label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &summary));
+    if mapping {
+        label.on_hover_text(&summary);
+    }
+
+    let button_rect = Rect::from_min_max(
+        summary_rect.left_bottom() + vec2(0.0, space::SPACE_1),
+        r.right_bottom() - egui::Vec2::splat(device::grid::PADDING),
+    );
+    let mut row = ui.new_child(
+        UiBuilder::new()
+            .max_rect(button_rect)
+            .layout(egui::Layout::top_down(Align::Min)),
+    );
+    let button = row.add_enabled(
+        mapping || next_free.is_some(),
+        Button::new(lang.macros_map()).compact().small().on(mapping),
+    );
+    if button.clicked() {
+        if let Some(index) = next_free.filter(|_| !mapping) {
+            ctx.send(AppAction::Macro(Action::Select {
+                track: track.id,
+                index: index as u8,
+            }));
+        }
+        ctx.send(AppAction::Macro(Action::ToggleMapping { track: track.id }));
+    }
 }
 
 /// One of the eight slots, drawn in the card and the inspector.
@@ -853,6 +909,7 @@ pub(super) fn dial(
         Default,
         Enter,
         Rename,
+        Mappings,
         Clear,
         Automation,
     }
@@ -862,6 +919,11 @@ pub(super) fn dial(
         Entry::action(lang.automation_show_menu(), MacroPick::Automation),
         Entry::separator(),
         Entry::action(lang.macros_rename(), MacroPick::Rename),
+        if slot.mappings.is_empty() {
+            Entry::action(lang.macros_edit_mappings(), MacroPick::Mappings).disabled()
+        } else {
+            Entry::action(lang.macros_edit_mappings(), MacroPick::Mappings)
+        },
         if slot.mappings.is_empty() {
             Entry::action(lang.macros_remove_all(), MacroPick::Clear).disabled()
         } else {
@@ -894,12 +956,16 @@ pub(super) fn dial(
         Some(MacroPick::Enter) => {
             open_value_entry(ui.ctx(), response.id, percent(lang, f64::from(current)))
         }
+        Some(MacroPick::Mappings) => {
+            widgets::floating::open(ui.ctx(), response.id.with("macro-mappings"));
+        }
         Some(MacroPick::Clear) => ctx.send(AppAction::Macro(Action::Clear {
             track: track.id,
             index,
         })),
         _ => {}
     }
+    mappings::show(ui, ctx, &response, track, index);
 }
 
 fn centered_text(ui: &Ui, rect: Rect, text: &str, style: &typography::TypeStyle, color: Color32) {

@@ -4,8 +4,8 @@
 
 use crate::common::BAR;
 use crate::common::ui::{
-    W, button, click_at, click_with, double_click, drag, harness, harness_at, press_and_move,
-    release, right_click,
+    W, button, click_at, click_with, double_click, drag, harness, harness_at, harness_size,
+    press_and_move, release, right_click,
 };
 use crate::fake_host;
 
@@ -66,10 +66,13 @@ fn s04() -> App {
 }
 
 fn mask_cpu(h: &mut Harness<'_, App>) {
+    let label = h.state().lang().transport_cpu();
     let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+        .query_by_role_and_label(Role::Status, label)
+        .map(|node| node.rect());
+    if let Some(cpu) = cpu {
+        h.mask(cpu.expand(2.0));
+    }
 }
 
 fn strip<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Node<'h> {
@@ -157,7 +160,7 @@ fn peak_while(h: &mut Harness<'_, App>, track: TrackId, frames: usize) -> f32 {
 
 #[test]
 fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
-    let mut app = App::headless(demo_project());
+    let mut app = App::headless(demo_project()).with_device_host(Box::new(FakeHost::new()));
     app.dispatch(Action::Ui(UiAction::Focus(FocusArea::Arrangement)));
     let mut h = harness(app);
     assert!(
@@ -181,8 +184,7 @@ fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
     assert!(!h.state().ui().layout.dock_maximized);
     assert!(h.query_by_role_and_label(Role::Group, &lead).is_none());
 
-    // The mixer tab in the normal dock: the lean strip shows name, M S R, fader and values; no
-    // sends, inserts or instrument line; a small pan knob stands in the values row (Q8).
+    // The compact tab shows the source and device summary. Sends stay in the fullscreen mixer.
     h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
@@ -201,20 +203,19 @@ fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
         s.query_by_role_and_label(Role::Button, &Lang::De.mixer_insert("Hexa"))
             .is_none()
     );
-    // The instrument line is gone; the name carries it as its AccessKit description.
-    assert!(s.query_by_role_and_label(Role::Label, "Hexa").is_none());
-    let name = s.get_by_role_and_label(Role::Button, "Lead");
-    assert_eq!(name.accesskit_node().description().as_deref(), Some("Hexa"));
-    let fader = s
-        .get_by_role_and_label(Role::Slider, &Lang::De.mixer_volume("Lead"))
-        .rect();
-    assert!(fader.height() >= komponist_app::views::mixer::metrics::FADER_AREA_MIN - 1.0);
+    assert!(s.query_all_by_role(Role::Label).any(|node| {
+        node.accesskit_node()
+            .value()
+            .is_some_and(|value| value.contains("Hexa"))
+    }));
+    s.get_by_role_and_label(Role::Button, &Lang::De.mixer_device_chain("Lead"));
+    s.get_by_role_and_label(Role::Button, &Lang::De.mixer_peak("Lead"));
     // The arrangement stays above it.
     header(&h, "Lead");
 }
 
 #[test]
-fn the_lean_dock_strip_has_a_pan_knob_that_costs_the_fader_no_height() {
+fn the_compact_strip_pan_knob_sits_above_the_track_controls() {
     // Owner decision Q8 (2026-11-14): drag, Alt-click and text entry like the maximised strip.
     let mut app = App::headless(demo_project());
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
@@ -224,34 +225,12 @@ fn the_lean_dock_strip_has_a_pan_knob_that_costs_the_fader_no_height() {
     let knob = in_strip(&h, "Bass", Role::Slider, &name);
     let diameter = komponist_tokens::size::KNOB_SMALL;
     assert_eq!((knob.width(), knob.height()), (diameter, diameter));
-    // It sits in the values row, right of the level and at the end of the row; the name row
-    // gives the name its full width, and there is no peak readout in the lean strip.
     let toggles = in_strip(&h, "Bass", Role::Button, "Mute · Bass");
-    let level = in_strip(
-        &h,
-        "Bass",
-        Role::SpinButton,
-        &Lang::De.mixer_volume_value("Bass"),
-    );
-    assert!(knob.top() > toggles.bottom());
-    assert!(knob.left() >= level.right(), "{knob:?} {level:?}");
-    assert!((knob.center().y - level.center().y).abs() < 1.0);
-    let strip_rect = strip(&h, &Lang::De.mixer_strip("Bass")).rect();
-    assert!(
-        (strip_rect.right() - komponist_app::views::mixer::metrics::PAD_X - knob.right()).abs()
-            < 1.0
-    );
-    assert!(
-        strip(&h, &Lang::De.mixer_strip("Bass"))
-            .query_by_role_and_label(Role::Button, &Lang::De.mixer_peak("Bass"))
-            .is_none()
-    );
-    // Nothing of the knob stands in the name row any more.
-    let name_row = in_strip(&h, "Bass", Role::Button, "Bass");
-    assert!(knob.top() > name_row.bottom());
-    // The fader keeps the height it had before the knob (215 px of track + thumb at 1x).
     let fader = in_strip(&h, "Bass", Role::Slider, &Lang::De.mixer_volume("Bass"));
-    assert!(fader.height() >= 215.0 - 0.5, "fader {}", fader.height());
+    let peak = in_strip(&h, "Bass", Role::Button, &Lang::De.mixer_peak("Bass"));
+    assert!(knob.bottom() < toggles.top());
+    assert!(toggles.bottom() < fader.top());
+    assert!(fader.bottom() < peak.top());
     drag(&mut h, knob.center(), knob.center() - vec2(0.0, 50.0));
     let pan = h.state().project().tracks[1].channel.pan;
     assert!(pan > 0.3, "{pan}");
@@ -712,7 +691,7 @@ fn insert_slots_open_reorder_and_bypass() {
     let p = h.state().project().clone();
     let lead = &p.tracks[2];
     let [synth, eq, tal, hall] = [0, 1, 2, 3].map(|i| lead.channel.devices[i].id);
-    // Click opens the plugin window.
+    // The slot opens the selected device in an overlay over the lower mixer.
     click_in(
         &mut h,
         "Lead",
@@ -720,12 +699,13 @@ fn insert_slots_open_reorder_and_bypass() {
         &Lang::De.mixer_insert("LSP Para EQ x8"),
         Modifiers::NONE,
     );
-    assert!(
-        h.state()
-            .dispatched()
-            .any(|a| *a == Action::Plugin(PluginAction::OpenWindow(eq)))
-    );
-    assert!(h.state().ui().plugin_windows.iter().any(|w| w.device == eq));
+    assert!(h.state().ui().selection.devices.contains(&eq));
+    assert!(h.state().ui().layout.mixer_overlay);
+    assert!(h.state().ui().plugin_windows.is_empty());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().ui().layout.mixer_view);
+    assert!(!h.state().ui().layout.mixer_overlay);
     // Alt-click switches bypass (TAL is bypassed in the demo).
     let tal_slot = in_strip(
         &h,
@@ -1348,8 +1328,9 @@ fn f2_in_the_dock_mixer_follows_the_focus() {
 #[test]
 fn the_master_strip_cannot_be_renamed() {
     let mut h = harness(s04());
-    let at = in_strip(&h, "Master", Role::Label, "Master").center();
+    let at = in_strip(&h, "Master", Role::Button, "Master").center();
     double_click(&mut h, at);
+    assert!(h.state().ui().selection.master);
     assert!(!rename_field_open(&h));
 }
 
@@ -1363,6 +1344,35 @@ fn snapshot_of_the_rename_field_in_a_strip() {
     let mut results = SnapshotResults::new();
     h.snapshot("mixer-rename-1x");
     results.extend_harness(&mut h);
+    results.unwrap();
+}
+
+#[test]
+fn mixer_views_at_wide_and_compact_window_sizes() {
+    let mut results = SnapshotResults::new();
+    for (width, height) in [(1600.0, 1000.0), (1024.0, 700.0)] {
+        for (lang, suffix) in [(Lang::De, "de"), (Lang::En, "en")] {
+            let master = lang.mixer_strip(lang.mixer_master());
+            let mut columns = Vec::new();
+            for fullscreen in [false, true] {
+                let mut app = s04().with_lang(lang);
+                if !fullscreen {
+                    app.dispatch(Action::Ui(UiAction::ToggleMixer));
+                    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+                }
+                let mut h = harness_size(app, vec2(width, height), 1.0);
+                h.run_steps(3);
+                let strip = strip(&h, &master).rect();
+                columns.push((strip.left(), strip.right()));
+                assert_eq!(strip.width(), 112.0);
+                let name = if fullscreen { "fullscreen" } else { "compact" };
+                mask_cpu(&mut h);
+                h.snapshot(format!("mixer-{name}-{width}-{suffix}"));
+                results.extend_harness(&mut h);
+            }
+            assert_eq!(columns[0], columns[1]);
+        }
+    }
     results.unwrap();
 }
 
