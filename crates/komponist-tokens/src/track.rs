@@ -27,21 +27,28 @@ pub struct LightnessChroma {
     pub c: f64,
 }
 
-/// Note colour as a function of velocity: `oklch(l_min + l_range · vel / 127, c, h)`.
+/// Note colour as a function of velocity: `oklch(L(vel), C(vel), h)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteFormula {
     /// Lightness at velocity 0.
     pub l_min: f64,
     /// Lightness added at velocity 127.
     pub l_range: f64,
-    /// Chroma.
-    pub c: f64,
+    /// Chroma at velocity 0.
+    pub c_min: f64,
+    /// Chroma added at velocity 127.
+    pub c_range: f64,
 }
 
 impl NoteFormula {
     /// Lightness of a note with `velocity` (0–127).
     pub fn lightness(&self, velocity: u8) -> f64 {
         self.l_min + self.l_range * f64::from(velocity) / 127.0
+    }
+
+    /// Chroma of a note with `velocity` (0–127).
+    pub fn chroma(&self, velocity: u8) -> f64 {
+        self.c_min + self.c_range * f64::from(velocity) / 127.0
     }
 }
 
@@ -96,7 +103,7 @@ fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
 /// All colours of one track hue, computed with [`oklch_to_srgb`] from [`formula`].
 ///
 /// Build one per hue at startup (`HUES.iter().map(|h| TrackPalette::new(h.degrees))`); `new`
-/// computes 2 × 128 note colours.
+/// computes the note colours for each velocity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackPalette {
     /// Hue in degrees.
@@ -133,6 +140,8 @@ pub struct TrackPalette {
     pub wave_dim: Srgba,
     notes: [Srgba; 128],
     notes_hover: [Srgba; 128],
+    piano_notes: [Srgba; 128],
+    piano_notes_hover: [Srgba; 128],
 }
 
 impl TrackPalette {
@@ -140,15 +149,13 @@ impl TrackPalette {
     pub fn new(hue: u16) -> Self {
         let h = f64::from(hue);
         let lc = |f| track_color(hue, f);
-        let note = formula::NOTE;
-        let notes = std::array::from_fn(|v| oklch_to_srgb(note.lightness(v as u8), note.c, h));
-        let notes_hover = std::array::from_fn(|v| {
-            oklch_to_srgb(
-                note.lightness(v as u8) + formula::NOTE_HOVER_L_DELTA,
-                note.c,
-                h,
-            )
-        });
+        let note_colors = |formula: NoteFormula, hover: f64| {
+            std::array::from_fn(|v| {
+                let v = v as u8;
+                oklch_to_srgb(formula.lightness(v) + hover, formula.chroma(v), h)
+            })
+        };
+        let notes = note_colors(formula::NOTE, 0.0);
         Self {
             hue,
             base: lc(formula::BASE),
@@ -179,7 +186,9 @@ impl TrackPalette {
                 })
             },
             notes,
-            notes_hover,
+            notes_hover: note_colors(formula::NOTE, formula::NOTE_HOVER_L_DELTA),
+            piano_notes: note_colors(formula::PIANO_NOTE, 0.0),
+            piano_notes_hover: note_colors(formula::PIANO_NOTE, formula::NOTE_HOVER_L_DELTA),
         }
     }
 
@@ -215,6 +224,16 @@ impl TrackPalette {
     /// Note colour under the mouse (`note-hover`: note lightness + 0.08).
     pub fn note_hover(&self, velocity: u8) -> Srgba {
         self.notes_hover[usize::from(velocity.min(127))]
+    }
+
+    /// Piano-roll N2 note colour, interpolated from quiet to loud in OKLCH.
+    pub fn piano_note(&self, velocity: u8) -> Srgba {
+        self.piano_notes[usize::from(velocity.min(127))]
+    }
+
+    /// Piano-roll N2 note colour under the pointer.
+    pub fn piano_note_hover(&self, velocity: u8) -> Srgba {
+        self.piano_notes_hover[usize::from(velocity.min(127))]
     }
 }
 
@@ -313,7 +332,8 @@ mod tests {
             NoteFormula {
                 l_min: 0.40,
                 l_range: 0.44,
-                c: 0.12
+                c_min: 0.12,
+                c_range: 0.0,
             }
         );
         assert_eq!(formula::NOTE_HOVER_L_DELTA, 0.08);
@@ -385,5 +405,16 @@ mod tests {
         let p = TrackPalette::new(250);
         let want = oklch_to_srgb(0.40 + 0.44 * 64.0 / 127.0 + 0.08, 0.12, 250.0);
         assert_eq!(p.note_hover(64), want);
+    }
+
+    #[test]
+    fn piano_note_chroma_and_lightness_follow_velocity() {
+        let palette = TrackPalette::new(150);
+        assert_eq!(palette.piano_note(0), oklch_to_srgb(0.36, 0.08, 150.0));
+        assert_eq!(palette.piano_note(127), oklch_to_srgb(0.82, 0.18, 150.0));
+        assert_eq!(
+            palette.piano_note_hover(127),
+            oklch_to_srgb(0.90, 0.18, 150.0)
+        );
     }
 }

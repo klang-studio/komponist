@@ -194,15 +194,16 @@ fn gen_track(track: &Value) -> Result<String> {
                 )
                 .unwrap();
             }
-            "note" => {
-                let (l_min, l_range, c) = parse_note_formula(text, &path)?;
+            "note" | "piano-note" => {
+                let [(l_min, l_range), (c_min, c_range)] = parse_note_formula(text, &path)?;
                 writeln!(out, "    /// `{path}` = `{text}`.").unwrap();
                 writeln!(
                     out,
-                    "    pub const NOTE: NoteFormula = NoteFormula {{ l_min: {}, l_range: {}, c: {} }};",
+                    "    pub const {name}: NoteFormula = NoteFormula {{ l_min: {}, l_range: {}, c_min: {}, c_range: {} }};",
                     f64_lit(l_min),
                     f64_lit(l_range),
-                    f64_lit(c)
+                    f64_lit(c_min),
+                    f64_lit(c_range)
                 )
                 .unwrap();
             }
@@ -255,6 +256,7 @@ fn gen_track(track: &Value) -> Result<String> {
         "ink",
         "ink-dim",
         "note",
+        "piano-note",
         "note-hover",
         "wave-peak",
         "wave-rms",
@@ -1104,19 +1106,30 @@ fn parse_oklch_lc(text: &str, path: &str) -> Result<(f64, f64)> {
     }
 }
 
-/// `oklch(<a> + <b>*vel/127, <c>, h)` → (a, b, c).
-fn parse_note_formula(text: &str, path: &str) -> Result<(f64, f64, f64)> {
-    let bad = || format!("`{path}`: expected `oklch(<a> + <b>*vel/127, <c>, h)`, got `{text}`");
+/// Lightness and chroma can each be constant or linear in velocity.
+fn parse_note_formula(text: &str, path: &str) -> Result<[(f64, f64); 2]> {
+    let bad = || {
+        format!(
+            "`{path}`: expected `oklch(L, C, h)` with constant or linear channels, got `{text}`"
+        )
+    };
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let inner = compact
         .strip_prefix("oklch(")
         .and_then(|t| t.strip_suffix(",h)"))
         .ok_or_else(bad)?;
     let (l, c) = inner.split_once(',').ok_or_else(bad)?;
-    let (a, rest) = l.split_once('+').ok_or_else(bad)?;
-    let b = rest.strip_suffix("*vel/127").ok_or_else(bad)?;
-    let parse = |s: &str| s.parse::<f64>().map_err(|_| bad());
-    Ok((parse(a)?, parse(b)?, parse(c)?))
+    let channel = |text: &str| {
+        if let Some((base, scale)) = text.split_once('+') {
+            Some((
+                base.parse().ok()?,
+                scale.strip_suffix("*vel/127")?.parse().ok()?,
+            ))
+        } else {
+            Some((text.parse().ok()?, 0.0))
+        }
+    };
+    Ok([channel(l).ok_or_else(bad)?, channel(c).ok_or_else(bad)?])
 }
 
 /// `note at velocity <v>` → v (0–127).

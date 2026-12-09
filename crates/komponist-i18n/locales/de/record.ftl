@@ -1,8 +1,5 @@
 ## Recording (`Screens.dc.html` S02, `Prototyp.dc.html` `toggleRec`, `finishRec`).
 
-# The piano roll's selection info while recording (`selT:'live'`).
-record-live = live
-
 # R without an armed or selected track (status message).
 record-no-track = Keine Spur scharf
 

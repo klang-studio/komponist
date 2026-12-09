@@ -278,9 +278,15 @@ pub fn paint(
     fraction: f32,
 ) -> bool {
     let r = paint_base(painter, rect, look, fraction);
-    let elided = paint_value(painter, r, look, value, unit, false);
+    let elided = paint_value(painter, r, look, value, unit, ValueLayout::Plain);
     paint_rings(painter, r, look);
     elided
+}
+
+enum ValueLayout {
+    Plain,
+    Keyed,
+    Icon,
 }
 
 fn paint_value(
@@ -289,12 +295,15 @@ fn paint_value(
     look: &Look,
     value: &str,
     unit: &str,
-    right_aligned: bool,
+    layout: ValueLayout,
 ) -> bool {
     let ppp = painter.pixels_per_point();
-    let pad = space::SPACE_2;
-    let left = r.left() + pad;
-    let right = r.right() - pad;
+    let (left_padding, right_padding) = match layout {
+        ValueLayout::Icon => (space::SPACE_0_5, space::SPACE_1),
+        _ => (space::SPACE_2, space::SPACE_2),
+    };
+    let left = r.left() + left_padding;
+    let right = r.right() - right_padding;
     let unit_galley = (!unit.is_empty())
         .then(|| painter.layout_job(fonts::layout_job(unit, &UNIT_TEXT, Color32::PLACEHOLDER)));
     let unit_room = unit_galley
@@ -303,11 +312,18 @@ fn paint_value(
     let mut unit_x = right;
     let mut elided = false;
     if !value.is_empty() {
-        let mut job = fonts::layout_job(value, &VALUE_TEXT, Color32::PLACEHOLDER);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((right - left - unit_room).max(0.0));
-        let g = painter.layout_job(job);
+        let layout_value = |style| {
+            let mut job = fonts::layout_job(value, style, Color32::PLACEHOLDER);
+            job.wrap =
+                egui::text::TextWrapping::truncate_at_width((right - left - unit_room).max(0.0));
+            painter.layout_job(job)
+        };
+        let mut g = layout_value(&VALUE_TEXT);
+        if g.elided && matches!(layout, ValueLayout::Icon) {
+            g = layout_value(&UNIT_TEXT);
+        }
         elided = g.elided;
-        let x = if right_aligned {
+        let x = if matches!(layout, ValueLayout::Keyed) {
             (right - unit_room - g.size().x).max(left)
         } else {
             left
@@ -380,7 +396,7 @@ pub fn paint_keyed(
 ) {
     let r = paint_base(painter, rect, look, fraction);
     let remaining = paint_key(painter, r, key, look.unit);
-    paint_value(painter, remaining, look, value, "", true);
+    paint_value(painter, remaining, look, value, "", ValueLayout::Keyed);
     paint_rings(painter, r, look);
 }
 
@@ -459,18 +475,37 @@ impl Widget for NumberField<'_> {
         if let Some(key) = &self.key {
             let r = paint_base(painter, rect, &lk, fraction);
             let remaining = paint_key(painter, r, key, lk.unit);
-            paint_value(painter, remaining, &lk, shown, &self.unit, true);
+            paint_value(
+                painter,
+                remaining,
+                &lk,
+                shown,
+                &self.unit,
+                ValueLayout::Keyed,
+            );
             paint_rings(painter, r, &lk);
         } else if let Some(icon) = self.icon {
             let r = paint_base(painter, rect, &lk, fraction);
             let side = super::metrics::base::FIELD_ICON;
-            let position = pos2(r.left() + space::SPACE_2, r.center().y - side / 2.0);
+            let position = pos2(r.left() + space::SPACE_1, r.center().y - side / 2.0);
             let glyph = Rect::from_min_size(position, egui::Vec2::splat(side));
             super::surface::field_icon(ui, glyph, icon, lk.unit, st.disabled);
             let value_rect = Rect::from_min_max(pos2(glyph.right(), r.top()), r.max);
-            paint_value(painter, value_rect, &lk, shown, &self.unit, false);
+            let elided = paint_value(
+                painter,
+                value_rect,
+                &lk,
+                shown,
+                &self.unit,
+                ValueLayout::Icon,
+            );
             paint_rings(painter, r, &lk);
-            super::tooltip::Tip::new(&self.name).attach(&response);
+            let tip = super::tooltip::Tip::new(&self.name);
+            if elided {
+                tip.detail(shown).attach(&response);
+            } else {
+                tip.attach(&response);
+            }
         } else {
             paint(painter, rect, &lk, shown, &self.unit, fraction);
         }
@@ -483,7 +518,10 @@ impl Widget for NumberField<'_> {
             let left = match &self.key {
                 Some(key) => keyed_entry_left(ui.painter(), rect, key),
                 None if self.icon.is_some() => {
-                    rect.left() + 2.0 * space::SPACE_2 + super::metrics::base::FIELD_ICON
+                    rect.left()
+                        + space::SPACE_1
+                        + super::metrics::base::FIELD_ICON
+                        + space::SPACE_0_5
                 }
                 None => rect.left() + space::SPACE_2,
             };

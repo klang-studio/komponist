@@ -160,8 +160,6 @@ fn the_piano_roll_speaks_english() {
     assert!(h.query_by_label_contains(" Noten").is_none());
     // Status text and undo labels.
     assert_eq!(Lang::En.piano_roll_velocity_status(88), "Velocity 88");
-    assert_eq!(Lang::En.piano_roll_selection(1), "1 note");
-    assert_eq!(Lang::En.piano_roll_selection(2), "2 notes");
     assert_eq!(undo_label::text(Lang::En, "undo-set-note"), "Set Note");
     assert_eq!(
         undo_label::text(Lang::En, "undo-delete-notes"),

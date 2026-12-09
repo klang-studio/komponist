@@ -1,15 +1,10 @@
 //! Notes of the piano roll (design system `noteBox`, `nS`, `notes`): a rect one key row high minus
 //! 2 px ("Höhe = Tastenhöhe − 2"), `radius.s`, brightness = velocity.
 //!
-//! - Colour: `TrackPalette::note(velocity)`, hover `note_hover` (L + 0.08), playing
-//!   `TrackPalette::play` with a 1 px `text.1` ring.
-//! - Selected: 1 px accent ring, the note keeps its colour. Below
-//!   [`metrics::NOTE_RING_MIN_HEIGHT`] (zoomed out to key height 4) a ring would cover the
-//!   neighbours, so selection fills the note with accent instead ("Auswahl = Akzentfläche") and a
-//!   playing note just takes the playing colour.
-//! - Muted: no fill, a 1 px inset contour in `note-muted`. Drag original: no fill, dashed
-//!   `text.3` contour.
-//! - From 28 × 12 on, the note shows its name ("mit Name ab h 12, w 28").
+//! - Colour: velocity controls lightness and chroma (piano-roll decision N2).
+//! - Selected: pale track fill with a white outline (S2).
+//! - Muted: a contour in the muted track colour; drag originals use a dashed contour.
+//! - Notes from 28 px wide and 12 px key rows show their names.
 //!
 //! [`paint_note`] paints one note. For many, [`NoteBatch`] collects them into one mesh (fills
 //! first, then rings on top, then names), which is what the piano roll uses for its 10 000 notes.
@@ -74,7 +69,7 @@ pub fn note_rect(
 pub struct NoteLook {
     /// Fill, `None` for muted notes and drag originals.
     pub fill: Option<Color32>,
-    /// 1 px ring outside the note (selection: accent, playing: `text.1`).
+    /// 1 px ring outside the note (selection: white, playing: `text.1`).
     pub ring: Option<Color32>,
     /// 1 px contour inside the note (muted).
     pub contour: Option<Color32>,
@@ -106,69 +101,40 @@ pub fn note_look(
             label: false,
         };
     }
-    let base = if state.playing {
-        palette.play
-    } else if state.hovered {
-        palette.note_hover(velocity)
-    } else {
-        palette.note(velocity)
-    };
     let ring = if state.selected {
-        Some(color32(color::ACCENT))
-    } else if state.playing {
+        Some(color32(color::TEXT_WHITE))
+    } else if state.playing && rings {
         Some(color32(color::TEXT_1))
     } else {
         None
     };
     if state.muted {
         let contour = color32(palette.note_muted);
-        return if rings {
-            NoteLook {
-                fill: None,
-                ring: state.selected.then(|| color32(color::ACCENT)),
-                contour: Some(contour),
-                dashed: None,
-                radius,
-                label: false,
-            }
-        } else {
-            NoteLook {
-                fill: Some(if state.selected {
-                    color32(color::ACCENT)
-                } else {
-                    contour
-                }),
-                ring: None,
-                contour: None,
-                dashed: None,
-                radius,
-                label: false,
-            }
-        };
-    }
-    if rings {
-        NoteLook {
-            fill: Some(color32(base)),
+        return NoteLook {
+            fill: (!rings).then_some(contour),
             ring,
-            contour: None,
-            dashed: None,
-            radius,
-            label,
-        }
-    } else {
-        let fill = if state.selected {
-            color32(color::ACCENT)
-        } else {
-            color32(base)
-        };
-        NoteLook {
-            fill: Some(fill),
-            ring: None,
-            contour: None,
+            contour: rings.then_some(contour),
             dashed: None,
             radius,
             label: false,
-        }
+        };
+    }
+    let base = if state.selected {
+        palette.ink
+    } else if state.playing {
+        palette.play
+    } else if state.hovered {
+        palette.piano_note_hover(velocity)
+    } else {
+        palette.piano_note(velocity)
+    };
+    NoteLook {
+        fill: Some(color32(base)),
+        ring,
+        contour: None,
+        dashed: None,
+        radius,
+        label,
     }
 }
 
@@ -335,7 +301,7 @@ mod tests {
         let p = palette();
         let big = vec2(80.0, 12.0);
         let rest = note_look(&p, 90, NoteState::REST, big);
-        assert_eq!(rest.fill, Some(color32(p.note(90))));
+        assert_eq!(rest.fill, Some(color32(p.piano_note(90))));
         assert_eq!(rest.ring, None);
         assert!(rest.label);
         assert_eq!(rest.radius, radius::S);
@@ -349,7 +315,7 @@ mod tests {
             },
             big,
         );
-        assert_eq!(hover.fill, Some(color32(p.note_hover(90))));
+        assert_eq!(hover.fill, Some(color32(p.piano_note_hover(90))));
 
         let sel = note_look(
             &p,
@@ -360,8 +326,8 @@ mod tests {
             },
             big,
         );
-        assert_eq!(sel.fill, Some(color32(p.note(90))), "keeps its colour");
-        assert_eq!(sel.ring, Some(color32(color::ACCENT)));
+        assert_eq!(sel.fill, Some(color32(p.ink)));
+        assert_eq!(sel.ring, Some(color32(color::TEXT_WHITE)));
 
         let play = note_look(
             &p,
@@ -409,17 +375,17 @@ mod tests {
         };
         // Key 8: note 6 high, ring, no name.
         let k8 = note_look(&p, 110, sel, vec2(50.0, 6.0));
-        assert_eq!(k8.ring, Some(color32(color::ACCENT)));
+        assert_eq!(k8.ring, Some(color32(color::TEXT_WHITE)));
         assert!(!k8.label);
         assert_eq!(k8.radius, 2.0);
-        // Key 4: selection is an accent fill.
+        // Key 4: the white outline still marks the selection.
         let k4 = note_look(&p, 110, sel, vec2(40.0, 3.0));
-        assert_eq!(k4.fill, Some(color32(color::ACCENT)));
-        assert_eq!(k4.ring, None);
+        assert_eq!(k4.fill, Some(color32(p.ink)));
+        assert_eq!(k4.ring, Some(color32(color::TEXT_WHITE)));
         assert_eq!(k4.radius, 1.0);
         // The name needs 28 × 12.
-        assert!(!note_look(&p, 110, NoteState::REST, vec2(27.0, 12.0)).label);
-        assert!(!note_look(&p, 110, NoteState::REST, vec2(80.0, 11.0)).label);
+        assert!(!note_look(&p, 110, NoteState::REST, vec2(27.0, 10.0)).label);
+        assert!(!note_look(&p, 110, NoteState::REST, vec2(80.0, 9.0)).label);
     }
 
     #[test]
@@ -467,12 +433,8 @@ mod tests {
         b.add(r.translate(vec2(50.0, 0.0)), &p, 62, 100, NoteState::REST);
         let mesh = b.into_mesh();
         let last = mesh.vertices.last().unwrap().color;
-        let accent = color32(color::ACCENT);
-        assert!(last == accent || last == Color32::TRANSPARENT);
-        assert!(
-            mesh.vertices[..4]
-                .iter()
-                .all(|v| v.color == color32(p.note(100)))
-        );
+        let outline = color32(color::TEXT_WHITE);
+        assert!(last == outline || last == Color32::TRANSPARENT);
+        assert!(mesh.vertices[..4].iter().all(|v| v.color == color32(p.ink)));
     }
 }

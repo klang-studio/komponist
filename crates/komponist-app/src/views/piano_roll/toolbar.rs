@@ -1,29 +1,18 @@
-//! The toolbar row of the piano roll (`Screens.dc.html` dock markup, `ks-view.js` `prView`
-//! `tools`, `fields`, `selT`):
-//!
-//! Zeiger · Stift · Radierer (segmented) · Raster ▾ · Snap · Quantisieren │ "2 NOTEN" · Vel ·
-//! Länge · Note … − +
-//!
-//! The fields are the design system's [`NumberField`] with the key inside ("Vel 66"). They show
-//! the selection (average velocity, length and key of the first selected note) and change it:
-//! drag ↕ (1 px = 1 step, Shift fine, Ctrl coarse; one undo step per drag), mouse wheel, ↑ ↓ when
-//! focused, AccessKit increment and decrement; Vel also takes typed values. Velocity moves all
-//! selected notes by the same amount, Länge changes their lengths by whole grid steps, Note
-//! transposes them. The fields hold no value of their own: each change becomes an offset from
-//! the value at the start of the drag.
+//! The piano-roll tools and exact note edits in the shared dock row.
 
-use egui::{Align, Event, Key, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Event, Key, Layout, Rect, Ui, UiBuilder, pos2, vec2};
 use komponist_i18n::Lang;
 use komponist_model::edits::VelocityChange;
-use komponist_model::{ClipId, NoteId, Tick};
+use komponist_model::{ClipId, MAX_DOC_TICK, Meter, Note, NoteId, Tick};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{Icon, color, typography};
+use komponist_tokens::{Icon, color};
+use komponist_ui::px;
 use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::dropdown::{Dropdown, Item};
+use komponist_ui::widgets::metrics::base;
 use komponist_ui::widgets::number_field::NumberField;
 use komponist_ui::widgets::tabs::Segmented;
 use komponist_ui::widgets::tooltip::Tip;
-use komponist_ui::{px, widgets};
 
 use super::edit;
 use super::metrics as m;
@@ -37,18 +26,63 @@ pub struct Info {
     pub clip: ClipId,
     /// Selected notes in clip order.
     pub selected: Vec<NoteId>,
-    /// Notes in the clip.
-    pub total: usize,
-    /// Average velocity of the selection.
-    pub velocity: u8,
-    /// Length of the first selected note.
-    pub length: Tick,
-    /// Key of the first selected note.
-    pub pitch: u8,
+    /// The selected note values, when there is a selection.
+    pub values: Option<SelectionValues>,
     /// Grid ticks (one "Länge" step).
     pub grid: Tick,
-    /// The editor shows the take being recorded: "LIVE" instead of the note count (S02).
+    /// The editor shows the take being recorded, with automation disabled.
     pub live: bool,
+}
+
+/// Extents and edit anchors of a field. Velocity retains typed edits relative to the mean.
+#[derive(Clone, Copy)]
+struct Values {
+    low: i64,
+    high: i64,
+    anchor: i64,
+}
+
+impl Values {
+    fn new(value: i64) -> Self {
+        Self {
+            low: value,
+            high: value,
+            anchor: value,
+        }
+    }
+
+    fn include(&mut self, value: i64) {
+        self.low = self.low.min(value);
+        self.high = self.high.max(value);
+    }
+}
+
+pub struct SelectionValues {
+    pitch: Values,
+    length: Values,
+    velocity: Values,
+}
+
+impl SelectionValues {
+    pub fn from_notes(mut notes: impl Iterator<Item = Note>) -> Option<Self> {
+        let first = notes.next()?;
+        let mut values = Self {
+            pitch: Values::new(first.pitch.into()),
+            length: Values::new(first.length.0),
+            velocity: Values::new(first.velocity.into()),
+        };
+        let mut sum = i64::from(first.velocity);
+        let mut count = 1;
+        for note in notes {
+            values.pitch.include(note.pitch.into());
+            values.length.include(note.length.0);
+            values.velocity.include(note.velocity.into());
+            sum += i64::from(note.velocity);
+            count += 1;
+        }
+        values.velocity.anchor = (sum + count / 2) / count;
+        Some(values)
+    }
 }
 
 /// A drag on a field in progress: the field and the steps sent last.
@@ -56,7 +90,9 @@ pub struct Info {
 pub struct FieldDrag {
     field: Field,
     /// The value when the drag started.
-    start: f64,
+    start: i64,
+    min: i64,
+    max: i64,
     steps: i64,
     /// Esc cancelled the gesture (the app restored the document): nothing more is sent.
     cancelled: bool,
@@ -144,20 +180,26 @@ pub fn show(
     let docked = ctx.dock_tools.is_some();
     let labels = grid::items(t);
     let mut selected = grid::index(pr.grid);
-    let grid = Dropdown::new(t.view_grid(), &mut selected, &labels);
-    let grid = if docked {
-        grid.icon(Icon::Grid3x3).compact()
-    } else {
-        grid.label(t.view_grid())
-    };
-    if row.add(grid).changed() {
+    if row
+        .add(
+            Dropdown::new(t.view_grid(), &mut selected, &labels)
+                .icon(Icon::Grid3x3)
+                .compact()
+                .width(base::GRID_FIELD_WIDTH),
+        )
+        .changed()
+    {
         ctx.send(Action::Ui(UiAction::SetGrid {
             target: GridTarget::PianoRoll,
             grid: grid::GRIDS[selected],
         }));
     }
     if row
-        .add(Button::icon(Icon::Magnet, t.view_snap()).on(pr.snap))
+        .add(
+            Button::icon(Icon::Magnet, t.view_snap())
+                .compact()
+                .on(pr.snap),
+        )
         .clicked()
     {
         ctx.send(Action::Ui(UiAction::ToggleSnap(GridTarget::PianoRoll)));
@@ -167,11 +209,7 @@ pub fn show(
         .keymap
         .label_for(&quantize, ctx.lang)
         .unwrap_or_default();
-    let mut button = if docked {
-        Button::icon(Icon::AlignStartVertical, t.piano_roll_quantize()).compact()
-    } else {
-        Button::new(t.piano_roll_quantize())
-    };
+    let mut button = Button::icon(Icon::AlignStartVertical, t.piano_roll_quantize()).compact();
     if !shortcut.is_empty() {
         button = button.shortcut(&shortcut);
     }
@@ -179,34 +217,8 @@ pub fn show(
         ctx.send(quantize);
     }
 
-    // The stand-alone toolbar keeps its context; the dock has a status bar.
-    if !docked {
-        let (r, _) = row.allocate_exact_size(
-            vec2(
-                2.0 * m::DIVIDER_MARGIN + px::line_width(ppp),
-                m::DIVIDER_HEIGHT,
-            ),
-            Sense::hover(),
-        );
-        px::vline(
-            row.painter(),
-            r.center().x,
-            r.y_range(),
-            color32(color::LINE_1),
-        );
-        let text = if info.live {
-            ctx.lang.record_live().to_owned()
-        } else {
-            edit::selection_text(ctx.lang, info.selected.len(), info.total)
-        };
-        let galley = widgets::styled_galley(&row, &text, &typography::LABEL);
-        let (r, response) = row.allocate_exact_size(galley.size(), Sense::hover());
-        row.painter().galley(r.min, galley, color32(color::TEXT_3));
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-    }
-
-    if !info.selected.is_empty() {
-        fields(&mut row, ctx, info, drag);
+    if let Some(values) = &info.values {
+        fields(&mut row, ctx, info, values, drag);
     } else if drag.take().is_some() {
         // The selection went away during a field drag (Esc, undo): close its undo step.
         ctx.send(Action::Edit(EditAction::EndGesture));
@@ -239,33 +251,54 @@ pub fn show(
     .inner
 }
 
-fn fields(row: &mut Ui, ctx: &mut ViewCtx<'_>, info: &Info, drag: &mut Option<FieldDrag>) {
+fn fields(
+    row: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    info: &Info,
+    selection: &SelectionValues,
+    drag: &mut Option<FieldDrag>,
+) {
     let t = ctx.lang;
     let meter = ctx.project.meter;
-    let grid = info.grid.0.max(1) as f64;
+    let grid = info.grid.0.max(1);
     let esc = escape_pressed(row);
-    for field in [Field::Velocity, Field::Length, Field::Note] {
-        // The value shown, its step in the field's own unit, and its range.
-        let (value, step, range) = match field {
-            Field::Velocity => (f64::from(info.velocity), 1.0, 0.0..=127.0),
-            Field::Length => (info.length.0 as f64, grid, grid..=grid * 4096.0),
-            Field::Note => (f64::from(info.pitch), 1.0, 0.0..=127.0),
-        };
-        let mut shown = value;
+    for (field, values, step, low, high) in [
+        (Field::Note, selection.pitch, 1, 0, 127),
+        (Field::Length, selection.length, grid, 1, MAX_DOC_TICK.0),
+        (Field::Velocity, selection.velocity, 1, 1, 127),
+    ] {
+        let value = values.anchor;
+        // Restrict the offset to what every selected note can take in full steps.
+        let (min, max) = drag.filter(|d| d.field == field).map_or_else(
+            || {
+                (
+                    value - (values.low - low) / step * step,
+                    value + (high - values.high) / step * step,
+                )
+            },
+            |d| (d.min, d.max),
+        );
+        let mut shown = value as f64;
         let widget = NumberField::new(&mut shown, field.name(t))
-            .key(field.key(t))
-            .range(range)
-            .step(step)
-            .default_value(value)
-            .width(field.width());
-        let widget = match field {
-            Field::Velocity => widget,
-            Field::Length => widget
-                .format(move |v| edit::fmt_note_length(Tick(v as i64), meter))
-                .no_text_entry(),
-            Field::Note => widget.format(|v| edit::key_name(v as u8)).no_text_entry(),
-        };
-        let response = row.add(widget);
+            .icon(field.icon())
+            .range(min as f64..=max as f64)
+            .step(step as f64)
+            .default_value(value as f64)
+            .width(field.width())
+            .format(move |shown| {
+                let delta = ((shown - value as f64) / step as f64).round() as i64 * step;
+                let low = field.display(values.low + delta, meter);
+                if values.low == values.high {
+                    low
+                } else {
+                    format!("{low}–{}", field.display(values.high + delta, meter))
+                }
+            });
+        let response = row.add(if field == Field::Velocity {
+            widget
+        } else {
+            widget.no_text_entry()
+        });
         let dragging = drag.is_some_and(|d| d.field == field);
         if response.drag_started() && !dragging {
             ctx.send(Action::Edit(EditAction::BeginGesture {
@@ -274,6 +307,8 @@ fn fields(row: &mut Ui, ctx: &mut ViewCtx<'_>, info: &Info, drag: &mut Option<Fi
             *drag = Some(FieldDrag {
                 field,
                 start: value,
+                min,
+                max,
                 steps: 0,
                 cancelled: false,
             });
@@ -293,7 +328,7 @@ fn fields(row: &mut Ui, ctx: &mut ViewCtx<'_>, info: &Info, drag: &mut Option<Fi
                 Some(d) if d.field == field => d.start,
                 _ => value,
             };
-            let steps = ((shown - base) / step).round() as i64;
+            let steps = ((shown - base as f64) / step as f64).round() as i64;
             match drag {
                 Some(d) if d.field == field => {
                     if !d.cancelled && steps != d.steps {
@@ -337,12 +372,19 @@ fn escape_pressed(ui: &Ui) -> bool {
 }
 
 impl Field {
-    /// The key shown inside the field.
-    fn key(self, t: Lang) -> &'static str {
+    fn icon(self) -> Icon {
         match self {
-            Field::Velocity => t.piano_roll_velocity_key(),
-            Field::Length => t.piano_roll_length(),
-            Field::Note => t.piano_roll_note(),
+            Field::Velocity => Icon::Velocity,
+            Field::Length => Icon::Length,
+            Field::Note => Icon::Pitch,
+        }
+    }
+
+    fn display(self, value: i64, meter: Meter) -> String {
+        match self {
+            Field::Velocity => value.to_string(),
+            Field::Length => edit::fmt_note_length(Tick(value), meter),
+            Field::Note => edit::key_name(value as u8),
         }
     }
 
@@ -358,9 +400,9 @@ impl Field {
     /// The width of the field.
     fn width(self) -> f32 {
         match self {
-            Field::Velocity => m::FIELD_VELOCITY_WIDTH,
-            Field::Length => m::FIELD_LENGTH_WIDTH,
-            Field::Note => m::FIELD_NOTE_WIDTH,
+            Field::Velocity => base::VELOCITY_FIELD_WIDTH,
+            Field::Length => base::LENGTH_FIELD_WIDTH,
+            Field::Note => base::PITCH_FIELD_WIDTH,
         }
     }
 
