@@ -312,7 +312,7 @@ fn paint_value(
         _ => (space::SPACE_2, space::SPACE_2),
     };
     let left = r.left() + left_padding;
-    let right = r.right() - right_padding;
+    let mut right = r.right() - right_padding;
     let unit_galley = (!unit.is_empty())
         .then(|| painter.layout_job(fonts::layout_job(unit, &UNIT_TEXT, Color32::PLACEHOLDER)));
     let unit_room = unit_galley
@@ -321,15 +321,24 @@ fn paint_value(
     let mut unit_x = right;
     let mut elided = false;
     if !value.is_empty() {
-        let layout_value = |style| {
+        let layout_value = |style, right: f32| {
             let mut job = fonts::layout_job(value, style, Color32::PLACEHOLDER);
             job.wrap =
                 egui::text::TextWrapping::truncate_at_width((right - left - unit_room).max(0.0));
             painter.layout_job(job)
         };
-        let mut g = layout_value(&VALUE_TEXT);
+        let mut g = layout_value(&VALUE_TEXT, right);
         if g.elided && matches!(layout, ValueLayout::CompactIcon) {
-            g = layout_value(&UNIT_TEXT);
+            g = layout_value(&UNIT_TEXT, right);
+            if g.elided {
+                right = r.right() - space::SPACE_0_5;
+                for style in [&typography::VALUE_XXS, &typography::VALUE_XS] {
+                    g = layout_value(style, right);
+                    if !g.elided {
+                        break;
+                    }
+                }
+            }
         }
         elided = g.elided;
         let x = if matches!(layout, ValueLayout::Keyed) {
@@ -1505,6 +1514,30 @@ mod tests {
             (color32(color::TEXT_1), color32(color::TEXT_3))
         );
         assert_eq!(dis.fill, color32(color::WELL));
+    }
+
+    #[test]
+    fn compact_velocity_field_keeps_both_range_endpoints_visible() {
+        let ctx = Context::default();
+        fonts::install(&ctx);
+        let _ = ctx.run_ui(Default::default(), |_| {});
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            use super::super::metrics::base::{FIELD_ICON, VELOCITY_FIELD_WIDTH};
+
+            let width = VELOCITY_FIELD_WIDTH - space::SPACE_1 - FIELD_ICON;
+            let rect = Rect::from_min_size(ui.cursor().min, vec2(width, size::CONTROL));
+            for value in ["80–100", "100–127"] {
+                let elided = paint_value(
+                    ui.painter(),
+                    rect,
+                    &look(State::REST, false),
+                    value,
+                    "",
+                    ValueLayout::CompactIcon,
+                );
+                assert!(!elided, "{value} must fit in the compact velocity field");
+            }
+        });
     }
 
     #[test]
