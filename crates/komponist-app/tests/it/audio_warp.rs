@@ -84,7 +84,7 @@ fn mode(h: &mut Harness<'_, App>, t: Lang, name: &str, inspector: bool) {
     let label = if inspector {
         t.inspector_section_clip()
     } else {
-        t.audio_clip_mode()
+        t.audio_waveform_controls()
     };
     h.get_by_role_and_label(scope, label)
         .get_by_role_and_label(Role::ComboBox, t.audio_clip_mode())

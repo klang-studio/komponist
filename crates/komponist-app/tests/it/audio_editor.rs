@@ -571,10 +571,9 @@ fn audio_editor_snapshots() {
             }
             // CPU telemetry and resolved scratch paths vary by run; retain their layout
             // while masking data-dependent pixels with fixed-width rectangles.
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.0));
+            if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+                h.mask(cpu.rect().expand(2.0));
+            }
             let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             let path_label = resolved.display().to_string();
             let waveform_name = lang.audio_waveform_title("Verse");
