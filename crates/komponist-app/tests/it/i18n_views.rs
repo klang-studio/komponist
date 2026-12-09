@@ -303,8 +303,7 @@ fn the_add_menu_speaks_english() {
 #[test]
 fn the_mixer_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
-    app.ui_mut().layout.dock_maximized = true;
-    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+    app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let h = ui::harness(app);
     // The strip, its fader, its pan knob, the section labels.
     let strip = h.get_by_role_and_label(Role::Group, "Channel Lead");
@@ -476,10 +475,9 @@ fn the_routing_ui_speaks_english() {
     let _ = Tap::Pre;
     // The mixer's section label of the buses and the output button.
     let mut app = App::headless(p).with_lang(Lang::En);
-    app.ui_mut().layout.dock_maximized = true;
-    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
+    app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let h = ui::harness(app);
-    has_role!(h, Role::Label, en::ROUTING_BUSES);
+    has_role!(h, Role::Label, en::MIXER_EFFECT_BUSES);
     has_role!(h, Role::Button, &Lang::En.routing_add_send_name("Pad"));
     has_role!(h, Role::Button, &Lang::En.routing_output_name("Master"));
     // Undo labels of the routing edits.

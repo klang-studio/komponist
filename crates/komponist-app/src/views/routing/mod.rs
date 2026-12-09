@@ -1,4 +1,4 @@
-//! The routing UI shared by the mixer, the arrangement, the inspector and the dock popover
+//! The routing UI shared by the mixer, the arrangement and the inspector
 //! (WP-103; owner decisions on WP-100, routing proposal (internal notes), ARCHITECTURE §6.8).
 //!
 //! This module is data and widgets, no view: [`output_targets`] and [`send_targets`] list what a
