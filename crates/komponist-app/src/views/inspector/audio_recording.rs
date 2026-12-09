@@ -38,16 +38,8 @@ pub(super) fn show(
         x,
         y,
         t.inspector_section_clip(),
-        Meta::Record(t.inspector_clip_recording()),
+        Meta::None,
         |ui, col| {
-            super::name_row(
-                ui,
-                col,
-                clip.name.strip_prefix("● ").unwrap_or(&clip.name),
-                color::STATE_RECORD,
-                false,
-                false,
-            );
             let cells = field_grid(col, 4);
             let values = [
                 (

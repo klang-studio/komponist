@@ -201,6 +201,7 @@ enum Content<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Button<'a> {
     content: Content<'a>,
+    icon_tint: Option<egui::Color32>,
     appearance: Appearance,
     toggle: bool,
     height: Height,
@@ -220,6 +221,7 @@ impl<'a> Button<'a> {
     fn with(content: Content<'a>, appearance: Appearance) -> Self {
         Self {
             content,
+            icon_tint: None,
             appearance,
             toggle: false,
             height: Height::Control,
@@ -264,6 +266,12 @@ impl<'a> Button<'a> {
                 },
             )
         }
+    }
+
+    /// Optional model colour for the icon (for example the track in the Inspector rail).
+    pub fn icon_tint(mut self, ink: Option<egui::Color32>) -> Self {
+        self.icon_tint = ink;
+        self
     }
 
     /// Makes it a toggle button, shown as on (accent) when `on` ("Snap"). AccessKit reports it
@@ -556,6 +564,7 @@ impl Widget for Button<'_> {
                     }
                 }
                 (Content::Icon(icon), _) => {
+                    let icon_ink = self.icon_tint.filter(|_| enabled).unwrap_or(l.text);
                     if let Some(badge) = badge {
                         // Icon and badge as one group, the icon at the usual left padding.
                         let pad = (size::CONTROL - size::ICON) / 2.0;
@@ -563,13 +572,13 @@ impl Widget for Button<'_> {
                             pos2(rect.left() + pad, rect.top()),
                             vec2(size::ICON, rect.height()),
                         );
-                        icons::paint(ui, icon_rect, icon, l.text);
+                        icons::paint(ui, icon_rect, icon, icon_ink);
                         let x = icon_rect.right() + metrics::ICON_BADGE_GAP;
                         if self.badge_shown {
                             painter.galley(super::text_pos(rect, &badge, x, ppp), badge, l.text);
                         }
                     } else {
-                        icons::paint(ui, rect, icon, l.text);
+                        icons::paint(ui, rect, icon, icon_ink);
                     }
                 }
                 (Content::Text(_), None) => {}

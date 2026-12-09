@@ -29,8 +29,8 @@ use komponist_model::{
 };
 
 use crate::ui_state::{
-    BrowserSegment, DockTab, FocusArea, Panel, PluginView, SettingsSection, StatusKind, StepLane,
-    Tool,
+    BrowserSegment, DockTab, FocusArea, InspectorLevel, Panel, PluginView, SettingsSection,
+    StatusKind, StepLane, Tool,
 };
 
 /// One user intention.
@@ -673,6 +673,10 @@ pub enum SettingsAction {
 pub enum UiAction {
     /// Ctrl/Command 1, 2, 3 or J: toggle Browser, Files, Inspector or the dock.
     TogglePanel(Panel),
+    /// Open an Inspector level, or collapse the active level.
+    InspectLevel(InspectorLevel),
+    /// Select only this breadcrumb or list entry in the project.
+    InspectObject(InspectorObject),
     /// Show a specific sidebar area.
     OpenSidebar(crate::ui_state::SidebarArea),
     /// Open the browser at a particular filter and focus its search.
@@ -842,6 +846,14 @@ pub enum SelectMode {
     Extend,
     /// Box selection added to the current one.
     Add,
+}
+
+/// An object selected by an Inspector path or list entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InspectorObject {
+    Project,
+    Track(TrackId),
+    Clip(ClipId),
 }
 
 /// A change of the selection.

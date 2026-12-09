@@ -70,8 +70,11 @@ fn every_shortcut_dispatches_its_action() {
 fn tab_toggles_the_mixer_only_from_a_canvas() {
     let mut h = harness(demo());
     // Click into the inspector: Tab moves the widget focus there, the layout stays.
-    h.get_by_role_and_label(Role::Button, de::SHELL_INSPECTOR)
-        .click();
+    h.get_by_role_and_label(
+        Role::Button,
+        &Lang::De.inspector_level(de::INSPECTOR_SECTION_PROJECT),
+    )
+    .click();
     h.run_steps(2);
     let inspector = pos2(100.0, 500.0);
     click_at(&mut h, inspector);
@@ -105,8 +108,11 @@ fn panels_collapse_and_open_again() {
     h.run_steps(2);
     assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Browser));
     // The inspector replaces the browser in the sidebar.
-    h.get_by_role_and_label(Role::Button, de::SHELL_INSPECTOR)
-        .click();
+    h.get_by_role_and_label(
+        Role::Button,
+        &Lang::De.inspector_level(de::INSPECTOR_SECTION_PROJECT),
+    )
+    .click();
     h.run_steps(2);
     assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Inspector));
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num2);

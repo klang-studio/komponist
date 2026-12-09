@@ -15,7 +15,7 @@ use komponist_ui::widgets::number_field::NumberField;
 
 use super::model;
 use super::{
-    Col, Inspector, Meta, RenameTarget, field_grid, field_key, frame, label, metrics as m, place,
+    Col, Inspector, Meta, field_grid, field_key, frame, label, metrics as m, place,
     read_only_field, switch_field,
 };
 use crate::actions::{Action, EditAction};
@@ -37,34 +37,16 @@ pub(super) fn section(
     id: ClipId,
 ) {
     let t = ctx.lang;
-    let Some((track, clip)) = project.find_clip(id) else {
+    let Some((_, clip)) = project.find_clip(id) else {
         return;
     };
-    let kind = match clip.content {
-        ClipContent::Midi(_) => t.inspector_clip_midi(),
-        ClipContent::Step(_) => t.inspector_clip_step(),
-        ClipContent::Audio(_) => t.inspector_clip_audio(),
-    };
-    let chip = komponist_tokens::track::base_color(track.hue.0);
     frame(
         ui,
         x,
         y,
         t.inspector_section_clip(),
-        Meta::Text(kind),
+        Meta::None,
         |ui, col| {
-            let target = RenameTarget::Clip(id);
-            let (name_rect, rename) =
-                super::name_row(ui, col, &clip.name, chip, false, !insp.renaming(&target));
-            if rename {
-                insp.start_rename(target.clone(), &clip.name);
-            }
-            insp.rename_field(ui, &target, &clip.name, name_rect, |name| {
-                ctx.send(Action::Edit(EditAction::SetClipProp {
-                    clip: id,
-                    prop: ClipProp::Name(name),
-                }));
-            });
             match &clip.content {
                 ClipContent::Midi(_) => midi_fields(ui, ctx, project, col, clip),
                 ClipContent::Step(step) => step_fields(ui, ctx, project, col, clip, step),
@@ -401,7 +383,6 @@ pub(super) fn recording_section(
     let Some(clip) = rec.clip(track) else {
         return;
     };
-    let name = rec.take_name(track).unwrap_or_else(|| clip.name.clone());
     let notes = match &clip.content {
         ClipContent::Midi(m) => m.active().notes.len(),
         ClipContent::Step(_) | ClipContent::Audio(_) => 0,
@@ -413,9 +394,8 @@ pub(super) fn recording_section(
         x,
         y,
         t.inspector_section_clip(),
-        Meta::Record(t.inspector_clip_recording()),
+        Meta::None,
         |ui, col| {
-            super::name_row(ui, col, &name, color::STATE_RECORD, false, false);
             let cells = field_grid(col, 4);
             let values = [
                 (t.inspector_clip_start(), fmt_bar_pos(start, meter)),
@@ -429,6 +409,63 @@ pub(super) fn recording_section(
             for ((key, field), (k, v)) in cells.into_iter().zip(values) {
                 field_key(ui, key, k);
                 read_only_field(ui, field, k, &v, "");
+            }
+        },
+    );
+}
+
+/// Show the timing values common to a same-kind clip selection.
+pub(super) fn shared(
+    ui: &mut Ui,
+    ctx: &ViewCtx<'_>,
+    project: &Project,
+    x: Rangef,
+    y: &mut f32,
+    clips: &[(&komponist_model::Track, &Clip)],
+) {
+    let Some((_, first)) = clips.first() else {
+        return;
+    };
+    let t = ctx.lang;
+    let shared = |value: fn(&Clip) -> Tick| {
+        let start = value(first);
+        clips
+            .iter()
+            .all(|(_, clip)| value(clip) == start)
+            .then_some(start)
+    };
+    let start = shared(|clip| clip.start).map_or_else(
+        || t.inspector_mixed().to_owned(),
+        |value| fmt_bar_pos(value, project.meter),
+    );
+    let length = shared(|clip| clip.length).map_or_else(
+        || t.inspector_mixed().to_owned(),
+        |value| fmt_length(value, project.meter),
+    );
+    let looping = if clips.iter().all(|(_, clip)| clip.loop_length.is_some()) {
+        t.inspector_value_on()
+    } else if clips.iter().all(|(_, clip)| clip.loop_length.is_none()) {
+        t.inspector_value_off()
+    } else {
+        t.inspector_mixed()
+    };
+    frame(
+        ui,
+        x,
+        y,
+        t.inspector_section_clip(),
+        Meta::None,
+        |ui, col| {
+            let values = [
+                (t.inspector_clip_start(), start.as_str()),
+                (t.inspector_clip_length(), length.as_str()),
+                (t.inspector_clip_loop(), looping),
+            ];
+            for ((key, field), (name, value)) in
+                field_grid(col, values.len()).into_iter().zip(values)
+            {
+                field_key(ui, key, name);
+                read_only_field(ui, field, name, value, "");
             }
         },
     );

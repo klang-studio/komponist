@@ -387,9 +387,13 @@ fn the_inspector_speaks_english() {
         komponist_app::ui_state::Panel::Inspector,
     )));
     h.run_steps(3);
-    // Nothing selected: the project and the hint.
+    // Without a selection the Inspector shows the project.
     has!(h, en::INSPECTOR_SECTION_PROJECT);
-    has!(h, en::INSPECTOR_NOTHING_SELECTED);
+    has_role!(
+        h,
+        Role::Button,
+        &Lang::En.inspector_level(en::INSPECTOR_SECTION_PROJECT)
+    );
     has!(h, en::INSPECTOR_PROJECT_TEMPO);
     // A track: its section and fields, the devices, the channel.
     select_track(&mut h, 2);
@@ -398,7 +402,9 @@ fn the_inspector_speaks_english() {
     has!(h, en::INSPECTOR_TRACK_INPUT);
     has!(h, en::INSPECTOR_SECTION_DEVICES);
     has!(h, en::INSPECTOR_SECTION_CHANNEL);
-    // A colour swatch: the tooltip text is the English hue name, the AccessKit name has the prefix.
+    h.get_by_role_and_label(Role::Button, en::INSPECTOR_COLOUR)
+        .click();
+    h.run_steps(3);
     has_role!(
         h,
         Role::RadioButton,

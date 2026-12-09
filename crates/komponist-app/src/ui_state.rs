@@ -605,27 +605,24 @@ pub struct BrowserView {
     pub favorites: Favorites,
 }
 
-/// Inspector sections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum InspectorSection {
-    /// "Clip".
-    Clip,
-    /// "Spur".
-    Track,
-    /// "Geräte".
-    Devices,
-    /// "Kanal".
-    Channel,
-    /// "Projekt" (shown when nothing is selected).
+/// A level in the Inspector's selection hierarchy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InspectorLevel {
     Project,
+    Track,
+    Bus,
+    Clip,
+    Notes,
 }
 
-/// Inspector panel.
+/// Inspector navigation for this project window.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InspectorView {
-    /// Collapsed sections.
-    pub collapsed: BTreeSet<InspectorSection>,
-    /// F2: this name opens its field (taken by the inspector when it shows the section).
+    /// An explicitly chosen level, kept while the selection has it.
+    pub level: Option<InspectorLevel>,
+    /// An explicit choice made while the live take is the default subject.
+    pub recording_level: Option<InspectorLevel>,
+    /// F2: this name opens its field.
     pub rename_request: Option<InspectorRename>,
 }
 

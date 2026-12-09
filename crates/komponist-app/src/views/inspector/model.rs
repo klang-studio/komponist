@@ -2,19 +2,12 @@
 //! status, the take rows, and the text of the clip fields (positions, lengths, signed values)
 //! with their parsers. Pure, so it is tested without pixels.
 
-use std::collections::BTreeSet;
-
 use komponist_engine::compile::Diagnostic;
 use komponist_i18n::Lang;
 use komponist_model::format::MINUS;
-use komponist_model::{
-    ClipContent, ClipId, Device, DeviceId, DeviceRole, Meter, Project, TICKS_PER_STEP, Tick,
-    TrackId,
-};
+use komponist_model::{ClipContent, Device, DeviceId, DeviceRole, Meter, TICKS_PER_STEP, Tick};
 use komponist_plugins::{DeviceStatus, FailReason};
 
-use crate::ui_state::{DockTab, PanelLayout};
-use crate::views::browser::model::selected_track;
 use crate::views::format_tag;
 use komponist_session::device_host::DeviceHost;
 
@@ -28,67 +21,6 @@ pub mod units {
     pub const BPM: &str = "BPM";
     /// Unit of the sample rate.
     pub const KHZ: &str = "kHz";
-}
-
-/// „3 / 6“: the track's position.
-pub fn position(index: usize, count: usize) -> String {
-    format!("{} / {count}", index + 1)
-}
-
-/// What the inspector shows (`inspView`): the clip section for the one selected clip or the take
-/// being recorded; for the selected track (the clip's track) its track, devices and channel
-/// sections, the channel without the mixer in view (S04); with nothing selected the project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sections {
-    /// The clip section.
-    pub clip: Option<ClipSection>,
-    /// The track whose sections show.
-    pub track: Option<TrackId>,
-    /// The compact channel strip.
-    pub channel: bool,
-}
-
-/// Which clip the clip section shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClipSection {
-    /// A clip of the project.
-    Clip(ClipId),
-    /// The take being recorded on this track (S02 "nimmt auf").
-    Recording(TrackId),
-}
-
-impl Sections {
-    /// The sections for `selected_tracks` and `selected_clips`; `recording` are the tracks
-    /// recording right now; the channel strip hides while the dock shows the mixer.
-    pub fn of(
-        project: &Project,
-        selected_tracks: &BTreeSet<TrackId>,
-        selected_clips: &BTreeSet<ClipId>,
-        recording: &[TrackId],
-        layout: &PanelLayout,
-    ) -> Sections {
-        let track = selected_track(project, selected_tracks);
-        let clip = match track.filter(|t| recording.contains(t)) {
-            Some(t) => Some(ClipSection::Recording(t)),
-            None if selected_clips.len() == 1 => selected_clips
-                .iter()
-                .next()
-                .filter(|c| project.find_clip(**c).is_some())
-                .map(|c| ClipSection::Clip(*c)),
-            None => None,
-        };
-        let mixer = layout.dock_open && layout.dock_tab == DockTab::Mixer;
-        Sections {
-            clip,
-            track,
-            channel: track.is_some() && !mixer,
-        }
-    }
-
-    /// Whether nothing is selected: the project and "Auswahl" show.
-    pub fn is_empty(&self) -> bool {
-        self.clip.is_none() && self.track.is_none()
-    }
 }
 
 /// One row of the devices list.
@@ -384,56 +316,9 @@ mod tests {
         }
         host
     }
-    use crate::ui_state::PanelLayout;
-    use komponist_model::fixtures::demo_project;
     use komponist_model::format::{fmt_bar_pos, fmt_length};
     use komponist_model::{MidiClip, Take};
     use std::sync::Arc;
-
-    #[test]
-    fn sections_follow_the_selection() {
-        let p = demo_project();
-        let lead = p.tracks[2].id;
-        let lead_a = p.tracks[2].clips[0].id;
-        let layout = PanelLayout::default();
-        let none = Sections::of(&p, &BTreeSet::new(), &BTreeSet::new(), &[], &layout);
-        assert!(none.is_empty());
-        let track = Sections::of(&p, &BTreeSet::from([lead]), &BTreeSet::new(), &[], &layout);
-        assert_eq!(
-            (track.clip, track.track, track.channel),
-            (None, Some(lead), true)
-        );
-        let clip = Sections::of(
-            &p,
-            &BTreeSet::from([lead]),
-            &BTreeSet::from([lead_a]),
-            &[],
-            &layout,
-        );
-        assert_eq!(clip.clip, Some(ClipSection::Clip(lead_a)));
-        // Two clips: no clip section.
-        let two = BTreeSet::from([lead_a, p.tracks[2].clips[1].id]);
-        assert_eq!(
-            Sections::of(&p, &BTreeSet::from([lead]), &two, &[], &layout).clip,
-            None
-        );
-        // Recording on Lead wins over the clip.
-        let rec = Sections::of(
-            &p,
-            &BTreeSet::from([lead]),
-            &BTreeSet::from([lead_a]),
-            &[lead],
-            &layout,
-        );
-        assert_eq!(rec.clip, Some(ClipSection::Recording(lead)));
-        // S04: the mixer is in view, the channel strip hides.
-        let mixer = PanelLayout {
-            dock_tab: DockTab::Mixer,
-            dock_maximized: true,
-            ..PanelLayout::default()
-        };
-        assert!(!Sections::of(&p, &BTreeSet::from([lead]), &BTreeSet::new(), &[], &mixer).channel);
-    }
 
     #[test]
     fn device_rows_carry_status_and_tag() {
