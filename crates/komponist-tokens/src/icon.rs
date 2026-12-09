@@ -122,6 +122,8 @@ icons! {
     WaveformTab => "waveform-tab",
     /// Editor tab with no clip selected.
     ClipOutline => "clip-outline",
+    /// Opens or closes a third-party plugin window.
+    PluginWindow => "plugin-window",
     /// Devices tab.
     DeviceCards => "device-cards",
     /// Arrangement view.

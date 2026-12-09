@@ -4,14 +4,12 @@ macros-slot-named = Spur-Makro { $n } · { $name }
 macros-ref = Spur-Makro { $n } „{ $name }“
 macros-entry = { $n } · { $name }
 macros-unused = frei
+macros-no-assignments = Keine Zuordnung.
+macros-free = { $n } frei
 macros-map = Zuordnen
 macros-map-tip = Zuordnen: Spur-Makro wählen, dann Parameter bewegen
 macros-map-chip = Zuordnen · { $source }
 macros-show-in-devices = in Geräten zeigen
-macros-targets = { $n ->
-        [one] 1 Ziel
-       *[other] { $n } Ziele
-    }
 macros-mappings = Zuordnungen · { $n }
 macros-name = Name
 macros-value = Wert

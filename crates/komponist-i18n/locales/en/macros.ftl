@@ -4,14 +4,12 @@ macros-slot-named = Track macro { $n } · { $name }
 macros-ref = track macro { $n } “{ $name }”
 macros-entry = { $n } · { $name }
 macros-unused = unused
+macros-no-assignments = No assignments.
+macros-free = { $n } free
 macros-map = Map
 macros-map-tip = Map: choose a track macro, then move parameters
 macros-map-chip = Map · { $source }
 macros-show-in-devices = show in devices
-macros-targets = { $n ->
-        [one] 1 target
-       *[other] { $n } targets
-    }
 macros-mappings = Mappings · { $n }
 macros-name = Name
 macros-value = Value

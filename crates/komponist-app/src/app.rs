@@ -2744,9 +2744,6 @@ impl App {
             UiAction::CopyDevices => self.copy_devices(),
             UiAction::SelectAdjacentDevice(dir) => self.select_adjacent_device(dir),
             UiAction::RevealDevice(device) => self.reveal_device(device),
-            UiAction::ScrollToDevice(device) => {
-                self.ui.devices.reveal = Some((device, crate::ui_state::Reveal::Start));
-            }
             UiAction::TouchParam {
                 device,
                 param,

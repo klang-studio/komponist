@@ -561,8 +561,6 @@ pub enum Reveal {
     Center,
     /// The least scroll that shows it whole (← →, a new device).
     Visible,
-    /// Its left edge at the chain's padding (click in the chain head).
-    Start,
 }
 
 impl DevicesView {

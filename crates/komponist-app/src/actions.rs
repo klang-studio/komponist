@@ -835,8 +835,6 @@ pub enum UiAction {
     /// Click on an insert slot with an internal device: open the Geräte tab on its track and
     /// scroll the device into the middle.
     RevealDevice(DeviceId),
-    /// Click on a name in the chain head: scroll to the device.
-    ScrollToDevice(DeviceId),
     /// A parameter of a device was touched (pressed, dragged, clicked): the inspector shows it,
     /// the status line shows name and value while `dragging` (WP-89).
     TouchParam {

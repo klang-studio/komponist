@@ -878,11 +878,11 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         param: decay_parameter(&app, hall),
     };
     let mut h = harness(app);
-    let map_button = h
-        .query_all_by_label(Lang::De.macros_map())
-        .filter(|node| node.accesskit_node().role() == Role::Button)
-        .max_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y))
-        .expect("macro map toggle")
+    let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
+    macro_group.get_by_role_and_label(Role::Label, Lang::De.macros_no_assignments());
+    assert!(macro_group.query_by_role(Role::Slider).is_none());
+    let map_button = macro_group
+        .get_by_role_and_label(Role::Button, Lang::De.macros_map())
         .rect()
         .center();
     click_at(&mut h, map_button);
@@ -902,11 +902,14 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
     assert_eq!(h.state().ui().track_macros.mapping, None);
-    let dial = h
-        .query_all_by_label(&Lang::De.macros_a11y(1, Lang::De.macros_unused()))
-        .filter(|node| node.accesskit_node().role() == Role::Slider)
-        .max_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y))
-        .expect("visible macro knob")
+    let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
+    macro_group.get_by_role_and_label(Role::Label, &Lang::De.macros_free(7));
+    assert_eq!(macro_group.get_all_by_role(Role::Slider).count(), 1);
+    let dial = macro_group
+        .get_by_role_and_label(
+            Role::Slider,
+            &Lang::De.macros_a11y(1, Lang::De.macros_unused()),
+        )
         .rect()
         .center();
     let end = dial - vec2(0.0, 80.0);
@@ -942,6 +945,13 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         h.state().project().track(track).unwrap().macros.0[0].value,
         value
     );
+    let next = h
+        .get_by_role_and_label(Role::Group, Lang::De.macros_title())
+        .get_by_role_and_label(Role::Button, Lang::De.macros_map())
+        .rect();
+    click_at(&mut h, next.center());
+    assert_eq!(h.state().ui().track_macros.mapping, Some(track));
+    assert_eq!(h.state().ui().track_macros.selected(track), 1);
 }
 
 #[test]

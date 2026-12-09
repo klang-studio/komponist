@@ -10,10 +10,10 @@ use komponist_plugin_api::native_layout::{DisplayUnit, NativeLayout, ParameterDi
 use komponist_plugin_api::params::ParamInfo as WireInfo;
 use komponist_plugin_api::params::ParamValue;
 use komponist_plugins::params::{is_listed, param_info};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugins::{DeviceStatus, FailReason, requires_bundled};
 use komponist_session::device_host::DeviceHost;
 use komponist_session::spectrum::Analysis;
-use komponist_tokens::device;
+use komponist_tokens::{device, typography};
 use komponist_ui::widgets::device::device_width;
 
 use super::layout::{self, DeviceLayout};
@@ -72,9 +72,9 @@ pub enum CardState {
     Ok,
     /// "Lädt": progress, the device passes audio through.
     Loading,
-    /// "Abgestürzt": red edge, "Neu laden".
+    /// "Abgestürzt": amber warning, "Neu laden".
     Crashed(FailReason),
-    /// "Fehlt": placeholder in red, state kept.
+    /// "Fehlt": amber warning, state kept.
     Missing,
 }
 
@@ -193,9 +193,9 @@ pub struct Card {
     pub warning: Option<String>,
     /// The knobs (empty while not running).
     pub params: Vec<Param>,
-    /// The plugin has its own GUI ("Öffnen"); else the window shows the generic view ("Parameter").
-    pub has_gui: bool,
-    /// Its plugin window is open ("Geöffnet").
+    /// The device ships as a bundled CLAP.
+    pub(super) bundled: bool,
+    /// Its plugin window is open.
     pub open: bool,
     pub(crate) native_layout:
         Option<std::sync::Arc<komponist_plugin_api::native_layout::NativeLayout>>,
@@ -368,14 +368,34 @@ impl Card {
         grid.max(head)
     }
 
-    /// The open button's label, `None` while it is hidden (loading, crashed, missing).
-    pub fn open_label(&self, lang: Lang) -> Option<&'static str> {
-        match self.state {
-            CardState::Ok if self.open => Some(lang.devices_opened()),
-            CardState::Ok if self.has_gui => Some(lang.devices_open()),
-            CardState::Ok => Some(lang.devices_params()),
-            _ => None,
+    /// Wrap the auto-layout's knobs into the available rows, preserving their order.
+    /// The bundled device's declarative layout remains on its original grid.
+    pub(super) fn reflow_generic(&mut self, frame_height: f32) {
+        if self.native_layout.is_some() || self.state != CardState::Ok {
+            return;
         }
+        let cell = device::grid::CELL[1];
+        let gap = device::grid::GAP;
+        let warning_height = if self.warning.is_some() {
+            metrics::MESSAGE_PAD + typography::UI.line_height + metrics::MESSAGE_GAP
+        } else {
+            0.0
+        };
+        let body =
+            frame_height - device::frame::HEAD_H - 2.0 * device::grid::PADDING - warning_height;
+        let rows = (((body + gap) / (cell + gap)) as usize).max(1);
+        let page = &mut self.layout.pages[0];
+        let cols = page.cells.len().div_ceil(rows).max(1);
+        page.cols = cols as u8;
+        for (i, cell) in page.cells.iter_mut().enumerate() {
+            cell.col = (i % cols) as u8;
+            cell.row = (i / cols) as u8;
+        }
+    }
+
+    /// The window can be toggled while a third-party plugin is available.
+    pub(super) fn has_window_button(&self) -> bool {
+        !self.bundled && self.state == CardState::Ok
     }
 }
 
@@ -488,6 +508,7 @@ pub(crate) fn card(
     windows: &[PluginWindow],
 ) -> Card {
     let state = CardState::from(host.status(device.id));
+    let bundled = requires_bundled(&device.plugin);
     let native_layout =
         if state == CardState::Ok && device.plugin.format == komponist_model::PluginFormat::Clap {
             host.native_layout(device.id).cloned()
@@ -570,7 +591,7 @@ pub(crate) fn card(
         bypass: device.bypass,
         warning: host.state_warning(device.id).map(str::to_owned),
         params,
-        has_gui: host.has_gui(device.id),
+        bundled,
         open: windows.iter().any(|w| w.device == device.id),
         layout,
         native_layout,
@@ -593,7 +614,7 @@ pub(crate) fn card(
         step_positions: None,
         page: 0,
         collapsed: false,
-        presets: !preset_entries.is_empty(),
+        presets: bundled && !preset_entries.is_empty(),
         user_presets: host.supports_user_presets(device.id),
         preset: selected.map(|(index, _)| index),
         preset_name: selected
@@ -1225,7 +1246,6 @@ pub fn reveal_scroll(span: (f32, f32), mode: Reveal, width: f32, scroll: f32, pa
     let (left, right) = span;
     match mode {
         Reveal::Center => (left + right) / 2.0 - width / 2.0,
-        Reveal::Start => left - pad,
         Reveal::Visible => {
             if right - scroll > width - pad {
                 right - (width - pad)
@@ -1279,12 +1299,6 @@ pub fn visible(spans: &[(f32, f32)], scroll: f32, width: f32) -> Vec<bool> {
         .iter()
         .map(|(l, r)| *r > scroll && *l < scroll + width)
         .collect()
-}
-
-/// Whether the chain scrolls vertically: the area is lower than the head, the padding and the
-/// frame (owner 2026-11-14: a dock below 320 px, which is this plus the tab strip).
-pub fn scrolls_vertically(area_height: f32) -> bool {
-    area_height < metrics::CHAIN_MIN_HEIGHT
 }
 
 /// The insert slot (0 ..= cards) for a pointer at `x`, given each card's `(left, right)`: before
@@ -1589,11 +1603,10 @@ mod tests {
     }
 
     #[test]
-    fn reveal_scrolls_centre_start_or_the_least_distance() {
+    fn reveal_scrolls_to_the_centre_or_the_least_distance() {
         let span = (306.0, 738.0);
         // Centre of the frame (522) in the middle of 400.
         assert_eq!(reveal_scroll(span, Reveal::Center, 400.0, 0.0, 10.0), 322.0);
-        assert_eq!(reveal_scroll(span, Reveal::Start, 400.0, 0.0, 10.0), 296.0);
         // Visible: unchanged when it fits, else the nearest edge.
         assert_eq!(
             reveal_scroll((10.0, 262.0), Reveal::Visible, 400.0, 0.0, 10.0),
@@ -1638,18 +1651,6 @@ mod tests {
         assert_eq!(card.frame_width(700.0), 700.0);
         card.collapsed = true;
         assert_eq!(card.frame_width(700.0), 28.0);
-    }
-
-    #[test]
-    fn the_chain_scrolls_vertically_below_the_320_px_dock() {
-        // Dock 320 = tab strip 28 + area 292: head 28 + padding 2 × 10 + frame 244.
-        assert_eq!(metrics::CHAIN_MIN_HEIGHT, 292.0);
-        assert!(!scrolls_vertically(292.0));
-        assert!(scrolls_vertically(291.0));
-        assert_eq!(
-            metrics::CHAIN_MIN_HEIGHT + komponist_tokens::size::TAB,
-            320.0
-        );
     }
 
     #[test]

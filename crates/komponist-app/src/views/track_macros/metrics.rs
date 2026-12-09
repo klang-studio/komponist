@@ -1,10 +1,9 @@
 //! Layout metrics for the shared track macro card and controls.
 
-use komponist_tokens::device;
-
-/// Width of the expanded device card (the proposal's four-column card).
-pub(super) const CARD_WIDTH: f32 =
-    device::grid::PADDING * 2.0 + 4.0 * device::grid::CELL[0] + 3.0 * device::grid::GAP;
+/// The narrow macro card in the approved dock study.
+pub(super) const CARD_MIN_WIDTH: f32 = 150.0;
+/// Two standard device rows leave room for the assignment control in the shortest card.
+pub(super) const CARD_ROWS: usize = 2;
 /// Badge square from Track Macros proposal §8.
 pub(super) const BADGE: f32 = 12.0;
 /// Badge inset from Track Macros proposal §8.

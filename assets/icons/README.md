@@ -74,6 +74,7 @@ table maps each one to a Lucide icon. Play, Stop and Record stay geometric shape
 |---|---|---|
 | Quantize, probability, audio mode | `AlignStartVertical`, `Dice3`, `Gauge` | Lucide. Probability uses three filled circles of radius 2 on the 24 px canvas. |
 | Dock tabs and inspector clip kinds | `PianoRollTab`, `StepGrid`, `WaveformTab`, `ClipOutline`, `DeviceCards` | Dock tab and editor studies |
+| Plugin window toggle | `PluginWindow` | Dock device card study |
 | Mixer view and dock tab | `Mixer` | Header H2 study |
 | Inspector levels | `ProjectLevel`, `TrackLevel`, `BusLevel`, `MasterLevel`, `NotesLevel` | Inspector K4b study |
 | Note and step fields | `Pitch`, `Length`, `Velocity`, `Swing`, `Ratchet` | Piano roll and step sequencer studies |

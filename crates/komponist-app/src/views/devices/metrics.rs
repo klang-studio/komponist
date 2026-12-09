@@ -5,24 +5,6 @@
 
 use komponist_tokens::{device, size, space};
 
-/// The chain head's height (`device.chain.header_h`).
-pub const HEADER_HEIGHT: f32 = device::chain::HEADER_H;
-/// Without the add button, the breadcrumb fits one control height and the cards still fit at the default dock height.
-pub const DOCK_BREADCRUMB_HEIGHT: f32 = size::CONTROL;
-/// Horizontal padding of the chain head (`devicesChain()` `padding:0 8px`).
-pub const HEADER_PAD_X: f32 = space::SPACE_2;
-/// Gap between colour mark, track name and the chain (`devicesChain()` `gap:10px`).
-pub const HEADER_GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
-/// The track's colour mark (`devicesChain()` `width:8px; height:8px; border-radius:2px`).
-pub const MARK: f32 = space::SPACE_2;
-/// Padding of a name in the chain head (`surface.3` chip behind a visible device; not in the
-/// design, the chip needs some air): horizontal …
-pub const CHIP_PAD_X: f32 = space::SPACE_1_5;
-/// … and the gap around the „›“ between two names.
-pub const CHAIN_SEPARATOR_GAP: f32 = space::SPACE_1_5;
-/// The chain head's name separator (HANDOFF §9 `hexa › eq › presse`).
-pub const CHAIN_SEPARATOR: &str = "\u{203a}";
-
 /// Padding of the chain (`device.chain.padding`).
 pub const BODY_PAD: f32 = device::chain::PADDING;
 /// Gap between the frames (`device.chain.gap`).
@@ -31,11 +13,6 @@ pub const CARD_GAP: f32 = device::chain::GAP;
 pub const DROP_AREA_WIDTH: f32 = device::chain::DROP_SLOT_W;
 /// The scrollbars' thickness (`device.chain.scrollbar_h`).
 pub const SCROLLBAR: f32 = device::chain::SCROLLBAR_H;
-/// The height below which the chain scrolls vertically: head, padding above and below, frame
-/// (`28 + 2·10 + 244 = 292`; with the dock's tab strip `size.tab` 28 that is the 320 px of the
-/// default dock, HANDOFF §3; owner 2026-11-14: below it the area scrolls).
-pub const CHAIN_MIN_HEIGHT: f32 = HEADER_HEIGHT + 2.0 * BODY_PAD + device::frame::TOTAL_H;
-
 /// Parameter columns of the auto-layout (`foreign()` `cols=4`; `params::AUTO_COLUMNS`).
 pub const COLUMNS: usize = 4;
 /// The file selector and time readout share the waveform toolbar with navigation.
@@ -59,10 +36,6 @@ pub const POWER_HIT: f32 = size::CONTROL_COMPACT;
 /// The name keeps at least this much room in the head (not in the design: about what `foreign()`
 /// leaves for a name next to tag and „Öffnen“); a narrow frame widens.
 pub const NAME_MIN_WIDTH: f32 = 64.0;
-/// Format tag padding (`foreign()` `padding:1px 4px`): horizontal …
-pub const TAG_PAD_X: f32 = space::SPACE_1;
-/// … and vertical.
-pub const TAG_PAD_Y: f32 = 1.0;
 /// The preset button's text padding (`frame()` `padding:0 6px`).
 pub const PRESET_PAD_X: f32 = space::SPACE_1_5;
 /// The page switch's frame padding (`frame()` `padding:1px`) …
@@ -77,11 +50,9 @@ pub const PAGE_SEGMENT_RADIUS: f32 = komponist_tokens::radius::S;
 pub const BYPASS_OPACITY: f32 = 0.5;
 /// … and its saturation.
 pub const BYPASS_SATURATION: f32 = 0.15;
-/// The red edge of a crashed frame (`boxShadow:'inset 0 2px 0 '+C.clip`).
-pub const CRASH_EDGE: f32 = space::SPACE_0_5;
 /// A collapsed frame: padding above the power square (`padding-top:9px`) …
 pub const COLLAPSED_TOP: f32 = 9.0;
-/// … and the gap to the vertical name (`gap:10px`).
+/// Space between the power square and the expand icon on the collapsed frame.
 pub const COLLAPSED_GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
 
 /// Padding of the message block ("Lädt …", "Abgestürzt": `msgS` `padding:12`) …

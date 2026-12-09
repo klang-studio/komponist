@@ -1,7 +1,5 @@
-//! The device frame and chain (WP-82) through `egui_kittest`: the 244 px frame and its widths,
-//! collapse and expand, selection and the keys on it (Strg C / V / D, Entf, ← →), Alt-drag copies,
-//! the chain head, the scrollbars and the vertical scroll below a 320 px dock, the mixer jump, and
-//! a snapshot of every frame state.
+//! The dock-height device chain through `egui_kittest`: geometry, frame states, selection,
+//! drag and drop, scrolling and mixer reveals.
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
@@ -59,28 +57,25 @@ fn collapsed(app: &App) -> Vec<DeviceId> {
 }
 
 #[test]
-fn a_frame_is_244_high_and_as_wide_as_its_columns() {
+fn cards_fill_the_dock_and_the_bundled_grid_stays_fixed() {
     let (app, ..) = lead();
     let h = harness(app);
-    for name in ["Hexa", "LSP Para EQ x8", "TAL-Chorus-LX"] {
-        let f = frame(&h, name);
-        assert_eq!(f.height(), device::frame::TOTAL_H, "{name}");
-        // Hexa's first page has eleven columns (#459), the others four. Plugin
-        // headers may make a frame wider than the grid so their controls fit.
-        let columns = if name == "Hexa" { 11.0 } else { 4.0 };
-        let grid_width = 16.0 + 60.0 * columns - 4.0;
-        if name == "Hexa" {
-            assert_eq!(f.width(), grid_width);
-        } else {
-            assert!(f.width() >= grid_width, "{name}: {columns} columns");
-        }
-    }
-    // Head 28 + body 216 (the head's bottom line is inside the head).
+    let hexa = frame(&h, "Hexa");
+    let eq = frame(&h, "LSP Para EQ x8");
+    let tal = frame(&h, "TAL-Chorus-LX");
+    let macros = h
+        .get_by_role_and_label(Role::Group, Lang::De.macros_title())
+        .rect();
+    assert!(hexa.height() > device::frame::TOTAL_H);
+    assert_eq!(hexa.y_range(), eq.y_range());
+    assert_eq!(hexa.y_range(), tal.y_range());
+    assert_eq!(hexa.y_range(), macros.y_range());
+    // Hexa's first page retains all eleven columns (#459).
     assert_eq!(
-        device::frame::HEAD_H + device::frame::BODY_H,
-        device::frame::TOTAL_H
+        hexa.width(),
+        komponist_ui::widgets::device::device_width(11)
     );
-    // The chain head: padding 10 above the frames, drop slot 120 wide behind them.
+    // The macro card stays to the left of the scrolling chain.
     let chain = h
         .get_by_role_and_label(Role::Group, de::DEVICES_CHAIN)
         .rect();
@@ -113,13 +108,14 @@ fn a_frame_has_power_menu_and_the_instrument_a_preset() {
 fn double_click_collapses_alt_double_click_all_and_a_click_on_the_strip_expands() {
     let (app, _, ids) = lead();
     let mut h = harness(app);
+    let dock_height = frame(&h, "LSP Para EQ x8").height();
     let at = head_point(&h, "LSP Para EQ x8");
     clicks(&mut h, at, PointerButton::Primary, Modifiers::NONE, 2);
     assert_eq!(collapsed(h.state()), [ids[1]]);
     let strip = frame(&h, "LSP Para EQ x8");
     assert_eq!(
         (strip.width(), strip.height()),
-        (device::frame::COLLAPSED_W, device::frame::TOTAL_H)
+        (device::frame::COLLAPSED_W, dock_height)
     );
     h.get_by_role_and_label(
         Role::Button,
@@ -290,45 +286,39 @@ fn alt_drag_on_a_head_copies_instead_of_moving() {
 }
 
 #[test]
-fn the_chain_head_lists_the_devices_and_a_click_scrolls_there() {
-    let (mut app, _, ids) = lead();
-    app.ui_mut().layout.sizes[2].sidebar = Some(komponist_tokens::size::browser::MAX);
-    // Enough devices that the chain scrolls: copy the EQ a few times.
-    let track = app.project().tracks[2].id;
-    for _ in 0..3 {
-        app.dispatch(Action::Edit(EditAction::CopyDevice {
-            device: ids[1],
-            to: komponist_model::ChannelRef::Track(track),
-            index: 4,
-        }));
-    }
+fn the_wheel_scrolls_a_tall_chain_horizontally() {
+    let (mut app, track, ids) = lead();
+    app.dispatch(Action::Edit(EditAction::CopyDevice {
+        device: ids[1],
+        to: komponist_model::ChannelRef::Track(track),
+        index: ids.len(),
+    }));
     let mut h = harness(app);
-    let last = *chain(h.state(), track).last().unwrap();
-    // The last device lies right of the view: its chain head entry is not highlighted; a click on
-    // it scrolls the chain.
-    assert_eq!(h.state().ui().devices.scroll_x, 0.0);
-    let entries: Vec<_> = h
-        .get_all_by_role_and_label(Role::Button, &Lang::De.devices_reveal("LSP Para EQ x8"))
-        .map(|n| n.rect())
-        .collect();
-    assert_eq!(entries.len(), 4, "the EQ and its three copies");
-    let last_entry = entries.last().unwrap();
-    clicks(
-        &mut h,
-        last_entry.center(),
-        PointerButton::Primary,
-        Modifiers::NONE,
-        1,
-    );
+    let body = h
+        .get_by_role_and_label(Role::Group, de::DEVICES_CHAIN)
+        .rect();
+    let macro_card = |h: &Harness<'_, App>| {
+        h.get_by_role_and_label(Role::Group, Lang::De.macros_title())
+            .rect()
+    };
+    let pinned = macro_card(&h);
+    h.hover_at(body.left_bottom() + vec2(1.0, -10.0));
+    h.step();
+    h.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -40.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
     h.run_steps(3);
     assert!(h.state().ui().devices.scroll_x > 0.0);
-    let _ = last;
-    // The scrollbar is there while there is something to scroll.
+    assert_eq!(macro_card(&h), pinned);
     h.get_by_role_and_label(Role::ScrollBar, de::DEVICES_SCROLL_H);
 }
 
 #[test]
-fn below_a_320_px_dock_the_chain_scrolls_vertically() {
+fn a_short_dock_scrolls_to_keep_the_full_device_grid() {
     let (mut app, ..) = lead();
     app.ui_mut().layout.sizes[2].dock = Some(size::dock::MIN);
     let mut h = harness(app);
