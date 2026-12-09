@@ -288,6 +288,7 @@ fn knob_card(ui: &mut Ui) {
                             .bipolar(bipolar)
                             .format(move |_| text.to_owned())
                             .options(KnobCellOptions {
+                                value_color: Some(lead),
                                 automation_dot: dot,
                                 learn,
                                 modulation,
@@ -312,6 +313,10 @@ fn knob_card(ui: &mut Ui) {
         }
         ui.add(
             KnobCell::new(&mut v[0], "Cutoff")
+                .options(KnobCellOptions {
+                    value_color: Some(lead),
+                    ..KnobCellOptions::default()
+                })
                 .default_value(0.35)
                 .format(|v| {
                     let hz = 20.0 * 1000f64.powf(v);
@@ -324,6 +329,10 @@ fn knob_card(ui: &mut Ui) {
         );
         ui.add(
             KnobCell::new(&mut v[1], "Pan")
+                .options(KnobCellOptions {
+                    value_color: Some(lead),
+                    ..KnobCellOptions::default()
+                })
                 .range(-1.0..=1.0)
                 .bipolar(true)
                 .format(|v| komponist_model::format::fmt_pan(v as f32)),
@@ -465,6 +474,7 @@ fn segment_card(ui: &mut Ui) {
 }
 
 fn toggle_card(ui: &mut Ui) {
+    let track = color32(palette(LEAD).base);
     demo(ui, |ui| {
         for (caption, label, on, cols, st) in [
             ("aus", "Loop", false, 1, State::REST),
@@ -476,7 +486,11 @@ fn toggle_card(ui: &mut Ui) {
             sample(ui, caption, cell_width(cols), |ui| {
                 let mut on = on;
                 state::force(ui, st, |ui| {
-                    ui.add(ToggleButton::new(label, &mut on).cols(cols))
+                    ui.add(
+                        ToggleButton::new(label, &mut on)
+                            .lamp_color(track)
+                            .cols(cols),
+                    )
                 });
             });
         }
@@ -484,7 +498,7 @@ fn toggle_card(ui: &mut Ui) {
     live_caption(ui, "live");
     demo(ui, |ui| {
         let (id, mut on): (_, bool) = live_state(ui, "toggle");
-        ui.add(ToggleButton::new("Loop", &mut on));
+        ui.add(ToggleButton::new("Loop", &mut on).lamp_color(track));
         ui.data_mut(|d| d.insert_temp(id, on));
     });
 }

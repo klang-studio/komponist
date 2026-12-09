@@ -1,5 +1,5 @@
 {
-  "$meta": { "source": "klang-studio · Seite Geräte (Entwurf v0.1)", "units": "px @1x", "extends": "design/tokens.json aus dem ersten Handoff" },
+  "$meta": { "source": "Device layout handoff and approved device widget proposal W1", "units": "px @1x", "extends": "design/tokens.json aus dem ersten Handoff" },
   "device": {
     "grid": { "cell": [56, 64], "gap": 4, "padding": 8, "rows": 3, "half_cell_h": 30, "half_offset_bottom": 34,
       "col_x": "8 + col * 60", "row_y": "8 + row * 68", "span_w": "n * 56 + (n - 1) * 4", "span_h": "m * 64 + (m - 1) * 4",
@@ -14,24 +14,24 @@
     "chain": { "gap": 8, "padding": 10, "header_h": 28, "drop_slot_w": 120, "scrollbar_h": 4 }
   },
   "widget": {
-    "label": { "font": "sans 10/12", "color": "text.2" },
-    "value": { "font": "mono 10/12 tnum", "color": "text.1" },
-    "knob": { "cell": [1, 1], "svg": 32, "diameter": 28, "track_r": 12, "stroke": 2, "cap_r": 9, "indicator": 1.5, "sweep": 270,
-      "mod_ring": { "r_offset": 2.5, "stroke": 1.5, "color": "track.base" },
+    "label": { "font": "type.device-label", "color": "text.2" },
+    "value": { "font": "type.device-value", "color": "text.1" },
+    "knob": { "cell": [1, 1], "svg": 32, "diameter": 30, "track_r": 12, "stroke": 2, "cap_r": 9, "indicator": 1.5, "sweep": 270,
+      "mod_ring": { "r_offset": 2.5, "stroke": 1.5, "color": "track.ink" },
       "automation_dot": { "size": 5, "color": "track.base" }, "learn": "accent.surface + inset 1px accent" },
-    "knob_large": { "cell": [2, 1], "diameter": 44, "value_font": "mono 12/16", "layout": "Regler links, Name und Wert rechts, gap 8" },
-    "number": { "cell": [1, 0.5], "label_h": 12, "field_h": 18, "bg": "surface.3", "bg_hover": "surface.4", "bg_edit": "surface.0 + inset 1px accent", "padding_x": 5, "unit_font": "mono 9 text.2" },
-    "segment": { "cell": ["n", 0.5], "track_h": 18, "track_bg": "surface.1", "padding": 1, "seg_h": 16, "seg_on": "surface.5 / text.1", "seg_off": "transparent / text.2", "icon": [14, 12] },
-    "toggle_button": { "cell": ["n", 0.5], "h": 18, "on": "text.1 bg / surface.0 text, 10px 600", "off": "surface.3 / text.2" },
-    "dropdown": { "cell": [2, 0.5], "h": 18, "bg": "surface.3", "font": "sans 11", "menu": "Kontextmenü aus Designsystem" },
+    "knob_large": { "cell": [2, 1], "diameter": 46, "value_font": "type.device-value-large", "layout": "Regler links, Name und Wert rechts, gap 8" },
+    "number": { "cell": [1, 0.5], "label_h": 12, "field_h": 18, "bg": "well", "bg_hover": "surface.0", "bg_edit": "surface.0 + inset 1px accent", "padding_x": 5, "unit_font": "type.device-value text.3" },
+    "segment": { "cell": ["n", 0.5], "track_h": 18, "track_bg": "well", "padding": 1, "seg_h": 16, "seg_on": "raised surface.4 / text.1", "seg_off": "transparent / text.2", "icon": [14, 12] },
+    "toggle_button": { "cell": ["n", 0.5], "h": 18, "on": "raised surface.3 / text.2 with track.base lamp", "off": "raised surface.3 / text.2 with text.4 lamp" },
+    "dropdown": { "cell": [2, 0.5], "h": 18, "bg": "well", "font": "sans 11", "menu": "Kontextmenü aus Designsystem" },
     "mini_fader": { "cell": [1, "2|3"], "track_w": 4, "thumb": [24, 28], "fill": "track.base (Träger) | text.2", "label_area_h": 30 },
-    "graph": { "cell": ["min 2", "min 1"], "bg": "surface.1", "radius": "radius.m", "grid": "line.1, Hauptlinien line.2",
-      "title": "9px 600 caps +0.08em text.2, Position 6/4", "curve": { "stroke": 1.5, "color": "track.base", "fill_opacity": 0.14 },
+    "graph": { "cell": ["min 2", "min 1"], "bg": "well", "radius": "radius.m", "grid": "line.1, Hauptlinien line.2",
+      "title": "type.device-graph-title, Position 6/4", "curve": { "stroke": 1.5, "color": "track.base", "fill_opacity": 0.14 },
       "data": { "fill": "surface.3 (Spektrum) | track.base (Sample)" }, "region_outside": "surface.1 @ 75 %",
-      "handle": { "r": 5, "fill": "surface.0", "stroke": "1.5 text.1", "selected": "2 accent", "number_font": "mono 8" },
+      "handle": { "r": 5, "fill": "surface.0", "stroke": "1.5 text.white", "selected": "2 accent", "number_font": "mono 8" },
       "marker": { "playhead": "1px text.1 dash 2 2", "point": "r 3 text.1" }, "axis_labels": "mono 8 text.2" },
     "meter_gr": { "cell": [1, 3], "bar_w": 6, "bar_gap": 10, "ok": "meter.ok", "loud": "meter.loud ab 75 %", "gr": "meter.loud von oben", "readout": "mono 10" },
-    "pad_grid": { "pad": [56, 64], "gap": 4, "bg": "track.body", "text": "track.ink", "bar": "3px track.base oben", "playing": "oklch(0.92 0.06 h) / surface.0 text", "selected": "0 0 0 1px accent" },
+    "pad_grid": { "pad": [56, 64], "gap": 4, "bg": "track.body", "text": "track.ink", "bar": "3px track.clip-head oben", "playing": "track.note-playing / surface.0 text", "selected": "0 0 0 1px text.white" },
     "pages": { "h": 20, "seg_h": 18, "seg_padding_x": 7, "on": "surface.4 / text.1", "max_pages": 5 }
   }
 }

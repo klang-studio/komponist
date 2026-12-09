@@ -251,12 +251,8 @@ fn the_dropdowns_show_a_modulation_envelope_and_an_lfo() {
     assert!(has(&h, Role::Button, "LFO-Key"));
     let rate = parameter(h.state(), device, "lfo4_rate");
     assert_eq!(turned(&mut h, device, "LFO-Rate"), rate);
-    // The graph names the LFO and its shape.
-    assert!(card(&h).query_all_by_role(Role::Group).any(|node| {
-        node.accesskit_node()
-            .label()
-            .is_some_and(|label| label.starts_with("LFO 4 · "))
-    }));
+    // The graph names the LFO. The dropdown above reports its shape.
+    card(&h).get_by_role_and_label(Role::Group, "LFO 4");
 }
 
 #[test]
@@ -754,12 +750,7 @@ fn every_control_of_the_operators_and_sound_pages_is_accessible() {
         }
         sound.push((Role::ComboBox, lang.param_type().to_owned()));
         sound.push((Role::RadioGroup, lang.param_hexa_slope().to_owned()));
-        let graph = format!(
-            "{} · {} · 12 dB",
-            lang.label_hexa_filter(),
-            lang.value_off()
-        );
-        sound.push((Role::Group, graph));
+        sound.push((Role::Group, lang.label_hexa_filter().to_owned()));
         assert_eq!(missing(&h, &sound), [], "{lang:?} sound");
     }
 }
@@ -1403,8 +1394,8 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     shoot(&mut h, "operators");
     page_to(&mut h, device, 1);
     shoot(&mut h, "sound");
-    // The voice filter's other types and slopes (#472): the curve and the graph's name follow
-    // them; Aus draws a dimmed flat line.
+    // The controls show the type and slope while the graph keeps its title and description.
+    // The Off setting draws a dimmed flat line.
     for (name, kind, slope) in [
         ("sound-filter-off", 0.0, 1.0),
         ("sound-filter-lp12", 1.0, 0.0),
@@ -1422,18 +1413,21 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
             lang.choice_hexa_high_pass(),
             lang.choice_hexa_notch(),
         ];
-        let title = format!(
-            "{} · {} · {}",
-            lang.label_hexa_filter(),
-            kinds[kind as usize],
-            ["12 dB", "24 dB"][slope as usize]
-        );
-        let graph = card_in(&h, lang).get_by_role_and_label(Role::Group, &title);
+        let card = card_in(&h, lang);
+        let graph = card.get_by_role_and_label(Role::Group, lang.label_hexa_filter());
         assert_eq!(
             graph.accesskit_node().description().as_deref(),
-            Some(lang.label_hexa_filter_description()),
-            "{title}"
+            Some(lang.label_hexa_filter_description())
         );
+        let filter_type = card.get_by_role_and_label(Role::ComboBox, lang.param_type());
+        assert_eq!(filter_type.value().as_deref(), Some(kinds[kind as usize]));
+        let slope = format!(
+            "{}: {}",
+            lang.param_hexa_slope(),
+            ["12 dB", "24 dB"][slope as usize]
+        );
+        let slope = card.get_by_role_and_label(Role::RadioButton, &slope);
+        assert_eq!(slope.accesskit_node().is_selected(), Some(true));
         shoot(&mut h, name);
     }
     page_to(&mut h, device, 2);

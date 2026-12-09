@@ -160,7 +160,7 @@ fn surf_is_an_instrument_in_the_catalog_and_adding_it_makes_a_track() {
 }
 
 #[test]
-fn the_switch_shows_oscillator_b_and_the_graph_names_the_table() {
+fn the_switch_shows_oscillator_b_and_the_graph_names_the_oscillator() {
     let (mut app, device) = app_with_surf(Lang::De);
     vowel_pad(&mut app, device);
     let mut h = harness(app);
@@ -168,7 +168,7 @@ fn the_switch_shows_oscillator_b_and_the_graph_names_the_table() {
         card(&h, Lang::De).get_by_role_and_label(Role::RadioButton, name);
     }
     // Oscillator A first: its table and position.
-    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Osz A · Vokale");
+    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Osz A");
     assert_eq!(slider_value(&h, "Position A"), "42 %");
     assert_eq!(
         card(&h, Lang::De)
@@ -183,7 +183,7 @@ fn the_switch_shows_oscillator_b_and_the_graph_names_the_table() {
         .rect()
         .center();
     click_at(&mut h, b);
-    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Osz B · Chor");
+    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Osz B");
     assert_eq!(slider_value(&h, "Position B"), "40 %");
     assert_eq!(slider_value(&h, "B Fein"), "6 ct");
     assert!(

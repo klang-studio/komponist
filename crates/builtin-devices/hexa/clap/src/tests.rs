@@ -186,10 +186,7 @@ fn native_editor_preserves_wire_ids_and_links_the_envelope_dropdown_to_the_opera
     let filter = sound.iter().find_map(|cell| cell.get("graph")).unwrap();
     assert_eq!(filter["kind"], "filter");
     assert_eq!(filter["slots"]["cutoff"], id("filter_cutoff"));
-    assert_eq!(
-        filter["title_params"],
-        serde_json::json!([id("filter_type"), id("filter_slope")])
-    );
+    assert!(filter.get("title_params").is_none());
 }
 
 /// The matrix page (#460): the FM routing grid on the left five columns, a row per modulator, a

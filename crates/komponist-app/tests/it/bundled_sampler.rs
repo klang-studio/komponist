@@ -952,7 +952,11 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
             .center();
         crate::acceptance_support::click_at(&mut h, pad);
         h.get_by_role_and_label(Role::Group, "Pad 3 · tone");
-        h.get_by_role_and_label(Role::Slider, "Tune 3");
+        let tune = h.get_by_role_and_label(Role::Slider, lang.param_sampler_card_tune());
+        assert_eq!(
+            tune.accesskit_node().description().as_deref(),
+            Some("Tune 3")
+        );
         save_screenshot(&mut h, "drum-sampler", code, Some("Pad 3 · tone"));
         select(h.state_mut(), general_track);
         h.run_steps(3);

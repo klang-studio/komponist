@@ -46,56 +46,54 @@ fn page_to(h: &mut Harness<'_, App>, device: DeviceId, page: usize) {
     h.run_steps(3);
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>) {
+fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
     let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
+        .get_by_role_and_label(Role::Status, lang.transport_cpu())
         .rect();
     h.mask(cpu.expand(2.0));
 }
 
 #[test]
 fn snapshot_of_the_three_pages() {
-    let (mut app, device) = app_with_volt();
-    // The state of the proposal's mockups: LFO 1 → cutoff, velocity → volume, Hk. 3 → pulse width
-    // A, mod wheel → drive; the filter envelope is the second, shorter one.
-    for (key, v) in [
-        ("mod1_src", 1.0),
-        ("mod1_dst", 6.0),
-        ("mod1_amt", 0.25),
-        ("mod2_src", 4.0),
-        ("mod2_dst", 9.0),
-        ("mod2_amt", 0.30),
-        ("mod3_src", 3.0),
-        ("mod3_dst", 3.0),
-        ("mod3_amt", 0.40),
-        ("mod4_src", 6.0),
-        ("mod4_dst", 8.0),
-        ("mod4_amt", 0.35),
-        ("filt_a", 0.002),
-        ("filt_d", 0.35),
-    ] {
-        set(&mut app, device, key, v);
-    }
-    page(&mut app, device, 0);
-    let mut h = harness(app);
     let mut results = SnapshotResults::new();
-    h.hover_at(Pos2::new(900.0, 300.0));
-    h.run_steps(30);
-    mask_cpu(&mut h);
-    h.snapshot("volt-klang-1x");
-    results.extend_harness(&mut h);
-    page_to(&mut h, device, 1);
-    h.hover_at(Pos2::new(900.0, 300.0));
-    h.run_steps(30);
-    mask_cpu(&mut h);
-    h.snapshot("volt-huellkurven-1x");
-    results.extend_harness(&mut h);
-    page_to(&mut h, device, 2);
-    h.hover_at(Pos2::new(900.0, 300.0));
-    h.run_steps(30);
-    mask_cpu(&mut h);
-    h.snapshot("volt-matrix-1x");
-    results.extend_harness(&mut h);
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let (mut app, device) = app_with_volt();
+        // The state of the proposal's mockups: LFO 1 → cutoff, velocity → volume, Hk. 3 → pulse width
+        // A, mod wheel → drive; the filter envelope is the second, shorter one.
+        for (key, v) in [
+            ("mod1_src", 1.0),
+            ("mod1_dst", 6.0),
+            ("mod1_amt", 0.25),
+            ("mod2_src", 4.0),
+            ("mod2_dst", 9.0),
+            ("mod2_amt", 0.30),
+            ("mod3_src", 3.0),
+            ("mod3_dst", 3.0),
+            ("mod3_amt", 0.40),
+            ("mod4_src", 6.0),
+            ("mod4_dst", 8.0),
+            ("mod4_amt", 0.35),
+            ("filt_a", 0.002),
+            ("filt_d", 0.35),
+        ] {
+            set(&mut app, device, key, v);
+        }
+        let mut h = harness(app.with_lang(lang));
+        for (index, name) in ["volt-klang-1x", "volt-huellkurven-1x", "volt-matrix-1x"]
+            .into_iter()
+            .enumerate()
+        {
+            if index != 0 {
+                page_to(&mut h, device, index);
+            }
+            h.hover_at(Pos2::new(900.0, 300.0));
+            h.run_steps(30);
+            mask_cpu(&mut h, lang);
+            h.snapshot(format!("{name}{suffix}"));
+            results.extend_harness(&mut h);
+        }
+    }
+    results.unwrap();
 }
 
 const CARD: &str = "Volt";

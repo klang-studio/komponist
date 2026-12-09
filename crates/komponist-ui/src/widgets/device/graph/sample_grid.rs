@@ -132,7 +132,7 @@ impl<'a> SampleGrid<'a> {
         // --- Drawing.
         let painter = ui.painter().with_clip_rect(rect);
         let ppp = ui.pixels_per_point();
-        px::fill(ui.painter(), rect, radius::M, color32(color::SURFACE_1));
+        crate::widgets::surface::well(ui.painter(), rect, radius::M, color32(color::WELL));
         let normal = self.look == Look::Normal;
         let (ink, base) = if normal {
             (color32(self.palette.ink), color32(self.palette.base))
@@ -193,9 +193,12 @@ impl<'a> SampleGrid<'a> {
         }
         let [dx, dy] = TITLE_POS;
         if !self.title.is_empty() {
-            let col = color32(color::TEXT_2);
-            let g =
-                painter.layout_job(fonts::layout_job(self.title, &typography::GRAPH_TITLE, col));
+            let col = color32(color::TEXT_3);
+            let g = painter.layout_job(fonts::layout_job(
+                self.title,
+                &typography::DEVICE_GRAPH_TITLE,
+                col,
+            ));
             painter.galley(
                 snap_pos(pos2(rect.left() + dx, rect.top() + dy), ppp),
                 g,

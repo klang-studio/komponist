@@ -43,13 +43,13 @@ fn chain() {
 
 #[test]
 fn widgets() {
-    assert_eq!(widget::knob::DIAMETER, 28.0);
+    assert_eq!(widget::knob::DIAMETER, 30.0);
     assert_eq!(widget::knob::SVG, 32.0);
     assert_eq!(widget::knob::SWEEP, 270.0);
     assert_eq!(widget::knob::INDICATOR, 1.5);
     assert_eq!(widget::knob::mod_ring::R_OFFSET, 2.5);
     assert_eq!(widget::knob::automation_dot::SIZE, 5.0);
-    assert_eq!(widget::knob_large::DIAMETER, 44.0);
+    assert_eq!(widget::knob_large::DIAMETER, 46.0);
     assert_eq!(widget::number::FIELD_H, 18.0);
     assert_eq!(widget::segment::SEG_H, 16.0);
     assert_eq!(widget::mini_fader::THUMB, [24.0, 28.0]);
@@ -59,8 +59,8 @@ fn widgets() {
     assert_eq!(widget::meter_gr::BAR_W, 6.0);
     assert_eq!(widget::pad_grid::PAD, [56.0, 64.0]);
     assert_eq!(widget::pages::MAX_PAGES, 5.0);
-    assert_eq!(widget::label::FONT, "sans 10/12");
-    assert_eq!(widget::value::FONT, "mono 10/12 tnum");
+    assert_eq!(widget::label::FONT, "type.device-label");
+    assert_eq!(widget::value::FONT, "type.device-value");
     assert_eq!(widget::knob::CELL, [1.0, 1.0]);
     assert_eq!(widget::segment::CELL, ["n", "0.5"]);
 }

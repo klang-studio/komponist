@@ -221,36 +221,38 @@ fn a_mixer_insert_of_a_shipped_effect_jumps_to_its_card() {
 
 #[test]
 fn snapshot_of_the_four_effect_frames() {
-    let (mut app, track) = app_with_track();
-    for id in ["eq", "delay", "hall", "limiter"] {
-        add(&mut app, id, DropTarget::Track(track));
-    }
-    let ids = chain(&app, track);
-    let (eq, delay) = (ids[1].0, ids[2].0);
-    // A curve that is not flat: a bell at 2.4 kHz, a low shelf, a high cut; delay at 250 ms.
-    for (key, v) in [
-        ("b4_gain", 7.0),
-        ("b1_type", 1.0),
-        ("b1_gain", -4.0),
-        ("b5_type", 4.0),
-        ("b5_freq", 12_000.0),
-    ] {
-        set_param(&mut app, eq, key, v);
-    }
-    set_param(&mut app, delay, "time", 250.0);
-    app.dispatch(Action::Ui(UiAction::ToggleDeviceCollapsed {
-        device: ids[0].0,
-        all: false,
-    }));
-    let mut h = harness(app);
-    h.run_steps(2);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
     let mut results = SnapshotResults::new();
-    h.snapshot("devices-internal-1x");
-    results.extend_harness(&mut h);
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let (mut app, track) = app_with_track();
+        for id in ["eq", "delay", "hall", "limiter"] {
+            add(&mut app, id, DropTarget::Track(track));
+        }
+        let ids = chain(&app, track);
+        let (eq, delay) = (ids[1].0, ids[2].0);
+        // A curve that is not flat: a bell at 2.4 kHz, a low shelf, a high cut; delay at 250 ms.
+        for (key, v) in [
+            ("b4_gain", 7.0),
+            ("b1_type", 1.0),
+            ("b1_gain", -4.0),
+            ("b5_type", 4.0),
+            ("b5_freq", 12_000.0),
+        ] {
+            set_param(&mut app, eq, key, v);
+        }
+        set_param(&mut app, delay, "time", 250.0);
+        app.dispatch(Action::Ui(UiAction::ToggleDeviceCollapsed {
+            device: ids[0].0,
+            all: false,
+        }));
+        let mut h = harness(app.with_lang(lang));
+        h.run_steps(2);
+        let cpu = h
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
+            .rect();
+        h.mask(cpu.expand(2.0));
+        h.snapshot(format!("devices-internal-1x{suffix}"));
+        results.extend_harness(&mut h);
+    }
     results.unwrap();
 }
 
@@ -471,32 +473,34 @@ fn midi_effects_reorder_inside_their_part_and_never_behind_the_instrument() {
 
 #[test]
 fn snapshot_of_a_chain_with_midi_effects_left_of_the_instrument() {
-    let (mut app, track) = app_with_midi_effects();
-    let ids = chain(&app, track);
-    set_param(&mut app, ids[0].0, "mode", 2.0);
-    set_param(&mut app, ids[0].0, "octaves", 2.0);
-    set_param(&mut app, ids[1].0, "scale", 1.0);
-    set_param(&mut app, ids[1].0, "root", 9.0);
-    let mut h = harness(app);
-    h.run_steps(4);
-    // The order the signal runs in, left to right.
-    let x = |h: &Harness<'_, App>, name: &str| {
-        h.get_by_role_and_label(Role::Group, &Lang::De.devices_card(name))
-            .rect()
-            .left()
-    };
-    let xs: Vec<f32> = ["Arpeggiator", "Tonleiter", "Hexa", "EQ"]
-        .iter()
-        .map(|n| x(&h, n))
-        .collect();
-    assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
     let mut results = SnapshotResults::new();
-    h.snapshot("devices-midi-effects-1x");
-    results.extend_harness(&mut h);
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let (mut app, track) = app_with_midi_effects();
+        let ids = chain(&app, track);
+        set_param(&mut app, ids[0].0, "mode", 2.0);
+        set_param(&mut app, ids[0].0, "octaves", 2.0);
+        set_param(&mut app, ids[1].0, "scale", 1.0);
+        set_param(&mut app, ids[1].0, "root", 9.0);
+        let mut h = harness(app.with_lang(lang));
+        h.run_steps(4);
+        // The order the signal runs in, left to right.
+        let x = |h: &Harness<'_, App>, name: &str| {
+            h.get_by_role_and_label(Role::Group, &lang.devices_card(name))
+                .rect()
+                .left()
+        };
+        let xs: Vec<f32> = ["Arpeggiator", lang.device_name_tonleiter(), "Hexa", "EQ"]
+            .iter()
+            .map(|n| x(&h, n))
+            .collect();
+        assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
+        let cpu = h
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
+            .rect();
+        h.mask(cpu.expand(2.0));
+        h.snapshot(format!("devices-midi-effects-1x{suffix}"));
+        results.extend_harness(&mut h);
+    }
     results.unwrap();
 }
 
@@ -707,7 +711,7 @@ fn tap_of(app: &App, device: DeviceId) -> std::sync::Arc<komponist_processor::Sa
 }
 
 /// Plays a note through Presse long enough for the reduction meter to settle.
-fn playing_presse() -> (Harness<'static, App>, DeviceId) {
+fn playing_presse(lang: Lang) -> (Harness<'static, App>, DeviceId) {
     use komponist_engine::{MidiInEvent, MidiPort};
     let (mut app, track) = app_with_track();
     add(&mut app, "presse", DropTarget::Track(track));
@@ -720,7 +724,7 @@ fn playing_presse() -> (Harness<'static, App>, DeviceId) {
         prop: komponist_model::edits::TrackProp::Arm(true),
     }));
     app.engine_mut().hold_engine().expect("engine held");
-    let mut h = harness(app);
+    let mut h = harness(app.with_lang(lang));
     let note = MidiInEvent {
         frame: 0,
         port: MidiPort(1),
@@ -737,7 +741,7 @@ fn playing_presse() -> (Harness<'static, App>, DeviceId) {
 
 #[test]
 fn the_presse_card_follows_the_signal_only_while_it_is_shown() {
-    let (mut h, presse) = playing_presse();
+    let (mut h, presse) = playing_presse(Lang::De);
     let tap = tap_of(h.state(), presse);
     assert!(tap.written() > 0, "a visible presse feeds its tap");
     // Hidden (another dock tab): the lease runs out within half a second of audio.
@@ -758,7 +762,7 @@ fn the_presse_card_follows_the_signal_only_while_it_is_shown() {
 
 #[test]
 fn the_presse_meter_shows_the_reduction_the_engine_measured() {
-    let (h, presse) = playing_presse();
+    let (h, presse) = playing_presse(Lang::De);
     assert!(
         h.state()
             .engine()
@@ -776,20 +780,22 @@ fn the_presse_meter_shows_the_reduction_the_engine_measured() {
 
 #[test]
 fn snapshot_of_the_presse_frame_while_playing() {
-    let (mut h, _) = playing_presse();
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
     let mut results = SnapshotResults::new();
-    if cfg!(target_os = "linux") {
-        // Live levels and the curve can differ by a few pixels between Linux runners.
-        // Keep the normal color threshold and scope this budget to the live frame.
-        let options = h.options().clone().max_failed_pixels(80);
-        h.snapshot_options("devices-presse-live-1x", &options);
-    } else {
-        h.snapshot("devices-presse-live-1x");
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let (mut h, _) = playing_presse(lang);
+        let cpu = h
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
+            .rect();
+        h.mask(cpu.expand(2.0));
+        if cfg!(target_os = "linux") {
+            // Live levels and the curve can differ by a few pixels between Linux runners.
+            // Keep the normal color threshold and scope this budget to the live frame.
+            let options = h.options().clone().max_failed_pixels(80);
+            h.snapshot_options(format!("devices-presse-live-1x{suffix}"), &options);
+        } else {
+            h.snapshot(format!("devices-presse-live-1x{suffix}"));
+        }
+        results.extend_harness(&mut h);
     }
-    results.extend_harness(&mut h);
     results.unwrap();
 }

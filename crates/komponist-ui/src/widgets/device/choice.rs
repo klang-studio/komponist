@@ -7,7 +7,7 @@ use egui::{
     vec2,
 };
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{Icon, color, widget};
+use komponist_tokens::{Icon, color, space, widget};
 
 use super::{LABEL, half_cell, paint_label};
 use crate::state::State;
@@ -252,12 +252,7 @@ impl Widget for Segment<'_> {
         if shows_label {
             paint_label(&painter, cell, self.label, !ui.is_enabled());
         }
-        px::fill(
-            &painter,
-            track,
-            metrics::FIELD_RADIUS,
-            color32(color::SURFACE_1),
-        );
+        crate::widgets::surface::well(&painter, track, metrics::FIELD_RADIUS, color32(color::WELL));
         let rects = match self.compact {
             Some(_) => segment_rects_of(
                 track,
@@ -326,7 +321,11 @@ impl Widget for Segment<'_> {
             }
             let look = segment_look(on, st);
             if let Some(fill) = look.fill {
-                px::fill(&painter, *rect, metrics::SEGMENT_RADIUS, fill);
+                if on {
+                    crate::widgets::surface::raised(&painter, *rect, metrics::SEGMENT_RADIUS, fill);
+                } else {
+                    px::fill(&painter, *rect, metrics::SEGMENT_RADIUS, fill);
+                }
             }
             match option.glyph {
                 Some(g) => paint_glyph(&painter, *rect, g, look.text, ui),
@@ -371,20 +370,15 @@ impl Widget for Segment<'_> {
     }
 }
 
-/// The look of a toggle button, `on` or not, in `state`: on is a `text.1` ground with `surface.0`
-/// text (deliberately not the accent); off `surface.3` / `text.2`, hover one surface up.
-pub fn toggle_look(on: bool, state: State) -> (Color32, Color32, bool) {
+/// W1 toggles share the same raised surface in either position. The lamp shows their value.
+fn toggle_look(state: State) -> (Color32, Color32, bool) {
     let focus_ring = state.focused && !state.disabled;
-    let (fill, text) = if state.disabled {
-        (color::SURFACE_2, color::TEXT_4)
-    } else if on {
-        (color::TEXT_1, color::SURFACE_0)
-    } else if state.hovered || state.pressed {
-        (color::SURFACE_4, color::TEXT_2)
+    let fill = if !state.disabled && (state.hovered || state.pressed) {
+        color::SURFACE_4
     } else {
-        (color::SURFACE_3, color::TEXT_2)
+        color::SURFACE_3
     };
-    (color32(fill), color32(text), focus_ring)
+    (color32(fill), color32(color::TEXT_2), focus_ring)
 }
 
 /// A toggle button in a half cell: `ui.add(ToggleButton::new("Loop", &mut on))`. `above` sets a
@@ -394,6 +388,7 @@ pub struct ToggleButton<'a> {
     on: &'a mut bool,
     sub: &'a str,
     cols: u8,
+    lamp_color: Color32,
 }
 
 impl<'a> ToggleButton<'a> {
@@ -404,7 +399,15 @@ impl<'a> ToggleButton<'a> {
             on,
             sub: "",
             cols: 1,
+            lamp_color: color32(color::TEXT_2),
         }
+    }
+
+    /// The track colour of the lit indicator.
+    #[must_use]
+    pub fn lamp_color(mut self, color: Color32) -> Self {
+        self.lamp_color = color;
+        self
     }
 
     /// The label above the button.
@@ -439,21 +442,38 @@ impl Widget for ToggleButton<'_> {
         let st = State::of(ui, &response);
         // egui maps WidgetInfo::selected to AccessKit's toggled property.
         response.widget_info(|| WidgetInfo::selected(Role::Button, !st.disabled, on, self.label));
-        let painter = ui.painter();
-        paint_label(painter, cell, self.sub, st.disabled);
-        let (fill, text, ring) = toggle_look(on, st);
-        px::fill(painter, rect, metrics::FIELD_RADIUS, fill);
+        let painter = crate::widgets::surface::field_painter(ui.painter(), st.disabled);
+        paint_label(&painter, cell, self.sub, false);
+        let (fill, text, ring) = toggle_look(st);
+        crate::widgets::surface::raised(&painter, rect, metrics::FIELD_RADIUS, fill);
         let ppp = ui.pixels_per_point();
+        let diameter = crate::widgets::metrics::base::LAMP_DIAMETER;
+        let lamp_space = diameter + space::SPACE_0_5;
         let g = super::elided_galley(
-            painter,
+            &painter,
             self.label,
             &LABEL,
             Some(wm::SEMIBOLD),
-            rect.width() - 2.0 * metrics::BUTTON_PADDING_X,
+            rect.width() - 2.0 * metrics::BUTTON_PADDING_X - lamp_space,
         );
-        painter.galley(crate::widgets::text_pos_centered(rect, &g, ppp), g, text);
+        let x = rect.center().x - (lamp_space + g.size().x) / 2.0;
+        let lamp_color = if on {
+            self.lamp_color
+        } else {
+            color32(color::TEXT_4)
+        };
+        painter.circle_filled(
+            pos2(x + diameter / 2.0, rect.center().y),
+            diameter / 2.0,
+            lamp_color,
+        );
+        painter.galley(
+            crate::widgets::text_pos(rect, &g, x + lamp_space, ppp),
+            g,
+            text,
+        );
         if ring {
-            focus::paint_ring(painter, rect, metrics::FIELD_RADIUS);
+            focus::paint_ring(&painter, rect, metrics::FIELD_RADIUS);
         }
         response
     }

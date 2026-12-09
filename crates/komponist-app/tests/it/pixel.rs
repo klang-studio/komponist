@@ -227,7 +227,7 @@ fn the_switch_shows_another_sequence_and_unused_controls_dim() {
     assert!(segment.accesskit_node().is_disabled());
     let shape = card(&h, Lang::De).get_by_role_and_label(Role::RadioButton, "Form: Dreieck");
     assert!(!shape.accesskit_node().is_disabled());
-    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Welle · Dreieck");
+    card(&h, Lang::De).get_by_role_and_label(Role::Group, "Welle");
     page_to(&mut h, device, 1);
     card(&h, Lang::De).get_by_role_and_label(Role::Group, "Sequenz · Lautst.");
     // The volume sequence has no mode: the dropdown stays in place, dimmed and empty.

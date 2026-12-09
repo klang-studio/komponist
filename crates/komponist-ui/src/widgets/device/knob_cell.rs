@@ -1,10 +1,8 @@
 //! `knob` (1 × 1) and `knob_large` (2 × 1) as device cells: the flat knob of [`super::super::knob`]
 //! with its name and value.
 //!
-//! - **knob** (`W_knob`): Ø 28 at the top (`padding-top:2px`), name (`type.device-label`) and value
-//!   (`type.value.s`, `text.1`) centred below, `gap:2px`.
-//! - **knob_large** (`W_knobL`): Ø 44 at the left (`padding-left:2px`), name and value in
-//!   `type.value.m` (Mono 12/16) to its right, `gap:8px`.
+//! Device W1 sets 30 px and 46 px diameters. The labels and values use the device text styles.
+//! The larger cell places its text beside the knob.
 //!
 //! Operation is the knob's: drag ↕ (200 px = the range), Shift fine, Ctrl coarse, double-click and
 //! Alt-click the default, Enter text entry, value tooltip while dragging. AccessKit: `Slider` with the
@@ -75,7 +73,7 @@ impl<'a> KnobCell<'a> {
         self
     }
 
-    /// The 2 × 1 cell with the Ø 44 knob.
+    /// The 2 × 1 cell with the Ø 46 knob.
     #[must_use]
     pub fn large(mut self) -> Self {
         self.large = true;
@@ -161,11 +159,14 @@ impl Widget for KnobCell<'_> {
             .size(if large {
                 KnobSize::Large
             } else {
-                KnobSize::Normal
+                KnobSize::Device
             })
             .modulation(options.modulation)
             .redirect(redirect)
             .format(text_of);
+        if let Some(color) = options.value_color {
+            knob = knob.arc_color(color);
+        }
         if let Some(p) = &parse {
             knob = knob.parse(p);
         }
@@ -187,15 +188,17 @@ impl Widget for KnobCell<'_> {
         }
         // A child `Ui`, not `ui.put`: `put` would move the parent's cursor up to the knob.
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(layout.knob));
-        let response = if options.disabled {
-            child.add_enabled(false, knob)
-        } else {
-            child.add(knob)
-        };
+        let locally_disabled = options.disabled && child.is_enabled();
+        if locally_disabled {
+            child.visuals_mut().disabled_alpha = crate::widgets::metrics::base::LOCKED_OPACITY;
+            child.disable();
+        }
+        let response = child.add(knob);
         let shown = text_of(*value);
-        let painter = ui.painter();
+        let painter = child.painter();
         if large {
-            paint_large_text(painter, cell, layout.knob, &name, &shown, options.disabled);
+            paint_large_text(painter, cell, layout.knob, &name, &shown);
+            super::paint_automation_dot(painter, cell, options.automation_dot);
         } else {
             let plain = KnobCellOptions {
                 learn: false,
@@ -209,37 +212,22 @@ impl Widget for KnobCell<'_> {
 
 /// Name and value to the right of a large knob, centred vertically as a block
 /// (`W_knobL`: name 12, `gap:2px`, value `type.value.m` 16).
-fn paint_large_text(
-    painter: &egui::Painter,
-    cell: Rect,
-    knob: Rect,
-    name: &str,
-    value: &str,
-    disabled: bool,
-) {
+fn paint_large_text(painter: &egui::Painter, cell: Rect, knob: Rect, name: &str, value: &str) {
     let ppp = painter.pixels_per_point();
     let x = knob.right() + metrics::KNOB_LARGE_GAP;
     let room = (cell.right() - x).max(0.0);
-    let value_style = typography::VALUE_M;
+    let value_style = typography::DEVICE_VALUE_LARGE;
     let block = LABEL.line_height + metrics::KNOB_LARGE_TEXT_GAP + value_style.line_height;
     let y = cell.center().y - block / 2.0;
-    let name_col = if disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_2
-    };
-    let value_col = if disabled {
-        color::TEXT_4
-    } else {
-        color::TEXT_1
-    };
+    let name_col = color::TEXT_2;
+    let value_col = color::TEXT_1;
     let g = elided_galley(painter, name, &LABEL, None, room);
     painter.galley(
         pos2(px::snap(x, ppp), px::snap(y, ppp)),
         g,
         color32(name_col),
     );
-    let g = elided_galley(painter, value, &value_style, None, room);
+    let g = super::value_galley(painter, value, &value_style, room);
     let y = y + LABEL.line_height + metrics::KNOB_LARGE_TEXT_GAP;
     painter.galley(
         pos2(px::snap(x, ppp), px::snap(y, ppp)),

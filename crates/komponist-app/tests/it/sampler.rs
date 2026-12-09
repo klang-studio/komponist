@@ -322,7 +322,11 @@ fn assert_kit_pad_controls(h: &Harness<'_, App>) {
         h.get_by_role_and_label(Role::Button, &lang.ui_pad_name(name));
     }
     h.get_by_role_and_label(Role::Group, &lang.devices_waveform_title(1, "Kick"));
-    h.get_by_role_and_label(Role::Slider, &lang.param_sampler_tune(1));
+    let tune = h.get_by_role_and_label(Role::Slider, lang.param_sampler_card_tune());
+    assert_eq!(
+        tune.accesskit_node().data().description(),
+        Some(lang.param_sampler_tune(1).as_str())
+    );
     let start = format!(
         "{} {}",
         lang.ui_graph_sample_start(),
@@ -340,7 +344,11 @@ fn select_snare(h: &mut Harness<'_, App>) {
     h.state_mut().clear_dispatched();
     click_at(h, snare);
     h.get_by_role_and_label(Role::Group, &lang.devices_waveform_title(2, "Snare"));
-    h.get_by_role_and_label(Role::Slider, &lang.param_sampler_tune(2));
+    let tune = h.get_by_role_and_label(Role::Slider, lang.param_sampler_card_tune());
+    assert_eq!(
+        tune.accesskit_node().data().description(),
+        Some(lang.param_sampler_tune(2).as_str())
+    );
 }
 
 #[test]

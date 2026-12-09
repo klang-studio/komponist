@@ -1,7 +1,7 @@
 //! `pad_grid` (n × m cells, `W_pads`): every pad is one cell (56 × 64, gap 4, `radius.m`) in
-//! `track.body` with `track.ink` text: a 3 px bar in `track.base` at the top, name and note at the
-//! bottom. A playing pad is bright (`oklch(0.92 0.06 hue)`) with `surface.0` text, the selected
-//! one has a 1 px accent outline. A click selects the pad and plays it ([`PadGridOutput::clicked`]);
+//! `track.body` with `track.ink` text: a 3 px bar in `track.clip-head` at the top, name and note at the
+//! bottom. A playing pad uses `track.note-playing` with `surface.0` text, the selected
+//! one has a 1 px white outline. A click selects the pad and plays it ([`PadGridOutput::clicked`]);
 //! a sample file dropped on a pad goes to the callback of [`PadGrid::on_drop`].
 //!
 //! AccessKit: one node per pad, role `Button`, named „Pad Kick“, selected state, the note as
@@ -12,7 +12,6 @@ use egui::{
     pos2, vec2,
 };
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::oklch_to_srgb;
 use komponist_tokens::typography;
 use komponist_tokens::{TrackPalette, color, device, radius};
 
@@ -55,17 +54,11 @@ pub struct PadLook {
     pub bar: Color32,
 }
 
-/// The colour of a playing pad: `oklch(0.92 0.06 hue)` (`widget.pad_grid.playing`).
-pub fn playing_color(palette: &TrackPalette) -> Color32 {
-    let (l, c) = metrics::PLAYING_LC;
-    color32(oklch_to_srgb(l, c, f64::from(palette.hue)))
-}
-
 /// The look of a pad of a track palette, `playing` or not.
 pub fn look(palette: &TrackPalette, playing: bool) -> PadLook {
     PadLook {
         fill: if playing {
-            playing_color(palette)
+            color32(palette.play)
         } else {
             color32(palette.body)
         },
@@ -74,7 +67,7 @@ pub fn look(palette: &TrackPalette, playing: bool) -> PadLook {
         } else {
             palette.ink
         }),
-        bar: color32(palette.base),
+        bar: color32(palette.clip_head),
     }
 }
 
@@ -181,7 +174,7 @@ impl<'a> PadGrid<'a> {
         }
     }
 
-    /// The selected pad (accent outline).
+    /// The selected pad (the W1 white outline).
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> Self {
         self.selected = selected;
@@ -251,7 +244,13 @@ impl<'a> PadGrid<'a> {
             let pl = look(self.palette, playing);
             paint_pad(ui.painter(), rect, pad, &pl);
             if on {
-                state::paint_select_ring(ui.painter(), rect, radius::M);
+                px::outline(
+                    ui.painter(),
+                    rect,
+                    radius::M,
+                    0.0,
+                    color32(color::TEXT_WHITE),
+                );
             }
             if st.focused && !st.disabled {
                 focus::paint_ring(ui.painter(), rect, radius::M);
