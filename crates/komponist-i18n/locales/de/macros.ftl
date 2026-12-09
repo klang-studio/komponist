@@ -4,32 +4,19 @@ macros-slot-named = Spur-Makro { $n } · { $name }
 macros-ref = Spur-Makro { $n } „{ $name }“
 macros-entry = { $n } · { $name }
 macros-unused = frei
+macros-no-assignments = Keine Zuordnung.
+macros-free = { $n } frei
 macros-map = Zuordnen
-macros-map-tip = Zuordnen: Spur-Makro wählen, dann Parameter bewegen
 macros-map-chip = Zuordnen · { $source }
-macros-show-in-devices = in Geräten zeigen
-macros-targets = { $n ->
-        [one] 1 Ziel
-       *[other] { $n } Ziele
-    }
-macros-mappings = Zuordnungen · { $n }
 macros-name = Name
-macros-value = Wert
-macros-no-mappings = Keine Zuordnungen. „Zuordnen“ einschalten und Parameter bewegen.
-macros-bend-tip = Kurve: ziehen biegt · Alt-Klick: linear
-macros-bend-tip-mac = Kurve: ziehen biegt · ⌥-Klick: linear
-macros-bend-linear = linear
 macros-a11y-bend = Kurve, { $param }
 macros-invert = Umkehren
-macros-remove = Zuordnung entfernen
 macros-remove-menu = Zuordnung entfernen
 macros-remove-all = Alle Zuordnungen entfernen
 macros-rename = Umbenennen
 macros-show = Spur-Makro zeigen
 macros-map-to = Spur-Makro zuordnen
 macros-controlled-tip = Gesteuert von { $source }
-macros-plugin-missing-hint = Die Zuordnung bleibt gespeichert und wirkt wieder, sobald das Plugin geladen ist.
-macros-mapping-kept = Die Zuordnung bleibt gespeichert.
 macros-targets-missing = { $n ->
         [one] 1 Ziel fehlt
        *[other] { $n } Ziele fehlen
@@ -47,6 +34,17 @@ macros-a11y-mappings = { $n ->
        *[other] { $n } Zuordnungen
     }
 macros-a11y-candidate = Zuordenbar: { $source }
-macros-a11y-mapping = Zuordnung { $param } ({ $device }), { $range }
 macros-a11y-min = Minimum, { $param }
 macros-a11y-max = Maximum, { $param }
+
+macros-a11y-mapping = Zuordnung { $param } ({ $device }), { $range }
+
+macros-bend-linear = linear
+
+macros-bend-tip = Kurve: ziehen biegt · Alt-Klick: linear
+
+macros-bend-tip-mac = Kurve: ziehen biegt · ⌥-Klick: linear
+
+macros-remove = Zuordnung entfernen
+
+macros-edit-mappings = Zuordnungen bearbeiten …

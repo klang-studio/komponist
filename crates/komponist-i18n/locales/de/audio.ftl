@@ -22,9 +22,9 @@ audio-clip-repitch = Re-Pitch
 audio-clip-original-tempo = Originaltempo
 audio-clip-bar-count = Quelle auf
 audio-clip-bars = { $n } Takte
+audio-ruler-source-start = Quell-Start { $time }
+audio-ruler-source-end = Quell-Ende { $time }
 audio-waveform-title = Wellenform, { $name }
-audio-source-start = Dateianfang
-audio-source-end = Dateiende
 audio-channel-left = L
 audio-channel-right = R
 audio-channel-mono = mono
@@ -150,8 +150,6 @@ audio-clip-duration-help = Ausgabedauer / Quelldauer: { $ratio }× · Originalte
 audio-clip-preserve-pitch = Tonhöhe beibehalten
 audio-clip-original-speed = Originalgeschwindigkeit
 audio-warp-error = Warp-Fehler aufgetreten: { $reason }
-audio-source-ruler-short = Quelle
-audio-song-ruler = Song
 
 # Audio file analysis and explicit original-tempo confirmation.
 audio-tempo-detect = Tempo erkennen

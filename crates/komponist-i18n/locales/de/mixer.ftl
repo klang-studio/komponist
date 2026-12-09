@@ -1,7 +1,7 @@
 ## Mixer (`Screens.dc.html` `mixer()`, the `isMixer` markup, S04 notes; `views/mixer`). Sends and buses are in `routing.ftl`.
 
 # Section label of the inserts (shown upper case by `type.label`).
-mixer-inserts = Inserts
+mixer-inserts = Geräte
 
 # Name of the master strip.
 mixer-master = Master
@@ -16,10 +16,10 @@ mixer-add-effect = Effekt hinzufügen
 mixer-add-effect-detail = Öffnet die Gerätesuche für diesen Kanal
 
 # Tooltip detail of an insert slot (S04 "Insert-Slot").
-mixer-slot-detail = Klick öffnet · Ziehen sortiert um · Alt-Klick Bypass
+mixer-slot-detail = Geräte-Dock öffnen · Ziehen sortiert um · Alt-Klick Bypass
 
 # Same on macOS: ⌥ instead of Alt.
-mixer-slot-detail-mac = Klick öffnet · Ziehen sortiert um · ⌥-Klick Bypass
+mixer-slot-detail-mac = Geräte-Dock öffnen · Ziehen sortiert um · ⌥-Klick Bypass
 
 # Tooltip of the peak value (S04 "Peak-Wert / LED").
 mixer-peak-tip = Peak und Clip zurücksetzen
@@ -68,3 +68,23 @@ mixer-peak = Peak { $name }
 
 # Accessible name of an insert slot.
 mixer-insert = Insert { $plugin }
+
+# Band above the pinned effect buses.
+mixer-effect-buses = Effekt-Busse
+
+# Accessible name of the compact device summary.
+mixer-device-chain = Geräte · { $name }
+
+# Accessible name of the send overflow button.
+mixer-more-sends =
+    { $count ->
+        [one] ein weiterer Send
+       *[other] { $count } weitere Sends
+    }
+
+# Source line while a track records.
+mixer-recording = ● nimmt auf
+
+# Source line when an instrument cannot sound.
+mixer-instrument-missing = { $name } fehlt
+mixer-instrument-failed = { $name } gestört

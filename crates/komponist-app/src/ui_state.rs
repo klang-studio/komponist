@@ -222,6 +222,7 @@ impl Default for PanelLayout {
             dock_maximized: false,
             dock_tab: DockTab::Editor,
             mixer_view: false,
+            mixer_overlay: false,
         }
     }
 }
@@ -364,11 +365,15 @@ pub struct PanelLayout {
     pub dock_tab: DockTab,
     /// Whether the main centre view shows the mixer.
     pub mixer_view: bool,
+    /// Whether the device chain overlays the lower part of the fullscreen mixer.
+    pub mixer_overlay: bool,
 }
 
 /// The current selection. Track selection is shared by arrangement, mixer and inspector.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
+    /// The master channel is the sole selected object.
+    pub master: bool,
     /// Selected tracks.
     pub tracks: BTreeSet<TrackId>,
     /// Anchor of Shift-range selection of tracks.
@@ -503,6 +508,8 @@ pub struct StepSeqView {
 pub struct MixerView {
     /// Horizontal scroll in design px.
     pub scroll_x: f32,
+    /// Horizontal scroll inside the pinned effect-bus area if it overflows.
+    pub bus_scroll_x: f32,
     /// F2: the strip of this track opens its name field (taken by the mixer when it shows the
     /// strip). Only set while the mixer is visible.
     pub rename_request: Option<TrackId>,
@@ -561,8 +568,6 @@ pub enum Reveal {
     Center,
     /// The least scroll that shows it whole (← →, a new device).
     Visible,
-    /// Its left edge at the chain's padding (click in the chain head).
-    Start,
 }
 
 impl DevicesView {
@@ -617,6 +622,7 @@ pub enum InspectorLevel {
     Project,
     Track,
     Bus,
+    Master,
     Clip,
     Notes,
 }

@@ -10,7 +10,7 @@ use komponist_app::actions::SelectionChange;
 use komponist_app::ui_state::{FocusArea, Panel, StepLane};
 use komponist_app::{Action, App, EditAction, TransportAction, UiAction};
 use komponist_engine::TransportState;
-use komponist_i18n::de;
+use komponist_i18n::{Lang, de};
 use komponist_model::edits::{StepClipProp, StepProp};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ClipContent, ClipId, Meter, Project, StepClip, Tick, TickRange, TrackId};
@@ -144,25 +144,21 @@ fn s03() -> App {
 }
 
 /// The CPU readout depends on the machine; masked in the snapshots.
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
+    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+        h.mask(cpu.rect().expand(2.0));
+    }
 }
 
 /// The same screen in English (#5).
 #[test]
 fn snapshot_next_to_s03_in_english() {
-    let mut h = harness_at(s03().with_lang(komponist_i18n::Lang::En), 1.0);
+    let mut h = harness_at(s03().with_lang(Lang::En), 1.0);
     run_until(&mut h, "a.engine().playhead() == Tick(36_000)", |a| {
         a.engine().playhead() == Tick(36_000)
     });
     h.run_steps(2);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
+    mask_cpu(&mut h, Lang::En);
     h.snapshot("step-seq-s03-en-1x");
 }
 
@@ -175,36 +171,87 @@ fn snapshots_next_to_s03() {
             a.engine().playhead() == Tick(36_000)
         });
         h.run_steps(2);
-        mask_cpu(&mut h);
+        mask_cpu(&mut h, Lang::De);
         h.snapshot(format!("step-seq-s03-{ppp}x"));
         results.extend_harness(&mut h);
     }
 
-    // The running light: playing in a loop over step 5 of "Beat B", so the playhead stays in
-    // it. Everything above the dock (transport readouts, arrangement playhead) moves and is
-    // masked.
-    let mut app = s03();
-    let step5 = Tick(BEAT_B_START.0 + 4 * 240);
-    for a in [
-        TransportAction::SetLoopRange(TickRange::new(step5, Tick(step5.0 + 240))),
-        TransportAction::Locate(step5),
-        TransportAction::TogglePlay,
-    ] {
-        app.dispatch(Action::Transport(a));
+    results.unwrap();
+}
+
+#[test]
+fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
+    let mut results = SnapshotResults::new();
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        // Loop step 5 of Beat B so the highlight stays on one column.
+        let mut app = s03().with_lang(lang);
+        let step5 = Tick(BEAT_B_START.0 + 4 * 240);
+        for action in [
+            TransportAction::SetLoopRange(TickRange::new(step5, Tick(step5.0 + 240))),
+            TransportAction::Locate(step5),
+            TransportAction::TogglePlay,
+        ] {
+            app.dispatch(Action::Transport(action));
+        }
+        let mut h = harness_at(app, 1.0);
+        run_until(&mut h, "playback at step 5", |a| {
+            a.transport() == TransportState::Playing && a.engine().playhead() > step5
+        });
+        h.run_steps(2);
+        let p = h.state().engine().playhead();
+        assert!(p >= step5 && p.0 < step5.0 + 240, "{p:?}");
+        let dock_top = H - komponist_tokens::size::STATUSBAR - S03_DOCK;
+        h.mask(Rect::from_min_size(Pos2::ZERO, vec2(W, dock_top)));
+        h.snapshot(format!("step-seq-running{suffix}-1x"));
+        results.extend_harness(&mut h);
+        drop(h);
+
+        let mut app = s03().with_lang(lang);
+        let (_, clip) = beat_b(&app);
+        app.dispatch(edit(EditAction::SetStepClipProp {
+            clip,
+            prop: StepClipProp::LengthSteps(32),
+        }));
+        // Keep the second half populated with the pad hits of the first bar.
+        for (row, cells) in pattern(&app, clip).rows.iter().enumerate() {
+            for (step, cell) in cells
+                .steps
+                .iter()
+                .take(16)
+                .enumerate()
+                .filter(|(_, s)| s.on)
+            {
+                for prop in [
+                    StepProp::On(true),
+                    StepProp::Velocity(cell.velocity),
+                    StepProp::Probability(cell.probability),
+                    StepProp::Ratchet(cell.ratchet),
+                ] {
+                    app.dispatch(edit(EditAction::SetStep {
+                        clip,
+                        row,
+                        step: step + 16,
+                        prop,
+                    }));
+                }
+            }
+        }
+        app.ui_mut().layout.dock_maximized = false;
+        app.ui_mut().layout.sizes[0].dock = Some(290.0);
+        let mut h = ui::harness_size(app, vec2(1024.0, 700.0), 1.0);
+        run_until(&mut h, "playhead at 10.2.120", |app| {
+            app.engine().playhead() == Tick(36_000)
+        });
+        h.run_steps(3);
+        assert_eq!(step_boxes(&h), 32 * 8);
+        let ratchet = in_dock(&h, Role::SpinButton, lang.step_seq_ratchet()).rect();
+        let to_midi = in_dock(&h, Role::Button, lang.step_seq_to_midi()).rect();
+        assert!(ratchet.right() < to_midi.left());
+        assert!(ratchet.top() < to_midi.bottom() && to_midi.top() < ratchet.bottom());
+        mask_cpu(&mut h, lang);
+        h.snapshot(format!("step-seq-compact{suffix}-1x"));
+        results.extend_harness(&mut h);
     }
-    let mut h = harness_at(app, 1.0);
-    run_until(
-        &mut h,
-        "a.transport() == TransportState::Playing && a.engine().playhead() > step5",
-        |a| a.transport() == TransportState::Playing && a.engine().playhead() > step5,
-    );
-    h.run_steps(2);
-    let p = h.state().engine().playhead();
-    assert!(p >= step5 && p.0 < step5.0 + 240, "{p:?}");
-    let dock_top = H - komponist_tokens::size::STATUSBAR - S03_DOCK;
-    h.mask(Rect::from_min_size(Pos2::ZERO, vec2(W, dock_top)));
-    h.snapshot("step-seq-running-1x");
-    results.extend_harness(&mut h);
     results.unwrap();
 }
 
@@ -347,11 +394,14 @@ fn vertical_drag_on_a_step_sets_its_velocity_and_the_lane_shows_the_row() {
     drag_along(&mut h, from, &path, Modifiers::NONE);
     assert_eq!(step_of(h.state(), clip, 1, 4).velocity, 127);
 
-    // The lane shows the pressed row: its name and its velocities.
-    h.get_by_role_and_label(Role::Label, "Zeile Snare");
-    let bar = h.get_by_label("Vel Step 5");
+    // The lane shows the pressed row's velocities without repeating its name.
+    assert!(
+        h.query_by_role_and_label(Role::Label, "Zeile Snare")
+            .is_none()
+    );
+    let bar = h.get_by_label("Velocity Step 5");
     assert_eq!(bar.accesskit_node().numeric_value(), Some(127.0));
-    let bar = h.get_by_label("Vel Step 13");
+    let bar = h.get_by_label("Velocity Step 13");
     assert_eq!(bar.accesskit_node().numeric_value(), Some(116.0));
     // Brightness follows the velocity: the cell's colour is the note colour of the value
     // (`grid::cell_look`, unit-tested); here the step cursor moved with the press.
@@ -658,7 +708,10 @@ fn toolbar_fields_change_the_pattern_and_the_selected_step() {
     );
 
     // No step selected: no step fields.
-    assert!(h.query_by_label(de::STEP_SEQ_VELOCITY).is_none());
+    assert!(
+        h.query_by_role_and_label(Role::SpinButton, de::STEP_SEQ_VELOCITY)
+            .is_none()
+    );
     // Select Closed Hat step 11 and check its context in the status bar alongside the fields.
     h.get_by_label_contains(&step_label("Closed Hat", 10))
         .click_modifiers(Modifiers::SHIFT);
@@ -683,7 +736,10 @@ fn toolbar_fields_change_the_pattern_and_the_selected_step() {
         .click();
     h.run_steps(2);
     assert!(!step_of(h.state(), clip, 3, 10).on);
-    assert!(h.query_by_label(de::STEP_SEQ_VELOCITY).is_none());
+    assert!(
+        h.query_by_role_and_label(Role::SpinButton, de::STEP_SEQ_VELOCITY)
+            .is_none()
+    );
 }
 
 #[test]
@@ -696,10 +752,13 @@ fn lane_tabs_switch_and_a_drag_in_the_lane_sets_values() {
     let mut h = step_harness(app);
     let (_, clip) = beat_b(h.state());
     // The lane shows the first row until a row is selected.
-    h.get_by_role_and_label(Role::Label, "Zeile Kick");
+    assert!(
+        h.query_by_role_and_label(Role::Label, "Zeile Kick")
+            .is_none()
+    );
     // Drag across Kick steps 1 and 5 near the bottom: low velocities, the cursor follows.
-    let b1 = h.get_by_label("Vel Step 1").rect();
-    let b5 = h.get_by_label("Vel Step 5").rect();
+    let b1 = h.get_by_label("Velocity Step 1").rect();
+    let b5 = h.get_by_label("Velocity Step 5").rect();
     let low = |r: Rect| pos2(r.center().x, r.bottom() - 4.0);
     drag_along(&mut h, low(b1), &[low(b5)], Modifiers::NONE);
     let v1 = step_of(h.state(), clip, 0, 0).velocity;
@@ -709,23 +768,25 @@ fn lane_tabs_switch_and_a_drag_in_the_lane_sets_values() {
     // Off steps keep their value.
     assert_eq!(step_of(h.state(), clip, 0, 1).velocity, 100);
     // AccessKit: a lane bar takes increments.
-    h.get_by_label("Vel Step 5").increment_accesskit();
+    h.get_by_label("Velocity Step 5").increment_accesskit();
     h.run_steps(2);
     assert_eq!(step_of(h.state(), clip, 0, 4).velocity, v5 + 1);
 
-    // Tab "Wahr.": the lane shows and sets probabilities.
-    h.get_by_role_and_label(Role::RadioButton, "Wahr.").click();
+    // The probability tab shows and sets probabilities.
+    h.get_by_role_and_label(Role::RadioButton, de::STEP_SEQ_PROBABILITY)
+        .click();
     h.run_steps(2);
     assert_eq!(h.state().ui().step_seq.lane, StepLane::Probability);
-    let bar = h.get_by_label("Wahr. Step 1");
+    let bar = h.get_by_label("Wahrscheinlichkeit Step 1");
     assert_eq!(bar.accesskit_node().numeric_value(), Some(100.0));
     bar.set_value_accesskit(25.0);
     h.run_steps(2);
     assert_eq!(step_of(h.state(), clip, 0, 0).probability, 25);
-    h.get_by_role_and_label(Role::RadioButton, "Ratch.").click();
+    h.get_by_role_and_label(Role::RadioButton, de::STEP_SEQ_RATCHET)
+        .click();
     h.run_steps(2);
     assert_eq!(h.state().ui().step_seq.lane, StepLane::Ratchet);
-    h.get_by_label("Ratch. Step 1");
+    h.get_by_label("Ratchet Step 1");
 }
 
 #[test]

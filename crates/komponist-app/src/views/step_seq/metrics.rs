@@ -13,23 +13,21 @@ pub const TOOLBAR_HEIGHT: f32 = size::PANEL_HEADER;
 pub const TOOLBAR_PAD_X: f32 = space::SPACE_2;
 /// Gap between the toolbar's controls (`gap:8px`).
 pub const TOOLBAR_GAP: f32 = space::SPACE_2;
-/// T2 shares toolbar width with the dock tabs. Remove the stand-alone field gutter on each side.
-pub const SHARED_FIELD_WIDTH_REDUCTION: f32 = 2.0 * space::SPACE_2;
-/// The divider before the step info: `width:1px; height:16px; margin:0 4px` in `line.1`.
+/// The divider before the selected step's fields: `width:1px; height:16px; margin:0 4px` in `line.1`.
 pub const DIVIDER_HEIGHT: f32 = space::SPACE_4;
 /// Margin left and right of the divider (`margin:0 4px`).
 pub const DIVIDER_MARGIN: f32 = space::SPACE_1;
 
-/// "Länge" field: `width:108px`.
-pub const FIELD_LENGTH_WIDTH: f32 = 108.0;
-/// "Swing" field: `width:92px`.
-pub const FIELD_SWING_WIDTH: f32 = 92.0;
-/// "Vel" field: `width:84px`.
-pub const FIELD_VELOCITY_WIDTH: f32 = 84.0;
-/// "Wahr." field: `width:92px`.
-pub const FIELD_PROBABILITY_WIDTH: f32 = 92.0;
-/// "Ratch." field: `width:84px`.
-pub const FIELD_RATCHET_WIDTH: f32 = 84.0;
+/// Length field with room for its localized Steps unit (toolbar A).
+pub const FIELD_LENGTH_WIDTH: f32 = 96.0;
+/// Swing field with its unit (step-sequencer study, toolbar A).
+pub const FIELD_SWING_WIDTH: f32 = 70.0;
+/// Velocity field with space for its three-digit maximum and its icon (toolbar A).
+pub const FIELD_VELOCITY_WIDTH: f32 = 66.0;
+/// Probability field with space for 100 and its percent unit (toolbar A).
+pub const FIELD_PROBABILITY_WIDTH: f32 = 80.0;
+/// Ratchet field (step-sequencer study, toolbar A).
+pub const FIELD_RATCHET_WIDTH: f32 = 52.0;
 /// Row of step numbers: `height:18px` plus a 1 px `surface.0` line below.
 pub const NUMBERS_HEIGHT: f32 = 18.0;
 
@@ -48,6 +46,10 @@ pub const ROW_TOGGLE: [f32; 2] = [16.0, 14.0];
 
 /// Height of a step row: `height:26px`, plus a 1 px `surface.0` line below.
 pub const ROW_HEIGHT: f32 = 26.0;
+/// Compact editor row height (step-sequencer study F).
+pub const COMPACT_ROW_HEIGHT: f32 = 22.0;
+/// Below this cell width, only beat numbers are shown (step-sequencer study F).
+pub const STEP_NUMBER_MIN_WIDTH: f32 = 22.0;
 /// Gap between step cells (`gap:4px`).
 pub const CELL_GAP: f32 = space::SPACE_1;
 /// Horizontal padding of the cells (`padding:2px 8px`); also of the number row and the lane.
@@ -58,21 +60,17 @@ pub const CELLS_PAD_Y: f32 = space::SPACE_0_5;
 pub const RATCHET_GAP: f32 = space::SPACE_0_5;
 /// Corner radius of the parts of a ratchet step (`borderRadius:1`).
 pub const RATCHET_RADIUS: f32 = 1.0;
-/// The probability in a step sits this far from its right edge (`right:4`) …
-pub const PROBABILITY_RIGHT: f32 = space::SPACE_1;
-/// … and this far from its bottom edge (`bottom:1`).
-pub const PROBABILITY_BOTTOM: f32 = 1.0;
+/// Opacity of a step's fill above the probability boundary (step-sequencer study C2).
+pub const PROBABILITY_REMAINDER: f32 = 0.22;
+/// White ring around a selected cell or lane bar (step-sequencer study D2).
+pub const SELECTION_OUTLINE: f32 = 1.5;
 
-/// Padding of the lane's left column (`padding:8px`).
+/// Padding of the lane's left column (step-sequencer study E1).
 pub const LANE_LABEL_PAD: f32 = space::SPACE_2;
-/// Gap between the lane tabs and the row name below them (`gap:6px`).
-pub const LANE_LABEL_GAP: f32 = space::SPACE_1_5;
 /// Padding above the lane bars (`padding:6px 8px 4px`).
 pub const LANE_PAD_TOP: f32 = space::SPACE_1_5;
 /// Padding below the lane bars.
 pub const LANE_PAD_BOTTOM: f32 = space::SPACE_1;
-/// The base line under each lane bar: `borderBottom:'2px solid '+C.f2`.
-pub const LANE_BASE_LINE: f32 = space::SPACE_0_5;
 /// The lane always keeps the height of one control, so its tabs stay reachable when the rows
 /// fill the dock (not a design value: the screens show the dock at 380, where the lane gets 88;
 /// at the default dock height of 320 eight rows leave it 29). More rows than fit scroll.

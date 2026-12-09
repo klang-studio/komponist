@@ -1,15 +1,8 @@
-//! The inspector as data: which sections show for the selection, the device rows with their
-//! status, the take rows, and the text of the clip fields (positions, lengths, signed values)
-//! with their parsers. Pure, so it is tested without pixels.
+//! Take rows and text formatting and parsing for inspector fields.
 
-use komponist_engine::compile::Diagnostic;
 use komponist_i18n::Lang;
 use komponist_model::format::MINUS;
-use komponist_model::{ClipContent, Device, DeviceId, DeviceRole, Meter, TICKS_PER_STEP, Tick};
-use komponist_plugins::{DeviceStatus, FailReason};
-
-use crate::views::format_tag;
-use komponist_session::device_host::DeviceHost;
+use komponist_model::{ClipContent, Meter, TICKS_PER_STEP, Tick};
 
 /// Units of the number fields: the same in every language (`docs/I18N.md` §5).
 pub mod units {
@@ -21,97 +14,6 @@ pub mod units {
     pub const BPM: &str = "BPM";
     /// Unit of the sample rate.
     pub const KHZ: &str = "kHz";
-}
-
-/// One row of the devices list.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DeviceRow {
-    /// The device.
-    pub device: DeviceId,
-    /// Plugin name.
-    pub name: String,
-    /// The track's instrument (`surface.3`, semibold).
-    pub instrument: bool,
-    /// Bypassed (`text.3`, power square with contour).
-    pub bypass: bool,
-    /// Runtime state.
-    pub status: RowStatus,
-}
-
-/// The state a device row shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowStatus {
-    /// Running.
-    Ok,
-    /// Loading: power square `text.3`.
-    Loading,
-    /// Crashed: red name and "abgestürzt".
-    Crashed,
-    /// Loading failed: red name and "lädt nicht" (not a crash).
-    LoadFailed,
-    /// Stopped answering: red name and "hängt" (not a crash).
-    Unresponsive,
-    /// Missing: red name and "fehlt".
-    Missing,
-    /// Left out of the engine's program (#92): red name and "spielt nicht", the reason in the
-    /// tooltip.
-    NotPlayed(Diagnostic),
-}
-
-impl DeviceRow {
-    /// The text on the right: the format tag, or the failure.
-    pub fn tag(&self, lang: Lang, format: &'static str) -> &'static str {
-        match self.status {
-            RowStatus::Crashed => lang.inspector_device_crashed(),
-            RowStatus::LoadFailed => lang.inspector_device_load_failed(),
-            RowStatus::Unresponsive => lang.inspector_device_unresponsive(),
-            RowStatus::Missing => lang.inspector_device_missing(),
-            RowStatus::NotPlayed(_) => lang.not_played_label(),
-            RowStatus::Ok | RowStatus::Loading => format,
-        }
-    }
-}
-
-/// The rows of `devices` (the chain of the track at `track` in `Project::tracks`) with their
-/// status from `host`, and each one's format tag. A device the engine leaves out (one of
-/// `diagnostics`, #92), or every device of a track it leaves out, shows that instead of its
-/// runtime state.
-pub fn device_rows(
-    lang: Lang,
-    devices: &[std::sync::Arc<Device>],
-    host: &dyn DeviceHost,
-    track: usize,
-    diagnostics: &[Diagnostic],
-) -> Vec<(DeviceRow, &'static str)> {
-    devices
-        .iter()
-        .enumerate()
-        .map(|(index, d)| {
-            let not_played = crate::diagnostics::for_device(diagnostics, track, index)
-                .or_else(|| crate::diagnostics::for_track(diagnostics, track));
-            let status = match not_played {
-                Some(diagnostic) => RowStatus::NotPlayed(*diagnostic),
-                None => match host.status(d.id) {
-                    DeviceStatus::Ok => RowStatus::Ok,
-                    DeviceStatus::Loading => RowStatus::Loading,
-                    DeviceStatus::Crashed(FailReason::Exited { .. }) => RowStatus::Crashed,
-                    DeviceStatus::Crashed(FailReason::LoadFailed(_)) => RowStatus::LoadFailed,
-                    DeviceStatus::Crashed(FailReason::Unresponsive) => RowStatus::Unresponsive,
-                    DeviceStatus::Missing => RowStatus::Missing,
-                },
-            };
-            (
-                DeviceRow {
-                    device: d.id,
-                    name: crate::views::catalog_plugin_name(lang, host.catalog(), &d.plugin),
-                    instrument: d.role == DeviceRole::Instrument,
-                    bypass: d.bypass,
-                    status,
-                },
-                format_tag(lang, d.plugin.format),
-            )
-        })
-        .collect()
 }
 
 /// One take of a MIDI clip: name, note count, whether it plays.
@@ -244,142 +146,9 @@ mod tests {
     use super::*;
 
     /// The device row names the failure like the device card does.
-    #[test]
-    fn device_rows_tell_failures_apart() {
-        let row = |status| DeviceRow {
-            device: komponist_model::DeviceId(1),
-            name: String::new(),
-            instrument: false,
-            bypass: false,
-            status,
-        };
-        assert_eq!(row(RowStatus::Crashed).tag(Lang::De, "CLAP"), "abgestürzt");
-        assert_eq!(
-            row(RowStatus::LoadFailed).tag(Lang::De, "CLAP"),
-            "lädt nicht"
-        );
-        assert_eq!(row(RowStatus::Unresponsive).tag(Lang::De, "CLAP"), "hängt");
-        assert_eq!(row(RowStatus::Ok).tag(Lang::De, "CLAP"), "CLAP");
-    }
-
-    /// The demo with the shipped Hexa on its Lead track: the one device the packaged test host knows.
-    fn demo_with_shipped_lead() -> komponist_model::Project {
-        use komponist_session::device_host::PluginCatalogHost as _;
-        let host = komponist_session::device_host::PluginHost::headless_fixture();
-        let hexa = host
-            .catalog()
-            .entries()
-            .iter()
-            .find(|entry| {
-                entry.plugin.id == "org.klang-studio.komponist.hexa"
-                    && komponist_plugins::requires_bundled(&entry.plugin)
-            })
-            .expect("build the bundles with scripts/build-test-plugins.sh")
-            .plugin
-            .clone();
-        let mut project = komponist_model::fixtures::demo_project();
-        let track = std::sync::Arc::make_mut(&mut project.tracks[2]);
-        std::sync::Arc::make_mut(&mut track.channel.devices[0]).plugin = hexa;
-        project
-    }
-
-    /// The packaged test host that has seen every device of `p` and loaded the shipped ones; the
-    /// catalog does not know the demo's other plugins, so they report `Missing`.
-    fn host_for(p: &komponist_model::Project) -> komponist_session::device_host::PluginHost {
-        use komponist_session::device_host::ProcessorHost as _;
-        let mut host = komponist_session::device_host::PluginHost::headless_fixture();
-        let devices: Vec<_> = p
-            .tracks
-            .iter()
-            .flat_map(|t| t.channel.devices.iter())
-            .collect();
-        for d in &devices {
-            let _ = host.create_processor(
-                d,
-                komponist_plugins::ProcessorSetup {
-                    sample_rate: 48_000.0,
-                    max_block: 256,
-                },
-            );
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while devices
-            .iter()
-            .any(|d| host.status(d.id) == komponist_plugins::DeviceStatus::Loading)
-        {
-            host.poll();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the shipped Hexa loads"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        host
-    }
     use komponist_model::format::{fmt_bar_pos, fmt_length};
     use komponist_model::{MidiClip, Take};
     use std::sync::Arc;
-
-    #[test]
-    fn device_rows_carry_status_and_tag() {
-        let p = demo_with_shipped_lead();
-        let host = host_for(&p);
-        let rows = device_rows(Lang::De, &p.tracks[2].channel.devices, &host, 2, &[]);
-        assert_eq!(rows.len(), 4);
-        let (hexa, tag) = &rows[0];
-        assert!(hexa.instrument && hexa.status == RowStatus::Ok);
-        assert_eq!(hexa.tag(Lang::De, tag), "CLAP");
-        let (eq, tag) = &rows[1];
-        assert_eq!(eq.status, RowStatus::Missing);
-        assert_eq!(eq.tag(Lang::De, tag), "fehlt");
-        assert!(rows[2].0.bypass);
-    }
-
-    /// #92: a device the engine leaves out, and every device of a track it leaves out, shows
-    /// "spielt nicht" with its diagnostic instead of its runtime state.
-    #[test]
-    fn device_rows_show_what_the_engine_leaves_out() {
-        use komponist_engine::compile::{Chain, Reason, Subject};
-        let p = demo_with_shipped_lead();
-        let host = host_for(&p);
-        let devices = &p.tracks[2].channel.devices;
-        let misplaced = Diagnostic {
-            subject: Subject::Device {
-                chain: Chain::Track {
-                    track: p.tracks[2].id,
-                    index: 2,
-                },
-                device: devices[1].id,
-                index: 1,
-                role: devices[1].role,
-            },
-            reason: Reason::Misplaced,
-        };
-        let rows = device_rows(Lang::De, devices, &host, 2, &[misplaced]);
-        assert_eq!(rows[0].0.status, RowStatus::Ok);
-        assert_eq!(rows[1].0.status, RowStatus::NotPlayed(misplaced));
-        assert_eq!(rows[1].0.tag(Lang::De, rows[1].1), "spielt nicht");
-        assert_eq!(rows[1].0.tag(Lang::En, rows[1].1), "not played");
-        // Another track's position does not match.
-        let rows = device_rows(Lang::De, devices, &host, 3, &[misplaced]);
-        assert!(
-            rows.iter()
-                .all(|(r, _)| r.status != RowStatus::NotPlayed(misplaced))
-        );
-
-        let skipped = Diagnostic {
-            subject: Subject::Track {
-                track: p.tracks[2].id,
-                index: 2,
-            },
-            reason: Reason::TrackLimit,
-        };
-        let rows = device_rows(Lang::De, devices, &host, 2, &[skipped]);
-        assert!(
-            rows.iter()
-                .all(|(r, _)| r.status == RowStatus::NotPlayed(skipped))
-        );
-    }
 
     #[test]
     fn takes_show_after_loop_recording() {

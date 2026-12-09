@@ -129,15 +129,26 @@ impl App {
         if !compact && let Some((area, rect)) = l.sidebar {
             self.side_panel(ui, rect, area);
         }
+        let draw_dock = !self.ui.layout.mixer_view || self.ui.layout.mixer_overlay;
         if let Some(rect) = l.arrangement {
             if self.ui.layout.mixer_view {
-                self.main_mixer(ui, rect);
+                let clip = if draw_dock {
+                    Rect::from_min_max(rect.min, pos2(rect.right(), l.dock.top() - m::GAP))
+                } else {
+                    rect
+                };
+                self.main_mixer(ui, rect, clip);
             } else {
                 self.arrangement(ui, rect);
             }
         }
-        self.dock(ui, l.dock);
-        for panel in [l.arrangement, Some(l.dock)].into_iter().flatten() {
+        if draw_dock {
+            self.dock(ui, l.dock);
+        }
+        for panel in [l.arrangement, draw_dock.then_some(l.dock)]
+            .into_iter()
+            .flatten()
+        {
             paint_panel_corners(ui.painter(), panel);
         }
 
@@ -191,14 +202,20 @@ impl App {
             Some(FocusArea::Transport)
         } else if let Some((area, _)) = l.sidebar.filter(|(_, rect)| rect.contains(pos)) {
             Some(area.focus())
+        } else if l.dock.contains(pos)
+            && if self.ui.layout.mixer_view {
+                self.ui.layout.mixer_overlay
+            } else {
+                self.ui.layout.dock_open
+            }
+        {
+            Some(self.dock_area())
         } else if l.arrangement.is_some_and(|r| r.contains(pos)) {
             Some(if self.ui.layout.mixer_view {
                 FocusArea::Mixer
             } else {
                 FocusArea::Arrangement
             })
-        } else if l.dock.contains(pos) && self.ui.layout.dock_open {
-            Some(self.dock_area())
         } else {
             None
         };
@@ -399,16 +416,18 @@ impl App {
         )
     }
 
-    fn main_mixer(&mut self, ui: &mut Ui, rect: Rect) {
+    fn main_mixer(&mut self, ui: &mut Ui, rect: Rect, clip: Rect) {
         let mut child = ui.new_child(
             UiBuilder::new()
                 .max_rect(rect)
                 .id_salt("main-mixer")
                 .layout(Layout::top_down(Align::Min)),
         );
-        child.set_clip_rect(rect);
+        child.set_clip_rect(clip);
         self.with_view(FocusArea::Mixer, |views, ctx| {
-            views.mixer.show(&mut child, ctx)
+            views
+                .mixer
+                .show(&mut child, ctx, crate::views::mixer::Mode::Fullscreen);
         });
     }
 
@@ -523,6 +542,11 @@ impl App {
             DockBody::NoTrack => {
                 centered_text(&mut body_ui, body, self.lang.shell_no_track(), None)
             }
+            DockBody::Mixer => self.with_view(area, |views, ctx| {
+                views
+                    .mixer
+                    .show(&mut body_ui, ctx, crate::views::mixer::Mode::Compact);
+            }),
             kind => self.with_view(area, |views, ctx| {
                 ctx.dock_tools = Some(tools);
                 let view: &mut dyn View = match kind {
@@ -532,7 +556,6 @@ impl App {
                         views.devices.header(ui, ctx);
                         &mut *views.devices
                     }
-                    DockBody::Mixer => &mut *views.mixer,
                     _ => &mut *views.piano_roll,
                 };
                 view.show(&mut body_ui, ctx);

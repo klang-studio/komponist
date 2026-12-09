@@ -1,21 +1,15 @@
-//! With nothing selected: the project (`sec({title:'Projekt', name, chip:C.t2, fields:[…]})`)
-//! and "Auswahl" with the hint (S10). The screens list Tempo, Taktart, Abtastrate, Spuren (S10)
-//! or Tempo, Taktart, Spuren, Länge (S06–S08, prototype `inspView`); the inspector shows all
-//! five.
+//! Project time, content counts and audio information.
 
 use egui::{Rangef, Ui};
 use komponist_model::edits::ProjectProp;
 use komponist_model::{Project, Tempo};
 use komponist_ui::widgets::number_field::NumberField;
 
-use super::model;
-use super::{Meta, field_grid, field_key, frame, place, read_only_field};
+use super::{Col, Meta, field_grid, field_key, frame, model, place, read_only_field};
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
 use crate::views::gesture::send_gesture;
 
-/// The project section: name, Tempo (drag, text entry), Taktart, Abtastrate, Spuren, Länge in
-/// bars.
 pub(super) fn section(
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
@@ -23,21 +17,21 @@ pub(super) fn section(
     x: Rangef,
     y: &mut f32,
 ) {
-    let t = ctx.lang;
+    let lang = ctx.lang;
     frame(
         ui,
         x,
         y,
-        t.inspector_section_project(),
+        lang.inspector_group_time(),
         Meta::None,
         |ui, col| {
-            let cells = field_grid(col, 5);
-            let (key, field) = cells[0];
-            field_key(ui, key, t.inspector_project_tempo());
+            let (key, field) = field_grid(col, 1)[0];
+            let tempo = lang.inspector_project_tempo();
+            field_key(ui, key, tempo);
             let mut bpm = project.tempo.bpm;
-            let r = place(ui, field, "tempo", |ui| {
+            let response = place(ui, field, "tempo", |ui| {
                 ui.add(
-                    NumberField::new(&mut bpm, t.inspector_project_tempo())
+                    NumberField::new(&mut bpm, tempo)
                         .unit(model::units::BPM)
                         .range(Tempo::MIN_BPM..=Tempo::MAX_BPM)
                         .step(1.0)
@@ -46,39 +40,79 @@ pub(super) fn section(
                         .width(field.width()),
                 )
             });
-            send_gesture(ctx, &r, "undo-tempo", || {
+            send_gesture(ctx, &response, "undo-tempo", || {
                 Action::Edit(EditAction::SetProjectProp(ProjectProp::Tempo(Tempo {
                     bpm,
                 })))
             });
             let bar = project.meter.ticks_per_bar();
             let bars = (project.song_end().0 + bar - 1) / bar;
-            let values = [
-                (
-                    t.inspector_project_meter(),
-                    format!("{}/{}", project.meter.num, project.meter.den),
-                    "",
-                ),
-                (
-                    t.inspector_project_sample_rate(),
-                    model::khz(ctx.engine.sample_rate()),
-                    model::units::KHZ,
-                ),
-                (
-                    t.inspector_project_tracks(),
-                    project.tracks.len().to_string(),
-                    "",
-                ),
-                (
-                    t.inspector_clip_length(),
-                    bars.to_string(),
-                    t.inspector_project_bars(),
-                ),
-            ];
-            for ((key, field), (k, v, unit)) in cells.into_iter().skip(1).zip(values) {
-                field_key(ui, key, k);
-                read_only_field(ui, field, k, &v, unit);
-            }
+            fields(
+                ui,
+                col,
+                [
+                    (
+                        lang.inspector_project_meter(),
+                        format!("{}/{}", project.meter.num, project.meter.den),
+                        "",
+                    ),
+                    (
+                        lang.inspector_clip_length(),
+                        bars.to_string(),
+                        lang.inspector_project_bars(),
+                    ),
+                ],
+            );
         },
     );
+
+    frame(
+        ui,
+        x,
+        y,
+        lang.inspector_group_contents(),
+        Meta::None,
+        |ui, col| {
+            let buses = project.tracks.iter().filter(|track| track.is_bus()).count();
+            let clips: usize = project.tracks.iter().map(|track| track.clips.len()).sum();
+            fields(
+                ui,
+                col,
+                [
+                    (
+                        lang.inspector_project_tracks(),
+                        (project.tracks.len() - buses).to_string(),
+                        "",
+                    ),
+                    (lang.routing_buses(), buses.to_string(), ""),
+                    (lang.inspector_project_clips(), clips.to_string(), ""),
+                ],
+            );
+        },
+    );
+    frame(
+        ui,
+        x,
+        y,
+        lang.inspector_group_audio(),
+        Meta::None,
+        |ui, col| {
+            fields(
+                ui,
+                col,
+                [(
+                    lang.inspector_project_sample_rate(),
+                    model::khz(ctx.engine.sample_rate()),
+                    model::units::KHZ,
+                )],
+            );
+        },
+    );
+}
+
+fn fields<const N: usize>(ui: &mut Ui, col: &mut Col, values: [(&str, String, &str); N]) {
+    for ((key, field), (name, value, unit)) in field_grid(col, N).into_iter().zip(values) {
+        field_key(ui, key, name);
+        read_only_field(ui, field, name, &value, unit);
+    }
 }

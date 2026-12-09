@@ -100,7 +100,8 @@ fn clip_of(app: &App, id: ClipId) -> komponist_model::Clip {
 fn the_clip_fields_show_and_change_the_clip() {
     let (app, clip, _) = s01();
     let mut h = harness(inspect(app));
-    let c = de::INSPECTOR_SECTION_CLIP;
+    let c = de::INSPECTOR_GROUP_TIME;
+    let notes = de::INSPECTOR_CLIP_NOTES;
     h.get_by_role_and_label(Role::Label, "Lead A");
     h.get_by_role_and_label(Role::Label, de::INSPECTOR_KIND_MIDI_CLIP);
     assert_eq!(
@@ -116,14 +117,14 @@ fn the_clip_fields_show_and_change_the_clip() {
         "2.0.0"
     );
     assert_eq!(
-        value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_TRANSPOSE),
+        value_in(&h, notes, Role::SpinButton, de::INSPECTOR_CLIP_TRANSPOSE),
         "0 st"
     );
     assert_eq!(
-        value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_VELOCITY),
+        value_in(&h, notes, Role::SpinButton, de::INSPECTOR_CLIP_VELOCITY),
         "+0 %"
     );
-    let looped = section(&h, c).get_by_role_and_label(Role::CheckBox, de::INSPECTOR_CLIP_LOOP);
+    let looped = section(&h, c).get_by_role_and_label(Role::Switch, de::INSPECTOR_CLIP_LOOP);
     assert_eq!(looped.accesskit_node().toggled(), Some(Toggled::True));
 
     // Start: drag up 16 px = one bar later, one undo step.
@@ -156,33 +157,33 @@ fn the_clip_fields_show_and_change_the_clip() {
     // Transponieren and Velocity.
     enter(
         &mut h,
-        c,
+        notes,
         Role::SpinButton,
         de::INSPECTOR_CLIP_TRANSPOSE,
         "-5",
     );
     assert_eq!(clip_of(h.state(), clip).transpose, -5);
     assert_eq!(
-        value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_TRANSPOSE),
+        value_in(&h, notes, Role::SpinButton, de::INSPECTOR_CLIP_TRANSPOSE),
         "\u{2212}5 st"
     );
     enter(
         &mut h,
-        c,
+        notes,
         Role::SpinButton,
         de::INSPECTOR_CLIP_VELOCITY,
         "20",
     );
     assert_eq!(clip_of(h.state(), clip).velocity_pct, 20);
-    let velocity = in_section(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_VELOCITY);
+    let velocity = in_section(&h, notes, Role::SpinButton, de::INSPECTOR_CLIP_VELOCITY);
     click_with(&mut h, velocity.center(), Modifiers::ALT);
     assert_eq!(clip_of(h.state(), clip).velocity_pct, 0);
     // Loop off: Loop-Länge is disabled; on again loops the whole clip.
-    click_in(&mut h, c, Role::CheckBox, de::INSPECTOR_CLIP_LOOP);
+    click_in(&mut h, c, Role::Switch, de::INSPECTOR_CLIP_LOOP);
     assert_eq!(clip_of(h.state(), clip).loop_length, None);
     let ll = section(&h, c).get_by_role_and_label(Role::SpinButton, de::INSPECTOR_CLIP_LOOP_LENGTH);
     assert!(ll.accesskit_node().is_disabled());
-    click_in(&mut h, c, Role::CheckBox, de::INSPECTOR_CLIP_LOOP);
+    click_in(&mut h, c, Role::Switch, de::INSPECTOR_CLIP_LOOP);
     assert_eq!(clip_of(h.state(), clip).loop_length, Some(Tick(4 * BAR)));
     // Rename by double-click on the name.
     let name = h
@@ -287,7 +288,7 @@ fn the_takes_of_a_loop_recording_are_listed_and_selectable() {
     app2.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     app = app2;
     let mut h = harness(inspect(app));
-    let list = section(&h, de::INSPECTOR_SECTION_CLIP)
+    let list = section(&h, de::INSPECTOR_CLIP_NOTES)
         .get_by_role_and_label(Role::ListBox, de::INSPECTOR_CLIP_TAKES);
     let rows: Vec<(String, Option<bool>)> = list
         .get_all_by_role(Role::ListBoxOption)
@@ -328,7 +329,7 @@ fn a_step_clip_shows_pattern_resolution_swing_and_always_loops() {
     let beat_b = app.project().tracks[0].clips[2].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(beat_b)));
     let mut h = harness(inspect(app));
-    let c = de::INSPECTOR_SECTION_CLIP;
+    let c = de::INSPECTOR_CLIP_PATTERN;
     h.get_by_role_and_label(Role::Label, de::INSPECTOR_KIND_STEP_CLIP);
     assert_eq!(
         value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_PATTERN),
@@ -338,7 +339,8 @@ fn a_step_clip_shows_pattern_resolution_swing_and_always_loops() {
         value_in(&h, c, Role::ComboBox, de::INSPECTOR_CLIP_RESOLUTION),
         "1/16"
     );
-    let looped = section(&h, c).get_by_role_and_label(Role::CheckBox, de::INSPECTOR_CLIP_LOOP);
+    let looped = section(&h, de::INSPECTOR_GROUP_TIME)
+        .get_by_role_and_label(Role::Switch, de::INSPECTOR_CLIP_LOOP);
     assert_eq!(looped.accesskit_node().toggled(), Some(Toggled::True));
     assert!(looped.accesskit_node().is_disabled());
     enter(
@@ -386,8 +388,8 @@ fn the_take_being_recorded_shows_while_recording() {
 fn the_track_section_sets_colour_instrument_input_and_channel() {
     let (app, _, lead) = s01();
     let mut h = harness(inspect(app));
-    let t = de::INSPECTOR_SECTION_TRACK;
-    choose_level(&mut h, Lang::De, t);
+    let t = de::INSPECTOR_GROUP_SOURCE;
+    choose_level(&mut h, Lang::De, de::INSPECTOR_SECTION_TRACK);
     h.get_by_role_and_label(Role::Label, "3 von 6 Spuren · 3 Clips");
     h.get_by_role_and_label(Role::Button, de::INSPECTOR_COLOUR)
         .click();
@@ -437,143 +439,54 @@ fn the_track_section_sets_colour_instrument_input_and_channel() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Devices: status per device, bypass, open, "zu spät", "+ Effekt".
+// Mixer summary and navigation.
 
 #[test]
-fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
-    let p = s01_project();
-    let pad = &p.tracks[3];
-    let [surge, eq, hall] = [0, 1, 2].map(|i| pad.channel.devices[i].id);
-    let pad_id = pad.id;
-    let host = FakeHost::new()
-        .status(eq, komponist_plugins::DeviceStatus::Loading)
-        .status(hall, komponist_plugins::DeviceStatus::Missing);
-    let late = host.late.clone();
-    let mut app = App::headless(p).with_device_host(Box::new(host));
-    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
-        tracks: vec![pad_id],
-        mode: SelectMode::Replace,
-    })));
-    let mut h = harness(inspect(app));
-    let d = de::INSPECTOR_SECTION_DEVICES;
-    let row = |name: &str| Lang::De.inspector_device(name);
-    assert_eq!(value_in(&h, d, Role::Button, &row("Surge XT")), "CLAP");
-    assert_eq!(
-        value_in(&h, d, Role::Button, &row("LSP Para EQ x8")),
-        "CLAP"
-    );
-    assert_eq!(
-        value_in(&h, d, Role::Button, &row("Dragonfly Hall Reverb")),
-        de::INSPECTOR_DEVICE_MISSING
-    );
-    // A click opens the window; the power square switches bypass.
-    click_in(&mut h, d, Role::Button, &row("Surge XT"));
-    assert!(
-        h.state()
-            .ui()
-            .plugin_windows
-            .iter()
-            .any(|w| w.device == surge)
-    );
-    let power = section(&h, d)
-        .get_all_by_role(Role::CheckBox)
-        .next()
-        .unwrap()
-        .rect();
-    click_at(&mut h, power.center());
-    assert!(h.state().project().find_device(surge).unwrap().2.bypass);
-    // Late blocks: "zu spät" for a while, then the format again.
-    late.lock().unwrap().insert(surge, 0);
-    h.run_steps(2);
-    h.state_mut()
-        .dispatch(Action::Edit(EditAction::SetDeviceBypass {
-            device: surge,
-            bypass: false,
-        }));
-    late.lock().unwrap().insert(surge, 3);
-    h.run_steps(2);
-    assert_eq!(
-        value_in(&h, d, Role::Button, &row("Surge XT")),
-        de::LATE_LABEL
-    );
-    h.run_steps(140);
-    assert_eq!(value_in(&h, d, Role::Button, &row("Surge XT")), "CLAP");
-    // "+ Effekt" opens the effects browser for the inspected track.
-    let before = h
-        .state()
-        .project()
-        .track(pad_id)
-        .unwrap()
-        .channel
-        .devices
-        .len();
-    click_in(&mut h, d, Role::Link, de::INSPECTOR_DEVICES_ADD_EFFECT);
-    h.run_steps(3);
-    let search = de::BROWSER_SEARCH;
-    let field = h.get_by_role_and_label(Role::TextInput, search);
-    assert!(field.accesskit_node().is_focused());
-    h.event(egui::Event::Text("delay".into()));
-    h.run_steps(2);
-    h.key_press(egui::Key::Enter);
-    h.run_steps(3);
-    assert!(h.query_by_role_and_label(Role::TextInput, search).is_some());
-    let devices = &h.state().project().track(pad_id).unwrap().channel.devices;
-    assert_eq!(devices.len(), before + 1);
-    assert!(
-        devices
-            .last()
-            .unwrap()
-            .plugin
-            .name
-            .to_lowercase()
-            .contains("delay")
-    );
-    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
-    assert_eq!(
-        h.state()
-            .project()
-            .track(pad_id)
-            .unwrap()
-            .channel
-            .devices
-            .len(),
-        before
-    );
-}
-
-// ------------------------------------------------------------------------------------------------
-// Compact channel strip: fader (one undo step), pan, M S, "im Mixer zeigen".
-
-#[test]
-fn the_compact_channel_strip_controls_the_track() {
+fn the_mixer_summary_selects_the_strip_and_stays_visible() {
     let (app, _, lead) = s01();
     let mut h = harness(inspect(app));
     choose_level(&mut h, Lang::De, de::INSPECTOR_SECTION_TRACK);
-    let k = de::INSPECTOR_SECTION_CHANNEL;
-    let fader = in_section(&h, k, Role::Slider, de::INSPECTOR_CHANNEL_VOLUME);
-    drag(&mut h, fader.center(), fader.center() + vec2(0.0, 30.0));
-    let db = h.state().project().track(lead).unwrap().channel.volume_db;
-    assert!(db < -3.5, "{db}");
-    assert_eq!(h.state().undo_text().as_deref(), Some("Lautstärke"));
-    section(&h, k).get_by_role_and_label(
-        Role::Label,
-        &format!("Lautstärke {}", komponist_ui::widgets::fader::db_text(db)),
+    let mixer = de::INSPECTOR_GROUP_MIXER;
+    let channel = &h.state().project().track(lead).unwrap().channel;
+    let summary = Lang::De.inspector_mixer_summary(
+        komponist_model::format::fmt_db(channel.volume_db),
+        komponist_model::format::fmt_pan(channel.pan),
+        channel.devices.len(),
     );
-    let knob = in_section(&h, k, Role::Slider, de::INSPECTOR_CHANNEL_PAN);
-    click_with(&mut h, knob.center(), Modifiers::NONE);
-    drag(&mut h, knob.center(), knob.center() + vec2(0.0, 40.0));
-    assert!(h.state().project().track(lead).unwrap().channel.pan < -0.2);
-    click_in(&mut h, k, Role::Button, "Mute");
-    assert!(h.state().project().track(lead).unwrap().channel.mute);
-    click_in(&mut h, k, Role::Button, "Solo");
-    assert!(h.state().project().track(lead).unwrap().channel.solo);
-    // "im Mixer zeigen": the dock's mixer tab; the channel section steps aside.
-    click_in(&mut h, k, Role::Link, de::INSPECTOR_CHANNEL_SHOW_IN_MIXER);
-    assert_eq!(
-        h.state().ui().layout.dock_tab,
-        komponist_app::ui_state::DockTab::Mixer
+    section(&h, mixer).get_by_role_and_label(Role::Label, &summary);
+    click_in(
+        &mut h,
+        mixer,
+        Role::Button,
+        de::INSPECTOR_CHANNEL_SHOW_IN_MIXER,
     );
-    assert!(h.query_by_role_and_label(Role::Group, k).is_none());
+    assert_eq!(h.state().ui().layout.dock_tab, DockTab::Mixer);
+    assert!(h.state().ui().selection.tracks.contains(&lead));
+    section(&h, mixer);
+}
+
+#[test]
+fn master_is_the_same_subject_in_the_arrangement_and_the_mixer() {
+    let (app, ..) = s01();
+    let mut h = harness(inspect(app));
+    let master = h
+        .get_by_role_and_label(Role::Button, de::AUTOMATION_MASTER)
+        .rect();
+    click_at(&mut h, master.center());
+    h.run_steps(3);
+    assert!(h.state().ui().selection.master);
+    assert!(h.state().ui().selection.clips.is_empty());
+    let mixer = de::INSPECTOR_GROUP_MIXER;
+    section(&h, de::ROUTING_OUTPUT);
+    click_in(
+        &mut h,
+        mixer,
+        Role::Button,
+        de::INSPECTOR_CHANNEL_SHOW_IN_MIXER,
+    );
+    assert_eq!(h.state().ui().layout.dock_tab, DockTab::Mixer);
+    assert!(h.state().ui().selection.master);
+    section(&h, mixer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -582,15 +495,15 @@ fn the_compact_channel_strip_controls_the_track() {
 #[test]
 fn with_nothing_selected_the_project_shows() {
     let mut h = harness(inspect(App::headless(demo_project())));
-    let p = de::INSPECTOR_SECTION_PROJECT;
+    let p = de::INSPECTOR_GROUP_TIME;
     h.get_by_role_and_label(Role::Label, "Night Drive");
     assert_eq!(
         value_in(&h, p, Role::SpinButton, de::INSPECTOR_PROJECT_TEMPO),
         "124.00 BPM"
     );
     section(&h, p).get_by_role_and_label(Role::Label, "Taktart 4/4");
-    section(&h, p).get_by_role_and_label(Role::Label, "Abtastrate 48 kHz");
-    section(&h, p).get_by_role_and_label(Role::Label, "Spuren 6");
+    section(&h, de::INSPECTOR_GROUP_AUDIO).get_by_role_and_label(Role::Label, "Abtastrate 48 kHz");
+    section(&h, de::INSPECTOR_GROUP_CONTENTS).get_by_role_and_label(Role::Label, "Spuren 6");
     section(&h, p).get_by_role_and_label(Role::Label, "Länge 16 Takte");
 
     enter(
@@ -655,11 +568,6 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
         };
         let state = komponist_ui::widgets::problem::marked(detail);
         h.get_by_role_and_label(Role::Status, &state);
-        let row = lang.inspector_device("Surge XT");
-        assert_eq!(
-            value_in(&h, lang.inspector_section_devices(), Role::Button, &row),
-            lang.not_played_label()
-        );
         mask_cpu(&mut h);
         let suffix = if lang == Lang::En { "-en" } else { "" };
         h.snapshot(format!("inspector-not-played{suffix}-1x"));
@@ -721,7 +629,7 @@ fn levels_keep_an_explicit_parent_only_while_available() {
         h.get_by_role_and_label(Role::Button, &lang.inspector_level(level));
     }
     assert!(h.query_by_role_and_label(Role::Group, track).is_none());
-    section(&h, clip);
+    section(&h, lang.inspector_group_time());
     choose_level(&mut h, lang, track);
     let bass = h.state().project().tracks[1].clips[0].id;
     h.state_mut()
@@ -730,7 +638,7 @@ fn levels_keep_an_explicit_parent_only_while_available() {
             mode: SelectMode::Replace,
         })));
     h.run_steps(3);
-    section(&h, track);
+    section(&h, lang.inspector_group_source());
     h.get_by_role_and_label(Role::Label, "Bass");
     assert_eq!(h.state().ui().selection.clips, [bass].into());
     h.state_mut()
@@ -757,14 +665,14 @@ fn levels_keep_an_explicit_parent_only_while_available() {
     assert!(h.state().ui().selection.tracks.contains(&lead));
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
     h.run_steps(3);
-    section(&h, clip);
+    section(&h, lang.inspector_group_time());
     h.get_by_role_and_label(Role::Button, &lang.inspector_path("Lead"))
         .click();
     h.run_steps(3);
     assert_eq!(h.state().ui().selection.tracks, [lead].into());
     assert!(h.state().ui().selection.clips.is_empty());
     assert!(h.state().ui().editor.clip.is_none());
-    section(&h, track);
+    section(&h, lang.inspector_group_source());
 }
 
 #[test]
@@ -789,7 +697,7 @@ fn selected_notes_add_a_level_and_the_shortcut_opens_the_deepest() {
         })));
     h.run_steps(3);
     h.get_by_role_and_label(Role::Button, &note_name);
-    section(&h, lang.inspector_section_clip());
+    section(&h, lang.inspector_group_time());
     choose_level(&mut h, lang, notes);
     section(&h, notes);
     assert_eq!(h.state().ui().inspector.level, Some(InspectorLevel::Notes));
@@ -803,30 +711,98 @@ fn selected_notes_add_a_level_and_the_shortcut_opens_the_deepest() {
 }
 
 #[test]
+fn the_notes_level_edits_every_selected_pitch_by_the_same_offset() {
+    use komponist_model::format::note_name;
+
+    let (mut app, clip, _) = s01();
+    let komponist_model::ClipContent::Midi(midi) = &clip_of(&app, clip).content else {
+        unreachable!()
+    };
+    let selected: Vec<_> = midi
+        .active()
+        .notes
+        .iter()
+        .take(2)
+        .map(|note| (note.id, note.pitch))
+        .collect();
+    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+        notes: selected.iter().map(|(id, _)| *id).collect(),
+        mode: SelectMode::Replace,
+    })));
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    let group = lang.inspector_clip_notes();
+    choose_level(&mut h, lang, group);
+    let pitch = lang.piano_roll_note();
+    let minimum = selected.iter().map(|(_, pitch)| *pitch).min().unwrap();
+    let maximum = selected.iter().map(|(_, pitch)| *pitch).max().unwrap();
+    assert_eq!(
+        value_in(&h, group, Role::SpinButton, pitch),
+        format!("{}–{}", note_name(minimum), note_name(maximum)),
+    );
+    enter(
+        &mut h,
+        group,
+        Role::SpinButton,
+        pitch,
+        &note_name(minimum + 2),
+    );
+    let pitches = |app: &App| {
+        let komponist_model::ClipContent::Midi(midi) = &clip_of(app, clip).content else {
+            unreachable!()
+        };
+        selected
+            .iter()
+            .map(|(id, _)| {
+                midi.active()
+                    .notes
+                    .iter()
+                    .find(|note| note.id == *id)
+                    .unwrap()
+                    .pitch
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pitches(h.state()),
+        selected
+            .iter()
+            .map(|(_, pitch)| pitch + 2)
+            .collect::<Vec<_>>()
+    );
+    h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+    assert_eq!(
+        pitches(h.state()),
+        selected.iter().map(|(_, pitch)| *pitch).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn inspector_sections_fold_per_level() {
     let (app, ..) = s01();
     let mut h = harness(inspect(app));
     let lang = Lang::De;
     let clips = lang.inspector_section_clip();
-    let clip_fold = lang.inspector_fold(clips);
+    let time = lang.inspector_group_time();
+    let clip_fold = lang.inspector_fold(time);
     h.get_by_role_and_label(Role::Button, &clip_fold).click();
     h.run_steps(3);
     assert!(
-        section(&h, clips)
+        section(&h, time)
             .query_by_role_and_label(Role::SpinButton, lang.inspector_clip_start())
             .is_none()
     );
     choose_level(&mut h, lang, lang.inspector_section_track());
-    section(&h, lang.inspector_section_track());
+    section(&h, lang.inspector_group_source());
     choose_level(&mut h, lang, clips);
     assert!(
-        section(&h, clips)
+        section(&h, time)
             .query_by_role_and_label(Role::SpinButton, lang.inspector_clip_start())
             .is_none()
     );
     h.get_by_role_and_label(Role::Button, &clip_fold).click();
     h.run_steps(3);
-    section(&h, clips).get_by_role_and_label(Role::SpinButton, lang.inspector_clip_start());
+    section(&h, time).get_by_role_and_label(Role::SpinButton, lang.inspector_clip_start());
 }
 
 #[test]
@@ -898,6 +874,8 @@ fn inspector_k4b_levels_in_both_languages() {
             ("project", InspectorLevel::Project),
             ("track", InspectorLevel::Track),
             ("bus", InspectorLevel::Bus),
+            ("master", InspectorLevel::Master),
+            ("step", InspectorLevel::Clip),
             ("clip", InspectorLevel::Clip),
             ("notes", InspectorLevel::Notes),
         ] {
@@ -917,6 +895,13 @@ fn inspector_k4b_levels_in_both_languages() {
                 .with_lang(lang);
             match level {
                 InspectorLevel::Project => {}
+                InspectorLevel::Master => {
+                    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Master)));
+                }
+                InspectorLevel::Clip if name == "step" => {
+                    let step = app.project().tracks[0].clips[2].id;
+                    app.dispatch(Action::Ui(UiAction::OpenClip(step)));
+                }
                 InspectorLevel::Bus => {
                     app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
                         tracks: vec![bus],
@@ -956,7 +941,14 @@ fn inspector_k4b_levels_in_both_languages() {
                 egui::pos2(0.0, 1000.0 - komponist_tokens::size::STATUSBAR),
                 egui::pos2(300.0, 1000.0),
             ));
-            h.snapshot(format!("inspector-k4b-{name}{suffix}-1x"));
+            let snapshot = format!("inspector-k4b-{name}{suffix}-1x");
+            if std::env::var_os("KOMPONIST_INSPECTOR_PREVIEW").is_some() {
+                h.render()
+                    .unwrap()
+                    .save(std::env::temp_dir().join(format!("{snapshot}.png")))
+                    .unwrap();
+            }
+            h.snapshot(snapshot);
             results.extend_harness(&mut h);
         }
     }

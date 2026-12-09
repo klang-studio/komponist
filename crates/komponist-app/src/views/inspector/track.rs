@@ -1,21 +1,14 @@
-//! The track section (`trackSec`: name with colour bar, the 14 colour swatches, Instrument,
-//! Eingang, Kanal) and the devices list (`sec({title:'Geräte', meta:'+ Effekt', devs})`, `D`).
+//! Source controls for the selected track and recording controls for a bus.
 
-use egui::{Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Rangef, Ui};
 use komponist_i18n::Lang;
 use komponist_ipc::PluginKind;
 use komponist_model::edits::TrackProp;
 use komponist_model::{MidiChannelSel, MidiInputSel, PluginRef, Project, Track};
-use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, radius, typography};
-use komponist_ui::state::{self, State};
 use komponist_ui::widgets::dropdown::{Dropdown, Item};
-use komponist_ui::widgets::tooltip::Tip;
-use komponist_ui::{focus, fonts, px};
 
-use super::model::{self, DeviceRow, RowStatus};
-use super::{Col, Inspector, Meta, frame, label, metrics as m, place};
-use crate::actions::{Action, DropTarget, EditAction, PluginAction, UiAction};
+use super::{Col, Meta, field_grid, frame, place};
+use crate::actions::{Action, DropTarget, EditAction, PluginAction};
 use crate::views::ViewCtx;
 
 /// Existing source controls for the selected track or bus.
@@ -30,7 +23,7 @@ pub(super) fn section(
     let title = if track.is_bus() {
         ctx.lang.inspector_section_bus()
     } else {
-        ctx.lang.inspector_section_track()
+        ctx.lang.inspector_group_source()
     };
     frame(ui, x, y, title, Meta::None, |ui, col| {
         if track.is_audio() {
@@ -53,15 +46,11 @@ fn audio_fields(
     track: &Track,
 ) {
     let t = ctx.lang;
-    let height = komponist_tokens::size::CONTROL;
-    let area = col.take(4.0 * height + 3.0 * m::DD_ROW_GAP);
-    let left = area.left() + m::DD_KEY_WIDTH + m::DD_COLUMN_GAP;
-    let key = Rect::from_min_size(area.min, vec2(m::DD_KEY_WIDTH, height));
-    let input = Rect::from_x_y_ranges(left..=area.right(), key.y_range());
+    let cells = field_grid(col, 4);
+    let (key, input) = cells[0];
     super::field_key(ui, key, t.new_track_input());
     crate::views::audio_inputs::input_button(ui, ctx, project, track, input);
-    let key = key.translate(vec2(0.0, height + m::DD_ROW_GAP));
-    let field = Rect::from_x_y_ranges(left..=area.right(), key.y_range());
+    let (key, field) = cells[1];
     super::field_key(ui, key, t.audio_monitoring());
     let modes = [
         komponist_model::MonitorMode::Off,
@@ -86,13 +75,9 @@ fn audio_fields(
             prop: TrackProp::MonitorMode(modes[selected]),
         }));
     }
-    let key = key.translate(vec2(0.0, height + m::DD_ROW_GAP));
-    let title = Rect::from_x_y_ranges(area.x_range(), key.y_range());
-    super::field_key(ui, title, t.audio_input_gain());
-    let key = key.translate(vec2(0.0, height + m::DD_ROW_GAP));
-    let field = Rect::from_x_y_ranges(area.left()..=left, key.y_range());
-    let meter = Rect::from_x_y_ranges(left + m::DD_COLUMN_GAP..=area.right(), key.y_range());
-    crate::views::audio_inputs::input_meter(ui, ctx, track, meter);
+    let (key, field) = cells[2];
+    super::field_key(ui, key, t.audio_input_gain());
+    crate::views::audio_inputs::input_meter(ui, ctx, track, cells[3].1);
     let mut gain = f64::from(track.audio.input_gain_tenths_db) / 10.0;
     let response = place(ui, field, "audio_input_gain", |ui| {
         ui.add_enabled(
@@ -117,22 +102,8 @@ fn audio_fields(
 
 fn dropdowns(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
     let t = ctx.lang;
-    let rows = 3;
-    let h = rows as f32 * komponist_tokens::size::CONTROL + (rows - 1) as f32 * m::DD_ROW_GAP;
-    let area = col.take(h);
-    let field_left = area.left() + m::DD_KEY_WIDTH + m::DD_COLUMN_GAP;
-    let row = |i: usize| {
-        let top = area.top() + i as f32 * (komponist_tokens::size::CONTROL + m::DD_ROW_GAP);
-        let key = Rect::from_x_y_ranges(
-            area.left()..=area.left() + m::DD_KEY_WIDTH,
-            top..=top + komponist_tokens::size::CONTROL,
-        );
-        let field = Rect::from_x_y_ranges(field_left..=area.right(), key.y_range());
-        (key, field)
-    };
-
-    // Instrument: the catalog's instruments; the current one first if it is not among them.
-    let (key, field) = row(0);
+    let cells = field_grid(col, 3);
+    let (key, field) = cells[0];
     super::field_key(ui, key, t.inspector_track_instrument());
     let current = track.channel.instrument().map(|(_, d)| d.plugin.clone());
     let mut plugins: Vec<PluginRef> = ctx
@@ -193,7 +164,7 @@ fn dropdowns(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
     }
 
     // Eingang: all inputs, or one port by name (kept when the device is absent).
-    let (key, field) = row(1);
+    let (key, field) = cells[1];
     super::field_key(ui, key, t.inspector_track_input());
     let mut ports: Vec<String> = ctx
         .engine
@@ -228,7 +199,7 @@ fn dropdowns(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
     }
 
     // Kanal: Omni, 1 … 16.
-    let (key, field) = row(2);
+    let (key, field) = cells[2];
     super::field_key(ui, key, t.inspector_track_midi_channel());
     let labels: Vec<String> = std::iter::once(t.inspector_track_omni().to_owned())
         .chain((1..=16).map(|c| c.to_string()))
@@ -266,194 +237,5 @@ fn no_instrument(t: Lang) -> PluginRef {
         vendor: String::new(),
         version: String::new(),
         module: Box::default(),
-    }
-}
-
-/// The devices list of `track`: a row per device (power square, name, status or format); a
-/// click opens the plugin window, the square (or Alt-click) switches bypass; "+ Effekt" opens
-/// the add menu below the link.
-pub(super) fn devices_section(
-    insp: &mut Inspector,
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    project: &Project,
-    x: Rangef,
-    y: &mut f32,
-    track: &Track,
-) {
-    let t = ctx.lang;
-    let rows = model::device_rows(
-        ctx.lang,
-        &track.channel.devices,
-        ctx.engine.host(),
-        project.track_index(track.id).unwrap_or(0),
-        ctx.engine.diagnostics(),
-    );
-    let now = ui.input(|i| i.time);
-    let add = frame(
-        ui,
-        x,
-        y,
-        t.inspector_section_devices(),
-        Meta::Action(t.inspector_devices_add_effect()),
-        |ui, col| {
-            if rows.is_empty() {
-                return;
-            }
-            let n = rows.len();
-            let h = n as f32 * m::DEVICE_ROW + (n - 1) as f32 * m::DEVICE_GAP;
-            let area = col.take(h);
-            for (i, (row, tag)) in rows.iter().enumerate() {
-                let top = area.top() + i as f32 * (m::DEVICE_ROW + m::DEVICE_GAP);
-                let rect =
-                    Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), m::DEVICE_ROW));
-                let late = insp.late_state(ctx, row, now);
-                device_row(ui, ctx, rect, row, tag, late);
-            }
-        },
-    );
-    if add.is_some_and(|add| add.clicked()) {
-        ctx.send(Action::Ui(UiAction::OpenBrowser(
-            crate::ui_state::BrowserSegment::Effects,
-        )));
-    }
-}
-
-impl Inspector {
-    /// The late-block count of a running device while it shows "zu spät".
-    fn late_state(&mut self, ctx: &ViewCtx<'_>, row: &DeviceRow, now: f64) -> Option<u64> {
-        let running = row.status == RowStatus::Ok;
-        self.late.state(ctx.engine.host(), row.device, running, now)
-    }
-}
-
-/// One device row (`D`): `surface.3` for the instrument (semibold), `surface.2` for effects; the
-/// power square green when running, `surface.4` with a `text.3` contour when bypassed, `text.3`
-/// while loading, `surface.4` when crashed, missing or left out of the program; the name `text.3`
-/// when bypassed, red when crashed, missing or left out; on the right the format tag in Mono, or
-/// the failure, or "zu spät".
-fn device_row(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    rect: Rect,
-    row: &DeviceRow,
-    tag: &'static str,
-    late: Option<u64>,
-) {
-    let t = ctx.lang;
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with(("device", row.device.0)),
-        Sense::click(),
-    );
-    let st = State::of(ui, &response);
-    let base = if row.instrument { 3 } else { 2 };
-    px::fill(ui.painter(), rect, radius::M, state::surface_for(base, st));
-    let inner = rect.shrink2(vec2(m::DEVICE_PAD_X, 0.0));
-
-    // Power square.
-    let power = Rect::from_min_size(
-        pos2(inner.left(), rect.center().y - m::POWER / 2.0),
-        vec2(m::POWER, m::POWER),
-    );
-    let failed = !matches!(row.status, RowStatus::Ok | RowStatus::Loading);
-    let fill = if row.bypass || failed {
-        color::SURFACE_4
-    } else if row.status == RowStatus::Loading {
-        color::TEXT_3
-    } else {
-        color::STATE_PLAY
-    };
-    px::fill(ui.painter(), power, radius::S, color32(fill));
-    if row.bypass {
-        let ppp = ui.pixels_per_point();
-        ui.painter().rect_stroke(
-            px::snap_rect(power, ppp),
-            komponist_ui::theme::corner_radius(radius::S),
-            egui::Stroke::new(px::line_width(ppp), color32(color::TEXT_3)),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let power_hit = power.expand(m::DEVICE_ITEM_GAP / 2.0);
-    let power_response = ui.interact(
-        power_hit,
-        ui.scope_id().with(("power", row.device.0)),
-        Sense::click(),
-    );
-    let active = !row.bypass;
-    power_response.widget_info(|| {
-        WidgetInfo::selected(Role::CheckBox, true, active, t.inspector_device_active())
-    });
-    Tip::new(t.inspector_device_active())
-        .detail(t.inspector_device_bypass())
-        .attach(&power_response);
-
-    // Tag on the right.
-    let style = typography::VALUE_S;
-    let (tag_text, tag_ink) = match (late, row.status) {
-        (Some(_), _) => (t.late_label(), color::METER_LOUD),
-        (None, RowStatus::Ok | RowStatus::Loading) => (row.tag(t, tag), color::TEXT_3),
-        (None, _) => (row.tag(t, tag), color::STATE_WARNING),
-    };
-    let marked;
-    let shown = if tag_ink == color::STATE_WARNING {
-        marked = komponist_ui::widgets::problem::marked(tag_text);
-        marked.as_str()
-    } else {
-        tag_text
-    };
-    let g = komponist_ui::widgets::galley(ui, shown, fonts::font_id(&style), style.line_height);
-    let pos = komponist_ui::widgets::text_pos(
-        inner,
-        &g,
-        inner.right() - g.size().x,
-        ui.pixels_per_point(),
-    );
-    let tag_left = pos.x;
-    ui.painter().galley(pos, g, color32(tag_ink));
-
-    // Name.
-    let ink = if failed {
-        color::STATE_WARNING
-    } else if row.bypass {
-        color::TEXT_3
-    } else {
-        color::TEXT_1
-    };
-    let name_rect = Rect::from_x_y_ranges(
-        power.right() + m::DEVICE_ITEM_GAP..=tag_left - m::DEVICE_ITEM_GAP,
-        inner.y_range(),
-    );
-    let weight = row.instrument.then_some(super::SEMIBOLD);
-    label(ui, name_rect, &row.name, &typography::UI, weight, ink);
-    if st.focused {
-        focus::paint_ring(ui.painter(), rect, radius::M);
-    }
-
-    let name = t.inspector_device(&row.name);
-    response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::Button, true, &name);
-        info.current_text_value = Some(tag_text.to_owned());
-        info
-    });
-    let detail = match row.status {
-        RowStatus::NotPlayed(diagnostic) => Some(crate::diagnostics::detail(t, &diagnostic)),
-        _ => late.map(|n| t.late_blocks(n)),
-    };
-    match &detail {
-        Some(t) => Tip::new(&row.name).detail(t).attach(&response),
-        None => Tip::new(&row.name).attach(&response),
-    }
-    let alt = ui.input(|i| i.modifiers.alt);
-    if power_response.clicked() || (response.clicked() && alt) {
-        ctx.send(Action::Edit(EditAction::SetDeviceBypass {
-            device: row.device,
-            bypass: !row.bypass,
-        }));
-    } else if response.clicked() {
-        ctx.send(Action::Plugin(PluginAction::OpenWindow(row.device)));
-    }
-    if late.is_some() {
-        crate::views::late::repaint_when_expired(ui.ctx());
     }
 }

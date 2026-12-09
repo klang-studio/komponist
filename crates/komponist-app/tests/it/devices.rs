@@ -219,11 +219,11 @@ fn a_card_has_switch_name_format_open_and_knobs() {
     assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True));
     surge.get_by_role_and_label(Role::Label, "Surge XT");
     surge.get_by_role_and_label(Role::Label, "CLAP");
-    let open = surge.get_by_role_and_label(Role::Button, de::DEVICES_OPENED);
+    let open = surge.get_by_role_and_label(Role::Button, de::DEVICES_WINDOW);
     assert_eq!(
         open.accesskit_node().toggled(),
         Some(Toggled::True),
-        "Geöffnet is on"
+        "the plugin window is open"
     );
     let knobs: Vec<String> = surge
         .get_all_by_role(Role::Slider)
@@ -236,7 +236,7 @@ fn a_card_has_switch_name_format_open_and_knobs() {
     let eq = card(&h, &eq_label);
     let low_cut = eq.get_by_role_and_label(Role::Slider, "Low Cut");
     assert_eq!(low_cut.value().as_deref(), Some("80 Hz"));
-    eq.get_by_role_and_label(Role::Button, de::DEVICES_PARAMS);
+    eq.get_by_role_and_label(Role::Button, de::DEVICES_WINDOW);
 
     // The switch is the bypass: TAL is bypassed, a click switches it on.
     let tal_label = Lang::De.devices_card("TAL-Chorus-LX");
@@ -539,15 +539,16 @@ fn open_toggles_the_plugin_window() {
     let mut h = harness(app);
     let surge_label = Lang::De.devices_card("Surge XT");
     let opened = card(&h, &surge_label)
-        .get_by_role_and_label(Role::Button, de::DEVICES_OPENED)
+        .get_by_role_and_label(Role::Button, de::DEVICES_WINDOW)
         .rect();
     click_at(&mut h, opened.center());
     assert!(h.state().ui().plugin_windows.is_empty());
-    card(&h, &surge_label).get_by_role_and_label(Role::Button, de::DEVICES_OPEN);
-    // The EQ has no own GUI: "Parameter" opens the generic view.
+    let window = card(&h, &surge_label).get_by_role_and_label(Role::Button, de::DEVICES_WINDOW);
+    assert_eq!(window.accesskit_node().toggled(), Some(Toggled::False));
+    // The same window control opens the EQ’s generic view when it has no editor.
     let eq_label = Lang::De.devices_card("LSP Para EQ x8");
     let params = card(&h, &eq_label)
-        .get_by_role_and_label(Role::Button, de::DEVICES_PARAMS)
+        .get_by_role_and_label(Role::Button, de::DEVICES_WINDOW)
         .rect();
     click_at(&mut h, params.center());
     let w = &h.state().ui().plugin_windows;
@@ -555,7 +556,8 @@ fn open_toggles_the_plugin_window() {
         (w.len(), w[0].device, w[0].view),
         (1, c.eq, PluginView::Params)
     );
-    card(&h, &eq_label).get_by_role_and_label(Role::Button, de::DEVICES_OPENED);
+    let window = card(&h, &eq_label).get_by_role_and_label(Role::Button, de::DEVICES_WINDOW);
+    assert_eq!(window.accesskit_node().toggled(), Some(Toggled::True));
 }
 
 #[test]
@@ -589,19 +591,19 @@ fn loading_shows_progress_then_the_knobs() {
     hall.get_by_role_and_label(Role::Label, de::DEVICES_LOADING);
     hall.get_by_role_and_label(Role::ProgressIndicator, de::DEVICES_LOADING);
     assert!(
-        hall.query_by_label(de::DEVICES_PARAMS).is_none()
-            && hall.query_by_label(de::DEVICES_OPEN).is_none(),
+        hall.query_by_role_and_label(Role::Button, de::DEVICES_WINDOW)
+            .is_none(),
         "no open button while loading"
     );
     statuses.lock().unwrap().insert(c.hall, DeviceStatus::Ok);
     h.run_steps(2);
     let hall = card(&h, &label);
     assert!(hall.query_by_label(de::DEVICES_LOADING).is_none());
-    hall.get_by_role_and_label(Role::Button, de::DEVICES_PARAMS);
+    hall.get_by_role_and_label(Role::Button, de::DEVICES_WINDOW);
 }
 
 #[test]
-fn crashed_shows_the_red_edge_and_reloads() {
+fn crashed_shows_a_warning_and_reloads() {
     let (app, c, ..) = s05();
     let mut h = harness(app);
     let label = Lang::De.devices_card("Airwindows Consolidated");
@@ -677,20 +679,27 @@ fn assert_missing_effect(h: &Harness<'_, App>) {
     eq.get_by_role_and_label(Role::Label, de::DEVICES_MISSING_TEXT);
     assert!(eq.query_by_role(Role::Slider).is_none());
     assert!(
-        eq.query_by_role_and_label(Role::Button, de::DEVICES_OPEN)
+        eq.query_by_role_and_label(Role::Button, de::DEVICES_WINDOW)
             .is_none()
     );
 }
 
 #[test]
 fn snapshot_of_the_missing_effect_card() {
-    let mut h = lead_devices(App::headless(demo_project()));
-    assert_missing_effect(&h);
-    h.run_steps(1);
     let mut results = SnapshotResults::new();
-    mask_cpu(&mut h);
-    h.snapshot("devices-missing-1x");
-    results.extend_harness(&mut h);
+    for lang in Lang::ALL {
+        let mut h = lead_devices(App::headless(demo_project()).with_lang(lang));
+        if lang == Lang::De {
+            assert_missing_effect(&h);
+        }
+        let cpu = h
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
+            .rect();
+        h.mask(cpu.expand(2.0));
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        h.snapshot(format!("devices-missing{suffix}-1x"));
+        results.extend_harness(&mut h);
+    }
     results.unwrap();
 }
 
@@ -718,8 +727,7 @@ fn a_state_that_did_not_load_is_shown_on_the_card() {
     results.unwrap();
 }
 
-/// WP-81 auto-layout: a plugin with 20 parameters gets 12 knobs, the card draws the rows that
-/// fit its body (2 until WP-82), the plugin frame's generic view keeps all of them.
+/// The auto-layout keeps the same twelve parameters when the dock changes height.
 #[test]
 fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
     let (p, c) = s05_project();
@@ -740,15 +748,12 @@ fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
     let mut h = harness(app);
     let label = Lang::De.devices_card("LSP Para EQ x8");
     let eq = card(&h, &label);
+    let initial = eq.rect();
     let knobs: Vec<String> = eq
         .get_all_by_role(Role::Slider)
         .map(|n| n.accesskit_node().label().unwrap_or_default())
         .collect();
-    assert_eq!(
-        knobs.len(),
-        12,
-        "the auto-layout: 3 rows of 4 fit the 216 px body"
-    );
+    assert_eq!(knobs.len(), 12);
     assert_eq!(
         (knobs[0].as_str(), knobs[11].as_str()),
         ("Regler 1", "Regler 12")
@@ -765,23 +770,26 @@ fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
     h.snapshot("devices-auto-layout-1x");
     results.extend_harness(&mut h);
     results.unwrap();
+
+    h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
+    h.run_steps(3);
+    let short = card(&h, &label);
+    assert_eq!(short.get_all_by_role(Role::Slider).count(), knobs.len());
+    assert!(short.rect().width() > initial.width());
+    assert!(short.rect().height() < initial.height());
 }
 
 // ------------------------------------------------------------------------------------------------
 // Header, context menu, selection, scrolling.
 
 #[test]
-fn header_shows_the_track_and_opens_the_add_menu() {
+fn the_dock_toolbar_opens_the_add_menu() {
     let (mut app, ..) = s05();
     app.dispatch(Action::Ui(UiAction::TogglePanel(
         komponist_app::ui_state::Panel::Browser,
     )));
     app.dispatch(Action::Ui(UiAction::SetBrowserSegment(BrowserSegment::All)));
     let mut h = harness(app);
-    // The chain head lists the devices as `a › b › c`; a name scrolls to its device.
-    for name in ["Surge XT", "LSP Para EQ x8", "Airwindows Consolidated"] {
-        h.get_by_role_and_label(Role::Button, &Lang::De.devices_reveal(name));
-    }
     // „+ Gerät“ opens the add menu below the button instead of the browser.
     let add = h
         .get_by_role_and_label(Role::Button, de::DEVICES_ADD)
@@ -801,7 +809,7 @@ fn click_selects_and_the_context_menu_removes() {
     let (app, c, ..) = s05();
     let mut h = harness(app);
     let head = head_of(&h, &Lang::De.devices_card("LSP Para EQ x8"));
-    let at = pos2(head.left() + 90.0, head.center().y);
+    let at = pos2(head.left() + 45.0, head.center().y);
     click_at(&mut h, at);
     assert!(h.state().ui().selection.devices.contains(&c.eq));
     right_click(&mut h, at);
@@ -819,7 +827,8 @@ fn shift_wheel_in_the_body_scrolls_a_long_chain() {
     let first = h
         .get_by_role_and_label(Role::Group, &Lang::De.devices_card("Surge XT"))
         .rect();
-    h.hover_at(first.center());
+    h.hover_at(first.left_center() + vec2(1.0, 0.0));
+    h.step();
     h.event(Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -120.0),

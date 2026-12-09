@@ -698,16 +698,21 @@ fn discovered_clap_preset_menu_loads_a_localized_preset_in_one_undo_step() {
         let card_label = lang.devices_card("Surge XT");
         harness
             .get_by_role_and_label(Role::Group, card_label.as_str())
-            .get_by_role_and_label(Role::Button, lang.devices_preset())
+            .get_by_role_and_label(Role::Button, lang.devices_more())
             .click();
         harness.run_steps(3);
-        if earlier_presets > 0 {
-            for _ in 0..=earlier_presets {
-                harness.key_press(egui::Key::ArrowDown);
-                harness.step();
-            }
-            harness.run_steps(3);
+        let presets = harness
+            .get_by_role_and_label(Role::MenuItem, lang.devices_preset())
+            .rect();
+        harness.hover_at(presets.center());
+        harness.run_steps(3);
+        harness.key_press(egui::Key::ArrowRight);
+        harness.step();
+        for _ in 0..earlier_presets {
+            harness.key_press(egui::Key::ArrowDown);
+            harness.step();
         }
+        harness.run_steps(3);
         if let Some(dir) = std::env::var_os("KOMPONIST_CLAP_PRESET_PNG_DIR") {
             harness
                 .render()
@@ -748,7 +753,12 @@ fn discovered_clap_preset_menu_loads_a_localized_preset_in_one_undo_step() {
         harness.run_steps(2);
         harness
             .get_by_role_and_label(Role::Group, card_label.as_str())
-            .get_by_role_and_label(Role::Button, &lang.devices_preset_name(preset_label));
+            .get_by_role_and_label(Role::Button, lang.devices_more())
+            .click();
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::MenuItem, &lang.devices_preset_name(preset_label));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
         let app = harness.state_mut();
         assert!(
             script.borrow().restores.is_empty(),

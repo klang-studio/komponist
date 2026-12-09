@@ -318,7 +318,7 @@ pub struct Views {
     /// Dock editor tab, step clips (WP-42).
     pub step_seq: Box<dyn View>,
     /// Dock mixer tab (WP-43).
-    pub mixer: Box<dyn View>,
+    pub mixer: mixer::Mixer,
     /// Right panel (WP-43).
     pub inspector: Box<dyn View>,
     /// Left panel (WP-44).
@@ -335,7 +335,7 @@ impl Views {
             piano_roll: Box::new(piano_roll::PianoRoll::new()),
             waveform: Box::new(audio_editor::AudioEditor::default()),
             step_seq: Box::new(step_seq::StepSequencer::new()),
-            mixer: Box::new(mixer::Mixer::new()),
+            mixer: mixer::Mixer::new(),
             inspector: Box::new(inspector::Inspector::new()),
             browser: Box::new(browser::Browser::new()),
             devices: Box::new(devices::Devices::new()),

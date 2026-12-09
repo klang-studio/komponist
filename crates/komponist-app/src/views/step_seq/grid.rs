@@ -1,11 +1,9 @@
 //! The step numbers and the rows: row headers (colour chip, name, pad or note, M S) and the step
 //! cells (`Screens.dc.html` `stepSeq()` `nums`, `rows`, `cells`; `ks-view.js` `stepView`).
 //!
-//! A cell that is off is `surface.2`, in every other group of four `canvas.step-group-alt`; a
-//! set cell has the note colour of its velocity (`TrackPalette::note`). Ratchet `n` splits it
-//! into `n` parts on the off colour, a probability below 100 % stands bottom right in
-//! `surface.0`. The step cursor has a 1 px accent ring; the column of the running light is
-//! `surface.4`, its set steps `TrackPalette::play` with a `text.1` ring.
+//! Every other beat has a lighter base. In a set step, brightness is velocity, fill height
+//! is probability, and subdivisions are ratchets. The cursor is outlined in white. The
+//! running column and its set steps brighten as the clip plays.
 //!
 //! The canvas hit-tests itself: every visible step and row header is an egui widget (so
 //! AccessKit and kittest find them), and a press starts a [`Gesture`] that follows the pointer
@@ -13,8 +11,8 @@
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Color32, Event, FontId, Galley, Id, PointerButton, Pos2, Rangef, Rect, Role, Sense, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    Color32, Event, FontId, Galley, Id, PointerButton, Pos2, Rangef, Rect, Role, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use komponist_model::edits::StepRowProp;
 use komponist_model::{ClipId, Step, TrackId};
@@ -27,7 +25,7 @@ use std::sync::Arc;
 
 use super::metrics as m;
 use super::pattern::{self, Gesture, PressMods};
-use super::{Areas, Open, row_pitch};
+use super::{Areas, Open, row_height, row_pitch};
 use crate::actions::{Action, EditAction, SelectionChange, TransportAction, UiAction};
 use crate::views::ViewCtx;
 
@@ -104,82 +102,99 @@ impl Columns {
     }
 }
 
-/// How a cell looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CellLook {
-    /// The cell's surface.
-    pub fill: Color32,
-    /// Ratchet parts: count and colour.
-    pub parts: Option<(usize, Color32)>,
-    /// Probability shown bottom right.
-    pub probability: Option<u8>,
-    /// The 1 px ring outside: cursor (accent) or running light (`text.1`).
-    pub ring: Option<Color32>,
+struct CellLook {
+    background: Color32,
+    fill: Option<StepFill>,
+    selected: bool,
 }
 
-/// The look of `step` at pattern index `index`; `current` = in the running light's column,
-/// `selected` = under the step cursor (`stepView` `cells`).
-pub fn cell_look(
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StepFill {
+    color: Color32,
+    probability: f32,
+    ratchet: usize,
+}
+
+fn cell_look(
     step: &Step,
-    index: usize,
+    alternate_beat: bool,
     current: bool,
     selected: bool,
     palette: &TrackPalette,
 ) -> CellLook {
-    let off = if current {
-        color::SURFACE_4
-    } else if (index / 4) % 2 == 1 {
+    let background = if current {
+        color::CANVAS_STEP_CURRENT
+    } else if alternate_beat {
         color::CANVAS_STEP_GROUP_ALT
     } else {
-        color::SURFACE_2
+        color::CANVAS_STEP_GROUP
     };
-    let select_ring = selected.then(|| color32(color::ACCENT));
-    if !step.on {
-        return CellLook {
-            fill: color32(off),
-            parts: None,
-            probability: None,
-            ring: select_ring,
-        };
-    }
-    let on = color32(if current {
-        palette.play
-    } else {
-        palette.note(step.velocity)
+    let fill = step.on.then(|| StepFill {
+        color: color32(if current {
+            palette.step_play
+        } else {
+            palette.note(step.velocity)
+        }),
+        probability: f32::from(step.probability) / 100.0,
+        ratchet: usize::from(step.ratchet.clamp(1, 4)),
     });
-    let ratchet = usize::from(step.ratchet.clamp(1, 4));
     CellLook {
-        fill: if ratchet > 1 { color32(off) } else { on },
-        parts: (ratchet > 1).then_some((ratchet, on)),
-        probability: (step.probability < 100).then_some(step.probability),
-        ring: select_ring.or(current.then(|| color32(color::TEXT_1))),
+        background: color32(background),
+        fill,
+        selected,
     }
 }
 
-/// Paints a cell with `look` into `rect`.
-pub fn paint_cell(ui: &Ui, rect: Rect, look: &CellLook) {
+fn paint_cell(ui: &Ui, rect: Rect, look: &CellLook) {
     let painter = ui.painter();
-    let ppp = ui.pixels_per_point();
-    px::fill(painter, rect, radius::S, look.fill);
-    if let Some((n, c)) = look.parts {
-        let w = (rect.width() - (n - 1) as f32 * m::RATCHET_GAP) / n as f32;
-        for k in 0..n {
-            let x = rect.left() + k as f32 * (w + m::RATCHET_GAP);
-            let part = Rect::from_x_y_ranges(x..=x + w, rect.y_range());
-            px::fill(painter, part, m::RATCHET_RADIUS, c);
+    px::fill(painter, rect, radius::S, look.background);
+    if let Some(fill) = look.fill {
+        if fill.ratchet == 1 {
+            paint_probability(painter, rect, radius::S, fill);
+        } else {
+            let count = fill.ratchet as f32;
+            let gap = m::RATCHET_GAP.min(rect.width() / (2.0 * count));
+            let width = (rect.width() - (count - 1.0) * gap) / count;
+            for hit in 0..fill.ratchet {
+                let left = rect.left() + hit as f32 * (width + gap);
+                let part = Rect::from_x_y_ranges(left..=left + width, rect.y_range());
+                paint_probability(painter, part, m::RATCHET_RADIUS, fill);
+            }
         }
     }
-    if let Some(p) = look.probability {
-        let g = widgets::styled_galley(ui, &format!("{p}%"), &typography::VALUE_S);
-        let pos = pos2(
-            px::snap(rect.right() - m::PROBABILITY_RIGHT - g.size().x, ppp),
-            px::snap(rect.bottom() - m::PROBABILITY_BOTTOM - g.size().y, ppp),
-        );
-        painter.galley(pos, g, color32(color::SURFACE_0));
+    if look.selected {
+        selection_outline(painter, rect, radius::S.into());
     }
-    if let Some(ring) = look.ring {
-        px::outline(painter, rect, radius::S, 0.0, ring);
+}
+
+fn paint_probability(painter: &egui::Painter, rect: Rect, radius: f32, fill: StepFill) {
+    if fill.probability >= 1.0 {
+        px::fill(painter, rect, radius, fill.color);
+        return;
     }
+    px::fill(
+        painter,
+        rect,
+        radius,
+        fill.color.gamma_multiply(m::PROBABILITY_REMAINDER),
+    );
+    let top = px::snap(
+        rect.bottom() - fill.probability * rect.height(),
+        painter.pixels_per_point(),
+    );
+    let clip = Rect::from_x_y_ranges(rect.x_range(), top..=rect.bottom());
+    let painter = painter.with_clip_rect(painter.clip_rect().intersect(clip));
+    px::fill(&painter, rect, radius, fill.color);
+}
+
+pub(super) fn selection_outline(painter: &egui::Painter, rect: Rect, corners: egui::CornerRadius) {
+    painter.rect_stroke(
+        px::snap_rect(rect, painter.pixels_per_point()),
+        corners,
+        Stroke::new(m::SELECTION_OUTLINE, color32(color::TEXT_WHITE)),
+        StrokeKind::Outside,
+    );
 }
 
 fn live_note(track: TrackId, key: u8, velocity: u8) -> Action {
@@ -263,7 +278,7 @@ pub fn show(
     numbers(ui, areas.numbers, &cols, open);
 
     let rows = open.pattern.rows.len();
-    let content = rows as f32 * row_pitch();
+    let content = rows as f32 * row_pitch(areas.rows.width());
     let max_scroll = (content - areas.rows.height()).max(0.0);
     if max_scroll > 0.0 && ui.rect_contains_pointer(areas.rows) {
         let dy = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y));
@@ -285,13 +300,23 @@ pub fn show(
             .id_salt("komponist_step_rows"),
     );
     rows_ui.set_clip_rect(clip);
+    if let Some(current) = open.current {
+        let x = cols.x(current).expand(m::CELL_GAP / 2.0);
+        let column = Rect::from_x_y_ranges(x, areas.rows.y_range());
+        px::fill(
+            rows_ui.painter(),
+            column,
+            0.0,
+            color32(color::CANVAS_STEP_RUN_COLUMN),
+        );
+    }
     let any_solo = open.pattern.rows.iter().any(|r| r.solo);
     let mut just_pressed = false;
     for r in 0..rows {
-        let top = areas.rows.top() + r as f32 * row_pitch() - state.scroll;
+        let top = areas.rows.top() + r as f32 * row_pitch(areas.rows.width()) - state.scroll;
         let rect = Rect::from_min_max(
             pos2(areas.rows.left(), top),
-            pos2(areas.rows.right(), top + m::ROW_HEIGHT),
+            pos2(areas.rows.right(), top + row_height(areas.rows.width())),
         );
         if !rect.intersects(clip) {
             continue;
@@ -377,19 +402,23 @@ struct Row {
 }
 
 /// The step numbers: `type.value.s` (the design's Mono 9 has no token), the running light's in
-/// `text.1`, every fourth `text.2`, the rest `text.4`; on the left the header column.
+/// `text.1`, starts of beats `text.2`, the rest `text.3`. Compact cells only show beats.
 fn numbers(ui: &Ui, rect: Rect, cols: &Columns, open: &Open<'_>) {
     let painter = ui.painter();
     let ppp = ui.pixels_per_point();
     let header = Rect::from_min_size(rect.min, vec2(m::HEADER_WIDTH, rect.height()));
     header_column(ui, header, color32(color::SURFACE_2));
     for i in 0..open.steps() {
+        let beat = open.starts_beat(i);
+        if cols.width < m::STEP_NUMBER_MIN_WIDTH && !beat {
+            continue;
+        }
         let color = if open.current == Some(i) {
             color::TEXT_1
-        } else if i % 4 == 0 {
+        } else if beat {
             color::TEXT_2
         } else {
-            color::TEXT_4
+            color::TEXT_3
         };
         let g = widgets::styled_galley(ui, &(i + 1).to_string(), &typography::VALUE_S);
         let pos = widgets::text_pos(rect, &g, cols.x(i).min, ppp);
@@ -431,7 +460,7 @@ fn header(
     let r = row.index;
     let model = &open.pattern.rows[r];
     let name = &open.names[r];
-    let rect = Rect::from_min_size(row.rect.min, vec2(m::HEADER_WIDTH, m::ROW_HEIGHT));
+    let rect = Rect::from_min_size(row.rect.min, vec2(m::HEADER_WIDTH, row.rect.height()));
     let selected = open.cursor.is_some_and(|c| c.row == r);
     let id = Id::unique(("komponist_step_row", open.clip, r));
     let response = ui.interact(rect, id, Sense::CLICK);
@@ -440,12 +469,13 @@ fn header(
 
     // Paint.
     let ppp = ui.pixels_per_point();
+    let fill = color32(color::SURFACE_2);
     let fill = if selected {
-        color::ACCENT_SURFACE
+        color32(palette.header_tint(fill.r()))
     } else {
-        color::SURFACE_2
+        fill
     };
-    header_column(ui, rect, color32(fill));
+    header_column(ui, rect, fill);
     let [cw, ch] = m::CHIP;
     let chip_x = rect.left() + m::HEADER_PAD_LEFT;
     let chip = Rect::from_min_size(pos2(chip_x, rect.center().y - ch / 2.0), vec2(cw, ch));
@@ -494,7 +524,7 @@ fn header(
             .scope_builder(UiBuilder::new().max_rect(toggle_rect), |ui| toggle.show(ui))
             .inner;
         if let Some(event) = out.event {
-            toggle_event(kind, event, r, open, ctx, state, pointer, row.rows_top);
+            toggle_event(kind, event, row, open, ctx, state, pointer);
         }
     }
 
@@ -535,12 +565,11 @@ fn header(
 fn toggle_event(
     kind: ToggleKind,
     event: ToggleEvent,
-    r: usize,
+    root: &Row,
     open: &Open<'_>,
     ctx: &mut ViewCtx<'_>,
     state: &mut GridState,
     pointer: Pointer,
-    rows_top: f32,
 ) {
     let prop = |value: bool| match kind {
         ToggleKind::Solo => StepRowProp::Solo(value),
@@ -578,21 +607,21 @@ fn toggle_event(
                     }));
                 }
                 for row in 0..open.pattern.rows.len() {
-                    set(ctx, row, row == r);
+                    set(ctx, row, row == root.index);
                 }
                 if !held {
                     ctx.send(Action::Edit(EditAction::EndGesture));
                 }
             } else {
-                set(ctx, r, value);
+                set(ctx, root.index, value);
             }
         }
         ToggleEvent::Sweep { value, from, to } => {
             // Every row the segment crosses, also rows a fast move skipped.
             let (lo, hi) = (from.y.min(to.y), from.y.max(to.y));
             for row in 0..open.pattern.rows.len() {
-                let top = rows_top + row as f32 * row_pitch();
-                if top + m::ROW_HEIGHT >= lo && top <= hi {
+                let top = root.rows_top + row as f32 * row_pitch(root.rect.width());
+                if top + root.rect.height() >= lo && top <= hi {
                     set(ctx, row, value);
                 }
             }
@@ -619,7 +648,7 @@ fn cells(
     let selected = open.selected_step(r);
     let y = Rangef::new(
         row.rect.top() + m::CELLS_PAD_Y,
-        row.rect.top() + m::ROW_HEIGHT - m::CELLS_PAD_Y,
+        row.rect.bottom() - m::CELLS_PAD_Y,
     );
     let mut started = false;
     for i in 0..open.steps() {
@@ -639,7 +668,13 @@ fn cells(
         if is_selected {
             widgets::accesskit(&response, |n| n.set_selected(true));
         }
-        let look = cell_look(step, i, open.current == Some(i), is_selected, palette);
+        let look = cell_look(
+            step,
+            open.beat(i) % 2 == 1,
+            open.current == Some(i),
+            is_selected,
+            palette,
+        );
         paint_cell(ui, rect, &look);
 
         let held = pointer.pressed && response.is_pointer_button_down_on();
@@ -712,48 +747,42 @@ mod tests {
 
     #[test]
     fn cell_looks_follow_the_screen() {
-        let p = TrackPalette::new(45);
+        let palette = TrackPalette::new(45);
         let off = Step::default();
+        let look = |step, alternate, current, selected| {
+            cell_look(step, alternate, current, selected, &palette)
+        };
         assert_eq!(
-            cell_look(&off, 0, false, false, &p).fill,
-            color32(color::SURFACE_2)
+            look(&off, false, false, false).background,
+            color32(color::CANVAS_STEP_GROUP)
         );
         assert_eq!(
-            cell_look(&off, 5, false, false, &p).fill,
+            look(&off, true, false, false).background,
             color32(color::CANVAS_STEP_GROUP_ALT)
         );
         assert_eq!(
-            cell_look(&off, 5, true, false, &p).fill,
-            color32(color::SURFACE_4)
+            look(&off, true, true, false).background,
+            color32(color::CANVAS_STEP_CURRENT)
         );
+        assert_eq!(look(&off, false, false, false).fill, None);
         let on = Step {
             on: true,
             velocity: 90,
-            ..Step::default()
-        };
-        let l = cell_look(&on, 0, false, false, &p);
-        assert_eq!((l.fill, l.ring), (color32(p.note(90)), None));
-        // Running light: the play colour with a text.1 ring.
-        let l = cell_look(&on, 4, true, false, &p);
-        assert_eq!(l.fill, color32(p.play));
-        assert_eq!(l.ring, Some(color32(color::TEXT_1)));
-        // The cursor ring wins.
-        assert_eq!(
-            cell_look(&on, 4, true, true, &p).ring,
-            Some(color32(color::ACCENT))
-        );
-        // Ratchet 3 on the off colour, probability shown.
-        let r = Step {
-            ratchet: 3,
             probability: 50,
-            ..on
+            ratchet: 3,
         };
-        let l = cell_look(&r, 15, false, false, &p);
-        assert_eq!(l.fill, color32(color::CANVAS_STEP_GROUP_ALT));
-        assert_eq!(l.parts, Some((3, color32(p.note(90)))));
-        assert_eq!(l.probability, Some(50));
-        // An off step shows neither.
-        let l = cell_look(&Step { on: false, ..r }, 15, false, false, &p);
-        assert_eq!((l.parts, l.probability), (None, None));
+        let idle = look(&on, true, false, true);
+        assert_eq!(
+            idle.fill,
+            Some(StepFill {
+                color: color32(palette.note(90)),
+                probability: 0.5,
+                ratchet: 3,
+            })
+        );
+        assert!(idle.selected);
+        let playing = look(&on, true, true, false);
+        assert_eq!(playing.fill.unwrap().color, color32(palette.step_play));
+        assert!(!playing.selected);
     }
 }

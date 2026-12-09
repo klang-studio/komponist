@@ -4,8 +4,8 @@
 //!
 //! From top to bottom inside the dock body:
 //!
-//! - toolbar ([`toolbar`]): tools Zeiger / Stift / Radierer, Raster, Snap, Quantisieren, the
-//!   selection info and the fields Vel, Länge, Note, zoom − +;
+//! - toolbar ([`toolbar`]): tools Zeiger / Stift / Radierer, Raster, Snap, Quantisieren, Note,
+//!   Länge and Velocity for the selection, Automation and zoom;
 //! - the editor ruler (18 high; bar numbers, the clip range in the track colour);
 //! - keyboard (`size.keyboard` 52) and note grid (rows of `size.key`, 4 … 24, black-key rows
 //!   darker, a `line.2` line under every C, bar / beat / grid lines, the veil after the clip end,
@@ -17,11 +17,10 @@
 //! ([`crate::keymap`]); their actions act on the selection and the open clip. Playing notes
 //! light up from the playhead (no engine feedback needed): a note under the clip-local playhead
 //! while the transport runs, and its key. An empty clip opens with the pencil (the dispatcher's
-//! `OpenClip`) and shows the grid with a hint. Step clips are the step sequencer's (WP-42).
+//! `OpenClip`) and shows the empty grid. Step clips are the step sequencer's (WP-42).
 //!
 //! Level of detail follows the design system's note zoom levels through
-//! [`komponist_ui::timeline::NoteBatch`] (names from 12 px note height, rings down to key height
-//! 6, an accent fill below); key names are left out when a key is lower than their text.
+//! [`komponist_ui::timeline::NoteBatch`] (names from 12 px key rows and white selection outlines).
 //! Performance: notes are culled to the visible time window by binary search
 //! ([`edit::time_window`]) and the visible keys, and painted as one mesh.
 
@@ -35,7 +34,7 @@ use std::sync::Arc;
 
 use egui::Ui;
 use komponist_engine::TransportState;
-use komponist_model::{ClipContent, ClipId, NoteId, TrackId};
+use komponist_model::{ClipContent, ClipId, TrackId};
 use komponist_tokens::TrackPalette;
 use komponist_ui::timeline::{TimeAxis, Wheel, wheel};
 
@@ -43,13 +42,11 @@ use self::canvas::{Frame, Gesture};
 use self::geometry::Geometry;
 use crate::views::{View, ViewCtx, clip_sections};
 
-/// The top of the velocity lane's scale.
-pub const VELOCITY_MAX: &str = "127";
-
 /// The piano roll view. Its document changes go out as actions; its view state lives in
 /// [`crate::ui_state::PianoRollView`]; here are only the gesture in progress and caches.
 #[derive(Default)]
 pub struct PianoRoll {
+    compact: Option<bool>,
     /// The clip shown last; another one is scrolled into view when it opens.
     shown_clip: Option<ClipId>,
     /// The pointer gesture in progress.
@@ -165,6 +162,7 @@ impl PianoRoll {
 impl View for PianoRoll {
     fn reset_document(&mut self) {
         self.automation = Default::default();
+        self.compact = None;
     }
 
     fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
@@ -195,6 +193,34 @@ impl View for PianoRoll {
         let toolbar_height = ctx
             .dock_tools
             .map_or(metrics::TOOLBAR_HEIGHT, |tools| tools.height());
+        let compact = crate::layout::SizeClass::for_width(ui.ctx().content_rect().width())
+            == crate::layout::SizeClass::Compact;
+        if self.compact != Some(compact) {
+            // Switch the defaults between window classes; preserve a manually resized lane or zoom.
+            let key_height = |compact| {
+                if compact {
+                    metrics::COMPACT_KEY_HEIGHT
+                } else {
+                    komponist_tokens::size::key::DEFAULT
+                }
+            };
+            let velocity_height = |compact| {
+                if compact {
+                    metrics::COMPACT_VELOCITY_HEIGHT
+                } else {
+                    komponist_tokens::size::VELOCITY_LANE
+                }
+            };
+            let previous = self.compact.unwrap_or(false);
+            let pr = &mut ctx.ui.piano_roll;
+            if pr.key_height == key_height(previous) {
+                pr.key_height = key_height(compact);
+            }
+            if pr.velocity_height == velocity_height(previous) {
+                pr.velocity_height = velocity_height(compact);
+            }
+            self.compact = Some(compact);
+        }
         let lane_budget =
             Geometry::lane_height_limit(body, ctx.ui.piano_roll.key_height, toolbar_height);
         let velocity_min = metrics::VELOCITY_MIN_HEIGHT.min(lane_budget);
@@ -282,35 +308,13 @@ impl View for PianoRoll {
         } else {
             ctx.ui.selection.notes.clone()
         };
-        let selected: Vec<NoteId> = if selection.is_empty() {
-            Vec::new()
-        } else {
-            notes
-                .iter()
-                .filter(|n| selection.contains(&n.id))
-                .map(|n| n.id)
-                .collect()
-        };
-        let first = notes.iter().find(|n| selection.contains(&n.id));
-        let velocity = if selected.is_empty() {
-            0
-        } else {
-            let sum: u32 = notes
-                .iter()
-                .filter(|n| selection.contains(&n.id))
-                .map(|n| u32::from(n.velocity))
-                .sum();
-            (f64::from(sum) / selected.len() as f64).round() as u8
-        };
+        let selected = notes.iter().filter(|n| selection.contains(&n.id));
         let view = ctx.ui.piano_roll;
         let grid = view.grid.ticks(meter);
         let info = toolbar::Info {
             clip: clip_id,
-            selected,
-            total: notes.len(),
-            velocity,
-            length: first.map_or(grid, |n| n.length),
-            pitch: first.map_or(60, |n| n.pitch),
+            selected: selected.clone().map(|n| n.id).collect(),
+            values: toolbar::SelectionValues::from_notes(selected.copied()),
             grid,
             live: live.is_some(),
         };

@@ -45,7 +45,8 @@ use komponist_ui::{fonts, px};
 
 use super::edit::{self, Snap};
 use super::geometry::Geometry;
-use super::{PianoRoll, VELOCITY_MAX, metrics as m};
+use super::geometry::is_black;
+use super::{PianoRoll, metrics as m};
 use crate::actions::{Action, EditAction, SelectMode, SelectionChange, TransportAction, UiAction};
 use crate::ui_state::Tool;
 use crate::views::ViewCtx;
@@ -363,7 +364,7 @@ impl PianoRoll {
         match area {
             Area::Keys => {
                 self.gesture = Some(Gesture::Key);
-                self.audition(ctx, f.track, Some(f.geo.pitch_at_clamped(at.y)));
+                self.audition(ctx, f.track, Some(f.geo.key_at(at)));
             }
             Area::Lane => {
                 let at_tick = f.geo.local_tick_at(at.x);
@@ -620,7 +621,7 @@ impl PianoRoll {
                     }
                 }
             }
-            Some(Gesture::Key) => audition = Some(frame.geo.pitch_at_clamped(at.y)),
+            Some(Gesture::Key) => audition = Some(frame.geo.key_at(at)),
             Some(Gesture::Ruler { last }) => {
                 let beat = frame.meter.ticks_per_beat() as f64;
                 let tick = Tick(((frame.geo.tick_at(at.x) / beat).round() * beat).max(0.0) as i64);
@@ -829,58 +830,89 @@ impl PianoRoll {
         let geometry = &frame.geo;
         let painter = painter.with_clip_rect(geometry.keys.intersect(painter.clip_rect()));
         let playing = self.playing_keys(frame);
-        let mut mesh = Mesh::default();
-        let mut labels = Vec::new();
         let right = geometry.keys.right() - w;
-        for pitch in geometry.bottom_key()..=geometry.top_key {
+        let left = geometry.keys.left();
+        px::fill(
+            &painter,
+            geometry.keys,
+            0.0,
+            color32(color::CANVAS_WHITE_KEY),
+        );
+        let mut white_keys = Mesh::default();
+        let mut black_keys = Vec::new();
+        let pitches = geometry.bottom_key()..=geometry.top_key;
+        // A partly visible white key may start in the lower half of the top black row
+        // or end in the upper half of the bottom black row.
+        let white_pitches = pitches.start().saturating_sub(1)..=(*pitches.end() + 1).min(127);
+        for pitch in white_pitches.filter(|p| !is_black(*p)) {
             let top = geometry.row_top(pitch);
-            let black = is_black(pitch);
-            let key_right = if black {
-                right - m::BLACK_KEY_INSET
+            let half = geometry.key_height / 2.0;
+            let top_extension = if matches!(pitch % 12, 4 | 11) {
+                0.0
             } else {
-                right
+                half
+            };
+            let bottom_extension = if matches!(pitch % 12, 0 | 5) {
+                0.0
+            } else {
+                half
             };
             let key = px::snap_rect(
                 Rect::from_min_max(
-                    pos2(geometry.keys.left(), top),
-                    pos2(key_right, top + geometry.key_height),
+                    pos2(left, top - top_extension),
+                    pos2(right, top + geometry.key_height + bottom_extension),
                 ),
                 ppp,
             );
-            let on = playing.contains(&pitch);
-            let fill = if on {
-                frame.palette.key_playing
-            } else if black {
-                color::SURFACE_0
-            } else {
-                color::SURFACE_4
-            };
-            mesh.add_colored_rect(key, color32(fill));
-            mesh.add_colored_rect(
-                Rect::from_min_max(pos2(key.left(), key.bottom() - w), key.max),
-                color32(color::SURFACE_1),
+            if playing.contains(&pitch) {
+                white_keys.add_colored_rect(key, color32(frame.palette.key_playing));
+            }
+            white_keys.add_colored_rect(
+                Rect::from_min_max(pos2(left, key.bottom() - w), key.max),
+                color32(color::CANVAS_WHITE_KEY_EDGE),
             );
-            if pitch % 12 == 0 && geometry.key_height >= typography::VALUE_S.size {
-                let ink = if on { color::SURFACE_0 } else { color::TEXT_3 };
-                labels.push((key, pitch, ink));
+        }
+        painter.add(Shape::mesh(white_keys));
+        for pitch in pitches {
+            let top = geometry.row_top(pitch);
+            if is_black(pitch) {
+                let key = px::snap_rect(
+                    Rect::from_min_max(
+                        pos2(left, top),
+                        pos2(geometry.black_key_right(), top + geometry.key_height),
+                    ),
+                    ppp,
+                );
+                let fill = if playing.contains(&pitch) {
+                    frame.palette.key_playing
+                } else {
+                    color::CANVAS_BLACK_KEY
+                };
+                black_keys.push(Shape::rect_filled(
+                    key,
+                    egui::CornerRadius {
+                        ne: m::BLACK_KEY_RADIUS,
+                        se: m::BLACK_KEY_RADIUS,
+                        ..egui::CornerRadius::ZERO
+                    },
+                    color32(fill),
+                ));
+            } else if pitch % 12 == 0 && geometry.key_height >= m::KEY_LABEL_MIN_HEIGHT {
+                let galley = painter.layout_job(fonts::layout_job(
+                    &edit::key_name(pitch),
+                    &typography::PIANO_KEY,
+                    color32(color::SURFACE_4),
+                ));
+                let y = top + (geometry.key_height - galley.size().y) / 2.0;
+                let x = right - m::KEY_LABEL_PAD - galley.size().x;
+                painter.galley(
+                    pos2(px::snap(x, ppp), px::snap(y, ppp)),
+                    galley,
+                    Color32::PLACEHOLDER,
+                );
             }
         }
-        painter.add(Shape::mesh(mesh));
-        for (key, pitch, ink) in labels {
-            let galley = painter.layout_job(fonts::layout_job(
-                &edit::key_name(pitch),
-                &typography::VALUE_S,
-                color32(ink),
-            ));
-            // `lineHeight: KH-1`: centred above the key's bottom line.
-            let y = key.top() + (key.height() - w - galley.size().y) / 2.0;
-            let x = key.right() - m::KEY_LABEL_PAD - galley.size().x;
-            painter.galley(
-                pos2(px::snap(x, ppp), px::snap(y, ppp)),
-                galley,
-                Color32::PLACEHOLDER,
-            );
-        }
+        painter.extend(black_keys);
         px::vline(
             &painter,
             right,
@@ -1041,7 +1073,7 @@ impl PianoRoll {
         };
         let ppp = painter.pixels_per_point();
         let w = px::line_width(ppp);
-        // Label column: "VEL" at the top, "127" at the bottom.
+        // Label column beside the velocity grid.
         px::fill(painter, label, 0.0, color32(color::SURFACE_2));
         px::vline(
             painter,
@@ -1051,7 +1083,7 @@ impl PianoRoll {
         );
         let pad = m::VELOCITY_LABEL_PAD;
         let top = painter.layout_job(fonts::layout_job(
-            t.piano_roll_velocity_key(),
+            t.piano_roll_velocity_label(),
             &typography::LABEL,
             color32(color::TEXT_3),
         ));
@@ -1060,18 +1092,6 @@ impl PianoRoll {
             top,
             Color32::PLACEHOLDER,
         );
-        let max = painter.layout_job(fonts::layout_job(
-            VELOCITY_MAX,
-            &typography::VALUE_S,
-            color32(color::TEXT_4),
-        ));
-        let y = label.bottom() - pad - max.size().y;
-        painter.galley(
-            pos2(label.left() + pad, px::snap(y, ppp)),
-            max,
-            Color32::PLACEHOLDER,
-        );
-
         let area = Rect::from_min_max(pos2(lane.left(), lane.top() + w), lane.max);
         let clipped = painter.with_clip_rect(area.intersect(painter.clip_rect()));
         self.paint_lines(&clipped, f, area);
@@ -1089,10 +1109,13 @@ impl PianoRoll {
             }
             let h = px::snap(f32::from(n.velocity) / 127.0 * scale, ppp);
             let c = if f.selection.contains(&n.id) {
-                color32(color::ACCENT)
+                f.palette.ink
+            } else if f.muted {
+                f.palette.dim
             } else {
-                color32(f.palette.note(n.velocity))
+                f.palette.piano_note(n.velocity)
             };
+            let c = color32(c);
             let top = base - h;
             mesh.add_colored_rect(
                 Rect::from_min_max(pos2(x, top), pos2(x + m::VELOCITY_STEM_WIDTH, base)),
@@ -1143,7 +1166,7 @@ impl PianoRoll {
     // Accessibility
 
     /// AccessKit nodes: the keyboard with its visible keys, the grid with its visible notes
-    /// ("Note C4, 9.1.000"), the velocity lane, the empty-clip hint.
+    /// ("Note C4, 9.1.000") and the velocity lane.
     fn access(&self, ui: &mut Ui, frame: &Frame<'_>, visible: &[(usize, Rect, NoteState)]) {
         let t = komponist_ui::lang(ui.ctx());
         let geometry = &frame.geo;
@@ -1160,9 +1183,14 @@ impl PianoRoll {
         group_bounds(&keys, geometry.keys);
         for pitch in geometry.bottom_key()..=geometry.top_key {
             let top = geometry.row_top(pitch);
+            let right = if is_black(pitch) {
+                geometry.black_key_right()
+            } else {
+                geometry.keys.right()
+            };
             let r = Rect::from_min_max(
                 pos2(geometry.keys.left(), top),
-                pos2(geometry.keys.right(), top + geometry.key_height),
+                pos2(right, top + geometry.key_height),
             )
             .intersect(geometry.keys);
             node(
@@ -1256,10 +1284,6 @@ fn ruler_model(f: &Frame<'_>) -> RulerModel {
         playhead: Some(f.playhead),
         recording: f.live,
     }
-}
-
-fn is_black(pitch: u8) -> bool {
-    matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)
 }
 
 fn selected_in_order(f: &Frame<'_>) -> Vec<NoteId> {

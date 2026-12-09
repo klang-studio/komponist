@@ -107,33 +107,16 @@ impl View for AudioEditor {
             // Opening starts at the clip's left edge, rather than anchoring the previous zoom.
             self.last_ppb = None;
         }
-        // One read of the analysis state per frame: the height and the chip agree.
-        let suggestion = tempo::suggestion(a, &self.source);
-        let extra = tempo::toolbar_width(ui, ctx.lang, suggestion);
-        let toolbar_rect = Rect::from_min_size(
-            body.min,
-            vec2(
-                body.width(),
-                toolbar::height(body.width(), extra)
-                    + ctx
-                        .dock_tools
-                        .map_or(0.0, |tools| tools.height() - size::PANEL_HEADER),
-            ),
-        );
-        toolbar::show(ui, toolbar_rect, ctx, clip, a, &self.source, suggestion);
+        let row_height = ctx
+            .dock_tools
+            .map_or(crate::metrics::dock::ROW_HEIGHT, |tools| tools.height());
+        let toolbar_rect = Rect::from_min_size(body.min, vec2(body.width(), row_height));
+        toolbar::show(ui, toolbar_rect, ctx, clip, a, &self.source);
         let rest = Rect::from_min_max(pos2(body.left(), toolbar_rect.bottom()), body.max);
-        if self.source.file.is_none() {
-            self.missing(ui, ctx, clip, a, rest);
-            return;
-        }
         let gutter = Rect::from_min_max(rest.min, pos2(rest.left() + m::GUTTER, rest.bottom()));
         let ruler = Rect::from_min_max(
             pos2(gutter.right(), rest.top()),
             pos2(rest.right(), rest.top() + m::RULER_H),
-        );
-        let source_ruler = Rect::from_min_size(
-            pos2(gutter.right(), ruler.bottom()),
-            vec2(ruler.width(), m::RULER_H),
         );
         let stretch_error = ctx.engine.program().and_then(|p| {
             p.tracks
@@ -147,7 +130,7 @@ impl View for AudioEditor {
             0.0
         };
         let canvas = Rect::from_min_max(
-            pos2(gutter.right(), source_ruler.bottom()),
+            pos2(gutter.right(), ruler.bottom()),
             rest.max - vec2(0.0, footer_height),
         );
         if let Some(previous) = self.last_ppb
@@ -159,7 +142,9 @@ impl View for AudioEditor {
                 TimeAxis::per_bar(left, ctx.ui.waveform.px_per_bar, project.meter).px_per_tick;
             ctx.ui.waveform.scroll_tick += old.zoom_around(canvas.center().x, scale).tick_at(left);
         }
-        self.wheel(ui, ctx, canvas, mapping, &project);
+        if self.source.file.is_some() {
+            self.wheel(ui, ctx, canvas, mapping, &project);
+        }
         self.last_ppb = Some(ctx.ui.waveform.px_per_bar);
         let ppt = ctx.ui.waveform.px_per_bar / project.meter.ticks_per_bar() as f32;
         let full_ticks = bounds.end - bounds.start;
@@ -179,19 +164,32 @@ impl View for AudioEditor {
             meter: project.meter,
             kind: RulerKind::Editor {
                 clip: TickRange::new(source_start, source_end),
-                clip_color: color32(palette.base),
+                clip_color: egui::Color32::TRANSPARENT,
             },
             playhead: None,
             recording: false,
         };
+        px::fill(ui.painter(), gutter, 0.0, color32(color::SURFACE_1));
         paint_ruler(ui.painter(), ruler, &ruler_model);
-        ui.painter().text(
-            pos2(gutter.center().x, ruler.center().y),
-            Align2::CENTER_CENTER,
-            ctx.lang.audio_song_ruler(),
-            fonts::font_id(&typography::VALUE_S),
-            color32(color::TEXT_3),
+        let ruler_response = ui.interact(
+            ruler,
+            Id::unique(("audio-editor-ruler", clip.id.0)),
+            Sense::click_and_drag(),
         );
+        let ruler_access = komponist_ui::timeline::ruler_access(ctx.lang, &ruler_model);
+        ruler_response.widget_info(|| ruler_access.widget_info());
+        if (ruler_response.clicked() || ruler_response.dragged())
+            && let Some(pos) = ruler_response.interact_pointer_pos()
+        {
+            let at = Tick(axis.tick_at(pos.x).round() as i64).max(Tick::ZERO);
+            ctx.send(Action::Transport(TransportAction::Locate(at)));
+        }
+        source_times(ui, ctx.lang, ruler, &ruler_model, clip, mapping);
+        if self.source.file.is_none() {
+            self.missing(ui, ctx, clip, a, canvas);
+            return;
+        }
+
         let channels = usize::from(a.file.channels.min(2));
         let lane_h = canvas.height() / channels as f32;
         let lanes: Vec<Rect> = (0..channels)
@@ -287,7 +285,7 @@ impl View for AudioEditor {
         let painter = ui
             .painter()
             .with_clip_rect(canvas.intersect(ui.clip_rect()));
-        px::fill(&painter, canvas, 0.0, color32(color::SURFACE_1));
+        px::fill(&painter, canvas, 0.0, color32(color::SURFACE_0));
         let lines = grid_lines(
             &axis,
             project.meter,
@@ -306,21 +304,28 @@ impl View for AudioEditor {
                 pos2(axis.x(source_end), inner.bottom()),
             );
             if let Some(meshes) = &self.meshes {
-                meshes.full[ch].paint(
-                    &painter,
-                    full,
-                    color32(palette.wave_dim),
-                    color32(palette.wave_dim),
-                    color32(color::METER_CLIP),
-                );
-            }
-            px::fill(&painter, window, 0.0, color32(palette.body));
-            if let Some(meshes) = &self.meshes {
+                for outside in [
+                    Rect::from_min_max(canvas.min, pos2(window.left(), canvas.bottom())),
+                    Rect::from_min_max(pos2(window.right(), canvas.top()), canvas.max),
+                ] {
+                    let visible = outside.intersect(painter.clip_rect());
+                    if visible.is_positive() {
+                        let outside_painter = painter.with_clip_rect(visible);
+                        meshes.full[ch].paint(
+                            &outside_painter,
+                            full,
+                            color32(color::SURFACE_2),
+                            color32(color::SURFACE_3),
+                            color32(color::SURFACE_3),
+                        );
+                    }
+                }
+                let ink = color32(palette.base);
                 meshes.window[ch].paint(
                     &painter,
                     window,
-                    color32(palette.wave_peak),
-                    color32(palette.wave_rms),
+                    ink.gamma_multiply(m::PEAK_OPACITY),
+                    ink,
                     color32(color::METER_CLIP),
                 );
             } else {
@@ -331,38 +336,33 @@ impl View for AudioEditor {
                     color32(color::TEXT_3),
                 );
             }
+            let line = px::line_width(painter.pixels_per_point());
             for edge in [window.left(), window.right()] {
-                px::vline(&painter, edge, lane.y_range(), color32(palette.base));
+                if canvas.x_range().expand(line).contains(edge) {
+                    let x = edge.clamp(canvas.left(), (canvas.right() - line).max(canvas.left()));
+                    px::vline(&painter, x, lane.y_range(), color32(color::TEXT_WHITE));
+                }
             }
             if selected {
                 self.controls(ui, &painter, ctx, window, ch, &frame);
             }
             if ch > 0 {
-                px::hline(&painter, lane.x_range(), lane.top(), color32(color::LINE_2));
+                px::hline(
+                    ui.painter(),
+                    rest.x_range(),
+                    lane.top(),
+                    color32(color::LINE_1),
+                );
             }
-            self.scale(ui, gutter, lane, ch, channels, ctx.lang);
+            if channels == 2 {
+                channel_label(ui, gutter, lane, ch, ctx.lang);
+            }
         }
-        for (tick, text, align) in [
-            (
-                Tick(bounds.start.round() as i64),
-                ctx.lang.audio_source_start(),
-                Align2::LEFT_TOP,
-            ),
-            (
-                Tick(bounds.end.round() as i64),
-                ctx.lang.audio_source_end(),
-                Align2::RIGHT_TOP,
-            ),
-        ] {
-            let x = axis.x(tick);
-            px::vline(&painter, x, canvas.y_range(), color32(color::TEXT_3));
-            painter.text(
-                pos2(x, canvas.top() + space::SPACE_1),
-                align,
-                text,
-                fonts::font_id(&typography::VALUE_XS),
-                color32(color::TEXT_3),
-            );
+        for tick in [bounds.start, bounds.end] {
+            let x = axis.x0 + tick as f32 * axis.px_per_tick;
+            if ![axis.x(source_start), axis.x(source_end)].contains(&x) {
+                px::vline(&painter, x, canvas.y_range(), color32(color::LINE_2));
+            }
         }
         if self.meshes.is_none() {
             let r = painter.text(
@@ -384,10 +384,9 @@ impl View for AudioEditor {
         if playhead >= clip.start && playhead <= clip.end() {
             paint_playhead(&painter, axis.x(playhead), canvas.y_range());
         }
-        self.source_axis(ui, ctx, a, mapping, axis, source_ruler, rest);
         ctx.ui.waveform.readout = ui
             .input(|i| i.pointer.hover_pos())
-            .filter(|p| canvas.contains(*p) || source_ruler.contains(*p))
+            .filter(|p| canvas.contains(*p) || ruler.contains(*p))
             .map(|p| (clip.id, Tick(axis.tick_at(p.x).round() as i64)));
         if let Some(error) = stretch_error {
             let footer = Rect::from_min_max(pos2(rest.left(), canvas.bottom()), rest.max);
@@ -410,77 +409,111 @@ impl View for AudioEditor {
             .on_hover_text(&message)
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, &message));
         }
-        let ruler_response = ui.interact(
-            ruler,
-            Id::unique(("audio-editor-ruler", clip.id.0)),
-            Sense::click_and_drag(),
-        );
-        let ruler_access = komponist_ui::timeline::ruler_access(ctx.lang, &ruler_model);
-        ruler_response.widget_info(|| ruler_access.widget_info());
-        if (ruler_response.clicked() || ruler_response.dragged())
-            && let Some(pos) = ruler_response.interact_pointer_pos()
-        {
-            let at = Tick(axis.tick_at(pos.x).round() as i64).max(Tick::ZERO);
-            ctx.send(Action::Transport(TransportAction::Locate(at)));
-        }
     }
 }
-impl AudioEditor {
-    #[allow(clippy::too_many_arguments)]
-    fn source_axis(
-        &self,
-        ui: &mut Ui,
-        ctx: &ViewCtx<'_>,
-        a: &AudioClip,
-        mapping: mapping::Mapping<'_>,
-        axis: TimeAxis,
-        ruler: Rect,
-        rest: Rect,
-    ) {
-        let painter = ui.painter().with_clip_rect(ruler.intersect(ui.clip_rect()));
-        px::fill(&painter, ruler, 0.0, color32(color::SURFACE_1));
-        let bar = ctx.project.meter.ticks_per_bar() as f64;
-        let mut stride = bar;
-        while stride * f64::from(axis.px_per_tick) < f64::from(m::SOURCE_LABEL_MIN_W) {
-            stride *= 2.0;
+
+/// Quiet source times at the two clip edges. Leave room for the neighboring bar labels and
+/// omit a time when zooming leaves less than a full label's width.
+fn source_times(
+    ui: &mut Ui,
+    lang: komponist_i18n::Lang,
+    ruler: Rect,
+    model: &RulerModel,
+    clip: &Clip,
+    mapping: mapping::Mapping<'_>,
+) {
+    let axis = model.axis;
+    let per_bar = model.meter.ticks_per_bar();
+    let painter = ui.painter().with_clip_rect(ruler.intersect(ui.clip_rect()));
+    let bar_right = |bar: i64| {
+        if bar < 0 {
+            return ruler.left();
         }
-        let mut tick = (axis.tick_at(ruler.left()) / stride).ceil() * stride;
-        while axis.x0 + tick as f32 * axis.px_per_tick <= ruler.right() {
-            let frame = mapping.frame_at_song(tick);
-            if frame >= -0.5 && frame <= a.file.frames as f64 + 0.5 {
-                painter.text(
-                    pos2(axis.x0 + tick as f32 * axis.px_per_tick, ruler.center().y),
-                    if axis.x0 + tick as f32 * axis.px_per_tick + m::SOURCE_LABEL_MIN_W
-                        > ruler.right()
-                    {
-                        Align2::RIGHT_CENTER
-                    } else {
-                        Align2::LEFT_CENTER
-                    },
-                    komponist_model::format::fmt_time(frame / f64::from(a.file.sample_rate)),
-                    fonts::font_id(&typography::VALUE_S),
-                    color32(color::TEXT_3),
-                );
+        let number = painter.layout_job(fonts::layout_job(
+            &(bar + 1).to_string(),
+            &typography::VALUE_S,
+            egui::Color32::PLACEHOLDER,
+        ));
+        axis.x(Tick(bar * per_bar))
+            + px::line_width(ui.pixels_per_point())
+            + space::SPACE_1
+            + number.size().x
+    };
+    let mut previous_right = ruler.left();
+    let visible = ruler
+        .x_range()
+        .expand(px::line_width(ui.pixels_per_point()));
+    for (tick, start) in [(clip.start, true), (clip.end(), false)] {
+        let edge = axis.x(tick);
+        if !visible.contains(edge) {
+            continue;
+        }
+        let edge = edge.clamp(ruler.left(), ruler.right());
+        let bar = tick.0.div_euclid(per_bar);
+        let time = komponist_model::format::fmt_time(mapping.source_seconds(tick));
+        let ink = color32(color::TEXT_3);
+        let galley = painter.layout_job(fonts::layout_job(&time, &typography::VALUE_XS, ink));
+        let width = galley.size().x;
+        let x = if start {
+            let left = edge.max(bar_right(bar)) + space::SPACE_1;
+            let right = axis.x(Tick((bar + 1) * per_bar)).min(ruler.right()) - space::SPACE_1;
+            if left + width > right {
+                continue;
             }
-            tick += stride;
-        }
-        let key = Rect::from_min_max(pos2(rest.left(), ruler.top()), ruler.left_bottom());
-        ui.painter().text(
-            key.center(),
-            Align2::CENTER_CENTER,
-            ctx.lang.audio_source_ruler_short(),
-            fonts::font_id(&typography::VALUE_S),
-            color32(color::TEXT_3),
-        );
+            left
+        } else {
+            let prev_bar = (tick.0 - 1).div_euclid(per_bar);
+            let left = ruler.left().max(bar_right(prev_bar)).max(previous_right) + space::SPACE_1;
+            let right = edge - space::SPACE_1;
+            if right - width < left {
+                continue;
+            }
+            right - width
+        };
+        let pos = pos2(x, ruler.center().y - galley.size().y / 2.0);
+        let rect = Rect::from_min_size(pos, galley.size());
+        previous_right = rect.right();
+        painter.galley(pos, galley, ink);
+        let name = if start {
+            lang.audio_ruler_source_start(&time)
+        } else {
+            lang.audio_ruler_source_end(&time)
+        };
+        ui.interact(
+            rect,
+            Id::unique(("audio-ruler-source", clip.id.0, start)),
+            Sense::hover(),
+        )
+        .widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
     }
+}
+
+fn channel_label(ui: &mut Ui, gutter: Rect, lane: Rect, ch: usize, lang: komponist_i18n::Lang) {
+    let rect = Rect::from_x_y_ranges(gutter.x_range(), lane.y_range());
+    let channel = if ch == 0 {
+        lang.audio_channel_left()
+    } else {
+        lang.audio_channel_right()
+    };
+    let text = ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        channel,
+        fonts::font_id(&typography::SMALL),
+        color32(color::TEXT_3),
+    );
+    ui.interact(
+        text,
+        Id::unique(("audio-waveform-channel", ch)),
+        Sense::hover(),
+    )
+    .widget_info(|| WidgetInfo::labeled(Role::Label, true, channel));
+}
+
+impl AudioEditor {
     fn missing(&self, ui: &mut Ui, ctx: &mut ViewCtx<'_>, clip: &Clip, a: &AudioClip, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        px::fill(
-            &painter,
-            rect,
-            0.0,
-            komponist_ui::widgets::problem::background(),
-        );
+        px::fill(&painter, rect, 0.0, color32(color::SURFACE_0));
         let step = komponist_ui::widgets::metrics::timeline::HATCH_ON
             + komponist_ui::widgets::metrics::timeline::HATCH_OFF;
         let mut x = rect.left() - rect.height();
@@ -516,7 +549,7 @@ impl AudioEditor {
             .lang
             .audio_clip_missing(a.file.abs.file_name().unwrap_or_default().to_string_lossy());
         let galley = painter.layout_no_wrap(
-            message.to_owned(),
+            ctx.lang.audio_clip_missing_short().to_owned(),
             fonts::font_id(&typography::UI),
             color32(color::STATE_WARNING),
         );
@@ -807,7 +840,7 @@ impl AudioEditor {
             a.fade_out.0 as f32 * axis.px_per_tick,
             a.gain_db,
         );
-        let ink = color32(color::TEXT_1);
+        let ink = color32(color::TEXT_WHITE);
         let wm = komponist_ui::widgets::metrics::timeline::GAIN_LINE_WIDTH;
         px::hline(painter, window.x_range(), parts.gain.center().y, ink);
         painter.circle_filled(
@@ -828,20 +861,6 @@ impl AudioEditor {
             ));
             painter.line_segment([bottom, end], Stroke::new(wm, ink));
             px::fill(painter, handle, 0.0, ink);
-        }
-        for rect in [
-            Rect::from_min_max(
-                window.min,
-                pos2(window.left() + m::TRIM_HIT, window.bottom()),
-            ),
-            Rect::from_min_max(pos2(window.right() - m::TRIM_HIT, window.top()), window.max),
-        ] {
-            px::fill(
-                painter,
-                rect,
-                0.0,
-                color32(color::CANVAS_CLIP_EDGE_SELECTED),
-            );
         }
         let ms = |ticks: Tick| {
             format!(
@@ -895,46 +914,6 @@ impl AudioEditor {
             );
             let access = Access::new(Role::Slider, name).with_value(value);
             r.widget_info(|| access.widget_info());
-        }
-    }
-    fn scale(
-        &self,
-        ui: &Ui,
-        gutter: Rect,
-        lane: Rect,
-        ch: usize,
-        channels: usize,
-        t: komponist_i18n::Lang,
-    ) {
-        let r = Rect::from_x_y_ranges(gutter.x_range(), lane.y_range());
-        px::fill(ui.painter(), r, 0.0, color32(color::SURFACE_2));
-        let channel = if channels == 1 {
-            t.audio_channel_mono()
-        } else if ch == 0 {
-            t.audio_channel_left()
-        } else {
-            t.audio_channel_right()
-        };
-        for (pos, align, text) in [
-            (r.center(), Align2::CENTER_CENTER, channel),
-            (
-                pos2(r.center().x, r.top() + m::WAVE_PAD),
-                Align2::CENTER_TOP,
-                t.audio_amplitude_zero(),
-            ),
-            (
-                pos2(r.center().x, r.bottom() - m::WAVE_PAD),
-                Align2::CENTER_BOTTOM,
-                t.audio_amplitude_silence(),
-            ),
-        ] {
-            ui.painter().text(
-                pos,
-                align,
-                text,
-                fonts::font_id(&typography::VALUE_XS),
-                color32(color::TEXT_3),
-            );
         }
     }
 }

@@ -112,10 +112,10 @@ fn knob(h: &Harness<'_, App>, name: &str) -> Rect {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Parameter touch: inspector section and status line
+// Parameter touch in the status line
 
 #[test]
-fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_status_line() {
+fn touching_a_parameter_shows_it_while_dragging_in_the_status_line() {
     let (app, _, hall) = app_with_hall();
     let mut h = harness(with_inspector(app));
     h.run_steps(30);
@@ -131,7 +131,7 @@ fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_stat
         decay.center() - vec2(0.0, 30.0),
         Modifiers::NONE,
     );
-    // Held and moving: the status line has the name and the value, the hint the shortcuts.
+    // Held and moving: the status line has the name and the value.
     let touch = h.state().ui().devices.touched.clone().expect("touched");
     assert_eq!(
         (touch.device, touch.param),
@@ -144,26 +144,10 @@ fn touching_a_parameter_shows_it_in_the_inspector_and_while_dragging_in_the_stat
     assert!(!h.state().ui().devices.touched.as_ref().unwrap().dragging);
     let status = statusbar::model(h.state(), Instant::now());
     assert!(!status.left.starts_with("Decay · "), "{}", status.left);
-    // The inspector shows name, place, value, default and range.
-    let section = h.get_by_role_and_label(Role::Group, "Parameter");
-    section.get_by_label("Decay");
-    let track = h.state().project().tracks[0].name.clone();
-    section.get_by_label(&format!("Hall · {track}"));
-    let readout = h
-        .get_by_role_and_label(Role::Slider, "Decay")
-        .value()
-        .unwrap();
-    section.get_by_label(&format!("Wert {readout}"));
-    assert!(section.query_by_label_contains("Standard ").is_some());
-    let range = section
-        .query_all_by_label_contains("Bereich ")
-        .next()
-        .expect("range field")
-        .accesskit_node();
-    let range = range.label().or_else(|| range.value()).unwrap_or_default();
-    assert!(range.contains(" bis "), "{range}");
-    section.get_by_label("Automation zeigen");
-    assert!(h.query_by_label_contains("MIDI lernen").is_none());
+    assert!(
+        h.query_by_role_and_label(Role::Group, "Parameter")
+            .is_none()
+    );
 }
 
 #[test]
@@ -290,15 +274,19 @@ fn double_click_resets_a_knob_and_the_wheel_turns_it() {
 }
 
 #[test]
-fn touching_another_parameter_replaces_the_selection() {
-    let (app, _, _) = app_with_hall();
+fn touching_another_parameter_replaces_the_device_selection() {
+    let (app, _, hall) = app_with_hall();
     let mut h = harness(with_inspector(app));
     h.run_steps(30);
-    for name in ["Decay", "Mix"] {
+    for (name, key) in [("Decay", "decay"), ("Mix", "mix")] {
         let k = knob(&h, name);
         click_at(&mut h, k.center());
-        let section = h.get_by_role_and_label(Role::Group, "Parameter");
-        section.get_by_label(name);
+        let touched = h.state().ui().devices.touched.as_ref().unwrap();
+        assert_eq!(touched.device, hall);
+        assert_eq!(
+            touched.param,
+            ParamId::plugin(author_parameter(h.state(), hall, key))
+        );
     }
 }
 
@@ -366,7 +354,7 @@ fn the_context_menu_of_a_parameter_offers_automation_alongside_value_edits() {
 // Dock maximised
 
 #[test]
-fn a_maximised_dock_keeps_the_frames_244_high_and_leaves_the_space_below_empty() {
+fn a_maximised_dock_extends_the_cards_to_the_bottom() {
     let (app, _, _) = app_with_hall();
     let mut h = harness(app);
     h.run_steps(5);
@@ -383,15 +371,16 @@ fn a_maximised_dock_keeps_the_frames_244_high_and_leaves_the_space_below_empty()
     h.run_steps(5);
     assert!(h.state().ui().layout.dock_maximized);
     let maximised = frame(&h);
-    assert_eq!(maximised.height(), device::frame::TOTAL_H);
-    assert_eq!(normal.height(), maximised.height());
+    assert!(maximised.height() > normal.height());
     let chain_max = h
         .get_by_role_and_label(Role::Group, de::DEVICES_CHAIN)
         .rect();
     assert!(chain_max.height() > chain_normal.height() + 100.0);
-    // The frames sit at the top of the chain area (padding 10); below them nothing is drawn or
-    // reachable: the space is reserved for the automation of a later wave.
     assert_eq!(maximised.top() - chain_max.top(), device::chain::PADDING);
+    assert_eq!(
+        chain_max.bottom() - maximised.bottom(),
+        device::chain::PADDING
+    );
     assert!(h.state().ui().devices.scroll_y == 0.0);
 }
 
@@ -725,62 +714,6 @@ fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     results.unwrap();
 }
 
-/// #382: the range of a choice parameter with long option names (the Sampler's LFO shape) stays
-/// inside the inspector, cut with "…"; the field's AccessKit label and its tooltip carry every
-/// option.
-#[test]
-fn a_long_choice_range_stays_inside_the_inspector() {
-    let mut results = SnapshotResults::new();
-    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
-        let sampler = shipped(&App::headless(Project::new("Intern")), "general-sampler");
-        let (project, track, device) = crate::common::instrument_project("Intern", sampler);
-        let mut app = App::headless(project).with_lang(lang);
-        select_track(&mut app, track);
-        wait_for_layout(&mut app, device);
-        app.dispatch(Action::Ui(UiAction::TouchParam {
-            device,
-            param: ParamId::plugin(author_parameter(&app, device, "lfo_shape")),
-            dragging: false,
-        }));
-        let mut h = harness(with_inspector(app));
-        h.run_steps(30);
-
-        let shapes = [
-            lang.param_general_sampler_sine(),
-            lang.param_general_sampler_triangle(),
-            lang.param_general_sampler_saw_up(),
-            lang.param_general_sampler_saw_down(),
-            lang.param_general_sampler_square(),
-            lang.param_general_sampler_sample_hold(),
-            lang.param_general_sampler_smooth_random(),
-        ]
-        .join(" · ");
-        let key = lang.inspector_param_range();
-        let section = h.get_by_role_and_label(Role::Group, lang.inspector_section_parameter());
-        section.get_by_label(lang.param_general_sampler_lfo_shape());
-        let bounds = section.rect();
-        let field = section.get_by_label(&format!("{key} {shapes}")).rect();
-        assert!(bounds.contains_rect(field), "{field:?} inside {bounds:?}");
-
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("inspector-param-choice-range{suffix}-1x"));
-        results.extend_harness(&mut h);
-
-        // Hovering the cut field shows the full list.
-        h.hover_at(field.center());
-        h.run_steps(60);
-        assert!(
-            h.query_all_by_label(&shapes)
-                .any(|node| node.accesskit_node().role() == Role::Label),
-            "tooltip with {shapes}"
-        );
-    }
-    results.unwrap();
-}
-
 /// The exact topology is part of the real bundle state: seed it in the initial state exported by
 /// the bundle (a route is a depth above 0).
 fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
@@ -878,11 +811,11 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         param: decay_parameter(&app, hall),
     };
     let mut h = harness(app);
-    let map_button = h
-        .query_all_by_label(Lang::De.macros_map())
-        .filter(|node| node.accesskit_node().role() == Role::Button)
-        .max_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y))
-        .expect("macro map toggle")
+    let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
+    macro_group.get_by_role_and_label(Role::Label, Lang::De.macros_no_assignments());
+    assert!(macro_group.query_by_role(Role::Slider).is_none());
+    let map_button = macro_group
+        .get_by_role_and_label(Role::Button, Lang::De.macros_map())
         .rect()
         .center();
     click_at(&mut h, map_button);
@@ -902,11 +835,14 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
     assert_eq!(h.state().ui().track_macros.mapping, None);
-    let dial = h
-        .query_all_by_label(&Lang::De.macros_a11y(1, Lang::De.macros_unused()))
-        .filter(|node| node.accesskit_node().role() == Role::Slider)
-        .max_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y))
-        .expect("visible macro knob")
+    let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
+    macro_group.get_by_role_and_label(Role::Label, &Lang::De.macros_free(7));
+    assert_eq!(macro_group.get_all_by_role(Role::Slider).count(), 1);
+    let dial = macro_group
+        .get_by_role_and_label(
+            Role::Slider,
+            &Lang::De.macros_a11y(1, Lang::De.macros_unused()),
+        )
         .rect()
         .center();
     let end = dial - vec2(0.0, 80.0);
@@ -942,6 +878,16 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         h.state().project().track(track).unwrap().macros.0[0].value,
         value
     );
+    let free = Lang::De.macros_free(7);
+    let next = h
+        .get_all_by_role_and_label(Role::Group, Lang::De.macros_title())
+        .find(|group| group.query_by_role_and_label(Role::Label, &free).is_some())
+        .expect("the dock macro card")
+        .get_by_role_and_label(Role::Button, Lang::De.macros_map())
+        .rect();
+    click_at(&mut h, next.center());
+    assert_eq!(h.state().ui().track_macros.mapping, Some(track));
+    assert_eq!(h.state().ui().track_macros.selected(track), 1);
 }
 
 #[test]
@@ -1008,7 +954,10 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         }));
         h.run_steps(3);
         assert_mapping_count(h.state(), 2);
+        open_macro_mappings(&mut h, lang, "Open");
         snapshot(&mut h, "list");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
         let name = lang.param_decay();
         let reverb = h.state().project().find_device(hall).unwrap().2;
         let device_name = h
@@ -1042,10 +991,21 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
         let mut missing = harness(with_inspector(app));
         assert_mapping_count(missing.state(), 3);
+        open_macro_mappings(&mut missing, lang, "Open");
         snapshot(&mut missing, "missing");
         results.extend_harness(&mut missing);
     }
     results.unwrap();
+}
+
+fn open_macro_mappings(h: &mut Harness<'_, App>, lang: Lang, macro_name: &str) {
+    let label = lang.macros_a11y(1, macro_name);
+    let knob = h.get_by_role_and_label(Role::Slider, &label).rect();
+    right_click(h, knob.center());
+    h.get_by_role_and_label(Role::MenuItem, lang.macros_edit_mappings())
+        .click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Dialog, lang.macros_edit_mappings());
 }
 
 #[test]
@@ -1064,7 +1024,8 @@ fn track_macro_mapping_range_inversion_and_bend_are_undoable() {
         target: target.clone(),
     }));
     app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
-    let mut h = harness(with_inspector(app));
+    let mut h = harness(app);
+    open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
     let mapping = |h: &Harness<'_, App>| {
         h.state().project().track(track).unwrap().macros.0[0].mappings[0].clone()
     };
@@ -1153,7 +1114,8 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
         min: 0.5,
         max: 0.5,
     }));
-    let mut h = harness(with_inspector(app));
+    let mut h = harness(app);
+    open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
     let bounds = |h: &Harness<'_, App>| {
         let mapping = &h.state().project().track(track).unwrap().macros.0[0].mappings[0];
         (mapping.min, mapping.max)
@@ -1208,6 +1170,11 @@ fn track_macro_range_handles_support_collapsed_drags_and_accesskit() {
     h.run_steps(3);
     release(&mut h, to, Modifiers::NONE);
     assert_eq!(bounds(&h), (low, high));
+    if h.query_by_role_and_label(Role::Dialog, Lang::De.macros_edit_mappings())
+        .is_none()
+    {
+        open_macro_mappings(&mut h, Lang::De, Lang::De.macros_unused());
+    }
 
     let min_handle = h.get_by_role_and_label(Role::Slider, &min).rect().center();
     click_at(&mut h, min_handle);

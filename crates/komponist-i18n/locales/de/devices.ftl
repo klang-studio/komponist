@@ -3,11 +3,9 @@
 # The open button of a card (`openT` default).
 devices-open = Öffnen
 
-# The open button while the plugin window is open (`openT:'Geöffnet'`).
-devices-opened = Geöffnet
+# Toggle for the plugin editor or its generic parameter window.
+devices-window = Plugin-Fenster
 
-# The open button of a plugin without own GUI (`openT:'Parameter'`): opens the generic view.
-devices-params = Parameter
 devices-parameter-text-failed = Der Parameterwert konnte nicht übernommen werden.
 
 # Title of a loading card (`msg`).
@@ -268,9 +266,6 @@ devices-preset-name = Preset: { $name }
 
 # The accessible name of a collapsed frame (handoff `collapsed()`: "… aufklappen").
 devices-expand-name = { $name } aufklappen
-
-# The accessible name of a chain head entry: "Gerät Hexa anzeigen".
-devices-reveal = Gerät { $name } anzeigen
 
 # The accessible name of operator column `n`: "Operator 3".
 devices-operator-n = Operator { $n }

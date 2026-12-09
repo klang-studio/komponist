@@ -2,7 +2,7 @@
 use super::{AudioEditor, metrics as m};
 use crate::ui_state::{FocusArea, UiState};
 use crate::views::ViewCtx;
-use egui::{Id, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align2, Id, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use komponist_model::{Project, Tick, Track, TrackKind};
 use komponist_session::recording::audio::AudioRecording;
 use komponist_session::recording::midi::Recording;
@@ -210,6 +210,48 @@ impl AudioEditor {
         )
         .widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
         true
+    }
+
+    /// The live recording scale retains its amplitude references.
+    fn scale(
+        &self,
+        ui: &Ui,
+        gutter: Rect,
+        lane: Rect,
+        ch: usize,
+        channels: usize,
+        t: komponist_i18n::Lang,
+    ) {
+        let r = Rect::from_x_y_ranges(gutter.x_range(), lane.y_range());
+        px::fill(ui.painter(), r, 0.0, color32(color::SURFACE_2));
+        let channel = if channels == 1 {
+            t.audio_channel_mono()
+        } else if ch == 0 {
+            t.audio_channel_left()
+        } else {
+            t.audio_channel_right()
+        };
+        for (pos, align, text) in [
+            (r.center(), Align2::CENTER_CENTER, channel),
+            (
+                pos2(r.center().x, r.top() + m::WAVE_PAD),
+                Align2::CENTER_TOP,
+                t.audio_amplitude_zero(),
+            ),
+            (
+                pos2(r.center().x, r.bottom() - m::WAVE_PAD),
+                Align2::CENTER_BOTTOM,
+                t.audio_amplitude_silence(),
+            ),
+        ] {
+            ui.painter().text(
+                pos,
+                align,
+                text,
+                fonts::font_id(&typography::VALUE_XS),
+                color32(color::TEXT_3),
+            );
+        }
     }
 }
 

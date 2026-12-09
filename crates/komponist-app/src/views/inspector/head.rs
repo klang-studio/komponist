@@ -70,6 +70,9 @@ impl Subject {
                 subject.kind = lang.inspector_section_project();
                 subject.path.clear();
             }
+            InspectorLevel::Master => {
+                subject.name = lang.automation_master().to_owned();
+            }
             InspectorLevel::Track | InspectorLevel::Bus => {
                 let tracks: Vec<_> = levels
                     .tracks
@@ -610,44 +613,6 @@ pub(super) fn objects(
                 {
                     ctx.send(Action::Ui(UiAction::InspectObject(entry.object)));
                 }
-            }
-        },
-    );
-}
-
-pub(super) fn notes(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    levels: &Levels<'_>,
-    x: Rangef,
-    y: &mut f32,
-) {
-    let [(_, clip)] = levels.clips.as_slice() else {
-        return;
-    };
-    let ClipContent::Midi(midi) = &clip.content else {
-        return;
-    };
-    frame(
-        ui,
-        x,
-        y,
-        ctx.lang.inspector_clip_notes(),
-        Meta::None,
-        |ui, col| {
-            for note in midi
-                .active()
-                .notes
-                .iter()
-                .filter(|note| ctx.ui.selection.notes.contains(&note.id))
-            {
-                let pitch = komponist_model::format::note_name(note.pitch);
-                let position =
-                    komponist_model::format::fmt_pos(clip.start + note.start, ctx.project.meter);
-                let name = ctx.lang.inspector_note_row(pitch, position);
-                let row = col.take(typography::UI.line_height);
-                label(ui, row, &name, &typography::UI, None, color::TEXT_2);
-                super::access_label(ui, row, note.id, &name);
             }
         },
     );
