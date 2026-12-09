@@ -26,7 +26,7 @@ pub(super) fn section(ui: &mut Ui, ctx: &mut ViewCtx<'_>, x: Rangef, y: &mut f32
     let lang = ctx.lang;
     let index = ctx.ui.track_macros.selected(track.id);
     let slot = &track.macros.0[usize::from(index)];
-    let (_, show) = frame(
+    let show = frame(
         ui,
         x,
         y,

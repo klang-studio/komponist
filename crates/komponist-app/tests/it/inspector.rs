@@ -11,7 +11,7 @@ use egui::{Event, Modifiers, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, Node, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
-use komponist_app::ui_state::DockTab;
+use komponist_app::ui_state::{DockTab, InspectorLevel, Panel, SidebarArea};
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
@@ -63,11 +63,6 @@ fn click_in(h: &mut Harness<'_, App>, title: &str, role: Role, label: &str) {
     click_at(h, at);
 }
 
-fn double_click_in(h: &mut Harness<'_, App>, title: &str, role: Role, label: &str) {
-    let at = in_section(h, title, role, label).center();
-    double_click(h, at);
-}
-
 fn value_in(h: &Harness<'_, App>, title: &str, role: Role, label: &str) -> String {
     section(h, title)
         .get_by_role_and_label(role, label)
@@ -106,8 +101,8 @@ fn the_clip_fields_show_and_change_the_clip() {
     let (app, clip, _) = s01();
     let mut h = harness(inspect(app));
     let c = de::INSPECTOR_SECTION_CLIP;
-    section(&h, c).get_by_role_and_label(Role::Label, "Lead A");
-    section(&h, c).get_by_role_and_label(Role::Label, de::INSPECTOR_CLIP_MIDI);
+    h.get_by_role_and_label(Role::Label, "Lead A");
+    h.get_by_role_and_label(Role::Label, de::INSPECTOR_KIND_MIDI_CLIP);
     assert_eq!(
         value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_START),
         "9.1.1"
@@ -190,7 +185,11 @@ fn the_clip_fields_show_and_change_the_clip() {
     click_in(&mut h, c, Role::CheckBox, de::INSPECTOR_CLIP_LOOP);
     assert_eq!(clip_of(h.state(), clip).loop_length, Some(Tick(4 * BAR)));
     // Rename by double-click on the name.
-    double_click_in(&mut h, c, Role::Label, "Lead A");
+    let name = h
+        .get_by_role_and_label(Role::Label, "Lead A")
+        .rect()
+        .center();
+    double_click(&mut h, name);
     h.get_by_role_and_label(Role::TextInput, de::INSPECTOR_RENAME)
         .type_text("Hook");
     h.key_press(egui::Key::Enter);
@@ -330,7 +329,7 @@ fn a_step_clip_shows_pattern_resolution_swing_and_always_loops() {
     app.dispatch(Action::Ui(UiAction::OpenClip(beat_b)));
     let mut h = harness(inspect(app));
     let c = de::INSPECTOR_SECTION_CLIP;
-    section(&h, c).get_by_role_and_label(Role::Label, de::INSPECTOR_CLIP_STEP);
+    h.get_by_role_and_label(Role::Label, de::INSPECTOR_KIND_STEP_CLIP);
     assert_eq!(
         value_in(&h, c, Role::SpinButton, de::INSPECTOR_CLIP_PATTERN),
         "16 Steps"
@@ -374,8 +373,8 @@ fn the_take_being_recorded_shows_while_recording() {
     h.run_steps(3);
     assert!(h.state().recording().is_some());
     let c = de::INSPECTOR_SECTION_CLIP;
-    section(&h, c).get_by_role_and_label(Role::Label, de::INSPECTOR_CLIP_RECORDING);
-    section(&h, c).get_by_role_and_label(Role::Label, "Take 1");
+    h.get_by_role_and_label(Role::Status, de::INSPECTOR_CLIP_RECORDING);
+    h.get_by_role_and_label(Role::Label, "Take 1");
     section(&h, c).get_by_role_and_label(Role::Label, "Noten 0");
     section(&h, c).get_by_role_and_label(Role::Label, "Quantisieren aus");
 }
@@ -388,16 +387,17 @@ fn the_track_section_sets_colour_instrument_input_and_channel() {
     let (app, _, lead) = s01();
     let mut h = harness(inspect(app));
     let t = de::INSPECTOR_SECTION_TRACK;
-    section(&h, t).get_by_role_and_label(Role::Label, "3 / 6");
-    let green = Lang::De.inspector_swatch("Grün");
-    let green = section(&h, t).get_by_role_and_label(Role::RadioButton, &green);
+    choose_level(&mut h, Lang::De, t);
+    h.get_by_role_and_label(Role::Label, "3 von 6 Spuren · 3 Clips");
+    h.get_by_role_and_label(Role::Button, de::INSPECTOR_COLOUR)
+        .click();
+    h.run_steps(3);
+    let green_name = Lang::De.inspector_swatch("Grün");
+    let green = h.get_by_role_and_label(Role::RadioButton, &green_name);
     assert_eq!(green.accesskit_node().toggled(), Some(Toggled::True));
-    click_in(
-        &mut h,
-        t,
-        Role::RadioButton,
-        &Lang::De.inspector_swatch("Rot"),
-    );
+    h.get_by_role_and_label(Role::RadioButton, &Lang::De.inspector_swatch("Rot"))
+        .click();
+    h.run_steps(3);
     let track = |app: &App| (**app.project().track(lead).unwrap()).clone();
     assert_eq!(track(h.state()).hue, komponist_model::Hue::RED);
 
@@ -427,7 +427,8 @@ fn the_track_section_sets_colour_instrument_input_and_channel() {
         komponist_model::MidiChannelSel::Omni
     );
     // Rename.
-    double_click_in(&mut h, t, Role::Label, "Lead");
+    let name = h.get_by_role_and_label(Role::Label, "Lead").rect().center();
+    double_click(&mut h, name);
     h.get_by_role_and_label(Role::TextInput, de::INSPECTOR_RENAME)
         .type_text("Melodie");
     h.key_press(egui::Key::Enter);
@@ -547,6 +548,7 @@ fn the_devices_list_shows_status_and_opens_bypasses_and_flags_late_blocks() {
 fn the_compact_channel_strip_controls_the_track() {
     let (app, _, lead) = s01();
     let mut h = harness(inspect(app));
+    choose_level(&mut h, Lang::De, de::INSPECTOR_SECTION_TRACK);
     let k = de::INSPECTOR_SECTION_CHANNEL;
     let fader = in_section(&h, k, Role::Slider, de::INSPECTOR_CHANNEL_VOLUME);
     drag(&mut h, fader.center(), fader.center() + vec2(0.0, 30.0));
@@ -581,7 +583,7 @@ fn the_compact_channel_strip_controls_the_track() {
 fn with_nothing_selected_the_project_shows() {
     let mut h = harness(inspect(App::headless(demo_project())));
     let p = de::INSPECTOR_SECTION_PROJECT;
-    section(&h, p).get_by_role_and_label(Role::Label, "Night Drive");
+    h.get_by_role_and_label(Role::Label, "Night Drive");
     assert_eq!(
         value_in(&h, p, Role::SpinButton, de::INSPECTOR_PROJECT_TEMPO),
         "124.00 BPM"
@@ -590,8 +592,7 @@ fn with_nothing_selected_the_project_shows() {
     section(&h, p).get_by_role_and_label(Role::Label, "Abtastrate 48 kHz");
     section(&h, p).get_by_role_and_label(Role::Label, "Spuren 6");
     section(&h, p).get_by_role_and_label(Role::Label, "Länge 16 Takte");
-    section(&h, de::INSPECTOR_SECTION_SELECTION)
-        .get_by_role_and_label(Role::Label, de::INSPECTOR_NOTHING_SELECTED);
+
     enter(
         &mut h,
         p,
@@ -648,17 +649,12 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
             _ => "1 track not played: more than 128 tracks",
         };
         assert_eq!(status.text, expected);
-        // The track section says "spielt nicht" instead of its position, with the reason as the
-        // tooltip (the accessible description), and so does its device.
-        let track = section(&h, lang.inspector_section_track())
-            .get_by_role_and_label(Role::Label, lang.not_played_label());
-        assert_eq!(
-            track.accesskit_node().description().as_deref(),
-            Some(match lang {
-                Lang::De => "Spielt nicht: mehr als 128 Spuren",
-                _ => "Not played: more than 128 tracks",
-            })
-        );
+        let detail = match lang {
+            Lang::De => "Spielt nicht: mehr als 128 Spuren",
+            _ => "Not played: more than 128 tracks",
+        };
+        let state = komponist_ui::widgets::problem::marked(detail);
+        h.get_by_role_and_label(Role::Status, &state);
         let row = lang.inspector_device("Surge XT");
         assert_eq!(
             value_in(&h, lang.inspector_section_devices(), Role::Button, &row),
@@ -675,7 +671,7 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
 #[test]
 fn snapshot_of_the_s01_inspector_in_english() {
     let (app, ..) = s01();
-    let mut h = harness_at(app.with_lang(komponist_i18n::Lang::En), 1.0);
+    let mut h = harness_at(inspect(app.with_lang(komponist_i18n::Lang::En)), 1.0);
     h.run_steps(4);
     let cpu = h
         .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
@@ -704,5 +700,265 @@ fn snapshots_next_to_the_s01_inspector() {
     mask_cpu(&mut h);
     h.snapshot("inspector-s03-1x");
     results.extend_harness(&mut h);
+    results.unwrap();
+}
+
+fn choose_level(h: &mut Harness<'_, App>, lang: Lang, level: &str) {
+    h.get_by_role_and_label(Role::Button, &lang.inspector_level(level))
+        .click();
+    h.run_steps(3);
+}
+
+#[test]
+fn levels_keep_an_explicit_parent_only_while_available() {
+    let (app, lead_a, lead) = s01();
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    let project = lang.inspector_section_project();
+    let track = lang.inspector_section_track();
+    let clip = lang.inspector_section_clip();
+    for level in [project, track, clip] {
+        h.get_by_role_and_label(Role::Button, &lang.inspector_level(level));
+    }
+    assert!(h.query_by_role_and_label(Role::Group, track).is_none());
+    section(&h, clip);
+    choose_level(&mut h, lang, track);
+    let bass = h.state().project().tracks[1].clips[0].id;
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+            clips: vec![bass],
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(3);
+    section(&h, track);
+    h.get_by_role_and_label(Role::Label, "Bass");
+    assert_eq!(h.state().ui().selection.clips, [bass].into());
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+            clips: Vec::new(),
+            mode: SelectMode::Replace,
+        })));
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+            tracks: Vec::new(),
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Browser));
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+            clips: vec![lead_a],
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(3);
+    assert_eq!(h.state().ui().inspector.level, None);
+    assert!(h.state().ui().selection.tracks.contains(&lead));
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.run_steps(3);
+    section(&h, clip);
+    h.get_by_role_and_label(Role::Button, &lang.inspector_path("Lead"))
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui().selection.tracks, [lead].into());
+    assert!(h.state().ui().selection.clips.is_empty());
+    assert!(h.state().ui().editor.clip.is_none());
+    section(&h, track);
+}
+
+#[test]
+fn selected_notes_add_a_level_and_the_shortcut_opens_the_deepest() {
+    let (app, clip, _) = s01();
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    let notes = lang.inspector_clip_notes();
+    let note_name = lang.inspector_level(notes);
+    assert!(
+        h.query_by_role_and_label(Role::Button, &note_name)
+            .is_none()
+    );
+    let first = match &clip_of(h.state(), clip).content {
+        komponist_model::ClipContent::Midi(midi) => midi.active().notes[0].id,
+        _ => unreachable!(),
+    };
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+            notes: vec![first],
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, &note_name);
+    section(&h, lang.inspector_section_clip());
+    choose_level(&mut h, lang, notes);
+    section(&h, notes);
+    assert_eq!(h.state().ui().inspector.level, Some(InspectorLevel::Notes));
+    choose_level(&mut h, lang, lang.inspector_section_track());
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.run_steps(3);
+    section(&h, notes);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.run_steps(3);
+    assert_eq!(h.state().ui().layout.sidebar, None);
+}
+
+#[test]
+fn inspector_sections_fold_per_level() {
+    let (app, ..) = s01();
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    let clips = lang.inspector_section_clip();
+    let clip_fold = lang.inspector_fold(clips);
+    h.get_by_role_and_label(Role::Button, &clip_fold).click();
+    h.run_steps(3);
+    assert!(
+        section(&h, clips)
+            .query_by_role_and_label(Role::SpinButton, lang.inspector_clip_start())
+            .is_none()
+    );
+    choose_level(&mut h, lang, lang.inspector_section_track());
+    section(&h, lang.inspector_section_track());
+    choose_level(&mut h, lang, clips);
+    assert!(
+        section(&h, clips)
+            .query_by_role_and_label(Role::SpinButton, lang.inspector_clip_start())
+            .is_none()
+    );
+    h.get_by_role_and_label(Role::Button, &clip_fold).click();
+    h.run_steps(3);
+    section(&h, clips).get_by_role_and_label(Role::SpinButton, lang.inspector_clip_start());
+}
+
+#[test]
+fn the_group_path_and_mixed_list_change_the_shared_selection() {
+    let project = demo_project();
+    let lead = project.tracks[2].id;
+    let clip = project.track(lead).unwrap().clips[0].id;
+    let (project, group) = edits::add_bus(
+        &project,
+        edits::NewBus {
+            name: Some("Melodie".to_owned()),
+            ..edits::NewBus::group(vec![lead])
+        },
+    )
+    .unwrap();
+    let mut app = App::headless(project);
+    app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
+    let mut h = harness(inspect(app));
+    let lang = Lang::De;
+    h.get_by_role_and_label(Role::Button, &lang.inspector_path("Melodie"))
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui().selection.tracks, [group].into());
+    assert!(h.state().ui().selection.clips.is_empty());
+    choose_level(&mut h, lang, lang.inspector_section_project());
+    choose_level(&mut h, lang, lang.inspector_section_bus());
+    section(&h, lang.inspector_section_bus());
+    let (lead_a, lead_b) = {
+        let project = h.state().project();
+        let track = project.track(lead).unwrap();
+        (track.clips[0].id, track.clips[2].id)
+    };
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Clips {
+            clips: vec![lead_a, lead_b],
+            mode: SelectMode::Replace,
+        })));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Label, &lang.inspector_clips_count(2));
+    h.get_by_role_and_label(
+        Role::Label,
+        &format!("{} {}", lang.inspector_clip_start(), lang.inspector_mixed()),
+    );
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+            tracks: vec![group],
+            mode: SelectMode::Add,
+        })));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Label, &lang.inspector_objects_count(3));
+    assert!(
+        h.query_by_role_and_label(Role::SpinButton, lang.inspector_clip_start())
+            .is_none()
+    );
+    section(&h, lang.inspector_section_selection())
+        .get_by_role_and_label(Role::Button, &lang.inspector_path("Melodie"))
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui().selection.tracks, [group].into());
+    assert!(h.state().ui().selection.clips.is_empty());
+}
+
+#[test]
+fn inspector_k4b_levels_in_both_languages() {
+    let mut results = SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for (name, level) in [
+            ("project", InspectorLevel::Project),
+            ("track", InspectorLevel::Track),
+            ("bus", InspectorLevel::Bus),
+            ("clip", InspectorLevel::Clip),
+            ("notes", InspectorLevel::Notes),
+        ] {
+            let p = s01_project();
+            let lead = p.tracks[2].id;
+            let clip = p.tracks[2].clips[0].id;
+            let (p, bus) = edits::add_bus(
+                &p,
+                edits::NewBus {
+                    name: Some("Hall".to_owned()),
+                    ..edits::NewBus::effect(vec![lead])
+                },
+            )
+            .unwrap();
+            let mut app = App::headless(p)
+                .with_device_host(Box::new(FakeHost::new()))
+                .with_lang(lang);
+            match level {
+                InspectorLevel::Project => {}
+                InspectorLevel::Bus => {
+                    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+                        tracks: vec![bus],
+                        mode: SelectMode::Replace,
+                    })))
+                }
+                _ => app.dispatch(Action::Ui(UiAction::OpenClip(clip))),
+            }
+            if level == InspectorLevel::Notes {
+                let komponist_model::ClipContent::Midi(midi) = &clip_of(&app, clip).content else {
+                    unreachable!()
+                };
+                app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
+                    notes: midi
+                        .active()
+                        .notes
+                        .iter()
+                        .take(2)
+                        .map(|note| note.id)
+                        .collect(),
+                    mode: SelectMode::Replace,
+                })));
+            }
+            app.ui_mut().inspector.level = Some(level);
+            let mut h = crate::common::ui::harness_size(inspect(app), vec2(1600.0, 1000.0), 1.0);
+            h.run_steps(3);
+            // The approved concept shows the rail and its content without the arrangement.
+            h.mask(egui::Rect::from_min_max(
+                egui::pos2(300.0, 0.0),
+                egui::pos2(1600.0, 1000.0),
+            ));
+            h.mask(egui::Rect::from_min_max(
+                egui::Pos2::ZERO,
+                egui::pos2(300.0, komponist_tokens::size::TRANSPORT),
+            ));
+            h.mask(egui::Rect::from_min_max(
+                egui::pos2(0.0, 1000.0 - komponist_tokens::size::STATUSBAR),
+                egui::pos2(300.0, 1000.0),
+            ));
+            h.snapshot(format!("inspector-k4b-{name}{suffix}-1x"));
+            results.extend_harness(&mut h);
+        }
+    }
     results.unwrap();
 }

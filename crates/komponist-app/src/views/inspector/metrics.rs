@@ -12,20 +12,16 @@ pub const PAD_Y: f32 = space::SPACE_3 + space::SPACE_0_5;
 pub const GAP: f32 = space::SPACE_2 + space::SPACE_0_5;
 /// Gap between a name's chip and the name (`gap:8px`).
 pub const NAME_GAP: f32 = space::SPACE_2;
-/// The square chip of a clip or the project (`width:10, height:10, borderRadius:2`).
-pub const CHIP: f32 = 10.0;
-/// The bar chip of a track (`chipBar`: `width:3, height:16`).
-pub const CHIP_BAR: [f32; 2] = [3.0, 16.0];
+/// K4b's 14-point level glyph and track colour swatch.
+pub const HEAD_ICON: f32 = 14.0;
+/// K4b's two-row colour picker uses seven columns.
+pub const PICKER_COLUMNS: usize = 7;
 /// Gap between the field columns and rows (`grid-template-columns:1fr 1fr; gap:8px`).
 pub const FIELD_GAP: f32 = space::SPACE_2;
 /// Gap between a field's key and the field (`gap:4px`).
 pub const FIELD_KEY_GAP: f32 = space::SPACE_1;
 /// Height of a field cell: key (`type.small`), gap, field (`nf` `height:24`).
 pub const FIELD_HEIGHT: f32 = typography::SMALL.line_height + FIELD_KEY_GAP + size::CONTROL;
-/// Height of a colour swatch (`swatchesFor`: `height:14`).
-pub const SWATCH_HEIGHT: f32 = 14.0;
-/// Gap between the swatches (`repeat(14,1fr); gap:3px`).
-pub const SWATCH_GAP: f32 = 3.0;
 /// Distance of the current swatch's ring (`0 0 0 1px f1, 0 0 0 2px t1`).
 pub const SWATCH_RING_OFFSET: f32 = 1.0;
 /// Width of the dropdown keys' column (`grid-template-columns:72px minmax(0,1fr)`).

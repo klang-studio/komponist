@@ -4,16 +4,12 @@
 //! five.
 
 use egui::{Rangef, Ui};
-use komponist_i18n::Lang;
 use komponist_model::edits::ProjectProp;
 use komponist_model::{Project, Tempo};
-use komponist_tokens::egui_support::color32;
-use komponist_tokens::{color, typography};
-use komponist_ui::fonts;
 use komponist_ui::widgets::number_field::NumberField;
 
 use super::model;
-use super::{Meta, access_label, field_grid, field_key, frame, place, read_only_field};
+use super::{Meta, field_grid, field_key, frame, place, read_only_field};
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
 use crate::views::gesture::send_gesture;
@@ -35,7 +31,6 @@ pub(super) fn section(
         t.inspector_section_project(),
         Meta::None,
         |ui, col| {
-            super::name_row(ui, col, &project.name, color::TEXT_2, false, false);
             let cells = field_grid(col, 5);
             let (key, field) = cells[0];
             field_key(ui, key, t.inspector_project_tempo());
@@ -84,30 +79,6 @@ pub(super) fn section(
                 field_key(ui, key, k);
                 read_only_field(ui, field, k, &v, unit);
             }
-        },
-    );
-}
-
-/// "Auswahl": nothing is selected, so the inspector shows the project.
-pub(super) fn selection_section(ui: &mut Ui, t: Lang, x: Rangef, y: &mut f32) {
-    frame(
-        ui,
-        x,
-        y,
-        t.inspector_section_selection(),
-        Meta::None,
-        |ui, col| {
-            let style = typography::UI;
-            let mut job = fonts::layout_job(
-                t.inspector_nothing_selected(),
-                &style,
-                color32(color::TEXT_2),
-            );
-            job.wrap.max_width = col.width();
-            let g = ui.painter().layout_job(job);
-            let rect = col.take(g.size().y);
-            ui.painter().galley(rect.min, g, color32(color::TEXT_2));
-            access_label(ui, rect, "hint", t.inspector_nothing_selected());
         },
     );
 }

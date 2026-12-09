@@ -16,7 +16,6 @@ a11y-audio-repitch-suffix = , Re-Pitch { $tempo } BPM
 
 # Audio source editor and file inspector.
 dock-waveform = Audio
-inspector-clip-audio = AUDIO
 audio-clip-source-start = Quell-Start
 audio-clip-gain = Gain
 audio-clip-repitch = Re-Pitch

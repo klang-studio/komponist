@@ -90,10 +90,12 @@ pub mod dock {
 
 /// Layout C and sidebar S2 (internal layout and sidebar decisions).
 pub mod layout {
-    use super::size;
+    use super::{size, space};
 
     /// S2's permanent sidebar rail.
     pub const RAIL_WIDTH: f32 = 32.0;
+    /// K4b uses an accent mark beside the active icon, clear of the icon's own colour.
+    pub const RAIL_ACTIVE_MARK: f32 = space::SPACE_0_5;
     /// A dragged sidebar overlay leaves the drop target visible.
     pub const OVERLAY_DRAG_OPACITY: f32 = 0.35;
     /// Window widths at which layout C docks the sidebar.

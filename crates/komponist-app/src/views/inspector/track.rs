@@ -5,7 +5,7 @@ use egui::{Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_i18n::Lang;
 use komponist_ipc::PluginKind;
 use komponist_model::edits::TrackProp;
-use komponist_model::{Hue, MidiChannelSel, MidiInputSel, PluginRef, Project, Track};
+use komponist_model::{MidiChannelSel, MidiInputSel, PluginRef, Project, Track};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, typography};
 use komponist_ui::state::{self, State};
@@ -14,13 +14,12 @@ use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::{focus, fonts, px};
 
 use super::model::{self, DeviceRow, RowStatus};
-use super::{Col, Inspector, Meta, RenameTarget, frame, label, metrics as m, place};
+use super::{Col, Inspector, Meta, frame, label, metrics as m, place};
 use crate::actions::{Action, DropTarget, EditAction, PluginAction, UiAction};
 use crate::views::ViewCtx;
 
-/// The track section of `track`.
+/// Existing source controls for the selected track or bus.
 pub(super) fn section(
-    insp: &mut Inspector,
     ui: &mut Ui,
     ctx: &mut ViewCtx<'_>,
     project: &Project,
@@ -28,64 +27,12 @@ pub(super) fn section(
     y: &mut f32,
     track: &Track,
 ) {
-    let t = ctx.lang;
-    let index = project.track_index(track.id).unwrap_or(0);
-    let position = model::position(index, project.tracks.len());
-    // A track the engine leaves out says so instead of its position or kind (#92).
-    let not_played = crate::diagnostics::for_track(ctx.engine.diagnostics(), index)
-        .map(|d| crate::diagnostics::detail(t, d))
-        .or_else(|| {
-            let (_, instrument) = track.channel.instrument()?;
-            let name = crate::views::catalog_plugin_name(
-                t,
-                ctx.engine.host().catalog(),
-                &instrument.plugin,
-            );
-            match ctx.engine.device_status(instrument.id) {
-                komponist_plugins::DeviceStatus::Missing => {
-                    Some(t.arrangement_plugin_missing(name))
-                }
-                komponist_plugins::DeviceStatus::Crashed(reason) => {
-                    let (_, detail) = crate::views::devices::model::failure_texts(t, &reason);
-                    Some(detail)
-                }
-                _ => None,
-            }
-        });
-    let chip = komponist_tokens::track::base_color(track.hue.0);
-    let (title, meta) = if track.is_bus() {
-        (
-            t.inspector_section_bus(),
-            if track.folder {
-                t.routing_kind_group()
-            } else {
-                t.routing_kind_effect_bus()
-            }
-            .to_owned(),
-        )
+    let title = if track.is_bus() {
+        ctx.lang.inspector_section_bus()
     } else {
-        (t.inspector_section_track(), position)
+        ctx.lang.inspector_section_track()
     };
-    let meta = match &not_played {
-        Some(detail) => Meta::Error(t.not_played_label(), detail),
-        None => Meta::Text(&meta),
-    };
-    frame(ui, x, y, title, meta, |ui, col| {
-        let target = RenameTarget::Track(track.id);
-        let (name_rect, rename) =
-            super::name_row(ui, col, &track.name, chip, true, !insp.renaming(&target));
-        if rename {
-            insp.start_rename(target.clone(), &track.name);
-        }
-        let id = track.id;
-        insp.rename_field(ui, &target, &track.name, name_rect, |name| {
-            ctx.send(Action::Edit(EditAction::SetTrackProp {
-                tracks: vec![id],
-                prop: TrackProp::Name(name),
-            }));
-        });
-        swatches(ui, ctx, col, track);
-        // A bus has no instrument, no MIDI input and no MIDI channel.
+    frame(ui, x, y, title, Meta::None, |ui, col| {
         if track.is_audio() {
             audio_fields(ui, ctx, project, col, track);
         } else if !track.is_bus() {
@@ -95,58 +42,6 @@ pub(super) fn section(
             crate::views::audio_inputs::record_bus_button(ui, ctx, track, rect, false);
         }
     });
-}
-
-/// The 14 track colours in one row; the current one with a `text.1` ring 1 px away; a click
-/// sets the colour.
-fn swatches(ui: &mut Ui, ctx: &mut ViewCtx<'_>, col: &mut Col, track: &Track) {
-    let t = ctx.lang;
-    let row = col.take(m::SWATCH_HEIGHT);
-    let n = Hue::ALL.len();
-    let w = (row.width() - (n - 1) as f32 * m::SWATCH_GAP) / n as f32;
-    for (i, hue) in Hue::ALL.into_iter().enumerate() {
-        let x = row.left() + i as f32 * (w + m::SWATCH_GAP);
-        let rect = Rect::from_min_size(pos2(x, row.top()), vec2(w, m::SWATCH_HEIGHT));
-        let response = ui.interact(rect, ui.scope_id().with(("swatch", hue.0)), Sense::click());
-        let st = State::of(ui, &response);
-        px::fill(
-            ui.painter(),
-            rect,
-            radius::S,
-            color32(komponist_tokens::track::base_color(hue.0)),
-        );
-        let current = track.hue == hue;
-        if current {
-            px::outline(
-                ui.painter(),
-                rect,
-                radius::S,
-                m::SWATCH_RING_OFFSET,
-                color32(color::TEXT_1),
-            );
-        } else if st.hovered {
-            px::outline(
-                ui.painter(),
-                rect,
-                radius::S,
-                m::SWATCH_RING_OFFSET,
-                color32(color::TEXT_3),
-            );
-        }
-        if st.focused {
-            focus::paint_ring(ui.painter(), rect, radius::S);
-        }
-        let hue_name = crate::views::hue_name(t, i);
-        let name = t.inspector_swatch(hue_name);
-        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, current, &name));
-        Tip::new(hue_name).attach(&response);
-        if response.clicked() && !current {
-            ctx.send(Action::Edit(EditAction::SetTrackProp {
-                tracks: vec![track.id],
-                prop: TrackProp::Hue(hue),
-            }));
-        }
-    }
 }
 
 /// Instrument, Eingang and Kanal: keys in a 72 px column, the dropdowns filling the rest.
@@ -395,7 +290,7 @@ pub(super) fn devices_section(
         ctx.engine.diagnostics(),
     );
     let now = ui.input(|i| i.time);
-    let (_, add) = frame(
+    let add = frame(
         ui,
         x,
         y,

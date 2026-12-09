@@ -2122,6 +2122,7 @@ impl App {
             .filter(|c| self.project().find_clip(*c).is_some());
         if let Some(clip) = clip {
             self.open_sidebar(SidebarArea::Inspector);
+            self.ui.inspector.level = Some(crate::ui_state::InspectorLevel::Clip);
             self.ui.inspector.rename_request = Some(InspectorRename::Clip(clip));
             return;
         }
@@ -2137,6 +2138,9 @@ impl App {
             self.ui.arrangement.rename_request = Some(track);
         } else {
             self.open_sidebar(SidebarArea::Inspector);
+            self.ui.inspector.level = Some(crate::views::inspector::levels::track_level(
+                self.project().track(track).expect("a selected track"),
+            ));
             self.ui.inspector.rename_request = Some(InspectorRename::Track(track));
         }
     }
@@ -2452,6 +2456,62 @@ impl App {
     fn ui_action(&mut self, action: UiAction) {
         let layout = &mut self.ui.layout;
         match action {
+            UiAction::InspectLevel(level) => {
+                let levels = self.inspector_levels();
+                if !levels.has(level) {
+                    return;
+                }
+                let active = levels.active(&self.ui.inspector);
+                let recording = levels.recording.is_some();
+                if self.shell.size_class.sidebar(&self.ui.layout) == Some(SidebarArea::Inspector)
+                    && active == level
+                {
+                    self.close_sidebar();
+                } else {
+                    if recording {
+                        self.ui.inspector.recording_level = Some(level);
+                    } else {
+                        self.ui.inspector.level = Some(level);
+                    }
+                    self.open_sidebar(SidebarArea::Inspector);
+                }
+            }
+            UiAction::InspectObject(object) => {
+                use crate::actions::InspectorObject;
+                self.ui.selection.notes.clear();
+                self.ui.selection.step = None;
+                self.ui.selection.devices.clear();
+                self.ui.inspector.level = None;
+                self.ui.inspector.recording_level = None;
+                match object {
+                    InspectorObject::Project | InspectorObject::Track(_) => {
+                        self.select_clips(Vec::new(), SelectMode::Replace);
+                        let tracks = match object {
+                            InspectorObject::Track(id) => vec![id],
+                            _ => Vec::new(),
+                        };
+                        self.select_tracks(tracks, SelectMode::Replace);
+                    }
+                    InspectorObject::Clip(id) => self.select_clips(vec![id], SelectMode::Replace),
+                }
+            }
+            UiAction::TogglePanel(Panel::Inspector) => {
+                let levels = self.inspector_levels();
+                let deepest = levels.deepest();
+                if self.shell.size_class.sidebar(&self.ui.layout) == Some(SidebarArea::Inspector)
+                    && levels.active(&self.ui.inspector) == deepest
+                {
+                    self.close_sidebar();
+                } else {
+                    if levels.recording.is_some() {
+                        self.ui.inspector.recording_level = None;
+                    } else {
+                        self.ui.inspector.level =
+                            (deepest == crate::ui_state::InspectorLevel::Notes).then_some(deepest);
+                    }
+                    self.open_sidebar(SidebarArea::Inspector);
+                }
+            }
             UiAction::TogglePanel(panel) => {
                 if let Some(area) = panel.sidebar_area() {
                     if self.shell.size_class.sidebar(&self.ui.layout) == Some(area) {
@@ -2561,6 +2621,8 @@ impl App {
                     let sel = &mut self.ui.selection;
                     sel.notes.clear();
                     sel.clips.clear();
+                    sel.tracks.clear();
+                    sel.anchor_track = None;
                     sel.step = None;
                     sel.time_range = None;
                     self.set_editor_clip(None);
