@@ -132,7 +132,7 @@ fn tab_switches_the_centre_and_preserves_the_dock_tab() {
     a.dispatch(ui(UiAction::ToggleMixer));
     let l = a.ui().layout;
     assert_eq!(l.dock_tab, DockTab::Editor);
-    assert!(l.mixer_view && l.dock_open);
+    assert!(l.mixer_view && l.dock_open && !l.mixer_overlay);
     assert_eq!(a.ui().focus, FocusArea::Mixer);
     a.dispatch(ui(UiAction::ToggleMixer));
     let l = a.ui().layout;
@@ -140,13 +140,16 @@ fn tab_switches_the_centre_and_preserves_the_dock_tab() {
     assert!(!l.dock_maximized);
     assert_eq!(a.ui().focus, FocusArea::Arrangement);
 
-    // Choosing another tab leaves the mixer Tab maximised.
+    // Devices overlay the fullscreen mixer at the normal dock height.
     a.dispatch(ui(UiAction::ToggleMixer));
     a.dispatch(ui(UiAction::SetDockTab(DockTab::Devices)));
-    assert!(!a.ui().layout.dock_maximized);
-    // Ctrl ↑ maximises on its own and stays.
+    assert!(a.ui().layout.mixer_view && a.ui().layout.mixer_overlay);
     a.dispatch(ui(UiAction::ToggleDockMaximized));
+    assert!(!a.ui().layout.dock_maximized);
+    // The editor is a dock tab of the arrangement; there it can be maximised.
     a.dispatch(ui(UiAction::SetDockTab(DockTab::Editor)));
+    assert!(!a.ui().layout.mixer_view && !a.ui().layout.mixer_overlay);
+    a.dispatch(ui(UiAction::ToggleDockMaximized));
     assert!(a.ui().layout.dock_maximized);
     // Collapsing the dock ends maximise.
     a.dispatch(ui(UiAction::TogglePanel(Panel::Dock)));

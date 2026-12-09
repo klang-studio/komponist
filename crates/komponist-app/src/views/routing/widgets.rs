@@ -1,5 +1,4 @@
-//! The widgets of the routing UI: the send row, the output button, the target popover and the
-//! dock's routing chip. They send [`EditAction`]s; none changes the document itself.
+//! The widgets of the routing UI: the send row, the output button, and the target popover. They send [`EditAction`]s; none changes the document itself.
 
 use egui::{
     Align, Context, Id, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2,
@@ -393,7 +392,7 @@ pub fn output_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Re
 pub enum RowKind {
     /// The mixer strip: dot, name, level fill and value (`02-mixer-voll`).
     Compact,
-    /// Inspector and dock popover: the compact row, a „pre“ / „post“ chip and a „×“ button
+    /// Inspector: the compact row, a „pre“ / „post“ chip and a „×“ button
     /// (`04-mixer-dock`, `07-inspektor`).
     Wide,
 }
