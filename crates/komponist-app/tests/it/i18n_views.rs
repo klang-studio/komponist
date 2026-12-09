@@ -74,7 +74,7 @@ fn the_arrangement_speaks_english() {
         "{}",
         description(&zoom)
     );
-    // AccessKit: the ruler, the box for new tracks, the header of a track.
+    // AccessKit: the ruler, the add-track menu, the header of a track.
     has_role!(h, Role::Slider, en::A11Y_RULER);
     has_role!(h, Role::Button, en::ARRANGEMENT_NEW_TRACK_BUTTON);
     assert!(h.query_by_label(de::ARRANGEMENT_NEW_TRACK_BUTTON).is_none());
@@ -84,10 +84,9 @@ fn the_arrangement_speaks_english() {
             .is_none()
     );
     // Status and text builders.
-    assert_eq!(Lang::En.arrangement_count_tracks(1), "1 track",);
     assert_eq!(
         Lang::En.arrangement_plugin_missing("Vital"),
-        "Plugin missing: Vital"
+        "Missing: Vital"
     );
     assert_eq!(
         Lang::En.arrangement_height_grip("Lead"),
@@ -456,10 +455,7 @@ fn the_routing_ui_speaks_english() {
         Lang::En.routing_group_name("Rhythmus", "folded"),
         "Group Rhythmus, collapsed"
     );
-    assert_eq!(
-        Lang::En.routing_bus_lane(3),
-        "Effect bus · 3 sends · no clips"
-    );
+    assert_eq!(Lang::En.routing_sends_count(3), "3 sends");
     assert_eq!(Lang::En.routing_tracks(1), "1 track");
     let _ = Tap::Pre;
     // The mixer's section label of the buses and the output button.

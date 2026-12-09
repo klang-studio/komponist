@@ -447,10 +447,7 @@ fn a_row_dragged_onto_the_empty_area_makes_a_track() {
     let mut h = harness(app());
     let tracks = h.state().project().tracks.len();
     let row = row(&h, "Surge XT");
-    let drop = h
-        .get_by_role_and_label(Role::Button, de::ARRANGEMENT_NEW_TRACK_BUTTON)
-        .rect()
-        .center();
+    let drop = crate::common::ui::arrangement_drop_area(&h).center();
     drag(&mut h, row.center(), drop);
     assert_eq!(h.state().project().tracks.len(), tracks + 1);
 }

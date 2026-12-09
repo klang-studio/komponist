@@ -15,9 +15,6 @@ record-interrupted = Aufnahme wegen zu vieler ausstehender MIDI-Ereignisse beend
 # Name of the clip being recorded (S02 `mc(…, '● Aufnahme · Take 1', …)`); `$take` is the take's name.
 record-clip = ● Aufnahme · { $take }
 
-# The arrangement's info while recording (S02 `info`); `$tracks` are the armed track names.
-record-info = Aufnahme · { $tracks }
-
 # Status after Stop (`finishRec`); `$take` is the take's name, `$notes` the number of notes.
 record-recorded = { $take } aufgenommen · { $notes ->
         [one] 1 Note

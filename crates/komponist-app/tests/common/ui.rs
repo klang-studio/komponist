@@ -53,6 +53,23 @@ pub fn harness(app: App) -> Harness<'static, App> {
     h
 }
 
+/// The blank arrangement area that accepts drops to create a track.
+pub fn arrangement_drop_area(h: &Harness<'_, App>) -> egui::Rect {
+    let app = h.state();
+    let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(W, H));
+    let panel = komponist_app::layout::compute(screen, &app.ui().layout)
+        .arrangement
+        .expect("visible arrangement");
+    let area = komponist_app::views::arrangement::geometry::Geometry::new(
+        panel,
+        app.project(),
+        &app.ui().arrangement,
+    )
+    .new_track();
+    assert!(area.is_positive(), "no free space for a drop");
+    area
+}
+
 /// Runs frames (one every 5 ms) until `done` holds for the app; panics naming `what` after the
 /// (scaled) [`PATIENCE`]. For what the app gets from other threads: the engine, bridges, workers.
 #[track_caller]

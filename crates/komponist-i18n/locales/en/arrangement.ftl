@@ -1,9 +1,6 @@
 ## Arrangement (`Screens.dc.html` S01, S10; design system `headers`; `views/arrangement`). Routing texts of the buses are in `routing.ftl`, the grid and zoom buttons in `view-common.ftl`.
 
-# The area below the tracks (S01).
-arrangement-new-track = New Track
-
-# Accessible name of the box that opens the dialog for new tracks.
+# Accessible name of the add-track menu button.
 arrangement-new-track-button = New Track…
 
 # S10: title of the empty-project hint.
@@ -37,7 +34,7 @@ arrangement-height-grip = Track height · { $track }
 arrangement-meter = Level { $track }
 
 # Instrument line: the plugin is missing (design system `headers`, "plugin fehlt").
-arrangement-plugin-missing = Plugin missing: { $plugin }
+arrangement-plugin-missing = Missing: { $plugin }
 
 # Instrument line: the plugin crashed (S05 "abgestürzt").
 arrangement-plugin-crashed = Plugin crashed: { $plugin }
@@ -53,27 +50,6 @@ arrangement-plugin-loading = { $plugin } · loading…
 
 # Instrument line of a bypassed instrument (prototype `arrView`).
 arrangement-plugin-bypassed = { $plugin } · off
-
-# The count box: tracks that are no group and no bus.
-arrangement-count-tracks =
-    { $n ->
-        [one] 1 track
-       *[other] { $n } tracks
-    }
-
-# The count box: groups, after the tracks (`05-arrangement`).
-arrangement-count-groups =
-    { $n ->
-        [one] 1 group
-       *[other] { $n } groups
-    }
-
-# The count box: effect buses, after the groups.
-arrangement-count-buses =
-    { $n ->
-        [one] 1 bus
-       *[other] { $n } buses
-    }
 
 # Accessible name of the fold button of a group; `$action` is `expand` or `collapse`.
 arrangement-group-fold = { $action ->
@@ -94,3 +70,16 @@ arrangement-delete = Delete
 arrangement-properties = Properties
 arrangement-track-menu = Track
 arrangement-flatten-track = Flatten to Audio
+
+# The add-track menu in the arrangement ruler.
+arrangement-midi-track-menu = MIDI Track
+arrangement-audio-track-menu = Audio Track
+arrangement-group-selection-menu = Group Selection
+
+# Status of the selected input on an armed audio track.
+arrangement-audio-input-armed = { $input } · armed
+
+# Short triplet notation in the fixed-width grid field.
+arrangement-grid-quarter-triplet = 1/4T
+arrangement-grid-eighth-triplet = 1/8T
+arrangement-grid-sixteenth-triplet = 1/16T

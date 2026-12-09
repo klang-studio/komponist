@@ -1,4 +1,4 @@
-//! The arrangement (WP-40): ruler, track headers, lanes with clips, the "Neue Spur" area and the
+//! The arrangement (WP-40): ruler, track headers, lanes with clips, the track drop area and the
 //! empty-project hint (S01, S02, S10; design system `ix.header`, `ix.clip`; `Screens.dc.html`
 //! `arrangement()`; `ks-view.js` `arrView`, `clipView`).
 //!
@@ -66,28 +66,6 @@ use crate::metrics::arrangement::{PX_PER_BAR_MAX, PX_PER_BAR_MIN, V_ZOOM};
 use crate::ui_state::ArrangementView;
 use komponist_ui::timeline::{TimeAxis, Wheel, wheel};
 use komponist_ui::widgets::rename_field::RenameState;
-
-/// The count box: "6 Spuren", with buses "8 Spuren · 1 Gruppe · 2 Busse" (`05-arrangement`).
-/// Groups and effect buses are not counted as tracks.
-pub fn count_line(lang: komponist_i18n::Lang, project: &komponist_model::Project) -> String {
-    let groups = project.tracks.iter().filter(|t| t.is_group()).count();
-    let buses = project
-        .tracks
-        .iter()
-        .filter(|t| t.is_bus() && !t.folder)
-        .count();
-    let tracks = project.tracks.len() - groups - buses;
-    let mut line = lang.arrangement_count_tracks(tracks);
-    if groups > 0 {
-        line.push_str(" · ");
-        line.push_str(&lang.arrangement_count_groups(groups));
-    }
-    if buses > 0 {
-        line.push_str(" · ");
-        line.push_str(&lang.arrangement_count_buses(buses));
-    }
-    line
-}
 
 /// What the pointer is dragging.
 #[derive(Clone, Debug, PartialEq)]
@@ -248,10 +226,6 @@ impl View for Arrangement {
         self.audio.clear();
     }
 
-    fn header(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
-        toolbar::show(ui, ctx);
-    }
-
     fn show(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
         let project = Arc::clone(ctx.project);
         let body = ui.max_rect();
@@ -277,14 +251,20 @@ impl View for Arrangement {
                 .iter()
                 .find(|row| row.owner == owner && row.lane == lane)
         {
-            let delta = if row.y.min < g.tracks.top() || row.y.span() > g.tracks.height() {
-                row.y.min - g.tracks.top()
+            let clip = g.automation_clip(row);
+            let delta = if row.y.min < clip.top() || row.y.span() > clip.height() {
+                row.y.min - clip.top()
             } else {
-                (row.y.max - g.tracks.bottom()).max(0.0)
+                (row.y.max - clip.bottom()).max(0.0)
             };
             if delta != 0.0 {
-                ctx.ui.arrangement.scroll_y =
-                    (ctx.ui.arrangement.scroll_y + delta).clamp(0.0, g.max_scroll_y());
+                let v = &mut ctx.ui.arrangement;
+                if row.pinned {
+                    v.pinned_scroll_y =
+                        (v.pinned_scroll_y + delta).clamp(0.0, g.max_pinned_scroll_y());
+                } else {
+                    v.scroll_y = (v.scroll_y + delta).clamp(0.0, g.max_scroll_y());
+                }
                 g = Geometry::with_hidden(
                     body,
                     &project,
@@ -316,6 +296,7 @@ impl View for Arrangement {
         }
 
         self.ruler(ui, ctx, &project, &g);
+        toolbar::show(ui, ctx, &g);
         let mut tracks = ui.new_child(
             UiBuilder::new()
                 .max_rect(g.tracks)
@@ -333,7 +314,6 @@ impl View for Arrangement {
         lanes.set_clip_rect(g.lanes().intersect(tracks.clip_rect()));
         self.lanes(&mut lanes, ctx, &project, &g);
         self.headers(&mut tracks, ctx, &project, &g);
-        self.new_track_area(&mut tracks, ctx, &g);
         self.automation
             .show(&mut tracks, ctx, &project, &g, &mut self.palettes);
         self.overlays(&mut tracks, ctx, &project, &g);
@@ -388,8 +368,8 @@ impl Arrangement {
             // the fitted clips come into view as well.
             if let (Some(&first), Some(&last)) = (selected_rows.first(), selected_rows.last()) {
                 let (top, bottom) = (g.rows[first].y.min, g.rows[last].y.max);
-                if top < g.tracks.top() || bottom > g.tracks.bottom() {
-                    v.scroll_y += top - g.tracks.top();
+                if top < g.flow.top() || bottom > g.flow.bottom() {
+                    v.scroll_y += top - g.flow.top();
                 }
             }
         } else if v.px_per_bar != m.px_per_bar {
@@ -404,8 +384,8 @@ impl Arrangement {
         }
         if v.v_zoom != m.v_zoom && v.scroll_y == m.scroll_y {
             let anchor = pointer
-                .filter(|p| g.tracks.contains(*p))
-                .map_or(0.0, |p| p.y - g.tracks.top());
+                .filter(|p| g.flow.contains(*p))
+                .map_or(0.0, |p| p.y - g.flow.top());
             let content = m.scroll_y + anchor;
             v.scroll_y = (content * v.v_zoom / m.v_zoom - anchor).max(0.0);
         }
@@ -429,7 +409,12 @@ impl Arrangement {
                 v.scroll_tick = (v.scroll_tick + zoomed.tick_at(left)).max(0.0);
             }
             Wheel::Pan(scroll) => {
-                v.scroll_y -= scroll.y;
+                let g = Geometry::with_hidden(body, project, v, &ctx.ui.hidden_automation_lanes);
+                if g.max_pinned_scroll_y() > 0.0 && ui.rect_contains_pointer(g.pinned_rows) {
+                    v.pinned_scroll_y -= scroll.y;
+                } else {
+                    v.scroll_y -= scroll.y;
+                }
                 let axis = TimeAxis::per_bar(0.0, v.px_per_bar, project.meter);
                 v.scroll_tick = (v.scroll_tick - axis.tick_at(scroll.x)).max(0.0);
             }
@@ -616,18 +601,18 @@ pub fn drop_target_at(project: &Project, g: &Geometry, pos: Pos2) -> Option<Drop
     if let Some(i) = g.row_at(pos.y) {
         return Some(DropTarget::Track(project.tracks.get(i)?.id));
     }
-    if let Some(row) = g.automation.iter().find(|row| row.y.contains(pos.y)) {
+    if let Some(row) = g
+        .automation
+        .iter()
+        .find(|row| row.y.contains(pos.y) && g.automation_clip(row).contains(pos))
+    {
         return match row.owner {
             komponist_model::automation::AutomationOwner::Track(id) => Some(DropTarget::Track(id)),
             komponist_model::automation::AutomationOwner::Master => None,
         };
     }
-    let bottom = g
-        .automation
-        .last()
-        .map_or(g.master.max, |row| g.master.max.max(row.y.max));
-    // The add-track area and unused space below the master accept new tracks.
-    (g.new_track().contains(pos) || pos.y > bottom).then_some(DropTarget::NewTrack { index: None })
+    let empty = g.new_track();
+    (empty.is_positive() && empty.contains(pos)).then_some(DropTarget::NewTrack { index: None })
 }
 
 /// The `to_index` of `MoveTracks` for `tracks` dropped at insert position `slot` (0 ..= track
@@ -657,6 +642,7 @@ fn clamp_scroll(v: &mut ArrangementView, project: &Project, body: Rect, hidden: 
     let g = Geometry::with_hidden(body, project, v, hidden);
     let max = g.max_scroll_y();
     v.scroll_y = v.scroll_y.clamp(0.0, max);
+    v.pinned_scroll_y = v.pinned_scroll_y.clamp(0.0, g.max_pinned_scroll_y());
     v.scroll_tick = v.scroll_tick.max(0.0);
     v.v_zoom = v.v_zoom.clamp(V_ZOOM[0], V_ZOOM[1]);
 }
@@ -736,16 +722,10 @@ mod tests {
     #[test]
     fn names_and_grids() {
         use komponist_i18n::Lang;
-        assert_eq!(Lang::De.arrangement_count_tracks(0), "0 Spuren");
-        assert_eq!(Lang::De.arrangement_count_tracks(1), "1 Spur");
         assert_eq!(Lang::De.status_clips_selected(2), "2 Clips ausgewählt");
         assert_eq!(
             Lang::De.arrangement_plugin_missing("Vital"),
             "Plugin fehlt: Vital"
-        );
-        assert_eq!(
-            count_line(Lang::De, &demo_project()),
-            Lang::De.arrangement_count_tracks(demo_project().tracks.len())
         );
     }
 }

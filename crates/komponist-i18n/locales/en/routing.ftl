@@ -178,16 +178,6 @@ routing-sends-count =
        *[other] { $n } sends
     }
 
-# The lane of an effect bus in the arrangement.
-routing-bus-lane =
-    Effect bus · { $sends ->
-        [one] 1 send
-       *[other] { $sends } sends
-    } · no clips
-
-# The lane of a group in the arrangement.
-routing-group-lane = Sum of the tracks (display only)
-
 # Accessible name of a menu entry that is blocked by a feedback loop.
 routing-blocked = { $label }, not possible: feedback loop
 

@@ -1,11 +1,7 @@
 //! Where everything of the arrangement lies, and what is under a point: pure rect math over the
 //! project and the view state, tested without a frame.
 //!
-//! The view (`Screens.dc.html` `arrangement()` markup): a ruler row (`size.ruler` 22 + a 1 px
-//! `surface.0` line), the "6 Spuren" box over the 224 px header column; below it one row per
-//! track (header left, lane right), scrolled by [`ArrangementView::scroll_y`], then the "Neue
-//! Spur" area down to the bottom. The lanes map ticks to x with a [`TimeAxis`] scrolled by
-//! [`ArrangementView::scroll_tick`].
+//! The ruler sits above a scrolling track area and fixed bus and master sections.
 
 use std::collections::BTreeSet;
 
@@ -13,7 +9,7 @@ use egui::{Pos2, Rangef, Rect, pos2};
 use komponist_model::automation::{AutomationOwner, LaneId, TrackAutomation};
 use komponist_model::project::{TRACK_HEIGHT_MAX, TRACK_HEIGHT_MIN};
 use komponist_model::{Clip, ClipId, Project, Tick, TrackId, routing};
-use komponist_tokens::{line, size};
+use komponist_tokens::size;
 use komponist_ui::timeline::{TimeAxis, clip_rect};
 use komponist_ui::widgets::metrics::timeline as tm;
 
@@ -87,6 +83,7 @@ pub(super) struct AutomationRow {
     pub lane: LaneId,
     pub y: Rangef,
     pub depth: u8,
+    pub pinned: bool,
 }
 
 fn place_automation(
@@ -110,9 +107,22 @@ fn place_automation(
             lane: lane.id,
             y: Rangef::new(*y, bottom),
             depth,
+            pinned: false,
         });
         *y = bottom;
     }
+}
+
+fn automation_height(automation: &TrackAutomation, hidden: &BTreeSet<LaneId>) -> f32 {
+    if !automation.shown {
+        return 0.0;
+    }
+    automation
+        .lanes
+        .iter()
+        .filter(|lane| !hidden.contains(&lane.id))
+        .map(|lane| f32::from(lane.height))
+        .sum()
 }
 
 /// One track row on screen.
@@ -224,14 +234,18 @@ pub fn audio_zone(rect: Rect, pos: Pos2, a: &komponist_model::AudioClip, ppt: f3
 /// The arrangement's layout for one frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Geometry {
-    /// The whole view: the panel below its header.
+    /// The whole arrangement panel.
     pub body: Rect,
-    /// Left part of the ruler row: the track count.
-    pub count: Rect,
+    /// Left part of the ruler row: the R2 corner tools.
+    pub corner: Rect,
     /// The ruler over the lanes.
     pub ruler: Rect,
-    /// Headers, lanes and "Neue Spur" below the ruler's bottom line (clip rect of the rows).
+    /// Entire timeline below the ruler.
     pub tracks: Rect,
+    /// Scrolling tracks, groups, and the empty drop area.
+    pub flow: Rect,
+    /// Visible portion of the pinned bus rows and their automation.
+    pub pinned_rows: Rect,
     /// The header column.
     pub header_x: Rangef,
     /// The lanes.
@@ -240,14 +254,16 @@ pub struct Geometry {
     pub axis: TimeAxis,
     /// One row per track in display order, scrolled (also the invisible ones).
     pub rows: Vec<Row>,
-    /// Screen y below the last row of the flow of tracks (top of "Neue Spur").
+    /// Screen y below the last row of the track flow.
     pub rows_end: f32,
     /// The label row of the „Busse“ section, when the project has effect buses.
     pub section: Option<Rect>,
-    /// Master row, beneath tracks, the add-track area and effect buses.
+    /// Master row in the pinned section.
     pub master: Rangef,
     pub(super) automation: Vec<AutomationRow>,
     scroll_limit: f32,
+    pinned_scroll_limit: f32,
+    flow_end: usize,
 }
 
 impl Geometry {
@@ -264,25 +280,80 @@ impl Geometry {
     ) -> Geometry {
         let header_x = Rangef::new(body.left(), body.left() + view.header_width);
         let lane_x = Rangef::new(header_x.max, body.right().max(header_x.max));
-        let ruler_y = Rangef::new(body.top(), body.top() + size::RULER);
-        let count = Rect::from_x_y_ranges(header_x, ruler_y);
+        let ruler_bottom = (body.top() + metrics::RULER_HEIGHT).min(body.bottom());
+        let ruler_y = Rangef::new(body.top(), ruler_bottom);
+        let corner = Rect::from_x_y_ranges(header_x, ruler_y);
         let ruler = Rect::from_x_y_ranges(lane_x, ruler_y);
-        let tracks = Rect::from_min_max(
-            pos2(body.left(), ruler_y.max + line::WIDTH),
-            pos2(body.right(), body.bottom().max(ruler_y.max + line::WIDTH)),
-        );
+        let tracks = Rect::from_min_max(pos2(body.left(), ruler_bottom), body.max);
         let px_per_tick = view.px_per_bar / project.meter.ticks_per_bar() as f32;
         let axis = TimeAxis {
             x0: lane_x.min - (view.scroll_tick * f64::from(px_per_tick)) as f32,
             px_per_tick,
         };
         let plan = plan(project, view.v_zoom);
-        let mut y = tracks.top() - view.scroll_y;
+        let folded = view.effect_buses_folded();
+        let mut bus_count = 0;
+        let mut buses_height = 0.0;
+        for (track, &(height, kind, _)) in project.tracks.iter().zip(&plan) {
+            if kind == RowKind::EffectBus {
+                bus_count += 1;
+                if !folded {
+                    buses_height += height + automation_height(&track.automation, hidden);
+                }
+            }
+        }
+        let section_h = if bus_count > 0 {
+            metrics::SECTION_LABEL
+        } else {
+            0.0
+        };
+        let master_h = size::track::MIN.min(tracks.height());
+        let master_lanes_h = automation_height(&project.master_automation, hidden);
+        let available = (tracks.height() - size::track::MIN)
+            .max(section_h + master_h)
+            .min(tracks.height());
+        let section_h = section_h.min(available - master_h);
+        let full = section_h + buses_height + master_h + master_lanes_h;
+        let pinned_height = full.min(available);
+        let y_pinned = tracks.bottom() - pinned_height;
+        let flow = Rect::from_min_max(tracks.min, pos2(tracks.right(), y_pinned));
+        let section = (section_h > 0.0)
+            .then(|| Rect::from_x_y_ranges(body.x_range(), y_pinned..=y_pinned + section_h));
+        let overflowing = full > pinned_height;
+        // Keep Master visible even for projects whose pinned content exceeds the window.
+        // In that case its automation shares the scrollable area above it with the bus rows.
+        let master_top = if overflowing {
+            tracks.bottom() - master_h
+        } else {
+            y_pinned + section_h + buses_height
+        };
+        let master = Rangef::new(master_top, master_top + master_h);
+        let pinned_rows = Rect::from_x_y_ranges(
+            body.x_range(),
+            Rangef::new(
+                y_pinned + section_h,
+                if overflowing {
+                    master.min
+                } else {
+                    tracks.bottom()
+                },
+            ),
+        );
+        let pinned_scroll_limit = if overflowing {
+            (buses_height + master_lanes_h - pinned_rows.height()).max(0.0)
+        } else {
+            0.0
+        };
+        let flow_end = plan
+            .iter()
+            .rposition(|(_, kind, _)| *kind != RowKind::EffectBus)
+            .map_or(0, |i| i + 1);
+        let mut y = flow.top() - view.scroll_y;
         let mut rows: Vec<Row> = Vec::with_capacity(plan.len());
         let mut automation = Vec::new();
         for (t, &(h, kind, depth)) in project.tracks.iter().zip(&plan) {
             if kind == RowKind::EffectBus {
-                // Placed below "Neue Spur" once the flow of tracks is laid out.
+                // Placed in the pinned section after laying out the track flow.
                 rows.push(Row {
                     track: t.id,
                     y: Rangef::new(0.0, 0.0),
@@ -310,49 +381,50 @@ impl Geometry {
             }
         }
         let rows_end = y;
-        let mut section = None;
-        let mut below = rows_end + metrics::NEW_TRACK_MIN_HEIGHT;
-        if rows.iter().any(|r| r.kind == RowKind::EffectBus) {
-            let by = below;
-            section = Some(Rect::from_x_y_ranges(
-                Rangef::new(body.left(), body.right()),
-                Rangef::new(by, by + metrics::SECTION_LABEL),
-            ));
-            below += metrics::SECTION_LABEL;
-            for ((row, &(h, kind, _)), track) in rows.iter_mut().zip(&plan).zip(&project.tracks) {
-                if kind == RowKind::EffectBus {
-                    if view.effect_buses_folded() {
-                        row.kind = RowKind::Hidden;
-                        continue;
-                    }
-                    row.y = Rangef::new(below, below + h);
-                    below += h;
-                    place_automation(
-                        &mut automation,
-                        AutomationOwner::Track(track.id),
-                        &track.automation,
-                        &mut below,
-                        1,
-                        hidden,
-                    );
+        let first_pinned_lane = automation.len();
+        let mut below = pinned_rows.top() - view.pinned_scroll_y.clamp(0.0, pinned_scroll_limit);
+        for ((row, &(height, kind, _)), track) in rows.iter_mut().zip(&plan).zip(&project.tracks) {
+            if kind == RowKind::EffectBus {
+                if folded {
+                    row.kind = RowKind::Hidden;
+                    continue;
                 }
+                row.y = Rangef::new(below, below + height);
+                below += height;
+                place_automation(
+                    &mut automation,
+                    AutomationOwner::Track(track.id),
+                    &track.automation,
+                    &mut below,
+                    1,
+                    hidden,
+                );
             }
         }
-        let master = Rangef::new(below, below + size::track::MIN);
-        let mut end = master.max;
+        if !overflowing {
+            below = master.max;
+        }
         place_automation(
             &mut automation,
             AutomationOwner::Master,
             &project.master_automation,
-            &mut end,
+            &mut below,
             1,
             hidden,
         );
+        for row in &mut automation[first_pinned_lane..] {
+            row.pinned = true;
+        }
+        // Scroll past the last track far enough to accept a drop even in a full arrangement.
+        let empty_drop_height = flow.height().min(size::track::MIN);
+        let scroll_limit = (rows_end + view.scroll_y + empty_drop_height - flow.bottom()).max(0.0);
         Geometry {
             body,
-            count,
+            corner,
             ruler,
             tracks,
+            flow,
+            pinned_rows,
             header_x,
             lane_x,
             axis,
@@ -361,7 +433,9 @@ impl Geometry {
             section,
             master,
             automation,
-            scroll_limit: (end + view.scroll_y - tracks.bottom()).max(0.0),
+            scroll_limit,
+            pinned_scroll_limit,
+            flow_end,
         }
     }
 
@@ -384,33 +458,46 @@ impl Geometry {
         Rect::from_x_y_ranges(self.lane_x, self.rows[i].y)
     }
 
-    /// The lanes area (rows and "Neue Spur", right of the headers).
+    /// The lanes area to the right of the headers.
     pub fn lanes(&self) -> Rect {
         Rect::from_x_y_ranges(self.lane_x, self.tracks.y_range())
     }
 
-    /// The "Neue Spur" area below the rows, down to the bottom (empty when the rows fill the view);
-    /// with effect buses it is as high as the room kept for it, and the „Busse“ section follows.
+    /// The empty drop area below the last visible track and above the pinned section.
     pub fn new_track(&self) -> Rect {
-        let top = self.rows_end.clamp(self.tracks.top(), self.tracks.bottom());
-        let bottom = match self.section {
-            Some(s) => s.top().clamp(top, self.tracks.bottom()),
-            None => self.master.min.clamp(top, self.tracks.bottom()),
-        };
-        Rect::from_min_max(
-            pos2(self.tracks.left(), top),
-            pos2(self.tracks.right(), bottom),
-        )
+        let top = self.rows_end.clamp(self.flow.top(), self.flow.bottom());
+        Rect::from_min_max(pos2(self.flow.left(), top), self.flow.max)
+    }
+
+    pub(super) fn automation_clip(&self, row: &AutomationRow) -> Rect {
+        if row.pinned {
+            self.pinned_rows
+        } else {
+            self.flow
+        }
     }
 
     pub(super) fn automation_at(&self, y: f32) -> bool {
-        self.master.contains(y) || self.automation.iter().any(|row| row.y.contains(y))
+        self.master.contains(y)
+            || self
+                .automation
+                .iter()
+                .any(|row| row.y.contains(y) && self.automation_clip(row).y_range().contains(y))
+    }
+
+    pub(super) fn row_clip(&self, i: usize) -> Rect {
+        if self.rows[i].in_flow() {
+            self.flow
+        } else {
+            self.pinned_rows
+        }
     }
 
     /// Whether row `i` is shown and at least partly visible.
     pub fn row_visible(&self, i: usize) -> bool {
         let r = &self.rows[i];
-        r.shown() && r.y.max > self.tracks.top() && r.y.min < self.tracks.bottom()
+        let viewport = self.row_clip(i);
+        r.shown() && r.y.max > viewport.top() && r.y.min < viewport.bottom()
     }
 
     /// Indices of the visible rows.
@@ -420,7 +507,10 @@ impl Geometry {
 
     /// The row under screen `y`, if any.
     pub fn row_at(&self, y: f32) -> Option<usize> {
-        self.rows.iter().position(|r| r.y.min <= y && y < r.y.max)
+        self.rows.iter().enumerate().position(|(i, r)| {
+            let viewport = self.row_clip(i);
+            r.shown() && viewport.top() <= y && y < viewport.bottom() && r.y.min <= y && y < r.y.max
+        })
     }
 
     /// The row a clip dragged to `y` lands on: the row under `y` if it takes clips, else the clip row
@@ -429,6 +519,7 @@ impl Geometry {
         if let Some(i) = self.row_at(y).filter(|&i| self.rows[i].takes_clips()) {
             return Some(i);
         }
+        let y = y.clamp(self.flow.top(), self.flow.bottom());
         let distance = |r: &Row| {
             if y < r.y.min {
                 r.y.min - y
@@ -465,18 +556,11 @@ impl Geometry {
     /// The insert position (0 ..= track count) for a track dragged to `y`: before the first row of
     /// the flow whose middle lies below `y`, else behind the last row of the flow.
     pub fn insert_slot(&self, y: f32) -> usize {
+        let y = y.clamp(self.flow.top(), self.flow.bottom());
         self.rows
             .iter()
             .position(|r| r.in_flow() && y < r.y.center())
-            .unwrap_or_else(|| self.flow_end())
-    }
-
-    /// Index behind the last row of the flow of tracks (before the effect buses of the end).
-    fn flow_end(&self) -> usize {
-        self.rows
-            .iter()
-            .rposition(|r| r.kind != RowKind::EffectBus)
-            .map_or(0, |i| i + 1)
+            .unwrap_or(self.flow_end)
     }
 
     /// Screen y of insert position `slot` (the top of the next row of the flow, or the bottom of
@@ -511,7 +595,7 @@ impl Geometry {
 
     /// The topmost clip under `pos` (a later clip in a track lies on top), with the part hit.
     pub fn clip_at(&self, project: &Project, pos: Pos2) -> Option<ClipHit> {
-        if !self.lane_x.contains(pos.x) || !self.tracks.contains(pos) {
+        if !self.lane_x.contains(pos.x) || !self.flow.contains(pos) {
             return None;
         }
         let row = self.row_at(pos.y)?;
@@ -533,6 +617,7 @@ impl Geometry {
 
     /// The clips whose rects touch `area` (box selection), in display order.
     pub fn clips_in(&self, project: &Project, area: Rect) -> Vec<ClipId> {
+        let area = area.intersect(self.flow);
         let mut out = Vec::new();
         for (i, track) in project.tracks.iter().enumerate() {
             let Some(row) = self.rows.get(i) else { break };
@@ -554,6 +639,10 @@ impl Geometry {
     pub fn max_scroll_y(&self) -> f32 {
         self.scroll_limit
     }
+
+    pub(super) fn max_pinned_scroll_y(&self) -> f32 {
+        self.pinned_scroll_limit
+    }
 }
 
 #[cfg(test)]
@@ -574,15 +663,15 @@ mod tests {
     fn layout_follows_the_screen() {
         let p = demo_project();
         let g = Geometry::new(body(), &p, &view());
-        assert_eq!(g.count.width(), 224.0);
+        assert_eq!(g.corner.width(), 224.0);
         assert_eq!(g.ruler.left(), 261.0 + 224.0);
-        assert_eq!(g.ruler.height(), 22.0);
+        assert_eq!(g.ruler.height(), 30.0);
         // The ruler's bottom line, then the first row.
-        assert_eq!(g.tracks.top(), 73.0 + 23.0);
+        assert_eq!(g.tracks.top(), 73.0 + metrics::RULER_HEIGHT);
         assert_eq!(g.rows.len(), 6);
-        assert_eq!(g.rows[0].y, Rangef::new(96.0, 152.0));
-        assert_eq!(g.rows[5].y.max, 96.0 + 6.0 * 56.0);
-        assert_eq!(g.rows_end, 96.0 + 6.0 * 56.0);
+        assert_eq!(g.rows[0].y, Rangef::new(103.0, 159.0));
+        assert_eq!(g.rows[5].y.max, 103.0 + 6.0 * 56.0);
+        assert_eq!(g.rows_end, 103.0 + 6.0 * 56.0);
         // 72 px per bar from the lanes' left edge.
         assert_eq!(g.axis.x(Tick(8 * 3840)), 485.0 + 8.0 * 72.0);
         // Lead A (bar 9–10) on Lead.
@@ -591,7 +680,7 @@ mod tests {
         assert_eq!(
             r,
             Rect::from_min_size(
-                pos2(485.0 + 576.0 + 1.0, 96.0 + 112.0 + 3.0),
+                pos2(485.0 + 576.0 + 1.0, 103.0 + 112.0 + 3.0),
                 vec2(142.0, 50.0)
             )
         );
@@ -632,18 +721,18 @@ mod tests {
     fn rows_slots_and_boxes() {
         let p = demo_project();
         let g = Geometry::new(body(), &p, &view());
-        assert_eq!(g.row_at(100.0), Some(0));
+        assert_eq!(g.row_at(107.0), Some(0));
         assert_eq!(g.row_at(2000.0), None);
         assert_eq!(g.nearest_row(10.0), Some(0));
         assert_eq!(g.nearest_row(2000.0), Some(5));
-        assert_eq!(g.insert_slot(96.0 + 20.0), 0);
-        assert_eq!(g.insert_slot(96.0 + 40.0), 1);
+        assert_eq!(g.insert_slot(103.0 + 20.0), 0);
+        assert_eq!(g.insert_slot(103.0 + 40.0), 1);
         assert_eq!(g.insert_slot(1000.0), 6);
-        assert_eq!(g.slot_y(1), 152.0);
+        assert_eq!(g.slot_y(1), 159.0);
         assert_eq!(g.slot_y(6), g.rows_end);
         // A box over bars 9–10 of Drums and Bass.
         let area = Rect::from_min_max(
-            pos2(g.axis.x(Tick(8 * 3840)) + 5.0, 100.0),
+            pos2(g.axis.x(Tick(8 * 3840)) + 5.0, 107.0),
             pos2(g.axis.x(Tick(9 * 3840)), 200.0),
         );
         let ids = g.clips_in(&p, area);
@@ -659,13 +748,60 @@ mod tests {
     }
 
     #[test]
+    fn buses_and_master_stay_pinned_when_tracks_scroll_or_buses_fold() {
+        use komponist_model::edits::{self, NewBus};
+
+        let (p, bus) = edits::add_bus(&demo_project(), NewBus::effect(Vec::new())).unwrap();
+        let index = p.tracks.iter().position(|t| t.id == bus).unwrap();
+        let mut v = view();
+        let open = Geometry::new(body(), &p, &v);
+        v.scroll_y = 56.0;
+        let scrolled = Geometry::new(body(), &p, &v);
+        assert_eq!(open.section.unwrap().height(), 24.0);
+        assert_eq!(scrolled.section, open.section);
+        assert_eq!(scrolled.master, open.master);
+        assert_eq!(scrolled.rows[index].y, open.rows[index].y);
+        assert_eq!(scrolled.rows[0].y.min, open.rows[0].y.min - 56.0);
+        assert_eq!(
+            scrolled.row_at(scrolled.rows[index].y.center()),
+            Some(index)
+        );
+        assert!(scrolled.row_at(scrolled.master.center()).is_none());
+
+        v.short_window = true;
+        let folded = Geometry::new(body(), &p, &v);
+        assert!(!folded.row_visible(index));
+        assert_eq!(folded.master, open.master);
+        assert_eq!(folded.flow.height(), open.flow.height() + metrics::BUS_ROW);
+        v.buses_folded = Some(false);
+        let reopened = Geometry::new(body(), &p, &v);
+        assert!(reopened.row_visible(index));
+    }
+
+    #[test]
+    fn scrolling_past_tall_tracks_exposes_a_drop_area() {
+        let p = demo_project();
+        let mut v = view();
+        v.v_zoom = 3.0;
+        let full = Geometry::new(body(), &p, &v);
+        assert!(!full.new_track().is_positive());
+        v.scroll_y = full.max_scroll_y();
+        let end = Geometry::new(body(), &p, &v);
+        let drop = end.new_track();
+        assert_eq!(drop.height(), size::track::MIN);
+        assert_eq!(drop.bottom(), end.master.min);
+        assert_eq!(end.row_at(drop.center().y), None);
+        assert!(end.row_visible(p.tracks.len() - 1));
+    }
+
+    #[test]
     fn scrolling_moves_rows_and_axis() {
         let p = demo_project();
         let mut v = view();
         v.scroll_y = 56.0;
         v.scroll_tick = 3840.0 * 2.0;
         let g = Geometry::new(body(), &p, &v);
-        assert_eq!(g.rows[1].y.min, 96.0);
+        assert_eq!(g.rows[1].y.min, 103.0);
         assert!(!g.row_visible(0));
         assert_eq!(g.axis.x(Tick(2 * 3840)), 485.0);
         assert_eq!(g.max_scroll_y(), 0.0);

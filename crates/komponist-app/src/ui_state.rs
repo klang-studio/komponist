@@ -233,6 +233,7 @@ impl Default for ArrangementView {
             px_per_bar: metrics::arrangement::PX_PER_BAR,
             header_width: metrics::layout::TRACK_HEADER_WIDTHS[2],
             buses_folded: None,
+            pinned_scroll_y: 0.0,
             short_window: false,
             scroll_tick: 0.0,
             scroll_y: 0.0,
@@ -405,6 +406,8 @@ pub struct ArrangementView {
     pub header_width: f32,
     /// The user's choice for the arrangement's effect buses, when set.
     pub buses_folded: Option<bool>,
+    /// Vertical scroll inside the pinned section when its rows exceed the available height.
+    pub pinned_scroll_y: f32,
     pub short_window: bool,
     /// Horizontal scroll: tick at the left edge of the timeline.
     pub scroll_tick: f64,
