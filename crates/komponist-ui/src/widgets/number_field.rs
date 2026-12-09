@@ -1520,8 +1520,10 @@ mod tests {
     fn compact_velocity_field_keeps_both_range_endpoints_visible() {
         let ctx = Context::default();
         fonts::install(&ctx);
-        let _ = ctx.run_ui(Default::default(), |_| {});
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        ctx.run_ui(Default::default(), |_| {})
+            .textures_delta
+            .clear();
+        ctx.run_ui(Default::default(), |ui| {
             use super::super::metrics::base::{FIELD_ICON, VELOCITY_FIELD_WIDTH};
 
             let width = VELOCITY_FIELD_WIDTH - space::SPACE_1 - FIELD_ICON;
@@ -1537,7 +1539,9 @@ mod tests {
                 );
                 assert!(!elided, "{value} must fit in the compact velocity field");
             }
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
