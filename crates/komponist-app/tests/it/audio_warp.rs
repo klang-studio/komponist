@@ -103,7 +103,7 @@ fn exclusive_modes_are_opt_in_shared_and_undoable_in_both_languages() {
         let mut h = harness(app(p, c, t));
         assert!(!data(&h, c).warp_enabled());
         assert_eq!(data(&h, c).time_mode, ClipTimeMode::Fixed);
-        h.get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+        h.get_by_role_and_label(Role::Toolbar, t.audio_waveform_controls())
             .get_by_role_and_label(Role::ComboBox, t.audio_clip_mode())
             .click();
         h.run_steps(2);
@@ -111,7 +111,7 @@ fn exclusive_modes_are_opt_in_shared_and_undoable_in_both_languages() {
         h.run_steps(2);
         assert!(!data(&h, c).warp_enabled());
         assert!(
-            h.get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+            h.get_by_role_and_label(Role::Toolbar, t.audio_waveform_controls())
                 .get_by_role_and_label(Role::ComboBox, t.audio_clip_mode())
                 .is_focused(),
             "mode retains focus after Escape"
@@ -543,12 +543,12 @@ fn snapshots_of_warp_modes_full_and_trimmed_sources_in_both_languages() {
     for t in [Lang::De, Lang::En] {
         for (slug, width, channels, trim, mode, missing) in [
             ("stereo", 1280.0, 2, false, 2, false),
-            ("narrow", 640.0, 2, false, 2, false),
+            ("narrow", 980.0, 2, false, 2, false),
             ("trimmed", 1280.0, 2, true, 2, false),
-            ("mono", 640.0, 1, false, 2, false),
+            ("mono", 980.0, 1, false, 2, false),
             ("fixed", 1280.0, 2, false, 0, false),
             ("repitch", 1280.0, 2, false, 1, false),
-            ("missing", 640.0, 2, false, 2, true),
+            ("missing", 980.0, 2, false, 2, true),
         ] {
             let case = dir.join(format!("{slug}-{t:?}"));
             std::fs::create_dir_all(&case).unwrap();
@@ -597,7 +597,7 @@ fn snapshots_of_warp_modes_full_and_trimmed_sources_in_both_languages() {
                 ] {
                     let rect = h.get_by_role_and_label(Role::Button, label).rect();
                     assert!(
-                        rect.right() <= width - komponist_tokens::space::SPACE_2 * 2.0,
+                        rect.right() <= width - komponist_tokens::space::SPACE_2,
                         "icon extends past dock padding: {label}"
                     );
                 }
@@ -781,7 +781,7 @@ fn the_tempo_suggestion_shows_only_while_the_estimate_differs_and_applies_in_one
         let before = data(&h, c);
         // The chip after the original tempo, also in Fixed where the field is disabled.
         let chip = h
-            .get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+            .get_by_role_and_label(Role::Toolbar, t.audio_waveform_controls())
             .get_by_role_and_label(Role::Button, &name);
         assert_eq!(
             chip.accesskit_node().value().as_deref(),
@@ -803,7 +803,7 @@ fn the_tempo_suggestion_shows_only_while_the_estimate_differs_and_applies_in_one
         assert_eq!(h.state().undo_text(), None, "the analysis changes nothing");
 
         // The chip opens the tempo menu; applying is one undo step.
-        h.get_by_role_and_label(Role::Toolbar, t.audio_clip_mode())
+        h.get_by_role_and_label(Role::Toolbar, t.audio_waveform_controls())
             .get_by_role_and_label(Role::Button, &name)
             .click();
         h.run_steps(3);
@@ -937,9 +937,8 @@ fn snapshots_of_the_tempo_suggestion_in_both_languages() {
         let dir = crate::common::scratch(&format!("warp-suggestion-snapshots-{t:?}"));
         let (p, c, _held, _) = suggested(&dir);
         let suffix = if t == Lang::En { "-en" } else { "" };
-        // The dock alone, wide and at the narrow 640 px where the chip moves the bars to a row
-        // of their own.
-        for (slug, width) in [("", 1280.0), ("-narrow", 640.0)] {
+        // The dock alone, wide and at the 980 px size where the bar count leaves the tool row.
+        for (slug, width) in [("", 1280.0), ("-narrow", 980.0)] {
             let mut h = scene(p.clone(), c, t, width, 1.0);
             h.run_steps(3);
             peaks(&mut h);

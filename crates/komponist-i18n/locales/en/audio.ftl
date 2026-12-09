@@ -22,9 +22,9 @@ audio-clip-repitch = Re-Pitch
 audio-clip-original-tempo = Original tempo
 audio-clip-bar-count = Set source to
 audio-clip-bars = { $n } bars
+audio-ruler-source-start = Source start { $time }
+audio-ruler-source-end = Source end { $time }
 audio-waveform-title = Waveform, { $name }
-audio-source-start = File start
-audio-source-end = File end
 audio-channel-left = L
 audio-channel-right = R
 audio-channel-mono = mono
@@ -150,8 +150,6 @@ audio-clip-duration-help = Output duration / source duration: { $ratio }× · or
 audio-clip-preserve-pitch = Preserve pitch
 audio-clip-original-speed = Original speed
 audio-warp-error = Warp error observed: { $reason }
-audio-source-ruler-short = Source
-audio-song-ruler = Song
 
 # Audio file analysis and explicit original-tempo confirmation.
 audio-tempo-detect = Detect Tempo

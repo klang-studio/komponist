@@ -284,6 +284,7 @@ pub struct Dropdown<'a> {
     still_open: Option<Option<usize>>,
     label: Option<&'a str>,
     icon: Option<komponist_tokens::Icon>,
+    tip: Option<super::tooltip::Tip<'a>>,
     compact: bool,
     device: bool,
     list_height: Option<f32>,
@@ -308,6 +309,7 @@ impl<'a> Dropdown<'a> {
             still_open: None,
             label: None,
             icon: None,
+            tip: None,
             compact: false,
             device: false,
             list_height: None,
@@ -355,6 +357,12 @@ impl<'a> Dropdown<'a> {
     pub fn icon(mut self, icon: komponist_tokens::Icon) -> Self {
         self.icon = Some(icon);
         self.label = None;
+        self
+    }
+
+    /// Overrides the field tooltip while retaining its accessible name.
+    pub fn tip(mut self, tip: super::tooltip::Tip<'a>) -> Self {
+        self.tip = Some(tip);
         self
     }
 
@@ -556,7 +564,9 @@ impl<'a> Dropdown<'a> {
         let room = rect.right() - self.pad_x() - self.caret_size()[0] - space::SPACE_1 - x;
         let label = self.current_label();
         let galley = fitted_galley(ui, self.field_value.unwrap_or(label), &style, room);
-        if self.icon.is_some() {
+        if let Some(tip) = self.tip {
+            tip.attach(response);
+        } else if self.icon.is_some() {
             let tip = super::tooltip::Tip::new(self.name);
             if self.field_value.is_some() || galley.elided {
                 tip.detail(label).attach(response);

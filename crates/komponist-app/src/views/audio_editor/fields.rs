@@ -4,6 +4,7 @@ use crate::{Action, EditAction};
 use egui::{Response, Ui};
 use komponist_model::edits::AudioClipProp;
 use komponist_model::{AudioClip, Clip, ClipTimeMode, PPQ, Project, Tempo, Tick};
+use komponist_tokens::Icon;
 use komponist_ui::widgets::number_field::NumberField;
 
 /// A numeric audio property.
@@ -28,6 +29,16 @@ impl Field {
             Self::Bars => t.audio_clip_bar_count(),
         }
     }
+    fn icon(self) -> Icon {
+        match self {
+            Self::Gain => Icon::Gain,
+            Self::FadeIn => Icon::FadeIn,
+            Self::FadeOut => Icon::FadeOut,
+            Self::SourceStart => Icon::SourceStart,
+            Self::Tempo => Icon::OriginalTempo,
+            Self::Bars => Icon::Length,
+        }
+    }
 }
 /// Duration of a source file in bars at its original tempo; both directions use the full source.
 pub fn source_bars(a: &AudioClip, project: &Project) -> f64 {
@@ -50,7 +61,7 @@ pub fn number(
     a: &AudioClip,
     field: Field,
     width: f32,
-    key: bool,
+    icon: bool,
 ) -> Response {
     let project = std::sync::Arc::clone(ctx.project);
     let name = field.label(ctx.lang);
@@ -113,8 +124,8 @@ pub fn number(
         .default_value(default)
         .unit(unit)
         .width(width);
-    if key {
-        widget = widget.key(name);
+    if icon {
+        widget = widget.icon(field.icon());
     }
     widget = match field {
         Field::Gain => widget

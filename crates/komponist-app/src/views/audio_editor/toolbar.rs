@@ -1,4 +1,4 @@
-//! Approved 28-point audio toolbar: envelopes/source mapping, file actions and zoom.
+//! Icon fields, file actions and zoom share the audio dock tab row.
 use super::tempo::{self, TempoAction};
 use super::{
     fields::{self, Field},
@@ -8,13 +8,14 @@ use super::{
 use crate::actions::ProjectAction;
 use crate::views::ViewCtx;
 use crate::{Action, EditAction};
-use egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
+use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use komponist_model::{AudioClip, Clip, ClipTimeMode, Project};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, size, space, typography};
 use komponist_ui::widgets::{
     button::Button,
     context_menu::{ContextMenu, Entry},
+    tooltip::Tip,
 };
 use komponist_ui::{fonts, px};
 
@@ -107,7 +108,7 @@ pub fn mode(
     a: &AudioClip,
     source: &Source,
     width: f32,
-    keyed: bool,
+    icon: bool,
 ) {
     use komponist_ui::widgets::dropdown::{Dropdown, Item};
     let t = ctx.lang;
@@ -123,19 +124,32 @@ pub fn mode(
     } else {
         0
     };
+    let detail = if icon {
+        let project = ctx.project.as_ref();
+        let ratio = format!("{:.2}", duration_ratio(a, project));
+        let duration = t.audio_clip_duration_value(&ratio);
+        let speed = match selected {
+            2 => t.audio_clip_preserve_pitch().to_owned(),
+            1 => factor(a, project, t),
+            _ => t.audio_clip_original_speed().to_owned(),
+        };
+        format!("{duration} · {speed}")
+    } else {
+        t.audio_clip_mode_help().to_owned()
+    };
     let mut widget = Dropdown::new(t.audio_clip_mode(), &mut selected, &items)
         .width(width)
-        .compact();
-    if keyed {
-        widget = widget.label(t.audio_clip_mode());
+        .tip(Tip::new(t.audio_clip_mode()).detail(&detail));
+    if icon {
+        widget = widget.icon(Icon::Gauge);
+    } else {
+        widget = widget.compact();
     }
-    let response = ui.add(widget).on_hover_text(t.audio_clip_mode_help());
+    let response = ui.add(widget);
     if response.clicked() {
         response.request_focus();
     }
-    komponist_ui::widgets::accesskit(&response, |node| {
-        node.set_description(t.audio_clip_mode_help())
-    });
+    komponist_ui::widgets::accesskit(&response, |node| node.set_description(detail.as_str()));
     if response.changed() {
         let detected = (selected != 0)
             .then(|| tempo::switch_tempo(a, ctx.project, source))
@@ -200,17 +214,7 @@ pub fn factor(a: &AudioClip, project: &Project, t: komponist_i18n::Lang) -> Stri
         signed(12.0 * ratio.log2()),
     )
 }
-/// Two compact rows from approved variant A; sub-640 docks may wrap the second group. `extra` is
-/// the room the tempo suggestion takes after the original tempo ([`tempo::toolbar_width`]).
-pub fn height(width: f32, extra: f32) -> f32 {
-    let needed = m::MODE_ROW_MIN
-        + if extra > 0.0 {
-            extra + space::SPACE_1
-        } else {
-            0.0
-        };
-    size::PANEL_HEADER * if width < needed { 3.0 } else { 2.0 }
-}
+/// The values and actions in the space left by the shared dock tabs.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
@@ -218,24 +222,19 @@ pub fn show(
     clip: &Clip,
     a: &AudioClip,
     source: &Source,
-    suggestion: Option<tempo::Suggestion>,
 ) {
-    let project = std::sync::Arc::clone(ctx.project);
-    let project = project.as_ref();
-    let first = ctx
-        .dock_tools
-        .unwrap_or_else(|| Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER)));
-    let background = if ctx.dock_tools.is_some() {
-        Rect::from_min_max(egui::pos2(rect.left(), first.bottom()), rect.max)
-    } else {
-        rect
-    };
-    px::fill(ui.painter(), background, 0.0, color32(color::SURFACE_2));
-    // Compact icon buttons are 20 high but retain CONTROL (24) width.
-    let controls_w = size::CONTROL * 3.0 + space::SPACE_0_5 * 2.0;
+    let first = ctx.dock_tools.unwrap_or(rect);
+    if ctx.dock_tools.is_none() {
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_1));
+    }
+    let right = first.right() - space::SPACE_2;
+    let actions = Rect::from_min_max(
+        pos2(right - m::ACTIONS_W, first.top()),
+        pos2(right, first.bottom()),
+    );
     let values = Rect::from_min_max(
         first.min + vec2(space::SPACE_2, 0.0),
-        first.max - vec2(controls_w + space::SPACE_3, 0.0),
+        pos2(actions.left() - space::SPACE_2, first.bottom()),
     );
     let mut row = ui.new_child(
         UiBuilder::new()
@@ -247,6 +246,18 @@ pub fn show(
     );
     row.set_clip_rect(values.intersect(ui.clip_rect()));
     crate::views::group_bounds(&row, values);
+    let show_bars = rect.width() >= m::BARS_MIN_DOCK_W
+        && values.width() >= m::ESSENTIAL_W + m::BARS_W + space::SPACE_1;
+    let fields_width = m::ESSENTIAL_W
+        + if show_bars {
+            m::BARS_W + space::SPACE_1
+        } else {
+            0.0
+        };
+    let suggestion = tempo::suggestion(a, source);
+    let show_suggestion =
+        tempo::toolbar_width(&row, ctx.lang, suggestion) + fields_width + space::SPACE_1
+            <= values.width();
     egui::ScrollArea::horizontal()
         .scroll_source(egui::scroll_area::ScrollSource {
             mouse_wheel: !komponist_ui::widgets::number_field::wheel_over_control(ui.ctx()),
@@ -254,7 +265,7 @@ pub fn show(
         })
         .id_salt("audio-toolbar-scroll")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .max_height(size::PANEL_HEADER)
+        .max_height(first.height())
         .show(&mut row, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = space::SPACE_1;
@@ -267,31 +278,30 @@ pub fn show(
                     ] {
                         fields::number(ui, ctx, clip, a, field, width, true);
                     }
+                    let (divider, _) = ui.allocate_exact_size(
+                        vec2(space::SPACE_1, size::CONTROL_COMPACT),
+                        Sense::hover(),
+                    );
+                    px::vline(
+                        ui.painter(),
+                        divider.center().x,
+                        divider.y_range(),
+                        color32(color::LINE_1),
+                    );
+                    mode(ui, ctx, clip, a, source, m::MODE_W, true);
+                    fields::number(ui, ctx, clip, a, Field::Tempo, m::TEMPO_W, true);
+                    if show_bars {
+                        fields::number(ui, ctx, clip, a, Field::Bars, m::BARS_W, true);
+                    }
+                    if show_suggestion {
+                        tempo::toolbar(ui, ctx, clip, source, suggestion);
+                    }
                 });
-                if first.width() >= m::FILE_ROW_MIN {
-                    let filename = a.file.abs.file_name().unwrap_or_default().to_string_lossy();
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!(
-                                "{filename} · {}",
-                                source.metadata(a, ctx.lang)
-                            ))
-                            .font(fonts::font_id(&typography::VALUE_XS))
-                            .color(color32(color::TEXT_3)),
-                        )
-                        .truncate(),
-                    )
-                    .on_hover_text(source.path(a).display().to_string());
-                }
             });
         });
-    let tools = Rect::from_min_max(
-        egui::pos2(first.right() - controls_w - space::SPACE_2, first.top()),
-        first.max - vec2(space::SPACE_2, 0.0),
-    );
     let mut row = ui.new_child(
         UiBuilder::new()
-            .max_rect(tools)
+            .max_rect(actions)
             .id_salt("audio-zoom")
             .layout(Layout::left_to_right(Align::Center)),
     );
@@ -305,62 +315,5 @@ pub fn show(
             ctx.ui.waveform.px_per_bar =
                 (ctx.ui.waveform.px_per_bar * factor).clamp(m::PPB_MIN, m::PPB_MAX);
         }
-    }
-    let second = Rect::from_min_max(
-        egui::pos2(rect.left() + space::SPACE_2, first.bottom()),
-        rect.max - vec2(space::SPACE_2, 0.0),
-    );
-    // Three rows (a narrow dock, or a tempo suggestion that does not fit): mode, original tempo and
-    // suggestion on the first, source bars and duration on the second.
-    let split = second.height() > size::PANEL_HEADER * 1.5;
-    let line = |i: f32| {
-        Rect::from_min_size(
-            second.min + vec2(0.0, i * size::PANEL_HEADER),
-            vec2(second.width(), size::PANEL_HEADER),
-        )
-    };
-    let mut row = ui.new_child(
-        UiBuilder::new()
-            .max_rect(if split { line(0.0) } else { second })
-            .id_salt("audio-mapping-controls")
-            .accessibility_role(egui::Role::Toolbar)
-            .accessibility_label(ctx.lang.audio_clip_mode())
-            .layout(Layout::left_to_right(Align::Center).with_main_wrap(true)),
-    );
-    row.spacing_mut().item_spacing = vec2(space::SPACE_1, space::SPACE_1);
-    row.set_clip_rect(second.intersect(ui.clip_rect()));
-    let mut next = split.then(|| {
-        let mut next = row.new_child(
-            UiBuilder::new()
-                .max_rect(line(1.0))
-                .id_salt("audio-mapping-bars")
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        next.spacing_mut().item_spacing = vec2(space::SPACE_1, space::SPACE_1);
-        next
-    });
-    row.add_enabled_ui(source.file.is_some(), |ui| {
-        mode(ui, ctx, clip, a, source, m::MODE_W, true);
-        fields::number(ui, ctx, clip, a, Field::Tempo, m::TEMPO_W, true);
-        tempo::toolbar(ui, ctx, clip, source, suggestion);
-    });
-    let row = next.as_mut().unwrap_or(&mut row);
-    row.add_enabled_ui(source.file.is_some(), |ui| {
-        fields::number(ui, ctx, clip, a, Field::Bars, m::BARS_W, true);
-    });
-    duration(row, a, project, ctx.lang, true);
-    if rect.width() >= m::FILE_ROW_MIN {
-        let text = if a.warp_enabled() {
-            ctx.lang.audio_clip_preserve_pitch().to_owned()
-        } else if a.time_mode == ClipTimeMode::RePitch {
-            factor(a, project, ctx.lang)
-        } else {
-            ctx.lang.audio_clip_original_speed().to_owned()
-        };
-        row.label(
-            egui::RichText::new(text)
-                .font(fonts::font_id(&typography::VALUE_XS))
-                .color(color32(color::TEXT_3)),
-        );
     }
 }
