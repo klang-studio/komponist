@@ -42,6 +42,7 @@ use komponist_model::params::ParamId;
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{
     ClipContent, Device, DeviceId, MidiClip, Note, NoteId, Project, Sidechain, Take, Tap, Tick,
+    TickRange,
 };
 use komponist_plugins::bundled_initial_state::InitialDevice;
 
@@ -236,6 +237,9 @@ fn build(
     kit_dir: &Path,
 ) -> Result<Project, String> {
     let mut project = demo_song();
+    // Beat B and the two Lead A clips form the demo's four-bar loop.
+    let bar = project.meter.ticks_per_bar();
+    project.loop_range = TickRange::new(Tick(8 * bar), Tick(12 * bar));
     let mut d = Devices {
         host,
         next: project.next_id,

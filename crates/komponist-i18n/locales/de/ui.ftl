@@ -294,3 +294,6 @@ gallery-base-missing-plugin = Plug-in fehlt
 gallery-base-dismiss = Meldung schließen
 gallery-base-tempo = Tempo
 gallery-base-locked = Gesperrt
+
+# Accessible name of the arrangement loop band, with its boundary positions.
+a11y-loop-range = Loop, { $span }

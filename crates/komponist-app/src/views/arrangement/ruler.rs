@@ -1,8 +1,10 @@
-//! The ruler above the lanes. Clicking or dragging sets the playhead.
+//! Loop editing in the upper ruler half and playhead seeking in the lower half.
 
-use egui::{Id, Sense, Ui};
+use egui::{CursorIcon, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2};
 use komponist_engine::TransportState;
-use komponist_model::{Project, Tick};
+use komponist_model::format::fmt_pos;
+use komponist_model::time::MAX_DOC_TICK;
+use komponist_model::{Meter, Project, Tick, TickRange};
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 use komponist_ui::px;
@@ -10,7 +12,7 @@ use komponist_ui::timeline::{RulerKind, RulerModel, paint_ruler, ruler_access};
 
 use super::geometry::Geometry;
 use super::{Arrangement, Drag};
-use crate::actions::{Action, TransportAction};
+use crate::actions::{Action, EditAction, TransportAction};
 use crate::views::ViewCtx;
 
 /// The playhead tick for a press at fractional tick `t`: on the nearest beat (prototype: quarter
@@ -24,7 +26,108 @@ pub fn playhead_at(t: f64, beat: i64, free: bool) -> Tick {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LoopAnchor {
+    New { bar: i64 },
+    Start,
+    End,
+}
+
+/// Holds a ruler edit out of the document until it is released.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LoopDrag {
+    original: TickRange,
+    anchor: LoopAnchor,
+    pointer_start: f64,
+    preview: Option<TickRange>,
+}
+
+impl LoopDrag {
+    fn new(g: &Geometry, range: TickRange, pos: egui::Pos2, bar: i64) -> Self {
+        let start = (g.axis.x(range.start) - pos.x).abs();
+        let end = (g.axis.x(range.end) - pos.x).abs();
+        let pointer_start = g.tick_at(pos.x);
+        let anchor = if start <= super::metrics::LOOP_EDGE_GRAB && start <= end {
+            LoopAnchor::Start
+        } else if end <= super::metrics::LOOP_EDGE_GRAB {
+            LoopAnchor::End
+        } else {
+            let last_full_bar = MAX_DOC_TICK.0.div_euclid(bar) * bar - bar;
+            LoopAnchor::New {
+                bar: ((pointer_start.max(0.0) as i64).div_euclid(bar) * bar).min(last_full_bar),
+            }
+        };
+        Self {
+            original: range,
+            anchor,
+            pointer_start,
+            preview: None,
+        }
+    }
+
+    fn update(&mut self, current: f64, bar: i64) {
+        let snap = |value: f64| {
+            let value = value.clamp(0.0, MAX_DOC_TICK.0 as f64);
+            (value / bar as f64).round() as i64 * bar
+        };
+        let maximum = MAX_DOC_TICK.0.div_euclid(bar) * bar;
+        let delta = current - self.pointer_start;
+        let (start, end) = match self.anchor {
+            LoopAnchor::New { bar: anchor } => {
+                let edge = snap(current).min(maximum);
+                (anchor.min(edge), (anchor + bar).max(edge))
+            }
+            LoopAnchor::Start => {
+                let end = self.original.end.0;
+                let maximum = (end - 1).div_euclid(bar) * bar;
+                (snap(self.original.start.0 as f64 + delta).min(maximum), end)
+            }
+            LoopAnchor::End => {
+                let start = self.original.start.0;
+                let minimum = ((start.div_euclid(bar) + 1) * bar).min(MAX_DOC_TICK.0);
+                (
+                    start,
+                    snap(self.original.end.0 as f64 + delta).clamp(minimum, MAX_DOC_TICK.0),
+                )
+            }
+        };
+        self.preview = Some(TickRange::new(Tick(start), Tick(end)));
+    }
+
+    pub(super) fn edit(self) -> Option<EditAction> {
+        self.preview
+            .filter(|range| *range != self.original)
+            .map(|range| EditAction::SetArrangementLoopRange {
+                range,
+                edge: !matches!(self.anchor, LoopAnchor::New { .. }),
+            })
+    }
+}
+
+/// The accessible name describes both boundaries, including precise positions for non-bar-aligned
+/// ranges set by other transport callers.
+fn loop_name(lang: komponist_i18n::Lang, range: TickRange, meter: Meter) -> String {
+    let bar = meter.ticks_per_bar();
+    let span = if range.start.0 % bar == 0 && range.end.0 % bar == 0 {
+        lang.a11y_bars(range.start.0 / bar + 1, range.end.0 / bar + 1)
+    } else {
+        format!(
+            "{}–{}",
+            fmt_pos(range.start, meter),
+            fmt_pos(range.end, meter)
+        )
+    };
+    lang.a11y_loop_range(span)
+}
+
 impl Arrangement {
+    pub(super) fn shown_loop(&self, project: &Project) -> TickRange {
+        match &self.drag {
+            Some(Drag::LoopRange(drag)) => drag.preview.unwrap_or(project.loop_range),
+            _ => project.loop_range,
+        }
+    }
+
     /// Paints the ruler row and handles presses and drags on the ruler.
     pub(super) fn ruler(
         &mut self,
@@ -33,59 +136,111 @@ impl Arrangement {
         project: &Project,
         g: &Geometry,
     ) {
-        let painter = ui.painter().clone();
-        let recording = matches!(
-            ctx.engine.telemetry().transport(),
-            TransportState::Recording | TransportState::CountIn
+        let mut upper = g.ruler;
+        upper.max.x = super::toolbar::zoom_rect(g.ruler).left();
+        upper.max.y = g.ruler.center().y;
+        let mut lower = upper;
+        lower.min.y = upper.max.y;
+        lower.max.y = g.ruler.bottom();
+
+        let loop_response = ui.interact(
+            upper,
+            Id::unique("komponist_arrangement_loop_range"),
+            Sense::click_and_drag(),
         );
+        let seek_response = ui.interact(
+            lower,
+            Id::unique("komponist_arrangement_ruler"),
+            Sense::click_and_drag(),
+        );
+        let (pressed, down, pos, shift) = ui.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.pointer.interact_pos(),
+                input.modifiers.shift,
+            )
+        });
+        if loop_response.hovered() || matches!(self.drag, Some(Drag::LoopRange(_))) {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        let meter = project.meter;
+        let bar = meter.ticks_per_bar();
+        if let Some(pos) = pos {
+            if pressed {
+                if loop_response.is_pointer_button_down_on() || loop_response.clicked() {
+                    self.drag = Some(Drag::LoopRange(LoopDrag::new(
+                        g,
+                        project.loop_range,
+                        pos,
+                        bar,
+                    )));
+                } else if seek_response.is_pointer_button_down_on() || seek_response.clicked() {
+                    self.drag = Some(Drag::Playhead { last: None });
+                }
+            }
+            match &mut self.drag {
+                Some(Drag::LoopRange(drag))
+                    if loop_response.dragged() || loop_response.drag_stopped() =>
+                {
+                    drag.update(g.tick_at(pos.x), bar);
+                }
+                Some(Drag::Playhead { last }) => {
+                    let at = playhead_at(g.tick_at(pos.x), meter.ticks_per_beat(), shift);
+                    // Repeated seek commands would restart playback while the pointer is held.
+                    if *last != Some(at) {
+                        *last = Some(at);
+                        ctx.send(Action::Transport(TransportAction::Locate(at)));
+                    }
+                    if !down {
+                        self.drag = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let range = self.shown_loop(project);
         let model = RulerModel {
             axis: g.axis,
-            meter: project.meter,
-            kind: RulerKind::Arrangement { loop_range: None },
+            meter,
+            kind: RulerKind::Arrangement {
+                loop_range: Some(range),
+                loop_on: project.loop_on,
+            },
             playhead: Some(ctx.engine.playhead()).filter(|t| *t >= Tick::ZERO),
-            recording,
+            recording: matches!(
+                ctx.engine.telemetry().transport(),
+                TransportState::Recording | TransportState::CountIn
+            ),
         };
-        paint_ruler(&painter, g.ruler, &model);
+        let painter = ui.painter();
+        paint_ruler(painter, g.ruler, &model);
         px::hline(
-            &painter,
+            painter,
             g.body.x_range(),
             g.ruler.bottom() - px::line_width(ui.pixels_per_point()),
             color32(color::SURFACE_0),
         );
-
-        let mut seek_area = g.ruler;
-        seek_area.max.x = super::toolbar::zoom_rect(g.ruler).left();
-        let response = ui.interact(
-            seek_area,
-            Id::unique("komponist_arrangement_ruler"),
-            Sense::click_and_drag(),
-        );
-        let lang = komponist_ui::lang(ui.ctx());
-        response.widget_info(|| ruler_access(lang, &model).widget_info());
-        let (pressed, down, pos, shift) = ui.input(|i| {
-            (
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.interact_pos(),
-                i.modifiers.shift,
-            )
-        });
-        let Some(pos) = pos else {
-            return;
-        };
-        if pressed && (response.is_pointer_button_down_on() || response.clicked()) {
-            self.drag = Some(Drag::Playhead { last: None });
-        }
-        if let Some(Drag::Playhead { last }) = &mut self.drag {
-            let at = playhead_at(g.tick_at(pos.x), project.meter.ticks_per_beat(), shift);
-            // Seeking every frame would keep restarting playback while the pointer is held.
-            if *last != Some(at) {
-                *last = Some(at);
-                ctx.send(Action::Transport(TransportAction::Locate(at)));
-            }
-            if !down {
-                self.drag = None;
-            }
+        let lang = ctx.lang;
+        seek_response.widget_info(|| ruler_access(lang, &model).widget_info());
+        let shown = Rect::from_min_max(
+            pos2(g.axis.x(range.start), upper.top()),
+            pos2(g.axis.x(range.end), upper.bottom()),
+        )
+        .intersect(upper)
+        .intersect(ui.clip_rect());
+        if shown.is_positive() {
+            let name = loop_name(lang, range, meter);
+            loop_response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, &name));
+            ui.ctx().accesskit_node_builder(loop_response.id, |node| {
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: shown.min.x.into(),
+                    y0: shown.min.y.into(),
+                    x1: shown.max.x.into(),
+                    y1: shown.max.y.into(),
+                });
+            });
         }
     }
 }
@@ -115,7 +270,7 @@ mod tests {
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 500.0));
         let geometry = Geometry::new(screen, &project, &app.ui.arrangement);
         let beat = project.meter.ticks_per_beat();
-        let position = |tick| pos2(geometry.axis.x(tick), geometry.ruler.top() + 4.0);
+        let position = |tick| pos2(geometry.axis.x(tick), geometry.ruler.bottom() - 4.0);
         let from = position(Tick(4 * beat));
         let to = position(Tick(5 * beat));
         let button = |pos, pressed| Event::PointerButton {

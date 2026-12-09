@@ -8,7 +8,9 @@ use egui::{CursorIcon, Id, Painter, Pos2, Rangef, Rect, Sense, Ui, pos2};
 use komponist_i18n::Lang;
 use komponist_model::edits::{NewClip, NewClipContent};
 use komponist_model::format::fmt_length;
-use komponist_model::{Clip, ClipContent, ClipId, Grid, Project, TICKS_PER_STEP, Tick, Track};
+use komponist_model::{
+    Clip, ClipContent, ClipId, Grid, Project, TICKS_PER_STEP, Tick, TickRange, Track,
+};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color};
 use komponist_ui::px;
@@ -106,7 +108,7 @@ impl Arrangement {
         self.canvas_input(ui, ctx, project, g, &response);
 
         let painter = ui.painter().clone();
-        paint_backgrounds(&painter, ctx, project, g);
+        paint_backgrounds(&painter, ctx, project, g, self.shown_loop(project));
         for i in g.visible_rows() {
             super::buses::paint_bus_lane(ui, project, g, i);
         }
@@ -1401,7 +1403,13 @@ fn clip_mode(mode: SelectMode) -> SelectMode {
 
 /// Lane fills (selected tracks `canvas.lane-selected`, else the panel's `surface.1`), the bar
 /// grid over lanes and "Neue Spur", and the 1 px `surface.0` line under each lane.
-fn paint_backgrounds(painter: &Painter, ctx: &ViewCtx<'_>, project: &Project, g: &Geometry) {
+fn paint_backgrounds(
+    painter: &Painter,
+    ctx: &ViewCtx<'_>,
+    project: &Project,
+    g: &Geometry,
+    loop_range: TickRange,
+) {
     for i in g.visible_rows() {
         if ctx.ui.selection.tracks.contains(&project.tracks[i].id) {
             px::fill(
@@ -1411,6 +1419,25 @@ fn paint_backgrounds(painter: &Painter, ctx: &ViewCtx<'_>, project: &Project, g:
                 color32(color::CANVAS_LANE_SELECTED),
             );
         }
+    }
+    let flow = g.lanes().intersect(g.flow);
+    let loop_lanes = Rect::from_min_max(
+        pos2(g.axis.x(loop_range.start), flow.top()),
+        pos2(g.axis.x(loop_range.end), flow.bottom()),
+    )
+    .intersect(flow);
+    if loop_lanes.is_positive() {
+        let (ink, opacity) = if project.loop_on {
+            (color::ACCENT, metrics::LOOP_LANE_TINT_ACTIVE)
+        } else {
+            (color::TEXT_3, metrics::LOOP_LANE_TINT_INACTIVE)
+        };
+        px::fill(
+            painter,
+            loop_lanes,
+            0.0,
+            color32(ink).gamma_multiply(opacity),
+        );
     }
     let spec = GridSpec::new(ctx.ui.arrangement.grid, metrics::GRID_MIN_SPACING);
     let lines = grid_lines(&g.axis, project.meter, g.lane_x, &spec);

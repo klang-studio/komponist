@@ -107,7 +107,10 @@ fn timeline_names_in_english() {
     let ruler = RulerModel {
         axis: TimeAxis::per_bar(0.0, 72.0, m),
         meter: m,
-        kind: RulerKind::Arrangement { loop_range: None },
+        kind: RulerKind::Arrangement {
+            loop_range: None,
+            loop_on: false,
+        },
         playhead: None,
         recording: false,
     };
