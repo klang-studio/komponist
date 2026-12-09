@@ -1000,13 +1000,6 @@ fn the_demo_matches_the_new_look_overview() {
                 harness.mask(rect.expand(2.0));
             }
             let snapshot = format!("overview-demo-{name}{suffix}-1x");
-            if let Some(directory) = std::env::var_os("KOMPONIST_OVERVIEW_PREVIEW") {
-                harness
-                    .render()
-                    .unwrap()
-                    .save(PathBuf::from(directory).join(format!("{snapshot}.png")))
-                    .unwrap();
-            }
             harness.snapshot(snapshot);
             results.extend_harness(&mut harness);
         }
