@@ -330,6 +330,13 @@ fn item_deco(
                 px::fill(painter, rect, shape.radius(), fill);
             }
         }
+        // The content of a plastic segment sits a little low like on the other plastic buttons, in
+        // every state so it does not jump when the selection changes.
+        let rect = if matches!(shape, Shape::Segment) && deco.plastic {
+            super::surface::ink_rect(rect)
+        } else {
+            rect
+        };
         let ppp = ui.pixels_per_point();
         let medium_w = medium.size().x.ceil();
         let galley = if l.medium { medium } else { regular };

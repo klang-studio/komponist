@@ -2108,7 +2108,7 @@ fn opening_an_offscreen_automation_lane_reveals_its_drop_target() {
 }
 
 #[test]
-fn short_audio_header_uses_its_full_second_line_for_the_input() {
+fn short_audio_header_keeps_its_input_inside_the_row_and_beside_the_buttons() {
     use komponist_model::edits::{self, NewAudioTrack, TrackProp};
 
     let lang = Lang::De;
@@ -2124,8 +2124,17 @@ fn short_audio_header_uses_its_full_second_line_for_the_input() {
         .map(|node| node.rect())
         .min_by(|a, b| a.top().total_cmp(&b.top()))
         .unwrap();
-    assert!(toggle.bottom() <= input.top(), "{toggle:?}, {input:?}");
-    assert!(input.right() > toggle.right(), "{toggle:?}, {input:?}");
+    let header = h
+        .get_all_by_role(Role::Row)
+        .map(|node| node.rect())
+        .find(|r| r.contains(input.center()))
+        .unwrap();
+    // A 32 px row has no room below the 20 px buttons: the input line ends before them.
+    assert!(input.right() <= toggle.left(), "{toggle:?}, {input:?}");
+    assert!(
+        header.contains_rect(input) && header.contains_rect(toggle),
+        "{header:?}: {toggle:?}, {input:?}"
+    );
 }
 
 #[test]
