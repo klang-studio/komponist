@@ -18,9 +18,8 @@ pub const CHOOSER_WIDTH: f32 = 280.0;
 pub const CHOOSER_HEIGHT: f32 = 320.0;
 /// Height of the compact mode chip.
 pub const CHIP_HEIGHT: f32 = 20.0;
-/// Toggle size and icon in the track header.
-pub const TOGGLE_WIDTH: f32 = 18.0;
-pub const TOGGLE_HEIGHT: f32 = 16.0;
+/// The spline icon of the automation button in a header (the button is
+/// `komponist_ui::widgets::metrics::HEADER_TOGGLE`).
 pub const TOGGLE_ICON: f32 = 12.0;
 /// The number of recently moved targets in the chooser.
 pub const RECENT_TARGETS: usize = 3;

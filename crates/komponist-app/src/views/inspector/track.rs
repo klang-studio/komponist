@@ -32,7 +32,7 @@ pub(super) fn section(
             dropdowns(ui, ctx, col, track);
         } else {
             let rect = col.take(komponist_tokens::size::CONTROL);
-            crate::views::audio_inputs::record_bus_button(ui, ctx, track, rect, false);
+            crate::views::audio_inputs::record_bus_button(ui, ctx, track, rect);
         }
     });
 }

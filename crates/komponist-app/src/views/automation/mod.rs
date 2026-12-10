@@ -11,7 +11,7 @@ pub(crate) use chooser::{
 };
 pub(crate) use clip::{ClipEditor, toolbar_button};
 pub(crate) use curve::{Editor, LaneFrame, Override, Paint};
-pub(crate) use metrics::{CHIP_HEIGHT, RECENT_TARGETS, TOGGLE_WIDTH};
+pub(crate) use metrics::{CHIP_HEIGHT, RECENT_TARGETS};
 
 use komponist_model::automation::{
     AutomationMode, AutomationOwner, AutomationTarget, LaneId, Points, TrackAutomation,

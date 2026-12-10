@@ -649,7 +649,7 @@ fn the_count_in_button_shows_no_digit_while_off() {
 /// A project that carries a count-in of 12 bars (the edit limits new values, a loaded project may
 /// not): the badge shows both digits and the button grows for them, on or off alike.
 #[test]
-fn the_count_in_button_has_room_for_two_digits() {
+fn the_count_in_button_keeps_its_size_with_two_digits() {
     use komponist_app::TransportAction;
     let width_of = |h: &Harness<'_, App>| {
         h.get_by_role_and_label(Role::Button, de::TRANSPORT_COUNT_IN)
@@ -670,15 +670,16 @@ fn the_count_in_button_has_room_for_two_digits() {
     let mut h = harness_at(app, 2.0);
     h.run_steps(3);
     mask_cpu(&mut h);
+    // The bars stand superscript inside the fixed button (button reference design).
     let twelve = width_of(&h);
-    assert!(twelve > one, "two digits need more room: {twelve} vs {one}");
+    assert_eq!(twelve, one, "two digits fit the same button");
     h.snapshot("shell-count-in-12-bars-2x");
     let mut results = SnapshotResults::new();
     results.extend_harness(&mut h);
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::ToggleCountIn));
     h.run_steps(3);
-    assert_eq!(width_of(&h), one, "off, the count of 1 bar is shown again");
+    assert_eq!(width_of(&h), one, "off, the button keeps its size");
     results.unwrap();
 }
 

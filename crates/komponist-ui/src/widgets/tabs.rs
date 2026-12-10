@@ -111,6 +111,8 @@ struct Deco<'a> {
     icon_label: bool,
     /// A fixed width instead of the text's ([`Segmented::equal_width`]).
     width: Option<f32>,
+    /// The active segment is plastic ([`Segmented::plastic`]).
+    plastic: bool,
 }
 
 /// Colours and weight of a tab or segment.
@@ -320,7 +322,9 @@ fn item_deco(
         let l = shape.look(active, st);
         let painter = ui.painter();
         if let Some(fill) = l.fill {
-            if matches!(shape, Shape::Segment) && active {
+            if matches!(shape, Shape::Segment) && active && deco.plastic {
+                super::surface::plastic(painter, rect, shape.radius(), fill);
+            } else if matches!(shape, Shape::Segment) && active {
                 super::surface::raised(painter, rect, shape.radius(), fill);
             } else {
                 px::fill(painter, rect, shape.radius(), fill);
@@ -529,7 +533,7 @@ fn show_entries(
     accent_line: bool,
     width: Option<f32>,
     tips: &[Tip<'_>],
-    (icons, icon_labels): (&[Icon], bool),
+    (icons, icon_labels, plastic): (&[Icon], bool, bool),
 ) -> (Option<usize>, bool) {
     let mut chosen = None;
     let mut focus_to = None;
@@ -542,6 +546,7 @@ fn show_entries(
             width,
             icon: icons.get(i).copied(),
             icon_label: icon_labels,
+            plastic,
         };
         let (r, st) = item_deco(
             ui,
@@ -632,7 +637,7 @@ impl Widget for TabBar<'_> {
                     self.accent_line,
                     None,
                     &[],
-                    (&[], false),
+                    (&[], false, false),
                 )
             })
             .inner
@@ -657,6 +662,7 @@ pub struct Segmented<'a> {
     tips: &'a [Tip<'a>],
     icons: &'a [Icon],
     icon_labels: bool,
+    plastic: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -670,7 +676,15 @@ impl<'a> Segmented<'a> {
             tips: &[],
             icons: &[],
             icon_labels: false,
+            plastic: false,
         }
+    }
+
+    /// The active segment is a plastic button ([`super::surface::plastic`]), as in the header
+    /// (owner, 2026-12-10).
+    pub fn plastic(mut self) -> Self {
+        self.plastic = true;
+        self
     }
 
     /// A tooltip per segment, by index ("Zeiger" with its shortcut "1"); missing entries have
@@ -733,7 +747,7 @@ impl Widget for Segmented<'_> {
                     false,
                     segment_width,
                     tips,
-                    (self.icons, self.icon_labels),
+                    (self.icons, self.icon_labels, self.plastic),
                 )
             },
         );

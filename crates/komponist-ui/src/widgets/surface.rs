@@ -1,12 +1,13 @@
 //! Shared finishes from the new-look base widgets.
 
 use egui::{Color32, Painter, Rect, Stroke, StrokeKind};
-use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
+use komponist_tokens::{color, shadow};
 
 use crate::px;
-use crate::theme::corner_radius;
+use crate::theme::{corner_radius, egui_shadow};
 
+use super::metrics::PLASTIC_INK_DROP;
 use super::metrics::base::LOCKED_OPACITY;
 
 pub(super) fn field_painter(painter: &Painter, disabled: bool) -> Painter {
@@ -58,6 +59,20 @@ pub(super) fn well(painter: &Painter, rect: Rect, radius: f32, fill: Color32) {
 pub(super) fn raised(painter: &Painter, rect: Rect, radius: f32, fill: Color32) {
     px::fill(painter, rect, radius, fill);
     top_edge(painter, rect, radius, color32(color::BUTTON_TOP_HIGHLIGHT));
+}
+
+/// A plastic button (header and track headers; button reference design, owner, 2026-12-10):
+/// the soft `shadow.button` under it, then [`raised`]: `fill` with the light
+/// `button.top-highlight` line along the top edge, into the rounded corners.
+pub fn plastic(painter: &Painter, rect: Rect, radius: f32, fill: Color32) {
+    let snapped = px::snap_rect(rect, painter.pixels_per_point());
+    painter.add(egui_shadow(&shadow::BUTTON).as_shape(snapped, corner_radius(radius)));
+    raised(painter, rect, radius, fill);
+}
+
+/// The rect to centre a plastic button's content in: `rect`, [`PLASTIC_INK_DROP`] lower.
+pub fn ink_rect(rect: Rect) -> Rect {
+    rect.translate(egui::vec2(0.0, PLASTIC_INK_DROP))
 }
 
 #[cfg(test)]

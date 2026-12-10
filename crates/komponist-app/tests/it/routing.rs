@@ -154,13 +154,14 @@ fn the_arrangement_with_folder_and_busse_section() {
         harness(app)
     };
     let mut h = arrangement(lang);
-    for name in ["Hall", "Delay"] {
+    // No bus header records, the group „Rhythmus“ included (owner, 2026-12-10); the inspector
+    // of a selected bus does.
+    for name in ["Hall", "Delay", "Rhythmus"] {
         assert!(
             h.query_by_role_and_label(Role::Button, &lang.routing_record_bus_name(name))
                 .is_none()
         );
     }
-    h.get_by_role_and_label(Role::Button, &lang.routing_record_bus_name("Rhythmus"));
 
     let master = h
         .get_by_role_and_label(Role::Group, lang.a11y_automation_master())
@@ -225,6 +226,16 @@ fn mixer_app(p: Project) -> App {
 fn strip_rect(h: &Harness<'_, App>, label: &str) -> Rect {
     h.get_by_role_and_label(Role::Group, label).rect()
 }
+
+/// A point on the name of a header row, clear of the fold arrow, the toggles and the meter (a
+/// click there selects, a drag reorders, a secondary click opens the track menu).
+fn header_grip(h: &Harness<'_, App>, name: &str) -> Pos2 {
+    header_rect(h, name).left_center() + egui::vec2(HEADER_GRIP_X, 0.0)
+}
+
+/// How far [`header_grip`] lies from the header's left edge: past the colour bar and the fold
+/// arrow, well before the toggles.
+const HEADER_GRIP_X: f32 = 48.0;
 
 /// The arrangement's header row of a track (`Spur Drums, Sampler`) or a group.
 fn header_rect(h: &Harness<'_, App>, name: &str) -> Rect {
@@ -343,7 +354,7 @@ fn send_to_new_bus_creates_a_bus_and_a_send_at_minus_6_post() {
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     let mut h = harness(app);
-    let at = header_rect(&h, "Lead").center();
+    let at = header_grip(&h, "Lead");
     menu_choice(&mut h, at, de::ROUTING_SEND_TO_NEW_BUS);
     let p = h.state().project();
     let bus = p.tracks.iter().find(|t| t.is_bus()).expect("a bus");
@@ -371,7 +382,7 @@ fn the_context_menu_groups_the_selection_and_names_the_shortcut() {
     let mut app = app_with(p);
     select_many(&mut app, &[drums, bass]);
     let mut h = harness(app);
-    let at = header_rect(&h, "Drums").center();
+    let at = header_grip(&h, "Drums");
     right_click(&mut h, at);
     let item = h.get_by_role_and_label(Role::MenuItem, de::ROUTING_GROUP_TRACKS);
     let rect = item.rect();
@@ -425,7 +436,7 @@ fn deleting_a_group_dissolves_it() {
         id_of(h.state().project(), "Drums"),
         id_of(h.state().project(), "Bass"),
     );
-    let at = header_rect(&h, "Rhythmus").center();
+    let at = header_grip(&h, "Rhythmus");
     menu_choice(&mut h, at, de::ROUTING_UNGROUP);
     let p = h.state().project();
     assert!(
@@ -490,7 +501,7 @@ fn deleting_a_bus_from_its_menu_needs_no_confirmation() {
     app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
     let h = harness(app);
     deleted_bus_comes_back_with_one_undo(h, |h| {
-        let at = header_rect(h, "Hall").center();
+        let at = header_grip(h, "Hall");
         menu_choice(h, at, de::ROUTING_DELETE_BUS);
     });
 }
@@ -534,8 +545,8 @@ fn a_header_dragged_onto_a_group_sets_its_output_in_one_undo_step() {
         h.state().project().track(pad).unwrap().output,
         TrackOutput::Master
     );
-    let from = header_rect(&h, "Pad").center();
-    let onto = header_rect(&h, "Rhythmus").center();
+    let from = header_grip(&h, "Pad");
+    let onto = header_grip(&h, "Rhythmus");
     h.state_mut().clear_dispatched();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
     mask_cpu(&mut h);
@@ -557,7 +568,7 @@ fn a_header_dragged_onto_a_group_sets_its_output_in_one_undo_step() {
 fn a_header_dragged_between_rows_still_reorders() {
     let mut h = harness(app_with(routed()));
     let pad = id_of(h.state().project(), "Pad");
-    let from = header_rect(&h, "Pad").center();
+    let from = header_grip(&h, "Pad");
     // The top edge of the „Rhythmus“ header: the insert slot, not the group.
     let rhythmus = header_rect(&h, "Rhythmus");
     let at = pos2(rhythmus.center().x, rhythmus.top() + 3.0);
@@ -582,8 +593,8 @@ fn a_header_dropped_on_a_group_that_would_loop_is_refused_with_the_reason() {
         id_of(h.state().project(), "Rhythmus"),
         id_of(h.state().project(), "Melodie"),
     );
-    let from = header_rect(&h, "Melodie").center();
-    let onto = header_rect(&h, "Rhythmus").center();
+    let from = header_grip(&h, "Melodie");
+    let onto = header_grip(&h, "Rhythmus");
     h.state_mut().clear_dispatched();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
     release(&mut h, onto, Modifiers::NONE);
@@ -1274,7 +1285,7 @@ fn the_track_context_menu() {
     let mut app = app_with(p);
     select(&mut app, lead);
     let mut h = harness(app);
-    let at = header_rect(&h, "Pad").center();
+    let at = header_grip(&h, "Pad");
     right_click(&mut h, at);
     for label in [
         de::ROUTING_RENAME,

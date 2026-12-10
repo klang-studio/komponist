@@ -1065,7 +1065,8 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
             .rect();
         clicks(
             &mut h,
-            row.center(),
+            // On the name, clear of the toggles.
+            row.left_center() + vec2(48.0, 0.0),
             PointerButton::Secondary,
             Modifiers::NONE,
             1,

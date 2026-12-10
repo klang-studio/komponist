@@ -281,7 +281,7 @@ pub fn page_header(ui: &mut Ui) {
 #[derive(Clone, Copy)]
 enum Swatch {
     Color(Srgba),
-    ShadowFloat,
+    Shadow(komponist_tokens::BoxShadow),
     ShadowEdge,
 }
 
@@ -437,8 +437,13 @@ const SHADOWS: &[ColorRow] = &[
     ),
     (
         "shadow.float",
-        Swatch::ShadowFloat,
+        Swatch::Shadow(komponist_tokens::shadow::FLOAT),
         "Menüs, Dropdown-Listen, Tooltips, Plugin-Fenster",
+    ),
+    (
+        "shadow.button",
+        Swatch::Shadow(komponist_tokens::shadow::BUTTON),
+        "Schatten unter den Schaltflächen in Kopfleiste und Spurköpfen",
     ),
     (
         "shadow.edge",
@@ -451,8 +456,7 @@ fn swatch_value(swatch: Swatch) -> String {
     use komponist_tokens::shadow;
     match swatch {
         Swatch::Color(c) => hex(c),
-        Swatch::ShadowFloat => {
-            let s = shadow::FLOAT;
+        Swatch::Shadow(s) => {
             format!(
                 "{} {} {} / {}%",
                 s.offset[0],
@@ -477,9 +481,9 @@ fn paint_swatch(ui: &mut Ui, swatch: Swatch) {
             px::fill(painter, rect, radius::M, color32(c));
             painter.rect_stroke(px::snap_rect(rect, ppp), r, inset, StrokeKind::Inside);
         }
-        Swatch::ShadowFloat => {
+        Swatch::Shadow(s) => {
             let inner = rect.shrink(space::SPACE_1);
-            painter.add(egui_shadow(&shadow::FLOAT).as_shape(inner, r));
+            painter.add(egui_shadow(&s).as_shape(inner, r));
             px::fill(painter, inner, radius::M, color32(color::SURFACE_3));
         }
         Swatch::ShadowEdge => {
@@ -1112,7 +1116,14 @@ mod tests {
     #[test]
     fn values_come_from_tokens() {
         assert_eq!(hex(color::ACCENT), "#2f8cf5");
-        assert_eq!(swatch_value(Swatch::ShadowFloat), "0 6 16 / 45%");
+        assert_eq!(
+            swatch_value(Swatch::Shadow(komponist_tokens::shadow::FLOAT)),
+            "0 6 16 / 45%"
+        );
+        assert_eq!(
+            swatch_value(Swatch::Shadow(komponist_tokens::shadow::BUTTON)),
+            "0 1 2 / 33%"
+        );
         assert_eq!(swatch_value(Swatch::ShadowEdge), "#121212");
         assert_eq!(range([56.0, 32.0, 160.0]), "56 · 32–160");
     }

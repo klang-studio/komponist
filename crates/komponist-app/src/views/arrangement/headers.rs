@@ -91,7 +91,8 @@ pub fn toggle_on(track: &Track, kind: ToggleKind) -> bool {
 
 /// The name and controls share the first line. The second line runs up to the meter (R2).
 fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
-    let hidden_toggle_width = komponist_tokens::size::TOGGLE[0] + space::SPACE_0_5;
+    let hidden_toggle_width = komponist_ui::widgets::metrics::HEADER_TOGGLE[0]
+        + komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
     let reserve = if compact {
         -hidden_toggle_width
     } else {
@@ -236,8 +237,11 @@ impl Arrangement {
             register(&response, &access);
             if track.is_audio() {
                 let name = name_rect(&l, ppp);
+                // The second line starts below the name and below the 20 px header buttons
+                // that share the first line.
+                let top = (name.bottom() + tm::HEADER_TEXT_GAP).max(l.toggles[0].bottom());
                 let input = Rect::from_min_size(
-                    pos2(l.status.left(), name.bottom() + tm::HEADER_TEXT_GAP),
+                    pos2(l.status.left(), top),
                     egui::vec2(l.status.width(), typography::SMALL.line_height),
                 );
                 crate::views::audio_inputs::arrangement_input_button(
@@ -316,10 +320,6 @@ impl Arrangement {
             let [_, _, m, s] = l.toggles;
             let rects = [(ToggleKind::Mute, m), (ToggleKind::Solo, s)];
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
-            if matches!(row.kind, RowKind::Group { .. }) {
-                let record = l.toggles[0].union(l.toggles[1]);
-                crate::views::audio_inputs::record_bus_button(ui, ctx, track, record, true);
-            }
         } else {
             let rects: Vec<_> = ToggleKind::ALL
                 .into_iter()
@@ -329,9 +329,10 @@ impl Arrangement {
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
         }
         let ink = color32(self.palettes.get(track.hue.0).base);
-        let anchor = match row.kind {
-            RowKind::EffectBus => l.toggles[2].left(),
-            _ => l.toggles[0].left(),
+        let anchor = if track.is_bus() {
+            l.toggles[2].left()
+        } else {
+            l.toggles[0].left()
         };
         let automation = if compact {
             None
@@ -372,7 +373,7 @@ impl Arrangement {
     ) {
         for (k, &(kind, rect)) in rects.iter().enumerate() {
             if track.is_audio() && kind == ToggleKind::Monitor {
-                crate::views::audio_inputs::monitor_button(ui, ctx, track, rect);
+                crate::views::audio_inputs::monitor_button(ui, ctx, track, rect, true);
                 continue;
             }
             let mut child = ui.new_child(
@@ -388,6 +389,7 @@ impl Arrangement {
                     ToggleKind::Solo | ToggleKind::Arm => false,
                 })
                 .track(&track.name)
+                .header()
                 .show(&mut child);
             match out.event {
                 Some(ToggleEvent::Set {

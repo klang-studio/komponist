@@ -345,7 +345,9 @@ impl App {
         }
     }
 
-    /// The same sidebar controls at every window size.
+    /// The same sidebar controls at every window size. The active tab of an open sidebar looks
+    /// like the inspector's (owner, 2026-12-10): it takes the panel's background and reaches the
+    /// panel, with the accent mark on the outer edge ([`active_tab`]).
     fn rail(&mut self, ui: &mut Ui, rect: Rect) {
         px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
         let active = self.shell.size_class.sidebar(&self.ui.layout);
@@ -362,12 +364,24 @@ impl App {
         ] {
             let name = self.sidebar_name(area);
             let action = Action::Ui(UiAction::TogglePanel(area.panel()));
-            let response = rail.add(
-                Button::icon(icon, name)
-                    .frameless(2)
-                    .on(active == Some(area)),
-            );
-            w::accesskit(&response, |node| node.set_expanded(active == Some(area)));
+            let selected = active == Some(area);
+            let background = selected.then(|| rail.painter().add(egui::Shape::Noop));
+            let mut button = Button::icon(icon, name).frameless(2);
+            if selected {
+                button = button.icon_tint(Some(color32(color::TEXT_1)));
+            }
+            let response = rail.add(button);
+            if let Some(background) = background {
+                active_tab(&rail, background, response.rect, rect);
+            }
+            w::accesskit(&response, |node| {
+                node.set_expanded(selected);
+                node.set_toggled(if selected {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                });
+            });
             let shortcut = self.keymap.label_for(&action, self.lang);
             let tip = Tip::new(name);
             if let Some(shortcut) = shortcut.as_deref() {
@@ -421,29 +435,7 @@ impl App {
             let background = selected.then(|| rail.painter().add(egui::Shape::Noop));
             let response = rail.add(Button::icon(icon, &name).frameless(2).icon_tint(ink));
             if let Some(background) = background {
-                let tab = Rect::from_min_max(
-                    response.rect.min,
-                    pos2(rect.right(), response.rect.bottom()),
-                );
-                let corner = radius::M as u8;
-                rail.painter().set(
-                    background,
-                    egui::Shape::rect_filled(
-                        px::snap_rect(tab, rail.pixels_per_point()),
-                        egui::CornerRadius {
-                            nw: corner,
-                            sw: corner,
-                            ne: 0,
-                            se: 0,
-                        },
-                        color32(color::SURFACE_1),
-                    ),
-                );
-                let marker = Rect::from_min_size(
-                    pos2(rect.left(), response.rect.center().y - size::ICON / 2.0),
-                    vec2(m::RAIL_ACTIVE_MARK, size::ICON),
-                );
-                px::fill(rail.painter(), marker, radius::S, color32(color::ACCENT));
+                active_tab(&rail, background, response.rect, rect);
             }
             w::accesskit(&response, |node| {
                 node.set_expanded(selected);
@@ -668,4 +660,31 @@ impl App {
             }
         }
     }
+}
+
+/// The active tab of a sidebar's tab column (`column`, panel on its right): the tab behind the
+/// button `button` takes the panel's `surface.1` and reaches the column's right edge, so tab and
+/// panel read as one; an accent mark stands on the column's outer (left) edge. `background` is a
+/// shape slot reserved before the button, so the tab lies under it.
+fn active_tab(column: &Ui, background: egui::layers::ShapeIdx, button: Rect, rect: Rect) {
+    let tab = Rect::from_min_max(button.min, pos2(rect.right(), button.bottom()));
+    let corner = radius::M as u8;
+    column.painter().set(
+        background,
+        egui::Shape::rect_filled(
+            px::snap_rect(tab, column.pixels_per_point()),
+            egui::CornerRadius {
+                nw: corner,
+                sw: corner,
+                ne: 0,
+                se: 0,
+            },
+            color32(color::SURFACE_1),
+        ),
+    );
+    let marker = Rect::from_min_size(
+        pos2(rect.left(), button.center().y - size::ICON / 2.0),
+        vec2(m::RAIL_ACTIVE_MARK, size::ICON),
+    );
+    px::fill(column.painter(), marker, radius::S, color32(color::ACCENT));
 }

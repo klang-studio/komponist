@@ -529,6 +529,9 @@ pub(crate) fn chooser_button(ui: &mut Ui, rect: Rect, id: Id, lang: Lang, label:
     r
 }
 
+/// The automation button of a header (button reference design, owner, 2026-12-10): a plastic
+/// [`widgets::metrics::HEADER_TOGGLE`] button like M S R I, `surface.4` (`surface.5` while the
+/// lanes are shown), the spline icon in `tint`.
 pub(crate) fn toggle(
     ui: &mut Ui,
     right: f32,
@@ -538,10 +541,8 @@ pub(crate) fn toggle(
     shown: bool,
     tint: Color32,
 ) -> Response {
-    let rect = Rect::from_min_size(
-        pos2(right - m::TOGGLE_WIDTH, center_y - m::TOGGLE_HEIGHT / 2.0),
-        vec2(m::TOGGLE_WIDTH, m::TOGGLE_HEIGHT),
-    );
+    let [w, h] = widgets::metrics::HEADER_TOGGLE;
+    let rect = Rect::from_min_size(pos2(right - w, center_y - h / 2.0), vec2(w, h));
     let label = if shown {
         lang.automation_hide()
     } else {
@@ -556,19 +557,15 @@ pub(crate) fn toggle(
             egui::accesskit::Toggled::False
         })
     });
-    let fill = if shown {
-        Some(color::SURFACE_5)
-    } else if r.hovered() {
-        Some(color::SURFACE_4)
-    } else {
-        None
-    };
-    if let Some(fill) = fill {
-        px::fill(ui.painter(), rect, radius::S, color32(fill));
-    }
+    let st = komponist_ui::state::State::of(ui, &r);
+    let fill = komponist_ui::state::surface_for(if shown { 5 } else { 4 }, st);
+    widgets::surface::plastic(ui.painter(), rect, radius::S, fill);
     icons::paint_in(
         ui,
-        Rect::from_center_size(rect.center(), vec2(m::TOGGLE_ICON, m::TOGGLE_ICON)),
+        Rect::from_center_size(
+            widgets::surface::ink_rect(rect).center(),
+            vec2(m::TOGGLE_ICON, m::TOGGLE_ICON),
+        ),
         Icon::Spline,
         tint,
     );

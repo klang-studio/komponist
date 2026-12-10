@@ -49,7 +49,8 @@ fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> BusLayout {
         x = hit.right() + space::SPACE_0_5;
         hit
     });
-    let control = if group { l.toggles[0] } else { l.toggles[2] };
+    // The name ends before M (the automation toggle sits in the reserve).
+    let control = l.toggles[2];
     let reserve = if compact {
         space::SPACE_1
     } else {

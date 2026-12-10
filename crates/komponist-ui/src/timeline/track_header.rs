@@ -17,7 +17,7 @@ use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, Painter, Rect, Role, Stroke, StrokeKind, pos2, vec2};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography::{self, TypeStyle};
-use komponist_tokens::{TrackPalette, color, line, radius, size, space};
+use komponist_tokens::{TrackPalette, color, line, radius, space};
 
 use super::Access;
 use crate::Lang;
@@ -150,15 +150,16 @@ pub fn header_layout_with_reserve(rect: Rect, reserve: f32) -> HeaderLayout {
         body.min.y + space::SPACE_2..=body.max.y - space::SPACE_2,
     );
 
-    // Toggles: size.toggle each, space.0.5 between, space.1 before the meter.
-    let [tw, th] = size::TOGGLE;
+    // Toggles: the header toggle size each, evenly apart, space.1 before the meter.
+    let [tw, th] = widgets::metrics::HEADER_TOGGLE;
+    let gap = widgets::metrics::HEADER_TOGGLE_GAP;
     let n = ToggleKind::ALL.len() as f32;
-    let toggles_w = n * tw + (n - 1.0) * space::SPACE_0_5 + widgets::metrics::TOGGLE_GROUP_GAP;
+    let toggles_w = n * tw + (n - 1.0) * gap;
     let toggles_right = meter_area.min.x - space::SPACE_1;
     let toggles_left = toggles_right - toggles_w;
     let ty = body.center().y - th / 2.0;
     let toggles = std::array::from_fn(|i| {
-        let x = toggles_left + ToggleKind::row_offset(i, tw, space::SPACE_0_5);
+        let x = toggles_left + i as f32 * (tw + gap);
         Rect::from_min_size(pos2(x, ty), vec2(tw, th))
     });
 
@@ -303,12 +304,12 @@ pub(crate) fn one_line(
 }
 
 /// Paints a track toggle as a still picture in the look of the WP-20 widget
-/// ([`toggle::look`] at rest): 18 × 16, `radius.s`, letter in Mono 10 semibold.
+/// ([`toggle::look`] at rest, header look): plastic, `radius.s`, letter in Mono 10 semibold.
 pub fn paint_toggle(painter: &Painter, rect: Rect, kind: ToggleKind, on: bool, implied: bool) {
-    let look = toggle::look(kind, on, implied, State::REST);
+    let look = toggle::look(kind, on, implied, State::REST, true);
     let ppp = painter.pixels_per_point();
     let r = px::snap_rect(rect, ppp);
-    px::fill(painter, r, radius::S, look.fill);
+    widgets::surface::plastic(painter, r, radius::S, look.fill);
     if let Some(contour) = look.contour {
         painter.rect_stroke(
             r,
@@ -317,7 +318,8 @@ pub fn paint_toggle(painter: &Painter, rect: Rect, kind: ToggleKind, on: bool, i
             StrokeKind::Inside,
         );
     }
-    if toggle::paint_symbol(painter, r, kind, look.text) {
+    let ink = widgets::surface::ink_rect(r);
+    if toggle::paint_symbol(painter, ink, kind, look.text) {
         return;
     }
     let style = typography::VALUE_S;
@@ -331,7 +333,7 @@ pub fn paint_toggle(painter: &Painter, rect: Rect, kind: ToggleKind, on: bool, i
         },
     ));
     painter.galley(
-        widgets::text_pos_centered(r, &galley, ppp),
+        widgets::text_pos_centered(ink, &galley, ppp),
         galley,
         look.text,
     );
@@ -352,6 +354,7 @@ pub fn header_access(t: Lang, model: &HeaderModel<'_>, state: State) -> Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use komponist_tokens::size;
 
     fn rect() -> Rect {
         Rect::from_min_size(
@@ -371,19 +374,18 @@ mod tests {
         assert_eq!(l.meter.width(), 7.0);
         assert_eq!(l.meter_area.width(), 21.0);
         assert_eq!(l.meter.height(), 55.0 - 16.0);
-        // Toggles: 18 × 16, gap 2, gap 4 before the meter.
+        // Toggles: 20 × 20, evenly 3 apart (button reference design), gap 4 before the meter.
         assert_eq!(l.toggles[3].max.x, l.meter_area.min.x - 4.0);
-        assert_eq!(l.toggles[1].min.x - l.toggles[0].max.x, 2.0);
-        // R and I stand apart from M and S by the extra group gap (ARCHITECTURE §13 item 8).
-        assert_eq!(l.toggles[2].min.x - l.toggles[1].max.x, 2.0 + 4.0);
-        assert_eq!(l.toggles[3].min.x - l.toggles[2].max.x, 2.0);
+        for pair in l.toggles.windows(2) {
+            assert_eq!(pair[1].min.x - pair[0].max.x, 3.0);
+        }
         for t in l.toggles {
-            assert_eq!(t.size(), vec2(18.0, 16.0));
+            assert_eq!(t.size(), vec2(20.0, 20.0));
             assert_eq!(t.center().y, l.body.center().y);
         }
-        // Text: bar 3 + gap 4 + padding 6; 104 − 4 (group gap) = 100 wide.
+        // Text: bar 3 + gap 4 + padding 6, up to the toggles (4 × 20 + 3 × 3) and a gap of 4.
         assert_eq!(l.text.min.x, 10.0 + 13.0);
-        assert_eq!(l.text.width(), 100.0);
+        assert_eq!(l.text.width(), 93.0);
     }
 
     #[test]
