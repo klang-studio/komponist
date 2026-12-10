@@ -37,7 +37,7 @@ mod track_edits;
 mod track_macro_edits;
 
 use crate::layout::SizeClass;
-use crate::ui_state::SidebarArea;
+use crate::ui_state::{Overlay, SidebarArea};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -1496,7 +1496,7 @@ impl App {
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.ui.layout.overlay.is_some() {
-                self.close_sidebar();
+                self.close_sidebar_overlay();
             } else {
                 self.ui.layout.mixer_overlay = false;
                 self.ui.layout.dock_maximized = false;
@@ -2149,7 +2149,7 @@ impl App {
             .flatten()
             .filter(|c| self.project().find_clip(*c).is_some());
         if let Some(clip) = clip {
-            self.open_sidebar(SidebarArea::Inspector);
+            self.open_inspector();
             self.ui.inspector.level = Some(crate::ui_state::InspectorLevel::Clip);
             self.ui.inspector.rename_request = Some(InspectorRename::Clip(clip));
             return;
@@ -2165,7 +2165,7 @@ impl App {
         } else if arrangement {
             self.ui.arrangement.rename_request = Some(track);
         } else {
-            self.open_sidebar(SidebarArea::Inspector);
+            self.open_inspector();
             self.ui.inspector.level = Some(crate::views::inspector::levels::track_level(
                 self.project().track(track).expect("a selected track"),
             ));
@@ -2493,17 +2493,15 @@ impl App {
                 }
                 let active = levels.active(&self.ui.inspector);
                 let recording = levels.recording.is_some();
-                if self.shell.size_class.sidebar(&self.ui.layout) == Some(SidebarArea::Inspector)
-                    && active == level
-                {
-                    self.close_sidebar();
+                if self.shell.size_class.inspector(&self.ui.layout) && active == level {
+                    self.close_inspector();
                 } else {
                     if recording {
                         self.ui.inspector.recording_level = Some(level);
                     } else {
                         self.ui.inspector.level = Some(level);
                     }
-                    self.open_sidebar(SidebarArea::Inspector);
+                    self.open_inspector();
                 }
             }
             UiAction::InspectObject(object) => {
@@ -2528,10 +2526,10 @@ impl App {
             UiAction::TogglePanel(Panel::Inspector) => {
                 let levels = self.inspector_levels();
                 let deepest = levels.deepest();
-                if self.shell.size_class.sidebar(&self.ui.layout) == Some(SidebarArea::Inspector)
+                if self.shell.size_class.inspector(&self.ui.layout)
                     && levels.active(&self.ui.inspector) == deepest
                 {
-                    self.close_sidebar();
+                    self.close_inspector();
                 } else {
                     if levels.recording.is_some() {
                         self.ui.inspector.recording_level = None;
@@ -2539,7 +2537,7 @@ impl App {
                         self.ui.inspector.level =
                             (deepest == crate::ui_state::InspectorLevel::Notes).then_some(deepest);
                     }
-                    self.open_sidebar(SidebarArea::Inspector);
+                    self.open_inspector();
                 }
             }
             UiAction::TogglePanel(panel) => {
@@ -2590,9 +2588,10 @@ impl App {
                 if self.inspector_levels().recording.is_some() {
                     self.ui.inspector.recording_level = Some(level);
                 }
-                self.open_sidebar(SidebarArea::Inspector);
+                self.open_inspector();
             }
             UiAction::OpenSidebar(area) => self.open_sidebar(area),
+            UiAction::OpenInspector => self.open_inspector(),
             UiAction::OpenBrowser(segment) => {
                 let area = if segment == crate::ui_state::BrowserSegment::Files {
                     SidebarArea::Files
@@ -2757,18 +2756,22 @@ impl App {
             UiAction::ResetMeters { track, all } => self.meters.reset(track, all),
             UiAction::ResizePanel { panel, size } => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
-                if panel == Panel::Dock {
-                    sizes.dock = Some(size.max(komponist_tokens::size::dock::MIN));
-                } else {
-                    sizes.sidebar = Some(crate::layout::clamp_sidebar(size));
+                match panel {
+                    Panel::Dock => sizes.dock = Some(size.max(komponist_tokens::size::dock::MIN)),
+                    Panel::Inspector => {
+                        sizes.inspector = Some(crate::layout::clamp_inspector(size));
+                    }
+                    Panel::Browser | Panel::Files => {
+                        sizes.sidebar = Some(crate::layout::clamp_sidebar(size));
+                    }
                 }
             }
             UiAction::ResetPanelSize(panel) => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
-                if panel == Panel::Dock {
-                    sizes.dock = None;
-                } else {
-                    sizes.sidebar = None;
+                match panel {
+                    Panel::Dock => sizes.dock = None,
+                    Panel::Inspector => sizes.inspector = None,
+                    Panel::Browser | Panel::Files => sizes.sidebar = None,
                 }
             }
             UiAction::ToggleDeviceCollapsed { device, all } => {
@@ -2800,19 +2803,27 @@ impl App {
 
     pub(crate) fn open_sidebar(&mut self, area: SidebarArea) {
         if self.shell.size_class == SizeClass::Compact {
-            self.ui.layout.overlay = Some(area);
+            self.ui.layout.overlay = Some(Overlay::Sidebar(area));
         } else {
             self.ui.layout.sidebar = Some(area);
         }
         self.select_browser_area(area);
-        self.ui.focus = area.focus();
+        self.ui.focus = FocusArea::Browser;
+    }
+
+    /// Opens the right sidebar: docked, or as the overlay on a compact window.
+    pub(crate) fn open_inspector(&mut self) {
+        if self.shell.size_class == SizeClass::Compact {
+            self.ui.layout.overlay = Some(Overlay::Inspector);
+        } else {
+            self.ui.layout.inspector = true;
+        }
+        self.ui.focus = FocusArea::Inspector;
     }
 
     pub(crate) fn select_browser_area(&mut self, area: SidebarArea) {
         use crate::ui_state::BrowserSegment;
-        if area != SidebarArea::Inspector
-            && (area == SidebarArea::Files) != (self.ui.browser.segment == BrowserSegment::Files)
-        {
+        if (area == SidebarArea::Files) != (self.ui.browser.segment == BrowserSegment::Files) {
             std::mem::swap(&mut self.ui.browser, &mut self.ui.inactive_browser);
             self.ui.browser.favorites = self.settings.favorites.clone();
         }
@@ -2820,10 +2831,29 @@ impl App {
 
     pub(crate) fn close_sidebar(&mut self) {
         if self.shell.size_class == SizeClass::Compact {
-            self.ui.layout.overlay = None;
+            if matches!(self.ui.layout.overlay, Some(Overlay::Sidebar(_))) {
+                self.ui.layout.overlay = None;
+            }
         } else {
             self.ui.layout.sidebar = None;
         }
+        self.refocus_hidden();
+    }
+
+    pub(crate) fn close_inspector(&mut self) {
+        if self.shell.size_class == SizeClass::Compact {
+            if self.ui.layout.overlay == Some(Overlay::Inspector) {
+                self.ui.layout.overlay = None;
+            }
+        } else {
+            self.ui.layout.inspector = false;
+        }
+        self.refocus_hidden();
+    }
+
+    /// Closes whichever sidebar overlays the centre of a compact window.
+    pub(crate) fn close_sidebar_overlay(&mut self) {
+        self.ui.layout.overlay = None;
         self.refocus_hidden();
     }
 
@@ -2894,9 +2924,8 @@ impl App {
     fn refocus_hidden(&mut self) {
         let l = &self.ui.layout;
         let hidden = match self.ui.focus {
-            area @ (FocusArea::Browser | FocusArea::Inspector) => {
-                self.shell.size_class.sidebar(l).map(SidebarArea::focus) != Some(area)
-            }
+            FocusArea::Browser => self.shell.size_class.sidebar(l).is_none(),
+            FocusArea::Inspector => !self.shell.size_class.inspector(l),
             FocusArea::Arrangement => l.mixer_view || (l.dock_open && l.dock_maximized),
             FocusArea::Mixer if l.mixer_view => false,
             area if area.in_dock() => !l.dock_open || (l.mixer_view && !l.mixer_overlay),

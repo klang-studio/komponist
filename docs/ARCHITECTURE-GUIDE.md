@@ -519,7 +519,7 @@ App::show(ui)                          once per frame, UI thread
  1. poll_engine()                      drain EngineEvents (recorded notes, plugin param changes,
                                        garbage to drop), update meters from telemetry
  2. handle_keys()                      keyboard → KeyChord → Keymap::lookup → Action
- 3. draw_shell()                       header, sidebar rail, Arrangement or Mixer,
+ 3. draw_shell()                       header, sidebars, Arrangement or Mixer,
                                        dock (Editor / Devices / Mixer), status bar and dialogs.
                                        Views read the project and queue Actions.
  4. flush_queue()                      App::dispatch(action) for each queued action
@@ -530,9 +530,10 @@ The rule behind steps 3 and 4: **views never change the document.** They send `A
 dispatcher applies them. This keeps every interaction testable without pixels: tests can call
 `app.dispatch(Action::…)` directly.
 
-`layout.rs` computes the compact, medium and wide layouts. Clicking the rail opens Browser,
-Files or one of the Inspector's selection levels. At compact widths that panel overlays the
-centre. Medium and wide windows reserve room for the sidebar. The dock uses its tool row for
+`layout.rs` computes the compact, medium and wide layouts. The left rail opens Browser or
+Files; the inspector is the right sidebar, with its selection levels as vertical tabs on its inner
+side. At compact widths either sidebar overlays the centre from its own edge. Medium and wide
+windows reserve room for both. The dock, between the sidebars, uses its tool row for
 the Editor, Devices and Mixer tab segment and the current view's tools. The Editor follows the
 clip selection. The header's Mixer view fills the centre, with the device chain available as
 an overlay.
@@ -964,7 +965,7 @@ Useful flags: `--demo`, `--null-audio`, `--lang de|en`, `--scale F`, `--open-plu
 | `actions.rs`, `keymap.rs`, `application_menu.rs` | actions, keyboard chords per focus area, menus (native on macOS) |
 | `views/` (~39k lines) | arrangement, piano roll, step sequencer, audio editor, mixer, devices, inspector, browser, automation, routing |
 | `dialogs/`, `windows/`, `panels/` | settings, export, file dialogs; plugin frame windows; transport bar, status bar, dock tabs |
-| `shell.rs`, `layout.rs` | header, sidebar rail, centre view, dock and responsive size classes |
+| `shell.rs`, `layout.rs` | header, sidebars, centre view, dock and responsive size classes |
 | `project_io.rs`, `settings.rs`, `dirs.rs` | project lifecycle and recent projects, settings, platform folders |
 | `recording/` | count-in, event routing, and UI feedback for MIDI, audio and automation takes |
 | `audio_settings.rs` | driver and device inventory for audio settings |

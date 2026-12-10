@@ -302,7 +302,11 @@ impl Favorites {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PanelSettings {
-    pub sidebar: Option<crate::ui_state::SidebarArea>,
+    /// The left sidebar's area (S2). Named `left` since the inspector became the right sidebar,
+    /// so a file that still holds the inspector as a `sidebar` area loads (that key is ignored).
+    pub left: Option<crate::ui_state::SidebarArea>,
+    /// Whether the inspector, the right sidebar, is open.
+    pub inspector: bool,
     pub sizes: [crate::ui_state::PanelSizes; 3],
     pub show_dock: bool,
 }
@@ -316,19 +320,25 @@ impl Default for PanelSettings {
 impl PanelSettings {
     pub fn from_layout(layout: &PanelLayout) -> Self {
         Self {
-            sidebar: layout.sidebar,
+            left: layout.sidebar,
+            inspector: layout.inspector,
             sizes: layout.sizes,
             show_dock: layout.dock_open,
         }
     }
 
     pub fn apply_to(&self, layout: &mut PanelLayout) {
-        layout.sidebar = self.sidebar;
+        layout.sidebar = self.left;
+        layout.inspector = self.inspector;
         layout.sizes = self.sizes.map(|sizes| crate::ui_state::PanelSizes {
             sidebar: sizes
                 .sidebar
                 .filter(|v| v.is_finite())
                 .map(crate::layout::clamp_sidebar),
+            inspector: sizes
+                .inspector
+                .filter(|v| v.is_finite())
+                .map(crate::layout::clamp_inspector),
             dock: sizes
                 .dock
                 .filter(|v| v.is_finite())
@@ -673,10 +683,7 @@ mod tests {
         let dir = temp_dir("missing");
         let s = Settings::load(&dir.join(FILE_NAME)).unwrap();
         assert_eq!(s, Settings::default());
-        assert_eq!(
-            s.panels.sidebar,
-            Some(crate::ui_state::SidebarArea::Browser)
-        );
+        assert_eq!(s.panels.left, Some(crate::ui_state::SidebarArea::Browser));
         assert!(s.panels.sizes.iter().all(|sizes| sizes.dock.is_none()));
     }
 
@@ -690,7 +697,9 @@ mod tests {
         s.midi_disabled.push("Midi Through Port-0".into());
         s.midi_enabled.push("IAC Driver Bus 1".into());
         s.ui_scale = Some(2.0);
-        s.panels.sidebar = None;
+        s.panels.left = None;
+        s.panels.inspector = false;
+        s.panels.sizes[2].inspector = Some(320.0);
         s.panels.sizes[2].dock = Some(400.0);
         s.export = Some(default_export("Night Drive", dir.clone()));
         s.favorites.toggle(&PluginRef {
@@ -762,9 +771,13 @@ mod tests {
         settings.sizes[0].sidebar = Some(9000.0);
         settings.sizes[1].sidebar = Some(10.0);
         settings.sizes[2].dock = Some(f32::NAN);
+        settings.sizes[2].inspector = Some(9000.0);
+        settings.sizes[1].inspector = Some(10.0);
         settings.apply_to(&mut layout);
         assert_eq!(layout.sizes[0].sidebar, Some(size::browser::MAX));
         assert_eq!(layout.sizes[1].sidebar, Some(size::browser::MIN));
+        assert_eq!(layout.sizes[2].inspector, Some(size::inspector::MAX));
+        assert_eq!(layout.sizes[1].inspector, Some(size::inspector::MIN));
         assert_eq!(layout.sizes[2].dock, None);
     }
 

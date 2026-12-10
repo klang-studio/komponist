@@ -1010,9 +1010,11 @@ segments. The recording controller supplies completed passes as an `AutomationDr
 passes waiting for the audio writer. Playback sync composes them over the current document. The draft enters the document and its undo history when the
 take commits.
 Discarding the take removes its draft and restores playback from the document.
-The main window has a transport header, a sidebar rail, a centre view, a dock and a status bar.
-The rail opens Browser, Files or an Inspector level of the shared selection. The sidebar is
-persistent in the medium and wide size classes and overlays the centre in the compact class.
+The main window has a transport header, two sidebars, a centre view, a dock and a status bar.
+The left rail opens Browser or Files. The inspector is the right sidebar: its vertical level tabs
+(one per level of the shared selection) sit on its inner side and stay at the right edge when it
+is folded. Both sidebars are persistent in the medium and wide size classes and overlay the
+centre from their own edge in the compact class, one at a time.
 The header switches the centre between Arrangement and Mixer. In Arrangement, the dock shares
 one toolbar row with its Editor, Devices and Mixer tab segment. The Editor follows the selected
 clip, which determines whether it shows the piano roll, step sequencer or waveform. In the

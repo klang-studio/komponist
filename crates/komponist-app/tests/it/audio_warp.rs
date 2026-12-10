@@ -71,7 +71,9 @@ fn project(path: &Path, frames: u64, channels: u16, trim: bool) -> (Project, Cli
 }
 fn app(p: Project, c: ClipId, t: Lang) -> App {
     let mut a = App::headless(p).with_lang(t);
-    a.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    a.ui_mut().layout.inspector = true;
+    a.ui_mut().layout.sidebar = None;
     a.dispatch(Action::Ui(UiAction::OpenClip(c)));
     a
 }

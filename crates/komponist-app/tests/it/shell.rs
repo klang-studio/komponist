@@ -2,7 +2,7 @@
 //! accessibility tree and the snapshot next to S01.
 
 use crate::common::ui::{
-    H, click_at, double_click, drag, harness, harness_at, harness_size, run_until,
+    H, W, click_at, double_click, drag, harness, harness_at, harness_size, run_until,
 };
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, pos2};
@@ -11,7 +11,7 @@ use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::ProjectAction;
 use komponist_app::app::key_to_egui;
 use komponist_app::keymap::{KeyScope, Keymap};
-use komponist_app::ui_state::{DockTab, FocusArea, Panel, SettingsSection, SidebarArea};
+use komponist_app::ui_state::{DockTab, FocusArea, Overlay, Panel, SettingsSection, SidebarArea};
 use komponist_app::{Action, App, UiAction};
 use komponist_engine::TransportState;
 use komponist_i18n::{Lang, de, en};
@@ -69,14 +69,10 @@ fn every_shortcut_dispatches_its_action() {
 #[test]
 fn tab_toggles_the_mixer_only_from_a_canvas() {
     let mut h = harness(demo());
-    // Click into the inspector: Tab moves the widget focus there, the layout stays.
-    h.get_by_role_and_label(
-        Role::Button,
-        &Lang::De.inspector_level(de::INSPECTOR_SECTION_PROJECT),
-    )
-    .click();
-    h.run_steps(2);
-    let inspector = pos2(100.0, 500.0);
+    // Click into the inspector, the right sidebar: Tab moves the widget focus there, the layout
+    // stays.
+    assert!(h.state().ui().layout.inspector);
+    let inspector = pos2(W - 100.0, 500.0);
     click_at(&mut h, inspector);
     assert_eq!(h.state().ui().focus, FocusArea::Inspector);
     h.key_press(egui::Key::Tab);
@@ -107,14 +103,20 @@ fn panels_collapse_and_open_again() {
         .click();
     h.run_steps(2);
     assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Browser));
-    // The inspector replaces the browser in the sidebar.
+    // The inspector is the right sidebar, open beside the browser. Ctrl 3 folds it to its level
+    // tabs and opens it again; the browser stays.
+    assert!(h.state().ui().layout.inspector);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
+    h.run_steps(2);
+    assert!(!h.state().ui().layout.inspector);
+    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Browser));
     h.get_by_role_and_label(
         Role::Button,
         &Lang::De.inspector_level(de::INSPECTOR_SECTION_PROJECT),
     )
     .click();
     h.run_steps(2);
-    assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Inspector));
+    assert!(h.state().ui().layout.inspector);
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num2);
     h.run_steps(2);
     assert_eq!(h.state().ui().layout.sidebar, Some(SidebarArea::Files));
@@ -326,8 +328,27 @@ fn edges_resize_panels_and_double_click_resets() {
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     double_click(&mut h, from);
     assert_eq!(h.state().ui().layout.sizes[2].dock, None);
+    // The inspector's edge sits left of its level tabs and measures from the right window edge.
+    let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
+    let right = from.x + size::PANEL_GAP / 2.0 + 300.0;
+    let to = pos2(from.x - 40.0, from.y);
+    drag(&mut h, from, to);
+    assert_eq!(h.state().ui().layout.sizes[2].inspector, Some(right - to.x));
+    let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
+    drag(&mut h, from, pos2(100.0, from.y));
+    assert_eq!(
+        h.state().ui().layout.sizes[2].inspector,
+        Some(size::inspector::MAX)
+    );
+    let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
+    double_click(&mut h, from);
+    assert_eq!(h.state().ui().layout.sizes[2].inspector, None);
     // The edges are splitters with names.
-    for name in [de::SHELL_BROWSER_EDGE, de::SHELL_DOCK_EDGE] {
+    for name in [
+        de::SHELL_BROWSER_EDGE,
+        de::SHELL_INSPECTOR_EDGE,
+        de::SHELL_DOCK_EDGE,
+    ] {
         h.get_by_role_and_label(Role::Splitter, name);
     }
 }
@@ -555,9 +576,9 @@ fn snapshots_of_the_shell() {
         results.extend_harness(&mut h);
     }
 
-    // Everything collapsed: rails and the shared dock row.
+    // Everything collapsed: both rails and the shared dock row.
     let mut app = demo();
-    for panel in [Panel::Browser, Panel::Dock] {
+    for panel in [Panel::Browser, Panel::Inspector, Panel::Dock] {
         app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));
     }
     let mut h = harness_at(app, 1.0);
@@ -916,14 +937,26 @@ fn compact_sidebar_closes_after_escape_or_an_outside_click() {
     assert_eq!(h.state().ui().layout.overlay, None);
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num2);
     h.run_steps(3);
-    assert_eq!(h.state().ui().layout.overlay, Some(SidebarArea::Files));
+    assert_eq!(
+        h.state().ui().layout.overlay,
+        Some(Overlay::Sidebar(SidebarArea::Files))
+    );
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert_eq!(h.state().ui().layout.overlay, None);
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
     h.run_steps(3);
-    assert_eq!(h.state().ui().layout.overlay, Some(SidebarArea::Inspector));
-    click_at(&mut h, pos2(820.0, 300.0));
+    assert_eq!(h.state().ui().layout.overlay, Some(Overlay::Inspector));
+    // The inspector slides in from the right edge with its level tabs on the inner side, clear of
+    // the track headers on the left; a click beside it closes it.
+    let tab = h
+        .get_by_role_and_label(
+            Role::Button,
+            &Lang::De.inspector_level(de::INSPECTOR_SECTION_PROJECT),
+        )
+        .rect();
+    assert!(tab.left() > 1024.0 - 260.0 - 1.0 && tab.right() < 1024.0 - 228.0 + 1.0);
+    click_at(&mut h, pos2(400.0, 300.0));
     assert_eq!(h.state().ui().layout.overlay, None);
 }
 
@@ -956,14 +989,13 @@ fn responsive_shell_snapshots_in_both_languages() {
             )));
             let mut h = harness_size(app, egui::vec2(width, height), 1.0);
             h.run_steps(3);
-            let panel = if width < 1200.0 {
-                Panel::Browser
-            } else {
-                Panel::Inspector
-            };
-            h.state_mut()
-                .dispatch(Action::Ui(UiAction::TogglePanel(panel)));
-            h.run_steps(3);
+            // Both sidebars start open on docked widths; the compact window shows the inspector
+            // overlay sliding in from the right.
+            if width < 1200.0 {
+                h.state_mut()
+                    .dispatch(Action::Ui(UiAction::TogglePanel(Panel::Inspector)));
+                h.run_steps(3);
+            }
             if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
                 h.mask(cpu.rect().expand(2.0));
             }
@@ -997,12 +1029,15 @@ fn h2_centres_the_transport_and_leaves_clearance_at_the_minimum_width() {
             let readout = h
                 .get_by_role_and_label(Role::Status, lang.transport_position())
                 .rect();
-            let tempo = h
-                .get_by_role_and_label(Role::SpinButton, lang.transport_tempo())
-                .rect();
-            let signature = h
-                .get_by_role_and_label(Role::SpinButton, lang.transport_meter())
-                .rect();
+            // The inspector's Projekt level has fields with the same names further down.
+            let in_header = |label: &str| {
+                h.query_all_by_role_and_label(Role::SpinButton, label)
+                    .map(|node| node.rect())
+                    .min_by(|a, b| a.top().total_cmp(&b.top()))
+                    .expect("a header field")
+            };
+            let tempo = in_header(lang.transport_tempo());
+            let signature = in_header(lang.transport_meter());
             let count_in = h.get_by_label(lang.transport_count_in()).rect();
             let view = h.get_by_role_and_label(Role::RadioGroup, lang.transport_view());
             let mixer = view

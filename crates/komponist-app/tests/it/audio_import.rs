@@ -433,7 +433,9 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         let waveform_name = lang.audio_waveform_title(&clip.name);
         let clip = clip.id;
         std::fs::remove_file(&source).unwrap();
-        app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+        // The inspector with the browser folded, as this view was laid out.
+        app.ui_mut().layout.inspector = true;
+        app.ui_mut().layout.sidebar = None;
         app.ui_mut().dialog = Some(komponist_app::ui_state::Dialog::MissingPlugins(Vec::new()));
         let mut h = harness(app);
         h.get_by_role_and_label(Role::Button, lang.missing_audio_open_clip());

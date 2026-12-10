@@ -1364,7 +1364,6 @@ fn standalone_clap_layout_renders_three_graphs() {
         assert!(host.native_layout(device).unwrap().has_canvas());
         assert!(host.bridge_pid(device).is_some());
         app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
-        app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Inspector)));
         app.dispatch(Action::Ui(UiAction::RevealDevice(device)));
 
         let mut h = komponist_ui::snapshot::builder::<App>(1.0)

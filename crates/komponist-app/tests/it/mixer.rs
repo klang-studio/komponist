@@ -4,7 +4,7 @@
 
 use crate::common::BAR;
 use crate::common::ui::{
-    W, button, click_at, click_with, double_click, drag, harness, harness_at, harness_size,
+    H, W, button, click_at, click_with, double_click, drag, harness, harness_at, harness_size,
     press_and_move, release, right_click,
 };
 use crate::fake_host;
@@ -1029,7 +1029,11 @@ fn many_strips_scroll_sideways_and_the_master_stays() {
     app.dispatch(Action::Ui(UiAction::ToggleMixer));
     let mut h = harness(app);
     let master = strip(&h, &Lang::De.mixer_strip("Master")).rect();
-    let dock_right = W;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(W, H));
+    let dock_right = komponist_app::layout::compute(screen, &h.state().ui().layout)
+        .arrangement
+        .expect("the mixer view")
+        .right();
     assert!((master.right() - dock_right).abs() <= 1.0, "{master:?}");
     // Only the visible strips are there.
     assert!(

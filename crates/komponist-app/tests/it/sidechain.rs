@@ -220,7 +220,10 @@ fn the_keys_move_over_the_rows_choose_with_enter_and_close_with_escape() {
 #[test]
 fn a_device_without_a_sidechain_input_has_no_chip() {
     let s = scene();
-    let h = harness(app(&s));
+    let mut app = app(&s);
+    // Only the device chain: the inspector's signal path names its sidechain too.
+    app.ui_mut().layout.inspector = false;
+    let h = harness(app);
     let chips = h
         .query_all_by_role(Role::Button)
         .filter(|b| {

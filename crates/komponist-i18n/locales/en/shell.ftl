@@ -7,7 +7,6 @@ shell-arrangement = Arrangement
 shell-browser = Browser
 
 # Inspector panel title and name of its collapsed rail.
-shell-inspector = Inspector
 
 # Accessible name of the browser's resize edge.
 shell-browser-edge = Browser width
