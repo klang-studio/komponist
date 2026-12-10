@@ -576,9 +576,9 @@ fn snapshots_of_the_shell() {
         results.extend_harness(&mut h);
     }
 
-    // Everything collapsed: rails and the shared dock row.
+    // Everything collapsed: both rails and the shared dock row.
     let mut app = demo();
-    for panel in [Panel::Browser, Panel::Dock] {
+    for panel in [Panel::Browser, Panel::Inspector, Panel::Dock] {
         app.dispatch(Action::Ui(UiAction::TogglePanel(panel)));
     }
     let mut h = harness_at(app, 1.0);
