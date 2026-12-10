@@ -21,9 +21,10 @@ use fake_host::FakeHost;
 
 const BAR: i64 = komponist_model::Meter::FOUR_FOUR.ticks_per_bar();
 
-/// The demo as S01 shows it: Lead A loops over 2.0.0.
+/// The inspector alone: the browser, whose footer also names the selected track, is folded.
 fn inspect(mut app: App) -> App {
-    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     app
 }
 
@@ -242,17 +243,11 @@ fn f2_renames_the_selected_clip_in_the_inspector_by_the_same_rules() {
 #[test]
 fn f2_on_a_clip_shows_a_hidden_inspector() {
     let (mut app, clip, _) = s01();
-    app.ui_mut().layout.sidebar = None;
+    app.ui_mut().layout.inspector = false;
     let mut h = harness(app);
-    assert_ne!(
-        h.state().ui().layout.sidebar,
-        Some(komponist_app::ui_state::SidebarArea::Inspector)
-    );
+    assert!(!h.state().ui().layout.inspector);
     f2(&mut h);
-    assert_eq!(
-        h.state().ui().layout.sidebar,
-        Some(komponist_app::ui_state::SidebarArea::Inspector)
-    );
+    assert!(h.state().ui().layout.inspector);
     type_and_end(&mut h, "Hook", egui::Key::Enter);
     assert_eq!(clip_of(h.state(), clip).name, "Hook");
 }
@@ -663,8 +658,7 @@ fn levels_keep_an_explicit_parent_only_while_available() {
     h.run_steps(3);
     assert_eq!(h.state().ui().inspector.level, None);
     assert!(h.state().ui().selection.tracks.contains(&lead));
-    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
-    h.run_steps(3);
+    // The inspector stayed open beside the browser and shows the clip again.
     section(&h, lang.inspector_group_time());
     h.get_by_role_and_label(Role::Button, &lang.inspector_path("Lead"))
         .click();
@@ -707,7 +701,7 @@ fn selected_notes_add_a_level_and_the_shortcut_opens_the_deepest() {
     section(&h, notes);
     h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num3);
     h.run_steps(3);
-    assert_eq!(h.state().ui().layout.sidebar, None);
+    assert!(!h.state().ui().layout.inspector);
 }
 
 #[test]

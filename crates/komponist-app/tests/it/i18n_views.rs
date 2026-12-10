@@ -381,9 +381,7 @@ fn renaming_a_track_speaks_english_in_the_mixer_the_menu_and_on_f2() {
 #[test]
 fn the_inspector_speaks_english() {
     let mut h = demo_in(Lang::En);
-    h.state_mut().dispatch(Action::Ui(UiAction::TogglePanel(
-        komponist_app::ui_state::Panel::Inspector,
-    )));
+    h.state_mut().dispatch(Action::Ui(UiAction::OpenInspector));
     h.run_steps(3);
     // Without a selection the Inspector shows the project.
     has!(h, en::INSPECTOR_SECTION_PROJECT);
@@ -520,9 +518,7 @@ fn english_chain() -> App {
 #[test]
 fn the_device_cards_show_english_names_parameters_and_value_words() {
     let mut h = ui::harness(english_chain());
-    h.state_mut().dispatch(Action::Ui(UiAction::TogglePanel(
-        komponist_app::ui_state::Panel::Inspector,
-    )));
+    h.state_mut().dispatch(Action::Ui(UiAction::OpenInspector));
     h.run_steps(3);
     // Names: Hexa stays and Hall is Reverb.
     for name in ["Hexa", "EQ", "Reverb"] {

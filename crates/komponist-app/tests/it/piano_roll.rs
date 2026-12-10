@@ -37,10 +37,10 @@ fn dock_node<'h>(h: &'h Harness<'_, App>, role: Role, label: &'h str) -> egui_ki
 }
 
 /// The toolbar's field `label`: the inspector (WP-43) shows the clip's fields under the same
-/// names, so take the one right of it.
+/// names, so take the one left of it (the inspector is the right sidebar).
 fn toolbar_field<'h>(h: &'h Harness<'_, App>, label: &'h str) -> egui_kittest::Node<'h> {
     h.query_all_by_role_and_label(Role::SpinButton, label)
-        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
         .unwrap_or_else(|| panic!("no toolbar field {label}"))
 }
 

@@ -959,7 +959,7 @@ fn the_demo_matches_the_new_look_overview() {
             )));
             match window {
                 Window::PianoRoll => {
-                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                    app.dispatch(Action::Ui(UiAction::OpenInspector));
                     app.dispatch(Action::Ui(UiAction::OpenClip(lead_a.id)));
                     app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Notes {
                         notes: notes.clone(),
@@ -980,7 +980,7 @@ fn the_demo_matches_the_new_look_overview() {
                         mode: SelectMode::Replace,
                     })));
                     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
-                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                    app.dispatch(Action::Ui(UiAction::OpenInspector));
                 }
                 Window::Devices => {
                     app.dispatch(Action::Ui(UiAction::OpenClip(lead_a.id)));
@@ -988,7 +988,7 @@ fn the_demo_matches_the_new_look_overview() {
                     if app.ui().layout.dock_maximized {
                         app.dispatch(Action::Ui(UiAction::ToggleDockMaximized));
                     }
-                    app.dispatch(Action::Ui(UiAction::OpenSidebar(SidebarArea::Inspector)));
+                    app.dispatch(Action::Ui(UiAction::OpenInspector));
                 }
             }
             harness.run_steps(6);

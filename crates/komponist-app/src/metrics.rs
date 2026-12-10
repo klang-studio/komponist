@@ -103,6 +103,9 @@ pub mod layout {
     pub const WIDE_WIDTH: f32 = 1440.0;
     /// Total sidebar width, including the rail, in each width class.
     pub const SIDEBAR_WIDTHS: [f32; 3] = [260.0, 260.0, 300.0];
+    /// Total inspector width, including its level tabs, in each width class: the same widths as
+    /// the left sidebar (inspector-sidebar proposal R1, internal notes), within `size.inspector`.
+    pub const INSPECTOR_WIDTHS: [f32; 3] = SIDEBAR_WIDTHS;
     /// Track header and mixer strip widths by size class.
     pub const TRACK_HEADER_WIDTHS: [f32; 3] = [180.0, 180.0, 224.0];
     pub const MIXER_STRIP_WIDTHS: [f32; 3] = [84.0, 92.0, 104.0];

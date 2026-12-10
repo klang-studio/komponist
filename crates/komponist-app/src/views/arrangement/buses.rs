@@ -539,9 +539,7 @@ impl MenuAction {
                         },
                     )));
                 }
-                ctx.send(Action::Ui(UiAction::OpenSidebar(
-                    crate::ui_state::SidebarArea::Inspector,
-                )));
+                ctx.send(Action::Ui(UiAction::OpenInspector));
             }
             MenuAction::Rename => {
                 arrangement.rename = Some(Rename {

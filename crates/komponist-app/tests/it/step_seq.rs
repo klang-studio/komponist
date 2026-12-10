@@ -31,8 +31,9 @@ fn step_harness(app: App) -> Harness<'static, App> {
 /// Node `role` / `label` in the dock: the inspector (WP-43) shows the step clip's fields under
 /// the same names, so take the one right of it.
 fn in_dock<'h>(h: &'h Harness<'_, App>, role: Role, label: &'h str) -> egui_kittest::Node<'h> {
+    // The inspector, the right sidebar, has fields with the same names.
     h.query_all_by_role_and_label(role, label)
-        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
         .unwrap_or_else(|| panic!("no {label} in the dock"))
 }
 

@@ -27,7 +27,9 @@ use crate::common::{
 use crate::fake_host::FakeHost;
 
 fn with_inspector(mut app: App) -> App {
-    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     app
 }
 

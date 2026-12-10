@@ -207,7 +207,9 @@ impl AudioDevices for CaptureDevices {
     }
 }
 fn harness(mut app: App) -> Harness<'static, App> {
-    app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     let snapshots = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let mut h = komponist_ui::snapshot::builder::<App>(1.0)
         .with_size(vec2(1280.0, 800.0))

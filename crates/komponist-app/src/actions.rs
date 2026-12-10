@@ -694,6 +694,8 @@ pub enum UiAction {
     InspectObject(InspectorObject),
     /// Show a specific sidebar area.
     OpenSidebar(crate::ui_state::SidebarArea),
+    /// Open the inspector, the right sidebar (the context menus' Properties entry).
+    OpenInspector,
     /// Open the browser at a particular filter and focus its search.
     OpenBrowser(BrowserSegment),
     /// Audition a file from Files. The keyboard toggles the same source; clicking starts it.

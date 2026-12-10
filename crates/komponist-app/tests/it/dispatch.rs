@@ -99,9 +99,10 @@ fn panels_toggle_and_resize_within_their_ranges() {
     a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
     a.dispatch(ui(UiAction::TogglePanel(Panel::Dock)));
     let l = a.ui().layout;
-    assert_eq!(
-        l.sidebar,
-        Some(komponist_app::ui_state::SidebarArea::Inspector)
+    assert_eq!(l.sidebar, None);
+    assert!(
+        !l.inspector,
+        "Ctrl 3 folds the open inspector to its level tabs"
     );
     assert!(!l.dock_open);
     a.dispatch(ui(UiAction::ResizePanel {
@@ -117,13 +118,16 @@ fn panels_toggle_and_resize_within_their_ranges() {
         size: 450.0,
     }));
     let l = a.ui().layout;
-    assert_eq!(l.sizes[2].sidebar, Some(size::browser::MIN));
+    assert_eq!(l.sizes[2].sidebar, Some(size::browser::MAX));
+    assert_eq!(l.sizes[2].inspector, Some(size::inspector::MIN));
     assert_eq!(l.sizes[2].dock, Some(450.0));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Dock)));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Browser)));
+    a.dispatch(ui(UiAction::ResetPanelSize(Panel::Inspector)));
     let l = a.ui().layout;
     assert_eq!(l.sizes[2].dock, None);
     assert_eq!(l.sizes[2].sidebar, None);
+    assert_eq!(l.sizes[2].inspector, None);
 }
 
 #[test]
@@ -162,7 +166,10 @@ fn tab_switches_the_centre_and_preserves_the_dock_tab() {
 #[test]
 fn hidden_panels_hand_the_focus_back() {
     let mut a = app();
+    // The inspector starts open: fold it, open it (it takes the focus), fold it again.
     a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
+    a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
+    assert_eq!(a.ui().focus, FocusArea::Inspector);
     a.dispatch(ui(UiAction::TogglePanel(Panel::Inspector)));
     assert_eq!(a.ui().focus, FocusArea::Arrangement);
     a.dispatch(ui(UiAction::ToggleDockMaximized));

@@ -1691,7 +1691,9 @@ fn short_card_labels_stay_on_the_card_and_other_views_show_the_full_names() {
             }));
         }
         page(&mut app, device, 1);
-        app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+        // The inspector with the browser folded, as this view was laid out.
+        app.ui_mut().layout.inspector = true;
+        app.ui_mut().layout.sidebar = None;
         let mut h = harness(app);
         h.run_steps(5);
         for (key, short, full) in params {
@@ -1757,7 +1759,9 @@ fn grid_and_list_parameter_names_reach_the_automation_picker() {
             },
             label: "op2_to1".into(),
         }));
-        app.ui_mut().layout.sidebar = Some(komponist_app::ui_state::SidebarArea::Inspector);
+        // The inspector with the browser folded, as this view was laid out.
+        app.ui_mut().layout.inspector = true;
+        app.ui_mut().layout.sidebar = None;
         let mut h = harness(app);
         h.run_steps(5);
         let lane = lang.a11y_automation_lane("Hexa · Op 2 → Op 1", &track_name);

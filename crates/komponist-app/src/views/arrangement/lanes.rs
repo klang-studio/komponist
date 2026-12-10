@@ -1296,9 +1296,7 @@ fn clip_menu(
     }
     let properties = Entry::action(
         ctx.lang.arrangement_properties(),
-        Action::Ui(UiAction::OpenSidebar(
-            crate::ui_state::SidebarArea::Inspector,
-        )),
+        Action::Ui(UiAction::OpenInspector),
     );
     let ClipContent::Audio(audio) = &clip.content else {
         if let Some(action) =

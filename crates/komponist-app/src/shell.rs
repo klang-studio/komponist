@@ -56,6 +56,17 @@ fn paint_panel_corners(painter: &egui::Painter, rect: Rect) {
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// The sidebar that overlays the centre of a compact window: the left sidebar, or the inspector
+/// with its level tabs.
+fn overlay_rect(compact: bool, l: &layout::Layout) -> Option<Rect> {
+    if !compact {
+        return None;
+    }
+    l.sidebar
+        .map(|(_, rect)| rect)
+        .or_else(|| l.inspector.map(|fields| fields.union(l.levels)))
+}
+
 /// Which view fills the dock body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DockBody {
@@ -84,7 +95,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let dragging =
             compact && self.ui.layout.overlay.is_some() && egui::DragAndDrop::has_any_payload(&ctx);
-        if compact && let Some((_, rect)) = l.sidebar {
+        if let Some(rect) = overlay_rect(compact, &l) {
             let outside = ctx.input(|i| {
                 i.pointer.any_pressed()
                     && i.pointer
@@ -96,7 +107,7 @@ impl App {
                 && self.dialogs.overlay.is_none()
                 && w::floating::current(&ctx).is_none()
             {
-                self.close_sidebar();
+                self.close_sidebar_overlay();
                 l = layout::compute(screen, &self.ui.layout);
             }
         }
@@ -129,6 +140,12 @@ impl App {
         if !compact && let Some((area, rect)) = l.sidebar {
             self.side_panel(ui, rect, area);
         }
+        if !(compact && l.inspector.is_some()) {
+            self.level_tabs(ui, l.levels, l.inspector.is_some());
+            if let Some(rect) = l.inspector {
+                self.inspector_panel(ui, rect);
+            }
+        }
         let draw_dock = !self.ui.layout.mixer_view || self.ui.layout.mixer_overlay;
         if let Some(rect) = l.arrangement {
             if self.ui.layout.mixer_view {
@@ -152,7 +169,7 @@ impl App {
             paint_panel_corners(ui.painter(), panel);
         }
 
-        if compact && let Some((area, rect)) = l.sidebar {
+        if let Some(rect) = overlay_rect(compact, &l) {
             egui::Area::new(Id::unique("sidebar-overlay"))
                 .fixed_pos(rect.min)
                 .default_size(rect.size())
@@ -164,11 +181,16 @@ impl App {
                     if dragging {
                         ui.set_opacity(m::OVERLAY_DRAG_OPACITY);
                     }
-                    self.side_panel(ui, rect, area);
+                    if let Some((area, rect)) = l.sidebar {
+                        self.side_panel(ui, rect, area);
+                    } else if let Some(fields) = l.inspector {
+                        self.level_tabs(ui, l.levels, true);
+                        self.inspector_panel(ui, fields);
+                    }
                 });
         }
         if dragging && ui.input(|input| input.pointer.any_released()) {
-            self.close_sidebar();
+            self.close_sidebar_overlay();
         }
 
         let status = statusbar::model(self, Instant::now());
@@ -200,8 +222,10 @@ impl App {
         };
         let area = if l.transport.contains(pos) {
             Some(FocusArea::Transport)
-        } else if let Some((area, _)) = l.sidebar.filter(|(_, rect)| rect.contains(pos)) {
-            Some(area.focus())
+        } else if l.sidebar.is_some_and(|(_, rect)| rect.contains(pos)) {
+            Some(FocusArea::Browser)
+        } else if l.inspector.is_some_and(|rect| rect.contains(pos)) {
+            Some(FocusArea::Inspector)
         } else if l.dock.contains(pos)
             && if self.ui.layout.mixer_view {
                 self.ui.layout.mixer_overlay
@@ -269,25 +293,22 @@ impl App {
         f(&mut self.views, &mut ctx)
     }
 
+    /// The left sidebar: browser or files under a panel header.
     fn side_panel(&mut self, ui: &mut Ui, rect: Rect, area: SidebarArea) {
         self.select_browser_area(area);
         let title = self.sidebar_name(area);
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), size::PANEL_HEADER));
-        let body = if area == SidebarArea::Inspector {
-            rect
-        } else {
-            px::fill(ui.painter(), header, 0.0, color32(color::SURFACE_2));
-            let title_galley = w::styled_galley(ui, title, &typography::LABEL);
-            let at = w::text_pos(
-                header,
-                &title_galley,
-                header.left() + space::SPACE_2,
-                ui.pixels_per_point(),
-            );
-            ui.painter()
-                .galley(at, title_galley, color32(color::TEXT_2));
-            Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max)
-        };
+        px::fill(ui.painter(), header, 0.0, color32(color::SURFACE_2));
+        let title_galley = w::styled_galley(ui, title, &typography::LABEL);
+        let at = w::text_pos(
+            header,
+            &title_galley,
+            header.left() + space::SPACE_2,
+            ui.pixels_per_point(),
+        );
+        ui.painter()
+            .galley(at, title_galley, color32(color::TEXT_2));
+        let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
         px::fill(ui.painter(), body, 0.0, color32(color::SURFACE_1));
         let mut body_ui = ui.new_child(
             UiBuilder::new()
@@ -296,9 +317,24 @@ impl App {
                 .layout(Layout::top_down(Align::Min)),
         );
         body_ui.set_clip_rect(body);
-        self.with_view(area.focus(), |views, ctx| match area {
-            SidebarArea::Browser | SidebarArea::Files => views.browser.show(&mut body_ui, ctx),
-            SidebarArea::Inspector => views.inspector.show(&mut body_ui, ctx),
+        self.with_view(FocusArea::Browser, |views, ctx| {
+            views.browser.show(&mut body_ui, ctx)
+        });
+    }
+
+    /// The right sidebar's fields, right of its level tabs. The level tabs name the panel, so it
+    /// has no header (K4b).
+    fn inspector_panel(&mut self, ui: &mut Ui, rect: Rect) {
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_1));
+        let mut body_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect)
+                .id_salt(("sidebar-body", Panel::Inspector))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        body_ui.set_clip_rect(rect);
+        self.with_view(FocusArea::Inspector, |views, ctx| {
+            views.inspector.show(&mut body_ui, ctx)
         });
     }
 
@@ -306,7 +342,6 @@ impl App {
         match area {
             SidebarArea::Browser => self.lang.shell_browser(),
             SidebarArea::Files => self.lang.browser_segment_files(),
-            SidebarArea::Inspector => self.lang.shell_inspector(),
         }
     }
 
@@ -344,7 +379,20 @@ impl App {
                 self.queue.push(action);
             }
         }
-        rail.separator();
+    }
+
+    /// The inspector's vertical level tabs (K4b) on the inner side of the right sidebar, as in
+    /// Blender's Properties editor. The active tab of an open inspector takes the panel's
+    /// background and reaches the panel, so the two read as one.
+    fn level_tabs(&mut self, ui: &mut Ui, rect: Rect, open: bool) {
+        px::fill(ui.painter(), rect, 0.0, color32(color::SURFACE_2));
+        let mut rail = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink(space::SPACE_0_5))
+                .id_salt("inspector-levels")
+                .layout(Layout::top_down(Align::Center)),
+        );
+        rail.spacing_mut().item_spacing.y = space::SPACE_0_5;
         let levels = self.inspector_levels();
         let current = levels.active(&self.ui.inspector);
         let available: Vec<_> = levels
@@ -369,16 +417,26 @@ impl App {
         );
         for (level, (icon, ink), deepest) in available {
             let name = level.name(self.lang);
-            let selected = active == Some(SidebarArea::Inspector) && level == current;
+            let selected = open && level == current;
             let background = selected.then(|| rail.painter().add(egui::Shape::Noop));
             let response = rail.add(Button::icon(icon, &name).frameless(2).icon_tint(ink));
             if let Some(background) = background {
+                let tab = Rect::from_min_max(
+                    response.rect.min,
+                    pos2(rect.right(), response.rect.bottom()),
+                );
+                let corner = radius::M as u8;
                 rail.painter().set(
                     background,
                     egui::Shape::rect_filled(
-                        px::snap_rect(response.rect, rail.pixels_per_point()),
-                        radius::M,
-                        color32(color::SURFACE_3),
+                        px::snap_rect(tab, rail.pixels_per_point()),
+                        egui::CornerRadius {
+                            nw: corner,
+                            sw: corner,
+                            ne: 0,
+                            se: 0,
+                        },
+                        color32(color::SURFACE_1),
                     ),
                 );
                 let marker = Rect::from_min_size(
@@ -583,12 +641,12 @@ impl App {
             self.shell.panel_drag = true;
         }
         let geometry = layout::compute(screen, &self.ui.layout);
-        let current = if edge.panel == Panel::Dock {
-            geometry.dock.height()
-        } else {
-            geometry
+        let current = match edge.panel {
+            Panel::Dock => geometry.dock.height(),
+            Panel::Inspector => screen.right() - geometry.levels.left(),
+            Panel::Browser | Panel::Files => geometry
                 .sidebar
-                .map_or(m::RAIL_WIDTH, |(_, rect)| rect.right() - screen.left())
+                .map_or(m::RAIL_WIDTH, |(_, rect)| rect.right() - screen.left()),
         };
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Splitter, true, name);

@@ -14,7 +14,7 @@ use egui::{Modifiers, Pos2, Rect, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
-use komponist_app::ui_state::{Panel, SidebarArea};
+use komponist_app::ui_state::Panel;
 use komponist_app::{Action, App, EditAction, UiAction};
 use komponist_i18n::{Lang, de};
 use komponist_model::edits::{self, NewBus, SendProp};
@@ -950,7 +950,9 @@ fn the_pre_post_switch_of_the_inspector_flips_the_tap() {
     let p = routed();
     let (lead, hall) = (id_of(&p, "Lead"), id_of(&p, "Hall"));
     let mut app = app_with(p);
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     select(&mut app, lead);
     let mut h = harness(app);
     let name = Lang::De.routing_send_tap("Lead", "Hall", "pre");
@@ -1226,7 +1228,9 @@ fn the_inspector_shows_the_routing_section() {
     let p = routed();
     let lead = id_of(&p, "Lead");
     let mut app = app_with(p);
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     select(&mut app, lead);
     let mut h = harness(app);
     h.get_by_role_and_label(Role::Group, de::INSPECTOR_GROUP_SIGNAL_PATH);
@@ -1244,7 +1248,9 @@ fn the_inspector_of_a_bus_lists_its_inputs() {
     let p = routed();
     let hall = id_of(&p, "Hall");
     let mut app = app_with(p);
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     select(&mut app, hall);
     let mut h = harness(app);
     h.get_by_role_and_label(Role::Group, "Bus");
@@ -1288,7 +1294,9 @@ fn a_project_without_buses_has_the_send_area_but_no_bus_furniture() {
     // The routing section and the send area are there (owner, 2026-11-15); the label band over
     // the effect buses needs an effect bus.
     let mut app = app_with(demo_project());
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     let h = harness(app);
@@ -1352,7 +1360,9 @@ fn the_first_bus_comes_from_the_plus_in_the_mixer() {
 #[test]
 fn the_first_bus_comes_from_the_plus_in_the_inspector() {
     let mut app = app_with(demo_project());
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     let lead = id_of(app.project(), "Lead");
     select(&mut app, lead);
     first_bus_through_the_plus(harness(app), lead);
@@ -1363,7 +1373,9 @@ fn the_plus_lists_the_buses_and_the_new_bus_below() {
     let p = routed();
     let pad = id_of(&p, "Pad");
     let mut app = app_with(p);
-    app.ui_mut().layout.sidebar = Some(SidebarArea::Inspector);
+    // The inspector with the browser folded, as this view was laid out.
+    app.ui_mut().layout.inspector = true;
+    app.ui_mut().layout.sidebar = None;
     select(&mut app, pad);
     let mut h = harness(app);
     let plus = h

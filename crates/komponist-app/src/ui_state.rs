@@ -216,6 +216,7 @@ impl Default for PanelLayout {
     fn default() -> Self {
         Self {
             sidebar: Some(SidebarArea::Browser),
+            inspector: true,
             overlay: None,
             sizes: [PanelSizes::default(); 3],
             dock_open: true,
@@ -295,12 +296,11 @@ pub enum Panel {
     Dock,
 }
 
-/// The content selected on the sidebar rail.
+/// The content selected on the left sidebar's rail (S2). The inspector is the right sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SidebarArea {
     Browser,
     Files,
-    Inspector,
 }
 
 impl SidebarArea {
@@ -308,14 +308,6 @@ impl SidebarArea {
         match self {
             Self::Browser => Panel::Browser,
             Self::Files => Panel::Files,
-            Self::Inspector => Panel::Inspector,
-        }
-    }
-
-    pub fn focus(self) -> FocusArea {
-        match self {
-            Self::Browser | Self::Files => FocusArea::Browser,
-            Self::Inspector => FocusArea::Inspector,
         }
     }
 }
@@ -325,10 +317,18 @@ impl Panel {
         match self {
             Self::Browser => Some(SidebarArea::Browser),
             Self::Files => Some(SidebarArea::Files),
-            Self::Inspector => Some(SidebarArea::Inspector),
-            Self::Dock => None,
+            Self::Inspector | Self::Dock => None,
         }
     }
+}
+
+/// The one sidebar shown as an overlay on a compact window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlay {
+    /// The left sidebar with this area, sliding in from the left edge.
+    Sidebar(SidebarArea),
+    /// The inspector with its level tabs, sliding in from the right edge.
+    Inspector,
 }
 
 /// User-set panel sizes in one window size class.
@@ -336,6 +336,7 @@ impl Panel {
 #[serde(default)]
 pub struct PanelSizes {
     pub sidebar: Option<f32>,
+    pub inspector: Option<f32>,
     pub dock: Option<f32>,
 }
 
@@ -354,10 +355,12 @@ pub enum DockTab {
 /// The state of one project window's sidebar, centre and dock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanelLayout {
-    /// Sidebar area on windows at least 1200 points wide.
+    /// Left sidebar area on windows at least 1200 points wide.
     pub sidebar: Option<SidebarArea>,
+    /// Whether the right inspector sidebar is open on windows at least 1200 points wide.
+    pub inspector: bool,
     /// Transient overlay on smaller windows.
-    pub overlay: Option<SidebarArea>,
+    pub overlay: Option<Overlay>,
     /// Size overrides in compact, medium and wide windows.
     pub sizes: [PanelSizes; 3],
     pub dock_open: bool,
