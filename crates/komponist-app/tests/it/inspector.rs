@@ -922,18 +922,23 @@ fn inspector_k4b_levels_in_both_languages() {
             app.ui_mut().inspector.level = Some(level);
             let mut h = crate::common::ui::harness_size(inspect(app), vec2(1600.0, 1000.0), 1.0);
             h.run_steps(3);
-            // The approved concept shows the rail and its content without the arrangement.
-            h.mask(egui::Rect::from_min_max(
-                egui::pos2(300.0, 0.0),
-                egui::pos2(1600.0, 1000.0),
-            ));
+            // The approved concept shows the level tabs and their content without the arrangement:
+            // only the right sidebar stays unmasked.
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 1000.0));
+            let left = komponist_app::layout::compute(screen, &h.state().ui().layout)
+                .levels
+                .left();
             h.mask(egui::Rect::from_min_max(
                 egui::Pos2::ZERO,
-                egui::pos2(300.0, komponist_tokens::size::TRANSPORT),
+                egui::pos2(left, 1000.0),
             ));
             h.mask(egui::Rect::from_min_max(
-                egui::pos2(0.0, 1000.0 - komponist_tokens::size::STATUSBAR),
-                egui::pos2(300.0, 1000.0),
+                egui::pos2(left, 0.0),
+                egui::pos2(1600.0, komponist_tokens::size::TRANSPORT),
+            ));
+            h.mask(egui::Rect::from_min_max(
+                egui::pos2(left, 1000.0 - komponist_tokens::size::STATUSBAR),
+                egui::pos2(1600.0, 1000.0),
             ));
             let snapshot = format!("inspector-k4b-{name}{suffix}-1x");
             if std::env::var_os("KOMPONIST_INSPECTOR_PREVIEW").is_some() {
