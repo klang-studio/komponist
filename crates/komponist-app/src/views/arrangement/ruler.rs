@@ -1,9 +1,10 @@
 //! Loop editing in the loop strip along the top of the ruler and playhead seeking below it (loop
 //! proposal, variant L1, internal notes).
 //!
-//! In the strip, only the band's ends change the loop; a drag that leaves the bar it started in
-//! sets a new one, and a press that does not (a click, a small jitter) positions the playhead like
-//! a press below the strip. The band's middle does not move the loop.
+//! In the strip, only dragging the band's ends changes the loop; a drag that leaves the bar it
+//! started in sets a new one, and a press that does neither (a click, also on an end, or a small
+//! jitter) positions the playhead like a press below the strip. The band's middle does not move
+//! the loop.
 
 use egui::{CursorIcon, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2};
 use komponist_engine::TransportState;
@@ -122,9 +123,10 @@ impl LoopDrag {
         self.preview = Some(TickRange::new(Tick(start), Tick(end)));
     }
 
-    /// What the release does: a loop edit, or a playhead position for a press that set no loop.
+    /// What the release does: a loop edit, or a playhead position for a press that never became
+    /// a loop drag (a click, also on an end of the band, or a press that stayed in its bar).
     pub(super) fn finish(self) -> Option<Action> {
-        if !self.edits() {
+        if self.preview.is_none() {
             return Some(Action::Transport(TransportAction::Locate(self.seek)));
         }
         self.edit().map(Action::Edit)

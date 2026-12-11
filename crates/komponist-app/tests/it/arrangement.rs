@@ -1020,6 +1020,17 @@ fn ruler_loop_strip_needs_a_bar_line_and_moves_only_by_its_ends() {
     );
     assert_eq!(h.state().doc().undo_label(), Some("undo-set-loop-range"));
     assert_eq!(h.state().engine().playhead(), playhead);
+
+    // A click on an end of the band, without a drag, positions the playhead there and leaves the
+    // loop as it is.
+    let set = h.state().project().loop_range;
+    let end = point(&h, set.end.0);
+    click_at(&mut h, end);
+    run_until(&mut h, "the playhead within a tick of the loop end", |a| {
+        a.engine().playhead().0.abs_diff(set.end.0) <= 1
+    });
+    assert_eq!(h.state().project().loop_range, set);
+    assert_eq!(h.state().doc().undo_label(), Some("undo-set-loop-range"));
 }
 
 #[test]
