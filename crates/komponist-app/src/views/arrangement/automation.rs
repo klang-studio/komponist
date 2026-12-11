@@ -26,7 +26,7 @@ use crate::meters::Meters;
 use crate::views::ViewCtx;
 use crate::views::automation::{
     Action as Automation, CHIP_HEIGHT, Catalog, Choice, Chooser, Editor, LaneFrame, Override,
-    Paint, Source, chooser_button, mode_chip, mode_chip_width, mode_names, toggle,
+    Paint, Source, ToggleLook, chooser_button, mode_chip, mode_chip_width, mode_names, toggle,
 };
 
 #[derive(Debug, Default)]
@@ -55,6 +55,13 @@ enum Menu {
     Add,
 }
 
+/// The width of `owner`'s header toggle ([`crate::views::automation::toggle_width`]), or `None`
+/// when the owner has no automation.
+pub(super) fn toggle_width(project: &Project, owner: AutomationOwner) -> Option<f32> {
+    crate::views::automation::lanes(project, owner)
+        .map(|lanes| crate::views::automation::toggle_width(!lanes.lanes.is_empty()))
+}
+
 impl State {
     pub(super) fn focus(&mut self, owner: AutomationOwner, id: automation::LaneId) {
         self.editor.focus(Source::Lane(owner, id));
@@ -64,6 +71,9 @@ impl State {
         self.request = Some(owner);
     }
 
+    /// The automation toggle of `owner`'s header, right-aligned at `right` and centred on `y`.
+    /// `reveal` paints it at rest when the owner has no lanes yet (see [`ToggleLook::reveal`]).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn owner_toggle(
         &mut self,
         ui: &mut Ui,
@@ -72,6 +82,7 @@ impl State {
         right: f32,
         y: f32,
         owner_ink: Color32,
+        reveal: bool,
     ) -> Option<egui::Response> {
         let lanes = crate::views::automation::lanes(ctx.project, owner)?;
         let shown = lanes.shown
@@ -80,18 +91,16 @@ impl State {
                 .iter()
                 .any(|lane| !ctx.ui.hidden_automation_lanes.contains(&lane.id));
         let id = ui.scope_id().with(("automation-owner-toggle", owner));
-        let tint = if ctx
-            .automation_capture
-            .is_some_and(|pass| pass.owner_writing(owner))
-        {
-            color32(color::STATE_RECORD)
-        } else if shown || lanes.lanes.is_empty() {
-            color32(color::TEXT_1)
-        } else {
-            owner_ink
+        let look = ToggleLook {
+            lanes: !lanes.lanes.is_empty(),
+            shown,
+            writing: ctx
+                .automation_capture
+                .is_some_and(|pass| pass.owner_writing(owner)),
+            ink: owner_ink,
+            reveal: reveal || self.chooser.is_open(id),
         };
-        let gap = komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
-        let r = toggle(ui, right - gap, y, id, ctx.lang, shown, tint);
+        let r = toggle(ui, right, y, id, ctx.lang, look);
         if r.clicked() {
             if lanes.lanes.is_empty() {
                 self.chooser.open(id);
@@ -235,9 +244,10 @@ impl State {
             &mut child,
             ctx,
             AutomationOwner::Master,
-            mute.left(),
+            mute.left() - crate::views::automation::metrics::TOGGLE_LINE_GAP,
             header.center().y,
             color32(color::ACCENT),
+            true,
         );
 
         let mut meter_ui = child.new_child(

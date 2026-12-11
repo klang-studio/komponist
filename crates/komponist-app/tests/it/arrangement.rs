@@ -2316,6 +2316,67 @@ fn opening_a_document_clears_automation_selection_even_with_reused_ids() {
     assert_eq!(opened.points, points);
 }
 
+/// The automation toggle sits under the header buttons, reports its lanes as expanded or
+/// collapsed and folds them on a click (automation-toggle proposal, variant B, internal notes).
+#[test]
+fn the_automation_toggle_under_the_buttons_folds_the_lanes() {
+    use komponist_app::views::automation::{Action as Automation, Source};
+    use komponist_model::automation::{AutomationOwner, AutomationTarget, Point, Points};
+
+    let lang = Lang::De;
+    let mut app = demo();
+    app.ui_mut().layout.dock_open = false;
+    let track = app.project().tracks[2].id;
+    let owner = AutomationOwner::Track(track);
+    app.dispatch(Action::Automation(Automation::ShowTarget {
+        owner,
+        replace: None,
+        target: AutomationTarget::Volume,
+        label: lang.param_volume().to_owned(),
+    }));
+    // A lane without points is dropped when its lanes are hidden.
+    let lane = komponist_app::views::automation::lanes(app.project(), owner)
+        .unwrap()
+        .lane(&AutomationTarget::Volume)
+        .unwrap()
+        .id;
+    app.dispatch(Action::Automation(Automation::Points(
+        Source::Lane(owner, lane),
+        Points::new(vec![Point::linear(Tick(0), 0.7)]),
+        "undo-automation-add-point",
+    )));
+    let name = app.project().track(track).unwrap().name.clone();
+    let mut h = harness(app);
+    let header = |h: &Harness<'_, App>| {
+        h.get_all_by_role(Role::Row)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.contains(&*name))
+            })
+            .unwrap()
+            .rect()
+    };
+    let toggle = |h: &Harness<'_, App>, label: &str| {
+        let row = header(h);
+        let node = h
+            .get_all_by_role_and_label(Role::Button, label)
+            .find(|n| row.contains_rect(n.rect()))
+            .unwrap();
+        (node.rect(), node.accesskit_node().data().is_expanded())
+    };
+    let (rect, expanded) = toggle(&h, lang.automation_hide());
+    assert_eq!(expanded, Some(true));
+    // On the second line, under the buttons (which are centred on the name line).
+    let row = header(&h);
+    assert!(rect.center().y > row.center().y, "{rect:?} in {row:?}");
+    click_at(&mut h, rect.center());
+    h.run_steps(2);
+    assert!(!h.state().project().track(track).unwrap().automation.shown);
+    let (_, expanded) = toggle(&h, lang.automation_show());
+    assert_eq!(expanded, Some(false));
+}
+
 #[test]
 fn snapshot_of_arrangement_automation_in_german_and_english() {
     use komponist_app::views::automation::{Action as Automation, Source};

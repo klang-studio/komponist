@@ -83,10 +83,6 @@ pub const CLIP_AUTOMATION_ICON: f32 = 10.0;
 pub const CLIP_LOOP_ICON_INSET: f32 = 18.0;
 pub const CLIP_AUTOMATION_THRESHOLD: f32 = 48.0;
 
-/// Space for the automation button before M, the same even gap as between the header buttons.
-pub(super) const AUTOMATION_HEADER_RESERVE: f32 = komponist_ui::widgets::metrics::HEADER_TOGGLE[0]
-    + komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
-
 /// Dash length for the audio drop preview outline.
 pub const AUDIO_DROP_DASH: [f32; 2] = [3.0, 3.0];
 

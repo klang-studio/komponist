@@ -14,7 +14,7 @@ use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackOutput, ro
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, space, typography};
 use komponist_ui::State;
-use komponist_ui::timeline::{Access, header_layout_with_reserve};
+use komponist_ui::timeline::{Access, header_layout};
 use komponist_ui::widgets::context_menu::{Colors, ContextMenu, Entry};
 use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::widgets::{self as w, accesskit};
@@ -24,6 +24,7 @@ use super::cache::Palettes;
 use super::geometry::{Geometry, RowKind};
 use super::{Arrangement, Rename, metrics};
 use crate::actions::{Action, EditAction, UiAction};
+use crate::views::automation::metrics as am;
 use crate::views::routing as rt;
 use crate::views::{ViewCtx, elided_galley};
 use komponist_ui::widgets::rename_field::RenameState;
@@ -36,8 +37,9 @@ struct BusLayout {
     name: Rect,
 }
 
-fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> BusLayout {
-    let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
+/// `toggle` is the width of the automation toggle on the name line (none in a compact header).
+fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, toggle: Option<f32>) -> BusLayout {
+    let l = header_layout(rect);
     let group = matches!(kind, RowKind::Group { .. });
     let mut x = l.color_bar.max.x + space::SPACE_1;
     let cy = l.body.center().y;
@@ -49,13 +51,11 @@ fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> BusLayout {
         x = hit.right() + space::SPACE_0_5;
         hit
     });
-    // The name ends before M (the automation toggle sits in the reserve).
+    // The name ends before M, and before the automation toggle with its gap to M.
     let control = l.toggles[2];
-    let reserve = if compact {
-        space::SPACE_1
-    } else {
-        metrics::AUTOMATION_HEADER_RESERVE
-    };
+    let reserve = toggle.map_or(space::SPACE_1, |width| {
+        am::TOGGLE_LINE_GAP + width + space::SPACE_1
+    });
     let right = control.left() - reserve;
     let name_h = typography::TRACK.line_height;
     let top = px::snap(cy - name_h / 2.0, ppp);
@@ -64,8 +64,8 @@ fn bus_layout(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> BusLayout {
 }
 
 /// The rename field's place in a bus header.
-pub(super) fn bus_name_rect(rect: Rect, ppp: f32, kind: RowKind, compact: bool) -> Rect {
-    bus_layout(rect, ppp, kind, compact).name
+pub(super) fn bus_name_rect(rect: Rect, ppp: f32, kind: RowKind, toggle: Option<f32>) -> Rect {
+    bus_layout(rect, ppp, kind, toggle).name
 }
 
 /// The 3 px bracket in the colour of each group a member row is inside, one per level, in the
@@ -108,10 +108,12 @@ impl Arrangement {
         response: &Response,
     ) {
         let ppp = ui.pixels_per_point();
-        let l = header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE);
+        let l = header_layout(rect);
         let compact =
             ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width();
-        let lay = bus_layout(rect, ppp, kind, compact);
+        let toggle = super::automation::toggle_width(project, AutomationOwner::Track(track.id))
+            .filter(|_| !compact);
+        let lay = bus_layout(rect, ppp, kind, toggle);
         let dim = track.channel.mute || implied_mute;
         let palette = self.palettes.get(track.hue.0);
         let painter = ui.painter();
