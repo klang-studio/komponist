@@ -342,7 +342,7 @@ the other in the same call, as one worker of the engine would.
 All effects together on one track cost about 0.7 % of the period; the Hall is the largest; a Hall per
 track (16 tracks: 5 % of the period) fits the budget without sends. The worst cases are scheduler noise on a loaded machine (no effect allocates, locks or loops
 data-dependently); every effect runs inside `assert_no_alloc` in the unit tests, and the engine test
-`parallel::bundled_effects_are_bit_exact_with_workers` (`komponist-engine`: the bundled CLAP effects
+`parallel::bundled_effects_are_bit_exact_with_workers` (`komponist-engine`: the bundled effects
 as komponist hosts them, 0/2/4 workers, realtime and offline) is bit-exact.
 
 **Presse, the compressor (WP-93)**, measured 2026-11-15 on `wp/WP-93` the same way (release, 48 kHz,
@@ -563,7 +563,7 @@ mean callback time with and without 512 bent parameter mappings, changing every 
 block. Program preparation and retirement run outside the measurement. This measures the
 block-rate fan-out. Timeline ramps may emit several values per block and are covered by #76.
 
-## Bundled CLAP devices (#197, #295)
+## Bundled devices (#197, #295)
 
 The thirteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
 third-party plugins only, so there is no bridge comparison for bundles. The measurements below run
@@ -571,12 +571,12 @@ the packaged app's verified payload through the existing release test runners.
 
 ### Callback load of the bundled devices
 
-Build an archive with the bundled CLAP package workflow and unpack it (or use `scripts/run.sh
+Build an archive with the bundled device package workflow and unpack it (or use `scripts/run.sh
 --build-only`). From the same source revision as the archive, run:
 
 ```bash
 KOMPONIST_PERF_WORKERS=4 KOMPONIST_PERF_BUFFERS=64,128,256 KOMPONIST_PERF_SECS=60 \
-  python3 scripts/measure-bundled-clap.py /path/to/unpacked/komponist
+  python3 scripts/measure-bundled-devices.py /path/to/unpacked/komponist
 ```
 
 Pass `komponist.exe` on Windows or `komponist.app/Contents/MacOS/komponist` on macOS. The script
@@ -616,10 +616,10 @@ comparing runs. Physical round-trip latency requires a separate measurement.
 ### Start-up time and memory (#295)
 
 ```bash
-python3 scripts/measure-bundled-clap.py --startup-memory [--repeats 5] /path/to/unpacked/komponist
+python3 scripts/measure-bundled-devices.py --startup-memory [--repeats 5] /path/to/unpacked/komponist
 ```
 
-Each case runs the ignored test `bundled::bundled_clap_startup_and_memory` in a fresh process
+Each case runs the ignored test `bundled::bundled_devices_startup_and_memory` in a fresh process
 against the packaged payload, `--repeats` times (default 5), and the script prints the medians:
 
 - **Scan:** time from starting the catalog scan to `ScanFinished`, with an empty scan cache (cold: one

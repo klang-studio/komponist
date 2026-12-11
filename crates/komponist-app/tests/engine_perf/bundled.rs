@@ -1,4 +1,4 @@
-//! Ignored benchmark launched by scripts/measure-bundled-clap.py from a verified package.
+//! Ignored benchmark launched by scripts/measure-bundled-devices.py from a verified package.
 
 #[path = "bundled/memory.rs"]
 mod memory;
@@ -145,10 +145,10 @@ fn buffer_sizes() -> Vec<u32> {
 }
 
 #[test]
-#[ignore = "timing: launch from the verified CLAP package with scripts/measure-bundled-clap.py"]
-fn bundled_clap_workloads() {
+#[ignore = "timing: launch from the verified CLAP package with scripts/measure-bundled-devices.py"]
+fn bundled_devices_workloads() {
     let Some(launcher) = std::env::var_os("KOMPONIST_PERF_BUNDLED_APP").map(PathBuf::from) else {
-        eprintln!("Bundled CLAP workloads require scripts/measure-bundled-clap.py");
+        eprintln!("Bundled device workloads require scripts/measure-bundled-devices.py");
         return;
     };
     let scratch = tempfile::tempdir().expect("benchmark cache directory");
@@ -260,13 +260,13 @@ fn mib_value(bytes: Option<u64>) -> String {
 /// cold and a warm cache, then the time from `prepare_bundled_device` (library load) through `create_processor` to `DeviceStatus::Ok` and the
 /// resident memory added by each device. `KOMPONIST_PERF_STARTUP_DEVICES` is a comma-separated
 /// list of device slugs (`hexa,volt`); `all` loads every bundle. The lines starting with
-/// `startup:` and `device:` are read by `scripts/measure-bundled-clap.py --startup-memory`, which
+/// `startup:` and `device:` are read by `scripts/measure-bundled-devices.py --startup-memory`, which
 /// runs every case in a fresh process.
 #[test]
-#[ignore = "timing: launch from the verified CLAP package with scripts/measure-bundled-clap.py --startup-memory"]
-fn bundled_clap_startup_and_memory() {
+#[ignore = "timing: launch from the verified CLAP package with scripts/measure-bundled-devices.py --startup-memory"]
+fn bundled_devices_startup_and_memory() {
     let Some(launcher) = std::env::var_os("KOMPONIST_PERF_BUNDLED_APP").map(PathBuf::from) else {
-        eprintln!("Bundled CLAP start-up requires scripts/measure-bundled-clap.py");
+        eprintln!("Bundled device start-up requires scripts/measure-bundled-devices.py");
         return;
     };
     let selection =

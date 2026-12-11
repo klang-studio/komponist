@@ -1,4 +1,4 @@
-//! Pixel as a bundled CLAP instrument: the device's engine and parameters, with the drawn wave and
+//! Pixel as a bundled instrument: the device's engine and parameters, with the drawn wave and
 //! the step values as persisted fields of the CLAP state (`wave`, `seq`: the same JSON as the
 //! device state's keys). Loading a state or a factory preset hands the data to the engine through
 //! its [`DataHandle`], without locks or allocation on the audio thread; sounding voices go on.
@@ -7,17 +7,15 @@ use std::collections::BTreeMap;
 use std::ffi::{CStr, c_void};
 use std::sync::Arc;
 
-use komponist_bundled_clap_adapter::presets::{
-    FactoryPreset, FactoryPresets, embedded_load_extension,
-};
-use komponist_bundled_clap_adapter::{
+use komponist_device_adapter::presets::{FactoryPreset, FactoryPresets, embedded_load_extension};
+use komponist_device_adapter::{
     Binding, DeviceDefinition, Parameters, device_labels, panel_from_parts, to_device_note,
 };
 use komponist_device_core::{Dsp, SAMPLE_RATES, Spec, dispatch_note, pinned_clap_state};
+use komponist_device_sdk::{DeviceData, GraphLabels, Labels, NativeClapLayout, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, GraphConfig};
 use komponist_model::params::{ParamId, ParamInfo};
-use komponist_native_clap_sdk::{DeviceData, GraphLabels, Labels, NativeClapLayout, Panel};
 use komponist_pixel::data::{SEQ_KEY, WAVE_KEY};
 use komponist_pixel::presets::{LIST, preset_data};
 use komponist_pixel::{Data, DataHandle, Pixel};
@@ -322,13 +320,13 @@ impl ClapPlugin for PixelPlugin {
         if !preset.is_null() {
             return preset;
         }
-        if id == komponist_native_clap_sdk::device_data::EXTENSION_ID {
-            return komponist_native_clap_sdk::device_data::extension::<Self, PixelParams>(id);
+        if id == komponist_device_sdk::device_data::EXTENSION_ID {
+            return komponist_device_sdk::device_data::extension::<Self, PixelParams>(id);
         }
-        if id == komponist_native_clap_sdk::signal_taps::EXTENSION_ID {
+        if id == komponist_device_sdk::signal_taps::EXTENSION_ID {
             return device_data::signal_taps();
         }
-        komponist_native_clap_sdk::extension::<Self>(id)
+        komponist_device_sdk::extension::<Self>(id)
     }
 }
 
@@ -553,7 +551,7 @@ impl FactoryPresets for PixelPlugin {
     }
 }
 
-komponist_bundled_clap_adapter::export_with_presets!(PixelPlugin, PixelPlugin);
+komponist_device_adapter::export_with_presets!(PixelPlugin, PixelPlugin);
 
 #[cfg(test)]
 mod tests;
@@ -567,5 +565,5 @@ mod layout_contract;
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<PixelDevice>();
+    komponist_device_adapter::assert_choice_bindings::<PixelDevice>();
 }

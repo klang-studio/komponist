@@ -1,4 +1,4 @@
-//! Owned metadata for the native CLAP device-layout contract. Used on control threads only.
+//! Owned metadata for the device-layout extension contract. Used on control threads only.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,8 +111,8 @@ pub enum LayoutError {
 impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid(reason) => write!(f, "invalid native CLAP layout: {reason}"),
-            Self::Unsupported => f.write_str("unsupported native CLAP layout capability"),
+            Self::Invalid(reason) => write!(f, "invalid native layout: {reason}"),
+            Self::Unsupported => f.write_str("unsupported native layout capability"),
         }
     }
 }
@@ -4421,7 +4421,7 @@ mod tests {
     }
 
     const DEVICE_DATA: &[u8] =
-        include_bytes!("../../../docs/clap-device-layout/device-data-example.json");
+        include_bytes!("../../../docs/device-extensions/device-data-example.json");
 
     fn device_data_layout() -> Value {
         serde_json::from_slice(DEVICE_DATA).unwrap()
@@ -5231,7 +5231,7 @@ mod tests {
 
     #[test]
     fn graph_and_canvas_bindings_are_validated() {
-        let source = include_bytes!("../../../docs/clap-device-layout/example.json");
+        let source = include_bytes!("../../../docs/device-extensions/example.json");
         let layout = NativeLayout::parse(source).unwrap();
         assert!(layout.has_canvas());
         assert_eq!(
@@ -5271,7 +5271,7 @@ mod tests {
     }
 
     fn layout_with_waveform_asset() -> Value {
-        let source = include_bytes!("../../../docs/clap-device-layout/example.json");
+        let source = include_bytes!("../../../docs/device-extensions/example.json");
         let mut value: Value = serde_json::from_slice(source).unwrap();
         value["pages"][0]["cells"][2]["graph"]["asset_slot"] = 5.into();
         value
@@ -5303,7 +5303,7 @@ mod tests {
 
     #[test]
     fn tap_bindings_match_the_graph_role_and_key_syntax() {
-        let source = include_bytes!("../../../docs/clap-device-layout/example.json");
+        let source = include_bytes!("../../../docs/device-extensions/example.json");
         let mut value: Value = serde_json::from_slice(source).unwrap();
         let graph = value.pointer_mut("/pages/0/cells/0/graph").unwrap();
         graph["signal_taps"] = serde_json::json!({"spectrum": "main-output"});

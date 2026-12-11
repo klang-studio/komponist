@@ -10,13 +10,13 @@
 //! - [`params`]: bridged plugin parameters as `komponist_model::params::ParamInfo`.
 //! - [`external`]: [`ExternalProcessor`], the engine's `Processor` for a bridge.
 //!
-//! Verified bundled CLAPs can use the same hosting core without a bridge. No UI is linked.
+//! Verified bundled devices can use the same hosting core without a bridge. No UI is linked.
 //!
 //! Internals: `bridge` (one bridge process: spawn, writer thread, messages, watchdog) and `scan`
 //! (bundle discovery and scan processes).
 
 mod bridge;
-pub mod bundled_clap;
+pub mod bundled_devices;
 pub mod bundled_initial_state;
 mod captured_edit;
 pub mod catalog;
@@ -45,7 +45,7 @@ pub use manager::{
     PluginManager, PluginManagerConfig, PluginManagerEvent, ProcessorSetup, SaveSnapshots,
 };
 pub use scan::PresetPreparation;
-pub use verify_bundles::verify_bundled_clap;
+pub use verify_bundles::verify_bundled_devices;
 
 /// How long a bridged device stays `Loading` after its bridge reported the plugin active (also
 /// after a re-activation for another rate). Audio already flows meanwhile; the time covers plugins

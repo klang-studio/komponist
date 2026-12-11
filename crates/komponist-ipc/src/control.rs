@@ -658,7 +658,7 @@ pub struct LoadedInfo {
     pub note_names: Vec<NoteName>,
     /// Whether the plugin has its own GUI this build embeds (X11 on Linux, Cocoa on macOS).
     pub has_gui: bool,
-    /// Bounded native CLAP layout descriptor, when available.
+    /// Bounded native layout descriptor, when available.
     pub native_layout: Option<Vec<u8>>,
 }
 

@@ -1,4 +1,4 @@
-//! Source-pinned adaptor from komponist device layouts to the native CLAP layout ABI.
+//! Source-pinned adaptor from komponist device layouts to the device layout extension ABI.
 //!
 //! The layout uses nice-plug author parameter IDs. The adaptor resolves them through the
 //! wrapper's live ID map and validates the resulting bytes with the same validator as the host.
@@ -261,7 +261,7 @@ pub trait NativeClapLayout: ClapPlugin {
     fn panel() -> Panel;
 }
 
-/// The layout could not be represented as native CLAP metadata.
+/// The layout could not be represented as native metadata.
 #[derive(Debug)]
 pub struct LayoutError(String);
 
@@ -1379,7 +1379,7 @@ fn compile_graph(
             .is_some_and(|key| key != BAND || !matches!(binding.config, GraphConfig::Eq { .. }))
     {
         return Err(error(
-            "the native CLAP layout requires an unconditional graph with fixed bindings",
+            "the native layout requires an unconditional graph with fixed bindings",
         ));
     }
     let mut graph = json!({"name": labels.name, "description": labels.description});
@@ -1702,7 +1702,7 @@ fn card_labels(
 fn fixed_binding(cell: &Cell) -> Result<&ParamId, LayoutError> {
     match &cell.param {
         CellParam::Id(id) if cell.carrier.is_none() => Ok(id),
-        _ => Err(error("unsupported native CLAP parameter binding")),
+        _ => Err(error("unsupported native parameter binding")),
     }
 }
 
@@ -1715,7 +1715,7 @@ fn widget_name(widget: WidgetKind) -> Result<&'static str, LayoutError> {
         WidgetKind::Segment => Ok("segment"),
         WidgetKind::Dropdown => Ok("dropdown"),
         WidgetKind::MiniFader => Ok("mini_fader"),
-        _ => Err(error("widget is unavailable in the native CLAP layout")),
+        _ => Err(error("widget is unavailable in the native layout")),
     }
 }
 

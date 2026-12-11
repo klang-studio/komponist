@@ -22,7 +22,7 @@ browser-segment-files = Dateien
 browser-list = Browser-Liste
 
 # Format and origin tag for a shipped CLAP in the browser and device pickers.
-browser-bundled-clap = CLAP intern
+browser-bundled-device = CLAP intern
 
 
 # Section of the instruments.

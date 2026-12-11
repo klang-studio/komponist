@@ -22,5 +22,5 @@ komponist-i18n = { path = "../komponist-i18n" }
 komponist-plugin-api = { path = "../komponist-plugin-api" }
 komponist-model = { path = "../komponist-model" }
 komponist-device-dsp = { path = "../komponist-device-dsp" }
-komponist-native-clap-sdk = { path = "author" }
+komponist-device-sdk = { path = "author" }
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }

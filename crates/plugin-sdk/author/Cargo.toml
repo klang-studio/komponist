@@ -1,5 +1,5 @@
 [package]
-name = "komponist-native-clap-sdk"
+name = "komponist-device-sdk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

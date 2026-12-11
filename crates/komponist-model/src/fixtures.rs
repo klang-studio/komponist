@@ -417,7 +417,7 @@ impl DemoPlugin {
 }
 
 fn packaged_module(bundle_stem: &str) -> Box<str> {
-    format!("bundled-clap/komponist_{bundle_stem}.clap").into()
+    format!("bundled-devices/komponist_{bundle_stem}.clap").into()
 }
 
 const HEXA: DemoPlugin = DemoPlugin {

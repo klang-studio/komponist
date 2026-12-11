@@ -12,7 +12,7 @@ use komponist_processor::{
     Event, EventKind, ProcessContext, ProcessStatus, Processor, StereoIo, TransportInfo,
 };
 
-use crate::bundled_clap::{BundledClap, VerifiedClap, snapshot_cache};
+use crate::bundled_devices::{BundledClap, VerifiedClap, snapshot_cache};
 use crate::catalog::{PluginDirs, PluginLocation, SCAN_CACHE_FILE, SCAN_TIMEOUT};
 use crate::direct::DirectClap;
 use crate::direct_session::DirectSession;
@@ -34,17 +34,17 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// the unpacked artifacts so the scan and instance open the same authenticated bytes.
 ///
 /// `cache_dir` is the app's cache folder (the scan cache and the private snapshots live below it).
-pub fn verify_bundled_clap(cache_dir: &Path) -> Result<(), String> {
+pub fn verify_bundled_devices(cache_dir: &Path) -> Result<(), String> {
     let mut config = PluginManagerConfig::defaults(cache_dir);
     let cache_root = snapshot_cache(cache_dir).map_err(|error| error.to_string())?;
     let scratch = tempfile::Builder::new()
-        .prefix("bundled-clap-smoke-")
+        .prefix("bundled-devices-smoke-")
         .tempdir_in(cache_root)
         .map_err(|error| format!("could not create a private smoke cache: {error}"))?;
     config.cache_file = scratch.path().join(SCAN_CACHE_FILE);
     let bundled = BundledClap::discover(scratch.path())
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| "this executable has no embedded bundled CLAP manifest hash".to_owned())?;
+        .ok_or_else(|| "this executable has no embedded bundled device manifest hash".to_owned())?;
     for (path, id) in bundled.bundle_entries() {
         let result = || {
             let verified = bundled
@@ -80,7 +80,7 @@ pub fn verify_bundled_clap(cache_dir: &Path) -> Result<(), String> {
         smoke_live_manager(config, path, &bundle_key(copy.bundle_path())?, id)?;
         println!("verified {id} (normal direct lifecycle)");
     }
-    if let Some(digest) = option_env!("KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256") {
+    if let Some(digest) = option_env!("KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256") {
         println!("manifest sha256 {digest}");
     }
     Ok(())
@@ -131,14 +131,18 @@ fn smoke_live_manager(
     let duplicate = resolve_device(external, DeviceId(2))?;
     let external_audio = manager
         .create_processor(&duplicate, SETUP)
-        .map_err(|error| format!("external Hall with bundled CLAP ID did not load: {error}"))?;
+        .map_err(|error| {
+            format!("external Hall with a bundled device's CLAP ID did not load: {error}")
+        })?;
     wait_for_manager_bridge(
         &mut manager,
         duplicate.id,
-        "external Hall with bundled CLAP ID",
+        "external Hall with a bundled device's CLAP ID",
     )?;
     if manager.verified_bundle(duplicate.id).is_some() {
-        return Err("external Hall with bundled CLAP ID was granted bundle trust".into());
+        return Err(
+            "external Hall with a bundled device's CLAP ID was granted bundle trust".into(),
+        );
     }
     drop(external_audio);
     manager.release(duplicate.id);

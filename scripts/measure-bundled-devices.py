@@ -18,12 +18,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def payload_directory(app):
     resources = app.parent.parent / "Resources" if sys.platform == "darwin" else app.parent
-    return resources / "bundled-clap"
+    return resources / "bundled-devices"
 
 
 def verified_digest(app):
     result = subprocess.run(
-        [str(app), "--verify-bundled-clap"],
+        [str(app), "--verify-bundled-devices"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         encoding="utf-8",
@@ -38,7 +38,7 @@ def verified_digest(app):
 
 
 def build_runner(digest, test, release):
-    environment = dict(os.environ, KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256=digest)
+    environment = dict(os.environ, KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256=digest)
     command = [
         "cargo", "test", "--locked", "-p", "komponist-app",
         "--test", test, "--no-run", "--message-format=json-render-diagnostics",
@@ -141,7 +141,7 @@ def median(values):
 
 def run_startup(runner, environment, repeats):
     """Start-up time and resident memory of the bundled devices, each case in a fresh process."""
-    test = "bundled::bundled_clap_startup_and_memory"
+    test = "bundled::bundled_devices_startup_and_memory"
     cases = [("all", "all")] + [(slug, slug) for slug in SLUGS]
     table = {}
     for label, selection in cases:
@@ -175,7 +175,7 @@ def run_startup(runner, environment, repeats):
 
 def run_staged(app, runner, digest, projects, repeats=5):
     # Keep the archived app untouched. Stage a separate runner with the same verified payload.
-    with tempfile.TemporaryDirectory(prefix="bundled-clap-runner-", dir=runner.parent) as scratch:
+    with tempfile.TemporaryDirectory(prefix="bundled-devices-runner-", dir=runner.parent) as scratch:
         directory = Path(scratch)
         if sys.platform == "darwin":
             directory /= "Runner.app/Contents/MacOS"
@@ -189,7 +189,7 @@ def run_staged(app, runner, digest, projects, repeats=5):
             raise SystemExit("Staged manifest differs from the digest reported by the packaged app")
 
         test_names = {
-            None: ("bundled::bundled_clap_workloads",),
+            None: ("bundled::bundled_devices_workloads",),
             "current": (
                 "bundled_current::demo_and_new_tracks_use_verified_clap_only",
                 "bundled_current::current_project_round_trip_and_offline_render",

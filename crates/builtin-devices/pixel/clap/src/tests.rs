@@ -14,7 +14,7 @@ use clap_sys::factory::preset_discovery::CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use komponist_native_clap_sdk::compile;
+use komponist_device_sdk::compile;
 use komponist_pixel::{Lane, templates};
 use nice_plug::wrapper::clap::Wrapper;
 
@@ -342,7 +342,7 @@ struct DataExtension {
 }
 
 fn data_extension(instance: &Instance) -> &DataExtension {
-    use komponist_native_clap_sdk::device_data::EXTENSION_ID;
+    use komponist_device_sdk::device_data::EXTENSION_ID;
     // SAFETY: The table is non-null and lives as long as the instance.
     unsafe {
         let table = ((*instance.0).get_extension.unwrap())(instance.0, EXTENSION_ID.as_ptr());
@@ -351,8 +351,8 @@ fn data_extension(instance: &Instance) -> &DataExtension {
     }
 }
 
-fn snapshot(instance: &Instance) -> komponist_native_clap_sdk::device_data::Snapshot {
-    use komponist_native_clap_sdk::device_data::{MAX_SNAPSHOT_BYTES, Snapshot};
+fn snapshot(instance: &Instance) -> komponist_device_sdk::device_data::Snapshot {
+    use komponist_device_sdk::device_data::{MAX_SNAPSHOT_BYTES, Snapshot};
     let mut bytes = [0; MAX_SNAPSHOT_BYTES];
     // SAFETY: The buffer is writable for its length; the instance is exclusive to this thread.
     let len = unsafe {
@@ -361,12 +361,8 @@ fn snapshot(instance: &Instance) -> komponist_native_clap_sdk::device_data::Snap
     Snapshot::decode(&bytes[..len as usize]).expect("a snapshot")
 }
 
-fn edit(
-    instance: &Instance,
-    revision: u64,
-    edit: komponist_native_clap_sdk::device_data::Edit,
-) -> u32 {
-    use komponist_native_clap_sdk::device_data::{MAX_EDIT_BYTES, Request};
+fn edit(instance: &Instance, revision: u64, edit: komponist_device_sdk::device_data::Edit) -> u32 {
+    use komponist_device_sdk::device_data::{MAX_EDIT_BYTES, Request};
     let mut bytes = [0; MAX_EDIT_BYTES];
     let len = Request { revision, edit }.encode(&mut bytes).unwrap();
     // SAFETY: The request is readable for its length; the instance is exclusive to this thread.
@@ -375,8 +371,8 @@ fn edit(
 
 #[test]
 fn the_device_data_has_the_six_sequences_and_the_wave() {
-    use komponist_native_clap_sdk::device_data::Edit;
-    use komponist_native_clap_sdk::device_data::EditStatus::{
+    use komponist_device_sdk::device_data::Edit;
+    use komponist_device_sdk::device_data::EditStatus::{
         Applied, Invalid, Stale, Unavailable, Unchanged,
     };
     let instance = Instance::new::<PixelPlugin>();
@@ -490,7 +486,7 @@ fn the_device_data_has_the_six_sequences_and_the_wave() {
 
 #[test]
 fn the_steps_tap_reports_no_playhead_for_a_silent_instrument() {
-    use komponist_native_clap_sdk::signal_taps::{
+    use komponist_device_sdk::signal_taps::{
         Descriptor, EXTENSION_ID, Extension, MAX_STEP_FRAME, STEP_POSITIONS, StepPositions,
     };
     let instance = Instance::new::<PixelPlugin>();

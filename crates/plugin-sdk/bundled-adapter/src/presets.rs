@@ -7,7 +7,7 @@ use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use komponist_device_core::pinned_clap_state;
-use komponist_native_clap_sdk::clap_abi::{
+use komponist_device_sdk::clap_abi::{
     ext::{preset_load::*, state::*},
     factory::{plugin_factory::*, preset_discovery::*},
     host::clap_host,
@@ -453,7 +453,7 @@ macro_rules! export_with_presets {
 
 #[doc(hidden)]
 pub mod abi {
-    pub use komponist_native_clap_sdk::clap_abi::{
+    pub use komponist_device_sdk::clap_abi::{
         entry::clap_plugin_entry,
         factory::{
             plugin_factory::clap_plugin_factory,

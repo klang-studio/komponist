@@ -1,8 +1,8 @@
-//! The chromatic sampler packaged as a native CLAP instrument.
+//! The chromatic sampler packaged as a CLAP instrument.
 
 mod panel;
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition};
+use komponist_device_adapter::{Binding, DeviceDefinition};
 use komponist_device_core::{Dsp, Spec};
 use komponist_model::params::ParamInfo;
 use komponist_sampler_clap::{AssetEditIntent, Sampled, SampledDefinition, SliceSettingsCodec};
@@ -105,10 +105,7 @@ impl DeviceDefinition for GeneralSampler {
 impl SampledDefinition for GeneralSampler {
     const PADS: usize = 1;
     const DISPLAY: Option<
-        fn(
-            &komponist_bundled_clap_adapter::Parameters,
-            &mut komponist_native_clap_sdk::display::Display,
-        ),
+        fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
     > = Some(panel::paint);
     const SLICE_SETTINGS: Option<SliceSettingsCodec> = Some(SliceSettingsCodec {
         read: |assets| komponist_general_sampler::read_settings(Some(assets)),
@@ -127,7 +124,7 @@ impl SampledDefinition for GeneralSampler {
         })
     }
 
-    fn panel() -> komponist_native_clap_sdk::Panel {
+    fn panel() -> komponist_device_sdk::Panel {
         panel::panel()
     }
 
@@ -163,5 +160,5 @@ fn all_controls_have_stable_bilingual_bindings_and_restore_sample_assets() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<GeneralSampler>();
+    komponist_device_adapter::assert_choice_bindings::<GeneralSampler>();
 }

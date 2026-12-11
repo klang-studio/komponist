@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage bundled CLAP payloads and smoke-test the exact files in an app archive."""
+"""Stage bundled device payloads and smoke-test the exact files in an app archive."""
 
 import argparse
 import hashlib
@@ -47,9 +47,9 @@ class Device(NamedTuple):
 INVENTORIES = {
     "fixture": (
         Device(
-            "native-clap-example",
-            "native_clap_example",
-            "org.klang-studio.komponist.native-clap-example",
+            "device-sdk-example",
+            "device_sdk_example",
+            "org.klang-studio.komponist.device-sdk-example",
         ),
     ),
     "hall": (
@@ -163,7 +163,7 @@ def build(target, devices):
                 artifacts[stem] = libraries[0]
                 # Cargo package IDs are opaque. Read the version from Cargo metadata below.
         if child.wait() != 0:
-            raise ValueError("bundled CLAP build failed")
+            raise ValueError("bundled device build failed")
 
     for device in devices:
         if device.artifact not in artifacts:
@@ -304,7 +304,7 @@ def payload_directory(target, app):
     directory = app.parent
     if target == "aarch64-apple-darwin":
         directory = directory.parent / "Resources"
-    return directory / "bundled-clap"
+    return directory / "bundled-devices"
 
 
 def check_rejects_modified_package(target, app, device):
@@ -327,7 +327,7 @@ def check_rejects_modified_package(target, app, device):
         if target == "aarch64-apple-darwin":
             library = library / "Contents" / "MacOS" / device.library
         with library.open("ab") as file:
-            file.write(b"altered bundled CLAP smoke payload")
+            file.write(b"altered bundled device smoke payload")
         check_integrity_refusal(executable, device, "altered", "bundle file hash mismatch")
 
         bundle.rename(directory / "removed.clap")
@@ -337,7 +337,7 @@ def check_rejects_modified_package(target, app, device):
 def check_integrity_refusal(executable, device, problem, expected_detail):
     # Capture both handles to preserve GUI-subsystem stdout/stderr on Windows.
     refusal = subprocess.run(
-        [executable, "--verify-bundled-clap"],
+        [executable, "--verify-bundled-devices"],
         capture_output=True,
         timeout=60,
     )
@@ -346,7 +346,7 @@ def check_integrity_refusal(executable, device, problem, expected_detail):
     if (
         refusal.returncode == 0
         or f"verified {device.plugin_id} (in-process)" in output.splitlines()
-        or "bundled CLAP verification:" not in diagnostic
+        or "bundled device verification:" not in diagnostic
         or expected_detail not in diagnostic
         or device.plugin_id not in diagnostic
     ):
@@ -385,7 +385,7 @@ def check_archive(target, app, expected_sha256, devices):
     # finishes before the parent checks its exit code.
     # Bundled devices are hosted in-process (D11); the bridge only scans them above.
     smoke = subprocess.run(
-        [app, "--verify-bundled-clap"],
+        [app, "--verify-bundled-devices"],
         check=True,
         stdout=subprocess.PIPE,
         timeout=60,
@@ -425,4 +425,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        sys.exit(f"bundled CLAP: {error}")
+        sys.exit(f"bundled device: {error}")

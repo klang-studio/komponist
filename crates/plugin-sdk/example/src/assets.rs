@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use komponist_native_clap_sdk::assets::AssetProvider;
-use komponist_native_clap_sdk::device_assets::{
+use komponist_device_sdk::assets::AssetProvider;
+use komponist_device_sdk::device_assets::{
     AssetKind, AssetStatus, Bindings, OfflineRequest, OfflineStatus, Slot, Snapshot,
 };
 

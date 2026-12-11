@@ -1,6 +1,6 @@
 # Device layout reference
 
-The [native CLAP device layout](README.md) supports up to fourteen columns. Number
+The [device layout extension](README.md) supports up to fourteen columns. Number
 cells may occupy one or two columns. Set a page's optional `dividers` to the
 zero-based indices of the columns followed by a visual separator. A page may also
 declare localized `headings` with a zero-based `col` and `row` and a span in

@@ -1,4 +1,4 @@
-name: Bundled CLAP package smoke
+name: Bundled device package smoke
 
 # Exercise app packages with the complete inventory on every supported platform.
 # Use the same macOS and Windows packagers as the release workflow.
@@ -40,21 +40,21 @@ on:
       - "crates/komponist-ipc/**"
       - "crates/komponist-model/src/fixtures.rs"
       - "crates/komponist-plugins/**"
-      - "scripts/bundled-clap.py"
+      - "scripts/bundled-devices.py"
       - "scripts/sign-windows.sh"
-      - "scripts/bundled-clap-build.sh"
+      - "scripts/bundled-devices-build.sh"
       - "scripts/run.sh"
-      - "scripts/measure-bundled-clap.py"
+      - "scripts/measure-bundled-devices.py"
       - "scripts/bundle-macos.sh"
       - "scripts/package-windows.sh"
-      - ".github/workflows/bundled-clap-smoke.yml"
+      - ".github/workflows/bundled-devices-smoke.yml"
       - ".github/workflows/release.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: bundled-clap-smoke-${{ github.ref }}
+  group: bundled-devices-smoke-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -79,7 +79,7 @@ jobs:
       CARGO_TERM_COLOR: always
       TARGET: ${{ matrix.target }}
       INVENTORY: ${{ inputs.inventory || 'all' }}
-      PACKAGE_NAME: komponist-bundled-clap-smoke
+      PACKAGE_NAME: komponist-bundled-devices-smoke
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,14 +103,14 @@ jobs:
           workspaces: |
             . -> target
             crates/plugin-sdk -> target
-          key: bundled-clap-release
+          key: bundled-devices-release
       - name: Build and stage final CLAP payloads
         run: |
           python=python3
           if ! "$python" -c 'import sys' >/dev/null 2>&1; then python=python; fi
-          digest="$("$python" scripts/bundled-clap.py --target "$TARGET" --inventory "$INVENTORY" stage dist/.bundled-clap-stage)"
+          digest="$("$python" scripts/bundled-devices.py --target "$TARGET" --inventory "$INVENTORY" stage dist/.bundled-devices-stage)"
           test "${#digest}" -eq 64
-          echo "KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256=$digest" >> "$GITHUB_ENV"
+          echo "KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256=$digest" >> "$GITHUB_ENV"
       - name: Package and unpack Linux distribution
         if: runner.os == 'Linux'
         run: |
@@ -118,7 +118,7 @@ jobs:
           directory="dist/$PACKAGE_NAME"
           mkdir -p "$directory/scripts" "$directory/assets/icons"
           install -m755 target/release/komponist "$directory/komponist"
-          cp -R dist/.bundled-clap-stage "$directory/bundled-clap"
+          cp -R dist/.bundled-devices-stage "$directory/bundled-devices"
           cp -R assets/icons/hicolor "$directory/assets/icons/"
           cp assets/io.github.klang_studio.komponist.desktop assets/io.github.klang_studio.komponist.metainfo.xml assets/komponist-mime.xml "$directory/assets/"
           install -m755 scripts/install-desktop.sh "$directory/scripts/"
@@ -130,7 +130,7 @@ jobs:
       - name: Package and unpack macOS distribution
         if: runner.os == 'macOS'
         run: |
-          scripts/bundle-macos.sh --bundled-clap dist/.bundled-clap-stage
+          scripts/bundle-macos.sh --bundled-devices dist/.bundled-devices-stage
           mkdir unpacked
           ditto -c -k --keepParent dist/komponist.app "$PACKAGE_NAME.zip"
           ditto -x -k "$PACKAGE_NAME.zip" unpacked
@@ -141,7 +141,7 @@ jobs:
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
         run: |
-          scripts/package-windows.sh --name "$PACKAGE_NAME" --bundled-clap dist/.bundled-clap-stage
+          scripts/package-windows.sh --name "$PACKAGE_NAME" --bundled-devices dist/.bundled-devices-stage
           mv "dist/$PACKAGE_NAME.zip" .
           mkdir unpacked
           /c/Windows/System32/tar.exe -xf "$PACKAGE_NAME.zip" -C unpacked
@@ -150,8 +150,8 @@ jobs:
         run: |
           python=python3
           if ! "$python" -c 'import sys' >/dev/null 2>&1; then python=python; fi
-          "$python" scripts/bundled-clap.py --target "$TARGET" --inventory "$INVENTORY" \
-            check-archive "$APP" --manifest-sha256 "$KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256"
+          "$python" scripts/bundled-devices.py --target "$TARGET" --inventory "$INVENTORY" \
+            check-archive "$APP" --manifest-sha256 "$KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256"
       # The demo project uses every device, so a start from the unpacked package loads all thirteen bundles in-process.
       # Killed by the timeout (124) after 20 s = still running = fine; any other exit = crash. macOS and Windows
       # run the same demo from the unpacked package in the next step (headless test harness, no window needed).
@@ -177,12 +177,12 @@ jobs:
         run: |
           python=python3
           if ! "$python" -c 'import sys' >/dev/null 2>&1; then python=python; fi
-          "$python" scripts/measure-bundled-clap.py --current-projects "$APP"
+          "$python" scripts/measure-bundled-devices.py --current-projects "$APP"
       - name: Upload the verified smoke archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bundled-clap-smoke-${{ matrix.target }}
+          name: bundled-devices-smoke-${{ matrix.target }}
           path: |
-            komponist-bundled-clap-smoke.tar.gz
-            komponist-bundled-clap-smoke.zip
+            komponist-bundled-devices-smoke.tar.gz
+            komponist-bundled-devices-smoke.zip
           if-no-files-found: error

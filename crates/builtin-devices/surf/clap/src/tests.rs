@@ -7,7 +7,7 @@ use clap_sys::events::{
     clap_event_note, clap_input_events,
 };
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
-use komponist_native_clap_sdk::{NativeClapLayout, compile};
+use komponist_device_sdk::{NativeClapLayout, compile};
 use nice_plug::wrapper::clap::Wrapper;
 
 use super::layout_contract::Instance;

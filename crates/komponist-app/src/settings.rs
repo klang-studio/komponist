@@ -810,7 +810,7 @@ mod tests {
             name: "Hexa".into(),
             vendor: String::new(),
             version: "9".into(),
-            module: "bundled-clap/hexa.clap".into(),
+            module: "bundled-devices/hexa.clap".into(),
         };
         assert!(f.contains(&hexa));
         f.toggle(&hexa);

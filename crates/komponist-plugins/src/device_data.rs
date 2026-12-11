@@ -122,7 +122,7 @@ mod tests {
     use super::*;
 
     const LAYOUT: &[u8] =
-        include_bytes!("../../../docs/clap-device-layout/device-data-example.json");
+        include_bytes!("../../../docs/device-extensions/device-data-example.json");
 
     fn snapshot(layout: &NativeLayout, revision: u64) -> Snapshot {
         Snapshot {

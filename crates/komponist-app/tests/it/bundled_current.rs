@@ -87,7 +87,7 @@ fn initial_device(
 }
 
 fn project(host: &PluginHost, sample: &Path) -> Fixture {
-    let mut project = Project::new("Bundled CLAP project");
+    let mut project = Project::new("Bundled device project");
     let mut tracks = Vec::new();
     let sampler_key = 36; // The first Klopfer pad plays C2.
     for (index, (name, note)) in [
@@ -223,7 +223,7 @@ fn assert_ready(app: &mut App, expected: &[(TrackId, komponist_model::Device)]) 
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn demo_and_new_tracks_use_verified_clap_only() {
     let (launcher, _) = package_env();
     let work = tempfile::tempdir().unwrap();
@@ -334,7 +334,7 @@ fn export_packaged(app: &mut App, settings: komponist_app::actions::ExportSettin
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn current_project_round_trip_and_offline_render() {
     let (launcher, results) = package_env();
     let work = results.join("direct");
@@ -758,7 +758,7 @@ fn fixture_midi_effects_preserve_instrument_notes() {
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn packaged_midi_effects_preserve_instrument_notes() {
     let (launcher, _) = package_env();
     let cache = tempfile::tempdir().unwrap();
@@ -767,7 +767,7 @@ fn packaged_midi_effects_preserve_instrument_notes() {
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn bundled_presse_lookahead_updates_delay_compensation_during_playback() {
     let (launcher, _) = package_env();
     let cache = tempfile::tempdir().unwrap();
@@ -883,7 +883,7 @@ fn bundled_presse_lookahead_updates_delay_compensation_during_playback() {
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn saves_manual_eq_edit_during_automation_and_renders_the_reopened_curve() {
     const RATE: u32 = 48_000;
     const BASE_FREQUENCY: f64 = 1_000.0;
@@ -1146,7 +1146,7 @@ fn missing_bundle_opens_as_a_placeholder_without_changing_the_project() {
 }
 
 #[test]
-#[ignore = "requires a runner with missing or modified release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires a runner with missing or modified release payload; run measure-bundled-devices.py --current-projects"]
 fn unavailable_bundle_keeps_saved_project_intact() {
     let (launcher, results) = package_env();
     let path = results.join("direct/relocated/bundled.komponist");
@@ -1185,7 +1185,7 @@ fn unavailable_bundle_keeps_saved_project_intact() {
 }
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn packaged_effect_cards_and_presets() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable as _;
@@ -1200,7 +1200,7 @@ fn packaged_effect_cards_and_presets() {
         Ok("en") => Lang::En,
         _ => Lang::De,
     };
-    let mut project = Project::new("Bundled CLAP effect cards");
+    let mut project = Project::new("Bundled device effect cards");
     let mut cards = Vec::new();
     for slug in ["eq", "presse", "limiter", "delay"] {
         let (next, track) = edits::add_track(

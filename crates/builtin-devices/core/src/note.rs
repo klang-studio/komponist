@@ -1,5 +1,5 @@
 //! The one translation from note and MIDI events to [`Dsp`] calls, shared by every host of a
-//! built-in device: the in-app [`crate::InternalProcessor`], the bundled CLAP adapter's
+//! built-in device: the in-app [`crate::InternalProcessor`], the bundled device adapter's
 //! instrument and the sampler CLAP (#223). A host maps its own events to [`DeviceNote`] and calls
 //! [`dispatch_note`]; it never calls the note methods of [`Dsp`] itself.
 

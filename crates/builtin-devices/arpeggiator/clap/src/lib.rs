@@ -1,6 +1,6 @@
 //! Arpeggiator as an event-only CLAP bundle with its bilingual native layout.
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, MidiEffect};
+use komponist_device_adapter::{Binding, DeviceDefinition, MidiEffect};
 use komponist_device_core::Spec;
 use komponist_model::params::ParamInfo;
 use nice_plug::prelude::*;
@@ -73,13 +73,13 @@ enum Rate {
 
 type ArpeggiatorPlugin = MidiEffect<Arpeggiator>;
 
-impl komponist_bundled_clap_adapter::MidiDefinition for Arpeggiator {
+impl komponist_device_adapter::MidiDefinition for Arpeggiator {
     fn event_stage() -> Box<dyn komponist_processor::EventProcessor + Send> {
         komponist_arpeggiator::stage()
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Arpeggiator, ArpeggiatorPlugin);
+komponist_device_adapter::export_spec_with_presets!(Arpeggiator, ArpeggiatorPlugin);
 
 #[cfg(test)]
 #[path = "../../../layout_contract.rs"]
@@ -116,5 +116,5 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Arpeggiator>();
+    komponist_device_adapter::assert_choice_bindings::<Arpeggiator>();
 }

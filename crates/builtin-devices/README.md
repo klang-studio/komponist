@@ -2,7 +2,7 @@
 
 Each built-in instrument, audio effect and MIDI effect keeps its implementation, CLAP entry
 and tests in one device directory. The `clap/` package produces the standalone bundle and
-uses the shared adapter in the [Plugin SDK](../plugin-sdk/). See [Bundled CLAP](BUNDLED-CLAP.md)
+uses the shared adapter in the [Plugin SDK](../plugin-sdk/). See [Bundled devices](BUNDLED-DEVICES.md)
 for the release inventory and tests.
 
 The [device core](core/) defines the unstable Rust API for catalog metadata, parameters, layouts,
@@ -20,7 +20,7 @@ The app reads the devices' CLAP descriptors and native layout metadata from the 
 3. Add the DE and EN catalog keys and wire the generated name accessor to `CatalogSpec::name_in`.
    Follow [I18N §8](../../docs/I18N.md#8-built-in-devices-and-default-names-4) for parameter and layout
    labels and preset names.
-4. Add its CLAP package to the staged bundle inventory in `scripts/bundled-clap.py`. Check the
+4. Add its CLAP package to the staged bundle inventory in `scripts/bundled-devices.py`. Check the
    order, role and category in the browser using a staged build.
 5. Add a musically useful example to `showcase::bundled_demo()` and test it with `--demo`.
    Follow [AGENTS.md rule 15](../../AGENTS.md#rules-for-all-agents) for the mix and showcase tests.

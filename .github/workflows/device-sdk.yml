@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "crates/plugin-sdk/**"
-      - "docs/clap-device-layout/**"
+      - "docs/device-extensions/**"
       - "crates/builtin-devices/core/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-api/**"
@@ -18,11 +18,11 @@ on:
       - "Cargo.toml"
       - "rust-toolchain.toml"
       - "LICENSE"
-      - ".github/workflows/native-clap-sdk.yml"
+      - ".github/workflows/device-sdk.yml"
   pull_request:
     paths:
       - "crates/plugin-sdk/**"
-      - "docs/clap-device-layout/**"
+      - "docs/device-extensions/**"
       - "crates/builtin-devices/core/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-api/**"
@@ -35,13 +35,13 @@ on:
       - "Cargo.toml"
       - "rust-toolchain.toml"
       - "LICENSE"
-      - ".github/workflows/native-clap-sdk.yml"
+      - ".github/workflows/device-sdk.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-clap-sdk-${{ github.ref }}
+  group: device-sdk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -88,8 +88,8 @@ jobs:
       - name: Upload verified package and metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-clap-example-${{ matrix.target }}
+          name: device-sdk-example-${{ matrix.target }}
           path: |
-            crates/plugin-sdk/target/native-clap-dist/native-clap-example-${{ matrix.target }}.tar.gz
-            crates/plugin-sdk/target/native-clap-dist/native-clap-example-${{ matrix.target }}.json
+            crates/plugin-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.tar.gz
+            crates/plugin-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.json
           if-no-files-found: error

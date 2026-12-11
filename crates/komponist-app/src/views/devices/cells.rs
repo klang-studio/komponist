@@ -3091,7 +3091,7 @@ mod tests {
 
         let layout = Arc::new(
             NativeLayout::parse(include_bytes!(
-                "../../../../../docs/clap-device-layout/example.json"
+                "../../../../../docs/device-extensions/example.json"
             ))
             .unwrap(),
         );
@@ -3152,7 +3152,7 @@ mod tests {
 
         let layout = Arc::new(
             NativeLayout::parse(include_bytes!(
-                "../../../../../docs/clap-device-layout/device-data-example.json"
+                "../../../../../docs/device-extensions/device-data-example.json"
             ))
             .unwrap(),
         );
