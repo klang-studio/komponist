@@ -1,5 +1,7 @@
 //! Automation proposal §9 and mockups 01–06.
 
+use komponist_tokens::space;
+
 /// Diameter of a visible point and its accessible hit area.
 pub const POINT: f32 = 7.0;
 pub const POINT_HIT: f32 = 10.0;
@@ -18,9 +20,26 @@ pub const CHOOSER_WIDTH: f32 = 280.0;
 pub const CHOOSER_HEIGHT: f32 = 320.0;
 /// Height of the compact mode chip.
 pub const CHIP_HEIGHT: f32 = 20.0;
-/// The spline icon of the automation button in a header (the button is
-/// `komponist_ui::widgets::metrics::HEADER_TOGGLE`).
+/// The header's automation toggle (automation-toggle proposal, variant B, owner 2026-12-11,
+/// internal notes): the spline icon, 12 px like the former button's icon.
 pub const TOGGLE_ICON: f32 = 12.0;
+/// Height of the toggle's hover and record ground, `space.1` beside the icon.
+pub const TOGGLE_HEIGHT: f32 = 16.0;
+pub const TOGGLE_PAD: f32 = space::SPACE_1;
+/// The plus before the icon of an owner without lanes (on hover), `space.0.5` from it.
+pub const TOGGLE_PLUS: f32 = 10.0;
+pub const TOGGLE_PLUS_GAP: f32 = space::SPACE_0_5;
+/// The toggle's width, and with the plus.
+pub const TOGGLE_WIDTH: f32 = TOGGLE_PAD + TOGGLE_ICON + TOGGLE_PAD;
+pub const TOGGLE_WIDTH_EMPTY: f32 = TOGGLE_WIDTH + TOGGLE_PLUS + TOGGLE_PLUS_GAP;
+/// How far the toggle sits below the centre of a track header's second line, so it keeps a gap
+/// to the buttons above (the owner asked for more room twice in the mockups).
+pub const TOGGLE_DROP: f32 = space::SPACE_1;
+/// The least gap between the buttons and the toggle below them; with less room the toggle moves
+/// to the name line.
+pub const TOGGLE_BELOW_GAP: f32 = space::SPACE_0_5;
+/// The gap before M where the toggle sits on the name line (groups, buses, master, short rows).
+pub const TOGGLE_LINE_GAP: f32 = space::SPACE_3;
 /// The number of recently moved targets in the chooser.
 pub const RECENT_TARGETS: usize = 3;
 

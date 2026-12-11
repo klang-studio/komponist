@@ -109,7 +109,7 @@ pub mod metrics {
     /// Extra gap before R in a row of track toggles, so M S and R I read as two groups (owner
     /// decision 2026-11-14, ARCHITECTURE §13 item 8; a step of the 4 px grid).
     pub const TOGGLE_GROUP_GAP: f32 = space::SPACE_1;
-    /// A button in a track header (M S R I and the automation toggle): 20 × 20, larger than
+    /// A button in a track header (M S R I): 20 × 20, larger than
     /// `size.toggle` (18 × 16); letter and symbol keep their size (button reference design,
     /// owner, 2026-12-10).
     pub const HEADER_TOGGLE: [f32; 2] = [20.0, 20.0];

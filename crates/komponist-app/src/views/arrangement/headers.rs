@@ -16,7 +16,7 @@ use komponist_tokens::egui_support::color32;
 use komponist_tokens::{space, typography};
 use komponist_ui::State;
 use komponist_ui::timeline::{
-    HeaderLayout, HeaderModel, header_access, header_layout_with_reserve,
+    HeaderLayout, HeaderModel, header_access, header_layout, header_layout_with_reserve,
     paint_track_header_in_layout,
 };
 use komponist_ui::widgets::meter::{Meter, MeterState};
@@ -33,6 +33,7 @@ use super::{
 use crate::actions::{Action, EditAction, SelectMode, UiAction};
 use crate::meters::Meters;
 use crate::views::ViewCtx;
+use crate::views::automation::metrics as am;
 use komponist_session::engine_sync::EngineSync;
 
 /// The second line of a header and whether it is an error: "stumm durch Solo" while muted by a
@@ -89,15 +90,26 @@ pub fn toggle_on(track: &Track, kind: ToggleKind) -> bool {
     }
 }
 
-/// The name and controls share the first line. The second line runs up to the meter (R2).
-fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
+/// Where a header's automation toggle sits: its right edge and the centre of its line.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TogglePlace {
+    pub right: f32,
+    pub center_y: f32,
+}
+
+/// The name and controls share the first line. The second line runs up to the meter (R2), or up
+/// to the automation toggle, which sits under the buttons where the row has room for it
+/// (automation-toggle proposal, variant B, internal notes) and else on the name line, before M.
+/// `toggle` is the automation toggle's width; compact headers have none.
+fn track_layout(
+    rect: Rect,
+    compact: bool,
+    ppp: f32,
+    toggle: Option<f32>,
+) -> (HeaderLayout, Option<TogglePlace>) {
     let hidden_toggle_width = komponist_ui::widgets::metrics::HEADER_TOGGLE[0]
         + komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
-    let reserve = if compact {
-        -hidden_toggle_width
-    } else {
-        metrics::AUTOMATION_HEADER_RESERVE
-    };
+    let reserve = if compact { -hidden_toggle_width } else { 0.0 };
     let mut l = header_layout_with_reserve(rect, reserve);
     let name = name_rect(&l, ppp);
     // Centred on the name, but never out of the row: the header painter clips to the whole flow,
@@ -114,14 +126,42 @@ fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
         let x = if compact { hidden_toggle_width } else { 0.0 };
         *toggle = toggle.translate(egui::vec2(x, top - toggle.top()));
     }
-    l.status.max.x = if top > centred {
-        // The buttons moved down into the second line: it ends where the name line does, before
-        // them and the automation toggle.
+    // The buttons moved down into the second line: it ends where the name line does, before
+    // them and the automation toggle.
+    let moved = top > centred;
+    let mut status = if moved {
         l.text.right()
     } else {
         l.meter_area.left() - space::SPACE_1
     };
-    l
+    let place = toggle.filter(|_| !compact).map(|width| {
+        let h = am::TOGGLE_HEIGHT;
+        let second = name.bottom() + tm::HEADER_TEXT_GAP + typography::SMALL.line_height / 2.0;
+        let below = (second + am::TOGGLE_DROP).min(l.body.bottom() - h / 2.0);
+        if !moved && below - h / 2.0 >= l.toggles[0].bottom() + am::TOGGLE_BELOW_GAP {
+            let right = l.toggles[ToggleKind::ALL.len() - 1].right();
+            status = status.min(right - width - space::SPACE_2);
+            TogglePlace {
+                right,
+                center_y: below,
+            }
+        } else {
+            let right = l.toggles[0].left() - am::TOGGLE_LINE_GAP;
+            l.text.max.x = l.text.max.x.min(right - width - space::SPACE_1);
+            if moved {
+                status = l.text.right();
+            }
+            TogglePlace {
+                right,
+                center_y: name
+                    .center()
+                    .y
+                    .clamp(l.body.top() + h / 2.0, l.body.bottom() - h / 2.0),
+            }
+        }
+    });
+    l.status.max.x = status;
+    (l, place)
 }
 
 /// The editable name on the first line, aligned with the shared header painter.
@@ -200,10 +240,17 @@ impl Arrangement {
             gates.is_some_and(|g| !track.channel.solo && g.output(track.id).solo_muted);
         let compact =
             ctx.ui.arrangement.header_width < crate::layout::SizeClass::Wide.track_header_width();
-        let l = if track.is_bus() {
-            header_layout_with_reserve(rect, metrics::AUTOMATION_HEADER_RESERVE)
+        let owner = AutomationOwner::Track(track.id);
+        let toggle_width = super::automation::toggle_width(project, owner).filter(|_| !compact);
+        let (l, place) = if track.is_bus() {
+            let l = header_layout(rect);
+            let place = toggle_width.map(|_| TogglePlace {
+                right: l.toggles[2].left() - am::TOGGLE_LINE_GAP,
+                center_y: l.body.center().y,
+            });
+            (l, place)
         } else {
-            track_layout(rect, compact, ppp)
+            track_layout(rect, compact, ppp, toggle_width)
         };
         let toggle_count = if compact { 3 } else { ToggleKind::ALL.len() };
         let name = if track.is_bus() {
@@ -218,7 +265,7 @@ impl Arrangement {
                 implied_mute,
                 &response,
             );
-            buses::bus_name_rect(rect, ppp, row.kind, compact)
+            buses::bus_name_rect(rect, ppp, row.kind, toggle_width)
         } else {
             let (instrument, error) = if track.is_audio() {
                 (String::new(), false)
@@ -346,23 +393,17 @@ impl Arrangement {
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
         }
         let ink = color32(self.palettes.get(track.hue.0).base);
-        let anchor = if track.is_bus() {
-            l.toggles[2].left()
-        } else {
-            l.toggles[0].left()
-        };
-        let automation = if compact {
-            None
-        } else {
+        let automation = place.and_then(|place| {
             self.automation.owner_toggle(
                 ui,
                 ctx,
-                AutomationOwner::Track(track.id),
-                anchor,
-                l.toggles[0].center().y,
+                owner,
+                place.right,
+                place.center_y,
                 ink,
+                track.is_bus() || state.hovered,
             )
-        };
+        });
         // A secondary click on the automation toggle still opens the track's menu.
         let menu = automation.map_or_else(|| response.clone(), |toggle| response.union(toggle));
         if let Some(action) = self.header_menu(ctx, project, track, &menu) {
@@ -618,7 +659,7 @@ mod tests {
     #[test]
     fn name_field_sits_on_the_name_line() {
         let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
-        let layout = track_layout(r, false, 1.0);
+        let (layout, _) = track_layout(r, false, 1.0, Some(am::TOGGLE_WIDTH));
         let n = name_rect(&layout, 1.0);
         assert_eq!(n.left(), 13.0);
         assert_eq!(n.height(), 16.0);
@@ -631,7 +672,7 @@ mod tests {
         let min = f32::from(komponist_model::project::TRACK_HEIGHT_MIN);
         for compact in [false, true] {
             let r = Rect::from_min_size(pos2(0.0, 100.0), egui::vec2(224.0, min));
-            let l = track_layout(r, compact, 1.0);
+            let (l, _) = track_layout(r, compact, 1.0, Some(am::TOGGLE_WIDTH));
             let shown = if compact { 3 } else { ToggleKind::ALL.len() };
             for t in &l.toggles[..shown] {
                 assert!(
@@ -646,9 +687,58 @@ mod tests {
         }
         // A row with room keeps them centred on the name and the second line up to the meter.
         let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
-        let l = track_layout(r, false, 1.0);
+        let (l, _) = track_layout(r, false, 1.0, None);
         assert_eq!(l.toggles[0].center().y, name_rect(&l, 1.0).center().y);
         assert_eq!(l.status.right(), l.meter_area.left() - space::SPACE_1);
+    }
+
+    #[test]
+    fn automation_toggle_sits_under_the_buttons_where_the_row_has_room() {
+        let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
+        for width in [am::TOGGLE_WIDTH, am::TOGGLE_WIDTH_EMPTY] {
+            let (l, place) = track_layout(r, false, 1.0, Some(width));
+            let place = place.unwrap();
+            let h = am::TOGGLE_HEIGHT;
+            // Right-aligned under I, below the buttons with a gap, inside the row.
+            assert_eq!(place.right, l.toggles[3].right());
+            assert!(place.center_y - h / 2.0 >= l.toggles[0].bottom() + am::TOGGLE_BELOW_GAP);
+            assert!(place.center_y + h / 2.0 <= l.body.bottom());
+            // The name line runs up to the buttons; the second line ends before the toggle.
+            assert_eq!(l.text.right(), l.toggles[0].left() - space::SPACE_1);
+            assert!(l.status.right() <= place.right - width - space::SPACE_2);
+        }
+    }
+
+    #[test]
+    fn automation_toggle_moves_to_the_name_line_in_a_short_row() {
+        for height in [f32::from(komponist_model::project::TRACK_HEIGHT_MIN), 40.0] {
+            let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, height));
+            let (l, place) = track_layout(r, false, 1.0, Some(am::TOGGLE_WIDTH));
+            let place = place.unwrap();
+            let name = name_rect(&l, 1.0);
+            assert_eq!(place.right, l.toggles[0].left() - am::TOGGLE_LINE_GAP);
+            assert!((place.center_y - name.center().y).abs() <= 1.0);
+            assert!(name.right() <= place.right - am::TOGGLE_WIDTH - space::SPACE_1);
+            let toggle = Rect::from_center_size(
+                pos2(place.right - am::TOGGLE_WIDTH / 2.0, place.center_y),
+                egui::vec2(am::TOGGLE_WIDTH, am::TOGGLE_HEIGHT),
+            );
+            assert!(
+                l.body.contains_rect(toggle),
+                "{toggle:?} leaves {:?}",
+                l.body
+            );
+        }
+    }
+
+    #[test]
+    fn compact_headers_have_no_automation_toggle() {
+        let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
+        assert!(
+            track_layout(r, true, 1.0, Some(am::TOGGLE_WIDTH))
+                .1
+                .is_none()
+        );
     }
 
     #[test]
