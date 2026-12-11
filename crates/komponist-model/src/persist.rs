@@ -204,7 +204,7 @@ mod tests {
         let v: Value = serde_json::from_str(&text).unwrap();
         let track = &v["project"]["tracks"][0];
         assert_eq!(track["name"], "Drums");
-        assert_eq!(track["hue"], 45);
+        assert_eq!(track["hue"], 25);
         assert_eq!(track["kind"], "midi");
         assert_eq!(track["input"], "all");
         assert_eq!(track["midi_channel"], "omni");

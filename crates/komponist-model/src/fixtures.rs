@@ -22,7 +22,7 @@ pub const DEMO_PROJECT_NAME: &str = "Night Drive";
 ///
 /// | Track | Hue | dB | Pan | Instrument | Effects |
 /// |---|---|---|---|---|---|
-/// | Drums | 45 | −6 | 0 | Klopfer (builtin) | LSP Compressor |
+/// | Drums | 25 | −6 | 0 | Klopfer (builtin) | LSP Compressor |
 /// | Bass | 250 | −4 | 0 | hexa (builtin) | LSP Para EQ x8 |
 /// | Lead | 150 | −3 | 0 | hexa (builtin) | LSP Para EQ x8, TAL-Chorus-LX (bypassed), Dragonfly Hall Reverb |
 /// | Pad | 300 | −9 | −0.1 | Surge XT (CLAP) | LSP Para EQ x8, Dragonfly Hall Reverb |
@@ -67,7 +67,7 @@ fn song(chains: [&[DemoPlugin]; 6], mut ids: Ids) -> Project {
     let ids = &mut ids;
     let [drums, bass, lead, pad, keys, arp_chain] = chains;
     let tracks = vec![
-        demo_track(ids, ("Drums", Hue::VERMILION, -6.0, 0.0), drums, |ids| {
+        demo_track(ids, ("Drums", Hue::RED, -6.0, 0.0), drums, |ids| {
             vec![
                 step_clip(ids, 0, 4, "Beat A", &beat(true)),
                 step_clip(ids, 4, 4, "Beat A", &beat(true)),
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(
             summary,
             [
-                ("Drums", 45, -6.0, 0.0, false),
+                ("Drums", 25, -6.0, 0.0, false),
                 ("Bass", 250, -4.0, 0.0, false),
                 ("Lead", 150, -3.0, 0.0, false),
                 ("Pad", 300, -9.0, -0.1, false),
