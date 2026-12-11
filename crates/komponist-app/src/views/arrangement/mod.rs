@@ -16,8 +16,9 @@
 //!
 //! | Where | Input | Action |
 //! |---|---|---|
-//! | lower ruler half | press, drag | `Transport(Locate)` on beats (Shift: free) |
-//! | upper ruler half | drag or resize an edge | `Edit(SetArrangementLoopRange)` on release |
+//! | ruler below the loop strip | press, drag | `Transport(Locate)` on beats (Shift: free) |
+//! | loop strip (top of the ruler) | click | `Transport(Locate)` on release |
+//! | loop strip | drag across a bar line, or drag an end of the band | `Edit(SetArrangementLoopRange)` on release |
 //! | header | click / Shift / Strg | `Ui(Select(Tracks))` replace / range / toggle |
 //! | header name | double-click, F2 (first selected track), context menu „Umbenennen“ | rename in place, Enter applies, Esc discards, an empty name keeps the old one |
 //! | header | drag ↕ | `Edit(MoveTracks)` at the 2 px insert line |
@@ -510,8 +511,8 @@ impl Arrangement {
                 }
             }
             Drag::LoopRange(drag) => {
-                if let Some(edit) = drag.edit() {
-                    ctx.send(Action::Edit(edit));
+                if let Some(action) = drag.finish() {
+                    ctx.send(action);
                 }
             }
             Drag::Playhead { .. } | Drag::Box { .. } => {}

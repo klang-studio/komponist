@@ -113,6 +113,10 @@ pub const RULER_LOOP_BAR: f32 = 2.0;
 pub const RULER_LOOP_BAND_HEIGHT: f32 = komponist_tokens::space::SPACE_2;
 /// Loop band inset from the top of the arrangement ruler.
 pub const RULER_LOOP_BAND_TOP: f32 = komponist_tokens::space::SPACE_0_5;
+/// Arrangement ruler: the loop strip along the top, the band with its inset above and below
+/// (loop proposal, variant L1, internal notes). Presses in it edit the loop; below it they
+/// position the playhead.
+pub const RULER_LOOP_STRIP: f32 = 2.0 * RULER_LOOP_BAND_TOP + RULER_LOOP_BAND_HEIGHT;
 /// Ruler: height of the clip range bar of the editor ruler (`clipRange`: `height:3`).
 pub const RULER_RANGE_BAR: f32 = 3.0;
 /// Ruler: beat ticks are drawn from this bar width on (`arrView`: `barW >= 40`).
