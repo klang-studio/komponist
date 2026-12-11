@@ -352,3 +352,22 @@ fn bad_device_tokens_fail() {
     let e = error(|t| t["$meta"]["units"] = json!("rem"));
     assert!(e.contains("$meta.units"), "{e}");
 }
+
+#[test]
+fn track_chroma_factor() {
+    let generated = generator::generate(&tokens()).unwrap();
+    let track = &generated.files["track.rs"];
+    for line in [
+        r#"Hue { name: "red", degrees: 25, chroma: 1.3 },"#,
+        r#"Hue { name: "vermilion", degrees: 45, chroma: 1.0 },"#,
+    ] {
+        assert!(track.contains(line), "{line} missing in {track}");
+    }
+    let e = error_after(|t| t["track"]["colors"]["red"]["chroma"] = json!(0));
+    assert!(
+        e.contains("`track.colors.red.chroma`: 0 is not in (0, 2]"),
+        "{e}"
+    );
+    let e = error_after(|t| t["track"]["colors"]["red"]["chroma"] = json!("1.3"));
+    assert!(e.contains("track.colors.red.chroma"), "{e}");
+}

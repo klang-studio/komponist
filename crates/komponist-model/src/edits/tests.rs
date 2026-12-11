@@ -283,8 +283,8 @@ fn next_hue_follows_the_auto_order() {
         [Hue::GREEN, Hue::BLUE]
     );
     assert_eq!(next_hue(&p), Hue::VIOLET);
-    // The demo uses 45, 250, 150, 300, 95, 200: the next free in the order is red.
-    assert_eq!(next_hue(&demo_project()), Hue::RED);
+    // The demo uses 25, 250, 150, 300, 95, 200: the next free in the order is magenta.
+    assert_eq!(next_hue(&demo_project()), Hue::MAGENTA);
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn add_track_defaults() {
     let t = q.tracks.last().unwrap();
     assert_eq!(
         (t.id, t.name.as_str(), t.hue, t.height),
-        (id, "Vital", Hue::RED, TRACK_HEIGHT_DEFAULT)
+        (id, "Vital", Hue::MAGENTA, TRACK_HEIGHT_DEFAULT)
     );
     assert_eq!(t.kind, TrackKind::Midi);
     assert_eq!(
