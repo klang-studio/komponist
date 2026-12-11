@@ -648,7 +648,7 @@ fn choose_input(ui: &Ui, ctx: &mut ViewCtx<'_>, id: Id, track: TrackId, input: A
     floating::close(ui.ctx(), id);
 }
 
-pub fn monitor_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect) {
+pub fn monitor_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect, header: bool) {
     let mut child = ui.new_child(
         UiBuilder::new()
             .max_rect(rect)
@@ -656,10 +656,13 @@ pub fn monitor_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: R
             .layout(egui::Layout::left_to_right(Align::Min)),
     );
     let mode = track.audio.monitor;
-    let response = TrackToggle::new(ToggleKind::Monitor, monitoring(track))
+    let mut toggle = TrackToggle::new(ToggleKind::Monitor, monitoring(track))
         .track(&track.name)
-        .size(rect.size())
-        .show(&mut child);
+        .size(rect.size());
+    if header {
+        toggle = toggle.header();
+    }
+    let response = toggle.show(&mut child);
     let t = ctx.lang;
     let value = match mode {
         MonitorMode::Off => t.ui_monitor_off(),
@@ -762,19 +765,9 @@ pub fn input_meter(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect
 }
 
 /// Wide labeled action rather than the circular arm toggle (owner decision D10B).
-pub fn record_bus_button(
-    ui: &mut Ui,
-    ctx: &mut ViewCtx<'_>,
-    track: &Track,
-    rect: Rect,
-    compact: bool,
-) {
+pub fn record_bus_button(ui: &mut Ui, ctx: &mut ViewCtx<'_>, track: &Track, rect: Rect) {
     let t = ctx.lang;
-    let label = if compact {
-        t.audio_bus_record_short()
-    } else {
-        t.routing_record_bus()
-    };
+    let label = t.routing_record_bus();
     let mut child = ui.new_child(
         UiBuilder::new()
             .max_rect(rect)

@@ -1363,6 +1363,8 @@ fn standalone_clap_layout_renders_three_graphs() {
         let host = app.engine().host();
         assert!(host.native_layout(device).unwrap().has_canvas());
         assert!(host.bridge_pid(device).is_some());
+        // Hold audio before rendering so a bridge deadline miss cannot replace the CLAP badge.
+        app.engine_mut().hold_engine().expect("engine held");
         app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
         app.dispatch(Action::Ui(UiAction::RevealDevice(device)));
 

@@ -102,7 +102,6 @@ ui-monitor-menu-on = On
 ui-monitor-tip2 = Right-click: Auto
 ui-monitor-auto-mark = A
 audio-monitor-auto-armed = monitored while armed
-audio-bus-record-short = REC
 routing-record-bus = Record Bus
 routing-record-bus-name = Record bus, { $bus }
 routing-record-bus-tip = Creates an audio track that records this bus

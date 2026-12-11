@@ -304,7 +304,7 @@ fn live_toolbar(
                 }
                 ui.label(t.audio_monitoring());
                 let (_, monitor_rect) = ui.allocate_space(vec2(size::CONTROL, size::CONTROL));
-                crate::views::audio_inputs::monitor_button(ui, ctx, track, monitor_rect);
+                crate::views::audio_inputs::monitor_button(ui, ctx, track, monitor_rect, false);
                 ui.label(match track.audio.monitor {
                     komponist_model::MonitorMode::Off => t.ui_monitor_off(),
                     komponist_model::MonitorMode::Auto => t.ui_monitor_auto(),

@@ -31,6 +31,11 @@ pub mod transport {
     pub const DIRTY_DOT: f32 = 5.0;
     /// Play, stop and record buttons: `playS` / `recS` `width:30, height:28`.
     pub const BUTTON: [f32; 2] = [30.0, 28.0];
+    /// The count-in's bars, superscript in its button: right and top inset (button reference
+    /// design, owner, 2026-12-10).
+    pub const BADGE_INSET: [f32; 2] = [3.0, 0.0];
+    /// [`BADGE_INSET`] for a count of two digits, 1 px closer to the edge.
+    pub const BADGE_INSET_WIDE: [f32; 2] = [2.0, 0.0];
     /// The play triangle: `triS` `borderLeft:9`, `borderTop/Bottom:6` → 9 × 12.
     pub const PLAY_TRIANGLE: [f32; 2] = [9.0, 12.0];
     /// The play triangle sits right of centre: `marginLeft:2`.
@@ -43,12 +48,14 @@ pub mod transport {
     pub const SEPARATOR_HEIGHT: f32 = size::CONTROL_COMPACT;
     /// Legacy status bar indicator diameter.
     pub const ERROR_DOT: f32 = 6.0;
-    /// CPU bar: `width:48px; height:4px; border-radius:2px`.
-    pub const CPU_BAR: [f32; 2] = [48.0, 4.0];
+    /// CPU bar: `width:48px`, as thick as a master meter bar, round ends (owner, 2026-12-10).
+    pub const CPU_BAR: [f32; 2] = [48.0, MASTER_METER_BAR];
     /// CPU value column: `width:30px`.
     pub const CPU_VALUE_WIDTH: f32 = 30.0;
-    /// Master meter: `width:72px`, two bars.
-    pub const MASTER_METER_LENGTH: f32 = 72.0;
+    /// Master meter: two bars, longer than the handoff's `width:72px` (owner, 2026-12-10).
+    pub const MASTER_METER_LENGTH: f32 = 96.0;
+    /// Bar width of the master meter: twice the track header meter's 3 px (owner, 2026-12-10).
+    pub const MASTER_METER_BAR: f32 = 6.0;
 
     // The master display left of the CPU readout (#34): master-scope proposal, variant A
     // „Fenster“ (internal notes), chosen by the owner on 2026-11-15. Its gap to the CPU label is

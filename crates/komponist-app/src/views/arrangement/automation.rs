@@ -85,14 +85,13 @@ impl State {
             .is_some_and(|pass| pass.owner_writing(owner))
         {
             color32(color::STATE_RECORD)
-        } else if shown {
+        } else if shown || lanes.lanes.is_empty() {
             color32(color::TEXT_1)
-        } else if lanes.lanes.is_empty() {
-            color32(color::TEXT_3)
         } else {
             owner_ink
         };
-        let r = toggle(ui, right - space::SPACE_0_5, y, id, ctx.lang, shown, tint);
+        let gap = komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
+        let r = toggle(ui, right - gap, y, id, ctx.lang, shown, tint);
         if r.clicked() {
             if lanes.lanes.is_empty() {
                 self.chooser.open(id);
@@ -224,7 +223,9 @@ impl State {
                 .max_rect(mute)
                 .layout(Layout::left_to_right(Align::Min)),
         );
-        let out = TrackToggle::new(ToggleKind::Mute, project.master.mute).show(&mut mute_ui);
+        let out = TrackToggle::new(ToggleKind::Mute, project.master.mute)
+            .header()
+            .show(&mut mute_ui);
         if let Some(ToggleEvent::Set { value, .. }) = out.event {
             ctx.send(Action::Edit(EditAction::SetMasterProp(ChannelProp::Mute(
                 value,
@@ -234,7 +235,7 @@ impl State {
             &mut child,
             ctx,
             AutomationOwner::Master,
-            mute.left() - space::SPACE_0_5,
+            mute.left(),
             header.center().y,
             color32(color::ACCENT),
         );

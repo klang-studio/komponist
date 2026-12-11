@@ -4,6 +4,7 @@
 //! | | off | hover | on |
 //! |---|---|---|---|
 //! | M Mute | surface.4, text.2 | surface.5, text.1 | state.mute (text.2), surface.0 |
+//! | in a track header | surface.4, text.1 | surface.5, text.1 | (as above) |
 //! | S Solo | | | state.solo, surface.0 |
 //! | R Record-Arm | | | state.record, text.1 |
 //! | I Monitoring | | | state.play, surface.0 |
@@ -12,6 +13,11 @@
 //! filled record circle, I the Lucide `volume-2` speaker; M and S keep their letters. In a row
 //! the toggles R and I stand [`metrics::TOGGLE_GROUP_GAP`] apart from M and S. Monitoring is
 //! green (the design system has it accent blue).
+//!
+//! In a track header ([`TrackToggle::header`]; button reference design, owner, 2026-12-10) a
+//! toggle is [`metrics::HEADER_TOGGLE`] large (letter and symbol keep their size), plastic
+//! ([`super::surface::plastic`]) and shows its letter or symbol in text.1 while off; mixer strips
+//! and the step sequencer keep the flat 18 × 16 look.
 //!
 //! I off on an armed track (it monitors anyway, auto-monitoring) shows the same implied look,
 //! with "durch Record-Arm" in the tooltip and as AccessKit value.
@@ -144,8 +150,8 @@ pub struct ToggleLook {
 }
 
 /// The [`ToggleLook`] of a `kind` toggle that is `on` (or `implied`: muted by a solo elsewhere)
-/// in `state`.
-pub fn look(kind: ToggleKind, on: bool, implied: bool, state: State) -> ToggleLook {
+/// in `state`; `header` is the look of a track header (text.1 while off).
+pub fn look(kind: ToggleKind, on: bool, implied: bool, state: State, header: bool) -> ToggleLook {
     let focus_ring = state.focused && !state.disabled;
     // Disabled: "Werte bleiben lesbar", so an "on" toggle keeps its colours (without hover).
     if state.disabled && !on {
@@ -166,11 +172,12 @@ pub fn look(kind: ToggleKind, on: bool, implied: bool, state: State) -> ToggleLo
             Some(color32(color::TEXT_3)),
         )
     } else {
-        (
-            state::surface_for(4, state),
-            state::text_for(color::TEXT_2, state),
-            None,
-        )
+        let text = if header {
+            color32(color::TEXT_1)
+        } else {
+            state::text_for(color::TEXT_2, state)
+        };
+        (state::surface_for(4, state), text, None)
     };
     ToggleLook {
         fill,
@@ -269,6 +276,7 @@ pub struct TrackToggle<'a> {
     implied: bool,
     track: Option<&'a str>,
     size: Vec2,
+    header: bool,
 }
 
 impl<'a> TrackToggle<'a> {
@@ -280,6 +288,7 @@ impl<'a> TrackToggle<'a> {
             implied: false,
             track: None,
             size: Vec2::from(size::TOGGLE),
+            header: false,
         }
     }
 
@@ -292,6 +301,13 @@ impl<'a> TrackToggle<'a> {
     /// The track's name, for the accessible name ("Mute · Lead").
     pub fn track(mut self, track: &'a str) -> Self {
         self.track = Some(track);
+        self
+    }
+
+    /// The look of a track header: [`metrics::HEADER_TOGGLE`] large, plastic, text.1 while off.
+    pub fn header(mut self) -> Self {
+        self.header = true;
+        self.size = Vec2::from(metrics::HEADER_TOGGLE);
         self
     }
 
@@ -336,9 +352,13 @@ impl<'a> TrackToggle<'a> {
         };
 
         if ui.is_rect_visible(rect) {
-            let l = look(self.kind, self.on, self.implied, st);
+            let l = look(self.kind, self.on, self.implied, st, self.header);
             let painter = ui.painter();
-            px::fill(painter, rect, radius::S, l.fill);
+            if self.header {
+                super::surface::plastic(painter, rect, radius::S, l.fill);
+            } else {
+                px::fill(painter, rect, radius::S, l.fill);
+            }
             if let Some(contour) = l.contour {
                 let ppp = ui.pixels_per_point();
                 painter.rect_stroke(
@@ -348,14 +368,19 @@ impl<'a> TrackToggle<'a> {
                     egui::StrokeKind::Inside,
                 );
             }
-            if !paint_symbol(painter, rect, self.kind, l.text) {
+            let ink = if self.header {
+                super::surface::ink_rect(rect)
+            } else {
+                rect
+            };
+            if !paint_symbol(painter, ink, self.kind, l.text) {
                 let galley = super::galley(
                     ui,
                     self.kind.letter(),
                     super::toggle_letter_font(),
                     typography::VALUE_S.line_height,
                 );
-                let pos = super::text_pos_centered(rect, &galley, ui.pixels_per_point());
+                let pos = super::text_pos_centered(ink, &galley, ui.pixels_per_point());
                 painter.galley(pos, galley, l.text);
             }
             if l.focus_ring {
@@ -558,43 +583,51 @@ mod tests {
     #[test]
     fn colours_follow_tgl() {
         assert_eq!(
-            look(Mute, false, false, State::REST).fill,
+            look(Mute, false, false, State::REST, false).fill,
             color32(color::SURFACE_4)
         );
         assert_eq!(
-            look(Mute, false, false, State::REST).text,
+            look(Mute, false, false, State::REST, false).text,
             color32(color::TEXT_2)
         );
         assert_eq!(
-            look(Mute, false, false, State::HOVERED).fill,
+            look(Mute, false, false, State::HOVERED, false).fill,
             color32(color::SURFACE_5)
         );
         assert_eq!(
-            look(Mute, false, false, State::HOVERED).text,
+            look(Mute, false, false, State::REST, true).fill,
+            color32(color::SURFACE_4)
+        );
+        assert_eq!(
+            look(Mute, false, false, State::REST, true).text,
             color32(color::TEXT_1)
         );
         assert_eq!(
-            look(Mute, true, false, State::REST).fill,
+            look(Mute, false, false, State::HOVERED, false).text,
+            color32(color::TEXT_1)
+        );
+        assert_eq!(
+            look(Mute, true, false, State::REST, false).fill,
             color32(color::STATE_MUTE)
         );
         assert_eq!(
-            look(Solo, true, false, State::REST).fill,
+            look(Solo, true, false, State::REST, false).fill,
             color32(color::STATE_SOLO)
         );
         assert_eq!(
-            look(Solo, true, false, State::REST).text,
+            look(Solo, true, false, State::REST, false).text,
             color32(color::SURFACE_0)
         );
         assert_eq!(
-            look(Arm, true, false, State::REST).text,
+            look(Arm, true, false, State::REST, false).text,
             color32(color::TEXT_1)
         );
         assert_eq!(
-            look(Monitor, true, false, State::REST).fill,
+            look(Monitor, true, false, State::REST, false).fill,
             color32(color::STATE_PLAY)
         );
         assert_eq!(
-            look(Monitor, true, false, State::REST).text,
+            look(Monitor, true, false, State::REST, false).text,
             color32(color::SURFACE_0)
         );
         assert!(Arm.has_symbol() && Monitor.has_symbol());
@@ -602,19 +635,19 @@ mod tests {
         // R and I stand one group gap further right than a plain row.
         assert_eq!(ToggleKind::row_offset(1, 18.0, 2.0), 20.0);
         assert_eq!(ToggleKind::row_offset(2, 18.0, 2.0), 44.0);
-        let implied = look(Mute, false, true, State::REST);
+        let implied = look(Mute, false, true, State::REST, false);
         assert_eq!(implied.fill, color32(color::SURFACE_2));
         assert_eq!(implied.contour, Some(color32(color::TEXT_3)));
         assert_eq!(implied.text, color32(color::TEXT_2));
         // An explicit mute wins over the implied one.
-        assert_eq!(look(Mute, true, true, State::REST).contour, None);
+        assert_eq!(look(Mute, true, true, State::REST, false).contour, None);
         // Disabled keeps the value readable.
         assert_eq!(
-            look(Solo, true, false, State::DISABLED).fill,
+            look(Solo, true, false, State::DISABLED, false).fill,
             color32(color::STATE_SOLO)
         );
         assert_eq!(
-            look(Solo, false, false, State::DISABLED).fill,
+            look(Solo, false, false, State::DISABLED, false).fill,
             color32(color::SURFACE_2)
         );
     }

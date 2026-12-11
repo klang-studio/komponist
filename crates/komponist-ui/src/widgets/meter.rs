@@ -18,13 +18,15 @@
 //! meter is scrolled out of view, and lets two views of one track (header and mixer) share it.
 //!
 //! The header variant (`meterH`, "Pegel 2 × 3"): bars 3 px wide, no LED; the clip shows as a
-//! 3 px block at the top of the bar ([`Meter::header`]). Horizontal meters fill left to right,
-//! the LED at the right end.
+//! 3 px block at the top of the bar ([`Meter::header`]). Its bars, level fill and clip block have
+//! fully rounded ends (owner, 2026-12-10). Horizontal meters fill left to right, the LED at the
+//! right end.
 
 use std::time::Duration;
 
 use egui::{
-    Color32, Painter, Rect, Response, Role, Sense, Ui, Vec2, Widget, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Painter, Rect, Response, Role, Sense, Ui, Vec2, Widget, WidgetInfo,
+    pos2, vec2,
 };
 use klang_dsp::meter::PeakMeter;
 use klang_dsp::units::{db_to_gain, gain_to_db};
@@ -214,6 +216,9 @@ pub struct Style {
     pub bar_width: f32,
     /// Clip LED at the end (mixer); without it, a clip block at the top of each bar (header).
     pub led: bool,
+    /// Fully rounded bar ends (header): the bar, the level fill and the clip block; otherwise
+    /// [`metrics::BAR_RADIUS`] on the bar and square fills (mixer).
+    pub round_ends: bool,
 }
 
 impl Style {
@@ -222,13 +227,15 @@ impl Style {
         orientation: Orientation::Vertical,
         bar_width: metrics::BAR_WIDTH,
         led: true,
+        round_ends: false,
     };
 
-    /// The track header meter: vertical, bars 3, clip blocks.
+    /// The track header meter: vertical, bars 3, clip blocks, round ends.
     pub const HEADER: Self = Self {
         orientation: Orientation::Vertical,
         bar_width: metrics::HEADER_BAR_WIDTH,
         led: false,
+        round_ends: true,
     };
 
     /// Size across the bars: two bars and the gap.
@@ -257,6 +264,27 @@ fn span(bar: Rect, orientation: Orientation, f0: f32, f1: f32) -> Rect {
             bar.left() + f0 * bar.width()..=bar.left() + f1 * bar.width(),
             bar.y_range(),
         ),
+    }
+}
+
+/// Corner radii that round the start (bottom / left) and the end (top / right) of a bar part
+/// fully: egui clamps a radius to half the rect's short side, so `u8::MAX` makes a half circle.
+fn round_ends(orientation: Orientation, start: bool, end: bool) -> CornerRadius {
+    let r = |on: bool| if on { u8::MAX } else { 0 };
+    let (start, end) = (r(start), r(end));
+    match orientation {
+        Orientation::Vertical => CornerRadius {
+            nw: end,
+            ne: end,
+            sw: start,
+            se: start,
+        },
+        Orientation::Horizontal => CornerRadius {
+            nw: start,
+            ne: end,
+            sw: start,
+            se: end,
+        },
     }
 }
 
@@ -308,12 +336,21 @@ pub fn paint(painter: &Painter, rect: Rect, state: &MeterState, style: &Style) {
                 vec2(bars_rect.width(), style.bar_width),
             ),
         };
-        px::fill(
-            painter,
-            bar,
-            metrics::BAR_RADIUS,
-            color32(color::METER_TRACK),
-        );
+        // A part of the bar, its ends rounded where `round` asks and the style has round ends.
+        let part = |r: Rect, round: [bool; 2], c: Color32| {
+            let [start, end] = round.map(|on| on && style.round_ends);
+            painter.rect_filled(px::snap_rect(r, ppp), round_ends(o, start, end), c);
+        };
+        if style.round_ends {
+            part(bar, [true, true], color32(color::METER_TRACK));
+        } else {
+            px::fill(
+                painter,
+                bar,
+                metrics::BAR_RADIUS,
+                color32(color::METER_TRACK),
+            );
+        }
         let fl = fraction(state.level_db(ch));
         let zones = [
             (0.0, f_loud, Zone::Ok),
@@ -322,7 +359,9 @@ pub fn paint(painter: &Painter, rect: Rect, state: &MeterState, style: &Style) {
         ];
         for (f0, f1, zone) in zones {
             if fl > f0 {
-                px::fill(painter, span(bar, o, f0, fl.min(f1)), 0.0, zone.color());
+                // Round where the fill starts (the bar's start) and where it ends (the level).
+                let round = [f0 == 0.0, fl <= f1];
+                part(span(bar, o, f0, fl.min(f1)), round, zone.color());
             }
         }
         let held = state.held_db(ch);
@@ -339,10 +378,9 @@ pub fn paint(painter: &Painter, rect: Rect, state: &MeterState, style: &Style) {
             px::fill(painter, peak, 0.0, Zone::of(held).peak_color());
         }
         if !style.led && state.channel_clipped(ch) {
-            px::fill(
-                painter,
+            part(
                 along(bar, 0.0, metrics::CLIP_BLOCK),
-                0.0,
+                [false, true],
                 color32(color::METER_CLIP),
             );
         }

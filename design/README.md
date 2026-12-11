@@ -9,7 +9,9 @@
 
 The look proposal (internal notes) sets the neutral palette, Inter-based type and rounded shell.
 `color.well`, `color.well.inset-shadow` and `color.button.top-highlight` describe the recessed and
-raised control treatments. `color.gap` and `size.panel-gap` describe the shell gutters, and
+raised control treatments. `shadow.button` is the soft drop shadow under the plastic buttons of the
+header and the track headers, which also carry `color.button.top-highlight` (button reference
+design, owner, 2026-12-10). `color.gap` and `size.panel-gap` describe the shell gutters, and
 `color.state.warning` supplies the amber for problems. Track header tints mix the hue at 24% in
 OKLCH. Clip headers use `track.$formula.clip-head` and `color.text.white`.
 `type.header-position` is the large Plex Mono position. The other numeric styles use Komponist

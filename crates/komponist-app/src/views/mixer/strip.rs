@@ -1152,7 +1152,7 @@ fn audio_toggles(
         pos2(left + 3.0 * (width + gap), row.top()),
         vec2(width, height),
     );
-    crate::views::audio_inputs::monitor_button(ui, ctx, track, rect);
+    crate::views::audio_inputs::monitor_button(ui, ctx, track, rect, false);
     events
 }
 

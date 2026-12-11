@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align, CursorIcon, Layout, Mesh, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    Align, CornerRadius, CursorIcon, Layout, Mesh, Painter, Rect, Response, Role, Sense, Stroke,
+    Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use komponist_audio::AudioState;
 use komponist_engine::TransportState;
@@ -16,11 +16,11 @@ use komponist_session::spectrum::{F_MAX, F_MIN};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, radius, size, space, typography};
 use komponist_ui::state::{self, State};
-use komponist_ui::theme::corner_radius;
 use komponist_ui::widgets::button::Button;
 use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
-use komponist_ui::widgets::meter::Meter;
+use komponist_ui::widgets::meter::{Meter, Orientation, Style as MeterStyle};
 use komponist_ui::widgets::number_field::NumberField;
+use komponist_ui::widgets::surface;
 use komponist_ui::widgets::tabs::{Item as SegmentItem, Segmented};
 use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::widgets::{self as w, metrics as wm};
@@ -88,7 +88,6 @@ struct Header {
 impl Header {
     fn new(ui: &Ui, width: f32, model: &TransportModel<'_>) -> Self {
         let minimum = width <= crate::metrics::layout::MIN_WINDOW[0];
-        let count = count_in_width(ui, model.project.count_in_bars);
         let cpu = text_width(ui, model.lang.transport_cpu(), &typography::LABEL)
             + m::CPU_VALUE_WIDTH
             + m::CPU_BAR[0]
@@ -122,9 +121,7 @@ impl Header {
                 0.0
             };
             layout.left_width = m::PROJECT_WIDTH + m::GUTTER + undo + layout.view_width();
-            layout.centre_width = 4.0 * m::BUTTON[0]
-                + 2.0 * size::CONTROL
-                + count
+            layout.centre_width = 7.0 * m::BUTTON[0]
                 + 5.0 * space::SPACE_1
                 + 2.0 * m::GUTTER
                 + layout.display_width();
@@ -269,8 +266,11 @@ pub fn show(
             Meters::NO_PEAKS,
             model.lang.transport_master(),
         )
-        .header()
-        .horizontal()
+        .style(MeterStyle {
+            orientation: Orientation::Horizontal,
+            bar_width: m::MASTER_METER_BAR,
+            ..MeterStyle::HEADER
+        })
         .length(m::MASTER_METER_LENGTH),
     );
     if frame.cpu() {
@@ -359,7 +359,8 @@ fn view_switch(
     let segments = Segmented::new(t.transport_view(), &mut selected, &items)
         .icons(&[Icon::ArrangementView, Icon::Mixer])
         .icon_labels(header.view_labels())
-        .tips(&tips);
+        .tips(&tips)
+        .plastic();
     let segments = if header.view_labels() {
         segments
     } else {
@@ -403,7 +404,7 @@ fn project_button(ui: &mut Ui, model: &TransportModel<'_>) -> Response {
     );
     let state = State::of(ui, &response);
     let painter = ui.painter();
-    px::fill(painter, rect, radius::M, state::surface_for(2, state));
+    surface::plastic(painter, rect, radius::M, state::surface_for(2, state));
     let tile = Rect::from_min_size(
         pos2(
             rect.left() + space::SPACE_2,
@@ -508,7 +509,8 @@ enum Shape {
     Record,
 }
 
-/// Play, Stop or Record: 30 × 28, `radius.m`, the shape centred (`tp` `playS`, `recS`).
+/// Play, Stop or Record: 30 × 28, `radius.m`, the shape centred (`tp` `playS`, `recS`); plastic
+/// on `surface.4` (button reference design, owner, 2026-12-10).
 fn shape_button(
     ui: &mut Ui,
     shape: Shape,
@@ -532,7 +534,7 @@ fn shape_button(
     let count_in = model.state == TransportState::CountIn;
     let (fill, ink, on) = match shape {
         Shape::Play => (
-            state::surface_for(if playing { 4 } else { 3 }, st),
+            state::surface_for(if playing { 5 } else { 4 }, st),
             if st.disabled {
                 color32(color::TEXT_4)
             } else if playing {
@@ -543,7 +545,7 @@ fn shape_button(
             playing,
         ),
         Shape::Start | Shape::Stop => (
-            state::surface_for(3, st),
+            state::surface_for(4, st),
             state::text_for(color::TEXT_2, st),
             false,
         ),
@@ -555,7 +557,7 @@ fn shape_button(
             } else if count_in {
                 color32(color::STATE_RECORD_SURFACE)
             } else {
-                state::surface_for(3, st)
+                state::surface_for(4, st)
             },
             if st.disabled {
                 color32(color::TEXT_4)
@@ -568,10 +570,10 @@ fn shape_button(
         ),
     };
     let painter = ui.painter();
-    px::fill(painter, rect, radius::M, fill);
-    let c = rect.center();
+    surface::plastic(painter, rect, radius::M, fill);
+    let c = surface::ink_rect(rect).center();
     match shape {
-        Shape::Start => icons::paint(ui, rect, Icon::TransportStart, ink),
+        Shape::Start => icons::paint(ui, surface::ink_rect(rect), Icon::TransportStart, ink),
         Shape::Play => {
             let [tw, th] = m::PLAY_TRIANGLE;
             let r = Rect::from_center_size(
@@ -662,8 +664,6 @@ fn toggles(ui: &mut Ui, model: &TransportModel<'_>, actions: &mut Vec<Action>) {
     // for the digit stays reserved while it is off, so the bar does not jump (owner, 2026-11-15).
     let bars = p.count_in_bars;
     let bars_text = bars.max(1).to_string();
-    // Room for the widest count: the edit's limit, or a longer value a project carries.
-    let room_text = count_in_room(bars);
     let count_in_tip = if bars > 0 {
         t.transport_count_in_tip(i64::from(bars))
     } else {
@@ -695,35 +695,67 @@ fn toggles(ui: &mut Ui, model: &TransportModel<'_>, actions: &mut Vec<Action>) {
     for (icon, name, on, action, badge) in items {
         let action = Action::Transport(action);
         let shortcut = model.keymap.label_for(&action, t);
-        let mut button = Button::icon(icon, name).on(on);
-        if let Some(badge) = badge {
-            button = button.badge(badge).badge_room(&room_text).badge_shown(on);
+        let mut tip = Tip::new(if badge.is_some() { &count_in_tip } else { name });
+        if let Some(sc) = shortcut.as_deref() {
+            tip = tip.shortcut(sc);
         }
-        if badge.is_some() {
-            let mut tip = Tip::new(&count_in_tip);
-            if let Some(sc) = shortcut.as_deref() {
-                tip = tip.shortcut(sc);
-            }
-            button = button.tip(tip);
-        } else if let Some(sc) = shortcut.as_deref() {
-            button = button.shortcut(sc);
-        }
-        if ui.add(button).clicked() {
+        if icon_toggle(ui, icon, name, on, badge.filter(|_| on), tip).clicked() {
             actions.push(action);
         }
     }
 }
 
-fn count_in_room(bars: u8) -> String {
-    "8".repeat(
-        bars.max(komponist_model::edits::MAX_COUNT_IN_BARS)
-            .to_string()
-            .len(),
-    )
-}
-
-fn count_in_width(ui: &Ui, bars: u8) -> f32 {
-    size::CONTROL + wm::ICON_BADGE_GAP + text_width(ui, &count_in_room(bars), &typography::VALUE_S)
+/// Loop, metronome or count-in (button reference design, owner, 2026-12-10): a plastic
+/// [`m::BUTTON`] button like Play, `accent` while `on` (`accent.hover` under the pointer) with the
+/// icon in `text.white`, otherwise `surface.4` with the icon in `text.2`. `badge` (the count-in's
+/// bars) stands superscript in the top-right corner, [`m::BADGE_INSET`] in.
+fn icon_toggle(
+    ui: &mut Ui,
+    icon: Icon,
+    name: &str,
+    on: bool,
+    badge: Option<&str>,
+    tip: Tip<'_>,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(m::BUTTON[0], m::BUTTON[1]), Sense::click());
+    let st = State::of(ui, &response);
+    let (fill, ink) = if on {
+        let fill = if st.hovered || st.pressed {
+            color::ACCENT_HOVER
+        } else {
+            color::ACCENT
+        };
+        (color32(fill), color32(color::TEXT_WHITE))
+    } else {
+        (
+            state::surface_for(4, st),
+            state::text_for(color::TEXT_2, st),
+        )
+    };
+    surface::plastic(ui.painter(), rect, radius::M, fill);
+    let mut glyph = surface::ink_rect(rect);
+    if let Some(badge) = badge {
+        let galley = w::styled_galley(ui, badge, &typography::VALUE_S);
+        // A count wider than one digit pushes the icon left by three quarters of the extra
+        // width and the count closer to the edge, so the two do not touch ("12").
+        let digit = w::styled_galley(ui, "8", &typography::VALUE_S).size().x;
+        let extra = (galley.size().x - digit).max(0.0);
+        glyph = glyph.translate(vec2(-0.75 * extra, 0.0));
+        let [right, top] = if extra > 0.0 {
+            m::BADGE_INSET_WIDE
+        } else {
+            m::BADGE_INSET
+        };
+        let pos = pos2(rect.right() - right - galley.size().x, rect.top() + top);
+        ui.painter().galley(pos, galley, ink);
+    }
+    icons::paint(ui, glyph, icon, ink);
+    if st.focused {
+        focus::paint_ring(ui.painter(), rect, radius::M);
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+    tip.attach(&response);
+    response
 }
 
 /// Position and time: `fmt_pos` padded ("10.2.120", stable width), time `fmt_time`.
@@ -957,11 +989,16 @@ fn cpu(ui: &mut Ui, model: &TransportModel<'_>) {
         let [bw, bh] = m::CPU_BAR;
         let (br, _) = ui.allocate_exact_size(vec2(bw, size::CONTROL), Sense::hover());
         let bar = Rect::from_center_size(br.center(), vec2(bw, bh));
-        px::fill(ui.painter(), bar, radius::S, color32(color::SURFACE_3));
+        // Fully rounded ends on the bar and the fill (owner, 2026-12-10): egui clamps a radius
+        // to half the rect's short side, so the largest one makes a half circle.
+        let round = CornerRadius::same(u8::MAX);
+        let painter = ui.painter();
+        let ppp = painter.pixels_per_point();
+        painter.rect_filled(px::snap_rect(bar, ppp), round, color32(color::SURFACE_3));
         let f = load.clamp(0.0, 1.0);
         if f > 0.0 {
             let fill = Rect::from_min_size(bar.min, vec2(bw * f, bh));
-            px::fill(ui.painter(), fill, 0.0, color32(color::TEXT_2));
+            painter.rect_filled(px::snap_rect(fill, ppp), round, color32(color::TEXT_2));
         }
 
         let label = w::styled_galley(ui, t.transport_cpu(), &typography::LABEL);
@@ -975,8 +1012,8 @@ fn cpu(ui: &mut Ui, model: &TransportModel<'_>) {
 }
 
 /// The master display (#34; master-scope proposal, variant A „Fenster“, internal notes): a
-/// [`m::SCOPE_HEIGHT`] high box on `surface.0` with a 1 px `line.1` frame (`line.2` on hover) and
-/// `radius.m`, the picture [`m::SCOPE_INSET`] inside. A click, or Space / Enter while it has
+/// [`m::SCOPE_HEIGHT`] high box on `well.default` with `radius.m` and no frame (owner, 2026-12-10),
+/// the picture [`m::SCOPE_INSET`] inside. A click, or Space / Enter while it has
 /// focus, switches between oscilloscope and spectrum. AccessKit: a button named after the picture
 /// („Master-Anzeige: Oszilloskop“) whose tooltip describes the picture; the curve
 /// itself is decorative.
@@ -1025,7 +1062,7 @@ fn paint_master_scope(
 ) {
     let ppp = painter.pixels_per_point();
     let lw = px::line_width(ppp);
-    px::fill(painter, rect, radius::M, color32(color::SURFACE_0));
+    px::fill(painter, rect, radius::M, color32(color::WELL));
     let inner = px::snap_rect(rect.shrink(m::SCOPE_INSET), ppp);
     let clip = painter.with_clip_rect(inner);
     let middle = px::snap(inner.center().y - lw / 2.0, ppp);
@@ -1099,17 +1136,6 @@ fn paint_master_scope(
             }
         }
     }
-    let frame = if st.hovered {
-        color::LINE_2
-    } else {
-        color::LINE_1
-    };
-    painter.rect_stroke(
-        px::snap_rect(rect, ppp),
-        corner_radius(radius::M),
-        Stroke::new(lw, color32(frame)),
-        StrokeKind::Inside,
-    );
     if st.focused {
         focus::paint_ring(painter, rect, radius::M);
     }

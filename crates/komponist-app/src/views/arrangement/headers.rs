@@ -91,7 +91,8 @@ pub fn toggle_on(track: &Track, kind: ToggleKind) -> bool {
 
 /// The name and controls share the first line. The second line runs up to the meter (R2).
 fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
-    let hidden_toggle_width = komponist_tokens::size::TOGGLE[0] + space::SPACE_0_5;
+    let hidden_toggle_width = komponist_ui::widgets::metrics::HEADER_TOGGLE[0]
+        + komponist_ui::widgets::metrics::HEADER_TOGGLE_GAP;
     let reserve = if compact {
         -hidden_toggle_width
     } else {
@@ -99,15 +100,27 @@ fn track_layout(rect: Rect, compact: bool, ppp: f32) -> HeaderLayout {
     };
     let mut l = header_layout_with_reserve(rect, reserve);
     let name = name_rect(&l, ppp);
+    // Centred on the name, but never out of the row: the header painter clips to the whole flow,
+    // and in a minimum-height row a centred button would reach into the row above.
+    let centred = name.center().y - l.toggles[0].height() / 2.0;
+    let top = centred
+        .min(l.body.bottom() - l.toggles[0].height())
+        .max(l.body.top());
     for toggle in l
         .toggles
         .iter_mut()
         .take(if compact { 3 } else { ToggleKind::ALL.len() })
     {
         let x = if compact { hidden_toggle_width } else { 0.0 };
-        *toggle = toggle.translate(egui::vec2(x, name.center().y - toggle.center().y));
+        *toggle = toggle.translate(egui::vec2(x, top - toggle.top()));
     }
-    l.status.max.x = l.meter_area.left() - space::SPACE_1;
+    l.status.max.x = if top > centred {
+        // The buttons moved down into the second line: it ends where the name line does, before
+        // them and the automation toggle.
+        l.text.right()
+    } else {
+        l.meter_area.left() - space::SPACE_1
+    };
     l
 }
 
@@ -236,8 +249,16 @@ impl Arrangement {
             register(&response, &access);
             if track.is_audio() {
                 let name = name_rect(&l, ppp);
+                // The second line starts below the name, and below the 20 px header buttons
+                // where it runs under them (a short row ends it before them instead).
+                let below_name = name.bottom() + tm::HEADER_TEXT_GAP;
+                let top = if l.status.right() > l.toggles[0].left() {
+                    below_name.max(l.toggles[0].bottom())
+                } else {
+                    below_name
+                };
                 let input = Rect::from_min_size(
-                    pos2(l.status.left(), name.bottom() + tm::HEADER_TEXT_GAP),
+                    pos2(l.status.left(), top),
                     egui::vec2(l.status.width(), typography::SMALL.line_height),
                 );
                 crate::views::audio_inputs::arrangement_input_button(
@@ -316,10 +337,6 @@ impl Arrangement {
             let [_, _, m, s] = l.toggles;
             let rects = [(ToggleKind::Mute, m), (ToggleKind::Solo, s)];
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
-            if matches!(row.kind, RowKind::Group { .. }) {
-                let record = l.toggles[0].union(l.toggles[1]);
-                crate::views::audio_inputs::record_bus_button(ui, ctx, track, record, true);
-            }
         } else {
             let rects: Vec<_> = ToggleKind::ALL
                 .into_iter()
@@ -329,9 +346,10 @@ impl Arrangement {
             self.toggles(ui, ctx, project, g, track, &rects, implied_mute);
         }
         let ink = color32(self.palettes.get(track.hue.0).base);
-        let anchor = match row.kind {
-            RowKind::EffectBus => l.toggles[2].left(),
-            _ => l.toggles[0].left(),
+        let anchor = if track.is_bus() {
+            l.toggles[2].left()
+        } else {
+            l.toggles[0].left()
         };
         let automation = if compact {
             None
@@ -372,7 +390,7 @@ impl Arrangement {
     ) {
         for (k, &(kind, rect)) in rects.iter().enumerate() {
             if track.is_audio() && kind == ToggleKind::Monitor {
-                crate::views::audio_inputs::monitor_button(ui, ctx, track, rect);
+                crate::views::audio_inputs::monitor_button(ui, ctx, track, rect, true);
                 continue;
             }
             let mut child = ui.new_child(
@@ -388,6 +406,7 @@ impl Arrangement {
                     ToggleKind::Solo | ToggleKind::Arm => false,
                 })
                 .track(&track.name)
+                .header()
                 .show(&mut child);
             match out.event {
                 Some(ToggleEvent::Set {
@@ -605,6 +624,31 @@ mod tests {
         assert_eq!(n.height(), 16.0);
         // Block of 16 + 1 + 14 centred in the 55 px body: top at 12.
         assert_eq!(n.top(), 12.0);
+    }
+
+    #[test]
+    fn header_buttons_stay_inside_a_minimum_height_row() {
+        let min = f32::from(komponist_model::project::TRACK_HEIGHT_MIN);
+        for compact in [false, true] {
+            let r = Rect::from_min_size(pos2(0.0, 100.0), egui::vec2(224.0, min));
+            let l = track_layout(r, compact, 1.0);
+            let shown = if compact { 3 } else { ToggleKind::ALL.len() };
+            for t in &l.toggles[..shown] {
+                assert!(
+                    l.body.contains_rect(*t),
+                    "{t:?} leaves the row {:?}",
+                    l.body
+                );
+            }
+            // The buttons moved below the name line, so the second line ends with the name line.
+            assert_eq!(l.status.right(), l.text.right());
+            assert!(l.status.right() < l.toggles[0].left());
+        }
+        // A row with room keeps them centred on the name and the second line up to the meter.
+        let r = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(224.0, 56.0));
+        let l = track_layout(r, false, 1.0);
+        assert_eq!(l.toggles[0].center().y, name_rect(&l, 1.0).center().y);
+        assert_eq!(l.status.right(), l.meter_area.left() - space::SPACE_1);
     }
 
     #[test]
