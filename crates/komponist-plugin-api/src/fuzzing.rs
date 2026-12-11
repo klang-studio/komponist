@@ -167,8 +167,8 @@ mod tests {
 
     const LAYOUTS: [&[u8]; 3] = [
         include_bytes!("../../../test-plugins/native-layout/c-fixture/controls.json"),
-        include_bytes!("../../../docs/clap-device-layout/example.json"),
-        include_bytes!("../../../docs/clap-device-layout/device-data-example.json"),
+        include_bytes!("../../../docs/device-extensions/example.json"),
+        include_bytes!("../../../docs/device-extensions/device-data-example.json"),
     ];
 
     /// Valid messages of every kind `plugin_messages` decodes.

@@ -9,7 +9,7 @@ a C11 compiler and Python 3. From the repository root:
 
 ```sh
 fixture=test-plugins/native-layout/c-fixture
-contract=docs/clap-device-layout
+contract=docs/device-extensions
 output="$(mktemp -d)"
 "$fixture/build.sh" /path/to/clap/include "$contract" "$contract/example.json" "$output"
 "$output/probe" --self-test "$output/layout-fixture.clap"

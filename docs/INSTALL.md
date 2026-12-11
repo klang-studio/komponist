@@ -33,7 +33,7 @@ some WebView GUIs) could fail under komponist's hardened runtime; please report 
 (`settings.json`, `recent.json`), the plugin scan cache in `~/Library/Caches/komponist/plugins.json`. Delete the cache
 file to force a full rescan; remove the folders to reset komponist.
 
-**Building the app bundle yourself:** `scripts/bundle-macos.sh` builds `dist/komponist.app` (executable, thirteen bundled CLAP devices,
+**Building the app bundle yourself:** `scripts/bundle-macos.sh` builds `dist/komponist.app` (executable, thirteen bundled devices,
 `Info.plist`, icon, hardened-runtime signature; ad-hoc unless `KOMPONIST_SIGN_IDENTITY` is set, see the header of the script).
 `ARCHITECTURE.md` §8.7 describes the bundle.
 
@@ -78,7 +78,7 @@ submenu of the "⋯" menu lists every open plugin window.
 attaches to that console for `--help` and error messages; the terminal does not wait for it, so the output can appear
 after the next prompt. Piping it (`komponist.exe --help | more`) makes the shell wait.
 
-**Building the zip yourself:** `scripts/package-windows.sh` (Git Bash) builds `komponist.exe` and the thirteen bundled CLAP devices, then writes
+**Building the zip yourself:** `scripts/package-windows.sh` (Git Bash) builds `komponist.exe` and the thirteen bundled devices, then writes
 `dist/komponist-<version>-windows-x86_64.zip` with its `.sha256`; signing is optional, see the header of the script.
 `ARCHITECTURE.md` §8.8 describes the package. The script builds with ASIO and stops with an error when LLVM's
 `libclang.dll` is missing (`--no-asio` builds without ASIO).
@@ -152,7 +152,7 @@ missing bundles fail the tests that need them.
 To measure the demo mix offline, run
 `cargo test -p komponist-app --test it showcase::render_levels -- --ignored --nocapture`.
 The test uses the staged headless bundles. To exercise an authenticated release package, run
-`scripts/measure-bundled-clap.py --current-projects PATH_TO_PACKAGED_APP`.
+`scripts/measure-bundled-devices.py --current-projects PATH_TO_PACKAGED_APP`.
 
 ## Executable
 
@@ -172,11 +172,11 @@ the executable.
 
 | Platform | Executable | Bundles |
 |---|---|---|
-| Linux | `komponist` | `bundled-clap/*.clap` (shared libraries) |
-| macOS | `komponist.app/Contents/MacOS/komponist` | `komponist.app/Contents/Resources/bundled-clap/*.clap` (bundle directories, each ad-hoc signed) |
-| Windows | `komponist.exe` | `bundled-clap\*.clap` (DLLs; Authenticode-signed when a certificate is configured) |
+| Linux | `komponist` | `bundled-devices/*.clap` (shared libraries) |
+| macOS | `komponist.app/Contents/MacOS/komponist` | `komponist.app/Contents/Resources/bundled-devices/*.clap` (bundle directories, each ad-hoc signed) |
+| Windows | `komponist.exe` | `bundled-devices\*.clap` (DLLs; Authenticode-signed when a certificate is configured) |
 
-For a permanent installation from a release archive, keep the executable and its `bundled-clap/` directory together.
+For a permanent installation from a release archive, keep the executable and its `bundled-devices/` directory together.
 On Linux, a symlink to that executable can put it on your PATH. The plugin bridge runs through the same executable
 (`komponist --bridge`) and hosts third-party plugins only.
 

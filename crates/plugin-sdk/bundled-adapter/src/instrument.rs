@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use komponist_device_core::{DeviceNote, Dsp, SAMPLE_RATES, dispatch_note, pitch_bend_bytes};
-use komponist_native_clap_sdk::{NativeClapLayout, Panel};
+use komponist_device_sdk::{NativeClapLayout, Panel};
 use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
 
@@ -221,7 +221,7 @@ pub(crate) fn apply_note(
 }
 
 /// Translates a CLAP note or MIDI event to the host-independent [`DeviceNote`]; `None` for events
-/// a device ignores. Wildcards stay wildcards: one definition for every bundled CLAP (#223).
+/// a device ignores. Wildcards stay wildcards: one definition for every bundled device (#223).
 pub fn to_device_note(event: NoteEvent<()>) -> Option<DeviceNote> {
     let midi_value = |value: f32| (value.clamp(0.0, 1.0) * 127.0).round() as u8;
     Some(match event {
@@ -294,7 +294,7 @@ impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
         if !preset.is_null() {
             return preset;
         }
-        komponist_native_clap_sdk::extension::<Self>(id)
+        komponist_device_sdk::extension::<Self>(id)
     }
 }
 

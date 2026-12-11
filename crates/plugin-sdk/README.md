@@ -3,7 +3,7 @@
 This workspace contains a source-pinned [Rust SDK](author/) and a [stereo gain example](example/).
 The example is an ordinary CLAP audio effect. It reports Gain and Mix through the standard CLAP
 parameter extension and supplies a localized native panel through the [device-layout
-extension](../../docs/clap-device-layout/README.md). A CLAP host can load the bundle as usual.
+extension](../../docs/device-extensions/README.md). A CLAP host can load the bundle as usual.
 Komponist runs DSP in its plugin bridge and draws the validated panel in the app.
 
 The internal [`bundled-adapter`](bundled-adapter/) package connects Komponist's own device
@@ -20,12 +20,12 @@ workspace builds the CLAP example independently of the app. It uses its own lock
 ```sh
 cd crates/plugin-sdk
 cargo test --locked --workspace
-cargo run --locked -p native-clap-xtask -- bundle --release
-cargo run --locked -p native-clap-xtask -- validate target/bundled/native_clap_example.clap
+cargo run --locked -p device-sdk-xtask -- bundle --release
+cargo run --locked -p device-sdk-xtask -- validate target/bundled/device_sdk_example.clap
 ```
 
 With the default Cargo target directory, the bundle is at
-`crates/plugin-sdk/target/bundled/native_clap_example.clap`. The app and the bundle must target
+`crates/plugin-sdk/target/bundled/device_sdk_example.clap`. The app and the bundle must target
 the same architecture. The bundle command accepts `--target TRIPLE` and `--out-dir DIRECTORY`
 when you need to specify the build target or stage the output elsewhere.
 
@@ -41,13 +41,13 @@ labels. Build the plain CLAP variant
 into a separate directory to exercise the standard parameter view:
 
 ```sh
-cargo run --locked -p native-clap-xtask -- bundle --release --no-default-features --out-dir target/bundled/plain
-cargo run --locked -p native-clap-xtask -- validate target/bundled/plain/native_clap_example.clap --plain
+cargo run --locked -p device-sdk-xtask -- bundle --release --no-default-features --out-dir target/bundled/plain
+cargo run --locked -p device-sdk-xtask -- validate target/bundled/plain/device_sdk_example.clap --plain
 ```
 
 ### Install and rescan
 
-Copy `native_clap_example.clap` into a per-user CLAP folder. Copy the entire bundle directory on
+Copy `device_sdk_example.clap` into a per-user CLAP folder. Copy the entire bundle directory on
 macOS. The following destinations are scanned by komponist:
 
 | Platform | Default per-user folder |
@@ -61,7 +61,7 @@ You can choose a separate developer directory using **Settings → Plugins → +
 Change Gain or Mix, save the project and reopen it to check that the value is restored. With the
 native build, change the language between English and German in **Settings → Appearance → Language**
 to see the localized panel.
-Both builds have the CLAP ID `org.klang-studio.komponist.native-clap-example`. Install one build
+Both builds have the CLAP ID `org.klang-studio.komponist.device-sdk-example`. Install one build
 at a time when testing manually. Quit komponist, replace the installed bundle, then relaunch and
 rescan. Reopen the project or insert a fresh instance to see the plain build's generic controls.
 [App and plugin installation](../../docs/INSTALL.md).
@@ -73,10 +73,10 @@ from the repository root in Bash on Linux or macOS:
 ```sh
 scratch="$(mktemp -d)"
 sdk=crates/plugin-sdk/Cargo.toml
-cargo run --locked --manifest-path "$sdk" -p native-clap-xtask -- bundle --release --out-dir "$scratch/native"
-cargo run --locked --manifest-path "$sdk" -p native-clap-xtask -- bundle --release --no-default-features --out-dir "$scratch/plain"
-KOMPONIST_SDK_EXAMPLE="$scratch/native/native_clap_example.clap" \
-  KOMPONIST_SDK_EXAMPLE_PLAIN="$scratch/plain/native_clap_example.clap" \
+cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --release --out-dir "$scratch/native"
+cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --release --no-default-features --out-dir "$scratch/plain"
+KOMPONIST_SDK_EXAMPLE="$scratch/native/device_sdk_example.clap" \
+  KOMPONIST_SDK_EXAMPLE_PLAIN="$scratch/plain/device_sdk_example.clap" \
   cargo test --locked -p komponist-app --test it sdk_example_uses_native_layout_and_falls_back
 ```
 
@@ -87,10 +87,10 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 $native = Join-Path $scratch 'native'
 $plain = Join-Path $scratch 'plain'
 $sdk = 'crates/plugin-sdk/Cargo.toml'
-cargo run --locked --manifest-path $sdk -p native-clap-xtask -- bundle --release --out-dir $native
-cargo run --locked --manifest-path $sdk -p native-clap-xtask -- bundle --release --no-default-features --out-dir $plain
-$env:KOMPONIST_SDK_EXAMPLE = Join-Path $native 'native_clap_example.clap'
-$env:KOMPONIST_SDK_EXAMPLE_PLAIN = Join-Path $plain 'native_clap_example.clap'
+cargo run --locked --manifest-path $sdk -p device-sdk-xtask -- bundle --release --out-dir $native
+cargo run --locked --manifest-path $sdk -p device-sdk-xtask -- bundle --release --no-default-features --out-dir $plain
+$env:KOMPONIST_SDK_EXAMPLE = Join-Path $native 'device_sdk_example.clap'
+$env:KOMPONIST_SDK_EXAMPLE_PLAIN = Join-Path $plain 'device_sdk_example.clap'
 cargo test --locked -p komponist-app --test it sdk_example_uses_native_layout_and_falls_back
 ```
 
@@ -105,18 +105,18 @@ device core. For example, with a pinned checkout in a sibling directory named
 ```toml
 [dependencies]
 komponist-device-core = { path = "../komponist-source/crates/builtin-devices/core" }
-komponist-native-clap-sdk = { path = "../komponist-source/crates/plugin-sdk/author" }
+komponist-device-sdk = { path = "../komponist-source/crates/plugin-sdk/author" }
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 ```
 
-Sampler instruments can advertise the optional [sampler UI extension](../../docs/clap-device-layout/sampler-ui.md) for host-side waveform, pad and slice preview workflows.
+Sampler instruments can advertise the optional [sampler UI extension](../../docs/device-extensions/sampler-ui.md) for host-side waveform, pad and slice preview workflows.
 
 Keep the device's nice-plug dependency at the same Git revision as the SDK. The SDK lockfile
 records that revision for the wrapper, core, derive macros, and logging crate. The wrapper
 changes are maintained in the [nice-plug fork](https://github.com/klang-studio/nice-plug/tree/00823b4584ebeafbe5d5bd8106dce9158290349d).
 
 Effects can additionally publish gain reduction and bounded detector data through the optional
-[CLAP audio-meter extension](../../docs/clap-device-layout/audio-meter.md).
+[CLAP audio-meter extension](../../docs/device-extensions/audio-meter.md).
 
 Define your device's audio processing, parameter declarations and defaults in nice-plug.
 Implement `NativeClapLayout::panel()` to return a `Panel` with the same contents each time.
@@ -148,20 +148,20 @@ them. The wrapper sends the values to the host flagged so that it does not recor
 automation. komponist takes them as the device's new state, so the undo step of the edit restores
 all of them.
 
-Add [graphs and canvases](../../docs/clap-device-layout/layout.md) to the panel grid and supply
+Add [graphs and canvases](../../docs/device-extensions/layout.md) to the panel grid and supply
 their localized names and descriptions in `Panel::graph_labels` and `Panel::canvases`.
 For a canvas, implement `display::DisplaySource` on the instance data and register
 `display::extension`. The example draws the current gain response. Run the example's bundle
 scanner to verify the layout and display callback.
 
-A `steps` or `sample_grid` graph shows a [device-data array](../../docs/clap-device-layout/layout.md#device-data-and-action-menus)
+A `steps` or `sample_grid` graph shows a [device-data array](../../docs/device-extensions/layout.md#device-data-and-action-menus)
 instead of parameters. Declare the arrays in `Panel::device_data.arrays` and bind a graph's
 `values` role with `GraphBinding::data`. A key template such as `seq.{lane}` gives each option of
 the selector `lane` its own array. A `CellParam::Actions` cell in a `WidgetKind::ActionMenu` half
 cell lists device actions. Translate its entries in `Panel::device_data.action_labels` and its
 name in `Panel::parameter_labels` under the menu key. The SDK declares `device-data` for you. Supply the
 values and apply the edits by implementing `device_data::DataSource` on the instance data and
-registering `device_data::extension` ([device data](../../docs/clap-device-layout/device-data.md)).
+registering `device_data::extension` ([device data](../../docs/device-extensions/device-data.md)).
 
 ### Optional sidechain fallback
 
@@ -169,7 +169,7 @@ A device with a separate auxiliary audio port can call the SDK's
 `sidechain_fallback_to_main::<AUX_CONFIG_ID>(id)` from `ClapPlugin::clap_custom_extension`.
 The ID must match the standard CLAP audio ports configuration that exposes the auxiliary
 input. The host can then feed the main signal to the auxiliary input whenever the sidechain
-has no connected source. [Sidechain fallback](../../docs/clap-device-layout/sidechain-fallback.md)
+has no connected source. [Sidechain fallback](../../docs/device-extensions/sidechain-fallback.md)
 
 ### Choice controls
 
@@ -185,7 +185,7 @@ order from the CLAP minimum to its maximum. Each choice needs a label for `defau
 enum with CLAP values 0 and 1 and English and German labels:
 
 ```rust
-use komponist_native_clap_sdk::{Cell, Half, ParamId, WidgetKind, layout};
+use komponist_device_sdk::{Cell, Half, ParamId, WidgetKind, layout};
 
 let mode_cell = Cell::half(0, 1, 2, Half::Top, WidgetKind::Dropdown, layout::param("mode"));
 panel.grid.pages[0].cells.push(mode_cell);
@@ -221,7 +221,7 @@ key your provider declares, and mark the state dirty; report failures with `on_e
 device starts in a factory preset, report it with `loaded` while the host activates it: komponist
 shows it for a device that records no preset, without an undo step. Do not put
 the preset name into your state for the host: komponist does not read it. See
-[CLAP preset interoperability](../../docs/clap-device-layout/presets.md).
+[CLAP preset interoperability](../../docs/device-extensions/presets.md).
 
 ## Prepare release metadata
 
@@ -236,7 +236,7 @@ xtask/check-bundle.sh x86_64-unknown-linux-gnu "$(git rev-parse HEAD)"
 The script checks the revision and worktree before the build and again before generating
 metadata. It builds and validates both variants, packages the native bundle with the license
 files, and scans the extracted bundle. With the default Cargo target directory, the archive
-and JSON metadata are in `target/native-clap-dist/`.
+and JSON metadata are in `target/device-sdk-dist/`.
 
 The JSON records the discovered CLAP plugin ID and version, the platform target, the layout
 extension ID, the source revision and license, and the archive name, size
@@ -256,5 +256,5 @@ built and installed manually with the workflow above.
 Implement `assets::AssetProvider` and publish `assets::extension` from the plugin's
 CLAP extension entry point. The provider can advertise file slots, offline preparation,
 or both. The host resolves and persists the paths, and the plugin manages the runtime
-files. The [asset contract](../../docs/clap-device-layout/device-assets.md) describes
+files. The [asset contract](../../docs/device-extensions/device-assets.md) describes
 the request lifecycle and payload limits.

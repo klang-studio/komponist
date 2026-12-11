@@ -1,13 +1,13 @@
-//! Stereo Delay exported through the native CLAP adapter.
+//! Stereo Delay exported through the device adapter.
 
-use komponist_bundled_clap_adapter::{
+use komponist_device_adapter::{
     Binding, DeviceDefinition, Effect, device_labels, panel_from_parts, parameter_display,
 };
 use komponist_device_core::Spec;
+use komponist_device_sdk::{GraphLabels, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
 use komponist_model::params::layout::WidgetKind;
-use komponist_native_clap_sdk::{GraphLabels, Panel};
 use nice_plug::prelude::*;
 
 struct Delay;
@@ -74,7 +74,7 @@ impl DeviceDefinition for Delay {
 
 type DelayPlugin = Effect<Delay>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Delay {
+impl komponist_device_adapter::AudioDefinition for Delay {
     fn authored_panel() -> Option<Panel> {
         let english_params = Self::SPEC.params_in(Lang::En);
         let mut panel = panel_from_parts(
@@ -129,7 +129,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Delay {
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Delay, DelayPlugin);
+komponist_device_adapter::export_spec_with_presets!(Delay, DelayPlugin);
 
 #[cfg(test)]
 #[path = "../../../effect_parity.rs"]
@@ -194,5 +194,5 @@ fn the_panel_keeps_the_xy_grid_and_clap_parameter_ids() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Delay>();
+    komponist_device_adapter::assert_choice_bindings::<Delay>();
 }

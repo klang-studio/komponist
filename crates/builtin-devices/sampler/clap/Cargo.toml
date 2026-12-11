@@ -18,11 +18,11 @@ crate-type = ["cdylib"]
 fixture-without-parameter-display = []
 
 [dependencies]
-komponist-bundled-clap-adapter.workspace = true
+komponist-device-adapter.workspace = true
 komponist-device-core.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
-komponist-native-clap-sdk.workspace = true
+komponist-device-sdk.workspace = true
 komponist-sampler-clap.workspace = true
 komponist-sampler.workspace = true
 komponist-sampler-shared.workspace = true

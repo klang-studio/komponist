@@ -46,7 +46,7 @@ python=python3
 if ! command -v "$python" >/dev/null; then
     python=python
 fi
-CARGO_TARGET_DIR="$root/target" "$python" "$root/scripts/bundled-clap.py" \
+CARGO_TARGET_DIR="$root/target" "$python" "$root/scripts/bundled-devices.py" \
     --target "$target" --inventory native-fixtures stage "$fixture_stage/native-fixtures" >/dev/null
 install_fixture() {
     local source="$1"
@@ -63,13 +63,13 @@ rm -rf "$out/builtin-clap/limiter.clap"
 install_fixture komponist_limiter "$out/state-sync-clap/limiter.clap"
 
 # Headless tests run the shipped devices from the same verified inventory as a packaged app.
-CARGO_TARGET_DIR="$root/target" "$python" "$root/scripts/bundled-clap.py" \
+CARGO_TARGET_DIR="$root/target" "$python" "$root/scripts/bundled-devices.py" \
     --target "$target" --inventory all stage "$fixture_stage/payload" >/dev/null
 headless="$out/headless-bundles"
 mkdir -p "$headless"
 "$python" -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' \
     "$fixture_stage/payload/manifest.json" > "$fixture_stage/manifest.sha256"
-rm -rf "$headless/bundled-clap"
-mv "$fixture_stage/payload" "$headless/bundled-clap"
+rm -rf "$headless/bundled-devices"
+mv "$fixture_stage/payload" "$headless/bundled-devices"
 mv "$fixture_stage/manifest.sha256" "$headless/manifest.sha256"
-echo "$headless/bundled-clap"
+echo "$headless/bundled-devices"

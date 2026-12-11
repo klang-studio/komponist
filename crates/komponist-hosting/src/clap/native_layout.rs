@@ -1,4 +1,4 @@
-//! Main-thread reader for the C ABI in docs/clap-device-layout/clap-device-layout.h.
+//! Main-thread reader for the C ABI in docs/device-extensions/clap-device-layout.h.
 
 use clap_sys::plugin::clap_plugin;
 use komponist_plugin_api::native_layout::{EXTENSION_ID, LayoutError, MAX_BYTES, NativeLayout};

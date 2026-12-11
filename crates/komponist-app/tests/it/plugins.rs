@@ -998,7 +998,7 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
         eprintln!("set KOMPONIST_LAYOUT_FIXTURE to the standalone C CLAP fixture");
         return;
     };
-    let dir = scratch("native-clap-layout");
+    let dir = scratch("native-layout");
     let installed = dir.join("installed");
     std::fs::create_dir_all(&installed).unwrap();
     let dirs = PluginDirs {
@@ -1406,7 +1406,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
     use komponist_plugin_api::device_assets::{AssetStatus, OfflineRequest, OfflineStatus};
     use std::path::{Path, PathBuf};
 
-    const PLUGIN_ID: &str = "org.klang-studio.komponist.native-clap-example";
+    const PLUGIN_ID: &str = "org.klang-studio.komponist.device-sdk-example";
     let Some(native) = std::env::var_os("KOMPONIST_SDK_EXAMPLE") else {
         eprintln!(
             "set KOMPONIST_SDK_EXAMPLE and KOMPONIST_SDK_EXAMPLE_PLAIN to the bundled SDK example builds"

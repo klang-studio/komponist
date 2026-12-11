@@ -14,7 +14,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, TempDir};
 
-const DIRECTORY: &str = "bundled-clap";
+const DIRECTORY: &str = "bundled-devices";
 const MANIFEST: &str = "manifest.json";
 const MAX_MANIFEST_BYTES: u64 = 1_048_576;
 
@@ -55,7 +55,7 @@ struct Bundle {
     files: BTreeMap<PathBuf, [u8; 32]>,
 }
 
-/// Why an installed bundled CLAP could not be verified for direct hosting.
+/// Why an installed bundled device could not be verified for direct hosting.
 #[derive(Debug)]
 pub struct BundleVerificationError {
     path: PathBuf,
@@ -73,7 +73,7 @@ impl BundleVerificationError {
 
 impl std::fmt::Display for BundleVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "bundled CLAP {}: {}", self.path.display(), self.reason)
+        write!(f, "bundled device {}: {}", self.path.display(), self.reason)
     }
 }
 
@@ -121,7 +121,7 @@ impl VerifiedClap {
 
 impl BundledClap {
     pub(crate) fn installed_directory() -> Result<Option<PathBuf>, BundleVerificationError> {
-        if option_env!("KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256").is_none() {
+        if option_env!("KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256").is_none() {
             return Ok(None);
         }
         let executable = std::env::current_exe()
@@ -137,7 +137,7 @@ impl BundledClap {
     ///
     /// `cache_dir` is an application-owned cache directory on an executable-capable volume.
     pub fn discover(cache_dir: &Path) -> Result<Option<Self>, BundleVerificationError> {
-        let Some(embedded_hash) = option_env!("KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256") else {
+        let Some(embedded_hash) = option_env!("KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256") else {
             return Ok(None);
         };
         let Some(root) = Self::installed_directory()? else {
@@ -147,7 +147,7 @@ impl BundledClap {
             root,
             cache_dir.to_owned(),
             embedded_hash,
-            env!("KOMPONIST_BUNDLED_CLAP_TARGET"),
+            env!("KOMPONIST_BUNDLED_DEVICES_TARGET"),
         )
         .map(Some)
     }
@@ -165,7 +165,7 @@ impl BundledClap {
             root,
             cache_dir.to_owned(),
             expected_digest,
-            env!("KOMPONIST_BUNDLED_CLAP_TARGET"),
+            env!("KOMPONIST_BUNDLED_DEVICES_TARGET"),
         )
     }
 
@@ -689,12 +689,12 @@ mod tests {
         let executable = Path::new("/moved/Komponist.app/Contents/MacOS/komponist");
         assert_eq!(
             root_for_executable(executable, true).unwrap(),
-            Path::new("/moved/Komponist.app/Contents/Resources/bundled-clap")
+            Path::new("/moved/Komponist.app/Contents/Resources/bundled-devices")
         );
         let executable = Path::new("/moved/komponist/komponist");
         assert_eq!(
             root_for_executable(executable, false).unwrap(),
-            Path::new("/moved/komponist/bundled-clap")
+            Path::new("/moved/komponist/bundled-devices")
         );
     }
 

@@ -137,11 +137,11 @@ not for any check starting with "Linux x86_64". A failure is in the part job's l
 
 ## Bundled devices in a worktree
 
-The thirteen devices are separate CLAP bundles in `bundled-clap/` next to the executable (`Contents/Resources/bundled-clap`
+The thirteen devices are separate CLAP bundles in `bundled-devices/` next to the executable (`Contents/Resources/bundled-devices`
 in the macOS app), verified against a manifest hash that is compiled into the binary. A worktree needs no setup:
 `scripts/run.sh` builds and stages them for the app, `scripts/build-test-plugins.sh` (run by `scripts/check.sh`) stages
 them under `target/test-plugins/<os>/headless-bundles` for the tests. Release packages are built from the same stage
-(`scripts/bundled-clap.py`, `scripts/bundle-macos.sh`, `scripts/package-windows.sh`; signing: see their headers).
+(`scripts/bundled-devices.py`, `scripts/bundle-macos.sh`, `scripts/package-windows.sh`; signing: see their headers).
 
 ## Commands
 

@@ -1,11 +1,11 @@
-//! The eight-pad drum sampler packaged as a native CLAP instrument.
+//! The eight-pad drum sampler packaged as a CLAP instrument.
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, panel_from_parts};
+use komponist_device_adapter::{Binding, DeviceDefinition, panel_from_parts};
 use komponist_device_core::{Dsp, Spec};
+use komponist_device_sdk::{GraphLabels, Pad, PadBank, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, DeviceLayout, SEL, WidgetKind};
 use komponist_model::params::{ParamContext, ParamId, ParamInfo, resolve};
-use komponist_native_clap_sdk::{GraphLabels, Pad, PadBank, Panel};
 use komponist_sampler::{PADS, PadField};
 use komponist_sampler_clap::{AssetEditIntent, Sampled, SampledDefinition};
 use komponist_sampler_shared::{ManagedLoader, SamplerHandle};
@@ -56,9 +56,7 @@ impl SampledDefinition for DrumSampler {
             Self::SPEC.params_in(Lang::En),
             Self::SPEC.params_in(Lang::De),
         );
-        panel.device_labels = Some(komponist_bundled_clap_adapter::device_labels(
-            &Self::SPEC.catalog,
-        ));
+        panel.device_labels = Some(komponist_device_adapter::device_labels(&Self::SPEC.catalog));
         // The pad heading identifies the current pad. Keep the full names for automation
         // and the host's parameter list, and use the short W1 label on the card.
         for pad in 1..=PADS {
@@ -231,5 +229,5 @@ fn authored_pad_bank_preserves_every_pad_editor() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<DrumSampler>();
+    komponist_device_adapter::assert_choice_bindings::<DrumSampler>();
 }

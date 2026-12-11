@@ -14,10 +14,10 @@ use std::ffi::{CStr, c_void};
 use std::sync::{Arc, Mutex};
 
 use clap_sys::plugin::clap_plugin;
-use komponist_bundled_clap_adapter::{DeviceDefinition, Parameters, to_device_note};
+use komponist_device_adapter::{DeviceDefinition, Parameters, to_device_note};
 use komponist_device_core::pinned_clap_state::{MAX_SAMPLE_ASSET_BYTES, SAMPLE_ASSETS_FIELD};
 use komponist_device_core::{Dsp, SAMPLE_RATES, dispatch_note};
-use komponist_native_clap_sdk::{NativeClapLayout, Panel};
+use komponist_device_sdk::{NativeClapLayout, Panel};
 use komponist_plugin_api::device_assets::edit_state;
 pub use komponist_plugin_api::device_assets::edit_state::Intent as AssetEditIntent;
 use komponist_plugin_api::sampler_ui::{
@@ -34,7 +34,7 @@ const STEREO: NonZeroU32 = NonZeroU32::new(2).unwrap();
 pub trait SampledDefinition: DeviceDefinition {
     const PADS: usize;
     const SLICE_SETTINGS: Option<SliceSettingsCodec> = None;
-    const DISPLAY: Option<fn(&Parameters, &mut komponist_native_clap_sdk::display::Display)> = None;
+    const DISPLAY: Option<fn(&Parameters, &mut komponist_device_sdk::display::Display)> = None;
 
     fn panel() -> Panel;
 
@@ -439,9 +439,9 @@ impl<T: SampledDefinition> ClapPlugin for Sampled<T> {
         } else if id == edit_state::EXTENSION_ID {
             asset_edit::extension::<T>()
         } else if id == komponist_plugin_api::device_assets::EXTENSION_ID {
-            komponist_native_clap_sdk::assets::extension::<Self, SampleParameters<T>>(id)
-        } else if id == komponist_native_clap_sdk::display::EXTENSION_ID && T::DISPLAY.is_some() {
-            komponist_native_clap_sdk::display::extension::<Self, SampleParameters<T>>(id)
+            komponist_device_sdk::assets::extension::<Self, SampleParameters<T>>(id)
+        } else if id == komponist_device_sdk::display::EXTENSION_ID && T::DISPLAY.is_some() {
+            komponist_device_sdk::display::extension::<Self, SampleParameters<T>>(id)
         } else if id == komponist_plugin_api::waveform_markers::EXTENSION_ID
             && T::SLICE_SETTINGS.is_some()
         {
@@ -449,7 +449,7 @@ impl<T: SampledDefinition> ClapPlugin for Sampled<T> {
         } else if id == komponist_plugin_api::signal_taps::EXTENSION_ID {
             playhead::extension::<T>()
         } else {
-            komponist_native_clap_sdk::extension::<Self>(id)
+            komponist_device_sdk::extension::<Self>(id)
         }
     }
 }

@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn save_as_preserves_the_program_and_project_replacement_rebuilds_it() {
         let temp = tempfile::tempdir().unwrap();
-        let host = PluginHost::without_bundled_clap(PluginManagerConfig::defaults(temp.path()));
+        let host = PluginHost::without_bundled_devices(PluginManagerConfig::defaults(temp.path()));
         let mut session = Session::new(
             Document::new(demo_project()),
             EngineSync::null(Box::new(host)),

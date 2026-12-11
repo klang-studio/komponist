@@ -53,14 +53,14 @@ komponist-engine = { path = "crates/komponist-engine" }
 komponist-processor = { path = "crates/komponist-processor" }
 komponist-audio = { path = "crates/komponist-audio" }
 komponist-arpeggiator = { path = "crates/builtin-devices/arpeggiator" }
-komponist-bundled-clap-adapter = { path = "crates/plugin-sdk/bundled-adapter" }
+komponist-device-adapter = { path = "crates/plugin-sdk/bundled-adapter" }
 komponist-delay = { path = "crates/builtin-devices/delay" }
 komponist-device-core = { path = "crates/builtin-devices/core" }
 komponist-eq = { path = "crates/builtin-devices/eq" }
 komponist-general-sampler = { path = "crates/builtin-devices/general-sampler" }
 komponist-hexa = { path = "crates/builtin-devices/hexa" }
 komponist-limiter = { path = "crates/builtin-devices/limiter" }
-komponist-native-clap-sdk = { path = "crates/plugin-sdk/author" }
+komponist-device-sdk = { path = "crates/plugin-sdk/author" }
 komponist-pixel = { path = "crates/builtin-devices/pixel" }
 komponist-presse = { path = "crates/builtin-devices/presse" }
 komponist-reverb = { path = "crates/builtin-devices/reverb" }
@@ -162,7 +162,7 @@ log = { version = "0.4.35", features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Exact pins, moved here from the crates that used them (#241, rule 8): sha2 in komponist-plugins,
-# crossbeam-queue in the bundled CLAP devices.
+# crossbeam-queue in the bundled devices.
 sha2 = "=0.11.3"
 crossbeam-queue = "=0.3.14"
 postcard = "1.1.3"

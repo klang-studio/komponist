@@ -587,7 +587,7 @@ fn hexa_moving_an_edited_control_itself_ends_in_its_value() {
 // The shipped Limiter: a ceiling gesture audibly follows undo and redo.
 
 #[test]
-#[ignore = "requires the authenticated release payload; run measure-bundled-clap.py --current-projects"]
+#[ignore = "requires the authenticated release payload; run measure-bundled-devices.py --current-projects"]
 fn packaged_limiter_drag_is_one_step_and_undo_redo_restore_the_sound() {
     let launcher = PathBuf::from(
         std::env::var_os("KOMPONIST_CURRENT_BUNDLED_APP").expect("packaged launcher"),

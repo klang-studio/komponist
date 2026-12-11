@@ -193,7 +193,7 @@ pub struct Card {
     pub warning: Option<String>,
     /// The knobs (empty while not running).
     pub params: Vec<Param>,
-    /// The device ships as a bundled CLAP.
+    /// The device ships with komponist as a bundled device.
     pub(super) bundled: bool,
     /// Its plugin window is open.
     pub open: bool,
@@ -1517,7 +1517,7 @@ mod tests {
         let host = komponist_session::device_host::PluginHost::headless_fixture();
         let mut card = cards(Lang::En, &project.tracks[2], &host, &[]).remove(0);
         let native = komponist_plugin_api::native_layout::NativeLayout::parse(include_bytes!(
-            "../../../../../docs/clap-device-layout/example.json"
+            "../../../../../docs/device-extensions/example.json"
         ))
         .unwrap();
         card.layout = native_card_layout(&native, Lang::En);
@@ -1547,7 +1547,7 @@ mod tests {
         let host = komponist_session::device_host::PluginHost::headless_fixture();
         let mut card = cards(Lang::En, &project.tracks[2], &host, &[]).remove(0);
         let native = komponist_plugin_api::native_layout::NativeLayout::parse(include_bytes!(
-            "../../../../../docs/clap-device-layout/device-data-example.json"
+            "../../../../../docs/device-extensions/device-data-example.json"
         ))
         .unwrap();
         card.layout = native_card_layout(&native, Lang::De);

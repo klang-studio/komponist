@@ -12,7 +12,7 @@ use core::ffi::{CStr, c_void};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use komponist_native_clap_sdk::signal_taps;
+use komponist_device_sdk::signal_taps;
 use komponist_processor::SampleTap;
 use komponist_processor::tap::DEFAULT_CAPACITY;
 use nice_plug::prelude::ClapPlugin;

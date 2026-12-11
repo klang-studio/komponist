@@ -2751,23 +2751,10 @@ version = "0.1.0"
 dependencies = [
  "clap-sys",
  "komponist-arpeggiator",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-model",
- "komponist-native-clap-sdk",
- "komponist-processor",
- "nice-plug",
- "serde_json",
-]
-
-[[package]]
-name = "komponist-bundled-clap-adapter"
-version = "0.1.0"
-dependencies = [
- "komponist-device-core",
- "komponist-i18n",
- "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-processor",
  "nice-plug",
  "serde_json",
@@ -2778,12 +2765,12 @@ name = "komponist-bundled-delay"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
  "komponist-delay",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "nice-plug",
  "serde_json",
 ]
@@ -2793,12 +2780,12 @@ name = "komponist-bundled-eq"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-eq",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "nice-plug",
  "serde_json",
 ]
@@ -2809,12 +2796,12 @@ version = "0.1.0"
 dependencies = [
  "clap-sys",
  "hound",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-general-sampler",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-plugin-api",
  "komponist-sampler-clap",
  "komponist-sampler-shared",
@@ -2829,10 +2816,10 @@ name = "komponist-bundled-hall"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-reverb",
  "nice-plug",
  "serde_json",
@@ -2845,11 +2832,11 @@ dependencies = [
  "assert_no_alloc",
  "clap-sys",
  "crossbeam-queue",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
+ "komponist-device-sdk",
  "komponist-hexa",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-processor",
  "nice-plug",
  "serde",
@@ -2861,12 +2848,12 @@ name = "komponist-bundled-limiter"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-limiter",
  "komponist-model",
- "komponist-native-clap-sdk",
  "nice-plug",
  "serde_json",
 ]
@@ -2876,11 +2863,11 @@ name = "komponist-bundled-pixel"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-pixel",
  "nice-plug",
  "serde_json",
@@ -2891,11 +2878,11 @@ name = "komponist-bundled-presse"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-presse",
  "nice-plug",
  "serde_json",
@@ -2907,11 +2894,11 @@ version = "0.1.0"
 dependencies = [
  "clap-sys",
  "hound",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-sampler",
  "komponist-sampler-clap",
  "komponist-sampler-shared",
@@ -2926,11 +2913,11 @@ name = "komponist-bundled-scale"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-processor",
  "komponist-scale",
  "nice-plug",
@@ -2942,12 +2929,12 @@ name = "komponist-bundled-surf"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
  "komponist-device-dsp",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-surf",
  "komponist-volt",
  "nice-plug",
@@ -2959,11 +2946,11 @@ name = "komponist-bundled-volt"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
+ "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
- "komponist-native-clap-sdk",
  "komponist-volt",
  "nice-plug",
  "serde_json",
@@ -2981,6 +2968,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-device-adapter"
+version = "0.1.0"
+dependencies = [
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-device-core"
 version = "0.2.0"
 dependencies = [
@@ -2995,6 +2995,18 @@ dependencies = [
 [[package]]
 name = "komponist-device-dsp"
 version = "0.2.0"
+
+[[package]]
+name = "komponist-device-sdk"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-core",
+ "komponist-model",
+ "komponist-plugin-api",
+ "nice-plug",
+ "serde_json",
+]
 
 [[package]]
 name = "komponist-engine"
@@ -3124,18 +3136,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-native-clap-sdk"
-version = "0.1.0"
-dependencies = [
- "clap-sys",
- "komponist-device-core",
- "komponist-model",
- "komponist-plugin-api",
- "nice-plug",
- "serde_json",
-]
-
-[[package]]
 name = "komponist-pixel"
 version = "0.2.0"
 dependencies = [
@@ -3244,9 +3244,9 @@ name = "komponist-sampler-clap"
 version = "0.2.0"
 dependencies = [
  "clap-sys",
- "komponist-bundled-clap-adapter",
+ "komponist-device-adapter",
  "komponist-device-core",
- "komponist-native-clap-sdk",
+ "komponist-device-sdk",
  "komponist-plugin-api",
  "komponist-sampler-shared",
  "nice-plug",

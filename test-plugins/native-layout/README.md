@@ -1,6 +1,6 @@
-# Native CLAP layout interoperability
+# Native layout interoperability
 
-The [layout contract](../../docs/clap-device-layout/README.md) defines the extension table and the
+The [layout contract](../../docs/device-extensions/README.md) defines the extension table and the
 bounded document carried by it. These standalone prototypes exercise the contract through real
 CLAP plugin entry points.
 
@@ -18,7 +18,7 @@ revision. The combined check is exercised on Linux with a C11 compiler, Python 3
 
 ```sh
 fixture=test-plugins/native-layout/c-fixture
-contract=docs/clap-device-layout
+contract=docs/device-extensions
 scratch="$(mktemp -d)"
 "$fixture/build.sh" /path/to/clap/include "$contract" "$contract/example.json" "$scratch/c"
 test-plugins/native-layout/nice-plug/verify.sh /path/to/nice-plug "$scratch/rust"

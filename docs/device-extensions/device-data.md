@@ -66,7 +66,7 @@ A `steps` graph can bind the `playheads` role of its `signal_taps` to a
 ## Rust
 
 Devices written with the [plugin SDK](../../crates/plugin-sdk/README.md) implement
-`komponist_native_clap_sdk::device_data::DataSource` and register
+`komponist_device_sdk::device_data::DataSource` and register
 `device_data::extension::<Plugin, Data>`. An action that sets the device's own parameters changes
 them in the state object of the `OwnState` the edit receives and hands it back: the wrapper
 applies it as a state load and the host rescans the values. Pixel (`builtin-devices/pixel`) is an

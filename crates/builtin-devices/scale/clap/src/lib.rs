@@ -1,6 +1,6 @@
 //! Scale as an event-only CLAP bundle with its bilingual native layout.
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, MidiEffect};
+use komponist_device_adapter::{Binding, DeviceDefinition, MidiEffect};
 use komponist_device_core::Spec;
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
@@ -143,13 +143,13 @@ enum Mode {
 
 type ScalePlugin = MidiEffect<Scale>;
 
-impl komponist_bundled_clap_adapter::MidiDefinition for Scale {
+impl komponist_device_adapter::MidiDefinition for Scale {
     fn event_stage() -> Box<dyn komponist_processor::EventProcessor + Send> {
         komponist_scale::stage()
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Scale, ScalePlugin);
+komponist_device_adapter::export_spec_with_presets!(Scale, ScalePlugin);
 
 #[cfg(test)]
 #[path = "../../../layout_contract.rs"]
@@ -181,5 +181,5 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Scale>();
+    komponist_device_adapter::assert_choice_bindings::<Scale>();
 }

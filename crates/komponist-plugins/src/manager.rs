@@ -46,7 +46,7 @@ use komponist_plugin_api::waveform_markers::{self, EditStatus};
 use komponist_processor::Processor;
 
 use crate::bridge::{Bridge, SpawnSetup, StatePurpose, Timing, kill_and_reap};
-use crate::bundled_clap::{BundleVerificationError, BundledClap, VerifiedClap};
+use crate::bundled_devices::{BundleVerificationError, BundledClap, VerifiedClap};
 use crate::captured_edit::{CaptureScope, CapturedEditResult};
 use crate::catalog::{
     Catalog, PluginDirs, PluginLocation, SCAN_CACHE_FILE, SCAN_TIMEOUT, ScanCache, ScanProgress,
@@ -411,7 +411,7 @@ pub struct PluginManager {
     bridges: BTreeMap<DeviceId, Bridge>,
     next_param_edit: NonZeroU32,
     private_clap_dir: Option<PathBuf>,
-    bundled_clap: Option<Arc<BundledClap>>,
+    bundled_devices: Option<Arc<BundledClap>>,
     project_dir: Option<PathBuf>,
     /// CLAP IDs of running instances that were loaded from the manifest-verified package.
     verified_bundles: BTreeMap<DeviceId, String>,
@@ -444,21 +444,24 @@ impl PluginManager {
 
     /// An isolated test manager using its scan cache without the installed bundle inventory.
     #[doc(hidden)]
-    pub fn without_bundled_clap(config: PluginManagerConfig) -> Self {
+    pub fn without_bundled_devices(config: PluginManagerConfig) -> Self {
         Self::with_catalog(config, false)
     }
 
     /// Scan an authenticated inventory shared by the headless fixtures.
     #[doc(hidden)]
-    pub fn for_test_inventory(config: PluginManagerConfig, bundled_clap: Arc<BundledClap>) -> Self {
+    pub fn for_test_inventory(
+        config: PluginManagerConfig,
+        bundled_devices: Arc<BundledClap>,
+    ) -> Self {
         let mut manager = Self::from_inventory(
             config,
             true,
-            Some(bundled_clap.directory().to_owned()),
-            Some(bundled_clap),
+            Some(bundled_devices.directory().to_owned()),
+            Some(bundled_devices),
             Vec::new(),
         );
-        let ready = manager.bundled_clap.as_ref().is_some_and(|bundled| {
+        let ready = manager.bundled_devices.as_ref().is_some_and(|bundled| {
             bundled.bundle_entries().all(|(path, id)| {
                 manager
                     .cache
@@ -492,7 +495,7 @@ impl PluginManager {
             report(error);
             None
         });
-        let bundled_clap = if enable_bundles {
+        let bundled_devices = if enable_bundles {
             config.cache_file.parent().and_then(|path| {
                 BundledClap::discover(path).unwrap_or_else(|error| {
                     report(error);
@@ -506,7 +509,7 @@ impl PluginManager {
             config,
             enable_bundles,
             private_clap_dir,
-            bundled_clap.map(Arc::new),
+            bundled_devices.map(Arc::new),
             pending,
         )
     }
@@ -515,11 +518,11 @@ impl PluginManager {
         config: PluginManagerConfig,
         bundles_expected: bool,
         private_clap_dir: Option<PathBuf>,
-        bundled_clap: Option<Arc<BundledClap>>,
+        bundled_devices: Option<Arc<BundledClap>>,
         mut pending: Vec<PluginManagerEvent>,
     ) -> PluginManager {
         if bundles_expected
-            && bundled_clap.as_ref().is_none_or(|inventory| {
+            && bundled_devices.as_ref().is_none_or(|inventory| {
                 inventory
                     .bundle_entries()
                     .any(|(path, _)| !inventory.has_required_files(path))
@@ -537,7 +540,7 @@ impl PluginManager {
             bridges: BTreeMap::new(),
             next_param_edit: NonZeroU32::MIN,
             private_clap_dir,
-            bundled_clap,
+            bundled_devices,
             project_dir: None,
             verified_bundles: BTreeMap::new(),
             direct: BTreeMap::new(),
@@ -556,7 +559,7 @@ impl PluginManager {
     fn refresh_catalog(&mut self) {
         let mut descriptors = self.cache.descriptors();
         let available_bundles: BTreeSet<_> = self
-            .bundled_clap
+            .bundled_devices
             .iter()
             .flat_map(|inventory| {
                 inventory
@@ -608,7 +611,7 @@ impl PluginManager {
         edits: &[(&str, f64)],
         targets: &[&str],
     ) -> Result<crate::bundled_initial_state::InitialDevice, String> {
-        let inventory = self.bundled_clap.as_ref().ok_or_else(|| {
+        let inventory = self.bundled_devices.as_ref().ok_or_else(|| {
             "the demo requires the packaged CLAP inventory; run scripts/run.sh --demo".to_owned()
         })?;
         crate::bundled_initial_state::prepare(inventory, plugin_id, preset, edits, targets, None)
@@ -622,7 +625,7 @@ impl PluginManager {
         edits: &[(&str, f64)],
         markers: crate::bundled_initial_state::InitialMarkers<'_>,
     ) -> Result<crate::bundled_initial_state::InitialDevice, String> {
-        let inventory = self.bundled_clap.as_ref().ok_or_else(|| {
+        let inventory = self.bundled_devices.as_ref().ok_or_else(|| {
             "the demo requires the packaged CLAP inventory; run scripts/run.sh --demo".to_owned()
         })?;
         crate::bundled_initial_state::prepare(inventory, plugin_id, None, edits, &[], Some(markers))
@@ -642,7 +645,7 @@ impl PluginManager {
 
     /// Discovers the installed bundle inventory while keeping the external scan cache intact.
     pub fn start_bundled_scan(&mut self) {
-        if let Some(bundled) = &self.bundled_clap {
+        if let Some(bundled) = &self.bundled_devices {
             let root = bundled.directory().to_owned();
             self.start_scan_in(
                 &PluginDirs {
@@ -658,7 +661,7 @@ impl PluginManager {
         // Dropping a running job cancels it and kills its scan processes.
         self.scan = None;
         let mut dirs = dirs.clone();
-        if let Some(bundled) = &self.bundled_clap {
+        if let Some(bundled) = &self.bundled_devices {
             dirs.clap.retain(|path| path != bundled.directory());
             dirs.clap.insert(0, bundled.directory().to_owned());
         } else if let Some(private) = &self.private_clap_dir {
@@ -695,7 +698,7 @@ impl PluginManager {
         self.last_scan.is_none()
             && self.is_scanning()
             && self.catalog.packaged(id).is_none()
-            && self.bundled_clap.as_ref().is_some_and(|inventory| {
+            && self.bundled_devices.as_ref().is_some_and(|inventory| {
                 inventory
                     .bundle_entries()
                     .any(|(path, listed_id)| listed_id == id && inventory.has_required_files(path))
@@ -1744,9 +1747,9 @@ impl PluginManager {
         path: &Path,
         plugin_id: &str,
     ) -> Result<VerifiedClap, PluginError> {
-        self.bundled_clap
+        self.bundled_devices
             .as_ref()
-            .ok_or_else(|| PluginError::Ipc("bundled CLAP verification is unavailable".into()))?
+            .ok_or_else(|| PluginError::Ipc("bundled device verification is unavailable".into()))?
             .verify(path, plugin_id)
             .map_err(|error| PluginError::Ipc(error.to_string()))?
             .ok_or_else(|| PluginError::Ipc("bundle is not in the app release inventory".into()))
@@ -2116,7 +2119,7 @@ mod tests {
             cache_file: temp.path().join("plugins.json"),
             ..PluginManagerConfig::defaults(temp.path())
         };
-        let mut manager = PluginManager::without_bundled_clap(config);
+        let mut manager = PluginManager::without_bundled_devices(config);
         let removed = DeviceId(1);
         let other = DeviceId(2);
         for device in [removed, other] {
@@ -2141,7 +2144,7 @@ mod tests {
             cache_file: temp.path().join("plugins.json"),
             ..PluginManagerConfig::defaults(temp.path())
         };
-        let mut manager = PluginManager::without_bundled_clap(config);
+        let mut manager = PluginManager::without_bundled_devices(config);
         let device = DeviceId(1);
         let events = [
             PluginManagerEvent::WaveformMarkersEdited {
@@ -2191,7 +2194,7 @@ mod tests {
             cache_file: temp.path().join("plugins.json"),
             ..PluginManagerConfig::defaults(temp.path())
         };
-        let mut manager = PluginManager::without_bundled_clap(config);
+        let mut manager = PluginManager::without_bundled_devices(config);
         let device = Device {
             id: DeviceId(1),
             role: DeviceRole::Effect,

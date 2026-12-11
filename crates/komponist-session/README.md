@@ -10,7 +10,7 @@ thread. The crate can run without a window or an egui dependency.
 - [src/engine_sync.rs](src/engine_sync.rs) — Compiles document revisions and playback drafts,
   manages processor slots and coordinates audio and MIDI I/O.
 - [src/device_host.rs](src/device_host.rs) — Defines the host capabilities used by the session.
-  `PluginHost` runs verified bundled CLAP devices directly and hosts external plugins in bridge
+  `PluginHost` runs verified bundled devices directly and hosts external plugins in bridge
   processes.
 - [src/project_io.rs](src/project_io.rs) — Loads and validates project files, reports repairs,
   resolves project paths and atomically publishes saves.

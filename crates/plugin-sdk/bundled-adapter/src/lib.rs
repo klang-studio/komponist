@@ -1,4 +1,4 @@
-//! Adapts the shared device specs and DSP to the public native CLAP SDK.
+//! Adapts the shared device specs and DSP to the public device SDK.
 
 mod instrument;
 mod meter;
@@ -14,16 +14,16 @@ use std::ffi::{CStr, c_void};
 use std::sync::Arc;
 
 use komponist_device_core::{CatalogSpec, Dsp, SAMPLE_RATES, Spec};
-use komponist_i18n::Lang;
-use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
-use komponist_native_clap_sdk::{
+use komponist_device_sdk::{
     DeviceLayout, DisplayScale, DisplayUnit, NativeClapLayout, PageLabels, Panel, ParameterDisplay,
     PluginLabels,
 };
+use komponist_i18n::Lang;
+use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 use nice_plug::prelude::*;
 
 pub use instrument::{Instrument, to_device_note};
-pub use komponist_native_clap_sdk::signal_taps;
+pub use komponist_device_sdk::signal_taps;
 pub use midi_effect::MidiEffect;
 pub use parameter::{Binding, Choice, Parameters, assert_choice_bindings};
 
@@ -263,12 +263,12 @@ impl<T: AudioDefinition> ClapPlugin for Effect<T> {
             return meter;
         }
         if T::SIDECHAIN && T::SIDECHAIN_FROM_MAIN {
-            let fallback = komponist_native_clap_sdk::sidechain_fallback_to_main::<1>(id);
+            let fallback = komponist_device_sdk::sidechain_fallback_to_main::<1>(id);
             if !fallback.is_null() {
                 return fallback;
             }
         }
-        komponist_native_clap_sdk::extension::<Self>(id)
+        komponist_device_sdk::extension::<Self>(id)
     }
 }
 

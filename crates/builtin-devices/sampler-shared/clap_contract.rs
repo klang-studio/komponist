@@ -14,8 +14,8 @@ use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use komponist_native_clap_sdk::device_assets;
-use komponist_native_clap_sdk::sampler_ui::{EXTENSION_ID, MAX_BYTES, Snapshot, Status};
+use komponist_device_sdk::device_assets;
+use komponist_device_sdk::sampler_ui::{EXTENSION_ID, MAX_BYTES, Snapshot, Status};
 use nice_plug::prelude::ClapPlugin;
 use nice_plug::wrapper::clap::Wrapper;
 use serde_json::json;
@@ -337,7 +337,7 @@ pub(crate) fn sample_asset_roundtrip<P: ClapPlugin>(key: u8, gate_param: &str, h
     // SAFETY: The wrapper, event, and output buffers outlive their calls, and the test owns the
     // whole instance and acts as its control and audio threads sequentially.
     unsafe {
-        use komponist_native_clap_sdk::signal_taps::{
+        use komponist_device_sdk::signal_taps::{
             Descriptor, EXTENSION_ID, Extension, MAX_PAD_ACTIVITY_FRAME, PAD_ACTIVITY,
             PLAYHEAD_POSITION, PadActivity,
         };
@@ -388,7 +388,7 @@ pub(crate) fn sample_asset_roundtrip<P: ClapPlugin>(key: u8, gate_param: &str, h
             assets(&missing)
         );
 
-        use komponist_native_clap_sdk::device_assets;
+        use komponist_device_sdk::device_assets;
         let table =
             ((*plugin).get_extension.unwrap())(plugin, device_assets::EXTENSION_ID.as_ptr());
         let prepare = table
