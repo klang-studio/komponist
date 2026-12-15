@@ -253,6 +253,7 @@ devices-widget-param-list = Parameterliste
 
 # Placeholder: widget kind.
 devices-widget-param-grid = Parameterraster
+devices-widget-slider-list = Schiebereglerliste
 
 # Placeholder: widget kind.
 devices-widget-column-select = Spaltenwahl

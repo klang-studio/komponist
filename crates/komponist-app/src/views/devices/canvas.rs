@@ -1,8 +1,8 @@
-use egui::{Align2, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo};
-use komponist_plugin_api::device_canvas::{Alignment, FmFrame, Point, Primitive, REFRESH, Tone};
+use egui::{Pos2, Rect, Role, Sense, Ui, WidgetInfo};
+use komponist_plugin_api::device_canvas::{FmFrame, REFRESH};
 use komponist_plugin_api::native_layout::{Canvas, FmDiagram};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{TrackPalette, color, radius, typography, widget};
+use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::timeline::wheel;
 use komponist_ui::widgets::device::fm_algorithm::{FmAlgorithm, Topology};
 use komponist_ui::{fonts, px};
@@ -11,12 +11,17 @@ use super::cells::{native_selection, native_selection_id, set_native_selection};
 use super::layout::Cell;
 use super::model::Card;
 use super::viewport::Viewport;
+use crate::actions::Action;
 
 // Keep at least one half-percent of the display's source range visible.
 const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 
+mod geometry;
+mod scene;
+
 pub(super) fn draw(
     ui: &mut Ui,
+    out: &mut Vec<Action>,
     card: &Card,
     cell: &Cell,
     palette: &TrackPalette,
@@ -85,7 +90,6 @@ pub(super) fn draw(
             .as_ref()
             .and_then(|display| display.frames.iter().find(|frame| frame.key == canvas.key))
     {
-        let painter = ui.painter().with_clip_rect(rect);
         let content = if canvas.horizontal_viewport {
             let memory = id.with("viewport");
             let mut view = ui
@@ -110,9 +114,9 @@ pub(super) fn draw(
         } else {
             rect
         };
-        for primitive in &frame.primitives {
-            paint(&painter, content, palette, primitive);
-        }
+        scene::show(
+            ui, out, card, layout, canvas, frame, palette, id, rect, content,
+        );
     }
     if canvas.show_title {
         let [x, y] = komponist_ui::widgets::metrics::device::graph::TITLE_POS;
@@ -164,111 +168,4 @@ pub(super) fn fm_carrier(card: &Card, cell: &Cell) -> Option<bool> {
                     .is_some_and(|frame| frame.is_carrier(usize::from(binding.operator))),
             )
         })
-}
-
-fn paint(painter: &Painter, rect: Rect, palette: &TrackPalette, primitive: &Primitive) {
-    let pos = |[x, y]: Point| {
-        Pos2::new(
-            rect.left() + rect.width() * x,
-            rect.top() + rect.height() * y,
-        )
-    };
-    let color = |tone| {
-        color32(match tone {
-            Tone::Text => color::TEXT_1,
-            Tone::Muted => color::TEXT_3,
-            Tone::Accent => palette.base,
-            Tone::Grid => color::LINE_2,
-        })
-    };
-    let stroke = |tone| Stroke::new(widget::graph::curve::STROKE, color(tone));
-    match primitive {
-        Primitive::Line { from, to, tone } => {
-            painter.line_segment([pos(*from), pos(*to)], stroke(*tone));
-        }
-        Primitive::Polyline { points, tone } => {
-            painter.add(Shape::line(
-                points.iter().copied().map(pos).collect(),
-                stroke(*tone),
-            ));
-        }
-        Primitive::Rectangle {
-            from,
-            to,
-            tone,
-            filled,
-        } => {
-            let shape = Rect::from_two_pos(pos(*from), pos(*to));
-            if *filled {
-                painter.rect_filled(shape, 0, color(*tone));
-            } else {
-                painter.rect_stroke(shape, 0, stroke(*tone), StrokeKind::Inside);
-            }
-        }
-        Primitive::Circle {
-            center,
-            radius,
-            tone,
-            filled,
-        } => {
-            let radius = radius * rect.width().min(rect.height());
-            if *filled {
-                painter.circle_filled(pos(*center), radius, color(*tone));
-            } else {
-                painter.circle_stroke(pos(*center), radius, stroke(*tone));
-            }
-        }
-        Primitive::Area {
-            points,
-            baseline,
-            tone,
-        } => {
-            let baseline = pos([0.0, *baseline]).y;
-            let fill = color(*tone).gamma_multiply(widget::graph::curve::FILL_OPACITY);
-            for pair in points.windows(2) {
-                let (a, b) = (pos(pair[0]), pos(pair[1]));
-                let (ay, by) = (a.y - baseline, b.y - baseline);
-                let bottom_a = Pos2::new(a.x, baseline);
-                let bottom_b = Pos2::new(b.x, baseline);
-                if ay * by < 0.0 {
-                    let cross = Pos2::new(a.x + (b.x - a.x) * ay / (ay - by), baseline);
-                    painter.add(Shape::convex_polygon(
-                        vec![a, cross, bottom_a],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                    painter.add(Shape::convex_polygon(
-                        vec![cross, b, bottom_b],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                } else {
-                    painter.add(Shape::convex_polygon(
-                        vec![a, b, bottom_b, bottom_a],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-        }
-        Primitive::Text {
-            at,
-            text,
-            alignment,
-            tone,
-        } => {
-            let anchor = match alignment {
-                Alignment::Left => Align2::LEFT_CENTER,
-                Alignment::Center => Align2::CENTER_CENTER,
-                Alignment::Right => Align2::RIGHT_CENTER,
-            };
-            painter.text(
-                pos(*at),
-                anchor,
-                text,
-                fonts::font_id(&typography::LABEL),
-                color(*tone),
-            );
-        }
-    }
 }

@@ -15,6 +15,7 @@ pub mod model;
 mod param_grid;
 mod param_list;
 mod sidechain;
+mod slider_list;
 mod viewport;
 mod waveform_slices;
 
@@ -273,6 +274,18 @@ impl View for Devices {
                 ctx.meters
                     .named_step_positions(c.device, tap, &lengths, now)
             });
+            c.canvas_live = c
+                .native_page()
+                .filter(|_| show)
+                .into_iter()
+                .flat_map(|page| &page.cells)
+                .filter_map(|cell| {
+                    let canvas = cell.canvas.as_ref()?;
+                    let tap = host.signal_tap(c.device, &canvas.live.as_ref()?.tap)?;
+                    let values = ctx.meters.named_live_values(c.device, tap)?;
+                    Some((canvas.key.clone(), values))
+                })
+                .collect();
             c.native_meter_levels = c
                 .native_page()
                 .filter(|_| show)

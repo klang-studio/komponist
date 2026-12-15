@@ -332,6 +332,6 @@ fn plugin_message_seeds() -> Vec<Vec<u8>> {
         postcard::to_stdvec(&markers).unwrap(),
         postcard::to_stdvec(&assets).unwrap(),
         postcard::to_stdvec(&bindings).unwrap(),
-        br#"{"frames":[{"key":"env","primitives":[{"kind":"line","from":[0,0],"to":[1,1],"tone":"accent"}]}]}"#.to_vec(),
+        br#"{"frames":[{"key":"env","shapes":[{"kind":"path","points":[[0,0],[1,1]],"stroke":{"role":"ink"}}]}]}"#.to_vec(),
     ]
 }

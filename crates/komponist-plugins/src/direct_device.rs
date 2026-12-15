@@ -87,7 +87,8 @@ pub(crate) struct DirectDevice {
     after_preset_writes: BTreeMap<u32, (f64, NonZeroU32)>,
     capture_preset: bool,
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
-    display_at: Instant,
+    /// The revision of `display`.
+    display_revision: Option<u64>,
     macro_params: BTreeMap<u32, f64>,
     /// A direct lane retains the host base. An automated macro retains its saved output.
     automated_params: BTreeMap<u32, Option<f64>>,
@@ -267,7 +268,7 @@ impl DirectDevice {
             after_preset_writes: BTreeMap::new(),
             capture_preset: false,
             display: None,
-            display_at: Instant::now(),
+            display_revision: None,
             macro_params: BTreeMap::new(),
             automated_params: BTreeMap::new(),
             released_automation: BTreeSet::new(),
@@ -544,18 +545,27 @@ impl DirectDevice {
         self.session.preview_waveform(slot, time);
     }
 
+    /// Every frame: asks the device for its display revision and redraws on a new one, so a
+    /// drag on a canvas target shows in the next frame.
     pub(crate) fn poll_display(&mut self) {
-        let now = Instant::now();
-        if now >= self.display_at
-            && self.pending_restore.is_none()
+        if self.pending_restore.is_none()
             && self.status == DeviceStatus::Ok
             && self
                 .layout
                 .as_ref()
                 .is_some_and(|layout| layout.has_canvas())
         {
-            self.display_at = now + komponist_plugin_api::device_canvas::REFRESH;
-            self.display = self.session.device_display().map(Arc::new);
+            match self.session.device_display(self.display_revision) {
+                Some((revision, _)) if Some(revision) == self.display_revision => {}
+                Some((revision, list)) => {
+                    self.display_revision = Some(revision);
+                    self.display = list.map(Arc::new);
+                }
+                None => {
+                    self.display_revision = None;
+                    self.display = None;
+                }
+            }
         }
     }
 

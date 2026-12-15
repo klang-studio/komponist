@@ -2,12 +2,13 @@
 
 use komponist_device_adapter::{DeviceDefinition, Parameters, panel_from_parts};
 use komponist_device_core::layout::{knob, param, toggle};
-use komponist_device_sdk::display::{Display, Primitive, Tone};
+use komponist_device_sdk::display::{Display, INK, Paint, Style};
 use komponist_device_sdk::{Canvas, GraphLabels, Heading, Labels, Panel, TrimUnit};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamId;
 use komponist_model::params::layout::{Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig};
 use komponist_model::params::layout::{Half, Page, WidgetKind};
+use komponist_tokens::widget::graph::curve;
 
 use super::GeneralSampler;
 
@@ -171,6 +172,9 @@ pub(super) fn panel() -> Panel {
                 }),
                 show_title: true,
                 horizontal_viewport: false,
+                view_box: None,
+                labels: Default::default(),
+                live: None,
             },
         )]
         .into(),
@@ -205,13 +209,14 @@ pub(super) fn paint(params: &Parameters, display: &mut Display) {
     let limit = (depth.abs() * 1.25).max(0.5);
 
     display.canvas(FILTER_ENVELOPE, |painter| {
+        let grid = || Paint::role("line.2");
         for i in 1..5 {
             let x = i as f32 / 5.0;
-            painter.line([x, 0.0], [x, 1.0], Tone::Grid);
+            painter.line([x, 0.0], [x, 1.0], grid(), curve::STROKE);
         }
         for i in 1..4 {
             let y = i as f32 / 4.0;
-            painter.line([0.0, y], [1.0, y], Tone::Grid);
+            painter.line([0.0, y], [1.0, y], grid(), curve::STROKE);
         }
         let points: Vec<_> = (0..=128)
             .map(|i| {
@@ -220,12 +225,13 @@ pub(super) fn paint(params: &Parameters, display: &mut Display) {
                 [x as f32, (0.5 - 0.5 * value / limit) as f32]
             })
             .collect();
-        painter.push(Primitive::Area {
-            points: points.clone(),
-            baseline: 0.5,
-            tone: Tone::Accent,
-        });
-        painter.polyline(points, Tone::Accent);
+        let mut area = points.clone();
+        area.extend([[1.0, 0.5], [0.0, 0.5]]);
+        painter.polygon(
+            area,
+            Style::fill(Paint::role(INK).opacity(curve::FILL_OPACITY)),
+        );
+        painter.path(points, Paint::role(INK), curve::STROKE);
     });
 }
 
@@ -234,7 +240,7 @@ mod tests {
     use std::ffi::c_void;
 
     use clap_sys::plugin::clap_plugin;
-    use komponist_plugin_api::device_canvas::{DisplayList, EXTENSION_ID, MAX_BYTES};
+    use komponist_plugin_api::device_canvas::{DisplayList, EXTENSION_ID, MAX_BYTES, Shape};
     use serde_json::json;
 
     use super::*;
@@ -292,7 +298,18 @@ mod tests {
 
     #[repr(C)]
     struct DisplayExtension {
+        revision: unsafe extern "C" fn(*const clap_plugin) -> u64,
         draw: unsafe extern "C" fn(*const clap_plugin, *mut u8, u32) -> u32,
+    }
+
+    fn revision(instance: &Instance) -> u64 {
+        let plugin = instance.0;
+        // SAFETY: This test owns the initialized CLAP instance.
+        unsafe {
+            let table: *const c_void =
+                ((*plugin).get_extension.unwrap())(plugin, EXTENSION_ID.as_ptr());
+            (table.cast::<DisplayExtension>().as_ref().unwrap().revision)(plugin)
+        }
     }
 
     fn display(instance: &Instance) -> DisplayList {
@@ -313,18 +330,22 @@ mod tests {
         let instance = Instance::new::<GeneralSamplerPlugin>();
         let mut state = save_state(&instance);
         let before = display(&instance);
+        let drawn = revision(&instance);
+        assert_eq!(revision(&instance), drawn);
         // The CLAP state stores continuous controls in their normalized ranges.
         state["params"]["filter_env"] = json!({"f32": 0.25});
         state["params"]["filter_decay"] = json!({"f32": 0.0175});
         assert!(load_state(&instance, &state));
         let after = display(&instance);
         assert_ne!(after, before);
+        assert_ne!(revision(&instance), drawn);
         let frame = &after.frames[0];
         assert_eq!(frame.key, FILTER_ENVELOPE);
-        let Some(Primitive::Polyline {
+        let Some(Shape::Path {
             points,
-            tone: Tone::Accent,
-        }) = frame.primitives.last()
+            closed: false,
+            ..
+        }) = frame.shapes.last()
         else {
             panic!("missing filter envelope curve");
         };

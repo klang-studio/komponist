@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 komponist-model.workspace = true
+# Canvas colour roles name design tokens (#585).
+komponist-tokens.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 postcard.workspace = true

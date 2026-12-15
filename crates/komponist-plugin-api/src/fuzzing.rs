@@ -252,7 +252,7 @@ mod tests {
             postcard::to_stdvec(&assets).unwrap(),
             postcard::to_stdvec(&bindings).unwrap(),
             postcard::to_stdvec(&edits).unwrap(),
-            br#"{"frames":[{"key":"env","primitives":[{"kind":"line","from":[0,0],"to":[1,1],"tone":"accent"}]}]}"#.to_vec(),
+            br#"{"frames":[{"key":"env","shapes":[{"kind":"path","points":[[0,0],[1,1]],"stroke":{"role":"ink"}}]}]}"#.to_vec(),
             postcard::to_stdvec(&data).unwrap(),
             postcard::to_stdvec(&data_edit).unwrap(),
         ]

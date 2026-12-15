@@ -366,6 +366,7 @@ name = "komponist-plugin-api"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
+ "komponist-tokens",
  "postcard",
  "serde",
  "serde_json",
@@ -376,6 +377,13 @@ name = "komponist-processor"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
+]
+
+[[package]]
+name = "komponist-tokens"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

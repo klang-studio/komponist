@@ -146,8 +146,12 @@ impl DirectClap {
 
     pub(crate) fn device_display(
         &self,
-    ) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        self.plugin.komponist()?.device_display()
+        drawn: Option<u64>,
+    ) -> Option<(
+        u64,
+        Option<komponist_plugin_api::device_canvas::DisplayList>,
+    )> {
+        self.plugin.komponist()?.device_display(drawn)
     }
 
     /// Host-side data only: the plugin is not called, so processing need not stop.

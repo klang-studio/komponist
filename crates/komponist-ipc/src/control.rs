@@ -116,7 +116,7 @@ use komponist_plugin_api::{
 /// 27 (#344) forwards the plug-in's own preset loads reported through CLAP preset-load.
 /// 30 (#344) distinguishes overlapping writes settled by the final preset values.
 /// 31 (#240) carries audio work-interval failures in `RtPriority`.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Maximum number of parameter bases that can follow an active state restore.
 pub const MAX_STATE_PARAMETER_BASES: usize = crate::shm::INPUT_EVENT_CAPACITY;
@@ -411,8 +411,9 @@ pub enum ControlMsg {
         /// Echoed in the answer.
         seq: u32,
     },
-    /// Query a display list on the bridge's CLAP main thread.
-    GetDeviceDisplay(u32),
+    /// Query the display revision on the bridge's CLAP main thread, and the display list unless
+    /// the revision is `drawn`.
+    GetDeviceDisplay { request: u32, drawn: Option<u64> },
     /// Query a slot's marker snapshot, with a request sequence and asset slot ID.
     GetWaveformMarkers(u32, u32),
     /// Apply one revision-checked edit and capture opaque project state.
@@ -599,8 +600,13 @@ pub enum BridgeMsg {
         /// macOS audio work-interval error, or 0 if the system created no interval.
         work_interval_error: Option<i32>,
     },
-    /// Bounded display list encoded with the public display schema.
-    DeviceDisplay(u32, Option<Vec<u8>>),
+    /// The display revision (`None`: the plugin draws none) and, unless it is the one the
+    /// request named, the bounded display list encoded with the public display schema.
+    DeviceDisplay {
+        request: u32,
+        revision: Option<u64>,
+        list: Option<Vec<u8>>,
+    },
     /// Immutable named signal streams advertised by the loaded plugin.
     SignalTaps(Vec<signal_taps::Descriptor>),
     /// An absent snapshot indicates that the extension or slot was unavailable.

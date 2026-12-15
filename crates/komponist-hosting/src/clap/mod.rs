@@ -993,8 +993,14 @@ impl KomponistExtensions for ClapPlugin {
         }
     }
 
-    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        device_canvas::draw(self.instance.borrow_mut().plugin_handle().as_raw())
+    fn device_display(
+        &self,
+        drawn: Option<u64>,
+    ) -> Option<(
+        u64,
+        Option<komponist_plugin_api::device_canvas::DisplayList>,
+    )> {
+        device_canvas::poll(self.instance.borrow_mut().plugin_handle().as_raw(), drawn)
     }
 }
 

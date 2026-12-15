@@ -139,15 +139,16 @@ pub(crate) fn draw_cell(
         let locale = komponist_ui::lang(cu.ctx()).code();
         let text = |labels| layout.label(labels, locale).unwrap_or_default();
         let label = text(&selector.labels);
+        let options = card.selector_options(selector);
         let id = native_selection_id(card, &selector.key);
-        let count = selector.options.len();
+        let count = options.len();
         let mut selected = native_selection(cu.ctx(), id, count);
         let changed = if cell.widget == WidgetKind::ColumnSelect {
             draw_column_selector(cu, cell, rect, count, selected, |index| {
-                format!("{label} {}", text(&selector.options[index]))
+                format!("{label} {}", text(&options[index]))
             })
         } else if cell.widget == WidgetKind::Dropdown {
-            let names: Vec<_> = selector.options.iter().map(text).collect();
+            let names: Vec<_> = options.iter().map(text).collect();
             let items: Vec<Item<'_>> = names.iter().map(|name| Item::new(name)).collect();
             let mut details = vec![RowDetails::default(); count];
             for heading in &selector.option_headings {
@@ -164,8 +165,7 @@ pub(crate) fn draw_cell(
             .changed()
             .then_some(selected)
         } else {
-            let entries: Vec<_> = selector
-                .options
+            let entries: Vec<_> = options
                 .iter()
                 .map(|labels| SegmentOption::text(text(labels)))
                 .collect();
@@ -352,7 +352,8 @@ pub(crate) fn draw_cell(
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
         (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
-        (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
+        (WidgetKind::Canvas, _) => super::canvas::draw(cu, out, card, cell, palette, rect),
+        (WidgetKind::SliderList, _) => super::slider_list::draw(cu, out, card, cell, palette, rect),
         _ => false,
     };
     if !drawn {
@@ -535,6 +536,9 @@ pub(super) fn touch(
     if r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked() {
         out.push(touch_action(card, p, r.dragged()));
     }
+    if r.is_pointer_button_down_on() || r.dragged() {
+        mark_editing(cu.ctx(), card, p.wire);
+    }
     let mut enter = Entry::action(t.devices_enter_value(), ParamMenu::Enter);
     if entry.is_none() {
         enter = enter.disabled();
@@ -610,6 +614,26 @@ fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
 }
 
 /// Opens the undo gesture of parameter `id` of the card's device.
+/// Records that a gesture on parameter `wire` of the card's device is in progress in this frame,
+/// for canvases that show it ([`editing`]).
+pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wire: u32) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(editing_slot(card), (wire, frame)));
+}
+
+/// The parameter a gesture on the card's device edits, if one was in progress in this frame or
+/// the last one (a canvas may draw before the control that is held).
+pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Option<u32> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<(u32, u64)>(editing_slot(card)))
+        .filter(|(_, at)| at + 1 >= frame)
+        .map(|(wire, _)| wire)
+}
+
+fn editing_slot(card: &Card) -> Id {
+    Id::unique(("komponist_editing", card.device))
+}
+
 pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     Action::Plugin(PluginAction::BeginParamGesture {
         device: card.device,
@@ -1886,7 +1910,7 @@ fn graph(
                         .iter()
                         .filter_map(|cell| cell.selector.as_ref())
                         .find(|selector| selector.key == key)?;
-                    let labels = selector.options.get(selected?)?;
+                    let labels = card.selector_options(selector).get(selected?)?;
                     card.native_layout.as_ref()?.label(labels, t.code())
                 })
                 .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
@@ -2597,6 +2621,7 @@ mod tests {
             pad_activity: None,
             data: None,
             step_positions: None,
+            canvas_live: Default::default(),
             device: DeviceId(7),
             automation_owner: None,
             automation: Default::default(),
@@ -3098,8 +3123,8 @@ mod tests {
         let display = Arc::new(
             DisplayList::decode(
                 br#"{
-            "frames":[{"key":"scope","primitives":[
-                {"kind":"line","from":[0,1],"to":[1,0],"tone":"accent"}
+            "frames":[{"key":"scope","shapes":[
+                {"kind":"path","points":[[0,1],[1,0]],"stroke":{"role":"ink"}}
             ]}]
         }"#,
             )

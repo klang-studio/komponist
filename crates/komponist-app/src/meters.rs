@@ -190,6 +190,7 @@ pub struct Meters {
     named_histories: HashMap<(DeviceId, String), SignalHistory>,
     signal_samples: Vec<f32>,
     named_playheads: HashMap<(DeviceId, String), PlayheadReading>,
+    named_live_values: HashMap<(DeviceId, String), komponist_plugin_api::signal_taps::LiveValues>,
     /// The transport bar's oscilloscope and spectrum of the master (#34).
     pub master_scope: MasterScope,
 }
@@ -311,6 +312,20 @@ impl Meters {
         let reading = self.playhead_reading(device, source, now)?;
         let (cursor, frame) = source.step_positions(lengths)?;
         reading.fresh(cursor, now).then_some(frame)
+    }
+
+    /// The latest live values of a canvas's tap (#585). Unlike a playhead they hold while the
+    /// device writes none: a resting value stays drawn.
+    pub(crate) fn named_live_values(
+        &mut self,
+        device: DeviceId,
+        source: &SignalTap,
+    ) -> Option<komponist_plugin_api::signal_taps::LiveValues> {
+        let key = (device, source.descriptor().key()?.to_owned());
+        if let Some((_, values)) = source.live_values() {
+            self.named_live_values.insert(key.clone(), values);
+        }
+        self.named_live_values.get(&key).copied()
     }
 
     fn playhead_reading(

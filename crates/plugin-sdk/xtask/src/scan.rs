@@ -283,7 +283,7 @@ fn display(plugin: &clap_plugin, plain: bool) -> Result<Value> {
     if !display
         .frames
         .iter()
-        .any(|frame| frame.key == "response" && !frame.primitives.is_empty())
+        .any(|frame| frame.key == "response" && !frame.shapes.is_empty())
     {
         return Err("the example produced no gain response canvas commands".into());
     }

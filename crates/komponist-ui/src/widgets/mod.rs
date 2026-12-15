@@ -639,6 +639,26 @@ pub mod metrics {
                 pub const PENDING_SECONDS: f64 = 1.0;
             }
         }
+
+        /// A slider list (#585): sections of labelled horizontal sliders, from the Forte card
+        /// proposal (internal notes, proposals/devices/forte), whose mechanism and amp cards
+        /// introduced it.
+        pub mod slider_list {
+            /// Height of a section's header row (stereo combo proposal: 24).
+            pub const HEADER: f32 = 24.0;
+            /// Height of a slider row's pointer area (proposal: label height 20).
+            pub const ROW: f32 = 20.0;
+            /// Left edge of the name, the start and end of the rail, and the right edge of the
+            /// value, as fractions of the cell's width (proposal: 3.5 %, 38 %, 76 %, 98 %).
+            pub const NAME_X: f32 = 0.035;
+            pub const RAIL: [f32; 2] = [0.38, 0.76];
+            pub const VALUE_X: f32 = 0.98;
+            /// Rail stroke and thumb radius (proposal: 3 and 4).
+            pub const RAIL_WIDTH: f32 = 3.0;
+            pub const THUMB: f32 = 4.0;
+            /// How far one arrow key moves a slider, normalized.
+            pub const KEY_STEP: f64 = 0.01;
+        }
     }
 
     /// Timeline elements: track header, clip, note, ruler (WP-22).

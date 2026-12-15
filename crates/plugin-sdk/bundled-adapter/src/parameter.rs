@@ -363,6 +363,15 @@ impl Parameters {
         self.bindings[index].binding.0.raw()
     }
 
+    /// A number that changes whenever a parameter value does: a display revision for drawings
+    /// that follow the parameters (#585).
+    pub fn revision(&self) -> u64 {
+        // FNV-1a over the raw values' bits: cheap enough to ask every frame.
+        (0..self.len()).fold(0xcbf2_9ce4_8422_2325, |hash, index| {
+            (hash ^ self.raw_value(index).to_bits()).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
     pub fn plain_value_by_id(&self, id: &str) -> Option<f64> {
         let index = self
             .bindings

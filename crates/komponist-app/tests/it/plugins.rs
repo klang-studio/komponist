@@ -991,7 +991,7 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     };
     use komponist_model::params::ParamId;
     use komponist_model::{ChannelRef, PPQ};
-    use komponist_plugin_api::device_canvas::Primitive;
+    use komponist_plugin_api::device_canvas::Shape as CanvasShape;
     use std::path::PathBuf;
 
     let Some(bundle) = std::env::var_os("KOMPONIST_LAYOUT_FIXTURE") else {
@@ -1140,8 +1140,8 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     let rendered_gain = |app: &App| {
         let display = app.engine().host().device_display(graphs)?;
         let frame = display.frames.iter().find(|frame| frame.key == "scope")?;
-        match frame.primitives.as_slice() {
-            [Primitive::Line { to, .. }] => Some(to[1]),
+        match frame.shapes.as_slice() {
+            [CanvasShape::Path { points, .. }] => points.last().map(|point| point[1]),
             _ => None,
         }
     };

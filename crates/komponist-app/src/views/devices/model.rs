@@ -46,6 +46,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::ActionMenu => lang.devices_widget_action_menu(),
         K::ParamList => lang.devices_widget_param_list(),
         K::ParamGrid => lang.devices_widget_param_grid(),
+        K::SliderList => lang.devices_widget_slider_list(),
     }
 }
 
@@ -209,6 +210,10 @@ pub struct Card {
     pub(super) data: Option<komponist_plugin_api::device_data::Snapshot>,
     /// The latest step each sounding voice plays per array (set by the view from the tap).
     pub(super) step_positions: Option<komponist_plugin_api::signal_taps::StepPositions>,
+    /// The latest live values of each canvas on the shown page with a live source, by canvas key
+    /// (set by the view from the canvas's tap, #585).
+    pub(super) canvas_live:
+        std::collections::BTreeMap<String, komponist_plugin_api::signal_taps::LiveValues>,
     /// The declarative layout of the body, with an automatic layout for generic plugins.
     pub layout: DeviceLayout,
     /// The page shown (set by the view from the view state).
@@ -309,6 +314,26 @@ impl Card {
             }
         } else {
             plain
+        }
+    }
+
+    /// The option labels `selector` shows now: those of the value its `option_variants`
+    /// parameter has (#585), else its own.
+    pub(super) fn selector_options<'s>(
+        &self,
+        selector: &'s komponist_plugin_api::native_layout::Selector,
+    ) -> &'s [komponist_plugin_api::native_layout::Labels] {
+        let driver = selector.option_variants.as_ref().and_then(|variants| {
+            self.params
+                .iter()
+                .find(|param| param.wire == variants.param_id)
+        });
+        match driver {
+            Some(driver) => selector.options_at(
+                Some(self.wire_value(driver, driver.value)),
+                self.wire_value(driver, driver.info.range().0),
+            ),
+            None => &selector.options,
         }
     }
 
@@ -612,6 +637,7 @@ pub(crate) fn card(
         pad_activity: None,
         data,
         step_positions: None,
+        canvas_live: Default::default(),
         page: 0,
         collapsed: false,
         presets: !preset_entries.is_empty(),
@@ -747,6 +773,7 @@ pub(super) fn native_card_layout(
                             Widget::ParamList => unreachable!("validated parameter list"),
                             Widget::ParamGrid => unreachable!("validated parameter grid"),
                             Widget::Canvas
+                            | Widget::SliderList
                             | Widget::MeterGr
                             | Widget::PadGrid
                             | Widget::Selector
@@ -755,6 +782,7 @@ pub(super) fn native_card_layout(
                             | Widget::ActionMenu => {
                                 let widget = match cell.widget {
                                     Widget::Canvas => WidgetKind::Canvas,
+                                    Widget::SliderList => WidgetKind::SliderList,
                                     Widget::MeterGr => WidgetKind::MeterGr,
                                     Widget::Selector => WidgetKind::Segment,
                                     Widget::DropdownSelector => WidgetKind::Dropdown,
