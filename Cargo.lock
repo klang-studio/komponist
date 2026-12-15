@@ -3324,6 +3324,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-tasto"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-model",
+ "komponist-processor",
+]
+
+[[package]]
 name = "komponist-testkit"
 version = "0.2.0"
 

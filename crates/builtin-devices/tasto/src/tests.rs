@@ -1,0 +1,388 @@
+use super::*;
+use assert_no_alloc::assert_no_alloc;
+use komponist_model::{Meter, Tick, TickRange};
+use komponist_processor::TransportInfo;
+
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+fn event(offset: u32, kind: EventKind) -> Event {
+    Event { offset, kind }
+}
+fn on(key: u8, id: u32) -> EventKind {
+    EventKind::NoteOn {
+        channel: 0,
+        key,
+        velocity: 103,
+        note_id: id,
+    }
+}
+fn off(key: u8, id: u32) -> EventKind {
+    EventKind::NoteOff {
+        channel: 0,
+        key,
+        note_id: id,
+    }
+}
+fn cc(n: u8, v: u8) -> EventKind {
+    EventKind::Midi([0xb0, n, v])
+}
+fn context(frames: usize, rate: f32) -> ProcessContext {
+    ProcessContext {
+        frames: frames as u32,
+        sample_rate: rate,
+        offline: false,
+        deadline: None,
+        transport: TransportInfo {
+            playing: true,
+            recording: false,
+            looping: false,
+            tempo_bpm: 120.,
+            meter: Meter::FOUR_FOUR,
+            position_ticks: 0.,
+            loop_range: TickRange::new(Tick::ZERO, Tick::ZERO),
+        },
+    }
+}
+fn play(p: &mut TastoProcessor, len: usize, events: &[Event]) -> Vec<f32> {
+    let ctx = context(len, p.rate as f32);
+    let input = vec![0.9; len];
+    let mut left = vec![f32::NAN; len];
+    let mut right = vec![f32::NAN; len];
+    let mut io = StereoIo {
+        input: [&input, &input],
+        output: [&mut left, &mut right],
+    };
+    assert_eq!(
+        assert_no_alloc(|| p.process(&ctx, events, &mut io)),
+        ProcessStatus::Continue
+    );
+    assert_eq!(left, right);
+    assert!(left.iter().all(|v| v.abs() <= 1.));
+    left
+}
+
+#[test]
+fn approved_pickups_at_48_khz() {
+    // A3, velocity 103, 250 ms gate. Samples from the approved offline
+    // models (Tasto listening study), with the fixed processor gain.
+    for (patch, reference) in [
+        (
+            Patch {
+                hardness: 0.94,
+                wood: 1.,
+                ..Patch::default()
+            },
+            [
+                0.19100456,
+                -0.025493586,
+                -0.05494335,
+                0.04451513,
+                -0.08036286,
+                0.04264906,
+                -0.074848615,
+                0.04404473,
+            ],
+        ),
+        (
+            Patch {
+                model: Model::Reed,
+                distance: 0.44,
+                position: 0.36,
+                ..Patch::default()
+            },
+            [
+                0.010065984,
+                0.05003358,
+                -0.12863205,
+                -0.14308022,
+                0.107076965,
+                0.10840394,
+                0.009591292,
+                0.036914032,
+            ],
+        ),
+    ] {
+        let mut p = TastoProcessor::new(patch);
+        let y = play(
+            &mut p,
+            32000,
+            &[event(0, on(57, 1)), event(12000, off(57, 1))],
+        );
+        for (i, want) in [12, 69, 137, 629, 1382, 3750, 11906, 12900]
+            .into_iter()
+            .zip(reference)
+        {
+            assert!(
+                (y[i] - want).abs() < 2e-6,
+                "{:?} at {i}: {} vs {want}",
+                patch.model,
+                y[i]
+            );
+        }
+    }
+}
+
+#[test]
+fn offsets_and_output_do_not_depend_on_block_size() {
+    let events = [
+        event(7, on(48, 1)),
+        event(42, cc(64, 127)),
+        event(81, off(48, 1)),
+        event(128, on(48, 2)),
+        event(
+            130,
+            EventKind::Param {
+                id: param::MODEL,
+                value: 1.,
+            },
+        ),
+        event(130, on(55, 3)),
+        event(232, off(48, 2)),
+        event(333, cc(64, 0)),
+        event(1023, EventKind::AllNotesOff),
+    ];
+    let expected = play(&mut TastoProcessor::default(), 24000, &events);
+    assert!(expected[..7].iter().all(|&x| x == 0.));
+    assert!(expected[7..128].iter().any(|&x| x != 0.));
+    for size in [63, 128, 511] {
+        let mut p = TastoProcessor::default();
+        p.activate(48000., size).unwrap();
+        let mut actual = vec![];
+        while actual.len() < expected.len() {
+            let start = actual.len();
+            let end = (start + size).min(expected.len());
+            let local: Vec<_> = events
+                .iter()
+                .filter(|e| (start..end).contains(&(e.offset as usize)))
+                .map(|e| event(e.offset - start as u32, e.kind))
+                .collect();
+            actual.extend(play(&mut p, end - start, &local));
+        }
+        assert_eq!(actual, expected);
+        assert_eq!(p.active_voices(), 0);
+    }
+}
+
+#[test]
+fn pedal_latches_only_released_keys_on_its_channel() {
+    let mut p = TastoProcessor::default();
+    let other = EventKind::NoteOn {
+        key: 60,
+        channel: 1,
+        note_id: 2,
+        velocity: 80,
+    };
+    let other_off = EventKind::NoteOff {
+        key: 60,
+        channel: 1,
+        note_id: 2,
+    };
+    let y = play(
+        &mut p,
+        22000,
+        &[
+            event(0, on(60, 1)),
+            event(0, other),
+            event(40, cc(64, 64)),
+            event(400, off(60, 1)),
+            event(400, other_off),
+        ],
+    );
+    assert!(y[21000..].iter().any(|x| x.abs() > 0.001));
+    assert_eq!(p.active_voices(), 1);
+    assert_eq!(p.keys[0].channel, 0);
+    play(&mut p, 22000, &[event(0, on(62, 3)), event(8, cc(64, 63))]);
+    assert_eq!(p.active_voices(), 1);
+    assert_eq!(p.keys[0].key, 62);
+    play(
+        &mut p,
+        22000,
+        &[event(0, cc(64, 127)), event(8, cc(123, 0))],
+    );
+    assert_eq!(p.active_voices(), 0);
+    assert!(!p.pedals[0]);
+}
+
+#[test]
+fn restrike_preserves_motion_and_supersedes_the_previous_id() {
+    for model in [Model::Tine, Model::Reed] {
+        let mut p = TastoProcessor::new(Patch {
+            model,
+            ..Patch::default()
+        });
+        let before = play(
+            &mut p,
+            2400,
+            &[event(0, on(57, 1)), event(2200, off(57, 1))],
+        );
+        let after = play(&mut p, 24000, &[event(0, on(57, 2)), event(1, off(57, 1))]);
+        assert!((before[2399] - after[0]).abs() < 0.03);
+        assert!(after[0].abs() > 0.001);
+        assert_eq!(p.active_voices(), 1);
+        assert!(after[23000..].iter().any(|x| x.abs() > 0.01));
+        play(&mut p, 22000, &[event(0, off(57, 2))]);
+        assert_eq!(p.active_voices(), 0);
+    }
+}
+
+#[test]
+fn stealing_prefers_damped_then_pedal_then_oldest_and_stays_bounded() {
+    let mut p = TastoProcessor::default();
+    let mut events: Vec<_> = (0..64).map(|k| event(0, on(k, NOTE_ID_NONE))).collect();
+    events.extend([
+        event(50, off(42, NOTE_ID_NONE)),
+        event(51, cc(64, 127)),
+        event(52, off(40, NOTE_ID_NONE)),
+    ]);
+    play(&mut p, 128, &events);
+    for (new, stolen) in [(64, 42), (65, 40), (66, 0)] {
+        play(&mut p, 128, &[event(0, on(new, NOTE_ID_NONE))]);
+        assert_eq!(p.active_voices(), POLYPHONY);
+        assert!(!p.keys.iter().any(|v| v.key == stolen));
+    }
+    let y = play(&mut p, 128, &[event(15, cc(120, 0))]);
+    assert!(y[15..].iter().all(|&v| v == 0.));
+    assert_no_alloc(|| p.reset());
+    assert_eq!(p.active_voices(), 0);
+    assert!(!p.pedals[0]);
+}
+
+#[test]
+fn activation_reset_and_patch_validation() {
+    let mut p = TastoProcessor::default();
+    for rate in [f32::NAN, 0., 7999., 384001.] {
+        assert!(p.activate(rate, 256).is_err());
+    }
+    for model in [Model::Tine, Model::Reed] {
+        p.replace_patch(Patch {
+            model,
+            hardness: f64::NAN,
+            wood: 1.5,
+            distance: -1.,
+            position: 1.2,
+        });
+        assert_eq!(p.patch().hardness, 0.46);
+        assert_eq!(p.patch().wood, 1.);
+        assert_eq!(p.patch().distance, 0.);
+        for rate in [8000., 44100., 48000., 96000., 192000., 384000.] {
+            p.activate(rate, 4096).unwrap();
+            assert_eq!(p.active_voices(), 0);
+            let out = play(
+                &mut p,
+                4096,
+                &[
+                    event(0, on(0, 1)),
+                    event(0, on(57, 2)),
+                    event(0, on(127, 3)),
+                ],
+            );
+            assert!(out.iter().any(|x| x.abs() > 0.001));
+            assert_no_alloc(|| p.reset());
+            assert!(play(&mut p, 32, &[]).iter().all(|&x| x == 0.));
+            assert_eq!(p.patch().model, model);
+        }
+    }
+}
+
+#[test]
+#[ignore = "release performance measurement"]
+fn cpu_per_block() {
+    use std::{hint::black_box, time::Instant};
+    for model in [Model::Tine, Model::Reed] {
+        for count in [16, 64] {
+            let mut p = TastoProcessor::new(Patch {
+                model,
+                ..Patch::default()
+            });
+            let events: Vec<_> = (0..count)
+                .map(|k| event(0, on(k + 32, NOTE_ID_NONE)))
+                .collect();
+            play(&mut p, 128, &events);
+            let mut l = [0.; 128];
+            let mut r = [0.; 128];
+            let start = Instant::now();
+            for _ in 0..750 {
+                p.render_events(&[], [&mut l, &mut r]);
+                black_box(&l);
+            }
+            let us = start.elapsed().as_secs_f64() * 1e6 / 750.;
+            println!(
+                "{model:?}, {count} voices, {us:.1} µs/block ({:.1}% of one core)",
+                us * 0.0375
+            );
+        }
+    }
+}
+
+#[test]
+fn parameter_order_selects_the_model_for_each_strike() {
+    use std::num::NonZeroU32;
+    let mut p = TastoProcessor::default();
+    let events = [
+        event(0, on(60, 1)),
+        event(
+            0,
+            EventKind::ParamEdit {
+                id: param::MODEL,
+                value: 1.,
+                serial: NonZeroU32::MIN,
+            },
+        ),
+        event(
+            0,
+            EventKind::Param {
+                id: param::WOOD,
+                value: 0.25,
+            },
+        ),
+        event(0, on(61, 2)),
+    ];
+    assert_no_alloc(|| p.render_events(&events, [&mut [], &mut []]));
+    assert_eq!(p.keys[0].model, Model::Tine);
+    assert_eq!(p.keys[1].model, Model::Reed);
+    assert_eq!(p.patch().wood, 0.25);
+    play(&mut p, 128, &[event(0, on(60, 3)), event(1, off(60, 1))]);
+    assert_eq!(p.active_voices(), 2);
+    assert!(
+        p.keys
+            .iter()
+            .all(|v| v.model == Model::Reed && v.gate == Gate::Held)
+    );
+}
+
+#[test]
+fn offline_and_live_include_the_same_pedal_restrike() {
+    for model in [Model::Tine, Model::Reed] {
+        let patch = Patch {
+            model,
+            wood: 0.25,
+            ..Patch::default()
+        };
+        let mut live = TastoProcessor::new(patch);
+        let mut offline = TastoProcessor::new(patch);
+        let events = [
+            event(0, on(62, 1)),
+            event(400, cc(64, 127)),
+            event(520, off(62, 1)),
+            event(880, on(62, 2)),
+            event(999, off(62, 2)),
+            event(1333, cc(64, 0)),
+        ];
+        let expected = play(&mut live, 4096, &events);
+        let mut ctx = context(4096, 48000.);
+        ctx.offline = true;
+        let mut l = [0.; 4096];
+        let mut r = [0.; 4096];
+        let mut io = StereoIo {
+            input: [&[0.; 4096]; 2],
+            output: [&mut l, &mut r],
+        };
+        assert_no_alloc(|| offline.process(&ctx, &events, &mut io));
+        assert_eq!(&l[..], expected);
+        assert_eq!(l, r);
+        assert_eq!(live.active_voices(), 1);
+        assert!(live.keys[0].gate == Gate::Damped);
+    }
+}
