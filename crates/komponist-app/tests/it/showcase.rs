@@ -155,6 +155,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Reverb", &[(0, "Large Hall")]),
         ("Vowel Pad", &[(0, "Vowel Pad")]),
         ("Tines", &[(0, "Velvet")]),
+        ("Upright", &[(0, "Parlour")]),
         ("Chip", &[(0, "Chip Chord")]),
     ] {
         for &(index, expected) in presets {
@@ -262,11 +263,12 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::surf::TRACK
                         | komponist_app::showcase::pixel::TRACK
                         | komponist_app::showcase::forte::TRACK
+                        | komponist_app::showcase::forte::UPRIGHT_TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 10);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 11);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
