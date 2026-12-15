@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod model;
 mod param_grid;
 mod param_list;
+mod piano;
 mod sidechain;
 mod viewport;
 mod waveform_slices;

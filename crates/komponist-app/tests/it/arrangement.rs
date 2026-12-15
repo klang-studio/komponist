@@ -1563,6 +1563,10 @@ mod new_track {
         open_dialog(&mut h);
         h.key_press(egui::Key::ArrowUp);
         h.run_steps(2);
+        let forte = h.get_by_role_and_label(Role::ListBoxOption, "Forte");
+        assert_eq!(forte.accesskit_node().is_selected(), Some(true));
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
         let none = h.get_by_role_and_label(Role::ListBoxOption, de::NEW_TRACK_NO_INSTRUMENT);
         assert!(none.accesskit_node().is_selected() == Some(true));
     }

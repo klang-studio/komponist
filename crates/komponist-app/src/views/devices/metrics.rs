@@ -158,3 +158,12 @@ pub mod param_list {
     /// (not in the mockup, whose bar is 40 wide; #462 review).
     pub const DEPTH_BAR_MIN_W: f32 = space::SPACE_4;
 }
+
+/// Drawing coordinate spaces from the approved Forte mechanism and amp cards.
+pub const ACTION_SIZE: [f32; 2] = [476., 200.];
+pub const MODULATION_HEIGHT: f32 = 132.;
+/// The graph grid, label height and slider thumb in the same proposal.
+pub const ACTION_GRID: f32 = 24.;
+pub const ACTION_LABEL: f32 = 20.;
+pub const ACTION_THUMB: f32 = 4.;
+pub const ACTION_RAIL: f32 = 3.;

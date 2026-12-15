@@ -41,6 +41,7 @@ mod export_bridges;
 mod flatten;
 mod general_sampler_ui;
 // Virtual MIDI ports (ALSA sequencer, CoreMIDI).
+mod forte;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod hardware_midi;
 mod hexa_device;

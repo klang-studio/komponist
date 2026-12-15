@@ -1822,7 +1822,12 @@ fn spec_of<'c>(
             )
         }
         // Drawn from the device's data, not from a spec (`data_graph`).
-        GraphConfig::Steps | GraphConfig::SampleGrid => return None,
+        GraphConfig::Steps
+        | GraphConfig::SampleGrid
+        | GraphConfig::PianoMechanism
+        | GraphConfig::PianoControls
+        | GraphConfig::Tremolo
+        | GraphConfig::TremoloControls => return None,
     };
     Some(if title.is_empty() {
         spec
@@ -1863,6 +1868,16 @@ fn graph(
             .and_then(|&wire| card.param(&ParamId::plugin(wire)))
             .or_else(|| slot_param(card, binding, ctx, slot))
     };
+    if matches!(
+        binding.config,
+        GraphConfig::PianoMechanism
+            | GraphConfig::PianoControls
+            | GraphConfig::Tremolo
+            | GraphConfig::TremoloControls
+    ) {
+        super::piano::show(cu, out, card, palette, rect, &binding.config, &lookup);
+        return true;
+    }
     let mut title = resolve(&binding.title, ctx).map_or(String::new(), |t| t.as_str().to_owned());
     // The title names the graph and its context. The parameter fields show its settings.
     match binding.config {
