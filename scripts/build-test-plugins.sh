@@ -37,6 +37,12 @@ done
 # A plain-CLAP plugin without a VST3 version (device data, #424).
 cp -R "$bundled/kp-test-data.clap" "$out/clap/"
 echo "$out/clap/kp-test-data.clap"
+# A plain-CLAP sample-less pad bank as tabs (#577), in a folder of its own so the scans of the
+# folder above keep their catalogs.
+rm -rf "$out/pads-clap"
+mkdir -p "$out/pads-clap"
+cp -R "$bundled/kp-test-pads.clap" "$out/pads-clap/"
+echo "$out/pads-clap/kp-test-pads.clap"
 
 # Keep isolated external fixtures and the verified headless inventory in separate directories.
 target="$(rustc -vV | sed -n 's/^host: //p')"

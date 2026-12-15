@@ -1081,6 +1081,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kp-test-pads"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-plugin-api",
+]
+
+[[package]]
 name = "kp-test-sc"
 version = "0.1.0"
 dependencies = [
