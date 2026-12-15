@@ -498,26 +498,31 @@ pub(super) fn show(
             base
         }
     };
+    // Snap the centre of each shared stroke once. Outside borders would add
+    // two extra pixels wherever adjacent components meet.
+    let ppp = painter.pixels_per_point();
+    let width = px::line_width(ppp);
+    let snap = |v: f32| px::snap(v - width * 0.5, ppp) + width * 0.5;
+    let at = |x, y| {
+        let p = at(x, y);
+        pos2(snap(p.x), snap(p.y))
+    };
+    let area = |x, y, w, h| Rect::from_min_max(at(x, y), at(x + w, y + h));
+    let steel = color32(color::TEXT_3);
+    let stroke = |i| Stroke::new(width, if i == 4 { steel } else { active(i) });
     let body = |r: Rect, i: usize, round: f32| {
-        px::fill(&painter, r, round, fill(i));
-        px::outline(
-            &painter,
-            r,
-            round,
-            0.,
-            if i == 4 {
-                color32(color::TEXT_3)
-            } else {
-                active(i)
-            },
+        painter.add(
+            egui::epaint::RectShape::new(r, round, fill(i), stroke(i), egui::StrokeKind::Middle)
+                .with_round_to_pixels(false),
         );
     };
+    // A part mounted on another part borrows the last edge from its neighbour.
+    let attached = |points: Vec<Pos2>, i: usize| {
+        painter.add(Shape::convex_polygon(points.clone(), fill(i), Stroke::NONE));
+        painter.add(Shape::line(points, stroke(i)));
+    };
     let polygon = |points: Vec<Pos2>, i: usize| {
-        painter.add(Shape::convex_polygon(
-            points,
-            fill(i),
-            Stroke::new(scale, active(i)),
-        ));
+        painter.add(Shape::convex_polygon(points, fill(i), stroke(i)));
     };
     let contact = (age - 0.056).max(0.);
     let lift = if age < 0.056 {
@@ -551,12 +556,12 @@ pub(super) fn show(
         (x + 29., y)
     };
     for (i, pin) in [
-        vec![at(133., 174.), at(133., head + 13.)],
-        vec![at(262., 48.), at(262., 84.)],
-        vec![at(224., 174.), at(224., damper + 13.)],
+        vec![at(133., 171.), at(133., head + 17.)],
+        vec![at(262., 45.), at(262., if reed { 84. } else { 55. })],
+        vec![at(224., 171.), at(224., damper + 22.)],
         vec![
-            at(407., 159.),
-            at(407., 139.),
+            at(407., 157.),
+            at(407., if reed { 147. } else { 139. }),
             if reed {
                 at(hx, hy)
             } else {
@@ -582,9 +587,11 @@ pub(super) fn show(
         ));
     }
     // Mount, slotted fixing screw and the two feet.
-    let steel = color32(color::TEXT_3);
+    attached(
+        vec![at(36., 117.), at(36., 76.), at(72., 76.), at(72., 117.)],
+        4,
+    );
     body(area(22., 117., 67., 10.), 4, 0.);
-    body(area(36., 76., 36., 41.), 4, 0.);
     body(area(41., 83., 26., 26.), 4, 0.);
     for xx in [28., 82.] {
         line(at(xx, 127.), at(xx, 132.), steel);
@@ -597,27 +604,34 @@ pub(super) fn show(
     );
     line(at(49., 101.), at(59., 93.), steel);
     if !reed {
-        // Split the concave tone bar into the bent mount and its tapered arm.
+        // Fill the two convex pieces, then draw one uninterrupted contour.
         let mut bar = vec![at(48., 76.), at(48., 63.)];
         for i in 1..=8 {
             let t = i as f32 / 8.;
-            bar.push(at(48. + 8. * t * t, 55. + 8. * (1. - t).powi(2)));
+            bar.push(
+                at(48., 55.)
+                    + vec2(
+                        8. * scale * t * t,
+                        8. * rect.height() / h * (1. - t).powi(2),
+                    ),
+            );
         }
-        bar.extend([at(66., 55.), at(66., 76.)]);
-        polygon(bar, 1);
-        polygon(
-            vec![
-                at(65., 55.),
-                at(289., 55.),
-                at(307., 59.),
-                at(307., 67.),
-                at(65., 67.),
-            ],
+        let mut mount = bar.clone();
+        mount.extend([at(66., 55.), at(66., 76.)]);
+        painter.add(Shape::convex_polygon(mount, fill(1), Stroke::NONE));
+        let arm = [at(289., 55.), at(307., 59.), at(307., 67.), at(66., 67.)];
+        let mut taper = vec![at(64., 55.)];
+        taper.extend(arm);
+        taper.push(at(64., 67.));
+        painter.add(Shape::convex_polygon(taper, fill(1), Stroke::NONE));
+        bar.extend(arm);
+        bar.push(at(66., 76.));
+        painter.add(Shape::line(bar, stroke(1)));
+        line(at(63., 59.), at(283., 59.), steel);
+        attached(
+            vec![at(72., 91.), at(99., 91.), at(99., 107.), at(72., 107.)],
             1,
         );
-        px::fill(&painter, area(62., 56., 7., 10.), 0., fill(1));
-        line(at(63., 59.), at(283., 59.), steel);
-        body(area(72., 91., 27., 16.), 1, 0.);
     }
     let energy = if sounding {
         frame.energy.max(frame.velocity * (-3. * contact).exp())
@@ -635,17 +649,16 @@ pub(super) fn show(
         let points = (0..=48)
             .map(|i| {
                 let u = i as f32 / 48.;
-                at(
-                    start * (1. - u).powi(2) + 480. * u * (1. - u) + 345. * u * u,
-                    99. + dy * u * u,
-                )
+                let base = at(start, 99.);
+                base + (at(240., 99.) - base) * (2. * u * (1. - u))
+                    + (at(345., 99.) - base + vec2(0., dy * rect.height() / h)) * (u * u)
             })
             .collect();
         painter.add(Shape::line(points, Stroke::new(scale * width, c)));
     };
     for side in [-1., -0.6, 0.6, 1.] {
         curve(
-            95.,
+            if reed { 72. } else { 99. },
             extent * side,
             1.,
             ink.gamma_multiply(0.11 + 0.43 * energy),
@@ -688,7 +701,15 @@ pub(super) fn show(
             line(at(xx, 110.), at(133., 105.), ink);
         }
     }
-    body(area(219., damper + 11., 10., 11.), 2, 0.);
+    attached(
+        vec![
+            at(219., damper + 11.),
+            at(219., damper + 22.),
+            at(229., damper + 22.),
+            at(229., damper + 11.),
+        ],
+        2,
+    );
     polygon(
         vec![
             at(197., damper + 11.),
@@ -706,14 +727,26 @@ pub(super) fn show(
         for side in [-1., 1.] {
             let cy = y + side * (space + 4.);
             body(area(x - 86., cy - 4., 104., 8.), 3, 0.);
-            line(at(x + 18., cy), at(x + 32., cy), active(3));
-            line(at(x + 32., cy), at(x + 32., y), active(3));
+            painter.add(Shape::line(
+                vec![at(x + 18., cy), at(x + 32., cy), at(x + 32., y)],
+                stroke(3),
+            ));
         }
         line(at(x + 32., y), at(x + 64., y), active(3));
     } else {
-        body(area(x, y - 6., 15., 12.), 3, 0.);
+        // The magnetic pole tapers towards the free end of the tine.
+        attached(vec![at(x + 13., y + 6.), at(x, y), at(x + 13., y - 6.)], 3);
+        attached(
+            vec![
+                at(x + 46., y - 3.),
+                at(x + 54., y - 3.),
+                at(x + 54., y + 3.),
+                at(x + 46., y + 3.),
+            ],
+            3,
+        );
         body(area(x + 13., y - 17., 33., 34.), 3, 0.);
-        body(area(x + 46., y - 3., 8., 6.), 3, 0.);
+
         line(at(x + 54., y), at(x + 82., y), active(3));
         for j in 0..8 {
             let xx = x + 16. + 4. * j as f32;
