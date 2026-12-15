@@ -653,6 +653,9 @@ pub mod metrics {
             pub const NAME_X: f32 = 0.035;
             pub const RAIL: [f32; 2] = [0.38, 0.76];
             pub const VALUE_X: f32 = 0.98;
+            /// Least room between a name and the rail, and between the rail and the value, so a
+            /// longer name (English) moves the section's rails right instead of under the text.
+            pub const GAP: f32 = komponist_tokens::space::SPACE_1_5;
             /// Rail stroke and thumb radius (proposal: 3 and 4).
             pub const RAIL_WIDTH: f32 = 3.0;
             pub const THUMB: f32 = 4.0;

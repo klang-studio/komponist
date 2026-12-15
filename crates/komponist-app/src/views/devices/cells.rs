@@ -3169,6 +3169,316 @@ mod tests {
         }
     }
 
+    /// A mechanism drawn into the documented instrument page's canvas (#585): a hammer that
+    /// turns with the `strikes` channel, a concave bar, a pickup with hover feedback, a drag
+    /// target and a select target.
+    fn mechanism() -> komponist_plugin_api::device_canvas::DisplayList {
+        use komponist_plugin_api::device_canvas::{
+            Action as Target, Alignment, Axis, Condition, DisplayList, Frame, INK, Live, Paint,
+            Rotate, Shape, Style, Text, TextStyle, Transform, Value,
+        };
+        let fill = |role: &str| Style::fill(Paint::role(role));
+        let outlined = |role: &str| Style {
+            stroke: Some(Paint::role("line.2")),
+            ..fill(role)
+        };
+        let rectangle = |min, max, radius, style| Shape::Rectangle {
+            min,
+            max,
+            radius,
+            style,
+        };
+        let group = |when, children| Shape::Group {
+            transform: Transform::default(),
+            opacity: Value::Fixed(1.0),
+            when,
+            children,
+        };
+        let swing = Live {
+            live: "strikes".into(),
+            since: vec![[0.0, 0.0], [40.0, 1.0], [160.0, 0.0]],
+            map: Some([-20.0, 0.0]),
+        };
+        let pickup = [
+            [300.0, 128.0],
+            [368.0, 128.0],
+            [368.0, 148.0],
+            [300.0, 148.0],
+        ];
+        let shapes = vec![
+            rectangle([0.0, 0.0], [476.0, 200.0], 4.0, fill("surface.2")),
+            Shape::Group {
+                transform: Transform {
+                    rotate: Some(Rotate {
+                        pivot: [150.0, 120.0],
+                        degrees: Value::Live(swing),
+                    }),
+                    translate: None,
+                },
+                opacity: Value::Fixed(1.0),
+                when: None,
+                children: vec![
+                    rectangle([60.0, 117.0], [150.0, 123.0], 2.0, fill("text.3")),
+                    Shape::Ellipse {
+                        center: [60.0, 120.0],
+                        radius: [14.0, 14.0],
+                        style: Style {
+                            fill: Some(Paint::role(INK)),
+                            stroke: Some(Paint::role("text.1")),
+                            width: 1.0,
+                        },
+                    },
+                ],
+            },
+            Shape::Text {
+                at: [60.0, 92.0],
+                text: Text::Label("hammer".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Label,
+                paint: Paint::role("text.2"),
+            },
+            Shape::Path {
+                points: vec![
+                    [200.0, 60.0],
+                    [420.0, 60.0],
+                    [420.0, 72.0],
+                    [214.0, 72.0],
+                    [214.0, 100.0],
+                    [200.0, 100.0],
+                ],
+                closed: true,
+                style: outlined("surface.4"),
+            },
+            group(
+                Some(Condition::Selected {
+                    selector: "part".into(),
+                    option: 1,
+                }),
+                vec![rectangle(
+                    [200.0, 60.0],
+                    [420.0, 72.0],
+                    0.0,
+                    Style::fill(Paint::role(INK).opacity(0.6)),
+                )],
+            ),
+            group(
+                Some(Condition::Any(vec![
+                    Condition::Hovered {
+                        target: "pickup".into(),
+                    },
+                    Condition::Dragged {
+                        target: "pickup".into(),
+                    },
+                ])),
+                vec![rectangle(
+                    [296.0, 124.0],
+                    [372.0, 152.0],
+                    3.0,
+                    Style::stroke(Paint::role(INK), 1.5),
+                )],
+            ),
+            rectangle([300.0, 132.0], [368.0, 144.0], 2.0, outlined("surface.4")),
+            Shape::Text {
+                at: [334.0, 166.0],
+                text: Text::Value("0.50".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::ValueXs,
+                paint: Paint::role("text.1"),
+            },
+            Shape::Target {
+                id: "pickup".into(),
+                points: pickup.to_vec(),
+                label: "pickup".into(),
+                action: Target::Drag {
+                    x: Some(Axis {
+                        param_id: 4,
+                        per_unit: 0.01,
+                    }),
+                    y: None,
+                },
+            },
+            Shape::Target {
+                id: "bar".into(),
+                points: vec![[200.0, 56.0], [424.0, 56.0], [424.0, 76.0], [200.0, 76.0]],
+                label: "show-bar".into(),
+                action: Target::Select {
+                    selector: "part".into(),
+                    option: 1,
+                },
+            },
+        ];
+        let list = DisplayList {
+            frames: vec![Frame {
+                key: "mechanism".into(),
+                shapes,
+            }],
+            fm_topologies: Vec::new(),
+        };
+        DisplayList::decode(&list.encode().expect("a valid mechanism")).unwrap()
+    }
+
+    /// The documented instrument page (#585) of a card whose device drew [`mechanism`].
+    fn instrument_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_api::signal_taps::LiveValues;
+        use std::sync::Arc;
+
+        let layout = Arc::new(
+            NativeLayout::parse(include_bytes!(
+                "../../../../../docs/device-extensions/canvas-example.json"
+            ))
+            .unwrap(),
+        );
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, lang);
+        card.native_layout = Some(layout);
+        card.display = Some(Arc::new(mechanism()));
+        card.canvas_live = [("mechanism".to_owned(), LiveValues::default())].into();
+        card.params = vec![
+            param(
+                1,
+                "Model",
+                ParamKind::Enum(vec!["Tine".into(), "Upright".into()]),
+                0.0,
+                0.0,
+            ),
+            param(2, "Hardness", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(3, "Felt", ParamKind::lin(0.0, 1.0), 0.3, 0.3),
+            param(4, "Position", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_size(egui::vec2(500.0, 230.0))
+            .build_ui_state(
+                move |ui, (card, out): &mut (Card, Vec<Action>)| {
+                    komponist_ui::set_lang(ui.ctx(), lang);
+                    // The card's body, which the slider list draws on.
+                    ui.painter().rect_filled(
+                        ui.max_rect(),
+                        0.0,
+                        komponist_tokens::egui_support::color32(komponist_tokens::color::SURFACE_2),
+                    );
+                    let palette = TrackPalette::new(150);
+                    let page = card.current_page().unwrap().clone();
+                    for cell in &page.cells {
+                        let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
+                        draw_test_cell(ui, out, card, &palette, cell, rect);
+                    }
+                },
+                (card, Vec::new()),
+            );
+        h.run();
+        h
+    }
+
+    #[test]
+    fn a_device_canvas_draws_its_shapes_and_edits_through_its_targets() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (lang, pickup, bar, part, strings, hardness, suffix) in [
+            (
+                Lang::De,
+                "Position des Tonabnehmers",
+                "Stab zeigen",
+                "Teil: Stab",
+                "Teil: Saiten",
+                "Härte",
+                "",
+            ),
+            (
+                Lang::En,
+                "Pickup position",
+                "Show the bar",
+                "Part: Bar",
+                "Part: Strings",
+                "Hardness",
+                "-en",
+            ),
+        ] {
+            let mut h = instrument_harness(lang);
+            h.get_by_role_and_label(Role::Slider, hardness);
+            h.get_by_role_and_label(Role::RadioButton, part);
+            // Felt shows only while the model is the upright.
+            assert!(h.query_by_role_and_label(Role::Slider, "Felt").is_none());
+            let target = h.get_by_role_and_label(Role::Slider, pickup);
+            assert_eq!(target.value().as_deref(), Some("0.50"));
+            h.snapshot_options(
+                format!("device-canvas-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+
+            // A drag on the pickup moves its parameter as one gesture.
+            let at = h
+                .get_by_role_and_label(Role::Slider, pickup)
+                .rect()
+                .center();
+            let resting = h.output().shapes.len();
+            h.hover_at(at);
+            h.run();
+            assert_eq!(
+                h.output().shapes.len(),
+                resting + 1,
+                "the hovered pickup draws its outline"
+            );
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            for i in 1..=5 {
+                h.hover_at(at + egui::vec2(4.0 * i as f32, 0.0));
+                h.step();
+            }
+            h.event(egui::Event::PointerButton {
+                pos: at + egui::vec2(20.0, 0.0),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+            let actions = &h.state().1;
+            let begins = actions
+                .iter()
+                .filter(|a| {
+                    matches!(
+                        a,
+                        Action::Plugin(PluginAction::BeginParamGesture { id: 4, .. })
+                    )
+                })
+                .count();
+            let ends = actions
+                .iter()
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+                .count();
+            assert_eq!((begins, ends), (1, 1), "{actions:?}");
+            let moved = set_params(&h)
+                .into_iter()
+                .rfind(|(id, _)| *id == 4)
+                .map(|(_, value)| value);
+            assert!(moved.is_some_and(|value| value > 0.5), "{actions:?}");
+
+            // Under the upright the part selector names the strings and Felt shows.
+            h.state_mut().0.params[0].value = 1.0;
+            h.run();
+            h.get_by_role_and_label(Role::RadioButton, strings);
+            h.get_by_role_and_label(Role::Slider, "Felt");
+
+            // A click on the bar selects its part: the slider list shows the pickup section.
+            h.state_mut().1.clear();
+            h.get_by_role_and_label(Role::RadioButton, bar).click();
+            h.run();
+            h.get_by_role_and_label(Role::Slider, "Position");
+            assert!(h.query_by_role_and_label(Role::Slider, hardness).is_none());
+            assert!(set_params(&h).is_empty());
+            h.snapshot_options(
+                format!("device-canvas-bar-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            results.extend_harness(&mut h);
+        }
+        results.unwrap();
+    }
+
     /// The device-data example's page (#424) with the device's values.
     fn device_data_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
         use komponist_plugin_api::device_data::{Array, Snapshot};

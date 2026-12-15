@@ -5589,37 +5589,13 @@ mod tests {
 
     /// An instrument page (#585): a part selector named by the model, a drawn canvas with
     /// labels and live channels, and the selected part's sliders.
+    /// The documented instrument page: a canvas, a part selector whose options follow the
+    /// model and a slider list that follows the part.
     fn instrument_layout() -> Value {
-        use serde_json::json;
-        let l = |text: &str| json!({"en": text});
-        json!({
-            "default_locale": "en", "locales": ["en"],
-            "required_capabilities": [
-                CAP_CELL_SELECTIONS, CAP_DEVICE_CANVAS, CAP_OPTION_VARIANTS, CAP_SLIDER_LISTS
-            ],
-            "pages": [{"key": "instrument", "labels": l("Instrument"), "columns": 8, "cells": [
-                {"widget": "selector", "col": 0, "row": 0, "cols": 2, "rows": 1, "half": "top",
-                 "selector": {"key": "part", "labels": l("Part"),
-                    "options": [l("Hammer"), l("Bar")],
-                    "option_variants": {"param_id": 1,
-                        "variants": [[l("Hammer"), l("Bar")], [l("Hammer"), l("Strings")]]}}},
-                {"widget": "segment", "col": 0, "row": 0, "cols": 2, "rows": 1,
-                 "half": "bottom", "param_id": 1,
-                 "choices": [{"value": 0, "labels": l("Tine")}, {"value": 1, "labels": l("Upright")}]},
-                {"widget": "slider_list", "col": 0, "row": 1, "cols": 2, "rows": 2,
-                 "follows": "part",
-                 "slider_list": {"min_rows": 3, "sections": [
-                    [{"rows": [{"param_id": 2, "labels": l("Hardness")},
-                               {"param_id": 3, "shown_when": {"param_id": 1, "min": 1, "max": 1}}]}],
-                    [{"labels": l("Bar"), "rows": [{"param_id": 4}]}]]}},
-                {"widget": "canvas", "col": 2, "row": 0, "cols": 6, "rows": 3,
-                 "canvas": {"key": "mechanism", "name": l("Mechanism"),
-                    "description": l("The action of one key."),
-                    "view_box": [476, 200],
-                    "labels": {"hammer": l("Hammer"), "pickup": l("Pickup position")},
-                    "live": {"tap": "action", "channels": ["attack", "damper"]}}},
-            ]}],
-        })
+        serde_json::from_slice(include_bytes!(
+            "../../../docs/device-extensions/canvas-example.json"
+        ))
+        .unwrap()
     }
 
     #[test]
@@ -5643,7 +5619,10 @@ mod tests {
         let canvas = cells[3].canvas.as_ref().unwrap();
         assert_eq!(canvas.view_box, Some([476, 200]));
         assert_eq!(canvas.labels["pickup"]["en"], "Pickup position");
-        assert_eq!(canvas.live.as_ref().unwrap().channels, ["attack", "damper"]);
+        assert_eq!(
+            canvas.live.as_ref().unwrap().channels,
+            ["strikes", "damper"]
+        );
         let params = [
             parameter(1, 1.0, 1, param_flags::STEPPED | param_flags::ENUM),
             parameter(2, 1.0, 0, 0),
@@ -5689,7 +5668,7 @@ mod tests {
             ),
             (
                 &format!("{cell}/3/canvas/live/channels"),
-                serde_json::json!(["attack", "attack"]),
+                serde_json::json!(["strikes", "strikes"]),
                 "canvas view box, labels or live channels",
             ),
             (

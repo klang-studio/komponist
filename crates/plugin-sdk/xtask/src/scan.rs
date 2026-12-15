@@ -31,6 +31,7 @@ struct LayoutExtension {
 
 #[repr(C)]
 struct DisplayExtension {
+    revision: Option<unsafe extern "C" fn(*const clap_plugin) -> u64>,
     draw: Option<unsafe extern "C" fn(*const clap_plugin, *mut u8, u32) -> u32>,
 }
 
@@ -272,6 +273,11 @@ fn display(plugin: &clap_plugin, plain: bool) -> Result<Value> {
     let table = unsafe { pointer.cast::<DisplayExtension>().as_ref() }
         .ok_or("example display extension missing")?;
     let draw = table.draw.ok_or("example display hook missing")?;
+    let revision = table.revision.ok_or("example display revision missing")?;
+    // SAFETY: The initialized plugin answers on this thread.
+    if unsafe { revision(plugin) != revision(plugin) } {
+        return Err("the example's display revision changes without a parameter change".into());
+    }
     let mut bytes = vec![0; device_canvas::MAX_BYTES];
     // SAFETY: The destination stays writable for the claimed capacity for this call.
     let written = unsafe { draw(plugin, bytes.as_mut_ptr(), device_canvas::MAX_BYTES as u32) };

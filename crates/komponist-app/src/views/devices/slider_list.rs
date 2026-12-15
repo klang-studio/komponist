@@ -107,15 +107,31 @@ fn rows(
         .collect();
     let count = visible.len().max(usize::from(min_rows)).max(1);
     let ink = color32(palette.base);
-    for (index, (row, p)) in visible.into_iter().enumerate() {
+    let font = fonts::font_id(&typography::SMALL);
+    let names: Vec<&str> = visible
+        .iter()
+        .map(|(row, p)| {
+            row.labels
+                .as_ref()
+                .zip(layout)
+                .and_then(|(labels, layout)| layout.label(labels, lang))
+                .unwrap_or(p.name())
+        })
+        .collect();
+    // The rails of a section line up after its widest name.
+    let widest = names
+        .iter()
+        .map(|name| {
+            ui.painter()
+                .layout_no_wrap((*name).to_owned(), font.clone(), color32(color::TEXT_2))
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let start = x(body, m::RAIL[0]).max(x(body, m::NAME_X) + widest + m::GAP);
+    let rail = start..=x(body, m::RAIL[1]).max(start + m::GAP);
+    for (index, ((row, p), name)) in visible.into_iter().zip(names).enumerate() {
         let cy = body.top() + (index as f32 + 0.5) * body.height() / count as f32;
-        let name = row
-            .labels
-            .as_ref()
-            .zip(layout)
-            .and_then(|(labels, layout)| layout.label(labels, lang))
-            .unwrap_or(p.name());
-        let rail = x(body, m::RAIL[0])..=x(body, m::RAIL[1]);
         let area = Rect::from_center_size(pos2(body.center().x, cy), vec2(body.width(), m::ROW));
         let id = ui
             .scope_id()
@@ -162,7 +178,6 @@ fn rows(
         line(thumb, ink);
         ui.painter()
             .circle_filled(pos2(thumb, cy), m::THUMB, color32(color::TEXT_1));
-        let font = fonts::font_id(&typography::SMALL);
         ui.painter().text(
             pos2(x(body, m::NAME_X), cy),
             Align2::LEFT_CENTER,
@@ -178,7 +193,7 @@ fn rows(
             pos2(x(body, m::VALUE_X), cy),
             Align2::RIGHT_CENTER,
             text,
-            font,
+            font.clone(),
             color32(color::TEXT_1),
         );
     }
