@@ -726,7 +726,6 @@ pub(super) fn show(
     if reed {
         for side in [-1., 1.] {
             let cy = y + side * (space + 4.);
-            body(area(x - 86., cy - 4., 104., 8.), 3, 0.);
             painter.add(Shape::line(
                 vec![at(x + 18., cy), at(x + 32., cy), at(x + 32., y)],
                 stroke(3),
@@ -795,8 +794,8 @@ pub(super) fn show(
             ui.ctx().data_mut(|d| d.insert_temp(id, i));
         }
     }
-    // Each Reed plate and its handle form a single drag target. Both plates
-    // share the longitudinal position and mirror their distance from the reed.
+    // Each plate is its own drag target. Both share the longitudinal position
+    // and mirror their distance from the reed.
     let handles = if reed {
         [
             (y - space - 4., -1., t.forte_upper_handle()),
@@ -811,7 +810,7 @@ pub(super) fn show(
         .enumerate()
     {
         let hit = if reed {
-            area(x - 86., cy - 8., 130., 16.)
+            area(x - 86., cy - 4., 104., 8.)
         } else {
             area(hx - 16., cy - 12., 32., 24.)
         };
@@ -823,16 +822,34 @@ pub(super) fn show(
             )
             .on_hover_cursor(egui::CursorIcon::Move);
         pick.widget_info(|| WidgetInfo::selected(Role::Button, true, part == 3, label));
-        painter.circle(
-            at(hx, cy),
-            m::ACTION_HANDLE * scale,
-            if energy > 0.1 || pick.hovered() || pick.dragged() {
-                ink
+        let hot = pick.hovered() || pick.dragged();
+        if reed {
+            if hot {
+                painter.add(
+                    egui::epaint::RectShape::new(
+                        hit,
+                        0.,
+                        fill(3).lerp_to_gamma(ink, 0.42),
+                        Stroke::new(width, ink),
+                        egui::StrokeKind::Middle,
+                    )
+                    .with_round_to_pixels(false),
+                );
             } else {
-                color32(color::SURFACE_0)
-            },
-            Stroke::new(1.5 * scale, bright),
-        );
+                body(hit, 3, 0.);
+            }
+        } else {
+            painter.circle(
+                at(hx, cy),
+                m::ACTION_HANDLE * scale,
+                if energy > 0.1 || hot {
+                    ink
+                } else {
+                    color32(color::SURFACE_0)
+                },
+                Stroke::new(1.5 * scale, bright),
+            );
+        }
         if pick.clicked() || pick.dragged() {
             ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
         }
