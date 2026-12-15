@@ -6,7 +6,9 @@ pub(crate) mod add_menu;
 mod asset_waveform;
 mod canvas;
 pub(crate) mod cells;
-pub(crate) use cells::{select_pad, selected_pad};
+pub(crate) use cells::{
+    pad_bank_page, pad_overview_page, select_pad, selected_pad, show_pad_overview,
+};
 mod data_graph;
 pub mod frame;
 pub mod layout;
@@ -138,7 +140,7 @@ impl View for Devices {
             }
             c.page = c.pad_bank().map_or_else(
                 || ctx.ui.devices.page(c.device),
-                |bank| selected_pad(ui.ctx(), c.device).min(bank.pads.len().saturating_sub(1)),
+                |bank| pad_bank_page(ui.ctx(), c.device, bank),
             );
             c.collapsed = ctx.ui.devices.collapsed.contains(&c.device);
         }
@@ -250,6 +252,16 @@ impl View for Devices {
                 ctx.meters
                     .named_pad_activity(c.device, tap, bank.pads.len(), now)
             });
+            // A tab bank's lamps follow the activity tap while it reports (the pad grid repaints
+            // with its playheads).
+            if c.pad_activity.is_some()
+                && c.pad_bank().is_some_and(|bank| {
+                    bank.presentation == komponist_plugin_api::native_layout::PadPresentation::Tabs
+                })
+            {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(50));
+            }
             if expanded
                 && c.native_layout
                     .as_ref()

@@ -76,8 +76,10 @@ pub const MAX_DATA_ROWS: usize = 16;
 pub const MAX_DATA_MODES: usize = 8;
 /// Maximum number of entries in one list of an action menu.
 pub const MAX_ACTIONS: usize = 32;
-/// Maximum number of pad-selected pages.
+/// Maximum number of pads, and of the pages of a pad-selected panel (pads plus overview).
 pub const MAX_PADS: usize = 16;
+/// Maximum number of articulations of one pad.
+pub const MAX_PAD_ARTICULATIONS: usize = 8;
 /// Maximum number of values a control's bindings can follow (`value_variants`), as many as a
 /// segment or dropdown has choices.
 pub const MAX_VALUE_VARIANTS: usize = 16;
@@ -396,17 +398,95 @@ pub struct DeviceAction {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Pad {
     pub note: u8,
-    pub asset_slot: u32,
+    /// The audio sample slot of a sample pad; `None` for a synthesized pad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_slot: Option<u32>,
+    /// The pad's localized name: its tab, step row and accessible name while no sample is
+    /// linked. Required without an asset slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Labels>,
+    /// Further notes that play this pad, such as a rimshot next to a snare hit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub articulations: Vec<PadNote>,
 }
 
-/// The pad grid shared by all pages of a pad-selected panel.
+impl Pad {
+    /// The primary note, then the articulation notes in declared order.
+    pub fn notes(&self) -> impl Iterator<Item = u8> + '_ {
+        std::iter::once(self.note).chain(self.articulations.iter().map(|a| a.note))
+    }
+}
+
+/// A further note of a pad (an articulation).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PadNote {
+    pub note: u8,
+    /// The articulation's localized name („Rimshot“).
+    pub name: Labels,
+    /// Whether a new step clip gets a row for this note.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_row: bool,
+}
+
+/// How a pad-selected panel shows its pads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PadPresentation {
+    /// A `pad_grid` cell on every page.
+    #[default]
+    Grid,
+    /// The card header's page switch, one tab per pad with an activity lamp.
+    Tabs,
+}
+
+/// The pads shared by all pages of a pad-selected panel.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PadBank {
     pub pads: Vec<Pad>,
+    #[serde(default)]
+    pub presentation: PadPresentation,
+    /// One leading page that belongs to no pad (a kit overview).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overview: bool,
     /// Optional named pad-activity signal.
     pub activity_tap: Option<String>,
     /// Optional toggle controlling selection by incoming notes.
     pub follow_param: Option<u32>,
+}
+
+impl PadBank {
+    /// The index of the first pad page: 1 behind an overview page, else 0.
+    pub fn first_pad_page(&self) -> usize {
+        usize::from(self.overview)
+    }
+
+    /// The pad shown on page `page`, `None` for the overview page.
+    pub fn pad_of_page(&self, page: usize) -> Option<usize> {
+        page.checked_sub(self.first_pad_page())
+            .filter(|&pad| pad < self.pads.len())
+    }
+
+    /// The pad that note `note` plays: its primary note or one of its articulations.
+    pub fn pad_of_note(&self, note: u8) -> Option<usize> {
+        self.pads
+            .iter()
+            .position(|pad| pad.notes().any(|n| n == note))
+    }
+
+    /// The localized name of note `note`: the articulation's name, or the pad's name for its
+    /// primary note.
+    pub fn note_labels(&self, note: u8) -> Option<&Labels> {
+        self.pads.iter().find_map(|pad| {
+            if pad.note == note {
+                pad.name.as_ref()
+            } else {
+                pad.articulations
+                    .iter()
+                    .find(|a| a.note == note)
+                    .map(|a| &a.name)
+            }
+        })
+    }
 }
 
 /// The localized presentation of a display-only canvas.
@@ -1240,9 +1320,11 @@ impl NativeLayout {
                 .any(|cell| cell.widget == Widget::ActionMenu)
     }
 
-    /// The editor uses host-managed audio files for a waveform or its pad bank.
+    /// The editor uses host-managed audio files for a waveform or its sample pads.
     pub fn has_audio_asset_editor(&self) -> bool {
-        self.pad_bank.is_some()
+        self.pad_bank
+            .as_ref()
+            .is_some_and(|bank| bank.pads.iter().any(|pad| pad.asset_slot.is_some()))
             || self.pages.iter().flat_map(|page| &page.cells).any(|cell| {
                 cell.graph
                     .as_ref()
@@ -1418,8 +1500,21 @@ impl NativeLayout {
         if let Some(bank) = value.get("pad_bank") {
             check(
                 bank.is_object()
+                    && bank.get("presentation").is_none_or(Value::is_string)
                     && bank["pads"].as_array().is_some_and(|pads| {
-                        (1..=MAX_PADS).contains(&pads.len()) && pads.iter().all(Value::is_object)
+                        (1..=MAX_PADS).contains(&pads.len())
+                            && pads.iter().all(|pad| {
+                                pad.is_object()
+                                    && pad.get("name").is_none_or(Value::is_object)
+                                    && pad.get("articulations").is_none_or(|notes| {
+                                        notes.as_array().is_some_and(|notes| {
+                                            notes.len() <= MAX_PAD_ARTICULATIONS
+                                                && notes.iter().all(|note| {
+                                                    note.is_object() && note["name"].is_object()
+                                                })
+                                        })
+                                    })
+                            })
                     }),
                 "pad bank object",
             )?;
@@ -1846,7 +1941,7 @@ impl NativeLayout {
             "locale tags",
         )?;
         if let Some(bank) = &self.pad_bank {
-            self.validate_pad_bank(bank)?;
+            self.validate_pad_bank(bank, &locales)?;
         } else {
             check(
                 (1..=komponist_model::params::layout::MAX_PAGES).contains(&self.pages.len()),
@@ -2944,25 +3039,67 @@ impl NativeLayout {
         Ok(())
     }
 
-    fn validate_pad_bank(&self, bank: &PadBank) -> Result<(), LayoutError> {
+    fn validate_pad_bank(
+        &self,
+        bank: &PadBank,
+        locales: &BTreeSet<String>,
+    ) -> Result<(), LayoutError> {
+        check(
+            self.pages.len() == bank.pads.len() + bank.first_pad_page()
+                && (1..=MAX_PADS).contains(&self.pages.len())
+                && !bank.pads.is_empty(),
+            "pad bank page count",
+        )?;
         let mut notes = BTreeSet::new();
+        check(
+            bank.pads.iter().all(|pad| {
+                pad.articulations.len() <= MAX_PAD_ARTICULATIONS
+                    && pad.notes().all(|note| note < 128 && notes.insert(note))
+            }),
+            "pad bank notes",
+        )?;
+        for pad in &bank.pads {
+            check(
+                pad.asset_slot.is_some() || pad.name.is_some(),
+                "pad bank names",
+            )?;
+            if let Some(name) = &pad.name {
+                self.validate_labels(name, locales, true)?;
+            }
+            for articulation in &pad.articulations {
+                self.validate_labels(&articulation.name, locales, true)?;
+            }
+        }
         let mut slots = BTreeSet::new();
         check(
-            self.pages.len() == bank.pads.len()
-                && (1..=MAX_PADS).contains(&bank.pads.len())
-                && bank.pads.iter().all(|pad| {
-                    pad.note < 128
-                        && notes.insert(pad.note)
-                        && pad.asset_slot != u32::MAX
-                        && slots.insert(pad.asset_slot)
-                })
-                && bank
-                    .activity_tap
-                    .as_deref()
-                    .is_none_or(crate::signal_taps::valid_key)
+            bank.pads.iter().all(|pad| {
+                pad.asset_slot
+                    .is_none_or(|slot| slot != u32::MAX && slots.insert(slot))
+            }) && bank
+                .activity_tap
+                .as_deref()
+                .is_none_or(crate::signal_taps::valid_key)
                 && (bank.follow_param.is_none() || bank.activity_tap.is_some()),
             "pad bank bindings",
         )?;
+        let follow_toggle = |page: &Page| {
+            bank.follow_param.is_none_or(|id| {
+                page.cells
+                    .iter()
+                    .any(|cell| cell.widget == Widget::ToggleButton && cell.param_id == Some(id))
+            })
+        };
+        if bank.presentation == PadPresentation::Tabs {
+            // The header's page switch shows the pads; a page draws no pad grid of its own.
+            for page in &self.pages {
+                check(
+                    page.cells.iter().all(|cell| cell.widget != Widget::PadGrid)
+                        && follow_toggle(page),
+                    "pad tab bindings",
+                )?;
+            }
+            return Ok(());
+        }
         let mut geometry = None;
         for page in &self.pages {
             let mut grids = page
@@ -2980,11 +3117,7 @@ impl NativeLayout {
                     && geometry.is_none_or(|previous| previous == position)
                     && columns > 0
                     && bank.pads.len().div_ceil(columns) == rows
-                    && bank.follow_param.is_none_or(|id| {
-                        page.cells.iter().any(|cell| {
-                            cell.widget == Widget::ToggleButton && cell.param_id == Some(id)
-                        })
-                    }),
+                    && follow_toggle(page),
                 "pad grid bindings",
             )?;
             geometry = Some(position);
@@ -5417,13 +5550,24 @@ mod tests {
             bank.pads[1],
             Pad {
                 note: 42,
-                asset_slot: 9
+                asset_slot: Some(9),
+                name: None,
+                articulations: Vec::new(),
             }
         );
+        assert_eq!(bank.presentation, PadPresentation::Grid);
+        assert!(!bank.overview);
         for (path, value, message) in [
             ("/required_capabilities", json!([]), "pad bank capability"),
-            ("/pad_bank/pads/1/note", json!(36), "pad bank bindings"),
-            ("/pad_bank/pads/1/note", json!(128), "pad bank bindings"),
+            ("/pad_bank/pads/1/note", json!(36), "pad bank notes"),
+            ("/pad_bank/pads/1/note", json!(128), "pad bank notes"),
+            ("/pad_bank/overview", json!(true), "pad bank page count"),
+            (
+                "/pad_bank/presentation",
+                json!({"tabs": null}),
+                "pad bank object",
+            ),
+            ("/pad_bank/presentation", json!("tabs"), "pad tab bindings"),
             ("/pad_bank/pads/1/asset_slot", json!(4), "pad bank bindings"),
             ("/pad_bank/pads/0", json!([36, 4]), "pad bank object"),
             (
@@ -5436,13 +5580,199 @@ mod tests {
             ("/pages/1/cells/0/rows", json!(2), "pad grid bindings"),
         ] {
             let mut invalid = document.clone();
-            *invalid.pointer_mut(path).unwrap() = value;
+            match invalid.pointer_mut(path) {
+                Some(slot) => *slot = value,
+                None => {
+                    let (parent, key) = path.rsplit_once('/').unwrap();
+                    invalid.pointer_mut(parent).unwrap()[key] = value;
+                }
+            }
             assert_eq!(
                 parse(&invalid).unwrap_err(),
                 LayoutError::Invalid(message),
                 "{path}"
             );
         }
+    }
+
+    /// A sample-less tab bank (Kessel's shape): an overview page, then one page per pad.
+    fn tab_bank_document() -> Value {
+        use serde_json::json;
+        let knob = json!({"widget": "knob", "col": 0, "row": 0, "cols": 1, "rows": 1,
+                          "param_id": 1});
+        let page = |key: &str, en: &str| json!({"key": key, "columns": 2, "labels": {"en": en, "de": en}, "cells": [knob]});
+        json!({
+            "default_locale": "en", "locales": ["en", "de"],
+            "required_capabilities": [CAP_PAD_BANK],
+            "pad_bank": {
+                "presentation": "tabs", "overview": true, "activity_tap": "pads",
+                "pads": [
+                    {"note": 36, "name": {"en": "Kick", "de": "Bassdrum"}},
+                    {"note": 38, "name": {"en": "Snare", "de": "Snare"},
+                     "articulations": [
+                        {"note": 40, "name": {"en": "Rimshot", "de": "Rimshot"},
+                         "default_row": true},
+                        {"note": 37, "name": {"en": "Cross-stick", "de": "Rimclick"}}]}
+                ]
+            },
+            "pages": [page("kit", "Kit"), page("kick", "Kick"), page("snare", "Snare")]
+        })
+    }
+
+    #[test]
+    fn a_tab_bank_needs_no_samples_but_names_and_unique_notes() {
+        use serde_json::json;
+        let document = tab_bank_document();
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&document).unwrap();
+        assert!(!layout.has_audio_asset_editor());
+        let bank = layout.pad_bank.as_ref().unwrap();
+        assert_eq!(bank.presentation, PadPresentation::Tabs);
+        assert!(bank.overview);
+        assert_eq!(bank.pads[0].asset_slot, None);
+        assert_eq!(
+            bank.pads[1].articulations[0],
+            PadNote {
+                note: 40,
+                name: [("en", "Rimshot"), ("de", "Rimshot")]
+                    .map(|(tag, text)| (tag.to_owned(), text.to_owned()))
+                    .into(),
+                default_row: true,
+            }
+        );
+        assert!(!bank.pads[1].articulations[1].default_row);
+        assert_eq!(bank.pads[1].notes().collect::<Vec<_>>(), [38, 40, 37]);
+        assert_eq!(
+            [36, 38, 40, 37, 42].map(|note| bank.pad_of_note(note)),
+            [Some(0), Some(1), Some(1), Some(1), None]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|page| bank.pad_of_page(page)),
+            [None, Some(0), Some(1), None]
+        );
+        assert_eq!(
+            bank.note_labels(37)
+                .and_then(|name| layout.label(name, "de")),
+            Some("Rimclick")
+        );
+        assert_eq!(
+            bank.note_labels(36)
+                .and_then(|name| layout.label(name, "de")),
+            Some("Bassdrum")
+        );
+        // The parsed bank serializes to the same document members.
+        assert_eq!(serde_json::to_value(bank).unwrap(), {
+            let mut expected = document["pad_bank"].clone();
+            expected["follow_param"] = Value::Null;
+            expected
+        });
+
+        let removed = |path: &str| {
+            let mut invalid = document.clone();
+            let (parent, key) = path.rsplit_once('/').unwrap();
+            invalid
+                .pointer_mut(parent)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(key);
+            parse(&invalid)
+        };
+        assert_eq!(
+            removed("/pad_bank/pads/0/name").unwrap_err(),
+            LayoutError::Invalid("pad bank names")
+        );
+        // Without the overview, the pages no longer match the pads.
+        assert_eq!(
+            removed("/pad_bank/overview").unwrap_err(),
+            LayoutError::Invalid("pad bank page count")
+        );
+        let mut grid = document.clone();
+        grid["pad_bank"]["presentation"] = json!("grid");
+        assert_eq!(
+            parse(&grid).unwrap_err(),
+            LayoutError::Invalid("missing pad grid")
+        );
+        for (path, value, message) in [
+            // Articulation notes are unique across the bank, against primary notes too.
+            (
+                "/pad_bank/pads/1/articulations/1/note",
+                json!(40),
+                "pad bank notes",
+            ),
+            (
+                "/pad_bank/pads/1/articulations/1/note",
+                json!(36),
+                "pad bank notes",
+            ),
+            (
+                "/pad_bank/pads/1/articulations/0/note",
+                json!(128),
+                "pad bank notes",
+            ),
+            ("/pad_bank/pads/0/name", json!({}), "labels"),
+            ("/pad_bank/pads/0/name", json!({"de": "Bassdrum"}), "labels"),
+            (
+                "/pad_bank/pads/0/name",
+                json!({"fr": "Grosse caisse"}),
+                "labels",
+            ),
+            ("/pad_bank/pads/0/name", json!("Kick"), "pad bank object"),
+            (
+                "/pad_bank/pads/1/articulations/0/name",
+                json!({"de": "Rand"}),
+                "labels",
+            ),
+            (
+                "/pad_bank/pads/1/articulations/0",
+                json!([40, {}]),
+                "pad bank object",
+            ),
+            (
+                "/pad_bank/pads/1/articulations",
+                json!({}),
+                "pad bank object",
+            ),
+            ("/pad_bank/presentation", json!("list"), "document fields"),
+            (
+                "/pad_bank/pads/0/asset_slot",
+                json!(u32::MAX),
+                "pad bank bindings",
+            ),
+            (
+                "/pages/0/cells/0",
+                json!({"widget": "pad_grid", "col": 0, "row": 0, "cols": 2, "rows": 1}),
+                "pad tab bindings",
+            ),
+        ] {
+            let mut invalid = document.clone();
+            match invalid.pointer_mut(path) {
+                Some(slot) => *slot = value,
+                None => {
+                    let (parent, key) = path.rsplit_once('/').unwrap();
+                    invalid.pointer_mut(parent).unwrap()[key] = value;
+                }
+            }
+            assert_eq!(
+                parse(&invalid).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{path}"
+            );
+        }
+        let mut articulations = document.clone();
+        articulations["pad_bank"]["pads"][0]["articulations"] = Value::Array(
+            (0..=MAX_PAD_ARTICULATIONS)
+                .map(|i| json!({"note": 60 + i, "name": {"en": "Hit"}}))
+                .collect(),
+        );
+        assert_eq!(
+            parse(&articulations).unwrap_err(),
+            LayoutError::Invalid("pad bank object")
+        );
+        // A sample pad may carry a name as well; a tab bank may mix both.
+        let mut mixed = document.clone();
+        mixed["pad_bank"]["pads"][0]["asset_slot"] = json!(3);
+        assert!(parse(&mixed).unwrap().has_audio_asset_editor());
     }
 
     #[test]

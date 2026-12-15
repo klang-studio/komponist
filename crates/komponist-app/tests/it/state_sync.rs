@@ -305,7 +305,7 @@ fn undo_and_redo_of_asset_links_reach_the_clap_sampler() {
     let peak = |app: &mut App, key| note_peak_with_tail(app, track, key, 256);
 
     for pad in pads {
-        let slot = pad.asset_slot;
+        let slot = pad.asset_slot.expect("Klopfer pads are sample pads");
         expect_slots(&mut app, slot, Some(&original));
         let reference = peak(&mut app, pad.note);
         assert!(

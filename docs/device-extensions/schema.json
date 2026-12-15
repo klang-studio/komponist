@@ -39,13 +39,30 @@
           "maxItems": 16,
           "items": {
             "type": "object",
-            "required": ["note", "asset_slot"],
+            "required": ["note"],
+            "anyOf": [{ "required": ["asset_slot"] }, { "required": ["name"] }],
             "properties": {
               "note": { "type": "integer", "minimum": 0, "maximum": 127 },
-              "asset_slot": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+              "asset_slot": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+              "name": { "$ref": "#/$defs/labels" },
+              "articulations": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "required": ["note", "name"],
+                  "properties": {
+                    "note": { "type": "integer", "minimum": 0, "maximum": 127 },
+                    "name": { "$ref": "#/$defs/labels" },
+                    "default_row": { "type": "boolean" }
+                  }
+                }
+              }
             }
           }
         },
+        "presentation": { "enum": ["grid", "tabs"] },
+        "overview": { "type": "boolean" },
         "activity_tap": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
         "follow_param": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
       },

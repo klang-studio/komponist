@@ -634,6 +634,72 @@ fn a_choice_dropdown_publishes_its_headings_its_link_and_graph_names_per_option(
 }
 
 #[test]
+fn a_tab_bank_publishes_sample_less_pads_their_articulations_and_an_overview() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let knob = Cell::knob(0, 0, ParamId::new("plain"));
+    let page = |name: &str| Page {
+        name: name.into(),
+        cols: 2,
+        cells: vec![knob.clone()],
+        dividers: Vec::new(),
+    };
+    let mut panel = panel(knob.clone());
+    panel.grid.pages = vec![page("Kit"), page("Kick"), page("Snare")];
+    panel.pages = [
+        ("kit", "Kit", "Kit"),
+        ("kick", "Kick", "Bassdrum"),
+        ("snare", "Snare", "Snare"),
+    ]
+    .into_iter()
+    .map(|(key, en, de)| PageLabels {
+        key: key.into(),
+        labels: bilingual(en, de),
+    })
+    .collect();
+    let pad = |note, en, de| Pad {
+        note,
+        asset_slot: None,
+        name: Some(bilingual(en, de)),
+        articulations: Vec::new(),
+    };
+    let mut snare = pad(38, "Snare", "Snare");
+    snare.articulations.push(PadNote {
+        note: 40,
+        name: bilingual("Rimshot", "Rimshot"),
+        default_row: true,
+    });
+    panel.pad_bank = Some(PadBank {
+        pads: vec![pad(36, "Kick", "Bassdrum"), snare],
+        presentation: PadPresentation::Tabs,
+        overview: true,
+        activity_tap: Some("pads".into()),
+        follow_param: None,
+    });
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let document: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(document["required_capabilities"], json!([CAP_PAD_BANK]));
+    assert_eq!(
+        document["pad_bank"],
+        json!({
+            "presentation": "tabs", "overview": true, "activity_tap": "pads",
+            "pads": [
+                {"note": 36, "name": {"en": "Kick", "de": "Bassdrum"}},
+                {"note": 38, "name": {"en": "Snare", "de": "Snare"},
+                 "articulations": [{"note": 40, "name": {"en": "Rimshot", "de": "Rimshot"},
+                                    "default_row": true}]}
+            ]
+        })
+    );
+    let layout = NativeLayout::parse(&bytes).unwrap();
+    let bank = layout.pad_bank.as_ref().unwrap();
+    assert_eq!(bank.pad_of_note(40), Some(1));
+    assert_eq!(bank.pad_of_page(0), None);
+    assert!(!layout.has_audio_asset_editor());
+}
+
+#[test]
 fn source_fraction_waveforms_declare_the_required_layout_capability() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();

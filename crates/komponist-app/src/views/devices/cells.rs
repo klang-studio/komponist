@@ -15,6 +15,7 @@ use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_model::params::{ParamContext, ParamId, ParamKind, Scale, Unit, resolve};
 use komponist_plugin_api::device_assets::{AssetKind, AssetStatus};
+use komponist_plugin_api::native_layout::PadBank;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{TrackPalette, color, device, radius};
@@ -97,9 +98,34 @@ pub(crate) fn selected_pad(ctx: &egui::Context, device: DeviceId) -> usize {
     selected_entry(&context(ctx, device), SEL, 255).saturating_sub(1)
 }
 
-/// Selects pad `pad` (0-based) of the sampler `device`.
+/// Selects pad `pad` (0-based) of the sampler `device` and shows its page.
 pub(crate) fn select_pad(ctx: &egui::Context, device: DeviceId, pad: usize) {
     set_context(ctx, device, SEL, pad + 1);
+    set_context(ctx, device, PAD_OVERVIEW, 0);
+}
+
+/// The context placeholder that is `0` while a pad bank with an overview page shows a pad's page;
+/// unset (the start) or `1`, the overview page shows.
+const PAD_OVERVIEW: &str = "pad_overview";
+
+/// Shows the overview page of `device`'s pad bank; the selected pad stays selected.
+pub(crate) fn show_pad_overview(ctx: &egui::Context, device: DeviceId) {
+    set_context(ctx, device, PAD_OVERVIEW, 1);
+}
+
+/// Whether `device` shows the overview page if its pad bank has one.
+pub(crate) fn pad_overview_page(ctx: &egui::Context, device: DeviceId) -> bool {
+    context(ctx, device).get(PAD_OVERVIEW) != Some("0")
+}
+
+/// The page `device`'s pad bank `bank` shows: the overview page, or the selected pad's page.
+/// Local navigation: it never writes a parameter.
+pub(crate) fn pad_bank_page(ctx: &egui::Context, device: DeviceId, bank: &PadBank) -> usize {
+    if bank.overview && pad_overview_page(ctx, device) {
+        0
+    } else {
+        bank.first_pad_page() + selected_pad(ctx, device).min(bank.pads.len().saturating_sub(1))
+    }
 }
 
 /// Sets placeholder `key` of `device`'s context (the selected EQ band, the operator whose envelope
@@ -1612,23 +1638,28 @@ fn native_pads(
     cell: &Cell,
     palette: &TrackPalette,
     rect: Rect,
-    bank: &komponist_plugin_api::native_layout::PadBank,
+    bank: &PadBank,
 ) {
     let lang = komponist_ui::lang(cu.ctx());
-    let slot = |id| {
+    let slot = |id: Option<u32>| {
+        let id = id?;
         card.asset_slots
             .iter()
             .find(|(slot, _)| slot.id == id && slot.kind == AssetKind::AudioSample)
     };
+    let linked_name =
+        |pad: &komponist_plugin_api::native_layout::Pad| card.asset_names.get(&pad.asset_slot?);
+    // The layout names a pad's page after the pad (or its page labels).
     let names: Vec<_> = bank
         .pads
         .iter()
         .enumerate()
         .map(|(index, pad)| {
-            card.asset_names
-                .get(&pad.asset_slot)
-                .cloned()
-                .unwrap_or_else(|| card.layout.pages[index].name.clone())
+            linked_name(pad).cloned().unwrap_or_else(|| {
+                card.layout.pages[bank.first_pad_page() + index]
+                    .name
+                    .clone()
+            })
         })
         .collect();
     let notes: Vec<_> = bank
@@ -1639,9 +1670,7 @@ fn native_pads(
                 Some(AssetStatus::Missing) => lang.devices_pad_missing().into(),
                 Some(AssetStatus::Loading) => lang.devices_pad_loading().into(),
                 Some(AssetStatus::Failed(_)) => lang.devices_pad_failed().into(),
-                Some(AssetStatus::Empty) | None
-                    if card.asset_names.contains_key(&pad.asset_slot) =>
-                {
+                Some(AssetStatus::Empty) | None if linked_name(pad).is_some() => {
                     lang.devices_pad_loading().into()
                 }
                 _ => note_name(pad.note),
@@ -1667,7 +1696,7 @@ fn native_pads(
     let shown = cu
         .scope_builder(egui::UiBuilder::new().max_rect(rect), |cu| {
             PadGrid::new(&pads, cell.cols, palette)
-                .selected(Some(card.page))
+                .selected(bank.pad_of_page(card.page))
                 .playing(&playing)
                 .show(cu)
         })
@@ -1684,10 +1713,10 @@ fn native_pads(
         return;
     }
     for (index, response) in shown.pads.iter().enumerate() {
-        let id = bank.pads[index].asset_slot;
-        let Some((asset, linked)) = slot(id) else {
+        let Some((asset, linked)) = slot(bank.pads[index].asset_slot) else {
             continue;
         };
+        let id = asset.id;
         if let Some(path) = asset_waveform::dropped_file(cu, card, response.rect, id) {
             select_pad(cu.ctx(), card.device, index);
             out.push(Action::Plugin(PluginAction::SetPluginAsset {
@@ -3402,7 +3431,7 @@ mod tests {
                 .build_ui_state(
                     move |ui, (card, out): &mut (Card, Vec<Action>)| {
                         komponist_ui::set_lang(ui.ctx(), lang);
-                        card.page = selected_pad(ui.ctx(), card.device);
+                        card.page = pad_bank_page(ui.ctx(), card.device, card.pad_bank().unwrap());
                         let palette = TrackPalette::new(150);
                         let origin = ui.min_rect().min;
                         for cell in &card.current_page().unwrap().cells {

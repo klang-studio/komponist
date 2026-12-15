@@ -23,7 +23,7 @@ use komponist_model::edits::StepRowSpec;
 use komponist_model::format::note_name;
 use komponist_model::project::DEFAULT_STEP_ROWS;
 use komponist_model::{Device, StepClip, Track};
-use komponist_plugin_api::native_layout::PadBank;
+use komponist_plugin_api::native_layout::{PadBank, PadPresentation};
 
 use komponist_session::device_host::DevicePresentationHost;
 
@@ -35,31 +35,55 @@ pub fn instrument(track: &Track) -> Option<&Device> {
     track.channel.instrument().map(|(_, d)| &**d)
 }
 
-/// A native pad bank derives note names from its project-linked audio samples.
+/// A native pad bank names its notes itself: a pad's primary note after its project-linked
+/// audio sample, else after the pad's name in `t`; an articulation's note after the
+/// articulation's name.
 pub(crate) fn device_note_names<'a>(
     device: Option<&Device>,
     host: &'a dyn DevicePresentationHost,
+    t: Lang,
 ) -> Cow<'a, [NoteName]> {
     let Some(device) = device else {
         return Cow::Borrowed(&[]);
     };
-    let Some(bank) = pad_bank(Some(device), host) else {
+    let Some(layout) = host.native_layout(device.id) else {
         return Cow::Borrowed(host.note_names(device.id));
+    };
+    let Some(bank) = &layout.pad_bank else {
+        return Cow::Borrowed(host.note_names(device.id));
+    };
+    let named = |key: u8, name: Option<String>| {
+        name.map(|name| NoteName {
+            key,
+            channel: None,
+            name,
+        })
     };
     Cow::Owned(
         bank.pads
             .iter()
-            .filter_map(|pad| {
-                let name = device
-                    .asset_links
-                    .get(&pad.asset_slot)?
-                    .name()?
-                    .into_owned();
-                Some(NoteName {
-                    key: pad.note,
-                    channel: None,
-                    name,
-                })
+            .flat_map(|pad| {
+                let sample = pad
+                    .asset_slot
+                    .and_then(|slot| device.asset_links.get(&slot)?.name())
+                    .map(Cow::into_owned);
+                let own = || {
+                    pad.name
+                        .as_ref()
+                        .and_then(|name| layout.label(name, t.code()))
+                        .map(str::to_owned)
+                };
+                std::iter::once(named(pad.note, sample.or_else(own)))
+                    .chain(pad.articulations.iter().map(|articulation| {
+                        named(
+                            articulation.note,
+                            layout
+                                .label(&articulation.name, t.code())
+                                .map(str::to_owned),
+                        )
+                    }))
+                    .flatten()
+                    .collect::<Vec<_>>()
             })
             .collect(),
     )
@@ -77,9 +101,10 @@ pub(crate) fn pad_rows(t: Lang, bank: &PadBank, names: &[NoteName]) -> Vec<StepR
     rows_for_pads(t, bank.pads.iter().map(|pad| pad.note), names)
 }
 
-/// The pad position or key name that appears next to this row's name.
+/// The pad position or key name that appears next to this row's name: the pad position for a
+/// pad grid's primary notes, else the key name (tabs have no pad positions).
 pub(crate) fn device_row_label(bank: Option<&PadBank>, note: u8) -> String {
-    match bank {
+    match bank.filter(|bank| bank.presentation == PadPresentation::Grid) {
         Some(bank) => bank
             .pads
             .iter()
@@ -191,13 +216,19 @@ mod tests {
             pads: vec![
                 Pad {
                     note: 61,
-                    asset_slot: 9,
+                    asset_slot: Some(9),
+                    name: None,
+                    articulations: Vec::new(),
                 },
                 Pad {
                     note: 23,
-                    asset_slot: 4,
+                    asset_slot: Some(4),
+                    name: None,
+                    articulations: Vec::new(),
                 },
             ],
+            presentation: Default::default(),
+            overview: false,
             activity_tap: None,
             follow_param: None,
         };
@@ -206,6 +237,12 @@ mod tests {
         assert_eq!(device_row_label(Some(&bank), 61), "P1");
         assert_eq!(device_row_label(Some(&bank), 23), "P2");
         assert_eq!(device_row_label(Some(&bank), 48), note_name(48));
+        // Tabs have no pad positions: their rows show the key.
+        let tabs = PadBank {
+            presentation: PadPresentation::Tabs,
+            ..bank
+        };
+        assert_eq!(device_row_label(Some(&tabs), 61), note_name(61));
     }
 
     #[test]

@@ -200,7 +200,7 @@ impl Arrangement {
                         let host = ctx.engine.host();
                         let instrument = step_rows::instrument(track);
                         let rows = step_rows::pad_bank(instrument, host).map(|bank| {
-                            let names = step_rows::device_note_names(instrument, host);
+                            let names = step_rows::device_note_names(instrument, host, ctx.lang);
                             step_rows::pad_rows(ctx.lang, bank, &names)
                         });
                         let clip =
@@ -1476,13 +1476,19 @@ mod tests {
             pads: vec![
                 Pad {
                     note: 42,
-                    asset_slot: 1,
+                    asset_slot: Some(1),
+                    name: None,
+                    articulations: Vec::new(),
                 },
                 Pad {
                     note: 36,
-                    asset_slot: 0,
+                    asset_slot: Some(0),
+                    name: None,
+                    articulations: Vec::new(),
                 },
             ],
+            presentation: Default::default(),
+            overview: false,
             activity_tap: None,
             follow_param: None,
         };

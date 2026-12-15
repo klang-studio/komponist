@@ -219,7 +219,7 @@ fn context(app: &App, s: &mut StatusModel) {
 
                 let names = row_names(
                     steps,
-                    &device_note_names(instrument(track), app.engine().host()),
+                    &device_note_names(instrument(track), app.engine().host(), t),
                 );
                 if let Some(row) = names.get(cursor.row) {
                     s.left = t.status_step_selected(&clip.name, step + 1, row);
