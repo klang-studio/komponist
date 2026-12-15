@@ -4,15 +4,15 @@
 //! stored in the model then (`NewClipContent::Step { rows }`):
 //!
 //! - an instrument that declares a pad bank: its first [`ROWS`] pads in their declared order,
-//!   with the names of their linked samples and the S03 row names for empty pads;
+//!   with the names of their linked samples, else the pads' own names, else the S03 row names;
 //! - an instrument that reports note names: its first [`ROWS`] named keys in key order;
 //! - every other instrument (and a track without one): the prototype's General MIDI rows
 //!   ([`DEFAULT_STEP_ROWS`]).
 //!
 //! **Labels follow the track's current instrument** ([`row_names`], [`device_row_label`]): a row shows the
 //! instrument's note name for its key where it has one, else its stored name; the small label
-//! right of the name is the pad position ("P1", as S03 shows) on a pad-bank instrument and the note name
-//! ("C1") elsewhere. Changing the instrument later does not remap the rows of existing clips: a
+//! right of the name is the pad position ("P1", as S03 shows) for a pad grid's primary notes and the
+//! note name ("C1") elsewhere (articulations, tab banks). A pad bank names its articulations' notes too. Changing the instrument later does not remap the rows of existing clips: a
 //! pattern keeps the notes it was written for.
 
 use std::borrow::Cow;
