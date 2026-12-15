@@ -600,7 +600,10 @@ impl Graph {
                     | "release"
             ),
             GraphKind::Tremolo | GraphKind::TremoloControls => {
-                matches!(slot, "rate" | "depth" | "stereo")
+                matches!(
+                    slot,
+                    "tone" | "drive" | "volume" | "rate" | "depth" | "stereo"
+                )
             }
             GraphKind::Signal => matches!(
                 slot,

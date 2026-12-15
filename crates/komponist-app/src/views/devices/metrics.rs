@@ -161,7 +161,15 @@ pub mod param_list {
 
 /// Drawing coordinate spaces from the approved Forte mechanism and amp cards.
 pub const ACTION_SIZE: [f32; 2] = [476., 200.];
-pub const MODULATION_HEIGHT: f32 = 132.;
+/// Stereo combo proposal, with two equally sized groups of three sliders.
+pub const COMBO_HEADER: f32 = 24.;
+/// Cabinet, grille and centre display in the Forte drawing coordinate space.
+pub const COMBO_CASE: [f32; 4] = [40., 43., 396., 136.];
+pub const COMBO_GRILLE: [f32; 4] = [51., 54., 374., 114.];
+pub const COMBO_DISPLAY: [f32; 4] = [188., 64., 100., 94.];
+/// Position and outer radius of the two drivers in the stereo combo proposal.
+pub const COMBO_SPEAKERS: [f32; 2] = [124., 352.];
+pub const COMBO_RADIUS: f32 = 51.;
 /// The graph grid, label height and slider thumb in the same proposal.
 pub const ACTION_GRID: f32 = 24.;
 pub const ACTION_LABEL: f32 = 20.;

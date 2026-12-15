@@ -2,12 +2,12 @@
 use super::{ForteProcessor, Gate, Key};
 use komponist_device_core::{
     CatalogSpec, Dsp, Preset, Spec, SpecCache,
-    layout::{knob, knob_large, param},
+    layout::{knob, knob_large},
 };
 use komponist_i18n::Lang;
 use komponist_model::params::{
     ParamInfo, ParamKind, Unit,
-    layout::{Cell, DeviceLayout, GraphBinding, GraphConfig, Half, Page, WidgetKind},
+    layout::{Cell, DeviceLayout, GraphBinding, GraphConfig, Page},
 };
 use komponist_processor::{EventKind, NOTE_ID_NONE, Processor};
 
@@ -73,18 +73,11 @@ fn layout(t: Lang) -> DeviceLayout {
         }
         b
     };
-    let page = |name: &str, mut cells: Vec<Cell>| {
-        cells.extend([
-            knob(8, 0, "character"),
-            knob(9, 0, "age"),
-            knob_large(10, 0, "volume"),
-        ]);
-        Page {
-            name: name.into(),
-            cols: 12,
-            cells,
-            dividers: vec![],
-        }
+    let page = |name: &str, cells: Vec<Cell>| Page {
+        name: name.into(),
+        cols: 12,
+        cells,
+        dividers: vec![],
     };
     // The drawing and the contextual sliders follow the same live values.
     let action = [
@@ -102,7 +95,7 @@ fn layout(t: Lang) -> DeviceLayout {
         "noise",
         "release",
     ];
-    let trem = ["rate", "depth", "stereo"];
+    let amp = ["tone", "drive", "volume", "rate", "depth", "stereo"];
     DeviceLayout::paged(vec![
         page(
             t.forte_mechanism(),
@@ -114,6 +107,9 @@ fn layout(t: Lang) -> DeviceLayout {
                     3,
                     graph(PianoMechanism, t.forte_mechanism(), &action),
                 ),
+                knob(8, 0, "character"),
+                knob(9, 0, "age"),
+                knob_large(10, 0, "volume"),
                 Cell::graph(
                     8,
                     1,
@@ -126,11 +122,8 @@ fn layout(t: Lang) -> DeviceLayout {
         page(
             t.forte_amp(),
             vec![
-                Cell::graph(0, 0, 8, 2, graph(Tremolo, t.forte_waves(), &trem)),
-                Cell::graph(8, 1, 4, 2, graph(TremoloControls, t.forte_tremolo(), &trem)),
-                Cell::half(0, 2, 2, Half::Bottom, WidgetKind::Segment, param("model")),
-                knob_large(3, 2, "drive"),
-                knob_large(5, 2, "tone"),
+                Cell::graph(0, 0, 8, 3, graph(Tremolo, t.forte_combo(), &amp)),
+                Cell::graph(8, 0, 4, 3, graph(TremoloControls, t.forte_amp(), &amp)),
             ],
         ),
     ])

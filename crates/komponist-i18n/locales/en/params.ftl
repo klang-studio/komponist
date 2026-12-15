@@ -1399,11 +1399,10 @@ forte-strike = Strike
 forte-tine-model = Tine
 forte-reed-model = Reed
 forte-animation = Animate while playing
-forte-waves = Tremolo · left / right
+forte-combo = Stereo combo
 
 forte-left = L
 forte-right = R
-forte-second = 1 s
 forte-upper-handle = Move upper pickup
 forte-lower-handle = Move lower pickup
 forte-handle = Move pickup

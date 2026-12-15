@@ -1,5 +1,7 @@
 //! An illustrative electric piano action. Selection and impulse time belong to
 //! the view. Only physical settings travel to the instrument.
+mod combo;
+
 use super::{
     cells,
     layout::GraphConfig,
@@ -269,12 +271,7 @@ fn decay_time(decay: f32) -> f32 {
     (3. * (decay - 0.5)).exp2()
 }
 
-fn editing_curve(ui: &Ui, id: Id, part: usize) -> Option<&'static str> {
-    let keys: &[&str] = match part {
-        0 => &["dynamics", "curve"],
-        1 => &["decay"],
-        _ => return None,
-    };
+fn editing_curve(ui: &Ui, id: Id, keys: &[&'static str]) -> Option<&'static str> {
     keys.iter().copied().find(|key| {
         let Some(r) = ui.ctx().read_response(id.with(("slider", *key))) else {
             return false;
@@ -318,39 +315,45 @@ pub(super) fn show(
         kind,
         GraphConfig::PianoControls | GraphConfig::TremoloControls
     ) {
-        let (title, controls): (&str, &[&str]) = if matches!(kind, GraphConfig::TremoloControls) {
-            (t.forte_tremolo(), &["rate", "depth", "stereo"])
-        } else {
-            (
-                parts[part],
-                match part {
-                    0 => &["hardness", "wood", "dynamics", "curve"],
-                    1 => &["decay", "brightness", "resonance"],
-                    2 => &["damper", "noise", "release"],
-                    _ => &["distance", "position"],
-                },
-            )
-        };
-        px::hline(
-            ui.painter(),
-            rect.x_range(),
-            rect.top(),
-            color32(color::LINE_2),
-        );
-        let x = |fraction: f32| rect.left() + fraction * rect.width();
-        let y = |fraction: f32| rect.top() + fraction * rect.height();
         let mechanical = matches!(kind, GraphConfig::PianoControls);
-        if mechanical {
-            part_tabs(ui, id, rect, parts, part, ink);
+        let controls: &[&str] = if mechanical {
+            match part {
+                0 => &["hardness", "wood", "dynamics", "curve"],
+                1 => &["decay", "brightness", "resonance"],
+                2 => &["damper", "noise", "release"],
+                _ => &["distance", "position"],
+            }
         } else {
-            ui.painter().text(
-                pos2(x(0.035), y(0.12)),
-                Align2::LEFT_CENTER,
-                title,
-                fonts::font_id(&typography::UI),
-                color32(color::TEXT_1),
+            &["tone", "drive", "volume", "rate", "depth", "stereo"]
+        };
+        let x = |fraction: f32| rect.left() + fraction * rect.width();
+        let top = if mechanical {
+            px::hline(
+                ui.painter(),
+                rect.x_range(),
+                rect.top(),
+                color32(color::LINE_2),
             );
-        }
+            part_tabs(ui, id, rect, parts, part, ink);
+            rect.top() + m::ACTION_TABS + 3. * m::ACTION_GAP
+        } else {
+            for (y, label) in [
+                (rect.top(), t.forte_amp()),
+                (rect.center().y, t.forte_tremolo()),
+            ] {
+                if y > rect.top() {
+                    px::hline(ui.painter(), rect.x_range(), y, color32(color::LINE_2));
+                }
+                ui.painter().text(
+                    pos2(x(0.035), y + m::COMBO_HEADER * 0.5),
+                    Align2::LEFT_CENTER,
+                    label,
+                    fonts::font_id(&typography::UI),
+                    color32(color::TEXT_1),
+                );
+            }
+            rect.top() + m::COMBO_HEADER
+        };
         for (i, &key) in controls.iter().enumerate() {
             let Some(p) = get(key) else { continue };
             let label = match key {
@@ -366,17 +369,20 @@ pub(super) fn show(
                 "release" => t.forte_release(),
                 "distance" => t.forte_distance(),
                 "position" => t.forte_position(),
+                "tone" => t.forte_tone(),
+                "drive" => t.forte_drive(),
+                "volume" => t.forte_volume(),
                 "rate" => t.forte_rate(),
                 "depth" => t.forte_depth(),
                 "stereo" => t.forte_stereo(),
                 _ => p.name(),
             };
-            let top = if mechanical {
-                rect.top() + m::ACTION_TABS + 3. * m::ACTION_GAP
+            let cy = if mechanical {
+                top + (i as f32 + 0.5) * (rect.bottom() - top) / controls.len().max(3) as f32
             } else {
-                y(0.22)
+                let half = rect.height() * 0.5;
+                top + (i / 3) as f32 * half + ((i % 3) as f32 + 0.5) * (half - m::COMBO_HEADER) / 3.
             };
-            let cy = top + (i as f32 + 0.5) * (rect.bottom() - top) / controls.len().max(3) as f32;
             let rail = x(0.38)..=x(0.76);
             let area = Rect::from_center_size(
                 pos2(rect.center().x, cy),
@@ -448,7 +454,6 @@ pub(super) fn show(
     px::fill(&painter, rect, radius::M, color32(color::WELL));
     let amp = matches!(kind, GraphConfig::Tremolo);
     let [w, h] = m::ACTION_SIZE;
-    let h = if amp { m::MODULATION_HEIGHT } else { h };
     let at = |x: f32, y: f32| {
         pos2(
             rect.left() + rect.width() * x / w,
@@ -479,7 +484,7 @@ pub(super) fn show(
     let mut enabled = motion_enabled(ui, card);
     let graph = ui.interact(rect, id.with("display"), Sense::click());
     let name = if amp {
-        t.forte_waves()
+        t.forte_combo()
     } else {
         t.forte_mechanism()
     };
@@ -493,44 +498,31 @@ pub(super) fn show(
     let activity = card.piano_activity.filter(|_| enabled);
     let frame = activity.unwrap_or_default();
     let (age, sounding) = attack(ui, id, now, frame, activity.is_some());
+    let impulse = id.with("strike");
+    if button(
+        ui,
+        area(378., 8., 90., m::ACTION_LABEL),
+        impulse,
+        t.forte_strike(),
+        Button::Strike,
+    ) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
+        out.push(Action::Plugin(PluginAction::AuditionNote {
+            device: card.device,
+            key: 60,
+        }));
+    }
     if amp {
-        text(ui, at(10., 12.), Align2::LEFT_CENTER, t.forte_waves(), fg);
-        text(
+        combo::paint(
             ui,
-            at(465., 12.),
-            Align2::RIGHT_CENTER,
-            t.forte_second(),
-            fg,
+            rect,
+            ink,
+            &value,
+            frame,
+            sounding,
+            editing_curve(ui, id, &["drive", "tone"]),
         );
-        for (y, offset, c, label) in [
-            (48., 0., ink, t.forte_left()),
-            (100., value("stereo") * 0.5, fg, t.forte_right()),
-        ] {
-            text(ui, at(10., y), Align2::LEFT_CENTER, label, fg);
-            line(at(24., y), at(464., y), grid);
-            let rate = value("rate");
-            let wave = |x: f32| {
-                let phase = if sounding {
-                    frame.phase + (x - frame.sweep) * rate
-                } else {
-                    x * rate
-                };
-                at(
-                    25. + 440. * x,
-                    y - 20. * value("depth") * ((phase + offset) * std::f32::consts::TAU).sin(),
-                )
-            };
-            let points = (0..=440).map(|i| wave(i as f32 / 440.)).collect();
-            painter.add(Shape::line(
-                points,
-                Stroke::new(px::width(1.5, ui.ctx().pixels_per_point()), c),
-            ));
-            if sounding {
-                let dot = wave(frame.sweep);
-                painter.circle_filled(dot, m::ACTION_THUMB * 2., ink.gamma_multiply(0.3));
-                painter.circle_filled(dot, m::ACTION_THUMB, bright);
-            }
-        }
         return;
     }
     if let Some(model) = get("model") {
@@ -554,7 +546,12 @@ pub(super) fn show(
 
     // Read the live slider gesture, not a value change from automation or a
     // preset. The model switch and the part labels remain visible throughout.
-    if let Some(key) = editing_curve(ui, id, part) {
+    let curves: &[&str] = match part {
+        0 => &["dynamics", "curve"],
+        1 => &["decay"],
+        _ => &[],
+    };
+    if let Some(key) = editing_curve(ui, id, curves) {
         let [x, y, w, h] = m::ACTION_RESPONSE;
         let plot = area(x, y, w, h);
         px::fill(&painter, plot, radius::S, color32(color::SURFACE_2));
@@ -587,21 +584,6 @@ pub(super) fn show(
         ));
     }
 
-    let impulse = id.with("strike");
-    if button(
-        ui,
-        area(378., 8., 90., m::ACTION_LABEL),
-        impulse,
-        t.forte_strike(),
-        Button::Strike,
-    ) {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(16));
-        out.push(Action::Plugin(PluginAction::AuditionNote {
-            device: card.device,
-            key: 60,
-        }));
-    }
     let scale = rect.width() / w;
     let active = |i: usize| if part == i { ink } else { fg };
     let fill = |i: usize| {

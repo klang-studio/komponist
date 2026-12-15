@@ -158,6 +158,16 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             f64::from((0.5f32 - 0.38) / 0.38),
         );
         shot(&mut h, "amp");
+        h.get_by_role_and_label(Role::Button, lang.forte_strike());
+        for label in [lang.forte_volume(), lang.forte_rate(), lang.forte_stereo()] {
+            h.get_by_role_and_label(Role::Slider, label);
+        }
+        for (label, key) in [(lang.forte_drive(), "drive"), (lang.forte_tone(), "tone")] {
+            let slider = h.get_by_role_and_label(Role::Slider, label).rect();
+            click_at(&mut h, slider.center());
+            h.run_steps(4);
+            assert_authored_plain(h.state(), device, key, f64::from((0.5f32 - 0.38) / 0.38));
+        }
         results.extend_harness(&mut h);
     }
     results.unwrap();
