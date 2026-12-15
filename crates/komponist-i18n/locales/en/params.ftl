@@ -1398,7 +1398,8 @@ forte-pickup = Pickup
 forte-strike = Strike
 forte-tine-model = Tine
 forte-reed-model = Reed
-forte-waves = Tremolo·L/R
+forte-animation = Animate while playing
+forte-waves = Tremolo · left / right
 
 forte-left = L
 forte-right = R

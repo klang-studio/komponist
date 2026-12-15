@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use komponist_plugin_api::signal_taps::{
-    BlockTaps, Descriptor, MAX_PAD_ACTIVITY_FRAME, MAX_STEP_FRAME, PAD_ACTIVITY, PadActivity,
-    REDUCTION, STEP_POSITIONS, StepPositions, valid_inventory,
+    BlockTaps, Descriptor, MAX_PAD_ACTIVITY_FRAME, MAX_STEP_FRAME, PAD_ACTIVITY, PIANO_ACTIVITY,
+    PIANO_FRAME, PadActivity, REDUCTION, STEP_POSITIONS, StepPositions, valid_inventory,
 };
 use komponist_processor::{SampleTap, StereoIo};
 
@@ -134,6 +134,7 @@ impl SignalTaps {
             let samples = payload.samples(index);
             if !samples.is_empty()
                 && (tap.descriptor.kind != PAD_ACTIVITY || samples.len() == MAX_PAD_ACTIVITY_FRAME)
+                && (tap.descriptor.kind != PIANO_ACTIVITY || samples.len() == PIANO_FRAME)
                 && (tap.descriptor.kind != STEP_POSITIONS || samples.len() == MAX_STEP_FRAME)
             {
                 tap.samples.push(samples);

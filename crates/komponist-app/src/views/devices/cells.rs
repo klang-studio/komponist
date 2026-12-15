@@ -2609,6 +2609,7 @@ mod tests {
             asset_slots: Vec::new(),
             asset_waveforms: Default::default(),
             asset_names: Default::default(),
+            piano_activity: None,
             pad_activity: None,
             data: None,
             step_positions: None,

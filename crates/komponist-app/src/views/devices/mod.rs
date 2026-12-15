@@ -246,6 +246,17 @@ impl View for Devices {
             }
             let show = expanded && !c.bypass;
             let host = ctx.engine.host();
+            c.piano_activity = c.native_page().filter(|_| show).and_then(|page| {
+                let name = page
+                    .cells
+                    .iter()
+                    .find_map(|cell| cell.graph.as_ref()?.signal_taps.get("activity"))?;
+                if !piano::motion_enabled(ui, c) {
+                    return None;
+                }
+                ctx.meters
+                    .piano_activity(c.device, host.signal_tap(c.device, name)?, now)
+            });
             c.pad_activity = c.pad_bank().filter(|_| show).and_then(|bank| {
                 let tap = host.signal_tap(c.device, bank.activity_tap.as_deref()?)?;
                 ctx.meters

@@ -20,35 +20,198 @@ fn text(ui: &Ui, pos: Pos2, align: Align2, label: &str, ink: Color32) {
         .text(pos, align, label, fonts::font_id(&typography::SMALL), ink);
 }
 
-fn button(ui: &Ui, rect: Rect, id: Id, label: &str, selected: bool, ink: Color32) -> bool {
+enum Button {
+    Model(bool),
+    Strike,
+    Part(bool, Color32),
+}
+fn button(ui: &Ui, rect: Rect, id: Id, label: &str, style: Button) -> bool {
+    let bright = color32(color::TEXT_1);
+    let (selected, ink) = match style {
+        Button::Model(on) => (on, bright),
+        Button::Strike => (false, bright),
+        Button::Part(on, c) => (on, c),
+    };
+    let strike = matches!(style, Button::Strike);
+    let part = matches!(style, Button::Part(..));
     let r = ui.interact(rect, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     let hot = r.hovered() || r.has_focus();
     px::fill(
         ui.painter(),
         rect,
-        radius::M,
-        color32(if hot || selected {
+        radius::S,
+        color32(if selected && part {
+            color::SURFACE_0
+        } else if strike {
             color::SURFACE_3
+        } else if hot || selected {
+            color::SURFACE_4
         } else {
             color::SURFACE_2
         }),
     );
-    if selected || hot {
-        px::outline(ui.painter(), rect, radius::M, 0., ink);
+    if part || hot {
+        px::outline(
+            ui.painter(),
+            rect,
+            radius::S,
+            0.,
+            if selected || hot {
+                ink
+            } else {
+                color32(color::SURFACE_4)
+            },
+        );
+    }
+    let mut center = rect.center();
+    if strike {
+        let r = m::ACTION_THUMB;
+        let x = rect.left() + 3. * r;
+        let y = center.y;
+        ui.painter().add(Shape::closed_line(
+            vec![pos2(x - r, y - r), pos2(x + r, y), pos2(x - r, y + r)],
+            Stroke::new(px::line_width(ui.ctx().pixels_per_point()), bright),
+        ));
+        center.x += 1.5 * r;
     }
     text(
         ui,
-        rect.center(),
+        center,
         Align2::CENTER_CENTER,
         label,
-        if selected || hot {
+        if selected || hot || strike {
             ink
         } else {
             color32(color::TEXT_2)
         },
     );
     r.clicked()
+}
+
+fn part_tabs(ui: &mut Ui, id: Id, rect: Rect, parts: [&str; 4], selected: usize, ink: Color32) {
+    let gap = m::ACTION_GAP;
+    let well = Rect::from_min_size(
+        rect.min + vec2(2. * gap, 2. * gap),
+        vec2(rect.width() - 4. * gap, m::ACTION_TABS),
+    );
+    px::fill(ui.painter(), well, radius::M, color32(color::SURFACE_0));
+    let size = (well.size() - vec2(3. * gap, 3. * gap)) * 0.5;
+    let tab_id = |i: usize| id.with(("tab", i));
+    for (i, label) in parts.into_iter().enumerate() {
+        let pos = well.min
+            + vec2(gap, gap)
+            + vec2(
+                (i % 2) as f32 * (size.x + gap),
+                (i / 2) as f32 * (size.y + gap),
+            );
+        let tab = Rect::from_min_size(pos, size);
+        let r = ui.interact(tab, tab_id(i), Sense::click());
+        let on = selected == i;
+        r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
+        let mut next = r.clicked().then_some(i);
+        if r.has_focus() {
+            ui.memory_mut(|mem| {
+                mem.set_focus_lock_filter(
+                    r.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            next = ui
+                .input_mut(|input| {
+                    [
+                        (Key::ArrowLeft, 1),
+                        (Key::ArrowRight, 1),
+                        (Key::ArrowUp, 2),
+                        (Key::ArrowDown, 2),
+                    ]
+                    .into_iter()
+                    .find_map(|(key, bit)| {
+                        input
+                            .consume_key(egui::Modifiers::NONE, key)
+                            .then_some(i ^ bit)
+                    })
+                })
+                .or(next);
+        }
+        if let Some(target) = next {
+            ui.ctx().data_mut(|d| d.insert_temp(id, target));
+            ui.memory_mut(|mem| mem.request_focus(tab_id(target)));
+            ui.ctx().request_repaint();
+        }
+        if on || r.hovered() {
+            let fill = color32(color::SURFACE_4);
+            px::fill(
+                ui.painter(),
+                tab,
+                radius::S,
+                if on {
+                    fill.lerp_to_gamma(ink, 0.09)
+                } else {
+                    fill
+                },
+            );
+        }
+        if r.has_focus() || on {
+            px::outline(
+                ui.painter(),
+                tab,
+                radius::S,
+                0.,
+                if r.has_focus() {
+                    color32(color::TEXT_1)
+                } else {
+                    ink.gamma_multiply(0.65)
+                },
+            );
+        }
+        text(
+            ui,
+            tab.center(),
+            Align2::CENTER_CENTER,
+            label,
+            if on { ink } else { color32(color::TEXT_2) },
+        );
+    }
+}
+
+// A chord may advance the serial by several notes between two display frames.
+fn attack(
+    ui: &Ui,
+    id: Id,
+    now: f64,
+    frame: komponist_plugin_api::signal_taps::PianoActivity,
+    available: bool,
+) -> (f32, bool) {
+    let (serial, start) = ui
+        .ctx()
+        .data(|d| d.get_temp::<(u16, f64)>(id.with("attack")))
+        .unwrap_or((0, -10.));
+    let start =
+        if serial != frame.attacks && frame.velocity > 0. && (frame.open || frame.energy > 0.) {
+            now
+        } else {
+            start
+        };
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(id.with("attack"), (frame.attacks, start)));
+    let age = if available { (now - start) as f32 } else { 10. };
+    let sounding = frame.energy > 0. || age < 0.3;
+    if sounding {
+        ui.ctx().request_repaint();
+    }
+    (age, sounding)
+}
+
+pub(super) fn motion_enabled(ui: &Ui, card: &Card) -> bool {
+    let motion = Id::unique(("piano-action", card.device)).with("motion");
+    ui.ctx()
+        .data(|d| d.get_temp::<bool>(motion))
+        .unwrap_or(true)
 }
 
 pub(super) fn show(
@@ -97,13 +260,18 @@ pub(super) fn show(
         );
         let x = |fraction: f32| rect.left() + fraction * rect.width();
         let y = |fraction: f32| rect.top() + fraction * rect.height();
-        ui.painter().text(
-            pos2(x(0.035), y(0.12)),
-            Align2::LEFT_CENTER,
-            title,
-            fonts::font_id(&typography::UI),
-            color32(color::TEXT_1),
-        );
+        let mechanical = matches!(kind, GraphConfig::PianoControls);
+        if mechanical {
+            part_tabs(ui, id, rect, parts, part, ink);
+        } else {
+            ui.painter().text(
+                pos2(x(0.035), y(0.12)),
+                Align2::LEFT_CENTER,
+                title,
+                fonts::font_id(&typography::UI),
+                color32(color::TEXT_1),
+            );
+        }
         for (i, &key) in controls.iter().enumerate() {
             let Some(p) = get(key) else { continue };
             let label = match key {
@@ -124,7 +292,12 @@ pub(super) fn show(
                 "stereo" => t.forte_stereo(),
                 _ => p.name(),
             };
-            let cy = y(0.22 + (i as f32 + 0.5) * 0.74 / controls.len().max(3) as f32);
+            let top = if mechanical {
+                rect.top() + m::ACTION_TABS + 3. * m::ACTION_GAP
+            } else {
+                y(0.22)
+            };
+            let cy = top + (i as f32 + 0.5) * (rect.bottom() - top) / controls.len().max(3) as f32;
             let rail = x(0.38)..=x(0.76);
             let area = Rect::from_center_size(
                 pos2(rect.center().x, cy),
@@ -221,6 +394,26 @@ pub(super) fn show(
         let y = i as f32 * m::ACTION_GRID;
         line(at(0., y), at(w, y), grid);
     }
+    // The theme disables generic transitions. This meter has its own audio clock.
+    let now = ui.input(|i| i.time);
+    let motion = id.with("motion");
+    let mut enabled = motion_enabled(ui, card);
+    let graph = ui.interact(rect, id.with("display"), Sense::click());
+    let name = if amp {
+        t.forte_waves()
+    } else {
+        t.forte_mechanism()
+    };
+    graph.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+    graph.context_menu(|ui| {
+        if ui.checkbox(&mut enabled, t.forte_animation()).changed() {
+            ui.ctx().data_mut(|d| d.insert_temp(motion, enabled));
+            ui.close();
+        }
+    });
+    let activity = card.piano_activity.filter(|_| enabled);
+    let frame = activity.unwrap_or_default();
+    let (age, sounding) = attack(ui, id, now, frame, activity.is_some());
     if amp {
         text(ui, at(10., 12.), Align2::LEFT_CENTER, t.forte_waves(), fg);
         text(
@@ -236,19 +429,28 @@ pub(super) fn show(
         ] {
             text(ui, at(10., y), Align2::LEFT_CENTER, label, fg);
             line(at(24., y), at(464., y), grid);
-            let points = (0..=440)
-                .map(|i| {
-                    let phase = i as f32 / 440. * value("rate") + offset;
-                    at(
-                        24. + i as f32,
-                        y - 20. * value("depth") * (phase * std::f32::consts::TAU).sin(),
-                    )
-                })
-                .collect();
+            let rate = value("rate");
+            let wave = |x: f32| {
+                let phase = if sounding {
+                    frame.phase + (x - frame.sweep) * rate
+                } else {
+                    x * rate
+                };
+                at(
+                    25. + 440. * x,
+                    y - 20. * value("depth") * ((phase + offset) * std::f32::consts::TAU).sin(),
+                )
+            };
+            let points = (0..=440).map(|i| wave(i as f32 / 440.)).collect();
             painter.add(Shape::line(
                 points,
                 Stroke::new(px::width(1.5, ui.ctx().pixels_per_point()), c),
             ));
+            if sounding {
+                let dot = wave(frame.sweep);
+                painter.circle_filled(dot, m::ACTION_THUMB * 2., ink.gamma_multiply(0.3));
+                painter.circle_filled(dot, m::ACTION_THUMB, bright);
+            }
         }
         return;
     }
@@ -263,126 +465,324 @@ pub(super) fn show(
                 area(8. + 57. * i as f32, 8., 56., m::ACTION_LABEL),
                 id.with(i),
                 label,
-                selected,
-                bright,
+                Button::Model(selected),
             ) && !selected
             {
                 cells::set(out, card, model, i as f64);
             }
         }
     }
-    let now = ui.input(|i| i.time);
+
     let impulse = id.with("strike");
     if button(
         ui,
         area(378., 8., 90., m::ACTION_LABEL),
         impulse,
         t.forte_strike(),
-        false,
-        bright,
+        Button::Strike,
     ) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
         out.push(Action::Plugin(PluginAction::AuditionNote {
             device: card.device,
             key: 60,
         }));
-        ui.ctx().data_mut(|d| d.insert_temp(impulse, now));
     }
-    let elapsed = (now
-        - ui.ctx()
-            .data(|d| d.get_temp::<f64>(impulse))
-            .unwrap_or(-10.)) as f32;
-    let motion = if ui.style().animation_time > 0. && elapsed < 0.7 {
-        ui.ctx().request_repaint();
-        (-6. * elapsed).exp()
+    let scale = rect.width() / w;
+    let active = |i: usize| if part == i { ink } else { fg };
+    let fill = |i: usize| {
+        let base = color32(color::SURFACE_3);
+        if part == i {
+            base.lerp_to_gamma(ink, 0.12)
+        } else {
+            base
+        }
+    };
+    let body = |r: Rect, i: usize, round: f32| {
+        px::fill(&painter, r, round, fill(i));
+        px::outline(
+            &painter,
+            r,
+            round,
+            0.,
+            if i == 4 {
+                color32(color::TEXT_3)
+            } else {
+                active(i)
+            },
+        );
+    };
+    let polygon = |points: Vec<Pos2>, i: usize| {
+        painter.add(Shape::convex_polygon(
+            points,
+            fill(i),
+            Stroke::new(scale, active(i)),
+        ));
+    };
+    let contact = (age - 0.056).max(0.);
+    let lift = if age < 0.056 {
+        (age / 0.056).powf(1.7)
+    } else {
+        (-23. * contact).exp()
+    };
+    let hard = value("hardness") * 8.;
+    let head = 128. - hard - lift * (26. - hard);
+    let open = ui.ctx().animate_bool_with_time(
+        id.with("damper"),
+        frame.open,
+        if activity.is_some() {
+            if frame.open { 0.045 } else { 0.078 }
+        } else {
+            0.
+        },
+    );
+    let damper = 107. + open * (15. + 6. * value("damper"));
+    let gap = value("distance");
+    let location = value("position");
+    let (x, y) = if reed {
+        (365. + 28. * location, 99.)
+    } else {
+        (356. + 44. * gap, 87. + 24. * location)
+    };
+    let space = 14. + 18. * gap;
+    let (hx, hy) = if reed {
+        (x + 32., y + space + 4.)
+    } else {
+        (x + 29., y)
+    };
+    for (i, pin) in [
+        vec![at(133., 174.), at(133., head + 13.)],
+        vec![at(262., 48.), at(262., 84.)],
+        vec![at(224., 174.), at(224., damper + 13.)],
+        vec![
+            at(407., 159.),
+            at(407., 139.),
+            if reed {
+                at(hx, hy)
+            } else {
+                at(x + 18., y + 17.)
+            },
+        ],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        painter.extend(Shape::dashed_line(
+            &pin,
+            Stroke::new(
+                scale,
+                if i == part {
+                    ink
+                } else {
+                    color32(color::TEXT_4)
+                },
+            ),
+            2. * scale,
+            2. * scale,
+        ));
+    }
+    // Mount, slotted fixing screw and the two feet.
+    let steel = color32(color::TEXT_3);
+    body(area(22., 117., 67., 10.), 4, 0.);
+    body(area(36., 76., 36., 41.), 4, 0.);
+    body(area(41., 83., 26., 26.), 4, 0.);
+    for xx in [28., 82.] {
+        line(at(xx, 127.), at(xx, 132.), steel);
+    }
+    painter.circle(
+        at(54., 97.),
+        9. * scale,
+        color32(color::SURFACE_0),
+        Stroke::new(scale, steel),
+    );
+    line(at(49., 101.), at(59., 93.), steel);
+    if !reed {
+        // Split the concave tone bar into the bent mount and its tapered arm.
+        let mut bar = vec![at(48., 76.), at(48., 63.)];
+        for i in 1..=8 {
+            let t = i as f32 / 8.;
+            bar.push(at(48. + 8. * t * t, 55. + 8. * (1. - t).powi(2)));
+        }
+        bar.extend([at(66., 55.), at(66., 76.)]);
+        polygon(bar, 1);
+        polygon(
+            vec![
+                at(65., 55.),
+                at(289., 55.),
+                at(307., 59.),
+                at(307., 67.),
+                at(65., 67.),
+            ],
+            1,
+        );
+        px::fill(&painter, area(62., 56., 7., 10.), 0., fill(1));
+        line(at(63., 59.), at(283., 59.), steel);
+        body(area(72., 91., 27., 16.), 1, 0.);
+    }
+    let energy = if sounding {
+        frame.energy.max(frame.velocity * (-3. * contact).exp())
     } else {
         0.
     };
-    let body = |r: Rect, c| {
-        px::fill(&painter, r, radius::S, color32(color::SURFACE_2));
-        px::outline(&painter, r, radius::S, 0., c);
-    };
-    let active = |index| if index == part { ink } else { fg };
-    let mid = 98.;
-    let head = 133. - 22. * motion;
-    let gap = value("distance");
-    let location = value("position");
-    let (hx, hy) = if reed {
-        (230. + 135. * location, 65. - 36. * gap)
+    let flex =
+        energy * (contact * if reed { 49. } else { 37. }).sin() * if reed { 7. } else { 15. };
+    let extent = if reed {
+        6. + 3.5 * value("resonance")
     } else {
-        (384. + 48. * gap, mid + 48. * (location - 0.5))
+        11. + 9. * value("resonance")
     };
-    // Mount, tone bar and vibrating reed or tine.
-    body(area(22., 116., 68., 10.), fg);
-    body(area(36., 75., 36., 41.), fg);
-    body(area(42., 82., 24., 26.), fg);
-    painter.circle_stroke(at(54., 95.), m::ACTION_THUMB * 2., Stroke::new(1., fg));
-    line(at(49., 99.), at(59., 91.), fg);
-    body(area(72., 90., 27., 16.), fg);
-    if !reed {
-        body(area(48., 54., 258., 12.), active(1));
-        body(area(48., 64., 17., 11.), fg);
-        line(at(65., 59.), at(286., 59.), fg);
-    }
-    let flex = motion * (elapsed * 80.).sin() * 14.;
-    for layer in -2..=2 {
+    let curve = |start: f32, dy: f32, width: f32, c| {
         let points = (0..=48)
             .map(|i| {
                 let u = i as f32 / 48.;
                 at(
-                    96. + 258. * u,
-                    mid + u * u * (flex + layer as f32 * (4. + 6. * value("decay"))),
+                    start * (1. - u).powi(2) + 480. * u * (1. - u) + 345. * u * u,
+                    99. + dy * u * u,
                 )
             })
             .collect();
-        painter.add(Shape::line(
-            points,
-            Stroke::new(
-                if layer == 0 {
-                    if reed { 4. } else { 2. }
-                } else {
-                    1.
-                },
-                ink.gamma_multiply(if layer == 0 { 1. } else { 0.32 }),
-            ),
-        ));
+        painter.add(Shape::line(points, Stroke::new(scale * width, c)));
+    };
+    for side in [-1., -0.6, 0.6, 1.] {
+        curve(
+            95.,
+            extent * side,
+            1.,
+            ink.gamma_multiply(0.11 + 0.43 * energy),
+        );
     }
-    if !reed {
-        body(area(288., mid - 5. + flex * 0.56, 17., 10.), fg);
-    }
-    // Hammer arm and felt. Hardness changes the felt thickness.
-    let hammer = active(0);
-    for dy in [0., 7.] {
-        line(at(44., 155. + dy), at(132., head + dy), hammer);
-    }
-    painter.circle_filled(at(44., 158.), m::ACTION_THUMB, hammer);
-    body(area(117., head - 7., 30., 16.), hammer);
-    px::fill(
-        &painter,
-        area(119., head - 7., 26., 7. - 5. * value("hardness")),
-        radius::S,
-        hammer,
-    );
-    line(at(132., head - 11.), at(132., 106.), hammer);
-    // Damper shoe.
-    body(area(219., 132., 10., 13.), active(2));
-    body(area(199., 121., 50., 13.), active(2));
-    line(at(205., 118.), at(243., 118.), active(2));
     if reed {
-        body(area(hx - 38., hy - 4., 76., 8.), active(3));
+        curve(72., flex, 5., ink);
+        body(area(318., 92. + flex, 27., 14.), 1, radius::S);
     } else {
-        line(at(hx - 29., hy), at(463., hy), active(3));
-        body(area(hx - 17., hy - 17., 34., 34.), active(3));
-        for i in -3..=3 {
-            let x = hx + i as f32 * 4.;
-            line(at(x, hy - 15.), at(x, hy + 15.), active(3));
+        curve(99., flex, 2.5, ink);
+        let top = 94. + flex * 0.58;
+        body(area(289., top, 17., 10.), 1, radius::S);
+        for xx in [293., 297., 301.] {
+            line(at(xx, top), at(xx, top + 10.), active(1));
+        }
+    }
+    polygon(
+        vec![
+            at(44., 155.),
+            at(132., head + 7.),
+            at(132., head + 14.),
+            at(44., 163.),
+        ],
+        0,
+    );
+    painter.circle(
+        at(44., 159.),
+        m::ACTION_HANDLE * scale,
+        fill(0),
+        Stroke::new(scale, active(0)),
+    );
+    body(area(118., head, 30., 17.), 0, radius::M);
+    painter.line_segment(
+        [at(120., head + 4.), at(146., head + 4.)],
+        Stroke::new(3. * scale, active(0)),
+    );
+    if head > 114. {
+        line(at(133., head - 4.), at(133., 105.), ink);
+        for xx in [129., 137.] {
+            line(at(xx, 110.), at(133., 105.), ink);
+        }
+    }
+    body(area(219., damper + 11., 10., 11.), 2, 0.);
+    polygon(
+        vec![
+            at(197., damper + 11.),
+            at(204., damper - 1.),
+            at(244., damper - 1.),
+            at(251., damper + 11.),
+        ],
+        2,
+    );
+    painter.line_segment(
+        [at(204., damper - 3.), at(244., damper - 3.)],
+        Stroke::new(3. * scale, active(2)),
+    );
+    if reed {
+        for side in [-1., 1.] {
+            let cy = y + side * (space + 4.);
+            body(area(x - 86., cy - 4., 104., 8.), 3, 0.);
+            line(at(x + 18., cy), at(x + 32., cy), active(3));
+            line(at(x + 32., cy), at(x + 32., y), active(3));
+        }
+        line(at(x + 32., y), at(x + 64., y), active(3));
+    } else {
+        body(area(x, y - 6., 15., 12.), 3, 0.);
+        body(area(x + 13., y - 17., 33., 34.), 3, 0.);
+        body(area(x + 46., y - 3., 8., 6.), 3, 0.);
+        line(at(x + 54., y), at(x + 82., y), active(3));
+        for j in 0..8 {
+            let xx = x + 16. + 4. * j as f32;
+            line(at(xx, y - 15.), at(xx, y + 15.), active(3));
         }
     }
     painter.circle(
         at(hx, hy),
-        m::ACTION_THUMB + 1.,
-        color32(color::WELL),
-        Stroke::new(1., bright),
+        m::ACTION_HANDLE * scale,
+        if energy > 0.1 {
+            ink
+        } else {
+            color32(color::SURFACE_0)
+        },
+        Stroke::new(1.5 * scale, bright),
     );
+    // A plate extends over the reed. Resolve its hits separately from the tip.
+    if reed
+        && graph.clicked()
+        && graph.interact_pointer_pos().is_some_and(|point| {
+            [-1., 1.]
+                .iter()
+                .any(|side| area(x - 86., y + side * (space + 4.) - 5., 104., 10.).contains(point))
+        })
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
+    }
+    // Keep the handle above the component hit regions.
+    for (i, (cx, top, width, hit)) in [
+        (133., 171., 62., area(36., 120., 120., 46.)),
+        (
+            262.,
+            25.,
+            70.,
+            if reed {
+                area(72., 90., 274., 18.)
+            } else {
+                area(48., 54., 298., 54.)
+            },
+        ),
+        (224., 171., 64., area(195., 104., 58., 54.)),
+        (
+            407.,
+            157.,
+            90.,
+            if reed {
+                area(346., y - space - 8., x + 44. - 346., 2. * space + 16.)
+            } else {
+                area(x, y - 17., 54., 34.)
+            },
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let drawing = ui.interact(hit, id.with(("part", i)), Sense::click());
+        drawing.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, part == i, parts[i]));
+        let label = area(cx - width * 0.5, top, width, m::ACTION_LABEL);
+        let selected = button(
+            ui,
+            label,
+            id.with(("label", i)),
+            parts[i],
+            Button::Part(part == i, ink),
+        );
+        if drawing.clicked() || selected {
+            ui.ctx().data_mut(|d| d.insert_temp(id, i));
+        }
+    }
     let pick = ui.interact(
         area(hx - 16., hy - 12., 32., 24.),
         id.with("handle"),
@@ -397,9 +797,9 @@ pub(super) fn show(
         let x = (pos.x - rect.left()) * w / rect.width();
         let y = (pos.y - rect.top()) * h / rect.height();
         let (dist, position) = if reed {
-            ((65. - y) / 36., (x - 230.) / 135.)
+            ((y - 117.) / 18., (x - 397.) / 28.)
         } else {
-            ((x - 384.) / 48., 0.5 + (y - mid) / 48.)
+            ((x - 385.) / 44., (y - 87.) / 24.)
         };
         if let (Some(distance), Some(position_param)) = (get("distance"), get("position")) {
             crate::views::gesture::gesture_actions(
@@ -413,51 +813,6 @@ pub(super) fn show(
                 },
             );
             out.push(cells::touch_action(card, distance, pick.dragged()));
-        }
-    }
-    for (i, (x, y, width, hit, anchor)) in [
-        (
-            101.,
-            170.,
-            64.,
-            area(30., 128., 130., 40.),
-            at(132., head + 10.),
-        ),
-        (
-            227.,
-            if reed { 70. } else { 25. },
-            70.,
-            area(95., 84., 264., 28.),
-            at(262., mid),
-        ),
-        (192., 170., 65., area(195., 114., 60., 36.), at(224., 146.)),
-        (
-            362.,
-            158.,
-            105.,
-            area(372., 126., 81., 28.),
-            at(hx, hy + 12.),
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let label = area(x, y, width, m::ACTION_LABEL);
-        let tip = if i == 1 {
-            label.center_bottom()
-        } else {
-            label.center_top()
-        };
-        painter.extend(Shape::dashed_line(
-            &[anchor, tip],
-            Stroke::new(1., active(i)),
-            2.,
-            3.,
-        ));
-        let drawing = ui.interact(hit, id.with(("part", i)), Sense::click());
-        let selected = button(ui, label, id.with(("label", i)), parts[i], part == i, ink);
-        if drawing.clicked() || selected {
-            ui.ctx().data_mut(|d| d.insert_temp(id, i));
         }
     }
 }

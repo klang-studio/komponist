@@ -29,6 +29,42 @@ pub const PAD_ACTIVITY_HEADER: usize = 3;
 pub const MAX_PAD_ACTIVITY_FRAME: usize = PAD_ACTIVITY_HEADER + crate::native_layout::MAX_PADS;
 /// One frame per process block with the step each voice plays in each device-data array.
 pub const STEP_POSITIONS: u32 = 6;
+/// A snapshot of a piano action after rendering the block.
+pub const PIANO_ACTIVITY: u32 = 7;
+/// Attack serial, velocity, open damper, energy, tremolo phase and sweep time.
+pub const PIANO_FRAME: usize = 6;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PianoActivity {
+    pub attacks: u16,
+    pub velocity: f32,
+    pub open: bool,
+    pub energy: f32,
+    pub phase: f32,
+    pub sweep: f32,
+}
+impl PianoActivity {
+    pub fn decode(
+        [serial, velocity, gate, energy, phase, sweep]: [f32; PIANO_FRAME],
+    ) -> Option<Self> {
+        if serial != f32::from(serial as u16)
+            || !matches!(gate, 0.0 | 1.0)
+            || ![velocity, energy, phase, sweep]
+                .iter()
+                .all(|v| (0.0..=1.0).contains(v))
+        {
+            return None;
+        }
+        Some(Self {
+            attacks: serial as u16,
+            velocity,
+            open: gate == 1.,
+            energy,
+            phase,
+            sweep,
+        })
+    }
+}
 /// Most voices a step frame reports.
 pub const MAX_STEP_VOICES: usize = 16;
 /// The voice and array counts before the positions in a step frame.
@@ -272,11 +308,13 @@ impl Descriptor {
                     | PLAYHEAD_POSITION
                     | PAD_ACTIVITY
                     | STEP_POSITIONS
+                    | PIANO_ACTIVITY
             )
             && (1..=MAX_BLOCK_SAMPLES as u32).contains(&self.audio_frames_per_sample)
             && (self.reference_rate == 0 || (8_000..=384_000).contains(&self.reference_rate))
             && (2..=MAX_CAPACITY).contains(&self.capacity)
             && (self.kind != PAD_ACTIVITY || self.capacity >= 2 * MAX_PAD_ACTIVITY_FRAME as u32)
+            && (self.kind != PIANO_ACTIVITY || self.capacity >= 2 * PIANO_FRAME as u32)
             && (self.kind != STEP_POSITIONS || self.capacity >= 2 * MAX_STEP_FRAME as u32)
     }
 }
@@ -432,6 +470,26 @@ mod tests {
         assert!(descriptor.valid());
         descriptor.capacity -= 1;
         assert!(!descriptor.valid());
+    }
+
+    #[test]
+    fn piano_frames_reject_invalid_controls_and_partial_storage() {
+        let frame = [65535., 1., 1., 0.4, 0.2, 0.9];
+        assert_eq!(PianoActivity::decode(frame).unwrap().attacks, u16::MAX);
+        for (slot, value) in [
+            (0, 0.5),
+            (0, 65536.),
+            (1, -1.),
+            (2, 0.4),
+            (3, f32::NAN),
+            (4, 1.1),
+            (5, f32::INFINITY),
+        ] {
+            let mut bad = frame;
+            bad[slot] = value;
+            assert!(PianoActivity::decode(bad).is_none());
+        }
+        assert!(!Descriptor::new("action", PIANO_ACTIVITY, 1, 11).valid());
     }
 
     #[test]

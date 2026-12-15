@@ -99,7 +99,15 @@ fn layout(t: Lang) -> DeviceLayout {
                     graph(
                         PianoMechanism,
                         t.forte_mechanism(),
-                        &["model", "hardness", "wood", "distance", "position", "decay"],
+                        &[
+                            "model",
+                            "hardness",
+                            "wood",
+                            "distance",
+                            "position",
+                            "resonance",
+                            "damper",
+                        ],
                     ),
                 ),
                 Cell::graph(
@@ -198,11 +206,18 @@ fn presets() -> &'static [Preset] {
 }
 
 pub fn dsp() -> Box<dyn Dsp> {
-    Box::<Piano>::default()
+    Box::new(Piano::new())
 }
+
+use komponist_processor::SampleTap;
+use std::sync::Arc;
 
 #[derive(Default)]
 struct Piano {
+    activity: Option<Arc<SampleTap>>,
+    velocity: u8,
+    sweep: f64,
+    energy: f32,
     engine: ForteProcessor,
     amp: [f32; 6],
     phase: f64,
@@ -213,7 +228,18 @@ fn matches(v: &Key, key: Option<u8>, id: Option<u32>, channel: Option<u8>) -> bo
         && id.is_none_or(|i| i == v.id)
         && channel.is_none_or(|c| c == v.channel)
 }
+impl Piano {
+    fn new() -> Self {
+        Self {
+            activity: Some(Arc::new(SampleTap::new(32))),
+            ..Self::default()
+        }
+    }
+}
 impl Dsp for Piano {
+    fn tap(&self) -> Option<Arc<SampleTap>> {
+        self.activity.clone()
+    }
     fn activate(&mut self, rate: f32) {
         self.engine
             .activate(rate, 0)
@@ -223,6 +249,9 @@ impl Dsp for Piano {
     fn reset(&mut self) {
         self.engine.reset();
         self.phase = 0.;
+        self.sweep = 0.;
+        self.velocity = 0;
+        self.energy = 0.;
         self.low = 0.;
     }
     fn is_instrument(&self) -> bool {
@@ -242,6 +271,9 @@ impl Dsp for Piano {
         self.note_off_with_id(key, None, None);
     }
     fn note_on_with_id(&mut self, key: u8, velocity: u8, id: Option<u32>, channel: Option<u8>) {
+        if velocity > 0 {
+            self.velocity = velocity;
+        }
         self.engine.apply(EventKind::NoteOn {
             channel: channel.unwrap_or(0),
             key,
@@ -288,6 +320,28 @@ impl Dsp for Piano {
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;
         }
+        if let Some(tap) = &self.activity
+            && tap.begin(left.len())
+        {
+            let dt = left.len() as f64 / self.engine.rate;
+            self.sweep = (self.sweep + dt).fract();
+            let peak = left.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
+            self.energy = (self.energy * (-12. * dt as f32).exp())
+                .max(peak * 6.)
+                .min(1.);
+            if self.energy < 0.001 {
+                self.energy = 0.;
+            }
+            let open = self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
+            tap.push(&[
+                f32::from(self.engine.order as u16),
+                f32::from(self.velocity) / 127.,
+                f32::from(open),
+                self.energy,
+                (self.phase / std::f64::consts::TAU) as f32,
+                self.sweep as f32,
+            ]);
+        }
         if self.low.abs() < 1e-20 {
             self.low = 0.;
         }
@@ -298,6 +352,36 @@ impl Dsp for Piano {
 mod tests {
     use super::*;
     use komponist_device_core::{DeviceNote, dispatch_note};
+    #[test]
+    fn action_follows_strikes_and_sustain_only_while_observed() {
+        let mut piano = Piano::new();
+        piano.activate(48000.);
+        let tap = piano.tap().unwrap();
+        let render = |piano: &mut Piano| {
+            assert_no_alloc::assert_no_alloc(|| {
+                piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]])
+            })
+        };
+        render(&mut piano);
+        assert_eq!(tap.written(), 0);
+        tap.want_frames(1024);
+        piano.note_on(60, 96);
+        piano.controller(0, 64, 127);
+        piano.note_off(60);
+        render(&mut piano);
+        let mut frame = [0.; 6];
+        tap.read_latest(&mut frame).unwrap();
+        assert_eq!(&frame[..3], &[1., 96. / 127., 1.]);
+        piano.controller(0, 64, 0);
+        render(&mut piano);
+        tap.read_latest(&mut frame).unwrap();
+        assert_eq!(frame[2], 0.);
+        piano.note_on(60, 72);
+        render(&mut piano);
+        tap.read_latest(&mut frame).unwrap();
+        assert_eq!(&frame[..3], &[2., 72. / 127., 1.]);
+    }
+
     #[test]
     fn pedal_wildcards_and_stereo_amp_are_realtime_safe() {
         let mut piano = Piano::default();

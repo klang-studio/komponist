@@ -3,6 +3,7 @@ use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, Instrument, pane
 use komponist_device_core::Spec;
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamInfo, layout::CellParam};
+use komponist_native_clap_sdk::signal_taps;
 use komponist_native_clap_sdk::{GraphLabels, Labels, Panel};
 use nice_plug::prelude::*;
 struct Forte;
@@ -33,6 +34,12 @@ impl DeviceDefinition for Forte {
 type FortePlugin = Instrument<Forte>;
 impl komponist_bundled_clap_adapter::AudioDefinition for Forte {
     const ADDRESSED_NOTES: bool = true;
+    const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[signal_taps::Descriptor::new(
+        "action",
+        signal_taps::PIANO_ACTIVITY,
+        1,
+        64,
+    )];
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {
         komponist_forte::dsp()
     }
@@ -56,7 +63,15 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Forte {
                             name: name.clone(),
                             description: name,
                             hide_title: true,
-                            signal_taps: Default::default(),
+                            signal_taps: if matches!(
+                                a.config,
+                                komponist_model::params::layout::GraphConfig::PianoMechanism
+                                    | komponist_model::params::layout::GraphConfig::Tremolo
+                            ) {
+                                [("activity".into(), "action".into())].into()
+                            } else {
+                                Default::default()
+                            },
                             asset_slot: None,
                             waveform_markers: false,
                             waveform_toolbar: false,

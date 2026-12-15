@@ -165,5 +165,11 @@ pub const MODULATION_HEIGHT: f32 = 132.;
 /// The graph grid, label height and slider thumb in the same proposal.
 pub const ACTION_GRID: f32 = 24.;
 pub const ACTION_LABEL: f32 = 20.;
+/// Forte proposal: two 19-point rows with a two-point gutter and inset.
+pub const ACTION_TABS: f32 = 44.;
+/// Gap inside the mechanism tab well.
+pub const ACTION_GAP: f32 = 2.;
+/// Radius of the draggable pickup in the Forte illustration.
+pub const ACTION_HANDLE: f32 = 5.;
 pub const ACTION_THUMB: f32 = 4.;
 pub const ACTION_RAIL: f32 = 3.;

@@ -1398,7 +1398,8 @@ forte-pickup = Tonabnehmer
 forte-strike = Anschlagen
 forte-tine-model = Tine
 forte-reed-model = Reed
-forte-waves = Tremolo·L/R
+forte-animation = Beim Spielen animieren
+forte-waves = Tremolo · links / rechts
 
 forte-left = L
 forte-right = R

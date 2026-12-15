@@ -585,7 +585,7 @@ impl Graph {
             GraphKind::Quantize => matches!(slot, "bits" | "rate"),
             GraphKind::PianoMechanism => matches!(
                 slot,
-                "model" | "hardness" | "wood" | "distance" | "position" | "decay"
+                "model" | "hardness" | "wood" | "distance" | "position" | "resonance" | "damper"
             ),
             GraphKind::PianoControls => matches!(
                 slot,
@@ -2303,7 +2303,11 @@ impl NativeLayout {
                                     | (GraphKind::Compressor | GraphKind::GrHistory, "level")
                                     | (GraphKind::GrHistory, "reduction") => true,
                                     (GraphKind::Waveform, "playhead") => graph.asset_slot.is_some(),
-                                    (GraphKind::Steps, "playheads") => true,
+                                    (GraphKind::Steps, "playheads")
+                                    | (
+                                        GraphKind::PianoMechanism | GraphKind::Tremolo,
+                                        "activity",
+                                    ) => true,
                                     _ => false,
                                 }
                         }),

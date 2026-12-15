@@ -36,6 +36,29 @@ fn app_with_forte(lang: Lang) -> Option<(App, DeviceId)> {
 }
 
 #[test]
+fn audition_reaches_the_visible_mechanism_through_the_bundle() {
+    use komponist_plugin_api::signal_taps::{PIANO_FRAME, PianoActivity};
+    let Some((app, device)) = app_with_forte(Lang::De) else {
+        return;
+    };
+    let mut h = harness(app);
+    h.run_steps(8);
+    let button = h
+        .get_by_role_and_label(Role::Button, Lang::De.forte_strike())
+        .rect()
+        .center();
+    click_at(&mut h, button);
+    crate::common::step_until(h.state_mut(), "Forte attack and open damper", |app| {
+        let tap = app.engine().host().signal_tap(device, "action").unwrap();
+        let mut frame = [0.; PIANO_FRAME];
+        tap.samples()
+            .read_latest(&mut frame)
+            .and_then(|_| PianoActivity::decode(frame))
+            .is_some_and(|p| p.attacks > 0 && p.velocity > 0. && p.open && p.energy > 0.)
+    });
+}
+
+#[test]
 fn action_selection_and_amp_follow_the_live_instrument() {
     let mut results = egui_kittest::SnapshotResults::new();
     for lang in [Lang::De, Lang::En] {
@@ -56,6 +79,18 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         };
         shot(&mut h, "tine");
         h.get_by_role_and_label(Role::Slider, lang.forte_wood());
+        let damper = h
+            .get_by_role_and_label(Role::Tab, lang.forte_mute())
+            .rect()
+            .center();
+        click_at(&mut h, damper);
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Slider, lang.forte_release());
+        crate::common::ui::key(&mut h, egui::Key::ArrowRight);
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Slider, lang.forte_distance());
+        crate::common::ui::key(&mut h, egui::Key::ArrowLeft);
+        h.run_steps(3);
         let reed = h
             .get_by_role_and_label(Role::Button, lang.forte_reed_model())
             .rect()
@@ -63,6 +98,8 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         click_at(&mut h, reed);
         h.run_steps(5);
         assert_authored_plain(h.state(), device, "model", 1.);
+        h.get_by_role_and_label(Role::Slider, lang.forte_release());
+        h.get_by_role_and_label(Role::Tab, lang.forte_reed());
         let pickup = h
             .get_by_role_and_label(Role::Button, lang.forte_pickup())
             .rect()
@@ -86,7 +123,7 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             .get_by_role_and_label(Role::Button, lang.forte_handle())
             .rect()
             .center();
-        crate::common::ui::drag(&mut h, handle, handle + egui::vec2(20., -8.));
+        crate::common::ui::drag(&mut h, handle, handle + egui::vec2(8., 5.));
         h.run_steps(4);
         assert!(crate::common::author_base(h.state(), device, "position") > 0.5);
         assert!(crate::common::author_base(h.state(), device, "distance") > 0.45);

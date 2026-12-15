@@ -87,6 +87,17 @@ impl Meter {
             }
             let start = self.named_start.load(Ordering::Relaxed);
             let available = tap.written().saturating_sub(start) as usize;
+            if descriptor.kind == signal_taps::PIANO_ACTIVITY {
+                let n = signal_taps::PIANO_FRAME;
+                return if available >= n
+                    && out.len() >= n
+                    && tap.read_latest(&mut out[..n]).is_some()
+                {
+                    n as u32
+                } else {
+                    0
+                };
+            }
             if descriptor.kind == signal_taps::SPECTRUM_SOURCE {
                 return crate::spectrum::read_since(tap, start, out);
             }
@@ -166,9 +177,23 @@ impl<T: AudioDefinition> Table<T> {
     const NAMED: signal_taps::Extension = signal_taps::Extension {
         count: Some(named_count::<T>),
         info: Some(named_info::<T>),
-        begin: Some(named_begin::<T>),
-        read: Some(named_read::<T>),
+        begin: Some(named_begin::<T, Effect<T>>),
+        read: Some(named_read::<T, Effect<T>>),
     };
+    const INSTRUMENT: signal_taps::Extension = signal_taps::Extension {
+        count: Some(named_count::<T>),
+        info: Some(named_info::<T>),
+        begin: Some(named_begin::<T, crate::Instrument<T>>),
+        read: Some(named_read::<T, crate::Instrument<T>>),
+    };
+}
+
+pub(super) fn instrument_extension<T: AudioDefinition>(id: &CStr) -> *const c_void {
+    if id == signal_taps::EXTENSION_ID && signal_taps::valid_inventory(T::SIGNAL_TAPS) {
+        (&Table::<T>::INSTRUMENT as *const signal_taps::Extension).cast()
+    } else {
+        core::ptr::null()
+    }
 }
 
 pub(super) fn signal_tap_extension<T: AudioDefinition>(id: &CStr) -> *const c_void {
@@ -200,21 +225,24 @@ unsafe extern "C" fn named_info<T: AudioDefinition>(
     1
 }
 
-unsafe extern "C" fn named_begin<T: AudioDefinition>(plugin: *const c_void, mask: u32) {
+unsafe extern "C" fn named_begin<T: AudioDefinition, P: nice_plug::prelude::ClapPlugin>(
+    plugin: *const c_void,
+    mask: u32,
+) {
     let mask = mask & ((1 << T::SIGNAL_TAPS.len()) - 1);
     if mask == 0 {
         return;
     }
-    // SAFETY: This callback is invoked on the live originating Effect<T> audio instance.
+    // SAFETY: This callback is invoked on the live originating P audio instance.
     unsafe {
-        Wrapper::<Effect<T>>::with_custom_extension_data::<Meter, _>(
+        Wrapper::<P>::with_custom_extension_data::<Meter, _>(
             plugin.cast::<clap_plugin>(),
             |meter| meter.begin_named(mask),
         )
     };
 }
 
-unsafe extern "C" fn named_read<T: AudioDefinition>(
+unsafe extern "C" fn named_read<T: AudioDefinition, P: nice_plug::prelude::ClapPlugin>(
     plugin: *const c_void,
     index: u32,
     out: *mut f32,
@@ -230,7 +258,7 @@ unsafe extern "C" fn named_read<T: AudioDefinition>(
     // SAFETY: A live host supplies this instance's audio handle and unique output samples.
     unsafe {
         let out = core::slice::from_raw_parts_mut(out, capacity);
-        Wrapper::<Effect<T>>::with_custom_extension_data::<Meter, _>(
+        Wrapper::<P>::with_custom_extension_data::<Meter, _>(
             plugin.cast::<clap_plugin>(),
             |meter| meter.read_named(index, descriptor, out),
         )

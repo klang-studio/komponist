@@ -15,6 +15,7 @@ use crate::{AudioDefinition, STEREO, audio_panel_for, parameter};
 pub struct Instrument<T> {
     params: Arc<parameter::Parameters>,
     dsp: Box<dyn Dsp>,
+    meter: Option<Arc<crate::meter::Meter>>,
     applied: Vec<Option<f64>>,
     silence: Vec<f32>,
     // Volt retriggers voices by key. Track the corresponding CLAP address for each key.
@@ -25,10 +26,14 @@ pub struct Instrument<T> {
 impl<T: AudioDefinition> Default for Instrument<T> {
     fn default() -> Self {
         let params = parameter::Parameters::new(T::SPEC, T::choice);
+        let dsp = T::dsp();
+        let meter =
+            (!T::SIGNAL_TAPS.is_empty()).then(|| Arc::new(crate::meter::Meter::new(dsp.tap())));
         Self {
+            meter,
             applied: vec![None; params.len()],
             params: Arc::new(params),
-            dsp: T::dsp(),
+            dsp,
             silence: Vec::new(),
             notes: [None; 128],
             definition: PhantomData,
@@ -295,7 +300,14 @@ impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = T::FEATURES;
 
+    fn clap_custom_extension_data(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        self.meter.as_ref().map(|meter| meter.clone() as Arc<_>)
+    }
     unsafe fn clap_custom_extension(id: &CStr) -> *const c_void {
+        let taps = crate::meter::instrument_extension::<T>(id);
+        if !taps.is_null() {
+            return taps;
+        }
         let preset = crate::presets::load_extension::<T>(id);
         if !preset.is_null() {
             return preset;
