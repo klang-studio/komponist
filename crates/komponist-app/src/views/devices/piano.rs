@@ -531,7 +531,10 @@ pub(super) fn show(
         (-23. * contact).exp()
     };
     let hard = value("hardness") * 8.;
-    let head = 128. - hard - lift * (26. - hard);
+    let rest = 128. - hard;
+    let strike = if reed { 102. } else { 101. };
+    let head = egui::lerp(rest..=strike, lift);
+    let heel = head + 31.;
     let open = ui.ctx().animate_bool_with_time(
         id.with("damper"),
         frame.open,
@@ -556,7 +559,7 @@ pub(super) fn show(
         (x + 29., y)
     };
     for (i, pin) in [
-        vec![at(133., 171.), at(133., head + 17.)],
+        vec![at(133., 171.), at(133., heel)],
         vec![at(262., 45.), at(262., if reed { 84. } else { 55. })],
         vec![at(224., 171.), at(224., damper + 22.)],
         vec![
@@ -678,8 +681,8 @@ pub(super) fn show(
     polygon(
         vec![
             at(44., 155.),
-            at(132., head + 7.),
-            at(132., head + 14.),
+            at(133., head + 15.),
+            at(133., head + 22.),
             at(44., 163.),
         ],
         0,
@@ -690,11 +693,31 @@ pub(super) fn show(
         fill(0),
         Stroke::new(scale, active(0)),
     );
-    body(area(118., head, 30., 17.), 0, radius::M);
-    painter.line_segment(
-        [at(120., head + 4.), at(146., head + 4.)],
-        Stroke::new(3. * scale, active(0)),
+    // A tall hammer with a tapered striking face and a chamfered heel.
+    polygon(
+        vec![
+            at(123., head + 8.),
+            at(143., head + 8.),
+            at(143., heel - 3.),
+            at(140., heel),
+            at(126., heel),
+            at(123., heel - 3.),
+        ],
+        0,
     );
+    painter.add(Shape::convex_polygon(
+        vec![
+            at(123., head + 8.),
+            at(127., head + 1.),
+            at(129., head),
+            at(137., head),
+            at(139., head + 1.),
+            at(143., head + 8.),
+        ],
+        fill(0).lerp_to_gamma(active(0), 0.65),
+        stroke(0),
+    ));
+    line(at(126., heel - 5.), at(140., heel - 5.), active(0));
     if head > 114. {
         line(at(133., head - 4.), at(133., 105.), ink);
         for xx in [129., 137.] {
