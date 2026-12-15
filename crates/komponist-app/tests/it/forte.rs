@@ -119,24 +119,26 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             f64::from((0.5f32 - 0.38) / 0.38),
         );
         shot(&mut h, "reed");
-        let handle = h
-            .get_by_role_and_label(Role::Button, lang.forte_handle())
-            .rect()
-            .center();
-        crate::common::ui::drag(&mut h, handle, handle + egui::vec2(8., 5.));
-        h.run_steps(4);
-        assert!(crate::common::author_base(h.state(), device, "position") > 0.5);
-        assert!(crate::common::author_base(h.state(), device, "distance") > 0.45);
-        h.state_mut()
-            .dispatch(Action::Edit(komponist_app::EditAction::Undo));
-        h.run_steps(4);
-        assert_authored_plain(h.state(), device, "position", 0.4);
-        assert_authored_plain(
-            h.state(),
-            device,
-            "distance",
-            f64::from((0.5f32 - 0.38) / 0.38),
-        );
+        for (label, dy) in [
+            (lang.forte_upper_handle(), -5.),
+            (lang.forte_lower_handle(), 5.),
+        ] {
+            let handle = h.get_by_role_and_label(Role::Button, label).rect().center();
+            crate::common::ui::drag(&mut h, handle, handle + egui::vec2(8., dy));
+            h.run_steps(4);
+            assert!(crate::common::author_base(h.state(), device, "position") > 0.5);
+            assert!(crate::common::author_base(h.state(), device, "distance") > 0.45);
+            h.state_mut()
+                .dispatch(Action::Edit(komponist_app::EditAction::Undo));
+            h.run_steps(4);
+            assert_authored_plain(h.state(), device, "position", 0.4);
+            assert_authored_plain(
+                h.state(),
+                device,
+                "distance",
+                f64::from((0.5f32 - 0.38) / 0.38),
+            );
+        }
         let amp = h
             .get_by_role_and_label(Role::RadioButton, lang.forte_amp())
             .rect()

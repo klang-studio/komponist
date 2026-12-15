@@ -1404,4 +1404,6 @@ forte-waves = Tremolo · links / rechts
 forte-left = L
 forte-right = R
 forte-second = 1 s
+forte-upper-handle = Oberen Tonabnehmer verschieben
+forte-lower-handle = Unteren Tonabnehmer verschieben
 forte-handle = Tonabnehmer verschieben

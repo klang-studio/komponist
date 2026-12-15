@@ -753,27 +753,6 @@ pub(super) fn show(
             line(at(xx, y - 15.), at(xx, y + 15.), active(3));
         }
     }
-    painter.circle(
-        at(hx, hy),
-        m::ACTION_HANDLE * scale,
-        if energy > 0.1 {
-            ink
-        } else {
-            color32(color::SURFACE_0)
-        },
-        Stroke::new(1.5 * scale, bright),
-    );
-    // A plate extends over the reed. Resolve its hits separately from the tip.
-    if reed
-        && graph.clicked()
-        && graph.interact_pointer_pos().is_some_and(|point| {
-            [-1., 1.]
-                .iter()
-                .any(|side| area(x - 86., y + side * (space + 4.) - 5., 104., 10.).contains(point))
-        })
-    {
-        ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
-    }
     // Keep the handle above the component hit regions.
     for (i, (cx, top, width, hit)) in [
         (133., 171., 62., area(36., 120., 120., 46.)),
@@ -816,23 +795,68 @@ pub(super) fn show(
             ui.ctx().data_mut(|d| d.insert_temp(id, i));
         }
     }
-    let pick = ui.interact(
-        area(hx - 16., hy - 12., 32., 24.),
-        id.with("handle"),
-        Sense::click_and_drag(),
-    );
-    pick.widget_info(|| WidgetInfo::selected(Role::Button, true, part == 3, t.forte_handle()));
-    if pick.clicked() || pick.dragged() {
-        ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
-    }
-    if pick.dragged() || pick.drag_started() || pick.drag_stopped() {
-        let pos = pick.interact_pointer_pos().unwrap_or(at(hx, hy));
-        let x = (pos.x - rect.left()) * w / rect.width();
-        let y = (pos.y - rect.top()) * h / rect.height();
-        let (dist, position) = if reed {
-            ((y - 117.) / 18., (x - 397.) / 28.)
+    // Each Reed plate and its handle form a single drag target. Both plates
+    // share the longitudinal position and mirror their distance from the reed.
+    let handles = if reed {
+        [
+            (y - space - 4., -1., t.forte_upper_handle()),
+            (hy, 1., t.forte_lower_handle()),
+        ]
+    } else {
+        [(hy, 1., t.forte_handle()); 2]
+    };
+    for (index, (cy, side, label)) in handles
+        .into_iter()
+        .take(if reed { 2 } else { 1 })
+        .enumerate()
+    {
+        let hit = if reed {
+            area(x - 86., cy - 8., 130., 16.)
         } else {
-            ((x - 385.) / 44., (y - 87.) / 24.)
+            area(hx - 16., cy - 12., 32., 24.)
+        };
+        let pick = ui
+            .interact(
+                hit,
+                id.with(("handle", reed, index)),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(egui::CursorIcon::Move);
+        pick.widget_info(|| WidgetInfo::selected(Role::Button, true, part == 3, label));
+        painter.circle(
+            at(hx, cy),
+            m::ACTION_HANDLE * scale,
+            if energy > 0.1 || pick.hovered() || pick.dragged() {
+                ink
+            } else {
+                color32(color::SURFACE_0)
+            },
+            Stroke::new(1.5 * scale, bright),
+        );
+        if pick.clicked() || pick.dragged() {
+            ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
+        }
+        if !(pick.dragged() || pick.drag_started() || pick.drag_stopped()) {
+            continue;
+        }
+        // Measure from the press, so grabbing a plate anywhere along its
+        // length does not snap its end to the pointer.
+        let origin = pick.id.with("origin");
+        if pick.drag_started() {
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(origin, (gap, location)));
+        }
+        let (start_gap, start_position) = ui
+            .ctx()
+            .data(|d| d.get_temp::<(f32, f32)>(origin))
+            .unwrap_or((gap, location));
+        let delta = pick.total_drag_delta().unwrap_or_default();
+        let dx = delta.x * w / rect.width();
+        let dy = delta.y * h / rect.height();
+        let (dist, position) = if reed {
+            (start_gap + side * dy / 18., start_position + dx / 28.)
+        } else {
+            (start_gap + dx / 44., start_position + dy / 24.)
         };
         if let (Some(distance), Some(position_param)) = (get("distance"), get("position")) {
             crate::views::gesture::gesture_actions(

@@ -1404,4 +1404,6 @@ forte-waves = Tremolo · left / right
 forte-left = L
 forte-right = R
 forte-second = 1 s
+forte-upper-handle = Move upper pickup
+forte-lower-handle = Move lower pickup
 forte-handle = Move pickup
