@@ -169,7 +169,9 @@ pub const ACTION_LABEL: f32 = 20.;
 pub const ACTION_TABS: f32 = 44.;
 /// Gap inside the mechanism tab well.
 pub const ACTION_GAP: f32 = 2.;
-/// Radius of the draggable pickup in the Forte illustration.
+/// Normalized response inset between the model switch and tone bar label.
+pub const ACTION_RESPONSE: [f32; 4] = [130., 5., 90., 35.];
+/// Hammer pivot radius in the mechanism drawing.
 pub const ACTION_HANDLE: f32 = 5.;
 pub const ACTION_THUMB: f32 = 4.;
 pub const ACTION_RAIL: f32 = 3.;

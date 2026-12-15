@@ -86,6 +86,22 @@ fn layout(t: Lang) -> DeviceLayout {
             dividers: vec![],
         }
     };
+    // The drawing and the contextual sliders follow the same live values.
+    let action = [
+        "model",
+        "hardness",
+        "wood",
+        "distance",
+        "position",
+        "dynamics",
+        "curve",
+        "decay",
+        "brightness",
+        "resonance",
+        "damper",
+        "noise",
+        "release",
+    ];
     let trem = ["rate", "depth", "stereo"];
     DeviceLayout::paged(vec![
         page(
@@ -96,44 +112,14 @@ fn layout(t: Lang) -> DeviceLayout {
                     0,
                     8,
                     3,
-                    graph(
-                        PianoMechanism,
-                        t.forte_mechanism(),
-                        &[
-                            "model",
-                            "hardness",
-                            "wood",
-                            "distance",
-                            "position",
-                            "resonance",
-                            "damper",
-                        ],
-                    ),
+                    graph(PianoMechanism, t.forte_mechanism(), &action),
                 ),
                 Cell::graph(
                     8,
                     1,
                     4,
                     2,
-                    graph(
-                        PianoControls,
-                        t.forte_mechanism(),
-                        &[
-                            "model",
-                            "hardness",
-                            "wood",
-                            "distance",
-                            "position",
-                            "dynamics",
-                            "curve",
-                            "decay",
-                            "brightness",
-                            "resonance",
-                            "damper",
-                            "noise",
-                            "release",
-                        ],
-                    ),
+                    graph(PianoControls, t.forte_mechanism(), &action),
                 ),
             ],
         ),

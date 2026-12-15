@@ -583,11 +583,7 @@ impl Graph {
             ),
             GraphKind::SampleGrid => false,
             GraphKind::Quantize => matches!(slot, "bits" | "rate"),
-            GraphKind::PianoMechanism => matches!(
-                slot,
-                "model" | "hardness" | "wood" | "distance" | "position" | "resonance" | "damper"
-            ),
-            GraphKind::PianoControls => matches!(
+            GraphKind::PianoMechanism | GraphKind::PianoControls => matches!(
                 slot,
                 "model"
                     | "hardness"

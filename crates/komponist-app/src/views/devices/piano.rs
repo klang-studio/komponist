@@ -207,6 +207,34 @@ fn attack(
     (age, sounding)
 }
 
+// Same velocity mapping and relative decay time as Forte's voice model.
+// The plot is normalized, independent of the pitch and currently sounding notes.
+fn response_level(velocity: f32, dynamics: f32, curve: f32) -> f32 {
+    let shaped = velocity.powf((2. * curve - 1.).exp2());
+    (0.65 + (shaped - 0.65) * 2. * dynamics).clamp(0.01, 1.)
+}
+
+fn decay_time(decay: f32) -> f32 {
+    (3. * (decay - 0.5)).exp2()
+}
+
+fn editing_curve(ui: &Ui, id: Id, part: usize) -> Option<&'static str> {
+    let keys: &[&str] = match part {
+        0 => &["dynamics", "curve"],
+        1 => &["decay"],
+        _ => return None,
+    };
+    keys.iter().copied().find(|key| {
+        let Some(r) = ui.ctx().read_response(id.with(("slider", *key))) else {
+            return false;
+        };
+        r.dragged()
+            || (r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()))
+            || (r.has_focus()
+                && ui.input(|i| i.key_down(Key::ArrowLeft) || i.key_down(Key::ArrowRight)))
+    })
+}
+
 pub(super) fn motion_enabled(ui: &Ui, card: &Card) -> bool {
     let motion = Id::unique(("piano-action", card.device)).with("motion");
     ui.ctx()
@@ -473,6 +501,41 @@ pub(super) fn show(
         }
     }
 
+    // Read the live slider gesture, not a value change from automation or a
+    // preset. The model switch and the part labels remain visible throughout.
+    if let Some(key) = editing_curve(ui, id, part) {
+        let [x, y, w, h] = m::ACTION_RESPONSE;
+        let plot = area(x, y, w, h);
+        px::fill(&painter, plot, radius::S, color32(color::SURFACE_2));
+        let inner = plot.shrink(m::ACTION_THUMB);
+        let dynamics = value("dynamics");
+        let curve = value("curve");
+        let decay = decay_time(value("decay"));
+        let points = (0..=80)
+            .map(|i| {
+                let u = i as f32 / 80.;
+                let level = if key == "decay" {
+                    (-3.2 * u / decay).exp()
+                } else {
+                    response_level(u, dynamics, curve)
+                };
+                pos2(
+                    inner.left() + u * inner.width(),
+                    inner.bottom() - level * inner.height(),
+                )
+            })
+            .collect();
+        line(
+            inner.left_bottom(),
+            inner.right_bottom(),
+            color32(color::LINE_2),
+        );
+        painter.add(Shape::line(
+            points,
+            Stroke::new(px::width(1.5, painter.pixels_per_point()), ink),
+        ));
+    }
+
     let impulse = id.with("strike");
     if button(
         ui,
@@ -530,8 +593,8 @@ pub(super) fn show(
     } else {
         (-23. * contact).exp()
     };
-    let hard = value("hardness") * 8.;
-    let rest = 128. - hard;
+    let hard = value("hardness");
+    let rest = 128. - 8. * hard;
     let strike = if reed { 102. } else { 101. };
     let head = egui::lerp(rest..=strike, lift);
     let heel = head + 31.;
@@ -544,7 +607,10 @@ pub(super) fn show(
             0.
         },
     );
-    let damper = 107. + open * (15. + 6. * value("damper"));
+    let damping = value("damper");
+    let damper = 106. + open * (14. + 6. * damping);
+    // Keep the release cue on the stem, clear of the lower Reed plate.
+    let stem_end = damper + 17. + 10. * value("release");
     let gap = value("distance");
     let location = value("position");
     let (x, y) = if reed {
@@ -558,7 +624,7 @@ pub(super) fn show(
     for (i, pin) in [
         vec![at(133., 171.), at(133., heel)],
         vec![at(262., 45.), at(262., if reed { 84. } else { 55. })],
-        vec![at(224., 171.), at(224., damper + 22.)],
+        vec![at(224., 171.), at(224., stem_end)],
         vec![
             at(407., 157.),
             at(407., if reed { 147. } else { 139. }),
@@ -636,7 +702,13 @@ pub(super) fn show(
         );
     }
     let energy = if sounding {
-        frame.energy.max(frame.velocity * (-3. * contact).exp())
+        let speed = response_level(frame.velocity, value("dynamics"), value("curve"));
+        let transient = if frame.open {
+            speed * (-3. * contact / decay_time(value("decay"))).exp()
+        } else {
+            0.
+        };
+        frame.energy.max(transient)
     } else {
         0.
     };
@@ -663,12 +735,26 @@ pub(super) fn show(
             if reed { 72. } else { 99. },
             extent * side,
             1.,
-            ink.gamma_multiply(0.11 + 0.43 * energy),
+            ink.gamma_multiply(
+                (0.07 + 0.22 * value("decay") + 0.32 * energy)
+                    * if side.abs() == 1. {
+                        0.4 + 0.6 * value("resonance")
+                    } else {
+                        1.
+                    },
+            ),
         );
     }
+    let glint = |left, right, top| {
+        painter.line_segment(
+            [at(left, top), at(right, top)],
+            Stroke::new(1.6 * scale, bright.gamma_multiply(value("brightness"))),
+        );
+    };
     if reed {
         curve(72., flex, 5., ink);
         body(area(318., 92. + flex, 27., 14.), 1, radius::S);
+        glint(321., 342., 94. + flex);
     } else {
         curve(99., flex, 2.5, ink);
         let top = 94. + flex * 0.58;
@@ -676,6 +762,7 @@ pub(super) fn show(
         for xx in [293., 297., 301.] {
             line(at(xx, top), at(xx, top + 10.), active(1));
         }
+        glint(292., 303., top + 2.);
     }
     polygon(
         vec![
@@ -692,11 +779,12 @@ pub(super) fn show(
         fill(0),
         Stroke::new(scale, active(0)),
     );
-    // A tall hammer with a tapered striking face and a chamfered heel.
+    // Soft felt has a deep rounded crown. Hard tips are flatter and denser.
+    let seam = head + 13. - 9. * hard;
     polygon(
         vec![
-            at(123., head + 8.),
-            at(143., head + 8.),
+            at(123., seam),
+            at(143., seam),
             at(143., heel - 3.),
             at(140., heel),
             at(126., heel),
@@ -704,21 +792,61 @@ pub(super) fn show(
         ],
         0,
     );
+    let mut crown = Vec::with_capacity(18);
+    for side in [-1., 1.] {
+        for step in 0..=8 {
+            let u = if side < 0. {
+                step as f32 / 8.
+            } else {
+                1. - step as f32 / 8.
+            };
+            let edge = at(133. + side * 10., seam);
+            let tip = at(133. + side * 4. * hard, head);
+            let control = pos2(edge.x, tip.y);
+            crown.push(edge + (control - edge) * (2. * u * (1. - u)) + (tip - edge) * (u * u));
+        }
+    }
+    crown.dedup();
     painter.add(Shape::convex_polygon(
-        vec![
-            at(123., head + 8.),
-            at(127., head + 1.),
-            at(129., head),
-            at(137., head),
-            at(139., head + 1.),
-            at(143., head + 8.),
-        ],
-        fill(0).lerp_to_gamma(active(0), 0.65),
+        crown,
+        fill(0).lerp_to_gamma(active(0), 0.28 + 0.65 * hard),
         stroke(0),
     ));
-    line(at(126., heel - 5.), at(140., heel - 5.), active(0));
+    let base = heel - 3.;
+    let wood_height = (base - seam - 1.) * value("wood");
+    if wood_height > 0. {
+        let wood = color32(color::SURFACE_3).lerp_to_gamma(color32(color::METER_LOUD), 0.66);
+        let grain = wood.lerp_to_gamma(color32(color::WELL), 0.56);
+        let panel = area(124., base - wood_height, 18., wood_height);
+        px::fill(&painter, panel, 0., wood);
+        if wood_height > 2. {
+            for x in [126., 130., 134., 138.] {
+                let points = (0..=8)
+                    .map(|j| {
+                        let u = j as f32 / 8.;
+                        at(x, base - 1.)
+                            + vec2(
+                                1.6 * scale * (u * std::f32::consts::PI).sin(),
+                                -u * (wood_height - 2.) * scale,
+                            )
+                    })
+                    .collect();
+                painter.add(Shape::line(points, Stroke::new(width, grain)));
+            }
+        }
+    }
     if head > 114. {
-        line(at(133., head - 4.), at(133., 105.), ink);
+        let bend = (value("curve") - 0.5) * 12.;
+        let points = (0..=12)
+            .map(|i| {
+                let u = i as f32 / 12.;
+                at(133., 105.) + vec2(2. * bend * u * (1. - u) * scale, (head - 109.) * u * scale)
+            })
+            .collect();
+        painter.add(Shape::line(
+            points,
+            Stroke::new(scale * (0.8 + 1.5 * value("dynamics")), ink),
+        ));
         for xx in [129., 137.] {
             line(at(xx, 110.), at(133., 105.), ink);
         }
@@ -726,26 +854,45 @@ pub(super) fn show(
     attached(
         vec![
             at(219., damper + 11.),
-            at(219., damper + 22.),
-            at(229., damper + 22.),
+            at(219., stem_end),
+            at(229., stem_end),
             at(229., damper + 11.),
         ],
         fill(2),
         stroke(2),
     );
+    let half = 14. + 12. * damping;
+    let felt = 2. + 5. * damping;
+    let left = 224. - half;
+    let right = 224. + half;
     polygon(
         vec![
-            at(197., damper + 11.),
-            at(204., damper - 1.),
-            at(244., damper - 1.),
-            at(251., damper + 11.),
+            at(left - 6., damper + 11.),
+            at(left, damper + felt),
+            at(right, damper + felt),
+            at(right + 6., damper + 11.),
         ],
         2,
     );
-    painter.line_segment(
-        [at(204., damper - 3.), at(244., damper - 3.)],
-        Stroke::new(3. * scale, active(2)),
+    painter.add(
+        egui::epaint::RectShape::new(
+            area(left, damper, half * 2., felt),
+            0.,
+            fill(2).lerp_to_gamma(active(2), 0.72),
+            stroke(2),
+            egui::StrokeKind::Middle,
+        )
+        .with_round_to_pixels(false),
     );
+    let marks = (10. * value("noise")).round() as usize;
+    for i in 0..marks {
+        let x = left + half * 2. * (i as f32 + 0.5) / marks as f32;
+        line(
+            at(x + 0.5, damper + 0.5),
+            at(x - 0.5, damper + felt - 0.5),
+            fill(2),
+        );
+    }
     if reed {
         for side in [-1., 1.] {
             let cy = y + side * (space + 4.);
@@ -769,7 +916,7 @@ pub(super) fn show(
                 area(48., 54., 298., 54.)
             },
         ),
-        (224., 171., 64., area(195., 104., 58., 54.)),
+        (224., 171., 64., area(left - 6., 104., 2. * half + 12., 54.)),
         (
             407.,
             157.,
@@ -903,5 +1050,23 @@ pub(super) fn show(
             );
             out.push(cells::touch_action(card, distance, pick.dragged()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_matches_the_neutral_patch_and_velocity_limits() {
+        for v in [0.2, 0.5, 0.85] {
+            assert!((response_level(v, 0.5, 0.5) - v).abs() < 1e-6);
+            assert_eq!(response_level(v, 0., 0.9), 0.65);
+            assert!(response_level(v, 0.5, 0.) > response_level(v, 0.5, 1.));
+        }
+        assert_eq!(response_level(0., 1., 0.5), 0.01);
+        assert_eq!(response_level(1., 1., 0.5), 1.);
+        assert_eq!(decay_time(0.5), 1.);
+        assert!((decay_time(1.) / decay_time(0.) - 8.).abs() < 1e-5);
     }
 }
