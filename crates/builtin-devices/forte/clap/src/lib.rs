@@ -15,6 +15,9 @@ enum Model {
     #[id = "reed"]
     #[name = "Reed"]
     Reed,
+    #[id = "upright"]
+    #[name = "Upright"]
+    Upright,
 }
 impl DeviceDefinition for Forte {
     const PUBLISH_FACTORY_PRESETS: bool = true;

@@ -65,8 +65,9 @@ fn play(p: &mut ForteProcessor, len: usize, events: &[Event]) -> Vec<f32> {
 
 #[test]
 fn approved_pickups_at_48_khz() {
-    // A3, velocity 103, 250 ms gate. Samples from the approved offline
-    // models (Forte listening study), with the fixed processor gain.
+    // A3, velocity 103, 250 ms gate. Samples of the approved sound (electric
+    // review and Reed calibration, internal notes), with the fixed processor
+    // gain. The first probe sits past the decimator's 16-frame delay.
     for (patch, reference) in [
         (
             Patch {
@@ -75,14 +76,14 @@ fn approved_pickups_at_48_khz() {
                 ..Patch::default()
             },
             [
-                0.19100456,
-                -0.025493586,
-                -0.05494335,
-                0.04451513,
-                -0.08036286,
-                0.04264906,
-                -0.074848615,
-                0.04404473,
+                0.18681352,
+                -0.010939909,
+                -0.1535522,
+                -0.009694728,
+                -0.017490758,
+                0.10908561,
+                -0.116117254,
+                0.061876953,
             ],
         ),
         (
@@ -93,14 +94,14 @@ fn approved_pickups_at_48_khz() {
                 ..Patch::default()
             },
             [
-                0.010065984,
-                0.05003358,
-                -0.12863205,
-                -0.14308022,
-                0.107076965,
-                0.10840394,
-                0.009591292,
-                0.036914032,
+                0.039978564,
+                0.1936319,
+                -0.08118998,
+                0.06296166,
+                0.06845343,
+                0.010733019,
+                -0.0053532305,
+                -0.055761665,
             ],
         ),
     ] {
@@ -110,7 +111,7 @@ fn approved_pickups_at_48_khz() {
             32000,
             &[event(0, on(57, 1)), event(12000, off(57, 1))],
         );
-        for (i, want) in [12, 69, 137, 629, 1382, 3750, 11906, 12900]
+        for (i, want) in [28, 69, 137, 629, 1382, 3750, 11906, 12900]
             .into_iter()
             .zip(reference)
         {
@@ -417,4 +418,97 @@ fn preset_features_match_the_reference() {
 fn the_spec_meets_the_device_contract() {
     komponist_device_core::testing::assert_spec_contract(&SPEC, 1);
     komponist_device_core::testing::assert_every_param_on_the_card(&SPEC);
+}
+
+#[test]
+fn upright_defaults_play_the_calibrated_piano() {
+    let calibrated = upright::UprightOptions::default();
+    let neutral = Patch::default().upright();
+    assert!((neutral.unison_cents - calibrated.unison_cents).abs() < 1e-6);
+    assert_eq!(
+        neutral,
+        upright::UprightOptions {
+            gain: UPRIGHT_GAIN,
+            unison_cents: neutral.unison_cents,
+            ..calibrated
+        }
+    );
+    let mut patch = Patch::default();
+    patch.set(param::MODEL, 2.);
+    assert_eq!(patch.model, Model::Upright);
+    patch.set(param::MODEL, 1.);
+    assert_eq!(patch.model, Model::Reed);
+    patch.set(param::FELT, 1.);
+    patch.set(param::TAIL, 1.);
+    let o = patch.upright();
+    assert_eq!((o.felt, o.tail), (1., 2. * calibrated.tail));
+}
+
+fn stereo(p: &mut ForteProcessor, len: usize, events: &[Event]) -> (Vec<f32>, Vec<f32>) {
+    let ctx = context(len, p.rate as f32);
+    let input = vec![0.; len];
+    let (mut left, mut right) = (vec![f32::NAN; len], vec![f32::NAN; len]);
+    let mut io = StereoIo {
+        input: [&input, &input],
+        output: [&mut left, &mut right],
+    };
+    assert_no_alloc(|| p.process(&ctx, events, &mut io));
+    (left, right)
+}
+
+#[test]
+fn upright_strikes_latch_their_model_and_respect_channels_and_ids() {
+    let mut p = ForteProcessor::new(Patch {
+        model: Model::Upright,
+        ..Patch::default()
+    });
+    p.activate(48000., 512).unwrap();
+    let (l, r) = stereo(&mut p, 4800, &[event(0, on(48, 7))]);
+    assert!(p.keys.is_empty());
+    assert_eq!(p.upright.active_voices(), 1);
+    assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+    assert!(l.iter().any(|x| x.abs() > 1e-3));
+    assert_ne!(l, r, "the upright is stereo");
+    // A model change only affects new strikes; the upright tail rings on.
+    let (l, _) = stereo(
+        &mut p,
+        2400,
+        &[
+            event(
+                0,
+                EventKind::Param {
+                    id: param::MODEL,
+                    value: 0.,
+                },
+            ),
+            event(0, on(60, 8)),
+        ],
+    );
+    assert_eq!((p.keys.len(), p.upright.active_voices()), (1, 1));
+    assert!(l.iter().all(|x| x.is_finite()));
+    // A release for another note ID or channel leaves the key held.
+    stereo(&mut p, 64, &[event(0, off(48, 9))]);
+    assert!(p.upright.state().held);
+    stereo(
+        &mut p,
+        64,
+        &[event(
+            0,
+            EventKind::NoteOff {
+                channel: 1,
+                key: 48,
+                note_id: NOTE_ID_NONE,
+            },
+        )],
+    );
+    assert!(p.upright.state().held);
+    // The pedal on channel 0 keeps the released string open.
+    stereo(&mut p, 64, &[event(0, cc(64, 127)), event(1, off(48, 7))]);
+    let state = p.upright.state();
+    assert!(!state.held && state.open && state.pedal && state.key == 48);
+    stereo(&mut p, 64, &[event(0, cc(64, 0))]);
+    assert!(!p.upright.state().open);
+    stereo(&mut p, 64, &[event(0, cc(120, 0))]);
+    stereo(&mut p, 512, &[]);
+    assert_eq!(p.active_voices(), 0, "all sound off silences both engines");
 }

@@ -598,6 +598,14 @@ impl Graph {
                     | "damper"
                     | "noise"
                     | "release"
+                    | "felt"
+                    | "spread"
+                    | "stiffness"
+                    | "coupling"
+                    | "body"
+                    | "warmth"
+                    | "width"
+                    | "tail"
             ),
             GraphKind::Tremolo | GraphKind::TremoloControls => {
                 matches!(

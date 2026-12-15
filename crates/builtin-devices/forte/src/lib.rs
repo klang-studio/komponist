@@ -1,5 +1,6 @@
-//! Forte's polyphonic electric piano processor. One physical resonator per
-//! (channel, key), with an independent sustain pedal on each MIDI channel.
+//! Forte's polyphonic piano processor. The electric models use one physical
+//! resonator per (channel, key); the Upright model is its own acoustic engine
+//! ([`upright`]). Each MIDI channel has an independent sustain pedal.
 #![forbid(unsafe_code)]
 
 use komponist_device_core::{INITIAL_RATE, SAMPLE_RATES};
@@ -7,11 +8,14 @@ use komponist_processor::{
     Event, EventKind, NOTE_ID_NONE, ProcessContext, ProcessStatus, Processor, ProcessorError,
     StereoIo,
 };
-use voice::Voice;
+use upright::{NO_ID, Note, Upright, UprightOptions, UprightState};
+use voice::{Bus, CHUNK, Voice};
 
 mod device;
 #[cfg(test)]
 mod tests;
+pub mod upright;
+mod upright_table;
 mod voice;
 pub use device::{NAME, SPEC, dsp};
 
@@ -35,15 +39,30 @@ pub mod param {
     pub const DAMPER: u32 = 12;
     pub const NOISE: u32 = 13;
     pub const RELEASE: u32 = 14;
+    // 15 … 20 belong to the amplifier.
+    pub const FELT: u32 = 21;
+    pub const SPREAD: u32 = 22;
+    pub const STIFFNESS: u32 = 23;
+    pub const COUPLING: u32 = 24;
+    pub const BODY: u32 = 25;
+    pub const WARMTH: u32 = 26;
+    pub const WIDTH: u32 = 27;
+    pub const TAIL: u32 = 28;
 }
+
+/// About 4 dB above the calibrated Upright, which matches the electric models
+/// over the keyboard (mean level of a 1 s note at velocity 100).
+pub const UPRIGHT_GAIN: f32 = 1.6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     Tine,
     Reed,
+    Upright,
 }
 
-/// Normalized mechanical settings. The model selector is 0 for Tine and 1 for Reed.
+/// Normalized mechanical settings. The model selector is 0 for Tine, 1 for
+/// Reed and 2 for Upright; every other value is 0 … 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Patch {
     pub model: Model,
@@ -61,6 +80,14 @@ pub struct Patch {
     pub noise: f64,
     pub release: f64,
     pub position: f64,
+    pub felt: f64,
+    pub spread: f64,
+    pub stiffness: f64,
+    pub coupling: f64,
+    pub body: f64,
+    pub warmth: f64,
+    pub width: f64,
+    pub tail: f64,
 }
 
 impl Default for Patch {
@@ -81,6 +108,14 @@ impl Default for Patch {
             noise: 0.0,
             release: 0.5,
             position: 0.40,
+            felt: 0.,
+            spread: 0.3,
+            stiffness: 0.5,
+            coupling: 0.5,
+            body: 0.5,
+            warmth: 0.5,
+            width: 0.5,
+            tail: 0.5,
         }
     }
 }
@@ -90,15 +125,16 @@ impl Patch {
         if !value.is_finite() {
             return;
         }
+        if id == param::MODEL {
+            self.model = match value.round() {
+                ..1. => Model::Tine,
+                1. => Model::Reed,
+                _ => Model::Upright,
+            };
+            return;
+        }
         let value = value.clamp(0., 1.);
         match id {
-            param::MODEL => {
-                self.model = if value < 0.5 {
-                    Model::Tine
-                } else {
-                    Model::Reed
-                }
-            }
             param::HARDNESS => self.hardness = value,
             param::WOOD => self.wood = value,
             param::DISTANCE => self.distance = value,
@@ -113,8 +149,60 @@ impl Patch {
             param::NOISE => self.noise = value,
             param::RELEASE => self.release = value,
             param::POSITION => self.position = value,
+            param::FELT => self.felt = value,
+            param::SPREAD => self.spread = value,
+            param::STIFFNESS => self.stiffness = value,
+            param::COUPLING => self.coupling = value,
+            param::BODY => self.body = value,
+            param::WARMTH => self.warmth = value,
+            param::WIDTH => self.width = value,
+            param::TAIL => self.tail = value,
             _ => {}
         }
+    }
+
+    /// The Upright engine's settings. Each control is neutral at its default,
+    /// where the engine plays the calibrated piano; the shared controls keep
+    /// the meaning they have for the electric models.
+    pub fn upright(&self) -> UprightOptions {
+        let calibrated = UprightOptions::default();
+        let f = |x: f64| x as f32;
+        let octaves = |x: f64, span: f32| 2f32.powf(span * (f(x) - 0.5));
+        UprightOptions {
+            knock: calibrated.knock * (1. + 2. * f(self.noise)),
+            board: calibrated.board * 2. * f(self.body),
+            unison_cents: 3. * f(self.spread),
+            pedal_resonance: f(self.resonance),
+            velocity_exponent: octaves(self.curve, 2.),
+            velocity_range: 2. * f(self.dynamics),
+            hardness_db: 12. * (f(self.hardness) - 0.46),
+            felt: f(self.felt),
+            character_db: 6. * (f(self.character) - 0.5),
+            decay: octaves(self.decay, 2.),
+            stiffness: octaves(self.stiffness, 4.),
+            coupling_db: 12. * (f(self.coupling) - 0.5),
+            damper_time: 2f32.powf(2. * f(self.release - self.damper)),
+            damper_slope: 2. * calibrated.damper_slope * f(self.damper),
+            age: f(self.age),
+            warmth_hz: calibrated.warmth_hz * octaves(self.warmth, 3.),
+            tail: calibrated.tail * octaves(self.tail, 2.),
+            width: 2. * f(self.width),
+            gain: UPRIGHT_GAIN,
+            ..calibrated
+        }
+    }
+}
+
+/// Soft ceiling of the electric sum: transparent up to the knee, then a tanh
+/// shoulder that approaches full scale without a kink, so dense loud chords
+/// saturate instead of clipping before the amplifier.
+fn ceiling(x: f32) -> f32 {
+    const KNEE: f32 = 0.75;
+    let level = x.abs();
+    if level <= KNEE {
+        x
+    } else {
+        x.signum() * (KNEE + (1. - KNEE) * ((level - KNEE) / (1. - KNEE)).tanh())
     }
 }
 
@@ -133,9 +221,16 @@ struct Key {
     order: u64,
     model: Model,
     voice: Voice,
-    // Short continuity ramp when the slot has to take over another key.
-    residual: f32,
+    // Short continuity ramp when the slot has to take over another key, on
+    // the bus of the key it replaced, in oversampled steps.
+    residual: f64,
+    residual_model: Model,
     fade: u32,
+}
+
+/// The bus a model's voices play into.
+fn bus(model: Model) -> usize {
+    usize::from(model == Model::Reed)
 }
 
 /// Construct off the audio thread. Processing, patch changes and reset reuse
@@ -144,9 +239,13 @@ pub struct ForteProcessor {
     patch: Patch,
     rate: f64,
     keys: Vec<Key>,
+    upright: Upright,
+    /// Tine (and an Upright, which never sounds here) and Reed.
+    buses: [Bus; 2],
     pedals: [bool; 16],
     order: u64,
-    fade_frames: u32,
+    last_key: u8,
+    fade_steps: u32,
 }
 
 impl Default for ForteProcessor {
@@ -161,9 +260,12 @@ impl ForteProcessor {
             patch: Patch::default(),
             rate: INITIAL_RATE.into(),
             keys: Vec::with_capacity(POLYPHONY),
+            upright: Upright::new(INITIAL_RATE, patch.upright()),
+            buses: [Model::Tine, Model::Reed].map(|m| Bus::new(INITIAL_RATE.into(), m)),
             pedals: [false; 16],
             order: 0,
-            fade_frames: (INITIAL_RATE * 0.002) as u32,
+            last_key: 60,
+            fade_steps: voice::oversampled(INITIAL_RATE * 0.002),
         };
         processor.replace_patch(patch);
         processor
@@ -190,13 +292,52 @@ impl ForteProcessor {
         self.patch.set(param::NOISE, patch.noise);
         self.patch.set(param::RELEASE, patch.release);
         self.patch.set(param::POSITION, patch.position);
+        for (id, value) in [
+            (param::FELT, patch.felt),
+            (param::SPREAD, patch.spread),
+            (param::STIFFNESS, patch.stiffness),
+            (param::COUPLING, patch.coupling),
+            (param::BODY, patch.body),
+            (param::WARMTH, patch.warmth),
+            (param::WIDTH, patch.width),
+            (param::TAIL, patch.tail),
+        ] {
+            self.patch.set(id, value);
+        }
+        self.upright.set_options(self.patch.upright());
     }
 
     pub fn active_voices(&self) -> usize {
-        self.keys.len()
+        self.keys.len() + self.upright.active_voices()
+    }
+
+    /// The Upright engine's action, for the drawing.
+    pub fn upright_state(&self) -> UprightState {
+        self.upright.state()
+    }
+
+    /// The last struck key of any model.
+    pub fn last_key(&self) -> u8 {
+        self.last_key
+    }
+
+    fn set_param(&mut self, id: u32, value: f64) {
+        self.patch.set(id, value);
+        self.upright.set_options(self.patch.upright());
     }
 
     fn strike(&mut self, channel: u8, key: u8, id: u32, velocity: u8) {
+        self.last_key = key;
+        if self.patch.model == Model::Upright {
+            self.order = self.order.wrapping_add(1);
+            self.upright.note_on(Note {
+                channel,
+                key,
+                id: if id == NOTE_ID_NONE { NO_ID } else { id },
+                velocity,
+            });
+            return;
+        }
         let mut next = Key {
             channel,
             key,
@@ -206,6 +347,7 @@ impl ForteProcessor {
             model: self.patch.model,
             voice: Voice::new(self.patch, self.rate, key, velocity),
             residual: 0.,
+            residual_model: self.patch.model,
             fade: 0,
         };
         self.order = self.order.wrapping_add(1);
@@ -218,6 +360,7 @@ impl ForteProcessor {
             if old.model == next.model {
                 next.voice.inherit(&old.voice);
                 next.residual = old.residual;
+                next.residual_model = old.residual_model;
                 next.fade = old.fade;
                 self.keys[index] = next;
                 return;
@@ -237,13 +380,22 @@ impl ForteProcessor {
                 .0
         };
         let old = &self.keys[index];
-        next.residual =
-            old.voice.last as f32 + old.residual * old.fade as f32 / self.fade_frames as f32;
-        next.fade = self.fade_frames;
+        // A pending ramp of the old slot on another bus is dropped; it is at
+        // most 2 ms of a key that was itself stolen.
+        next.residual = old.voice.last
+            + if old.residual_model == old.model {
+                old.residual * f64::from(old.fade) / f64::from(self.fade_steps)
+            } else {
+                0.
+            };
+        next.residual_model = old.model;
+        next.fade = self.fade_steps;
         self.keys[index] = next;
     }
 
     fn release(&mut self, channel: u8, key: u8, id: u32) {
+        self.upright
+            .release(Some(key), (id != NOTE_ID_NONE).then_some(id), Some(channel));
         if let Some(v) = self.keys.iter_mut().find(|v| {
             v.channel == channel
                 && v.key == key
@@ -260,6 +412,7 @@ impl ForteProcessor {
 
     fn pedal(&mut self, channel: u8, down: bool) {
         self.pedals[channel as usize] = down;
+        self.upright.set_pedal(channel, down);
         if !down {
             for v in &mut self.keys {
                 if v.channel == channel && v.gate == Gate::Pedal {
@@ -292,10 +445,21 @@ impl ForteProcessor {
                 let channel = status & 15;
                 match cc {
                     64 => self.pedal(channel, value >= 64),
-                    120 => self.keys.retain(|v| v.channel != channel),
+                    120 => {
+                        self.keys.retain(|v| v.channel != channel);
+                        self.upright.choke(None, None, Some(channel));
+                        // A bus that no key feeds any more drops its filter
+                        // tails too, so the sound stops at once.
+                        for (index, bus_state) in self.buses.iter_mut().enumerate() {
+                            if !self.keys.iter().any(|v| bus(v.model) == index) {
+                                bus_state.reset();
+                            }
+                        }
+                    }
                     121 => self.pedal(channel, false),
                     123 => {
                         self.pedal(channel, false);
+                        self.upright.release(None, None, Some(channel));
                         for v in &mut self.keys {
                             if v.channel == channel {
                                 v.gate = Gate::Damped;
@@ -307,31 +471,55 @@ impl ForteProcessor {
             }
             EventKind::AllNotesOff => {
                 self.pedals.fill(false);
+                self.upright.all_notes_off();
                 for v in &mut self.keys {
                     v.gate = Gate::Damped;
                 }
             }
             EventKind::Param { id, value } | EventKind::ParamEdit { id, value, .. } => {
-                self.patch.set(id, value)
+                self.set_param(id, value)
             }
             _ => {}
         }
     }
 
-    fn render(&mut self, out: &mut [f32]) {
-        out.fill(0.);
-        self.keys.retain_mut(|v| {
-            v.voice.render(out, v.gate == Gate::Damped);
-            for sample in out.iter_mut().take(v.fade as usize) {
-                *sample += v.residual * v.fade as f32 / self.fade_frames as f32;
-                v.fade -= 1;
+    /// Overwrites both channels: the electric models in mono, the Upright in
+    /// stereo on top.
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        left.fill(0.);
+        let Self {
+            keys,
+            buses,
+            fade_steps,
+            ..
+        } = self;
+        for out in left.chunks_mut(CHUNK) {
+            let frames = out.len();
+            for bus in buses.iter_mut() {
+                bus.begin(frames);
             }
-            !v.voice.finished()
-        });
-        // Fixed headroom, independent of voice count and block boundaries.
-        for sample in out {
-            *sample = (*sample * 0.2).clamp(-1., 1.);
+            keys.retain_mut(|v| {
+                v.voice
+                    .render(buses[bus(v.model)].input(frames), v.gate == Gate::Damped);
+                if v.fade > 0 {
+                    let ramp = buses[bus(v.residual_model)].input(frames);
+                    for sample in ramp.iter_mut().take(v.fade as usize) {
+                        *sample += v.residual * f64::from(v.fade) / f64::from(*fade_steps);
+                        v.fade -= 1;
+                    }
+                }
+                !v.voice.finished()
+            });
+            for bus in buses.iter_mut() {
+                bus.finish(out);
+            }
         }
+        // Fixed headroom, independent of voice count and block boundaries.
+        for sample in left.iter_mut() {
+            *sample = ceiling(*sample * 0.2);
+        }
+        right.copy_from_slice(left);
+        self.upright.render(left, right);
     }
 
     /// Events use frame offsets within this span. At equal offsets, input
@@ -341,13 +529,12 @@ impl ForteProcessor {
         for event in events {
             let end = (event.offset as usize).clamp(cursor, left.len());
             if end > cursor {
-                self.render(&mut left[cursor..end]);
+                self.render(&mut left[cursor..end], &mut right[cursor..end]);
             }
             self.apply(event.kind);
             cursor = end;
         }
-        self.render(&mut left[cursor..]);
-        right.copy_from_slice(left);
+        self.render(&mut left[cursor..], &mut right[cursor..]);
     }
 }
 
@@ -357,7 +544,9 @@ impl Processor for ForteProcessor {
             return Err(ProcessorError::UnsupportedSampleRate(sample_rate));
         }
         self.rate = sample_rate.into();
-        self.fade_frames = (self.rate * 0.002).round() as u32;
+        self.fade_steps = voice::oversampled(sample_rate * 0.002);
+        self.upright = Upright::new(sample_rate, self.patch.upright());
+        self.buses = [Model::Tine, Model::Reed].map(|m| Bus::new(self.rate, m));
         self.reset();
         Ok(())
     }
@@ -376,6 +565,10 @@ impl Processor for ForteProcessor {
     }
     fn reset(&mut self) {
         self.keys.clear();
+        self.upright.reset();
+        for bus in &mut self.buses {
+            bus.reset();
+        }
         self.pedals.fill(false);
         self.order = 0;
     }

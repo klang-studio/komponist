@@ -31,27 +31,48 @@ pub const MAX_PAD_ACTIVITY_FRAME: usize = PAD_ACTIVITY_HEADER + crate::native_la
 pub const STEP_POSITIONS: u32 = 6;
 /// A snapshot of a piano action after rendering the block.
 pub const PIANO_ACTIVITY: u32 = 7;
-/// Attack serial, velocity, open damper, energy, tremolo phase and sweep time.
-pub const PIANO_FRAME: usize = 6;
+/// Attack serial, velocity, open damper, energy, tremolo phase, sweep time,
+/// held key, sustain pedal and the last struck key (MIDI key / 127).
+pub const PIANO_FRAME: usize = 9;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PianoActivity {
     pub attacks: u16,
     pub velocity: f32,
+    /// A string sounds with its damper lifted.
     pub open: bool,
     pub energy: f32,
     pub phase: f32,
     pub sweep: f32,
+    /// A key is held down.
+    pub held: bool,
+    /// The sustain pedal is down.
+    pub pedal: bool,
+    /// The last struck MIDI key.
+    pub key: u8,
 }
 impl PianoActivity {
     pub fn decode(
-        [serial, velocity, gate, energy, phase, sweep]: [f32; PIANO_FRAME],
+        [
+            serial,
+            velocity,
+            gate,
+            energy,
+            phase,
+            sweep,
+            held,
+            pedal,
+            key,
+        ]: [f32; PIANO_FRAME],
     ) -> Option<Self> {
+        let key = key * 127.;
         if serial != f32::from(serial as u16)
-            || !matches!(gate, 0.0 | 1.0)
+            || ![gate, held, pedal].iter().all(|v| matches!(v, 0.0 | 1.0))
             || ![velocity, energy, phase, sweep]
                 .iter()
                 .all(|v| (0.0..=1.0).contains(v))
+            || !(0.0..=127.).contains(&key)
+            || (key - key.round()).abs() > 1e-3
         {
             return None;
         }
@@ -62,6 +83,9 @@ impl PianoActivity {
             energy,
             phase,
             sweep,
+            held: held == 1.,
+            pedal: pedal == 1.,
+            key: key.round() as u8,
         })
     }
 }
@@ -474,8 +498,13 @@ mod tests {
 
     #[test]
     fn piano_frames_reject_invalid_controls_and_partial_storage() {
-        let frame = [65535., 1., 1., 0.4, 0.2, 0.9];
-        assert_eq!(PianoActivity::decode(frame).unwrap().attacks, u16::MAX);
+        let frame = [65535., 1., 1., 0.4, 0.2, 0.9, 1., 0., 60. / 127.];
+        let activity = PianoActivity::decode(frame).unwrap();
+        assert_eq!(activity.attacks, u16::MAX);
+        assert_eq!(
+            (activity.held, activity.pedal, activity.key),
+            (true, false, 60)
+        );
         for (slot, value) in [
             (0, 0.5),
             (0, 65536.),
@@ -484,6 +513,10 @@ mod tests {
             (3, f32::NAN),
             (4, 1.1),
             (5, f32::INFINITY),
+            (6, 0.5),
+            (7, 2.),
+            (8, 0.5 / 127.),
+            (8, 1.5),
         ] {
             let mut bad = frame;
             bad[slot] = value;

@@ -1,4 +1,4 @@
-//! Factory sounds, panel and the stereo amplifier shared by the two actions.
+//! Factory sounds, panel and the stereo amplifier shared by the three models.
 use super::{ForteProcessor, Gate, Key};
 use komponist_device_core::{
     CatalogSpec, Dsp, Preset, Spec, SpecCache,
@@ -39,6 +39,7 @@ fn params(t: Lang) -> Vec<ParamInfo> {
             ParamKind::Enum(vec![
                 t.forte_tine_model().into(),
                 t.forte_reed_model().into(),
+                t.forte_upright_model().into(),
             ]),
             0.,
         ),
@@ -62,6 +63,15 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         pct("stereo", t.forte_stereo(), 0.76),
         ParamInfo::new("rate", t.forte_rate(), ParamKind::lin(0.2, 12.), 4.).unit(Unit::Hz),
         ParamInfo::new("volume", t.forte_volume(), ParamKind::lin(-60., 6.), -6.).unit(Unit::Db),
+        // Upright only, from index 21 (`param::FELT`).
+        pct("felt", t.forte_felt(), 0.),
+        pct("spread", t.forte_spread(), 0.3),
+        pct("stiffness", t.forte_stiffness(), 0.5),
+        pct("coupling", t.forte_coupling(), 0.5),
+        pct("body", t.forte_body(), 0.5),
+        pct("warmth", t.forte_warmth(), 0.5),
+        pct("width", t.forte_width(), 0.5),
+        pct("tail", t.forte_tail(), 0.5),
     ]
 }
 fn layout(t: Lang) -> DeviceLayout {
@@ -94,6 +104,14 @@ fn layout(t: Lang) -> DeviceLayout {
         "damper",
         "noise",
         "release",
+        "felt",
+        "spread",
+        "stiffness",
+        "coupling",
+        "body",
+        "warmth",
+        "width",
+        "tail",
     ];
     let amp = ["tone", "drive", "volume", "rate", "depth", "stereo"];
     DeviceLayout::paged(vec![
@@ -129,7 +147,7 @@ fn layout(t: Lang) -> DeviceLayout {
     ])
 }
 fn presets() -> &'static [Preset] {
-    static LIST: [Preset; 6] = [
+    static LIST: [Preset; 9] = [
         Preset::new(
             "Velvet",
             &[
@@ -180,6 +198,32 @@ fn presets() -> &'static [Preset] {
                 ("character", 0.68),
             ],
         ),
+        // The calibrated upright, a worn one and one with the practice felt down.
+        Preset::new("Upright", &[("model", 2.)]),
+        Preset::new(
+            "Parlour",
+            &[
+                ("model", 2.),
+                ("age", 0.55),
+                ("spread", 0.62),
+                ("hardness", 0.58),
+                ("character", 0.6),
+                ("noise", 0.45),
+                ("warmth", 0.35),
+                ("tail", 0.62),
+            ],
+        ),
+        Preset::new(
+            "Practice",
+            &[
+                ("model", 2.),
+                ("felt", 0.75),
+                ("noise", 0.3),
+                ("body", 0.62),
+                ("warmth", 0.3),
+                ("width", 0.4),
+            ],
+        ),
     ];
     &LIST
 }
@@ -200,7 +244,7 @@ struct Piano {
     engine: ForteProcessor,
     amp: [f32; 6],
     phase: f64,
-    low: f32,
+    low: [f32; 2],
 }
 fn matches(v: &Key, key: Option<u8>, id: Option<u32>, channel: Option<u8>) -> bool {
     key.is_none_or(|k| k == v.key)
@@ -231,16 +275,15 @@ impl Dsp for Piano {
         self.sweep = 0.;
         self.velocity = 0;
         self.energy = 0.;
-        self.low = 0.;
+        self.low = [0.; 2];
     }
     fn is_instrument(&self) -> bool {
         true
     }
     fn set_param(&mut self, index: usize, value: f64) {
-        if index < 15 {
-            self.engine.patch.set(index as u32, value);
-        } else if let Some(slot) = self.amp.get_mut(index - 15) {
-            *slot = value as f32;
+        match index {
+            15..21 => self.amp[index - 15] = value as f32,
+            _ => self.engine.set_param(index as u32, value),
         }
     }
     fn note_on(&mut self, key: u8, velocity: u8) {
@@ -264,6 +307,7 @@ impl Dsp for Piano {
         self.release_note_gates(Some(key), id, channel);
     }
     fn release_note_gates(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        self.engine.upright.release(key, id, channel);
         for v in &mut self.engine.keys {
             if v.gate == Gate::Held && matches(v, key, id, channel) {
                 v.gate = if self.engine.pedals[v.channel as usize] {
@@ -276,6 +320,7 @@ impl Dsp for Piano {
     }
     fn choke_note(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
         self.engine.keys.retain(|v| !matches(v, key, id, channel));
+        self.engine.upright.choke(key, id, channel);
     }
     fn all_notes_off(&mut self) {
         self.engine.apply(EventKind::AllNotesOff);
@@ -285,17 +330,23 @@ impl Dsp for Piano {
             .apply(EventKind::Midi([0xb0 | channel, cc, value]));
     }
     fn process(&mut self, _: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
-        self.engine.render(left);
+        self.engine.render(left, right);
         let [drive, tone, depth, stereo, rate, db] = self.amp;
         let gain = 10f32.powf(db / 20.);
         let pole = 1. - (-std::f32::consts::TAU * 850. / self.engine.rate as f32).exp();
-        for (l, r) in left.iter_mut().zip(right) {
-            self.low += pole * (*l - self.low);
-            let x = *l + (tone - 0.5) * 1.8 * (*l - self.low);
-            let y = gain * x * (1. + drive * 2.) / (1. + drive * 6. * x.abs());
+        // Tone and drive work on each channel; the electric models feed both
+        // the same signal, the Upright its stereo image.
+        let stage = |low: &mut f32, x: f32| {
+            *low += pole * (x - *low);
+            let x = x + (tone - 0.5) * 1.8 * (x - *low);
+            gain * x * (1. + drive * 2.) / (1. + drive * 6. * x.abs())
+        };
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let [low_l, low_r] = &mut self.low;
+            let (yl, yr) = (stage(low_l, *l), stage(low_r, *r));
             let trem = |angle: f64| 1. - depth * 0.5 * (1. - angle.sin() as f32);
-            *l = y * trem(self.phase);
-            *r = y * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
+            *l = yl * trem(self.phase);
+            *r = yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;
         }
@@ -311,7 +362,10 @@ impl Dsp for Piano {
             if self.energy < 0.001 {
                 self.energy = 0.;
             }
-            let open = self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
+            let upright = self.engine.upright_state();
+            let open = upright.open || self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
+            let held = upright.held || self.engine.keys.iter().any(|key| key.gate == Gate::Held);
+            let pedal = self.engine.pedals.contains(&true);
             tap.push(&[
                 f32::from(self.engine.order as u16),
                 f32::from(self.velocity) / 127.,
@@ -319,10 +373,15 @@ impl Dsp for Piano {
                 self.energy,
                 (self.phase / std::f64::consts::TAU) as f32,
                 self.sweep as f32,
+                f32::from(held),
+                f32::from(pedal),
+                f32::from(self.engine.last_key()) / 127.,
             ]);
         }
-        if self.low.abs() < 1e-20 {
-            self.low = 0.;
+        for low in &mut self.low {
+            if low.abs() < 1e-20 {
+                *low = 0.;
+            }
         }
     }
 }
@@ -348,7 +407,7 @@ mod tests {
         piano.controller(0, 64, 127);
         piano.note_off(60);
         render(&mut piano);
-        let mut frame = [0.; 6];
+        let mut frame = [0.; 9];
         tap.read_latest(&mut frame).unwrap();
         assert_eq!(&frame[..3], &[1., 96. / 127., 1.]);
         piano.controller(0, 64, 0);
