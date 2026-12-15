@@ -24,7 +24,7 @@ use crate::device_host::PluginHost;
 use crate::engine_sync::EngineSync;
 
 fn session(dir: &Path) -> Session {
-    let host = PluginHost::without_bundled_clap(PluginManagerConfig::defaults(dir));
+    let host = PluginHost::without_bundled_devices(PluginManagerConfig::defaults(dir));
     let mut session = Session::new(
         Document::new(Project::new("Export")),
         EngineSync::null(Box::new(host)),

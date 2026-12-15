@@ -6,17 +6,15 @@ mod state;
 use std::ffi::{CStr, c_void};
 use std::sync::{Arc, OnceLock};
 
-use komponist_bundled_clap_adapter::presets::{
-    FactoryPreset, FactoryPresets, embedded_load_extension,
-};
-use komponist_bundled_clap_adapter::{Binding, Parameters};
+use komponist_device_adapter::presets::{FactoryPreset, FactoryPresets, embedded_load_extension};
+use komponist_device_adapter::{Binding, Parameters};
+use komponist_device_sdk::{NativeClapLayout, Panel};
 use komponist_hexa::device::{
     self, Field, FilterField, FxField, Global, LfoField, OpField, OpParam, RouteField, WIRE_COUNT,
 };
 use komponist_hexa::{HexaProcessor, default_patch};
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamInfo, ParamKind};
-use komponist_native_clap_sdk::{NativeClapLayout, Panel};
 use komponist_processor::{Event, EventKind, NOTE_ID_NONE, Processor};
 use nice_plug::prelude::*;
 
@@ -404,15 +402,15 @@ impl ClapPlugin for HexaPlugin {
         if !preset.is_null() {
             return preset;
         }
-        let display = komponist_native_clap_sdk::display::extension::<Self, HexaParams>(id);
+        let display = komponist_device_sdk::display::extension::<Self, HexaParams>(id);
         if !display.is_null() {
             return display;
         }
-        let spectrum = komponist_bundled_clap_adapter::spectrum::extension::<Self, HexaParams>(id);
+        let spectrum = komponist_device_adapter::spectrum::extension::<Self, HexaParams>(id);
         if !spectrum.is_null() {
             return spectrum;
         }
-        komponist_native_clap_sdk::extension::<Self>(id)
+        komponist_device_sdk::extension::<Self>(id)
     }
 }
 
@@ -441,7 +439,7 @@ impl FactoryPresets for HexaPlugin {
     }
 }
 
-komponist_bundled_clap_adapter::export_with_presets!(HexaPlugin, HexaPlugin);
+komponist_device_adapter::export_with_presets!(HexaPlugin, HexaPlugin);
 
 #[cfg(test)]
 mod tests;

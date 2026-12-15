@@ -28,7 +28,7 @@ unset CARGO_TARGET_DIR
 cat > "$scratch/bin/cargo" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1 $2 $3 $4 $5" == 'run --locked -p native-clap-xtask --' ]]
+[[ "$1 $2 $3 $4 $5" == 'run --locked -p device-sdk-xtask --' ]]
 shift 5
 command="$1"
 shift
@@ -37,7 +37,7 @@ case "$command" in
     bundle)
         while [[ "$1" != --out-dir ]]; do shift; done
         mkdir -p "$2"
-        printf 'CLAP binary\n' > "$2/native_clap_example.clap"
+        printf 'CLAP binary\n' > "$2/device_sdk_example.clap"
         ;;
     validate)
         if [[ "$1" == */extracted/* && "${RELEASE_TEST_DIRTY_DURING_BUILD:-0}" == 1 ]]; then
@@ -46,9 +46,9 @@ case "$command" in
         printf '{"plugin":{},"params":[]}\n'
         ;;
     metadata)
-        [[ "$1" == */extracted/native_clap_example.clap ]]
+        [[ "$1" == */extracted/device_sdk_example.clap ]]
         [[ -f "$2" && "$3" == "$RELEASE_TEST_TARGET" && "$4" == "$RELEASE_TEST_REVISION" ]]
-        [[ "$5" == "target/native-clap-dist/native-clap-example-$3.json" ]]
+        [[ "$5" == "target/device-sdk-dist/device-sdk-example-$3.json" ]]
         printf '{}\n' > "$5"
         ;;
     *) exit 2 ;;
@@ -71,7 +71,7 @@ mkdir -p target
 printf 'Ignored build output\n' > target/ignored
 bash xtask/check-bundle.sh "$RELEASE_TEST_TARGET" "$RELEASE_TEST_REVISION" > "$scratch/clean"
 grep -Fxq metadata "$RELEASE_TEST_TRACE"
-test -f "target/native-clap-dist/native-clap-example-$RELEASE_TEST_TARGET.json"
+test -f "target/device-sdk-dist/device-sdk-example-$RELEASE_TEST_TARGET.json"
 
 expect_rejected 'differs from checkout HEAD' 0000000000000000000000000000000000000000
 test ! -s "$RELEASE_TEST_TRACE"

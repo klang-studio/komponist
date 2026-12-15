@@ -1,4 +1,4 @@
-//! Packaged sampler state tests, launched by `scripts/measure-bundled-clap.py --current-projects`.
+//! Packaged sampler state tests, launched by `scripts/measure-bundled-devices.py --current-projects`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -76,10 +76,10 @@ fn asset_status(app: &App, device: DeviceId, id: u32) -> Option<&AssetStatus> {
 }
 
 #[test]
-#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-clap.py --current-projects"]
+#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-devices.py --current-projects"]
 fn both_samplers_play_assets_after_the_project_moves() {
     let launcher = std::env::var_os("KOMPONIST_CURRENT_BUNDLED_APP")
-        .expect("set the unpacked app with scripts/measure-bundled-clap.py --current-projects");
+        .expect("set the unpacked app with scripts/measure-bundled-devices.py --current-projects");
     let scratch = tempfile::tempdir().unwrap();
     let before_dir = scratch.path().join("before");
     std::fs::create_dir(&before_dir).unwrap();
@@ -138,7 +138,7 @@ fn both_samplers_play_assets_after_the_project_moves() {
         clap: Vec::new(),
         vst3: Vec::new(),
     });
-    wait_for_scan(&mut host, "the bundled CLAP scan");
+    wait_for_scan(&mut host, "the bundled device scan");
     let mut app = app_with(Project::new("Empty"), host);
     app.dispatch(Action::Project(ProjectAction::OpenPath(reopened_path)));
     for (index, key) in [note_of_pad(0), 60].into_iter().enumerate() {
@@ -271,13 +271,13 @@ fn scanned_packaged_sampler_host(scratch: &Path, launcher: std::path::PathBuf) -
         clap: Vec::new(),
         vst3: Vec::new(),
     });
-    wait_for_scan(&mut host, "the bundled CLAP scan");
+    wait_for_scan(&mut host, "the bundled device scan");
 
     host
 }
 
 #[test]
-#[ignore = "requires verified sampler bundles; run with scripts/measure-bundled-clap.py --current-projects"]
+#[ignore = "requires verified sampler bundles; run with scripts/measure-bundled-devices.py --current-projects"]
 fn bundled_sampler_restores_saved_parameter_bases() {
     let launcher = std::env::var_os("KOMPONIST_CURRENT_BUNDLED_APP").expect("packaged launcher");
     let scratch = tempfile::tempdir().unwrap();
@@ -384,7 +384,7 @@ fn bundled_sampler_restores_saved_parameter_bases() {
 }
 
 #[test]
-#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-clap.py --current-projects"]
+#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-devices.py --current-projects"]
 fn general_sampler_file_edits_preserve_slice_history() {
     use komponist_app::actions::EditAction;
     use komponist_model::plugin_assets::AssetLink;
@@ -695,7 +695,7 @@ fn sampler_slice_settings(app: &App, sampler: DeviceId) -> SliceFixture {
 }
 
 #[test]
-#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-clap.py --current-projects"]
+#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-devices.py --current-projects"]
 fn bundled_sampler_panels_edit_and_restore_current_state() {
     use egui::accesskit::Role;
     use komponist_app::actions::{

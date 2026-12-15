@@ -290,10 +290,17 @@ fn gen_track(track: &Value) -> Result<String> {
         }
         let mut fixed = BTreeMap::new();
         let mut notes = Vec::new();
+        let mut chroma = 1.0;
         for (key, value) in entry {
             let path = format!("{path}.{key}");
             match key.as_str() {
                 "hue" => {}
+                "chroma" => {
+                    chroma = num(value, &path)?;
+                    if !(chroma > 0.0 && chroma <= 2.0) {
+                        return Err(format!("`{path}`: {chroma} is not in (0, 2]"));
+                    }
+                }
                 "base" | "body" | "dim" | "ink" | "ink-dim" | "play" => {
                     fixed.insert(key.as_str(), parse_hex(string(value, &path)?, &path)?);
                 }
@@ -312,7 +319,7 @@ fn gen_track(track: &Value) -> Result<String> {
             }
         }
         notes.sort_by_key(|(vel, _)| *vel);
-        hues.push((hue, name.as_str(), fixed, notes));
+        hues.push((hue, name.as_str(), chroma, fixed, notes));
     }
     hues.sort_by_key(|(hue, ..)| *hue);
     if hues.windows(2).any(|w| w[0].0 == w[1].0) {
@@ -325,8 +332,13 @@ fn gen_track(track: &Value) -> Result<String> {
         "The track hues of `track.colors`, in ascending hue.",
     );
     writeln!(out, "pub const HUES: [Hue; {n}] = [").unwrap();
-    for (hue, name, ..) in &hues {
-        writeln!(out, "    Hue {{ name: {name:?}, degrees: {hue} }},").unwrap();
+    for (hue, name, chroma, ..) in &hues {
+        writeln!(
+            out,
+            "    Hue {{ name: {name:?}, degrees: {hue}, chroma: {} }},",
+            f64_lit(*chroma)
+        )
+        .unwrap();
     }
     out.push_str("];\n");
 
@@ -362,7 +374,7 @@ fn gen_track(track: &Value) -> Result<String> {
          values the tests check it against.",
     );
     writeln!(out, "pub const PRECOMPUTED: [PrecomputedColors; {n}] = [").unwrap();
-    for (hue, name, fixed, notes) in &hues {
+    for (hue, name, _, fixed, notes) in &hues {
         let get = |key: &str| {
             fixed
                 .get(key)

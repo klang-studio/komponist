@@ -46,7 +46,7 @@ fn headless_draft_sync_tracks_completed_passes_without_editing_the_document() {
 
     let cache = tempfile::tempdir().unwrap();
     let config = komponist_plugins::PluginManagerConfig::defaults(cache.path());
-    let host = PluginHost::without_bundled_clap(config);
+    let host = PluginHost::without_bundled_devices(config);
     let mut sync = EngineSync::null(Box::new(host));
     let doc = Document::new(Project::new("Headless session"));
     let committed = doc.project().tempo.bpm;

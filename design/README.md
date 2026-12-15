@@ -14,6 +14,9 @@ header and the track headers, which also carry `color.button.top-highlight` (but
 design, owner, 2026-12-10). `color.gap` and `size.panel-gap` describe the shell gutters, and
 `color.state.warning` supplies the amber for problems. Track header tints mix the hue at 24% in
 OKLCH. Clip headers use `track.$formula.clip-head` and `color.text.white`.
+A track colour may carry a `chroma` factor that scales every chroma of `track.$formula` for its
+hue (default 1). `red` has 1.3, so the first track of the demo and of the beat template is a strong
+red rather than a muted brick tone (owner, 2026-12-11); its precomputed entries include the factor.
 `type.header-position` is the large Plex Mono position. The other numeric styles use Komponist
 Sans with tabular digits.
 
@@ -53,7 +56,7 @@ In Rust: `TrackPalette::{key_playing, note_muted, clip_handle}` (formulas in
 `color::LINE`, the line scale as an array), `color::CANVAS_*`, `color::STATE_ERROR_SURFACE`,
 `color::OVERLAY_SCRIM`, `shadow::DIALOG` and `typography::{BODY, UI_XS, DEVICE_LABEL, GRAPH_TITLE, VALUE_XS, VALUE_XXS}`. The three formulas have no
 precomputed entries in `track.colors`; `komponist-tokens` checks `TrackPalette` against the output
-of the prototype's `hex()` for all 14 hues instead (`added_formulas_match_the_prototype` in
+of the prototype's `hex()` for all 14 hues instead (for red with its chroma factor) (`added_formulas_match_the_prototype` in
 `crates/komponist-tokens/src/track.rs`).
 
 ### Design colours that are still no token

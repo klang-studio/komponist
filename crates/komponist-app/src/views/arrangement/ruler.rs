@@ -1,4 +1,10 @@
-//! Loop editing in the upper ruler half and playhead seeking in the lower half.
+//! Loop editing in the loop strip along the top of the ruler and playhead seeking below it (loop
+//! proposal, variant L1, internal notes).
+//!
+//! In the strip, only dragging the band's ends changes the loop; a drag that leaves the bar it
+//! started in sets a new one, and a press that does neither (a click, also on an end, or a small
+//! jitter) positions the playhead like a press below the strip. The band's middle does not move
+//! the loop.
 
 use egui::{CursorIcon, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2};
 use komponist_engine::TransportState;
@@ -9,6 +15,7 @@ use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 use komponist_ui::px;
 use komponist_ui::timeline::{RulerKind, RulerModel, paint_ruler, ruler_access};
+use komponist_ui::widgets::metrics::timeline::RULER_LOOP_STRIP;
 
 use super::geometry::Geometry;
 use super::{Arrangement, Drag};
@@ -40,10 +47,19 @@ pub(super) struct LoopDrag {
     anchor: LoopAnchor,
     pointer_start: f64,
     preview: Option<TickRange>,
+    /// Where the playhead goes if the press ends without setting a new loop.
+    seek: Tick,
+}
+
+/// Whether `pos` is within grab distance of one of the band's ends.
+fn on_edge(g: &Geometry, range: TickRange, x: f32) -> bool {
+    [range.start, range.end]
+        .iter()
+        .any(|t| (g.axis.x(*t) - x).abs() <= super::metrics::LOOP_EDGE_GRAB)
 }
 
 impl LoopDrag {
-    fn new(g: &Geometry, range: TickRange, pos: egui::Pos2, bar: i64) -> Self {
+    fn new(g: &Geometry, range: TickRange, pos: egui::Pos2, bar: i64, seek: Tick) -> Self {
         let start = (g.axis.x(range.start) - pos.x).abs();
         let end = (g.axis.x(range.end) - pos.x).abs();
         let pointer_start = g.tick_at(pos.x);
@@ -62,7 +78,13 @@ impl LoopDrag {
             anchor,
             pointer_start,
             preview: None,
+            seek,
         }
+    }
+
+    /// Whether the drag shows a loop edit (an end grabbed, or a new range under way).
+    fn edits(&self) -> bool {
+        !matches!(self.anchor, LoopAnchor::New { .. }) || self.preview.is_some()
     }
 
     fn update(&mut self, current: f64, bar: i64) {
@@ -73,6 +95,13 @@ impl LoopDrag {
         let maximum = MAX_DOC_TICK.0.div_euclid(bar) * bar;
         let delta = current - self.pointer_start;
         let (start, end) = match self.anchor {
+            // Within the bar of the press it is still a click that positions the playhead.
+            LoopAnchor::New { bar: anchor }
+                if self.preview.is_none()
+                    && (current.max(0.0) as i64).div_euclid(bar) * bar == anchor =>
+            {
+                return;
+            }
             LoopAnchor::New { bar: anchor } => {
                 let edge = snap(current).min(maximum);
                 (anchor.min(edge), (anchor + bar).max(edge))
@@ -94,7 +123,16 @@ impl LoopDrag {
         self.preview = Some(TickRange::new(Tick(start), Tick(end)));
     }
 
-    pub(super) fn edit(self) -> Option<EditAction> {
+    /// What the release does: a loop edit, or a playhead position for a press that never became
+    /// a loop drag (a click, also on an end of the band, or a press that stayed in its bar).
+    pub(super) fn finish(self) -> Option<Action> {
+        if self.preview.is_none() {
+            return Some(Action::Transport(TransportAction::Locate(self.seek)));
+        }
+        self.edit().map(Action::Edit)
+    }
+
+    fn edit(self) -> Option<EditAction> {
         self.preview
             .filter(|range| *range != self.original)
             .map(|range| EditAction::SetArrangementLoopRange {
@@ -138,7 +176,7 @@ impl Arrangement {
     ) {
         let mut upper = g.ruler;
         upper.max.x = super::toolbar::zoom_rect(g.ruler).left();
-        upper.max.y = g.ruler.center().y;
+        upper.max.y = (g.ruler.top() + RULER_LOOP_STRIP).min(g.ruler.bottom());
         let mut lower = upper;
         lower.min.y = upper.max.y;
         lower.max.y = g.ruler.bottom();
@@ -161,19 +199,23 @@ impl Arrangement {
                 input.modifiers.shift,
             )
         });
-        if loop_response.hovered() || matches!(self.drag, Some(Drag::LoopRange(_))) {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
         let meter = project.meter;
         let bar = meter.ticks_per_bar();
+        let on_band_edge =
+            loop_response.hovered() && pos.is_some_and(|pos| on_edge(g, project.loop_range, pos.x));
+        if on_band_edge || matches!(&self.drag, Some(Drag::LoopRange(drag)) if drag.edits()) {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
         if let Some(pos) = pos {
             if pressed {
                 if loop_response.is_pointer_button_down_on() || loop_response.clicked() {
+                    let seek = playhead_at(g.tick_at(pos.x), meter.ticks_per_beat(), shift);
                     self.drag = Some(Drag::LoopRange(LoopDrag::new(
                         g,
                         project.loop_range,
                         pos,
                         bar,
+                        seek,
                     )));
                 } else if seek_response.is_pointer_button_down_on() || seek_response.clicked() {
                     self.drag = Some(Drag::Playhead { last: None });

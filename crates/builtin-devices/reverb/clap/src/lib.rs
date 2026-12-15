@@ -1,6 +1,6 @@
 //! Hall packaged as a conventional CLAP bundle with its bilingual native layout.
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, Effect};
+use komponist_device_adapter::{Binding, DeviceDefinition, Effect};
 use komponist_device_core::Spec;
 use komponist_model::params::ParamInfo;
 use nice_plug::prelude::*;
@@ -39,13 +39,13 @@ impl DeviceDefinition for Hall {
 
 type HallPlugin = Effect<Hall>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Hall {
+impl komponist_device_adapter::AudioDefinition for Hall {
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {
         komponist_reverb::dsp()
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Hall, HallPlugin);
+komponist_device_adapter::export_spec_with_presets!(Hall, HallPlugin);
 
 #[cfg(test)]
 #[path = "../../../effect_parity.rs"]
@@ -65,5 +65,5 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Hall>();
+    komponist_device_adapter::assert_choice_bindings::<Hall>();
 }

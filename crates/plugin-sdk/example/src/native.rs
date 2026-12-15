@@ -1,4 +1,4 @@
-use komponist_native_clap_sdk::{
+use komponist_device_sdk::{
     Canvas, Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig, GraphLabels, Labels,
     NativeClapLayout, Page, PageLabels, Panel, ParamId, PluginLabels, WidgetKind,
     display::{Display, DisplaySource, Tone},

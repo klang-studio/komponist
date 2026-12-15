@@ -82,7 +82,7 @@ impl Plugin for NativeGain {
 }
 
 impl ClapPlugin for NativeGain {
-    const CLAP_ID: &'static str = "org.klang-studio.komponist.native-clap-example";
+    const CLAP_ID: &'static str = "org.klang-studio.komponist.device-sdk-example";
     const CLAP_DESCRIPTION: Option<&'static str> =
         Some("Stereo gain with a bilingual device panel");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
@@ -96,13 +96,13 @@ impl ClapPlugin for NativeGain {
 
     #[cfg(feature = "native-layout")]
     unsafe fn clap_custom_extension(id: &std::ffi::CStr) -> *const std::ffi::c_void {
-        if id == komponist_native_clap_sdk::device_assets::EXTENSION_ID {
-            return komponist_native_clap_sdk::assets::extension::<Self, GainParams>(id);
+        if id == komponist_device_sdk::device_assets::EXTENSION_ID {
+            return komponist_device_sdk::assets::extension::<Self, GainParams>(id);
         }
-        if id == komponist_native_clap_sdk::display::EXTENSION_ID {
-            return komponist_native_clap_sdk::display::extension::<Self, GainParams>(id);
+        if id == komponist_device_sdk::display::EXTENSION_ID {
+            return komponist_device_sdk::display::extension::<Self, GainParams>(id);
         }
-        komponist_native_clap_sdk::extension::<Self>(id)
+        komponist_device_sdk::extension::<Self>(id)
     }
 }
 

@@ -1,14 +1,14 @@
-//! Parametric EQ exported through the native CLAP adapter.
+//! Parametric EQ exported through the device adapter.
 
-use komponist_bundled_clap_adapter::signal_taps;
-use komponist_bundled_clap_adapter::{
+use komponist_device_adapter::signal_taps;
+use komponist_device_adapter::{
     Binding, DeviceDefinition, Effect, panel_from_parts, parameter_display,
 };
 use komponist_device_core::Spec;
+use komponist_device_sdk::{GraphLabels, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::CellParam;
 use komponist_model::params::{ParamInfo, ParamKind};
-use komponist_native_clap_sdk::{GraphLabels, Panel};
 use nice_plug::prelude::*;
 
 struct Eq;
@@ -55,7 +55,7 @@ impl DeviceDefinition for Eq {
 
 type EqPlugin = Effect<Eq>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Eq {
+impl komponist_device_adapter::AudioDefinition for Eq {
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[signal_taps::Descriptor::new(
         SPECTRUM,
         signal_taps::SPECTRUM_SOURCE,
@@ -135,7 +135,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Eq {
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Eq, EqPlugin);
+komponist_device_adapter::export_spec_with_presets!(Eq, EqPlugin);
 
 #[cfg(test)]
 #[path = "../../../effect_parity.rs"]
@@ -159,7 +159,7 @@ fn localized_layout_matches_the_exported_clap_parameters() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Eq>();
+    komponist_device_adapter::assert_choice_bindings::<Eq>();
 }
 
 #[cfg(test)]

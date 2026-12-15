@@ -14,7 +14,7 @@ use komponist_plugin_api::clap_presets::{ClapPresetLocation, DevicePreset};
 use komponist_plugin_api::device_assets::{AssetStatus, Binding, Bindings};
 use komponist_plugin_api::waveform_markers::{Edit, EditStatus, Request};
 
-use crate::bundled_clap::BundledClap;
+use crate::bundled_devices::BundledClap;
 use crate::catalog::bundled_module;
 use crate::direct::DirectClap;
 
@@ -181,7 +181,7 @@ pub(crate) fn prepare(
                 targets,
             })
         })
-        .ok_or_else(|| "bundled CLAP control is busy".to_owned())?
+        .ok_or_else(|| "bundled device control is busy".to_owned())?
 }
 
 fn place_markers(plugin: &mut dyn HostedPlugin, markers: InitialMarkers<'_>) -> Result<(), String> {

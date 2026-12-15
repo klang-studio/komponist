@@ -21,7 +21,7 @@ pub const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 /// File name of the scan cache inside the cache directory (`~/.cache/komponist/`).
 pub const SCAN_CACHE_FILE: &str = "plugins.json";
 
-const BUNDLED_MODULE_PREFIX: &str = "bundled-clap/";
+const BUNDLED_MODULE_PREFIX: &str = "bundled-devices/";
 
 pub(crate) fn bundled_module(file_name: &str) -> Box<str> {
     format!("{BUNDLED_MODULE_PREFIX}{file_name}").into()
@@ -663,7 +663,7 @@ mod tests {
         );
         external.bundle = "/external/volt.clap".into();
         let mut bundled = external.clone();
-        bundled.bundle = "/app/bundled-clap/volt.clap".into();
+        bundled.bundle = "/app/bundled-devices/volt.clap".into();
         let mut catalog = Catalog::default();
         catalog.set_scanned(std::slice::from_ref(&external));
         let external_ref = scanned_entry(&external, false, Vec::new()).plugin;

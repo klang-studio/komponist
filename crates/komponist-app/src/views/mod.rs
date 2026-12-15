@@ -224,7 +224,7 @@ pub fn format_tag(_lang: Lang, format: PluginFormat) -> &'static str {
 /// The catalog label distinguishes a shipped bundle from an external CLAP with the same ID.
 pub fn catalog_plugin_tag(lang: Lang, plugin: &komponist_model::PluginRef) -> &'static str {
     if komponist_plugins::requires_bundled(plugin) {
-        lang.browser_bundled_clap()
+        lang.browser_bundled_device()
     } else {
         format_tag(lang, plugin.format)
     }

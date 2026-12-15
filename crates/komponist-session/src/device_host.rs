@@ -618,9 +618,9 @@ impl PluginHost {
         }
     }
 
-    pub(crate) fn without_bundled_clap(config: PluginManagerConfig) -> Self {
+    pub(crate) fn without_bundled_devices(config: PluginManagerConfig) -> Self {
         Self {
-            manager: PluginManager::without_bundled_clap(config),
+            manager: PluginManager::without_bundled_devices(config),
             project_dir: None,
             external: HashSet::new(),
         }
@@ -628,7 +628,7 @@ impl PluginHost {
 
     fn for_test_inventory(
         config: PluginManagerConfig,
-        inventory: Arc<komponist_plugins::bundled_clap::BundledClap>,
+        inventory: Arc<komponist_plugins::bundled_devices::BundledClap>,
     ) -> Self {
         Self {
             manager: PluginManager::for_test_inventory(config, inventory),
@@ -643,7 +643,7 @@ impl PluginHost {
         use std::sync::OnceLock;
         use std::time::{Duration, Instant};
 
-        use komponist_plugins::bundled_clap::BundledClap;
+        use komponist_plugins::bundled_devices::BundledClap;
 
         struct Fixtures {
             config: komponist_plugins::PluginManagerConfig,
@@ -653,7 +653,7 @@ impl PluginHost {
 
         fn open(fixtures: &Fixtures) -> PluginHost {
             let Some(inventory) = &fixtures.inventory else {
-                return PluginHost::without_bundled_clap(fixtures.config.clone());
+                return PluginHost::without_bundled_devices(fixtures.config.clone());
             };
             let mut host =
                 PluginHost::for_test_inventory(fixtures.config.clone(), Arc::clone(inventory));
@@ -702,7 +702,7 @@ impl PluginHost {
                 let digest = std::fs::read_to_string(root.join("manifest.sha256")).ok()?;
                 config.bridge_exe = bridge;
                 let inventory = BundledClap::open_fixture(
-                    &root.join("bundled-clap"),
+                    &root.join("bundled-devices"),
                     cache_dir.path(),
                     digest.trim(),
                 )

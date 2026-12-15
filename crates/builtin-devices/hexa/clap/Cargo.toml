@@ -14,12 +14,12 @@ name = "komponist_hexa_clap"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-komponist-bundled-clap-adapter.workspace = true
+komponist-device-adapter.workspace = true
 komponist-processor.workspace = true
 komponist-hexa.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
-komponist-native-clap-sdk.workspace = true
+komponist-device-sdk.workspace = true
 nice-plug.workspace = true
 crossbeam-queue.workspace = true
 serde.workspace = true

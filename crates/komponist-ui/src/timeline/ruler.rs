@@ -6,7 +6,9 @@
 //!   the line), centred in the height above the bottom band. Zoomed out, numbers and lines thin
 //!   out to every 2nd, 4th, … bar.
 //! - Beat ticks: 4 px `line.1` at the bottom, from 40 px per bar on.
-//! - Arrangement: a loop band along the top, with accent or neutral ends, and a playhead cap.
+//! - Arrangement: with a loop range, a `surface.0` strip along the top holds the loop band (accent
+//!   or neutral ends) and the bar lines start below it; the playhead cap sits under the strip, in
+//!   the part of the ruler that positions the playhead (loop proposal L1, internal notes).
 //! - Editor (piano roll): numbers inside the clip in `text.2`, after it `text.4`; a 3 px bar in
 //!   the clip colour along the clip.
 //!
@@ -84,6 +86,20 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     q.quad(r, color32(color::SURFACE_1));
 
     let x_of = |t: Tick| px::snap(axis.x(t), ppp);
+    let strip = match model.kind {
+        RulerKind::Arrangement {
+            loop_range: Some(_),
+            ..
+        } => {
+            let height = px::snap(metrics::RULER_LOOP_STRIP, ppp).min(r.height());
+            q.quad(
+                Rect::from_min_size(r.min, vec2(r.width(), height)),
+                color32(color::SURFACE_0),
+            );
+            height
+        }
+        _ => 0.0,
+    };
     if let RulerKind::Editor { clip, clip_color } = model.kind
         && !clip.is_empty()
     {
@@ -118,14 +134,8 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     let ticks = bar_px >= metrics::RULER_BEAT_TICKS_MIN_BAR;
     let beat_px = axis.width(Tick(meter.ticks_per_beat()));
     let tick_h = space::SPACE_1;
-    let label_area = if matches!(
-        model.kind,
-        RulerKind::Arrangement {
-            loop_range: Some(_),
-            ..
-        }
-    ) {
-        Rangef::new(r.center().y, r.bottom())
+    let label_area = if strip > 0.0 {
+        Rangef::new(r.top() + strip, r.bottom())
     } else {
         Rangef::new(r.top(), r.bottom() - metrics::RULER_LOOP_BAR)
     };
@@ -135,7 +145,7 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
         let x = x_of(t);
         if bar % line_every == 0 {
             q.quad(
-                Rect::from_min_max(pos2(x, r.min.y), pos2(x + w, r.max.y)),
+                Rect::from_min_max(pos2(x, r.min.y + strip), pos2(x + w, r.max.y)),
                 color32(color::LINE_2),
             );
         }
@@ -199,8 +209,8 @@ pub fn paint_ruler(painter: &Painter, rect: Rect, model: &RulerModel) {
     if let (RulerKind::Arrangement { .. }, Some(ph)) = (model.kind, model.playhead) {
         let [cw, ch] = metrics::PLAYHEAD_CAP;
         let x = x_of(ph);
-        // `left: ph − 4`: centred on the 1 px line.
-        let cap = Rect::from_min_size(pos2(x - (cw - w) / 2.0, r.min.y), vec2(cw, ch));
+        // `left: ph − 4`: centred on the 1 px line, under the loop strip.
+        let cap = Rect::from_min_size(pos2(x - (cw - w) / 2.0, r.min.y + strip), vec2(cw, ch));
         let c = if model.recording {
             color::STATE_RECORD
         } else {

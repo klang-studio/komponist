@@ -1,13 +1,13 @@
-//! Volt using its existing voice engine and authored native CLAP layouts.
+//! Volt using its existing voice engine and authored native layouts.
 
 use std::collections::BTreeMap;
 
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, Instrument, panel_from_parts};
+use komponist_device_adapter::{Binding, DeviceDefinition, Instrument, panel_from_parts};
 use komponist_device_core::Spec;
+use komponist_device_sdk::{ChoiceGlyph, GraphLabels, Labels, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, GraphConfig};
 use komponist_model::params::{ParamId, ParamInfo};
-use komponist_native_clap_sdk::{ChoiceGlyph, GraphLabels, Labels, Panel};
 use nice_plug::prelude::*;
 
 struct Volt;
@@ -112,7 +112,7 @@ impl DeviceDefinition for Volt {
 
 type VoltPlugin = Instrument<Volt>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Volt {
+impl komponist_device_adapter::AudioDefinition for Volt {
     fn authored_panel() -> Option<Panel> {
         let english = Self::SPEC.layout_in(Lang::En);
         let german = Self::SPEC.layout_in(Lang::De);
@@ -229,7 +229,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Volt {
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Volt, VoltPlugin);
+komponist_device_adapter::export_spec_with_presets!(Volt, VoltPlugin);
 
 #[cfg(test)]
 mod tests;
@@ -243,5 +243,5 @@ mod layout_contract;
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Volt>();
+    komponist_device_adapter::assert_choice_bindings::<Volt>();
 }

@@ -1,4 +1,4 @@
-use komponist_native_clap_sdk::{NativeClapLayout, compile};
+use komponist_device_sdk::{NativeClapLayout, compile};
 use nice_plug::wrapper::clap::Wrapper;
 use std::collections::BTreeSet;
 

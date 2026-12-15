@@ -1,10 +1,10 @@
-//! Limiter exported through the native CLAP adapter.
+//! Limiter exported through the device adapter.
 
-use komponist_bundled_clap_adapter::signal_taps;
-use komponist_bundled_clap_adapter::{DeviceDefinition, Effect, panel_from_parts};
+use komponist_device_adapter::signal_taps;
+use komponist_device_adapter::{DeviceDefinition, Effect, panel_from_parts};
 use komponist_device_core::Spec;
+use komponist_device_sdk::{Panel, WidgetKind};
 use komponist_i18n::Lang;
-use komponist_native_clap_sdk::{Panel, WidgetKind};
 use nice_plug::prelude::*;
 
 struct Limiter;
@@ -28,7 +28,7 @@ impl DeviceDefinition for Limiter {
 
 type LimiterPlugin = Effect<Limiter>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Limiter {
+impl komponist_device_adapter::AudioDefinition for Limiter {
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] =
         &[
             signal_taps::Descriptor::new(REDUCTION_TAP, signal_taps::REDUCTION, 32, 16_384)
@@ -71,7 +71,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Limiter {
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Limiter, LimiterPlugin);
+komponist_device_adapter::export_spec_with_presets!(Limiter, LimiterPlugin);
 
 #[cfg(test)]
 #[path = "../../../effect_parity.rs"]
@@ -115,5 +115,5 @@ fn layout_preserves_limiter_controls_and_adds_the_full_height_meter() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Limiter>();
+    komponist_device_adapter::assert_choice_bindings::<Limiter>();
 }

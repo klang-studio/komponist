@@ -442,7 +442,7 @@ impl App {
                     new_project::template_instruments(self.session.engine().host().catalog())
                 else {
                     self.set_status(
-                        "Bundled CLAP devices are unavailable".to_owned(),
+                        "Bundled devices are unavailable".to_owned(),
                         StatusKind::Problem,
                     );
                     return;

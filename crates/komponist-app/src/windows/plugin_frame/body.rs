@@ -132,7 +132,7 @@ pub fn show(ui: &mut Ui, rect: Rect, model: &mut BodyModel) -> Vec<BodyEvent> {
 }
 
 fn native_card(ui: &mut Ui, card: &mut Card, events: &mut Vec<BodyEvent>) {
-    let page_id = ui.make_persistent_id(("native_clap_page", card.device.0));
+    let page_id = ui.make_persistent_id(("native_layout_page", card.device.0));
     card.page = ui
         .ctx()
         .data(|data| data.get_temp::<usize>(page_id))

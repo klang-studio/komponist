@@ -1,14 +1,14 @@
-//! Presse exported through the native CLAP adapter.
+//! Presse exported through the device adapter.
 
-use komponist_bundled_clap_adapter::signal_taps;
-use komponist_bundled_clap_adapter::{
+use komponist_device_adapter::signal_taps;
+use komponist_device_adapter::{
     Binding, DeviceDefinition, Effect, device_labels, panel_from_parts, parameter_display,
 };
 use komponist_device_core::Spec;
+use komponist_device_sdk::{GraphLabels, Labels, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
 use komponist_model::params::layout::{CellParam, GraphConfig, WidgetKind};
-use komponist_native_clap_sdk::{GraphLabels, Labels, Panel};
 use nice_plug::prelude::*;
 
 struct Presse;
@@ -48,7 +48,7 @@ impl DeviceDefinition for Presse {
 
 type PressePlugin = Effect<Presse>;
 
-impl komponist_bundled_clap_adapter::AudioDefinition for Presse {
+impl komponist_device_adapter::AudioDefinition for Presse {
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[
         signal_taps::Descriptor::new(DETECTOR, signal_taps::LEVEL_HISTORY, 32, 16_384)
             .at_reference_rate(48_000),
@@ -131,7 +131,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Presse {
     }
 }
 
-komponist_bundled_clap_adapter::export_spec_with_presets!(Presse, PressePlugin);
+komponist_device_adapter::export_spec_with_presets!(Presse, PressePlugin);
 
 #[cfg(test)]
 #[path = "../../../effect_parity.rs"]
@@ -225,5 +225,5 @@ fn defaults_to_stereo_and_advertises_the_alternate_sidechain_configuration() {
 #[cfg(test)]
 #[test]
 fn choice_bindings_match_the_model() {
-    komponist_bundled_clap_adapter::assert_choice_bindings::<Presse>();
+    komponist_device_adapter::assert_choice_bindings::<Presse>();
 }

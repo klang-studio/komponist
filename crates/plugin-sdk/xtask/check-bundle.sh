@@ -29,14 +29,14 @@ verify_source() {
 }
 
 verify_source
-bundle=native_clap_example.clap
-dist="${CARGO_TARGET_DIR:-target}/native-clap-dist"
+bundle=device_sdk_example.clap
+dist="${CARGO_TARGET_DIR:-target}/device-sdk-dist"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/native" "$scratch/plain" "$scratch/extracted" "$dist"
 
 xtask() {
-    cargo run --locked -p native-clap-xtask -- "$@"
+    cargo run --locked -p device-sdk-xtask -- "$@"
 }
 
 xtask bundle --release --target "$target" --out-dir "$scratch/native"
@@ -60,7 +60,7 @@ PY
 
 cp ../../LICENSE "$scratch/native/LICENSE"
 cp licenses/nice-plug.txt "$scratch/native/LICENSE-nice-plug"
-stem="native-clap-example-$target"
+stem="device-sdk-example-$target"
 archive="$(cd "$dist" && pwd)/$stem.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$scratch/native" "$bundle" LICENSE LICENSE-nice-plug
 tar -xzf "$archive" -C "$scratch/extracted"
@@ -69,8 +69,8 @@ case "$target" in
     *-apple-darwin)
         expected="$(printf '%s\n' ./LICENSE ./LICENSE-nice-plug "./$bundle" "./$bundle/Contents" \
             "./$bundle/Contents/Info.plist" "./$bundle/Contents/MacOS" \
-            "./$bundle/Contents/MacOS/native_clap_example")"
-        test -x "$scratch/extracted/$bundle/Contents/MacOS/native_clap_example"
+            "./$bundle/Contents/MacOS/device_sdk_example")"
+        test -x "$scratch/extracted/$bundle/Contents/MacOS/device_sdk_example"
         ;;
     *)
         expected="$(printf '%s\n' ./LICENSE ./LICENSE-nice-plug "./$bundle")"

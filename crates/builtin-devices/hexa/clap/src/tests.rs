@@ -14,9 +14,9 @@ use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
+use komponist_device_sdk::display::{DisplayList, EXTENSION_ID as DISPLAY_ID, FmFrame};
+use komponist_device_sdk::{NativeClapLayout, compile, signal_taps};
 use komponist_hexa::device;
-use komponist_native_clap_sdk::display::{DisplayList, EXTENSION_ID as DISPLAY_ID, FmFrame};
-use komponist_native_clap_sdk::{NativeClapLayout, compile, signal_taps};
 use nice_plug::wrapper::clap::Wrapper;
 
 use super::layout_contract::Instance;
@@ -63,7 +63,7 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
 /// grow again for Hexa (owner, #462, #463): shared value tables keep the matrix's menus small.
 #[test]
 fn the_layout_with_its_author_ids_stays_below_the_size_limit() {
-    use komponist_native_clap_sdk::MAX_LAYOUT_BYTES;
+    use komponist_device_sdk::MAX_LAYOUT_BYTES;
     let instance = Instance::new::<HexaPlugin>();
     // SAFETY: This instance and its layout queries are confined to this thread.
     let bytes = unsafe { compile::<HexaPlugin>(instance.0, &HexaPlugin::panel()).unwrap() };

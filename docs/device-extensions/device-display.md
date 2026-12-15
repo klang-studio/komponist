@@ -54,5 +54,5 @@ Set `horizontal_viewport` on the layout's `canvas` object to opt in to host
 horizontal zoom and pan. Double click fits the display. These gestures change
 only the view.
 
-Rust authors can use `komponist_native_clap_sdk::display::DisplaySource` and
+Rust authors can use `komponist_device_sdk::display::DisplaySource` and
 the recording `Painter` through the SDK's nice-plug adapter.

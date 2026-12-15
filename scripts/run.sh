@@ -10,8 +10,8 @@ if [[ "${1:-}" == --build-only ]]; then
     build_only=true
     shift
 fi
-source scripts/bundled-clap-build.sh
-target="$(native_clap_target)"
+source scripts/bundled-devices-build.sh
+target="$(host_target)"
 target_dir="$(cargo metadata --locked --no-deps --format-version 1 | "$clap_python" -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
 mkdir -p "$target_dir"
 run_dir="$(mktemp -d "$target_dir/komponist-run.XXXXXX")"
@@ -25,8 +25,8 @@ case "$target" in
 esac
 (
     source scripts/build-lock.sh
-    digest="$(stage_native_bundled_clap "$resources/bundled-clap")"
-    export KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256="$digest"
+    digest="$(stage_native_bundled_devices "$resources/bundled-devices")"
+    export KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256="$digest"
     lowprio cargo build --locked --release -p komponist-app --bin komponist
     cp "$target_dir/release/$exe" "$run_dir/bin/$exe"
 )

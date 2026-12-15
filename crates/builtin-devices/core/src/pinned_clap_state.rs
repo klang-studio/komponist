@@ -1,4 +1,4 @@
-//! Parameter mapping and portable state for the pinned bundled CLAP wrapper.
+//! Parameter mapping and portable state for the pinned bundled device wrapper.
 
 use komponist_model::params::{ParamInfo, ParamKind};
 use serde_json::{Map, Value, json};

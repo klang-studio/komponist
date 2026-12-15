@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crossbeam_queue::ArrayQueue;
-use komponist_bundled_clap_adapter::Parameters;
-use komponist_bundled_clap_adapter::spectrum::{SpectrumSource, SpectrumTap};
+use komponist_device_adapter::Parameters;
+use komponist_device_adapter::spectrum::{SpectrumSource, SpectrumTap};
+use komponist_device_sdk::display::{Display, DisplaySource, FmFrame};
 use komponist_hexa::algorithms::{ALGORITHMS, detect, routing};
 use komponist_hexa::device::{Field, Global, OpField, OpParam, WIRE_COUNT};
 use komponist_hexa::{Patch, default_patch};
-use komponist_native_clap_sdk::display::{Display, DisplaySource, FmFrame};
 use nice_plug::prelude::{ParamPtr, Params};
 use serde::{Deserialize, Serialize};
 

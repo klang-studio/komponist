@@ -1238,7 +1238,7 @@ mod tests {
         )]);
         let external = c.entries().first().unwrap();
         let mut bundled = external.clone();
-        bundled.plugin.module = format!("bundled-clap/{}", external.plugin.module).into();
+        bundled.plugin.module = format!("bundled-devices/{}", external.plugin.module).into();
         let mut favorites = Favorites(Vec::new());
         favorites.toggle(&external.plugin);
         let collapsed = BTreeSet::new();

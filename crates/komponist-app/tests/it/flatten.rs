@@ -478,7 +478,7 @@ fn flatten_isolates_the_complete_chain_and_undo_restores_the_live_state() {
 }
 
 #[test]
-#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-clap.py --current-projects"]
+#[ignore = "requires a verified all-device package; run with scripts/measure-bundled-devices.py --current-projects"]
 fn flatten_processes_verified_clap_scale_and_restores_its_state() {
     let launcher = std::env::var_os("KOMPONIST_CURRENT_BUNDLED_APP").expect("package executable");
     let dir = tempfile::tempdir().unwrap();

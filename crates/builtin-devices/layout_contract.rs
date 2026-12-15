@@ -7,7 +7,7 @@ use std::sync::Arc;
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::version::CLAP_VERSION;
-use komponist_native_clap_sdk::{EXTENSION_ID, NativeClapLayout};
+use komponist_device_sdk::{EXTENSION_ID, NativeClapLayout};
 use nice_plug::prelude::ClapPlugin;
 use nice_plug::wrapper::clap::Wrapper;
 
@@ -21,7 +21,7 @@ unsafe extern "C" fn ignore_request(_: *const clap_host) {}
 pub(crate) static HOST: clap_host = clap_host {
     clap_version: CLAP_VERSION,
     host_data: ptr::null_mut(),
-    name: c"Bundled CLAP test host".as_ptr(),
+    name: c"Bundled device test host".as_ptr(),
     vendor: c"klang-studio".as_ptr(),
     url: c"https://github.com/klang-studio/komponist".as_ptr(),
     version: c"1".as_ptr(),

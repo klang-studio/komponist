@@ -108,8 +108,8 @@ pub fn show_unsaved(ctx: &Context, name: &str) -> Option<Answer> {
     out
 }
 
-/// Track hues of the template (S09's "Beat-Skizze 14" row: 45, 250, 300).
-const TEMPLATE_HUES: [u16; 3] = [45, 250, 300];
+/// Track hues of the template: red first, then S09's "Beat-Skizze 14" row (250, 300).
+const TEMPLATE_HUES: [u16; 3] = [25, 250, 300];
 
 /// Step rows of the template's beat and the steps that are on (of 16): kick on the quarters,
 /// snare and clap on 2 and 4, closed hat on the eighths.

@@ -163,7 +163,7 @@ fn plist() -> String {
 <dict>
     <key>CFBundleExecutable</key><string>{PLUGIN_BINARY}</string>
     <key>CFBundleIdentifier</key><string>{PLUGIN_ID}</string>
-    <key>CFBundleName</key><string>Native CLAP Example</string>
+    <key>CFBundleName</key><string>Device SDK Example</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
     <key>CFBundleShortVersionString</key><string>{version}</string>
     <key>CFBundleVersion</key><string>{version}</string>

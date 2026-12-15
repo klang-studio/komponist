@@ -19,7 +19,7 @@ use komponist_plugin_api::params::param_flags;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
 use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, Request};
 
-use crate::bundled_clap::VerifiedClap;
+use crate::bundled_devices::VerifiedClap;
 use crate::direct::DirectClap;
 use crate::direct_session::{DirectEngine, DirectSession};
 use crate::manager::{DeviceStatus, FailReason, PluginManagerEvent, ProcessorSetup};
@@ -1370,7 +1370,7 @@ impl DirectDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bundled_clap::BundledClap;
+    use crate::bundled_devices::BundledClap;
     use std::path::Path;
 
     #[test]
@@ -1384,15 +1384,15 @@ mod tests {
             assert_ne!(
                 std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
                 Some(std::ffi::OsStr::new("1")),
-                "required bundled CLAP fixtures are missing"
+                "required bundled device fixtures are missing"
             );
-            eprintln!("build the bundled CLAP fixtures with scripts/build-test-plugins.sh");
+            eprintln!("build the bundled device fixtures with scripts/build-test-plugins.sh");
             return;
         }
         let cache = tempfile::tempdir().unwrap();
         let digest = std::fs::read_to_string(digest_file).unwrap();
         let bundles =
-            BundledClap::open_fixture(&root.join("bundled-clap"), cache.path(), digest.trim())
+            BundledClap::open_fixture(&root.join("bundled-devices"), cache.path(), digest.trim())
                 .unwrap();
         let (path, id) = bundles
             .bundle_entries()
@@ -1454,15 +1454,15 @@ mod tests {
             assert_ne!(
                 std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
                 Some(std::ffi::OsStr::new("1")),
-                "required bundled CLAP fixtures are missing"
+                "required bundled device fixtures are missing"
             );
-            eprintln!("build the bundled CLAP fixtures with scripts/build-test-plugins.sh");
+            eprintln!("build the bundled device fixtures with scripts/build-test-plugins.sh");
             return;
         }
         let cache = tempfile::tempdir().unwrap();
         let digest = std::fs::read_to_string(digest_file).unwrap();
         let bundles =
-            BundledClap::open_fixture(&root.join("bundled-clap"), cache.path(), digest.trim())
+            BundledClap::open_fixture(&root.join("bundled-devices"), cache.path(), digest.trim())
                 .unwrap();
         let (path, id) = bundles
             .bundle_entries()

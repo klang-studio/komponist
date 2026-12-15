@@ -1,4 +1,4 @@
-//! Audio parity of a bundled CLAP effect with its built-in DSP: the same input through the CLAP
+//! Audio parity of a bundled effect with its built-in DSP: the same input through the CLAP
 //! callbacks (parameters flushed through the CLAP params extension before activation, the tempo in
 //! the transport of every block) and through the device's `Dsp` with the same parameter values.
 //! Included with `#[path]` next to `layout_contract`.

@@ -1,7 +1,8 @@
 //! Track colours (`track.*`): hue list, auto-assign order, oklch formulas and [`TrackPalette`].
 //!
 //! All 14 hues share lightness and chroma, so every track colour is computed from its hue with the
-//! formulas of `track.$formula` ([`formula`]). Clip head = `clip-head`, clip body = `body`, content =
+//! formulas of `track.$formula` ([`formula`]); a hue may scale every chroma of the formulas with its
+//! `chroma` factor (`track.colors.red.chroma`, a stronger red for the first track). Clip head = `clip-head`, clip body = `body`, content =
 //! `ink`, muted = `dim`; note lightness follows velocity. `key-playing`, `note-muted` and
 //! `clip-handle` are komponist additions taken from the design data (`design/README.md`).
 
@@ -10,12 +11,21 @@ use crate::{Srgba, oklch_to_srgb};
 include!(concat!(env!("OUT_DIR"), "/track.rs"));
 
 /// One track hue of the design system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hue {
     /// Key in `track.colors` (`"red"`, `"vermilion"`, …).
     pub name: &'static str,
     /// oklch hue angle in degrees.
     pub degrees: u16,
+    /// Factor on every chroma of the formulas (`track.colors.<name>.chroma`, default 1).
+    pub chroma: f64,
+}
+
+/// The chroma factor of track hue `hue`; 1 for a hue that is not in [`HUES`].
+pub fn chroma_scale(hue: u16) -> f64 {
+    HUES.iter()
+        .find(|h| h.degrees == hue)
+        .map_or(1.0, |h| h.chroma)
 }
 
 /// Lightness and chroma of an oklch colour whose hue is the track hue.
@@ -103,7 +113,7 @@ pub fn mixer_name_color(hue: u16, muted: bool) -> Srgba {
 }
 
 fn track_color(hue: u16, f: LightnessChroma) -> Srgba {
-    oklch_to_srgb(f.l, f.c, f64::from(hue))
+    oklch_to_srgb(f.l, f.c * chroma_scale(hue), f64::from(hue))
 }
 
 fn neutral_tint(hue: u16, gray: u8, tint: LightnessChroma, share: f64) -> Srgba {
@@ -115,7 +125,7 @@ fn neutral_tint(hue: u16, gray: u8, tint: LightnessChroma, share: f64) -> Srgba 
     };
     oklch_to_srgb(
         linear.cbrt() * (1.0 - share) + tint.l * share,
-        tint.c * share,
+        tint.c * chroma_scale(hue) * share,
         f64::from(hue),
     )
 }
@@ -170,11 +180,12 @@ impl TrackPalette {
     /// Computes the palette of `hue` (degrees).
     pub fn new(hue: u16) -> Self {
         let h = f64::from(hue);
+        let scale = chroma_scale(hue);
         let lc = |f| track_color(hue, f);
         let note_colors = |formula: NoteFormula, hover: f64| {
             std::array::from_fn(|v| {
                 let v = v as u8;
-                oklch_to_srgb(formula.lightness(v) + hover, formula.chroma(v), h)
+                oklch_to_srgb(formula.lightness(v) + hover, formula.chroma(v) * scale, h)
             })
         };
         let notes = note_colors(formula::NOTE, 0.0);
@@ -311,14 +322,16 @@ mod tests {
             HUES[0],
             Hue {
                 name: "red",
-                degrees: 25
+                degrees: 25,
+                chroma: 1.3
             }
         );
         assert_eq!(
             HUES[13],
             Hue {
                 name: "pink",
-                degrees: 350
+                degrees: 350,
+                chroma: 1.0
             }
         );
         assert!(HUES.windows(2).all(|w| w[0].degrees < w[1].degrees));
@@ -363,9 +376,10 @@ mod tests {
 
     /// `(hue, key-playing, note-muted, clip-handle)` as the prototype's `hex()` prints them
     /// (`col.key` in `ks-engine.js`; `hex(.55,.08,h)` and `hex(.40,.07,h)` in
-    /// `Designsystem.dc.html`), run with node on the original JavaScript for every hue.
+    /// `Designsystem.dc.html`), run with node on the original JavaScript for every hue. Red (25)
+    /// has its chroma × 1.3 (`track.colors.red.chroma`): `hex()` with the scaled chroma.
     const ADDED: [(u16, u32, u32, u32); 14] = [
-        (25, 0xffaba3, 0x9b5f5a, 0x683834),
+        (25, 0xffa299, 0xa65752, 0x71312e),
         (45, 0xfbb08e, 0x99624a, 0x673b26),
         (70, 0xeeb97b, 0x90693b, 0x604018),
         (95, 0xd8c477, 0x807137, 0x544714),
@@ -391,6 +405,36 @@ mod tests {
             assert_eq!(p.note_muted, rgb(muted), "hue {hue} note-muted");
             assert_eq!(p.clip_handle, rgb(handle), "hue {hue} clip-handle");
         }
+    }
+
+    #[test]
+    fn chroma_factor_scales_every_formula_of_its_hue() {
+        assert_eq!(chroma_scale(25), 1.3);
+        assert_eq!(chroma_scale(45), 1.0);
+        assert_eq!(chroma_scale(26), 1.0, "a hue outside the palette");
+        let red = TrackPalette::new(25);
+        let c = 1.3;
+        assert_eq!(red.base, oklch_to_srgb(0.72, 0.17 * c, 25.0));
+        assert_eq!(red.clip_head, oklch_to_srgb(0.56, 0.14 * c, 25.0));
+        assert_eq!(
+            red.note(127),
+            oklch_to_srgb(0.40 + 0.44, 0.12 * c, 25.0),
+            "note chroma"
+        );
+        assert_eq!(
+            red.piano_note(0),
+            oklch_to_srgb(0.36, 0.08 * c, 25.0),
+            "piano-note chroma"
+        );
+        // On black the tint is the formula colour at its share of lightness and chroma.
+        assert_eq!(
+            red.header_tint(0),
+            oklch_to_srgb(0.50 * 0.24, 0.14 * c * 0.24, 25.0)
+        );
+        assert_eq!(
+            red.base_tint(0, 0.5),
+            oklch_to_srgb(0.72 * 0.5, 0.17 * c * 0.5, 25.0)
+        );
     }
 
     #[test]

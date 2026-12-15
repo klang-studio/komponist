@@ -920,8 +920,7 @@ fn ruler_loop_sets_and_resizes_one_undo_step_per_drag() {
         .dispatch(Action::Transport(TransportAction::ToggleLoop));
     h.run_steps(2);
     let initial = h.state().project().loop_range;
-    let seek = rect_of(&h, Role::Slider, de::A11Y_RULER);
-    let upper_y = seek.top() - seek.height() / 2.0;
+    let upper_y = strip_y(&h);
     let point = |h: &Harness<'_, App>, tick| pos2(x_of(h, Tick(tick)), upper_y);
     // Use several moved frames before release. The preview does not edit the document.
     let from = point(&h, 2 * BAR + 500);
@@ -960,21 +959,92 @@ fn ruler_loop_sets_and_resizes_one_undo_step_per_drag() {
     assert_eq!(h.state().engine().playhead(), Tick::ZERO);
 }
 
+/// The middle of the loop strip along the top of the ruler (loop proposal L1).
+fn strip_y(h: &Harness<'_, App>) -> f32 {
+    let seek = rect_of(h, Role::Slider, de::A11Y_RULER);
+    seek.top() - komponist_ui::widgets::metrics::timeline::RULER_LOOP_STRIP / 2.0
+}
+
 #[test]
-fn ruler_loop_escape_discards_the_preview_and_clicking_does_not_edit() {
+fn ruler_loop_escape_discards_the_preview_and_clicking_seeks() {
     let mut h = harness(demo());
     let initial = h.state().project().loop_range;
-    let seek = rect_of(&h, Role::Slider, de::A11Y_RULER);
-    let y = seek.top() - seek.height() / 2.0;
+    let y = strip_y(&h);
     let from = pos2(x_of(&h, Tick(BAR + BAR / 2)), y);
     let to = pos2(x_of(&h, Tick(4 * BAR)), y);
     click_at(&mut h, from);
+    run_until(&mut h, "the playhead within a tick of the click", |a| {
+        a.engine().playhead().0.abs_diff(BAR + BAR / 2) <= 1
+    });
     assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
 
     crate::common::ui::press_and_move(&mut h, from, to, Modifiers::NONE);
     h.get_by_role_and_label(Role::Slider, "Loop, Takt 2–5");
     crate::common::ui::key(&mut h, egui::Key::Escape);
     crate::common::ui::release(&mut h, to, Modifiers::NONE);
+    assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
+}
+
+#[test]
+fn ruler_loop_strip_needs_a_bar_line_and_moves_only_by_its_ends() {
+    let mut h = harness(demo());
+    let initial = h.state().project().loop_range;
+    assert_eq!(initial, TickRange::new(Tick(8 * BAR), Tick(12 * BAR)));
+    let y = strip_y(&h);
+    let point = |h: &Harness<'_, App>, tick| pos2(x_of(h, Tick(tick)), y);
+
+    // A press that wanders within its bar is a click: it positions the playhead on the beat of
+    // the press and sets no loop.
+    let from = point(&h, 2 * BAR + 100);
+    let within = point(&h, 3 * BAR - 200);
+    assert!(within.x - from.x > 12.0, "the move counts as a drag");
+    crate::common::ui::press_and_move(&mut h, from, within, Modifiers::NONE);
+    crate::common::ui::release(&mut h, within, Modifiers::NONE);
+    // The tempo map rounds to a sample and floors back to a tick.
+    run_until(&mut h, "the playhead within a tick of bar 3", |a| {
+        a.engine().playhead().0.abs_diff(2 * BAR) <= 1
+    });
+    let playhead = h.state().engine().playhead();
+    assert_eq!(h.state().project().loop_range, initial);
+    assert_eq!(h.state().doc().undo_label(), None);
+
+    // A drag from the middle of the band does not move the loop: it sets a new one from the bar
+    // it started in.
+    let (from, to) = (point(&h, 9 * BAR + BAR / 2), point(&h, 11 * BAR + BAR / 4));
+    drag(&mut h, from, to);
+    assert_eq!(
+        h.state().project().loop_range,
+        TickRange::new(Tick(9 * BAR), Tick(11 * BAR))
+    );
+    assert_eq!(h.state().doc().undo_label(), Some("undo-set-loop-range"));
+    assert_eq!(h.state().engine().playhead(), playhead);
+
+    // A click on an end of the band, without a drag, positions the playhead there and leaves the
+    // loop as it is.
+    let set = h.state().project().loop_range;
+    let end = point(&h, set.end.0);
+    click_at(&mut h, end);
+    run_until(&mut h, "the playhead within a tick of the loop end", |a| {
+        a.engine().playhead().0.abs_diff(set.end.0) <= 1
+    });
+    assert_eq!(h.state().project().loop_range, set);
+    assert_eq!(h.state().doc().undo_label(), Some("undo-set-loop-range"));
+}
+
+#[test]
+fn ruler_playhead_cap_is_below_the_loop_strip() {
+    // A press on the playhead cap (just below the strip) positions the playhead, never the loop.
+    let mut h = harness(demo());
+    let initial = h.state().project().loop_range;
+    let seek = rect_of(&h, Role::Slider, de::A11Y_RULER);
+    let from = pos2(x_of(&h, Tick(BAR)), seek.top() + 2.0);
+    let to = pos2(x_of(&h, Tick(5 * BAR)), seek.top() + 2.0);
+    drag(&mut h, from, to);
+    run_until(&mut h, "the playhead within a tick of bar 6", |a| {
+        a.engine().playhead().0.abs_diff(5 * BAR) <= 1
+    });
     assert_eq!(h.state().project().loop_range, initial);
     assert_eq!(h.state().doc().undo_label(), None);
 }

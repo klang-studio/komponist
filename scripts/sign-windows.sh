@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Authenticode-signs the given files in place (signtool from the Windows SDK). Windows only, run from Git Bash.
-# Used by scripts/bundled-clap.py for each bundled CLAP device and by scripts/package-windows.sh for komponist.exe.
+# Used by scripts/bundled-devices.py for each bundled device and by scripts/package-windows.sh for komponist.exe.
 #
 #   scripts/sign-windows.sh FILE...
 #

@@ -1,4 +1,4 @@
-use komponist_native_clap_sdk::display::{Display, DisplaySource};
+use komponist_device_sdk::display::{Display, DisplaySource};
 
 use super::{SampleParameters, SampledDefinition};
 

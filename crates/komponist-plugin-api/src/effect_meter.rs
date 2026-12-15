@@ -2,7 +2,7 @@
 
 use core::ffi::{CStr, c_void};
 
-/// Plugin extension ID. See `docs/clap-device-layout/audio-meter.md`.
+/// Plugin extension ID. See `docs/device-extensions/audio-meter.md`.
 pub const EXTENSION_ID: &CStr = c"org.klang-studio.komponist.audio-meter";
 /// The largest detector frame count one block can report.
 pub const DETECTOR_FRAMES: usize = 64;

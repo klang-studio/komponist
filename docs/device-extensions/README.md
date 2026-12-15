@@ -1,4 +1,4 @@
-# Native CLAP device layout
+# Device layout extension
 
 A CLAP plugin can publish a native device panel for komponist. This document, the
 [C header](clap-device-layout.h), the [JSON schema](schema.json), and the

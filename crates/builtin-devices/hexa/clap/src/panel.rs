@@ -4,14 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use komponist_bundled_clap_adapter::{device_labels, panel_from_parts};
-use komponist_hexa::{CATALOG, device};
-use komponist_i18n::Lang;
-use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
-use komponist_native_clap_sdk::{
+use komponist_device_adapter::{device_labels, panel_from_parts};
+use komponist_device_sdk::{
     Canvas, FmCarrier, FmDiagram, GraphLabels, GridLabels, Labels, ListLabels, Panel, ParamId,
     TableLabels,
 };
+use komponist_hexa::{CATALOG, device};
+use komponist_i18n::Lang;
+use komponist_model::params::layout::{CellParam, ENV_OP, GraphConfig, WidgetKind};
 
 use super::infos;
 use super::state::{FM_ROUTING_KEY, SPECTRUM_KEY};

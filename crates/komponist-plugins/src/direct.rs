@@ -1,4 +1,4 @@
-//! Native CLAP audio dispatch for already verified bundles.
+//! In-process CLAP audio dispatch for already verified bundles.
 
 use std::cell::UnsafeCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -23,7 +23,7 @@ use komponist_processor::{
     Event, EventKind, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };
 
-use crate::bundled_clap::VerifiedClap;
+use crate::bundled_devices::VerifiedClap;
 use crate::external::{midi_event_kind, to_wire, wire_transport};
 use crate::manager::ProcessorSetup;
 

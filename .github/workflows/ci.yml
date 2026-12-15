@@ -26,7 +26,7 @@
 name: CI
 
 # Documentation and README media changes need no build, except the two docs files that code and tests read:
-# `docs/clap-device-layout/example.json` (`include_bytes!` in komponist-ipc) and `docs/INSTALL.md` (the packaging
+# `docs/device-extensions/example.json` (`include_bytes!` in komponist-ipc) and `docs/INSTALL.md` (the packaging
 # test). `paths-ignore` cannot re-include a file (no `!`), so this is a `paths` list: everything, minus docs and
 # Markdown, plus those two files (a later positive pattern re-includes what a `!` pattern removed).
 on:
@@ -36,14 +36,14 @@ on:
       - "**"
       - "!docs/**"
       - "!**.md"
-      - "docs/clap-device-layout/example.json"
+      - "docs/device-extensions/example.json"
       - "docs/INSTALL.md"
   pull_request:
     paths:
       - "**"
       - "!docs/**"
       - "!**.md"
-      - "docs/clap-device-layout/example.json"
+      - "docs/device-extensions/example.json"
       - "docs/INSTALL.md"
 
 permissions:
@@ -140,7 +140,7 @@ jobs:
         if: matrix.part == 'rest'
         run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
-      # The SDK workflow (native-clap-sdk.yml) runs these on all three OSes; here they gate the main workflow too.
+      # The SDK workflow (device-sdk.yml) runs these on all three OSes; here they gate the main workflow too.
       - name: Test (plugin SDK)
         if: matrix.part == 'rest'
         run: cargo test --manifest-path crates/plugin-sdk/Cargo.toml --workspace
@@ -161,7 +161,7 @@ jobs:
         run: |
           fixture="$RUNNER_TEMP/clap-preset-fixture"
           test-plugins/native-layout/c-fixture/build.sh target/clap-preset-headers/include \
-            docs/clap-device-layout docs/clap-device-layout/example.json "$fixture"
+            docs/device-extensions docs/device-extensions/example.json "$fixture"
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
             cargo test --locked -p komponist-app --test it standalone_clap_preset_
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
@@ -196,10 +196,10 @@ jobs:
           sdk=crates/plugin-sdk/Cargo.toml
           native="$RUNNER_TEMP/sdk-native-layout"
           plain="$RUNNER_TEMP/sdk-plain-layout"
-          cargo run --locked --manifest-path "$sdk" -p native-clap-xtask -- bundle --out-dir "$native"
-          cargo run --locked --manifest-path "$sdk" -p native-clap-xtask -- bundle --no-default-features --out-dir "$plain"
-          KOMPONIST_SDK_EXAMPLE="$native/native_clap_example.clap" \
-            KOMPONIST_SDK_EXAMPLE_PLAIN="$plain/native_clap_example.clap" \
+          cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --out-dir "$native"
+          cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --no-default-features --out-dir "$plain"
+          KOMPONIST_SDK_EXAMPLE="$native/device_sdk_example.clap" \
+            KOMPONIST_SDK_EXAMPLE_PLAIN="$plain/device_sdk_example.clap" \
             cargo test --locked -p komponist-app --test it sdk_example_uses_native_layout_and_falls_back
 
       - name: Verify standalone CLAP layout graph snapshots

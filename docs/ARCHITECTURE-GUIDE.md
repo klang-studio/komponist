@@ -367,7 +367,7 @@ audio           → rt
 ui              → device-dsp, i18n, model, plugin-api, tokens
 processor       → model
 plugin-api      → model
-native-clap-sdk → device-core, model, plugin-api
+device-sdk → device-core, model, plugin-api
 device-core     → device-dsp, i18n, model, processor
 
 model, device-dsp, i18n, tokens have no normal workspace dependencies.

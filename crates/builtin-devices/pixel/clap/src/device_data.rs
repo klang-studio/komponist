@@ -10,15 +10,15 @@
 use std::ffi::c_void;
 
 use clap_sys::plugin::clap_plugin;
-use komponist_i18n::Lang;
-use komponist_model::params::ParamId;
-use komponist_native_clap_sdk::device_data::{
+use komponist_device_sdk::device_data::{
     Array, DataSource, Edit, EditStatus, OwnState, Request, Snapshot,
 };
-use komponist_native_clap_sdk::signal_taps::{
+use komponist_device_sdk::signal_taps::{
     Descriptor, Extension, MAX_STEP_FRAME, STEP_POSITIONS, StepPositions,
 };
-use komponist_native_clap_sdk::{DataArray, DataFormat, DataMode, DataStyle, Labels};
+use komponist_device_sdk::{DataArray, DataFormat, DataMode, DataStyle, Labels};
+use komponist_i18n::Lang;
+use komponist_model::params::ParamId;
 use komponist_pixel::actions::{self, Action};
 use komponist_pixel::data::{LANES, STEPS, VOICES, WAVE_LEN};
 use komponist_pixel::params::{lane, lane_key, shape};

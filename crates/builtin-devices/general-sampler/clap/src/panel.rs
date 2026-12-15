@@ -1,13 +1,13 @@
 //! The sampler's bilingual Sample and Modulation pages.
 
-use komponist_bundled_clap_adapter::{DeviceDefinition, Parameters, panel_from_parts};
+use komponist_device_adapter::{DeviceDefinition, Parameters, panel_from_parts};
 use komponist_device_core::layout::{knob, param, toggle};
+use komponist_device_sdk::display::{Display, Primitive, Tone};
+use komponist_device_sdk::{Canvas, GraphLabels, Heading, Labels, Panel, TrimUnit};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamId;
 use komponist_model::params::layout::{Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig};
 use komponist_model::params::layout::{Half, Page, WidgetKind};
-use komponist_native_clap_sdk::display::{Display, Primitive, Tone};
-use komponist_native_clap_sdk::{Canvas, GraphLabels, Heading, Labels, Panel, TrimUnit};
 
 use super::GeneralSampler;
 
@@ -105,7 +105,7 @@ fn labels<S: Into<String>>(localize: impl Fn(Lang) -> S) -> Labels {
 pub(super) fn panel() -> Panel {
     let spec = GeneralSampler::SPEC;
     let mut panel = panel_from_parts(layout, spec.params_in(Lang::En), spec.params_in(Lang::De));
-    panel.device_labels = Some(komponist_bundled_clap_adapter::device_labels(&spec.catalog));
+    panel.device_labels = Some(komponist_device_adapter::device_labels(&spec.catalog));
     if cfg!(feature = "fixture-without-parameter-display") {
         panel.parameter_display.clear();
     }

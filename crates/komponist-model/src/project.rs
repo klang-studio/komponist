@@ -750,7 +750,7 @@ pub struct PluginRef {
     pub version: String,
     /// File name of the plugin module at the time the device was added ("Vital.vst3",
     /// "Surge XT.clap"); shown in the missing-plugins list (S06).
-    /// Bundled CLAP references use the stable `bundled-clap/` prefix and require the packaged
+    /// Bundled device references use the stable `bundled-devices/` prefix and require the packaged
     /// catalog. A project cannot use this prefix to establish trust in a library.
     ///
     /// A `Box<str>`, not a `String`: it keeps `PluginRef` (and `PluginError`, which holds one)

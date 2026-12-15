@@ -91,7 +91,7 @@ fn main() {
     // Native layouts: the documented example and the C fixture.
     let layouts = corpus("native_layout");
     for path in [
-        "docs/clap-device-layout/example.json",
+        "docs/device-extensions/example.json",
         "test-plugins/native-layout/c-fixture/controls.json",
     ] {
         let name = path.rsplit('/').next().unwrap();

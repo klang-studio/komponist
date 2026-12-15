@@ -341,7 +341,7 @@ unsafe extern "C" fn ignore_request(_: *const clap_host) {}
 static HOST: clap_host = clap_host {
     clap_version: CLAP_VERSION,
     host_data: ptr::null_mut(),
-    name: c"Native CLAP SDK validation host".as_ptr(),
+    name: c"Device SDK validation host".as_ptr(),
     vendor: c"klang-studio".as_ptr(),
     url: c"https://github.com/klang-studio/komponist".as_ptr(),
     version: c"1.0".as_ptr(),

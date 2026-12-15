@@ -1,4 +1,4 @@
-//! Bundle and independently scan the native CLAP SDK example.
+//! Bundle and independently scan the device SDK example.
 
 mod bundle;
 mod scan;
@@ -15,18 +15,18 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const PLUGIN_ID: &str = "org.klang-studio.komponist.native-clap-example";
-const PLUGIN_PACKAGE: &str = "native-clap-example";
-const PLUGIN_BINARY: &str = "native_clap_example";
-const BUNDLE_NAME: &str = "native_clap_example.clap";
+const PLUGIN_ID: &str = "org.klang-studio.komponist.device-sdk-example";
+const PLUGIN_PACKAGE: &str = "device-sdk-example";
+const PLUGIN_BINARY: &str = "device_sdk_example";
+const BUNDLE_NAME: &str = "device_sdk_example.clap";
 use komponist_plugin_api::native_layout::EXTENSION_ID;
-const USAGE: &str = "usage: native-clap-xtask bundle [--release] [--target TRIPLE] [--no-default-features] [--out-dir DIR]\n\
-       native-clap-xtask validate BUNDLE [--plain]\n\
-       native-clap-xtask metadata BUNDLE ARCHIVE TARGET SOURCE_REV OUTPUT";
+const USAGE: &str = "usage: device-sdk-xtask bundle [--release] [--target TRIPLE] [--no-default-features] [--out-dir DIR]\n\
+       device-sdk-xtask validate BUNDLE [--plain]\n\
+       device-sdk-xtask metadata BUNDLE ARCHIVE TARGET SOURCE_REV OUTPUT";
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("native-clap-xtask: {error}");
+        eprintln!("device-sdk-xtask: {error}");
         std::process::exit(1);
     }
 }

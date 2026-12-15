@@ -272,7 +272,7 @@ pub fn header_demos() -> Vec<HeaderDemo> {
             vec![HeaderRow {
                 toggles: [false, true, false, false],
                 meter: (0.7, 0.78),
-                ..row("Drums", "klopfer", 45)
+                ..row("Drums", "klopfer", 25)
             }],
         ),
         demo(
@@ -296,7 +296,7 @@ pub fn header_demos() -> Vec<HeaderDemo> {
             "clipping",
             vec![HeaderRow {
                 meter: (1.0, 1.0),
-                ..row("Drums", "klopfer", 45)
+                ..row("Drums", "klopfer", 25)
             }],
         ),
         demo(

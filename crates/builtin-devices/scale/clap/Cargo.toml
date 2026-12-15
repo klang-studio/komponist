@@ -14,7 +14,7 @@ name = "komponist_scale_clap"
 crate-type = ["cdylib"]
 
 [dependencies]
-komponist-bundled-clap-adapter.workspace = true
+komponist-device-adapter.workspace = true
 komponist-device-core.workspace = true
 komponist-processor.workspace = true
 komponist-i18n.workspace = true
@@ -24,5 +24,5 @@ nice-plug.workspace = true
 
 [dev-dependencies]
 clap-sys.workspace = true
-komponist-native-clap-sdk.workspace = true
+komponist-device-sdk.workspace = true
 serde_json.workspace = true

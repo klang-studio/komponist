@@ -1,10 +1,10 @@
 //! Forte bundled CLAP instrument.
-use komponist_bundled_clap_adapter::{Binding, DeviceDefinition, Instrument, panel_for};
+use komponist_device_adapter::{Binding, DeviceDefinition, Instrument, panel_for};
 use komponist_device_core::Spec;
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamInfo, layout::CellParam};
-use komponist_native_clap_sdk::signal_taps;
-use komponist_native_clap_sdk::{GraphLabels, Labels, Panel};
+use komponist_device_sdk::signal_taps;
+use komponist_device_sdk::{GraphLabels, Labels, Panel};
 use nice_plug::prelude::*;
 struct Forte;
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -35,7 +35,7 @@ impl DeviceDefinition for Forte {
     }
 }
 type FortePlugin = Instrument<Forte>;
-impl komponist_bundled_clap_adapter::AudioDefinition for Forte {
+impl komponist_device_adapter::AudioDefinition for Forte {
     const ADDRESSED_NOTES: bool = true;
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[signal_taps::Descriptor::new(
         "action",
@@ -90,7 +90,7 @@ impl komponist_bundled_clap_adapter::AudioDefinition for Forte {
         Some(panel)
     }
 }
-komponist_bundled_clap_adapter::export_spec_with_presets!(Forte, FortePlugin);
+komponist_device_adapter::export_spec_with_presets!(Forte, FortePlugin);
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../../layout_contract.rs"]

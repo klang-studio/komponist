@@ -2,7 +2,7 @@
 # Builds komponist (release) and assembles the macOS app bundle dist/komponist.app (#53).
 # macOS only (iconutil, codesign, plutil). Runs with the stock bash 3.2. Used by the release job and by hand.
 #
-#   scripts/bundle-macos.sh [--skip-build] [--out DIR] [--bundled-clap DIR]
+#   scripts/bundle-macos.sh [--skip-build] [--out DIR] [--bundled-devices DIR]
 #
 # The bundle is signed with the hardened runtime and the entitlements in assets/macos/komponist.entitlements.
 # Default: ad-hoc (`codesign -s -`), which is what v0.3 ships; macOS then asks for the Gatekeeper override
@@ -21,12 +21,12 @@ cd "$(dirname "$0")/.."
 
 skip_build=0
 out=dist
-bundled_clap=
+bundled_devices=
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-build) skip_build=1 ;;
         --out) shift; out="${1:?--out needs a folder}" ;;
-        --bundled-clap) shift; bundled_clap="${1:?--bundled-clap needs a folder}" ;;
+        --bundled-devices) shift; bundled_devices="${1:?--bundled-devices needs a folder}" ;;
         -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "bundle-macos.sh: unknown argument $1" >&2; exit 2 ;;
     esac
@@ -45,29 +45,29 @@ if [ -z "$version" ]; then
     exit 1
 fi
 
-source scripts/bundled-clap-build.sh
-stage_bundled_clap=0
-if [ -z "$bundled_clap" ]; then
+source scripts/bundled-devices-build.sh
+stage_bundled_devices=0
+if [ -z "$bundled_devices" ]; then
     if [ "$skip_build" = 1 ]; then
-        echo "bundle-macos.sh: --skip-build requires the matching --bundled-clap directory" >&2
+        echo "bundle-macos.sh: --skip-build requires the matching --bundled-devices directory" >&2
         exit 2
     fi
     staging="$(mktemp -d)"
     trap 'rm -rf -- "$staging"' EXIT
-    bundled_clap="$staging/bundled-clap"
-    stage_bundled_clap=1
+    bundled_devices="$staging/bundled-devices"
+    stage_bundled_devices=1
 fi
 
 if [ "$skip_build" = 0 ]; then
     # One heavy build at a time across worktrees, at low priority (AGENTS.md, "Build load").
     (
         source scripts/build-lock.sh
-        if [ "$stage_bundled_clap" = 1 ]; then
-            digest="$(stage_native_bundled_clap "$bundled_clap")"
+        if [ "$stage_bundled_devices" = 1 ]; then
+            digest="$(stage_native_bundled_devices "$bundled_devices")"
         else
-            digest="$(bundled_clap_manifest_digest "$bundled_clap")"
+            digest="$(bundled_devices_manifest_digest "$bundled_devices")"
         fi
-        export KOMPONIST_BUNDLED_CLAP_MANIFEST_SHA256="$digest"
+        export KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256="$digest"
         lowprio cargo build --locked --release -p komponist-app --bin komponist
     )
 fi
@@ -81,7 +81,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # icon are compiled in.
 install -m755 "$exe" "$app/Contents/MacOS/komponist"
 # Nested signatures already exist and are part of the manifest's file hashes.
-ditto "$bundled_clap" "$app/Contents/Resources/bundled-clap"
+ditto "$bundled_devices" "$app/Contents/Resources/bundled-devices"
 font_licenses="$app/Contents/Resources/font-licenses"
 mkdir -p "$font_licenses"
 cp assets/fonts/OFL-Inter.txt assets/fonts/OFL.txt assets/fonts/LICENSE-DejaVu.txt "$font_licenses/"
@@ -116,7 +116,7 @@ else
         --entitlements assets/macos/komponist.entitlements --sign - "$app"
 fi
 codesign --verify --deep --strict --verbose=2 "$app"
-"$app/Contents/MacOS/komponist" --verify-bundled-clap
+"$app/Contents/MacOS/komponist" --verify-bundled-devices
 
 if [ -n "$identity" ]; then
     notary=()

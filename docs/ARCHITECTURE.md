@@ -139,8 +139,8 @@ Their READMEs record provenance.
 | [`komponist-device-core`](../crates/builtin-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
 | [`komponist-sampler-shared`](../crates/builtin-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
 | [`komponist-sampler-clap`](../crates/builtin-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
-| [`komponist-native-clap-sdk`](../crates/plugin-sdk/author/) | Author-facing Rust SDK for CLAP devices and native layouts |
-| [`komponist-bundled-clap-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
+| [`komponist-device-sdk`](../crates/plugin-sdk/author/) | Author-facing Rust SDK for CLAP devices and native layouts |
+| [`komponist-device-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
 | [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
 | [`komponist-plugin-api`](../crates/komponist-plugin-api/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
 | [`komponist-ipc`](../crates/komponist-ipc/README.md) | Shared-memory layout, signalling, control protocol and process watching |
@@ -847,7 +847,7 @@ allowing plugin text input. Generic parameter views cover devices without a nati
 
 ### Native layouts for CLAP devices
 
-After initialization the CLAP format layer queries the [device layout extension](clap-device-layout/README.md)
+After initialization the CLAP format layer queries the [device layout extension](device-extensions/README.md)
 on the plugin’s CLAP main thread. The host validates the bounded document and bindings against the
 CLAP parameter inventory. When hosted in a bridge, the control protocol carries the descriptor with
 the loaded metadata and subsequent parameter inventories. The app validates each received descriptor before drawing
@@ -892,13 +892,13 @@ where shared. Sample-derived buffers use the process-wide audio file pool.
 
 #### Verified in-process CLAP
 
-The app's package build embeds the SHA-256 digest of its executable-relative `bundled-clap`
+The app's package build embeds the SHA-256 digest of its executable-relative `bundled-devices`
 manifest. The host authenticates the manifest and checks its target. The scan catalog describes
 each plugin. To authorize an in-process instance, the plugin manager additionally verifies the
 exact installed bundle path, CLAP ID and file inventory against the manifest. It checks the file
 hashes and loads the library and resources from a private, verified copy in the app's cache.
 Builds without the embedded digest have no shipped inventory. Headless tests can supply a fixture
-inventory and digest through the test API. See [bundle verification](../crates/komponist-plugins/src/bundled_clap.rs)
+inventory and digest through the test API. See [bundle verification](../crates/komponist-plugins/src/bundled_devices.rs)
 and [packaging](INSTALL.md).
 
 Third-party CLAP and VST3 instances use the bridge, including a user-installed copy with the
