@@ -517,9 +517,9 @@ pub(super) fn show(
         );
     };
     // A part mounted on another part borrows the last edge from its neighbour.
-    let attached = |points: Vec<Pos2>, i: usize| {
-        painter.add(Shape::convex_polygon(points.clone(), fill(i), Stroke::NONE));
-        painter.add(Shape::line(points, stroke(i)));
+    let attached = |points: Vec<Pos2>, surface, outline: Stroke| {
+        painter.add(Shape::convex_polygon(points.clone(), surface, Stroke::NONE));
+        painter.add(Shape::line(points, outline));
     };
     let polygon = |points: Vec<Pos2>, i: usize| {
         painter.add(Shape::convex_polygon(points, fill(i), stroke(i)));
@@ -553,11 +553,8 @@ pub(super) fn show(
         (356. + 44. * gap, 87. + 24. * location)
     };
     let space = 14. + 18. * gap;
-    let (hx, hy) = if reed {
-        (x + 32., y + space + 4.)
-    } else {
-        (x + 29., y)
-    };
+    let lower_plate = y + space + 4.;
+    let magnet = area(x, y - 17., 54., 34.);
     for (i, pin) in [
         vec![at(133., 171.), at(133., heel)],
         vec![at(262., 45.), at(262., if reed { 84. } else { 55. })],
@@ -566,7 +563,7 @@ pub(super) fn show(
             at(407., 157.),
             at(407., if reed { 147. } else { 139. }),
             if reed {
-                at(hx, hy)
+                at(x + 32., lower_plate)
             } else {
                 at(x + 18., y + 17.)
             },
@@ -592,7 +589,8 @@ pub(super) fn show(
     // Mount, slotted fixing screw and the two feet.
     attached(
         vec![at(36., 117.), at(36., 76.), at(72., 76.), at(72., 117.)],
-        4,
+        fill(4),
+        stroke(4),
     );
     body(area(22., 117., 67., 10.), 4, 0.);
     body(area(41., 83., 26., 26.), 4, 0.);
@@ -633,7 +631,8 @@ pub(super) fn show(
         line(at(63., 59.), at(283., 59.), steel);
         attached(
             vec![at(72., 91.), at(99., 91.), at(99., 107.), at(72., 107.)],
-            1,
+            fill(1),
+            stroke(1),
         );
     }
     let energy = if sounding {
@@ -731,7 +730,8 @@ pub(super) fn show(
             at(229., damper + 22.),
             at(229., damper + 11.),
         ],
-        2,
+        fill(2),
+        stroke(2),
     );
     polygon(
         vec![
@@ -755,27 +755,8 @@ pub(super) fn show(
             ));
         }
         line(at(x + 32., y), at(x + 64., y), active(3));
-    } else {
-        // The magnetic pole tapers towards the free end of the tine.
-        attached(vec![at(x + 13., y + 6.), at(x, y), at(x + 13., y - 6.)], 3);
-        attached(
-            vec![
-                at(x + 46., y - 3.),
-                at(x + 54., y - 3.),
-                at(x + 54., y + 3.),
-                at(x + 46., y + 3.),
-            ],
-            3,
-        );
-        body(area(x + 13., y - 17., 33., 34.), 3, 0.);
-
-        line(at(x + 54., y), at(x + 82., y), active(3));
-        for j in 0..8 {
-            let xx = x + 16. + 4. * j as f32;
-            line(at(xx, y - 15.), at(xx, y + 15.), active(3));
-        }
     }
-    // Keep the handle above the component hit regions.
+    // Register the pickup drag targets above the component hit regions.
     for (i, (cx, top, width, hit)) in [
         (133., 171., 62., area(36., 120., 120., 46.)),
         (
@@ -796,7 +777,7 @@ pub(super) fn show(
             if reed {
                 area(346., y - space - 8., x + 44. - 346., 2. * space + 16.)
             } else {
-                area(x, y - 17., 54., 34.)
+                magnet
             },
         ),
     ]
@@ -822,10 +803,10 @@ pub(super) fn show(
     let handles = if reed {
         [
             (y - space - 4., -1., t.forte_upper_handle()),
-            (hy, 1., t.forte_lower_handle()),
+            (lower_plate, 1., t.forte_lower_handle()),
         ]
     } else {
-        [(hy, 1., t.forte_handle()); 2]
+        [(y, 1., t.forte_handle()); 2]
     };
     for (index, (cy, side, label)) in handles
         .into_iter()
@@ -835,7 +816,7 @@ pub(super) fn show(
         let hit = if reed {
             area(x - 86., cy - 4., 104., 8.)
         } else {
-            area(hx - 16., cy - 12., 32., 24.)
+            magnet
         };
         let pick = ui
             .interact(
@@ -846,32 +827,43 @@ pub(super) fn show(
             .on_hover_cursor(egui::CursorIcon::Move);
         pick.widget_info(|| WidgetInfo::selected(Role::Button, true, part == 3, label));
         let hot = pick.hovered() || pick.dragged();
-        if reed {
-            if hot {
-                painter.add(
-                    egui::epaint::RectShape::new(
-                        hit,
-                        0.,
-                        fill(3).lerp_to_gamma(ink, 0.42),
-                        Stroke::new(width, ink),
-                        egui::StrokeKind::Middle,
-                    )
-                    .with_round_to_pixels(false),
-                );
-            } else {
-                body(hit, 3, 0.);
-            }
+        let surface = if hot {
+            fill(3).lerp_to_gamma(ink, 0.42)
         } else {
-            painter.circle(
-                at(hx, cy),
-                m::ACTION_HANDLE * scale,
-                if energy > 0.1 || hot {
-                    ink
-                } else {
-                    color32(color::SURFACE_0)
-                },
-                Stroke::new(1.5 * scale, bright),
-            );
+            fill(3)
+        };
+        let outline = if hot {
+            Stroke::new(width, ink)
+        } else {
+            stroke(3)
+        };
+        let housing = if reed {
+            hit
+        } else {
+            // The magnetic pole tapers towards the free end of the tine.
+            for points in [
+                vec![at(x + 13., y + 6.), at(x, y), at(x + 13., y - 6.)],
+                vec![
+                    at(x + 46., y - 3.),
+                    at(x + 54., y - 3.),
+                    at(x + 54., y + 3.),
+                    at(x + 46., y + 3.),
+                ],
+            ] {
+                attached(points, surface, outline);
+            }
+            line(at(x + 54., y), at(x + 82., y), active(3));
+            area(x + 13., y - 17., 33., 34.)
+        };
+        painter.add(
+            egui::epaint::RectShape::new(housing, 0., surface, outline, egui::StrokeKind::Middle)
+                .with_round_to_pixels(false),
+        );
+        if !reed {
+            for j in 0..8 {
+                let xx = x + 16. + 4. * j as f32;
+                line(at(xx, y - 15.), at(xx, y + 15.), outline.color);
+            }
         }
         if pick.clicked() || pick.dragged() {
             ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
