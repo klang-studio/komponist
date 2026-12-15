@@ -1,6 +1,8 @@
-//! An illustrative electric piano action. Selection and impulse time belong to
-//! the view. Only physical settings travel to the instrument.
+//! An illustrative piano action: the electric Tine and Reed, and the side
+//! section of the Upright. Selection and impulse time belong to the view.
+//! Only physical settings travel to the instrument.
 mod combo;
+mod upright;
 
 use super::{
     cells,
@@ -304,19 +306,37 @@ pub(super) fn show(
     let part = ui.ctx().data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
     let ink = color32(palette.base);
     let value = |s: &str| get(s).map_or(0., |p| p.value as f32);
-    let reed = value("model") >= 0.5;
-    let parts = [
-        t.forte_hammer(),
-        if reed { t.forte_reed() } else { t.forte_bar() },
-        t.forte_mute(),
-        t.forte_pickup(),
-    ];
+    let model_index = value("model").round();
+    let reed = model_index == 1.;
+    let acoustic = model_index >= 2.;
+    let parts = if acoustic {
+        [
+            t.forte_hammer(),
+            t.forte_strings(),
+            t.forte_mute(),
+            t.forte_soundboard(),
+        ]
+    } else {
+        [
+            t.forte_hammer(),
+            if reed { t.forte_reed() } else { t.forte_bar() },
+            t.forte_mute(),
+            t.forte_pickup(),
+        ]
+    };
     if matches!(
         kind,
         GraphConfig::PianoControls | GraphConfig::TremoloControls
     ) {
         let mechanical = matches!(kind, GraphConfig::PianoControls);
-        let controls: &[&str] = if mechanical {
+        let controls: &[&str] = if mechanical && acoustic {
+            match part {
+                0 => &["hardness", "felt", "dynamics", "curve"],
+                1 => &["decay", "spread", "stiffness", "coupling"],
+                2 => &["damper", "release", "noise", "resonance"],
+                _ => &["body", "warmth", "width", "tail"],
+            }
+        } else if mechanical {
             match part {
                 0 => &["hardness", "wood", "dynamics", "curve"],
                 1 => &["decay", "brightness", "resonance"],
@@ -375,6 +395,14 @@ pub(super) fn show(
                 "rate" => t.forte_rate(),
                 "depth" => t.forte_depth(),
                 "stereo" => t.forte_stereo(),
+                "felt" => t.forte_felt(),
+                "spread" => t.forte_spread(),
+                "stiffness" => t.forte_stiffness(),
+                "coupling" => t.forte_coupling(),
+                "body" => t.forte_body(),
+                "warmth" => t.forte_warmth(),
+                "width" => t.forte_width(),
+                "tail" => t.forte_tail(),
                 _ => p.name(),
             };
             let cy = if mechanical {
@@ -526,11 +554,15 @@ pub(super) fn show(
         return;
     }
     if let Some(model) = get("model") {
-        for (i, label) in [t.forte_tine_model(), t.forte_reed_model()]
-            .into_iter()
-            .enumerate()
+        for (i, label) in [
+            t.forte_tine_model(),
+            t.forte_reed_model(),
+            t.forte_upright_model(),
+        ]
+        .into_iter()
+        .enumerate()
         {
-            let selected = reed == (i == 1);
+            let selected = model_index == i as f32;
             if button(
                 ui,
                 area(8. + 57. * i as f32, 8., 56., m::ACTION_LABEL),
@@ -582,6 +614,24 @@ pub(super) fn show(
             points,
             Stroke::new(px::width(1.5, painter.pixels_per_point()), ink),
         ));
+    }
+    if acoustic {
+        upright::paint(
+            ui,
+            &painter,
+            upright::Inputs {
+                id,
+                rect,
+                ink,
+                part,
+                parts,
+                frame,
+                age,
+                live: activity.is_some(),
+                value: &value,
+            },
+        );
+        return;
     }
 
     let scale = rect.width() / w;
@@ -641,7 +691,9 @@ pub(super) fn show(
         },
     );
     let damping = value("damper");
-    let damper = 106. + open * (14. + 6. * damping);
+    // At rest the felt touches the underside of the tine (2.5 wide) or reed (5 wide).
+    let face = 99. + 0.5 * if reed { 5. } else { 2.5 };
+    let damper = face + open * (14. + 6. * damping);
     // Keep the release cue on the stem, clear of the lower Reed plate.
     let stem_end = damper + 17. + 10. * value("release");
     let gap = value("distance");

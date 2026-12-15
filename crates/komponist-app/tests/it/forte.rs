@@ -1,6 +1,10 @@
 //! Both actions and the amplifier through the verified Forte bundle.
+use super::bundled_synth_ui::capture_document_state;
 use crate::common::ui::{click_at, harness};
-use crate::common::{assert_authored_plain, shipped_plugin, wait_for_layout};
+use crate::common::{
+    assert_authored_plain, author_base, author_parameter, author_wire_value, shipped_plugin,
+    step_until, wait_for_layout,
+};
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
@@ -119,25 +123,50 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             f64::from((0.5f32 - 0.38) / 0.38),
         );
         shot(&mut h, "reed");
+        // Each drag is one undo step once the plugin's snapshot of the edits
+        // before it is in the document. After an undo, the plugin's snapshots
+        // count as its echo for `ECHO_QUIET` and make no step, so the next
+        // drag waits for that.
+        let gap = f64::from((0.5f32 - 0.38) / 0.38);
+        capture_document_state(h.state_mut(), device, "the distance click");
         for (label, dy) in [
             (lang.forte_upper_handle(), -5.),
             (lang.forte_lower_handle(), 5.),
         ] {
+            for _ in 0..60 {
+                if h.query_by_role_and_label(Role::Button, label).is_some() {
+                    break;
+                }
+                h.step();
+            }
             let handle = h.get_by_role_and_label(Role::Button, label).rect().center();
             crate::common::ui::drag(&mut h, handle, handle + egui::vec2(8., dy));
             h.run_steps(4);
             assert!(crate::common::author_base(h.state(), device, "position") > 0.5);
             assert!(crate::common::author_base(h.state(), device, "distance") > 0.45);
+            capture_document_state(h.state_mut(), device, "the dragged plate");
             h.state_mut()
                 .dispatch(Action::Edit(komponist_app::EditAction::Undo));
-            h.run_steps(4);
-            assert_authored_plain(h.state(), device, "position", 0.4);
-            assert_authored_plain(
-                h.state(),
-                device,
-                "distance",
-                f64::from((0.5f32 - 0.38) / 0.38),
+            let (position, distance) = (
+                author_wire_value(
+                    h.state(),
+                    device,
+                    author_parameter(h.state(), device, "position"),
+                    0.4,
+                ),
+                author_wire_value(
+                    h.state(),
+                    device,
+                    author_parameter(h.state(), device, "distance"),
+                    gap,
+                ),
             );
+            step_until(h.state_mut(), "undo of the dragged plate", |app| {
+                (author_base(app, device, "position") - position).abs() < 1e-6
+                    && (author_base(app, device, "distance") - distance).abs() < 1e-6
+            });
+            std::thread::sleep(komponist_app::param_undo::ECHO_QUIET);
+            h.run_steps(4);
         }
         let amp = h
             .get_by_role_and_label(Role::RadioButton, lang.forte_amp())
@@ -168,6 +197,111 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             h.run_steps(4);
             assert_authored_plain(h.state(), device, key, f64::from((0.5f32 - 0.38) / 0.38));
         }
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
+fn upright_side_section_switches_its_parts_and_controls() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_forte(lang) else {
+            return;
+        };
+        let mut h = harness(app);
+        h.run_steps(8);
+        let upright = h
+            .get_by_role_and_label(Role::Button, lang.forte_upright_model())
+            .rect()
+            .center();
+        click_at(&mut h, upright);
+        h.run_steps(5);
+        assert_authored_plain(h.state(), device, "model", 2.);
+        for label in [
+            lang.forte_hardness(),
+            lang.forte_felt(),
+            lang.forte_dynamics(),
+            lang.forte_curve(),
+        ] {
+            h.get_by_role_and_label(Role::Slider, label);
+        }
+        h.hover_at(egui::pos2(900., 300.));
+        h.run_steps(30);
+        let cpu = h
+            .get_by_role_and_label(Role::Status, lang.transport_cpu())
+            .rect();
+        h.mask(cpu.expand(2.));
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        h.snapshot(format!("forte-upright-1x{suffix}"));
+        if lang == Lang::De {
+            // Soft hammer with much felt: a faint head with a long felt line.
+            for (label, key, end, plain) in [
+                (lang.forte_hardness(), "hardness", 0.38, 0.),
+                (lang.forte_felt(), "felt", 0.76, 1.),
+            ] {
+                let slider = h.get_by_role_and_label(Role::Slider, label).rect();
+                click_at(
+                    &mut h,
+                    egui::pos2(slider.left() + end * slider.width(), slider.center().y),
+                );
+                h.run_steps(4);
+                assert_authored_plain(h.state(), device, key, plain);
+            }
+            h.hover_at(egui::pos2(900., 300.));
+            h.run_steps(30);
+            h.snapshot("forte-upright-felt-1x");
+        }
+        // The drawing's parts select the matching tab.
+        for (part, sliders) in [
+            (
+                lang.forte_strings(),
+                [
+                    lang.forte_decay(),
+                    lang.forte_spread(),
+                    lang.forte_stiffness(),
+                    lang.forte_coupling(),
+                ],
+            ),
+            (
+                lang.forte_mute(),
+                [
+                    lang.forte_damper(),
+                    lang.forte_release(),
+                    lang.forte_noise(),
+                    lang.forte_resonance(),
+                ],
+            ),
+            (
+                lang.forte_soundboard(),
+                [
+                    lang.forte_body(),
+                    lang.forte_warmth(),
+                    lang.forte_width(),
+                    lang.forte_tail(),
+                ],
+            ),
+        ] {
+            let label = h.get_by_role_and_label(Role::Button, part).rect().center();
+            click_at(&mut h, label);
+            h.run_steps(3);
+            h.get_by_role_and_label(Role::Tab, part);
+            for slider in sliders {
+                h.get_by_role_and_label(Role::Slider, slider);
+            }
+        }
+        let width = h
+            .get_by_role_and_label(Role::Slider, lang.forte_width())
+            .rect()
+            .center();
+        click_at(&mut h, width);
+        h.run_steps(4);
+        assert_authored_plain(
+            h.state(),
+            device,
+            "width",
+            f64::from((0.5f32 - 0.38) / 0.38),
+        );
         results.extend_harness(&mut h);
     }
     results.unwrap();
