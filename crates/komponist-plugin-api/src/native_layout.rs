@@ -461,6 +461,10 @@ pub enum GraphKind {
     LfoShape,
     Wavetable,
     Signal,
+    PianoMechanism,
+    PianoControls,
+    Tremolo,
+    TremoloControls,
     Steps,
     SampleGrid,
     Quantize,
@@ -579,6 +583,29 @@ impl Graph {
             ),
             GraphKind::SampleGrid => false,
             GraphKind::Quantize => matches!(slot, "bits" | "rate"),
+            GraphKind::PianoMechanism => matches!(
+                slot,
+                "model" | "hardness" | "wood" | "distance" | "position" | "decay"
+            ),
+            GraphKind::PianoControls => matches!(
+                slot,
+                "model"
+                    | "hardness"
+                    | "wood"
+                    | "distance"
+                    | "position"
+                    | "dynamics"
+                    | "curve"
+                    | "decay"
+                    | "brightness"
+                    | "resonance"
+                    | "damper"
+                    | "noise"
+                    | "release"
+            ),
+            GraphKind::Tremolo | GraphKind::TremoloControls => {
+                matches!(slot, "rate" | "depth" | "stereo")
+            }
             GraphKind::Signal => matches!(
                 slot,
                 "wave_a" | "wave_b" | "pw_a" | "pw_b" | "b_oct" | "b_fine" | "mix" | "sub"

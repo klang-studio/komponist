@@ -1364,3 +1364,43 @@ label-pixel-sequence-description = Step values of the selected sequence
 
 # pixel: accessible description of the vibrato graph.
 label-pixel-vibrato-description = Vibrato shape with delay and fade
+
+## Forte
+forte-model = Model
+forte-hardness = Hardness
+forte-wood = Wood
+forte-distance = Distance
+forte-position = Position
+forte-character = Character
+forte-age = Wear
+forte-dynamics = Dynamics
+forte-curve = Curve
+forte-decay = Decay
+forte-brightness = Brightness
+forte-resonance = Resonance
+forte-damper = Damping
+forte-noise = Noise
+forte-release = Release
+forte-drive = Drive
+forte-tone = Tone
+forte-depth = Depth
+forte-stereo = Stereo
+forte-rate = Rate
+forte-volume = Volume
+forte-mechanism = Mechanism
+forte-amp = Amplifier
+forte-tremolo = Tremolo
+forte-hammer = Hammer
+forte-bar = Tine
+forte-reed = Reed
+forte-mute = Damper
+forte-pickup = Pickup
+forte-strike = Strike
+forte-tine-model = Tine
+forte-reed-model = Reed
+forte-waves = Tremolo·L/R
+
+forte-left = L
+forte-right = R
+forte-second = 1 s
+forte-handle = Move pickup

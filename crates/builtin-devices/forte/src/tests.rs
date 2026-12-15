@@ -45,7 +45,7 @@ fn context(frames: usize, rate: f32) -> ProcessContext {
         },
     }
 }
-fn play(p: &mut TastoProcessor, len: usize, events: &[Event]) -> Vec<f32> {
+fn play(p: &mut ForteProcessor, len: usize, events: &[Event]) -> Vec<f32> {
     let ctx = context(len, p.rate as f32);
     let input = vec![0.9; len];
     let mut left = vec![f32::NAN; len];
@@ -66,7 +66,7 @@ fn play(p: &mut TastoProcessor, len: usize, events: &[Event]) -> Vec<f32> {
 #[test]
 fn approved_pickups_at_48_khz() {
     // A3, velocity 103, 250 ms gate. Samples from the approved offline
-    // models (Tasto listening study), with the fixed processor gain.
+    // models (Forte listening study), with the fixed processor gain.
     for (patch, reference) in [
         (
             Patch {
@@ -104,7 +104,7 @@ fn approved_pickups_at_48_khz() {
             ],
         ),
     ] {
-        let mut p = TastoProcessor::new(patch);
+        let mut p = ForteProcessor::new(patch);
         let y = play(
             &mut p,
             32000,
@@ -143,11 +143,11 @@ fn offsets_and_output_do_not_depend_on_block_size() {
         event(333, cc(64, 0)),
         event(1023, EventKind::AllNotesOff),
     ];
-    let expected = play(&mut TastoProcessor::default(), 24000, &events);
+    let expected = play(&mut ForteProcessor::default(), 24000, &events);
     assert!(expected[..7].iter().all(|&x| x == 0.));
     assert!(expected[7..128].iter().any(|&x| x != 0.));
     for size in [63, 128, 511] {
-        let mut p = TastoProcessor::default();
+        let mut p = ForteProcessor::default();
         p.activate(48000., size).unwrap();
         let mut actual = vec![];
         while actual.len() < expected.len() {
@@ -167,7 +167,7 @@ fn offsets_and_output_do_not_depend_on_block_size() {
 
 #[test]
 fn pedal_latches_only_released_keys_on_its_channel() {
-    let mut p = TastoProcessor::default();
+    let mut p = ForteProcessor::default();
     let other = EventKind::NoteOn {
         key: 60,
         channel: 1,
@@ -208,7 +208,7 @@ fn pedal_latches_only_released_keys_on_its_channel() {
 #[test]
 fn restrike_preserves_motion_and_supersedes_the_previous_id() {
     for model in [Model::Tine, Model::Reed] {
-        let mut p = TastoProcessor::new(Patch {
+        let mut p = ForteProcessor::new(Patch {
             model,
             ..Patch::default()
         });
@@ -229,7 +229,7 @@ fn restrike_preserves_motion_and_supersedes_the_previous_id() {
 
 #[test]
 fn stealing_prefers_damped_then_pedal_then_oldest_and_stays_bounded() {
-    let mut p = TastoProcessor::default();
+    let mut p = ForteProcessor::default();
     let mut events: Vec<_> = (0..64).map(|k| event(0, on(k, NOTE_ID_NONE))).collect();
     events.extend([
         event(50, off(42, NOTE_ID_NONE)),
@@ -251,7 +251,7 @@ fn stealing_prefers_damped_then_pedal_then_oldest_and_stays_bounded() {
 
 #[test]
 fn activation_reset_and_patch_validation() {
-    let mut p = TastoProcessor::default();
+    let mut p = ForteProcessor::default();
     for rate in [f32::NAN, 0., 7999., 384001.] {
         assert!(p.activate(rate, 256).is_err());
     }
@@ -262,6 +262,7 @@ fn activation_reset_and_patch_validation() {
             wood: 1.5,
             distance: -1.,
             position: 1.2,
+            ..Patch::default()
         });
         assert_eq!(p.patch().hardness, 0.46);
         assert_eq!(p.patch().wood, 1.);
@@ -292,7 +293,7 @@ fn cpu_per_block() {
     use std::{hint::black_box, time::Instant};
     for model in [Model::Tine, Model::Reed] {
         for count in [16, 64] {
-            let mut p = TastoProcessor::new(Patch {
+            let mut p = ForteProcessor::new(Patch {
                 model,
                 ..Patch::default()
             });
@@ -319,7 +320,7 @@ fn cpu_per_block() {
 #[test]
 fn parameter_order_selects_the_model_for_each_strike() {
     use std::num::NonZeroU32;
-    let mut p = TastoProcessor::default();
+    let mut p = ForteProcessor::default();
     let events = [
         event(0, on(60, 1)),
         event(
@@ -360,8 +361,8 @@ fn offline_and_live_include_the_same_pedal_restrike() {
             wood: 0.25,
             ..Patch::default()
         };
-        let mut live = TastoProcessor::new(patch);
-        let mut offline = TastoProcessor::new(patch);
+        let mut live = ForteProcessor::new(patch);
+        let mut offline = ForteProcessor::new(patch);
         let events = [
             event(0, on(62, 1)),
             event(400, cc(64, 127)),
@@ -385,4 +386,35 @@ fn offline_and_live_include_the_same_pedal_restrike() {
         assert_eq!(live.active_voices(), 1);
         assert!(live.keys[0].gate == Gate::Damped);
     }
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    use komponist_device_core::{InternalProcessor, testing::features};
+    const RATE: f32 = 48000.;
+    let actual = SPEC
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(i, preset)| {
+            let values = SPEC.preset_values(i).unwrap();
+            let mut p = InternalProcessor::from_dsp(&SPEC, &values, crate::dsp());
+            p.activate(RATE, 512).unwrap();
+            (
+                preset.name.to_owned(),
+                features::instrument_features(&mut p, RATE),
+            )
+        })
+        .collect();
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        actual,
+    );
+}
+
+#[test]
+fn the_spec_meets_the_device_contract() {
+    komponist_device_core::testing::assert_spec_contract(&SPEC, 1);
+    komponist_device_core::testing::assert_every_param_on_the_card(&SPEC);
 }

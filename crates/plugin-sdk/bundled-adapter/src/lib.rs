@@ -60,6 +60,8 @@ pub trait DeviceDefinition: Send + 'static {
 
 /// Builds the DSP for an effect or instrument.
 pub trait AudioDefinition: DeviceDefinition {
+    /// The DSP owns per-channel note addresses and resolves CLAP wildcards.
+    const ADDRESSED_NOTES: bool = false;
     /// Named streams backed by the DSP's audio tap or gain-reduction reporting.
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[];
 

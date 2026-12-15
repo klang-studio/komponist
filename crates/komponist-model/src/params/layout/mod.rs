@@ -558,6 +558,10 @@ pub enum GraphConfig {
     FilterVa,
     /// The mix of volt's oscillators over two periods (WP-95), display only.
     Signal,
+    PianoMechanism,
+    PianoControls,
+    Tremolo,
+    TremoloControls,
     /// One cycle of an LFO shape (WP-95), display only; slot `shape`.
     LfoShape,
     /// surf's wavetable as a stack of frames (#107), the one at the position highlighted, with a

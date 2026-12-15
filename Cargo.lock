@@ -2804,6 +2804,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-forte"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-bundled-clap-adapter",
+ "komponist-device-core",
+ "komponist-forte",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-native-clap-sdk",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-general-sampler"
 version = "0.1.0"
 dependencies = [
@@ -3022,6 +3037,17 @@ dependencies = [
  "assert_no_alloc",
  "komponist-device-core",
  "komponist-device-dsp",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+]
+
+[[package]]
+name = "komponist-forte"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
@@ -3321,16 +3347,6 @@ dependencies = [
  "komponist-processor",
  "komponist-volt",
  "realfft",
-]
-
-[[package]]
-name = "komponist-tasto"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "komponist-device-core",
- "komponist-model",
- "komponist-processor",
 ]
 
 [[package]]

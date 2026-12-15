@@ -1,4 +1,4 @@
-//! Modal resonators and pickup curves from the approved Tasto listening study.
+//! Modal resonators and pickup curves from the approved Forte listening study.
 //! All time constants are in seconds. The pickup and decimator run at 4x.
 use std::f64::consts::TAU;
 
@@ -93,6 +93,8 @@ pub(super) struct Voice {
     push: f64,
     relax: f64,
     damping: f64,
+    damper_noise: Mode,
+    damper_hit: f64,
     release: f64,
     low: [f64; 6],
     pole: f64,
@@ -106,8 +108,13 @@ pub(super) struct Voice {
 impl Voice {
     pub(super) fn new(p: Patch, rate: f64, key: u8, velocity: u8) -> Self {
         let sr = rate * OS as f64;
-        let f = 440. * 2f64.powf((key as f64 - 69.) / 12.);
-        let v = velocity as f64 / 127.;
+        // Stable key-to-key drift, independent of voice allocation.
+        let cents = p.age * 8. * (f64::from(key) * 7.31).sin();
+        let f = 440. * 2f64.powf((key as f64 - 69. + cents / 100.) / 12.);
+        let v = (velocity as f64 / 127.).powf(2f64.powf(2. * p.curve - 1.));
+        let v = (0.65 + (v - 0.65) * (2. * p.dynamics)).clamp(0.01, 1.);
+        let sustain = 2f64.powf(3. * (p.decay - 0.5));
+        let tail = 2f64.powf(2. * (p.release - p.damper));
         let hard = p.hardness;
         let mut modes = [Mode::default(); 6];
         let mut contact = [Mode::default(); 3];
@@ -118,7 +125,12 @@ impl Voice {
                 Model::Reed => 16500.,
             });
             let taper = ((ceiling - freq) / (rate * 0.125).min(4500.)).clamp(0., 1.);
-            modes[index] = Mode::new(sr, freq, weight * taper, time);
+            modes[index] = Mode::new(
+                sr,
+                freq,
+                weight * taper * if index == 0 { 1. } else { 2. * p.brightness },
+                time * sustain * if index == 0 { 1. } else { 0.5 + p.resonance },
+            );
         };
         // Map the study's filter coefficients to the current sample rate.
         let pole = |alpha: f64| 1. - (1. - alpha).powf(REFERENCE_RATE / sr);
@@ -208,6 +220,7 @@ impl Voice {
                 )
             }
         };
+        let drive = drive * (0.5 + p.character);
         Self {
             modes,
             contact,
@@ -221,14 +234,16 @@ impl Voice {
                 length: hammer as u32,
                 elapsed: 0,
             },
-            damping: (-1000f64.ln() / (sr * damping)).exp(),
+            damper_noise: Mode::new(sr, 370. + 0.15 * f, p.noise * 0.025, 0.045),
+            damper_hit: 1.,
+            damping: (-1000f64.ln() / (sr * damping * tail)).exp(),
             release: 1.,
             low: [0.; 6],
             pole: pole(low).min(low),
             dc: 0.,
             high_pass: pole(high),
-            remaining: (2. * decay * rate) as u32,
-            release_frames: (0.42 * rate) as u32,
+            remaining: (2. * decay * sustain * rate) as u32,
+            release_frames: (0.42 * tail * rate) as u32,
             last: 0.,
         }
     }
@@ -299,6 +314,10 @@ impl Voice {
                         ac / (1. + 0.46 * ac * ac).sqrt()
                     }
                 };
+                if damped {
+                    y += self.damper_noise.tick(self.damper_hit);
+                    self.damper_hit = 0.;
+                }
                 for stage in &mut self.low {
                     *stage += self.pole * (y - *stage);
                     y = *stage;

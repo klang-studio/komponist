@@ -67,11 +67,8 @@ pub fn pitch_bend_bytes(channel: u8, value: u16) -> [u8; 3] {
 ///
 /// - Notes go to [`Dsp::note_on_with_id`], [`Dsp::note_off_with_id`], [`Dsp::release_note_gates`]
 ///   and [`Dsp::choke_note`] as they are.
-/// - Raw MIDI: pitch bend (14 bit, −1 … +1), the mod wheel (CC 1), channel pressure, and
-///   **All Sound Off (CC 120) and All Notes Off (CC 123), which both call
-///   [`Dsp::all_notes_off`]**: the device decides how it ends the notes (a release or a fast
-///   fade), the host never chokes per key or per channel. The channel does not matter. Other
-///   controllers and polyphonic aftertouch are ignored (WP-95).
+/// - Raw MIDI delivers pitch bend, channel pressure and channel controllers.
+///   The default controller handler supports modulation and global panic.
 ///
 /// RT-safe: no allocation, no locks.
 pub fn dispatch_note(dsp: &mut dyn Dsp, note: DeviceNote) {
@@ -103,11 +100,7 @@ pub fn dispatch_note(dsp: &mut dyn Dsp, note: DeviceNote) {
                 let value = (i32::from(d2 & 0x7F) << 7 | i32::from(d1 & 0x7F)) - 8192;
                 dsp.pitch_bend((value as f32 / 8192.0).clamp(-1.0, 1.0));
             }
-            0xB0 => match d1 {
-                1 => dsp.mod_wheel(f32::from(d2 & 0x7F) / 127.0),
-                120 | 123 => dsp.all_notes_off(),
-                _ => {}
-            },
+            0xB0 => dsp.controller(status & 15, d1, d2),
             0xD0 => dsp.pressure(f32::from(d1 & 0x7F) / 127.0),
             _ => {}
         },

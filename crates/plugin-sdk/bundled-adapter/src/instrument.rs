@@ -113,7 +113,13 @@ impl<T: AudioDefinition> Plugin for Instrument<T> {
                 );
                 done = at;
             }
-            apply_note(&mut *self.dsp, &mut self.notes, event);
+            if T::ADDRESSED_NOTES {
+                if let Some(note) = to_device_note(event) {
+                    dispatch_note(&mut *self.dsp, note);
+                }
+            } else {
+                apply_note(&mut *self.dsp, &mut self.notes, event);
+            }
         }
         if done < left.len() {
             self.dsp.process(

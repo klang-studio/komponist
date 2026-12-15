@@ -1,0 +1,350 @@
+//! Factory sounds, panel and the stereo amplifier shared by the two actions.
+use super::{ForteProcessor, Gate, Key};
+use komponist_device_core::{
+    CatalogSpec, Dsp, Preset, Spec, SpecCache,
+    layout::{knob, knob_large, param},
+};
+use komponist_i18n::Lang;
+use komponist_model::params::{
+    ParamInfo, ParamKind, Unit,
+    layout::{Cell, DeviceLayout, GraphBinding, GraphConfig, Half, Page, WidgetKind},
+};
+use komponist_processor::{EventKind, NOTE_ID_NONE, Processor};
+
+pub const NAME: &str = "Forte";
+pub static SPEC: Spec = Spec {
+    catalog: CatalogSpec {
+        id: "forte",
+        name: NAME,
+        name_in: Lang::device_name_forte,
+        description_in: Some(Lang::device_description_forte),
+        role: komponist_model::DeviceRole::Instrument,
+        features: &["instrument", "piano", "stereo"],
+        vendor: "komponist",
+        sidechain: false,
+    },
+    params,
+    layout,
+    presets,
+    cache: SpecCache::new(),
+};
+fn params(t: Lang) -> Vec<ParamInfo> {
+    let pct = |id, name, value| {
+        ParamInfo::new(id, name, ParamKind::lin(0., 1.), value).unit(Unit::Percent)
+    };
+    vec![
+        ParamInfo::new(
+            "model",
+            t.forte_model(),
+            ParamKind::Enum(vec![
+                t.forte_tine_model().into(),
+                t.forte_reed_model().into(),
+            ]),
+            0.,
+        ),
+        pct("hardness", t.forte_hardness(), 0.46),
+        pct("wood", t.forte_wood(), 0.0),
+        pct("distance", t.forte_distance(), 0.58),
+        pct("position", t.forte_position(), 0.4),
+        pct("character", t.forte_character(), 0.5),
+        pct("age", t.forte_age(), 0.0),
+        pct("dynamics", t.forte_dynamics(), 0.5),
+        pct("curve", t.forte_curve(), 0.5),
+        pct("decay", t.forte_decay(), 0.5),
+        pct("brightness", t.forte_brightness(), 0.5),
+        pct("resonance", t.forte_resonance(), 0.5),
+        pct("damper", t.forte_damper(), 0.5),
+        pct("noise", t.forte_noise(), 0.0),
+        pct("release", t.forte_release(), 0.5),
+        pct("drive", t.forte_drive(), 0.0),
+        pct("tone", t.forte_tone(), 0.5),
+        pct("depth", t.forte_depth(), 0.0),
+        pct("stereo", t.forte_stereo(), 0.76),
+        ParamInfo::new("rate", t.forte_rate(), ParamKind::lin(0.2, 12.), 4.).unit(Unit::Hz),
+        ParamInfo::new("volume", t.forte_volume(), ParamKind::lin(-60., 6.), -6.).unit(Unit::Db),
+    ]
+}
+fn layout(t: Lang) -> DeviceLayout {
+    use GraphConfig::*;
+    let graph = |kind, title: &str, slots: &[&str]| {
+        let mut b = GraphBinding::new(kind).titled(title);
+        for &s in slots {
+            b = b.bind(s, s);
+        }
+        b
+    };
+    let page = |name: &str, mut cells: Vec<Cell>| {
+        cells.extend([
+            knob(8, 0, "character"),
+            knob(9, 0, "age"),
+            knob_large(10, 0, "volume"),
+        ]);
+        Page {
+            name: name.into(),
+            cols: 12,
+            cells,
+            dividers: vec![],
+        }
+    };
+    let trem = ["rate", "depth", "stereo"];
+    DeviceLayout::paged(vec![
+        page(
+            t.forte_mechanism(),
+            vec![
+                Cell::graph(
+                    0,
+                    0,
+                    8,
+                    3,
+                    graph(
+                        PianoMechanism,
+                        t.forte_mechanism(),
+                        &["model", "hardness", "wood", "distance", "position", "decay"],
+                    ),
+                ),
+                Cell::graph(
+                    8,
+                    1,
+                    4,
+                    2,
+                    graph(
+                        PianoControls,
+                        t.forte_mechanism(),
+                        &[
+                            "model",
+                            "hardness",
+                            "wood",
+                            "distance",
+                            "position",
+                            "dynamics",
+                            "curve",
+                            "decay",
+                            "brightness",
+                            "resonance",
+                            "damper",
+                            "noise",
+                            "release",
+                        ],
+                    ),
+                ),
+            ],
+        ),
+        page(
+            t.forte_amp(),
+            vec![
+                Cell::graph(0, 0, 8, 2, graph(Tremolo, t.forte_waves(), &trem)),
+                Cell::graph(8, 1, 4, 2, graph(TremoloControls, t.forte_tremolo(), &trem)),
+                Cell::half(0, 2, 2, Half::Bottom, WidgetKind::Segment, param("model")),
+                knob_large(3, 2, "drive"),
+                knob_large(5, 2, "tone"),
+            ],
+        ),
+    ])
+}
+fn presets() -> &'static [Preset] {
+    static LIST: [Preset; 6] = [
+        Preset::new(
+            "Velvet",
+            &[
+                ("hardness", 0.24),
+                ("wood", 0.25),
+                ("distance", 0.72),
+                ("position", 0.26),
+                ("depth", 0.16),
+                ("tone", 0.42),
+            ],
+        ),
+        Preset::new("Stage", &[("hardness", 0.65), ("drive", 0.18)]),
+        Preset::new(
+            "Walnut",
+            &[
+                ("wood", 0.95),
+                ("hardness", 0.73),
+                ("decay", 0.28),
+                ("noise", 0.15),
+            ],
+        ),
+        Preset::new(
+            "Suitcase",
+            &[
+                ("depth", 0.58),
+                ("stereo", 1.),
+                ("rate", 4.8),
+                ("age", 0.35),
+            ],
+        ),
+        Preset::new(
+            "Honey",
+            &[
+                ("model", 1.),
+                ("hardness", 0.32),
+                ("depth", 0.23),
+                ("stereo", 0.),
+                ("drive", 0.13),
+            ],
+        ),
+        Preset::new(
+            "Bark",
+            &[
+                ("model", 1.),
+                ("hardness", 0.85),
+                ("distance", 0.22),
+                ("drive", 0.57),
+                ("character", 0.68),
+            ],
+        ),
+    ];
+    &LIST
+}
+
+pub fn dsp() -> Box<dyn Dsp> {
+    Box::<Piano>::default()
+}
+
+#[derive(Default)]
+struct Piano {
+    engine: ForteProcessor,
+    amp: [f32; 6],
+    phase: f64,
+    low: f32,
+}
+fn matches(v: &Key, key: Option<u8>, id: Option<u32>, channel: Option<u8>) -> bool {
+    key.is_none_or(|k| k == v.key)
+        && id.is_none_or(|i| i == v.id)
+        && channel.is_none_or(|c| c == v.channel)
+}
+impl Dsp for Piano {
+    fn activate(&mut self, rate: f32) {
+        self.engine
+            .activate(rate, 0)
+            .expect("validated device rate");
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.engine.reset();
+        self.phase = 0.;
+        self.low = 0.;
+    }
+    fn is_instrument(&self) -> bool {
+        true
+    }
+    fn set_param(&mut self, index: usize, value: f64) {
+        if index < 15 {
+            self.engine.patch.set(index as u32, value);
+        } else if let Some(slot) = self.amp.get_mut(index - 15) {
+            *slot = value as f32;
+        }
+    }
+    fn note_on(&mut self, key: u8, velocity: u8) {
+        self.note_on_with_id(key, velocity, None, None);
+    }
+    fn note_off(&mut self, key: u8) {
+        self.note_off_with_id(key, None, None);
+    }
+    fn note_on_with_id(&mut self, key: u8, velocity: u8, id: Option<u32>, channel: Option<u8>) {
+        self.engine.apply(EventKind::NoteOn {
+            channel: channel.unwrap_or(0),
+            key,
+            velocity,
+            note_id: id.unwrap_or(NOTE_ID_NONE),
+        });
+    }
+    fn note_off_with_id(&mut self, key: u8, id: Option<u32>, channel: Option<u8>) {
+        self.release_note_gates(Some(key), id, channel);
+    }
+    fn release_note_gates(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        for v in &mut self.engine.keys {
+            if v.gate == Gate::Held && matches(v, key, id, channel) {
+                v.gate = if self.engine.pedals[v.channel as usize] {
+                    Gate::Pedal
+                } else {
+                    Gate::Damped
+                };
+            }
+        }
+    }
+    fn choke_note(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        self.engine.keys.retain(|v| !matches(v, key, id, channel));
+    }
+    fn all_notes_off(&mut self) {
+        self.engine.apply(EventKind::AllNotesOff);
+    }
+    fn controller(&mut self, channel: u8, cc: u8, value: u8) {
+        self.engine
+            .apply(EventKind::Midi([0xb0 | channel, cc, value]));
+    }
+    fn process(&mut self, _: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
+        self.engine.render(left);
+        let [drive, tone, depth, stereo, rate, db] = self.amp;
+        let gain = 10f32.powf(db / 20.);
+        let pole = 1. - (-std::f32::consts::TAU * 850. / self.engine.rate as f32).exp();
+        for (l, r) in left.iter_mut().zip(right) {
+            self.low += pole * (*l - self.low);
+            let x = *l + (tone - 0.5) * 1.8 * (*l - self.low);
+            let y = gain * x * (1. + drive * 2.) / (1. + drive * 6. * x.abs());
+            let trem = |angle: f64| 1. - depth * 0.5 * (1. - angle.sin() as f32);
+            *l = y * trem(self.phase);
+            *r = y * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
+            self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
+                % std::f64::consts::TAU;
+        }
+        if self.low.abs() < 1e-20 {
+            self.low = 0.;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use komponist_device_core::{DeviceNote, dispatch_note};
+    #[test]
+    fn pedal_wildcards_and_stereo_amp_are_realtime_safe() {
+        let mut piano = Piano::default();
+        piano.activate(48000.);
+        for (index, value) in SPEC.preset_values(3).unwrap().into_iter().enumerate() {
+            piano.set_param(index, value);
+        }
+        let mut l = [0.; 512];
+        let mut r = [0.; 512];
+        assert_no_alloc::assert_no_alloc(|| {
+            for ch in [0, 1] {
+                dispatch_note(
+                    &mut piano,
+                    DeviceNote::On {
+                        channel: Some(ch),
+                        key: 60,
+                        note_id: Some(ch.into()),
+                        velocity: 96,
+                    },
+                );
+            }
+            dispatch_note(&mut piano, DeviceNote::Midi([0xb1, 64, 127]));
+            dispatch_note(
+                &mut piano,
+                DeviceNote::ReleaseGates {
+                    channel: None,
+                    key: Some(60),
+                    note_id: None,
+                },
+            );
+            assert!(piano.engine.keys[0].gate == Gate::Damped);
+            assert!(piano.engine.keys[1].gate == Gate::Pedal);
+            piano.process([&[0.; 512]; 2], [&mut l, &mut r]);
+            dispatch_note(
+                &mut piano,
+                DeviceNote::Choke {
+                    channel: None,
+                    key: None,
+                    note_id: Some(0),
+                },
+            );
+            assert_eq!(piano.engine.active_voices(), 1);
+            dispatch_note(&mut piano, DeviceNote::Midi([0xb1, 121, 0]));
+            assert!(piano.engine.keys[0].gate == Gate::Damped);
+            piano.reset();
+        });
+        assert_ne!(l, r);
+        assert_eq!(piano.engine.active_voices(), 0);
+    }
+}

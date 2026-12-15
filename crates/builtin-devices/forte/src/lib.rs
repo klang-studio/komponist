@@ -1,4 +1,4 @@
-//! Tasto's polyphonic electric piano processor. One physical resonator per
+//! Forte's polyphonic electric piano processor. One physical resonator per
 //! (channel, key), with an independent sustain pedal on each MIDI channel.
 #![forbid(unsafe_code)]
 
@@ -9,9 +9,11 @@ use komponist_processor::{
 };
 use voice::Voice;
 
+mod device;
 #[cfg(test)]
 mod tests;
 mod voice;
+pub use device::{NAME, SPEC, dsp};
 
 /// Maximum number of simultaneously vibrating keys.
 pub const POLYPHONY: usize = 64;
@@ -23,6 +25,16 @@ pub mod param {
     pub const WOOD: u32 = 2;
     pub const DISTANCE: u32 = 3;
     pub const POSITION: u32 = 4;
+    pub const CHARACTER: u32 = 5;
+    pub const AGE: u32 = 6;
+    pub const DYNAMICS: u32 = 7;
+    pub const CURVE: u32 = 8;
+    pub const DECAY: u32 = 9;
+    pub const BRIGHTNESS: u32 = 10;
+    pub const RESONANCE: u32 = 11;
+    pub const DAMPER: u32 = 12;
+    pub const NOISE: u32 = 13;
+    pub const RELEASE: u32 = 14;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +50,16 @@ pub struct Patch {
     pub hardness: f64,
     pub wood: f64,
     pub distance: f64,
+    pub character: f64,
+    pub age: f64,
+    pub dynamics: f64,
+    pub curve: f64,
+    pub decay: f64,
+    pub brightness: f64,
+    pub resonance: f64,
+    pub damper: f64,
+    pub noise: f64,
+    pub release: f64,
     pub position: f64,
 }
 
@@ -48,6 +70,16 @@ impl Default for Patch {
             hardness: 0.46,
             wood: 0.,
             distance: 0.58,
+            character: 0.5,
+            age: 0.0,
+            dynamics: 0.5,
+            curve: 0.5,
+            decay: 0.5,
+            brightness: 0.5,
+            resonance: 0.5,
+            damper: 0.5,
+            noise: 0.0,
+            release: 0.5,
             position: 0.40,
         }
     }
@@ -70,6 +102,16 @@ impl Patch {
             param::HARDNESS => self.hardness = value,
             param::WOOD => self.wood = value,
             param::DISTANCE => self.distance = value,
+            param::CHARACTER => self.character = value,
+            param::AGE => self.age = value,
+            param::DYNAMICS => self.dynamics = value,
+            param::CURVE => self.curve = value,
+            param::DECAY => self.decay = value,
+            param::BRIGHTNESS => self.brightness = value,
+            param::RESONANCE => self.resonance = value,
+            param::DAMPER => self.damper = value,
+            param::NOISE => self.noise = value,
+            param::RELEASE => self.release = value,
             param::POSITION => self.position = value,
             _ => {}
         }
@@ -98,7 +140,7 @@ struct Key {
 
 /// Construct off the audio thread. Processing, patch changes and reset reuse
 /// the same bounded storage. Both stereo channels receive the dry pickup mix.
-pub struct TastoProcessor {
+pub struct ForteProcessor {
     patch: Patch,
     rate: f64,
     keys: Vec<Key>,
@@ -107,13 +149,13 @@ pub struct TastoProcessor {
     fade_frames: u32,
 }
 
-impl Default for TastoProcessor {
+impl Default for ForteProcessor {
     fn default() -> Self {
         Self::new(Patch::default())
     }
 }
 
-impl TastoProcessor {
+impl ForteProcessor {
     pub fn new(patch: Patch) -> Self {
         let mut processor = Self {
             patch: Patch::default(),
@@ -137,6 +179,16 @@ impl TastoProcessor {
         self.patch.set(param::HARDNESS, patch.hardness);
         self.patch.set(param::WOOD, patch.wood);
         self.patch.set(param::DISTANCE, patch.distance);
+        self.patch.set(param::CHARACTER, patch.character);
+        self.patch.set(param::AGE, patch.age);
+        self.patch.set(param::DYNAMICS, patch.dynamics);
+        self.patch.set(param::CURVE, patch.curve);
+        self.patch.set(param::DECAY, patch.decay);
+        self.patch.set(param::BRIGHTNESS, patch.brightness);
+        self.patch.set(param::RESONANCE, patch.resonance);
+        self.patch.set(param::DAMPER, patch.damper);
+        self.patch.set(param::NOISE, patch.noise);
+        self.patch.set(param::RELEASE, patch.release);
         self.patch.set(param::POSITION, patch.position);
     }
 
@@ -299,7 +351,7 @@ impl TastoProcessor {
     }
 }
 
-impl Processor for TastoProcessor {
+impl Processor for ForteProcessor {
     fn activate(&mut self, sample_rate: f32, _max_block: usize) -> Result<(), ProcessorError> {
         if !SAMPLE_RATES.contains(&sample_rate) {
             return Err(ProcessorError::UnsupportedSampleRate(sample_rate));
