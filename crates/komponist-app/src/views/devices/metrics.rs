@@ -171,6 +171,17 @@ pub const ACTION_TABS: f32 = 44.;
 pub const ACTION_GAP: f32 = 2.;
 /// Normalized response inset between the model switch and tone bar label.
 pub const ACTION_RESPONSE: [f32; 4] = [130., 5., 90., 35.];
+/// Tine pickup proposal, in mechanism drawing coordinates.
+pub mod tine_coil {
+    pub const CORE_HEIGHT: f32 = 21.;
+    pub const CORE_RADIUS: f32 = 1.5;
+    pub const TURNS: usize = 7;
+    pub const SPAN: f32 = 25.;
+    pub const LEAN: f32 = 3.5;
+    pub const HALF_HEIGHT: f32 = 14.3;
+    pub const BEND: f32 = 2.4;
+    pub const WIRE_WIDTH: f32 = 1.22;
+}
 /// Hammer pivot radius in the mechanism drawing.
 pub const ACTION_HANDLE: f32 = 5.;
 pub const ACTION_THUMB: f32 = 4.;

@@ -207,6 +207,57 @@ fn attack(
     (age, sounding)
 }
 
+/// Keep the curves off the pixel grid so all seven turns have the same pitch.
+/// The two ends are related by a half turn around the wire centre.
+fn tine_coil(painter: &egui::Painter, core: Rect, surface: Color32, outline: Stroke) {
+    use m::tine_coil::*;
+    let scale = core.height() / CORE_HEIGHT;
+    let pitch = SPAN / (TURNS - 1) as f32;
+    let straight = HALF_HEIGHT - BEND;
+    let run = LEAN * BEND / (2. * straight);
+    let wire = Stroke::new(outline.width * WIRE_WIDTH, outline.color);
+    let rear = Stroke::new(outline.width, outline.color.gamma_multiply(0.43));
+    let mut fronts = Vec::with_capacity(TURNS);
+    for j in 0..TURNS {
+        let centre = core.center() + vec2((pitch * j as f32 - SPAN * 0.5) * scale, 0.);
+        let mut front = Vec::with_capacity(10);
+        for side in [-1., 1.] {
+            let at = |dx, dy| centre + vec2(LEAN * 0.5 + dx, dy) * (side * scale);
+            let bend = at(1.45, -HALF_HEIGHT);
+            let control = at(run, -HALF_HEIGHT);
+            let end = at(0., -straight);
+            // The return disappears behind the core before joining the next turn.
+            let back = at(2.95, -HALF_HEIGHT);
+            let curve = |a: Pos2, b: Pos2, c: Pos2, t| a.lerp(b, t).lerp(b.lerp(c, t), t);
+            let mut hidden = Vec::with_capacity(6);
+            for step in 0..=4 {
+                let t = step as f32 / 4.;
+                front.push(curve(
+                    bend,
+                    control,
+                    end,
+                    if side < 0. { t } else { 1. - t },
+                ));
+                hidden.push(curve(bend, back, at(2.65, -straight), t));
+            }
+            hidden.push(at(2.35, -CORE_HEIGHT * 0.5 + 1.));
+            painter.add(Shape::line(hidden, rear));
+        }
+        fronts.push(Shape::line(front, wire));
+    }
+    painter.add(
+        egui::epaint::RectShape::new(
+            core,
+            CORE_RADIUS * scale,
+            surface,
+            outline,
+            egui::StrokeKind::Middle,
+        )
+        .with_round_to_pixels(false),
+    );
+    painter.extend(fronts);
+}
+
 // Same velocity mapping and relative decay time as Forte's voice model.
 // The plot is normalized, independent of the pitch and currently sounding notes.
 fn response_level(velocity: f32, dynamics: f32, curve: f32) -> f32 {
@@ -631,7 +682,7 @@ pub(super) fn show(
             if reed {
                 at(x + 32., lower_plate)
             } else {
-                at(x + 18., y + 17.)
+                at(x + 18., y + m::tine_coil::HALF_HEIGHT)
             },
         ],
     ]
@@ -984,8 +1035,11 @@ pub(super) fn show(
         } else {
             stroke(3)
         };
-        let housing = if reed {
-            hit
+        if reed {
+            painter.add(
+                egui::epaint::RectShape::new(hit, 0., surface, outline, egui::StrokeKind::Middle)
+                    .with_round_to_pixels(false),
+            );
         } else {
             // The magnetic pole tapers towards the free end of the tine.
             for points in [
@@ -1000,17 +1054,11 @@ pub(super) fn show(
                 attached(points, surface, outline);
             }
             line(at(x + 54., y), at(x + 82., y), active(3));
-            area(x + 13., y - 17., 33., 34.)
-        };
-        painter.add(
-            egui::epaint::RectShape::new(housing, 0., surface, outline, egui::StrokeKind::Middle)
-                .with_round_to_pixels(false),
-        );
-        if !reed {
-            for j in 0..8 {
-                let xx = x + 16. + 4. * j as f32;
-                line(at(xx, y - 15.), at(xx, y + 15.), outline.color);
-            }
+            let core = Rect::from_center_size(
+                at(x + 29.5, y),
+                vec2(33., m::tine_coil::CORE_HEIGHT) * scale,
+            );
+            tine_coil(&painter, core, surface, outline);
         }
         if pick.clicked() || pick.dragged() {
             ui.ctx().data_mut(|d| d.insert_temp(id, 3usize));
