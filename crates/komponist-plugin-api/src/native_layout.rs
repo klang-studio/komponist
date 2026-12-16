@@ -1225,6 +1225,30 @@ pub const MAX_SLIDER_SECTIONS: usize = 4;
 /// Rows of one slider section.
 pub const MAX_SLIDER_ROWS: usize = 12;
 
+/// The heights a slider list draws with, in points: the layout accepts only lists whose every
+/// option fits its cell, and the host draws with the same values (`komponist-ui`'s
+/// `metrics::device::slider_list`).
+pub mod slider_metrics {
+    /// A section's header row (stereo combo proposal: 24).
+    pub const HEADER: f32 = 24.0;
+    /// A slider row's pointer area (proposal: label height 20).
+    pub const ROW: f32 = 20.0;
+    /// A tab of the list's own selector and the gutter around the tabs (Forte proposal: two
+    /// 19-point rows with a two-point gutter and inset).
+    pub const TAB_HEIGHT: f32 = 19.0;
+    pub const TAB_GAP: f32 = 2.0;
+
+    /// The height the tabs of `options` take, with the gap below them; 0 without tabs.
+    pub fn tabs_height(options: usize) -> f32 {
+        if options == 0 {
+            return 0.0;
+        }
+        let rows = options.div_ceil(2) as f32;
+        // Inset above the well, the well (rows and their gutters), the gap below it.
+        2.0 * TAB_GAP + rows * (TAB_HEIGHT + TAB_GAP) + TAB_GAP + TAB_GAP
+    }
+}
+
 impl SliderList {
     /// Every parameter the list shows or depends on.
     pub fn parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {

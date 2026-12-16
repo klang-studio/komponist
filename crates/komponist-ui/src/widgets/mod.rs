@@ -644,10 +644,11 @@ pub mod metrics {
         /// proposal (internal notes, proposals/devices/forte), whose mechanism and amp cards
         /// introduced it.
         pub mod slider_list {
-            /// Height of a section's header row (stereo combo proposal: 24).
-            pub const HEADER: f32 = 24.0;
-            /// Height of a slider row's pointer area (proposal: label height 20).
-            pub const ROW: f32 = 20.0;
+            /// Header and row heights: part of the layout contract, which accepts only lists
+            /// that fit their cell with them.
+            pub use komponist_plugin_api::native_layout::slider_metrics::{
+                HEADER, ROW, TAB_GAP, TAB_HEIGHT,
+            };
             /// Left edge of the name, the start and end of the rail, and the right edge of the
             /// value, as fractions of the cell's width (proposal: 3.5 %, 38 %, 76 %, 98 %).
             pub const NAME_X: f32 = 0.035;
@@ -661,10 +662,6 @@ pub mod metrics {
             pub const THUMB: f32 = 4.0;
             /// How far one arrow key moves a slider, normalized.
             pub const KEY_STEP: f64 = 0.01;
-            /// A tab of the list's own selector (Forte proposal: two 19-point rows with a
-            /// two-point gutter and inset).
-            pub const TAB_HEIGHT: f32 = 19.0;
-            pub const TAB_GAP: f32 = 2.0;
             /// How far the selected tab's fill moves towards the track colour, and the
             /// opacity of its outline (Forte proposal: 0.09 and 0.65).
             pub const TAB_SELECTED_MIX: f32 = 0.09;

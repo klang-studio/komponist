@@ -134,7 +134,12 @@ Each section has optional localized `labels` for its header and one to twelve `r
 a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
 which the row hides and the rows below it move up. `min_rows` (1–12, default 1) divides a section
-into at least that many rows, so a short section keeps the spacing of a long one. Each slider
+into at least that many rows, so a short section keeps the spacing of a long one. Every option
+must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
+with 2-point gutters) evenly among the option's sections, and each section needs its 24-point
+header, if it has labels, and 20 points per row for the rows that can show at once (rows whose
+`shown_when` ranges on one parameter do not overlap count once). The host rejects a layout whose
+list does not fit. Each slider
 edits its parameter like a knob: a drag or click is one undo step, the arrow keys step it.
 
 With `panel-selections`, `selector.linked` can name the key of another
