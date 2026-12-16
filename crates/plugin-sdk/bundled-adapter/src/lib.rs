@@ -9,6 +9,8 @@ mod parity_tests;
 #[doc(hidden)]
 pub mod presets;
 pub mod spectrum;
+#[cfg(test)]
+mod wire_id_tests;
 
 use std::ffi::{CStr, c_void};
 use std::sync::Arc;
