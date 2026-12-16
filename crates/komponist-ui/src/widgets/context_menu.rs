@@ -5,7 +5,9 @@
 //! `surface.3` box with padding 4, `radius.l`, `shadow.float` and the 1 px edge. A row: padding
 //! 0 8 0 4, a 14 px ✓ column (`type.small`, text.2), 4 px gap, the label in `type.ui` (text.1),
 //! the shortcut on the right in Mono 10 text.3 ("damit man sie nebenbei lernt"); a submenu row
-//! shows ▸ there. Separators: 1 px `line.2`, inset 6, 4 above and below.
+//! shows ▸ there. Separators: 1 px `line.2`, inset 6, 4 above and below. A section heading
+//! („Eigene“ above a user's own entries) is a row of [`HEADING_HEIGHT`] in `type.label` (text.3),
+//! in line with the labels; it cannot be chosen.
 //!
 //! | row | surface | text | shortcut |
 //! |---|---|---|---|
@@ -68,6 +70,8 @@ pub enum Kind<'a, A> {
     Colors(Colors<'a, A>),
     /// A separator line.
     Separator,
+    /// A section heading above the entries that follow.
+    Heading,
 }
 
 /// One entry of a menu.
@@ -127,6 +131,11 @@ impl<'a, A> Entry<'a, A> {
         Self::with("", Kind::Separator)
     }
 
+    /// A section heading `label` above the entries that follow; not choosable.
+    pub fn heading(label: &'a str) -> Self {
+        Self::with(label, Kind::Heading)
+    }
+
     /// Shows `shortcut` on the right.
     #[must_use]
     pub fn shortcut(mut self, shortcut: &'a str) -> Self {
@@ -163,8 +172,12 @@ impl<'a, A> Entry<'a, A> {
         matches!(self.kind, Kind::Submenu(_) | Kind::Colors(_))
     }
 
+    fn is_heading(&self) -> bool {
+        matches!(self.kind, Kind::Heading)
+    }
+
     fn choosable(&self) -> bool {
-        self.enabled && !self.is_separator()
+        self.enabled && !self.is_separator() && !self.is_heading()
     }
 }
 
@@ -212,6 +225,9 @@ pub fn row_look(highlighted: bool, submenu_open: bool, enabled: bool) -> RowLook
 
 /// Height of a separator: 1 px line with 4 px above and below.
 const SEPARATOR_HEIGHT: f32 = 1.0 + 2.0 * space::SPACE_1;
+/// A section heading's row: the `type.label` line with 4 px above and 2 px below, so it sits
+/// closer to the entries it heads.
+pub const HEADING_HEIGHT: f32 = typography::LABEL.line_height + space::SPACE_1 + space::SPACE_0_5;
 
 /// What happened in one panel this pass.
 #[derive(Clone, Debug, Default)]
@@ -277,6 +293,18 @@ fn entry_rows_v<A>(
                 rect.top() + space::SPACE_1,
                 color32(color::LINE_2),
             );
+            out.rows.push(rect);
+            continue;
+        }
+        if e.is_heading() {
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(size::MENU_WIDTH, HEADING_HEIGHT), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, e.label));
+            let galley = super::styled_galley(ui, e.label, &typography::LABEL);
+            let x = rect.left() + space::SPACE_1 + metrics::CHECK_COLUMN + space::SPACE_1;
+            let y = rect.bottom() - space::SPACE_0_5 - galley.size().y;
+            let pos = egui::pos2(px::snap(x, ppp), px::snap(y, ppp));
+            ui.painter().galley(pos, galley, color32(color::TEXT_3));
             out.rows.push(rect);
             continue;
         }
@@ -570,7 +598,7 @@ impl<'a, A: Clone> ContextMenu<'a, A> {
             match &self.entries[c].kind {
                 Kind::Action(a) => chosen = Some(a.clone()),
                 Kind::Submenu(_) | Kind::Colors(_) => st.sub = Some(c),
-                Kind::Separator => {}
+                Kind::Separator | Kind::Heading => {}
             }
         }
 
@@ -972,6 +1000,21 @@ mod tests {
             (d.text, d.shortcut),
             (color32(color::TEXT_4), color32(color::TEXT_4))
         );
+    }
+
+    #[test]
+    fn headings_and_separators_are_not_choosable() {
+        let entries: [Entry<'_, u8>; 4] = [
+            Entry::heading("Mitgeliefert"),
+            Entry::action("Funk", 1),
+            Entry::separator(),
+            Entry::action("Studio", 2).disabled(),
+        ];
+        assert_eq!(
+            entries.iter().map(Entry::choosable).collect::<Vec<_>>(),
+            [false, true, false, false]
+        );
+        assert!(!entries[0].has_submenu());
     }
 
     #[test]
