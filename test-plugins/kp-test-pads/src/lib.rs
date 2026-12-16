@@ -194,10 +194,15 @@ impl Plugin {
 impl Audio {
     /// The activity frame after a block of `frames` samples: each ringing pad's position from
     /// its strike (0) to its end (1). Allocation-free.
-    fn advance(&mut self, frames: u64) {
+    /// Ages the pads' strikes on every block; writes the activity frame only while the host
+    /// requests the tap.
+    fn advance(&mut self, frames: u64, requested: bool) {
         let ring = (RING_SECONDS * self.rate) as u64;
         for age in &mut self.age {
             *age = age.map(|a| a + frames).filter(|&a| a < ring);
+        }
+        if !requested {
+            return;
         }
         let positions = self
             .age
@@ -310,9 +315,7 @@ unsafe extern "C" fn process(
                 }
             }
         }
-        if audio.mask & 1 != 0 {
-            audio.advance(u64::from(process.frames_count));
-        }
+        audio.advance(u64::from(process.frames_count), audio.mask & 1 != 0);
     }
     CLAP_PROCESS_CONTINUE
 }
@@ -770,12 +773,31 @@ mod tests {
             frame: [0.0; MAX_PAD_ACTIVITY_FRAME],
             frame_written: false,
         };
-        audio.advance(100);
+        audio.advance(100, true);
         let frame = PadActivity::decode(&audio.frame, PADS).unwrap();
         assert_eq!((frame.hit, frame.last_pad), (3, 1));
         assert_eq!(frame.playheads[..PADS], [None, Some(0.25)]);
-        audio.advance(300);
+        audio.advance(300, true);
         let frame = PadActivity::decode(&audio.frame, PADS).unwrap();
         assert_eq!(frame.playheads[1], None);
+    }
+
+    #[test]
+    fn a_strike_ages_while_the_tap_is_not_requested() {
+        let mut audio = Audio {
+            rate: 1000.0,
+            age: [None, Some(0)],
+            hit: 1,
+            last_pad: 1,
+            mask: 0,
+            frame: [0.0; MAX_PAD_ACTIVITY_FRAME],
+            frame_written: false,
+        };
+        audio.advance(500, false);
+        assert!(!audio.frame_written);
+        // The host asks for the tap only now: the strike has long expired.
+        audio.advance(1, true);
+        let frame = PadActivity::decode(&audio.frame, PADS).unwrap();
+        assert_eq!(frame.playheads[..PADS], [None, None]);
     }
 }
