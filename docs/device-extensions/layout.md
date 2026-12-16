@@ -452,6 +452,59 @@ host uses the activity tap's most recent pad hit to follow incoming notes; a
 hit leaves the overview page for its pad's page. Selecting a step row in the
 step sequencer selects the pad that owns its note.
 
+## Parameter groups and part presets
+
+List `param-groups` in `required_capabilities` and declare `param_groups` to let users load and
+save parts of the device on their own, such as the snare of a drum kit, independently of the
+device preset. Declare one to sixteen groups. Each has a stable `key`
+(`[a-z][a-z0-9_-]{0,31}`, unique), a localized `name` and the CLAP IDs of its `params`. Groups
+are disjoint: a parameter belongs to at most one group. Every parameter must exist, be visible
+and writable and have an increasing range. The optional zero-based `page` names the page that
+offers the group's part menu; a page offers at most one group, and a group without a `page` has
+no menu.
+
+`group_presets` lists up to 256 factory parts in menu order. Each names its `group`, a localized
+`name` and the CLAP plain `values` of parameters of that group, each at most once and within the
+parameter's range. A parameter the preset does not list takes its default, so a preset can list
+only what differs. A device derives its factory parts from its factory presets; the host does
+not ask for them through CLAP preset discovery.
+
+```json
+"param_groups": [
+  {"key": "kick", "name": {"en": "Kick", "de": "Bassdrum"}, "params": [2, 3], "page": 1},
+  {"key": "snare", "name": {"en": "Snare"}, "params": [4, 5], "page": 2}
+],
+"group_presets": [
+  {"group": "kick", "name": {"en": "Studio"}},
+  {"group": "snare", "name": {"en": "Funk"},
+   "values": [{"param_id": 4, "value": 0.75}, {"param_id": 5, "value": 1.0}]}
+]
+```
+
+The card header of a group's page shows the part menu next to the preset field: „aus Funk ▾“
+(“from Funk ▾”) names the part the group's values match, the factory parts first, then the
+user's own. A part changed since it matched is marked with ` *`. The menu lists the factory
+parts, the user's saved parts of the group and „Teil sichern …“ (“Save Part…”).
+
+Loading a part writes every parameter of its group as one parameter gesture and one undo step;
+the other parameters stay as they are, and automation behaves as after any edit. The project
+stores only the parameter values: the host finds a part's name by comparing values, so a
+project never depends on a part file. Loading a device preset sets every group with it, and a
+part loaded after a device preset marks the preset as modified like any other edit.
+
+Saving writes a JSON file to the `parts` folder next to the user's settings, one per part:
+
+```json
+{"plugin_id": "org.example.kit", "group": "snare", "name": "Rehearsal Room",
+ "values": {"snare_tune": 0.4, "snare_wires": 0.7}}
+```
+
+`values` maps each parameter of the group to its CLAP plain value, keyed by the parameter's
+author ID from `author_ids`, or by its decimal CLAP ID without that map. The part appears in the
+menu of every instance of the plug-in, in every project. Loading one ignores values whose
+parameter is not in the group and sets the group's parameters the file does not list to their
+defaults, as factory parts do.
+
 ## Live data layers
 
 An optional per-graph `signal_taps` object binds named streams to host-rendered
