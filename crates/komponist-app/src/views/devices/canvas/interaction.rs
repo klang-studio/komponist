@@ -181,6 +181,19 @@ pub(super) fn end_vanished_drag(
     });
 }
 
+/// A target's axes: the axis and the parameter it edits, for x and y.
+type Axes<'a> = [Option<(Axis, &'a Param)>; 2];
+
+/// The memory slots of one target's drag.
+struct DragSlots {
+    /// The normalized positions of the axes' parameters at the press.
+    start: Id,
+    /// The parameter that moved furthest since the press.
+    primary: Id,
+    /// The canvas's [`ActiveDrag`].
+    active: Id,
+}
+
 /// A drag on a target edits its axes' parameters as one gesture, named after the parameter that
 /// moves first; the arrow keys step them, a step each, while it has the keyboard focus.
 #[allow(clippy::too_many_arguments)]
@@ -189,107 +202,46 @@ fn drag(
     out: &mut Vec<Action>,
     card: &Card,
     response: &egui::Response,
-    axes: &[Option<(Axis, &Param)>; 2],
+    axes: &Axes<'_>,
     map: Affine,
     inside: impl Fn(Option<Pos2>) -> bool,
     (canvas, target): (Id, &str),
 ) {
-    let start = response.id.with("start");
-    let active = active_slot(canvas);
-    let position =
-        |entry: &Option<(Axis, &Param)>| entry.map_or(0.0, |(_, p)| p.info.to_normalized(p.value));
+    let slots = DragSlots {
+        start: response.id.with("start"),
+        primary: response.id.with("primary"),
+        active: active_slot(canvas),
+    };
     if response.drag_started() && inside(ui.input(|input| input.pointer.press_origin())) {
-        let origin = [position(&axes[0]), position(&axes[1])];
-        let first = axes.iter().flatten().next().map_or(0, |(_, p)| p.wire);
-        ui.data_mut(|data| {
-            data.insert_temp(start, origin);
-            data.insert_temp(
-                active,
-                ActiveDrag {
-                    target: target.to_owned(),
-                    param: first,
-                    begun: false,
-                },
-            );
-        });
+        begin_drag(ui, &slots, axes, target);
     }
-    let origin = ui.data(|data| data.get_temp::<[f64; 2]>(start));
-    let mut changes: Vec<(&Param, f64)> = Vec::new();
-    if let Some(origin) = origin
-        && response.dragged()
-    {
-        let moved = map.units(response.total_drag_delta().unwrap_or_default());
-        for (k, entry) in axes.iter().enumerate() {
-            if let Some((axis, p)) = entry {
-                let position = origin[k] + f64::from(axis.per_unit) * f64::from(moved[k]);
-                changes.push((p, p.info.to_plain(position.clamp(0.0, 1.0))));
-            }
-        }
-    }
+    let origin = ui.data(|data| data.get_temp::<[f64; 2]>(slots.start));
+    let mut changes = match origin {
+        Some(origin) if response.dragged() => pointer_changes(response, axes, map, origin),
+        _ => Vec::new(),
+    };
     if response.has_focus() {
-        let keys = [
-            (0, Key::ArrowRight, 1.0),
-            (0, Key::ArrowLeft, -1.0),
-            (1, Key::ArrowDown, 1.0),
-            (1, Key::ArrowUp, -1.0),
-        ];
-        for (k, key, sign) in keys {
-            if let Some((axis, p)) = axes[k]
-                && ui.input_mut(|input| input.consume_key(Modifiers::NONE, key))
-            {
-                let step = KEY_STEP * sign * f64::from(axis.per_unit.signum());
-                changes.push((p, p.info.to_plain(position(&axes[k]) + step)));
-            }
-        }
+        changes.extend(key_changes(ui, axes));
     }
-    let Some((_, first)) = axes.iter().flatten().next() else {
+    let Some(first_axis_param) = axes.iter().flatten().next().map(|(_, p)| *p) else {
         return;
     };
     // The parameters that move, and the one that moved furthest since the press: the inspector
     // and the status line follow that one, a canvas shows all of them as edited.
-    let moving: Vec<(&Param, f64)> = changes
+    let changed_params: Vec<(&Param, f64)> = changes
         .iter()
         .filter(|(p, plain)| p.snap(*plain) != p.value)
         .map(|&(p, plain)| (p, plain))
         .collect();
-    let primary_slot = response.id.with("primary");
-    if let Some(origin) = origin {
-        let travel = |p: &Param, plain: f64| {
-            let k = axes
-                .iter()
-                .position(|entry| entry.is_some_and(|(_, a)| a.wire == p.wire));
-            k.map_or(0.0, |k| (p.info.to_normalized(plain) - origin[k]).abs())
-        };
-        if let Some(&(p, _)) = changes
-            .iter()
-            .max_by(|(a, x), (b, y)| travel(a, *x).total_cmp(&travel(b, *y)))
-            .filter(|(p, plain)| travel(p, *plain) > 0.0)
-        {
-            ui.data_mut(|data| data.insert_temp(primary_slot, p.wire));
-        }
-    } else if let Some(&(p, _)) = moving.first() {
-        // A key step: the parameter it moved.
-        ui.data_mut(|data| data.insert_temp(primary_slot, p.wire));
-    }
-    let primary = ui
-        .data(|data| data.get_temp::<u32>(primary_slot))
-        .and_then(|wire| axes.iter().flatten().find(|(_, p)| p.wire == wire))
-        .map_or(*first, |(_, p)| *p);
-    let changed = !moving.is_empty();
-    let wires: Vec<u32> = moving.iter().map(|(p, _)| p.wire).collect();
+    let primary = primary_param(ui, &slots, axes, &changes, &changed_params, origin)
+        .unwrap_or(first_axis_param);
+    let changed = !changed_params.is_empty();
     let mut gesture = ui
-        .data(|data| data.get_temp::<ActiveDrag>(active))
+        .data(|data| data.get_temp::<ActiveDrag>(slots.active))
         .filter(|gesture| gesture.target == target && origin.is_some());
     if changed {
         if let Some(gesture) = gesture.as_mut() {
-            // The undo step opens with the first move, named after what moves.
-            if !gesture.begun {
-                out.push(cells::begin_param(card, primary.wire));
-                gesture.begun = true;
-            }
-            gesture.param = primary.wire;
-            let gesture = gesture.clone();
-            ui.data_mut(|data| data.insert_temp(active, gesture));
+            open_gesture(ui, out, card, slots.active, gesture, primary);
         }
         for (p, plain) in changes {
             cells::set(out, card, p, plain);
@@ -304,15 +256,129 @@ fn drag(
         out.push(cells::touch_action(card, primary, false));
     }
     if changed {
+        let wires: Vec<u32> = changed_params.iter().map(|(p, _)| p.wire).collect();
         cells::mark_editing(ui.ctx(), card, &wires);
     }
     if response.drag_stopped() {
         ui.data_mut(|data| {
-            data.remove::<[f64; 2]>(start);
-            data.remove::<u32>(primary_slot);
+            data.remove::<[f64; 2]>(slots.start);
+            data.remove::<u32>(slots.primary);
             if gesture.is_some() {
-                data.remove::<ActiveDrag>(active);
+                data.remove::<ActiveDrag>(slots.active);
             }
         });
     }
+}
+
+/// The normalized value of an axis's parameter; 0 without one.
+fn normalized(entry: &Option<(Axis, &Param)>) -> f64 {
+    entry.map_or(0.0, |(_, p)| p.info.to_normalized(p.value))
+}
+
+/// A press on the target: remembers where its parameters start and makes the drag the canvas's
+/// active one, its undo gesture not yet open.
+fn begin_drag(ui: &Ui, slots: &DragSlots, axes: &Axes<'_>, target: &str) {
+    let origin = [normalized(&axes[0]), normalized(&axes[1])];
+    let first_axis_param = axes.iter().flatten().next().map_or(0, |(_, p)| p.wire);
+    ui.data_mut(|data| {
+        data.insert_temp(slots.start, origin);
+        data.insert_temp(
+            slots.active,
+            ActiveDrag {
+                target: target.to_owned(),
+                param: first_axis_param,
+                begun: false,
+            },
+        );
+    });
+}
+
+/// The plain values the pointer's travel since the press gives the axes' parameters.
+fn pointer_changes<'a>(
+    response: &egui::Response,
+    axes: &Axes<'a>,
+    map: Affine,
+    origin: [f64; 2],
+) -> Vec<(&'a Param, f64)> {
+    let moved = map.units(response.total_drag_delta().unwrap_or_default());
+    let mut changes = Vec::new();
+    for (k, entry) in axes.iter().enumerate() {
+        if let Some((axis, p)) = entry {
+            let position = origin[k] + f64::from(axis.per_unit) * f64::from(moved[k]);
+            changes.push((*p, p.info.to_plain(position.clamp(0.0, 1.0))));
+        }
+    }
+    changes
+}
+
+/// The plain values the arrow keys pressed this frame step the axes' parameters to; consumes
+/// those keys.
+fn key_changes<'a>(ui: &Ui, axes: &Axes<'a>) -> Vec<(&'a Param, f64)> {
+    let keys = [
+        (0, Key::ArrowRight, 1.0),
+        (0, Key::ArrowLeft, -1.0),
+        (1, Key::ArrowDown, 1.0),
+        (1, Key::ArrowUp, -1.0),
+    ];
+    let mut changes = Vec::new();
+    for (k, key, sign) in keys {
+        if let Some((axis, p)) = axes[k]
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, key))
+        {
+            let step = KEY_STEP * sign * f64::from(axis.per_unit.signum());
+            changes.push((p, p.info.to_plain(normalized(&axes[k]) + step)));
+        }
+    }
+    changes
+}
+
+/// Remembers the parameter the inspector follows, and returns it: during a drag the one that
+/// travelled furthest from the press, after a key step the one it moved.
+fn primary_param<'a>(
+    ui: &Ui,
+    slots: &DragSlots,
+    axes: &Axes<'a>,
+    changes: &[(&Param, f64)],
+    changed_params: &[(&Param, f64)],
+    origin: Option<[f64; 2]>,
+) -> Option<&'a Param> {
+    if let Some(origin) = origin {
+        let travel = |p: &Param, plain: f64| {
+            let k = axes
+                .iter()
+                .position(|entry| entry.is_some_and(|(_, a)| a.wire == p.wire));
+            k.map_or(0.0, |k| (p.info.to_normalized(plain) - origin[k]).abs())
+        };
+        if let Some(&(p, _)) = changes
+            .iter()
+            .max_by(|(a, x), (b, y)| travel(a, *x).total_cmp(&travel(b, *y)))
+            .filter(|(p, plain)| travel(p, *plain) > 0.0)
+        {
+            ui.data_mut(|data| data.insert_temp(slots.primary, p.wire));
+        }
+    } else if let Some(&(p, _)) = changed_params.first() {
+        // A key step: the parameter it moved.
+        ui.data_mut(|data| data.insert_temp(slots.primary, p.wire));
+    }
+    ui.data(|data| data.get_temp::<u32>(slots.primary))
+        .and_then(|wire| axes.iter().flatten().find(|(_, p)| p.wire == wire))
+        .map(|(_, p)| *p)
+}
+
+/// The undo step opens with the first move, named after what moves; the drag follows `primary`.
+fn open_gesture(
+    ui: &Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    active: Id,
+    gesture: &mut ActiveDrag,
+    primary: &Param,
+) {
+    if !gesture.begun {
+        out.push(cells::begin_param(card, primary.wire));
+        gesture.begun = true;
+    }
+    gesture.param = primary.wire;
+    let gesture = gesture.clone();
+    ui.data_mut(|data| data.insert_temp(active, gesture));
 }
