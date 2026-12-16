@@ -731,7 +731,7 @@ fn put_param_editor(
     .inner
 }
 
-fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
+pub(super) fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
     let percent =
         unit == Unit::Percent && (displayed_unit == "%" || text.trim_end().ends_with('%'));
     if unit == Unit::Hz {
@@ -753,7 +753,7 @@ fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<
 }
 
 /// Keep a typed edit out of the frame's numeric gesture until CLAP parses it.
-fn commit_param_text(
+pub(super) fn commit_param_text(
     out: &mut Vec<Action>,
     card: &Card,
     p: &Param,
@@ -3512,7 +3512,9 @@ mod tests {
             param(3, "Felt", ParamKind::lin(0.0, 1.0), 0.3, 0.3),
             param(4, "Position", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
         ];
+        // Steps of a frame at 60 Hz, so two clicks can make a double click.
         let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_step_dt(1.0 / 60.0)
             .with_size(egui::vec2(500.0, 230.0))
             .build_ui_state(
                 move |ui, (card, out): &mut (Card, Vec<Action>)| {
@@ -3704,6 +3706,70 @@ mod tests {
             .collect();
         assert!(!touched.is_empty());
         assert!(touched.iter().all(|param| param == "p2"), "{touched:?}");
+    }
+
+    #[test]
+    fn a_slider_resets_on_a_double_click_and_takes_a_typed_value() {
+        let mut h = instrument_harness(Lang::De);
+        h.state_mut().0.params[1].value = 0.9;
+        h.run();
+        let slider = h.get_by_role_and_label(Role::Slider, "Härte").rect();
+        let spot = egui::pos2(slider.left() + 6.0, slider.center().y);
+        for _ in 0..30 {
+            h.step();
+        }
+        h.event(egui::Event::PointerMoved(spot));
+        for pressed in [true, false, true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: spot,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+        }
+        h.run();
+        assert_eq!(
+            set_params(&h).last(),
+            Some(&(2, 0.5)),
+            "back to the default"
+        );
+
+        // "Wert eingeben" from the context menu opens a field over the value.
+        h.state_mut().1.clear();
+        h.event(egui::Event::PointerButton {
+            pos: spot,
+            button: egui::PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.event(egui::Event::PointerButton {
+            pos: spot,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+        h.get_by_role_and_label(Role::MenuItem, Lang::De.devices_enter_value())
+            .click();
+        h.run();
+        let field = h.get_by_label("Härte Eingabe");
+        field.type_text("0,25");
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        let typed: Vec<String> = h
+            .state()
+            .1
+            .iter()
+            .filter_map(|action| match action {
+                Action::Plugin(PluginAction::SetParamText { id: 2, text, .. }) => {
+                    Some(text.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(typed, ["0,25"]);
     }
 
     #[test]

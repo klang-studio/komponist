@@ -290,16 +290,13 @@ fn rows(
             None
         };
         let text = p.text_at(p.value);
-        cells::touch(
-            ui,
-            out,
-            card,
-            p,
-            &r,
-            Some(text.clone()),
-            true,
-            change.map(|n| card.value_at_normalized(p, n.clamp(0.0, 1.0))),
-        );
+        // A double click puts the parameter back to its default, as on a knob.
+        let plain = if r.double_clicked() {
+            Some(p.info.default)
+        } else {
+            change.map(|n| card.value_at_normalized(p, n.clamp(0.0, 1.0)))
+        };
+        cells::touch(ui, out, card, p, &r, Some(text.clone()), true, plain);
         let thumb = egui::lerp(rail.clone(), n as f32);
         let line = |end: f32, colour| {
             ui.painter().line_segment(
@@ -322,12 +319,32 @@ fn rows(
                 color32(color::TEXT_2)
             },
         );
-        ui.painter().text(
-            pos2(x(body, m::VALUE_X), cy),
-            Align2::RIGHT_CENTER,
-            text,
-            font.clone(),
-            color32(color::TEXT_1),
-        );
+        // "Wert eingeben" from the context menu edits the value in place of its text.
+        if komponist_ui::widgets::number_field::value_entry_open(ui.ctx(), r.id) {
+            let field = Rect::from_min_max(
+                pos2(*rail.end() + m::GAP, cy - m::ROW * 0.5),
+                pos2(x(body, m::VALUE_X), cy + m::ROW * 0.5),
+            );
+            if let Some(entry) =
+                komponist_ui::widgets::number_field::show_value_entry(ui, r.id, field, name)
+            {
+                let unit = cells::split_unit(&text, true).1;
+                cells::commit_param_text(
+                    out,
+                    card,
+                    p,
+                    std::cell::RefCell::new(Some(entry)),
+                    |entry| cells::parse_display_number(entry, unit, p.info.unit),
+                );
+            }
+        } else {
+            ui.painter().text(
+                pos2(x(body, m::VALUE_X), cy),
+                Align2::RIGHT_CENTER,
+                text,
+                font.clone(),
+                color32(color::TEXT_1),
+            );
+        }
     }
 }
