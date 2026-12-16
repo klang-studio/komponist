@@ -569,4 +569,16 @@ fn all_notes_off_releases_notes_a_pedal_holds() {
         after < held * 0.01,
         "still sounding after the panic: {after} (was {held})"
     );
+    // The panic also lifted the pedal: a note struck and let go afterwards, with no pedal message
+    // in between, is damped like one without a pedal.
+    blocks.run(processor.as_mut(), &[note_on(0, 0, 72)]);
+    blocks.run(processor.as_mut(), &[note_off(0, 0, 72)]);
+    for _ in 0..second / 2 {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    let damped = blocks.peak(0..BLOCK);
+    assert!(
+        damped < held * 0.05,
+        "the pedal still holds a new note after the panic: {damped} (held {held})"
+    );
 }
