@@ -11,6 +11,10 @@ use serde_json::{Map, Number, Value};
 
 use crate::params::{ParamInfo, param_flags};
 
+mod canvas;
+mod option_variants;
+mod slider_list;
+
 pub const EXTENSION_ID: &CStr = c"org.klang-studio.komponist.device-layout";
 /// Required capability for layouts using source-fraction trim.
 pub const CAP_SOURCE_FRACTION_TRIM: &str = "source-fraction-trim";
@@ -1704,14 +1708,10 @@ impl NativeLayout {
                                             || panel_selections_supported
                                     })
                                     && selector.get("option_variants").is_none_or(|variants| {
-                                        option_variants_supported
-                                            && variants.is_object()
-                                            && variants.get("param_id").is_some_and(Value::is_u64)
-                                            && variants.get("variants").is_some_and(|lists| {
-                                                array_of(lists, |labels| {
-                                                    array_of(labels, Value::is_object)
-                                                })
-                                            })
+                                        option_variants::option_variants_object(
+                                            variants,
+                                            option_variants_supported,
+                                        )
                                     })
                             }) && cell.get("follows").is_none_or(|follows| {
                                 cell_selections_supported && follows.is_string()
@@ -1788,25 +1788,7 @@ impl NativeLayout {
                         check(
                             (widget == "slider_list") == cell.contains_key("slider_list")
                                 && cell.get("slider_list").is_none_or(|list| {
-                                    slider_lists_supported
-                                        && list.is_object()
-                                        && list.get("min_rows").is_none_or(Value::is_u64)
-                                        && list.get("sections").is_some_and(|options| {
-                                            array_of(options, |sections| {
-                                                array_of(sections, |section| {
-                                                    section.is_object()
-                                                        && section
-                                                            .get("labels")
-                                                            .is_none_or(Value::is_object)
-                                                        && section.get("rows").is_some_and(|rows| {
-                                                            array_of(rows, |row| {
-                                                                row.is_object()
-                                                                    && row["param_id"].is_u64()
-                                                            })
-                                                        })
-                                                })
-                                            })
-                                        })
+                                    slider_list::slider_list_object(list, slider_lists_supported)
                                 }),
                             "slider list",
                         )?;
@@ -1961,39 +1943,11 @@ impl NativeLayout {
                         }
                         if let Some(canvas) = cell.get("canvas") {
                             check(
-                                canvas.is_object()
-                                    && canvas["name"].is_object()
-                                    && canvas["description"].is_object()
-                                    && ["view_box", "labels", "live"].iter().all(|key| {
-                                        canvas.get(key).is_none() || device_canvas_supported
-                                    })
-                                    && canvas
-                                        .get("view_box")
-                                        .is_none_or(|size| array_of(size, Value::is_u64))
-                                    && canvas.get("labels").is_none_or(|labels| {
-                                        labels.as_object().is_some_and(|labels| {
-                                            labels.len() <= MAX_CANVAS_LABELS
-                                                && labels.values().all(Value::is_object)
-                                        })
-                                    })
-                                    && canvas.get("live").is_none_or(|live| {
-                                        live.is_object()
-                                            && live["tap"].is_string()
-                                            && live.get("channels").is_some_and(|channels| {
-                                                array_of(channels, Value::is_string)
-                                            })
-                                    })
-                                    && canvas.get("fm_topology").is_none_or(|fm| {
-                                        fm_topology_supported
-                                            && fm.is_object()
-                                            && fm.get("carriers").is_none_or(|carriers| {
-                                                carriers.as_array().is_some_and(|carriers| {
-                                                    carriers.len()
-                                                        <= crate::device_canvas::MAX_FM_OPERATORS
-                                                        && carriers.iter().all(Value::is_object)
-                                                })
-                                            })
-                                    }),
+                                canvas::canvas_object(
+                                    canvas,
+                                    device_canvas_supported,
+                                    fm_topology_supported,
+                                ),
                                 "canvas object",
                             )?;
                         }
@@ -2262,19 +2216,7 @@ impl NativeLayout {
                             .is_none(),
                     "selection key or options",
                 )?;
-                if let Some(variants) = &selector.option_variants {
-                    check(
-                        (1..=MAX_SELECTION_OPTIONS).contains(&variants.variants.len())
-                            && variants
-                                .variants
-                                .iter()
-                                .all(|labels| labels.len() == selector.options.len()),
-                        "option variants",
-                    )?;
-                    for labels in variants.variants.iter().flatten() {
-                        self.validate_labels(labels, &locales, true)?;
-                    }
-                }
+                self.validate_option_variants(selector, &locales)?;
                 if selector.shared {
                     let count = selector.options.len();
                     check(
@@ -2579,66 +2521,14 @@ impl NativeLayout {
                         "graph signal taps",
                     )?;
                 } else if cell.widget == Widget::Canvas {
-                    check(
-                        cell.param_id.is_none() && cell.labels.is_none() && cell.graph.is_none(),
-                        "canvas binding",
+                    self.validate_canvas(
+                        page,
+                        cell,
+                        &selectors,
+                        &mut canvas_keys,
+                        &mut carrier_cells,
+                        &locales,
                     )?;
-                    let canvas = cell
-                        .canvas
-                        .as_ref()
-                        .ok_or(LayoutError::Invalid("missing canvas"))?;
-                    check(
-                        crate::device_canvas::canvas_key(&canvas.key)
-                            && canvas_keys.insert(&canvas.key)
-                            && canvas_keys.len() <= crate::device_canvas::MAX_CANVASES,
-                        "canvas key",
-                    )?;
-                    self.validate_labels(&canvas.name, &locales, true)?;
-                    self.validate_labels(&canvas.description, &locales, true)?;
-                    check(
-                        canvas
-                            .view_box
-                            .is_none_or(|[w, h]| w > 0 && h > 0 && !canvas.horizontal_viewport)
-                            && canvas
-                                .labels
-                                .keys()
-                                .all(|key| crate::device_canvas::canvas_key(key))
-                            && canvas.live.as_ref().is_none_or(|live| {
-                                let mut names = BTreeSet::new();
-                                crate::signal_taps::valid_key(&live.tap)
-                                    && (1..=crate::signal_taps::MAX_LIVE_CHANNELS)
-                                        .contains(&live.channels.len())
-                                    && live.channels.iter().all(|name| {
-                                        crate::device_canvas::canvas_key(name) && names.insert(name)
-                                    })
-                            })
-                            && (canvas.fm_topology.is_none()
-                                || canvas.view_box.is_none()
-                                    && canvas.labels.is_empty()
-                                    && canvas.live.is_none()),
-                        "canvas view box, labels or live channels",
-                    )?;
-                    for labels in canvas.labels.values() {
-                        self.validate_labels(labels, &locales, true)?;
-                    }
-                    if let Some(fm) = &canvas.fm_topology {
-                        let count = selectors.get(fm.selector.as_str()).copied().unwrap_or(0);
-                        check(
-                            (2..=crate::device_canvas::MAX_FM_OPERATORS).contains(&count)
-                                && !canvas.show_title
-                                && !canvas.horizontal_viewport
-                                && fm.carriers.iter().all(|carrier| {
-                                    usize::from(carrier.operator) < count
-                                        && carrier_cells.insert((carrier.col, carrier.row))
-                                        && page.cells.iter().any(|cell| {
-                                            cell.widget == Widget::MiniFader
-                                                && cell.col == carrier.col
-                                                && cell.row == carrier.row
-                                        })
-                                }),
-                            "FM topology selector or carrier binding",
-                        )?;
-                    }
                 } else if cell.widget == Widget::ActionMenu {
                     check(
                         cell.param_id.is_none()
@@ -2855,63 +2745,6 @@ impl NativeLayout {
                     .all(|key| self.parameter_value_tables.values().any(|used| used == key)),
             "value table references",
         )
-    }
-
-    /// A slider list: one list of sections per option of the selector it follows (`options`),
-    /// nothing else binding it.
-    fn validate_slider_list(
-        &self,
-        cell: &Cell,
-        options: Option<usize>,
-        locales: &BTreeSet<String>,
-    ) -> Result<(), LayoutError> {
-        let list = cell
-            .slider_list
-            .as_ref()
-            .ok_or(LayoutError::Invalid("missing slider list"))?;
-        check(
-            cell.param_id.is_none()
-                && cell.labels.is_none()
-                && cell.graph.is_none()
-                && cell.canvas.is_none()
-                && cell.choices.is_none()
-                && cell.selector.as_ref().is_none_or(|selector| {
-                    selector.option_headings.is_empty() && selector.linked.is_none()
-                })
-                && cell.variant_bindings().next().is_none()
-                && cell.value_variants.is_empty()
-                && Some(list.sections.len()) == options
-                && (1..=MAX_SLIDER_ROWS).contains(&usize::from(list.min_rows))
-                && list.sections.iter().all(|sections| {
-                    (1..=MAX_SLIDER_SECTIONS).contains(&sections.len())
-                        && sections
-                            .iter()
-                            .all(|section| (1..=MAX_SLIDER_ROWS).contains(&section.rows.len()))
-                })
-                && list
-                    .sections
-                    .iter()
-                    .flatten()
-                    .flat_map(|section| &section.rows)
-                    .all(|row| {
-                        row.shown_when.is_none_or(|when| {
-                            when.param_id != row.param_id
-                                && when.min.is_finite()
-                                && when.max.is_finite()
-                                && when.min <= when.max
-                        })
-                    }),
-            "slider list binding",
-        )?;
-        for section in list.sections.iter().flatten() {
-            if let Some(labels) = &section.labels {
-                self.validate_labels(labels, locales, true)?;
-            }
-            for labels in section.rows.iter().filter_map(|row| row.labels.as_ref()) {
-                self.validate_labels(labels, locales, true)?;
-            }
-        }
-        Ok(())
     }
 
     fn validate_param_list(
@@ -3682,36 +3515,8 @@ impl NativeLayout {
                     "value variants require one binding per value of a stepped parameter",
                 )?;
             }
-            if let Some(variants) = cell
-                .selector
-                .as_ref()
-                .and_then(|selector| selector.option_variants.as_ref())
-            {
-                let p = ids[&variants.param_id];
-                check(
-                    p.flags & param_flags::STEPPED != 0
-                        && p.step_count as usize + 1 == variants.variants.len(),
-                    "option variants require one list per value of a stepped parameter",
-                )?;
-            }
-            for row in cell
-                .slider_list
-                .iter()
-                .flat_map(|list| list.sections.iter().flatten())
-                .flat_map(|section| &section.rows)
-            {
-                check(
-                    ids[&row.param_id].flags & param_flags::STEPPED == 0,
-                    "slider list rows are continuous parameters",
-                )?;
-                if let Some(condition) = row.shown_when {
-                    let p = ids[&condition.param_id];
-                    check(
-                        condition.max >= p.min && condition.min <= p.max,
-                        "conditional control range outside its parameter",
-                    )?;
-                }
-            }
+            option_variants::validate_option_variant_params(cell.selector.as_ref(), &ids)?;
+            slider_list::validate_slider_rows(cell, &ids)?;
             for setting in cell
                 .choices
                 .iter()
@@ -3984,7 +3789,7 @@ mod tests {
     const EXAMPLE: &[u8] =
         include_bytes!("../../../test-plugins/native-layout/c-fixture/controls.json");
 
-    fn parameter(id: u32, max: f64, step_count: u32, flags: u32) -> ParamInfo {
+    pub(super) fn parameter(id: u32, max: f64, step_count: u32, flags: u32) -> ParamInfo {
         ParamInfo {
             id,
             name: String::new(),
@@ -5745,176 +5550,6 @@ mod tests {
                 "{path}"
             );
         }
-    }
-
-    /// An instrument page (#585): a part selector named by the model, a drawn canvas with
-    /// labels and live channels, and the selected part's sliders.
-    /// The documented instrument page: a canvas, a part selector whose options follow the
-    /// model and a slider list that follows the part.
-    fn instrument_layout() -> Value {
-        serde_json::from_slice(include_bytes!(
-            "../../../docs/device-extensions/canvas-example.json"
-        ))
-        .unwrap()
-    }
-
-    #[test]
-    fn instrument_pages_bind_canvases_parts_and_sliders() {
-        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
-        let value = instrument_layout();
-        let layout = parse(&value).unwrap();
-        let cells = &layout.pages[0].cells;
-        let selector = cells[0].selector.as_ref().unwrap();
-        assert_eq!(selector.options_at(Some(1.0), 0.0)[1]["en"], "Strings");
-        assert_eq!(selector.options_at(Some(0.0), 0.0)[1]["en"], "Bar");
-        assert_eq!(selector.options_at(Some(5.0), 0.0)[1]["en"], "Bar");
-        assert_eq!(selector.options_at(None, 0.0)[1]["en"], "Bar");
-
-        // The slider list may carry the part selector itself, as tabs.
-        let mut tabs = value.clone();
-        let own = tabs["pages"][0]["cells"][0]["selector"].take();
-        let cells_json = tabs["pages"][0]["cells"].as_array_mut().unwrap();
-        cells_json.remove(0);
-        cells_json[1]["selector"] = own;
-        cells_json[1].as_object_mut().unwrap().remove("follows");
-        let layout_tabs = parse(&tabs).unwrap();
-        let list_cell = &layout_tabs.pages[0].cells[1];
-        assert_eq!(list_cell.selector.as_ref().unwrap().key, "part");
-        let mut both = tabs.clone();
-        both["pages"][0]["cells"][1]["follows"] = serde_json::json!("part");
-        assert!(parse(&both).is_err());
-        let mut linked = tabs;
-        linked["pages"][0]["cells"][1]["selector"]["option_headings"] =
-            serde_json::json!([{"before": 1, "labels": {"en": "More", "de": "Mehr"}}]);
-        assert!(parse(&linked).is_err());
-
-        let list = cells[2].slider_list.as_ref().unwrap();
-        assert_eq!(list.min_rows, 3);
-        assert_eq!(
-            cells[2].parameter_ids().collect::<Vec<_>>(),
-            vec![2, 3, 1, 4]
-        );
-        assert_eq!(cells[0].parameter_ids().collect::<Vec<_>>(), vec![1]);
-        let canvas = cells[3].canvas.as_ref().unwrap();
-        assert_eq!(canvas.view_box, Some([476, 200]));
-        assert_eq!(canvas.labels["pickup"]["en"], "Pickup position");
-        assert_eq!(
-            canvas.live.as_ref().unwrap().channels,
-            ["strikes", "damper"]
-        );
-        let params = [
-            parameter(1, 1.0, 1, param_flags::STEPPED | param_flags::ENUM),
-            parameter(2, 1.0, 0, 0),
-            parameter(3, 1.0, 0, 0),
-            parameter(4, 1.0, 0, 0),
-        ];
-        assert_eq!(layout.validate_params(&params), Ok(()));
-        let mut stepped = params.clone();
-        stepped[3] = parameter(4, 2.0, 2, param_flags::STEPPED);
-        assert_eq!(
-            layout.validate_params(&stepped).unwrap_err(),
-            LayoutError::Invalid("slider list rows are continuous parameters")
-        );
-        let mut model = params.clone();
-        model[0] = parameter(1, 2.0, 2, param_flags::STEPPED | param_flags::ENUM);
-        assert!(layout.validate_params(&model).is_err());
-        assert_eq!(
-            layout.validate_params(&params[..3]).unwrap_err(),
-            LayoutError::Invalid("unknown parameter ID")
-        );
-
-        let cell = "/pages/0/cells";
-        for (path, invalid, message) in [
-            (
-                "/required_capabilities",
-                serde_json::json!([CAP_CELL_SELECTIONS, CAP_OPTION_VARIANTS, CAP_SLIDER_LISTS]),
-                "canvas object",
-            ),
-            (
-                "/required_capabilities",
-                serde_json::json!([CAP_CELL_SELECTIONS, CAP_DEVICE_CANVAS, CAP_SLIDER_LISTS]),
-                "cell selections",
-            ),
-            (
-                "/required_capabilities",
-                serde_json::json!([CAP_CELL_SELECTIONS, CAP_DEVICE_CANVAS, CAP_OPTION_VARIANTS]),
-                "slider list",
-            ),
-            (
-                &format!("{cell}/3/canvas/view_box"),
-                serde_json::json!([0, 200]),
-                "canvas view box, labels or live channels",
-            ),
-            (
-                &format!("{cell}/3/canvas/live/channels"),
-                serde_json::json!(["strikes", "strikes"]),
-                "canvas view box, labels or live channels",
-            ),
-            (
-                &format!("{cell}/3/canvas/live/channels"),
-                serde_json::json!([]),
-                "canvas view box, labels or live channels",
-            ),
-            (
-                &format!("{cell}/3/canvas/labels"),
-                serde_json::json!({"Hammer": {"en": "Hammer"}}),
-                "canvas view box, labels or live channels",
-            ),
-            (
-                &format!("{cell}/0/selector/option_variants/variants/1"),
-                serde_json::json!([{"en": "Hammer"}]),
-                "option variants",
-            ),
-            (
-                &format!("{cell}/2/slider_list/sections/1"),
-                serde_json::json!([]),
-                "slider list binding",
-            ),
-            (
-                &format!("{cell}/2/slider_list/min_rows"),
-                0.into(),
-                "slider list binding",
-            ),
-            (
-                &format!("{cell}/2/slider_list/sections/0/0/rows/1/shown_when/param_id"),
-                3.into(),
-                "slider list binding",
-            ),
-            (
-                &format!("{cell}/2/follows"),
-                Value::Null,
-                "slider list binding",
-            ),
-            (
-                &format!("{cell}/2/widget"),
-                "param_list".into(),
-                "slider list",
-            ),
-        ] {
-            let mut modified = value.clone();
-            *modified.pointer_mut(path).unwrap() = invalid;
-            if path.ends_with("follows") {
-                modified["pages"][0]["cells"][2]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("follows");
-            }
-            assert_eq!(
-                parse(&modified).unwrap_err(),
-                LayoutError::Invalid(message),
-                "{path}"
-            );
-        }
-        let mut sections = value.clone();
-        sections["pages"][0]["cells"][2]["slider_list"]["sections"]
-            .as_array_mut()
-            .unwrap()
-            .pop();
-        sections["pages"][0]["cells"][2]
-            .as_object_mut()
-            .unwrap()
-            .remove("follows");
-        assert!(parse(&sections).is_ok());
     }
 
     fn layout_with_waveform_asset() -> Value {
