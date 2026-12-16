@@ -18,6 +18,19 @@ use super::state::{Channel, State};
 pub(super) struct Place {
     pub(super) map: Affine,
     pub(super) clip: Rect,
+    /// The canvas's [`Affine::factor_limit`]: groups that scale beyond it draw nothing.
+    factor_limit: f32,
+}
+
+impl Place {
+    /// The whole canvas: `map` from its units to the screen, clipped to `clip`.
+    pub(super) fn canvas(map: Affine, clip: Rect) -> Self {
+        Self {
+            map,
+            clip,
+            factor_limit: map.factor_limit(),
+        }
+    }
 }
 
 /// A target as it shows in this frame.
@@ -90,7 +103,7 @@ impl Scene<'_> {
         }
         // Live values and nested scales can push a group far off the canvas; such a group
         // draws nothing rather than geometry egui cannot handle.
-        let map = Some(map.then(inner)).filter(Affine::bounded)?;
+        let map = Some(map.then(inner)).filter(|map| map.bounded(place.factor_limit))?;
         // The clip is in the parent's coordinates and narrows the one in effect.
         let clip = match clip {
             Some([min, max]) => place.clip.intersect(Rect::from_points(
@@ -98,7 +111,7 @@ impl Scene<'_> {
             )),
             None => place.clip,
         };
-        clip.is_positive().then_some(Place { map, clip })
+        clip.is_positive().then_some(Place { map, clip, ..place })
     }
 
     /// The targets that show, in painter order.

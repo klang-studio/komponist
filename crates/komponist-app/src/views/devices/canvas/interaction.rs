@@ -11,7 +11,8 @@ use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
 use crate::views::gesture::{self, gesture_actions};
 
-/// How far one arrow key moves a focused target's parameter, in normalized units.
+/// How far one arrow key moves a focused target's continuous parameter, in normalized units;
+/// a stepped one with fewer steps moves one step ([`key_step`]).
 const KEY_STEP: f64 = 0.01;
 
 /// The drag of a canvas target in progress. There is one at a time, kept for the whole UI; its
@@ -27,6 +28,9 @@ struct ActiveDrag {
     token: GestureToken,
     /// The normalized positions of the axes' parameters at the press.
     origin: [f64; 2],
+    /// The axes the pointer has moved off their origin: only those set their parameter, so an
+    /// axis the drag leaves alone does not hold its parameter against automation.
+    touched: [bool; 2],
     /// The parameter that travelled furthest since the press: the inspector follows it.
     primary_param: u32,
     /// The undo gesture is open: it opens with the first move, for what moves.
@@ -231,6 +235,7 @@ fn drag(
             owner: response.id,
             token: gesture::hold(ui.ctx(), response.id, out),
             origin: [normalized(&axes[0]), normalized(&axes[1])],
+            touched: [false; 2],
             primary_param: first_axis_param.wire,
             begun: false,
         };
@@ -241,7 +246,7 @@ fn drag(
         Some(drag) if response.dragged() => {
             // While it drags, the canvas draws every frame and so keeps confirming the drag.
             gesture::confirm(ui.ctx(), drag.owner);
-            pointer_changes(response, axes, map, drag.origin)
+            pointer_changes(response, axes, map, drag)
         }
         _ => Vec::new(),
     };
@@ -315,22 +320,36 @@ fn normalized(entry: &Option<(Axis, &Param)>) -> f64 {
     entry.map_or(0.0, |(_, p)| p.info.to_normalized(p.value))
 }
 
-/// The plain values the pointer's travel since the press gives the axes' parameters.
+/// The plain values the pointer's travel since the press gives the parameters of the axes it
+/// has moved along ([`ActiveDrag::touched`]).
 fn pointer_changes<'a>(
     response: &egui::Response,
     axes: &Axes<'a>,
     map: Affine,
-    origin: [f64; 2],
+    drag: &mut ActiveDrag,
 ) -> Vec<(&'a Param, f64)> {
     let moved = map.units(response.total_drag_delta().unwrap_or_default());
     let mut changes = Vec::new();
     for (k, entry) in axes.iter().enumerate() {
         if let Some((axis, p)) = entry {
-            let position = origin[k] + f64::from(axis.per_unit) * f64::from(moved[k]);
-            changes.push((*p, p.info.to_plain(position.clamp(0.0, 1.0))));
+            let position = drag.origin[k] + f64::from(axis.per_unit) * f64::from(moved[k]);
+            let position = position.clamp(0.0, 1.0);
+            drag.touched[k] |= position != drag.origin[k];
+            if drag.touched[k] {
+                changes.push((*p, p.info.to_plain(position)));
+            }
         }
     }
     changes
+}
+
+/// One arrow key's move of `p` in normalized units: [`KEY_STEP`], or one step of a stepped
+/// parameter with fewer steps than that, which [`KEY_STEP`] would snap back to where it was.
+fn key_step(p: &Param) -> f64 {
+    match p.info.steps() {
+        0 => KEY_STEP,
+        steps => KEY_STEP.max(1.0 / f64::from(steps)),
+    }
 }
 
 /// The plain values the arrow keys pressed this frame step the axes' parameters to; consumes
@@ -347,7 +366,7 @@ fn key_changes<'a>(ui: &Ui, axes: &Axes<'a>) -> Vec<(&'a Param, f64)> {
         if let Some((axis, p)) = axes[k]
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, key))
         {
-            let step = KEY_STEP * sign * f64::from(axis.per_unit.signum());
+            let step = key_step(p) * sign * f64::from(axis.per_unit.signum());
             changes.push((p, p.info.to_plain(normalized(&axes[k]) + step)));
         }
     }

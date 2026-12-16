@@ -74,13 +74,21 @@ impl Affine {
         Pos2::new(a * x + c * y + e, b * x + d * y + f)
     }
 
+    /// The largest factor a group's map may have inside a canvas that `self` maps onto the
+    /// screen: [`MAX_FACTOR`] times its scale, so a canvas without a view box, whose unit spans
+    /// the whole panel, can still scale a group up.
+    pub(super) fn factor_limit(&self) -> f32 {
+        MAX_FACTOR * self.scale().max(1.0)
+    }
+
     /// Whether the map is finite and stays within a sane range: every factor at most
-    /// [`MAX_FACTOR`] and every offset at most [`MAX_OFFSET`] points.
-    pub(super) fn bounded(&self) -> bool {
+    /// `factor_limit` ([`Self::factor_limit`] of the canvas's map) and every offset at most
+    /// [`MAX_OFFSET`] points.
+    pub(super) fn bounded(&self, factor_limit: f32) -> bool {
         let [a, b, c, d, e, f] = self.0;
         [a, b, c, d]
             .iter()
-            .all(|v| v.is_finite() && v.abs() <= MAX_FACTOR)
+            .all(|v| v.is_finite() && v.abs() <= factor_limit)
             && [e, f]
                 .iter()
                 .all(|v| v.is_finite() && v.abs() <= MAX_OFFSET)
@@ -107,7 +115,8 @@ impl Affine {
     }
 }
 
-/// The largest scale and offset of a drawable group map ([`Affine::bounded`]).
+/// The largest scale of a drawable group map relative to its canvas's map, and its largest
+/// offset in points ([`Affine::bounded`]).
 const MAX_FACTOR: f32 = 1.0e3;
 const MAX_OFFSET: f32 = 1.0e5;
 
@@ -264,9 +273,19 @@ mod tests {
         for _ in 0..4 {
             map = map.then(Affine::scaling([0.0, 0.0], 100.0, 100.0));
         }
-        assert!(!map.bounded());
-        assert!(!Affine::translation(f32::NAN, 0.0).bounded());
-        assert!(Affine::scaling([10.0, 10.0], 0.0, 2.0).bounded());
+        let limit = Affine::IDENTITY.factor_limit();
+        assert!(!map.bounded(limit));
+        assert!(!Affine::translation(f32::NAN, 0.0).bounded(limit));
+        assert!(Affine::scaling([10.0, 10.0], 0.0, 2.0).bounded(limit));
+        // A canvas without a view box spans the panel with one unit: a group in it may still
+        // zoom in (sixth review: it vanished).
+        let canvas = Affine::fit(
+            Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 300.0)),
+            None,
+        );
+        let zoomed = canvas.then(Affine::scaling([0.5, 0.5], 4.0, 4.0));
+        assert!(zoomed.bounded(canvas.factor_limit()));
+        assert!(!zoomed.bounded(limit));
     }
 
     #[test]

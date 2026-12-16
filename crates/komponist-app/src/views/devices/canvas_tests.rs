@@ -978,3 +978,111 @@ fn of_two_targets_with_one_bounding_box_the_one_under_the_pointer_takes_it() {
         assert_eq!(auditioned(&h), [key], "a click at {at} of the square");
     }
 }
+
+/// Sixth review: a canvas without a view box maps one unit onto the whole panel, so a group that
+/// zoomed in on a detail went past the fixed scale limit and vanished with its targets.
+#[test]
+fn a_zoomed_group_on_a_canvas_without_a_view_box_still_shows() {
+    use komponist_plugin_api::device_canvas::{
+        Action as TargetAction, DisplayList, Frame, Scale, Shape, Transform, Value,
+    };
+    use std::sync::Arc;
+
+    let source = std::str::from_utf8(include_bytes!(
+        "../../../../../docs/device-extensions/canvas-example.json"
+    ))
+    .unwrap()
+    .replace("\"view_box\": [476, 200],", "");
+    let list = DisplayList {
+        frames: vec![Frame {
+            key: "mechanism".into(),
+            shapes: vec![Shape::Group {
+                transform: Transform {
+                    scale: Some(Scale {
+                        pivot: [0.5, 0.5],
+                        x: Value::Fixed(4.0),
+                        y: Value::Fixed(4.0),
+                    }),
+                    ..Transform::default()
+                },
+                clip: None,
+                opacity: Value::Fixed(1.0),
+                when: None,
+                children: vec![Shape::Target {
+                    id: "detail".into(),
+                    points: vec![[0.45, 0.45], [0.55, 0.45], [0.55, 0.55], [0.45, 0.55]],
+                    label: "detail".into(),
+                    action: TargetAction::Audition { key: 60 },
+                }],
+            }],
+        }],
+        fm_topologies: Vec::new(),
+    };
+    let mut h = instrument_harness_with(Lang::En, source.as_bytes());
+    h.state_mut().0.display = Some(Arc::new(
+        DisplayList::decode(&list.encode().unwrap()).unwrap(),
+    ));
+    h.run();
+    let detail = h.get_by_role_and_label(Role::Button, "detail").rect();
+    // Four times its tenth of the canvas: 0.4 of the panel's width.
+    assert!(detail.width() > 100.0, "{detail:?}");
+}
+
+/// Sixth review: an arrow key moved a target's parameter by a hundredth, which a parameter with
+/// a few steps snapped back to where it was: the key did nothing.
+#[test]
+fn arrow_keys_step_a_stepped_parameter_of_a_target_by_a_step() {
+    let mut h = instrument_harness(Lang::En);
+    // The pickup's horizontal axis drives a choice of three.
+    let position = &mut h.state_mut().0.params[3];
+    position.info.kind = ParamKind::Enum(vec!["Near".into(), "Middle".into(), "Far".into()]);
+    position.value = 0.0;
+    h.run();
+    h.get_by_role_and_label(Role::Slider, "Pickup position")
+        .focus();
+    h.run();
+    h.state_mut().1.clear();
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    assert_eq!(set_params(&h), [(4, 1.0)], "one choice further");
+}
+
+/// Sixth review: a drag along one axis of a two-axis target kept setting the other axis's
+/// parameter to its value at the press, so automation of that parameter was overwritten.
+#[test]
+fn a_drag_along_one_axis_leaves_the_other_parameter_alone() {
+    let mut h = instrument_harness(Lang::En);
+    let at = h
+        .get_by_role_and_label(Role::Slider, "Pickup position")
+        .rect()
+        .center();
+    h.hover_at(at);
+    h.run();
+    let press = |h: &mut egui_kittest::Harness<'_, (Card, Vec<Action>)>, pos, pressed| {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    };
+    press(&mut h, at, true);
+    for i in 1..=6 {
+        if i == 3 {
+            // Automation moves the horizontal axis's parameter mid-drag.
+            h.state_mut().0.params[3].value = 0.9;
+        }
+        h.hover_at(at + egui::vec2(0.0, 4.0 * i as f32));
+        h.step();
+    }
+    press(&mut h, at + egui::vec2(0.0, 24.0), false);
+    h.run_steps(3);
+    let ids: std::collections::BTreeSet<u32> =
+        set_params(&h).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(
+        ids,
+        [2].into(),
+        "the horizontal parameter keeps its automation"
+    );
+}
