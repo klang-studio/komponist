@@ -146,6 +146,9 @@ pub(super) fn draw(
         draw_frame(
             ui, out, card, layout, canvas, frame, palette, id, rect, content,
         );
+    } else {
+        // No list to draw: a drag in progress has lost its target.
+        interaction::end_vanished_drag(ui, out, card, id, None);
     }
     if canvas.show_title {
         let [x, y] = komponist_ui::widgets::metrics::device::graph::TITLE_POS;

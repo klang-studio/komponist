@@ -502,6 +502,72 @@ fn a_vertical_drag_reports_the_vertical_parameter_and_clipped_targets_stay_hidde
         .collect();
     assert!(!touched.is_empty());
     assert!(touched.iter().all(|param| param == "p2"), "{touched:?}");
+    // The undo step is named after what moved: it opens for the vertical parameter.
+    let begun: Vec<u32> = h
+        .state()
+        .1
+        .iter()
+        .filter_map(|action| match action {
+            Action::Plugin(PluginAction::BeginParamGesture { id, .. }) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(begun, [2]);
+}
+
+#[test]
+fn a_target_that_disappears_mid_drag_ends_its_gesture() {
+    let mut h = instrument_harness(Lang::En);
+    let at = h
+        .get_by_role_and_label(Role::Slider, "Pickup position")
+        .rect()
+        .center();
+    h.hover_at(at);
+    h.run();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=3 {
+        h.hover_at(at + egui::vec2(4.0 * i as f32, 0.0));
+        h.step();
+    }
+    let count = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>| {
+        let actions = &h.state().1;
+        (
+            actions
+                .iter()
+                .filter(|a| matches!(a, Action::Plugin(PluginAction::BeginParamGesture { .. })))
+                .count(),
+            actions
+                .iter()
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+                .count(),
+        )
+    };
+    assert_eq!(count(&h), (1, 0), "the drag's gesture is open");
+    // A new list without the target arrives while the button is still down.
+    h.state_mut().0.display = None;
+    for _ in 0..3 {
+        h.step();
+    }
+    assert_eq!(count(&h), (1, 1), "the canvas ended the gesture");
+    let touched_last = h.state().1.iter().rev().find_map(|action| match action {
+        Action::Ui(UiAction::TouchParam { dragging, .. }) => Some(*dragging),
+        _ => None,
+    });
+    assert_eq!(touched_last, Some(false));
+    h.event(egui::Event::PointerButton {
+        pos: at + egui::vec2(12.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run();
+    assert_eq!(count(&h), (1, 1), "nothing more to end");
 }
 
 #[test]
