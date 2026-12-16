@@ -38,6 +38,11 @@ pub const POWER_HIT: f32 = size::CONTROL_COMPACT;
 pub const NAME_MIN_WIDTH: f32 = 64.0;
 /// The preset button's text padding (`frame()` `padding:0 6px`).
 pub const PRESET_PAD_X: f32 = space::SPACE_1_5;
+/// The part menu's gap between „aus“ and the part (Kessel anatomie proposal, internal notes:
+/// `<b>aus</b> Studio`, a word space at 11.5 px, rounded to the 4 px grid).
+pub const PART_LABEL_GAP: f32 = space::SPACE_1;
+/// The part menu's name field (#579) is as wide as the widest preset button.
+pub const PART_FIELD_W: f32 = device::frame::preset_dropdown::MAX_W;
 /// The page switch's frame padding (`frame()` `padding:1px`) …
 pub const PAGES_PAD: f32 = 1.0;
 /// … and the gap between its segments (`gap:1px`).

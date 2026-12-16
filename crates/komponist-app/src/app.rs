@@ -213,6 +213,9 @@ impl App {
     ) -> App {
         let mut ui = UiState::new();
         ui.screen = Screen::Project;
+        if let Some(settings) = &settings_path {
+            ui.user_parts = crate::parts::Library::load(&crate::parts::folder(settings));
+        }
         settings.panels.apply_to(&mut ui.layout);
         ui.browser.favorites = settings.favorites.clone();
         let saved_panels = Some(settings.panels);
@@ -762,6 +765,7 @@ impl App {
         }
         self.poll_preset_preparations();
         self.poll_user_presets();
+        self.poll_user_parts();
         self.retry_waiting_asset_edits();
         self.recording.update_midi(playhead);
         self.update_audio_take();
@@ -3282,6 +3286,17 @@ impl App {
             } => {
                 self.set_param_text(device, id, text, fallback);
             }
+            PluginAction::LoadPart {
+                device,
+                part,
+                name,
+                values,
+            } => self.load_part(device, &part, &name, &values),
+            PluginAction::SavePart {
+                device,
+                group,
+                name,
+            } => self.save_part(device, &group, name),
             PluginAction::SetParam { device, id, value } => {
                 self.param_undo.cancel_text_edit(device, id);
                 let handled = self

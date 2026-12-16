@@ -16,6 +16,7 @@ pub mod metrics;
 pub mod model;
 mod param_grid;
 mod param_list;
+mod parts;
 mod sidechain;
 mod viewport;
 mod waveform_slices;
@@ -149,6 +150,7 @@ impl View for Devices {
             let running = c.state == model::CardState::Ok;
             c.late = self.late.state(ctx.engine.host(), c.device, running, now);
             c.reflow_generic(card_height);
+            c.part = parts::head(ui.ctx(), ctx, c);
             c.width = c.frame_width(frame::head_width(ui, c));
         }
         let ids: Vec<DeviceId> = cards.iter().map(|c| c.device).collect();
