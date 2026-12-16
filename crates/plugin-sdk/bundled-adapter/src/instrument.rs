@@ -292,12 +292,8 @@ pub fn to_device_note(event: NoteEvent<()>) -> Option<DeviceNote> {
             note_id: None,
             channel: Some(channel),
         },
-        NoteEvent::Choke {
-            channel: Channel::Wildcard,
-            key: Key::Wildcard,
-            voice_id: VoiceID::Wildcard,
-            ..
-        } => DeviceNote::AllNotesOff,
+        // A choke stays a choke, a fully wildcard one too: a device that has its own choke cuts
+        // every voice, the default turns it into all notes off (`Dsp::choke_note`).
         NoteEvent::Choke {
             channel,
             key,

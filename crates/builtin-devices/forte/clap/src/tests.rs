@@ -42,3 +42,44 @@ fn layout_keeps_author_ids_for_the_live_parameter_inventory() {
         }
     }
 }
+
+/// A fully wildcard CLAP choke reaches Forte through the adapter as a choke: every voice ends at
+/// once, not with its release.
+#[test]
+fn a_global_clap_choke_cuts_every_voice() {
+    use komponist_device_adapter::to_device_note;
+    use komponist_device_core::dispatch_note;
+    use nice_plug::midi::{Channel, Key, NoteEvent, VoiceID};
+
+    for model in [0.0, 2.0] {
+        let mut dsp = komponist_forte::dsp();
+        dsp.activate(48_000.);
+        dsp.set_param(komponist_forte::param::MODEL as usize, model);
+        for key in [48, 60, 64] {
+            dsp.note_on(key, 110);
+        }
+        let (mut left, mut right) = ([0.; 256], [0.; 256]);
+        dsp.process([&[]; 2], [&mut left, &mut right]);
+        assert!(left.iter().any(|x| x.abs() > 1e-3), "model {model} sounds");
+        let choke = to_device_note(NoteEvent::Choke {
+            timing: 0,
+            voice_id: VoiceID::Wildcard,
+            channel: Channel::Wildcard,
+            key: Key::Wildcard,
+        })
+        .expect("a choke is a device note");
+        dispatch_note(&mut *dsp, choke);
+        // The 2 ms choke fades are done within the next blocks.
+        for _ in 0..2 {
+            dsp.process([&[]; 2], [&mut left, &mut right]);
+        }
+        let peak = left
+            .iter()
+            .chain(&right)
+            .fold(0.0_f32, |m, x| m.max(x.abs()));
+        assert!(
+            peak < 1e-4,
+            "model {model} still sounds after a global choke: {peak}"
+        );
+    }
+}

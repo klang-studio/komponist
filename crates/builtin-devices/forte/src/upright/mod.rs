@@ -96,6 +96,8 @@ pub struct Upright {
     pedals: [bool; 16],
     order: u64,
     last_key: u8,
+    /// A choke of everything cuts the body once its voices have faded.
+    cut_body: bool,
     // Smoothed body send and stereo width.
     board_gain: f32,
     width: f32,
@@ -125,6 +127,7 @@ impl Upright {
             pedals: [false; 16],
             order: 0,
             last_key: 60,
+            cut_body: false,
             board_gain: options.board,
             width: options.width,
             smooth: 1. - (-1. / (0.01 * rate)).exp(),
@@ -149,6 +152,7 @@ impl Upright {
         for v in self.voices.iter_mut() {
             v.gate = Gate::Free;
         }
+        self.cut_body = false;
         self.board.reset();
         self.strings.reset();
         self.strings.set_pedal(false);
@@ -269,6 +273,11 @@ impl Upright {
                 v.fade_within(frames);
             }
         }
+        // A choke of everything cuts the body too, once the fading voices no longer feed it;
+        // one of some keys lets it ring.
+        if key.is_none() && id.is_none() && channel.is_none() {
+            self.cut_body = true;
+        }
     }
 
     /// Releases every key and lifts every pedal.
@@ -360,6 +369,13 @@ impl Upright {
             *x *= self.board_gain;
         }
         self.board.render(send, 1., l, r);
+        if self.cut_body && self.voices.iter().all(|v| v.gate == Gate::Free) {
+            self.cut_body = false;
+            self.board.reset();
+            self.strings.reset();
+            l.fill(0.);
+            r.fill(0.);
+        }
         let target = self.options.width;
         for (l, r) in l.iter_mut().zip(r.iter_mut()) {
             self.width += self.smooth * (target - self.width);

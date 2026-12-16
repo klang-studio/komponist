@@ -319,6 +319,23 @@ impl ForteProcessor {
     }
 
     /// The Upright engine's action, for the drawing.
+    /// Cuts the voices matching `key`, `id` and `channel` (`None`: any) at once: the electric
+    /// keys stop, the Upright's fade out within 2 ms, and a bus no key feeds any more drops its
+    /// filter tails too, so the sound stops at once.
+    pub fn choke(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        self.keys.retain(|v| {
+            !(key.is_none_or(|k| k == v.key)
+                && id.is_none_or(|i| i == v.id)
+                && channel.is_none_or(|c| c == v.channel))
+        });
+        self.upright.choke(key, id, channel);
+        for (index, bus_state) in self.buses.iter_mut().enumerate() {
+            if !self.keys.iter().any(|v| bus(v.model) == index) {
+                bus_state.reset();
+            }
+        }
+    }
+
     pub fn upright_state(&self) -> UprightState {
         self.upright.state()
     }
@@ -452,17 +469,7 @@ impl ForteProcessor {
                 let channel = status & 15;
                 match cc {
                     64 => self.pedal(channel, value >= 64),
-                    120 => {
-                        self.keys.retain(|v| v.channel != channel);
-                        self.upright.choke(None, None, Some(channel));
-                        // A bus that no key feeds any more drops its filter
-                        // tails too, so the sound stops at once.
-                        for (index, bus_state) in self.buses.iter_mut().enumerate() {
-                            if !self.keys.iter().any(|v| bus(v.model) == index) {
-                                bus_state.reset();
-                            }
-                        }
-                    }
+                    120 => self.choke(None, None, Some(channel)),
                     121 => self.pedal(channel, false),
                     123 => {
                         self.pedal(channel, false);

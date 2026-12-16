@@ -311,8 +311,7 @@ impl Dsp for ForteDsp {
         }
     }
     fn choke_note(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
-        self.engine.keys.retain(|v| !matches(v, key, id, channel));
-        self.engine.upright.choke(key, id, channel);
+        self.engine.choke(key, id, channel);
     }
     fn all_notes_off(&mut self) {
         self.engine.apply(EventKind::AllNotesOff);
