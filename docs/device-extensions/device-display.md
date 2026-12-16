@@ -46,7 +46,8 @@ A style has a `fill`, a `stroke` and a stroke `width` in points (0 for one physi
 canvas units, dashes the stroke along the outline. A closed path may be
 concave; it must not cross itself. A paint names a colour `role`: a host colour token without
 `color.` (`surface.3`, `text.2`, `canvas.white-key`) or `ink`, the device's track colour. `mix`
-(0–1) moves the colour towards the track colour and `opacity` (0–1) fades it.
+(0–1) moves the colour towards the track colour, or towards the role `toward` names (wood: a
+surface towards `meter.loud`), and `opacity` (0–1) fades it.
 
 A text shows either `{"label": key}`, a key of the canvas's `labels` in the panel's language, or
 `{"value": text}`, a number with its unit as the device formats it (at most 32 characters and

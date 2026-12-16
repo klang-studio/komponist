@@ -145,15 +145,19 @@ fn envelope(points: &[[f32; 2]], at: f32) -> f32 {
 pub const INK: &str = "ink";
 
 /// A colour: a host colour token or the device's track colour, optionally mixed towards the
-/// track colour and faded.
+/// track colour (or another role) and faded.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Paint {
     /// A colour token without `color.` („surface.3“, „text.2“, „canvas.white-key“), or
     /// [`INK`] for the track colour.
     pub role: String,
-    /// How far towards the track colour, 0…1.
+    /// How far towards `toward`, 0…1.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub mix: f32,
+    /// The role `mix` moves towards: the track colour unless named (wood: a surface towards
+    /// `meter.loud`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toward: Option<String>,
     /// 0…1.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub opacity: Value,
@@ -177,12 +181,20 @@ impl Paint {
         Self {
             role: role.into(),
             mix: 0.0,
+            toward: None,
             opacity: one(),
         }
     }
 
     /// The same colour mixed `mix` towards the track colour.
     pub fn mix(mut self, mix: f32) -> Self {
+        self.mix = mix;
+        self
+    }
+
+    /// The same colour mixed `mix` towards the role `toward`.
+    pub fn blend(mut self, toward: impl Into<String>, mix: f32) -> Self {
+        self.toward = Some(toward.into());
         self.mix = mix;
         self
     }
@@ -194,7 +206,9 @@ impl Paint {
     }
 
     fn valid(&self) -> bool {
-        (self.role == INK || komponist_tokens::color::by_name(&self.role).is_some())
+        let role = |role: &str| role == INK || komponist_tokens::color::by_name(role).is_some();
+        role(&self.role)
+            && self.toward.as_deref().is_none_or(role)
             && unit(self.mix)
             && self.opacity.valid(unit)
     }
@@ -795,13 +809,15 @@ mod tests {
                 Shape::Path {
                     points: vec![[0.0, 0.0], [10.0, 0.0], [5.0, 8.0]],
                     closed: true,
-                    style: Style::fill(Paint::role("canvas.white-key").opacity(Value::Live(
-                        Live {
-                            live: "energy".to_owned(),
-                            since: vec![],
-                            map: None,
-                        },
-                    ))),
+                    style: Style::fill(
+                        Paint::role("canvas.white-key")
+                            .blend("meter.loud", 0.3)
+                            .opacity(Value::Live(Live {
+                                live: "energy".to_owned(),
+                                since: vec![],
+                                map: None,
+                            })),
+                    ),
                 },
                 Shape::Ellipse {
                     center: [5.0, 5.0],
@@ -932,6 +948,11 @@ mod tests {
         ));
         rejects(path(line.clone(), false, stroke("purple")));
         rejects(path(line.clone(), false, stroke("color.text.1")));
+        rejects(path(
+            line.clone(),
+            false,
+            Style::stroke(Paint::role("text.1").blend("purple", 0.5), 0.0),
+        ));
         let mut filled = stroke("text.1");
         filled.fill = Some(Paint::role(INK));
         rejects(path(line.clone(), false, filled));

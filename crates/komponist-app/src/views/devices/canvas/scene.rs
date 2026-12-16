@@ -224,8 +224,12 @@ impl<'a> Scene<'a> {
         } else {
             komponist_tokens::color::by_name(&paint.role).map_or(Color32::TRANSPARENT, color32)
         };
+        let toward = match paint.toward.as_deref() {
+            None | Some(INK) => ink,
+            Some(role) => komponist_tokens::color::by_name(role).map_or(ink, color32),
+        };
         let mixed = if paint.mix > 0.0 {
-            base.lerp_to_gamma(ink, paint.mix)
+            base.lerp_to_gamma(toward, paint.mix)
         } else {
             base
         };
