@@ -68,6 +68,51 @@
       },
       "dependentRequired": { "follow_param": ["activity_tap"] }
     },
+    "param_groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["key", "name", "params"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+          "name": { "$ref": "#/$defs/labels" },
+          "params": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+          },
+          "page": { "type": "integer", "minimum": 0, "maximum": 15 }
+        }
+      }
+    },
+    "group_presets": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": ["group", "name"],
+        "properties": {
+          "group": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+          "name": { "$ref": "#/$defs/labels" },
+          "values": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "required": ["param_id", "value"],
+              "properties": {
+                "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                "value": { "type": "number" }
+              }
+            }
+          }
+        }
+      }
+    },
     "author_ids": {
       "type": "object",
       "minProperties": 1,
@@ -261,6 +306,16 @@
       },
       "else": {
         "properties": { "pages": { "maxItems": 5 } }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-groups" } } }
+      },
+      "then": { "required": ["param_groups"] },
+      "else": {
+        "not": { "anyOf": [{ "required": ["param_groups"] }, { "required": ["group_presets"] }] }
       }
     },
     {

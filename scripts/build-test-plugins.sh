@@ -43,6 +43,11 @@ rm -rf "$out/pads-clap"
 mkdir -p "$out/pads-clap"
 cp -R "$bundled/kp-test-pads.clap" "$out/pads-clap/"
 echo "$out/pads-clap/kp-test-pads.clap"
+# A plain-CLAP instrument with parameter groups and part presets (#579), in a folder of its own too.
+rm -rf "$out/parts-clap"
+mkdir -p "$out/parts-clap"
+cp -R "$bundled/kp-test-parts.clap" "$out/parts-clap/"
+echo "$out/parts-clap/kp-test-parts.clap"
 
 # Keep isolated external fixtures and the verified headless inventory in separate directories.
 target="$(rustc -vV | sed -n 's/^host: //p')"

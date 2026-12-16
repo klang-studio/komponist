@@ -342,6 +342,9 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     if card.bundled && card.presets {
         width += gap + preset_width(ui, &current_preset(t, card));
     }
+    if let Some(part) = &card.part {
+        width += gap + super::parts::width(ui, t, part);
+    }
     if let Some(tag) = tag_text(t, card) {
         width += gap
             + w::styled_galley(ui, tag, &typography::SMALL)
@@ -479,6 +482,9 @@ fn head_controls(
     }
     if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
+    }
+    if let Some(part) = &card.part {
+        super::parts::button(&mut row, ctx, card, part);
     }
 
     let rest = row.available_rect_before_wrap();

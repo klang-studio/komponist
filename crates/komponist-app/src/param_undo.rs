@@ -416,9 +416,34 @@ impl App {
 
     /// `PluginAction::BeginParamGesture`: opens the gesture named after the parameter.
     pub(crate) fn begin_param_gesture(&mut self, device: DeviceId, id: u32) {
+        let label = self.param_label(device, id);
+        self.begin_labelled_param_gesture(device, label);
+    }
+
+    /// `PluginAction::LoadPart`: sets `values` of `device` as one gesture, one undo step named
+    /// after the part („Teil laden: Snare, Funk“).
+    pub(crate) fn load_part(
+        &mut self,
+        device: DeviceId,
+        part: &str,
+        name: &str,
+        values: &[(u32, f64)],
+    ) {
+        if values.is_empty() || self.project().find_device(device).is_none() {
+            return;
+        }
+        self.begin_labelled_param_gesture(device, undo_label::load_part(part, name));
+        for &(id, value) in values {
+            self.param_undo.cancel_text_edit(device, id);
+            self.set_param(device, id, value);
+        }
+        self.end_gesture();
+    }
+
+    /// Opens a gesture over parameters of `device` with the undo label `label`.
+    fn begin_labelled_param_gesture(&mut self, device: DeviceId, label: String) {
         self.end_gesture();
         self.checkpoint_pending_param_edits(device);
-        let label = self.param_label(device, id);
         self.session.document_mut().begin_gesture(label.clone());
         self.param_undo.gesture_device = Some(device);
         self.param_undo.gesture_label = Some(label);

@@ -56,6 +56,7 @@ mod mixer;
 mod packaging;
 mod pad_tabs;
 mod param_undo;
+mod part_presets;
 mod piano_roll;
 mod pixel;
 mod plugin_frame;
