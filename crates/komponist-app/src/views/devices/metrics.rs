@@ -46,6 +46,11 @@ pub const PAGES_GAP: f32 = 1.0;
 pub const HEAD_RADIUS: f32 = komponist_tokens::radius::M;
 /// Radius of a page segment (`border-radius:2px`).
 pub const PAGE_SEGMENT_RADIUS: f32 = komponist_tokens::radius::S;
+/// The activity lamp in a pad tab (Kessel anatomy proposal, internal notes: `.lamp{width:5px}`
+/// left of the tab's name), as large as the record dot of the dock tabs …
+pub const PAD_LAMP: f32 = 5.0;
+/// … and its gap to the name (`.tab{gap:5px}`, on the 4 px spacing scale).
+pub const PAD_LAMP_GAP: f32 = space::SPACE_1;
 /// Body opacity of a bypassed device (`filter:saturate(0.15);opacity:0.5`) …
 pub const BYPASS_OPACITY: f32 = 0.5;
 /// … and its saturation.

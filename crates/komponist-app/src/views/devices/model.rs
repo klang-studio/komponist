@@ -6,7 +6,9 @@ use komponist_i18n::Lang;
 use komponist_model::automation::AutomationOwner;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Unit, auto_layout};
 use komponist_model::{Device, DeviceId, DeviceRole, Track};
-use komponist_plugin_api::native_layout::{DisplayUnit, NativeLayout, ParameterDisplay, Widget};
+use komponist_plugin_api::native_layout::{
+    DisplayUnit, NativeLayout, PadPresentation, ParameterDisplay, Widget,
+};
 use komponist_plugin_api::params::ParamInfo as WireInfo;
 use komponist_plugin_api::params::ParamValue;
 use komponist_plugins::params::{is_listed, param_info};
@@ -288,8 +290,13 @@ impl Card {
         u8::try_from(index).ok()
     }
 
+    /// The head shows a page switch: for more than one page without a pad grid (a tab bank's
+    /// pads are its pages).
     pub(super) fn has_page_switch(&self) -> bool {
-        self.layout.pages.len() > 1 && self.pad_bank().is_none()
+        self.layout.pages.len() > 1
+            && self
+                .pad_bank()
+                .is_none_or(|bank| bank.presentation == PadPresentation::Tabs)
     }
 
     pub(super) fn pad_for_asset(&self, slot: Option<u32>) -> Option<usize> {
@@ -297,7 +304,7 @@ impl Card {
         self.pad_bank()?
             .pads
             .iter()
-            .position(|pad| pad.asset_slot == slot)
+            .position(|pad| pad.asset_slot == Some(slot))
     }
 
     /// The parameter `id` of the body's cells.
@@ -675,13 +682,20 @@ pub(super) fn native_card_layout(
 ) -> DeviceLayout {
     use komponist_plugin_api::native_layout::{GraphKind, Half, Widget};
     use layout::{Cell, CellParam, GraphBinding, GraphConfig, Page, WidgetKind};
+    // A named pad names its page (its tab, and its pad until a sample is linked).
+    let pad_name = |page: usize| {
+        let bank = native.pad_bank.as_ref()?;
+        let name = bank.pads[bank.pad_of_page(page)?].name.as_ref()?;
+        native.label(name, lang.code())
+    };
     DeviceLayout {
         pages: native
             .pages
             .iter()
-            .map(|page| Page {
-                name: native
-                    .label(&page.labels, lang.code())
+            .enumerate()
+            .map(|(index, page)| Page {
+                name: pad_name(index)
+                    .or_else(|| native.label(&page.labels, lang.code()))
                     .unwrap_or_default()
                     .to_owned(),
                 cols: page.columns,

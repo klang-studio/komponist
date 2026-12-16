@@ -54,7 +54,7 @@ length delimits the bytes for validation.
 
 The payload is a single UTF-8 JSON object with unique member names. Integer fields use JSON
 number tokens without a fraction or exponent. It declares 1–8 locales, a default locale and
-1–5 pages, or one page per pad for a pad-selected panel. Page keys are unique within the
+1–5 pages, or one page per pad (plus an optional overview page) for a pad-selected panel. Page keys are unique within the
 document, stable across updates and match `[a-z][a-z0-9_-]{0,31}`. Pages and cells appear in
 array order. Each page has 1–14 columns, exactly 3 available rows and 1–84 cells.
 

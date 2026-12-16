@@ -8,13 +8,14 @@
 use std::path::Path;
 
 /// The plugin packages of this workspace.
-const PLUGINS: [&str; 6] = [
+const PLUGINS: [&str; 7] = [
     "kp-test-synth",
     "kp-test-fx",
     "kp-test-crash",
     "kp-test-slow",
     "kp-test-sc",
     "kp-test-data",
+    "kp-test-pads",
 ];
 
 const USAGE: &str = "usage: cargo xtask bundle [-p <package>]... [<cargo build args>]";

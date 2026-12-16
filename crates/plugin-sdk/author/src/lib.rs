@@ -55,7 +55,8 @@ pub use komponist_plugin_api::device_assets;
 pub use komponist_plugin_api::effect_meter;
 pub use komponist_plugin_api::native_layout::{
     Canvas, ChoiceGlyph, DataArray, DataFormat, DataMode, DataStyle, DisplayScale, DisplayUnit,
-    FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, ParameterDisplay, TrimUnit,
+    FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
+    ParameterDisplay, TrimUnit,
 };
 pub use komponist_plugin_api::sampler_ui;
 pub use komponist_plugin_api::signal_taps;
@@ -309,10 +310,15 @@ pub struct GraphLabels {
     pub title_params: Vec<ParamId>,
 }
 
-/// A pad-selected panel. Each entry corresponds to a page in the same order.
+/// A pad-selected panel. Each pad corresponds to a page in the same order, behind the overview
+/// page when there is one.
 pub struct PadBank {
-    /// Pad note and asset bindings.
+    /// Pad notes, articulations, names and asset bindings.
     pub pads: Vec<Pad>,
+    /// A pad grid on every page, or tabs in the card header.
+    pub presentation: PadPresentation,
+    /// One leading page that belongs to no pad.
+    pub overview: bool,
     /// Named pad-activity stream.
     pub activity_tap: Option<String>,
     /// Nice-plug author ID of the optional follow-input toggle.
@@ -1136,6 +1142,12 @@ pub unsafe fn compile<P: ClapPlugin>(
     if let Some(bank) = pad_bank {
         capabilities.push(CAP_PAD_BANK);
         let mut value = json!({"pads": bank.pads});
+        if bank.presentation != PadPresentation::Grid {
+            value["presentation"] = json!(bank.presentation);
+        }
+        if bank.overview {
+            value["overview"] = json!(true);
+        }
         if let Some(tap) = &bank.activity_tap {
             value["activity_tap"] = json!(tap);
         }

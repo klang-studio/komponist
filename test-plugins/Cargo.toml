@@ -11,6 +11,7 @@ members = [
     "kp-test-slow",
     "kp-test-sc",
     "kp-test-data",
+    "kp-test-pads",
     "fake-host",
     "xtask",
 ]

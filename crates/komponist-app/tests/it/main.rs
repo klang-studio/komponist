@@ -55,6 +55,7 @@ mod keyboard_notes;
 mod master_scope;
 mod mixer;
 mod packaging;
+mod pad_tabs;
 mod param_undo;
 mod piano_roll;
 mod pixel;
