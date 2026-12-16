@@ -104,6 +104,26 @@ pub(crate) fn select_pad(ctx: &egui::Context, device: DeviceId, pad: usize) {
     set_context(ctx, device, PAD_OVERVIEW, 0);
 }
 
+/// Selects pad `pad` (0-based) of `device` as the user's explicit choice (a click on its tab or
+/// cell). Unlike [`select_pad`] it counts also when the pad is already selected, so the next
+/// `App::sync_pads` moves the step cursor to the pad's row after a hit chose the pad.
+pub(crate) fn choose_pad(ctx: &egui::Context, device: DeviceId, pad: usize) {
+    select_pad(ctx, device, pad);
+    ctx.data_mut(|d| {
+        let count = d.get_temp_mut_or_default::<u32>(choices_id(device));
+        *count = count.wrapping_add(1);
+    });
+}
+
+/// How many explicit pad choices ([`choose_pad`]) `device` has seen; only changes matter.
+pub(crate) fn pad_choices(ctx: &egui::Context, device: DeviceId) -> u32 {
+    ctx.data(|d| d.get_temp(choices_id(device)).unwrap_or(0))
+}
+
+fn choices_id(device: DeviceId) -> Id {
+    Id::NULL.with(("komponist_pad_choices", device.0))
+}
+
 /// The context placeholder that is `0` while a pad bank with an overview page shows a pad's page;
 /// unset (the start) or `1`, the overview page shows.
 const PAD_OVERVIEW: &str = "pad_overview";
@@ -1702,7 +1722,7 @@ fn native_pads(
         })
         .inner;
     if let Some(index) = shown.clicked {
-        select_pad(cu.ctx(), card.device, index);
+        choose_pad(cu.ctx(), card.device, index);
         out.push(Action::Plugin(PluginAction::AuditionNote {
             device: card.device,
             key: bank.pads[index].note,

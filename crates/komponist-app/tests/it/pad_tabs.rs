@@ -317,3 +317,293 @@ fn step_rows_take_the_pad_names_and_an_articulation_row_selects_its_pad() {
         Some(0)
     );
 }
+
+// ------------------------------------------------------------------------------------------------
+// Rows from the instrument, the row menu, row selection opens the tab (#578)
+
+#[test]
+fn a_new_step_clip_takes_the_pads_then_their_default_row_articulations() {
+    for (lang, rows) in [
+        (Lang::De, [("Bassdrum", 36), ("Snare", 38), ("Rimshot", 40)]),
+        (Lang::En, [("Kick", 36), ("Snare", 38), ("Rimshot", 40)]),
+    ] {
+        let dir = scratch(&format!("pad-tabs-new-rows-{}", lang.code()));
+        let Some((app, track, _)) = pads_app(&dir, lang) else {
+            return;
+        };
+        let track = app.project().track(track).unwrap();
+        let got = komponist_app::step_rows::new_clip_rows(lang, track, app.engine().host())
+            .expect("a pad bank gives step rows");
+        let got: Vec<(&str, u8)> = got.iter().map(|r| (r.name.as_str(), r.note)).collect();
+        // The cross-stick has no `default_row`: the row menu offers it.
+        assert_eq!(got, rows, "{lang:?}");
+    }
+}
+
+/// The open step clip on the fixture's track with the rows a new clip gets, in the dock's editor.
+fn rows_app(dir: &Path, lang: Lang) -> Option<(App, DeviceId, ClipId)> {
+    let rows = [("Bassdrum", 36), ("Snare", 38), ("Rimshot", 40)];
+    let (mut app, _, device, clip) = pads_app_with(dir, lang, |project, track| {
+        add_step_clip(project, track, &rows)
+    })?;
+    app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
+    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Editor)));
+    Some((app, device, clip))
+}
+
+fn open_row_menu(h: &mut Harness<'_, App>, row: &str) {
+    let label = h.state().lang().step_seq_row(row);
+    let at = h
+        .get_by_role_and_label(Role::Button, &label)
+        .rect()
+        .center();
+    crate::common::ui::right_click(h, at);
+    h.run_steps(2);
+}
+
+fn menu_items(h: &Harness<'_, App>) -> Vec<String> {
+    h.query_all_by_role(Role::MenuItem)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+fn select_row(h: &mut Harness<'_, App>, clip: ClipId, row: usize) {
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Step {
+            clip,
+            row,
+            step: None,
+        })));
+    h.run_steps(4);
+}
+
+fn rows(app: &App, clip: ClipId) -> Vec<(String, u8)> {
+    let (_, c) = app.project().find_clip(clip).unwrap();
+    let komponist_model::ClipContent::Step(steps) = &c.content else {
+        panic!("step clip expected");
+    };
+    steps
+        .rows
+        .iter()
+        .map(|r| (r.name.clone(), r.note))
+        .collect()
+}
+
+/// The row menu with the snare's cross-stick in front, in both languages, next to
+/// `step-seq-s03`.
+#[test]
+fn snapshots_of_the_row_menu() {
+    let mut results = SnapshotResults::new();
+    for (lang, items, snapshot) in [
+        (
+            Lang::De,
+            [
+                "Rimclick hinzufügen",
+                "Andere Note hinzufügen",
+                "Zeile entfernen",
+            ],
+            "step-seq-row-menu",
+        ),
+        (
+            Lang::En,
+            ["Add Cross-stick", "Add Other Note", "Remove Row"],
+            "step-seq-row-menu-en",
+        ),
+    ] {
+        let dir = scratch(snapshot);
+        let Some((mut app, _, _)) = rows_app(&dir, lang) else {
+            return;
+        };
+        app.engine_mut().hold_engine().expect("engine held");
+        let mut h = harness(app);
+        h.run_steps(3);
+        open_row_menu(&mut h, "Snare");
+        assert_eq!(menu_items(&h), items, "{lang:?}");
+        assert!(
+            h.query_by_label(&lang.step_seq_row_menu("Snare")).is_some(),
+            "{lang:?}"
+        );
+        h.state_mut().ui_mut().status = None;
+        h.step();
+        let screen = h.ctx.content_rect();
+        h.mask(egui::Rect::from_min_max(
+            egui::pos2(
+                screen.left(),
+                screen.bottom() - komponist_tokens::size::STATUSBAR,
+            ),
+            screen.max,
+        ));
+        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
+            h.mask(cpu.rect().expand(2.0));
+        }
+        h.snapshot(snapshot);
+        results.extend_harness(&mut h);
+    }
+}
+
+/// The cross-stick from the row menu: a row below the snare, one undo step, selected, and its pad's
+/// tab opens. Choosing a row again opens its tab after the overview was chosen; playback moves
+/// neither the step selection nor, without „Follow input“, the tab.
+#[test]
+fn an_added_articulation_row_opens_its_tab_and_playback_leaves_the_selection() {
+    let dir = scratch("pad-tabs-row-menu");
+    let Some((app, device, clip)) = rows_app(&dir, Lang::De) else {
+        return;
+    };
+    let mut h = harness(app);
+    h.run_steps(3);
+    open_row_menu(&mut h, "Snare");
+    let item = h
+        .get_by_role_and_label(Role::MenuItem, "Rimclick hinzufügen")
+        .rect()
+        .center();
+    click_at(&mut h, item);
+    h.run_steps(4);
+    assert_eq!(
+        rows(h.state(), clip),
+        [
+            ("Bassdrum", 36),
+            ("Snare", 38),
+            ("Rimclick", 37),
+            ("Rimshot", 40)
+        ]
+        .map(|(name, note)| (name.to_owned(), note))
+    );
+    assert_eq!(h.state().undo_text().as_deref(), Some("Zeile hinzufügen"));
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(2)
+    );
+    // The new row's name comes from the instrument; the menu offers the cross-stick no more.
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Zeile Rimclick")
+            .is_some()
+    );
+
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    h.run_steps(4);
+    assert_eq!(selected_tab(&h), "Snare", "the new row opened its pad");
+    // Back to the overview, then the same row again.
+    click_tab(&mut h, "Kit");
+    select_row(&mut h, clip, 2);
+    assert_eq!(selected_tab(&h), "Snare");
+
+    // „Follow input“ off: playback of hits on the snare's rows leaves the kick's tab and row.
+    let host = h.state().engine().host();
+    let follow = host
+        .native_layout(device)
+        .and_then(|layout| layout.pad_bank.as_ref()?.follow_param)
+        .expect("follow parameter");
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::SetParam {
+            device,
+            id: follow,
+            value: 0.0,
+        }));
+    step_until(h.state_mut(), "follow off", |app| {
+        app.engine().host().param_base(device, follow) == Some(0.0)
+    });
+    select_row(&mut h, clip, 0);
+    assert_eq!(selected_tab(&h), "Bassdrum");
+    for (row, step) in [(1, 0), (2, 4), (3, 8), (1, 12)] {
+        h.state_mut()
+            .dispatch(Action::Edit(komponist_app::EditAction::SetStep {
+                clip,
+                row,
+                step,
+                prop: komponist_model::edits::StepProp::On(true),
+            }));
+    }
+    let hits_before = activity(&h, device).map_or(0, |(hit, ..)| hit);
+    for action in [
+        TransportAction::SetLoopRange(komponist_model::TickRange::new(Tick::ZERO, Tick(BAR))),
+        TransportAction::Locate(Tick::ZERO),
+        TransportAction::TogglePlay,
+    ] {
+        h.state_mut().dispatch(Action::Transport(action));
+    }
+    let deadline = Deadline::after(PATIENCE);
+    while activity(&h, device).map_or(0, |(hit, ..)| hit) < hits_before + 3 {
+        h.step();
+        assert!(!deadline.passed(), "the fixture did not report the hits");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.run_steps(3);
+    assert_eq!(selected_tab(&h), "Bassdrum", "playback keeps the tab");
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(0)
+    );
+    // With „Follow input“ the hits choose the tab, still not the step row.
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::SetParam {
+            device,
+            id: follow,
+            value: 1.0,
+        }));
+    step_until(h.state_mut(), "follow on", |app| {
+        app.engine().host().param_base(device, follow) == Some(1.0)
+    });
+    let hits_before = activity(&h, device).map_or(0, |(hit, ..)| hit);
+    let deadline = Deadline::after(PATIENCE);
+    while selected_tab(&h) != "Snare"
+        || activity(&h, device).map_or(0, |(hit, ..)| hit) == hits_before
+    {
+        h.step();
+        assert!(!deadline.passed(), "a hit did not choose the snare's tab");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(0),
+        "hits never move the step row"
+    );
+    // A click on the open tab of the pad the hit chose brings the step row to that pad.
+    h.state_mut()
+        .dispatch(Action::Transport(TransportAction::TogglePlay));
+    h.run_steps(3);
+    click_tab(&mut h, "Snare");
+    assert_eq!(selected_tab(&h), "Snare");
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(1),
+        "an explicit choice moves the step row"
+    );
+}
+
+/// Removing the selected first row selects the row that takes its place, and that row's pad
+/// opens although the cursor's index stays 0.
+#[test]
+fn removing_the_selected_first_row_opens_the_next_rows_tab() {
+    let dir = scratch("pad-tabs-remove-first");
+    let Some((app, _, clip)) = rows_app(&dir, Lang::De) else {
+        return;
+    };
+    let mut h = harness(app);
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    h.run_steps(3);
+    select_row(&mut h, clip, 0);
+    assert_eq!(selected_tab(&h), "Bassdrum");
+    h.state_mut()
+        .dispatch(Action::Edit(komponist_app::EditAction::RemoveStepRow {
+            clip,
+            row: 0,
+        }));
+    h.run_steps(4);
+    assert_eq!(rows(h.state(), clip)[0].0, "Snare");
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(0)
+    );
+    assert_eq!(selected_tab(&h), "Snare", "the new first row's pad opened");
+    // Removing another row leaves the tab alone.
+    h.state_mut()
+        .dispatch(Action::Edit(komponist_app::EditAction::RemoveStepRow {
+            clip,
+            row: 1,
+        }));
+    h.run_steps(4);
+    assert_eq!(selected_tab(&h), "Snare");
+}

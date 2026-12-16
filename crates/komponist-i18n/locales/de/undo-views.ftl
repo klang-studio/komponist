@@ -38,3 +38,9 @@ undo-pattern-length = Pattern-Länge
 
 # Audio playback mode, including opt-in Warp.
 undo-clip-audio-mode = Audio-Modus ändern
+
+# Undo step: a row added from the step sequencer's row menu.
+undo-add-row = Zeile hinzufügen
+
+# Undo step: a row removed from the step sequencer's row menu.
+undo-remove-row = Zeile entfernen

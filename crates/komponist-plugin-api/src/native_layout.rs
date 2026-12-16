@@ -431,8 +431,9 @@ pub struct PadNote {
     pub note: u8,
     /// The articulation's localized name („Rimshot“).
     pub name: Labels,
-    /// Whether a new step clip gets a row for this note. Reserved: the host does not create
-    /// rows from it yet (#578).
+    /// Whether a new step clip gets a row for this note, right after its pad's row and the
+    /// pad's earlier `default_row` articulations. The others stay reachable from the step
+    /// sequencer's row menu.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default_row: bool,
 }

@@ -297,6 +297,33 @@ fn check_song(showcase: &Project) {
     let hats = &beat_b.rows[3].steps;
     assert!(hats[2].on && hats[10].on);
     assert_eq!((hats[2].probability, hats[10].probability), (75, 50));
+    // Beat A keeps its played rows; the second adds a rim row with two quiet hits (#578).
+    let rows = |clip: usize| {
+        let ClipContent::Step(beat) = &drums.clips[clip].content else {
+            panic!("Beat A must use the step sequencer");
+        };
+        beat.rows
+            .iter()
+            .map(|row| {
+                let hits = row.steps.iter().filter(|step| step.on).count();
+                (row.name.clone(), row.note, hits)
+            })
+            .collect::<Vec<_>>()
+    };
+    let played = [("Kick", 36, 4), ("Snare", 37, 2), ("Closed Hat", 39, 8)]
+        .map(|(name, note, hits)| (name.to_owned(), note, hits));
+    assert_eq!(rows(0), played);
+    let mut fill = played.to_vec();
+    fill.push(("Rim".to_owned(), 42, 2));
+    assert_eq!(rows(1), fill);
+    let ClipContent::Step(second) = &drums.clips[1].content else {
+        unreachable!()
+    };
+    let rim = &second.rows[3].steps;
+    assert_eq!(
+        (rim[7].on, rim[7].velocity, rim[15].on, rim[15].velocity),
+        (true, 52, true, 64)
+    );
     // Unique ids across the project.
     let mut ids = Vec::new();
     for t in &showcase.tracks {
