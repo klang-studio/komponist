@@ -298,6 +298,18 @@ fn step_rows_take_the_pad_names_and_an_articulation_row_selects_its_pad() {
         })));
     h.run_steps(4);
     assert_eq!(selected_tab(&h), "Snare");
+    // Back to the overview, then the snare's other row: a row change of the same pad still
+    // leaves the overview.
+    click_tab(&mut h, "Kit");
+    assert_eq!(selected_tab(&h), "Kit");
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(SelectionChange::Step {
+            clip,
+            row: 1,
+            step: None,
+        })));
+    h.run_steps(4);
+    assert_eq!(selected_tab(&h), "Snare");
     // The kick's tab selects the kick's row (its primary note).
     click_tab(&mut h, "Bassdrum");
     assert_eq!(

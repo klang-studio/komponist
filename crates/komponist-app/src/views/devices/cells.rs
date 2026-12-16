@@ -1971,7 +1971,8 @@ fn graph(
         let name = asset_slot
             .and_then(|slot| card.asset_names.get(&slot))
             .map_or_else(|| t.devices_no_sample(), String::as_str);
-        format!("{} · {name}", card.layout.pages[pad].name)
+        let page = card.pad_bank().map_or(0, PadBank::first_pad_page) + pad;
+        format!("{} · {name}", card.layout.pages[page].name)
     });
     let title = pad_title.as_deref().unwrap_or(title);
     if matches!(binding.config, GraphConfig::Steps | GraphConfig::SampleGrid) {

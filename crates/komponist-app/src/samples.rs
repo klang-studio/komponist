@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use egui::Context;
-use komponist_model::{ClipContent, DeviceId, DeviceRole, TrackId};
+use komponist_model::{ClipContent, ClipId, DeviceId, DeviceRole, TrackId};
 
 use crate::app::App;
 use crate::ui_state::StepCursor;
@@ -38,7 +38,9 @@ impl State {
 
 #[derive(Clone, Copy)]
 struct PadSync {
-    cursor: Option<usize>,
+    /// The step cursor's clip and row: a row change selects its pad, also between two rows
+    /// (notes) of the same pad.
+    cursor: Option<(ClipId, usize)>,
     sel: usize,
     hit: Option<u32>,
 }
@@ -100,11 +102,15 @@ impl App {
                     })
                 })
                 .flatten();
-            let cursor_pad = pattern.as_ref().and_then(|(clip, p)| {
-                let row = p.rows.get(cursor.filter(|c| c.clip == *clip)?.row)?;
+            let cursor_row = pattern.as_ref().and_then(|(clip, p)| {
+                let index = cursor.filter(|c| c.clip == *clip)?.row;
+                p.rows.get(index).map(|_| (*clip, index))
+            });
+            let cursor_pad = cursor_row.and_then(|(_, index)| {
+                let (_, p) = pattern.as_ref()?;
                 notes
                     .iter()
-                    .find(|&&(note, _)| note == row.note)
+                    .find(|&&(note, _)| note == p.rows[index].note)
                     .map(|&(_, pad)| pad)
             });
             let last = self
@@ -114,12 +120,12 @@ impl App {
                 .get(&device)
                 .copied()
                 .unwrap_or(PadSync {
-                    cursor: cursor_pad,
+                    cursor: cursor_row,
                     sel,
                     hit: hit_counter,
                 });
             let mut chosen = None;
-            if cursor_pad != last.cursor
+            if cursor_row != last.cursor
                 && let Some(pad) = cursor_pad
             {
                 chosen = Some(pad);
@@ -135,7 +141,7 @@ impl App {
                 crate::views::devices::select_pad(ctx, device, now);
                 ctx.request_repaint();
             }
-            let mut cursor_pad = cursor_pad;
+            let mut cursor_row = cursor_row;
             if now != last.sel
                 && cursor_pad != Some(now)
                 && let Some((clip, p)) = &pattern
@@ -149,12 +155,12 @@ impl App {
                     row,
                     step: None,
                 });
-                cursor_pad = Some(now);
+                cursor_row = Some((*clip, row));
             }
             self.dialogs.samples.pads.insert(
                 device,
                 PadSync {
-                    cursor: cursor_pad,
+                    cursor: cursor_row,
                     sel: now,
                     hit: hit_counter,
                 },
