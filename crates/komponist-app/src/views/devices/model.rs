@@ -205,7 +205,6 @@ pub struct Card {
     pub(super) asset_slots: Vec<(komponist_plugin_api::device_assets::Slot, bool)>,
     pub(super) asset_waveforms: std::collections::BTreeMap<u32, super::asset_waveform::Waveform>,
     pub(super) asset_names: std::collections::BTreeMap<u32, String>,
-    pub(super) piano_activity: Option<komponist_plugin_api::signal_taps::PianoActivity>,
     pub(super) pad_activity: Option<komponist_plugin_api::signal_taps::PadActivity>,
     /// The device data the device reported last (#424), for layouts that declare it.
     pub(super) data: Option<komponist_plugin_api::device_data::Snapshot>,
@@ -635,7 +634,6 @@ pub(crate) fn card(
             .iter()
             .filter_map(|(&id, link)| Some((id, link.name()?.into_owned())))
             .collect(),
-        piano_activity: None,
         pad_activity: None,
         data,
         step_positions: None,
@@ -710,10 +708,6 @@ pub(super) fn native_card_layout(
                                 GraphKind::LfoShape => GraphConfig::LfoShape,
                                 GraphKind::Wavetable => GraphConfig::Wavetable,
                                 GraphKind::Signal => GraphConfig::Signal,
-                                GraphKind::PianoMechanism => GraphConfig::PianoMechanism,
-                                GraphKind::PianoControls => GraphConfig::PianoControls,
-                                GraphKind::Tremolo => GraphConfig::Tremolo,
-                                GraphKind::TremoloControls => GraphConfig::TremoloControls,
                                 GraphKind::Steps => GraphConfig::Steps,
                                 GraphKind::SampleGrid => GraphConfig::SampleGrid,
                                 GraphKind::Quantize => GraphConfig::Quantize,

@@ -289,25 +289,6 @@ impl Meters {
         reading.update(end, latest[0], now)
     }
 
-    pub(crate) fn piano_activity(
-        &mut self,
-        device: DeviceId,
-        source: &SignalTap,
-        now: f64,
-    ) -> Option<komponist_plugin_api::signal_taps::PianoActivity> {
-        use komponist_plugin_api::signal_taps::{PIANO_ACTIVITY, PIANO_FRAME, PianoActivity};
-        if source.descriptor().kind != PIANO_ACTIVITY {
-            return None;
-        }
-        let reading = self.playhead_reading(device, source, now)?;
-        source.want();
-        let mut frame = [0.; PIANO_FRAME];
-        let cursor = source.samples().read_latest(&mut frame)?;
-        if !reading.fresh(cursor, now) {
-            return None;
-        }
-        PianoActivity::decode(frame)
-    }
     pub(crate) fn named_pad_activity(
         &mut self,
         device: DeviceId,

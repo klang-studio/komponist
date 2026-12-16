@@ -494,10 +494,6 @@ pub enum GraphKind {
     LfoShape,
     Wavetable,
     Signal,
-    PianoMechanism,
-    PianoControls,
-    Tremolo,
-    TremoloControls,
     Steps,
     SampleGrid,
     Quantize,
@@ -616,36 +612,6 @@ impl Graph {
             ),
             GraphKind::SampleGrid => false,
             GraphKind::Quantize => matches!(slot, "bits" | "rate"),
-            GraphKind::PianoMechanism | GraphKind::PianoControls => matches!(
-                slot,
-                "model"
-                    | "hardness"
-                    | "wood"
-                    | "distance"
-                    | "position"
-                    | "dynamics"
-                    | "curve"
-                    | "decay"
-                    | "brightness"
-                    | "resonance"
-                    | "damper"
-                    | "noise"
-                    | "release"
-                    | "felt"
-                    | "spread"
-                    | "stiffness"
-                    | "coupling"
-                    | "body"
-                    | "warmth"
-                    | "width"
-                    | "tail"
-            ),
-            GraphKind::Tremolo | GraphKind::TremoloControls => {
-                matches!(
-                    slot,
-                    "tone" | "drive" | "volume" | "rate" | "depth" | "stereo"
-                )
-            }
             GraphKind::Signal => matches!(
                 slot,
                 "wave_a" | "wave_b" | "pw_a" | "pw_b" | "b_oct" | "b_fine" | "mix" | "sub"
@@ -2509,11 +2475,7 @@ impl NativeLayout {
                                     | (GraphKind::Compressor | GraphKind::GrHistory, "level")
                                     | (GraphKind::GrHistory, "reduction") => true,
                                     (GraphKind::Waveform, "playhead") => graph.asset_slot.is_some(),
-                                    (GraphKind::Steps, "playheads")
-                                    | (
-                                        GraphKind::PianoMechanism | GraphKind::Tremolo,
-                                        "activity",
-                                    ) => true,
+                                    (GraphKind::Steps, "playheads") => true,
                                     _ => false,
                                 }
                         }),

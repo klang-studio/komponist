@@ -1398,7 +1398,6 @@ forte-pickup = Tonabnehmer
 forte-strike = Anschlagen
 forte-tine-model = Tine
 forte-reed-model = Reed
-forte-animation = Beim Spielen animieren
 forte-combo = Stereo-Combo
 
 forte-left = L

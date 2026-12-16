@@ -12,6 +12,7 @@ use upright::{NO_ID, Note, Upright, UprightOptions, UprightState};
 use voice::{Bus, CHUNK, Voice};
 
 mod device;
+pub mod motion;
 #[cfg(test)]
 mod tests;
 pub mod upright;

@@ -20,6 +20,8 @@ komponist-i18n.workspace = true
 komponist-model.workspace = true
 komponist-device-sdk.workspace = true
 komponist-forte.workspace = true
+# The drawings take their corner radii from the design tokens.
+komponist-tokens.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]

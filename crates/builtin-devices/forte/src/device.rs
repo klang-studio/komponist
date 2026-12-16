@@ -7,7 +7,7 @@ use komponist_device_core::{
 use komponist_i18n::Lang;
 use komponist_model::params::{
     ParamInfo, ParamKind, Unit,
-    layout::{Cell, DeviceLayout, GraphBinding, GraphConfig, Page},
+    layout::{Cell, DeviceLayout, Page},
 };
 use komponist_processor::{EventKind, NOTE_ID_NONE, Processor};
 
@@ -75,73 +75,32 @@ fn params(t: Lang) -> Vec<ParamInfo> {
     ]
 }
 fn layout(t: Lang) -> DeviceLayout {
-    use GraphConfig::*;
-    let graph = |kind, title: &str, slots: &[&str]| {
-        let mut b = GraphBinding::new(kind).titled(title);
-        for &s in slots {
-            b = b.bind(s, s);
-        }
-        b
-    };
+    use komponist_model::params::layout::{CellParam, WidgetKind};
     let page = |name: &str, cells: Vec<Cell>| Page {
         name: name.into(),
         cols: 12,
         cells,
         dividers: vec![],
     };
-    // The drawing and the contextual sliders follow the same live values.
-    let action = [
-        "model",
-        "hardness",
-        "wood",
-        "distance",
-        "position",
-        "dynamics",
-        "curve",
-        "decay",
-        "brightness",
-        "resonance",
-        "damper",
-        "noise",
-        "release",
-        "felt",
-        "spread",
-        "stiffness",
-        "coupling",
-        "body",
-        "warmth",
-        "width",
-        "tail",
-    ];
-    let amp = ["tone", "drive", "volume", "rate", "depth", "stereo"];
+    // The drawings are the device's canvases; the sliders beside them are slider lists, which
+    // the CLAP crate fills (#585).
+    let canvas = || Cell::span(0, 0, 8, 3, WidgetKind::Canvas, CellParam::None);
     DeviceLayout::paged(vec![
         page(
             t.forte_mechanism(),
             vec![
-                Cell::graph(
-                    0,
-                    0,
-                    8,
-                    3,
-                    graph(PianoMechanism, t.forte_mechanism(), &action),
-                ),
+                canvas(),
                 knob(8, 0, "character"),
                 knob(9, 0, "age"),
                 knob_large(10, 0, "volume"),
-                Cell::graph(
-                    8,
-                    1,
-                    4,
-                    2,
-                    graph(PianoControls, t.forte_mechanism(), &action),
-                ),
+                Cell::span(8, 1, 4, 2, WidgetKind::SliderList, CellParam::None),
             ],
         ),
         page(
             t.forte_amp(),
             vec![
-                Cell::graph(0, 0, 8, 3, graph(Tremolo, t.forte_combo(), &amp)),
-                Cell::graph(8, 0, 4, 3, graph(TremoloControls, t.forte_amp(), &amp)),
+                canvas(),
+                Cell::span(8, 0, 4, 3, WidgetKind::SliderList, CellParam::None),
             ],
         ),
     ])
@@ -238,8 +197,9 @@ use std::sync::Arc;
 #[derive(Default)]
 struct Piano {
     activity: Option<Arc<SampleTap>>,
+    motion: crate::motion::Motion,
+    patch: crate::motion::Patch,
     velocity: u8,
-    sweep: f64,
     energy: f32,
     engine: ForteProcessor,
     amp: [f32; 6],
@@ -272,7 +232,6 @@ impl Dsp for Piano {
     fn reset(&mut self) {
         self.engine.reset();
         self.phase = 0.;
-        self.sweep = 0.;
         self.velocity = 0;
         self.energy = 0.;
         self.low = [0.; 2];
@@ -281,6 +240,18 @@ impl Dsp for Piano {
         true
     }
     fn set_param(&mut self, index: usize, value: f64) {
+        use crate::param;
+        let v = value as f32;
+        match index as u32 {
+            param::MODEL => self.patch.model = value as u8,
+            param::DYNAMICS => self.patch.dynamics = v,
+            param::CURVE => self.patch.curve = v,
+            param::DECAY => self.patch.decay = v,
+            17 => self.patch.depth = v,
+            18 => self.patch.stereo = v,
+            20 => self.patch.volume = v,
+            _ => {}
+        }
         match index {
             15..21 => self.amp[index - 15] = value as f32,
             _ => self.engine.set_param(index as u32, value),
@@ -354,7 +325,6 @@ impl Dsp for Piano {
             && tap.begin(left.len())
         {
             let dt = left.len() as f64 / self.engine.rate;
-            self.sweep = (self.sweep + dt).fract();
             let peak = left.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
             self.energy = (self.energy * (-12. * dt as f32).exp())
                 .max(peak * 6.)
@@ -366,17 +336,25 @@ impl Dsp for Piano {
             let open = upright.open || self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
             let held = upright.held || self.engine.keys.iter().any(|key| key.gate == Gate::Held);
             let pedal = self.engine.pedals.contains(&true);
-            tap.push(&[
-                f32::from(self.engine.order as u16),
-                f32::from(self.velocity) / 127.,
-                f32::from(open),
-                self.energy,
-                (self.phase / std::f64::consts::TAU) as f32,
-                self.sweep as f32,
-                f32::from(held),
-                f32::from(pedal),
-                f32::from(self.engine.last_key()) / 127.,
-            ]);
+            let pose = self.motion.step(
+                &self.patch,
+                &crate::motion::Block {
+                    seconds: dt as f32,
+                    serial: self.engine.order,
+                    velocity: f32::from(self.velocity) / 127.,
+                    open,
+                    held,
+                    pedal,
+                    energy: self.energy,
+                    phase: (self.phase / std::f64::consts::TAU) as f32,
+                    key: self.engine.last_key(),
+                },
+            );
+            let mut frame = [0.; crate::motion::FRAME];
+            for (slot, value) in frame.iter_mut().zip(pose) {
+                *slot = if value.is_finite() { value } else { 0. };
+            }
+            tap.push(&frame);
         }
         for low in &mut self.low {
             if low.abs() < 1e-20 {
@@ -407,17 +385,29 @@ mod tests {
         piano.controller(0, 64, 127);
         piano.note_off(60);
         render(&mut piano);
-        let mut frame = [0.; 9];
+        use crate::motion::{FRAME, channel};
+        let mut frame = [0.; FRAME];
         tap.read_latest(&mut frame).unwrap();
-        assert_eq!(&frame[..3], &[1., 96. / 127., 1.]);
+        // The strike starts the hammer's clock and the sustained damper opens.
+        assert_eq!(frame[channel::LIFT], 0.);
+        let opening = frame[channel::DAMPER];
+        assert!(opening > 0.);
+        render(&mut piano);
+        tap.read_latest(&mut frame).unwrap();
+        let thrown = frame[channel::LIFT];
+        assert!(thrown > 0.);
+        assert!(frame[channel::DAMPER] > opening);
+        let open = frame[channel::DAMPER];
         piano.controller(0, 64, 0);
         render(&mut piano);
         tap.read_latest(&mut frame).unwrap();
-        assert_eq!(frame[2], 0.);
+        assert!(frame[channel::DAMPER] < open);
+        // A new strike throws the hammer from the start again.
         piano.note_on(60, 72);
         render(&mut piano);
+        render(&mut piano);
         tap.read_latest(&mut frame).unwrap();
-        assert_eq!(&frame[..3], &[2., 72. / 127., 1.]);
+        assert_eq!(frame[channel::LIFT], thrown);
     }
 
     #[test]

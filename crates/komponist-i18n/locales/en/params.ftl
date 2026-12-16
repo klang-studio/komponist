@@ -1398,7 +1398,6 @@ forte-pickup = Pickup
 forte-strike = Strike
 forte-tine-model = Tine
 forte-reed-model = Reed
-forte-animation = Animate while playing
 forte-combo = Stereo combo
 
 forte-left = L

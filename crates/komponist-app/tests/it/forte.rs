@@ -41,7 +41,7 @@ fn app_with_forte(lang: Lang) -> Option<(App, DeviceId)> {
 
 #[test]
 fn audition_reaches_the_visible_mechanism_through_the_bundle() {
-    use komponist_plugin_api::signal_taps::{PIANO_FRAME, PianoActivity};
+    use komponist_plugin_api::signal_taps::{LIVE_VALUES_FRAME, LiveValues};
     let Some((app, device)) = app_with_forte(Lang::De) else {
         return;
     };
@@ -52,13 +52,14 @@ fn audition_reaches_the_visible_mechanism_through_the_bundle() {
         .rect()
         .center();
     click_at(&mut h, button);
-    crate::common::step_until(h.state_mut(), "Forte attack and open damper", |app| {
+    // The action leaves its rest: every channel of the pose is 0 there.
+    crate::common::step_until(h.state_mut(), "Forte's action moving", |app| {
         let tap = app.engine().host().signal_tap(device, "action").unwrap();
-        let mut frame = [0.; PIANO_FRAME];
+        let mut frame = [0.; LIVE_VALUES_FRAME];
         tap.samples()
             .read_latest(&mut frame)
-            .and_then(|_| PianoActivity::decode(frame))
-            .is_some_and(|p| p.attacks > 0 && p.velocity > 0. && p.open && p.energy > 0.)
+            .and_then(|_| LiveValues::decode(&frame))
+            .is_some_and(|pose| pose.0.iter().any(|value| *value != 0.))
     });
 }
 
@@ -96,7 +97,7 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         crate::common::ui::key(&mut h, egui::Key::ArrowLeft);
         h.run_steps(3);
         let reed = h
-            .get_by_role_and_label(Role::Button, lang.forte_reed_model())
+            .get_by_role_and_label(Role::RadioButton, lang.forte_reed_model())
             .rect()
             .center();
         click_at(&mut h, reed);
@@ -104,8 +105,11 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         assert_authored_plain(h.state(), device, "model", 1.);
         h.get_by_role_and_label(Role::Slider, lang.forte_release());
         h.get_by_role_and_label(Role::Tab, lang.forte_reed());
+        // The label and the drawn part both select it; take the label, drawn last.
         let pickup = h
-            .get_by_role_and_label(Role::Button, lang.forte_pickup())
+            .get_all_by_role_and_label(Role::RadioButton, lang.forte_pickup())
+            .last()
+            .unwrap()
             .rect()
             .center();
         click_at(&mut h, pickup);
@@ -134,12 +138,12 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             (lang.forte_lower_handle(), 5.),
         ] {
             for _ in 0..60 {
-                if h.query_by_role_and_label(Role::Button, label).is_some() {
+                if h.query_by_role_and_label(Role::Slider, label).is_some() {
                     break;
                 }
                 h.step();
             }
-            let handle = h.get_by_role_and_label(Role::Button, label).rect().center();
+            let handle = h.get_by_role_and_label(Role::Slider, label).rect().center();
             crate::common::ui::drag(&mut h, handle, handle + egui::vec2(8., dy));
             h.run_steps(4);
             assert!(crate::common::author_base(h.state(), device, "position") > 0.5);
@@ -212,7 +216,7 @@ fn upright_side_section_switches_its_parts_and_controls() {
         let mut h = harness(app);
         h.run_steps(8);
         let upright = h
-            .get_by_role_and_label(Role::Button, lang.forte_upright_model())
+            .get_by_role_and_label(Role::RadioButton, lang.forte_upright_model())
             .rect()
             .center();
         click_at(&mut h, upright);
@@ -282,7 +286,12 @@ fn upright_side_section_switches_its_parts_and_controls() {
                 ],
             ),
         ] {
-            let label = h.get_by_role_and_label(Role::Button, part).rect().center();
+            let label = h
+                .get_all_by_role_and_label(Role::RadioButton, part)
+                .last()
+                .unwrap()
+                .rect()
+                .center();
             click_at(&mut h, label);
             h.run_steps(3);
             h.get_by_role_and_label(Role::Tab, part);
