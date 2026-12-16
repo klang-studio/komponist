@@ -214,7 +214,7 @@ pub(crate) struct Vst3Processor {
     held: HeldNotes,
     /// The sustain pedals passed down, and the releases still to send.
     pedals: Pedals,
-    lifting: Pedals,
+    pending_pedal_releases: Pedals,
     started: bool,
     release_held: bool,
     alive: Arc<AtomicBool>,
@@ -256,7 +256,7 @@ impl Vst3Processor {
             host_controller_updates: None,
             held: HeldNotes::new(),
             pedals: Pedals::default(),
-            lifting: Pedals::default(),
+            pending_pedal_releases: Pedals::default(),
             started: false,
             release_held: false,
             alive: setup.alive,
@@ -296,11 +296,11 @@ impl Vst3Processor {
     }
 
     /// Sustain off through the plugin's MIDI mapping for the channels in `pedals`. A release the
-    /// full parameter pool drops stays in [`Self::lifting`] and is sent at the next block's
+    /// full parameter pool drops stays in [`Self::pending_pedal_releases`] and is sent at the next block's
     /// start: a panic must not be lost to a busy block.
     fn lift_pedals(&mut self, pedals: &mut Pedals, time: u32) {
         let (map, params) = (&self.midi_map, &self.params_in);
-        pedals.lift(&mut self.lifting, |channel| {
+        pedals.lift(&mut self.pending_pedal_releases, |channel| {
             // An unmapped pedal never reached the plugin: nothing to lift.
             map.get(channel, usize::from(CC_SUSTAIN))
                 .is_none_or(|id| params.add(id, time, 0.0))
@@ -313,7 +313,7 @@ impl Vst3Processor {
         let channel = status & 0x0F;
         let (d1, d2) = (d1 & 0x7F, d2 & 0x7F);
         // `None` where the plugin maps no parameter, `Some(false)` where the full pool dropped it.
-        let mapped = |this: &Self, controller: usize, value: f64| {
+        let enqueue_mapped_controller = |this: &Self, controller: usize, value: f64| {
             this.midi_map
                 .get(channel, controller)
                 .map(|id| this.params_in.add(id, time, value))
@@ -327,19 +327,23 @@ impl Vst3Processor {
                 self.events_in.push(poly_pressure(time, channel, d1, d2));
             }
             0xB0 => {
-                let delivered = mapped(self, usize::from(d1), f64::from(d2) / 127.0);
-                self.pedals
-                    .deliver(&mut self.lifting, [status, d1, d2], delivered);
+                let delivered =
+                    enqueue_mapped_controller(self, usize::from(d1), f64::from(d2) / 127.0);
+                self.pedals.deliver(
+                    &mut self.pending_pedal_releases,
+                    [status, d1, d2],
+                    delivered,
+                );
                 if delivered.is_none() && d1 == CC_ALL_NOTES_OFF {
                     self.release_all(time);
                 }
             }
             0xD0 => {
-                mapped(self, CTRL_AFTERTOUCH, f64::from(d1) / 127.0);
+                enqueue_mapped_controller(self, CTRL_AFTERTOUCH, f64::from(d1) / 127.0);
             }
             0xE0 => {
                 let bend = (u16::from(d2) << 7) | u16::from(d1);
-                mapped(self, CTRL_PITCH_BEND, f64::from(bend) / 16383.0);
+                enqueue_mapped_controller(self, CTRL_PITCH_BEND, f64::from(bend) / 16383.0);
             }
             _ => {}
         }
@@ -386,8 +390,8 @@ impl Vst3Processor {
         self.events_in.clear();
         self.apply_main_thread_edits(Some(&mut block.events_out));
         // Pedal releases a full pool dropped in the last block come first.
-        let mut lifting = std::mem::take(&mut self.lifting);
-        self.lift_pedals(&mut lifting, 0);
+        let mut pending = std::mem::take(&mut self.pending_pedal_releases);
+        self.lift_pedals(&mut pending, 0);
         if std::mem::take(&mut self.release_held) {
             self.release_all(0);
         }

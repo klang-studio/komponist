@@ -1605,7 +1605,7 @@ impl App {
                         let live = !card.bypass;
                         crate::views::devices::feed_canvases(
                             &mut card,
-                            crate::views::devices::ShownPages::All,
+                            crate::views::devices::ShownPages::AllPages,
                             live,
                             self.session.engine().host(),
                             &mut self.meters,

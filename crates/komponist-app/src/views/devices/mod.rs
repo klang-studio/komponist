@@ -80,8 +80,8 @@ impl Devices {
 /// may show any, since its page is its own.
 #[derive(Clone, Copy)]
 pub(crate) enum ShownPages {
-    Current,
-    All,
+    CurrentPage,
+    AllPages,
 }
 
 /// Feeds the canvases a shown native card has on `pages`: asks the host for the device's display,
@@ -99,8 +99,8 @@ pub(crate) fn feed_canvases(
         return;
     };
     let shown = match pages {
-        ShownPages::All => &layout.pages[..],
-        ShownPages::Current => {
+        ShownPages::AllPages => &layout.pages[..],
+        ShownPages::CurrentPage => {
             let last = layout.pages.len().saturating_sub(1);
             layout
                 .pages
@@ -389,7 +389,7 @@ fn prepare_card(
         });
     // A bypassed card keeps its picture; only its motion pauses.
     if visible_and_expanded {
-        feed_canvases(c, ShownPages::Current, !c.bypass, host, ctx.meters);
+        feed_canvases(c, ShownPages::CurrentPage, !c.bypass, host, ctx.meters);
     } else {
         c.canvas_live.clear();
     }
