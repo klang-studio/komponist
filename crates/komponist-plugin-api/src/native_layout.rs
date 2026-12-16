@@ -423,7 +423,8 @@ pub struct PadNote {
     pub note: u8,
     /// The articulation's localized name („Rimshot“).
     pub name: Labels,
-    /// Whether a new step clip gets a row for this note.
+    /// Whether a new step clip gets a row for this note. Reserved: the host does not create
+    /// rows from it yet (#578).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default_row: bool,
 }
@@ -445,7 +446,8 @@ pub struct PadBank {
     pub pads: Vec<Pad>,
     #[serde(default)]
     pub presentation: PadPresentation,
-    /// One leading page that belongs to no pad (a kit overview).
+    /// One leading page that belongs to no pad (a kit overview); only with `Tabs`, whose header
+    /// page switch is the way back to it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overview: bool,
     /// Optional named pad-activity signal.
@@ -3049,6 +3051,11 @@ impl NativeLayout {
                 && (1..=MAX_PADS).contains(&self.pages.len())
                 && !bank.pads.is_empty(),
             "pad bank page count",
+        )?;
+        // Only a tab bank's header page switch leads back to an overview page.
+        check(
+            !bank.overview || bank.presentation == PadPresentation::Tabs,
+            "pad bank overview",
         )?;
         let mut notes = BTreeSet::new();
         check(
@@ -5687,11 +5694,12 @@ mod tests {
             removed("/pad_bank/overview").unwrap_err(),
             LayoutError::Invalid("pad bank page count")
         );
+        // A grid bank has no page switch that leads back to an overview page.
         let mut grid = document.clone();
         grid["pad_bank"]["presentation"] = json!("grid");
         assert_eq!(
             parse(&grid).unwrap_err(),
-            LayoutError::Invalid("missing pad grid")
+            LayoutError::Invalid("pad bank overview")
         );
         for (path, value, message) in [
             // Articulation notes are unique across the bank, against primary notes too.

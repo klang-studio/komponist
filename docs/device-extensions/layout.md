@@ -407,6 +407,7 @@ List `pad-bank` in `required_capabilities` and declare a top-level `pad_bank`
 object to select pages from pads. Declare one to sixteen `pads`, one page per
 pad in the same order. With `"overview": true` one leading page belongs to no
 pad (a kit overview), so `pages` holds the pads plus that page, at most sixteen.
+An overview needs `"presentation": "tabs"`: its tab is the way back to it.
 
 Each pad contains its MIDI `note` (0–127). A sample pad names its distinct
 `asset_slot` (an audio sample slot ID); a synthesized pad omits it. The
@@ -415,7 +416,7 @@ its step row and its accessible name. A pad without an `asset_slot` requires a
 `name`; without a `name` the page's label identifies the pad. A pad can list
 up to eight `articulations`, further notes that play it, each with its `note`,
 a localized `name` and an optional `default_row` (whether a new step clip gets
-a row for it). Every note, primary or articulation, is unique across the bank.
+a row for it; reserved, the host does not create these rows yet). Every note, primary or articulation, is unique across the bank.
 An articulation note selects its pad like the primary note, and the host names
 the note after the articulation in the step sequencer.
 
@@ -432,8 +433,8 @@ the note after the articulation in the step sequencer.
 ```
 
 `presentation` chooses how the pads appear. With `grid`, the default, place one
-full-cell `pad_grid` at the same location and with the same span on each page,
-the overview page included. It lays out the pads in row order, filling the
+full-cell `pad_grid` at the same location and with the same span on each page.
+It lays out the pads in row order, filling the
 declared number of rows. Clicking a pad selects its page and auditions its
 note. Users can drop a file on a sample pad or choose, locate or remove its
 file from the pad's menu. A waveform that references a pad's slot shows the
