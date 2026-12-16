@@ -1,5 +1,5 @@
 //! Factory sounds, panel and the stereo amplifier shared by the three models.
-use super::{ForteProcessor, Gate, Key};
+use super::{ElectricVoice, ForteProcessor, Gate};
 use komponist_device_core::{
     CatalogSpec, Dsp, Preset, Spec, SpecCache,
     layout::{knob, knob_large},
@@ -188,7 +188,7 @@ fn presets() -> &'static [Preset] {
 }
 
 pub fn dsp() -> Box<dyn Dsp> {
-    Box::new(Piano::new())
+    Box::new(ForteDsp::new())
 }
 
 use komponist_processor::SampleTap;
@@ -207,7 +207,7 @@ struct AmpSettings {
 }
 
 #[derive(Default)]
-struct Piano {
+struct ForteDsp {
     activity: Option<Arc<SampleTap>>,
     motion: crate::motion::Motion,
     patch: crate::motion::Patch,
@@ -218,12 +218,12 @@ struct Piano {
     phase: f64,
     low: [f32; 2],
 }
-fn matches(v: &Key, key: Option<u8>, id: Option<u32>, channel: Option<u8>) -> bool {
+fn matches(v: &ElectricVoice, key: Option<u8>, id: Option<u32>, channel: Option<u8>) -> bool {
     key.is_none_or(|k| k == v.key)
         && id.is_none_or(|i| i == v.id)
         && channel.is_none_or(|c| c == v.channel)
 }
-impl Piano {
+impl ForteDsp {
     fn new() -> Self {
         Self {
             activity: Some(Arc::new(SampleTap::new(32))),
@@ -231,7 +231,7 @@ impl Piano {
         }
     }
 }
-impl Dsp for Piano {
+impl Dsp for ForteDsp {
     fn tap(&self) -> Option<Arc<SampleTap>> {
         self.activity.clone()
     }
@@ -401,10 +401,11 @@ mod tests {
     #[test]
     fn a_canvas_that_comes_back_sees_the_action_as_it_is_now() {
         use crate::motion::{FRAME, channel};
-        let mut piano = Piano::new();
+        let mut piano = ForteDsp::new();
         piano.activate(48000.);
         let tap = piano.tap().unwrap();
-        let block = |piano: &mut Piano| piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]]);
+        let block =
+            |piano: &mut ForteDsp| piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]]);
         // Struck while watched, then out of view for two seconds.
         tap.want_frames(1 << 20);
         piano.note_on(60, 100);
@@ -428,11 +429,11 @@ mod tests {
     #[test]
     fn a_strike_right_after_a_reset_throws_the_hammer_again() {
         use crate::motion::{FRAME, channel};
-        let mut piano = Piano::new();
+        let mut piano = ForteDsp::new();
         piano.activate(48000.);
         let tap = piano.tap().unwrap();
         tap.want_frames(1 << 20);
-        let render = |piano: &mut Piano| {
+        let render = |piano: &mut ForteDsp| {
             piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]]);
             let mut frame = [0.; FRAME];
             tap.read_latest(&mut frame).unwrap();
@@ -451,10 +452,10 @@ mod tests {
 
     #[test]
     fn action_follows_strikes_and_sustain_only_while_observed() {
-        let mut piano = Piano::new();
+        let mut piano = ForteDsp::new();
         piano.activate(48000.);
         let tap = piano.tap().unwrap();
-        let render = |piano: &mut Piano| {
+        let render = |piano: &mut ForteDsp| {
             assert_no_alloc::assert_no_alloc(|| {
                 piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]])
             })
@@ -493,7 +494,7 @@ mod tests {
 
     #[test]
     fn pedal_wildcards_and_stereo_amp_are_realtime_safe() {
-        let mut piano = Piano::default();
+        let mut piano = ForteDsp::default();
         piano.activate(48000.);
         for (index, value) in SPEC.preset_values(3).unwrap().into_iter().enumerate() {
             piano.set_param(index, value);

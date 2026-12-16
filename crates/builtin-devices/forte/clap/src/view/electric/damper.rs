@@ -11,10 +11,10 @@ pub(super) fn draw_damper(painter: &mut Painter, g: &Geometry, values: &Values<'
         damper,
         drop,
         stem_end,
-        half,
+        damper_half_width,
         felt,
-        left,
-        right,
+        damper_left,
+        damper_right,
         ..
     } = *g;
     let marks = (10.0 * values.get("noise")).round() as usize;
@@ -35,10 +35,10 @@ pub(super) fn draw_damper(painter: &mut Painter, g: &Geometry, values: &Values<'
                 );
                 p.polygon(
                     vec![
-                        [left - 6.0, damper + 11.0],
-                        [left, damper + felt],
-                        [right, damper + felt],
-                        [right + 6.0, damper + 11.0],
+                        [damper_left - 6.0, damper + 11.0],
+                        [damper_left, damper + felt],
+                        [damper_right, damper + felt],
+                        [damper_right + 6.0, damper + 11.0],
                     ],
                     fill_and_stroke(part_fill(on), active(on), 0.0),
                 );
@@ -49,13 +49,14 @@ pub(super) fn draw_damper(painter: &mut Painter, g: &Geometry, values: &Values<'
                 };
                 rect(
                     p,
-                    [left, damper, half * 2.0, felt],
+                    [damper_left, damper, damper_half_width * 2.0, felt],
                     0.0,
                     fill_and_stroke(pad, active(on), 0.0),
                 );
                 // The noise marks on the felt.
                 for i in 0..marks {
-                    let mx = left + half * 2.0 * (i as f32 + 0.5) / marks as f32;
+                    let mx =
+                        damper_left + damper_half_width * 2.0 * (i as f32 + 0.5) / marks as f32;
                     p.line(
                         [mx + 0.5, damper + 0.5],
                         [mx - 0.5, damper + felt - 0.5],

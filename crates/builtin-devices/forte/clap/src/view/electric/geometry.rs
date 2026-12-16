@@ -8,7 +8,7 @@ pub(super) struct Geometry {
     /// The Reed model; otherwise the Tine.
     pub(super) reed: bool,
     /// The hammer tip's hardness, 0 … 1.
-    pub(super) hard: f32,
+    pub(super) hardness: f32,
     /// The hammer tip's height at rest.
     pub(super) rest: f32,
     /// The hammer tip's height where it strikes the tine or reed.
@@ -26,9 +26,9 @@ pub(super) struct Geometry {
     /// The lower end of the damper's stem.
     pub(super) stem_end: f32,
     /// Half the width of the damper felt, and its left and right edges.
-    pub(super) half: f32,
-    pub(super) left: f32,
-    pub(super) right: f32,
+    pub(super) damper_half_width: f32,
+    pub(super) damper_left: f32,
+    pub(super) damper_right: f32,
     /// The height of the damper felt.
     pub(super) felt: f32,
     /// The pickup's anchor: the tip of the Tine's magnet, or the gap between the Reed's plates.
@@ -46,13 +46,13 @@ impl Geometry {
     pub(super) fn from_values(values: &Values<'_>) -> Self {
         let reed = values.model() == 1;
         let v = |id| values.get(id);
-        let hard = v("hardness");
-        let rest = 128.0 - 8.0 * hard;
+        let hardness = v("hardness");
+        let rest = 128.0 - 8.0 * hardness;
         let strike = if reed { 102.0 } else { 101.0 };
         let damping = v("damper");
         // At rest the felt touches the underside of the tine (2.5 wide) or reed (5 wide).
         let damper = 99.0 + 0.5 * if reed { 5.0 } else { 2.5 };
-        let half = 14.0 + 12.0 * damping;
+        let damper_half_width = 14.0 + 12.0 * damping;
         let gap = v("distance");
         let location = v("position");
         let (x, y) = if reed {
@@ -63,7 +63,7 @@ impl Geometry {
         let space = 14.0 + 18.0 * gap;
         Self {
             reed,
-            hard,
+            hardness,
             rest,
             strike,
             throw: strike - rest,
@@ -73,9 +73,9 @@ impl Geometry {
             drop: 14.0 + 6.0 * damping,
             // Keep the release cue on the stem, clear of the lower Reed plate.
             stem_end: damper + 17.0 + 10.0 * v("release"),
-            half,
-            left: 224.0 - half,
-            right: 224.0 + half,
+            damper_half_width,
+            damper_left: 224.0 - damper_half_width,
+            damper_right: 224.0 + damper_half_width,
             felt: 2.0 + 5.0 * damping,
             x,
             y,

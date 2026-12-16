@@ -518,13 +518,13 @@ fn interpolate_layers(tuning: &Tuning, layer: f32) -> Layers {
     let corner = |key: usize, layer: usize| -> &'static Layer { &TABLE[key][layer] };
     Layers {
         corners: [
-            corner(tuning.i, l),
-            corner(tuning.i, l + 1),
-            corner(tuning.j, l),
-            corner(tuning.j, l + 1),
+            corner(tuning.lower_index, l),
+            corner(tuning.lower_index, l + 1),
+            corner(tuning.upper_index, l),
+            corner(tuning.upper_index, l + 1),
         ],
         wl: layer - l as f32,
-        wk: tuning.wk,
+        wk: tuning.key_weight,
     }
 }
 

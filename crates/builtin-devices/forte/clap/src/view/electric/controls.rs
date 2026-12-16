@@ -85,8 +85,8 @@ pub(super) fn draw_leaders(painter: &mut Painter, g: &Geometry) {
 pub(super) fn draw_part_selectors(painter: &mut Painter, g: &Geometry) {
     let Geometry {
         reed,
-        left,
-        half,
+        damper_left,
+        damper_half_width,
         y,
         x,
         space,
@@ -106,7 +106,12 @@ pub(super) fn draw_part_selectors(painter: &mut Painter, g: &Geometry) {
         } else {
             [48.0, 54.0, 298.0, 54.0]
         },
-        [left - 6.0, 104.0, 2.0 * half + 12.0, 54.0],
+        [
+            damper_left - 6.0,
+            104.0,
+            2.0 * damper_half_width + 12.0,
+            54.0,
+        ],
         if reed {
             [346.0, y - space - 8.0, x + 44.0 - 346.0, 2.0 * space + 16.0]
         } else {

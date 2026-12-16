@@ -220,7 +220,7 @@ enum Gate {
     Held,
 }
 
-struct Key {
+struct ElectricVoice {
     channel: u8,
     key: u8,
     id: u32,
@@ -245,7 +245,7 @@ fn bus(model: Model) -> usize {
 pub struct ForteProcessor {
     patch: Patch,
     rate: f64,
-    keys: Vec<Key>,
+    keys: Vec<ElectricVoice>,
     upright: Upright,
     /// Tine (and an Upright, which never sounds here) and Reed.
     buses: [Bus; 2],
@@ -345,7 +345,7 @@ impl ForteProcessor {
             });
             return;
         }
-        let mut next = Key {
+        let mut next = ElectricVoice {
             channel,
             key,
             id,

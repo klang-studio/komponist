@@ -11,7 +11,7 @@ use super::{Geometry, rect};
 /// The hammer: the shank turns about its pivot while the head rises with the throw.
 pub(super) fn draw_hammer(painter: &mut Painter, g: &Geometry, values: &Values<'_>) {
     let Geometry {
-        hard,
+        hardness,
         rest,
         throw,
         heel,
@@ -46,7 +46,7 @@ pub(super) fn draw_hammer(painter: &mut Painter, g: &Geometry, values: &Values<'
         Group::default().translate(0.0, live(channel::LIFT, [0.0, throw])),
         |p| {
             // Soft felt has a deep rounded crown. Hard tips are flatter and denser.
-            let seam = rest + 13.0 - 9.0 * hard;
+            let seam = rest + 13.0 - 9.0 * hardness;
             draw_part_states(p, 0, |p, on| draw_head(p, g, seam, on));
             let base = heel - 3.0;
             let height = (base - seam - 1.0) * wood;
@@ -60,7 +60,10 @@ pub(super) fn draw_hammer(painter: &mut Painter, g: &Geometry, values: &Values<'
 /// The hammer head below `seam` and its felt crown, in the selected look while `on`.
 fn draw_head(p: &mut Painter, g: &Geometry, seam: f32, on: bool) {
     let Geometry {
-        hard, rest, heel, ..
+        hardness,
+        rest,
+        heel,
+        ..
     } = *g;
     p.polygon(
         vec![
@@ -82,7 +85,7 @@ fn draw_head(p: &mut Painter, g: &Geometry, seam: f32, on: bool) {
                 1.0 - step as f32 / 8.0
             };
             let edge = [133.0 + side * 10.0, seam];
-            let tip = [133.0 + side * 4.0 * hard, rest];
+            let tip = [133.0 + side * 4.0 * hardness, rest];
             let control = [edge[0], tip[1]];
             let k = 2.0 * u * (1.0 - u);
             crown.push([
@@ -93,7 +96,7 @@ fn draw_head(p: &mut Painter, g: &Geometry, seam: f32, on: bool) {
     }
     crown.dedup();
     // The crown's fill moves towards its part's line colour with the hardness.
-    let toward = 0.28 + 0.65 * hard;
+    let toward = 0.28 + 0.65 * hardness;
     let fill = if on {
         role("surface.3").mix(1.0 - 0.88 * (1.0 - toward))
     } else {
