@@ -43,7 +43,12 @@ pub(super) fn draw(
     let mut rect = rect;
     if let Some(selector) = &native.selector {
         // A line sets the tabs off from the controls above them (Forte proposal).
-        px::hline(ui.painter(), rect.x_range(), rect.top(), color32(color::LINE_2));
+        px::hline(
+            ui.painter(),
+            rect.x_range(),
+            rect.top(),
+            color32(color::LINE_2),
+        );
         let names: Vec<&str> = card
             .selector_options(selector)
             .iter()
