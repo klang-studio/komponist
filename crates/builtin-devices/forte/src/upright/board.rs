@@ -16,7 +16,9 @@ pub(super) struct Board {
     pub(super) lengths: [usize; BOARD_LINES],
     cursor: usize,
     /// The largest output sample of the last rendered block.
-    peak: f32,
+    /// Samples since anything in the network rose above [`BOARD_SILENCE`]: the board is silent
+    /// once a full turn of its longest line has passed without it.
+    quiet: usize,
     gain: [f32; BOARD_LINES],
     lowpass: [f32; BOARD_LINES],
     pole: f32,
@@ -37,7 +39,7 @@ impl Board {
             capacity,
             lengths,
             cursor: 0,
-            peak: 0.,
+            quiet: usize::MAX,
             gain: [0.; BOARD_LINES],
             lowpass: [0.; BOARD_LINES],
             pole: 0.,
@@ -73,12 +75,12 @@ impl Board {
         self.lowpass = [0.; BOARD_LINES];
         self.input_hp = 0.;
         self.cursor = 0;
-        self.peak = 0.;
+        self.quiet = usize::MAX;
     }
 
     /// Whether the board's tail has died away.
     pub(super) fn is_silent(&self) -> bool {
-        self.peak < BOARD_SILENCE
+        self.quiet >= self.capacity
     }
 
     pub(super) fn render(
@@ -89,7 +91,6 @@ impl Board {
         right: &mut [f32],
     ) {
         let capacity = self.capacity;
-        self.peak = 0.;
         for ((&x, l), r) in send.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
             self.input_hp += self.hp_pole * (x - self.input_hp);
             let x = (x - self.input_hp) * amount;
@@ -102,15 +103,22 @@ impl Board {
             }
             // Householder feedback: lossless and fully mixing.
             let sum: f32 = taps.iter().sum::<f32>() * (2. / BOARD_LINES as f32);
+            let mut loudest = 0f32;
             for (i, &tap) in taps.iter().enumerate() {
-                self.lines[i][self.cursor] = tap - sum + x;
+                let written = tap - sum + x;
+                self.lines[i][self.cursor] = written;
+                loudest = loudest.max(written.abs()).max(tap.abs());
             }
+            self.quiet = if loudest < BOARD_SILENCE {
+                self.quiet.saturating_add(1)
+            } else {
+                0
+            };
             self.cursor = (self.cursor + 1) % capacity;
             let out = [
                 0.5 * (taps[0] - taps[2] + taps[4] - taps[6]),
                 0.5 * (taps[1] - taps[3] + taps[5] - taps[7]),
             ];
-            self.peak = self.peak.max(out[0].abs()).max(out[1].abs());
             *l += out[0];
             *r += out[1];
         }

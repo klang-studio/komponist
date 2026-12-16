@@ -349,35 +349,37 @@ impl Dsp for Piano {
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;
         }
+        // The pose follows every block, observed or not, so a canvas that comes back shows the
+        // action as it is now and not where it stopped when the canvas went out of view.
+        let dt = left.len() as f64 / self.engine.rate;
+        let peak = left.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
+        self.energy = (self.energy * (-12. * dt as f32).exp())
+            .max(peak * 6.)
+            .min(1.);
+        if self.energy < 0.001 {
+            self.energy = 0.;
+        }
+        let upright = self.engine.upright_state();
+        let open = upright.open || self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
+        let held = upright.held || self.engine.keys.iter().any(|key| key.gate == Gate::Held);
+        let pedal = self.engine.pedals.contains(&true);
+        let pose = self.motion.step(
+            &self.patch,
+            &crate::motion::Block {
+                seconds: dt as f32,
+                serial: self.engine.order,
+                velocity: f32::from(self.velocity) / 127.,
+                open,
+                held,
+                pedal,
+                energy: self.energy,
+                phase: (self.phase / std::f64::consts::TAU) as f32,
+                key: self.engine.last_key(),
+            },
+        );
         if let Some(tap) = &self.activity
             && tap.begin(left.len())
         {
-            let dt = left.len() as f64 / self.engine.rate;
-            let peak = left.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
-            self.energy = (self.energy * (-12. * dt as f32).exp())
-                .max(peak * 6.)
-                .min(1.);
-            if self.energy < 0.001 {
-                self.energy = 0.;
-            }
-            let upright = self.engine.upright_state();
-            let open = upright.open || self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
-            let held = upright.held || self.engine.keys.iter().any(|key| key.gate == Gate::Held);
-            let pedal = self.engine.pedals.contains(&true);
-            let pose = self.motion.step(
-                &self.patch,
-                &crate::motion::Block {
-                    seconds: dt as f32,
-                    serial: self.engine.order,
-                    velocity: f32::from(self.velocity) / 127.,
-                    open,
-                    held,
-                    pedal,
-                    energy: self.energy,
-                    phase: (self.phase / std::f64::consts::TAU) as f32,
-                    key: self.engine.last_key(),
-                },
-            );
             let mut frame = [0.; crate::motion::FRAME];
             for (slot, value) in frame.iter_mut().zip(pose) {
                 *slot = if value.is_finite() { value } else { 0. };
@@ -396,6 +398,33 @@ impl Dsp for Piano {
 mod tests {
     use super::*;
     use komponist_device_core::{DeviceNote, dispatch_note};
+    #[test]
+    fn a_canvas_that_comes_back_sees_the_action_as_it_is_now() {
+        use crate::motion::{FRAME, channel};
+        let mut piano = Piano::new();
+        piano.activate(48000.);
+        let tap = piano.tap().unwrap();
+        let block = |piano: &mut Piano| piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]]);
+        // Struck while watched, then out of view for two seconds.
+        tap.want_frames(1 << 20);
+        piano.note_on(60, 100);
+        block(&mut piano);
+        block(&mut piano);
+        piano.note_off(60);
+        tap.want_frames(0);
+        for _ in 0..750 {
+            block(&mut piano);
+        }
+        // Back in view: the hammer rests and nothing glows any more.
+        tap.want_frames(1 << 20);
+        block(&mut piano);
+        let mut frame = [0.; FRAME];
+        tap.read_latest(&mut frame).unwrap();
+        assert!(frame[channel::LIFT] < 1e-3, "{frame:?}");
+        assert!(frame[channel::HAMMER] < 1e-3, "{frame:?}");
+        assert_eq!(frame[channel::GLOW], 0., "{frame:?}");
+    }
+
     #[test]
     fn a_strike_right_after_a_reset_throws_the_hammer_again() {
         use crate::motion::{FRAME, channel};

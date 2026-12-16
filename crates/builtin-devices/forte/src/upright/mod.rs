@@ -460,4 +460,23 @@ mod tests {
         upright.reset();
         assert!(upright.is_silent());
     }
+
+    #[test]
+    fn small_blocks_and_empty_calls_do_not_hide_the_board_tail() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        let mut impulse = [0.; 16];
+        impulse[0] = 1.;
+        let (mut left, mut right) = ([0.; 16], [0.; 16]);
+        upright.board.render(&impulse, 1., &mut left, &mut right);
+        // The shortest line is 113 samples long: the first blocks hear nothing yet, but the
+        // energy is in the network.
+        let silence = [0.; 16];
+        for _ in 0..4 {
+            upright.board.render(&silence, 1., &mut left, &mut right);
+            assert!(left.iter().chain(&right).all(|x| *x == 0.));
+            assert!(!upright.is_silent());
+        }
+        upright.board.render(&[], 1., &mut [], &mut []);
+        assert!(!upright.is_silent(), "an empty call changes nothing");
+    }
 }
