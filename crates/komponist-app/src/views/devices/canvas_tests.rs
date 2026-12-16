@@ -323,10 +323,15 @@ fn instrument_harness_with(
                 );
                 let palette = TrackPalette::new(150);
                 let page = card.current_page().unwrap().clone();
-                for cell in &page.cells {
-                    let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
-                    draw_test_cell(ui, out, card, &palette, cell, rect);
+                // A folded card draws nothing, as in the device chain.
+                if !card.collapsed {
+                    for cell in &page.cells {
+                        let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
+                        draw_test_cell(ui, out, card, &palette, cell, rect);
+                    }
                 }
+                // As the app does after every pass.
+                super::end_orphaned_canvas_drag(ui.ctx(), out);
             },
             (card, Vec::new()),
         );
@@ -568,6 +573,52 @@ fn a_target_that_disappears_mid_drag_ends_its_gesture() {
     });
     h.run();
     assert_eq!(count(&h), (1, 1), "nothing more to end");
+}
+
+#[test]
+fn a_drag_whose_card_folds_ends_its_gesture_once() {
+    let mut h = instrument_harness(Lang::En);
+    let at = h
+        .get_by_role_and_label(Role::Slider, "Pickup position")
+        .rect()
+        .center();
+    h.hover_at(at);
+    h.run();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=3 {
+        h.hover_at(at + egui::vec2(4.0 * i as f32, 0.0));
+        h.step();
+    }
+    let ends = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>| {
+        h.state()
+            .1
+            .iter()
+            .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+            .count()
+    };
+    assert_eq!(ends(&h), 0, "the drag is open");
+    // The card folds under the held pointer (a shortcut, another track): no canvas is drawn.
+    h.state_mut().0.collapsed = true;
+    for _ in 0..30 {
+        h.step();
+    }
+    assert_eq!(ends(&h), 1, "the gesture ended without its canvas");
+    // Unfolded again, the canvas finds no drag of its own to end.
+    h.state_mut().0.collapsed = false;
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run();
+    assert_eq!(ends(&h), 1);
 }
 
 #[test]

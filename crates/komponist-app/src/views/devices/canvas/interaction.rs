@@ -6,7 +6,7 @@ use komponist_plugin_api::device_canvas::{Action as TargetAction, Axis, PanelSta
 
 use super::geometry::{self, Affine};
 use super::traversal::{Scene, Target};
-use crate::actions::{Action, EditAction, PluginAction};
+use crate::actions::{Action, EditAction, PluginAction, UiAction};
 use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
 use crate::views::gesture::gesture_actions;
@@ -14,20 +14,66 @@ use crate::views::gesture::gesture_actions;
 /// How far one arrow key moves a focused target's parameter, in normalized units.
 const KEY_STEP: f64 = 0.01;
 
-/// The drag of one target in progress, kept per canvas: so the canvas can end its undo gesture
-/// when the target disappears before the pointer lets go.
+/// How long a drag may go without its canvas drawing its target before it is ended (seconds):
+/// longer than a frame of a window that repaints while it drags, shorter than anyone notices.
+const ORPHAN_AFTER: f64 = 0.2;
+
+/// The drag of a canvas target in progress. There is one at a time, kept for the whole UI, so a
+/// drag whose canvas stops being drawn (its card folds, the track or page changes, its plugin
+/// window closes) is still ended: [`end_orphaned_drag`] closes its undo gesture once its canvas
+/// has not confirmed it for [`ORPHAN_AFTER`].
 #[derive(Clone, Debug)]
 struct ActiveDrag {
+    canvas: Id,
     target: String,
-    /// The parameter the inspector follows.
-    param: u32,
-    /// Whether the undo gesture is open: it opens with the first move, for the parameter that
-    /// moves.
-    begun: bool,
+    device: komponist_model::DeviceId,
+    /// The normalized positions of the axes' parameters at the press.
+    origin: [f64; 2],
+    /// The parameter that travelled furthest since the press: the inspector follows it.
+    primary_param: u32,
+    primary_id: komponist_model::params::ParamId,
+    /// Whether the undo gesture is open: it opens with the first move, for what moves.
+    gesture_open: bool,
+    /// When the canvas last drew the target while it was dragged.
+    seen: f64,
 }
 
-fn active_slot(canvas: Id) -> Id {
-    canvas.with("active_drag")
+impl ActiveDrag {
+    fn of(&self, canvas: Id, target: &str) -> bool {
+        self.canvas == canvas && self.target == target
+    }
+
+    /// Closes the drag: its undo gesture and the inspector's touch.
+    fn end(&self, out: &mut Vec<Action>) {
+        if self.gesture_open {
+            out.push(Action::Edit(EditAction::EndGesture));
+        }
+        out.push(Action::Ui(UiAction::TouchParam {
+            device: self.device,
+            param: self.primary_id.clone(),
+            dragging: false,
+        }));
+    }
+}
+
+fn drag_slot() -> Id {
+    Id::NULL.with("komponist_canvas_drag")
+}
+
+fn active_drag(ctx: &egui::Context) -> Option<ActiveDrag> {
+    ctx.data(|data| data.get_temp::<ActiveDrag>(drag_slot()))
+}
+
+/// Ends the drag in progress if no canvas has drawn its target lately: call once per pass of the
+/// UI, after every view has drawn.
+pub(crate) fn end_orphaned_drag(ctx: &egui::Context, out: &mut Vec<Action>) {
+    let now = ctx.input(|input| input.time);
+    if let Some(drag) = active_drag(ctx)
+        && now - drag.seen > ORPHAN_AFTER
+    {
+        drag.end(out);
+        ctx.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
+    }
 }
 
 /// Lets the user point at, click, drag and step the targets; returns the target under the
@@ -135,7 +181,7 @@ pub(super) fn interact(
                     seen = Some(target.id);
                 }
                 if response.dragged()
-                    && ui.data(|data| data.get_temp::<[f64; 2]>(target_id.with("start")).is_some())
+                    && active_drag(ui.ctx()).is_some_and(|drag| drag.of(id, target.id))
                 {
                     dragged = Some(target.id.to_owned());
                 }
@@ -145,54 +191,26 @@ pub(super) fn interact(
             hovered = Some(target.id.to_owned());
         }
     }
-    end_vanished_drag(ui, out, card, id, seen);
+    end_vanished_drag(ui, out, id, seen);
     (hovered, dragged)
 }
 
-/// Ends the drag of canvas `id` whose target is no longer drawn (`seen` names the dragged target
-/// this frame still drew, `None` when it drew none or no list at all). A target can disappear
-/// mid-drag: a model or preset change draws another list, a condition hides it, it moves out of
-/// its clip. Its gesture ends here, not left open for the next edit to join.
-pub(super) fn end_vanished_drag(
-    ui: &Ui,
-    out: &mut Vec<Action>,
-    card: &Card,
-    id: Id,
-    seen: Option<&str>,
-) {
-    let active = active_slot(id);
-    let Some(gesture) = ui.data(|data| data.get_temp::<ActiveDrag>(active)) else {
+/// Ends this canvas's drag whose target it no longer draws (`seen` names the dragged target this
+/// pass still drew, `None` when it drew none or no list at all): a model or preset change draws
+/// another list, a condition hides it, it moves out of its clip. A drag of another canvas is not
+/// this canvas's to end.
+pub(super) fn end_vanished_drag(ui: &Ui, out: &mut Vec<Action>, id: Id, seen: Option<&str>) {
+    let Some(drag) = active_drag(ui.ctx()).filter(|drag| drag.canvas == id) else {
         return;
     };
-    if seen == Some(gesture.target.as_str()) {
-        return;
+    if seen != Some(drag.target.as_str()) {
+        drag.end(out);
+        ui.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
     }
-    if gesture.begun {
-        out.push(Action::Edit(EditAction::EndGesture));
-    }
-    if let Some(p) = card.params.iter().find(|p| p.wire == gesture.param) {
-        out.push(cells::touch_action(card, p, false));
-    }
-    let response = id.with(("target", gesture.target.as_str()));
-    ui.data_mut(|data| {
-        data.remove::<ActiveDrag>(active);
-        data.remove::<[f64; 2]>(response.with("start"));
-        data.remove::<u32>(response.with("primary"));
-    });
 }
 
 /// A target's axes: the axis and the parameter it edits, for x and y.
 type Axes<'a> = [Option<(Axis, &'a Param)>; 2];
-
-/// The memory slots of one target's drag.
-struct DragSlots {
-    /// The normalized positions of the axes' parameters at the press.
-    start: Id,
-    /// The parameter that moved furthest since the press.
-    primary: Id,
-    /// The canvas's [`ActiveDrag`].
-    active: Id,
-}
 
 /// A drag on a target edits its axes' parameters as one gesture, named after the parameter that
 /// moves first; the arrow keys step them, a step each, while it has the keyboard focus.
@@ -207,90 +225,94 @@ fn drag(
     inside: impl Fn(Option<Pos2>) -> bool,
     (canvas, target): (Id, &str),
 ) {
-    let slots = DragSlots {
-        start: response.id.with("start"),
-        primary: response.id.with("primary"),
-        active: active_slot(canvas),
+    let Some(first_axis_param) = axes.iter().flatten().next().map(|(_, p)| *p) else {
+        return;
     };
+    let now = ui.input(|input| input.time);
     if response.drag_started() && inside(ui.input(|input| input.pointer.press_origin())) {
-        begin_drag(ui, &slots, axes, target);
+        // A drag left over from a canvas that went away ends before the new one starts.
+        if let Some(stale) = active_drag(ui.ctx()) {
+            stale.end(out);
+        }
+        let drag = ActiveDrag {
+            canvas,
+            target: target.to_owned(),
+            device: card.device,
+            origin: [normalized(&axes[0]), normalized(&axes[1])],
+            primary_param: first_axis_param.wire,
+            primary_id: first_axis_param.info.id.clone(),
+            gesture_open: false,
+            seen: now,
+        };
+        ui.data_mut(|data| data.insert_temp(drag_slot(), drag));
     }
-    let origin = ui.data(|data| data.get_temp::<[f64; 2]>(slots.start));
-    let mut changes = match origin {
-        Some(origin) if response.dragged() => pointer_changes(response, axes, map, origin),
+    let mut drag = active_drag(ui.ctx()).filter(|drag| drag.of(canvas, target));
+    let mut changes = match &mut drag {
+        Some(drag) if response.dragged() => {
+            drag.seen = now;
+            // While it drags, the canvas draws every frame and so keeps confirming the drag.
+            ui.ctx().request_repaint();
+            pointer_changes(response, axes, map, drag.origin)
+        }
         _ => Vec::new(),
     };
     if response.has_focus() {
         changes.extend(key_changes(ui, axes));
     }
-    let Some(first_axis_param) = axes.iter().flatten().next().map(|(_, p)| *p) else {
-        return;
-    };
-    // The parameters that move, and the one that moved furthest since the press: the inspector
-    // and the status line follow that one, a canvas shows all of them as edited.
+    // The parameters that move: a canvas shows all of them as edited.
     let changed_params: Vec<(&Param, f64)> = changes
         .iter()
         .filter(|(p, plain)| p.snap(*plain) != p.value)
         .map(|&(p, plain)| (p, plain))
         .collect();
-    let primary = primary_param(ui, &slots, axes, &changes, &changed_params, origin)
-        .unwrap_or(first_axis_param);
+    let primary = match &mut drag {
+        Some(drag) => {
+            if let Some(p) = furthest(axes, &changes, drag.origin) {
+                drag.primary_param = p.wire;
+                drag.primary_id = p.info.id.clone();
+            }
+            axes.iter()
+                .flatten()
+                .find(|(_, p)| p.wire == drag.primary_param)
+                .map_or(first_axis_param, |(_, p)| *p)
+        }
+        // A key step follows the parameter it moved.
+        None => changed_params.first().map_or(first_axis_param, |(p, _)| *p),
+    };
     let changed = !changed_params.is_empty();
-    let mut gesture = ui
-        .data(|data| data.get_temp::<ActiveDrag>(slots.active))
-        .filter(|gesture| gesture.target == target && origin.is_some());
     if changed {
-        if let Some(gesture) = gesture.as_mut() {
-            open_gesture(ui, out, card, slots.active, gesture, primary);
+        if let Some(drag) = drag.as_mut().filter(|drag| !drag.gesture_open) {
+            out.push(cells::begin_param(card, primary.wire));
+            drag.gesture_open = true;
         }
         for (p, plain) in changes {
             cells::set(out, card, p, plain);
         }
-    }
-    if response.drag_stopped() && gesture.as_ref().is_some_and(|gesture| gesture.begun) {
-        out.push(Action::Edit(EditAction::EndGesture));
-    }
-    if origin.is_some() && (response.dragged() || response.drag_stopped()) {
-        out.push(cells::touch_action(card, primary, response.dragged()));
-    } else if changed {
-        out.push(cells::touch_action(card, primary, false));
-    }
-    if changed {
         let wires: Vec<u32> = changed_params.iter().map(|(p, _)| p.wire).collect();
         cells::mark_editing(ui.ctx(), card, &wires);
     }
-    if response.drag_stopped() {
-        ui.data_mut(|data| {
-            data.remove::<[f64; 2]>(slots.start);
-            data.remove::<u32>(slots.primary);
-            if gesture.is_some() {
-                data.remove::<ActiveDrag>(slots.active);
+    match drag {
+        Some(drag) if response.drag_stopped() => {
+            if drag.gesture_open {
+                out.push(Action::Edit(EditAction::EndGesture));
             }
-        });
+            out.push(cells::touch_action(card, primary, false));
+            ui.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
+        }
+        Some(drag) => {
+            if response.dragged() {
+                out.push(cells::touch_action(card, primary, true));
+            }
+            ui.data_mut(|data| data.insert_temp(drag_slot(), drag));
+        }
+        None if changed => out.push(cells::touch_action(card, primary, false)),
+        None => {}
     }
 }
 
 /// The normalized value of an axis's parameter; 0 without one.
 fn normalized(entry: &Option<(Axis, &Param)>) -> f64 {
     entry.map_or(0.0, |(_, p)| p.info.to_normalized(p.value))
-}
-
-/// A press on the target: remembers where its parameters start and makes the drag the canvas's
-/// active one, its undo gesture not yet open.
-fn begin_drag(ui: &Ui, slots: &DragSlots, axes: &Axes<'_>, target: &str) {
-    let origin = [normalized(&axes[0]), normalized(&axes[1])];
-    let first_axis_param = axes.iter().flatten().next().map_or(0, |(_, p)| p.wire);
-    ui.data_mut(|data| {
-        data.insert_temp(slots.start, origin);
-        data.insert_temp(
-            slots.active,
-            ActiveDrag {
-                target: target.to_owned(),
-                param: first_axis_param,
-                begun: false,
-            },
-        );
-    });
 }
 
 /// The plain values the pointer's travel since the press gives the axes' parameters.
@@ -332,53 +354,21 @@ fn key_changes<'a>(ui: &Ui, axes: &Axes<'a>) -> Vec<(&'a Param, f64)> {
     changes
 }
 
-/// Remembers the parameter the inspector follows, and returns it: during a drag the one that
-/// travelled furthest from the press, after a key step the one it moved.
-fn primary_param<'a>(
-    ui: &Ui,
-    slots: &DragSlots,
+/// The parameter of `changes` that travelled furthest from `origin`, if any moved at all.
+fn furthest<'a>(
     axes: &Axes<'a>,
-    changes: &[(&Param, f64)],
-    changed_params: &[(&Param, f64)],
-    origin: Option<[f64; 2]>,
+    changes: &[(&'a Param, f64)],
+    origin: [f64; 2],
 ) -> Option<&'a Param> {
-    if let Some(origin) = origin {
-        let travel = |p: &Param, plain: f64| {
-            let k = axes
-                .iter()
-                .position(|entry| entry.is_some_and(|(_, a)| a.wire == p.wire));
-            k.map_or(0.0, |k| (p.info.to_normalized(plain) - origin[k]).abs())
-        };
-        if let Some(&(p, _)) = changes
+    let travel = |p: &Param, plain: f64| {
+        let k = axes
             .iter()
-            .max_by(|(a, x), (b, y)| travel(a, *x).total_cmp(&travel(b, *y)))
-            .filter(|(p, plain)| travel(p, *plain) > 0.0)
-        {
-            ui.data_mut(|data| data.insert_temp(slots.primary, p.wire));
-        }
-    } else if let Some(&(p, _)) = changed_params.first() {
-        // A key step: the parameter it moved.
-        ui.data_mut(|data| data.insert_temp(slots.primary, p.wire));
-    }
-    ui.data(|data| data.get_temp::<u32>(slots.primary))
-        .and_then(|wire| axes.iter().flatten().find(|(_, p)| p.wire == wire))
-        .map(|(_, p)| *p)
-}
-
-/// The undo step opens with the first move, named after what moves; the drag follows `primary`.
-fn open_gesture(
-    ui: &Ui,
-    out: &mut Vec<Action>,
-    card: &Card,
-    active: Id,
-    gesture: &mut ActiveDrag,
-    primary: &Param,
-) {
-    if !gesture.begun {
-        out.push(cells::begin_param(card, primary.wire));
-        gesture.begun = true;
-    }
-    gesture.param = primary.wire;
-    let gesture = gesture.clone();
-    ui.data_mut(|data| data.insert_temp(active, gesture));
+            .position(|entry| entry.is_some_and(|(_, a)| a.wire == p.wire));
+        k.map_or(0.0, |k| (p.info.to_normalized(plain) - origin[k]).abs())
+    };
+    changes
+        .iter()
+        .max_by(|(a, x), (b, y)| travel(a, *x).total_cmp(&travel(b, *y)))
+        .filter(|(p, plain)| travel(p, *plain) > 0.0)
+        .map(|(p, _)| *p)
 }

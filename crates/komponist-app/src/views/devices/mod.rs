@@ -5,6 +5,8 @@
 pub(crate) mod add_menu;
 mod asset_waveform;
 mod canvas;
+
+pub(crate) use canvas::end_orphaned_drag as end_orphaned_canvas_drag;
 #[cfg(test)]
 mod canvas_tests;
 pub(crate) mod cells;

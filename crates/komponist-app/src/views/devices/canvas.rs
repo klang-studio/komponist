@@ -21,6 +21,8 @@ const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 
 mod geometry;
 mod interaction;
+
+pub(crate) use interaction::end_orphaned_drag;
 mod render;
 mod state;
 mod traversal;
@@ -148,7 +150,7 @@ pub(super) fn draw(
         );
     } else {
         // No list to draw: a drag in progress has lost its target.
-        interaction::end_vanished_drag(ui, out, card, id, None);
+        interaction::end_vanished_drag(ui, out, id, None);
     }
     if canvas.show_title {
         let [x, y] = komponist_ui::widgets::metrics::device::graph::TITLE_POS;

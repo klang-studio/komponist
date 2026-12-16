@@ -627,6 +627,9 @@ impl App {
         self.shell.panel_drag = false;
         self.ui.waveform.readout = None;
         self.draw_shell(&mut root);
+        // A canvas drag whose canvas went away (its card folded, another track, its plugin
+        // window closed) ends its undo gesture here.
+        crate::views::devices::end_orphaned_canvas_drag(&ctx, &mut self.queue);
         self.shell.requests = Requests::default();
         self.flush_queue();
         if komponist_ui::lang(&ctx) != self.lang {
