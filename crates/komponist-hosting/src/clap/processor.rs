@@ -196,7 +196,9 @@ impl ClapProcessor {
                     velocity,
                     note_id,
                 }) => {
-                    if let Some(note) = self.held.on(channel, key, velocity, note_id) {
+                    if let Some(note) =
+                        record_on(&mut self.held, self.notes, channel, key, velocity, note_id)
+                    {
                         self.push_note(time, note);
                     }
                 }
@@ -205,7 +207,9 @@ impl ClapProcessor {
                     key,
                     note_id,
                 }) => {
-                    if let Some(note) = self.held.off(channel, key, note_id) {
+                    if let Some(note) =
+                        record_off(&mut self.held, self.notes, channel, key, note_id)
+                    {
                         self.push_note(time, note);
                     }
                 }
@@ -249,6 +253,38 @@ impl ClapProcessor {
                 Some(WireEventKind::ParamGesture { .. }) | None => {}
             }
         }
+    }
+}
+
+/// Records a wire note-on in the form the plugin gets it: a port that takes only MIDI gets a
+/// MIDI note-on, which a MIDI note-off pairs with (one per strike, whatever its ID), so it is
+/// counted as MIDI; a CLAP port keeps the note's ID.
+fn record_on(
+    held: &mut HeldNotes,
+    notes: NoteTarget,
+    channel: u8,
+    key: u8,
+    velocity: u8,
+    note_id: u32,
+) -> Option<Note> {
+    match notes {
+        NoteTarget::Midi(_) => held.midi(channel, key, velocity.clamp(1, 127), true),
+        NoteTarget::Clap { .. } | NoteTarget::None => held.on(channel, key, velocity, note_id),
+    }
+}
+
+/// Records a wire note-off as [`record_on`] does its note-on: on a port that takes only MIDI it
+/// becomes a MIDI note-off, which ends one strike of its key.
+fn record_off(
+    held: &mut HeldNotes,
+    notes: NoteTarget,
+    channel: u8,
+    key: u8,
+    note_id: u32,
+) -> Option<Note> {
+    match notes {
+        NoteTarget::Midi(_) => held.midi(channel, key, 0, false),
+        NoteTarget::Clap { .. } | NoteTarget::None => held.off(channel, key, note_id),
     }
 }
 
@@ -527,7 +563,38 @@ mod tests {
 
 #[cfg(test)]
 mod note_target_tests {
-    use super::NoteTarget;
+    use super::{HeldNotes, InEvent, NoteTarget, note_event, record_off, record_on};
+    use crate::adapter::NO_NOTE_ID;
+
+    /// Eighth review: a port that takes only MIDI got two structured strikes of one key as two
+    /// MIDI note-ons, but the panic's one wildcard release became a single MIDI note-off, so a
+    /// plugin with a voice per strike kept one sounding.
+    #[test]
+    fn a_midi_only_port_gets_a_release_per_structured_strike() {
+        let notes = NoteTarget::Midi(0);
+        let mut held = HeldNotes::new();
+        record_on(&mut held, notes, 0, 60, 100, 1).unwrap();
+        record_on(&mut held, notes, 0, 60, 100, 2).unwrap();
+        record_on(&mut held, notes, 0, 62, 100, NO_NOTE_ID).unwrap();
+        record_off(&mut held, notes, 0, 62, NO_NOTE_ID).unwrap();
+        let releases: Vec<_> = held
+            .release_all()
+            .filter_map(|note| note_event(notes, 0, note))
+            .map(|event| match event {
+                InEvent::Midi(midi) => midi.data(),
+                _ => panic!("a MIDI port gets MIDI"),
+            })
+            .collect();
+        assert_eq!(releases, [[0x80, 60, 0], [0x80, 60, 0]]);
+        // A CLAP port keeps the IDs: one wildcard ends both.
+        let notes = NoteTarget::Clap {
+            port: 0,
+            midi: false,
+        };
+        record_on(&mut held, notes, 0, 60, 100, 1).unwrap();
+        record_on(&mut held, notes, 0, 60, 100, 2).unwrap();
+        assert_eq!(held.release_all().count(), 1);
+    }
 
     #[test]
     fn only_a_port_that_declares_midi_gets_midi_messages() {

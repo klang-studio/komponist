@@ -13,8 +13,9 @@
 use super::NO_NOTE_ID;
 
 /// MIDI strikes of a key beyond the first that are still sounding, over all addresses, that a
-/// panic ends one by one; further repeats share the release of their address. Bounds the
-/// note-offs one panic sends (see `ALL_NOTES_OFF_ROOM`).
+/// panic ends one by one. Bounds the note-offs one panic sends (see `ALL_NOTES_OFF_ROOM`). A
+/// repeat beyond the budget marks its address ([`Address::midi_overflow`]): it then counts as
+/// held until a panic, which still sends it its counted releases.
 pub(crate) const MIDI_REPEATS_KEPT: usize = 1024;
 
 /// The note IDs one address holds at most; more go to its overflow mark.
@@ -75,6 +76,10 @@ struct Address {
     anonymous: u16,
     /// Notes from MIDI 1.0 messages, paired with their note-offs as MIDI does.
     midi: u16,
+    /// A MIDI strike of this address went uncounted ([`MIDI_REPEATS_KEPT`] was used up): its
+    /// note-offs can no longer tell when the last strike ends, so the address keeps one strike
+    /// counted until a panic.
+    midi_overflow: bool,
     /// An addressed note did not fit `ids`: the address counts as held until a wildcard
     /// note-off or a panic ends it.
     overflow: bool,
@@ -85,6 +90,7 @@ impl Address {
         ids: [NO_NOTE_ID; IDS_PER_ADDRESS],
         anonymous: 0,
         midi: 0,
+        midi_overflow: false,
         overflow: false,
     };
 
@@ -107,6 +113,9 @@ pub(crate) struct HeldNotes {
     active: [u64; WORDS],
     /// MIDI strikes counted beyond the first of their address, at most [`MIDI_REPEATS_KEPT`].
     repeats: usize,
+    /// Addresses panics have visited, so tests can see a panic skip the empty ones.
+    #[cfg(test)]
+    visited: usize,
 }
 
 impl HeldNotes {
@@ -115,6 +124,8 @@ impl HeldNotes {
             addresses: Box::new([Address::EMPTY; ADDRESSES]),
             active: [0; WORDS],
             repeats: 0,
+            #[cfg(test)]
+            visited: 0,
         }
     }
 
@@ -151,6 +162,7 @@ impl HeldNotes {
         if note_id == NO_NOTE_ID {
             *address = Address {
                 midi: address.midi,
+                midi_overflow: address.midi_overflow,
                 ..Address::EMPTY
             };
         } else if let Some(id) = address.ids.iter_mut().find(|id| **id == note_id) {
@@ -178,13 +190,21 @@ impl HeldNotes {
             } else if self.repeats < MIDI_REPEATS_KEPT && address.midi < u16::MAX {
                 address.midi += 1;
                 self.repeats += 1;
+            } else {
+                address.midi_overflow = true;
             }
             self.mark(index);
         } else {
-            if address.midi > 1 {
-                self.repeats -= 1;
+            match address.midi {
+                0 => {}
+                // Uncounted strikes may still sound: the last counted one stays until a panic.
+                1 if address.midi_overflow => {}
+                1 => address.midi = 0,
+                _ => {
+                    address.midi -= 1;
+                    self.repeats -= 1;
+                }
             }
-            address.midi = address.midi.saturating_sub(1);
             self.unmark_if_empty(index);
         }
         Some(Note {
@@ -262,6 +282,10 @@ impl Iterator for Releases<'_> {
             let index = self.word * 64 + bits.trailing_zeros() as usize;
             *bits &= *bits - 1;
             let address = std::mem::replace(&mut self.notes.addresses[index], Address::EMPTY);
+            #[cfg(test)]
+            {
+                self.notes.visited += 1;
+            }
             self.current = Some((
                 (index % 16) as u8,
                 (index / 16) as u8,
@@ -366,6 +390,35 @@ mod tests {
         assert_eq!(held.release_all().count(), 2);
     }
 
+    /// Eighth review: with the repeat budget used up, a second strike of another key went
+    /// uncounted, so the note-off of the first left the second sounding but no longer held.
+    #[test]
+    fn an_uncounted_repeat_keeps_its_key_held_until_a_panic() {
+        let mut held = HeldNotes::new();
+        for _ in 0..=MIDI_REPEATS_KEPT {
+            held.midi(1, 70, 90, true);
+        }
+        for _ in 0..=MIDI_REPEATS_KEPT {
+            held.midi(1, 70, 0, false);
+        }
+        // The budget is free again, then used up by another key.
+        for _ in 0..=MIDI_REPEATS_KEPT {
+            held.midi(1, 71, 90, true);
+        }
+        held.midi(2, 72, 90, true);
+        held.midi(2, 72, 90, true);
+        held.midi(2, 72, 0, false);
+        // Even more note-offs than strikes do not end it.
+        held.midi(2, 72, 0, false);
+        let released: Vec<_> = held.release_all().map(|n| (n.channel, n.key)).collect();
+        assert_eq!(released.iter().filter(|&&a| a == (2, 72)).count(), 1);
+        assert_eq!(released.len(), 1 + MIDI_REPEATS_KEPT + 1);
+        // The panic clears the mark.
+        held.midi(2, 72, 90, true);
+        held.midi(2, 72, 0, false);
+        assert_eq!(held.release_all().count(), 0);
+    }
+
     #[test]
     fn a_dropped_release_list_still_ends_every_note() {
         let mut held = HeldNotes::new();
@@ -379,22 +432,43 @@ mod tests {
     }
 
     /// Seventh review: a panic copied and walked the whole table, about 29 µs each even when
-    /// nothing was held, so a block of 1,000 panics overran a 128-frame block's 2.67 ms.
+    /// nothing was held, so a block of 1,000 panics overran a 128-frame block's 2.67 ms. A panic
+    /// looks at the addresses the bit set marks, and an address a note-off emptied is unmarked.
     #[test]
     fn a_panic_visits_only_the_held_addresses() {
         let mut held = HeldNotes::new();
-        let start = std::time::Instant::now();
-        for i in 0..10_000u32 {
-            held.on((i % 16) as u8, 60, 100, i);
-            assert_eq!(held.release_all().count(), 1);
-            assert_eq!(held.release_all().count(), 0);
+        let visited = |held: &mut HeldNotes| {
+            let before = held.visited;
+            let released = held.release_all().count();
+            (held.visited - before, released)
+        };
+        assert_eq!(visited(&mut held), (0, 0), "an empty panic visits nothing");
+        held.on(0, 60, 100, 1);
+        held.on(5, 90, 100, NO_NOTE_ID);
+        held.midi(3, 10, 100, true);
+        held.on(1, 20, 100, 2);
+        held.off(1, 20, 2);
+        assert_eq!(visited(&mut held), (3, 3));
+        assert_eq!(visited(&mut held), (0, 0));
+    }
+
+    /// The time a panic takes at several fill levels (optimised: `cargo test --release -p
+    /// komponist-hosting held_notes::tests::panic_cost -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "release performance measurement"]
+    fn panic_cost() {
+        let mut held = HeldNotes::new();
+        for addresses in [0usize, 16, 256, 2048] {
+            let start = std::time::Instant::now();
+            for _ in 0..1000 {
+                for index in 0..addresses {
+                    held.on((index % 16) as u8, (index / 16) as u8, 100, NO_NOTE_ID);
+                }
+                std::hint::black_box(held.release_all().count());
+            }
+            let us = start.elapsed().as_secs_f64() * 1e3;
+            println!("{addresses} held addresses: {us:.2} µs per note-ons and panic");
         }
-        let elapsed = start.elapsed();
-        // 20,000 panics; the old table walk took seconds for them even optimised.
-        assert!(
-            elapsed < std::time::Duration::from_millis(250),
-            "20,000 panics took {elapsed:?}"
-        );
     }
 
     #[test]
