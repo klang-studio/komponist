@@ -7,7 +7,8 @@ mod asset_waveform;
 mod canvas;
 pub(crate) mod cells;
 pub(crate) use cells::{
-    pad_bank_page, pad_overview_page, select_pad, selected_pad, show_pad_overview,
+    choose_pad, pad_bank_page, pad_choices, pad_overview_page, select_pad, selected_pad,
+    show_pad_overview,
 };
 mod data_graph;
 pub mod frame;

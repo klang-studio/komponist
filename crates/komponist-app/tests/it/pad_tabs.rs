@@ -559,4 +559,51 @@ fn an_added_articulation_row_opens_its_tab_and_playback_leaves_the_selection() {
         Some(0),
         "hits never move the step row"
     );
+    // A click on the open tab of the pad the hit chose brings the step row to that pad.
+    h.state_mut()
+        .dispatch(Action::Transport(TransportAction::TogglePlay));
+    h.run_steps(3);
+    click_tab(&mut h, "Snare");
+    assert_eq!(selected_tab(&h), "Snare");
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(1),
+        "an explicit choice moves the step row"
+    );
+}
+
+/// Removing the selected first row selects the row that takes its place, and that row's pad
+/// opens although the cursor's index stays 0.
+#[test]
+fn removing_the_selected_first_row_opens_the_next_rows_tab() {
+    let dir = scratch("pad-tabs-remove-first");
+    let Some((app, _, clip)) = rows_app(&dir, Lang::De) else {
+        return;
+    };
+    let mut h = harness(app);
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    h.run_steps(3);
+    select_row(&mut h, clip, 0);
+    assert_eq!(selected_tab(&h), "Bassdrum");
+    h.state_mut()
+        .dispatch(Action::Edit(komponist_app::EditAction::RemoveStepRow {
+            clip,
+            row: 0,
+        }));
+    h.run_steps(4);
+    assert_eq!(rows(h.state(), clip)[0].0, "Snare");
+    assert_eq!(
+        h.state().ui().selection.step.map(|cursor| cursor.row),
+        Some(0)
+    );
+    assert_eq!(selected_tab(&h), "Snare", "the new first row's pad opened");
+    // Removing another row leaves the tab alone.
+    h.state_mut()
+        .dispatch(Action::Edit(komponist_app::EditAction::RemoveStepRow {
+            clip,
+            row: 1,
+        }));
+    h.run_steps(4);
+    assert_eq!(selected_tab(&h), "Snare");
 }

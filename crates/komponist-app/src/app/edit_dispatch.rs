@@ -304,11 +304,20 @@ impl App {
         if !self.apply("undo-remove-row", |p| edits::remove_step_row(p, clip, row)) {
             return;
         }
-        if let Some(cursor) = self.ui.selection.step.as_mut()
-            && cursor.clip == clip
-            && (cursor.row > row || (cursor.row == row && row > 0))
-        {
+        let Some(cursor) = self.ui.selection.step.as_mut() else {
+            return;
+        };
+        if cursor.clip != clip {
+            return;
+        }
+        let removed_selected = cursor.row == row;
+        if cursor.row > row || (removed_selected && row > 0) {
             cursor.row -= 1;
+        }
+        if removed_selected {
+            // The cursor now names another row (at row 0 even the same index), so its pad's tab
+            // opens as if that row had been picked.
+            self.dialogs.samples.pick_step_row();
         }
     }
 }

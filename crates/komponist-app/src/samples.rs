@@ -52,6 +52,8 @@ struct PadSync {
     cursor: Option<(ClipId, usize)>,
     sel: usize,
     hit: Option<u32>,
+    /// The device's explicit pad choices ([`crate::views::devices::pad_choices`]).
+    choices: u32,
 }
 
 struct PadInput {
@@ -102,6 +104,7 @@ impl App {
         {
             let hit_counter = hit.map(|(counter, _)| counter);
             let sel = crate::views::devices::selected_pad(ctx, device);
+            let choices = crate::views::devices::pad_choices(ctx, device);
             let on_overview = overview && crate::views::devices::pad_overview_page(ctx, device);
             // The pattern of the open step clip, if it is this sampler's track's.
             let pattern = open
@@ -135,6 +138,7 @@ impl App {
                     cursor: cursor_row,
                     sel,
                     hit: hit_counter,
+                    choices,
                 });
             let mut chosen = None;
             let mut hit_chose = false;
@@ -156,7 +160,9 @@ impl App {
                 ctx.request_repaint();
             }
             let mut cursor_row = cursor_row;
-            if now != last.sel
+            // A pad change moves the cursor to the pad's row, and so does an explicit choice of
+            // the pad already selected (a hit may have chosen it without moving the cursor).
+            if (now != last.sel || choices != last.choices)
                 && !hit_chose
                 && cursor_pad != Some(now)
                 && let Some((clip, p)) = &pattern
@@ -178,6 +184,7 @@ impl App {
                     cursor: cursor_row,
                     sel: now,
                     hit: hit_counter,
+                    choices,
                 },
             );
         }
