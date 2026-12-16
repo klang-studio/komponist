@@ -347,6 +347,8 @@ pub(crate) struct Bridge {
     display_request: Option<u32>,
     /// The revision of `display`.
     display_revision: Option<u64>,
+    /// A card read the display since the last poll: only shown canvases are polled.
+    pub(crate) display_wanted: std::sync::atomic::AtomicBool,
     pub native_layout: Option<Arc<komponist_plugin_api::native_layout::NativeLayout>>,
     bundle: PathBuf,
     macro_snapshots: Vec<Weak<[u8]>>,
@@ -503,6 +505,7 @@ impl Bridge {
             display: None,
             display_request: None,
             display_revision: None,
+            display_wanted: std::sync::atomic::AtomicBool::new(false),
             native_layout: None,
             bundle: s.catalog_bundle.to_path_buf(),
             macro_snapshots: Vec::new(),
@@ -961,7 +964,11 @@ impl Bridge {
     }
 
     pub(crate) fn poll_display(&mut self) {
-        if self.running()
+        // Only a canvas someone looks at is polled: a card reads its display every frame.
+        if self
+            .display_wanted
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+            && self.running()
             && self.state_restores.is_empty()
             && self.display_request.is_none()
             && self

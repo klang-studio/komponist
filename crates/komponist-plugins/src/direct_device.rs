@@ -89,6 +89,8 @@ pub(crate) struct DirectDevice {
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
     /// The revision of `display`.
     display_revision: Option<u64>,
+    /// A card read the display since the last poll: only shown canvases are polled.
+    pub(crate) display_wanted: std::sync::atomic::AtomicBool,
     macro_params: BTreeMap<u32, f64>,
     /// A direct lane retains the host base. An automated macro retains its saved output.
     automated_params: BTreeMap<u32, Option<f64>>,
@@ -269,6 +271,7 @@ impl DirectDevice {
             capture_preset: false,
             display: None,
             display_revision: None,
+            display_wanted: std::sync::atomic::AtomicBool::new(false),
             macro_params: BTreeMap::new(),
             automated_params: BTreeMap::new(),
             released_automation: BTreeSet::new(),
@@ -548,7 +551,11 @@ impl DirectDevice {
     /// Every frame: asks the device for its display revision and redraws on a new one, so a
     /// drag on a canvas target shows in the next frame.
     pub(crate) fn poll_display(&mut self) {
-        if self.pending_restore.is_none()
+        // Only a canvas someone looks at is polled: a card reads its display every frame.
+        if self
+            .display_wanted
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+            && self.pending_restore.is_none()
             && self.status == DeviceStatus::Ok
             && self
                 .layout

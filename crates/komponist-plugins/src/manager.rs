@@ -1104,15 +1104,20 @@ impl PluginManager {
             .or_else(|| self.bridges.get(&device).map(Bridge::params))
     }
 
-    /// The last validated display list for a live device.
+    /// The last validated display list for a live device. Reading it is what keeps the device's
+    /// canvases polled: a device whose card is not shown is not asked for its display.
     pub fn device_display(
         &self,
         device: DeviceId,
     ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+        use std::sync::atomic::Ordering::Relaxed;
         if let Some(direct) = self.direct.get(&device) {
+            direct.display_wanted.store(true, Relaxed);
             return direct.display.as_ref();
         }
-        self.bridges.get(&device)?.display.as_ref()
+        let bridge = self.bridges.get(&device)?;
+        bridge.display_wanted.store(true, Relaxed);
+        bridge.display.as_ref()
     }
 
     /// The validated native layout for a running bridge.

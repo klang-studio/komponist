@@ -1109,6 +1109,16 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
             .into_iter()
             .all(|id| app.engine().host().status(id) == DeviceStatus::Ok)
     });
+    // No card has read the canvas yet, so it is not polled: frames pass without a display.
+    let mut frames = 0;
+    step_until(&mut app, "frames without a reader", |_| {
+        frames += 1;
+        frames > 30
+    });
+    assert!(
+        app.engine().host().device_display(graphs).is_none(),
+        "a canvas nobody showed was polled"
+    );
     let host = app.engine().host();
     assert!(host.native_layout(valid).is_some());
     assert!(host.native_layout(missing).is_none());
