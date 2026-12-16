@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(gm.other.len(), 127);
         assert_eq!(gm.other[36], (36, Some("808 Kick".to_owned())));
         // Pads without names: the S03 names by position, as a new clip's rows have them.
-        let nameless = bank((0..5).map(|i| pad(60 + i, &[])).collect());
+        let nameless = self::bank((0..5).map(|i| pad(60 + i, &[])).collect());
         let menu = row_menu(Lang::En, Some(&nameless), &[], &[60, 61]);
         assert_eq!(
             menu.instrument,
