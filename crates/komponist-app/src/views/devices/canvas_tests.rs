@@ -908,3 +908,73 @@ fn a_slider_that_a_model_change_hides_mid_drag_ends_its_gesture() {
     h.run();
     assert_eq!(ends(&h), (1, 0));
 }
+
+#[test]
+fn of_two_targets_with_one_bounding_box_the_one_under_the_pointer_takes_it() {
+    use komponist_plugin_api::device_canvas::{Action as TargetAction, DisplayList, Frame, Shape};
+    use std::sync::Arc;
+
+    // Two triangles that halve one square: their bounding boxes are the same.
+    let triangle = |id: &str, points: Vec<[f32; 2]>, key| Shape::Target {
+        id: id.into(),
+        points,
+        label: id.into(),
+        action: TargetAction::Audition { key },
+    };
+    let list = DisplayList {
+        frames: vec![Frame {
+            key: "mechanism".into(),
+            shapes: vec![
+                triangle(
+                    "upper",
+                    vec![[20.0, 20.0], [120.0, 20.0], [20.0, 120.0]],
+                    60,
+                ),
+                triangle(
+                    "lower",
+                    vec![[120.0, 20.0], [120.0, 120.0], [20.0, 120.0]],
+                    62,
+                ),
+            ],
+        }],
+        fm_topologies: Vec::new(),
+    };
+    let mut h = instrument_harness(Lang::En);
+    h.state_mut().0.display = Some(Arc::new(
+        DisplayList::decode(&list.encode().unwrap()).unwrap(),
+    ));
+    h.run();
+    // Both still reach screen readers.
+    let upper = h.get_by_role_and_label(Role::Button, "upper").rect();
+    assert_eq!(h.get_by_role_and_label(Role::Button, "lower").rect(), upper);
+    let auditioned = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>| {
+        h.state()
+            .1
+            .iter()
+            .filter_map(|a| match a {
+                Action::Plugin(PluginAction::AuditionNote { key, .. }) => Some(*key),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for (at, key) in [(0.15, 60), (0.85, 62), (0.2, 60)] {
+        let pos = upper.lerp_inside(egui::vec2(at, at));
+        h.hover_at(pos);
+        h.run();
+        h.state_mut().1.clear();
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+        assert_eq!(auditioned(&h), [key], "a click at {at} of the square");
+    }
+}

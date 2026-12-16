@@ -540,7 +540,15 @@ pub enum Shape {
 }
 
 impl Shape {
-    fn valid(&self, depth: usize, count: &mut usize, targets: &mut BTreeSet<String>) -> bool {
+    /// `rotated`: a group around this shape rotates. A clip inside one is invalid: the host
+    /// clips to axis-aligned rectangles, and a rotated one would clip to its bounding box.
+    fn valid(
+        &self,
+        depth: usize,
+        rotated: bool,
+        count: &mut usize,
+        targets: &mut BTreeSet<String>,
+    ) -> bool {
         *count += 1;
         if *count > MAX_SHAPES || depth >= MAX_DEPTH {
             return false;
@@ -589,13 +597,14 @@ impl Shape {
                 children,
             } => {
                 clip.is_none_or(|[min, max]| {
-                    point(min) && point(max) && min[0] <= max[0] && min[1] <= max[1]
+                    !rotated && point(min) && point(max) && min[0] <= max[0] && min[1] <= max[1]
                 }) && transform.valid()
                     && opacity.valid(unit)
                     && when.as_ref().is_none_or(|when| when.valid(0))
-                    && children
-                        .iter()
-                        .all(|child| child.valid(depth + 1, count, targets))
+                    && children.iter().all(|child| {
+                        let rotated = rotated || transform.rotate.is_some();
+                        child.valid(depth + 1, rotated, count, targets)
+                    })
             }
             Self::Target {
                 id,
@@ -725,7 +734,7 @@ impl DisplayList {
                     && frame
                         .shapes
                         .iter()
-                        .all(|shape| shape.valid(0, &mut count, &mut targets))
+                        .all(|shape| shape.valid(0, false, &mut count, &mut targets))
             })
             && self
                 .fm_topologies
@@ -1045,6 +1054,31 @@ mod tests {
             *clip = Some([[10.0, 0.0], [0.0, 10.0]]);
         }
         rejects(clipped);
+        // A clip inside a rotating group would be its bounding box: rejected, at any depth. A
+        // group's own rotation is fine, its clip is in the parent's coordinates.
+        let clip_in = |rotate_outer: bool, rotate_own: bool| {
+            let mut inner = group(None, vec![rectangle()]);
+            if let Shape::Group {
+                clip, transform, ..
+            } = &mut inner
+            {
+                *clip = Some([[0.0, 0.0], [10.0, 10.0]]);
+                transform.rotate = rotate_own.then_some(Rotate {
+                    pivot: [0.0, 0.0],
+                    degrees: Value::Fixed(30.0),
+                });
+            }
+            let mut outer = group(None, vec![group(None, vec![inner])]);
+            if let Shape::Group { transform, .. } = &mut outer {
+                transform.rotate = rotate_outer.then_some(Rotate {
+                    pivot: [0.0, 0.0],
+                    degrees: Value::Fixed(30.0),
+                });
+            }
+            outer
+        };
+        rejects(clip_in(true, false));
+        assert!(list(vec![clip_in(false, true)]).encode().is_some());
         let mut stretched = group(None, vec![rectangle()]);
         if let Shape::Group { transform, .. } = &mut stretched {
             transform.scale = Some(Scale {

@@ -65,14 +65,28 @@ pub(super) fn interact(
     let mut dragged = None;
     // The target of the drag in progress, if it is still here to end it.
     let mut seen = None;
-    for target in targets {
+    let pointed = pointed(ui, targets);
+    let dragging = active_drag(ui.ctx())
+        .filter(|drag| drag.canvas == id)
+        .map(|drag| drag.target);
+    for (index, target) in targets.iter().enumerate() {
         // A target clipped out of sight takes no input and does not reach screen readers.
         let bounds = Rect::from_points(&target.outline).intersect(target.clip);
         if !bounds.is_positive() {
             continue;
         }
         let target_id = id.with(("target", target.id));
-        let response = ui.interact(bounds, target_id, Sense::click_and_drag());
+        // egui hits rectangles: where another target's outline holds the pointer, this one's
+        // bounding box gives way to it (the later one would win, also outside its outline). It
+        // still takes the keyboard focus and reaches screen readers.
+        let takes_pointer =
+            pointed.is_none_or(|k| k == index) || dragging.as_deref() == Some(target.id);
+        let sense = if takes_pointer {
+            Sense::click_and_drag()
+        } else {
+            Sense::focusable_noninteractive()
+        };
+        let response = ui.interact(bounds, target_id, sense);
         let name = (scene.label)(target.label).unwrap_or(target.label);
         let inside = |pos: Option<Pos2>| {
             pos.is_some_and(|pos| {
@@ -166,6 +180,14 @@ pub(super) fn interact(
     }
     end_vanished_drag(ui, out, id, seen);
     (hovered, dragged)
+}
+
+/// The topmost target (the last drawn) whose outline holds the pointer, if any does.
+fn pointed(ui: &Ui, targets: &[Target<'_>]) -> Option<usize> {
+    let pos = ui.input(|input| input.pointer.latest_pos())?;
+    targets
+        .iter()
+        .rposition(|t| t.clip.contains(pos) && geometry::contains(&t.outline, pos))
 }
 
 /// Ends this canvas's drag whose target it no longer draws (`seen` names the dragged target this

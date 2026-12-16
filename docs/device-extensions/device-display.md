@@ -76,6 +76,8 @@ the factors `x` and `y` around the `scale` pivot (a pin that grows from a fixed 
 their width), then rotates them clockwise by `degrees` around the `rotate` pivot, then
 translates them, all in the parent's coordinates. `clip`, `[min, max]` in the parent's
 coordinates, cuts the children off outside that rectangle (a wave that scrolls through a window).
+A clip inside a group that rotates is invalid: the host clips to axis-aligned rectangles (a
+group's own rotation is fine, its clip is in the parent's coordinates).
 A group with `when` shows only while its condition holds:
 
 | Condition | Holds while |
