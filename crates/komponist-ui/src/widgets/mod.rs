@@ -657,6 +657,10 @@ pub mod metrics {
             /// Least room between a name and the rail, and between the rail and the value, so a
             /// longer name (English) moves the section's rails right instead of under the text.
             pub const GAP: f32 = komponist_tokens::space::SPACE_1_5;
+            /// The least width of the rail: in a narrow cell with long names the names give way
+            /// (cut with „…“), not the value or the slider (third review: two and a half thumbs,
+            /// so "Hardness" still fits beside "0.50" in a two-column cell).
+            pub const RAIL_MIN_W: f32 = 20.0;
             /// Rail stroke and thumb radius (proposal: 3 and 4).
             pub const RAIL_WIDTH: f32 = 3.0;
             pub const THUMB: f32 = 4.0;

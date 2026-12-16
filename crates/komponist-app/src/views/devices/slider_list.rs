@@ -240,6 +240,7 @@ fn rows(
     let frame = RowFrame {
         body,
         rail: rows.rail,
+        name_room: rows.name_room,
         ink: color32(palette.base),
         font: fonts::font_id(&typography::SMALL),
     };
@@ -262,6 +263,8 @@ struct RowsLayout<'a> {
     count: usize,
     /// The rails' horizontal extent.
     rail: RangeInclusive<f32>,
+    /// The width a name may take before it is cut.
+    name_room: f32,
 }
 
 fn layout_rows<'a>(
@@ -299,14 +302,65 @@ fn layout_rows<'a>(
                 .x
         })
         .fold(0.0, f32::max);
-    let start = x(body, m::RAIL[0]).max(x(body, m::NAME_X) + widest + m::GAP);
-    let rail = start..=x(body, m::RAIL[1]).max(start + m::GAP);
+    // The value column comes first, then the rail's least width; the names take what is left.
+    let widest_value = visible
+        .iter()
+        .map(|(_, p)| {
+            ui.painter()
+                .layout_no_wrap(p.text_at(p.value), font.clone(), color32(color::TEXT_1))
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let (rail, name_room) = columns(body, widest, widest_value);
     RowsLayout {
         visible,
         names,
         count,
         rail,
+        name_room,
     }
+}
+
+/// The rail of a section `body` wide whose widest name and value are `name` and `value` points
+/// wide, and the room its names get: the value column and the rail's least width come first,
+/// the rail starts after the widest name if that leaves them, and the names are cut otherwise.
+fn columns(body: Rect, name: f32, value: f32) -> (RangeInclusive<f32>, f32) {
+    let end = x(body, m::RAIL[1]).min(x(body, m::VALUE_X) - value - m::GAP);
+    let name_x = x(body, m::NAME_X);
+    let start = x(body, m::RAIL[0])
+        .max(name_x + name + m::GAP)
+        .min(end - m::RAIL_MIN_W)
+        .max(name_x);
+    (
+        start..=end.max(start + m::GAP),
+        (start - m::GAP - name_x).max(0.0),
+    )
+}
+
+/// `name`, or its longest beginning that fits `room` points with „…“, measured as it is drawn.
+fn fitted<'n>(ui: &Ui, name: &'n str, font: &FontId, room: f32) -> Cow<'n, str> {
+    let width = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), color32(color::TEXT_2))
+            .size()
+            .x
+    };
+    if width(name) <= room {
+        return Cow::Borrowed(name);
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let candidate: String = chars[..mid].iter().collect::<String>() + "\u{2026}";
+        if width(&candidate) <= room {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    Cow::Owned(chars[..lo].iter().collect::<String>() + "\u{2026}")
 }
 
 /// What the sliders of one section share.
@@ -315,6 +369,8 @@ struct RowFrame {
     body: Rect,
     /// The rails' horizontal extent.
     rail: RangeInclusive<f32>,
+    /// The width a name may take before it is cut.
+    name_room: f32,
     /// The track colour of the filled rail and the hovered name.
     ink: Color32,
     font: FontId,
@@ -333,6 +389,7 @@ fn slider(
     let RowFrame {
         body,
         rail,
+        name_room,
         ink,
         font,
     } = frame;
@@ -360,16 +417,18 @@ fn slider(
     line(thumb, *ink);
     ui.painter()
         .circle_filled(pos2(thumb, cy), m::THUMB, color32(color::TEXT_1));
+    // A name too long for the cell is cut; the slider keeps it whole for screen readers.
+    let name_colour = if r.has_focus() || r.hovered() {
+        *ink
+    } else {
+        color32(color::TEXT_2)
+    };
     ui.painter().text(
         pos2(x(*body, m::NAME_X), cy),
         Align2::LEFT_CENTER,
-        name,
+        fitted(ui, name, font, *name_room),
         font.clone(),
-        if r.has_focus() || r.hovered() {
-            *ink
-        } else {
-            color32(color::TEXT_2)
-        },
+        name_colour,
     );
     // "Wert eingeben" from the context menu edits the value in place of its text.
     if komponist_ui::widgets::number_field::value_entry_open(ui.ctx(), r.id) {
@@ -429,5 +488,42 @@ fn slider_change(ui: &Ui, r: &egui::Response, n: f64, rail: &RangeInclusive<f32>
         })
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(width: f32) -> Rect {
+        Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 100.0))
+    }
+
+    #[test]
+    fn a_wide_cell_keeps_the_proposal_columns() {
+        // Forte's slider column: 236 points, short names and values.
+        let (rail, room) = columns(body(236.0), 50.0, 30.0);
+        assert_eq!(*rail.start(), x(body(236.0), m::RAIL[0]));
+        assert_eq!(*rail.end(), x(body(236.0), m::RAIL[1]));
+        assert!(room >= 50.0);
+    }
+
+    #[test]
+    fn long_names_in_a_narrow_cell_give_way_to_the_value_and_the_rail() {
+        let narrow = body(116.0);
+        let value_left = x(narrow, m::VALUE_X) - 46.0;
+        let (rail, room) = columns(narrow, 200.0, 46.0);
+        // The value keeps its column, the rail its least width; the name is cut to the rest.
+        assert!(*rail.end() + m::GAP <= value_left + 1e-3, "{rail:?}");
+        assert!(
+            rail.end() - rail.start() >= m::RAIL_MIN_W - 1e-3,
+            "{rail:?}"
+        );
+        assert!(x(narrow, m::NAME_X) + room + m::GAP <= *rail.start() + 1e-3);
+        assert!(room < 200.0);
+        // Narrower still, nothing leaves the cell.
+        let tiny = body(60.0);
+        let (rail, room) = columns(tiny, 200.0, 46.0);
+        assert!(*rail.start() >= x(tiny, m::NAME_X) && room >= 0.0);
     }
 }
