@@ -811,7 +811,7 @@ fn choosing_the_same_step_row_again_selects_its_pad() {
         h.state_mut()
             .dispatch(Action::Ui(UiAction::Select(SelectionChange::Step {
                 clip,
-                row: 5,
+                row: 3,
                 step: None,
             })));
         h.run_steps(4);
@@ -825,7 +825,7 @@ fn choosing_the_same_step_row_again_selects_its_pad() {
         h.state().ui().selection.step,
         Some(StepCursor {
             clip,
-            row: 5,
+            row: 3,
             step: None
         }),
         "a hit never moves the step row"
