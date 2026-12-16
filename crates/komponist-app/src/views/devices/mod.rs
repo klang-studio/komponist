@@ -300,142 +300,16 @@ impl View for Devices {
         }
 
         let visible = model::visible(&spans, scroll_x, body.width());
-        // The live spectrum of the visible frames (WP-92); hidden ones cost nothing.
+        // The data of the visible frames (WP-92); hidden ones cost nothing.
         for ((c, on_screen), device) in cards.iter_mut().zip(&visible).zip(&track.channel.devices) {
-            let expanded = *on_screen && c.state == model::CardState::Ok && !c.collapsed;
-            if expanded {
+            let visible_and_expanded =
+                *on_screen && c.state == model::CardState::Ok && !c.collapsed;
+            if visible_and_expanded {
                 c.asset_waveforms =
                     self.asset_waveforms
                         .for_card(ui.ctx(), c, device, ctx.project_dir);
             }
-            let show = expanded && !c.bypass;
-            let host = ctx.engine.host();
-            c.pad_activity = c.pad_bank().filter(|_| show).and_then(|bank| {
-                let tap = host.signal_tap(c.device, bank.activity_tap.as_deref()?)?;
-                ctx.meters
-                    .named_pad_activity(c.device, tap, bank.pads.len(), now)
-            });
-            // A tab bank's lamps follow the activity tap while it reports (the pad grid repaints
-            // with its playheads).
-            if c.pad_activity.is_some()
-                && c.pad_bank().is_some_and(|bank| {
-                    bank.presentation == komponist_plugin_api::native_layout::PadPresentation::Tabs
-                })
-            {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(50));
-            }
-            if expanded
-                && c.native_layout
-                    .as_ref()
-                    .is_some_and(|layout| layout.uses_device_data())
-            {
-                ctx.send(Action::Plugin(PluginAction::RequestDeviceData {
-                    device: c.device,
-                }));
-            }
-            c.step_positions = c.native_layout.clone().filter(|_| show).and_then(|layout| {
-                let tap = c
-                    .native_page()?
-                    .cells
-                    .iter()
-                    .filter_map(|cell| cell.graph.as_ref()?.signal_taps.get("playheads"))
-                    .next()?;
-                let tap = host.signal_tap(c.device, tap)?;
-                let lengths: Vec<u16> = layout.device_data().iter().map(|a| a.len).collect();
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(50));
-                ctx.meters
-                    .named_step_positions(c.device, tap, &lengths, now)
-            });
-            // A bypassed card keeps its picture; only its motion pauses.
-            if expanded {
-                feed_canvases(c, ShownPages::Current, !c.bypass, host, ctx.meters);
-            } else {
-                c.canvas_live.clear();
-            }
-            c.native_meter_levels = c
-                .native_page()
-                .filter(|_| show)
-                .into_iter()
-                .flat_map(|page| &page.cells)
-                .filter_map(|cell| {
-                    let tap = host.signal_tap(c.device, cell.reduction_tap.as_deref()?)?;
-                    let levels = ctx.meters.named_device_levels(c.device, tap, now)?;
-                    Some((cell.col, levels))
-                })
-                .collect();
-            c.graph_signals = c
-                .native_page()
-                .into_iter()
-                .flat_map(|page| &page.cells)
-                .filter_map(|cell| {
-                    let graph = cell.graph.as_ref()?;
-                    let pad = c.pad_for_asset(graph.asset_slot);
-                    if graph.signal_taps.is_empty() && !graph.waveform_markers && pad.is_none() {
-                        return None;
-                    }
-                    let named = |role| {
-                        let key = graph.signal_taps.get(role)?;
-                        host.signal_tap(c.device, key)
-                    };
-                    let analysis = named("spectrum").and_then(|tap| {
-                        let enabled = graph.slots.get("spectrum_enabled").is_none_or(|&wire| {
-                            c.param(&ParamId::plugin(wire))
-                                .is_some_and(|param| param.value >= 0.5)
-                        });
-                        ctx.meters
-                            .named_analysis(c.device, tap, show && enabled, now)
-                    });
-                    let (detector, reduction) = (named("level"), named("reduction"));
-                    let dynamics =
-                        (show && (detector.is_some() || reduction.is_some())).then(|| {
-                            ctx.meters
-                                .named_dynamics(c.device, detector, reduction, now)
-                        });
-                    let playable_asset = graph.asset_slot.is_some_and(|id| {
-                        c.asset_waveforms.contains_key(&id)
-                            && c.asset_slots.iter().any(|(slot, _)| {
-                                slot.id == id
-                                    && slot.status
-                                        == komponist_plugin_api::device_assets::AssetStatus::Ready
-                            })
-                    });
-                    let playhead = (show && playable_asset)
-                        .then(|| {
-                            pad.and_then(|pad| c.pad_activity.as_ref()?.playheads[pad])
-                                .or_else(|| {
-                                    ctx.meters.named_playhead(c.device, named("playhead")?, now)
-                                })
-                        })
-                        .flatten();
-                    let markers = graph
-                        .asset_slot
-                        .filter(|_| {
-                            expanded
-                                && graph.waveform_markers
-                                && (playable_asset || graph.waveform_slice_controls.is_some())
-                        })
-                        .and_then(|slot| {
-                            ctx.send(Action::Plugin(PluginAction::RequestWaveformMarkers {
-                                device: c.device,
-                                slot,
-                            }));
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_millis(100));
-                            host.waveform_markers(c.device, slot).cloned()
-                        });
-                    Some((
-                        (cell.row, cell.col),
-                        model::GraphSignals {
-                            analysis,
-                            dynamics,
-                            playhead,
-                            markers,
-                        },
-                    ))
-                })
-                .collect();
+            prepare_card(ui, ctx, c, visible_and_expanded, now);
         }
         self.asset_waveforms.retain_visible(ui.ctx());
         track_macros::card(ui, ctx, macro_area, track, card_height, scroll_y);
@@ -454,6 +328,165 @@ impl View for Devices {
         ctx.ui.devices.scroll_x = sx;
         ctx.ui.devices.scroll_y = sy;
     }
+}
+
+/// Prepares a chain card for drawing: requests what a shown card needs (its device data, its
+/// display, its waveform markers) when `visible_and_expanded`, and reads its live signals (pad
+/// activity, step positions, canvas channels, meters, analysis) only when it also is not
+/// bypassed. A bypassed card keeps its picture; only what plays through it pauses.
+fn prepare_card(
+    ui: &Ui,
+    ctx: &mut ViewCtx<'_>,
+    c: &mut model::Card,
+    visible_and_expanded: bool,
+    now: f64,
+) {
+    let reads_live_signals = visible_and_expanded && !c.bypass;
+    let host = ctx.engine.host();
+    c.pad_activity = c
+        .pad_bank()
+        .filter(|_| reads_live_signals)
+        .and_then(|bank| {
+            let tap = host.signal_tap(c.device, bank.activity_tap.as_deref()?)?;
+            ctx.meters
+                .named_pad_activity(c.device, tap, bank.pads.len(), now)
+        });
+    // A tab bank's lamps follow the activity tap while it reports (the pad grid repaints
+    // with its playheads).
+    if c.pad_activity.is_some()
+        && c.pad_bank().is_some_and(|bank| {
+            bank.presentation == komponist_plugin_api::native_layout::PadPresentation::Tabs
+        })
+    {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    if visible_and_expanded
+        && c.native_layout
+            .as_ref()
+            .is_some_and(|layout| layout.uses_device_data())
+    {
+        ctx.send(Action::Plugin(PluginAction::RequestDeviceData {
+            device: c.device,
+        }));
+    }
+    c.step_positions = c
+        .native_layout
+        .clone()
+        .filter(|_| reads_live_signals)
+        .and_then(|layout| {
+            let tap = c
+                .native_page()?
+                .cells
+                .iter()
+                .filter_map(|cell| cell.graph.as_ref()?.signal_taps.get("playheads"))
+                .next()?;
+            let tap = host.signal_tap(c.device, tap)?;
+            let lengths: Vec<u16> = layout.device_data().iter().map(|a| a.len).collect();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
+            ctx.meters
+                .named_step_positions(c.device, tap, &lengths, now)
+        });
+    // A bypassed card keeps its picture; only its motion pauses.
+    if visible_and_expanded {
+        feed_canvases(c, ShownPages::Current, !c.bypass, host, ctx.meters);
+    } else {
+        c.canvas_live.clear();
+    }
+    c.native_meter_levels = c
+        .native_page()
+        .filter(|_| reads_live_signals)
+        .into_iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| {
+            let tap = host.signal_tap(c.device, cell.reduction_tap.as_deref()?)?;
+            let levels = ctx.meters.named_device_levels(c.device, tap, now)?;
+            Some((cell.col, levels))
+        })
+        .collect();
+    c.graph_signals = graph_signals(ui, ctx, c, visible_and_expanded, reads_live_signals, now);
+}
+
+/// The signals of a card's graphs on its shown page: analysis, dynamics and playheads while it
+/// reads live signals, and the waveform markers it asks for while it is shown.
+fn graph_signals(
+    ui: &Ui,
+    ctx: &mut ViewCtx<'_>,
+    c: &model::Card,
+    visible_and_expanded: bool,
+    reads_live_signals: bool,
+    now: f64,
+) -> std::collections::BTreeMap<(u8, u8), model::GraphSignals> {
+    let host = ctx.engine.host();
+    c.native_page()
+        .into_iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| {
+            let graph = cell.graph.as_ref()?;
+            let pad = c.pad_for_asset(graph.asset_slot);
+            if graph.signal_taps.is_empty() && !graph.waveform_markers && pad.is_none() {
+                return None;
+            }
+            let named = |role| {
+                let key = graph.signal_taps.get(role)?;
+                host.signal_tap(c.device, key)
+            };
+            let analysis = named("spectrum").and_then(|tap| {
+                let enabled = graph.slots.get("spectrum_enabled").is_none_or(|&wire| {
+                    c.param(&ParamId::plugin(wire))
+                        .is_some_and(|param| param.value >= 0.5)
+                });
+                ctx.meters
+                    .named_analysis(c.device, tap, reads_live_signals && enabled, now)
+            });
+            let (detector, reduction) = (named("level"), named("reduction"));
+            let dynamics = (reads_live_signals && (detector.is_some() || reduction.is_some()))
+                .then(|| {
+                    ctx.meters
+                        .named_dynamics(c.device, detector, reduction, now)
+                });
+            let playable_asset = graph.asset_slot.is_some_and(|id| {
+                c.asset_waveforms.contains_key(&id)
+                    && c.asset_slots.iter().any(|(slot, _)| {
+                        slot.id == id
+                            && slot.status
+                                == komponist_plugin_api::device_assets::AssetStatus::Ready
+                    })
+            });
+            let playhead = (reads_live_signals && playable_asset)
+                .then(|| {
+                    pad.and_then(|pad| c.pad_activity.as_ref()?.playheads[pad])
+                        .or_else(|| ctx.meters.named_playhead(c.device, named("playhead")?, now))
+                })
+                .flatten();
+            let markers = graph
+                .asset_slot
+                .filter(|_| {
+                    visible_and_expanded
+                        && graph.waveform_markers
+                        && (playable_asset || graph.waveform_slice_controls.is_some())
+                })
+                .and_then(|slot| {
+                    ctx.send(Action::Plugin(PluginAction::RequestWaveformMarkers {
+                        device: c.device,
+                        slot,
+                    }));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
+                    host.waveform_markers(c.device, slot).cloned()
+                });
+            Some((
+                (cell.row, cell.col),
+                model::GraphSignals {
+                    analysis,
+                    dynamics,
+                    playhead,
+                    markers,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Strg C and Strg V as the desktop delivers them: egui-winit turns the key press into
