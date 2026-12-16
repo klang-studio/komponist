@@ -40,7 +40,13 @@ pub mod param {
     pub const DAMPER: u32 = 12;
     pub const NOISE: u32 = 13;
     pub const RELEASE: u32 = 14;
-    // 15 … 20 belong to the amplifier.
+    // The amplifier's, which the instrument applies after the engine.
+    pub const DRIVE: u32 = 15;
+    pub const TONE: u32 = 16;
+    pub const DEPTH: u32 = 17;
+    pub const STEREO: u32 = 18;
+    pub const RATE: u32 = 19;
+    pub const VOLUME: u32 = 20;
     pub const FELT: u32 = 21;
     pub const SPREAD: u32 = 22;
     pub const STIFFNESS: u32 = 23;

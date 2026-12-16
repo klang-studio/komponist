@@ -194,6 +194,18 @@ pub fn dsp() -> Box<dyn Dsp> {
 use komponist_processor::SampleTap;
 use std::sync::Arc;
 
+/// The stereo amplifier's settings, applied after the engine.
+#[derive(Clone, Copy, Debug, Default)]
+struct AmpSettings {
+    drive: f32,
+    tone: f32,
+    depth: f32,
+    stereo: f32,
+    /// Tremolo rate in Hz.
+    rate: f32,
+    volume_db: f32,
+}
+
 #[derive(Default)]
 struct Piano {
     activity: Option<Arc<SampleTap>>,
@@ -202,7 +214,7 @@ struct Piano {
     velocity: u8,
     energy: f32,
     engine: ForteProcessor,
-    amp: [f32; 6],
+    amp: AmpSettings,
     phase: f64,
     low: [f32; 2],
 }
@@ -244,18 +256,25 @@ impl Dsp for Piano {
     fn set_param(&mut self, index: usize, value: f64) {
         use crate::param;
         let v = value as f32;
+        // The drawn pose follows the model, the velocity response and the amplifier.
         match index as u32 {
             param::MODEL => self.patch.model = value as u8,
             param::DYNAMICS => self.patch.dynamics = v,
             param::CURVE => self.patch.curve = v,
             param::DECAY => self.patch.decay = v,
-            17 => self.patch.depth = v,
-            18 => self.patch.stereo = v,
-            20 => self.patch.volume = v,
+            param::DEPTH => self.patch.depth = v,
+            param::STEREO => self.patch.stereo = v,
+            param::VOLUME => self.patch.volume = v,
             _ => {}
         }
-        match index {
-            15..21 => self.amp[index - 15] = value as f32,
+        let amp = &mut self.amp;
+        match index as u32 {
+            param::DRIVE => amp.drive = v,
+            param::TONE => amp.tone = v,
+            param::DEPTH => amp.depth = v,
+            param::STEREO => amp.stereo = v,
+            param::RATE => amp.rate = v,
+            param::VOLUME => amp.volume_db = v,
             _ => self.engine.set_param(index as u32, value),
         }
     }
@@ -304,7 +323,14 @@ impl Dsp for Piano {
     }
     fn process(&mut self, _: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
         self.engine.render(left, right);
-        let [drive, tone, depth, stereo, rate, db] = self.amp;
+        let AmpSettings {
+            drive,
+            tone,
+            depth,
+            stereo,
+            rate,
+            volume_db: db,
+        } = self.amp;
         let gain = 10f32.powf(db / 20.);
         let pole = 1. - (-std::f32::consts::TAU * 850. / self.engine.rate as f32).exp();
         // Tone and drive work on each channel; the electric models feed both

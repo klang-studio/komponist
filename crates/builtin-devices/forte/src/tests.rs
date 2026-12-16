@@ -415,6 +415,46 @@ fn preset_features_match_the_reference() {
 }
 
 #[test]
+fn the_parameter_indices_name_the_spec_parameters() {
+    use crate::param::*;
+    let ids: Vec<&str> = SPEC.params().iter().map(|p| p.id.as_str()).collect();
+    for (index, id) in [
+        (MODEL, "model"),
+        (HARDNESS, "hardness"),
+        (WOOD, "wood"),
+        (DISTANCE, "distance"),
+        (POSITION, "position"),
+        (CHARACTER, "character"),
+        (AGE, "age"),
+        (DYNAMICS, "dynamics"),
+        (CURVE, "curve"),
+        (DECAY, "decay"),
+        (BRIGHTNESS, "brightness"),
+        (RESONANCE, "resonance"),
+        (DAMPER, "damper"),
+        (NOISE, "noise"),
+        (RELEASE, "release"),
+        (DRIVE, "drive"),
+        (TONE, "tone"),
+        (DEPTH, "depth"),
+        (STEREO, "stereo"),
+        (RATE, "rate"),
+        (VOLUME, "volume"),
+        (FELT, "felt"),
+        (SPREAD, "spread"),
+        (STIFFNESS, "stiffness"),
+        (COUPLING, "coupling"),
+        (BODY, "body"),
+        (WARMTH, "warmth"),
+        (WIDTH, "width"),
+        (TAIL, "tail"),
+    ] {
+        assert_eq!(ids[index as usize], id, "parameter {index}");
+    }
+    assert_eq!(ids.len(), 29, "every parameter has its constant");
+}
+
+#[test]
 fn the_spec_meets_the_device_contract() {
     // Most parameters sit in the CLAP crate's slider lists and canvas targets, which this layout
     // only places; that crate checks that every parameter is on the card.
