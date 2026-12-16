@@ -267,6 +267,30 @@ fn escape_during_a_drag_puts_the_value_back_in_the_document_and_the_engine() {
     assert!(app.undo_text().is_none());
 }
 
+#[test]
+fn a_late_end_of_one_parameter_leaves_another_parameters_gesture_open() {
+    let (mut app, _, synth) = hexa_app("E-Piano");
+    let volume = author_parameter(&app, synth, "volume");
+    let algorithm = author_parameter(&app, synth, "algorithm");
+    // A canvas drag on the volume lost its canvas; the user grabbed another control meanwhile.
+    begin(&mut app, synth, volume);
+    begin(&mut app, synth, algorithm);
+    assert!(app.doc().in_gesture());
+    app.dispatch(Action::Edit(EditAction::EndParamGesture {
+        device: synth,
+        id: volume,
+    }));
+    assert!(
+        app.doc().in_gesture(),
+        "the late end left the other gesture open"
+    );
+    app.dispatch(Action::Edit(EditAction::EndParamGesture {
+        device: synth,
+        id: algorithm,
+    }));
+    assert!(!app.doc().in_gesture());
+}
+
 // ------------------------------------------------------------------------------------------------
 // The real card: a knob drag and a wheel burst (the cells' gesture wiring)
 

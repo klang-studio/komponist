@@ -19,6 +19,7 @@ impl App {
                 self.session.document_mut().begin_gesture(label);
             }
             EditAction::EndGesture => self.end_gesture(),
+            EditAction::EndParamGesture { device, id } => self.end_param_gesture(device, id),
             EditAction::CancelGesture => self.cancel_gesture(),
             EditAction::SetArrangementLoopRange { range, edge } => {
                 let label = if edge {

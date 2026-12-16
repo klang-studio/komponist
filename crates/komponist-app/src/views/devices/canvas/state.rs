@@ -22,38 +22,74 @@ pub(super) fn channels(ui: &Ui, card: &Card, canvas: &Canvas, id: Id) -> BTreeMa
     let Some(source) = &canvas.live else {
         return BTreeMap::new();
     };
-    // With the animation off every channel rests at 0, as before the first frame.
-    let values = card
-        .canvas_live
-        .get(&canvas.key)
-        .filter(|_| super::motion(ui.ctx(), id));
+    let values = card.canvas_live.get(&canvas.key);
+    let moving = super::motion(ui.ctx(), id);
     let now = ui.input(|input| input.time);
     source
         .channels
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let value = values.map_or(0.0, |values| values.0.get(index).copied().unwrap_or(0.0));
+            let raw = values.map_or(0.0, |values| values.0.get(index).copied().unwrap_or(0.0));
             let memory = id.with(("live", name));
-            let previous = ui.data(|data| data.get_temp::<(f32, Option<f64>)>(memory));
-            let changed = previous.is_some_and(|(last, _)| last != value);
-            let at = match previous {
-                Some((_, at)) if !changed => at,
-                Some(_) => Some(now),
-                None => None,
-            };
-            ui.data_mut(|data| data.insert_temp(memory, (value, at)));
-            let elapsed = at.map(|at| ((now - at) * 1000.0) as f32);
-            (
-                name.clone(),
-                Channel {
-                    value,
-                    elapsed,
-                    changed,
-                },
-            )
+            let previous = ui.data(|data| data.get_temp::<Seen>(memory));
+            let (seen, channel) = follow(previous, raw, moving, now);
+            ui.data_mut(|data| data.insert_temp(memory, seen));
+            (name.clone(), channel)
         })
         .collect()
+}
+
+/// What a channel's memory keeps: the last value the device sent and when it last changed
+/// while the animation ran (`None`: not since the animation came on).
+type Seen = (f32, Option<f64>);
+
+/// One channel's frame from the device's value `raw`. With the animation off it rests at 0 and
+/// starts no envelope; the memory still follows the device, so neither switching off nor on
+/// counts as an event (a `since` envelope would otherwise play when the user stops it).
+fn follow(previous: Option<Seen>, raw: f32, moving: bool, now: f64) -> (Seen, Channel) {
+    if !moving {
+        let channel = Channel {
+            value: 0.0,
+            elapsed: None,
+            changed: false,
+        };
+        return ((raw, None), channel);
+    }
+    let changed = previous.is_some_and(|(last, _)| last != raw);
+    let at = match previous {
+        Some((_, at)) if !changed => at,
+        Some(_) => Some(now),
+        None => None,
+    };
+    let elapsed = at.map(|at| ((now - at) * 1000.0) as f32);
+    let channel = Channel {
+        value: raw,
+        elapsed,
+        changed,
+    };
+    ((raw, at), channel)
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::follow;
+
+    #[test]
+    fn switching_the_animation_off_and_on_starts_no_envelope() {
+        // A counter at 42 whose last change was a second ago.
+        let seen = (42.0, Some(1.0));
+        let (seen, off) = follow(Some(seen), 42.0, false, 2.0);
+        assert!(!off.changed && off.elapsed.is_none() && off.value == 0.0);
+        // While off the device counts on; switched on again nothing has changed.
+        let (seen, off) = follow(Some(seen), 43.0, false, 3.0);
+        assert!(!off.changed);
+        let (seen, on) = follow(Some(seen), 43.0, true, 4.0);
+        assert!(!on.changed && on.elapsed.is_none() && on.value == 43.0);
+        // A real event afterwards starts the envelope.
+        let (_, struck) = follow(Some(seen), 44.0, true, 5.0);
+        assert!(struck.changed && struck.elapsed == Some(0.0));
+    }
 }
 
 /// The option each selector of the shown page has.

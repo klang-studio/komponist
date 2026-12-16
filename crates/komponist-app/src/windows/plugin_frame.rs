@@ -1602,14 +1602,14 @@ impl App {
                     card.map(|mut card| {
                         // The window shows the canvases and their motion as the dock does; its
                         // page is its own, so all pages are fed.
-                        if let Some(layout) = card.native_layout.clone() {
-                            crate::views::devices::feed_canvases(
-                                &mut card,
-                                &layout.pages,
-                                self.session.engine().host(),
-                                &mut self.meters,
-                            );
-                        }
+                        let live = !card.bypass;
+                        crate::views::devices::feed_canvases(
+                            &mut card,
+                            crate::views::devices::ShownPages::All,
+                            live,
+                            self.session.engine().host(),
+                            &mut self.meters,
+                        );
                         BodyModel::Native(Box::new(card))
                     })
                 }

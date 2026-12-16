@@ -32,8 +32,9 @@ struct ActiveDrag {
     /// The parameter that travelled furthest since the press: the inspector follows it.
     primary_param: u32,
     primary_id: komponist_model::params::ParamId,
-    /// Whether the undo gesture is open: it opens with the first move, for what moves.
-    gesture_open: bool,
+    /// The parameter the undo gesture opened for, once it is open: it opens with the first move,
+    /// for what moves.
+    gesture: Option<u32>,
     /// When the canvas last drew the target while it was dragged.
     seen: f64,
 }
@@ -43,10 +44,14 @@ impl ActiveDrag {
         self.canvas == canvas && self.target == target
     }
 
-    /// Closes the drag: its undo gesture and the inspector's touch.
+    /// Closes a drag that lost its canvas: its own undo gesture, if no other has begun since, and
+    /// the inspector's touch.
     fn end(&self, out: &mut Vec<Action>) {
-        if self.gesture_open {
-            out.push(Action::Edit(EditAction::EndGesture));
+        if let Some(id) = self.gesture {
+            out.push(Action::Edit(EditAction::EndParamGesture {
+                device: self.device,
+                id,
+            }));
         }
         out.push(Action::Ui(UiAction::TouchParam {
             device: self.device,
@@ -241,7 +246,7 @@ fn drag(
             origin: [normalized(&axes[0]), normalized(&axes[1])],
             primary_param: first_axis_param.wire,
             primary_id: first_axis_param.info.id.clone(),
-            gesture_open: false,
+            gesture: None,
             seen: now,
         };
         ui.data_mut(|data| data.insert_temp(drag_slot(), drag));
@@ -292,9 +297,9 @@ fn drag(
     };
     let changed = !changed_params.is_empty();
     if changed {
-        if let Some(drag) = drag.as_mut().filter(|drag| !drag.gesture_open) {
+        if let Some(drag) = drag.as_mut().filter(|drag| drag.gesture.is_none()) {
             out.push(cells::begin_param(card, primary.wire));
-            drag.gesture_open = true;
+            drag.gesture = Some(primary.wire);
         }
         for (p, plain) in changes {
             cells::set(out, card, p, plain);
@@ -304,7 +309,7 @@ fn drag(
     }
     match drag {
         Some(drag) if response.drag_stopped() => {
-            if drag.gesture_open {
+            if drag.gesture.is_some() {
                 out.push(Action::Edit(EditAction::EndGesture));
             }
             out.push(cells::touch_action(card, primary, false));

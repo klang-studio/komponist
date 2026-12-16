@@ -77,31 +77,60 @@ impl Devices {
     }
 }
 
-/// Feeds the canvases on `pages` of a shown native card: asks the host for the device's display
-/// and reads their live channels. The dock passes the page it shows, a plugin window all pages,
-/// since its page is its own.
+/// Which pages of a native card show their canvases: the dock shows one page, a plugin window
+/// may show any, since its page is its own.
+#[derive(Clone, Copy)]
+pub(crate) enum ShownPages {
+    Current,
+    All,
+}
+
+/// Feeds the canvases a shown native card has on `pages`: asks the host for the device's display,
+/// and reads their live channels if `live` (not while the device is bypassed: its controls stay
+/// usable and its picture stays, but nothing plays to move it).
 pub(crate) fn feed_canvases(
     card: &mut model::Card,
-    pages: &[komponist_plugin_api::native_layout::Page],
+    pages: ShownPages,
+    live: bool,
     host: &dyn komponist_session::device_host::DeviceHost,
     meters: &mut crate::meters::Meters,
 ) {
-    let canvases: Vec<_> = pages
-        .iter()
-        .flat_map(|page| &page.cells)
-        .filter_map(|cell| cell.canvas.as_ref())
-        .collect();
-    if !canvases.is_empty() {
+    let Some(layout) = card.native_layout.clone() else {
+        card.canvas_live.clear();
+        return;
+    };
+    let shown = match pages {
+        ShownPages::All => &layout.pages[..],
+        ShownPages::Current => {
+            let last = layout.pages.len().saturating_sub(1);
+            layout
+                .pages
+                .get(card.page.min(last)..=card.page.min(last))
+                .unwrap_or_default()
+        }
+    };
+    let canvases = || {
+        shown
+            .iter()
+            .flat_map(|page| &page.cells)
+            .filter_map(|cell| cell.canvas.as_ref())
+    };
+    if canvases().next().is_some() {
         host.request_display(card.device);
     }
-    card.canvas_live = canvases
-        .into_iter()
-        .filter_map(|canvas| {
-            let tap = host.signal_tap(card.device, &canvas.live.as_ref()?.tap)?;
-            let values = meters.named_live_values(card.device, tap)?;
-            Some((canvas.key.clone(), values))
-        })
-        .collect();
+    card.canvas_live.clear();
+    if live {
+        for canvas in canvases() {
+            if let Some(tap) = canvas
+                .live
+                .as_ref()
+                .and_then(|live| host.signal_tap(card.device, &live.tap))
+                && let Some(values) = meters.named_live_values(card.device, tap)
+            {
+                card.canvas_live.insert(canvas.key.clone(), values);
+            }
+        }
+    }
 }
 
 impl View for Devices {
@@ -319,8 +348,9 @@ impl View for Devices {
                 ctx.meters
                     .named_step_positions(c.device, tap, &lengths, now)
             });
-            if show && let Some(page) = c.native_page().cloned() {
-                feed_canvases(c, std::slice::from_ref(&page), host, ctx.meters);
+            // A bypassed card keeps its picture; only its motion pauses.
+            if expanded {
+                feed_canvases(c, ShownPages::Current, !c.bypass, host, ctx.meters);
             } else {
                 c.canvas_live.clear();
             }

@@ -109,6 +109,14 @@ pub enum EditAction {
     },
     /// End of a drag: push the undo step.
     EndGesture,
+    /// End of the gesture opened for parameter `id` of `device`, if that one is still open (a
+    /// late end must not close another control's gesture).
+    EndParamGesture {
+        /// The device.
+        device: DeviceId,
+        /// The parameter's CLAP ID.
+        id: u32,
+    },
     /// Esc during a drag: restore the state from `BeginGesture`.
     CancelGesture,
     /// Set the arrangement loop range without changing whether playback loops.

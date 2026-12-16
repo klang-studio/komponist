@@ -355,3 +355,25 @@ fn the_plugin_window_moves_with_the_instrument_without_the_dock() {
     }
     assert!(moved, "the window's mechanism got the strike's motion");
 }
+
+#[test]
+fn a_bypassed_forte_still_shows_its_drawing() {
+    let Some((mut app, device)) = app_with_forte(Lang::De) else {
+        return;
+    };
+    // Bypassed before the dock ever drew it, as a project saved that way opens.
+    app.dispatch(Action::Edit(komponist_app::EditAction::SetDeviceBypass {
+        device,
+        bypass: true,
+    }));
+    let mut h = harness(app);
+    let mut drawn = false;
+    for _ in 0..120 {
+        h.step();
+        if h.state().engine().host().device_display(device).is_some() {
+            drawn = true;
+            break;
+        }
+    }
+    assert!(drawn, "the bypassed card asked for its display");
+}

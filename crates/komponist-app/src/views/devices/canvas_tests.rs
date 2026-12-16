@@ -549,7 +549,7 @@ fn a_target_that_disappears_mid_drag_ends_its_gesture() {
                 .count(),
             actions
                 .iter()
-                .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndParamGesture { id: 4, .. })))
                 .count(),
         )
     };
@@ -638,7 +638,7 @@ fn a_drag_whose_card_folds_ends_its_gesture_once() {
         h.state()
             .1
             .iter()
-            .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+            .filter(|a| matches!(a, Action::Edit(EditAction::EndParamGesture { id: 4, .. })))
             .count()
     };
     assert_eq!(ends(&h), 0, "the drag is open");
