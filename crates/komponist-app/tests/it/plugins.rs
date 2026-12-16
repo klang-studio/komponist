@@ -1119,6 +1119,22 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
         app.engine().host().device_display(graphs).is_none(),
         "a canvas nobody showed was polled"
     );
+    // Building the cards (as for a folded card or one out of view) does not ask for it either.
+    let _ = cards(
+        Lang::De,
+        app.project().track(track).unwrap(),
+        app.engine().host(),
+        &[],
+    );
+    let mut frames = 0;
+    step_until(&mut app, "frames with built cards", |_| {
+        frames += 1;
+        frames > 30
+    });
+    assert!(
+        app.engine().host().device_display(graphs).is_none(),
+        "building a card polled its canvas"
+    );
     let host = app.engine().host();
     assert!(host.native_layout(valid).is_some());
     assert!(host.native_layout(missing).is_none());
@@ -1148,7 +1164,7 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     assert_eq!(cards[3].param(&ParamId::plugin(42)).unwrap().wire, 42);
 
     let rendered_gain = |app: &App| {
-        let display = app.engine().host().device_display(graphs)?;
+        let display = crate::common::shown_display(app, graphs)?;
         let frame = display.frames.iter().find(|frame| frame.key == "scope")?;
         match frame.shapes.as_slice() {
             [CanvasShape::Path { points, .. }] => points.last().map(|point| point[1]),

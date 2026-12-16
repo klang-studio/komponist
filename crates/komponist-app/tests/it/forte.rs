@@ -320,3 +320,38 @@ fn upright_side_section_switches_its_parts_and_controls() {
     }
     results.unwrap();
 }
+
+#[test]
+fn the_plugin_window_moves_with_the_instrument_without_the_dock() {
+    let Some((mut app, device)) = app_with_forte(Lang::De) else {
+        return;
+    };
+    // The window alone shows Forte: the dock shows the editor.
+    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Editor)));
+    app.show_embedded_plugin_frames(true);
+    let mut h = harness(app);
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::OpenWindow(device)));
+    h.run_steps(8);
+    assert!(
+        h.state().plugin_frame(device).is_some(),
+        "the window opened"
+    );
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::AuditionNote {
+            device,
+            key: 60,
+        }));
+    let mut moved = false;
+    for _ in 0..120 {
+        h.step();
+        if h.state()
+            .plugin_frame(device)
+            .is_some_and(|frame| frame.moving_canvases.iter().any(|key| key == "mechanism"))
+        {
+            moved = true;
+            break;
+        }
+    }
+    assert!(moved, "the window's mechanism got the strike's motion");
+}

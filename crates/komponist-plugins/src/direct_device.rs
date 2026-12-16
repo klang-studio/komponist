@@ -89,7 +89,8 @@ pub(crate) struct DirectDevice {
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
     /// The revision of `display`.
     display_revision: Option<u64>,
-    /// A card read the display since the last poll: only shown canvases are polled.
+    /// A view asked for the display since the last poll (`request_display`): only shown
+    /// canvases are polled.
     pub(crate) display_wanted: std::sync::atomic::AtomicBool,
     macro_params: BTreeMap<u32, f64>,
     /// A direct lane retains the host base. An automated macro retains its saved output.
@@ -551,7 +552,7 @@ impl DirectDevice {
     /// Every frame: asks the device for its display revision and redraws on a new one, so a
     /// drag on a canvas target shows in the next frame.
     pub(crate) fn poll_display(&mut self) {
-        // Only a canvas someone looks at is polled: a card reads its display every frame.
+        // Only a canvas someone looks at is polled: its view asks for it every frame.
         if self
             .display_wanted
             .swap(false, std::sync::atomic::Ordering::Relaxed)

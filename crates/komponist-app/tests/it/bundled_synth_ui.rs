@@ -87,15 +87,12 @@ fn packaged_synth_editors_and_factory_presets_follow_clap_state() {
             value: 7.0,
         }));
     step_until(h.state_mut(), "Hexa reports algorithm 7 routing", |app| {
-        app.engine()
-            .host()
-            .device_display(hexa)
-            .is_some_and(|display| {
-                display
-                    .fm_topologies
-                    .iter()
-                    .any(|frame| frame.algorithm == Some(7) && frame.outputs == 0b000101)
-            })
+        crate::common::shown_display(app, hexa).is_some_and(|display| {
+            display
+                .fm_topologies
+                .iter()
+                .any(|frame| frame.algorithm == Some(7) && frame.outputs == 0b000101)
+        })
     });
     h.run_steps(3);
     h.get_by_role_and_label(Role::Group, &lang.ui_fm_algorithm(7));

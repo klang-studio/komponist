@@ -366,6 +366,15 @@ impl Card {
         param.display_at_position(self.parameter_display(param), position)
     }
 
+    /// The canvases whose live channels are not all at rest.
+    pub(crate) fn moving_canvases(&self) -> Vec<String> {
+        self.canvas_live
+            .iter()
+            .filter(|(_, values)| values.0.iter().any(|value| *value != 0.0))
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
     pub(super) fn native_page(&self) -> Option<&komponist_plugin_api::native_layout::Page> {
         let pages = &self.native_layout.as_ref()?.pages;
         pages.get(self.page).or_else(|| pages.last())

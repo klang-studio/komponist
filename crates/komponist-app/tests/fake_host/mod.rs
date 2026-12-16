@@ -356,4 +356,10 @@ impl DevicePresentationHost for FakeHost {
     ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
         self.bundled.as_ref()?.device_display(device)
     }
+
+    fn request_display(&self, device: DeviceId) {
+        if let Some(bundled) = &self.bundled {
+            bundled.request_display(device);
+        }
+    }
 }

@@ -77,6 +77,33 @@ impl Devices {
     }
 }
 
+/// Feeds the canvases on `pages` of a shown native card: asks the host for the device's display
+/// and reads their live channels. The dock passes the page it shows, a plugin window all pages,
+/// since its page is its own.
+pub(crate) fn feed_canvases(
+    card: &mut model::Card,
+    pages: &[komponist_plugin_api::native_layout::Page],
+    host: &dyn komponist_session::device_host::DeviceHost,
+    meters: &mut crate::meters::Meters,
+) {
+    let canvases: Vec<_> = pages
+        .iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| cell.canvas.as_ref())
+        .collect();
+    if !canvases.is_empty() {
+        host.request_display(card.device);
+    }
+    card.canvas_live = canvases
+        .into_iter()
+        .filter_map(|canvas| {
+            let tap = host.signal_tap(card.device, &canvas.live.as_ref()?.tap)?;
+            let values = meters.named_live_values(card.device, tap)?;
+            Some((canvas.key.clone(), values))
+        })
+        .collect();
+}
+
 impl View for Devices {
     fn header(&mut self, ui: &mut Ui, ctx: &mut ViewCtx<'_>) {
         if let Some(rect) = ctx.dock_tools
@@ -292,18 +319,11 @@ impl View for Devices {
                 ctx.meters
                     .named_step_positions(c.device, tap, &lengths, now)
             });
-            c.canvas_live = c
-                .native_page()
-                .filter(|_| show)
-                .into_iter()
-                .flat_map(|page| &page.cells)
-                .filter_map(|cell| {
-                    let canvas = cell.canvas.as_ref()?;
-                    let tap = host.signal_tap(c.device, &canvas.live.as_ref()?.tap)?;
-                    let values = ctx.meters.named_live_values(c.device, tap)?;
-                    Some((canvas.key.clone(), values))
-                })
-                .collect();
+            if show && let Some(page) = c.native_page().cloned() {
+                feed_canvases(c, std::slice::from_ref(&page), host, ctx.meters);
+            } else {
+                c.canvas_live.clear();
+            }
             c.native_meter_levels = c
                 .native_page()
                 .filter(|_| show)

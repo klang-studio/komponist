@@ -532,6 +532,10 @@ pub trait DevicePresentationHost {
         None
     }
 
+    /// Asks for the device's display at the next poll; a view calls it every frame for each
+    /// canvas it shows, and only those are polled.
+    fn request_display(&self, _device: DeviceId) {}
+
     /// Named telemetry published by the live plugin.
     fn signal_tap(
         &self,
@@ -1162,6 +1166,10 @@ impl DevicePresentationHost for PluginHost {
         device: DeviceId,
     ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
         self.manager.device_display(device)
+    }
+
+    fn request_display(&self, device: DeviceId) {
+        self.manager.request_display(device);
     }
 
     fn signal_tap(
