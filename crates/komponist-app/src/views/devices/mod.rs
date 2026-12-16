@@ -10,7 +10,8 @@ mod canvas;
 mod canvas_tests;
 pub(crate) mod cells;
 pub(crate) use cells::{
-    pad_bank_page, pad_overview_page, select_pad, selected_pad, show_pad_overview,
+    choose_pad, pad_bank_page, pad_choices, pad_overview_page, select_pad, selected_pad,
+    show_pad_overview,
 };
 mod data_graph;
 pub mod frame;
@@ -19,6 +20,7 @@ pub mod metrics;
 pub mod model;
 mod param_grid;
 mod param_list;
+mod parts;
 mod sidechain;
 mod slider_list;
 #[cfg(test)]
@@ -211,6 +213,7 @@ impl View for Devices {
             let running = c.state == model::CardState::Ok;
             c.late = self.late.state(ctx.engine.host(), c.device, running, now);
             c.reflow_generic(card_height);
+            c.part = parts::head(ui.ctx(), ctx, c);
             c.width = c.frame_width(frame::head_width(ui, c));
         }
         let ids: Vec<DeviceId> = cards.iter().map(|c| c.device).collect();

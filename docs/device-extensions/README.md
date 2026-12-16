@@ -73,7 +73,9 @@ share a grid position when they occupy opposite halves. Any shared occupied half
 | `segment` | 1–14 | Top or bottom | Stepped enum with 2–16 choices |
 | `dropdown` | 2 | Top or bottom | Stepped enum with 2–16 choices |
 
-The [layout reference](layout.md) describes graphs, canvases and additional controls. A
+The [layout reference](layout.md) describes graphs, canvases and additional controls, and
+[parameter groups](layout.md#parameter-groups-and-part-presets): parts of a device, such as the
+snare of a drum kit, that users load from factory or saved part presets on their own. A
 binding supplies its numeric CLAP ID in `param_id`. The valid ID range is 0–4,294,967,294.
 `CLAP_INVALID_ID` is reserved. A parameter can appear in multiple cells or pages. The host maps
 the ID with `ParamId::plugin`. The same ID identifies the control in UI edits, automation, undo
@@ -118,7 +120,7 @@ CLAP IDs. It must be a bijection with the live parameter inventory. Keys are non
 UTF-8 strings of at most 128 bytes without control characters.
 
 The host ignores unknown optional fields and rejects unknown required capabilities. A
-plugin declares required capabilities as up to eight unique strings matching
+plugin declares required capabilities as up to sixteen unique strings matching
 `[a-z][a-z0-9._-]{0,31}`. The [layout reference](layout.md) describes the supported
 capabilities. The host validates geometry, labels and bindings against the live CLAP
 inventory before drawing the panel and revalidates it after inventory changes.

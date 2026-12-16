@@ -1093,8 +1093,11 @@ editors require platform window/input tooling because their contents are outside
    mixer. Dialogs and text entry retain normal focus traversal; Shift+Tab/arrows navigate widgets.
 2. **Computer keyboard MIDI:** the keymap layer tracks held keys and their original destinations.
    Disabling it, deleting a destination or replacing the project clears held notes.
-3. **Step rows:** instrument-provided note names define rows where available; the pad fallback
-   uses notes 36–43. Klopfer rows follow its pad layout.
+3. **Step rows:** a pad bank defines a new clip's rows (per pad its note, then its `default_row`
+   articulations; Klopfer: its eight pads); else instrument-provided note names; else the eight
+   General MIDI rows. The row header's menu adds rows (the instrument's unused pad notes first,
+   then any note) and removes them. Choosing a row or step selects the instrument's pad that owns
+   its note; playback never moves the step selection.
 4. **Track colours:** vermilion (45°) is available for manual assignment and excluded from the
    automatic hue order.
 5. **Export:** rate, format, range, normalization and tail come from the export settings; processor

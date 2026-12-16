@@ -69,6 +69,7 @@ pub mod meters;
 pub mod metrics;
 pub mod panels;
 pub mod param_undo;
+pub mod parts;
 pub mod platform;
 mod plugin_assets;
 mod project_assets;

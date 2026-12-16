@@ -342,6 +342,9 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     if card.bundled && card.presets {
         width += gap + preset_width(ui, &current_preset(t, card));
     }
+    if let Some(part) = &card.part {
+        width += gap + super::parts::width(ui, t, part);
+    }
     if let Some(tag) = tag_text(t, card) {
         width += gap
             + w::styled_galley(ui, tag, &typography::SMALL)
@@ -479,6 +482,9 @@ fn head_controls(
     }
     if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
+    }
+    if let Some(part) = &card.part {
+        super::parts::button(&mut row, ctx, card, part);
     }
 
     let rest = row.available_rect_before_wrap();
@@ -821,13 +827,14 @@ fn page_switch(
                 .circle_filled(center, metrics::PAD_LAMP / 2.0, fill);
         }
         group.painter().galley(pos, g, color32(ink));
-        if r.clicked() && !on {
-            match card.pad_bank() {
-                Some(bank) => match bank.pad_of_page(i) {
-                    Some(pad) => super::select_pad(group.ctx(), card.device, pad),
-                    None => super::show_pad_overview(group.ctx(), card.device),
-                },
-                None => ctx.send(Action::Ui(UiAction::SetDevicePage {
+        // A pad's tab counts also when it is already open: after a hit chose the pad, the click
+        // brings the step cursor to its row.
+        let pad = card.pad_bank().and_then(|bank| bank.pad_of_page(i));
+        if r.clicked() && (!on || pad.is_some()) {
+            match (card.pad_bank(), pad) {
+                (Some(_), Some(pad)) => super::choose_pad(group.ctx(), card.device, pad),
+                (Some(_), None) => super::show_pad_overview(group.ctx(), card.device),
+                (None, _) => ctx.send(Action::Ui(UiAction::SetDevicePage {
                     device: card.device,
                     page: i,
                 })),

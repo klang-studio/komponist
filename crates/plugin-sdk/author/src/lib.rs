@@ -33,7 +33,7 @@ use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_api::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
     CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_OPTION_VARIANTS, CAP_PAD_BANK, CAP_PANEL_SELECTIONS,
-    CAP_PARAM_GRIDS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
+    CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
     CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
     localized_label, valid_author_id,
 };
@@ -161,6 +161,38 @@ pub struct Panel {
     /// Translated texts of parameter grids, by zero-based page and cell indices (#460). Without
     /// an entry a grid's texts stand in the default locale.
     pub grid_labels: BTreeMap<(usize, usize), GridLabels>,
+    /// Parameter groups (#579): parts the host loads and saves on their own, each with a part
+    /// menu on its page. Groups are disjoint, and a page offers at most one.
+    pub param_groups: Vec<ParamGroup>,
+    /// Factory presets of the groups, in menu order.
+    pub group_presets: Vec<GroupPreset>,
+}
+
+/// A parameter group (#579): parameters a user loads and saves together as a part, by
+/// nice-plug author IDs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParamGroup {
+    /// Stable key, independent of language (`[a-z][a-z0-9_-]{0,31}`); user part files store it.
+    pub key: String,
+    /// The localized name, including the default locale.
+    pub name: Labels,
+    /// The author IDs of the group's parameters.
+    pub params: Vec<ParamId>,
+    /// The zero-based page that offers the group's part menu; `None` for no menu.
+    pub page: Option<usize>,
+}
+
+/// A factory preset of a [`ParamGroup`]: loading it sets every parameter of the group, the listed
+/// ones to their values and the others to their defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupPreset {
+    /// The key of its group.
+    pub group: String,
+    /// The localized name, including the default locale (preset names are usually the same in
+    /// every language).
+    pub name: Labels,
+    /// `(author ID, CLAP plain value)` of parameters of the group.
+    pub values: Vec<(ParamId, f64)>,
 }
 
 /// The rows of a slider list (#585), as [`native_layout::SliderList`] with author IDs.
@@ -1054,6 +1086,35 @@ pub unsafe fn compile<P: ClapPlugin>(
         binding.insert("when".into(), json!(when));
         parameter_alternates.insert(primary, binding);
     }
+    let mut param_groups = Vec::new();
+    for group in &panel.param_groups {
+        let params = group
+            .params
+            .iter()
+            .map(&mut resolve_id)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut value = json!({"key": group.key, "name": group.name, "params": params});
+        if let Some(page) = group.page {
+            value["page"] = json!(page);
+        }
+        param_groups.push(value);
+    }
+    let mut group_presets = Vec::new();
+    for preset in &panel.group_presets {
+        let values = preset
+            .values
+            .iter()
+            .map(|(id, value)| Ok(json!({"param_id": resolve_id(id)?, "value": value})))
+            .collect::<Result<Vec<_>, LayoutError>>()?;
+        let mut value = json!({"group": preset.group, "name": preset.name});
+        if !values.is_empty() {
+            value["values"] = Value::Array(values);
+        }
+        group_presets.push(value);
+    }
+    if param_groups.is_empty() && !group_presets.is_empty() {
+        return Err(error("group presets need parameter groups"));
+    }
     let parameter_display = panel
         .parameter_display
         .iter()
@@ -1159,6 +1220,13 @@ pub unsafe fn compile<P: ClapPlugin>(
             );
         }
         document["pad_bank"] = value;
+    }
+    if !param_groups.is_empty() {
+        capabilities.push(CAP_PARAM_GROUPS);
+        document["param_groups"] = Value::Array(param_groups);
+        if !group_presets.is_empty() {
+            document["group_presets"] = Value::Array(group_presets);
+        }
     }
     if !capabilities.is_empty() {
         document["required_capabilities"] = json!(capabilities);

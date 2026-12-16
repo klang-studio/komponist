@@ -92,6 +92,8 @@ pub struct UiState {
     pub mixer: MixerView,
     /// Device chain view.
     pub devices: DevicesView,
+    /// The user's saved parts of parameter groups (#579), read from the parts folder at start.
+    pub user_parts: crate::parts::Library,
     /// Track macro selection and mapping mode.
     pub track_macros: TrackMacrosView,
     /// Browser panel.
@@ -127,6 +129,7 @@ impl UiState {
             step_seq: StepSeqView::default(),
             mixer: MixerView::default(),
             devices: DevicesView::default(),
+            user_parts: Default::default(),
             track_macros: TrackMacrosView::default(),
             browser: BrowserView::default(),
             inactive_browser: BrowserView {

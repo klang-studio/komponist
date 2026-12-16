@@ -6,8 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-clap-sys = "=0.5.0"
+clap-sys.workspace = true
 komponist-plugin-api.workspace = true
 libloading = "=0.8.9"
-serde_json = "=1.0.154"
+serde_json.workspace = true
 sha2 = "=0.11.1"

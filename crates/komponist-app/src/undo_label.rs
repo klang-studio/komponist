@@ -37,6 +37,12 @@ pub fn plugin_state(plugin: &str) -> String {
     with_arg("undo-plugin-state", plugin)
 }
 
+/// A part loaded from a device's part menu (#579): „Teil laden: Snare, Funk“. Group and part
+/// names are the device's texts in the UI language (content), each behind its own separator.
+pub fn load_part(part: &str, name: &str) -> String {
+    format!("undo-load-part{SEP}{part}{SEP}{name}")
+}
+
 /// A track macro changed. The slot index is zero-based in the model.
 pub fn track_macro(name: &str, index: u8) -> String {
     if name.is_empty() {
@@ -93,6 +99,11 @@ pub fn text(lang: Lang, label: &str) -> String {
             "undo-device-data-shift-left" => return lang.undo_device_data_shift_left(arg),
             "undo-device-data-shift-right" => return lang.undo_device_data_shift_right(arg),
             "undo-device-data-clear" => return lang.undo_device_data_clear(arg),
+            "undo-load-part" => {
+                if let Some((part, name)) = arg.split_once(SEP) {
+                    return lang.undo_load_part(part, name);
+                }
+            }
             _ => {}
         }
     }
@@ -134,6 +145,14 @@ mod tests {
             "Spur-Makro „Open“ ändern"
         );
         assert_eq!(text(Lang::En, &track_macro("", 4)), "Change Track Macro 5");
+        assert_eq!(
+            text(Lang::De, &load_part("Snare", "Funk")),
+            "Teil laden: Snare, Funk"
+        );
+        assert_eq!(
+            text(Lang::En, &load_part("Snare", "Funk")),
+            "Load Part: Snare, Funk"
+        );
         assert_eq!(
             text(Lang::De, &plugin_state("Surge XT")),
             "Surge XT: Zustand ändern"
@@ -193,6 +212,7 @@ mod tests {
                     "undo-plugin-state",
                     "undo-macro-value",
                     "undo-macro-value-slot",
+                    "undo-load-part",
                 ]
                 .contains(&id.as_str())
                 || id.starts_with("undo-device-data-")

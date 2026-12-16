@@ -220,6 +220,8 @@ pub struct Card {
     pub layout: DeviceLayout,
     /// The page shown (set by the view from the view state).
     pub page: usize,
+    /// The part menu of the page shown, when it offers a parameter group (set by the view).
+    pub(crate) part: Option<super::parts::PartHead>,
     /// Shown as the 28 px strip (set by the view).
     pub collapsed: bool,
     /// Whether this device has a catalog preset inventory.
@@ -664,6 +666,7 @@ pub(crate) fn card(
         step_positions: None,
         canvas_live: Default::default(),
         page: 0,
+        part: None,
         collapsed: false,
         presets: !preset_entries.is_empty(),
         user_presets: host.supports_user_presets(device.id),

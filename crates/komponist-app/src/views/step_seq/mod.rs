@@ -6,9 +6,10 @@
 //!
 //! - pattern controls, selected step fields, Automation and As MIDI Clip ([`toolbar`]);
 //! - step numbers, the current step brighter while playing ([`grid`]);
-//! - one row per pad: header (colour chip, name, note, M S; a press sounds the pad and selects
-//!   the row) and up to 32 steps whose brightness follows the velocity ([`grid`], gestures in
-//!   [`pattern`]);
+//! - one row per pad, as many as the clip has (the rows scroll, the lane keeps its minimum
+//!   height): header (colour chip, name, note, M S; a press sounds the pad and selects the row,
+//!   a secondary click opens the row menu that adds and removes rows) and up to 32 steps whose
+//!   brightness follows the velocity ([`grid`], gestures in [`pattern`]);
 //! - the selected row's lane with velocity, probability and ratchet tabs ([`lane`]).
 //!
 //! The running light: while the transport plays the open clip, the column of the current step
@@ -17,12 +18,13 @@
 //! sampler pad ("P1", S03) on a sampler track, else the note name ([`crate::step_rows`]).
 //!
 //! The view never changes the document: steps, rows and pattern properties change through
-//! [`EditAction::SetStep`](crate::actions::EditAction::SetStep), `SetStepRow`,
-//! `SetStepClipProp` and `StepClipToMidi`; a drag is one gesture (one undo step), Esc during
+//! [`EditAction::SetStep`](crate::actions::EditAction::SetStep), `SetStepRow`, `AddStepRow`,
+//! `RemoveStepRow`, `SetStepClipProp` and `StepClipToMidi`; a drag is one gesture (one undo step), Esc during
 //! a drag cancels it. Rows sound through `TransportAction::LiveNote` on the clip's track.
 //!
 //! AccessKit: every visible step is a check box named like "Step 5, Kick, an, Velocity 100"
-//! (selected = the step cursor); row headers are buttons "Zeile Kick"; the toolbar fields are
+//! (selected = the step cursor); row headers are buttons "Zeile Kick" with a menu popup
+//! ("Zeilenmenü · Kick": "Rimclick hinzufügen", "Andere Note hinzufügen", "Zeile entfernen"); the toolbar fields are
 //! spin buttons; lane bars are sliders ("Velocity Step 5").
 
 pub mod grid;

@@ -124,6 +124,7 @@ pub(super) fn card() -> Card {
             dividers: Vec::new(),
         }),
         page: 0,
+        part: None,
         collapsed: false,
         presets: false,
         user_presets: false,

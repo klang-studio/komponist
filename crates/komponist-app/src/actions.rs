@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use komponist_audio::StreamConfig;
 use komponist_model::edits::{
     ChannelProp, ClipProp, ExclusiveFlag, NewBus, NewClip, NewNote, NewTrack, ProjectProp,
-    SendProp, StepClipProp, StepProp, StepRowProp, TrackProp, VelocityChange,
+    SendProp, StepClipProp, StepProp, StepRowProp, StepRowSpec, TrackProp, VelocityChange,
 };
 use komponist_model::{
     ChannelRef, ClipId, DeviceId, Grid, NoteId, PluginRef, SendId, Tick, TickRange, TrackId,
@@ -363,6 +363,22 @@ pub enum EditAction {
         /// Property.
         prop: StepRowProp,
     },
+    /// `edits::add_step_row` (row menu): the new row becomes the selected one.
+    AddStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Position of the new row.
+        index: usize,
+        /// Its name and note.
+        row: StepRowSpec,
+    },
+    /// `edits::remove_step_row` (row menu, „Zeile entfernen“).
+    RemoveStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Row.
+        row: usize,
+    },
     /// `edits::step_clip_to_midi` ("Als MIDI-Clip").
     StepClipToMidi(ClipId),
     /// `edits::remove_device`.
@@ -553,6 +569,24 @@ pub enum PluginAction {
         id: u32,
         /// Plain value.
         value: f64,
+    },
+    /// The part menu (#579): load a part of parameter group `part` named `name`. `values` are
+    /// the CLAP plain values of the group's parameters that change; they become one undo step
+    /// named after the part („Teil laden: Snare, Funk“), the other parameters stay.
+    LoadPart {
+        device: DeviceId,
+        /// The group's name in the UI language.
+        part: String,
+        /// The part's name.
+        name: String,
+        values: Vec<(u32, f64)>,
+    },
+    /// „Teil sichern …“: save the current values of group `group` (its key) as the user part
+    /// `name`, a file next to the settings that every instance of the plugin lists.
+    SavePart {
+        device: DeviceId,
+        group: String,
+        name: String,
     },
     /// Commit a user-entered value through CLAP text conversion, with a numeric fallback.
     SetParamText {

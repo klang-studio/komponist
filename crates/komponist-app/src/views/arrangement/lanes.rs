@@ -197,12 +197,7 @@ impl Arrangement {
                     } else if let Some(i) = g.row_at(pos.y) {
                         let track = &project.tracks[i];
                         let at = Tick(g.tick_at(pos.x).max(0.0) as i64);
-                        let host = ctx.engine.host();
-                        let instrument = step_rows::instrument(track);
-                        let rows = step_rows::pad_bank(instrument, host).map(|bank| {
-                            let names = step_rows::device_note_names(instrument, host, ctx.lang);
-                            step_rows::pad_rows(ctx.lang, bank, &names)
-                        });
+                        let rows = step_rows::new_clip_rows(ctx.lang, track, ctx.engine.host());
                         let clip =
                             clip_for_rows(ctx.lang, project, track, at, &ctx.ui.arrangement, rows);
                         ctx.send(Action::Edit(EditAction::AddClip {

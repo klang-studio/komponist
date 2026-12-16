@@ -14,10 +14,12 @@ use egui::{
     Color32, Event, FontId, Galley, Id, PointerButton, Pos2, Rangef, Rect, Role, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
-use komponist_model::edits::StepRowProp;
+use komponist_model::edits::{StepRowProp, StepRowSpec};
+use komponist_model::format::note_name;
 use komponist_model::{ClipId, Step, TrackId};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, line, radius, typography};
+use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::metrics as wm;
 use komponist_ui::widgets::toggle::{ToggleEvent, ToggleKind, TrackToggle};
 use komponist_ui::{px, widgets};
@@ -27,6 +29,7 @@ use super::metrics as m;
 use super::pattern::{self, Gesture, PressMods};
 use super::{Areas, Open, row_height, row_pitch};
 use crate::actions::{Action, EditAction, SelectionChange, TransportAction, UiAction};
+use crate::step_rows;
 use crate::views::ViewCtx;
 
 /// What the grid keeps between frames.
@@ -319,6 +322,8 @@ pub fn show(
             pos2(areas.rows.right(), top + row_height(areas.rows.width())),
         );
         if !rect.intersects(clip) {
+            // Scrolled out of view: a row menu left open would stay active without being drawn.
+            close_row_menu(ui.ctx(), open.clip, r);
             continue;
         }
         let row = Row {
@@ -462,10 +467,15 @@ fn header(
     let name = &open.names[r];
     let rect = Rect::from_min_size(row.rect.min, vec2(m::HEADER_WIDTH, row.rect.height()));
     let selected = open.cursor.is_some_and(|c| c.row == r);
-    let id = Id::unique(("komponist_step_row", open.clip, r));
+    let id = row_id(open.clip, r);
     let response = ui.interact(rect, id, Sense::CLICK);
     let label = ctx.lang.step_seq_row(name);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+    let menu_open = ContextMenu::<RowPick>::is_open(ui.ctx(), response.id);
+    widgets::accesskit(&response, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+        node.set_expanded(menu_open);
+    });
 
     // Paint.
     let ppp = ui.pixels_per_point();
@@ -528,6 +538,8 @@ fn header(
         }
     }
 
+    row_menu(&response, row, open, ctx);
+
     // Press: sound the pad and select the row ("Klick spielt das Pad an und wählt die Zeile").
     let held = pointer.pressed && response.is_pointer_button_down_on();
     let instant = response.clicked() && !state.pressed;
@@ -557,6 +569,119 @@ fn header(
         state.pressed = true;
         true
     }
+}
+
+/// A choice in the row header's menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowPick {
+    /// A new row on this note below the row.
+    Add(u8),
+    /// Remove the row.
+    Remove,
+}
+
+/// The row header's context menu (CR 4): the instrument's pad notes without a row, the
+/// submenu with every other note, and „Zeile entfernen“. A secondary click selects the row and
+/// opens the menu; a new row goes below this one.
+/// The id of row `r`'s header in `clip`'s grid; its row menu hangs off it.
+fn row_id(clip: ClipId, r: usize) -> Id {
+    Id::unique(("komponist_step_row", clip, r))
+}
+
+/// Closes row `r`'s menu if it is open (its header is not drawn this pass).
+fn close_row_menu(ctx: &egui::Context, clip: ClipId, r: usize) {
+    let menu = ContextMenu::<RowPick>::id_for(row_id(clip, r));
+    if widgets::floating::is_open(ctx, menu) {
+        widgets::floating::close(ctx, menu);
+    }
+}
+
+fn row_menu(response: &egui::Response, row: &Row, open: &Open<'_>, ctx: &mut ViewCtx<'_>) {
+    let opening = response.secondary_clicked();
+    if !opening && !ContextMenu::<RowPick>::is_open(&response.ctx, response.id) {
+        return;
+    }
+    let r = row.index;
+    if opening {
+        let step = open.cursor.and_then(|c| c.step);
+        ctx.send(Action::Ui(UiAction::Select(SelectionChange::Step {
+            clip: open.clip,
+            row: r,
+            step,
+        })));
+    }
+    let t = ctx.lang;
+    let Some(track) = ctx.project.track(open.track) else {
+        return;
+    };
+    let host = ctx.engine.host();
+    let instrument = step_rows::instrument(track);
+    let names = step_rows::device_note_names(instrument, host, t).into_owned();
+    let used: Vec<u8> = open.pattern.rows.iter().map(|row| row.note).collect();
+    let menu = step_rows::row_menu(t, step_rows::pad_bank(instrument, host), &names, &used);
+    let add_labels: Vec<String> = menu
+        .instrument
+        .iter()
+        .map(|(_, name)| t.step_seq_add_row(name))
+        .collect();
+    let note_labels: Vec<String> = menu
+        .other
+        .iter()
+        .map(|(note, name)| match name {
+            Some(name) => t.step_seq_note_named(note_name(*note), name),
+            None => note_name(*note),
+        })
+        .collect();
+    let notes: Vec<Entry<'_, RowPick>> = menu
+        .other
+        .iter()
+        .zip(&note_labels)
+        .map(|((note, _), label)| Entry::action(label, RowPick::Add(*note)).elide_label())
+        .collect();
+    let mut entries: Vec<Entry<'_, RowPick>> = menu
+        .instrument
+        .iter()
+        .zip(&add_labels)
+        .map(|((note, _), label)| Entry::action(label, RowPick::Add(*note)).elide_label())
+        .collect();
+    if !entries.is_empty() {
+        entries.push(Entry::separator());
+    }
+    entries.push(Entry::scrollable_submenu(t.step_seq_add_note(), &notes));
+    entries.push(Entry::separator());
+    let remove = Entry::action(t.step_seq_remove_row(), RowPick::Remove);
+    entries.push(if open.pattern.rows.len() > 1 {
+        remove
+    } else {
+        remove.disabled()
+    });
+    let menu_name = t.step_seq_row_menu(&open.names[r]);
+    let pick = ContextMenu::new(&menu_name, &entries)
+        .scrollable()
+        .show_on(response);
+    let action = match pick {
+        Some(RowPick::Add(note)) => EditAction::AddStepRow {
+            clip: open.clip,
+            index: r + 1,
+            row: StepRowSpec {
+                name: menu
+                    .instrument
+                    .iter()
+                    .find(|(n, _)| *n == note)
+                    .map_or_else(
+                        || step_rows::new_row_name(&names, note),
+                        |(_, name)| name.clone(),
+                    ),
+                note,
+            },
+        },
+        Some(RowPick::Remove) => EditAction::RemoveStepRow {
+            clip: open.clip,
+            row: r,
+        },
+        None => return,
+    };
+    ctx.send(Action::Edit(action));
 }
 
 /// Applies an M or S event of row `r`: one row, "only this row" (Alt-click S), or the rows a
@@ -693,13 +818,12 @@ fn cells(
         };
         let y0 = pointer.pos.map_or(rect.center().y, |p| p.y);
         let press = pattern::press(r, i, step, mods, y0);
-        if open.cursor.is_none_or(|c| c.row != r || c.step != Some(i)) {
-            ctx.send(Action::Ui(UiAction::Select(SelectionChange::Step {
-                clip: open.clip,
-                row: r,
-                step: Some(i),
-            })));
-        }
+        // Also on the selected step: choosing it opens its pad's tab again (CR 5).
+        ctx.send(Action::Ui(UiAction::Select(SelectionChange::Step {
+            clip: open.clip,
+            row: r,
+            step: Some(i),
+        })));
         if let Some(g) = press.gesture {
             ctx.send(Action::Edit(EditAction::BeginGesture {
                 label: g.label().to_owned(),

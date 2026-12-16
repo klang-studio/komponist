@@ -49,6 +49,9 @@ pub const CAP_DEVICE_CANVAS: &str = "device-canvas";
 pub const CAP_OPTION_VARIANTS: &str = "option-variants";
 /// Slider lists (#585): labelled horizontal sliders in rows, by the followed selector's option.
 pub const CAP_SLIDER_LISTS: &str = "slider-lists";
+/// Parameter groups with factory part presets (#579): parts the host loads and saves on their
+/// own.
+pub const CAP_PARAM_GROUPS: &str = "param-groups";
 /// Capabilities one document requires: room for every capability above.
 pub const MAX_CAPABILITIES: usize = 16;
 /// Value tables in one document.
@@ -91,6 +94,11 @@ pub const MAX_ACTIONS: usize = 32;
 pub const MAX_PADS: usize = 16;
 /// Maximum number of articulations of one pad.
 pub const MAX_PAD_ARTICULATIONS: usize = 8;
+/// Maximum number of parameter groups (one per part of a drum kit, with room to grow).
+pub const MAX_PARAM_GROUPS: usize = 16;
+/// Maximum number of factory group presets in one document (a part of each of 16 kits for each
+/// of 16 groups).
+pub const MAX_GROUP_PRESETS: usize = 256;
 /// Maximum number of values a control's bindings can follow (`value_variants`), as many as a
 /// segment or dropdown has choices.
 pub const MAX_VALUE_VARIANTS: usize = 16;
@@ -437,8 +445,9 @@ pub struct PadNote {
     pub note: u8,
     /// The articulation's localized name („Rimshot“).
     pub name: Labels,
-    /// Whether a new step clip gets a row for this note. Reserved: the host does not create
-    /// rows from it yet (#578).
+    /// Whether a new step clip gets a row for this note, right after its pad's row and the
+    /// pad's earlier `default_row` articulations. The others stay reachable from the step
+    /// sequencer's row menu.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default_row: bool,
 }
@@ -503,6 +512,44 @@ impl PadBank {
             }
         })
     }
+}
+
+/// A parameter group: parameters a user loads and saves together as a part (a drum kit's snare,
+/// its toms), independently of the device preset. Groups are disjoint.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ParamGroup {
+    /// Stable key, independent of language; user part files store it.
+    pub key: String,
+    /// The localized name („Snare“), in the part menu and its accessible name.
+    pub name: Labels,
+    /// The CLAP parameter IDs of the group.
+    pub params: Vec<u32>,
+    /// The page whose header (or drawing) offers the group's part menu; `None`: no menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
+}
+
+/// One parameter's CLAP plain value.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct ParamValue {
+    pub param_id: u32,
+    pub value: f64,
+}
+
+// The validator rejects non-finite values, so equality is reflexive.
+impl Eq for ParamValue {}
+
+/// A factory preset of a parameter group (a part of a factory kit). Loading it sets every
+/// parameter of the group: the listed ones to their values, the others to their defaults.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GroupPreset {
+    /// The key of its group.
+    pub group: String,
+    /// The localized name in the part menu („Funk“).
+    pub name: Labels,
+    /// Values of parameters of the group; a parameter not listed takes its default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ParamValue>,
 }
 
 /// The localized presentation of a display-only canvas.
@@ -1376,6 +1423,10 @@ pub struct NativeLayout {
     value_tables: BTreeMap<String, ValueTable>,
     #[serde(default)]
     parameter_value_tables: BTreeMap<u32, String>,
+    #[serde(default)]
+    param_groups: Vec<ParamGroup>,
+    #[serde(default)]
+    group_presets: Vec<GroupPreset>,
     #[serde(skip)]
     eq_band_controls: bool,
     #[serde(skip)]
@@ -1471,6 +1522,30 @@ impl NativeLayout {
                 .any(|cell| cell.widget == Widget::ActionMenu)
     }
 
+    /// The parameter groups, in declared order.
+    pub fn param_groups(&self) -> &[ParamGroup] {
+        &self.param_groups
+    }
+
+    /// The group `key`.
+    pub fn param_group(&self, key: &str) -> Option<&ParamGroup> {
+        self.param_groups.iter().find(|group| group.key == key)
+    }
+
+    /// The group whose part menu page `page` offers.
+    pub fn param_group_on_page(&self, page: usize) -> Option<&ParamGroup> {
+        self.param_groups
+            .iter()
+            .find(|group| group.page == Some(page))
+    }
+
+    /// The factory presets of group `key`, in declared order.
+    pub fn group_presets<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a GroupPreset> {
+        self.group_presets
+            .iter()
+            .filter(move |preset| preset.group == key)
+    }
+
     /// The editor uses host-managed audio files for a waveform or its sample pads.
     pub fn has_audio_asset_editor(&self) -> bool {
         self.pad_bank
@@ -1510,6 +1585,7 @@ impl NativeLayout {
         let mut device_canvas_supported = false;
         let mut option_variants_supported = false;
         let mut slider_lists_supported = false;
+        let mut param_groups_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
                 .as_array()
@@ -1541,6 +1617,7 @@ impl NativeLayout {
                         | CAP_DEVICE_CANVAS
                         | CAP_OPTION_VARIANTS
                         | CAP_SLIDER_LISTS
+                        | CAP_PARAM_GROUPS
                 )
             }) {
                 return Err(LayoutError::Unsupported);
@@ -1560,6 +1637,7 @@ impl NativeLayout {
             device_canvas_supported = seen.contains(CAP_DEVICE_CANVAS);
             option_variants_supported = seen.contains(CAP_OPTION_VARIANTS);
             slider_lists_supported = seen.contains(CAP_SLIDER_LISTS);
+            param_groups_supported = seen.contains(CAP_PARAM_GROUPS);
         }
         check(
             !param_lists_supported || value_tables_supported,
@@ -1679,6 +1757,42 @@ impl NativeLayout {
                 "pad bank object",
             )?;
         }
+        let groups = value.get("param_groups");
+        check(
+            groups.is_some() == param_groups_supported
+                && groups.is_none_or(|groups| {
+                    groups.as_array().is_some_and(|groups| {
+                        (1..=MAX_PARAM_GROUPS).contains(&groups.len())
+                            && groups.iter().all(|group| {
+                                group.is_object()
+                                    && group["name"].is_object()
+                                    && group["params"].as_array().is_some_and(|params| {
+                                        (1..=MAX_AUTHOR_IDS).contains(&params.len())
+                                    })
+                            })
+                    })
+                }),
+            "parameter groups",
+        )?;
+        check(
+            value.get("group_presets").is_none_or(|presets| {
+                param_groups_supported
+                    && presets.as_array().is_some_and(|presets| {
+                        presets.len() <= MAX_GROUP_PRESETS
+                            && presets.iter().all(|preset| {
+                                preset.is_object()
+                                    && preset["name"].is_object()
+                                    && preset.get("values").is_none_or(|values| {
+                                        values.as_array().is_some_and(|values| {
+                                            values.len() <= MAX_AUTHOR_IDS
+                                                && values.iter().all(Value::is_object)
+                                        })
+                                    })
+                            })
+                    })
+            }),
+            "group presets",
+        )?;
         // Serde also accepts positional structs and externally tagged enum objects. The contract
         // requires named objects and string tags, while allowing unknown object members.
         if let Some(pages) = value.get_mut("pages").and_then(Value::as_array_mut) {
@@ -2114,6 +2228,7 @@ impl NativeLayout {
             )?;
         }
         self.validate_metadata(&locales)?;
+        self.validate_param_groups(&locales)?;
         self.validate_device_data(&locales)?;
         self.validate_value_tables(&locales)?;
         for display in self.parameter_display.values() {
@@ -3195,6 +3310,45 @@ impl NativeLayout {
         Ok(())
     }
 
+    /// Groups have unique keys and disjoint parameters, offer their menu on distinct pages, and
+    /// every preset names a group and sets only its parameters, each at most once.
+    fn validate_param_groups(&self, locales: &BTreeSet<String>) -> Result<(), LayoutError> {
+        let mut keys = BTreeSet::new();
+        let mut params = BTreeSet::new();
+        let mut pages = BTreeSet::new();
+        for group in &self.param_groups {
+            self.validate_labels(&group.name, locales, true)?;
+            check(
+                identifier(&group.key, false)
+                    && keys.insert(group.key.as_str())
+                    && group
+                        .params
+                        .iter()
+                        .all(|&id| id != u32::MAX && params.insert(id))
+                    && group
+                        .page
+                        .is_none_or(|page| page < self.pages.len() && pages.insert(page)),
+                "parameter group bindings",
+            )?;
+        }
+        for preset in &self.group_presets {
+            self.validate_labels(&preset.name, locales, true)?;
+            let group = self
+                .param_group(&preset.group)
+                .ok_or(LayoutError::Invalid("group preset group"))?;
+            let mut set = BTreeSet::new();
+            check(
+                preset.values.iter().all(|value| {
+                    value.value.is_finite()
+                        && group.params.contains(&value.param_id)
+                        && set.insert(value.param_id)
+                }),
+                "group preset values",
+            )?;
+        }
+        Ok(())
+    }
+
     fn validate_pad_bank(
         &self,
         bank: &PadBank,
@@ -3399,6 +3553,25 @@ impl NativeLayout {
                         .flat_map(|page| &page.cells)
                         .any(|cell| cell.parameter_ids().any(|bound| bound == id)),
                 "value table parameter",
+            )?;
+        }
+        for &id in self.param_groups.iter().flat_map(|group| &group.params) {
+            let p = ids
+                .get(&id)
+                .ok_or(LayoutError::Invalid("unknown parameter group ID"))?;
+            check(
+                p.flags & (param_flags::HIDDEN | param_flags::READ_ONLY | param_flags::BYPASS) == 0
+                    && p.min.is_finite()
+                    && p.max.is_finite()
+                    && p.min < p.max,
+                "unsupported parameter group parameter",
+            )?;
+        }
+        for value in self.group_presets.iter().flat_map(|preset| &preset.values) {
+            let p = ids[&value.param_id];
+            check(
+                (p.min..=p.max).contains(&value.value),
+                "group preset value outside its parameter",
             )?;
         }
         for cell in self.pages.iter().flat_map(|page| &page.cells) {
@@ -5947,6 +6120,185 @@ mod tests {
         let mut mixed = document.clone();
         mixed["pad_bank"]["pads"][0]["asset_slot"] = json!(3);
         assert!(parse(&mixed).unwrap().has_audio_asset_editor());
+    }
+
+    /// A kit page and two part pages, each part a parameter group with factory presets.
+    fn param_groups_document() -> Value {
+        use serde_json::json;
+        let page = |key: &str, en: &str, ids: &[u32]| {
+            let cells: Vec<Value> = ids
+                .iter()
+                .enumerate()
+                .map(|(col, id)| {
+                    json!({"widget": "knob", "col": col, "row": 0, "cols": 1, "rows": 1,
+                           "param_id": id})
+                })
+                .collect();
+            json!({"key": key, "columns": 4, "labels": {"en": en}, "cells": cells})
+        };
+        json!({
+            "default_locale": "en", "locales": ["en", "de"],
+            "required_capabilities": [CAP_PARAM_GROUPS],
+            "pages": [page("kit", "Kit", &[1]), page("kick", "Kick", &[2, 3]),
+                      page("snare", "Snare", &[4, 5])],
+            "param_groups": [
+                {"key": "kick", "name": {"en": "Kick", "de": "Bassdrum"}, "params": [2, 3],
+                 "page": 1},
+                {"key": "snare", "name": {"en": "Snare"}, "params": [4, 5], "page": 2}
+            ],
+            "group_presets": [
+                {"group": "kick", "name": {"en": "Studio"}},
+                {"group": "kick", "name": {"en": "Funk"},
+                 "values": [{"param_id": 2, "value": 0.25}]},
+                {"group": "snare", "name": {"en": "Funk"},
+                 "values": [{"param_id": 4, "value": 0.75}, {"param_id": 5, "value": 1.0}]}
+            ]
+        })
+    }
+
+    #[test]
+    fn parameter_groups_are_disjoint_named_and_offer_their_presets() {
+        use serde_json::json;
+        let document = param_groups_document();
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&document).unwrap();
+        let inventory: Vec<_> = (1..=5).map(|id| parameter(id, 1.0, 0, 0)).collect();
+        layout.validate_params(&inventory).unwrap();
+        assert_eq!(layout.param_groups().len(), 2);
+        let kick = layout.param_group("kick").unwrap();
+        assert_eq!((kick.params.as_slice(), kick.page), (&[2, 3][..], Some(1)));
+        assert_eq!(layout.label(&kick.name, "de"), Some("Bassdrum"));
+        assert_eq!(layout.param_group_on_page(2).unwrap().key, "snare");
+        assert!(layout.param_group_on_page(0).is_none());
+        let names = |key| {
+            layout
+                .group_presets(key)
+                .map(|preset| layout.label(&preset.name, "de").unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("kick"), ["Studio", "Funk"]);
+        assert_eq!(names("snare"), ["Funk"]);
+        let funk = layout.group_presets("kick").nth(1).unwrap();
+        assert_eq!(
+            funk.values,
+            [ParamValue {
+                param_id: 2,
+                value: 0.25
+            }]
+        );
+        assert!(
+            layout
+                .group_presets("kick")
+                .next()
+                .unwrap()
+                .values
+                .is_empty()
+        );
+
+        for (path, value, message) in [
+            ("/required_capabilities", json!([]), "parameter groups"),
+            ("/param_groups", json!([]), "parameter groups"),
+            ("/param_groups/0", json!(["kick"]), "parameter groups"),
+            ("/param_groups/0/name", json!("Kick"), "parameter groups"),
+            ("/param_groups/0/params", json!([]), "parameter groups"),
+            ("/param_groups/0/name", json!({"de": "Bassdrum"}), "labels"),
+            (
+                "/param_groups/1/key",
+                json!("kick"),
+                "parameter group bindings",
+            ),
+            (
+                "/param_groups/1/key",
+                json!("Snare"),
+                "parameter group bindings",
+            ),
+            // Groups are disjoint.
+            (
+                "/param_groups/1/params/0",
+                json!(3),
+                "parameter group bindings",
+            ),
+            (
+                "/param_groups/1/params/0",
+                json!(u32::MAX),
+                "parameter group bindings",
+            ),
+            // One group per page, on a page that exists.
+            ("/param_groups/1/page", json!(1), "parameter group bindings"),
+            ("/param_groups/1/page", json!(3), "parameter group bindings"),
+            (
+                "/group_presets/0/group",
+                json!("toms"),
+                "group preset group",
+            ),
+            ("/group_presets/0", json!(["kick", {}]), "group presets"),
+            ("/group_presets/0/name", json!({"de": "Studio"}), "labels"),
+            (
+                "/group_presets/1/values/0/param_id",
+                json!(4),
+                "group preset values",
+            ),
+            (
+                "/group_presets/2/values/1/param_id",
+                json!(4),
+                "group preset values",
+            ),
+            (
+                "/group_presets/1/values/0",
+                json!([2, 0.25]),
+                "group presets",
+            ),
+        ] {
+            let mut invalid = document.clone();
+            *invalid.pointer_mut(path).unwrap() = value;
+            assert_eq!(
+                parse(&invalid).unwrap_err(),
+                LayoutError::Invalid(message),
+                "{path}"
+            );
+        }
+        // Presets need the capability (and groups to belong to).
+        let mut presets_only = document.clone();
+        presets_only.as_object_mut().unwrap().remove("param_groups");
+        presets_only["required_capabilities"] = json!([]);
+        assert_eq!(
+            parse(&presets_only).unwrap_err(),
+            LayoutError::Invalid("group presets")
+        );
+        // A group without a page loads only through a preset of the device.
+        let mut no_page = document.clone();
+        no_page["param_groups"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("page");
+        assert!(parse(&no_page).unwrap().param_group_on_page(2).is_none());
+
+        // The live inventory: group parameters exist and are writable, preset values fit.
+        assert_eq!(
+            layout.validate_params(&inventory[..4]).unwrap_err(),
+            LayoutError::Invalid("unknown parameter group ID")
+        );
+        let mut hidden = inventory.clone();
+        hidden[2].flags = param_flags::HIDDEN;
+        assert_eq!(
+            layout.validate_params(&hidden).unwrap_err(),
+            LayoutError::Invalid("unsupported parameter group parameter")
+        );
+        let mut narrow = inventory.clone();
+        narrow[3].max = 0.5;
+        assert_eq!(
+            layout.validate_params(&narrow).unwrap_err(),
+            LayoutError::Invalid("group preset value outside its parameter")
+        );
+        let mut far = document.clone();
+        far["group_presets"][1]["values"][0]["value"] = json!(f64::MAX);
+        assert_eq!(
+            parse(&far)
+                .unwrap()
+                .validate_params(&inventory)
+                .unwrap_err(),
+            LayoutError::Invalid("group preset value outside its parameter")
+        );
     }
 
     #[test]

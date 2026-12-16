@@ -130,6 +130,9 @@ undo-set-sidechain = Set Sidechain
 # Undo step: Preset laden.
 undo-load-preset = Load Preset
 
+# Undo step: ein Teil (eine Parametergruppe) aus dem Teilmenü laden, `$part` die Gruppe („Snare“), `$name` das Teil („Funk“).
+undo-load-part = Load Part: { $part }, { $name }
+
 # Undo step: Instrument ersetzen.
 undo-replace-instrument = Replace Instrument
 
