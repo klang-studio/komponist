@@ -1,6 +1,8 @@
-use egui::{Pos2, Rect, Role, Sense, Ui, WidgetInfo};
-use komponist_plugin_api::device_canvas::{FmFrame, REFRESH};
-use komponist_plugin_api::native_layout::{Canvas, FmDiagram};
+use std::cell::Cell as Flag;
+
+use egui::{Id, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
+use komponist_plugin_api::device_canvas::{FmFrame, Frame, REFRESH};
+use komponist_plugin_api::native_layout::{Canvas, FmDiagram, NativeLayout};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::timeline::wheel;
@@ -18,7 +20,14 @@ use crate::actions::Action;
 const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 
 mod geometry;
-mod scene;
+mod interaction;
+mod render;
+mod state;
+mod traversal;
+
+use self::geometry::Affine;
+use self::state::State;
+use self::traversal::{Place, Scene};
 
 /// Whether the canvas `id` animates its live channels (the user can switch it off).
 fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
@@ -134,7 +143,7 @@ pub(super) fn draw(
         } else {
             rect
         };
-        scene::show(
+        draw_frame(
             ui, out, card, layout, canvas, frame, palette, id, rect, content,
         );
     }
@@ -154,6 +163,75 @@ pub(super) fn draw(
         );
     }
     true
+}
+
+/// Draws a device's display list `frame` (#585) into `content`, clipped to `rect`: the shapes
+/// under the panel's state and live channels, and the targets the user clicks, drags or steps
+/// with the keyboard.
+#[allow(clippy::too_many_arguments)]
+fn draw_frame(
+    ui: &mut Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    layout: &NativeLayout,
+    canvas: &Canvas,
+    frame: &Frame,
+    palette: &TrackPalette,
+    id: Id,
+    rect: Rect,
+    content: Rect,
+) {
+    let lang = komponist_ui::lang(ui.ctx()).code();
+    let map = Affine::fit(content, canvas.view_box);
+    let channels = state::channels(ui, card, canvas, id);
+    let pointer = id.with("pointer");
+    let (hovered, dragged) = ui
+        .data(|data| data.get_temp::<(Option<String>, Option<String>)>(pointer))
+        .unwrap_or_default();
+    let state = State {
+        selected: state::selections(ui.ctx(), card),
+        hovered,
+        dragged,
+        editing: super::cells::editing(ui.ctx(), card),
+    };
+    let mut scene = Scene {
+        painter: ui.painter().with_clip_rect(rect),
+        palette,
+        channels: &channels,
+        moving: Flag::new(false),
+        state: &state,
+        pixel: 1.0 / ui.pixels_per_point(),
+        label: &|key: &str| {
+            canvas
+                .labels
+                .get(key)
+                .and_then(|labels| layout.label(labels, lang))
+        },
+    };
+    let place = Place { map, clip: rect };
+    let mut targets = Vec::new();
+    for shape in &frame.shapes {
+        scene.collect(shape, place, &mut targets);
+    }
+    let (hovered, dragged) = interaction::interact(ui, out, card, &scene, &targets, map, id);
+    if (hovered.clone(), dragged.clone()) != (state.hovered.clone(), state.dragged.clone()) {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| data.insert_temp(pointer, (hovered.clone(), dragged.clone())));
+    let painted = State {
+        selected: state.selected.clone(),
+        hovered,
+        dragged,
+        editing: state.editing.clone(),
+    };
+    scene.state = &painted;
+    let painter = scene.painter.clone();
+    for shape in &frame.shapes {
+        scene.paint(&painter, shape, place, 1.0);
+    }
+    if scene.moving.get() || channels.values().any(|channel| channel.changed) {
+        ui.ctx().request_repaint();
+    }
 }
 
 fn fm_frame<'a>(card: &'a Card, canvas: &Canvas, diagram: &FmDiagram) -> Option<&'a FmFrame> {
