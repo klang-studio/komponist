@@ -178,36 +178,9 @@ impl ClapProcessor {
 
     /// A note on or off that [`HeldNotes`] recorded, as an event on the note port.
     fn push_note(&mut self, time: u32, note: Note) {
-        let Note {
-            channel,
-            key,
-            velocity,
-            note_id,
-            midi,
-        } = note;
-        let event = match self.notes {
-            NoteTarget::None => return,
-            // Notes that came as MIDI end as MIDI where the port takes it.
-            NoteTarget::Clap {
-                port, midi: true, ..
-            } if midi => {
-                let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
-                InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
-            }
-            NoteTarget::Clap { port, .. } => {
-                let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
-                if note.is_on() {
-                    InEvent::NoteOn(NoteOnEvent::new(time, pckn, f64::from(velocity) / 127.0))
-                } else {
-                    InEvent::NoteOff(NoteOffEvent::new(time, pckn, 0.0))
-                }
-            }
-            NoteTarget::Midi(port) => {
-                let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
-                InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
-            }
-        };
-        self.events.push(event);
+        if let Some(event) = note_event(self.notes, time, note) {
+            self.events.push(event);
+        }
     }
 
     /// Converts the block's wire events into `self.events`.
@@ -238,7 +211,9 @@ impl ClapProcessor {
                 }
                 Some(WireEventKind::AllNotesOff) => {
                     for note in self.held.release_all() {
-                        self.push_note(time, note);
+                        if let Some(event) = note_event(self.notes, time, note) {
+                            self.events.push(event);
+                        }
                     }
                     // Lift the pedals the plugin was given, so the notes they hold end too.
                     if let Some(port) = self.notes.midi_port() {
@@ -275,6 +250,40 @@ impl ClapProcessor {
             }
         }
     }
+}
+
+/// The event for a note on or off that [`HeldNotes`] recorded, on the note port of `notes`.
+fn note_event(notes: NoteTarget, time: u32, note: Note) -> Option<InEvent> {
+    let Note {
+        channel,
+        key,
+        velocity,
+        note_id,
+        midi,
+    } = note;
+    let event = match notes {
+        NoteTarget::None => return None,
+        // Notes that came as MIDI end as MIDI where the port takes it.
+        NoteTarget::Clap {
+            port, midi: true, ..
+        } if midi => {
+            let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
+            InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
+        }
+        NoteTarget::Clap { port, .. } => {
+            let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
+            if note.is_on() {
+                InEvent::NoteOn(NoteOnEvent::new(time, pckn, f64::from(velocity) / 127.0))
+            } else {
+                InEvent::NoteOff(NoteOffEvent::new(time, pckn, 0.0))
+            }
+        }
+        NoteTarget::Midi(port) => {
+            let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
+            InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
+        }
+    };
+    Some(event)
 }
 
 /// The CLAP transport for `t`; `None` without a tempo (no transport known).

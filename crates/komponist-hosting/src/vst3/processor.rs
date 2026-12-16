@@ -266,30 +266,13 @@ impl Vst3Processor {
 
     /// A note on or off that [`HeldNotes`] recorded (`None`: out of range), as an event on bus 0.
     fn push_note(&mut self, time: u32, note: Option<Note>) {
-        let Some(note) = note else {
-            return;
-        };
-        if !self.notes {
-            return;
-        }
-        let Note {
-            channel,
-            key,
-            velocity,
-            note_id,
-            ..
-        } = note;
-        self.events_in.push(if note.is_on() {
-            note_on(time, channel, key, velocity, note_id)
-        } else {
-            note_off(time, channel, key, 0, note_id)
-        });
+        push_note(&self.events_in, self.notes, time, note);
     }
 
     /// Note-offs for every held note, and sustain off for every pedal the plugin was given.
     fn release_all(&mut self, time: u32) {
         for note in self.held.release_all() {
-            self.push_note(time, Some(note));
+            push_note(&self.events_in, self.notes, time, Some(note));
         }
         let mut pedals = std::mem::take(&mut self.pedals);
         self.lift_pedals(&mut pedals, time);
@@ -614,6 +597,26 @@ impl Drop for Vst3Processor {
         self.edits.disconnect(leftover);
         self.alive.store(false, Ordering::Release);
     }
+}
+
+/// Pushes a note on or off that [`HeldNotes`] recorded (`None`: out of range) as an event on bus
+/// 0, when the plugin takes notes.
+fn push_note(events: &EventList, notes: bool, time: u32, note: Option<Note>) {
+    let Some(note) = note.filter(|_| notes) else {
+        return;
+    };
+    let Note {
+        channel,
+        key,
+        velocity,
+        note_id,
+        ..
+    } = note;
+    events.push(if note.is_on() {
+        note_on(time, channel, key, velocity, note_id)
+    } else {
+        note_off(time, channel, key, 0, note_id)
+    });
 }
 
 #[cfg(test)]
