@@ -74,6 +74,18 @@ impl Affine {
         Pos2::new(a * x + c * y + e, b * x + d * y + f)
     }
 
+    /// Whether the map is finite and stays within a sane range: every factor at most
+    /// [`MAX_FACTOR`] and every offset at most [`MAX_OFFSET`] points.
+    pub(super) fn bounded(&self) -> bool {
+        let [a, b, c, d, e, f] = self.0;
+        [a, b, c, d]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= MAX_FACTOR)
+            && [e, f]
+                .iter()
+                .all(|v| v.is_finite() && v.abs() <= MAX_OFFSET)
+    }
+
     /// Screen points per canvas unit along each axis, while the map does not rotate.
     pub(super) fn axis_scale(&self) -> Option<[f32; 2]> {
         let [a, b, c, d, ..] = self.0;
@@ -94,6 +106,10 @@ impl Affine {
         [delta.x / sx, delta.y / sy]
     }
 }
+
+/// The largest scale and offset of a drawable group map ([`Affine::bounded`]).
+const MAX_FACTOR: f32 = 1.0e3;
+const MAX_OFFSET: f32 = 1.0e5;
 
 /// Segments of a full ellipse drawn as a polygon.
 const ELLIPSE_SEGMENTS: usize = 48;
@@ -240,6 +256,17 @@ mod tests {
         assert!(close(map.apply([100.0, 50.0]), Pos2::new(160.0, 70.0)));
         let stretched = Affine::fit(rect, None);
         assert!(close(stretched.apply([1.0, 1.0]), rect.max));
+    }
+
+    #[test]
+    fn runaway_maps_are_not_drawn() {
+        let mut map = Affine::IDENTITY;
+        for _ in 0..4 {
+            map = map.then(Affine::scaling([0.0, 0.0], 100.0, 100.0));
+        }
+        assert!(!map.bounded());
+        assert!(!Affine::translation(f32::NAN, 0.0).bounded());
+        assert!(Affine::scaling([10.0, 10.0], 0.0, 2.0).bounded());
     }
 
     #[test]

@@ -23,6 +23,9 @@ use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
 use crate::views::gesture::gesture_actions;
 
+/// The most dashes the host draws for one dashed outline.
+const MAX_DASHES: usize = 2048;
+
 /// How far one arrow key moves a focused target's parameter, in normalized units.
 const KEY_STEP: f64 = 0.01;
 
@@ -265,7 +268,9 @@ impl<'a> Scene<'a> {
                 self.value(&scale.y),
             ));
         }
-        Some(map.then(inner))
+        // Live values and nested scales can push a group far off the canvas; such a group
+        // draws nothing rather than geometry egui cannot handle.
+        Some(map.then(inner)).filter(Affine::bounded)
     }
 
     /// The targets that show, in painter order.
@@ -462,13 +467,19 @@ impl<'a> Scene<'a> {
                 if closed && let Some(&first) = points.first() {
                     points.push(first);
                 }
+                // A device's list must not make the host draw without bound: dashes keep at
+                // least a point, and an outline that would need too many is drawn solid.
                 let scale = map.scale();
-                painter.extend(EguiShape::dashed_line(
-                    &points,
-                    stroke,
-                    dash * scale,
-                    gap * scale,
-                ));
+                let [dash, gap] = [dash, gap].map(|length| (length * scale).max(1.0));
+                let length: f32 = points
+                    .windows(2)
+                    .map(|pair| pair[0].distance(pair[1]))
+                    .sum();
+                if length / (dash + gap) <= MAX_DASHES as f32 {
+                    painter.extend(EguiShape::dashed_line(&points, stroke, dash, gap));
+                } else {
+                    painter.add(EguiShape::line(points, stroke));
+                }
             }
             None if closed => {
                 painter.add(EguiShape::closed_line(points, stroke));
