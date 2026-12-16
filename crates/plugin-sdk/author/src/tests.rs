@@ -700,6 +700,97 @@ fn a_tab_bank_publishes_sample_less_pads_their_articulations_and_an_overview() {
 }
 
 #[test]
+fn parameter_groups_publish_their_live_ids_pages_and_factory_presets() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let page = |name: &str, cells| Page {
+        name: name.into(),
+        cols: 2,
+        cells,
+        dividers: Vec::new(),
+    };
+    let mut panel = panel(Cell::knob(0, 0, ParamId::new("plain")));
+    panel.grid.pages = vec![
+        page("Kit", vec![Cell::knob(0, 0, ParamId::new("plain"))]),
+        page("Kick", vec![Cell::knob(0, 0, ParamId::new("count"))]),
+    ];
+    panel.pages.push(PageLabels {
+        key: "kick".into(),
+        labels: bilingual("Kick", "Bassdrum"),
+    });
+    panel.param_groups = vec![
+        ParamGroup {
+            key: "kick".into(),
+            name: bilingual("Kick", "Bassdrum"),
+            params: vec![ParamId::new("count"), ParamId::new("plain")],
+            page: Some(1),
+        },
+        ParamGroup {
+            key: "tone".into(),
+            name: bilingual("Tone", "Klang"),
+            params: vec![ParamId::new("mode")],
+            page: None,
+        },
+    ];
+    panel.group_presets = vec![
+        GroupPreset {
+            group: "kick".into(),
+            name: localized(&panel, "Studio"),
+            values: Vec::new(),
+        },
+        GroupPreset {
+            group: "kick".into(),
+            name: localized(&panel, "Funk"),
+            values: vec![(ParamId::new("count"), 1.0), (ParamId::new("plain"), 0.5)],
+        },
+    ];
+    // SAFETY: The instance is the initialized wrapper for P.
+    let bytes = unsafe { compile::<P>(instance.0, &panel) }.unwrap();
+    let document: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(document["required_capabilities"], json!([CAP_PARAM_GROUPS]));
+    let id = |author: &str| unsafe {
+        // SAFETY: The instance is the initialized wrapper for P.
+        Wrapper::<P>::custom_extension_param_id(instance.0, author).unwrap()
+    };
+    assert_eq!(
+        document["param_groups"],
+        json!([
+            {"key": "kick", "name": {"en": "Kick", "de": "Bassdrum"},
+             "params": [id("count"), id("plain")], "page": 1},
+            {"key": "tone", "name": {"en": "Tone", "de": "Klang"}, "params": [id("mode")]}
+        ])
+    );
+    assert_eq!(
+        document["group_presets"],
+        json!([
+            {"group": "kick", "name": {"en": "Studio"}},
+            {"group": "kick", "name": {"en": "Funk"},
+             "values": [{"param_id": id("count"), "value": 1.0},
+                        {"param_id": id("plain"), "value": 0.5}]}
+        ])
+    );
+    let layout = NativeLayout::parse(&bytes).unwrap();
+    assert_eq!(layout.param_group_on_page(1).unwrap().key, "kick");
+    assert_eq!(layout.group_presets("kick").count(), 2);
+
+    // Presets belong to groups, and their values to the group's parameters.
+    let mut orphan = Panel {
+        param_groups: Vec::new(),
+        ..panel
+    };
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &orphan) }.is_err());
+    orphan.param_groups = vec![ParamGroup {
+        key: "kick".into(),
+        name: bilingual("Kick", "Bassdrum"),
+        params: vec![ParamId::new("count")],
+        page: Some(1),
+    }];
+    // SAFETY: As above.
+    assert!(unsafe { compile::<P>(instance.0, &orphan) }.is_err());
+}
+
+#[test]
 fn source_fraction_waveforms_declare_the_required_layout_capability() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();
