@@ -93,11 +93,17 @@ pub struct Upright {
     send: Box<[f32]>,
     resonance: Box<[f32]>,
     out: [Box<[f32]>; 2],
+    /// The strings' and the board's share of `out`, before [`Self::body_fade`] scales it.
+    body: [Box<[f32]>; 2],
     pedals: [bool; 16],
     order: u64,
     last_key: u8,
-    /// A choke of everything cuts the body once its voices have faded.
-    cut_body: bool,
+    /// Frames left of the body's fade after a choke of everything (0: none runs). The body and
+    /// the sympathetic strings fade with the choked voices over [`Self::choke_frames`] and are
+    /// cleared when it ends; [`Self::render`] ends a chunk there, so the cut lands on the same
+    /// sample at any block size. A strike during the fade sounds as usual, only what it feeds
+    /// into the body until the fade ends is lost.
+    body_fade: u32,
     // Smoothed body send and stereo width.
     board_gain: f32,
     width: f32,
@@ -124,10 +130,11 @@ impl Upright {
             send: vec![0.; CHUNK].into_boxed_slice(),
             resonance: vec![0.; CHUNK].into_boxed_slice(),
             out: [(); 2].map(|_| vec![0.; CHUNK].into_boxed_slice()),
+            body: [(); 2].map(|_| vec![0.; CHUNK].into_boxed_slice()),
             pedals: [false; 16],
             order: 0,
             last_key: 60,
-            cut_body: false,
+            body_fade: 0,
             board_gain: options.board,
             width: options.width,
             smooth: 1. - (-1. / (0.01 * rate)).exp(),
@@ -152,7 +159,7 @@ impl Upright {
         for v in self.voices.iter_mut() {
             v.gate = Gate::Free;
         }
-        self.cut_body = false;
+        self.body_fade = 0;
         self.board.reset();
         self.strings.reset();
         self.strings.set_pedal(false);
@@ -264,19 +271,30 @@ impl Upright {
         }
     }
 
+    /// How long a choke takes: 2 ms.
+    fn choke_frames(&self) -> u32 {
+        ((0.002 * self.rate) as u32).max(1)
+    }
+
     /// Silences the matching voices within a few milliseconds, pedal or not.
     pub fn choke(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
-        let frames = (0.002 * self.rate) as u32;
+        let frames = self.choke_frames();
         // A voice already fading (a retrigger's 30 ms) ends within the choke's 2 ms too.
         for v in self.voices.iter_mut() {
             if v.gate != Gate::Free && matches(v, key, id, channel) {
                 v.fade_within(frames);
             }
         }
-        // A choke of everything cuts the body too, once the fading voices no longer feed it;
-        // one of some keys lets it ring.
-        if key.is_none() && id.is_none() && channel.is_none() {
-            self.cut_body = true;
+        // A choke of everything fades the body and the sympathetic strings with the voices; one
+        // of some keys lets them ring. A silent engine has nothing to fade, and a running fade
+        // keeps its course.
+        if key.is_none() && id.is_none() && channel.is_none() && self.body_fade == 0 {
+            if self.is_silent() {
+                self.board.reset();
+                self.strings.reset();
+            } else {
+                self.body_fade = frames;
+            }
         }
     }
 
@@ -315,7 +333,11 @@ impl Upright {
         let frames = left.len().min(right.len());
         let mut start = 0;
         while start < frames {
-            let end = (start + CHUNK).min(frames);
+            let mut end = (start + CHUNK).min(frames);
+            if self.body_fade > 0 {
+                // The body's fade ends on a chunk boundary.
+                end = end.min(start + self.body_fade as usize);
+            }
             self.render_chunk(end - start);
             let [l, r] = &self.out;
             for (out, x) in left[start..end].iter_mut().zip(l.iter()) {
@@ -329,12 +351,17 @@ impl Upright {
     }
 
     fn render_chunk(&mut self, frames: usize) {
+        let fade_frames = self.choke_frames() as f32;
         let send = &mut self.send[..frames];
         send.fill(0.);
         let [l, r] = &mut self.out;
         let (l, r) = (&mut l[..frames], &mut r[..frames]);
         l.fill(0.);
         r.fill(0.);
+        let [body_l, body_r] = &mut self.body;
+        let (body_l, body_r) = (&mut body_l[..frames], &mut body_r[..frames]);
+        body_l.fill(0.);
+        body_r.fill(0.);
         for v in self.voices.iter_mut() {
             if v.gate == Gate::Free {
                 continue;
@@ -357,7 +384,7 @@ impl Upright {
             }
             let resonance = &mut self.resonance[..frames];
             resonance.fill(0.);
-            self.strings.render(send, resonance, l, r);
+            self.strings.render(send, resonance, body_l, body_r);
             for (s, x) in send.iter_mut().zip(resonance.iter()) {
                 *s += x;
             }
@@ -368,13 +395,27 @@ impl Upright {
             self.board_gain += self.smooth * (target - self.board_gain);
             *x *= self.board_gain;
         }
-        self.board.render(send, 1., l, r);
-        if self.cut_body && self.voices.iter().all(|v| v.gate == Gate::Free) {
-            self.cut_body = false;
-            self.board.reset();
-            self.strings.reset();
-            l.fill(0.);
-            r.fill(0.);
+        self.board.render(send, 1., body_l, body_r);
+        if self.body_fade > 0 {
+            // `render` never lets a chunk run past the fade's end.
+            for (bl, br) in body_l.iter_mut().zip(body_r.iter_mut()) {
+                let gain = self.body_fade as f32 / fade_frames;
+                *bl *= gain;
+                *br *= gain;
+                self.body_fade -= 1;
+            }
+            if self.body_fade == 0 {
+                self.board.reset();
+                self.strings.reset();
+            }
+        }
+        for ((l, r), (bl, br)) in l
+            .iter_mut()
+            .zip(r.iter_mut())
+            .zip(body_l.iter().zip(body_r.iter()))
+        {
+            *l += bl;
+            *r += br;
         }
         let target = self.options.width;
         for (l, r) in l.iter_mut().zip(r.iter_mut()) {
@@ -468,6 +509,80 @@ mod tests {
                 .all(|v| v.key != 60 || v.gate == Gate::Free),
             "every voice of the key ended within the block"
         );
+    }
+
+    /// Renders `frames` in blocks of `block`; returns the left channel.
+    fn render_in_blocks(upright: &mut Upright, frames: usize, block: usize) -> Vec<f32> {
+        let (mut left, mut right) = (vec![0.; frames], vec![0.; frames]);
+        for (l, r) in left.chunks_mut(block).zip(right.chunks_mut(block)) {
+            upright.render(l, r);
+        }
+        left
+    }
+
+    /// Seventh review: the last chunk of a global choke was zeroed whole, so from 96-frame
+    /// blocks on the 2 ms fade vanished into a hard cut.
+    #[test]
+    fn a_global_choke_fades_the_same_at_every_block_size() {
+        let after_choke = |block: usize| {
+            let mut upright = Upright::new(48_000., UprightOptions::default());
+            upright.note_on(note(60));
+            render_in_blocks(&mut upright, 4800, 256);
+            upright.choke(None, None, None);
+            let out = render_in_blocks(&mut upright, 2400, block);
+            assert!(upright.is_silent(), "block {block}: the body is cleared");
+            out
+        };
+        let reference = after_choke(16);
+        let last = reference.iter().rposition(|x| x.abs() > 1e-6);
+        assert!(
+            last.is_some_and(|last| (80..96).contains(&last)),
+            "the fade takes its 2 ms: {last:?}"
+        );
+        // The fade starts where the sound was: no step at the choke.
+        assert!(reference[0].abs() > 1e-3);
+        for block in [32, 64, 96, 128, 256, 1000] {
+            let out = after_choke(block);
+            let worst = out
+                .iter()
+                .zip(&reference)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0f32, f32::max);
+            assert!(worst < 1e-6, "block {block} differs by {worst}");
+        }
+    }
+
+    /// Seventh review: a global choke of a silent engine stayed armed and cut the body of the
+    /// next note when that one was choked on its own.
+    #[test]
+    fn a_choke_of_a_silent_engine_leaves_the_next_note_alone() {
+        let body_after_key_choke = |choke_first: bool| {
+            let mut upright = Upright::new(48_000., UprightOptions::default());
+            if choke_first {
+                upright.choke(None, None, None);
+            }
+            upright.note_on(note(60));
+            render_in_blocks(&mut upright, 4800, 128);
+            upright.choke(Some(60), None, Some(0));
+            let out = render_in_blocks(&mut upright, 4800, 128);
+            out[2400..].iter().fold(0f32, |peak, x| peak.max(x.abs()))
+        };
+        let ringing = body_after_key_choke(false);
+        assert!(ringing > 1e-3, "the body rings on after a key's choke");
+        assert_eq!(body_after_key_choke(true), ringing);
+    }
+
+    #[test]
+    fn a_strike_during_a_global_choke_sounds() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        upright.note_on(note(60));
+        render_in_blocks(&mut upright, 4800, 128);
+        upright.choke(None, None, None);
+        upright.note_on(note(64));
+        let out = render_in_blocks(&mut upright, 4800, 128);
+        assert_eq!(sounding(&upright, 64), Some(Gate::Held));
+        assert_eq!(sounding(&upright, 60), None);
+        assert!(out[2400..].iter().any(|x| x.abs() > 1e-3), "64 sounds on");
     }
 
     #[test]
