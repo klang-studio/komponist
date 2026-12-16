@@ -322,6 +322,8 @@ pub fn show(
             pos2(areas.rows.right(), top + row_height(areas.rows.width())),
         );
         if !rect.intersects(clip) {
+            // Scrolled out of view: a row menu left open would stay active without being drawn.
+            close_row_menu(ui.ctx(), open.clip, r);
             continue;
         }
         let row = Row {
@@ -465,7 +467,7 @@ fn header(
     let name = &open.names[r];
     let rect = Rect::from_min_size(row.rect.min, vec2(m::HEADER_WIDTH, row.rect.height()));
     let selected = open.cursor.is_some_and(|c| c.row == r);
-    let id = Id::unique(("komponist_step_row", open.clip, r));
+    let id = row_id(open.clip, r);
     let response = ui.interact(rect, id, Sense::CLICK);
     let label = ctx.lang.step_seq_row(name);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
@@ -581,6 +583,19 @@ enum RowPick {
 /// The row header's context menu (CR 4): the instrument's pad notes without a row, the
 /// submenu with every other note, and „Zeile entfernen“. A secondary click selects the row and
 /// opens the menu; a new row goes below this one.
+/// The id of row `r`'s header in `clip`'s grid; its row menu hangs off it.
+fn row_id(clip: ClipId, r: usize) -> Id {
+    Id::unique(("komponist_step_row", clip, r))
+}
+
+/// Closes row `r`'s menu if it is open (its header is not drawn this pass).
+fn close_row_menu(ctx: &egui::Context, clip: ClipId, r: usize) {
+    let menu = ContextMenu::<RowPick>::id_for(row_id(clip, r));
+    if widgets::floating::is_open(ctx, menu) {
+        widgets::floating::close(ctx, menu);
+    }
+}
+
 fn row_menu(response: &egui::Response, row: &Row, open: &Open<'_>, ctx: &mut ViewCtx<'_>) {
     let opening = response.secondary_clicked();
     if !opening && !ContextMenu::<RowPick>::is_open(&response.ctx, response.id) {

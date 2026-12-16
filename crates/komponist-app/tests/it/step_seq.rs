@@ -857,6 +857,49 @@ fn visible_steps_are_accesskit_check_boxes() {
     assert!(h.query_by_label_contains(&step_label("Perc", 0)).is_some());
 }
 
+/// A row menu whose row scrolls out of view closes instead of staying open undrawn (it would
+/// keep the arrow keys from the value fields), and scrolling back does not bring it back.
+#[test]
+fn a_row_menu_closes_when_its_row_scrolls_out_of_view() {
+    let mut h = step_harness(opened());
+    h.state_mut().dispatch(ui(UiAction::ResizePanel {
+        panel: Panel::Dock,
+        size: komponist_tokens::size::dock::MIN,
+    }));
+    h.run_steps(3);
+    open_row_menu(&mut h, Lang::De, "Kick");
+    assert!(!menu_items(&h).is_empty(), "the menu opened");
+    let wheel = |h: &mut Harness<'_, App>, dy: f32| {
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        h.run_steps(10);
+    };
+    let at = h
+        .get_by_label_contains(&step_label("Kick", 12))
+        .rect()
+        .center();
+    h.event(Event::PointerMoved(at));
+    wheel(&mut h, -400.0);
+    assert!(
+        h.query_by_role_and_label(Role::Button, &Lang::De.step_seq_row("Kick"))
+            .is_none(),
+        "the kick's row scrolled out of view"
+    );
+    assert!(menu_items(&h).is_empty(), "the menu closed with its row");
+    assert!(komponist_ui::widgets::floating::current(&h.ctx).is_none());
+    wheel(&mut h, 400.0);
+    assert!(
+        h.query_by_role_and_label(Role::Button, &Lang::De.step_seq_row("Kick"))
+            .is_some()
+    );
+    assert!(menu_items(&h).is_empty(), "scrolling back leaves it closed");
+}
+
 #[test]
 fn step_clip_automation_uses_the_pattern_grid_and_preserves_the_pattern() {
     use komponist_app::views::automation::Action as Automation;
