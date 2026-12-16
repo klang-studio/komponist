@@ -100,7 +100,8 @@ accessible name. Its `action` is one of:
   undo step; the target reads as a radio button, selected while the parameter has the value;
 - `{"audition": {"key": k}}`: a click plays MIDI key `k` on the device; the target reads as a
   button;
-- `{"drag": {"x": axis, "y": axis}}` with one or two axes.
+- `{"drag": {"x": axis, "y": axis}}` with one or two axes; two axes edit different
+  parameters.
 
 For a drag, an axis names a `param_id` and the change of the parameter's normalized value per
 canvas unit the pointer moves right or down (`per_unit`, negative to invert). A drag is one

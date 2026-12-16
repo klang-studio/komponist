@@ -88,7 +88,8 @@ pub enum Action {
     /// A click plays this MIDI key on the device, as the browser's audition does.
     Audition { key: u8 },
     /// A drag edits one or two parameters as one gesture and one undo step; the arrow keys
-    /// step them while the target has the keyboard focus.
+    /// step them while the target has the keyboard focus. The two axes edit different
+    /// parameters.
     Drag {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         x: Option<Axis>,
@@ -108,7 +109,13 @@ impl Action {
             Self::Select { selector, .. } => canvas_key(selector),
             Self::Set { value, .. } => value.is_finite(),
             Self::Audition { key } => *key <= 127,
-            Self::Drag { x, y } => (x.is_some() || y.is_some()) && axis(x) && axis(y),
+            // One parameter on both axes would take two values in one move.
+            Self::Drag { x, y } => {
+                (x.is_some() || y.is_some())
+                    && axis(x)
+                    && axis(y)
+                    && !matches!((x, y), (Some(x), Some(y)) if x.param_id == y.param_id)
+            }
         }
     }
 

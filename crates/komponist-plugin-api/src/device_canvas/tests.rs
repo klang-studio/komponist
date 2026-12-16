@@ -294,6 +294,20 @@ fn malformed_shapes_are_rejected() {
             y: None,
         },
     ));
+    // Sixth review: one parameter on both axes would take two values in one move.
+    let axis = |per_unit| {
+        Some(Axis {
+            param_id: 3,
+            per_unit,
+        })
+    };
+    rejects(target(
+        "pickup",
+        Action::Drag {
+            x: axis(0.01),
+            y: axis(-0.01),
+        },
+    ));
     rejects(target("strike", Action::Audition { key: 128 }));
     rejects(target(
         "model",
