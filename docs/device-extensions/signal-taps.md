@@ -42,7 +42,8 @@ the low and high unsigned 16-bit halves of a hit counter as exact floats. The
 third is the zero-based index of the most recent pad hit. It can be zero until
 the first hit. Increment the counter after each hit. The remaining sixteen
 values are source fractions for the pads in bank order, with −1 for idle pads
-and for slots beyond the bank's size. The tap requires a history capacity of at
+and for slots beyond the bank's size. A synthesized pad reports how far its
+sound has decayed, from 0 at the strike to 1; a pad tab's lamp fades with it. The tap requires a history capacity of at
 least 38 samples. The host ignores incomplete or malformed frames.
 
 A `steps` graph can bind `playheads` to a step-positions stream (kind 6) for the arrays of the

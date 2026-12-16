@@ -329,7 +329,7 @@ impl App {
             .and_then(|bank| {
                 bank.pads
                     .iter()
-                    .position(|pad| pad.asset_slot == issue.slot)
+                    .position(|pad| pad.asset_slot == Some(issue.slot))
             });
         if let Some(pad) = pad {
             self.lang.flatten_pad_failed(name, pad + 1, issue.file)

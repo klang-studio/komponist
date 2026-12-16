@@ -2,7 +2,7 @@
 
 use komponist_device_adapter::{Binding, DeviceDefinition, panel_from_parts};
 use komponist_device_core::{Dsp, Spec};
-use komponist_device_sdk::{GraphLabels, Pad, PadBank, Panel};
+use komponist_device_sdk::{GraphLabels, Pad, PadBank, PadPresentation, Panel};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, DeviceLayout, SEL, WidgetKind};
 use komponist_model::params::{ParamContext, ParamId, ParamInfo, resolve};
@@ -114,9 +114,13 @@ impl SampledDefinition for DrumSampler {
                 pads: (0..PADS)
                     .map(|pad| Pad {
                         note: komponist_sampler::note_of_pad(pad),
-                        asset_slot: pad as u32,
+                        asset_slot: Some(pad as u32),
+                        name: None,
+                        articulations: Vec::new(),
                     })
                     .collect(),
+                presentation: PadPresentation::Grid,
+                overview: false,
                 activity_tap: Some("pads".into()),
                 follow_param: Some(ParamId::new("follow")),
             }),
