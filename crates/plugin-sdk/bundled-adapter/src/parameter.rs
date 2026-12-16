@@ -316,6 +316,14 @@ struct BoundParameter {
     default_raw: f64,
 }
 
+/// The CLAP parameter ID nice-plug gives the author ID `id`: its Rabin fingerprint with the top
+/// bit clear (`nice_plug::wrapper::util::hash_param_id`, which the crate keeps private).
+fn clap_param_id(id: &str) -> u32 {
+    id.bytes().fold(0_u32, |hash, byte| {
+        hash.wrapping_mul(31).wrapping_add(u32::from(byte))
+    }) & !(1 << 31)
+}
+
 /// Stable author bindings and model-to-CLAP scaling for a set of device parameters.
 pub struct Parameters {
     bindings: Vec<BoundParameter>,
@@ -370,6 +378,15 @@ impl Parameters {
         (0..self.len()).fold(0xcbf2_9ce4_8422_2325, |hash, index| {
             (hash ^ self.raw_value(index).to_bits()).wrapping_mul(0x0100_0000_01b3)
         })
+    }
+
+    /// The CLAP parameter ID of the parameter `id`, as the host knows it: for a display list's
+    /// targets and conditions (#585).
+    pub fn wire_id(&self, id: &str) -> Option<u32> {
+        self.bindings
+            .iter()
+            .any(|bound| bound.info.id.as_str() == id)
+            .then(|| clap_param_id(id))
     }
 
     pub fn plain_value_by_id(&self, id: &str) -> Option<f64> {

@@ -11,6 +11,17 @@ use nice_plug::wrapper::clap::{Wrapper, clap_plugin};
 
 use super::{AudioDefinition, Effect};
 
+/// The instance data that holds a plugin's [`Meter`], if it has one.
+pub(super) trait MeterSource: std::any::Any + Send + Sync {
+    fn meter(&self) -> Option<&Meter>;
+}
+
+impl MeterSource for Meter {
+    fn meter(&self) -> Option<&Meter> {
+        Some(self)
+    }
+}
+
 pub(super) struct Meter {
     enabled: AtomicBool,
     reduction: AtomicU32,
@@ -85,8 +96,8 @@ impl Meter {
             }
             let start = self.named_start.load(Ordering::Relaxed);
             let available = tap.written().saturating_sub(start) as usize;
-            if descriptor.kind == signal_taps::PIANO_ACTIVITY {
-                let n = signal_taps::PIANO_FRAME;
+            if descriptor.kind == signal_taps::LIVE_VALUES {
+                let n = signal_taps::LIVE_VALUES_FRAME;
                 return if available >= n
                     && out.len() >= n
                     && tap.read_latest(&mut out[..n]).is_some()
@@ -175,14 +186,14 @@ impl<T: AudioDefinition> Table<T> {
     const NAMED: signal_taps::Extension = signal_taps::Extension {
         count: Some(named_count::<T>),
         info: Some(named_info::<T>),
-        begin: Some(named_begin::<T, Effect<T>>),
-        read: Some(named_read::<T, Effect<T>>),
+        begin: Some(named_begin::<T, Effect<T>, Meter>),
+        read: Some(named_read::<T, Effect<T>, Meter>),
     };
     const INSTRUMENT: signal_taps::Extension = signal_taps::Extension {
         count: Some(named_count::<T>),
         info: Some(named_info::<T>),
-        begin: Some(named_begin::<T, crate::Instrument<T>>),
-        read: Some(named_read::<T, crate::Instrument<T>>),
+        begin: Some(named_begin::<T, crate::Instrument<T>, crate::instrument::InstrumentData<T>>),
+        read: Some(named_read::<T, crate::Instrument<T>, crate::instrument::InstrumentData<T>>),
     };
 }
 
@@ -223,7 +234,11 @@ unsafe extern "C" fn named_info<T: AudioDefinition>(
     1
 }
 
-unsafe extern "C" fn named_begin<T: AudioDefinition, P: nice_plug::prelude::ClapPlugin>(
+unsafe extern "C" fn named_begin<
+    T: AudioDefinition,
+    P: nice_plug::prelude::ClapPlugin,
+    D: MeterSource,
+>(
     plugin: *const c_void,
     mask: u32,
 ) {
@@ -233,14 +248,19 @@ unsafe extern "C" fn named_begin<T: AudioDefinition, P: nice_plug::prelude::Clap
     }
     // SAFETY: This callback is invoked on the live originating P audio instance.
     unsafe {
-        Wrapper::<P>::with_custom_extension_data::<Meter, _>(
-            plugin.cast::<clap_plugin>(),
-            |meter| meter.begin_named(mask),
-        )
+        Wrapper::<P>::with_custom_extension_data::<D, _>(plugin.cast::<clap_plugin>(), |data| {
+            if let Some(meter) = data.meter() {
+                meter.begin_named(mask);
+            }
+        })
     };
 }
 
-unsafe extern "C" fn named_read<T: AudioDefinition, P: nice_plug::prelude::ClapPlugin>(
+unsafe extern "C" fn named_read<
+    T: AudioDefinition,
+    P: nice_plug::prelude::ClapPlugin,
+    D: MeterSource,
+>(
     plugin: *const c_void,
     index: u32,
     out: *mut f32,
@@ -256,10 +276,10 @@ unsafe extern "C" fn named_read<T: AudioDefinition, P: nice_plug::prelude::ClapP
     // SAFETY: A live host supplies this instance's audio handle and unique output samples.
     unsafe {
         let out = core::slice::from_raw_parts_mut(out, capacity);
-        Wrapper::<P>::with_custom_extension_data::<Meter, _>(
-            plugin.cast::<clap_plugin>(),
-            |meter| meter.read_named(index, descriptor, out),
-        )
+        Wrapper::<P>::with_custom_extension_data::<D, _>(plugin.cast::<clap_plugin>(), |data| {
+            data.meter()
+                .map_or(0, |meter| meter.read_named(index, descriptor, out))
+        })
     }
     .unwrap_or_default()
 }
