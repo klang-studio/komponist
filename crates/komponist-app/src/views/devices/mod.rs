@@ -5,6 +5,8 @@
 pub(crate) mod add_menu;
 mod asset_waveform;
 mod canvas;
+#[cfg(test)]
+mod canvas_tests;
 pub(crate) mod cells;
 pub(crate) use cells::{
     pad_bank_page, pad_overview_page, select_pad, selected_pad, show_pad_overview,
@@ -18,6 +20,8 @@ mod param_grid;
 mod param_list;
 mod sidechain;
 mod slider_list;
+#[cfg(test)]
+mod test_support;
 mod viewport;
 mod waveform_slices;
 
