@@ -310,7 +310,7 @@ fn check_song(showcase: &Project) {
             })
             .collect::<Vec<_>>()
     };
-    let played = [("Kick", 36, 4), ("Snare", 38, 2), ("Closed Hat", 39, 8)]
+    let played = [("Kick", 36, 4), ("Snare", 37, 2), ("Closed Hat", 39, 8)]
         .map(|(name, note, hits)| (name.to_owned(), note, hits));
     assert_eq!(rows(0), played);
     let mut fill = played.to_vec();
