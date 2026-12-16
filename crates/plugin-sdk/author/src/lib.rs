@@ -201,7 +201,7 @@ pub struct SliderSection {
 pub struct SliderRow {
     /// The continuous parameter the slider edits, by author ID.
     pub param: ParamId,
-    /// A shorter text than the parameter's name.
+    /// The parameter's name; without it the panel's `parameter_labels` name it.
     pub labels: Option<Labels>,
     /// The row shows only while this parameter (author ID) has a CLAP plain value in the range.
     pub shown_when: Option<(ParamId, f64, f64)>,
@@ -532,8 +532,13 @@ pub unsafe fn compile<P: ClapPlugin>(
                         let mut rows = Vec::new();
                         for row in &section.rows {
                             let mut value = json!({"param_id": resolve_id(&row.param)?});
-                            if let Some(labels) = &row.labels {
-                                value["labels"] = json!(labels);
+                            // The row names its parameter in every view, as a control does.
+                            if let Some(labels) = row
+                                .labels
+                                .as_ref()
+                                .or_else(|| panel.parameter_labels.get(&row.param))
+                            {
+                                value["labels"] = json!(compact(labels.clone(), panel));
                             }
                             if let Some((driver, min, max)) = &row.shown_when {
                                 value["shown_when"] = json!({

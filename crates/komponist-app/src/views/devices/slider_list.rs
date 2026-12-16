@@ -235,14 +235,12 @@ fn rows(
     let count = visible.len().max(usize::from(min_rows)).max(1);
     let ink = color32(palette.base);
     let font = fonts::font_id(&typography::SMALL);
-    let names: Vec<&str> = visible
+    let names: Vec<std::borrow::Cow<'_, str>> = visible
         .iter()
         .map(|(row, p)| {
-            row.labels
-                .as_ref()
-                .zip(layout)
-                .and_then(|(labels, layout)| layout.label(labels, lang))
-                .unwrap_or(p.name())
+            layout
+                .and_then(|layout| layout.parameter_name(row.param_id, lang))
+                .unwrap_or(std::borrow::Cow::Borrowed(p.name()))
         })
         .collect();
     // The rails of a section line up after its widest name.
@@ -250,7 +248,7 @@ fn rows(
         .iter()
         .map(|name| {
             ui.painter()
-                .layout_no_wrap((*name).to_owned(), font.clone(), color32(color::TEXT_2))
+                .layout_no_wrap(name.to_string(), font.clone(), color32(color::TEXT_2))
                 .size()
                 .x
         })
@@ -265,6 +263,7 @@ fn rows(
             .with(("slider_list", card.device, key, row.param_id));
         let r = ui.interact(area, id, Sense::click_and_drag());
         let n = p.info.to_normalized(p.value);
+        let name: &str = &name;
         r.widget_info(|| WidgetInfo::slider(true, n, name));
         let change = if (r.clicked() || r.dragged()) && !r.double_clicked() {
             r.interact_pointer_pos()
