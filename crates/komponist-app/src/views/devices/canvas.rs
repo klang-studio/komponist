@@ -212,7 +212,7 @@ fn draw_frame(
                 .and_then(|labels| layout.label(labels, lang))
         },
     };
-    let place = Place::canvas(map, rect);
+    let place = Place::canvas(map, rect, canvas.view_box);
     let mut targets = Vec::new();
     for shape in &frame.shapes {
         scene.collect(shape, place, &mut targets);

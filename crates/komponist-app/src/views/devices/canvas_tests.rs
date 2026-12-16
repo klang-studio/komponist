@@ -1045,6 +1045,15 @@ fn arrow_keys_step_a_stepped_parameter_of_a_target_by_a_step() {
     h.key_press(egui::Key::ArrowRight);
     h.run();
     assert_eq!(set_params(&h), [(4, 1.0)], "one choice further");
+    // Eighth review: with more than a hundred steps a hundredth skipped values.
+    let position = &mut h.state_mut().0.params[3];
+    position.info.kind = ParamKind::Int { min: 0, max: 255 };
+    position.value = 100.0;
+    h.run();
+    h.state_mut().1.clear();
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    assert_eq!(set_params(&h), [(4, 101.0)], "one value further");
 }
 
 /// Sixth review: a drag along one axis of a two-axis target kept setting the other axis's
@@ -1084,5 +1093,50 @@ fn a_drag_along_one_axis_leaves_the_other_parameter_alone() {
         ids,
         [2].into(),
         "the horizontal parameter keeps its automation"
+    );
+}
+
+/// Eighth review: an axis the drag took up late moved its parameter from its value at the press,
+/// so a value automation had set since then jumped back.
+#[test]
+fn an_axis_a_drag_takes_up_late_moves_on_from_the_value_it_has_then() {
+    let mut h = instrument_harness(Lang::En);
+    let at = h
+        .get_by_role_and_label(Role::Slider, "Pickup position")
+        .rect()
+        .center();
+    h.hover_at(at);
+    h.run();
+    let press = |h: &mut egui_kittest::Harness<'_, (Card, Vec<Action>)>, pos, pressed| {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    };
+    press(&mut h, at, true);
+    // Only sideways first; the vertical parameter (2) stays where it was, at 0.5.
+    for i in 1..=3 {
+        h.hover_at(at + egui::vec2(4.0 * i as f32, 0.0));
+        h.step();
+    }
+    // Automation moves it.
+    h.state_mut().0.params[1].value = 0.9;
+    h.state_mut().1.clear();
+    // Now the pointer moves down a little.
+    h.hover_at(at + egui::vec2(12.0, 4.0));
+    h.step();
+    press(&mut h, at + egui::vec2(12.0, 4.0), false);
+    h.run_steps(3);
+    let vertical: Vec<f64> = set_params(&h)
+        .into_iter()
+        .filter_map(|(id, value)| (id == 2).then_some(value))
+        .collect();
+    assert!(!vertical.is_empty(), "the vertical parameter moves");
+    assert!(
+        vertical.iter().all(|value| (value - 0.9).abs() < 0.1),
+        "it moves on from 0.9: {vertical:?}"
     );
 }

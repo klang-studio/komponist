@@ -30,7 +30,8 @@ pub(super) fn channels(ui: &Ui, card: &Card, canvas: &Canvas, id: Id) -> BTreeMa
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let raw = values.map_or(0.0, |values| values.0.get(index).copied().unwrap_or(0.0));
+            // No values at all: the device sends none now (bypassed).
+            let raw = values.map(|values| values.0.get(index).copied().unwrap_or(0.0));
             let memory = id.with(("live", name));
             let previous = ui.data(|data| data.get_temp::<ChannelHistory>(memory));
             let (history, channel) = update_channel_state(previous, raw, moving, now);
@@ -47,17 +48,35 @@ struct ChannelHistory {
     last: f32,
     /// When it last changed while the animation ran (`None`: not since the animation came on).
     changed_at: Option<f64>,
+    /// The device sent no value last frame (bypassed): its next value starts no envelope.
+    paused: bool,
 }
 
 /// One channel's frame from the device's value `raw`. With the animation off it rests at 0 and
 /// starts no envelope; the memory still follows the device, so neither switching off nor on
-/// counts as an event (a `since` envelope would otherwise play when the user stops it).
+/// counts as an event (a `since` envelope would otherwise play when the user stops it). Without
+/// a value (`None`: the device is bypassed) the channel keeps its last value and its motion
+/// pauses: neither the gap nor the first value after it counts as an event.
 fn update_channel_state(
     previous: Option<ChannelHistory>,
-    raw: f32,
+    raw: Option<f32>,
     moving: bool,
     now: f64,
 ) -> (ChannelHistory, Channel) {
+    let Some(raw) = raw else {
+        let last = previous.map_or(0.0, |h| h.last);
+        let channel = Channel {
+            value: if moving { last } else { 0.0 },
+            elapsed: None,
+            changed: false,
+        };
+        let history = ChannelHistory {
+            last,
+            changed_at: None,
+            paused: true,
+        };
+        return (history, channel);
+    };
     if !moving {
         let channel = Channel {
             value: 0.0,
@@ -67,10 +86,11 @@ fn update_channel_state(
         let history = ChannelHistory {
             last: raw,
             changed_at: None,
+            paused: false,
         };
         return (history, channel);
     }
-    let changed = previous.is_some_and(|h| h.last != raw);
+    let changed = previous.is_some_and(|h| !h.paused && h.last != raw);
     let changed_at = match previous {
         Some(h) if !changed => h.changed_at,
         Some(_) => Some(now),
@@ -85,6 +105,7 @@ fn update_channel_state(
     let history = ChannelHistory {
         last: raw,
         changed_at,
+        paused: false,
     };
     (history, channel)
 }
@@ -99,16 +120,38 @@ mod channel_state_tests {
         let history = ChannelHistory {
             last: 42.0,
             changed_at: Some(1.0),
+            paused: false,
         };
-        let (history, off) = update_channel_state(Some(history), 42.0, false, 2.0);
+        let (history, off) = update_channel_state(Some(history), Some(42.0), false, 2.0);
         assert!(!off.changed && off.elapsed.is_none() && off.value == 0.0);
         // While off the device counts on; switched on again nothing has changed.
-        let (history, off) = update_channel_state(Some(history), 43.0, false, 3.0);
+        let (history, off) = update_channel_state(Some(history), Some(43.0), false, 3.0);
         assert!(!off.changed);
-        let (history, on) = update_channel_state(Some(history), 43.0, true, 4.0);
+        let (history, on) = update_channel_state(Some(history), Some(43.0), true, 4.0);
         assert!(!on.changed && on.elapsed.is_none() && on.value == 43.0);
         // A real event afterwards starts the envelope.
-        let (_, struck) = update_channel_state(Some(history), 44.0, true, 5.0);
+        let (_, struck) = update_channel_state(Some(history), Some(44.0), true, 5.0);
+        assert!(struck.changed && struck.elapsed == Some(0.0));
+    }
+
+    /// Eighth review: a bypassed device sends no live values, which read as 0, so a counter at
+    /// 42 seemed to change to 0 and back: two envelopes the device never started.
+    #[test]
+    fn a_bypass_pauses_the_motion_and_starts_no_envelope() {
+        let history = ChannelHistory {
+            last: 42.0,
+            changed_at: Some(1.0),
+            paused: false,
+        };
+        // Bypassed: the picture keeps the last value, the envelope stops.
+        let (history, bypassed) = update_channel_state(Some(history), None, true, 2.0);
+        assert!(!bypassed.changed && bypassed.elapsed.is_none() && bypassed.value == 42.0);
+        let (history, bypassed) = update_channel_state(Some(history), None, true, 3.0);
+        assert!(!bypassed.changed && bypassed.value == 42.0);
+        // Back: the first value is no event, even if it differs.
+        let (history, back) = update_channel_state(Some(history), Some(43.0), true, 4.0);
+        assert!(!back.changed && back.elapsed.is_none() && back.value == 43.0);
+        let (_, struck) = update_channel_state(Some(history), Some(44.0), true, 5.0);
         assert!(struck.changed && struck.elapsed == Some(0.0));
     }
 }

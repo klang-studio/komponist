@@ -11,8 +11,8 @@ use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
 use crate::views::gesture::{self, gesture_actions};
 
-/// How far one arrow key moves a focused target's continuous parameter, in normalized units;
-/// a stepped one with fewer steps moves one step ([`key_step`]).
+/// How far one arrow key moves a focused target's continuous parameter, in normalized units; a
+/// stepped one moves one step ([`key_step`]).
 const KEY_STEP: f64 = 0.01;
 
 /// The drag of a canvas target in progress. There is one at a time, kept for the whole UI; its
@@ -26,11 +26,8 @@ struct ActiveDrag {
     /// The target's response: the owner of the held gesture.
     owner: Id,
     token: GestureToken,
-    /// The normalized positions of the axes' parameters at the press.
-    origin: [f64; 2],
-    /// The axes the pointer has moved off their origin: only those set their parameter, so an
-    /// axis the drag leaves alone does not hold its parameter against automation.
-    touched: [bool; 2],
+    /// The horizontal and the vertical axis.
+    axes: [AxisDrag; 2],
     /// The parameter that travelled furthest since the press: the inspector follows it.
     primary_param: u32,
     /// The undo gesture is open: it opens with the first move, for what moves.
@@ -41,6 +38,23 @@ impl ActiveDrag {
     fn of(&self, canvas: Id, target: &str) -> bool {
         self.canvas == canvas && self.target == target
     }
+
+    fn origins(&self) -> [f64; 2] {
+        self.axes.map(|axis| axis.origin)
+    }
+}
+
+/// One axis of a drag. Only an axis the pointer has moved along sets its parameter, so an axis
+/// the drag leaves alone does not hold its parameter against automation; when the pointer first
+/// moves along it, it moves the parameter from where it is then, not from a value automation has
+/// replaced since the press.
+#[derive(Clone, Copy, Debug)]
+struct AxisDrag {
+    /// The normalized value the pointer's travel moves the parameter from: its value at the
+    /// press, or at the axis's first move if that came later.
+    origin: f64,
+    /// The pointer has moved along the axis.
+    taken: bool,
 }
 
 fn drag_slot() -> Id {
@@ -234,8 +248,10 @@ fn drag(
             target: target.to_owned(),
             owner: response.id,
             token: gesture::hold(ui.ctx(), response.id, out),
-            origin: [normalized(&axes[0]), normalized(&axes[1])],
-            touched: [false; 2],
+            axes: [&axes[0], &axes[1]].map(|axis| AxisDrag {
+                origin: normalized(axis),
+                taken: false,
+            }),
             primary_param: first_axis_param.wire,
             begun: false,
         };
@@ -272,7 +288,7 @@ fn drag(
         .collect();
     let primary = match &mut drag {
         Some(drag) => {
-            if let Some(p) = furthest(axes, &changes, drag.origin) {
+            if let Some(p) = furthest(axes, &changes, drag.origins()) {
                 drag.primary_param = p.wire;
             }
             axes.iter()
@@ -321,7 +337,7 @@ fn normalized(entry: &Option<(Axis, &Param)>) -> f64 {
 }
 
 /// The plain values the pointer's travel since the press gives the parameters of the axes it
-/// has moved along ([`ActiveDrag::touched`]).
+/// has moved along ([`AxisDrag`]).
 fn pointer_changes<'a>(
     response: &egui::Response,
     axes: &Axes<'a>,
@@ -332,23 +348,30 @@ fn pointer_changes<'a>(
     let mut changes = Vec::new();
     for (k, entry) in axes.iter().enumerate() {
         if let Some((axis, p)) = entry {
-            let position = drag.origin[k] + f64::from(axis.per_unit) * f64::from(moved[k]);
-            let position = position.clamp(0.0, 1.0);
-            drag.touched[k] |= position != drag.origin[k];
-            if drag.touched[k] {
-                changes.push((*p, p.info.to_plain(position)));
+            let state = &mut drag.axes[k];
+            if !state.taken && moved[k] != 0.0 {
+                // Until now the pointer kept to the press along this axis: it takes the
+                // parameter from its value now.
+                *state = AxisDrag {
+                    origin: normalized(entry),
+                    taken: true,
+                };
+            }
+            if state.taken {
+                let position = state.origin + f64::from(axis.per_unit) * f64::from(moved[k]);
+                changes.push((*p, p.info.to_plain(position.clamp(0.0, 1.0))));
             }
         }
     }
     changes
 }
 
-/// One arrow key's move of `p` in normalized units: [`KEY_STEP`], or one step of a stepped
-/// parameter with fewer steps than that, which [`KEY_STEP`] would snap back to where it was.
+/// One arrow key's move of `p` in normalized units: [`KEY_STEP`] for a continuous parameter,
+/// one step of a stepped one (fewer steps snapped [`KEY_STEP`] back, more skipped values).
 fn key_step(p: &Param) -> f64 {
     match p.info.steps() {
         0 => KEY_STEP,
-        steps => KEY_STEP.max(1.0 / f64::from(steps)),
+        steps => 1.0 / f64::from(steps),
     }
 }
 

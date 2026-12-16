@@ -74,24 +74,19 @@ impl Affine {
         Pos2::new(a * x + c * y + e, b * x + d * y + f)
     }
 
-    /// The largest factor a group's map may have inside a canvas that `self` maps onto the
-    /// screen: [`MAX_FACTOR`] times its scale, so a canvas without a view box, whose unit spans
-    /// the whole panel, can still scale a group up.
-    pub(super) fn factor_limit(&self) -> f32 {
-        MAX_FACTOR * self.scale().max(1.0)
+    /// Whether a device's own transform (from a group's units to the canvas's) stays within a
+    /// sane range: finite, every factor at most [`MAX_FACTOR`] and every offset at most
+    /// [`MAX_FACTOR`] times `extent`, the canvas's size in its units. The host's own map (the
+    /// fit into the panel and its zoom) is not limited by this.
+    pub(super) fn bounded(&self, extent: f32) -> bool {
+        let [a, b, c, d, e, f] = self.0;
+        self.is_finite()
+            && [a, b, c, d].iter().all(|v| v.abs() <= MAX_FACTOR)
+            && [e, f].iter().all(|v| v.abs() <= MAX_FACTOR * extent)
     }
 
-    /// Whether the map is finite and stays within a sane range: every factor at most
-    /// `factor_limit` ([`Self::factor_limit`] of the canvas's map) and every offset at most
-    /// [`MAX_OFFSET`] points.
-    pub(super) fn bounded(&self, factor_limit: f32) -> bool {
-        let [a, b, c, d, e, f] = self.0;
-        [a, b, c, d]
-            .iter()
-            .all(|v| v.is_finite() && v.abs() <= factor_limit)
-            && [e, f]
-                .iter()
-                .all(|v| v.is_finite() && v.abs() <= MAX_OFFSET)
+    pub(super) fn is_finite(&self) -> bool {
+        self.0.iter().all(|v| v.is_finite())
     }
 
     /// Screen points per canvas unit along each axis, while the map does not rotate.
@@ -115,10 +110,9 @@ impl Affine {
     }
 }
 
-/// The largest scale of a drawable group map relative to its canvas's map, and its largest
-/// offset in points ([`Affine::bounded`]).
+/// The largest scale of a device's own group transform, and its largest offset in canvas sizes
+/// ([`Affine::bounded`]).
 const MAX_FACTOR: f32 = 1.0e3;
-const MAX_OFFSET: f32 = 1.0e5;
 
 /// Segments of a full ellipse drawn as a polygon.
 const ELLIPSE_SEGMENTS: usize = 48;
@@ -273,19 +267,12 @@ mod tests {
         for _ in 0..4 {
             map = map.then(Affine::scaling([0.0, 0.0], 100.0, 100.0));
         }
-        let limit = Affine::IDENTITY.factor_limit();
-        assert!(!map.bounded(limit));
-        assert!(!Affine::translation(f32::NAN, 0.0).bounded(limit));
-        assert!(Affine::scaling([10.0, 10.0], 0.0, 2.0).bounded(limit));
-        // A canvas without a view box spans the panel with one unit: a group in it may still
-        // zoom in (sixth review: it vanished).
-        let canvas = Affine::fit(
-            Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 300.0)),
-            None,
-        );
-        let zoomed = canvas.then(Affine::scaling([0.5, 0.5], 4.0, 4.0));
-        assert!(zoomed.bounded(canvas.factor_limit()));
-        assert!(!zoomed.bounded(limit));
+        assert!(!map.bounded(1.0));
+        assert!(!Affine::translation(f32::NAN, 0.0).bounded(1.0));
+        assert!(Affine::scaling([10.0, 10.0], 0.0, 2.0).bounded(1.0));
+        // Offsets count in canvas sizes: far for a unit canvas is near for a 476-unit one.
+        assert!(!Affine::translation(5000.0, 0.0).bounded(1.0));
+        assert!(Affine::translation(5000.0, 0.0).bounded(476.0));
     }
 
     #[test]

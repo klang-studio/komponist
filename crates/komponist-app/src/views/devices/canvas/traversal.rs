@@ -18,18 +18,37 @@ use super::state::{Channel, State};
 pub(super) struct Place {
     pub(super) map: Affine,
     pub(super) clip: Rect,
-    /// The canvas's [`Affine::factor_limit`]: groups that scale beyond it draw nothing.
-    factor_limit: f32,
+    /// The transforms of the groups entered, in canvas units: the device's own part of `map`,
+    /// which [`Affine::bounded`] checks apart from the host's fit and zoom.
+    local: Affine,
+    /// The canvas's size in its own units: the larger side of its view box, else 1.
+    extent: f32,
 }
 
 impl Place {
-    /// The whole canvas: `map` from its units to the screen, clipped to `clip`.
-    pub(super) fn canvas(map: Affine, clip: Rect) -> Self {
+    /// The whole canvas: `map` from its units to the screen (the host's fit and zoom), clipped to
+    /// `clip`.
+    pub(super) fn canvas(map: Affine, clip: Rect, view_box: Option<[u16; 2]>) -> Self {
         Self {
             map,
             clip,
-            factor_limit: map.factor_limit(),
+            local: Affine::IDENTITY,
+            extent: view_box.map_or(1.0, |[w, h]| f32::from(w.max(h).max(1))),
         }
+    }
+
+    /// Where a group with the transform `inner` lands, before its clip; `None` when the
+    /// device's transforms run away (live values and nested scales can push a group far off the
+    /// canvas; such a group draws nothing rather than geometry egui cannot handle). The host's
+    /// zoom may push it far off the screen.
+    fn within(&self, inner: Affine) -> Option<Self> {
+        let local = self.local.then(inner);
+        let map = self.map.then(inner);
+        (local.bounded(self.extent) && map.is_finite()).then_some(Self {
+            map,
+            local,
+            ..*self
+        })
     }
 }
 
@@ -83,7 +102,6 @@ impl Scene<'_> {
         else {
             return Some(place);
         };
-        let map = place.map;
         if when.as_ref().is_some_and(|when| !when.holds(self.state)) {
             return None;
         }
@@ -101,9 +119,7 @@ impl Scene<'_> {
                 self.value(&scale.y),
             ));
         }
-        // Live values and nested scales can push a group far off the canvas; such a group
-        // draws nothing rather than geometry egui cannot handle.
-        let map = Some(map.then(inner)).filter(|map| map.bounded(place.factor_limit))?;
+        let entered = place.within(inner)?;
         // The clip is in the parent's coordinates and narrows the one in effect.
         let clip = match clip {
             Some([min, max]) => place.clip.intersect(Rect::from_points(
@@ -111,7 +127,7 @@ impl Scene<'_> {
             )),
             None => place.clip,
         };
-        clip.is_positive().then_some(Place { map, clip, ..place })
+        clip.is_positive().then_some(Place { clip, ..entered })
     }
 
     /// The targets that show, in painter order.
@@ -143,5 +159,37 @@ impl Scene<'_> {
             }),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Pos2, Rect, vec2};
+
+    use super::{Affine, Place};
+
+    /// Eighth review: the host zooms a canvas up to 200 times, so at the right end of a 600-point
+    /// panel the map's offset passed the fixed limit and every group vanished.
+    #[test]
+    fn a_group_shows_at_either_end_of_the_deepest_zoom() {
+        // A zoomable canvas has no view box: 0 … 1 spans the zoomed content, 200 panels wide.
+        let panel = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 200.0));
+        let width = panel.width() * 200.0;
+        for left in [panel.left(), panel.right() - width] {
+            let content = Rect::from_min_size(Pos2::new(left, 0.0), vec2(width, 200.0));
+            let place = Place::canvas(Affine::fit(content, None), panel, None);
+            assert!(
+                place.within(Affine::translation(0.01, 0.0)).is_some(),
+                "a group with the content at {left}"
+            );
+        }
+        // The device's own runaway transforms still draw nothing.
+        let place = Place::canvas(Affine::fit(panel, None), panel, None);
+        assert!(place.within(Affine::translation(1.0e4, 0.0)).is_none());
+        assert!(
+            place
+                .within(Affine::scaling([0.0, 0.0], 1.0e4, 1.0))
+                .is_none()
+        );
     }
 }
