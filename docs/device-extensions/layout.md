@@ -415,8 +415,11 @@ localized `name` names the pad's page and, while no sample is linked, its pad,
 its step row and its accessible name. A pad without an `asset_slot` requires a
 `name`; without a `name` the page's label identifies the pad. A pad can list
 up to eight `articulations`, further notes that play it, each with its `note`,
-a localized `name` and an optional `default_row` (whether a new step clip gets
-a row for it; reserved, the host does not create these rows yet). Every note, primary or articulation, is unique across the bank.
+a localized `name` and an optional `default_row`. A new step clip gets one row
+per pad in bank order: the pad's note, then its articulations with
+`default_row: true` in declared order; as many rows as that gives. The other
+articulations appear first in the step sequencer's row menu, which adds rows.
+Every note, primary or articulation, is unique across the bank.
 An articulation note selects its pad like the primary note, and the host names
 the note after the articulation in the step sequencer.
 

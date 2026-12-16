@@ -1,13 +1,20 @@
-//! Step rows per instrument (WP-54; ARCHITECTURE §8.5, §13.3; S03).
+//! Step rows per instrument (WP-54, #578; ARCHITECTURE §8.5, §13.3; S03).
 //!
-//! **The instrument decides the rows when a step clip is created** ([`rows_for`]), and they are
-//! stored in the model then (`NewClipContent::Step { rows }`):
+//! **The instrument decides the rows when a step clip is created**, and they are stored in the
+//! model then (`NewClipContent::Step { rows }`):
 //!
-//! - an instrument that declares a pad bank: its first [`ROWS`] pads in their declared order,
-//!   with the names of their linked samples, else the pads' own names, else the S03 row names;
-//! - an instrument that reports note names: its first [`ROWS`] named keys in key order;
+//! - an instrument that declares a pad bank ([`pad_rows`]): for each pad in bank order its primary
+//!   note, then its articulations marked `default_row`, in declared order; as many rows as that
+//!   gives (Klopfer: 8). A pad's row is named after its linked sample, else the pad's own name,
+//!   else the S03 row name of its position; an articulation's row after the articulation;
+//! - an instrument that reports note names: its first [`ROWS`] named keys in key order
+//!   ([`rows_for_in`]);
 //! - every other instrument (and a track without one): the prototype's General MIDI rows
 //!   ([`DEFAULT_STEP_ROWS`]).
+//!
+//! **Rows can be added and removed later** (the row header's menu, [`row_menu`]): first the
+//! instrument's pad notes that have no row yet (Kessel's cross-stick, clap, pedal and bell), then
+//! any other note.
 //!
 //! **Labels follow the track's current instrument** ([`row_names`], [`device_row_label`]): a row shows the
 //! instrument's note name for its key where it has one, else its stored name; the small label
@@ -27,7 +34,7 @@ use komponist_plugin_api::native_layout::{PadBank, PadPresentation};
 
 use komponist_session::device_host::DevicePresentationHost;
 
-/// Rows of a new step clip (S03: 8 pads).
+/// Rows of a new step clip for an instrument that reports note names (S03: 8 pads).
 pub const ROWS: usize = 8;
 
 /// The instrument of `track`: the device right behind the MIDI effects, if it is one.
@@ -96,9 +103,74 @@ pub(crate) fn pad_bank<'a>(
     host.native_layout(device?.id)?.pad_bank.as_ref()
 }
 
-/// The rows of a new step clip for a plugin-declared pad bank.
+/// The rows of a new step clip for a plugin-declared pad bank: for each pad in bank order its
+/// primary note, then its articulations with `default_row`, in declared order. `names` are the
+/// bank's note names ([`device_note_names`]); a pad without one takes the S03 row name of its
+/// position, a note without either its key name.
 pub(crate) fn pad_rows(t: Lang, bank: &PadBank, names: &[NoteName]) -> Vec<StepRowSpec> {
-    rows_for_pads(t, bank.pads.iter().map(|pad| pad.note), names)
+    let defaults = default_rows(t);
+    bank.pads
+        .iter()
+        .enumerate()
+        .flat_map(|(index, pad)| {
+            let default = defaults.get(index).map(|&(name, _)| name);
+            std::iter::once((pad.note, default)).chain(
+                pad.articulations
+                    .iter()
+                    .filter(|articulation| articulation.default_row)
+                    .map(|articulation| (articulation.note, None)),
+            )
+        })
+        .map(|(note, default)| {
+            let name = named(names, note)
+                .map(str::to_owned)
+                .or_else(|| default.map(str::to_owned))
+                .unwrap_or_else(|| note_name(note));
+            StepRowSpec { name, note }
+        })
+        .collect()
+}
+
+/// The trimmed name `names` gives `note`, if any.
+fn named(names: &[NoteName], note: u8) -> Option<&str> {
+    names
+        .iter()
+        .find(|n| n.key == note && !n.name.trim().is_empty())
+        .map(|n| n.name.trim())
+}
+
+/// What the row header's menu offers for a pattern with rows on `used` notes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowMenu {
+    /// The pad bank's notes without a row, in bank order (per pad the primary note, then its
+    /// articulations), with their names.
+    pub instrument: Vec<(u8, String)>,
+    /// Every other note without a row, rising, with the instrument's name where it has one.
+    pub other: Vec<(u8, Option<String>)>,
+}
+
+/// The row header's menu entries for `bank` (if the instrument declares one) with the note
+/// `names` of [`device_note_names`] and rows on `used` notes.
+pub(crate) fn row_menu(bank: Option<&PadBank>, names: &[NoteName], used: &[u8]) -> RowMenu {
+    let instrument: Vec<(u8, String)> = bank
+        .into_iter()
+        .flat_map(|bank| bank.pads.iter().flat_map(|pad| pad.notes()))
+        .filter(|note| !used.contains(note))
+        .map(|note| {
+            let name = named(names, note).map_or_else(|| note_name(note), str::to_owned);
+            (note, name)
+        })
+        .collect();
+    let other = (0..=127)
+        .filter(|note| !used.contains(note) && instrument.iter().all(|&(n, _)| n != *note))
+        .map(|note| (note, named(names, note).map(str::to_owned)))
+        .collect();
+    RowMenu { instrument, other }
+}
+
+/// The name of a new row on `note`: the instrument's name for it, else the key name ("D#2").
+pub(crate) fn new_row_name(names: &[NoteName], note: u8) -> String {
+    named(names, note).map_or_else(|| note_name(note), str::to_owned)
 }
 
 /// The pad position or key name that appears next to this row's name: the pad position for a
@@ -114,7 +186,8 @@ pub(crate) fn device_row_label(bank: Option<&PadBank>, note: u8) -> String {
     }
 }
 
-/// Rows for pads on `notes`, named after `names` or the default row names of `t`.
+/// At most eight rows for pads on `notes`, named after `names` or the default row names of `t`
+/// (the beat template's drum pads).
 pub(crate) fn rows_for_pads(
     t: Lang,
     notes: impl Iterator<Item = u8>,
@@ -123,13 +196,7 @@ pub(crate) fn rows_for_pads(
     default_rows(t)
         .iter()
         .zip(notes)
-        .map(|(&(default, _), note)| {
-            let name = names
-                .iter()
-                .find(|n| n.key == note && !n.name.trim().is_empty())
-                .map_or(default, |n| n.name.trim());
-            spec(name, note)
-        })
+        .map(|(&(default, _), note)| spec(named(names, note).unwrap_or(default), note))
         .collect()
 }
 
@@ -243,6 +310,136 @@ mod tests {
             ..bank
         };
         assert_eq!(device_row_label(Some(&tabs), 61), note_name(61));
+    }
+
+    fn pad(note: u8, articulations: &[(u8, bool)]) -> komponist_plugin_api::native_layout::Pad {
+        use komponist_plugin_api::native_layout::{Pad, PadNote};
+        Pad {
+            note,
+            asset_slot: None,
+            name: None,
+            articulations: articulations
+                .iter()
+                .map(|&(note, default_row)| PadNote {
+                    note,
+                    name: Default::default(),
+                    default_row,
+                })
+                .collect(),
+        }
+    }
+
+    fn bank(pads: Vec<komponist_plugin_api::native_layout::Pad>) -> PadBank {
+        PadBank {
+            pads,
+            presentation: PadPresentation::Tabs,
+            overview: true,
+            activity_tap: None,
+            follow_param: None,
+        }
+    }
+
+    /// Kessel's kit (concept §3): kick; snare with rimshot, cross-stick and clap; hats closed
+    /// with open and pedal; three toms; ride with its bell; crash.
+    fn kessel() -> (PadBank, Vec<NoteName>) {
+        let bank = bank(vec![
+            pad(36, &[]),
+            pad(38, &[(40, true), (37, false), (39, false)]),
+            pad(42, &[(46, true), (44, false)]),
+            pad(48, &[]),
+            pad(45, &[]),
+            pad(43, &[]),
+            pad(51, &[(53, false)]),
+            pad(49, &[]),
+        ]);
+        let names = [
+            (36, "Bassdrum"),
+            (38, "Snare"),
+            (40, "Rimshot"),
+            (37, "Rimclick"),
+            (39, "Clap"),
+            (42, "Hat zu"),
+            (46, "Hat offen"),
+            (44, "Pedal"),
+            (48, "Tom 1"),
+            (45, "Tom 2"),
+            (43, "Tom 3"),
+            (51, "Ride"),
+            (53, "Glocke"),
+            (49, "Crash"),
+        ]
+        .map(|(key, text)| name(key, text))
+        .to_vec();
+        (bank, names)
+    }
+
+    #[test]
+    fn a_pad_bank_gives_its_pads_then_their_default_row_articulations() {
+        let (kit, names) = kessel();
+        let rows = pad_rows(Lang::De, &kit, &names);
+        assert_eq!(
+            pairs(&rows),
+            [
+                ("Bassdrum", 36),
+                ("Snare", 38),
+                ("Rimshot", 40),
+                ("Hat zu", 42),
+                ("Hat offen", 46),
+                ("Tom 1", 48),
+                ("Tom 2", 45),
+                ("Tom 3", 43),
+                ("Ride", 51),
+                ("Crash", 49),
+            ],
+            "ten rows in kit order, more than the eight GM rows"
+        );
+        // Without names: the S03 names by pad position, then key names; an articulation has no
+        // position.
+        let nameless = bank((0..10).map(|i| pad(60 + i, &[])).collect());
+        let mut with_articulation = nameless.clone();
+        with_articulation.pads[0].articulations = pad(0, &[(90, true)]).articulations;
+        let rows = pad_rows(Lang::En, &with_articulation, &[]);
+        assert_eq!(rows.len(), 11);
+        assert_eq!(
+            pairs(&rows[..3]),
+            [("Kick", 60), ("F#6", 90), ("Snare", 61)]
+        );
+        assert_eq!(pairs(&rows[8..]), [("Perc", 67), ("G#4", 68), ("A4", 69)]);
+    }
+
+    #[test]
+    fn the_row_menu_offers_the_unused_pad_notes_then_every_other_note() {
+        let (bank, names) = kessel();
+        let used: Vec<u8> = pad_rows(Lang::De, &bank, &names)
+            .iter()
+            .map(|row| row.note)
+            .collect();
+        let menu = row_menu(Some(&bank), &names, &used);
+        assert_eq!(
+            menu.instrument,
+            [
+                (37, "Rimclick"),
+                (39, "Clap"),
+                (44, "Pedal"),
+                (53, "Glocke")
+            ]
+            .map(|(note, name)| (note, name.to_owned()))
+        );
+        assert_eq!(menu.other.len(), 128 - 14);
+        assert!(menu.other.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(menu.other.iter().all(|(note, name)| {
+            !used.contains(note) && name.is_none() && menu.instrument.iter().all(|i| i.0 != *note)
+        }));
+        // A removed pad row comes back first; without a bank only the other notes, named after
+        // the instrument where it names them.
+        let menu = row_menu(Some(&bank), &names, &used[1..]);
+        assert_eq!(menu.instrument[0], (36, "Bassdrum".to_owned()));
+        let gm = row_menu(None, &[name(36, "808 Kick")], &[38]);
+        assert!(gm.instrument.is_empty());
+        assert_eq!(gm.other.len(), 127);
+        assert_eq!(gm.other[36], (36, Some("808 Kick".to_owned())));
+        assert_eq!(new_row_name(&names, 39), "Clap");
+        assert_eq!(new_row_name(&names, 41), "F2");
     }
 
     #[test]

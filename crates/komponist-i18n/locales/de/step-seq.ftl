@@ -59,3 +59,18 @@ step-seq-status-probability = Wahrscheinlichkeit { $probability } %
 
 # Status text while the ratchet of a step changes.
 step-seq-status-ratchet = Ratchet ×{ $ratchet }
+
+# The row header's context menu (#578): its accessible name; `$name` is the row name ("Kick").
+step-seq-row-menu = Zeilenmenü · { $name }
+
+# Row menu: adds a row for one of the instrument's notes that has none yet; `$name` is the note's name ("Rimclick").
+step-seq-add-row = { $name } hinzufügen
+
+# Row menu: the submenu with every other note.
+step-seq-add-note = Andere Note hinzufügen
+
+# An entry of that submenu named by the instrument: `$note` is the key name ("C2"), `$name` the instrument's name for it.
+step-seq-note-named = { $note } · { $name }
+
+# Row menu: removes the row with its steps.
+step-seq-remove-row = Zeile entfernen

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use komponist_audio::StreamConfig;
 use komponist_model::edits::{
     ChannelProp, ClipProp, ExclusiveFlag, NewBus, NewClip, NewNote, NewTrack, ProjectProp,
-    SendProp, StepClipProp, StepProp, StepRowProp, TrackProp, VelocityChange,
+    SendProp, StepClipProp, StepProp, StepRowProp, StepRowSpec, TrackProp, VelocityChange,
 };
 use komponist_model::{
     ChannelRef, ClipId, DeviceId, Grid, NoteId, PluginRef, SendId, Tick, TickRange, TrackId,
@@ -356,6 +356,22 @@ pub enum EditAction {
         row: usize,
         /// Property.
         prop: StepRowProp,
+    },
+    /// `edits::add_step_row` (row menu): the new row becomes the selected one.
+    AddStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Position of the new row.
+        index: usize,
+        /// Its name and note.
+        row: StepRowSpec,
+    },
+    /// `edits::remove_step_row` (row menu, „Zeile entfernen“).
+    RemoveStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Row.
+        row: usize,
     },
     /// `edits::step_clip_to_midi` ("Als MIDI-Clip").
     StepClipToMidi(ClipId),
