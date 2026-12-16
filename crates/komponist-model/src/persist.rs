@@ -580,6 +580,21 @@ mod tests {
             edits::TrackProp::Input(crate::MidiInputSel::Device("Arturia „KeyStep“".into())),
         )
         .unwrap();
+        // A step clip with ten rows: one removed, three added (the step sequencer's row menu).
+        let beat = p.tracks[0].clips[2].id;
+        let p = edits::remove_step_row(&p, beat, 7).unwrap();
+        let p = (0..3).fold(p, |p, i| {
+            let row = edits::StepRowSpec {
+                name: format!("Extra {i}"),
+                note: 50 + i,
+            };
+            edits::add_step_row(&p, beat, 2, row).unwrap()
+        });
+        let p = edits::set_step(&p, beat, 9, 3, edits::StepProp::On(true)).unwrap();
+        let crate::ClipContent::Step(steps) = &p.find_clip(beat).unwrap().1.content else {
+            panic!("Beat B is a step clip");
+        };
+        assert_eq!(steps.rows.len(), 10);
         assert_eq!(from_json(&to_json(&p).unwrap()).unwrap(), p);
     }
 
