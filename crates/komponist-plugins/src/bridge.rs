@@ -1865,19 +1865,27 @@ impl Bridge {
                 }
                 self.finish_waveform_marker_edit(request, result, events);
             }
-            BridgeMsg::DeviceDisplay {
-                request,
-                revision,
-                list,
-            } => {
+            BridgeMsg::DeviceDisplay { request, reply } => {
                 if self.display_request == Some(request) {
                     self.display_request = None;
-                    if revision.is_none() || revision != self.display_revision {
-                        self.display_revision = revision;
-                        self.display = list
-                            .as_deref()
-                            .and_then(komponist_plugin_api::device_canvas::DisplayList::decode)
-                            .map(Arc::new);
+                    use komponist_ipc::control::DisplayReply;
+                    match reply {
+                        DisplayReply::Absent => {
+                            self.display_revision = None;
+                            self.display = None;
+                        }
+                        DisplayReply::Unchanged => {}
+                        DisplayReply::Updated { revision, list } => {
+                            match komponist_plugin_api::device_canvas::DisplayList::decode(&list) {
+                                Some(list) => {
+                                    self.display_revision = Some(revision);
+                                    self.display = Some(Arc::new(list));
+                                }
+                                // Keep what is drawn; the next poll asks again.
+                                None => self.display_revision = None,
+                            }
+                        }
+                        DisplayReply::Unavailable => self.display_revision = None,
                     }
                 }
             }

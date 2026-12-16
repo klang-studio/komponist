@@ -623,6 +623,18 @@ impl Shape {
     }
 }
 
+/// A device's answer to the host's display poll.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DisplayPoll {
+    /// The device still shows the revision the host drew last.
+    Unchanged,
+    /// A new revision and its list.
+    Updated { revision: u64, list: DisplayList },
+    /// The device gave no valid list now (`draw` may fail for a while): the host keeps what it
+    /// drew and asks again on its next poll.
+    Unavailable,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Frame {
     pub key: String,

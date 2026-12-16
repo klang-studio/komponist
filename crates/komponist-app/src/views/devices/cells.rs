@@ -567,7 +567,7 @@ pub(super) fn touch(
         out.push(touch_action(card, p, r.dragged()));
     }
     if r.is_pointer_button_down_on() || r.dragged() {
-        mark_editing(cu.ctx(), card, p.wire);
+        mark_editing(cu.ctx(), card, &[p.wire]);
     }
     let mut enter = Entry::action(t.devices_enter_value(), ParamMenu::Enter);
     if entry.is_none() {
@@ -643,27 +643,41 @@ fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
     Some(full_name(card, p)).filter(|full| *full != p.name())
 }
 
-/// Opens the undo gesture of parameter `id` of the card's device.
-/// Records that a gesture on parameter `wire` of the card's device is in progress in this frame,
-/// for canvases that show it ([`editing`]).
-pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wire: u32) {
+/// Records that a gesture on the parameters `wires` of the card's device is in progress in this
+/// frame, for canvases that show it ([`editing`]); a two-axis drag edits two at once.
+pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wires: &[u32]) {
     let frame = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| data.insert_temp(editing_slot(card), (wire, frame)));
+    ctx.data_mut(|data| {
+        let slot = editing_slot(card);
+        let mut edited = data
+            .get_temp::<(Vec<u32>, u64)>(slot)
+            .filter(|(_, at)| *at == frame)
+            .map(|(edited, _)| edited)
+            .unwrap_or_default();
+        for wire in wires {
+            if !edited.contains(wire) {
+                edited.push(*wire);
+            }
+        }
+        data.insert_temp(slot, (edited, frame));
+    });
 }
 
-/// The parameter a gesture on the card's device edits, if one was in progress in this frame or
+/// The parameters a gesture on the card's device edits, if one was in progress in this frame or
 /// the last one (a canvas may draw before the control that is held).
-pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Option<u32> {
+pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Vec<u32> {
     let frame = ctx.cumulative_frame_nr();
-    ctx.data(|data| data.get_temp::<(u32, u64)>(editing_slot(card)))
+    ctx.data(|data| data.get_temp::<(Vec<u32>, u64)>(editing_slot(card)))
         .filter(|(_, at)| at + 1 >= frame)
-        .map(|(wire, _)| wire)
+        .map(|(edited, _)| edited)
+        .unwrap_or_default()
 }
 
 fn editing_slot(card: &Card) -> Id {
     Id::unique(("komponist_editing", card.device))
 }
 
+/// Opens the undo gesture of parameter `id` of the card's device.
 pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     Action::Plugin(PluginAction::BeginParamGesture {
         device: card.device,
@@ -3417,8 +3431,32 @@ mod tests {
                         param_id: 4,
                         per_unit: 0.01,
                     }),
-                    y: None,
+                    y: Some(Axis {
+                        param_id: 2,
+                        per_unit: 0.01,
+                    }),
                 },
+            },
+            // A target in a group clipped to a corner it lies outside of: never shown.
+            Shape::Group {
+                transform: Transform::default(),
+                clip: Some([[0.0, 0.0], [10.0, 10.0]]),
+                opacity: Value::Fixed(1.0),
+                when: None,
+                children: vec![Shape::Target {
+                    id: "clipped".into(),
+                    points: vec![
+                        [400.0, 170.0],
+                        [470.0, 170.0],
+                        [470.0, 195.0],
+                        [400.0, 195.0],
+                    ],
+                    label: "hammer".into(),
+                    action: Target::Select {
+                        selector: "part".into(),
+                        option: 0,
+                    },
+                }],
             },
             Shape::Target {
                 id: "bar".into(),
@@ -3620,6 +3658,52 @@ mod tests {
             results.extend_harness(&mut h);
         }
         results.unwrap();
+    }
+
+    #[test]
+    fn a_vertical_drag_reports_the_vertical_parameter_and_clipped_targets_stay_hidden() {
+        let mut h = instrument_harness(Lang::En);
+        // The clipped target is neither on screen nor in the AccessKit tree.
+        assert!(
+            h.query_by_role_and_label(Role::RadioButton, "Hammer")
+                .is_none()
+        );
+        let at = h
+            .get_by_role_and_label(Role::Slider, "Pickup position")
+            .rect()
+            .center();
+        h.hover_at(at);
+        h.run();
+        let press = |h: &mut egui_kittest::Harness<'_, (Card, Vec<Action>)>, pos, pressed| {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+        };
+        press(&mut h, at, true);
+        for i in 1..=5 {
+            h.hover_at(at + egui::vec2(0.0, 4.0 * i as f32));
+            h.step();
+        }
+        press(&mut h, at + egui::vec2(0.0, 20.0), false);
+        h.run_steps(3);
+        let ids: std::collections::BTreeSet<u32> =
+            set_params(&h).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, [2].into(), "only the vertical axis moved");
+        let touched: Vec<String> = h
+            .state()
+            .1
+            .iter()
+            .filter_map(|action| match action {
+                Action::Ui(UiAction::TouchParam { param, .. }) => Some(param.as_str().to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert!(!touched.is_empty());
+        assert!(touched.iter().all(|param| param == "p2"), "{touched:?}");
     }
 
     #[test]
@@ -4954,6 +5038,78 @@ mod tests {
                 .unwrap();
             assert!((end - 0.99).abs() < 1e-6, "{duration}s: {end}");
         }
+    }
+
+    #[test]
+    fn clap_values_and_displayed_values_convert_both_ways() {
+        use komponist_plugin_api::native_layout::{CAP_PARAMETER_DISPLAY, NativeLayout};
+        use komponist_plugin_api::params::ParamInfo as WireInfo;
+        use serde_json::json;
+        use std::sync::Arc;
+
+        // A level shown from −60 to +6 dB, a frequency on a log scale and a stepped count, each
+        // with CLAP values from 0 to 1 or step indices.
+        let native = json!({
+            "default_locale": "de", "locales": ["de"],
+            "required_capabilities": [CAP_PARAMETER_DISPLAY],
+            "parameter_display": {
+                "1": {"min": -60, "max": 6, "default": 0, "scale": "linear", "unit": "decibels"},
+                "2": {"min": 20, "max": 20000, "default": 1000, "scale": "logarithmic",
+                      "unit": "hertz"},
+                "3": {"min": 1, "max": 9, "default": 1, "scale": "linear", "unit": "none",
+                      "steps": 4}
+            },
+            "pages": [{"key": "main", "labels": {"de": "Main"}, "columns": 4, "cells": [
+                {"widget": "knob", "row": 0, "col": 0, "rows": 1, "cols": 1, "param_id": 1},
+                {"widget": "knob", "row": 0, "col": 1, "rows": 1, "cols": 1, "param_id": 2},
+                {"widget": "number", "row": 0, "col": 2, "rows": 1, "cols": 1, "half": "top",
+                 "param_id": 3}
+            ]}]
+        });
+        let layout = Arc::new(NativeLayout::parse(&serde_json::to_vec(&native).unwrap()).unwrap());
+        let mut card = card();
+        card.params = [(1, 0, 0.0), (2, 0, 0.0), (3, 4, 0.0)]
+            .map(|(id, step_count, flags)| {
+                model::native_param(
+                    Lang::De,
+                    &layout,
+                    &WireInfo {
+                        id,
+                        name: format!("p{id}"),
+                        module: String::new(),
+                        min: 0.0,
+                        max: if step_count > 0 { 4.0 } else { 1.0 },
+                        default: 0.0,
+                        step_count,
+                        flags: if step_count > 0 {
+                            komponist_plugin_api::params::param_flags::STEPPED
+                        } else {
+                            flags as u32
+                        },
+                    },
+                    None,
+                )
+            })
+            .to_vec();
+        card.native_layout = Some(layout);
+        for (index, wires) in [
+            (0, [0.0, 0.5, 1.0]),
+            (1, [0.0, 0.25, 1.0]),
+            (2, [0.0, 2.0, 4.0]),
+        ] {
+            let p = &card.params[index];
+            for wire in wires {
+                let shown = card.value_at_wire(p, wire);
+                assert!(
+                    (card.wire_value(p, shown) - wire).abs() < 1e-9,
+                    "{}: {wire} → {shown}",
+                    p.info.id
+                );
+            }
+        }
+        // The canvas's CLAP value 0.5 is −27 dB on the card, not 0.5 dB.
+        assert!((card.value_at_wire(&card.params[0], 0.5) + 27.0).abs() < 1e-9);
+        assert_eq!(card.value_at_wire(&card.params[2], 2.0), 5.0);
     }
 
     #[test]

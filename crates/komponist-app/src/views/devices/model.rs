@@ -344,6 +344,15 @@ impl Card {
         }
     }
 
+    /// The value the card shows for the CLAP plain value `wire`: the inverse of
+    /// [`wire_value`](Self::wire_value), for controls and canvas targets that name CLAP values.
+    pub(super) fn value_at_wire(&self, param: &Param, wire: f64) -> f64 {
+        match self.parameter_display(param) {
+            Some(display) => display_value(display, &param.info, wire),
+            None => wire,
+        }
+    }
+
     pub(super) fn parameter_display(&self, param: &Param) -> Option<&ParameterDisplay> {
         self.native_layout.as_ref()?.parameter_display(param.wire)
     }

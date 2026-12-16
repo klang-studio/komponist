@@ -555,12 +555,15 @@ impl DirectDevice {
                 .as_ref()
                 .is_some_and(|layout| layout.has_canvas())
         {
+            use komponist_plugin_api::device_canvas::DisplayPoll;
             match self.session.device_display(self.display_revision) {
-                Some((revision, _)) if Some(revision) == self.display_revision => {}
-                Some((revision, list)) => {
+                Some(DisplayPoll::Unchanged) => {}
+                Some(DisplayPoll::Updated { revision, list }) => {
                     self.display_revision = Some(revision);
-                    self.display = list.map(Arc::new);
+                    self.display = Some(Arc::new(list));
                 }
+                // Keep what is drawn and ask again on the next poll.
+                Some(DisplayPoll::Unavailable) => self.display_revision = None,
                 None => {
                     self.display_revision = None;
                     self.display = None;

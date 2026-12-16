@@ -444,6 +444,19 @@ pub enum ControlMsg {
     },
 }
 
+/// A plugin's answer to a display poll over the bridge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayReply {
+    /// The plugin draws no canvas.
+    Absent,
+    /// The plugin still shows the revision the request named.
+    Unchanged,
+    /// A new revision and its bounded display list in the public display schema.
+    Updated { revision: u64, list: Vec<u8> },
+    /// The plugin gave no valid list now; the host asks again.
+    Unavailable,
+}
+
 /// Bridge → app.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BridgeMsg {
@@ -600,12 +613,10 @@ pub enum BridgeMsg {
         /// macOS audio work-interval error, or 0 if the system created no interval.
         work_interval_error: Option<i32>,
     },
-    /// The display revision (`None`: the plugin draws none) and, unless it is the one the
-    /// request named, the bounded display list encoded with the public display schema.
+    /// The answer to [`ControlMsg::GetDeviceDisplay`].
     DeviceDisplay {
         request: u32,
-        revision: Option<u64>,
-        list: Option<Vec<u8>>,
+        reply: DisplayReply,
     },
     /// Immutable named signal streams advertised by the loaded plugin.
     SignalTaps(Vec<signal_taps::Descriptor>),

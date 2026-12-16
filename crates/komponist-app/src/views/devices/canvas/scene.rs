@@ -70,11 +70,12 @@ pub(super) fn show(
                 .and_then(|labels| layout.label(labels, lang))
         },
     };
+    let place = Place { map, clip: rect };
     let mut targets = Vec::new();
     for shape in &frame.shapes {
-        scene.collect(shape, map, &mut targets);
+        scene.collect(shape, place, &mut targets);
     }
-    let (hovered, dragged) = interact(ui, out, card, &scene, &targets, map, rect, id);
+    let (hovered, dragged) = interact(ui, out, card, &scene, &targets, map, id);
     if (hovered.clone(), dragged.clone()) != (state.hovered.clone(), state.dragged.clone()) {
         ui.ctx().request_repaint();
     }
@@ -83,12 +84,12 @@ pub(super) fn show(
         selected: state.selected.clone(),
         hovered,
         dragged,
-        editing: state.editing,
+        editing: state.editing.clone(),
     };
     scene.state = &painted;
     let painter = scene.painter.clone();
     for shape in &frame.shapes {
-        scene.paint(&painter, shape, map, 1.0);
+        scene.paint(&painter, shape, place, 1.0);
     }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();
@@ -159,7 +160,8 @@ struct State {
     selected: BTreeMap<String, u8>,
     hovered: Option<String>,
     dragged: Option<String>,
-    editing: Option<u32>,
+    /// The parameters a gesture on the card edits now: a two-axis drag edits two.
+    editing: Vec<u32>,
 }
 
 impl PanelState for State {
@@ -176,14 +178,24 @@ impl PanelState for State {
     }
 
     fn editing(&self, param_id: u32) -> bool {
-        self.editing == Some(param_id)
+        self.editing.contains(&param_id)
     }
+}
+
+/// Where a shape lands: the map from its canvas units to the screen and the clip in effect.
+/// Drawing and targets enter groups through [`Scene::enter`], so they agree on both.
+#[derive(Clone, Copy)]
+struct Place {
+    map: Affine,
+    clip: Rect,
 }
 
 /// A target as it shows in this frame.
 struct Target<'a> {
     id: &'a str,
     outline: Vec<Pos2>,
+    /// The part of the screen in which it shows: outside it the target takes no input.
+    clip: Rect,
     label: &'a str,
     action: &'a TargetAction,
 }
@@ -247,14 +259,18 @@ impl<'a> Scene<'a> {
         })
     }
 
-    /// The map of a group's children, or `None` while the group is hidden.
-    fn group(&self, shape: &Shape, map: Affine) -> Option<Affine> {
+    /// Where a group's children land, or `None` while the group is hidden or clipped away.
+    fn enter(&self, shape: &Shape, place: Place) -> Option<Place> {
         let Shape::Group {
-            transform, when, ..
+            transform,
+            when,
+            clip,
+            ..
         } = shape
         else {
-            return Some(map);
+            return Some(place);
         };
+        let map = place.map;
         if when.as_ref().is_some_and(|when| !when.holds(self.state)) {
             return None;
         }
@@ -274,14 +290,22 @@ impl<'a> Scene<'a> {
         }
         // Live values and nested scales can push a group far off the canvas; such a group
         // draws nothing rather than geometry egui cannot handle.
-        Some(map.then(inner)).filter(Affine::bounded)
+        let map = Some(map.then(inner)).filter(Affine::bounded)?;
+        // The clip is in the parent's coordinates and narrows the one in effect.
+        let clip = match clip {
+            Some([min, max]) => place.clip.intersect(Rect::from_points(
+                &[*min, [max[0], min[1]], *max, [min[0], max[1]]].map(|p| place.map.apply(p)),
+            )),
+            None => place.clip,
+        };
+        clip.is_positive().then_some(Place { map, clip })
     }
 
     /// The targets that show, in painter order.
-    fn collect<'s>(&self, shape: &'s Shape, map: Affine, targets: &mut Vec<Target<'s>>) {
+    fn collect<'s>(&self, shape: &'s Shape, place: Place, targets: &mut Vec<Target<'s>>) {
         match shape {
             Shape::Group { children, .. } => {
-                if let Some(inner) = self.group(shape, map) {
+                if let Some(inner) = self.enter(shape, place) {
                     for child in children {
                         self.collect(child, inner, targets);
                     }
@@ -294,7 +318,8 @@ impl<'a> Scene<'a> {
                 action,
             } => targets.push(Target {
                 id,
-                outline: points.iter().map(|&point| map.apply(point)).collect(),
+                outline: points.iter().map(|&point| place.map.apply(point)).collect(),
+                clip: place.clip,
                 label,
                 action,
             }),
@@ -302,7 +327,8 @@ impl<'a> Scene<'a> {
         }
     }
 
-    fn paint(&self, painter: &Painter, shape: &Shape, map: Affine, opacity: f32) {
+    fn paint(&self, painter: &Painter, shape: &Shape, place: Place, opacity: f32) {
+        let map = place.map;
         match shape {
             Shape::Path {
                 points,
@@ -411,14 +437,9 @@ impl<'a> Scene<'a> {
                 children,
                 ..
             } => {
-                if let Some(inner) = self.group(shape, map) {
+                if let Some(inner) = self.enter(shape, place) {
                     let opacity = opacity * self.value(group).clamp(0.0, 1.0);
-                    let clipped = clip.map(|[min, max]| {
-                        let area = Rect::from_points(
-                            &[min, [max[0], min[1]], max, [min[0], max[1]]].map(|p| map.apply(p)),
-                        );
-                        painter.with_clip_rect(area.intersect(painter.clip_rect()))
-                    });
+                    let clipped = clip.map(|_| painter.with_clip_rect(inner.clip));
                     let painter = clipped.as_ref().unwrap_or(painter);
                     for child in children {
                         self.paint(painter, child, inner, opacity);
@@ -516,21 +537,24 @@ fn interact(
     scene: &Scene<'_>,
     targets: &[Target<'_>],
     map: Affine,
-    rect: Rect,
     id: Id,
 ) -> (Option<String>, Option<String>) {
     let mut hovered = None;
     let mut dragged = None;
     for target in targets {
-        let bounds = Rect::from_points(&target.outline).intersect(rect);
+        // A target clipped out of sight takes no input and does not reach screen readers.
+        let bounds = Rect::from_points(&target.outline).intersect(target.clip);
         if !bounds.is_positive() {
             continue;
         }
         let target_id = id.with(("target", target.id));
         let response = ui.interact(bounds, target_id, Sense::click_and_drag());
         let name = (scene.label)(target.label).unwrap_or(target.label);
-        let inside =
-            |pos: Option<Pos2>| pos.is_some_and(|pos| geometry::contains(&target.outline, pos));
+        let inside = |pos: Option<Pos2>| {
+            pos.is_some_and(|pos| {
+                target.clip.contains(pos) && geometry::contains(&target.outline, pos)
+            })
+        };
         match target.action {
             TargetAction::Select { selector, option } => {
                 let selected = scene.state.selected(selector) == Some(*option);
@@ -559,7 +583,8 @@ fn interact(
                         true,
                         || cells::begin_param(card, p.wire),
                         out,
-                        |out| cells::set(out, card, p, *value),
+                        // The target names a CLAP value; the card edits in its displayed range.
+                        |out| cells::set(out, card, p, card.value_at_wire(p, *value)),
                     );
                     out.push(cells::touch_action(card, p, false));
                 }
@@ -656,7 +681,38 @@ fn drag(
     let Some((_, first)) = axes.iter().flatten().next() else {
         return;
     };
-    let changed = changes.iter().any(|(p, plain)| p.snap(*plain) != p.value);
+    // The parameters that move, and the one that moved furthest since the press: the inspector
+    // and the status line follow that one, a canvas shows all of them as edited.
+    let moving: Vec<(&Param, f64)> = changes
+        .iter()
+        .filter(|(p, plain)| p.snap(*plain) != p.value)
+        .map(|&(p, plain)| (p, plain))
+        .collect();
+    let primary_slot = response.id.with("primary");
+    if let Some(origin) = origin {
+        let travel = |p: &Param, plain: f64| {
+            let k = axes
+                .iter()
+                .position(|entry| entry.is_some_and(|(_, a)| a.wire == p.wire));
+            k.map_or(0.0, |k| (p.info.to_normalized(plain) - origin[k]).abs())
+        };
+        if let Some(&(p, _)) = changes
+            .iter()
+            .max_by(|(a, x), (b, y)| travel(a, *x).total_cmp(&travel(b, *y)))
+            .filter(|(p, plain)| travel(p, *plain) > 0.0)
+        {
+            ui.data_mut(|data| data.insert_temp(primary_slot, p.wire));
+        }
+    } else if let Some(&(p, _)) = moving.first() {
+        // A key step: the parameter it moved.
+        ui.data_mut(|data| data.insert_temp(primary_slot, p.wire));
+    }
+    let primary = ui
+        .data(|data| data.get_temp::<u32>(primary_slot))
+        .and_then(|wire| axes.iter().flatten().find(|(_, p)| p.wire == wire))
+        .map_or(*first, |(_, p)| *p);
+    let changed = !moving.is_empty();
+    let wires: Vec<u32> = moving.iter().map(|(p, _)| p.wire).collect();
     gesture_actions(
         response,
         changed,
@@ -669,13 +725,18 @@ fn drag(
         },
     );
     if origin.is_some() && (response.dragged() || response.drag_stopped()) {
-        out.push(cells::touch_action(card, first, response.dragged()));
+        out.push(cells::touch_action(card, primary, response.dragged()));
+    } else if changed {
+        out.push(cells::touch_action(card, primary, false));
     }
     if changed {
-        cells::mark_editing(ui.ctx(), card, first.wire);
+        cells::mark_editing(ui.ctx(), card, &wires);
     }
     if response.drag_stopped() {
-        ui.data_mut(|data| data.remove::<[f64; 2]>(start));
+        ui.data_mut(|data| {
+            data.remove::<[f64; 2]>(start);
+            data.remove::<u32>(primary_slot);
+        });
     }
 }
 
@@ -690,7 +751,7 @@ mod tests {
             selected: [("part".to_owned(), 1)].into(),
             hovered: Some("pickup".into()),
             dragged: None,
-            editing: Some(4),
+            editing: vec![2, 4],
         };
         let shown = Condition::All(vec![
             Condition::Selected {

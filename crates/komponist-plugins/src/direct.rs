@@ -147,10 +147,7 @@ impl DirectClap {
     pub(crate) fn device_display(
         &self,
         drawn: Option<u64>,
-    ) -> Option<(
-        u64,
-        Option<komponist_plugin_api::device_canvas::DisplayList>,
-    )> {
+    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll> {
         self.plugin.komponist()?.device_display(drawn)
     }
 
