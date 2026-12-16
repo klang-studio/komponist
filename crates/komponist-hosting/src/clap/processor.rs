@@ -183,9 +183,17 @@ impl ClapProcessor {
             key,
             velocity,
             note_id,
+            midi,
         } = note;
         let event = match self.notes {
             NoteTarget::None => return,
+            // Notes that came as MIDI end as MIDI where the port takes it.
+            NoteTarget::Clap {
+                port, midi: true, ..
+            } if midi => {
+                let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
+                InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
+            }
             NoteTarget::Clap { port, .. } => {
                 let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
                 if note.is_on() {
@@ -247,6 +255,12 @@ impl ClapProcessor {
                     // Only a port that declares MIDI 1.0 gets MIDI messages.
                     if let Some(port) = self.notes.midi_port() {
                         self.pedals.observe(data);
+                        // Its notes are held like any other, so a panic ends them too.
+                        let [status, key, velocity] = data;
+                        if matches!(status & 0xF0, 0x80 | 0x90) {
+                            self.held
+                                .midi(status & 0x0F, key, velocity, status & 0xF0 == 0x90);
+                        }
                         self.events
                             .push(InEvent::Midi(MidiEvent::new(time, port, data)));
                     }

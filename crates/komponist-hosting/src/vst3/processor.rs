@@ -277,6 +277,7 @@ impl Vst3Processor {
             key,
             velocity,
             note_id,
+            ..
         } = note;
         self.events_in.push(if note.is_on() {
             note_on(time, channel, key, velocity, note_id)

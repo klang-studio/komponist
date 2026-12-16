@@ -647,3 +647,88 @@ fn panics_after_a_full_held_state_still_deliver_the_last_event() {
         "the strike after the panics was dropped"
     );
 }
+
+/// A note started by a raw MIDI message ends on a panic like any other.
+#[test]
+fn a_panic_ends_a_raw_midi_note() {
+    let Some(bundle) = fixture("kp-test-synth") else {
+        return;
+    };
+    let mut rig = load(&bundle, SYNTH);
+    let mut processor = rig.plugin.activate(CONFIG).unwrap();
+    processor.start_processing().unwrap();
+    let mut blocks = Blocks::new();
+    blocks.run(
+        processor.as_mut(),
+        &[WireEvent::new(0, WireEventKind::Midi([0x93, 60, 100]))],
+    );
+    assert!(blocks.peak(0..BLOCK) > 0.1);
+    blocks.run(
+        processor.as_mut(),
+        &[WireEvent::new(0, WireEventKind::AllNotesOff)],
+    );
+    for _ in 0..4 {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    assert!(blocks.peak(0..BLOCK) < 1e-4, "the MIDI note rang on");
+}
+
+/// Forte tells addressed notes apart: after A, a panic, B and a late note-off of A, the next
+/// panic still ends B.
+#[test]
+fn a_late_note_off_of_an_ended_note_does_not_hide_the_next_one_from_a_panic() {
+    let Some(bundle) = forte() else {
+        return;
+    };
+    let mut rig = load(&bundle, "org.klang-studio.komponist.forte");
+    let mut processor = rig.plugin.activate(CONFIG).unwrap();
+    processor.start_processing().unwrap();
+    let mut blocks = Blocks::new();
+    let second = (SAMPLE_RATE as usize).div_ceil(BLOCK);
+    let on = |id| {
+        WireEvent::new(
+            0,
+            WireEventKind::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 110,
+                note_id: id,
+            },
+        )
+    };
+    let off = |id| {
+        WireEvent::new(
+            0,
+            WireEventKind::NoteOff {
+                channel: 0,
+                key: 60,
+                note_id: id,
+            },
+        )
+    };
+    let panic = WireEvent::new(0, WireEventKind::AllNotesOff);
+    blocks.run(processor.as_mut(), &[on(1)]);
+    blocks.run(processor.as_mut(), &[panic]);
+    for _ in 0..second / 2 {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    blocks.run(processor.as_mut(), &[on(2)]);
+    blocks.run(processor.as_mut(), &[off(1)]);
+    for _ in 0..second / 4 {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    let held = blocks.peak(0..BLOCK);
+    assert!(
+        held > 1e-2,
+        "B sounds after the late note-off of A ({held})"
+    );
+    blocks.run(processor.as_mut(), &[panic]);
+    for _ in 0..second {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    let after = blocks.peak(0..BLOCK);
+    assert!(
+        after < held * 0.01,
+        "B rang on after the panic: {after} (was {held})"
+    );
+}

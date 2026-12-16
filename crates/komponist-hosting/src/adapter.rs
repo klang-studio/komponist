@@ -29,13 +29,13 @@ pub(crate) const NO_NOTE_ID: u32 = u32::MAX;
 /// The sustain controller.
 pub(crate) const CC_SUSTAIN: u8 = 64;
 
-/// Room in an input event list beyond one slot per wire event, for all-notes-offs: a note-off for
-/// every address held when the block began and a sustain off for every pedal down then, plus one
+/// Room in an input event list beyond one slot per wire event, for all-notes-offs: up to two
+/// note-offs (structured and MIDI) for every address held when the block began and a sustain off for every pedal down then, plus one
 /// release for each wire event of the block, since a note or pedal pressed in the block and
 /// released by a later all-notes-off takes two slots, its own and its release's. So any number of
 /// all-notes-offs in one block fits.
 pub(crate) const ALL_NOTES_OFF_ROOM: usize =
-    16 * 128 + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY;
+    2 * 16 * 128 + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY;
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.
@@ -248,6 +248,9 @@ pub(crate) struct Note {
     pub(crate) velocity: u8,
     /// The plugin's note id: `-1` for none, else the wire id's low 31 bits.
     pub(crate) note_id: i32,
+    /// A release of notes that came as MIDI 1.0 messages: a port that takes MIDI gets it as a
+    /// MIDI note-off, the form those notes arrived in.
+    pub(crate) midi: bool,
 }
 
 impl Note {
@@ -341,93 +344,141 @@ impl Pedals {
     }
 }
 
-/// The notes a plugin holds, counted per key and MIDI channel, so an all-notes-off can end each
-/// sounding address with a note-off. A count, not a flag: a retrigger with a new note ID keeps
-/// the key sounding after the first note's note-off. RT: no allocation.
+/// The note IDs one address (key and channel) holds at most; more go to its overflow mark.
+const IDS_PER_ADDRESS: usize = 8;
+
+/// What one address holds.
+#[derive(Debug, Clone, Copy, Default)]
+struct Address {
+    /// The wire IDs of its sounding addressed notes (`NO_NOTE_ID`: an empty slot).
+    ids: [u32; IDS_PER_ADDRESS],
+    /// Notes without an ID, from structured note events.
+    anonymous: u16,
+    /// Notes from MIDI 1.0 messages, paired with their note-offs as MIDI does.
+    midi: u16,
+    /// An addressed note did not fit `ids`: the address counts as held until a wildcard
+    /// note-off or a panic ends it.
+    overflow: bool,
+}
+
+impl Address {
+    const EMPTY: Address = Address {
+        ids: [NO_NOTE_ID; IDS_PER_ADDRESS],
+        anonymous: 0,
+        midi: 0,
+        overflow: false,
+    };
+
+    fn held_by_events(&self) -> bool {
+        self.anonymous > 0 || self.overflow || self.ids.iter().any(|&id| id != NO_NOTE_ID)
+    }
+}
+
+/// The notes a plugin holds, per key and MIDI channel, so an all-notes-off can end each sounding
+/// address: the IDs of its addressed notes (a late or repeated note-off of an ID ends only that
+/// note, if it still sounds), and counts of notes without an ID and of MIDI notes. Allocated at
+/// activation; RT: no allocation after.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldNotes {
-    /// `held[key][channel]`: the notes on that address not yet ended.
-    held: [[u8; 16]; 128],
+    held: Box<[[Address; 16]; 128]>,
 }
 
 impl HeldNotes {
     pub(crate) fn new() -> HeldNotes {
         HeldNotes {
-            held: [[0; 16]; 128],
+            held: Box::new([[Address::EMPTY; 16]; 128]),
         }
     }
 
     /// RT. A note-on: recorded and returned, its velocity clamped into `1 ..= 127`. `None` for a
     /// channel ≥ 16 or a key ≥ 128.
     pub(crate) fn on(&mut self, channel: u8, key: u8, velocity: u8, note_id: u32) -> Option<Note> {
-        let held = self.slot(channel, key)?;
-        *held = held.saturating_add(1);
+        let address = self.slot(channel, key)?;
+        if note_id == NO_NOTE_ID {
+            address.anonymous = address.anonymous.saturating_add(1);
+        } else if !address.ids.contains(&note_id) {
+            match address.ids.iter_mut().find(|id| **id == NO_NOTE_ID) {
+                Some(free) => *free = note_id,
+                None => address.overflow = true,
+            }
+        }
         Some(Note {
             channel,
             key,
             velocity: velocity.clamp(1, 127),
             note_id: plugin_note_id(note_id),
+            midi: false,
         })
     }
 
-    /// RT. A note-off: recorded and returned (also for a note that was not held). One with a note
-    /// ID ends that note; one without ends every note of its address, as CLAP's wildcard does.
-    /// `None` for a channel ≥ 16 or a key ≥ 128.
+    /// RT. A note-off: recorded and returned (also for a note that is not held). One with an ID
+    /// ends that note only; a late or repeated one changes nothing. One without an ID ends every
+    /// note of its address, as CLAP's wildcard does. `None` for a channel ≥ 16 or a key ≥ 128.
     pub(crate) fn off(&mut self, channel: u8, key: u8, note_id: u32) -> Option<Note> {
-        let held = self.slot(channel, key)?;
-        *held = if note_id == NO_NOTE_ID {
-            0
-        } else {
-            held.saturating_sub(1)
-        };
+        let address = self.slot(channel, key)?;
+        if note_id == NO_NOTE_ID {
+            let midi = address.midi;
+            *address = Address::EMPTY;
+            address.midi = midi;
+        } else if let Some(id) = address.ids.iter_mut().find(|id| **id == note_id) {
+            *id = NO_NOTE_ID;
+        }
         Some(Note {
             channel,
             key,
             velocity: 0,
             note_id: plugin_note_id(note_id),
+            midi: false,
         })
     }
 
-    /// RT. A MIDI note message's note: a note-on with velocity 0 is a note-off (MIDI 1.0). MIDI
-    /// pairs note-offs with note-ons, so each ends one.
+    /// RT. A MIDI 1.0 note message (a note-on with velocity 0 is a note-off): counted, as MIDI
+    /// pairs note-offs with note-ons, and returned. `None` for a channel ≥ 16 or a key ≥ 128.
     pub(crate) fn midi(&mut self, channel: u8, key: u8, velocity: u8, on: bool) -> Option<Note> {
-        if on && velocity > 0 {
-            self.on(channel, key, velocity, NO_NOTE_ID)
+        let address = self.slot(channel, key)?;
+        let on = on && velocity > 0;
+        address.midi = if on {
+            address.midi.saturating_add(1)
         } else {
-            let held = self.slot(channel, key)?;
-            *held = held.saturating_sub(1);
-            Some(Note {
-                channel,
-                key,
-                velocity: 0,
-                note_id: plugin_note_id(NO_NOTE_ID),
-            })
-        }
+            address.midi.saturating_sub(1)
+        };
+        Some(Note {
+            channel,
+            key,
+            velocity: if on { velocity.min(127) } else { 0 },
+            note_id: -1,
+            midi: true,
+        })
     }
 
-    /// RT. A wildcard note-off for every address that still holds a note, by key, then channel;
-    /// afterwards nothing is held.
+    /// RT. A wildcard note-off for every address that still holds a note, by key, then channel
+    /// (and a MIDI one for its MIDI notes); afterwards nothing is held. At most two per address.
     pub(crate) fn release_all(&mut self) -> impl Iterator<Item = Note> + use<> {
-        let held = std::mem::replace(&mut self.held, [[0; 16]; 128]);
+        let held = std::mem::replace(&mut *self.held, [[Address::EMPTY; 16]; 128]);
         (0..128u8).flat_map(move |key| {
-            let counts = held[key as usize];
-            (0..16u8)
-                .filter(move |&channel| counts[channel as usize] > 0)
-                .map(move |channel| Note {
+            let addresses = held[key as usize];
+            (0..16u8).flat_map(move |channel| {
+                let address = addresses[channel as usize];
+                let release = |midi| Note {
                     channel,
                     key,
                     velocity: 0,
                     note_id: -1,
-                })
+                    midi,
+                };
+                let events = address.held_by_events().then(|| release(false));
+                let midi = (address.midi > 0).then(|| release(true));
+                events.into_iter().chain(midi)
+            })
         })
     }
 
     /// RT. Forgets every held note without note-offs.
     pub(crate) fn clear(&mut self) {
-        self.held = [[0; 16]; 128];
+        *self.held = [[Address::EMPTY; 16]; 128];
     }
 
-    fn slot(&mut self, channel: u8, key: u8) -> Option<&mut u8> {
+    fn slot(&mut self, channel: u8, key: u8) -> Option<&mut Address> {
         self.held
             .get_mut(usize::from(key))?
             .get_mut(usize::from(channel))
@@ -437,6 +488,40 @@ impl HeldNotes {
 #[cfg(test)]
 mod pedal_tests {
     use super::*;
+
+    #[test]
+    fn late_and_repeated_note_offs_end_only_their_own_note() {
+        let mut held = HeldNotes::new();
+        // The review's sequence: A, panic, B, a late note-off of A, panic.
+        held.on(0, 60, 100, 1).unwrap();
+        assert_eq!(held.release_all().count(), 1);
+        held.on(0, 60, 100, 2).unwrap();
+        held.off(0, 60, 1).unwrap();
+        assert_eq!(held.release_all().count(), 1, "B still sounds");
+        // A repeated note-off of one ID leaves another one held.
+        held.on(0, 60, 100, 3).unwrap();
+        held.on(0, 60, 100, 4).unwrap();
+        held.off(0, 60, 3).unwrap();
+        held.off(0, 60, 3).unwrap();
+        assert_eq!(held.release_all().count(), 1, "4 still sounds");
+        // More IDs than an address keeps: it stays held until a wildcard or a panic.
+        for id in 10..20 {
+            held.on(0, 61, 100, id).unwrap();
+        }
+        for id in 10..20 {
+            held.off(0, 61, id).unwrap();
+        }
+        assert_eq!(
+            held.release_all().count(),
+            1,
+            "the overflow is released by the panic"
+        );
+        // Raw MIDI notes are held too, and released in their own form.
+        held.midi(3, 62, 90, true).unwrap();
+        let released: Vec<_> = held.release_all().collect();
+        assert_eq!(released.len(), 1);
+        assert!(released[0].midi && released[0].channel == 3);
+    }
 
     #[test]
     fn a_retrigger_keeps_its_key_held_after_the_first_note_off() {
@@ -699,17 +784,20 @@ mod tests {
                 channel: 2,
                 key: 60,
                 velocity: 100,
-                note_id: 7
+                note_id: 7,
+                midi: false,
             }
         );
         assert!(on.is_on());
         held.on(0, 60, 1, NO_NOTE_ID).unwrap();
         held.on(15, 127, 127, u32::MAX - 1).unwrap();
-        held.on(1, 0, 64, NO_NOTE_ID).unwrap();
+        held.on(1, 0, 64, 9).unwrap();
         // Ended before the all-notes-off: not released again.
         let off = held.off(1, 0, 9).unwrap();
         assert!(!off.is_on());
         assert_eq!(off.note_id, 9);
+        // A note-off of another ID ends nothing that sounds.
+        held.off(0, 60, 5).unwrap();
         let released: Vec<(u8, u8)> = held.release_all().map(|n| (n.key, n.channel)).collect();
         // By key, then channel.
         assert_eq!(released, [(60, 0), (60, 2), (127, 15)]);
@@ -736,7 +824,7 @@ mod tests {
         assert_eq!(held.on(0, 61, 200, NO_NOTE_ID).unwrap().velocity, 127);
         assert_eq!(held.release_all().count(), 2);
         // A MIDI note-on with velocity 0 is a note-off.
-        held.on(3, 62, 90, NO_NOTE_ID);
+        held.midi(3, 62, 90, true);
         assert!(!held.midi(3, 62, 0, true).unwrap().is_on());
         assert!(held.midi(3, 62, 5, true).unwrap().is_on());
         assert!(!held.midi(3, 62, 5, false).unwrap().is_on());
@@ -755,9 +843,11 @@ mod tests {
     fn held_notes_allocate_nothing() {
         let mut held = HeldNotes::new();
         let released = assert_no_alloc::assert_no_alloc(|| {
+            // Every address holds a structured and a MIDI note: two releases each.
             for key in 0..128 {
                 for channel in 0..16 {
                     held.on(channel, key, 100, NO_NOTE_ID);
+                    held.midi(channel, key, 100, true);
                 }
             }
             let released = held.release_all().count();
