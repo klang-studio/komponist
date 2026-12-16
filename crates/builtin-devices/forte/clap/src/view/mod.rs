@@ -105,7 +105,7 @@ pub(crate) fn part_fill(selected: bool) -> Paint {
 }
 
 /// Filled and outlined; a `width` of 0 is one physical pixel.
-pub(crate) fn both(fill: Paint, stroke: Paint, width: f32) -> Style {
+pub(crate) fn fill_and_stroke(fill: Paint, stroke: Paint, width: f32) -> Style {
     Style {
         fill: Some(fill),
         stroke: Some(stroke),
@@ -144,7 +144,7 @@ pub(crate) fn not(condition: Condition) -> Condition {
 }
 
 /// Draws `draw` twice: in the selected look while part `part` is selected, else plain.
-pub(crate) fn parted(painter: &mut Painter, part: u8, draw: impl Fn(&mut Painter, bool)) {
+pub(crate) fn draw_part_states(painter: &mut Painter, part: u8, draw: impl Fn(&mut Painter, bool)) {
     painter.group(Group::default().when(selected(part)), |p| draw(p, true));
     painter.group(Group::default().when(not(selected(part))), |p| {
         draw(p, false)
@@ -244,7 +244,7 @@ pub(crate) fn button(
             let (fill, outline, text) = look(on, hot);
             painter.group(Group::default().when(when), |p| {
                 let style = match outline {
-                    Some(outline) => both(fill, outline, 0.0),
+                    Some(outline) => fill_and_stroke(fill, outline, 0.0),
                     None => Style::fill(fill),
                 };
                 p.rectangle([x, y], [x + w, y + h], komponist_tokens::radius::S, style);

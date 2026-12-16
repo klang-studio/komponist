@@ -11,7 +11,7 @@ use komponist_forte::motion::{self, Patch, REST_PHASE, channel};
 use komponist_tokens::radius;
 
 use super::metrics::combo as m;
-use super::{Values, both, ink, live, not, role};
+use super::{Values, fill_and_stroke, ink, live, not, role};
 
 // The amp mixes the high-pass residual of its 850 Hz one-pole filter into the dry signal. Plot
 // the continuous response on a log frequency axis.
@@ -45,7 +45,12 @@ pub(super) fn paint(painter: &mut Painter, values: &Values<'_>) {
     let panel =
         |p: &mut Painter, rect: [f32; 4], corner: f32, fill: &str, border: &super::Paint| {
             let (min, max) = area(rect);
-            p.rectangle(min, max, corner, both(role(fill), border.clone(), 1.0));
+            p.rectangle(
+                min,
+                max,
+                corner,
+                fill_and_stroke(role(fill), border.clone(), 1.0),
+            );
         };
     painter.label(
         [10.0, 17.0],
@@ -169,15 +174,20 @@ pub(super) fn paint(painter: &mut Painter, values: &Values<'_>) {
             painter,
             m::RADIUS,
             0.0,
-            both(well.clone(), dim.clone(), 1.0),
+            fill_and_stroke(well.clone(), dim.clone(), 1.0),
         );
         ring(
             painter,
             46.0,
             0.0,
-            both(role("surface.3"), edge.clone(), 1.0),
+            fill_and_stroke(role("surface.3"), edge.clone(), 1.0),
         );
-        ring(painter, 42.0, 0.0, both(body.clone(), dim.clone(), 1.0));
+        ring(
+            painter,
+            42.0,
+            0.0,
+            fill_and_stroke(body.clone(), dim.clone(), 1.0),
+        );
         for j in 0..8 {
             let a = TAU * (j as f32 + 0.5) / 8.0;
             painter.circle(
@@ -194,12 +204,17 @@ pub(super) fn paint(painter: &mut Painter, values: &Values<'_>) {
                 Style::stroke(edge.clone(), 1.0),
             );
         }
-        ring(painter, 19.0, 5.0, both(well.clone(), colour.clone(), 1.0));
+        ring(
+            painter,
+            19.0,
+            5.0,
+            fill_and_stroke(well.clone(), colour.clone(), 1.0),
+        );
         ring(
             painter,
             16.0,
             5.0,
-            both(role("surface.3"), edge.clone(), 1.0),
+            fill_and_stroke(role("surface.3"), edge.clone(), 1.0),
         );
         painter.label(
             centre,

@@ -8,8 +8,8 @@ use komponist_forte::motion::{channel, upright as action};
 
 use super::metrics::{self, upright as m};
 use super::{
-    PART, Selected, Values, active, both, button, corners, dashed, ink, live, part_look, parted,
-    quad, role, selected,
+    PART, Selected, Values, active, button, corners, dashed, draw_part_states, fill_and_stroke,
+    ink, live, part_look, quad, role, selected,
 };
 
 /// Materials, mixed from the palette the way the Tine drawing mixes its wood.
@@ -84,9 +84,14 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
 
     // Soundboard with its grain, bridge and the two rails.
     let body = v("body");
-    parted(painter, 3, |p, on| {
+    draw_part_states(painter, 3, |p, on| {
         let (min, max) = rect(331.0, 9.0, 23.0, 145.0);
-        p.rectangle(min, max, 0.0, both(Materials::board(), active(on), 1.0));
+        p.rectangle(
+            min,
+            max,
+            0.0,
+            fill_and_stroke(Materials::board(), active(on), 1.0),
+        );
         for g in 0..5 {
             let x = 335.0 + g as f32 * 3.6;
             let mut points = vec![[x, 13.0]];
@@ -101,11 +106,16 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                 [294.0, 135.0],
                 [331.0, 135.0],
             ],
-            both(Materials::bridge(), active(on), 1.2),
+            fill_and_stroke(Materials::bridge(), active(on), 1.2),
         );
         for y in [4.0, 154.0] {
             let (min, max) = rect(325.0, y, 35.0, 6.0);
-            p.rectangle(min, max, 0.0, both(role("surface.3"), active(on), 1.0));
+            p.rectangle(
+                min,
+                max,
+                0.0,
+                fill_and_stroke(role("surface.3"), active(on), 1.0),
+            );
         }
     });
 
@@ -124,7 +134,7 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
         };
         for &(bass, shown) in looks {
             painter.group(Group::default().opacity(live(channel::BASS, shown)), |p| {
-                parted(p, 1, |p, on| {
+                draw_part_states(p, 1, |p, on| {
                     let colour = if bass { Materials::grain() } else { active(on) };
                     let width = if bass { 2.8 } else { 1.35 };
                     p.group(
@@ -136,11 +146,15 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                         |p| p.line([x, 73.0], [x, 134.0], colour.clone(), width),
                     );
                     p.line([x, 134.0], [x + 10.0, 154.0], colour.clone(), width);
-                    p.circle([x, 11.0], 2.4, both(role("well.default"), active(on), 0.0));
+                    p.circle(
+                        [x, 11.0],
+                        2.4,
+                        fill_and_stroke(role("well.default"), active(on), 0.0),
+                    );
                     p.circle(
                         [x + 10.0, 155.0],
                         2.0,
-                        both(role("well.default"), active(on), 0.0),
+                        fill_and_stroke(role("well.default"), active(on), 0.0),
                     );
                 });
             });
@@ -151,23 +165,37 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
     painter.line([28.0, 148.0], [265.0, 148.0], dim.clone(), 1.3);
     painter.polygon(
         vec![[113.0, 148.0], [121.0, 133.0], [130.0, 148.0]],
-        both(role("surface.3"), dim.clone(), 1.3),
+        fill_and_stroke(role("surface.3"), dim.clone(), 1.3),
     );
     painter.group(
         Group::default().rotate([121.0, 135.0], live(channel::KEY, [0.0, m::KEY])),
         |p| {
             let (min, max) = rect(27.0, 126.0, 219.0, 9.0);
-            p.rectangle(min, max, 0.0, both(role("surface.4"), fg.clone(), 1.1));
+            p.rectangle(
+                min,
+                max,
+                0.0,
+                fill_and_stroke(role("surface.4"), fg.clone(), 1.1),
+            );
             let (min, max) = rect(26.0, 121.0, 82.0, 9.0);
             p.rectangle(
                 min,
                 max,
                 0.0,
-                both(role("canvas.white-key"), role("canvas.white-key-edge"), 1.0),
+                fill_and_stroke(role("canvas.white-key"), role("canvas.white-key-edge"), 1.0),
             );
             let (min, max) = rect(217.0, 110.0, 11.0, 16.0);
-            p.rectangle(min, max, 0.0, both(role("surface.3"), fg.clone(), 1.0));
-            p.circle([121.0, 135.0], 3.0, both(well.clone(), fg.clone(), 0.0));
+            p.rectangle(
+                min,
+                max,
+                0.0,
+                fill_and_stroke(role("surface.3"), fg.clone(), 1.0),
+            );
+            p.circle(
+                [121.0, 135.0],
+                3.0,
+                fill_and_stroke(well.clone(), fg.clone(), 0.0),
+            );
         },
     );
 
@@ -186,7 +214,7 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                     [179.0, 100.0],
                     [150.0, 100.0],
                 ],
-                both(role("surface.3"), fg.clone(), 1.1),
+                fill_and_stroke(role("surface.3"), fg.clone(), 1.1),
             );
             p.group(
                 Group::default().rotate([214.0, 100.0], live(channel::LETOFF, [0.0, m::LETOFF])),
@@ -200,23 +228,36 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                             [226.0, 86.0],
                             [219.0, 100.0],
                         ],
-                        both(role("surface.3"), fg.clone(), 1.0),
+                        fill_and_stroke(role("surface.3"), fg.clone(), 1.0),
                     );
                 },
             );
-            p.circle([153.0, 96.0], 3.0, both(well.clone(), fg.clone(), 0.0));
-            p.circle([214.0, 100.0], 2.5, both(well.clone(), fg.clone(), 0.0));
+            p.circle(
+                [153.0, 96.0],
+                3.0,
+                fill_and_stroke(well.clone(), fg.clone(), 0.0),
+            );
+            p.circle(
+                [214.0, 100.0],
+                2.5,
+                fill_and_stroke(well.clone(), fg.clone(), 0.0),
+            );
         },
     );
 
     // Hammer rail with its felt.
     let (min, max) = rect(223.0, 54.0, 8.0, 11.0);
-    painter.rectangle(min, max, 0.0, both(role("surface.4"), dim.clone(), 1.0));
+    painter.rectangle(
+        min,
+        max,
+        0.0,
+        fill_and_stroke(role("surface.4"), dim.clone(), 1.0),
+    );
 
     // Damper: lever on the wippen's spoon; a narrow wooden head with a green felt at the wire,
     // a red felt and the white damper felt at the string. It moves off the string.
     let off = live(channel::OFF, [0.0, -m::DAMPER_OFF]);
-    parted(painter, 2, |p, on| {
+    draw_part_states(painter, 2, |p, on| {
         let colour = active(on);
         p.group(
             Group::default().scale(
@@ -250,7 +291,7 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                 59.0,
                 3.0,
                 24.0,
-                both(Materials::wood(), colour.clone(), 1.0),
+                fill_and_stroke(Materials::wood(), colour.clone(), 1.0),
             );
             piece(
                 p,
@@ -266,14 +307,18 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                 60.0,
                 7.8,
                 22.0,
-                both(role("canvas.white-key"), colour.clone(), 1.0),
+                fill_and_stroke(role("canvas.white-key"), colour.clone(), 1.0),
             );
             for l in 0..3 {
                 let x = 289.0 + 2.0 * l as f32;
                 p.line([x, 62.0], [x, 80.0], role("text.3"), 0.6);
             }
         });
-        p.circle([260.0, 89.0], 3.0, both(role("well.default"), colour, 0.0));
+        p.circle(
+            [260.0, 89.0],
+            3.0,
+            fill_and_stroke(role("well.default"), colour, 0.0),
+        );
     });
 
     // Hammer: butt, shank and the head in section. The molding runs as a tongue into a
@@ -288,11 +333,11 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
             live(channel::HAMMER, [action::REST, action::REST + 1.0]),
         ),
         |p| {
-            parted(p, 0, |p, on| {
+            draw_part_states(p, 0, |p, on| {
                 let head = active(on);
                 p.polygon(
                     vec![[231.0, 98.0], [242.0, 82.0], [252.0, 82.0], [256.0, 98.0]],
-                    both(role("surface.3"), head.clone(), 1.4),
+                    fill_and_stroke(role("surface.3"), head.clone(), 1.4),
                 );
                 p.line([248.0, 82.0], [248.0, 35.0], head.clone(), 5.0);
                 p.line([248.0, 82.0], [248.0, 35.0], role("well.default"), 2.2);
@@ -306,7 +351,7 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                 // Hardness: a denser head is more opaque; its outline stays readable.
                 p.polygon(
                     drop,
-                    both(Materials::felt().opacity(dense), head.clone(), 1.3),
+                    fill_and_stroke(Materials::felt().opacity(dense), head.clone(), 1.3),
                 );
                 // Felt: the felt line around the crown grows with it.
                 p.path(
@@ -328,9 +373,13 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
                 molding.extend([[254.5, 33.4], [251.4, 35.0], [238.0, 35.0]]);
                 p.polygon(
                     molding,
-                    both(Materials::molding().opacity(dense), head.clone(), 1.1),
+                    fill_and_stroke(Materials::molding().opacity(dense), head.clone(), 1.1),
                 );
-                p.circle(m::HAMMER_PIVOT, 5.0, both(role("well.default"), head, 0.0));
+                p.circle(
+                    m::HAMMER_PIVOT,
+                    5.0,
+                    fill_and_stroke(role("well.default"), head, 0.0),
+                );
             });
         },
     );
@@ -370,7 +419,7 @@ fn side(painter: &mut Painter, values: &Values<'_>) {
             Group::default()
         };
         painter.group(leader, |p| {
-            parted(p, part, |p, on| {
+            draw_part_states(p, part, |p, on| {
                 let colour = if on { ink() } else { dim.clone() };
                 p.push(komponist_device_sdk::display::Shape::Path {
                     points: vec![from, to],
