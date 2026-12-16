@@ -71,6 +71,16 @@ pub fn release(ctx: &egui::Context, owner: egui::Id) -> bool {
     holds
 }
 
+/// Ends the gesture `token` names, if it is still the held one; returns whether it was. A wheel
+/// burst ends by its token, so it never ends a drag its control began since.
+fn release_token(ctx: &egui::Context, token: GestureToken) -> bool {
+    let holds = held(ctx).is_some_and(|h| h.token == token);
+    if holds {
+        ctx.data_mut(|d| d.remove::<Held>(held_slot()));
+    }
+    holds
+}
+
 /// Ends the gesture of control `owner` now, if it holds one: it is no longer drawn.
 pub fn abandon(ctx: &egui::Context, owner: egui::Id, out: &mut Vec<Action>) {
     if let Some(h) = held(ctx).filter(|h| h.owner == owner) {
@@ -168,6 +178,31 @@ pub struct Touch {
     pub hovered: bool,
 }
 
+/// A control's open burst of wheel notches.
+#[derive(Clone, Copy, Debug)]
+struct WheelBurst {
+    /// When the last notch came.
+    last: f64,
+    /// The gesture the burst holds.
+    token: GestureToken,
+}
+
+fn wheel_burst_slot(id: egui::Id) -> egui::Id {
+    id.with("komponist_wheel_gesture")
+}
+
+/// Whether control `id` is in a burst of wheel notches (one gesture).
+pub fn wheel_burst_open(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<WheelBurst>(wheel_burst_slot(id)).is_some())
+}
+
+/// Ends a wheel burst: its gesture, if no other has taken its place.
+fn end_burst(ctx: &egui::Context, burst: WheelBurst, out: &mut Vec<Action>) {
+    if release_token(ctx, burst.token) {
+        out.push(Action::Edit(EditAction::EndGesture));
+    }
+}
+
 /// [`gesture_actions`] for a control whose several parts have no response of their own to ask
 /// (the device graph's handles): `id` keeps the wheel burst's state.
 pub fn gesture_touch(
@@ -183,21 +218,27 @@ pub fn gesture_touch(
         let token = hold(ctx, id, out);
         out.push(begin());
         out.push(Action::Edit(EditAction::TagGesture(token)));
+        token
     };
+    // A burst of wheel notches is one gesture: it opens with the first notch and closes after
+    // [`WHEEL_GESTURE_IDLE`] without one, when the pointer leaves the control, or when a drag of
+    // the control begins (a gesture of its own).
+    let wheel = wheel_burst_slot(id);
+    let now = ctx.input(|i| i.time);
+    let mut open: Option<WheelBurst> = ctx.data(|d| d.get_temp(wheel));
     if touch.drag_started {
+        if let Some(burst) = open.take() {
+            end_burst(ctx, burst, out);
+        }
         begin(out);
     }
-    // A burst of wheel notches is one gesture: it opens with the first notch and closes after
-    // [`WHEEL_GESTURE_IDLE`] without one, or when the pointer leaves the control.
-    let wheel = id.with("komponist_wheel_gesture");
     let turned = !touch.dragged && touch.wheel;
-    let now = ctx.input(|i| i.time);
-    let mut open: Option<f64> = ctx.data(|d| d.get_temp(wheel));
     if turned {
-        if open.is_none() {
-            begin(out);
-        }
-        open = Some(now);
+        let token = match open {
+            Some(burst) => burst.token,
+            None => begin(out),
+        };
+        open = Some(WheelBurst { last: now, token });
     }
     if touch.dragged || open.is_some() {
         confirm(ctx, id);
@@ -210,22 +251,22 @@ pub fn gesture_touch(
     if touch.drag_stopped && release(ctx, id) {
         out.push(Action::Edit(EditAction::EndGesture));
     }
-    if let Some(last) = open {
-        if !turned && (now - last >= WHEEL_GESTURE_IDLE || !touch.hovered) {
-            if release(ctx, id) {
-                out.push(Action::Edit(EditAction::EndGesture));
-            }
+    if let Some(burst) = open {
+        if !turned && (now - burst.last >= WHEEL_GESTURE_IDLE || !touch.hovered) {
+            end_burst(ctx, burst, out);
             open = None;
         } else if !turned {
-            ctx.request_repaint_after_secs((WHEEL_GESTURE_IDLE - (now - last)).max(0.0) as f32);
+            ctx.request_repaint_after_secs(
+                (WHEEL_GESTURE_IDLE - (now - burst.last)).max(0.0) as f32
+            );
         }
     }
     ctx.data_mut(|d| match open {
-        Some(t) => {
-            d.insert_temp(wheel, t);
+        Some(burst) => {
+            d.insert_temp(wheel, burst);
         }
         None => {
-            d.remove::<f64>(wheel);
+            d.remove::<WheelBurst>(wheel);
         }
     });
 }
@@ -234,7 +275,7 @@ pub fn gesture_touch(
 /// update emptied mid-drag or mid wheel burst) at once, instead of after [`ORPHAN_AFTER`]. The
 /// control would close it only when it sees the drag stop or the burst end.
 pub fn abandon_gesture(ctx: &egui::Context, id: egui::Id, out: &mut Vec<Action>) {
-    ctx.data_mut(|d| d.remove::<f64>(id.with("komponist_wheel_gesture")));
+    ctx.data_mut(|d| d.remove::<WheelBurst>(wheel_burst_slot(id)));
     abandon(ctx, id, out);
 }
 
@@ -250,28 +291,17 @@ mod tests {
         let id = Id::unique("wheel gesture test");
         let mut actions = Vec::new();
         let mut frame = |time, wheel, hovered| {
-            ctx.begin_pass(RawInput {
-                time: Some(time),
-                ..RawInput::default()
-            });
-            gesture_touch(
+            touch_frame(
                 &ctx,
                 id,
+                time,
                 Touch {
                     wheel,
                     hovered,
                     ..Touch::default()
                 },
-                wheel,
-                || {
-                    Action::Edit(EditAction::BeginGesture {
-                        label: "undo-volume".into(),
-                    })
-                },
                 &mut actions,
-                |out| out.push(Action::Edit(EditAction::NudgeSelection(1))),
             );
-            ctx.end_pass().textures_delta.clear();
         };
 
         frame(0.0, true, true);
@@ -297,5 +327,102 @@ mod tests {
                 Edit(EndGesture),
             ]
         ));
+    }
+
+    /// Seventh review: the end of a wheel burst released whatever the control held, so a drag
+    /// that began within [`WHEEL_GESTURE_IDLE`] of the last notch was ended under the pointer.
+    #[test]
+    fn a_drag_right_after_a_wheel_burst_keeps_its_gesture_until_it_stops() {
+        let ctx = Context::default();
+        let id = Id::unique("wheel then drag test");
+        let mut actions = Vec::new();
+        let hovered = Touch {
+            hovered: true,
+            ..Touch::default()
+        };
+        let dragging = Touch {
+            dragged: true,
+            ..hovered
+        };
+        let steps = [
+            (
+                0.0,
+                Touch {
+                    wheel: true,
+                    ..hovered
+                },
+            ),
+            (
+                WHEEL_GESTURE_IDLE * 0.3,
+                Touch {
+                    drag_started: true,
+                    ..dragging
+                },
+            ),
+            (WHEEL_GESTURE_IDLE * 1.5, dragging),
+            (WHEEL_GESTURE_IDLE * 3.0, dragging),
+            (
+                WHEEL_GESTURE_IDLE * 3.5,
+                Touch {
+                    drag_stopped: true,
+                    ..hovered
+                },
+            ),
+        ];
+        for (time, touch) in steps {
+            touch_frame(&ctx, id, time, touch, &mut actions);
+        }
+
+        use Action::Edit;
+        use EditAction::{BeginGesture, EndGesture, NudgeSelection, TagGesture};
+        let burst = match actions.as_slice() {
+            [
+                Edit(BeginGesture { .. }),
+                Edit(TagGesture(a)),
+                Edit(NudgeSelection(1)),
+                Edit(EndGesture),
+                Edit(BeginGesture { .. }),
+                Edit(TagGesture(b)),
+                rest @ ..,
+            ] => {
+                assert_ne!(a, b, "the drag is a gesture of its own");
+                rest
+            }
+            other => panic!("the wheel burst ends before the drag begins: {other:?}"),
+        };
+        assert!(
+            matches!(
+                burst,
+                [
+                    Edit(NudgeSelection(1)),
+                    Edit(NudgeSelection(1)),
+                    Edit(NudgeSelection(1)),
+                    Edit(EndGesture),
+                ]
+            ),
+            "the drag ends only when it stops: {burst:?}"
+        );
+    }
+
+    /// One pass in which control `id` sees `touch`; it changes on every wheel notch or drag frame.
+    fn touch_frame(ctx: &Context, id: Id, time: f64, touch: Touch, actions: &mut Vec<Action>) {
+        ctx.begin_pass(RawInput {
+            time: Some(time),
+            ..RawInput::default()
+        });
+        gesture_touch(
+            ctx,
+            id,
+            touch,
+            touch.wheel || touch.dragged,
+            || {
+                Action::Edit(EditAction::BeginGesture {
+                    label: "undo-volume".into(),
+                })
+            },
+            actions,
+            |out| out.push(Action::Edit(EditAction::NudgeSelection(1))),
+        );
+        ctx.end_pass().textures_delta.clear();
     }
 }
