@@ -255,3 +255,14 @@ cargo install --locked --git https://github.com/rerun-io/egui_crates.git --rev c
     `/1`, `-legacy`, `_old` in extension IDs, types, files, snapshots or doc titles. Not affected: version checks
     that only detect a mismatch and reject it (project file marker, bridge protocol, cache invalidation), and the
     versions of external standards (CLAP, VST3). The rule ends with 1.0.
+
+17. **No device-specific code outside the device crates (owner, 2026-12-15):** `komponist-app`, `komponist-ui`,
+    `komponist-model`, `komponist-plugin-api`, the engine and the hosting crates implement only generic facilities
+    that any device can use. Everything that belongs to one device stays in its crate under `crates/builtin-devices/`:
+    its drawing and animation, its layout metrics, its parameter names and their meaning, its graph and signal-tap
+    formats. No type, variant, constant, metric or code path in those crates may be named after a device or check for
+    one (no `PianoMechanism`, no `if model == "forte"`). A device that needs something the generic facilities lack
+    gets it as a generic extension (native layout, device canvas, device data, signal taps) with a proposal, and
+    draws through it from its own crate. Exceptions: the demo project (`showcase`, rule 15) and integration tests
+    that load a shipped device by its ID. Strictly forbidden otherwise; a review that finds such code moves it before
+    the merge.
