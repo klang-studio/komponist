@@ -103,6 +103,18 @@ pub(crate) fn pad_bank<'a>(
     host.native_layout(device?.id)?.pad_bank.as_ref()
 }
 
+/// The rows of a new step clip on `track` in `t`: [`pad_rows`] when its instrument declares a pad
+/// bank, else `None` (the arrangement then creates a MIDI clip).
+pub fn new_clip_rows(
+    t: Lang,
+    track: &Track,
+    host: &dyn DevicePresentationHost,
+) -> Option<Vec<StepRowSpec>> {
+    let device = instrument(track);
+    let bank = pad_bank(device, host)?;
+    Some(pad_rows(t, bank, &device_note_names(device, host, t)))
+}
+
 /// The rows of a new step clip for a plugin-declared pad bank: for each pad in bank order its
 /// primary note, then its articulations with `default_row`, in declared order. `names` are the
 /// bank's note names ([`device_note_names`]); a pad without one takes the S03 row name of its
