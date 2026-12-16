@@ -562,6 +562,8 @@ pub struct ParamTouch {
     pub param: ParamId,
     /// The pointer holds the control and moves it: the status line shows name and value.
     pub dragging: bool,
+    /// The gesture of the control that holds it while `dragging`.
+    pub gesture: Option<crate::actions::GestureToken>,
 }
 
 /// How a requested scroll places a device.

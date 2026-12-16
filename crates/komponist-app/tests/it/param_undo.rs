@@ -21,7 +21,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
-use komponist_app::{Action, App, EditAction, PluginAction, ProjectAction, UiAction};
+use komponist_app::{Action, App, EditAction, GestureToken, PluginAction, ProjectAction, UiAction};
 use komponist_audiofile::fixtures as testkit;
 use komponist_engine::Command;
 use komponist_model::edits::{self, NewDevice, NewTrack};
@@ -268,27 +268,71 @@ fn escape_during_a_drag_puts_the_value_back_in_the_document_and_the_engine() {
 }
 
 #[test]
-fn a_late_end_of_one_parameter_leaves_another_parameters_gesture_open() {
+fn a_late_end_closes_only_its_own_gesture_even_of_the_same_parameter() {
     let (mut app, _, synth) = hexa_app("E-Piano");
     let volume = author_parameter(&app, synth, "volume");
     let algorithm = author_parameter(&app, synth, "algorithm");
-    // A canvas drag on the volume lost its canvas; the user grabbed another control meanwhile.
-    begin(&mut app, synth, volume);
-    begin(&mut app, synth, algorithm);
-    assert!(app.doc().in_gesture());
-    app.dispatch(Action::Edit(EditAction::EndParamGesture {
-        device: synth,
-        id: volume,
-    }));
+    let tagged = |app: &mut App, id| {
+        begin(app, synth, id);
+        let token = GestureToken::next();
+        app.dispatch(Action::Edit(EditAction::TagGesture(token)));
+        token
+    };
+    // A drag on the volume lost its control; the user grabbed the same volume again, then
+    // another parameter. Late ends close neither.
+    let lost = tagged(&mut app, volume);
+    let again = tagged(&mut app, volume);
+    app.dispatch(Action::Edit(EditAction::EndTaggedGesture(lost)));
+    assert!(
+        app.doc().in_gesture(),
+        "the late end left the new drag open"
+    );
+    let other = tagged(&mut app, algorithm);
+    app.dispatch(Action::Edit(EditAction::EndTaggedGesture(again)));
     assert!(
         app.doc().in_gesture(),
         "the late end left the other gesture open"
     );
-    app.dispatch(Action::Edit(EditAction::EndParamGesture {
-        device: synth,
-        id: algorithm,
-    }));
+    app.dispatch(Action::Edit(EditAction::EndTaggedGesture(other)));
     assert!(!app.doc().in_gesture());
+    // An untagged gesture (a mixer fader) is no late end's to close.
+    app.dispatch(Action::Edit(EditAction::BeginGesture {
+        label: "fader".into(),
+    }));
+    app.dispatch(Action::Edit(EditAction::EndTaggedGesture(other)));
+    assert!(app.doc().in_gesture());
+    end(&mut app);
+}
+
+#[test]
+fn a_late_touch_end_leaves_a_parameter_touched_since() {
+    let (mut app, _, synth) = hexa_app("E-Piano");
+    let volume = komponist_model::params::ParamId::plugin(author_parameter(&app, synth, "volume"));
+    let algorithm =
+        komponist_model::params::ParamId::plugin(author_parameter(&app, synth, "algorithm"));
+    let lost = GestureToken::next();
+    app.dispatch(Action::Ui(UiAction::TouchParam {
+        device: synth,
+        param: volume,
+        dragging: true,
+        gesture: Some(lost),
+    }));
+    // The user drags another parameter in the inspector meanwhile.
+    let now = GestureToken::next();
+    app.dispatch(Action::Ui(UiAction::TouchParam {
+        device: synth,
+        param: algorithm.clone(),
+        dragging: true,
+        gesture: Some(now),
+    }));
+    app.dispatch(Action::Ui(UiAction::EndParamTouch(lost)));
+    let touched = app.ui().devices.touched.clone().unwrap();
+    assert_eq!(touched.param, algorithm);
+    assert!(touched.dragging, "the late end left the other drag alone");
+    app.dispatch(Action::Ui(UiAction::EndParamTouch(now)));
+    let touched = app.ui().devices.touched.clone().unwrap();
+    assert_eq!(touched.param, algorithm);
+    assert!(!touched.dragging);
 }
 
 // ------------------------------------------------------------------------------------------------

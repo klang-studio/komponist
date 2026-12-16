@@ -95,7 +95,8 @@ pub(crate) struct ParamUndo {
     text_edits: HashMap<(DeviceId, u32), PendingTextEdit>,
     /// The device of the open parameter gesture, and the parameter it opened for.
     gesture_device: Option<DeviceId>,
-    gesture_param: Option<u32>,
+    /// The tag of the open gesture, if its control gave one.
+    gesture_token: Option<crate::actions::GestureToken>,
     /// The undo label of the open parameter gesture: it names the snapshot step of a bridged
     /// device's turns inside it, however many parameters the gesture set (#496).
     gesture_label: Option<String>,
@@ -293,7 +294,7 @@ impl Default for ParamUndo {
             next_text_edit: 0,
             text_edits: HashMap::new(),
             gesture_device: None,
-            gesture_param: None,
+            gesture_token: None,
             gesture_label: None,
             gesture_bridged: BTreeSet::new(),
             macro_gesture: BTreeSet::new(),
@@ -386,7 +387,7 @@ impl ParamUndo {
         self.cancel_text_edits(device);
         if self.gesture_device == Some(device) {
             self.gesture_device = None;
-            self.gesture_param = None;
+            self.gesture_token = None;
             self.gesture_label = None;
         }
         self.gesture_bridged.remove(&device);
@@ -424,7 +425,7 @@ impl App {
         let label = self.param_label(device, id);
         self.session.document_mut().begin_gesture(label.clone());
         self.param_undo.gesture_device = Some(device);
-        self.param_undo.gesture_param = Some(id);
+        self.param_undo.gesture_token = None;
         self.param_undo.gesture_label = Some(label);
     }
 
@@ -482,13 +483,18 @@ impl App {
     /// `Edit(EndGesture)`: pushes the gesture's undo step. After a gesture that turned a bridged
     /// plugin's parameter the plugin's state is asked for at once, so the step has it when the
     /// pointer is released.
-    /// `EditAction::EndParamGesture`: ends the open gesture only if it is the one opened for
-    /// `id` of `device`. A late end (a canvas drag that lost its canvas) must not close the
-    /// gesture of another control that began since.
-    pub(crate) fn end_param_gesture(&mut self, device: DeviceId, id: u32) {
-        if self.param_undo.gesture_device == Some(device)
-            && self.param_undo.gesture_param == Some(id)
-        {
+    /// `EditAction::TagGesture`: names the gesture just begun, if one is open.
+    pub(crate) fn tag_gesture(&mut self, token: crate::actions::GestureToken) {
+        if self.session.document().in_gesture() {
+            self.param_undo.gesture_token = Some(token);
+        }
+    }
+
+    /// `EditAction::EndTaggedGesture`: ends the open gesture only if it is the one tagged
+    /// `token`. A late end (a control that stopped being drawn mid-drag) must not close the
+    /// gesture of another control, or of the same parameter, that began since.
+    pub(crate) fn end_tagged_gesture(&mut self, token: crate::actions::GestureToken) {
+        if self.param_undo.gesture_token == Some(token) {
             self.end_gesture();
         }
     }
@@ -498,7 +504,7 @@ impl App {
         let top = self.session.document().top_step();
         self.session.document_mut().end_gesture();
         self.param_undo.gesture_device = None;
-        self.param_undo.gesture_param = None;
+        self.param_undo.gesture_token = None;
         self.param_undo.gesture_label = None;
         let pushed = self.session.document().top_step() != top;
         let now = Instant::now();
@@ -544,7 +550,7 @@ impl App {
             self.ui.track_macros.range_drag_epoch.wrapping_add(1);
         self.session.document_mut().cancel_gesture();
         self.param_undo.gesture_device = None;
-        self.param_undo.gesture_param = None;
+        self.param_undo.gesture_token = None;
         self.param_undo.gesture_label = None;
         self.param_undo.macro_gesture.clear();
         self.follow_device_states(&before);

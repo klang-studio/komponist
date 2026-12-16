@@ -22,7 +22,6 @@ const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 mod geometry;
 mod interaction;
 
-pub(crate) use interaction::end_orphaned_drag;
 mod render;
 mod state;
 mod traversal;

@@ -6,58 +6,36 @@ use komponist_plugin_api::device_canvas::{Action as TargetAction, Axis, PanelSta
 
 use super::geometry::{self, Affine};
 use super::traversal::{Scene, Target};
-use crate::actions::{Action, EditAction, PluginAction, UiAction};
+use crate::actions::{Action, EditAction, GestureToken, PluginAction};
 use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
-use crate::views::gesture::gesture_actions;
+use crate::views::gesture::{self, gesture_actions};
 
 /// How far one arrow key moves a focused target's parameter, in normalized units.
 const KEY_STEP: f64 = 0.01;
 
-/// How long a drag may go without its canvas drawing its target before it is ended (seconds):
-/// longer than a frame of a window that repaints while it drags, shorter than anyone notices.
-const ORPHAN_AFTER: f64 = 0.2;
-
-/// The drag of a canvas target in progress. There is one at a time, kept for the whole UI, so a
-/// drag whose canvas stops being drawn (its card folds, the track or page changes, its plugin
-/// window closes) is still ended: [`end_orphaned_drag`] closes its undo gesture once its canvas
-/// has not confirmed it for [`ORPHAN_AFTER`].
+/// The drag of a canvas target in progress. There is one at a time, kept for the whole UI; its
+/// gesture is held in the shared gesture slot (`views::gesture`), which ends it when its canvas
+/// stops drawing the target (its card folds, the track or page changes, its plugin window
+/// closes). A drag whose gesture was ended so is over, even if the pointer still holds.
 #[derive(Clone, Debug)]
 struct ActiveDrag {
     canvas: Id,
     target: String,
-    device: komponist_model::DeviceId,
+    /// The target's response: the owner of the held gesture.
+    owner: Id,
+    token: GestureToken,
     /// The normalized positions of the axes' parameters at the press.
     origin: [f64; 2],
     /// The parameter that travelled furthest since the press: the inspector follows it.
     primary_param: u32,
-    primary_id: komponist_model::params::ParamId,
-    /// The parameter the undo gesture opened for, once it is open: it opens with the first move,
-    /// for what moves.
-    gesture: Option<u32>,
-    /// When the canvas last drew the target while it was dragged.
-    seen: f64,
+    /// The undo gesture is open: it opens with the first move, for what moves.
+    begun: bool,
 }
 
 impl ActiveDrag {
     fn of(&self, canvas: Id, target: &str) -> bool {
         self.canvas == canvas && self.target == target
-    }
-
-    /// Closes a drag that lost its canvas: its own undo gesture, if no other has begun since, and
-    /// the inspector's touch.
-    fn end(&self, out: &mut Vec<Action>) {
-        if let Some(id) = self.gesture {
-            out.push(Action::Edit(EditAction::EndParamGesture {
-                device: self.device,
-                id,
-            }));
-        }
-        out.push(Action::Ui(UiAction::TouchParam {
-            device: self.device,
-            param: self.primary_id.clone(),
-            dragging: false,
-        }));
     }
 }
 
@@ -65,20 +43,10 @@ fn drag_slot() -> Id {
     Id::NULL.with("komponist_canvas_drag")
 }
 
+/// The drag in progress, while its gesture is still held.
 fn active_drag(ctx: &egui::Context) -> Option<ActiveDrag> {
     ctx.data(|data| data.get_temp::<ActiveDrag>(drag_slot()))
-}
-
-/// Ends the drag in progress if no canvas has drawn its target lately: call once per pass of the
-/// UI, after every view has drawn.
-pub(crate) fn end_orphaned_drag(ctx: &egui::Context, out: &mut Vec<Action>) {
-    let now = ctx.input(|input| input.time);
-    if let Some(drag) = active_drag(ctx)
-        && now - drag.seen > ORPHAN_AFTER
-    {
-        drag.end(out);
-        ctx.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
-    }
+        .filter(|drag| gesture::holding(ctx, drag.owner) == Some(drag.token))
 }
 
 /// Lets the user point at, click, drag and step the targets; returns the target under the
@@ -142,7 +110,7 @@ pub(super) fn interact(
                         // The target names a CLAP value; the card edits in its displayed range.
                         |out| cells::set(out, card, p, card.value_at_wire(p, *value)),
                     );
-                    out.push(cells::touch_action(card, p, false));
+                    out.push(cells::touch_action(card, p, false, None));
                 }
             }
             TargetAction::Audition { key } => {
@@ -209,7 +177,7 @@ pub(super) fn end_vanished_drag(ui: &Ui, out: &mut Vec<Action>, id: Id, seen: Op
         return;
     };
     if seen != Some(drag.target.as_str()) {
-        drag.end(out);
+        gesture::abandon(ui.ctx(), drag.owner, out);
         ui.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
     }
 }
@@ -233,30 +201,24 @@ fn drag(
     let Some(first_axis_param) = axes.iter().flatten().next().map(|(_, p)| *p) else {
         return;
     };
-    let now = ui.input(|input| input.time);
     if response.drag_started() && inside(ui.input(|input| input.pointer.press_origin())) {
-        // A drag left over from a canvas that went away ends before the new one starts.
-        if let Some(stale) = active_drag(ui.ctx()) {
-            stale.end(out);
-        }
+        // A gesture left over from a control that went away ends before the new one starts.
         let drag = ActiveDrag {
             canvas,
             target: target.to_owned(),
-            device: card.device,
+            owner: response.id,
+            token: gesture::hold(ui.ctx(), response.id, out),
             origin: [normalized(&axes[0]), normalized(&axes[1])],
             primary_param: first_axis_param.wire,
-            primary_id: first_axis_param.info.id.clone(),
-            gesture: None,
-            seen: now,
+            begun: false,
         };
         ui.data_mut(|data| data.insert_temp(drag_slot(), drag));
     }
     let mut drag = active_drag(ui.ctx()).filter(|drag| drag.of(canvas, target));
     let mut changes = match &mut drag {
         Some(drag) if response.dragged() => {
-            drag.seen = now;
             // While it drags, the canvas draws every frame and so keeps confirming the drag.
-            ui.ctx().request_repaint();
+            gesture::confirm(ui.ctx(), drag.owner);
             pointer_changes(response, axes, map, drag.origin)
         }
         _ => Vec::new(),
@@ -285,7 +247,6 @@ fn drag(
         Some(drag) => {
             if let Some(p) = furthest(axes, &changes, drag.origin) {
                 drag.primary_param = p.wire;
-                drag.primary_id = p.info.id.clone();
             }
             axes.iter()
                 .flatten()
@@ -297,9 +258,10 @@ fn drag(
     };
     let changed = !changed_params.is_empty();
     if changed {
-        if let Some(drag) = drag.as_mut().filter(|drag| drag.gesture.is_none()) {
+        if let Some(drag) = drag.as_mut().filter(|drag| !drag.begun) {
             out.push(cells::begin_param(card, primary.wire));
-            drag.gesture = Some(primary.wire);
+            out.push(Action::Edit(EditAction::TagGesture(drag.token)));
+            drag.begun = true;
         }
         for (p, plain) in changes {
             cells::set(out, card, p, plain);
@@ -309,19 +271,19 @@ fn drag(
     }
     match drag {
         Some(drag) if response.drag_stopped() => {
-            if drag.gesture.is_some() {
+            if gesture::release(ui.ctx(), drag.owner) && drag.begun {
                 out.push(Action::Edit(EditAction::EndGesture));
             }
-            out.push(cells::touch_action(card, primary, false));
+            out.push(cells::touch_action(card, primary, false, None));
             ui.data_mut(|data| data.remove::<ActiveDrag>(drag_slot()));
         }
         Some(drag) => {
             if response.dragged() {
-                out.push(cells::touch_action(card, primary, true));
+                out.push(cells::touch_action(card, primary, true, Some(drag.token)));
             }
             ui.data_mut(|data| data.insert_temp(drag_slot(), drag));
         }
-        None if changed => out.push(cells::touch_action(card, primary, false)),
+        None if changed => out.push(cells::touch_action(card, primary, false, None)),
         None => {}
     }
 }

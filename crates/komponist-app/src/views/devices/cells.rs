@@ -564,7 +564,8 @@ pub(super) fn touch(
         );
     }
     if r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked() {
-        out.push(touch_action(card, p, r.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), r.id);
+        out.push(touch_action(card, p, r.dragged(), gesture));
     }
     if r.is_pointer_button_down_on() || r.dragged() {
         mark_editing(cu.ctx(), card, &[p.wire]);
@@ -605,13 +606,13 @@ pub(super) fn touch(
     match pick {
         Some(ParamMenu::Default) => {
             set(out, card, p, p.info.default);
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Enter) => {
             if let Some(text) = entry {
                 open_value_entry(cu.ctx(), r.id, text);
             }
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Automation) => {
             if let Some(owner) = owner {
@@ -685,11 +686,18 @@ pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     })
 }
 
-pub(super) fn touch_action(card: &Card, p: &Param, dragging: bool) -> Action {
+/// The touch of parameter `p`; `gesture` is the gesture of the control while it drags.
+pub(super) fn touch_action(
+    card: &Card,
+    p: &Param,
+    dragging: bool,
+    gesture: Option<crate::actions::GestureToken>,
+) -> Action {
     Action::Ui(UiAction::TouchParam {
         device: card.device,
         param: p.info.id.clone(),
         dragging,
+        gesture,
     })
 }
 
@@ -2429,7 +2437,8 @@ fn graph(
         && let Some(slot) = shown.selected_slot.or(shown.changed.first().map(|c| c.0))
         && let Some(p) = spec.slots.get(slot).and_then(|s| lookup(s))
     {
-        out.push(touch_action(card, p, shown.response.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), shown.response.id);
+        out.push(touch_action(card, p, shown.response.dragged(), gesture));
     }
     if let (Some(key), Some(handle)) = (binding.select, shown.selected) {
         set_context(cu.ctx(), card.device, key, handle + 1);

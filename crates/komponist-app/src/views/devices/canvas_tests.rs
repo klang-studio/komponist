@@ -331,7 +331,7 @@ fn instrument_harness_with(
                     }
                 }
                 // As the app does after every pass.
-                super::end_orphaned_canvas_drag(ui.ctx(), out);
+                crate::views::gesture::end_orphaned_gestures(ui.ctx(), out);
             },
             (card, Vec::new()),
         );
@@ -549,7 +549,7 @@ fn a_target_that_disappears_mid_drag_ends_its_gesture() {
                 .count(),
             actions
                 .iter()
-                .filter(|a| matches!(a, Action::Edit(EditAction::EndParamGesture { id: 4, .. })))
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndTaggedGesture(_))))
                 .count(),
         )
     };
@@ -560,11 +560,19 @@ fn a_target_that_disappears_mid_drag_ends_its_gesture() {
         h.step();
     }
     assert_eq!(count(&h), (1, 1), "the canvas ended the gesture");
-    let touched_last = h.state().1.iter().rev().find_map(|action| match action {
-        Action::Ui(UiAction::TouchParam { dragging, .. }) => Some(*dragging),
-        _ => None,
-    });
-    assert_eq!(touched_last, Some(false));
+    // Its touch ends with it: the end names the drag's gesture, the one its touches carried.
+    let (touched, ended) = h
+        .state()
+        .1
+        .iter()
+        .fold((None, None), |(t, e), action| match action {
+            Action::Ui(UiAction::TouchParam {
+                gesture: Some(g), ..
+            }) => (Some(*g), e),
+            Action::Ui(UiAction::EndParamTouch(g)) => (t, Some(*g)),
+            _ => (t, e),
+        });
+    assert!(touched.is_some() && touched == ended);
     h.event(egui::Event::PointerButton {
         pos: at + egui::vec2(12.0, 0.0),
         button: egui::PointerButton::Primary,
@@ -638,7 +646,7 @@ fn a_drag_whose_card_folds_ends_its_gesture_once() {
         h.state()
             .1
             .iter()
-            .filter(|a| matches!(a, Action::Edit(EditAction::EndParamGesture { id: 4, .. })))
+            .filter(|a| matches!(a, Action::Edit(EditAction::EndTaggedGesture(_))))
             .count()
     };
     assert_eq!(ends(&h), 0, "the drag is open");
@@ -832,4 +840,71 @@ fn clap_values_and_displayed_values_convert_both_ways() {
     // The canvas's CLAP value 0.5 is −27 dB on the card, not 0.5 dB.
     assert!((card.value_at_wire(&card.params[0], 0.5) + 27.0).abs() < 1e-9);
     assert_eq!(card.value_at_wire(&card.params[2], 2.0), 5.0);
+}
+
+#[test]
+fn a_slider_that_a_model_change_hides_mid_drag_ends_its_gesture() {
+    let mut h = instrument_harness(Lang::En);
+    // The felt slider shows on the Upright only.
+    h.state_mut().0.params[0].value = 1.0;
+    h.run();
+    let at = h
+        .get_by_role_and_label(Role::Slider, "Felt")
+        .rect()
+        .center();
+    h.hover_at(at);
+    h.run();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=3 {
+        h.hover_at(at + egui::vec2(6.0 * i as f32, 0.0));
+        h.step();
+    }
+    let tag = h.state().1.iter().find_map(|action| match action {
+        Action::Edit(EditAction::TagGesture(token)) => Some(*token),
+        _ => None,
+    });
+    assert!(tag.is_some(), "the drag opened a tagged gesture");
+    let ends = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>| {
+        let actions = &h.state().1;
+        (
+            actions
+                .iter()
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndTaggedGesture(t)) if Some(*t) == tag))
+                .count(),
+            actions
+                .iter()
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+                .count(),
+        )
+    };
+    assert_eq!(ends(&h), (0, 0), "the drag is open");
+    // Automation switches the model under the held pointer: the felt slider is gone.
+    h.state_mut().0.params[0].value = 0.0;
+    for _ in 0..30 {
+        h.step();
+    }
+    assert!(h.query_by_role_and_label(Role::Slider, "Felt").is_none());
+    assert_eq!(ends(&h), (1, 0), "its gesture ended without it");
+    assert!(
+        h.state()
+            .1
+            .iter()
+            .any(|a| matches!(a, Action::Ui(UiAction::EndParamTouch(t)) if Some(*t) == tag)),
+        "and its touch"
+    );
+    // The release sends no end of its own, which would close another control's gesture.
+    h.event(egui::Event::PointerButton {
+        pos: at + egui::vec2(18.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run();
+    assert_eq!(ends(&h), (1, 0));
 }

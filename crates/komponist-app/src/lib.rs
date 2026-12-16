@@ -86,7 +86,8 @@ pub mod views;
 pub mod windows;
 
 pub use actions::{
-    Action, EditAction, PluginAction, ProjectAction, SettingsAction, TransportAction, UiAction,
+    Action, EditAction, GestureToken, PluginAction, ProjectAction, SettingsAction, TransportAction,
+    UiAction,
 };
 pub use app::App;
 pub use keymap::{Key, KeyChord, Keymap, Modifiers};

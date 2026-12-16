@@ -4,7 +4,97 @@ use egui::Response;
 use komponist_ui::widgets::number_field::{WHEEL_GESTURE_IDLE, wheel_turned};
 
 use super::ViewCtx;
-use crate::actions::{Action, EditAction};
+use crate::actions::{Action, EditAction, GestureToken, UiAction};
+
+/// How long a held gesture may go without its control drawing it before it is ended (seconds):
+/// longer than a frame of a window that repaints while it drags, shorter than anyone notices.
+const ORPHAN_AFTER: f64 = 0.2;
+
+/// The gesture a control holds, kept for the whole UI (one pointer holds one control): a control
+/// that stops being drawn mid-drag or mid wheel burst (its card folds, a condition or a model
+/// change hides it, its window closes) never sees its drag stop, so [`end_orphaned_gestures`]
+/// ends the gesture it no longer confirms.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    owner: egui::Id,
+    token: GestureToken,
+    /// When its control last drew it.
+    seen: f64,
+}
+
+fn held_slot() -> egui::Id {
+    egui::Id::NULL.with("komponist_held_gesture")
+}
+
+fn held(ctx: &egui::Context) -> Option<Held> {
+    ctx.data(|d| d.get_temp::<Held>(held_slot()))
+}
+
+/// Control `owner` takes the gesture it is about to begin; returns its token, to send with
+/// `TagGesture` after the begin. A gesture another control still holds ends first.
+pub fn hold(ctx: &egui::Context, owner: egui::Id, out: &mut Vec<Action>) -> GestureToken {
+    if let Some(stale) = held(ctx).filter(|h| h.owner != owner) {
+        end(stale, out);
+    }
+    let token = GestureToken::next();
+    let seen = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(held_slot(), Held { owner, token, seen }));
+    token
+}
+
+/// The token of the gesture `owner` holds, if it holds one.
+pub fn holding(ctx: &egui::Context, owner: egui::Id) -> Option<GestureToken> {
+    held(ctx).filter(|h| h.owner == owner).map(|h| h.token)
+}
+
+/// Control `owner` drew its held gesture this pass. The check runs in the main window's pass,
+/// after its views confirmed; a control in a window of its own (a plugin window) confirms in that
+/// window's passes, so while it holds a gesture that window keeps repainting, also while the
+/// pointer rests.
+pub fn confirm(ctx: &egui::Context, owner: egui::Id) {
+    if let Some(mut h) = held(ctx).filter(|h| h.owner == owner) {
+        h.seen = ctx.input(|i| i.time);
+        ctx.data_mut(|d| d.insert_temp(held_slot(), h));
+        if ctx.viewport_id() != egui::ViewportId::ROOT {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Control `owner` ends its gesture itself; returns whether it still held it (else its gesture
+/// was already ended for it, and it must send no end).
+pub fn release(ctx: &egui::Context, owner: egui::Id) -> bool {
+    let holds = holding(ctx, owner).is_some();
+    if holds {
+        ctx.data_mut(|d| d.remove::<Held>(held_slot()));
+    }
+    holds
+}
+
+/// Ends the gesture of control `owner` now, if it holds one: it is no longer drawn.
+pub fn abandon(ctx: &egui::Context, owner: egui::Id, out: &mut Vec<Action>) {
+    if let Some(h) = held(ctx).filter(|h| h.owner == owner) {
+        ctx.data_mut(|d| d.remove::<Held>(held_slot()));
+        end(h, out);
+    }
+}
+
+/// Ends the held gesture if its control has not drawn it lately: call once per pass of the UI,
+/// after every view has drawn.
+pub fn end_orphaned_gestures(ctx: &egui::Context, out: &mut Vec<Action>) {
+    let now = ctx.input(|i| i.time);
+    if let Some(h) = held(ctx).filter(|h| now - h.seen > ORPHAN_AFTER) {
+        ctx.data_mut(|d| d.remove::<Held>(held_slot()));
+        end(h, out);
+    }
+}
+
+/// The ends of a gesture its control no longer draws: its undo step and its touch, each only if
+/// it is still the open one.
+fn end(h: Held, out: &mut Vec<Action>) {
+    out.push(Action::Edit(EditAction::EndTaggedGesture(h.token)));
+    out.push(Action::Ui(UiAction::EndParamTouch(h.token)));
+}
 
 /// Sends the change of a continuous control (fader, knob, number field) as an undo step:
 /// `BeginGesture { label }` when its drag starts, `action` on every change, `EndGesture` when the
@@ -89,8 +179,13 @@ pub fn gesture_touch(
     out: &mut Vec<Action>,
     change: impl FnOnce(&mut Vec<Action>),
 ) {
-    if touch.drag_started {
+    let begin = |out: &mut Vec<Action>| {
+        let token = hold(ctx, id, out);
         out.push(begin());
+        out.push(Action::Edit(EditAction::TagGesture(token)));
+    };
+    if touch.drag_started {
+        begin(out);
     }
     // A burst of wheel notches is one gesture: it opens with the first notch and closes after
     // [`WHEEL_GESTURE_IDLE`] without one, or when the pointer leaves the control.
@@ -100,19 +195,26 @@ pub fn gesture_touch(
     let mut open: Option<f64> = ctx.data(|d| d.get_temp(wheel));
     if turned {
         if open.is_none() {
-            out.push(begin());
+            begin(out);
         }
         open = Some(now);
+    }
+    if touch.dragged || open.is_some() {
+        confirm(ctx, id);
     }
     if changed {
         change(out);
     }
-    if touch.drag_stopped {
+    // A gesture ended for the control while it was not drawn sends no end of its own: that end
+    // would close another control's gesture.
+    if touch.drag_stopped && release(ctx, id) {
         out.push(Action::Edit(EditAction::EndGesture));
     }
     if let Some(last) = open {
         if !turned && (now - last >= WHEEL_GESTURE_IDLE || !touch.hovered) {
-            out.push(Action::Edit(EditAction::EndGesture));
+            if release(ctx, id) {
+                out.push(Action::Edit(EditAction::EndGesture));
+            }
             open = None;
         } else if !turned {
             ctx.request_repaint_after_secs((WHEEL_GESTURE_IDLE - (now - last)).max(0.0) as f32);
@@ -129,13 +231,11 @@ pub fn gesture_touch(
 }
 
 /// Closes the gesture of the control `id` that is no longer drawn (a depth bar whose row an
-/// update emptied mid-drag or mid wheel burst): `dragged` says whether its drag was going on.
-/// The control would close it only when it sees the drag stop or the burst end.
-pub fn abandon_gesture(ctx: &egui::Context, id: egui::Id, dragged: bool, out: &mut Vec<Action>) {
-    let wheel = ctx.data_mut(|d| d.remove_temp::<f64>(id.with("komponist_wheel_gesture")));
-    if dragged || wheel.is_some() {
-        out.push(Action::Edit(EditAction::EndGesture));
-    }
+/// update emptied mid-drag or mid wheel burst) at once, instead of after [`ORPHAN_AFTER`]. The
+/// control would close it only when it sees the drag stop or the burst end.
+pub fn abandon_gesture(ctx: &egui::Context, id: egui::Id, out: &mut Vec<Action>) {
+    ctx.data_mut(|d| d.remove::<f64>(id.with("komponist_wheel_gesture")));
+    abandon(ctx, id, out);
 }
 
 #[cfg(test)]
@@ -182,15 +282,17 @@ mod tests {
         frame(WHEEL_GESTURE_IDLE * 3.5, false, false);
 
         use Action::Edit;
-        use EditAction::{BeginGesture, EndGesture, NudgeSelection};
+        use EditAction::{BeginGesture, EndGesture, NudgeSelection, TagGesture};
         assert!(matches!(
             actions.as_slice(),
             [
                 Edit(BeginGesture { .. }),
+                Edit(TagGesture(_)),
                 Edit(NudgeSelection(1)),
                 Edit(NudgeSelection(1)),
                 Edit(EndGesture),
                 Edit(BeginGesture { .. }),
+                Edit(TagGesture(_)),
                 Edit(NudgeSelection(1)),
                 Edit(EndGesture),
             ]
