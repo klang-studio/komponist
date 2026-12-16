@@ -408,10 +408,20 @@ fn slider_change(ui: &Ui, r: &egui::Response, n: f64, rail: &RangeInclusive<f32>
             .filter(|pos| r.dragged() || rail.contains(&pos.x))
             .map(|pos| f64::from(egui::remap_clamp(pos.x, rail.clone(), 0.0..=1.0)))
     } else if r.has_focus() {
-        ui.input(|input| {
-            if input.key_pressed(Key::ArrowRight) {
+        // Left and right step the slider; they must not also move the focus to a neighbour.
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                r.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            )
+        });
+        ui.input_mut(|input| {
+            if input.consume_key(egui::Modifiers::NONE, Key::ArrowRight) {
                 Some(n + m::KEY_STEP)
-            } else if input.key_pressed(Key::ArrowLeft) {
+            } else if input.consume_key(egui::Modifiers::NONE, Key::ArrowLeft) {
                 Some(n - m::KEY_STEP)
             } else {
                 None

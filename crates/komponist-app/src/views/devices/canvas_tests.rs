@@ -576,6 +576,45 @@ fn a_target_that_disappears_mid_drag_ends_its_gesture() {
 }
 
 #[test]
+fn arrow_keys_step_a_focused_slider_or_target_and_keep_the_focus() {
+    let mut h = instrument_harness(Lang::En);
+    let focused = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>, role, name: &str| {
+        h.get_by_role_and_label(role, name)
+            .accesskit_node()
+            .is_focused()
+    };
+    for (role, name, keys, id) in [
+        (Role::Slider, "Hardness", [egui::Key::ArrowRight; 3], 2),
+        (Role::Slider, "Pickup position", [egui::Key::ArrowUp; 3], 2),
+        (
+            Role::Slider,
+            "Pickup position",
+            [egui::Key::ArrowLeft; 3],
+            4,
+        ),
+    ] {
+        h.state_mut().1.clear();
+        h.get_by_role_and_label(role, name).focus();
+        h.run();
+        assert!(focused(&h, role, name), "{name} takes the focus");
+        for key in keys {
+            h.key_press(key);
+            h.run();
+            assert!(focused(&h, role, name), "{key:?} keeps the focus on {name}");
+        }
+        let steps = set_params(&h)
+            .iter()
+            .filter(|(wire, _)| *wire == id)
+            .count();
+        assert_eq!(steps, 3, "{name}: one step per {:?}", keys[0]);
+    }
+    // Tab still leaves the target.
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(!focused(&h, Role::Slider, "Pickup position"));
+}
+
+#[test]
 fn a_drag_whose_card_folds_ends_its_gesture_once() {
     let mut h = instrument_harness(Lang::En);
     let at = h

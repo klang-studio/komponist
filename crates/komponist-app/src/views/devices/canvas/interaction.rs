@@ -257,6 +257,17 @@ fn drag(
         _ => Vec::new(),
     };
     if response.has_focus() {
+        // The arrows of the axes the target has step it; they must not also move the focus.
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: axes[0].is_some(),
+                    vertical_arrows: axes[1].is_some(),
+                    ..Default::default()
+                },
+            )
+        });
         changes.extend(key_changes(ui, axes));
     }
     // The parameters that move: a canvas shows all of them as edited.
