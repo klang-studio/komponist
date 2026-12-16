@@ -1009,7 +1009,21 @@ fn the_row_menu_in_english_keeps_the_last_row() {
         h.query_by_label(&Lang::En.step_seq_row_menu("Kick"))
             .is_some()
     );
-    assert_eq!(menu_items(&h), ["Add Other Note", "Remove Row"]);
+    let items = menu_items(&h);
+    let (pads, rest) = items.split_at(items.len().saturating_sub(2));
+    assert_eq!(rest, ["Add Other Note", "Remove Row"]);
+    // Once the bundled sampler has loaded, its pads without a row come first, unnamed pads under
+    // the S03 names of their positions.
+    let s03 = [
+        "Add Snare",
+        "Add Clap",
+        "Add Closed Hat",
+        "Add Open Hat",
+        "Add Tom",
+        "Add Rim",
+        "Add Perc",
+    ];
+    assert!(pads.is_empty() || pads == s03, "{pads:?}");
     pick(&mut h, "Remove Row");
     assert_eq!(pattern(h.state(), clip).rows.len(), 1, "disabled");
 }

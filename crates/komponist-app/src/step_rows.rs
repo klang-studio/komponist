@@ -13,8 +13,8 @@
 //!   ([`DEFAULT_STEP_ROWS`]).
 //!
 //! **Rows can be added and removed later** (the row header's menu, [`row_menu`]): first the
-//! instrument's pad notes that have no row yet (Kessel's cross-stick, clap, pedal and bell), then
-//! any other note.
+//! instrument's pad notes that have no row yet (Kessel's cross-stick, clap, pedal and bell), named
+//! as a new clip's rows are, then any other note.
 //!
 //! **Labels follow the track's current instrument** ([`row_names`], [`device_row_label`]): a row shows the
 //! instrument's note name for its key where it has one, else its stored name; the small label
@@ -30,7 +30,7 @@ use komponist_model::edits::StepRowSpec;
 use komponist_model::format::note_name;
 use komponist_model::project::DEFAULT_STEP_ROWS;
 use komponist_model::{Device, StepClip, Track};
-use komponist_plugin_api::native_layout::{PadBank, PadPresentation};
+use komponist_plugin_api::native_layout::{PadBank, PadNote, PadPresentation};
 
 use komponist_session::device_host::DevicePresentationHost;
 
@@ -120,27 +120,39 @@ pub fn new_clip_rows(
 /// bank's note names ([`device_note_names`]); a pad without one takes the S03 row name of its
 /// position, a note without either its key name.
 pub(crate) fn pad_rows(t: Lang, bank: &PadBank, names: &[NoteName]) -> Vec<StepRowSpec> {
+    pad_notes(t, bank, names, |articulation| articulation.default_row)
+        .map(|(note, name)| StepRowSpec { name, note })
+        .collect()
+}
+
+/// The pad bank's notes with their row names: for each pad in bank order its primary note, then
+/// its articulations that `keep` accepts. A note takes its name from `names`, else (a pad's
+/// primary note) the S03 row name of the pad's position, else its key name.
+fn pad_notes<'a>(
+    t: Lang,
+    bank: &'a PadBank,
+    names: &'a [NoteName],
+    keep: impl Fn(&PadNote) -> bool + Copy + 'a,
+) -> impl Iterator<Item = (u8, String)> + 'a {
     let defaults = default_rows(t);
     bank.pads
         .iter()
         .enumerate()
-        .flat_map(|(index, pad)| {
+        .flat_map(move |(index, pad)| {
             let default = defaults.get(index).map(|&(name, _)| name);
             std::iter::once((pad.note, default)).chain(
                 pad.articulations
                     .iter()
-                    .filter(|articulation| articulation.default_row)
+                    .filter(move |articulation| keep(articulation))
                     .map(|articulation| (articulation.note, None)),
             )
         })
-        .map(|(note, default)| {
+        .map(move |(note, default)| {
             let name = named(names, note)
-                .map(str::to_owned)
-                .or_else(|| default.map(str::to_owned))
-                .unwrap_or_else(|| note_name(note));
-            StepRowSpec { name, note }
+                .or(default)
+                .map_or_else(|| note_name(note), str::to_owned);
+            (note, name)
         })
-        .collect()
 }
 
 /// The trimmed name `names` gives `note`, if any.
@@ -161,17 +173,19 @@ pub(crate) struct RowMenu {
     pub other: Vec<(u8, Option<String>)>,
 }
 
-/// The row header's menu entries for `bank` (if the instrument declares one) with the note
-/// `names` of [`device_note_names`] and rows on `used` notes.
-pub(crate) fn row_menu(bank: Option<&PadBank>, names: &[NoteName], used: &[u8]) -> RowMenu {
+/// The row header's menu entries in `t` for `bank` (if the instrument declares one) with the note
+/// `names` of [`device_note_names`] and rows on `used` notes. The pad notes are named as
+/// [`pad_rows`] names them.
+pub(crate) fn row_menu(
+    t: Lang,
+    bank: Option<&PadBank>,
+    names: &[NoteName],
+    used: &[u8],
+) -> RowMenu {
     let instrument: Vec<(u8, String)> = bank
         .into_iter()
-        .flat_map(|bank| bank.pads.iter().flat_map(|pad| pad.notes()))
-        .filter(|note| !used.contains(note))
-        .map(|note| {
-            let name = named(names, note).map_or_else(|| note_name(note), str::to_owned);
-            (note, name)
-        })
+        .flat_map(|bank| pad_notes(t, bank, names, |_| true))
+        .filter(|(note, _)| !used.contains(note))
         .collect();
     let other = (0..=127)
         .filter(|note| !used.contains(note) && instrument.iter().all(|&(n, _)| n != *note))
@@ -426,7 +440,7 @@ mod tests {
             .iter()
             .map(|row| row.note)
             .collect();
-        let menu = row_menu(Some(&bank), &names, &used);
+        let menu = row_menu(Lang::De, Some(&bank), &names, &used);
         assert_eq!(
             menu.instrument,
             [
@@ -444,12 +458,20 @@ mod tests {
         }));
         // A removed pad row comes back first; without a bank only the other notes, named after
         // the instrument where it names them.
-        let menu = row_menu(Some(&bank), &names, &used[1..]);
+        let menu = row_menu(Lang::De, Some(&bank), &names, &used[1..]);
         assert_eq!(menu.instrument[0], (36, "Bassdrum".to_owned()));
-        let gm = row_menu(None, &[name(36, "808 Kick")], &[38]);
+        let gm = row_menu(Lang::De, None, &[name(36, "808 Kick")], &[38]);
         assert!(gm.instrument.is_empty());
         assert_eq!(gm.other.len(), 127);
         assert_eq!(gm.other[36], (36, Some("808 Kick".to_owned())));
+        // Pads without names: the S03 names by position, as a new clip's rows have them.
+        let nameless = bank((0..5).map(|i| pad(60 + i, &[])).collect());
+        let menu = row_menu(Lang::En, Some(&nameless), &[], &[60, 61]);
+        assert_eq!(
+            menu.instrument,
+            [(62, "Clap"), (63, "Closed Hat"), (64, "Open Hat")]
+                .map(|(note, name)| (note, name.to_owned()))
+        );
         assert_eq!(new_row_name(&names, 39), "Clap");
         assert_eq!(new_row_name(&names, 41), "F2");
     }

@@ -603,7 +603,7 @@ fn row_menu(response: &egui::Response, row: &Row, open: &Open<'_>, ctx: &mut Vie
     let instrument = step_rows::instrument(track);
     let names = step_rows::device_note_names(instrument, host, t).into_owned();
     let used: Vec<u8> = open.pattern.rows.iter().map(|row| row.note).collect();
-    let menu = step_rows::row_menu(step_rows::pad_bank(instrument, host), &names, &used);
+    let menu = step_rows::row_menu(t, step_rows::pad_bank(instrument, host), &names, &used);
     let add_labels: Vec<String> = menu
         .instrument
         .iter()
@@ -649,7 +649,14 @@ fn row_menu(response: &egui::Response, row: &Row, open: &Open<'_>, ctx: &mut Vie
             clip: open.clip,
             index: r + 1,
             row: StepRowSpec {
-                name: step_rows::new_row_name(&names, note),
+                name: menu
+                    .instrument
+                    .iter()
+                    .find(|(n, _)| *n == note)
+                    .map_or_else(
+                        || step_rows::new_row_name(&names, note),
+                        |(_, name)| name.clone(),
+                    ),
                 note,
             },
         },
