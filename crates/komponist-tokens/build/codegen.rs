@@ -103,6 +103,7 @@ fn check_meta(meta: &Value) -> Result<()> {
 
 fn gen_color(colors: &Map<String, Value>) -> Result<String> {
     let mut out = String::new();
+    let mut named = Vec::new();
     for (group, entries) in colors {
         let entries = obj(entries, &format!("color.{group}"))?;
         for (key, value) in entries {
@@ -117,6 +118,7 @@ fn gen_color(colors: &Map<String, Value>) -> Result<String> {
                 rgba_lit(rgba)
             )
             .unwrap();
+            named.push(format!("(\"{group}.{key}\", {})", color_const(group, key)?));
         }
         // A scale 0..n also becomes an array, for the "+1 / +2 steps" state rules.
         let n = entries.len();
@@ -135,6 +137,18 @@ fn gen_color(colors: &Map<String, Value>) -> Result<String> {
             .unwrap();
         }
     }
+    doc(
+        &mut out,
+        "Every colour token by its name without `color.` („surface.3“, „canvas.white-key“), for \
+         formats that name a token, such as a device canvas's colour roles.",
+    );
+    writeln!(
+        out,
+        "pub const NAMED: [(&str, Srgba); {}] = [{}];",
+        named.len(),
+        named.join(", ")
+    )
+    .unwrap();
     Ok(out)
 }
 

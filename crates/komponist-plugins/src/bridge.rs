@@ -345,7 +345,8 @@ pub(crate) struct Bridge {
     marker_edit: Option<MarkerEdit>,
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
     display_request: Option<u32>,
-    display_at: Instant,
+    /// The revision of `display`.
+    display_revision: Option<u64>,
     pub native_layout: Option<Arc<komponist_plugin_api::native_layout::NativeLayout>>,
     bundle: PathBuf,
     macro_snapshots: Vec<Weak<[u8]>>,
@@ -501,7 +502,7 @@ impl Bridge {
             marker_edit: None,
             display: None,
             display_request: None,
-            display_at: Instant::now(),
+            display_revision: None,
             native_layout: None,
             bundle: s.catalog_bundle.to_path_buf(),
             macro_snapshots: Vec::new(),
@@ -960,9 +961,7 @@ impl Bridge {
     }
 
     pub(crate) fn poll_display(&mut self) {
-        let now = Instant::now();
-        if now >= self.display_at
-            && self.running()
+        if self.running()
             && self.state_restores.is_empty()
             && self.display_request.is_none()
             && self
@@ -972,8 +971,10 @@ impl Bridge {
         {
             let request = self.seq();
             self.display_request = Some(request);
-            self.display_at = now + komponist_plugin_api::device_canvas::REFRESH;
-            self.send(ControlMsg::GetDeviceDisplay(request));
+            self.send(ControlMsg::GetDeviceDisplay {
+                request,
+                drawn: self.display_revision,
+            });
         }
     }
 
@@ -1864,13 +1865,20 @@ impl Bridge {
                 }
                 self.finish_waveform_marker_edit(request, result, events);
             }
-            BridgeMsg::DeviceDisplay(request, bytes) => {
+            BridgeMsg::DeviceDisplay {
+                request,
+                revision,
+                list,
+            } => {
                 if self.display_request == Some(request) {
                     self.display_request = None;
-                    self.display = bytes
-                        .as_deref()
-                        .and_then(komponist_plugin_api::device_canvas::DisplayList::decode)
-                        .map(Arc::new);
+                    if revision.is_none() || revision != self.display_revision {
+                        self.display_revision = revision;
+                        self.display = list
+                            .as_deref()
+                            .and_then(komponist_plugin_api::device_canvas::DisplayList::decode)
+                            .map(Arc::new);
+                    }
                 }
             }
             BridgeMsg::Pong { seq } => {

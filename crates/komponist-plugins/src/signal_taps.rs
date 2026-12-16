@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use komponist_plugin_api::signal_taps::{
-    BlockTaps, Descriptor, MAX_PAD_ACTIVITY_FRAME, MAX_STEP_FRAME, PAD_ACTIVITY, PIANO_ACTIVITY,
-    PIANO_FRAME, PadActivity, REDUCTION, STEP_POSITIONS, StepPositions, valid_inventory,
+    BlockTaps, Descriptor, LIVE_VALUES, LIVE_VALUES_FRAME, LiveValues, MAX_PAD_ACTIVITY_FRAME,
+    MAX_STEP_FRAME, PAD_ACTIVITY, PadActivity, REDUCTION, STEP_POSITIONS, StepPositions,
+    valid_inventory,
 };
 use komponist_processor::{SampleTap, StereoIo};
 
@@ -64,6 +65,17 @@ impl SignalTap {
         let mut frame = [0.0; MAX_STEP_FRAME];
         let cursor = self.samples.read_latest(&mut frame)?;
         Some((cursor, StepPositions::decode(&frame, lengths)?))
+    }
+
+    /// Renew interest and read the most recent complete live-values frame (#585).
+    pub fn live_values(&self) -> Option<(u64, LiveValues)> {
+        if self.descriptor.kind != LIVE_VALUES {
+            return None;
+        }
+        self.want();
+        let mut frame = [0.0; LIVE_VALUES_FRAME];
+        let cursor = self.samples.read_latest(&mut frame)?;
+        Some((cursor, LiveValues::decode(&frame)?))
     }
 
     fn set_rate(&self, rate: f32) {
@@ -134,8 +146,8 @@ impl SignalTaps {
             let samples = payload.samples(index);
             if !samples.is_empty()
                 && (tap.descriptor.kind != PAD_ACTIVITY || samples.len() == MAX_PAD_ACTIVITY_FRAME)
-                && (tap.descriptor.kind != PIANO_ACTIVITY || samples.len() == PIANO_FRAME)
                 && (tap.descriptor.kind != STEP_POSITIONS || samples.len() == MAX_STEP_FRAME)
+                && (tap.descriptor.kind != LIVE_VALUES || samples.len() == LIVE_VALUES_FRAME)
             {
                 tap.samples.push(samples);
             }

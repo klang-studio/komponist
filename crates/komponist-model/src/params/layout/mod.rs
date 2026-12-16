@@ -74,6 +74,9 @@ pub enum WidgetKind {
     /// `param_grid`, at least 3 columns × 3 rows (#460): a grid of parameters with named rows and
     /// columns, such as the FM routing of an operator synth, bound by [`CellParam::Grid`].
     ParamGrid,
+    /// `slider_list` (#585): sections of labelled horizontal sliders that follow a selector of
+    /// the page; a native layout names its rows.
+    SliderList,
 }
 
 /// Which half of a row a half cell takes.

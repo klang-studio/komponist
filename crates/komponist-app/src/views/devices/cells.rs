@@ -134,20 +134,25 @@ pub(crate) fn draw_cell(
     let mut ctx = context(cu.ctx(), card.device);
     ctx.fill_missing(defaults);
     let native = card.native_cell(cell);
-    if let Some(selector) = native.and_then(|cell| cell.selector.as_ref()) {
+    // A slider list draws its own selector as tabs.
+    if let Some(selector) = native
+        .filter(|_| cell.widget != WidgetKind::SliderList)
+        .and_then(|cell| cell.selector.as_ref())
+    {
         let layout = card.native_layout.as_ref().expect("native selector");
         let locale = komponist_ui::lang(cu.ctx()).code();
         let text = |labels| layout.label(labels, locale).unwrap_or_default();
         let label = text(&selector.labels);
+        let options = card.selector_options(selector);
         let id = native_selection_id(card, &selector.key);
-        let count = selector.options.len();
+        let count = options.len();
         let mut selected = native_selection(cu.ctx(), id, count);
         let changed = if cell.widget == WidgetKind::ColumnSelect {
             draw_column_selector(cu, cell, rect, count, selected, |index| {
-                format!("{label} {}", text(&selector.options[index]))
+                format!("{label} {}", text(&options[index]))
             })
         } else if cell.widget == WidgetKind::Dropdown {
-            let names: Vec<_> = selector.options.iter().map(text).collect();
+            let names: Vec<_> = options.iter().map(text).collect();
             let items: Vec<Item<'_>> = names.iter().map(|name| Item::new(name)).collect();
             let mut details = vec![RowDetails::default(); count];
             for heading in &selector.option_headings {
@@ -164,8 +169,7 @@ pub(crate) fn draw_cell(
             .changed()
             .then_some(selected)
         } else {
-            let entries: Vec<_> = selector
-                .options
+            let entries: Vec<_> = options
                 .iter()
                 .map(|labels| SegmentOption::text(text(labels)))
                 .collect();
@@ -352,7 +356,8 @@ pub(crate) fn draw_cell(
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
         (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
-        (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
+        (WidgetKind::Canvas, _) => super::canvas::draw(cu, out, card, cell, palette, rect),
+        (WidgetKind::SliderList, _) => super::slider_list::draw(cu, out, card, cell, palette, rect),
         _ => false,
     };
     if !drawn {
@@ -535,6 +540,9 @@ pub(super) fn touch(
     if r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked() {
         out.push(touch_action(card, p, r.dragged()));
     }
+    if r.is_pointer_button_down_on() || r.dragged() {
+        mark_editing(cu.ctx(), card, p.wire);
+    }
     let mut enter = Entry::action(t.devices_enter_value(), ParamMenu::Enter);
     if entry.is_none() {
         enter = enter.disabled();
@@ -610,6 +618,26 @@ fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
 }
 
 /// Opens the undo gesture of parameter `id` of the card's device.
+/// Records that a gesture on parameter `wire` of the card's device is in progress in this frame,
+/// for canvases that show it ([`editing`]).
+pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wire: u32) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(editing_slot(card), (wire, frame)));
+}
+
+/// The parameter a gesture on the card's device edits, if one was in progress in this frame or
+/// the last one (a canvas may draw before the control that is held).
+pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Option<u32> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<(u32, u64)>(editing_slot(card)))
+        .filter(|(_, at)| at + 1 >= frame)
+        .map(|(wire, _)| wire)
+}
+
+fn editing_slot(card: &Card) -> Id {
+    Id::unique(("komponist_editing", card.device))
+}
+
 pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     Action::Plugin(PluginAction::BeginParamGesture {
         device: card.device,
@@ -1901,7 +1929,7 @@ fn graph(
                         .iter()
                         .filter_map(|cell| cell.selector.as_ref())
                         .find(|selector| selector.key == key)?;
-                    let labels = selector.options.get(selected?)?;
+                    let labels = card.selector_options(selector).get(selected?)?;
                     card.native_layout.as_ref()?.label(labels, t.code())
                 })
                 .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
@@ -2613,6 +2641,7 @@ mod tests {
             pad_activity: None,
             data: None,
             step_positions: None,
+            canvas_live: Default::default(),
             device: DeviceId(7),
             automation_owner: None,
             automation: Default::default(),
@@ -3114,8 +3143,8 @@ mod tests {
         let display = Arc::new(
             DisplayList::decode(
                 br#"{
-            "frames":[{"key":"scope","primitives":[
-                {"kind":"line","from":[0,1],"to":[1,0],"tone":"accent"}
+            "frames":[{"key":"scope","shapes":[
+                {"kind":"path","points":[[0,1],[1,0]],"stroke":{"role":"ink"}}
             ]}]
         }"#,
             )
@@ -3158,6 +3187,465 @@ mod tests {
             h.get_by_role_and_label(Role::Group, canvas);
             assert!(set_params(&h).is_empty());
         }
+    }
+
+    /// A mechanism drawn into the documented instrument page's canvas (#585): a hammer that
+    /// turns with the `strikes` channel, a concave bar, a pickup with hover feedback, a drag
+    /// target and a select target.
+    fn mechanism() -> komponist_plugin_api::device_canvas::DisplayList {
+        use komponist_plugin_api::device_canvas::{
+            Action as Target, Alignment, Axis, Condition, DisplayList, Frame, INK, Live, Paint,
+            Rotate, Scale, Shape, Style, Text, TextStyle, Transform, Value,
+        };
+        let fill = |role: &str| Style::fill(Paint::role(role));
+        let outlined = |role: &str| Style {
+            stroke: Some(Paint::role("line.2")),
+            ..fill(role)
+        };
+        let rectangle = |min, max, radius, style| Shape::Rectangle {
+            min,
+            max,
+            radius,
+            style,
+        };
+        let group = |when, children| Shape::Group {
+            transform: Transform::default(),
+            clip: None,
+            opacity: Value::Fixed(1.0),
+            when,
+            children,
+        };
+        let button = |id: &str, min: [f32; 2], action| Shape::Target {
+            id: id.into(),
+            points: vec![
+                min,
+                [min[0] + 56.0, min[1]],
+                [min[0] + 56.0, min[1] + 20.0],
+                [min[0], min[1] + 20.0],
+            ],
+            label: id.into(),
+            action,
+        };
+        let swing = Live {
+            live: "strikes".into(),
+            since: vec![[0.0, 0.0], [40.0, 1.0], [160.0, 0.0]],
+            map: Some([-20.0, 0.0]),
+        };
+        let pickup = [
+            [300.0, 128.0],
+            [368.0, 128.0],
+            [368.0, 148.0],
+            [300.0, 148.0],
+        ];
+        // A dashed pin that the damper channel shortens from its foot, and a wave clipped to
+        // its window.
+        let pin = Shape::Group {
+            transform: Transform {
+                scale: Some(Scale {
+                    pivot: [224.0, 171.0],
+                    x: 1.0.into(),
+                    y: Value::Live(Live {
+                        live: "damper".into(),
+                        since: Vec::new(),
+                        map: Some([1.0, 0.5]),
+                    }),
+                }),
+                ..Transform::default()
+            },
+            clip: None,
+            opacity: Value::Fixed(1.0),
+            when: None,
+            children: vec![Shape::Path {
+                points: vec![[224.0, 171.0], [224.0, 110.0]],
+                closed: false,
+                style: Style {
+                    dash: Some([2.0, 2.0]),
+                    ..Style::stroke(Paint::role("text.3"), 1.0)
+                },
+            }],
+        };
+        let wave = Shape::Group {
+            transform: Transform::default(),
+            clip: Some([[200.0, 150.0], [280.0, 190.0]]),
+            opacity: Value::Fixed(1.0),
+            when: None,
+            children: vec![Shape::Path {
+                points: (0..=60)
+                    .map(|i| {
+                        let x = 160.0 + 3.0 * i as f32;
+                        [x, 170.0 + 12.0 * (x / 12.0).sin()]
+                    })
+                    .collect(),
+                closed: false,
+                style: Style::stroke(Paint::role(INK), 1.5),
+            }],
+        };
+        let shapes = vec![
+            rectangle([0.0, 0.0], [476.0, 200.0], 4.0, fill("surface.2")),
+            pin,
+            wave,
+            group(
+                Some(Condition::Hovered {
+                    target: "upright".into(),
+                }),
+                vec![rectangle([8.0, 8.0], [64.0, 28.0], 2.0, fill("surface.4"))],
+            ),
+            Shape::Text {
+                at: [36.0, 18.0],
+                text: Text::Label("upright".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Small,
+                paint: Paint::role("text.1"),
+            },
+            button(
+                "upright",
+                [8.0, 8.0],
+                Target::Set {
+                    param_id: 1,
+                    value: 1.0,
+                },
+            ),
+            Shape::Text {
+                at: [406.0, 18.0],
+                text: Text::Label("strike".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Small,
+                paint: Paint::role("text.1"),
+            },
+            button("strike", [378.0, 8.0], Target::Audition { key: 60 }),
+            Shape::Group {
+                transform: Transform {
+                    scale: None,
+                    rotate: Some(Rotate {
+                        pivot: [150.0, 120.0],
+                        degrees: Value::Live(swing),
+                    }),
+                    translate: None,
+                },
+                clip: None,
+                opacity: Value::Fixed(1.0),
+                when: None,
+                children: vec![
+                    rectangle([60.0, 117.0], [150.0, 123.0], 2.0, fill("text.3")),
+                    Shape::Ellipse {
+                        center: [60.0, 120.0],
+                        radius: [14.0, 14.0],
+                        style: Style {
+                            fill: Some(Paint::role(INK)),
+                            stroke: Some(Paint::role("text.1")),
+                            width: 1.0,
+                            dash: None,
+                        },
+                    },
+                ],
+            },
+            Shape::Text {
+                at: [60.0, 92.0],
+                text: Text::Label("hammer".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Label,
+                paint: Paint::role("text.2"),
+            },
+            Shape::Path {
+                points: vec![
+                    [200.0, 60.0],
+                    [420.0, 60.0],
+                    [420.0, 72.0],
+                    [214.0, 72.0],
+                    [214.0, 100.0],
+                    [200.0, 100.0],
+                ],
+                closed: true,
+                style: outlined("surface.4"),
+            },
+            group(
+                Some(Condition::Selected {
+                    selector: "part".into(),
+                    option: 1,
+                }),
+                vec![rectangle(
+                    [200.0, 60.0],
+                    [420.0, 72.0],
+                    0.0,
+                    Style::fill(Paint::role(INK).opacity(0.6)),
+                )],
+            ),
+            group(
+                Some(Condition::Any(vec![
+                    Condition::Hovered {
+                        target: "pickup".into(),
+                    },
+                    Condition::Dragged {
+                        target: "pickup".into(),
+                    },
+                ])),
+                vec![rectangle(
+                    [296.0, 124.0],
+                    [372.0, 152.0],
+                    3.0,
+                    Style::stroke(Paint::role(INK), 1.5),
+                )],
+            ),
+            rectangle([300.0, 132.0], [368.0, 144.0], 2.0, outlined("surface.4")),
+            Shape::Text {
+                at: [334.0, 166.0],
+                text: Text::Value("0.50".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::ValueXs,
+                paint: Paint::role("text.1"),
+            },
+            Shape::Target {
+                id: "pickup".into(),
+                points: pickup.to_vec(),
+                label: "pickup".into(),
+                action: Target::Drag {
+                    x: Some(Axis {
+                        param_id: 4,
+                        per_unit: 0.01,
+                    }),
+                    y: None,
+                },
+            },
+            Shape::Target {
+                id: "bar".into(),
+                points: vec![[200.0, 56.0], [424.0, 56.0], [424.0, 76.0], [200.0, 76.0]],
+                label: "show-bar".into(),
+                action: Target::Select {
+                    selector: "part".into(),
+                    option: 1,
+                },
+            },
+        ];
+        let list = DisplayList {
+            frames: vec![Frame {
+                key: "mechanism".into(),
+                shapes,
+            }],
+            fm_topologies: Vec::new(),
+        };
+        DisplayList::decode(&list.encode().expect("a valid mechanism")).unwrap()
+    }
+
+    /// The documented instrument page (#585) of a card whose device drew [`mechanism`].
+    fn instrument_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        instrument_harness_with(
+            lang,
+            include_bytes!("../../../../../docs/device-extensions/canvas-example.json"),
+        )
+    }
+
+    fn instrument_harness_with(
+        lang: Lang,
+        source: &[u8],
+    ) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_api::signal_taps::LiveValues;
+        use std::sync::Arc;
+
+        let layout = Arc::new(NativeLayout::parse(source).unwrap());
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, lang);
+        card.native_layout = Some(layout);
+        card.display = Some(Arc::new(mechanism()));
+        card.canvas_live = [("mechanism".to_owned(), LiveValues::default())].into();
+        card.params = vec![
+            param(
+                1,
+                "Model",
+                ParamKind::Enum(vec!["Tine".into(), "Upright".into()]),
+                0.0,
+                0.0,
+            ),
+            param(2, "Hardness", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(3, "Felt", ParamKind::lin(0.0, 1.0), 0.3, 0.3),
+            param(4, "Position", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = komponist_ui::snapshot::builder(1.0)
+            .with_size(egui::vec2(500.0, 230.0))
+            .build_ui_state(
+                move |ui, (card, out): &mut (Card, Vec<Action>)| {
+                    komponist_ui::set_lang(ui.ctx(), lang);
+                    // The card's body, which the slider list draws on.
+                    ui.painter().rect_filled(
+                        ui.max_rect(),
+                        0.0,
+                        komponist_tokens::egui_support::color32(komponist_tokens::color::SURFACE_2),
+                    );
+                    let palette = TrackPalette::new(150);
+                    let page = card.current_page().unwrap().clone();
+                    for cell in &page.cells {
+                        let rect = cell_rect(cell).translate(ui.min_rect().min.to_vec2());
+                        draw_test_cell(ui, out, card, &palette, cell, rect);
+                    }
+                },
+                (card, Vec::new()),
+            );
+        h.run();
+        h
+    }
+
+    #[test]
+    fn a_device_canvas_draws_its_shapes_and_edits_through_its_targets() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (lang, pickup, bar, part, strings, hardness, suffix) in [
+            (
+                Lang::De,
+                "Position des Tonabnehmers",
+                "Stab zeigen",
+                "Teil: Stab",
+                "Teil: Saiten",
+                "Härte",
+                "",
+            ),
+            (
+                Lang::En,
+                "Pickup position",
+                "Show the bar",
+                "Part: Bar",
+                "Part: Strings",
+                "Hardness",
+                "-en",
+            ),
+        ] {
+            let mut h = instrument_harness(lang);
+            h.get_by_role_and_label(Role::Slider, hardness);
+            h.get_by_role_and_label(Role::RadioButton, part);
+            // Felt shows only while the model is the upright.
+            assert!(h.query_by_role_and_label(Role::Slider, "Felt").is_none());
+            let target = h.get_by_role_and_label(Role::Slider, pickup);
+            assert_eq!(target.value().as_deref(), Some("0.50"));
+            h.snapshot_options(
+                format!("device-canvas-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+
+            // The model button sets the model; the strike button plays a note.
+            let (upright, strike) = match lang {
+                Lang::De => ("Klavier", "Anschlagen"),
+                _ => ("Upright", "Strike"),
+            };
+            h.get_by_role_and_label(Role::RadioButton, upright).click();
+            h.get_by_role_and_label(Role::Button, strike).click();
+            h.run();
+            assert_eq!(set_params(&h), vec![(1, 1.0)]);
+            assert!(h.state().1.iter().any(|a| matches!(
+                a,
+                Action::Plugin(PluginAction::AuditionNote { key: 60, .. })
+            )));
+            h.state_mut().1.clear();
+
+            // A drag on the pickup moves its parameter as one gesture.
+            let at = h
+                .get_by_role_and_label(Role::Slider, pickup)
+                .rect()
+                .center();
+            let resting = h.output().shapes.len();
+            h.hover_at(at);
+            h.run();
+            assert_eq!(
+                h.output().shapes.len(),
+                resting + 1,
+                "the hovered pickup draws its outline"
+            );
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            for i in 1..=5 {
+                h.hover_at(at + egui::vec2(4.0 * i as f32, 0.0));
+                h.step();
+            }
+            h.event(egui::Event::PointerButton {
+                pos: at + egui::vec2(20.0, 0.0),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+            let actions = &h.state().1;
+            let begins = actions
+                .iter()
+                .filter(|a| {
+                    matches!(
+                        a,
+                        Action::Plugin(PluginAction::BeginParamGesture { id: 4, .. })
+                    )
+                })
+                .count();
+            let ends = actions
+                .iter()
+                .filter(|a| matches!(a, Action::Edit(EditAction::EndGesture)))
+                .count();
+            assert_eq!((begins, ends), (1, 1), "{actions:?}");
+            let moved = set_params(&h)
+                .into_iter()
+                .rfind(|(id, _)| *id == 4)
+                .map(|(_, value)| value);
+            assert!(moved.is_some_and(|value| value > 0.5), "{actions:?}");
+
+            // Under the upright the part selector names the strings and Felt shows.
+            h.state_mut().0.params[0].value = 1.0;
+            h.run();
+            h.get_by_role_and_label(Role::RadioButton, strings);
+            h.get_by_role_and_label(Role::Slider, "Felt");
+
+            // A click on the bar selects its part: the slider list shows the pickup section.
+            h.state_mut().1.clear();
+            h.get_by_role_and_label(Role::RadioButton, bar).click();
+            h.run();
+            h.get_by_role_and_label(Role::Slider, "Position");
+            assert!(h.query_by_role_and_label(Role::Slider, hardness).is_none());
+            assert!(set_params(&h).is_empty());
+            h.snapshot_options(
+                format!("device-canvas-bar-1x{suffix}"),
+                &egui_kittest::SnapshotOptions::new(),
+            );
+            results.extend_harness(&mut h);
+        }
+        results.unwrap();
+    }
+
+    #[test]
+    fn a_slider_list_draws_its_own_selector_as_tabs() {
+        // The documented page with the part selector moved into the slider list.
+        let mut value: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../docs/device-extensions/canvas-example.json"
+        ))
+        .unwrap();
+        let cells = value["pages"][0]["cells"].as_array_mut().unwrap();
+        let selector = cells.remove(0)["selector"].take();
+        cells[1]["selector"] = selector;
+        cells[1].as_object_mut().unwrap().remove("follows");
+        let mut h = instrument_harness_with(Lang::En, &serde_json::to_vec(&value).unwrap());
+        assert!(
+            h.query_by_role_and_label(Role::RadioButton, "Part: Bar")
+                .is_none()
+        );
+        let tab = h.get_by_role_and_label(Role::Tab, "Bar");
+        assert_eq!(tab.accesskit_node().is_selected(), Some(false));
+        h.get_by_role_and_label(Role::Slider, "Hardness");
+        tab.click();
+        h.run();
+        h.get_by_role_and_label(Role::Slider, "Position");
+        assert!(
+            h.query_by_role_and_label(Role::Slider, "Hardness")
+                .is_none()
+        );
+        // The canvas's conditions follow the same selection: the bar shows selected.
+        assert_eq!(
+            h.get_by_role_and_label(Role::RadioButton, "Show the bar")
+                .accesskit_node()
+                .toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        // The model's labels follow it as in a selector cell.
+        h.state_mut().0.params[0].value = 1.0;
+        h.run();
+        h.get_by_role_and_label(Role::Tab, "Strings");
+        assert!(set_params(&h).is_empty());
     }
 
     /// The device-data example's page (#424) with the device's values.

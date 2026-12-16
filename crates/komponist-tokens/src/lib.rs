@@ -62,6 +62,14 @@ pub struct BoxShadow {
 pub mod color {
     use crate::Srgba;
     include!(concat!(env!("OUT_DIR"), "/color.rs"));
+
+    /// The colour token `name` without `color.` („surface.3“, „well.default“).
+    pub fn by_name(name: &str) -> Option<Srgba> {
+        NAMED
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|&(_, color)| color)
+    }
 }
 
 /// Spacing scale (`space.*`) in px: `space.1.5` → [`SPACE_1_5`](space::SPACE_1_5).

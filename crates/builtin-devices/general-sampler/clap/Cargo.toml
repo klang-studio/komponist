@@ -26,6 +26,8 @@ komponist-device-sdk.workspace = true
 komponist-sampler-clap.workspace = true
 komponist-sampler-shared.workspace = true
 komponist-general-sampler.workspace = true
+# The filter envelope canvas draws with the graph curve tokens.
+komponist-tokens.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]

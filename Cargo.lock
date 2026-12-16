@@ -2821,6 +2821,7 @@ dependencies = [
  "komponist-sampler-clap",
  "komponist-sampler-shared",
  "komponist-testkit",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
  "tempfile",
@@ -3179,6 +3180,7 @@ name = "komponist-plugin-api"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
+ "komponist-tokens",
  "postcard",
  "proptest",
  "serde",

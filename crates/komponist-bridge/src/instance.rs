@@ -1011,14 +1011,17 @@ impl Bridge {
                 edit,
                 expected,
             } => self.edit_device_data(request, &edit, &expected),
-            ControlMsg::GetDeviceDisplay(request) => {
-                let bytes = self
+            ControlMsg::GetDeviceDisplay { request, drawn } => {
+                let poll = self
                     .plugin
                     .as_ref()
                     .and_then(|plugin| plugin.komponist())
-                    .and_then(|komponist| komponist.device_display())
-                    .and_then(|display| display.encode());
-                self.send(BridgeMsg::DeviceDisplay(request, bytes));
+                    .and_then(|komponist| komponist.device_display(drawn));
+                self.send(BridgeMsg::DeviceDisplay {
+                    request,
+                    revision: poll.as_ref().map(|(revision, _)| *revision),
+                    list: poll.and_then(|(_, list)| list?.encode()),
+                });
             }
             ControlMsg::PreviewWaveform { slot, time } => {
                 if let Some(komponist) = self.plugin.as_ref().and_then(|plugin| plugin.komponist())
