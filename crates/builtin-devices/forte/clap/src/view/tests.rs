@@ -152,3 +152,56 @@ fn the_lists_follow_parameters_not_time() {
     assert_ne!(lists(2.0, &[]), lists(2.0, &[("felt", 0.9)]));
     assert_ne!(lists(0.0, &[]), lists(0.0, &[("depth", 0.9)]));
 }
+
+#[test]
+fn every_parameter_is_on_the_card() {
+    use komponist_model::params::layout::CellParam;
+    // The layout's own controls, the slider lists' rows and the canvas's targets.
+    let mut shown: BTreeSet<String> = komponist_forte::SPEC
+        .layout()
+        .pages
+        .iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| match &cell.param {
+            CellParam::Id(id) => Some(id.as_str().to_owned()),
+            _ => None,
+        })
+        .collect();
+    for list in slider_lists().values() {
+        for row in list
+            .sections
+            .iter()
+            .flatten()
+            .flat_map(|section| &section.rows)
+        {
+            shown.insert(row.param.as_str().to_owned());
+        }
+    }
+    let params = Parameters::new(&komponist_forte::SPEC, crate::Forte::choice);
+    let wires: BTreeMap<u32, String> = komponist_forte::SPEC
+        .params()
+        .iter()
+        .map(|info| {
+            (
+                params.wire_id(info.id.as_str()).unwrap(),
+                info.id.as_str().to_owned(),
+            )
+        })
+        .collect();
+    for model in [0.0, 1.0, 2.0] {
+        let list = serde_json::to_value(lists(model, &[])).unwrap();
+        let mut ids = Vec::new();
+        collect(&list, "param_id", &mut ids);
+        shown.extend(
+            ids.iter()
+                .filter_map(|id| wires.get(&(id.as_u64()? as u32)).cloned()),
+        );
+    }
+    for info in komponist_forte::SPEC.params() {
+        assert!(
+            shown.contains(info.id.as_str()),
+            "{} is not on the card",
+            info.id
+        );
+    }
+}

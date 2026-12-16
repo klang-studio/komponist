@@ -416,8 +416,9 @@ fn preset_features_match_the_reference() {
 
 #[test]
 fn the_spec_meets_the_device_contract() {
+    // Most parameters sit in the CLAP crate's slider lists and canvas targets, which this layout
+    // only places; that crate checks that every parameter is on the card.
     komponist_device_core::testing::assert_spec_contract(&SPEC, 1);
-    komponist_device_core::testing::assert_every_param_on_the_card(&SPEC);
 }
 
 #[test]
