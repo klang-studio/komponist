@@ -76,7 +76,7 @@ pub(super) struct Voice {
     attack: u32,
     attack_len: u32,
     pub(super) fade: u32,
-    fade_len: u32,
+    pub(super) fade_len: u32,
     // Strike: the high partials start brighter than the table's 50 ms levels
     // and lose that within tens of milliseconds. A decaying boost of the
     // voice above STRIKE_HZ (two one-pole highpasses) adds it back.
@@ -333,6 +333,19 @@ impl Voice {
         self.gate = Gate::Fading;
         self.fade = frames.max(1);
         self.fade_len = self.fade;
+    }
+
+    /// Ends the voice within `frames`: a fade starts, or a running longer one is shortened from
+    /// the gain it has reached (its gain is `fade / fade_len`), so the level never jumps up.
+    pub(super) fn fade_within(&mut self, frames: u32) {
+        let frames = frames.max(1);
+        if self.gate != Gate::Fading {
+            self.fade_out(frames);
+        } else if self.fade > frames {
+            let len = u64::from(frames) * u64::from(self.fade_len) / u64::from(self.fade);
+            self.fade_len = (len as u32).max(frames);
+            self.fade = frames;
+        }
     }
 
     pub(super) fn finished(&self) -> bool {

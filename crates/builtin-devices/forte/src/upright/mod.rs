@@ -263,9 +263,10 @@ impl Upright {
     /// Silences the matching voices within a few milliseconds, pedal or not.
     pub fn choke(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
         let frames = (0.002 * self.rate) as u32;
+        // A voice already fading (a retrigger's 30 ms) ends within the choke's 2 ms too.
         for v in self.voices.iter_mut() {
-            if v.gate != Gate::Free && v.gate != Gate::Fading && matches(v, key, id, channel) {
-                v.fade_out(frames);
+            if v.gate != Gate::Free && matches(v, key, id, channel) {
+                v.fade_within(frames);
             }
         }
     }
@@ -420,6 +421,37 @@ mod tests {
         }
         assert_eq!(sounding(&upright, 100), Some(Gate::Held));
         assert_eq!(fading(&upright), SLOTS - UPRIGHT_POLYPHONY);
+    }
+
+    #[test]
+    fn a_choke_right_after_a_retrigger_ends_the_fading_voice_too() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        upright.note_on(note(60));
+        upright.note_on(note(60));
+        let fading = |u: &Upright| {
+            u.voices
+                .iter()
+                .find(|v| v.key == 60 && v.gate == Gate::Fading)
+                .map(|v| (v.fade, v.fade_len))
+        };
+        let (fade, len) = fading(&upright).expect("the retrigger fades the first strike");
+        let gain = fade as f32 / len as f32;
+        upright.choke(Some(60), None, Some(0));
+        let (fade, len) = fading(&upright).unwrap();
+        assert!(fade <= 96, "within 2 ms: {fade}");
+        assert!(
+            fade as f32 / len as f32 <= gain + 1e-3,
+            "the level does not jump up"
+        );
+        let (mut left, mut right) = ([0.; 128], [0.; 128]);
+        upright.render(&mut left, &mut right);
+        assert!(
+            upright
+                .voices
+                .iter()
+                .all(|v| v.key != 60 || v.gate == Gate::Free),
+            "every voice of the key ended within the block"
+        );
     }
 
     #[test]
