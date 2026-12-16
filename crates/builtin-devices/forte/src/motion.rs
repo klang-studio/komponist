@@ -162,6 +162,8 @@ pub struct Motion {
     down: f32,
     caught: f32,
     pedal: f32,
+    /// The last block's inputs, which the frame reads.
+    block: Block,
 }
 
 impl Default for Motion {
@@ -173,6 +175,7 @@ impl Default for Motion {
             down: 0.0,
             caught: 0.0,
             pedal: 0.0,
+            block: Block::default(),
         }
     }
 }
@@ -180,7 +183,13 @@ impl Default for Motion {
 impl Motion {
     /// Advances by one block and returns the frame of [`CHANNELS`].
     pub fn step(&mut self, patch: &Patch, block: &Block) -> [f32; CHANNELS.len()] {
-        use channel::*;
+        self.advance(block);
+        self.frame(patch)
+    }
+
+    /// Advances the state by one block: what must follow every block, watched or not, so a
+    /// canvas that comes back sees the action as it is now. Cheap: a few ramps.
+    pub fn advance(&mut self, block: &Block) {
         let dt = block.seconds;
         self.age = (self.age + dt).min(IDLE);
         if block.serial != self.serial {
@@ -189,6 +198,29 @@ impl Motion {
                 self.age = 0.0;
             }
         }
+        let ramp_time = |on: bool, rise: f32, fall: f32| if on { rise } else { fall };
+        ramp(
+            &mut self.damper,
+            block.open,
+            ramp_time(block.open, electric::OPEN, electric::CLOSE),
+            dt,
+        );
+        let pressed = block.held || self.age < upright::STRIKE_TIME;
+        ramp(
+            &mut self.down,
+            pressed,
+            ramp_time(pressed, upright::KEY_DOWN, upright::KEY_UP),
+            dt,
+        );
+        ramp(&mut self.caught, block.held, upright::CATCH, dt);
+        ramp(&mut self.pedal, block.pedal, upright::PEDAL, dt);
+        self.block = *block;
+    }
+
+    /// The frame of [`CHANNELS`] for the state [`Self::advance`] reached: only for a watcher.
+    pub fn frame(&self, patch: &Patch) -> [f32; CHANNELS.len()] {
+        use channel::*;
+        let block = &self.block;
         let age = self.age;
         let mut frame = [0.0; CHANNELS.len()];
         let sounding = block.energy > 0.0 || age < SOUNDING;
@@ -200,21 +232,10 @@ impl Motion {
         } else {
             (-electric::FALL * contact).exp()
         };
-        let open = block.open;
-        ramp(
-            &mut self.damper,
-            open,
-            if open {
-                electric::OPEN
-            } else {
-                electric::CLOSE
-            },
-            dt,
-        );
         frame[DAMPER] = self.damper;
         let glow = if sounding {
             let speed = response_level(block.velocity, patch.dynamics, patch.curve);
-            let transient = if open {
+            let transient = if block.open {
                 speed * (-3.0 * contact / decay_time(patch.decay)).exp()
             } else {
                 0.0
@@ -232,23 +253,10 @@ impl Motion {
         frame[FLEX] = glow * (contact * swing).sin();
 
         // Upright action.
-        let struck = age < upright::STRIKE_TIME;
-        let pressed = block.held || struck;
-        ramp(
-            &mut self.down,
-            pressed,
-            if pressed {
-                upright::KEY_DOWN
-            } else {
-                upright::KEY_UP
-            },
-            dt,
-        );
         let key = smooth(self.down);
         frame[KEY] = key;
-        ramp(&mut self.caught, block.held, upright::CATCH, dt);
         let rest = upright::REST + (upright::CHECK - upright::REST) * self.caught;
-        let hammer = if struck {
+        let hammer = if age < upright::STRIKE_TIME {
             upright::REST + (upright::STRIKE - upright::REST) * (age / upright::STRIKE_TIME).powi(2)
         } else {
             rest + (upright::STRIKE - rest)
@@ -256,7 +264,6 @@ impl Motion {
         };
         frame[HAMMER] = hammer - upright::REST;
         frame[LETOFF] = f32::from(u8::from(age > upright::LETOFF && key > 0.5));
-        ramp(&mut self.pedal, block.pedal, upright::PEDAL, dt);
         frame[OFF] = self.pedal.max(((key - 0.45) / 0.4).clamp(0.0, 1.0));
         frame[SWING] = (upright::STRING_SWING * age).sin() * block.energy;
         frame[BASS] = match block.key {

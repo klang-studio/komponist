@@ -15,7 +15,6 @@ pub(super) struct Board {
     pub(super) capacity: usize,
     pub(super) lengths: [usize; BOARD_LINES],
     cursor: usize,
-    /// The largest output sample of the last rendered block.
     /// Samples since anything in the network rose above [`BOARD_SILENCE`]: the board is silent
     /// once a full turn of its longest line has passed without it.
     quiet: usize,

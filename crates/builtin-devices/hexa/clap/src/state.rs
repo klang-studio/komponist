@@ -157,7 +157,7 @@ impl DisplaySource for HexaParams {
         use std::hash::{DefaultHasher, Hash, Hasher};
         // The diagram is the whole display: it changes exactly when the routing does.
         let mut hasher = DefaultHasher::new();
-        format!("{:?}", self.fm_routing()).hash(&mut hasher);
+        self.fm_routing().hash(&mut hasher);
         hasher.finish()
     }
 

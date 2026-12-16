@@ -652,7 +652,7 @@ impl Frame {
 pub const MAX_FM_OPERATORS: usize = 8;
 
 /// A plugin's current FM routing for one named host-rendered diagram.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct FmFrame {
     pub key: String,
     /// A numbered algorithm, or `None` for free routing.

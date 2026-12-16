@@ -340,19 +340,21 @@ impl Dsp for ForteDsp {
             let x = x + (tone - 0.5) * 1.8 * (x - *low);
             gain * x * (1. + drive * 2.) / (1. + drive * 6. * x.abs())
         };
+        // The drawn energy follows the louder side: tremolo and stereo can move them apart.
+        let mut peak = 0.0_f32;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let [low_l, low_r] = &mut self.low;
             let (yl, yr) = (stage(low_l, *l), stage(low_r, *r));
             let trem = |angle: f64| 1. - depth * 0.5 * (1. - angle.sin() as f32);
             *l = yl * trem(self.phase);
             *r = yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
+            peak = peak.max(l.abs()).max(r.abs());
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;
         }
-        // The pose follows every block, observed or not, so a canvas that comes back shows the
-        // action as it is now and not where it stopped when the canvas went out of view.
+        // The pose's state follows every block, observed or not, so a canvas that comes back
+        // shows the action as it is now; the frame itself is made only for a watcher.
         let dt = left.len() as f64 / self.engine.rate;
-        let peak = left.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
         self.energy = (self.energy * (-12. * dt as f32).exp())
             .max(peak * 6.)
             .min(1.);
@@ -363,23 +365,21 @@ impl Dsp for ForteDsp {
         let open = upright.open || self.engine.keys.iter().any(|key| key.gate != Gate::Damped);
         let held = upright.held || self.engine.keys.iter().any(|key| key.gate == Gate::Held);
         let pedal = self.engine.pedals.contains(&true);
-        let pose = self.motion.step(
-            &self.patch,
-            &crate::motion::Block {
-                seconds: dt as f32,
-                serial: self.engine.order,
-                velocity: f32::from(self.velocity) / 127.,
-                open,
-                held,
-                pedal,
-                energy: self.energy,
-                phase: (self.phase / std::f64::consts::TAU) as f32,
-                key: self.engine.last_key(),
-            },
-        );
+        self.motion.advance(&crate::motion::Block {
+            seconds: dt as f32,
+            serial: self.engine.order,
+            velocity: f32::from(self.velocity) / 127.,
+            open,
+            held,
+            pedal,
+            energy: self.energy,
+            phase: (self.phase / std::f64::consts::TAU) as f32,
+            key: self.engine.last_key(),
+        });
         if let Some(tap) = &self.activity
             && tap.begin(left.len())
         {
+            let pose = self.motion.frame(&self.patch);
             let mut frame = [0.; crate::motion::FRAME];
             for (slot, value) in frame.iter_mut().zip(pose) {
                 *slot = if value.is_finite() { value } else { 0. };
@@ -398,6 +398,30 @@ impl Dsp for ForteDsp {
 mod tests {
     use super::*;
     use komponist_device_core::{DeviceNote, dispatch_note};
+    #[test]
+    fn the_drawn_energy_follows_a_signal_on_the_right_alone() {
+        let mut piano = ForteDsp::new();
+        piano.activate(48000.);
+        // Full tremolo depth, opposite on the two sides: one side all but silent at times.
+        piano.set_param(crate::param::DEPTH as usize, 1.);
+        piano.set_param(crate::param::STEREO as usize, 1.);
+        piano.set_param(crate::param::RATE as usize, 0.5);
+        piano.phase = std::f64::consts::FRAC_PI_2 * 3.;
+        piano.note_on(60, 120);
+        let (mut left, mut right) = ([0.; 128], [0.; 128]);
+        piano.process([&[]; 2], [&mut left, &mut right]);
+        let peak = |side: &[f32]| side.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+        assert!(
+            peak(&left) < peak(&right) * 0.1,
+            "the left side is near its trough"
+        );
+        assert!(
+            piano.energy >= (peak(&right) * 6.).min(1.) - 1e-6,
+            "{}",
+            piano.energy
+        );
+    }
+
     #[test]
     fn a_canvas_that_comes_back_sees_the_action_as_it_is_now() {
         use crate::motion::{FRAME, channel};
