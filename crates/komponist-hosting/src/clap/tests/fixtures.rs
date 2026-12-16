@@ -582,3 +582,36 @@ fn all_notes_off_releases_notes_a_pedal_holds() {
         "the pedal still holds a new note after the panic: {damped} (held {held})"
     );
 }
+
+/// A block of many all-notes-offs, with pedals pressed between them, still delivers the events
+/// after them: each panic adds only the releases its own block's events made necessary.
+#[test]
+fn panics_in_a_full_block_do_not_crowd_out_later_events() {
+    let Some(bundle) = fixture("kp-test-synth") else {
+        return;
+    };
+    let mut rig = load(&bundle, SYNTH);
+    let mut processor = rig.plugin.activate(CONFIG).unwrap();
+    processor.start_processing().unwrap();
+    let mut blocks = Blocks::new();
+    let panic = WireEvent::new(0, WireEventKind::AllNotesOff);
+    let pedal = WireEvent::new(0, WireEventKind::Midi([0xB0, 64, 127]));
+    for filler in [vec![panic; 1000], [pedal, panic].repeat(500)] {
+        let mut events = filler;
+        events.push(note_on(BLOCK as u32 / 2, 0, 60));
+        let status = assert_no_alloc::assert_no_alloc(|| blocks.run(processor.as_mut(), &events));
+        assert_ne!(status, ProcessStatus::Error);
+        assert!(
+            blocks.peak(BLOCK / 2..BLOCK) > 0.1,
+            "the note after the panics was dropped"
+        );
+        blocks.run(processor.as_mut(), &[note_off(0, 0, 60)]);
+        for _ in 0..4 {
+            blocks.run(processor.as_mut(), &[]);
+        }
+        assert!(
+            blocks.peak(0..BLOCK) < 1e-4,
+            "the note-off after them arrived"
+        );
+    }
+}

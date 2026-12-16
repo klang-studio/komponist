@@ -17,23 +17,24 @@
 //! Notes: a wire `NoteOn` is always a note-on, its velocity clamped into `1 ..= 127` (the wire
 //! contract's range; a note end has its own kind, `NoteOff`). Channels ≥ 16 and keys ≥ 128 are
 //! dropped (the wire format does not range-check them). All-notes-off becomes one note-off per
-//! held note, then sustain off and All Notes Off (CC 64 and CC 123) on every channel, so notes
-//! that a pedal holds after their key went up end too ([`PANIC_CONTROLLERS`]); the event lists
-//! keep [`ALL_NOTES_OFF_ROOM`] spare slots. The hard cut stays the processor's reset.
+//! held note and sustain off (CC 64 = 0) on every channel whose pedal the host passed down
+//! ([`Pedals`]), so notes a pedal holds after their key went up end too; the event lists keep
+//! [`ALL_NOTES_OFF_ROOM`] spare slots. The hard cut stays the processor's reset.
 //!
 //! Everything is allocated in the constructors (activation, main thread); the rest is RT.
 
 /// "No note id" in `WireEvent::note_id`.
 pub(crate) const NO_NOTE_ID: u32 = u32::MAX;
 
-/// The controllers an all-notes-off sends on every channel after the note-offs, in order: sustain
-/// off, then All Notes Off. A note whose key is up but whose pedal is down is not held, so it
-/// gets no note-off; these end it with its release, as a stop or a panic should.
-pub(crate) const PANIC_CONTROLLERS: [u8; 2] = [64, 123];
+/// The sustain controller.
+pub(crate) const CC_SUSTAIN: u8 = 64;
 
-/// Room in an input event list for an all-notes-off: one note-off per held note and the
-/// [`PANIC_CONTROLLERS`] on every channel.
-pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128 + 16 * PANIC_CONTROLLERS.len();
+/// Room in an input event list beyond one slot per wire event, for all-notes-offs: a note-off for
+/// every note held when the block began and a sustain off for every pedal down then. Anything
+/// released later in the block was pressed in it by a wire event, whose own slot pays for its
+/// release, since the all-notes-off itself takes none; so any number of all-notes-offs in one
+/// block fits.
+pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128 + 16;
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.
@@ -264,6 +265,56 @@ pub(crate) fn plugin_note_id(note_id: u32) -> i32 {
     }
 }
 
+/// The channels whose sustain pedal the host passed down to the plugin and not up again, so an
+/// all-notes-off lifts exactly those: notes a pedal holds after their key went up get no
+/// note-off. RT: no allocation.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Pedals(u16);
+
+impl Pedals {
+    /// Follows a MIDI 1.0 message the plugin receives: sustain (CC 64, down from 64) and Reset All
+    /// Controllers (CC 121, pedal up).
+    pub(crate) fn observe(&mut self, [status, controller, value]: [u8; 3]) {
+        if status & 0xF0 != 0xB0 {
+            return;
+        }
+        let bit = 1 << (status & 0x0F);
+        match controller & 0x7F {
+            CC_SUSTAIN if value & 0x7F >= 64 => self.0 |= bit,
+            CC_SUSTAIN | 121 => self.0 &= !bit,
+            _ => {}
+        }
+    }
+
+    /// The channels whose pedal is down, lowest first; afterwards none is.
+    pub(crate) fn release(&mut self) -> impl Iterator<Item = u8> + use<> {
+        let mut down = std::mem::take(&mut self.0);
+        std::iter::from_fn(move || {
+            if down == 0 {
+                return None;
+            }
+            let channel = down.trailing_zeros() as u8;
+            down &= down - 1;
+            Some(channel)
+        })
+    }
+
+    /// Marks `channel`'s pedal down again (a release that could not be sent).
+    pub(crate) fn keep(&mut self, channel: u8) {
+        self.0 |= 1 << (channel & 0x0F);
+    }
+
+    /// Releases every pedal through `send` (`false`: the release was dropped), keeping each
+    /// dropped one in `retry` for the next attempt.
+    pub(crate) fn lift(&mut self, retry: &mut Pedals, mut send: impl FnMut(u8) -> bool) {
+        for channel in self.release() {
+            if !send(channel) {
+                retry.keep(channel);
+            }
+        }
+    }
+}
+
 /// The notes a plugin holds, per key a bit per MIDI channel, so an all-notes-off can end each of
 /// them with a note-off. RT: no allocation.
 #[derive(Debug, Clone)]
@@ -344,6 +395,54 @@ impl HeldNotes {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod pedal_tests {
+    use super::*;
+
+    #[test]
+    fn pedals_follow_sustain_and_reset_and_lift_once() {
+        let mut pedals = Pedals::default();
+        pedals.observe([0xB0, 64, 127]);
+        pedals.observe([0xB3, 64, 64]);
+        pedals.observe([0xB5, 64, 63]);
+        pedals.observe([0x93, 64, 127]);
+        assert_eq!(pedals.release().collect::<Vec<_>>(), [0, 3]);
+        assert_eq!(pedals.release().count(), 0, "a second panic lifts nothing");
+        pedals.observe([0xB2, 64, 127]);
+        pedals.observe([0xB2, 121, 0]);
+        assert_eq!(
+            pedals.release().count(),
+            0,
+            "reset all controllers lifts it"
+        );
+    }
+
+    #[test]
+    fn a_dropped_release_is_kept_for_the_next_block() {
+        let mut pedals = Pedals::default();
+        for channel in [1, 4, 9] {
+            pedals.observe([0xB0 | channel, 64, 100]);
+        }
+        let mut retry = Pedals::default();
+        // A full pool takes only the first release.
+        let mut room = 1;
+        pedals.lift(&mut retry, |_| {
+            let sent = room > 0;
+            room -= i32::from(sent);
+            sent
+        });
+        assert_eq!(pedals.release().count(), 0);
+        let mut sent = Vec::new();
+        let mut next = Pedals::default();
+        retry.lift(&mut next, |channel| {
+            sent.push(channel);
+            true
+        });
+        assert_eq!(sent, [4, 9]);
+        assert_eq!(next.release().count(), 0);
     }
 }
 
@@ -588,6 +687,6 @@ mod tests {
             held.clear();
             released + held.release_all().count()
         });
-        assert_eq!(released + 16 * PANIC_CONTROLLERS.len(), ALL_NOTES_OFF_ROOM);
+        assert_eq!(released + 16, ALL_NOTES_OFF_ROOM);
     }
 }

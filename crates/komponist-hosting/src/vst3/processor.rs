@@ -45,7 +45,9 @@ use super::events::{
 };
 use super::host::{Edit, Edits, ParamChange, QueuedEdit};
 use super::module::Module;
-use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
+use crate::adapter::{
+    ALL_NOTES_OFF_ROOM, AudioLayout, CC_SUSTAIN, HeldNotes, Note, Pedals, StereoAdapter,
+};
 use crate::host::{HostNotification, HostNotify};
 use crate::plugin::{
     HostedProcessor, HostingError, ProcessBlock, ProcessStatus, Vst3ControllerRouting,
@@ -210,6 +212,9 @@ pub(crate) struct Vst3Processor {
     to_controller: rtrb::Producer<ParamChange>,
     host_controller_updates: Option<Vec<ParamChange>>,
     held: HeldNotes,
+    /// The sustain pedals passed down, and the releases still to send.
+    pedals: Pedals,
+    lifting: Pedals,
     started: bool,
     release_held: bool,
     alive: Arc<AtomicBool>,
@@ -250,6 +255,8 @@ impl Vst3Processor {
             to_controller: setup.to_controller,
             host_controller_updates: None,
             held: HeldNotes::new(),
+            pedals: Pedals::default(),
+            lifting: Pedals::default(),
             started: false,
             release_held: false,
             alive: setup.alive,
@@ -278,20 +285,25 @@ impl Vst3Processor {
         });
     }
 
-    /// Note-offs for every held note.
+    /// Note-offs for every held note, and sustain off for every pedal the plugin was given.
     fn release_all(&mut self, time: u32) {
         for note in self.held.release_all() {
             self.push_note(time, Some(note));
         }
-        // Sustain off and All Notes Off through the plugin's MIDI mapping, where it maps them
-        // (an unmapped All Notes Off is this release).
-        for channel in 0..16u8 {
-            for controller in crate::adapter::PANIC_CONTROLLERS {
-                if let Some(id) = self.midi_map.get(channel, usize::from(controller)) {
-                    self.params_in.add(id, time, 0.0);
-                }
-            }
-        }
+        let mut pedals = std::mem::take(&mut self.pedals);
+        self.lift_pedals(&mut pedals, time);
+    }
+
+    /// Sustain off through the plugin's MIDI mapping for the channels in `pedals`. A release the
+    /// full parameter pool drops stays in [`Self::lifting`] and is sent at the next block's
+    /// start: a panic must not be lost to a busy block.
+    fn lift_pedals(&mut self, pedals: &mut Pedals, time: u32) {
+        let (map, params) = (&self.midi_map, &self.params_in);
+        pedals.lift(&mut self.lifting, |channel| {
+            // An unmapped pedal never reached the plugin: nothing to lift.
+            map.get(channel, usize::from(CC_SUSTAIN))
+                .is_none_or(|id| params.add(id, time, 0.0))
+        });
     }
 
     /// A MIDI 1.0 channel message: notes and poly pressure as events, controllers, channel
@@ -316,6 +328,7 @@ impl Vst3Processor {
                 self.events_in.push(poly_pressure(time, channel, d1, d2));
             }
             0xB0 => {
+                self.pedals.observe([status, d1, d2]);
                 if !mapped(self, usize::from(d1), f64::from(d2) / 127.0) && d1 == CC_ALL_NOTES_OFF {
                     self.release_all(time);
                 }
@@ -371,6 +384,9 @@ impl Vst3Processor {
         self.params_in.clear();
         self.events_in.clear();
         self.apply_main_thread_edits(Some(&mut block.events_out));
+        // Pedal releases a full pool dropped in the last block come first.
+        let mut lifting = std::mem::take(&mut self.lifting);
+        self.lift_pedals(&mut lifting, 0);
         if std::mem::take(&mut self.release_held) {
             self.release_all(0);
         }

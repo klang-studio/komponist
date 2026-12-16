@@ -456,6 +456,24 @@ impl MidiMap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_full_parameter_pool_reports_the_dropped_pedal_release() {
+        use crate::adapter::Pedals;
+        let pool = ParameterChanges::new(4, 2);
+        for id in 0..4 {
+            assert!(pool.add(id, 0, 0.5));
+        }
+        let mut pedals = Pedals::default();
+        pedals.observe([0xB0, 64, 127]);
+        let mut retry = Pedals::default();
+        pedals.lift(&mut retry, |_| pool.add(99, 0, 0.0));
+        assert_eq!(
+            retry.release().collect::<Vec<_>>(),
+            [0],
+            "kept for the next block"
+        );
+    }
+
     use super::*;
 
     #[test]

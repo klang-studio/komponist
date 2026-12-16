@@ -27,7 +27,7 @@ use super::events::{self, InEvent, InputEventList, WireSink};
 use super::host::{AudioThreadScope, KpHost};
 use super::signal_taps::SignalTaps;
 use crate::adapter::{
-    ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, PANIC_CONTROLLERS, StereoAdapter,
+    ALL_NOTES_OFF_ROOM, AudioLayout, CC_SUSTAIN, HeldNotes, Note, Pedals, StereoAdapter,
 };
 use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus, SignalTapReader};
 
@@ -72,13 +72,24 @@ fn sidechain_port(layout: &AudioLayout) -> Option<usize> {
 pub(crate) enum NoteTarget {
     /// No note input port: note events are dropped.
     None,
-    /// CLAP note events on this port.
-    Clap(u16),
+    /// CLAP note events on this port; `midi` when it takes MIDI 1.0 messages too.
+    Clap { port: u16, midi: bool },
     /// MIDI 1.0 messages on this port.
     Midi(u16),
 }
 
 impl NoteTarget {
+    /// The port that takes MIDI 1.0 messages, if the plugin has one.
+    pub(crate) fn midi_port(self) -> Option<u16> {
+        match self {
+            NoteTarget::Clap {
+                port, midi: true, ..
+            }
+            | NoteTarget::Midi(port) => Some(port),
+            NoteTarget::Clap { midi: false, .. } | NoteTarget::None => None,
+        }
+    }
+
     /// Picks the first note input port and its dialect (CLAP preferred over MIDI).
     pub(crate) fn query(
         ext: Option<PluginNotePorts>,
@@ -95,7 +106,10 @@ impl NoteTarget {
             return NoteTarget::None;
         };
         if info.supported_dialects.supports(NoteDialect::Clap) {
-            NoteTarget::Clap(0)
+            NoteTarget::Clap {
+                port: 0,
+                midi: info.supported_dialects.supports(NoteDialect::Midi),
+            }
         } else if info.supported_dialects.supports(NoteDialect::Midi) {
             NoteTarget::Midi(0)
         } else {
@@ -129,6 +143,7 @@ pub(crate) struct ClapProcessor {
     note_output: bool,
     events: InputEventList,
     held: HeldNotes,
+    pedals: Pedals,
     max_frames: u32,
     signal_taps: Option<SignalTaps>,
 }
@@ -151,6 +166,7 @@ impl ClapProcessor {
             note_output,
             events: InputEventList::with_capacity(INPUT_EVENT_CAPACITY + ALL_NOTES_OFF_ROOM),
             held: HeldNotes::new(),
+            pedals: Pedals::default(),
             max_frames,
             signal_taps: None,
         }
@@ -170,7 +186,7 @@ impl ClapProcessor {
         } = note;
         let event = match self.notes {
             NoteTarget::None => return,
-            NoteTarget::Clap(port) => {
+            NoteTarget::Clap { port, .. } => {
                 let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
                 if note.is_on() {
                     InEvent::NoteOn(NoteOnEvent::new(time, pckn, f64::from(velocity) / 127.0))
@@ -216,20 +232,21 @@ impl ClapProcessor {
                     for note in self.held.release_all() {
                         self.push_note(time, note);
                     }
-                    if let NoteTarget::Clap(port) | NoteTarget::Midi(port) = self.notes {
-                        for channel in 0..16u8 {
-                            for controller in PANIC_CONTROLLERS {
-                                self.events.push(InEvent::Midi(MidiEvent::new(
-                                    time,
-                                    port,
-                                    [0xB0 | channel, controller, 0],
-                                )));
-                            }
+                    // Lift the pedals the plugin was given, so the notes they hold end too.
+                    if let Some(port) = self.notes.midi_port() {
+                        for channel in self.pedals.release() {
+                            self.events.push(InEvent::Midi(MidiEvent::new(
+                                time,
+                                port,
+                                [0xB0 | channel, CC_SUSTAIN, 0],
+                            )));
                         }
                     }
                 }
                 Some(WireEventKind::Midi(data)) => {
-                    if let NoteTarget::Clap(port) | NoteTarget::Midi(port) = self.notes {
+                    // Only a port that declares MIDI 1.0 gets MIDI messages.
+                    if let Some(port) = self.notes.midi_port() {
+                        self.pedals.observe(data);
                         self.events
                             .push(InEvent::Midi(MidiEvent::new(time, port, data)));
                     }
@@ -482,5 +499,33 @@ mod tests {
             (e.time_signature_numerator, e.time_signature_denominator),
             (3, 4)
         );
+    }
+}
+
+#[cfg(test)]
+mod note_target_tests {
+    use super::NoteTarget;
+
+    #[test]
+    fn only_a_port_that_declares_midi_gets_midi_messages() {
+        assert_eq!(
+            NoteTarget::Clap {
+                port: 0,
+                midi: true
+            }
+            .midi_port(),
+            Some(0)
+        );
+        assert_eq!(NoteTarget::Midi(2).midi_port(), Some(2));
+        // A CLAP-only port gets neither forwarded MIDI nor a panic's sustain off.
+        assert_eq!(
+            NoteTarget::Clap {
+                port: 0,
+                midi: false
+            }
+            .midi_port(),
+            None
+        );
+        assert_eq!(NoteTarget::None.midi_port(), None);
     }
 }
