@@ -292,8 +292,9 @@ fn activation_reset_and_patch_validation() {
 #[ignore = "release performance measurement"]
 fn cpu_per_block() {
     use std::{hint::black_box, time::Instant};
-    for model in [Model::Tine, Model::Reed] {
-        for count in [16, 64] {
+    // Idle (no voice: what a silent Forte costs) and 16 or 64 voices of each model.
+    for model in [Model::Tine, Model::Reed, Model::Upright] {
+        for count in [0, 16, 64] {
             let mut p = ForteProcessor::new(Patch {
                 model,
                 ..Patch::default()
@@ -301,9 +302,10 @@ fn cpu_per_block() {
             let events: Vec<_> = (0..count)
                 .map(|k| event(0, on(k + 32, NOTE_ID_NONE)))
                 .collect();
-            play(&mut p, 128, &events);
             let mut l = [0.; 128];
             let mut r = [0.; 128];
+            // The Upright is stereo: no `play`, which checks for the electric models' mono.
+            p.render_events(&events, [&mut l, &mut r]);
             let start = Instant::now();
             for _ in 0..750 {
                 p.render_events(&[], [&mut l, &mut r]);

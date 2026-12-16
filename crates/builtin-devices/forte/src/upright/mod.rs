@@ -104,6 +104,9 @@ pub struct Upright {
     /// sample at any block size. A strike during the fade sounds as usual, only what it feeds
     /// into the body until the fade ends is lost.
     body_fade: u32,
+    /// Chunks rendered, so tests can see a silent engine skip its work.
+    #[cfg(test)]
+    rendered_chunks: usize,
     // Smoothed body send and stereo width.
     board_gain: f32,
     width: f32,
@@ -135,6 +138,8 @@ impl Upright {
             order: 0,
             last_key: 60,
             body_fade: 0,
+            #[cfg(test)]
+            rendered_chunks: 0,
             board_gain: options.board,
             width: options.width,
             smooth: 1. - (-1. / (0.01 * rate)).exp(),
@@ -328,8 +333,19 @@ impl Upright {
         }
     }
 
-    /// Adds the piano to both channels.
+    /// Adds the piano to both channels. A silent engine adds nothing and skips its work: its
+    /// smoothed settings arrive at once, and a body fade that the tail outran is over.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if self.is_silent() {
+            self.board_gain = self.options.board;
+            self.width = self.options.width;
+            if self.body_fade > 0 {
+                self.body_fade = 0;
+                self.board.reset();
+                self.strings.reset();
+            }
+            return;
+        }
         let frames = left.len().min(right.len());
         let mut start = 0;
         while start < frames {
@@ -351,6 +367,10 @@ impl Upright {
     }
 
     fn render_chunk(&mut self, frames: usize) {
+        #[cfg(test)]
+        {
+            self.rendered_chunks += 1;
+        }
         let fade_frames = self.choke_frames() as f32;
         let send = &mut self.send[..frames];
         send.fill(0.);
@@ -583,6 +603,27 @@ mod tests {
         assert_eq!(sounding(&upright, 64), Some(Gate::Held));
         assert_eq!(sounding(&upright, 60), None);
         assert!(out[2400..].iter().any(|x| x.abs() > 1e-3), "64 sounds on");
+    }
+
+    /// Sixth review: a silent engine still ran its body and its 88 sympathetic strings for
+    /// every frame, whichever model played.
+    #[test]
+    fn a_silent_engine_adds_nothing_and_skips_its_work() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        let (mut left, mut right) = ([0.25; 256], [0.25; 256]);
+        // A second of silence.
+        for _ in 0..48_000 / 256 {
+            upright.render(&mut left, &mut right);
+        }
+        assert!(
+            left.iter().chain(&right).all(|&x| x == 0.25),
+            "it adds nothing"
+        );
+        assert_eq!(upright.rendered_chunks, 0, "and computes nothing");
+        // It still plays at once.
+        upright.note_on(note(60));
+        let out = render_in_blocks(&mut upright, 4800, 256);
+        assert!(out.iter().any(|x| x.abs() > 1e-3));
     }
 
     #[test]
