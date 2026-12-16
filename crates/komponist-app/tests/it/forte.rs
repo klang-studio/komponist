@@ -254,6 +254,11 @@ fn upright_side_section_switches_its_parts_and_controls() {
             }
             h.hover_at(egui::pos2(900., 300.));
             h.run_steps(30);
+            // The CPU readout changes from run to run; a snapshot uses the masks set before it.
+            let cpu = h
+                .get_by_role_and_label(Role::Status, lang.transport_cpu())
+                .rect();
+            h.mask(cpu.expand(2.));
             h.snapshot("forte-upright-felt-1x");
         }
         // The drawing's parts select the matching tab.
