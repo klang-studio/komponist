@@ -134,7 +134,11 @@ pub(crate) fn draw_cell(
     let mut ctx = context(cu.ctx(), card.device);
     ctx.fill_missing(defaults);
     let native = card.native_cell(cell);
-    if let Some(selector) = native.and_then(|cell| cell.selector.as_ref()) {
+    // A slider list draws its own selector as tabs.
+    if let Some(selector) = native
+        .filter(|_| cell.widget != WidgetKind::SliderList)
+        .and_then(|cell| cell.selector.as_ref())
+    {
         let layout = card.native_layout.as_ref().expect("native selector");
         let locale = komponist_ui::lang(cu.ctx()).code();
         let text = |labels| layout.label(labels, locale).unwrap_or_default();
@@ -3175,7 +3179,7 @@ mod tests {
     fn mechanism() -> komponist_plugin_api::device_canvas::DisplayList {
         use komponist_plugin_api::device_canvas::{
             Action as Target, Alignment, Axis, Condition, DisplayList, Frame, INK, Live, Paint,
-            Rotate, Shape, Style, Text, TextStyle, Transform, Value,
+            Rotate, Scale, Shape, Style, Text, TextStyle, Transform, Value,
         };
         let fill = |role: &str| Style::fill(Paint::role(role));
         let outlined = |role: &str| Style {
@@ -3190,9 +3194,21 @@ mod tests {
         };
         let group = |when, children| Shape::Group {
             transform: Transform::default(),
+            clip: None,
             opacity: Value::Fixed(1.0),
             when,
             children,
+        };
+        let button = |id: &str, min: [f32; 2], action| Shape::Target {
+            id: id.into(),
+            points: vec![
+                min,
+                [min[0] + 56.0, min[1]],
+                [min[0] + 56.0, min[1] + 20.0],
+                [min[0], min[1] + 20.0],
+            ],
+            label: id.into(),
+            action,
         };
         let swing = Live {
             live: "strikes".into(),
@@ -3205,16 +3221,92 @@ mod tests {
             [368.0, 148.0],
             [300.0, 148.0],
         ];
+        // A dashed pin that the damper channel shortens from its foot, and a wave clipped to
+        // its window.
+        let pin = Shape::Group {
+            transform: Transform {
+                scale: Some(Scale {
+                    pivot: [224.0, 171.0],
+                    x: 1.0.into(),
+                    y: Value::Live(Live {
+                        live: "damper".into(),
+                        since: Vec::new(),
+                        map: Some([1.0, 0.5]),
+                    }),
+                }),
+                ..Transform::default()
+            },
+            clip: None,
+            opacity: Value::Fixed(1.0),
+            when: None,
+            children: vec![Shape::Path {
+                points: vec![[224.0, 171.0], [224.0, 110.0]],
+                closed: false,
+                style: Style {
+                    dash: Some([2.0, 2.0]),
+                    ..Style::stroke(Paint::role("text.3"), 1.0)
+                },
+            }],
+        };
+        let wave = Shape::Group {
+            transform: Transform::default(),
+            clip: Some([[200.0, 150.0], [280.0, 190.0]]),
+            opacity: Value::Fixed(1.0),
+            when: None,
+            children: vec![Shape::Path {
+                points: (0..=60)
+                    .map(|i| {
+                        let x = 160.0 + 3.0 * i as f32;
+                        [x, 170.0 + 12.0 * (x / 12.0).sin()]
+                    })
+                    .collect(),
+                closed: false,
+                style: Style::stroke(Paint::role(INK), 1.5),
+            }],
+        };
         let shapes = vec![
             rectangle([0.0, 0.0], [476.0, 200.0], 4.0, fill("surface.2")),
+            pin,
+            wave,
+            group(
+                Some(Condition::Hovered {
+                    target: "upright".into(),
+                }),
+                vec![rectangle([8.0, 8.0], [64.0, 28.0], 2.0, fill("surface.4"))],
+            ),
+            Shape::Text {
+                at: [36.0, 18.0],
+                text: Text::Label("upright".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Small,
+                paint: Paint::role("text.1"),
+            },
+            button(
+                "upright",
+                [8.0, 8.0],
+                Target::Set {
+                    param_id: 1,
+                    value: 1.0,
+                },
+            ),
+            Shape::Text {
+                at: [406.0, 18.0],
+                text: Text::Label("strike".into()),
+                alignment: Alignment::Center,
+                style: TextStyle::Small,
+                paint: Paint::role("text.1"),
+            },
+            button("strike", [378.0, 8.0], Target::Audition { key: 60 }),
             Shape::Group {
                 transform: Transform {
+                    scale: None,
                     rotate: Some(Rotate {
                         pivot: [150.0, 120.0],
                         degrees: Value::Live(swing),
                     }),
                     translate: None,
                 },
+                clip: None,
                 opacity: Value::Fixed(1.0),
                 when: None,
                 children: vec![
@@ -3226,6 +3318,7 @@ mod tests {
                             fill: Some(Paint::role(INK)),
                             stroke: Some(Paint::role("text.1")),
                             width: 1.0,
+                            dash: None,
                         },
                     },
                 ],
@@ -3319,16 +3412,21 @@ mod tests {
 
     /// The documented instrument page (#585) of a card whose device drew [`mechanism`].
     fn instrument_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
+        instrument_harness_with(
+            lang,
+            include_bytes!("../../../../../docs/device-extensions/canvas-example.json"),
+        )
+    }
+
+    fn instrument_harness_with(
+        lang: Lang,
+        source: &[u8],
+    ) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
         use komponist_plugin_api::native_layout::NativeLayout;
         use komponist_plugin_api::signal_taps::LiveValues;
         use std::sync::Arc;
 
-        let layout = Arc::new(
-            NativeLayout::parse(include_bytes!(
-                "../../../../../docs/device-extensions/canvas-example.json"
-            ))
-            .unwrap(),
-        );
+        let layout = Arc::new(NativeLayout::parse(source).unwrap());
         let mut card = card();
         card.layout = model::native_card_layout(&layout, lang);
         card.native_layout = Some(layout);
@@ -3405,6 +3503,21 @@ mod tests {
                 &egui_kittest::SnapshotOptions::new(),
             );
 
+            // The model button sets the model; the strike button plays a note.
+            let (upright, strike) = match lang {
+                Lang::De => ("Klavier", "Anschlagen"),
+                _ => ("Upright", "Strike"),
+            };
+            h.get_by_role_and_label(Role::RadioButton, upright).click();
+            h.get_by_role_and_label(Role::Button, strike).click();
+            h.run();
+            assert_eq!(set_params(&h), vec![(1, 1.0)]);
+            assert!(h.state().1.iter().any(|a| matches!(
+                a,
+                Action::Plugin(PluginAction::AuditionNote { key: 60, .. })
+            )));
+            h.state_mut().1.clear();
+
             // A drag on the pickup moves its parameter as one gesture.
             let at = h
                 .get_by_role_and_label(Role::Slider, pickup)
@@ -3477,6 +3590,46 @@ mod tests {
             results.extend_harness(&mut h);
         }
         results.unwrap();
+    }
+
+    #[test]
+    fn a_slider_list_draws_its_own_selector_as_tabs() {
+        // The documented page with the part selector moved into the slider list.
+        let mut value: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../docs/device-extensions/canvas-example.json"
+        ))
+        .unwrap();
+        let cells = value["pages"][0]["cells"].as_array_mut().unwrap();
+        let selector = cells.remove(0)["selector"].take();
+        cells[1]["selector"] = selector;
+        cells[1].as_object_mut().unwrap().remove("follows");
+        let mut h = instrument_harness_with(Lang::En, &serde_json::to_vec(&value).unwrap());
+        assert!(
+            h.query_by_role_and_label(Role::RadioButton, "Part: Bar")
+                .is_none()
+        );
+        let tab = h.get_by_role_and_label(Role::Tab, "Bar");
+        assert_eq!(tab.accesskit_node().is_selected(), Some(false));
+        h.get_by_role_and_label(Role::Slider, "Hardness");
+        tab.click();
+        h.run();
+        h.get_by_role_and_label(Role::Slider, "Position");
+        assert!(
+            h.query_by_role_and_label(Role::Slider, "Hardness")
+                .is_none()
+        );
+        // The canvas's conditions follow the same selection: the bar shows selected.
+        assert_eq!(
+            h.get_by_role_and_label(Role::RadioButton, "Show the bar")
+                .accesskit_node()
+                .toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        // The model's labels follow it as in a selector cell.
+        h.state_mut().0.params[0].value = 1.0;
+        h.run();
+        h.get_by_role_and_label(Role::Tab, "Strings");
+        assert!(set_params(&h).is_empty());
     }
 
     /// The device-data example's page (#424) with the device's values.

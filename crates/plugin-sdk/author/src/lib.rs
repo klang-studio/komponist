@@ -167,10 +167,24 @@ pub struct Panel {
 pub struct SliderList {
     /// The context key of the selector whose options switch the sections, if any.
     pub follows: Option<&'static str>,
+    /// The list's own selector, drawn as tabs above the sections, instead of `follows`.
+    pub tabs: Option<SliderTabs>,
     /// One list of sections per option of that selector, else exactly one.
     pub sections: Vec<Vec<SliderSection>>,
     /// The rows a section is divided into at least.
     pub min_rows: u8,
+}
+
+/// The selector a [`SliderList`] draws as tabs: its context key, its accessible name and one
+/// label per option. [`Panel::option_variants`] may let the labels follow a parameter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SliderTabs {
+    /// The selection's context key, which canvas targets and conditions name too.
+    pub key: &'static str,
+    /// The accessible name of the selection.
+    pub labels: Labels,
+    /// One label per tab, in option order.
+    pub options: Vec<Labels>,
 }
 
 /// A section of a [`SliderList`]: an optional header and its rows.
@@ -544,6 +558,26 @@ pub unsafe fn compile<P: ClapPlugin>(
                 if let Some(follows) = list.follows {
                     wire_cell["follows"] = json!(follows);
                     cell_selections = true;
+                }
+                if let Some(tabs) = &list.tabs {
+                    let mut selector =
+                        json!({"key": tabs.key, "labels": tabs.labels, "options": tabs.options});
+                    if let Some((driver, variants)) =
+                        panel.option_variants.get(&ParamId::new(tabs.key))
+                    {
+                        if variants
+                            .iter()
+                            .any(|labels| labels.len() != tabs.options.len())
+                        {
+                            return Err(error("option variants must match the selector's options"));
+                        }
+                        selector["option_variants"] =
+                            json!({"param_id": resolve_id(driver)?, "variants": variants});
+                        option_variants = true;
+                    }
+                    wire_cell["selector"] = selector;
+                    cell_selections = true;
+                    panel_selections |= tabs.options.len() > 4;
                 }
                 cells.push(wire_cell);
                 slider_lists = true;

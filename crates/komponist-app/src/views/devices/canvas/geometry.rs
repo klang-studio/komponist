@@ -50,6 +50,11 @@ impl Affine {
         ])
     }
 
+    /// A stretch by `sx`, `sy` around `pivot`.
+    pub(super) fn scaling([px, py]: Point, sx: f32, sy: f32) -> Self {
+        Self([sx, 0.0, 0.0, sy, px - sx * px, py - sy * py])
+    }
+
     /// `inner` first, then `self`.
     pub(super) fn then(self, inner: Self) -> Self {
         let [a, b, c, d, e, f] = self.0;

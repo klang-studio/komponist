@@ -11,7 +11,7 @@ use nice_plug::wrapper::clap::Wrapper;
 
 pub use komponist_plugin_api::device_canvas::{
     Action, Alignment, Axis, Condition, DisplayList, EXTENSION_ID, FmFrame, Frame, INK, Live,
-    MAX_FM_OPERATORS, Paint, Point, Rotate, Shape, Style, Text, TextStyle, Transform, Value,
+    MAX_FM_OPERATORS, Paint, Point, Rotate, Scale, Shape, Style, Text, TextStyle, Transform, Value,
 };
 
 /// Collects a canvas's shapes in painter order.
@@ -113,6 +113,7 @@ impl Painter {
         paint(&mut inner);
         self.push(Shape::Group {
             transform: group.transform,
+            clip: group.clip,
             opacity: group.opacity,
             when: group.when,
             children: inner.0,
@@ -139,8 +140,10 @@ impl Painter {
 /// How a [`Painter::group`] moves, fades and shows its shapes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// Rotation and translation, in the parent's coordinates.
+    /// Scale, rotation and translation, in the parent's coordinates.
     pub transform: Transform,
+    /// The rectangle (`[min, max]` in the parent's coordinates) the children are clipped to.
+    pub clip: Option<[Point; 2]>,
     /// 0…1, multiplied into every paint of the group.
     pub opacity: Value,
     /// The panel state under which the group shows; always without one.
@@ -151,6 +154,7 @@ impl Default for Group {
     fn default() -> Self {
         Self {
             transform: Transform::default(),
+            clip: None,
             opacity: Value::Fixed(1.0),
             when: None,
         }
@@ -164,6 +168,22 @@ impl Group {
             pivot,
             degrees: degrees.into(),
         });
+        self
+    }
+
+    /// Stretched by `x`, `y` around `pivot`, before any rotation; strokes keep their width.
+    pub fn scale(mut self, pivot: Point, x: impl Into<Value>, y: impl Into<Value>) -> Self {
+        self.transform.scale = Some(Scale {
+            pivot,
+            x: x.into(),
+            y: y.into(),
+        });
+        self
+    }
+
+    /// Clipped to the rectangle from `min` to `max`.
+    pub fn clip(mut self, min: Point, max: Point) -> Self {
+        self.clip = Some([min, max]);
         self
     }
 

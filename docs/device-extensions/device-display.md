@@ -42,7 +42,8 @@ Coordinates must be finite and at most 100,000 in magnitude.
 | `target` | `id`, `points` (a closed polygon), `label`, `action` |
 
 A style has a `fill`, a `stroke` and a stroke `width` in points (0 for one physical pixel, at most
-16); a shape needs at least one paint, and only a closed path may be filled. A closed path may be
+16); a shape needs at least one paint, and only a closed path may be filled. `dash`, `[on, off]` in
+canvas units, dashes the stroke along the outline. A closed path may be
 concave; it must not cross itself. A paint names a colour `role`: a host colour token without
 `color.` (`surface.3`, `text.2`, `canvas.white-key`) or `ink`, the device's track colour. `mix`
 (0–1) moves the colour towards the track colour and `opacity` (0–1) fades it.
@@ -59,7 +60,8 @@ without turning the text.
 Wherever a number may move (a group's rotation and translation, an opacity), it may be a live
 value instead: `{"live": channel, "since": [[ms, value], …], "map": [from, to]}`. The channel is
 one of the canvas's `live` channels, read from the [signal tap](signal-taps.md) the layout names
-(kind 7). Without `since` the value is the channel's; with it, the channel counts events and the
+(kind 7). The canvas's context menu lets the user switch the animation off; every channel then
+reads 0, so a device publishes a channel's resting state as 0. Without `since` the value is the channel's; with it, the channel counts events and the
 value is the envelope over the milliseconds since the count last changed, linear between
 breakpoints with rising times and held after the last one (at most 16 breakpoints). Before the
 first change the last breakpoint holds. `map` scales the result from 0–1 onto a range. The host
@@ -68,8 +70,11 @@ device.
 
 ### Groups and conditions
 
-A group moves, fades and shows its children together. Its `transform` first rotates them
-clockwise by `degrees` around `pivot`, then translates them, both in the parent's coordinates.
+A group moves, fades and shows its children together. Its `transform` first stretches them by
+the factors `x` and `y` around the `scale` pivot (a pin that grows from a fixed end; strokes keep
+their width), then rotates them clockwise by `degrees` around the `rotate` pivot, then
+translates them, all in the parent's coordinates. `clip`, `[min, max]` in the parent's
+coordinates, cuts the children off outside that rectangle (a wave that scrolls through a window).
 A group with `when` shows only while its condition holds:
 
 | Condition | Holds while |
@@ -84,12 +89,20 @@ A group with `when` shows only while its condition holds:
 
 A target is an invisible area the user points at; groups with `hovered` and `dragged` draw its
 feedback. Its `id` is unique in the frame and its `label` is a key of the canvas's `labels`, its
-accessible name. Its `action` is either `{"select": {"selector": key, "option": n}}`, which a
-click runs, or `{"drag": {"x": axis, "y": axis}}` with one or two axes. An axis names a
-`param_id` and the change of the parameter's normalized value per canvas unit the pointer moves
-right or down (`per_unit`, negative to invert). A drag is one gesture and one undo step; the
-arrow keys step the parameters while the target has the focus. A drag target reads as a slider,
-a select target as a radio button.
+accessible name. Its `action` is one of:
+
+- `{"select": {"selector": key, "option": n}}`: a click picks the option; the target reads as a
+  radio button;
+- `{"set": {"param_id": id, "value": v}}`: a click sets the parameter to the CLAP plain value, one
+  undo step; the target reads as a radio button, selected while the parameter has the value;
+- `{"audition": {"key": k}}`: a click plays MIDI key `k` on the device; the target reads as a
+  button;
+- `{"drag": {"x": axis, "y": axis}}` with one or two axes.
+
+For a drag, an axis names a `param_id` and the change of the parameter's normalized value per
+canvas unit the pointer moves right or down (`per_unit`, negative to invert). A drag is one
+gesture and one undo step; the arrow keys step the parameters while the target has the focus. A
+drag target reads as a slider.
 
 ## FM diagrams
 

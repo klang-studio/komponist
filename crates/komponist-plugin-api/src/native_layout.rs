@@ -1101,7 +1101,9 @@ pub struct Cell {
 }
 
 /// Labelled horizontal sliders in rows (#585). The cell's height is divided among the
-/// sections; a section with a heading starts with it, and its rows share the rest evenly.
+/// sections; a section with a heading starts with it, and its rows share the rest evenly. The
+/// cell either follows a selector of the page or carries its own `selector`, which the host
+/// draws as tabs above the sections.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderList {
     /// One list of sections per option of the followed selector, else exactly one.
@@ -2573,10 +2575,11 @@ impl NativeLayout {
                 } else if cell.widget == Widget::ParamList {
                     self.validate_param_list(cell, &locales)?;
                 } else if cell.widget == Widget::SliderList {
-                    let options = cell
-                        .follows
-                        .as_deref()
-                        .map_or(Some(1), |key| selectors.get(key).copied());
+                    let options = match (&cell.selector, cell.follows.as_deref()) {
+                        (Some(selector), _) => Some(selector.options.len()),
+                        (None, Some(key)) => selectors.get(key).copied(),
+                        (None, None) => Some(1),
+                    };
                     self.validate_slider_list(cell, options, &locales)?;
                 } else if cell.widget == Widget::ParamGrid {
                     let grid = self.validate_param_grid(cell, &locales)?;
@@ -2775,7 +2778,9 @@ impl NativeLayout {
                 && cell.graph.is_none()
                 && cell.canvas.is_none()
                 && cell.choices.is_none()
-                && cell.selector.is_none()
+                && cell.selector.as_ref().is_none_or(|selector| {
+                    selector.option_headings.is_empty() && selector.linked.is_none()
+                })
                 && cell.variant_bindings().next().is_none()
                 && cell.value_variants.is_empty()
                 && Some(list.sections.len()) == options
@@ -3017,11 +3022,16 @@ impl NativeLayout {
             .as_ref()
             .map_or(&[][..], |graph| graph.variants.as_slice());
         check(
-            cell.selector.is_some()
-                == matches!(
-                    cell.widget,
-                    Widget::Selector | Widget::DropdownSelector | Widget::ColumnSelector
-                ),
+            if cell.widget == Widget::SliderList {
+                // A slider list may carry its own selector, drawn as tabs, or follow one.
+                cell.selector.is_none() || cell.follows.is_none()
+            } else {
+                cell.selector.is_some()
+                    == matches!(
+                        cell.widget,
+                        Widget::Selector | Widget::DropdownSelector | Widget::ColumnSelector
+                    )
+            },
             "selector binding",
         )?;
         let Some(key) = &cell.follows else {
@@ -5609,6 +5619,25 @@ mod tests {
         assert_eq!(selector.options_at(Some(0.0), 0.0)[1]["en"], "Bar");
         assert_eq!(selector.options_at(Some(5.0), 0.0)[1]["en"], "Bar");
         assert_eq!(selector.options_at(None, 0.0)[1]["en"], "Bar");
+
+        // The slider list may carry the part selector itself, as tabs.
+        let mut tabs = value.clone();
+        let own = tabs["pages"][0]["cells"][0]["selector"].take();
+        let cells_json = tabs["pages"][0]["cells"].as_array_mut().unwrap();
+        cells_json.remove(0);
+        cells_json[1]["selector"] = own;
+        cells_json[1].as_object_mut().unwrap().remove("follows");
+        let layout_tabs = parse(&tabs).unwrap();
+        let list_cell = &layout_tabs.pages[0].cells[1];
+        assert_eq!(list_cell.selector.as_ref().unwrap().key, "part");
+        let mut both = tabs.clone();
+        both["pages"][0]["cells"][1]["follows"] = serde_json::json!("part");
+        assert!(parse(&both).is_err());
+        let mut linked = tabs;
+        linked["pages"][0]["cells"][1]["selector"]["option_headings"] =
+            serde_json::json!([{"before": 1, "labels": {"en": "More", "de": "Mehr"}}]);
+        assert!(parse(&linked).is_err());
+
         let list = cells[2].slider_list.as_ref().unwrap();
         assert_eq!(list.min_rows, 3);
         assert_eq!(

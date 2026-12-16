@@ -4,6 +4,7 @@ use komponist_plugin_api::native_layout::{Canvas, FmDiagram};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::timeline::wheel;
+use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::device::fm_algorithm::{FmAlgorithm, Topology};
 use komponist_ui::{fonts, px};
 
@@ -18,6 +19,12 @@ const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 
 mod geometry;
 mod scene;
+
+/// Whether the canvas `id` animates its live channels (the user can switch it off).
+fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(id.with("motion")))
+        .unwrap_or(true)
+}
 
 pub(super) fn draw(
     ui: &mut Ui,
@@ -72,13 +79,26 @@ pub(super) fn draw(
         return true;
     }
     let id = ui.scope_id().with((&canvas.key, card.device));
-    let sense = if canvas.horizontal_viewport {
+    // The context menu of a canvas with live channels switches its animation.
+    let sense = if canvas.horizontal_viewport || canvas.live.is_some() {
         Sense::click()
     } else {
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+    if canvas.live.is_some() {
+        let moving = motion(ui.ctx(), id);
+        let t = komponist_ui::lang(ui.ctx());
+        let entries = [Entry::action(t.devices_canvas_animation(), ()).checked(moving)];
+        if ContextMenu::new(name, &entries)
+            .show_on(&response)
+            .is_some()
+        {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(id.with("motion"), !moving));
+        }
+    }
     if let Some(description) = description {
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_description(description));

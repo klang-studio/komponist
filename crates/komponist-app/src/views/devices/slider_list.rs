@@ -1,10 +1,10 @@
 //! A slider list (#585): sections of labelled horizontal sliders, the sections following a
 //! selector of the page. The device names the rows; the host draws and edits them.
 
-use egui::{Align2, Key, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use komponist_plugin_api::native_layout::{SliderRow, SliderSection};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{TrackPalette, color, typography};
+use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::widgets::metrics::device::slider_list as m;
 use komponist_ui::{fonts, px};
 
@@ -27,7 +27,12 @@ pub(super) fn draw(
     let (Some(list), Some(layout)) = (&native.slider_list, &card.native_layout) else {
         return false;
     };
-    let option = native.follows.as_deref().map_or(0, |key| {
+    let key = native
+        .selector
+        .as_ref()
+        .map(|selector| selector.key.as_str())
+        .or(native.follows.as_deref());
+    let option = key.map_or(0, |key| {
         let slot = cells::native_selection_id(card, key);
         cells::native_selection(ui.ctx(), slot, list.sections.len())
     });
@@ -35,6 +40,16 @@ pub(super) fn draw(
         return false;
     };
     let lang = komponist_ui::lang(ui.ctx()).code();
+    let mut rect = rect;
+    if let Some(selector) = &native.selector {
+        let names: Vec<&str> = card
+            .selector_options(selector)
+            .iter()
+            .map(|labels| layout.label(labels, lang).unwrap_or_default())
+            .collect();
+        let well = tabs(ui, card, &selector.key, &names, option, palette, rect);
+        rect.min.y = well.bottom() + m::TAB_GAP;
+    }
     let height = rect.height() / sections.len().max(1) as f32;
     for (index, section) in sections.iter().enumerate() {
         let top = rect.top() + index as f32 * height;
@@ -70,6 +85,118 @@ pub(super) fn draw(
         );
     }
     true
+}
+
+/// The list's own selector as a grid of tabs, two to a row, in a well at the top of `rect`;
+/// returns the well. The arrow keys move between the tabs.
+fn tabs(
+    ui: &mut Ui,
+    card: &Card,
+    key: &str,
+    names: &[&str],
+    selected: usize,
+    palette: &TrackPalette,
+    rect: Rect,
+) -> Rect {
+    let gap = m::TAB_GAP;
+    let rows = names.len().div_ceil(2);
+    let size = vec2((rect.width() - 4.0 * gap - 3.0 * gap) * 0.5, m::TAB_HEIGHT);
+    let well = Rect::from_min_size(
+        rect.min + vec2(2.0 * gap, 2.0 * gap),
+        vec2(rect.width() - 4.0 * gap, rows as f32 * (size.y + gap) + gap),
+    );
+    px::fill(ui.painter(), well, radius::M, color32(color::SURFACE_0));
+    let ink = color32(palette.base);
+    let id = ui.scope_id().with(("slider_list_tabs", card.device, key));
+    let tab_id = |i: usize| id.with(i);
+    for (i, &name) in names.iter().enumerate() {
+        let tab = Rect::from_min_size(
+            well.min
+                + vec2(gap, gap)
+                + vec2(
+                    (i % 2) as f32 * (size.x + gap),
+                    (i / 2) as f32 * (size.y + gap),
+                ),
+            size,
+        );
+        let r = ui.interact(tab, tab_id(i), Sense::click());
+        let on = selected == i;
+        r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, name));
+        // A tab reads as selected, not as toggled.
+        ui.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_selected(on));
+        let mut next = r.clicked().then_some(i);
+        if r.has_focus() {
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    r.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let step = ui.input_mut(|input| {
+                [
+                    (Key::ArrowLeft, -1),
+                    (Key::ArrowRight, 1),
+                    (Key::ArrowUp, -2),
+                    (Key::ArrowDown, 2),
+                ]
+                .into_iter()
+                .find_map(|(key, step)| {
+                    input
+                        .consume_key(egui::Modifiers::NONE, key)
+                        .then_some(step)
+                })
+            });
+            if let Some(step) = step {
+                let target = i as isize + step;
+                if (0..names.len() as isize).contains(&target) {
+                    next = Some(target as usize);
+                }
+            }
+        }
+        if let Some(target) = next {
+            cells::set_native_selection(ui.ctx(), card, key, target);
+            ui.memory_mut(|memory| memory.request_focus(tab_id(target)));
+        }
+        if on || r.hovered() {
+            let fill = color32(color::SURFACE_4);
+            px::fill(
+                ui.painter(),
+                tab,
+                radius::S,
+                if on {
+                    fill.lerp_to_gamma(ink, m::TAB_SELECTED_MIX)
+                } else {
+                    fill
+                },
+            );
+        }
+        if r.has_focus() || on {
+            px::outline(
+                ui.painter(),
+                tab,
+                radius::S,
+                0.0,
+                if r.has_focus() {
+                    color32(color::TEXT_1)
+                } else {
+                    ink.gamma_multiply(m::TAB_OUTLINE_OPACITY)
+                },
+            );
+        }
+        ui.painter().text(
+            tab.center(),
+            Align2::CENTER_CENTER,
+            name,
+            fonts::font_id(&typography::SMALL),
+            if on { ink } else { color32(color::TEXT_2) },
+        );
+    }
+    well
 }
 
 fn x(rect: Rect, fraction: f32) -> f32 {

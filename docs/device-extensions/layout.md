@@ -127,6 +127,9 @@ A `slider_list` cell, with `slider-lists` in `required_capabilities`, shows labe
 sliders in sections, two or more columns wide and one to three full rows high. Its
 `slider_list.sections` holds one list of one to four sections per option of the selector the cell
 `follows` (the cell needs `cell-selections` for that), or exactly one list without `follows`.
+Instead of following, the cell may carry its own `selector` (`key`, `labels`, `options` and
+`option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
+the sections, and canvas targets and conditions name it like any selector of the page.
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
 a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside

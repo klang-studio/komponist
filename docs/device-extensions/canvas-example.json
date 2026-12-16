@@ -67,7 +67,9 @@
             "labels": {
               "hammer": {"en": "Hammer", "de": "Hammer"},
               "pickup": {"en": "Pickup position", "de": "Position des Tonabnehmers"},
-              "show-bar": {"en": "Show the bar", "de": "Stab zeigen"}
+              "show-bar": {"en": "Show the bar", "de": "Stab zeigen"},
+              "upright": {"en": "Upright", "de": "Klavier"},
+              "strike": {"en": "Strike", "de": "Anschlagen"}
             },
             "live": {"tap": "action", "channels": ["strikes", "damper"]}
           }

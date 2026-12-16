@@ -661,6 +661,14 @@ pub mod metrics {
             pub const THUMB: f32 = 4.0;
             /// How far one arrow key moves a slider, normalized.
             pub const KEY_STEP: f64 = 0.01;
+            /// A tab of the list's own selector (Forte proposal: two 19-point rows with a
+            /// two-point gutter and inset).
+            pub const TAB_HEIGHT: f32 = 19.0;
+            pub const TAB_GAP: f32 = 2.0;
+            /// How far the selected tab's fill moves towards the track colour, and the
+            /// opacity of its outline (Forte proposal: 0.09 and 0.65).
+            pub const TAB_SELECTED_MIX: f32 = 0.09;
+            pub const TAB_OUTLINE_OPACITY: f32 = 0.65;
         }
     }
 

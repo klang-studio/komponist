@@ -1174,6 +1174,12 @@
         "cols": { "type": "integer", "minimum": 2, "maximum": 14 },
         "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
         "follows": { "$ref": "#/$defs/selection_key" },
+        "selector": {
+          "allOf": [
+            { "$ref": "#/$defs/selector_payload" },
+            { "not": { "anyOf": [{ "required": ["option_headings"] }, { "required": ["linked"] }] } }
+          ]
+        },
         "slider_list": {
           "type": "object",
           "required": ["sections"],
@@ -1213,7 +1219,7 @@
           { "required": ["choices"] },
           { "required": ["variants"] },
           { "required": ["value_variants"] },
-          { "required": ["selector"] },
+          { "required": ["selector", "follows"] },
           { "required": ["graph"] },
           { "required": ["canvas"] },
           { "required": ["enabled_when"] },

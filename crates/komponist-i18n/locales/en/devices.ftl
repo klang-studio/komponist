@@ -254,6 +254,7 @@ devices-widget-param-list = Parameter List
 # Placeholder: widget kind.
 devices-widget-param-grid = Parameter Grid
 devices-widget-slider-list = Slider List
+devices-canvas-animation = Animation
 
 # Placeholder: widget kind.
 devices-widget-column-select = Column Select

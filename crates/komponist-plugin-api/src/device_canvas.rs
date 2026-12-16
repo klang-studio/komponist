@@ -211,6 +211,9 @@ pub struct Style {
     /// pixel.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub width: f32,
+    /// Dash and gap lengths in canvas units: the stroke is dashed along the outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<[f32; 2]>,
 }
 
 impl Style {
@@ -236,6 +239,9 @@ impl Style {
             && self.fill.as_ref().is_none_or(Paint::valid)
             && self.stroke.as_ref().is_none_or(Paint::valid)
             && (0.0..=MAX_WIDTH).contains(&self.width)
+            && self.dash.is_none_or(|dash| {
+                self.stroke.is_some() && dash.into_iter().all(|d| coordinate(d) && d > 0.0)
+            })
     }
 }
 
@@ -285,14 +291,25 @@ impl Text {
     }
 }
 
-/// Moves a group: first a rotation around `pivot`, then a translation, both in the group's
-/// parent coordinates.
+/// Moves a group: first a scale around its pivot, then a rotation around `pivot`, then a
+/// translation, all in the group's parent coordinates.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Transform {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotate: Option<Rotate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translate: Option<[Value; 2]>,
+}
+
+/// Stretches a group along each axis around `pivot` (a line that grows from a fixed end);
+/// stroke widths keep their size.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Scale {
+    pub pivot: Point,
+    pub x: Value,
+    pub y: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -304,7 +321,10 @@ pub struct Rotate {
 
 impl Transform {
     fn valid(&self) -> bool {
-        self.rotate.as_ref().is_none_or(|rotate| {
+        let factor = |f: f32| f.is_finite() && f.abs() <= 1000.0;
+        self.scale.as_ref().is_none_or(|scale| {
+            point(scale.pivot) && scale.x.valid(factor) && scale.y.valid(factor)
+        }) && self.rotate.as_ref().is_none_or(|rotate| {
             point(rotate.pivot) && rotate.degrees.valid(|d| d.is_finite() && d.abs() <= 3600.0)
         }) && self
             .translate
@@ -314,7 +334,7 @@ impl Transform {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.rotate.is_none() && self.translate.is_none()
+        self.scale.is_none() && self.rotate.is_none() && self.translate.is_none()
     }
 }
 
@@ -396,6 +416,11 @@ pub struct Axis {
 pub enum Action {
     /// A click picks this option of a selector of the page.
     Select { selector: String, option: u8 },
+    /// A click sets a parameter to this CLAP plain value, one undo step; the target reads as
+    /// selected while the parameter has it.
+    Set { param_id: u32, value: f64 },
+    /// A click plays this MIDI key on the device, as the browser's audition does.
+    Audition { key: u8 },
     /// A drag edits one or two parameters as one gesture and one undo step; the arrow keys
     /// step them while the target has the keyboard focus.
     Drag {
@@ -415,21 +440,27 @@ impl Action {
         };
         match self {
             Self::Select { selector, .. } => canvas_key(selector),
+            Self::Set { value, .. } => value.is_finite(),
+            Self::Audition { key } => *key <= 127,
             Self::Drag { x, y } => (x.is_some() || y.is_some()) && axis(x) && axis(y),
         }
     }
 
     /// The parameters the action edits.
     pub fn parameter_ids(&self) -> impl Iterator<Item = u32> {
-        let axes = match self {
-            Self::Select { .. } => [None, None],
-            Self::Drag { x, y } => [*x, *y],
+        let ids = match self {
+            Self::Select { .. } | Self::Audition { .. } => [None, None],
+            Self::Set { param_id, .. } => [Some(*param_id), None],
+            Self::Drag { x, y } => [x.map(|axis| axis.param_id), y.map(|axis| axis.param_id)],
         };
-        axes.into_iter().flatten().map(|axis| axis.param_id)
+        ids.into_iter().flatten()
     }
 }
 
 /// A display shape in the canvas's coordinates.
+// A group's transform makes it the largest variant. Lists are built on the main thread when a
+// parameter changes and drawn from a reference, so boxing it would only cost the authors.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Shape {
@@ -466,10 +497,13 @@ pub enum Shape {
         style: TextStyle,
         paint: Paint,
     },
-    /// Shapes moved, faded and shown together.
+    /// Shapes moved, faded and shown together, optionally clipped to a rectangle of the
+    /// group's parent coordinates (`[min, max]`).
     Group {
         #[serde(default, skip_serializing_if = "Transform::is_identity")]
         transform: Transform,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<[Point; 2]>,
         #[serde(default = "one", skip_serializing_if = "is_one")]
         opacity: Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,11 +566,14 @@ impl Shape {
             } => point(*at) && text.valid() && paint.valid(),
             Self::Group {
                 transform,
+                clip,
                 opacity,
                 when,
                 children,
             } => {
-                transform.valid()
+                clip.is_none_or(|[min, max]| {
+                    point(min) && point(max) && min[0] <= max[0] && min[1] <= max[1]
+                }) && transform.valid()
                     && opacity.valid(unit)
                     && when.as_ref().is_none_or(|when| when.valid(0))
                     && children
@@ -681,6 +718,7 @@ mod tests {
                 fill: Some(Paint::role("surface.3").mix(0.5)),
                 stroke: Some(Paint::role(INK)),
                 width: 1.0,
+                dash: None,
             },
         }
     }
@@ -705,6 +743,7 @@ mod tests {
     fn group(when: Option<Condition>, children: Vec<Shape>) -> Shape {
         Shape::Group {
             transform: Transform::default(),
+            clip: None,
             opacity: 1.0.into(),
             when,
             children,
@@ -715,6 +754,15 @@ mod tests {
     fn every_shape_round_trips() {
         let hammer = Shape::Group {
             transform: Transform {
+                scale: Some(Scale {
+                    pivot: [133.0, 171.0],
+                    x: 1.0.into(),
+                    y: Value::Live(Live {
+                        live: "lift".to_owned(),
+                        since: vec![],
+                        map: Some([1.0, 0.6]),
+                    }),
+                }),
                 rotate: Some(Rotate {
                     pivot: [248.0, 101.0],
                     degrees: Value::Live(Live {
@@ -725,6 +773,7 @@ mod tests {
                 }),
                 translate: Some([Value::Fixed(0.0), 2.0.into()]),
             },
+            clip: Some([[0.0, 0.0], [476.0, 200.0]]),
             opacity: 0.75.into(),
             when: Some(Condition::Not(Box::new(Condition::All(vec![
                 Condition::Selected {
@@ -757,7 +806,10 @@ mod tests {
                 Shape::Ellipse {
                     center: [5.0, 5.0],
                     radius: [3.0, 2.0],
-                    style: Style::stroke(Paint::role("line.2"), 0.0),
+                    style: Style {
+                        dash: Some([2.0, 2.0]),
+                        ..Style::stroke(Paint::role("line.2"), 0.0)
+                    },
                 },
                 Shape::Text {
                     at: [1.0, 1.0],
@@ -797,6 +849,21 @@ mod tests {
                         option: 1,
                     },
                 },
+                Shape::Target {
+                    id: "reed".to_owned(),
+                    points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+                    label: "reed".to_owned(),
+                    action: Action::Set {
+                        param_id: 0,
+                        value: 1.0,
+                    },
+                },
+                Shape::Target {
+                    id: "strike".to_owned(),
+                    points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+                    label: "strike".to_owned(),
+                    action: Action::Audition { key: 60 },
+                },
             ],
         };
         let list = list(vec![hammer]);
@@ -804,7 +871,7 @@ mod tests {
             DisplayList::decode(&list.encode().unwrap()),
             Some(list.clone())
         );
-        assert_eq!(list.frames[0].walk().count(), 8);
+        assert_eq!(list.frames[0].walk().count(), 10);
         let wire = String::from_utf8(list.encode().unwrap()).unwrap();
         assert!(
             wire.contains(r#""fill":{"role":"surface.3","mix":0.5}"#),
@@ -849,6 +916,20 @@ mod tests {
         rejects(path(vec![[0.0, 0.0]], false, stroke(INK)));
         rejects(path(line.clone(), true, stroke(INK)));
         rejects(path(line.clone(), false, Style::default()));
+        let dashed = |dash| Style {
+            dash: Some(dash),
+            ..stroke(INK)
+        };
+        rejects(path(line.clone(), false, dashed([0.0, 2.0])));
+        rejects(path(line.clone(), false, dashed([2.0, f32::INFINITY])));
+        rejects(path(
+            line.clone(),
+            true,
+            Style {
+                dash: Some([2.0, 2.0]),
+                ..Style::fill(Paint::role(INK))
+            },
+        ));
         rejects(path(line.clone(), false, stroke("purple")));
         rejects(path(line.clone(), false, stroke("color.text.1")));
         let mut filled = stroke("text.1");
@@ -915,6 +996,28 @@ mod tests {
                 y: None,
             },
         ));
+        rejects(target("strike", Action::Audition { key: 128 }));
+        rejects(target(
+            "model",
+            Action::Set {
+                param_id: 0,
+                value: f64::NAN,
+            },
+        ));
+        let mut clipped = group(None, vec![rectangle()]);
+        if let Shape::Group { clip, .. } = &mut clipped {
+            *clip = Some([[10.0, 0.0], [0.0, 10.0]]);
+        }
+        rejects(clipped);
+        let mut stretched = group(None, vec![rectangle()]);
+        if let Shape::Group { transform, .. } = &mut stretched {
+            transform.scale = Some(Scale {
+                pivot: [0.0, 0.0],
+                x: f32::INFINITY.into(),
+                y: 1.0.into(),
+            });
+        }
+        rejects(stretched);
         let select = Action::Select {
             selector: "part".to_owned(),
             option: 0,

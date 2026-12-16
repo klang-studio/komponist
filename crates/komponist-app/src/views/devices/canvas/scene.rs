@@ -18,7 +18,7 @@ use komponist_tokens::{TrackPalette, typography};
 use komponist_ui::fonts;
 
 use super::geometry::{self, Affine};
-use crate::actions::Action;
+use crate::actions::{Action, PluginAction};
 use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
 use crate::views::gesture::gesture_actions;
@@ -83,8 +83,9 @@ pub(super) fn show(
         editing: state.editing,
     };
     scene.state = &painted;
+    let painter = scene.painter.clone();
     for shape in &frame.shapes {
-        scene.paint(shape, map, 1.0);
+        scene.paint(&painter, shape, map, 1.0);
     }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();
@@ -103,7 +104,11 @@ fn channels(ui: &Ui, card: &Card, canvas: &Canvas, id: Id) -> BTreeMap<String, C
     let Some(source) = &canvas.live else {
         return BTreeMap::new();
     };
-    let values = card.canvas_live.get(&canvas.key);
+    // With the animation off every channel rests at 0, as before the first frame.
+    let values = card
+        .canvas_live
+        .get(&canvas.key)
+        .filter(|_| super::motion(ui.ctx(), id));
     let now = ui.input(|input| input.time);
     source
         .channels
@@ -253,6 +258,13 @@ impl<'a> Scene<'a> {
         if let Some(rotate) = &transform.rotate {
             inner = inner.then(Affine::rotation(rotate.pivot, self.value(&rotate.degrees)));
         }
+        if let Some(scale) = &transform.scale {
+            inner = inner.then(Affine::scaling(
+                scale.pivot,
+                self.value(&scale.x),
+                self.value(&scale.y),
+            ));
+        }
         Some(map.then(inner))
     }
 
@@ -281,7 +293,7 @@ impl<'a> Scene<'a> {
         }
     }
 
-    fn paint(&self, shape: &Shape, map: Affine, opacity: f32) {
+    fn paint(&self, painter: &Painter, shape: &Shape, map: Affine, opacity: f32) {
         match shape {
             Shape::Path {
                 points,
@@ -290,10 +302,9 @@ impl<'a> Scene<'a> {
             } => {
                 let points: Vec<Pos2> = points.iter().map(|&point| map.apply(point)).collect();
                 if *closed {
-                    self.polygon(points, style, opacity);
+                    self.polygon(painter, map, points, style, opacity);
                 } else {
-                    self.painter
-                        .add(EguiShape::line(points, self.stroke(style, opacity)));
+                    self.outline(painter, map, points, false, style, opacity);
                 }
             }
             Shape::Rectangle {
@@ -302,12 +313,12 @@ impl<'a> Scene<'a> {
                 radius,
                 style,
             } => {
-                if map.axis_scale().is_some() {
+                if map.axis_scale().is_some() && style.dash.is_none() {
                     let fill = style
                         .fill
                         .as_ref()
                         .map_or(Color32::TRANSPARENT, |paint| self.colour(paint, opacity));
-                    self.painter.add(RectShape::new(
+                    painter.add(RectShape::new(
                         Rect::from_two_pos(map.apply(*min), map.apply(*max)),
                         radius * map.scale(),
                         fill,
@@ -317,6 +328,8 @@ impl<'a> Scene<'a> {
                 } else {
                     let outline = geometry::rounded_rectangle(*min, *max, *radius);
                     self.polygon(
+                        painter,
+                        map,
                         outline.into_iter().map(|p| map.apply(p)).collect(),
                         style,
                         opacity,
@@ -328,20 +341,20 @@ impl<'a> Scene<'a> {
                 radius,
                 style,
             } => {
-                if let Some([sx, sy]) = map.axis_scale() {
+                if let Some([sx, sy]) = map.axis_scale().filter(|_| style.dash.is_none()) {
                     let (center, radius) = (
                         map.apply(*center),
                         egui::vec2(radius[0] * sx.abs(), radius[1] * sy.abs()),
                     );
                     if let Some(paint) = &style.fill {
-                        self.painter.add(EguiShape::ellipse_filled(
+                        painter.add(EguiShape::ellipse_filled(
                             center,
                             radius,
                             self.colour(paint, opacity),
                         ));
                     }
                     if style.stroke.is_some() {
-                        self.painter.add(EguiShape::ellipse_stroke(
+                        painter.add(EguiShape::ellipse_stroke(
                             center,
                             radius,
                             self.stroke(style, opacity),
@@ -350,6 +363,8 @@ impl<'a> Scene<'a> {
                 } else {
                     let outline = geometry::ellipse(*center, *radius);
                     self.polygon(
+                        painter,
+                        map,
                         outline.into_iter().map(|p| map.apply(p)).collect(),
                         style,
                         opacity,
@@ -368,7 +383,7 @@ impl<'a> Scene<'a> {
                     Text::Value(value) => Some(value.as_str()),
                 };
                 if let Some(text) = text {
-                    self.painter.text(
+                    painter.text(
                         map.apply(*at),
                         match alignment {
                             Alignment::Left => Align2::LEFT_CENTER,
@@ -383,13 +398,21 @@ impl<'a> Scene<'a> {
             }
             Shape::Group {
                 opacity: group,
+                clip,
                 children,
                 ..
             } => {
                 if let Some(inner) = self.group(shape, map) {
                     let opacity = opacity * self.value(group).clamp(0.0, 1.0);
+                    let clipped = clip.map(|[min, max]| {
+                        let area = Rect::from_points(
+                            &[min, [max[0], min[1]], max, [min[0], max[1]]].map(|p| map.apply(p)),
+                        );
+                        painter.with_clip_rect(area.intersect(painter.clip_rect()))
+                    });
+                    let painter = clipped.as_ref().unwrap_or(painter);
                     for child in children {
-                        self.paint(child, inner, opacity);
+                        self.paint(painter, child, inner, opacity);
                     }
                 }
             }
@@ -397,22 +420,62 @@ impl<'a> Scene<'a> {
         }
     }
 
-    fn polygon(&self, points: Vec<Pos2>, style: &Style, opacity: f32) {
+    fn polygon(
+        &self,
+        painter: &Painter,
+        map: Affine,
+        points: Vec<Pos2>,
+        style: &Style,
+        opacity: f32,
+    ) {
         let stroke = self.stroke(style, opacity);
         if let Some(paint) = &style.fill {
             let fill = self.colour(paint, opacity);
             if geometry::convex(&points) {
-                self.painter.add(EguiShape::convex_polygon(
+                painter.add(EguiShape::convex_polygon(
                     points.clone(),
                     fill,
                     Stroke::NONE,
                 ));
             } else {
-                self.painter.add(geometry::fill_mesh(&points, fill));
+                painter.add(geometry::fill_mesh(&points, fill));
             }
         }
         if stroke != Stroke::NONE {
-            self.painter.add(EguiShape::closed_line(points, stroke));
+            self.outline(painter, map, points, true, style, opacity);
+        }
+    }
+
+    /// The stroke of an outline, dashed when the style says so.
+    fn outline(
+        &self,
+        painter: &Painter,
+        map: Affine,
+        mut points: Vec<Pos2>,
+        closed: bool,
+        style: &Style,
+        opacity: f32,
+    ) {
+        let stroke = self.stroke(style, opacity);
+        match style.dash {
+            Some([dash, gap]) => {
+                if closed && let Some(&first) = points.first() {
+                    points.push(first);
+                }
+                let scale = map.scale();
+                painter.extend(EguiShape::dashed_line(
+                    &points,
+                    stroke,
+                    dash * scale,
+                    gap * scale,
+                ));
+            }
+            None if closed => {
+                painter.add(EguiShape::closed_line(points, stroke));
+            }
+            None => {
+                painter.add(EguiShape::line(points, stroke));
+            }
         }
     }
 }
@@ -463,6 +526,39 @@ fn interact(
                         || inside(response.interact_pointer_pos()))
                 {
                     cells::set_native_selection(ui.ctx(), card, selector, usize::from(*option));
+                }
+            }
+            TargetAction::Set { param_id, value } => {
+                let Some(p) = card.params.iter().find(|p| p.wire == *param_id) else {
+                    continue;
+                };
+                let selected = card.wire_value(p, p.value) == *value;
+                response
+                    .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, name));
+                let clicked = response.clicked()
+                    && (response.interact_pointer_pos().is_none()
+                        || inside(response.interact_pointer_pos()));
+                if clicked && !selected {
+                    gesture_actions(
+                        &response,
+                        true,
+                        || cells::begin_param(card, p.wire),
+                        out,
+                        |out| cells::set(out, card, p, *value),
+                    );
+                    out.push(cells::touch_action(card, p, false));
+                }
+            }
+            TargetAction::Audition { key } => {
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                if response.clicked()
+                    && (response.interact_pointer_pos().is_none()
+                        || inside(response.interact_pointer_pos()))
+                {
+                    out.push(Action::Plugin(PluginAction::AuditionNote {
+                        device: card.device,
+                        key: *key,
+                    }));
                 }
             }
             TargetAction::Drag { x, y } => {
