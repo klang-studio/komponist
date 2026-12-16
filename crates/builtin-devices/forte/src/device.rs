@@ -235,6 +235,8 @@ impl Dsp for Piano {
         self.velocity = 0;
         self.energy = 0.;
         self.low = [0.; 2];
+        // The engine counts strikes from 0 again; the drawn pose starts over with it.
+        self.motion = crate::motion::Motion::default();
     }
     fn is_instrument(&self) -> bool {
         true
@@ -368,6 +370,30 @@ impl Dsp for Piano {
 mod tests {
     use super::*;
     use komponist_device_core::{DeviceNote, dispatch_note};
+    #[test]
+    fn a_strike_right_after_a_reset_throws_the_hammer_again() {
+        use crate::motion::{FRAME, channel};
+        let mut piano = Piano::new();
+        piano.activate(48000.);
+        let tap = piano.tap().unwrap();
+        tap.want_frames(1 << 20);
+        let render = |piano: &mut Piano| {
+            piano.process([&[]; 2], [&mut [0.; 128], &mut [0.; 128]]);
+            let mut frame = [0.; FRAME];
+            tap.read_latest(&mut frame).unwrap();
+            frame[channel::LIFT]
+        };
+        piano.note_on(60, 96);
+        render(&mut piano);
+        let thrown = render(&mut piano);
+        assert!(thrown > 0.);
+        // The engine counts strikes from 0 again after a reset; the next strike still counts.
+        piano.reset();
+        piano.note_on(60, 96);
+        render(&mut piano);
+        assert_eq!(render(&mut piano), thrown);
+    }
+
     #[test]
     fn action_follows_strikes_and_sustain_only_while_observed() {
         let mut piano = Piano::new();

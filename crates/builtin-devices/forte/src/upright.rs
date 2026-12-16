@@ -130,7 +130,7 @@ pub struct UprightState {
 
 type Lane = [f32; LANES];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     Free,
     Held,
@@ -754,15 +754,20 @@ impl Strings {
 }
 
 const BOARD_LINES: usize = 8;
-const BOARD_CAPACITY: usize = 2048;
+/// The board's level below which it counts as silent (−120 dBFS).
+const BOARD_SILENCE: f32 = 1e-6;
 /// Delay lengths at 48 kHz, 2.4 … 12 ms: dense, short and uncorrelated.
 const BOARD_DELAYS: [f32; BOARD_LINES] = [113., 167., 229., 293., 359., 431., 503., 587.];
 
 /// A small feedback delay network standing in for the soundboard and case.
 struct Board {
-    lines: Box<[[f32; BOARD_CAPACITY]; BOARD_LINES]>,
+    /// Each line holds the longest delay at the board's rate, sized in [`Board::new`].
+    lines: [Box<[f32]>; BOARD_LINES],
+    capacity: usize,
     lengths: [usize; BOARD_LINES],
     cursor: usize,
+    /// The largest output sample of the last rendered block.
+    peak: f32,
     gain: [f32; BOARD_LINES],
     lowpass: [f32; BOARD_LINES],
     pole: f32,
@@ -775,11 +780,15 @@ struct Board {
 impl Board {
     fn new(rate: f32) -> Self {
         let scale = rate / 48_000.;
-        let lengths = BOARD_DELAYS.map(|d| ((d * scale) as usize).clamp(1, BOARD_CAPACITY - 1));
+        // Every rate keeps the network's ratios: the lines grow with it instead of being cut.
+        let lengths = BOARD_DELAYS.map(|d| ((d * scale) as usize).max(1));
+        let capacity = lengths.iter().max().copied().unwrap_or(1) + 1;
         let mut board = Self {
-            lines: Box::new([[0.; BOARD_CAPACITY]; BOARD_LINES]),
+            lines: [(); BOARD_LINES].map(|_| vec![0.; capacity].into_boxed_slice()),
+            capacity,
             lengths,
             cursor: 0,
+            peak: 0.,
             gain: [0.; BOARD_LINES],
             lowpass: [0.; BOARD_LINES],
             pole: 0.,
@@ -814,15 +823,24 @@ impl Board {
         }
         self.lowpass = [0.; BOARD_LINES];
         self.input_hp = 0.;
+        self.cursor = 0;
+        self.peak = 0.;
+    }
+
+    /// Whether the board's tail has died away.
+    fn is_silent(&self) -> bool {
+        self.peak < BOARD_SILENCE
     }
 
     fn render(&mut self, send: &[f32], amount: f32, left: &mut [f32], right: &mut [f32]) {
+        let capacity = self.capacity;
+        self.peak = 0.;
         for ((&x, l), r) in send.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
             self.input_hp += self.hp_pole * (x - self.input_hp);
             let x = (x - self.input_hp) * amount;
             let mut taps = [0f32; BOARD_LINES];
             for (i, tap) in taps.iter_mut().enumerate() {
-                let read = (self.cursor + BOARD_CAPACITY - self.lengths[i]) % BOARD_CAPACITY;
+                let read = (self.cursor + capacity - self.lengths[i]) % capacity;
                 let y = self.lines[i][read] * self.gain[i];
                 self.lowpass[i] += self.pole * (y - self.lowpass[i]);
                 *tap = self.lowpass[i];
@@ -832,9 +850,14 @@ impl Board {
             for (i, &tap) in taps.iter().enumerate() {
                 self.lines[i][self.cursor] = tap - sum + x;
             }
-            self.cursor = (self.cursor + 1) % BOARD_CAPACITY;
-            *l += 0.5 * (taps[0] - taps[2] + taps[4] - taps[6]);
-            *r += 0.5 * (taps[1] - taps[3] + taps[5] - taps[7]);
+            self.cursor = (self.cursor + 1) % capacity;
+            let out = [
+                0.5 * (taps[0] - taps[2] + taps[4] - taps[6]),
+                0.5 * (taps[1] - taps[3] + taps[5] - taps[7]),
+            ];
+            self.peak = self.peak.max(out[0].abs()).max(out[1].abs());
+            *l += out[0];
+            *r += out[1];
         }
     }
 }
@@ -923,6 +946,8 @@ impl Upright {
         self.strings.reset();
         self.strings.set_pedal(false);
         self.pedals = [false; 16];
+        // The strike count seeds each voice's noise: a reset plays the same notes the same way.
+        self.order = 0;
         self.board_gain = self.options.board;
         self.width = self.options.width;
     }
@@ -934,9 +959,11 @@ impl Upright {
             .count()
     }
 
-    /// Whether any voice or the body still sounds.
+    /// Whether any voice, the sympathetic strings or the soundboard's tail still sounds.
     pub fn is_silent(&self) -> bool {
-        self.voices.iter().all(|v| v.gate == Gate::Free) && !self.strings.active.contains(&true)
+        self.voices.iter().all(|v| v.gate == Gate::Free)
+            && !self.strings.active.contains(&true)
+            && self.board.is_silent()
     }
 
     pub fn state(&self) -> UprightState {
@@ -949,6 +976,26 @@ impl Upright {
             pedal: self.pedals.contains(&true),
             key: self.last_key,
         }
+    }
+
+    /// The slot for a new strike: a free one, else the fading voice closest to silence, then
+    /// the oldest damped one, and only then the oldest held note. The spare slots beyond the
+    /// polyphony leave room for every fading voice, so a held note is not cut while another
+    /// fades.
+    fn allocate_voice(&self) -> usize {
+        if let Some(free) = self.voices.iter().position(|v| v.gate == Gate::Free) {
+            return free;
+        }
+        let rank = |v: &Voice| match v.gate {
+            Gate::Fading => (0, u64::from(v.fade)),
+            Gate::Damped => (1, v.order),
+            _ => (2, v.order),
+        };
+        self.voices
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, v)| rank(v))
+            .map_or(0, |(slot, _)| slot)
     }
 
     /// A velocity of 0 releases the key.
@@ -979,16 +1026,7 @@ impl Upright {
                 victim.fade_out(fade);
             }
         }
-        let slot = match self.voices.iter().position(|v| v.gate == Gate::Free) {
-            Some(slot) => slot,
-            None => self
-                .voices
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, v)| v.order)
-                .map(|(i, _)| i)
-                .unwrap_or(0),
-        };
+        let slot = self.allocate_voice();
         let order = self.order;
         self.order += 1;
         let note = Note {
@@ -1123,5 +1161,95 @@ impl Upright {
             *l = ((mid + side) * gain).clamp(-1., 1.);
             *r = ((mid - side) * gain).clamp(-1., 1.);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(key: u8) -> Note {
+        Note {
+            channel: 0,
+            key,
+            id: NO_ID,
+            velocity: 100,
+        }
+    }
+
+    /// How key `key` sounds: held if any of its voices is, else its first sounding voice.
+    fn sounding(upright: &Upright, key: u8) -> Option<Gate> {
+        let mut voices = upright
+            .voices
+            .iter()
+            .filter(|v| v.key == key && v.gate != Gate::Free);
+        let first = voices.clone().next().map(|v| v.gate);
+        voices
+            .find(|v| v.gate == Gate::Held)
+            .map(|v| v.gate)
+            .or(first)
+    }
+
+    #[test]
+    fn a_full_engine_reuses_a_fading_voice_before_a_held_one() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        // 64 held notes on keys 0 … 63; key 5 is let go, so its voice is the damped victim.
+        for key in 0..UPRIGHT_POLYPHONY as u8 {
+            upright.note_on(note(key));
+        }
+        upright.release(Some(5), None, Some(0));
+        // Eight retriggers of the newest key leave eight fading voices: every slot is taken.
+        for _ in 0..SLOTS - UPRIGHT_POLYPHONY {
+            upright.note_on(note(63));
+        }
+        assert!(upright.voices.iter().all(|v| v.gate != Gate::Free));
+        let fading = |u: &Upright| u.voices.iter().filter(|v| v.gate == Gate::Fading).count();
+        assert_eq!(fading(&upright), SLOTS - UPRIGHT_POLYPHONY);
+        // A new key fades the damped note and takes a fading slot: no held note is cut.
+        upright.note_on(note(100));
+        for key in (0..UPRIGHT_POLYPHONY as u8).filter(|&key| key != 5) {
+            assert_eq!(sounding(&upright, key), Some(Gate::Held), "key {key}");
+        }
+        assert_eq!(sounding(&upright, 100), Some(Gate::Held));
+        assert_eq!(fading(&upright), SLOTS - UPRIGHT_POLYPHONY);
+    }
+
+    #[test]
+    fn the_board_keeps_its_delay_ratios_at_every_rate() {
+        let at = |rate: f32| Board::new(rate).lengths;
+        let base = at(48_000.);
+        for rate in [96_000., 192_000., 384_000.] {
+            let lengths = at(rate);
+            let board = Board::new(rate);
+            assert!(lengths.iter().all(|&n| n < board.capacity));
+            for (scaled, original) in lengths.iter().zip(base) {
+                let ratio = *scaled as f32 / original as f32;
+                assert!((ratio - rate / 48_000.).abs() < 0.01, "{rate}: {lengths:?}");
+            }
+            // All eight lines stay distinct.
+            let distinct: std::collections::BTreeSet<_> = lengths.iter().collect();
+            assert_eq!(distinct.len(), BOARD_LINES);
+        }
+    }
+
+    #[test]
+    fn the_board_tail_keeps_the_engine_sounding() {
+        let mut upright = Upright::new(48_000., UprightOptions::default());
+        assert!(upright.is_silent());
+        let mut impulse = vec![0.; 256];
+        impulse[0] = 1.;
+        let (mut left, mut right) = (vec![0.; 256], vec![0.; 256]);
+        upright.board.render(&impulse, 1., &mut left, &mut right);
+        // No voice sounds, yet the soundboard rings.
+        assert!(upright.voices.iter().all(|v| v.gate == Gate::Free));
+        assert!(!upright.is_silent());
+        let silence = vec![0.; 256];
+        for _ in 0..2000 {
+            upright.board.render(&silence, 1., &mut left, &mut right);
+        }
+        assert!(upright.is_silent(), "the tail died away");
+        upright.board.render(&impulse, 1., &mut left, &mut right);
+        upright.reset();
+        assert!(upright.is_silent());
     }
 }
