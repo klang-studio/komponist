@@ -17,13 +17,16 @@ use serde::{Deserialize, Serialize};
 /// `draw(plugin, buffer, capacity) -> written`, both called on the main thread. The host calls
 /// `draw` only after `revision` returned a value it has not drawn yet.
 pub const EXTENSION_ID: &CStr = c"org.klang-studio.komponist.device-display";
-pub const MAX_BYTES: usize = 65_536;
+/// Raised from 64 KiB after measuring Forte's ported drawings (decision D5 of the device-canvas
+/// proposal, internal notes): its Tine page needs about 96 KB.
+pub const MAX_BYTES: usize = 262_144;
 /// How often the host asks a visible canvas's device for its revision while nothing else
 /// repaints the panel.
 pub const REFRESH: Duration = Duration::from_millis(80);
 pub(crate) const MAX_CANVASES: usize = 16;
 /// Every shape of a list counts, groups and targets included.
-const MAX_SHAPES: usize = 512;
+/// Raised from 512 with [`MAX_BYTES`]: Forte's Tine page draws about 540.
+const MAX_SHAPES: usize = 4096;
 const MAX_POINTS: usize = 1024;
 /// Nesting of groups and of conditions.
 const MAX_DEPTH: usize = 8;
@@ -1058,8 +1061,9 @@ mod tests {
         }
         rejects(group(Some(condition), vec![rectangle()]));
         let short = path(line, false, stroke(INK));
-        assert!(list(vec![short.clone(); MAX_SHAPES]).encode().is_some());
-        assert!(list(vec![short; MAX_SHAPES + 1]).encode().is_none());
+        // The shape limit holds whatever the bytes; encoding adds the byte limit.
+        assert!(list(vec![short.clone(); MAX_SHAPES]).valid());
+        assert!(!list(vec![short; MAX_SHAPES + 1]).valid());
         let shapeless = br#"{"frames":[{"key":"scope"}]}"#;
         assert!(DisplayList::decode(shapeless).is_none());
         assert!(DisplayList::decode(&vec![b' '; MAX_BYTES + 1]).is_none());

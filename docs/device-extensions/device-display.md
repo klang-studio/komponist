@@ -16,7 +16,7 @@ Return the callback table in [the public header](clap-device-display.h) for
 cheap and must change whenever the list would: a hash of the parameter values a drawing follows
 is enough. A plugin may read a snapshot of live audio data in `draw`; publishing it from the
 audio thread must use the plugin's existing nonblocking data transfer. The host supplies a buffer
-of at most 65,536 bytes. Return zero when no list is available. Motion that follows the audio
+of at most 262,144 bytes. Return zero when no list is available. Motion that follows the audio
 (a hammer that swings on every note) belongs in live values, not in new lists.
 
 ## Display list
@@ -24,7 +24,7 @@ of at most 65,536 bytes. Return zero when no list is available. Motion that foll
 The payload is a UTF-8 JSON object with a `frames` array. Each frame has a distinct `key` from
 the layout and a `shapes` array in painter order. The host discards frames for keys outside the
 visible layout and rejects invalid payloads before drawing, also on the receiving end of the
-bridge. A payload has at most 16 frames and 512 shapes, every shape inside a group counting, and
+bridge. A payload has at most 16 frames and 4,096 shapes, every shape inside a group counting, and
 at most 1,024 points in a path. Groups and conditions nest at most 8 deep.
 
 Coordinates are `[x, y]` in the canvas's units with the origin at the top left. With a
