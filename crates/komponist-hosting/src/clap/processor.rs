@@ -26,7 +26,9 @@ use komponist_ipc::{WireEventKind, WireTransport};
 use super::events::{self, InEvent, InputEventList, WireSink};
 use super::host::{AudioThreadScope, KpHost};
 use super::signal_taps::SignalTaps;
-use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
+use crate::adapter::{
+    ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, PANIC_CONTROLLERS, StereoAdapter,
+};
 use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus, SignalTapReader};
 
 /// Reads the audio ports of one direction of `plugin` (main thread, inactive): channel counts, the
@@ -213,6 +215,17 @@ impl ClapProcessor {
                 Some(WireEventKind::AllNotesOff) => {
                     for note in self.held.release_all() {
                         self.push_note(time, note);
+                    }
+                    if let NoteTarget::Clap(port) | NoteTarget::Midi(port) = self.notes {
+                        for channel in 0..16u8 {
+                            for controller in PANIC_CONTROLLERS {
+                                self.events.push(InEvent::Midi(MidiEvent::new(
+                                    time,
+                                    port,
+                                    [0xB0 | channel, controller, 0],
+                                )));
+                            }
+                        }
                     }
                 }
                 Some(WireEventKind::Midi(data)) => {

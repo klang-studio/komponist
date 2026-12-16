@@ -283,6 +283,15 @@ impl Vst3Processor {
         for note in self.held.release_all() {
             self.push_note(time, Some(note));
         }
+        // Sustain off and All Notes Off through the plugin's MIDI mapping, where it maps them
+        // (an unmapped All Notes Off is this release).
+        for channel in 0..16u8 {
+            for controller in crate::adapter::PANIC_CONTROLLERS {
+                if let Some(id) = self.midi_map.get(channel, usize::from(controller)) {
+                    self.params_in.add(id, time, 0.0);
+                }
+            }
+        }
     }
 
     /// A MIDI 1.0 channel message: notes and poly pressure as events, controllers, channel

@@ -512,3 +512,61 @@ fn the_library_stays_mapped_after_unload() {
         assert!(!module.is_null(), "{} was unloaded", binary.display());
     }
 }
+
+/// The shipped Forte bundle as the tests stage it, or `None` (with a note) without it.
+fn forte() -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-plugins")
+        .join(std::env::consts::OS)
+        .join("headless-bundles/bundled-devices/komponist_forte_clap.clap");
+    test_fixtures::available(&path).then_some(path)
+}
+
+/// A stop or a panic while the sustain pedal is down ends the notes the pedal holds after their
+/// keys went up: the host sends sustain off and All Notes Off after its note-offs.
+#[test]
+fn all_notes_off_releases_notes_a_pedal_holds() {
+    let Some(bundle) = forte() else {
+        return;
+    };
+    let mut rig = load(&bundle, "org.klang-studio.komponist.forte");
+    let mut processor = rig.plugin.activate(CONFIG).unwrap();
+    processor.start_processing().unwrap();
+    let mut blocks = Blocks::new();
+    let second = (SAMPLE_RATE as usize).div_ceil(BLOCK);
+    let pedal = |value: u8| WireEvent::new(0, WireEventKind::Midi([0xB0, 64, value]));
+    let chord = |press: bool| -> Vec<WireEvent> {
+        [60, 64, 67]
+            .map(|key| {
+                if press {
+                    note_on(0, 0, key)
+                } else {
+                    note_off(0, 0, key)
+                }
+            })
+            .to_vec()
+    };
+    // Pedal down, a chord struck and let go: the pedal keeps it sounding.
+    let mut events = vec![pedal(127)];
+    events.extend(chord(true));
+    blocks.run(processor.as_mut(), &events);
+    blocks.run(processor.as_mut(), &chord(false));
+    for _ in 0..second / 2 {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    let held = blocks.peak(0..BLOCK);
+    assert!(held > 1e-2, "the pedal holds the chord ({held})");
+    // A panic with the pedal still down: the chord ends with its release.
+    blocks.run(
+        processor.as_mut(),
+        &[WireEvent::new(0, WireEventKind::AllNotesOff)],
+    );
+    for _ in 0..second {
+        blocks.run(processor.as_mut(), &[]);
+    }
+    let after = blocks.peak(0..BLOCK);
+    assert!(
+        after < held * 0.01,
+        "still sounding after the panic: {after} (was {held})"
+    );
+}

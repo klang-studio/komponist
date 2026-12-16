@@ -17,15 +17,23 @@
 //! Notes: a wire `NoteOn` is always a note-on, its velocity clamped into `1 ..= 127` (the wire
 //! contract's range; a note end has its own kind, `NoteOff`). Channels ≥ 16 and keys ≥ 128 are
 //! dropped (the wire format does not range-check them). All-notes-off becomes one note-off per
-//! held note, so the event lists keep [`ALL_NOTES_OFF_ROOM`] spare slots.
+//! held note, then sustain off and All Notes Off (CC 64 and CC 123) on every channel, so notes
+//! that a pedal holds after their key went up end too ([`PANIC_CONTROLLERS`]); the event lists
+//! keep [`ALL_NOTES_OFF_ROOM`] spare slots. The hard cut stays the processor's reset.
 //!
 //! Everything is allocated in the constructors (activation, main thread); the rest is RT.
 
 /// "No note id" in `WireEvent::note_id`.
 pub(crate) const NO_NOTE_ID: u32 = u32::MAX;
 
-/// Room in an input event list for an all-notes-off expanded to one note-off per held note.
-pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128;
+/// The controllers an all-notes-off sends on every channel after the note-offs, in order: sustain
+/// off, then All Notes Off. A note whose key is up but whose pedal is down is not held, so it
+/// gets no note-off; these end it with its release, as a stop or a panic should.
+pub(crate) const PANIC_CONTROLLERS: [u8; 2] = [64, 123];
+
+/// Room in an input event list for an all-notes-off: one note-off per held note and the
+/// [`PANIC_CONTROLLERS`] on every channel.
+pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128 + 16 * PANIC_CONTROLLERS.len();
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.
@@ -580,6 +588,6 @@ mod tests {
             held.clear();
             released + held.release_all().count()
         });
-        assert_eq!(released, ALL_NOTES_OFF_ROOM);
+        assert_eq!(released + 16 * PANIC_CONTROLLERS.len(), ALL_NOTES_OFF_ROOM);
     }
 }
