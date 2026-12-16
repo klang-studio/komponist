@@ -1127,7 +1127,7 @@ pub struct SliderSection {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderRow {
     pub param_id: u32,
-    /// A shorter text than the parameter's name, as a cell's `card_labels`.
+    /// The parameter's name, as a control cell's `labels`: it names the parameter in every view.
     pub labels: Option<Labels>,
     /// The row shows only while another parameter has a value in this range; the rows after
     /// it move up.
@@ -3657,6 +3657,16 @@ impl NativeLayout {
                     .map(|alternate| &alternate.binding)
                     .filter(|binding| binding.param_id == id)
                     .find_map(|binding| binding.labels.as_ref())
+            })
+            .or_else(|| {
+                self.pages
+                    .iter()
+                    .flat_map(|page| &page.cells)
+                    .filter_map(|cell| cell.slider_list.as_ref())
+                    .flat_map(|list| list.sections.iter().flatten())
+                    .flat_map(|section| &section.rows)
+                    .filter(|row| row.param_id == id)
+                    .find_map(|row| row.labels.as_ref())
             })
     }
 
