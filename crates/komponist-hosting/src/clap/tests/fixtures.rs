@@ -615,3 +615,35 @@ fn panics_in_a_full_block_do_not_crowd_out_later_events() {
         );
     }
 }
+
+/// The review's counter-example: every address held when the block starts, then a panic, 600
+/// strikes, another panic and a last strike. Each strike and its release take two slots; the
+/// last strike must still arrive.
+#[test]
+fn panics_after_a_full_held_state_still_deliver_the_last_event() {
+    let Some(bundle) = fixture("kp-test-synth") else {
+        return;
+    };
+    let mut rig = load(&bundle, SYNTH);
+    let mut processor = rig.plugin.activate(CONFIG).unwrap();
+    processor.start_processing().unwrap();
+    let mut blocks = Blocks::new();
+    // Hold all 2048 addresses, two blocks of 1024 note-ons.
+    for half in 0..2u8 {
+        let events: Vec<WireEvent> = (0..1024u32)
+            .map(|i| note_on(0, (i / 128) as u8 + 8 * half, (i % 128) as u8))
+            .collect();
+        blocks.run(processor.as_mut(), &events);
+    }
+    let panic = WireEvent::new(0, WireEventKind::AllNotesOff);
+    let mut events = vec![panic];
+    events.extend((0..600u32).map(|i| note_on(1, (i / 128) as u8, (i % 128) as u8)));
+    events.push(panic);
+    events.push(note_on(BLOCK as u32 / 2, 15, 72));
+    let status = assert_no_alloc::assert_no_alloc(|| blocks.run(processor.as_mut(), &events));
+    assert_ne!(status, ProcessStatus::Error);
+    assert!(
+        blocks.peak(BLOCK / 2..BLOCK) > 0.1,
+        "the strike after the panics was dropped"
+    );
+}

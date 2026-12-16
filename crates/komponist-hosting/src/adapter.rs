@@ -30,11 +30,12 @@ pub(crate) const NO_NOTE_ID: u32 = u32::MAX;
 pub(crate) const CC_SUSTAIN: u8 = 64;
 
 /// Room in an input event list beyond one slot per wire event, for all-notes-offs: a note-off for
-/// every note held when the block began and a sustain off for every pedal down then. Anything
-/// released later in the block was pressed in it by a wire event, whose own slot pays for its
-/// release, since the all-notes-off itself takes none; so any number of all-notes-offs in one
-/// block fits.
-pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128 + 16;
+/// every address held when the block began and a sustain off for every pedal down then, plus one
+/// release for each wire event of the block, since a note or pedal pressed in the block and
+/// released by a later all-notes-off takes two slots, its own and its release's. So any number of
+/// all-notes-offs in one block fits.
+pub(crate) const ALL_NOTES_OFF_ROOM: usize =
+    16 * 128 + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY;
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.
@@ -304,6 +305,31 @@ impl Pedals {
         self.0 |= 1 << (channel & 0x0F);
     }
 
+    /// Follows a controller the host tried to pass on through a mapping (VST3): `delivered` is
+    /// `None` where the plugin maps no parameter to it, `Some(false)` where the mapped change was
+    /// dropped. Only what reached the plugin changes its pedal; a dropped release goes to `retry`.
+    pub(crate) fn deliver(
+        &mut self,
+        retry: &mut Pedals,
+        message: [u8; 3],
+        delivered: Option<bool>,
+    ) {
+        let [status, controller, value] = message;
+        let release = match controller & 0x7F {
+            CC_SUSTAIN => value & 0x7F < 64,
+            121 => true,
+            _ => return,
+        };
+        match delivered {
+            Some(true) => self.observe(message),
+            Some(false) if release && self.0 & (1 << (status & 0x0F)) != 0 => {
+                retry.keep(status & 0x0F);
+            }
+            // Unmapped, or a press that did not arrive: the plugin's pedal did not change.
+            Some(false) | None => {}
+        }
+    }
+
     /// Releases every pedal through `send` (`false`: the release was dropped), keeping each
     /// dropped one in `retry` for the next attempt.
     pub(crate) fn lift(&mut self, retry: &mut Pedals, mut send: impl FnMut(u8) -> bool) {
@@ -315,24 +341,27 @@ impl Pedals {
     }
 }
 
-/// The notes a plugin holds, per key a bit per MIDI channel, so an all-notes-off can end each of
-/// them with a note-off. RT: no allocation.
+/// The notes a plugin holds, counted per key and MIDI channel, so an all-notes-off can end each
+/// sounding address with a note-off. A count, not a flag: a retrigger with a new note ID keeps
+/// the key sounding after the first note's note-off. RT: no allocation.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldNotes {
-    /// Bit `c` of `held[key]` = channel `c`.
-    held: [u16; 128],
+    /// `held[key][channel]`: the notes on that address not yet ended.
+    held: [[u8; 16]; 128],
 }
 
 impl HeldNotes {
     pub(crate) fn new() -> HeldNotes {
-        HeldNotes { held: [0; 128] }
+        HeldNotes {
+            held: [[0; 16]; 128],
+        }
     }
 
     /// RT. A note-on: recorded and returned, its velocity clamped into `1 ..= 127`. `None` for a
     /// channel ≥ 16 or a key ≥ 128.
     pub(crate) fn on(&mut self, channel: u8, key: u8, velocity: u8, note_id: u32) -> Option<Note> {
         let held = self.slot(channel, key)?;
-        *held |= 1 << channel;
+        *held = held.saturating_add(1);
         Some(Note {
             channel,
             key,
@@ -341,11 +370,16 @@ impl HeldNotes {
         })
     }
 
-    /// RT. A note-off: recorded and returned (also for a note that was not held). `None` for a
-    /// channel ≥ 16 or a key ≥ 128.
+    /// RT. A note-off: recorded and returned (also for a note that was not held). One with a note
+    /// ID ends that note; one without ends every note of its address, as CLAP's wildcard does.
+    /// `None` for a channel ≥ 16 or a key ≥ 128.
     pub(crate) fn off(&mut self, channel: u8, key: u8, note_id: u32) -> Option<Note> {
         let held = self.slot(channel, key)?;
-        *held &= !(1 << channel);
+        *held = if note_id == NO_NOTE_ID {
+            0
+        } else {
+            held.saturating_sub(1)
+        };
         Some(Note {
             channel,
             key,
@@ -354,53 +388,77 @@ impl HeldNotes {
         })
     }
 
-    /// RT. A MIDI note message's note: a note-on with velocity 0 is a note-off (MIDI 1.0).
+    /// RT. A MIDI note message's note: a note-on with velocity 0 is a note-off (MIDI 1.0). MIDI
+    /// pairs note-offs with note-ons, so each ends one.
     pub(crate) fn midi(&mut self, channel: u8, key: u8, velocity: u8, on: bool) -> Option<Note> {
         if on && velocity > 0 {
             self.on(channel, key, velocity, NO_NOTE_ID)
         } else {
-            self.off(channel, key, NO_NOTE_ID)
+            let held = self.slot(channel, key)?;
+            *held = held.saturating_sub(1);
+            Some(Note {
+                channel,
+                key,
+                velocity: 0,
+                note_id: plugin_note_id(NO_NOTE_ID),
+            })
         }
     }
 
-    /// RT. A note-off for every held note, by key, then channel; afterwards nothing is held.
+    /// RT. A wildcard note-off for every address that still holds a note, by key, then channel;
+    /// afterwards nothing is held.
     pub(crate) fn release_all(&mut self) -> impl Iterator<Item = Note> + use<> {
-        let held = std::mem::replace(&mut self.held, [0; 128]);
+        let held = std::mem::replace(&mut self.held, [[0; 16]; 128]);
         (0..128u8).flat_map(move |key| {
-            let mut channels = held[key as usize];
-            std::iter::from_fn(move || {
-                if channels == 0 {
-                    return None;
-                }
-                let channel = channels.trailing_zeros() as u8;
-                channels &= channels - 1;
-                Some(Note {
+            let counts = held[key as usize];
+            (0..16u8)
+                .filter(move |&channel| counts[channel as usize] > 0)
+                .map(move |channel| Note {
                     channel,
                     key,
                     velocity: 0,
                     note_id: -1,
                 })
-            })
         })
     }
 
     /// RT. Forgets every held note without note-offs.
     pub(crate) fn clear(&mut self) {
-        self.held = [0; 128];
+        self.held = [[0; 16]; 128];
     }
 
-    fn slot(&mut self, channel: u8, key: u8) -> Option<&mut u16> {
-        if channel < 16 {
-            self.held.get_mut(usize::from(key))
-        } else {
-            None
-        }
+    fn slot(&mut self, channel: u8, key: u8) -> Option<&mut u8> {
+        self.held
+            .get_mut(usize::from(key))?
+            .get_mut(usize::from(channel))
     }
 }
 
 #[cfg(test)]
 mod pedal_tests {
     use super::*;
+
+    #[test]
+    fn a_retrigger_keeps_its_key_held_after_the_first_note_off() {
+        let mut held = HeldNotes::new();
+        held.on(0, 60, 100, 1).unwrap();
+        held.on(0, 60, 100, 2).unwrap();
+        // The first note's late note-off: the retrigger still sounds.
+        held.off(0, 60, 1).unwrap();
+        let released: Vec<_> = held.release_all().map(|n| (n.channel, n.key)).collect();
+        assert_eq!(released, [(0, 60)], "the panic still ends the retrigger");
+        assert_eq!(held.release_all().count(), 0);
+        // A note-off without an ID ends every note of its address.
+        held.on(3, 64, 100, 7).unwrap();
+        held.on(3, 64, 100, 8).unwrap();
+        held.off(3, 64, NO_NOTE_ID).unwrap();
+        assert_eq!(held.release_all().count(), 0);
+        // MIDI pairs note-offs with note-ons.
+        held.midi(2, 40, 90, true);
+        held.midi(2, 40, 90, true);
+        held.midi(2, 40, 0, true);
+        assert_eq!(held.release_all().count(), 1);
+    }
 
     #[test]
     fn pedals_follow_sustain_and_reset_and_lift_once() {
@@ -418,6 +476,26 @@ mod pedal_tests {
             0,
             "reset all controllers lifts it"
         );
+    }
+
+    #[test]
+    fn only_controllers_that_reach_the_plugin_change_its_pedal() {
+        let (mut pedals, mut retry) = (Pedals::default(), Pedals::default());
+        // A press that the full pool dropped did not reach the plugin.
+        pedals.deliver(&mut retry, [0xB0, 64, 127], Some(false));
+        assert_eq!(pedals.release().count(), 0);
+        pedals.deliver(&mut retry, [0xB1, 64, 127], Some(true));
+        // CC 121 the plugin does not map leaves its pedal down.
+        pedals.deliver(&mut retry, [0xB1, 121, 0], None);
+        // A dropped release is retried; the pedal stays down until one arrives.
+        pedals.deliver(&mut retry, [0xB1, 64, 0], Some(false));
+        assert_eq!(retry.release().collect::<Vec<_>>(), [1]);
+        assert_eq!(pedals.release().collect::<Vec<_>>(), [1]);
+        // An arrived release lifts it.
+        pedals.deliver(&mut retry, [0xB2, 64, 127], Some(true));
+        pedals.deliver(&mut retry, [0xB2, 64, 0], Some(true));
+        assert_eq!(pedals.release().count(), 0);
+        assert_eq!(retry.release().count(), 0);
     }
 
     #[test]
@@ -687,6 +765,9 @@ mod tests {
             held.clear();
             released + held.release_all().count()
         });
-        assert_eq!(released + 16, ALL_NOTES_OFF_ROOM);
+        assert_eq!(
+            released + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY,
+            ALL_NOTES_OFF_ROOM
+        );
     }
 }

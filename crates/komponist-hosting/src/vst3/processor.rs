@@ -311,13 +311,11 @@ impl Vst3Processor {
     fn midi(&mut self, time: u32, [status, d1, d2]: [u8; 3]) {
         let channel = status & 0x0F;
         let (d1, d2) = (d1 & 0x7F, d2 & 0x7F);
+        // `None` where the plugin maps no parameter, `Some(false)` where the full pool dropped it.
         let mapped = |this: &Self, controller: usize, value: f64| {
-            if let Some(id) = this.midi_map.get(channel, controller) {
-                this.params_in.add(id, time, value);
-                true
-            } else {
-                false
-            }
+            this.midi_map
+                .get(channel, controller)
+                .map(|id| this.params_in.add(id, time, value))
         };
         match status & 0xF0 {
             0x80 | 0x90 => {
@@ -328,8 +326,10 @@ impl Vst3Processor {
                 self.events_in.push(poly_pressure(time, channel, d1, d2));
             }
             0xB0 => {
-                self.pedals.observe([status, d1, d2]);
-                if !mapped(self, usize::from(d1), f64::from(d2) / 127.0) && d1 == CC_ALL_NOTES_OFF {
+                let delivered = mapped(self, usize::from(d1), f64::from(d2) / 127.0);
+                self.pedals
+                    .deliver(&mut self.lifting, [status, d1, d2], delivered);
+                if delivered.is_none() && d1 == CC_ALL_NOTES_OFF {
                     self.release_all(time);
                 }
             }
