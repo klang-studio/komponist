@@ -28,11 +28,20 @@ pub(crate) struct State {
     /// Per pad bank: the pad of the step row, the selected pad and the hit counter of the last
     /// frame.
     pads: HashMap<DeviceId, PadSync>,
+    /// A step row or step was chosen since the last [`App::sync_pads`]: its pad is selected even
+    /// when the row did not change (the pad changed in the device frame meanwhile).
+    row_picked: bool,
 }
 
 impl State {
     pub(crate) fn forget_device_state(&mut self) {
         self.pads.clear();
+    }
+
+    /// A step row or step was chosen (a press in the step sequencer, a new row): the next
+    /// [`App::sync_pads`] selects its pad.
+    pub(crate) fn pick_step_row(&mut self) {
+        self.row_picked = true;
     }
 }
 
@@ -72,13 +81,16 @@ impl App {
     /// Once a frame: the pad selected in the device frame (`{sel}`), the pad of the step
     /// sequencer's selected row and the pad the last note hit follow each other.
     ///
-    /// A change of the step row selects its pad (an articulation's row the pad it belongs to);
-    /// a hit selects its pad while "Pad folgt Eingang" is on; either leaves an overview page for
-    /// the pad's page. A pad selected in the device frame (a click, or one of the two above)
-    /// selects its row in the open step clip of the track (the primary note's row first).
+    /// Choosing a step row or a step, and any change of the step row, selects its pad (an
+    /// articulation's row the pad it belongs to); a hit selects its pad while "Pad folgt Eingang"
+    /// is on; either leaves an overview page for the pad's page. A pad selected in the device
+    /// frame selects its row in the open step clip of the track (the primary note's row first).
+    /// Hits never move the step row, so playback leaves the step sequencer's selection alone
+    /// (#578).
     pub(crate) fn sync_pads(&mut self, ctx: &Context) {
         let open = self.ui.editor.clip;
         let cursor = self.ui.selection.step;
+        let picked = std::mem::take(&mut self.dialogs.samples.row_picked);
         for PadInput {
             device,
             track,
@@ -125,7 +137,8 @@ impl App {
                     hit: hit_counter,
                 });
             let mut chosen = None;
-            if cursor_row != last.cursor
+            let mut hit_chose = false;
+            if (picked || cursor_row != last.cursor)
                 && let Some(pad) = cursor_pad
             {
                 chosen = Some(pad);
@@ -135,6 +148,7 @@ impl App {
                 && last.hit.is_some_and(|previous| previous != counter)
             {
                 chosen = Some(pad);
+                hit_chose = true;
             }
             let now = chosen.unwrap_or(sel);
             if chosen.is_some_and(|pad| pad != sel || on_overview) {
@@ -143,6 +157,7 @@ impl App {
             }
             let mut cursor_row = cursor_row;
             if now != last.sel
+                && !hit_chose
                 && cursor_pad != Some(now)
                 && let Some((clip, p)) = &pattern
                 && let Some(row) = notes

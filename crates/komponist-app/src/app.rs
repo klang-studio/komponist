@@ -3119,6 +3119,8 @@ impl App {
             }
             SelectionChange::Step { clip, row, step } => {
                 self.ui.selection.step = Some(crate::ui_state::StepCursor { clip, row, step });
+                // The row's pad opens in the device card even if the row stays (CR 5).
+                self.dialogs.samples.pick_step_row();
             }
             SelectionChange::Devices { devices, mode } => {
                 let sel = &mut self.ui.selection.devices;
