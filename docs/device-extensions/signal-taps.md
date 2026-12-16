@@ -1,8 +1,9 @@
 # CLAP signal taps
 
 A plugin can expose mono samples for a spectrum, detector levels in dBFS,
-gain reduction in positive dB, an audio asset's playhead, pad activity, or step positions. The host draws
-these layers as described by [device layout](layout.md). The [C header](clap-signal-taps.h) defines
+gain reduction in positive dB, an audio asset's playhead, pad activity, step positions, or live values
+for a [device canvas](device-display.md). The host draws these layers as described by
+[device layout](layout.md). The [C header](clap-signal-taps.h) defines
 the optional `org.klang-studio.komponist.signal-taps` extension.
 
 The host calls `count` and `info` on the main thread after initialization.
