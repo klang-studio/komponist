@@ -206,6 +206,38 @@ pub fn embedded_bytes() -> usize {
 }
 
 fn load() -> Result<Store, String> {
+    // The resynthesis analyses (one thread per recording) run while this thread decodes the
+    // hi-hat and ride recordings.
+    std::thread::scope(|scope| {
+        let crash =
+            scope.spawn(|| model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS));
+        let toms = TOM_FILES
+            .map(|f| scope.spawn(move || model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS)));
+        let clap = scope.spawn(|| model(&CLAP_FILES, &CLAP_VELS, &resynth::CLAP, CLAP_PARTIALS));
+        let (sets, tables, bytes) = load_sets()?;
+        let join = |h: std::thread::ScopedJoinHandle<'_, Result<Model, String>>| {
+            h.join().map_err(|_| "the analysis panicked".to_string())?
+        };
+        let crash = join(crash)?;
+        let [t0, t1, t2] = toms.map(join);
+        let toms = [t0?, t1?, t2?];
+        let clap = join(clap)?;
+        let bytes =
+            bytes + crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>() + clap.bytes();
+        Ok(Store {
+            sets,
+            tables,
+            crash,
+            toms,
+            clap,
+            bytes,
+        })
+    })
+}
+
+/// The hi-hat and ride recordings, the interpolation tables and the bytes they take.
+#[allow(clippy::type_complexity)]
+fn load_sets() -> Result<(Vec<SampleSet>, Vec<Box<[f32]>>, usize), String> {
     let mut sets = Vec::new();
     let mut bytes = 0;
     for s in Set::ALL {
@@ -241,19 +273,7 @@ fn load() -> Result<Store, String> {
     let tables = (0..TABLES)
         .map(|k| sinc_table(0.97 * 2f32.powf(-(k as f32) / 4.0)))
         .collect();
-    let crash = model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS)?;
-    let [t0, t1, t2] = TOM_FILES.map(|f| model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS));
-    let toms = [t0?, t1?, t2?];
-    let clap = model(&CLAP_FILES, &CLAP_VELS, &resynth::CLAP, CLAP_PARTIALS)?;
-    bytes += crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>() + clap.bytes();
-    Ok(Store {
-        sets,
-        tables,
-        crash,
-        toms,
-        clap,
-        bytes,
-    })
+    Ok((sets, tables, bytes))
 }
 
 /// The resynthesis model of the recordings `names` played at `vels`.
@@ -263,18 +283,26 @@ fn model(
     cfg: &resynth::Cfg,
     partials: usize,
 ) -> Result<Model, String> {
-    let layers = names
-        .iter()
-        .zip(vels)
-        .map(|(name, &vel)| {
-            Ok(resynth::analyse(
-                &recording(name)?,
-                resynth::ANALYSIS_RATE,
-                vel,
-                cfg,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let layers = std::thread::scope(|scope| {
+        let handles: Vec<_> = names
+            .iter()
+            .zip(vels)
+            .map(|(name, &vel)| {
+                scope.spawn(move || {
+                    Ok(resynth::analyse(
+                        &recording(name)?,
+                        resynth::ANALYSIS_RATE,
+                        vel,
+                        cfg,
+                    ))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().map_err(|_| "the analysis panicked".to_string())?)
+            .collect::<Result<Vec<_>, String>>()
+    })?;
     Ok(Model::new(&layers.iter().collect::<Vec<_>>(), partials))
 }
 
