@@ -855,6 +855,83 @@ fn the_sympathetic_resonance_colours_without_taking_over() {
     }
 }
 
+/// How much a sympathetic receiver adds to a strike of `art`: two engines with `set`, one with
+/// the receiver muted by `mute`, each first plays `prep` (latching the receivers' models) and
+/// rings out, then strikes `art`; the largest difference of 24 000 frames.
+fn through_receiver(set: &[(&str, f64)], mute: &[(&str, f64)], prep: &[Art], art: Art) -> f32 {
+    let muted: Vec<(&str, f64)> = set.iter().chain(mute).copied().collect();
+    let [ya, yb] = [set, muted.as_slice()].map(|set| {
+        let mut e = engine_with(RATE, set);
+        for &p in prep {
+            strike(&mut e, p, 110, 96_000);
+            render(&mut e, 8192);
+        }
+        strike(&mut e, art, 110, 24_000)
+    });
+    ya.iter()
+        .zip(&yb)
+        .map(|(p, q)| (p - q).abs())
+        .fold(0.0, f32::max)
+}
+
+/// The sympathetic resonance excites only receivers that play their acoustic model (F04): kick →
+/// toms, kick → snare and toms → snare, each with an acoustic receiver (it resonates) and an
+/// analog one after its switch has completed or before its first strike (it stays silent).
+#[test]
+fn only_acoustic_receivers_resonate() {
+    let dry = [
+        ("kit_resonance", 1.0),
+        ("kit_room", 0.0),
+        ("kit_overheads", -24.0),
+        ("kick_model", 0.0),
+    ];
+    let toms_muted = [
+        ("tom1_level", -24.0),
+        ("tom2_level", -24.0),
+        ("tom3_level", -24.0),
+    ];
+    let snare_muted = [("snare_level", -24.0)];
+    let toms = [Art::Tom(0), Art::Tom(1), Art::Tom(2)];
+    // Receiver, its model parameter, the receiver's mute, the strikes that latch it, the sender.
+    let cases: [(&str, &str, &[(&str, f64)], &[Art], Art); 3] = [
+        ("kick → toms", "toms_model", &toms_muted, &toms, Art::Kick),
+        (
+            "kick → snare",
+            "snare_model",
+            &snare_muted,
+            &[Art::Snare],
+            Art::Kick,
+        ),
+        (
+            "toms → snare",
+            "snare_model",
+            &snare_muted,
+            &[Art::Snare],
+            Art::Tom(1),
+        ),
+    ];
+    for (name, model, mute, prep, art) in cases {
+        let with = |m: f64| -> Vec<(&str, f64)> {
+            dry.iter()
+                .copied()
+                .chain([
+                    (model, m),
+                    ("toms_model", if model == "toms_model" { m } else { 0.0 }),
+                ])
+                .collect()
+        };
+        let acoustic = through_receiver(&with(0.0), mute, prep, art);
+        assert!(acoustic > 1e-6, "{name}: the acoustic receiver is silent");
+        let analog = through_receiver(&with(1.0), mute, prep, art);
+        assert_eq!(analog, 0.0, "{name}: the analog receiver resonates");
+        let unstruck = through_receiver(&with(1.0), mute, &[], art);
+        assert_eq!(
+            unstruck, 0.0,
+            "{name}: the analog receiver resonates before its first strike"
+        );
+    }
+}
+
 /// A groove over every articulation (the instrument phrase of the other devices plays notes
 /// Kessel ignores): kick, snare, hats, a tom fill, ride, crash and clap in one second.
 fn kit_phrase() -> Vec<(u32, komponist_processor::EventKind)> {

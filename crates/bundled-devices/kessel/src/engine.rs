@@ -15,7 +15,9 @@
 //! - **Sympathetic resonance** (concept §4.7): the kick's acoustic output excites the toms'
 //!   partials (through the weights of their last strike), kick and toms together the snare head and its wires, scaled by the kit's resonance;
 //!   feed-forward only (objects render in that order), so nothing can build up. At 0 the objects
-//!   are independent.
+//!   are independent. Only receivers that play their acoustic model take it (latched and
+//!   selected); an analog snare or toms stay dry, an acoustic tail that fades after a switch
+//!   rings out without new input.
 
 use crate::circuit::{AnalogSnare, BridgedT, Hit, Metal, MetalKind};
 use crate::clap::Clap;
@@ -805,12 +807,16 @@ impl Engine {
             self.sym2[i] = self.kick.3.buf[0][i];
         }
         let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
+        // Only an acoustic receiver takes new excitation: its latched model and its parameter
+        // are acoustic. An acoustic tail that fades after a switch rings out without input.
+        let toms_take = self.model(Obj::Tom1) == ACOUSTIC;
         for t in &mut self.toms {
             let (sw, ac, an, out) = t;
             out.buf[0][..n].fill(0.0);
             out.buf[1][..n].fill(0.0);
+            let takes = sym_on && toms_take && sw.model == ACOUSTIC;
             ac.render(
-                if sym_on { &self.sym[..n] } else { &[] },
+                if takes { &self.sym[..n] } else { &[] },
                 &mut out.buf[0][..n],
             );
             an.render(&mut out.buf[1][..n]);
@@ -831,12 +837,14 @@ impl Engine {
             self.sym[i] = self.sym2[i] * res * SYM_SNARE;
         }
         let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
+        let snare_takes = self.model(Obj::Snare) == ACOUSTIC;
         {
             let (sw, ac, an, out) = &mut self.snare;
             out.buf[0][..n].fill(0.0);
             out.buf[1][..n].fill(0.0);
+            let takes = sym_on && snare_takes && sw.model == ACOUSTIC;
             ac.render(
-                if sym_on { &self.sym[..n] } else { &[] },
+                if takes { &self.sym[..n] } else { &[] },
                 &mut out.buf[0][..n],
             );
             an.render(&mut out.buf[1][..n]);
