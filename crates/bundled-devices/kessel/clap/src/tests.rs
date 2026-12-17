@@ -41,6 +41,51 @@ fn the_computed_wire_ids_match_the_exported_ones() {
     }
 }
 
+/// The CLAP IDs of a few parameters of every part and of the kit, written out by hand (the 31-bit
+/// hash of the string id that the device adapter exports): the host stores automation by these,
+/// so a change to the hash or to a string id shows here.
+#[test]
+fn sample_parameters_keep_their_clap_ids() {
+    use nice_plug::wrapper::clap::Wrapper;
+
+    const EXPECTED: [(&str, u32); 21] = [
+        ("kick_model", 1_533_234_160),
+        ("kick_size", 1_158_011_482),
+        ("kick_analog_tone", 261_533_416),
+        ("snare_model", 1_369_747_843),
+        ("snare_wires", 1_378_817_768),
+        ("clap_hands", 777_335_101),
+        ("clap_analog_decay", 928_892_466),
+        ("toms_model", 563_116_747),
+        ("tom1_tune", 414_886_680),
+        ("tom3_analog_noise", 475_831_657),
+        ("hats_model", 1_770_607_970),
+        ("hats_opening", 404_555_089),
+        ("hats_analog_open", 265_689_010),
+        ("ride_model", 870_395_170),
+        ("ride_bell", 2_105_950_186),
+        ("ride_analog_decay", 631_686_034),
+        ("crash_model", 1_527_982_225),
+        ("crash_attack", 1_931_832_800),
+        ("kit_tune", 1_760_522_177),
+        ("kit_resonance", 15_011_365),
+        ("kit_volume", 1_843_857_571),
+    ];
+    let params = komponist_device_adapter::Parameters::new(Kessel::SPEC, Kessel::choice);
+    let instance = Instance::new::<KesselPlugin>();
+    for (id, clap_id) in EXPECTED {
+        // SAFETY: The instance is live and was created by this wrapper type.
+        let exported =
+            unsafe { Wrapper::<KesselPlugin>::custom_extension_param_id(instance.0, id) };
+        assert_eq!(exported, Some(clap_id), "exported CLAP ID of {id}");
+        assert_eq!(
+            params.wire_id(id),
+            Some(clap_id),
+            "computed CLAP ID of {id}"
+        );
+    }
+}
+
 #[test]
 fn the_state_round_trips() {
     super::midi_contract::assert_state_round_trip::<KesselPlugin>("kick_beater");

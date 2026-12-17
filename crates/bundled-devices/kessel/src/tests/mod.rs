@@ -23,10 +23,10 @@ mod transitions;
 pub(crate) fn engine_with(rate: f32, set: &[(&str, f64)]) -> Engine {
     let mut e = Engine::new(rate);
     for (key, value) in set {
-        let wire = SPEC
+        let index = SPEC
             .wire(&ParamId::new(*key))
             .unwrap_or_else(|| panic!("no {key}")) as usize;
-        e.set_param(wire, SPEC.params()[wire].snap(*value));
+        e.set_param(index, SPEC.params()[index].snap(*value));
     }
     e
 }

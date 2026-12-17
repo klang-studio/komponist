@@ -1,13 +1,22 @@
 //! Kessel's parameters (concept §5.2): one table that gives every parameter its stable string id,
 //! its object and its slot in the object's block of [`BLOCK`] slots.
 //!
-//! The device core's wire id is the dense index into the parameter list, so the wire ids are
-//! not the concept's numbers (`kick` 0–47, `snare` 48–95 …): the table keeps the concept's blocks
-//! as `(object, slot)` instead, which the DSP routes by. Within a block, slot 0 is the model
-//! switch, 1–3 tuning, pan and level, 4–19 the acoustic and 20–33 the analog parameters (34–47
-//! stay free for the FM models, #581). The toms' shared model switch is slot 0 of tom 1's block;
-//! the clap's parameters live in the snare's block. Saved states, presets and automation use the
-//! string ids, so the order of the table may change between versions.
+//! A parameter has three numbers besides its string id, and they differ:
+//!
+//! - **Core index:** its position in the table, dense from 0 (`Spec::wire` in the device core,
+//!   [`Engine::set_param`](crate::Engine::set_param)). The table's order sets it.
+//! - **Concept slot:** `(object, slot)`, which the DSP routes by; the concept numbers the slots of
+//!   every object's block of [`BLOCK`] ([`Obj::block_start`] + slot: `kick` 0–47, `snare` 48–95 …).
+//!   Within a block, slot 0 is the model switch, 1–3 tuning, pan and level, 4–19 the acoustic and
+//!   20–33 the analog parameters (34–47 stay free for the FM models, #581). The toms' shared
+//!   model switch is slot 0 of tom 1's block; the clap's parameters live in the snare's block.
+//! - **CLAP ID:** what the bundle exports to the host, a hash of the string id (the device
+//!   adapter's), independent of both.
+//!
+//! #580 asked for the concept numbers as parameter numbers; the device core numbers its
+//! parameters densely, so Kessel keeps them as concept slots instead. Saved states, presets and
+//! automation use the string ids (the host the CLAP IDs), so the table's order, and with it the
+//! core index, may change between versions.
 
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
@@ -51,7 +60,7 @@ impl Obj {
         Obj::Kit,
     ];
 
-    /// The concept's first wire number of the object's block (`kick` 0, `snare` 48 … `kit` 384).
+    /// The concept number of the object's first slot (`kick` 0, `snare` 48 … `kit` 384).
     pub fn block_start(self) -> usize {
         self as usize * BLOCK
     }
@@ -258,12 +267,12 @@ fn model(t: Lang, key: ParamId) -> ParamInfo {
     choice(key, t.param_kessel_model(), model_names(t), 0.0)
 }
 
-/// The parameters in language `t`, in wire order.
+/// The parameters in language `t`, by core index.
 pub fn params(t: Lang) -> Vec<ParamInfo> {
     table(t).into_iter().map(|d| d.info).collect()
 }
 
-/// The short card name of every parameter in language `t`: `(id, name)`, in wire order.
+/// The short card name of every parameter in language `t`: `(id, name)`, by core index.
 pub fn short_names(t: Lang) -> Vec<(String, String)> {
     table(t)
         .into_iter()
@@ -271,7 +280,7 @@ pub fn short_names(t: Lang) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The text the card shows for every parameter in language `t`, `(id, text)` in wire order: the
+/// The text the card shows for every parameter in language `t`, `(id, text)` by core index: the
 /// short name, or a shorter one where the short name does not fit one cell (52 points of
 /// `type.device-label`). The part's tab names the rest.
 pub fn card_names(t: Lang) -> Vec<(String, String)> {
@@ -308,7 +317,7 @@ fn card_text(t: Lang, id: &str) -> Option<&'static str> {
     })
 }
 
-/// The `(object, slot)` of every wire id, in wire order.
+/// The concept slot `(object, slot)` of every parameter, by core index.
 pub fn routes() -> Vec<(Obj, usize)> {
     table(Lang::De)
         .into_iter()

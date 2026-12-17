@@ -13,7 +13,7 @@ pub const RESONANCE: usize = 7;
 pub const VOLUME: usize = 8;
 
 impl Table {
-    /// Declares the kit bus, in wire order.
+    /// Declares the kit bus, in table order.
     pub(super) fn kit(&mut self) {
         let t = self.t;
         let o = Obj::Kit;

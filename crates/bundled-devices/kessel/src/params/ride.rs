@@ -13,7 +13,7 @@ pub const A_BRIGHT: usize = 22;
 pub const A_DECAY: usize = 23;
 
 impl Table {
-    /// Declares the ride, in wire order.
+    /// Declares the ride, in table order.
     pub(super) fn ride(&mut self) {
         let t = self.t;
         let o = Obj::Ride;

@@ -27,6 +27,48 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
     }
 }
 
+/// A few parameters of every part and of the kit with their core index, concept slot and concept
+/// number, written out by hand: `wire_ids_follow_the_table` derives its expectation from the
+/// table it checks, this one catches a reordered table or a moved slot. A deliberate change
+/// updates both lists here.
+#[test]
+fn sample_parameters_keep_their_core_index_and_concept_slot() {
+    const EXPECTED: [(&str, usize, Obj, usize, usize); 21] = [
+        ("kick_model", 0, Obj::Kick, 0, 0),
+        ("kick_size", 4, Obj::Kick, 4, 4),
+        ("kick_analog_tone", 19, Obj::Kick, 25, 25),
+        ("snare_model", 20, Obj::Snare, 0, 48),
+        ("snare_wires", 31, Obj::Snare, 11, 59),
+        ("clap_hands", 35, Obj::Snare, 15, 63),
+        ("clap_analog_decay", 45, Obj::Snare, 27, 75),
+        ("toms_model", 46, Obj::Tom1, 0, 96),
+        ("tom1_tune", 47, Obj::Tom1, 1, 97),
+        ("tom3_analog_noise", 82, Obj::Tom3, 23, 215),
+        ("hats_model", 83, Obj::Hats, 0, 240),
+        ("hats_opening", 87, Obj::Hats, 4, 244),
+        ("hats_analog_open", 97, Obj::Hats, 24, 264),
+        ("ride_model", 98, Obj::Ride, 0, 288),
+        ("ride_bell", 102, Obj::Ride, 4, 292),
+        ("ride_analog_decay", 109, Obj::Ride, 23, 311),
+        ("crash_model", 110, Obj::Crash, 0, 336),
+        ("crash_attack", 116, Obj::Crash, 6, 342),
+        ("kit_tune", 121, Obj::Kit, 0, 384),
+        ("kit_resonance", 128, Obj::Kit, 7, 391),
+        ("kit_volume", 129, Obj::Kit, 8, 392),
+    ];
+    let routes = routes();
+    assert_eq!(SPEC.params().len(), 130, "parameter count");
+    for (id, index, obj, slot, concept) in EXPECTED {
+        assert_eq!(
+            SPEC.wire(&ParamId::new(id)).map(|i| i as usize),
+            Some(index),
+            "core index of {id}"
+        );
+        assert_eq!(routes[index], (obj, slot), "concept slot of {id}");
+        assert_eq!(obj.block_start() + slot, concept, "concept number of {id}");
+    }
+}
+
 #[test]
 fn wire_ids_follow_the_table() {
     let wires: Vec<(String, usize)> = SPEC

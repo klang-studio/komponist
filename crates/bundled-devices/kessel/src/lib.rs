@@ -18,6 +18,11 @@
 //! - The kit bus: placement, overheads, room ([`kit`]), the note map and the objects
 //!   ([`engine`]).
 //!
+//! Parameters are numbered three ways ([`params`]): by core index (dense, the table's order), by
+//! concept slot (object and slot, which the DSP routes by) and by CLAP ID (a hash of the string
+//! id). Unlike #580, which asked for the concept numbers as parameter numbers, the core index is
+//! dense: the device core numbers parameters by their position.
+//!
 //! The name is [`NAME`], the only place it is written.
 
 use komponist_i18n::Lang;

@@ -27,7 +27,7 @@ pub const A_CLAP_BRIGHT: usize = 26;
 pub const A_CLAP_DECAY: usize = 27;
 
 impl Table {
-    /// Declares the snare and the clap (whose parameters live in the snare's block), in wire order.
+    /// Declares the snare and the clap (whose parameters live in the snare's block), in table order.
     pub(super) fn snare(&mut self) {
         let t = self.t;
         let o = Obj::Snare;

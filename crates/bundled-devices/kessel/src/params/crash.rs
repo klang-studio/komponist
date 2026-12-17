@@ -12,7 +12,7 @@ pub const A_BRIGHT: usize = 22;
 pub const A_DECAY: usize = 23;
 
 impl Table {
-    /// Declares the crash, in wire order.
+    /// Declares the crash, in table order.
     pub(super) fn crash(&mut self) {
         let t = self.t;
         let o = Obj::Crash;

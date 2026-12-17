@@ -23,7 +23,7 @@ pub const A_DRIVE: usize = 24;
 pub const A_TONE: usize = 25;
 
 impl Table {
-    /// Declares the kick, in wire order.
+    /// Declares the kick, in table order.
     pub(super) fn kick(&mut self) {
         let t = self.t;
         let o = Obj::Kick;

@@ -67,14 +67,15 @@ impl Hash {
     }
 }
 
-fn wire(key: &str) -> usize {
+/// The core index of parameter `key`.
+fn index(key: &str) -> usize {
     SPEC.wire(&ParamId::new(key))
         .unwrap_or_else(|| panic!("no {key}")) as usize
 }
 
 fn set(e: &mut Engine, key: &str, value: f64) {
-    let w = wire(key);
-    e.set_param(w, SPEC.params()[w].snap(value));
+    let i = index(key);
+    e.set_param(i, SPEC.params()[i].snap(value));
 }
 
 fn engine(values: &[(&str, f64)]) -> Engine {

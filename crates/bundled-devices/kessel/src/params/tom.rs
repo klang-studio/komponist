@@ -14,7 +14,7 @@ pub const A_TIME: usize = 22;
 pub const A_NOISE: usize = 23;
 
 impl Table {
-    /// Declares the toms: one shared model switch (slot 0 of tom 1's block), every other parameter per tom, in wire order.
+    /// Declares the toms: one shared model switch (slot 0 of tom 1's block), every other parameter per tom, in table order.
     pub(super) fn toms(&mut self) {
         let t = self.t;
         self.push(Obj::Tom1, common::MODEL, model(t, "toms_model".into()));

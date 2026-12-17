@@ -153,6 +153,7 @@ pub fn force(velocity: u8, dynamics: f32) -> f32 {
 /// Kessel's engine.
 pub struct Engine {
     fs: f32,
+    /// The concept slot of every parameter, by core index.
     routes: Vec<(Obj, usize)>,
     /// The parameters of every block, by [`Obj`].
     parameters: [PartParameters; 9],
@@ -195,8 +196,8 @@ impl Engine {
             snare_excitation: [0.0; MAX_BLOCK],
             routes: Vec::new(),
         };
-        for (wire, info) in params::params(komponist_i18n::Lang::De).iter().enumerate() {
-            let (obj, slot) = routes[wire];
+        for (index, info) in params::params(komponist_i18n::Lang::De).iter().enumerate() {
+            let (obj, slot) = routes[index];
             e.parameters[obj as usize].values[slot] = info.default as f32;
         }
         e.routes = routes;
@@ -217,9 +218,10 @@ impl Engine {
         self.fs
     }
 
-    /// Parameter `wire` is now `value` (plain).
-    pub fn set_param(&mut self, wire: usize, value: f64) {
-        let Some(&(obj, slot)) = self.routes.get(wire) else {
+    /// The parameter at core index `index` (its position in [`params::table`]) is now `value`
+    /// (plain); its concept slot routes it.
+    pub fn set_param(&mut self, index: usize, value: f64) {
+        let Some(&(obj, slot)) = self.routes.get(index) else {
             return;
         };
         let parameters = &mut self.parameters[obj as usize];

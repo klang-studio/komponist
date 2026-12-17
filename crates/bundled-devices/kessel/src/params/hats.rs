@@ -16,7 +16,7 @@ pub const A_CLOSED: usize = 23;
 pub const A_OPEN: usize = 24;
 
 impl Table {
-    /// Declares the hi-hat, in wire order.
+    /// Declares the hi-hat, in table order.
     pub(super) fn hats(&mut self) {
         let t = self.t;
         let o = Obj::Hats;
