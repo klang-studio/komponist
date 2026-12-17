@@ -10,7 +10,6 @@ publish.workspace = true
 workspace = true
 
 [lib]
-name = "komponist_sampler_clap"
 crate-type = ["cdylib"]
 
 [features]

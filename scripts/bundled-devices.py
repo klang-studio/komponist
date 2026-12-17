@@ -31,15 +31,14 @@ TARGET_LIB_SUFFIX = {
 
 class Device(NamedTuple):
     package: str
+    # The CLAP bundle's file stem and macOS executable name, independent of the crate names.
     library: str
     plugin_id: str
-    # Cargo's cdylib name when it differs from `library` (the CLAP bundle and macOS executable name).
-    # Device crates that reuse their device crate's lib name carry a `_clap` suffix there (#234).
-    cdylib: str = ""
 
     @property
     def artifact(self):
-        return self.cdylib or self.library
+        """Cargo's cdylib name: every bundle's library is named after its package (#592)."""
+        return self.package.replace("-", "_")
 
 
 # The fixture can exercise the package workflow before the first device port.
@@ -65,14 +64,12 @@ LIMITER = Device(
     "komponist-bundled-limiter",
     "komponist_limiter",
     "org.klang-studio.komponist.limiter",
-    "komponist_limiter_clap",
 )
 INVENTORIES["effects"] = INVENTORIES["hall"] + tuple(
     Device(
         f"komponist-bundled-{name}",
         f"komponist_{name}",
         f"org.klang-studio.komponist.{name}",
-        f"komponist_{name}_clap",
     )
     for name in ("delay", "eq", "presse")
 ) + (LIMITER,)
@@ -81,18 +78,16 @@ KLOPFER = Device(
     "komponist-bundled-sampler",
     "komponist_sampler",
     "org.klang-studio.komponist.sampler",
-    "komponist_sampler_clap",
 )
 GENERAL_SAMPLER = Device(
     "komponist-bundled-general-sampler",
     "komponist_general_sampler",
     "org.klang-studio.komponist.general-sampler",
-    "komponist_general_sampler_clap",
 )
 
 INVENTORIES["all"] = INVENTORIES["effects"] + (
     Device("komponist-bundled-hexa", "komponist_hexa_clap", "org.klang-studio.komponist.hexa"),
-    Device("komponist-bundled-volt", "komponist_volt", "org.klang-studio.komponist.volt", "komponist_volt_clap"),
+    Device("komponist-bundled-volt", "komponist_volt", "org.klang-studio.komponist.volt"),
     Device("komponist-bundled-surf", "komponist_surf_clap", "org.klang-studio.komponist.surf"),
     Device("komponist-bundled-forte", "komponist_forte_clap", "org.klang-studio.komponist.forte"),
     Device("komponist-bundled-pixel", "komponist_pixel_clap", "org.klang-studio.komponist.pixel"),

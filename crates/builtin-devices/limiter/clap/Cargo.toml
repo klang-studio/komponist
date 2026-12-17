@@ -10,7 +10,6 @@ publish.workspace = true
 workspace = true
 
 [lib]
-name = "komponist_limiter_clap"
 crate-type = ["cdylib"]
 
 [dependencies]

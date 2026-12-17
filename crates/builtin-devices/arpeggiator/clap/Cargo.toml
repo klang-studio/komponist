@@ -10,7 +10,6 @@ publish.workspace = true
 workspace = true
 
 [lib]
-name = "komponist_arpeggiator_clap"
 crate-type = ["cdylib"]
 
 [dependencies]
