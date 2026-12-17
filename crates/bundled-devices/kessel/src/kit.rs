@@ -61,6 +61,50 @@ impl Smooth {
     }
 }
 
+/// A linear fade-out over a fixed number of frames: the falling ramp of the engine's
+/// `fade_out`.
+#[derive(Clone, Copy, Debug)]
+struct Fade {
+    /// Frames left (0: none runs).
+    remaining_frames: usize,
+    /// Frames of the whole fade (at least 1).
+    total_frames: usize,
+}
+
+impl Fade {
+    fn new(total_frames: usize) -> Self {
+        Fade {
+            remaining_frames: 0,
+            total_frames: total_frames.max(1),
+        }
+    }
+
+    fn running(&self) -> bool {
+        self.remaining_frames > 0
+    }
+
+    /// Starts the whole fade.
+    fn start(&mut self) {
+        self.remaining_frames = self.total_frames;
+    }
+
+    /// The fading side's gain at frame `i` of the current block (0 when none runs).
+    fn weight(&self, i: usize) -> f32 {
+        self.remaining_frames.saturating_sub(i) as f32 / self.total_frames as f32
+    }
+
+    /// Advances `n` frames; true when the fade ended in them.
+    fn advance(&mut self, n: usize) -> bool {
+        let running = self.running();
+        self.remaining_frames = self.remaining_frames.saturating_sub(n);
+        running && !self.running()
+    }
+
+    fn end(&mut self) {
+        self.remaining_frames = 0;
+    }
+}
+
 /// Overheads and room, with the stereo mix.
 pub struct Bus {
     fs: f32,
@@ -78,16 +122,16 @@ pub struct Bus {
     /// The delays and gains the room crossfades from after a size change.
     from_len: [usize; 8],
     from_damp: [f32; 8],
-    /// The size change's crossfade: frames left (0: none runs) and its length.
-    size_fade: (usize, usize),
+    /// The size change's crossfade from the old lines.
+    size_fade: Fade,
     lp: [f32; 8],
     fb: f32,
     size: f32,
     /// Room input of the current block (mono).
     pub room_in: [f32; MAX_BLOCK],
     awake: usize,
-    /// A stop's fade of overheads and room: frames left (0: none runs) and its length.
-    stop: (usize, usize),
+    /// A stop's fade of overheads and room.
+    stop: Fade,
 }
 
 impl Bus {
@@ -111,13 +155,13 @@ impl Bus {
             damp: [0.0; 8],
             from_len: [1; 8],
             from_damp: [0.0; 8],
-            size_fade: (0, ((SIZE_FADE * fs) as usize).max(1)),
+            size_fade: Fade::new((SIZE_FADE * fs) as usize),
             lp: [0.0; 8],
             fb: 0.0,
             size: -1.0,
             room_in: [0.0; MAX_BLOCK],
             awake: 0,
-            stop: (0, 1),
+            stop: Fade::new(1),
         };
         b.set_size(0.5);
         b
@@ -127,13 +171,13 @@ impl Bus {
     /// crossfades from its old lines to the new ones over 10 ms; a change during the crossfade
     /// waits for its end (the engine sets the size before every block).
     pub fn set_size(&mut self, size: f32) {
-        if (size - self.size).abs() < 1e-4 || self.size_fade.0 > 0 {
+        if (size - self.size).abs() < 1e-4 || self.size_fade.running() {
             return;
         }
         if self.awake > 0 {
             self.from_len = self.len;
             self.from_damp = self.damp;
-            self.size_fade.0 = self.size_fade.1;
+            self.size_fade.start();
         }
         self.size = size;
         let k = self.fs / 48_000.0 * (0.4 + size);
@@ -177,15 +221,16 @@ impl Bus {
     /// Stops the overheads' and the room's tails: they fade out over `frames` and are cleared at
     /// the fade's end.
     pub fn stop(&mut self, frames: usize) {
-        if self.stop.0 == 0 {
-            self.stop = (frames.max(1), frames.max(1));
+        if !self.stop.running() {
+            self.stop = Fade::new(frames);
+            self.stop.start();
         }
     }
 
     /// Before a strike: a stop that still fades ends now (the tails are cleared), so the new
     /// strike's overheads and room are not faded out with them; true when one did.
     pub fn end_stop(&mut self) -> bool {
-        let stopping = self.stop.0 > 0;
+        let stopping = self.stop.running();
         if stopping {
             self.reset();
         }
@@ -198,14 +243,10 @@ impl Bus {
         let (room0, room1) = room;
         let room_step = (room1 - room0) / n.max(1) as f32;
         let [ol, or] = out;
-        // The gain of frame `i` while a stop fades (the falling ramp of `fade_out`).
-        let (stop, stop_len) = self.stop;
+        // The gain of frame `i` while a stop fades.
+        let stop = self.stop;
         let fade = |i: usize| {
-            if stop > 0 {
-                stop.saturating_sub(i) as f32 / stop_len as f32
-            } else {
-                1.0
-            }
+            if stop.running() { stop.weight(i) } else { 1.0 }
         };
         for i in 0..n {
             let j = (self.oh_pos + i) % ring;
@@ -235,7 +276,7 @@ impl Bus {
             let x = self.room_in[i];
             let mut y = [0.0f32; 8];
             // The weight of the lines before a size change (the falling ramp of its crossfade).
-            let from = self.size_fade.0.saturating_sub(i) as f32 / self.size_fade.1 as f32;
+            let from = self.size_fade.weight(i);
             for (k, v) in y.iter_mut().enumerate() {
                 let line = &self.lines[k];
                 let tap = |l: usize| line[(self.pos[k] + line.len() - l) % line.len()];
@@ -267,7 +308,7 @@ impl Bus {
             or[i] += r * room * 0.5 * g;
         }
         self.room_in[..n].fill(0.0);
-        self.size_fade.0 = self.size_fade.0.saturating_sub(n);
+        self.size_fade.advance(n);
         if self.awake == 0 {
             self.clear_room();
         }
@@ -276,11 +317,8 @@ impl Bus {
 
     /// Advances a stop's fade by `n` frames and clears the tails at its end.
     fn end_stop_fade(&mut self, n: usize) {
-        if self.stop.0 > 0 {
-            self.stop.0 = self.stop.0.saturating_sub(n);
-            if self.stop.0 == 0 {
-                self.reset();
-            }
+        if self.stop.advance(n) {
+            self.reset();
         }
     }
 
@@ -289,7 +327,7 @@ impl Bus {
             l.fill(0.0);
         }
         self.lp = [0.0; 8];
-        self.size_fade.0 = 0;
+        self.size_fade.end();
     }
 
     pub fn reset(&mut self) {
@@ -300,7 +338,7 @@ impl Bus {
         self.clear_room();
         self.room_in = [0.0; MAX_BLOCK];
         self.awake = 0;
-        self.stop.0 = 0;
+        self.stop.end();
     }
 }
 

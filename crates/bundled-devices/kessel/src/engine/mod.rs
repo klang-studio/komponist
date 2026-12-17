@@ -229,8 +229,8 @@ impl Engine {
             Effect::Mix => self.follow_outputs(false),
             Effect::Model | Effect::Live => {}
             Effect::Tune => parameters.invalidate(),
-            Effect::Acoustic => parameters.acoustic = true,
-            Effect::Analog => parameters.analog = true,
+            Effect::Acoustic => parameters.acoustic_dirty = true,
+            Effect::Analog => parameters.analog_dirty = true,
             Effect::KitTune => {
                 // The parts that cache a tuned configuration until their next strike follow the
                 // kit's tuning as if their own tuning had changed.
@@ -401,7 +401,7 @@ impl Engine {
         // The toms' strikes configured them for their velocity: they configure again for the
         // sympathetic resonance.
         for tom in [Obj::Tom1, Obj::Tom2, Obj::Tom3] {
-            self.parameters[tom as usize].acoustic = true;
+            self.parameters[tom as usize].acoustic_dirty = true;
         }
         self.set_models();
         self.follow_outputs(true);

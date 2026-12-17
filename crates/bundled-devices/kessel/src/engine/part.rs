@@ -24,24 +24,24 @@ pub(super) fn fade_out(b: &mut [f32], left: usize, len: usize) -> usize {
 pub(super) struct PartParameters {
     pub(super) values: [f32; BLOCK],
     /// The acoustic model's configuration is stale.
-    pub(super) acoustic: bool,
+    pub(super) acoustic_dirty: bool,
     /// The analog model's configuration is stale.
-    pub(super) analog: bool,
+    pub(super) analog_dirty: bool,
 }
 
 impl PartParameters {
     pub(super) fn new() -> Self {
         PartParameters {
             values: [0.0; BLOCK],
-            acoustic: true,
-            analog: true,
+            acoustic_dirty: true,
+            analog_dirty: true,
         }
     }
 
     /// Marks both models' configurations stale.
     pub(super) fn invalidate(&mut self) {
-        self.acoustic = true;
-        self.analog = true;
+        self.acoustic_dirty = true;
+        self.analog_dirty = true;
     }
 
     /// The model the parameters select.
@@ -55,12 +55,12 @@ impl PartParameters {
 
     /// The values, if the acoustic model's configuration is stale (which clears the mark).
     pub(super) fn take_acoustic(&mut self) -> Option<[f32; BLOCK]> {
-        std::mem::take(&mut self.acoustic).then_some(self.values)
+        std::mem::take(&mut self.acoustic_dirty).then_some(self.values)
     }
 
     /// The values, if the analog model's configuration is stale (which clears the mark).
     pub(super) fn take_analog(&mut self) -> Option<[f32; BLOCK]> {
-        std::mem::take(&mut self.analog).then_some(self.values)
+        std::mem::take(&mut self.analog_dirty).then_some(self.values)
     }
 }
 
@@ -214,10 +214,10 @@ impl Model for Option<Box<crate::resynth::Voice>> {
 pub(super) struct Part<A, B> {
     pub(super) switch: ModelTransition,
     /// Frames left of a stop's fade of both models (0: none runs).
-    stop: usize,
+    stop_frames_left: usize,
     /// Whether it feeds the kit bus's overheads and room: not while it fades out of a stop after
     /// the bus started afresh for a new strike; again from the block after that fade's end.
-    sends: bool,
+    bus_sends_enabled: bool,
     pub(super) acoustic: A,
     pub(super) analog: B,
     pub(super) output: PartOutput,
@@ -227,8 +227,8 @@ impl<A: Model, B: Model> Part<A, B> {
     pub(super) fn new(fs: f32, acoustic: A, analog: B) -> Self {
         Part {
             switch: ModelTransition::new(fs),
-            stop: 0,
-            sends: true,
+            stop_frames_left: 0,
+            bus_sends_enabled: true,
             acoustic,
             analog,
             output: PartOutput::new(),
@@ -257,12 +257,12 @@ impl<A: Model, B: Model> Part<A, B> {
         if ended[ANALOG] {
             self.analog.reset();
         }
-        if self.stop > 0 {
+        if self.stop_frames_left > 0 {
             let len = self.switch.len;
             let [a, b] = &mut self.output.buffers;
-            fade_out(&mut a[..n], self.stop, len);
-            self.stop = fade_out(&mut b[..n], self.stop, len);
-            if self.stop == 0 {
+            fade_out(&mut a[..n], self.stop_frames_left, len);
+            self.stop_frames_left = fade_out(&mut b[..n], self.stop_frames_left, len);
+            if self.stop_frames_left == 0 {
                 // Its sends stay as they are: a part released from a fresh bus feeds it again
                 // only from its next strike.
                 self.clear();
@@ -274,7 +274,7 @@ impl<A: Model, B: Model> Part<A, B> {
     /// Clears both models' tails and ends a fade; it feeds the bus again.
     pub(super) fn reset(&mut self) {
         self.clear();
-        self.sends = true;
+        self.bus_sends_enabled = true;
     }
 
     /// Clears both models' tails and ends a fade.
@@ -282,7 +282,7 @@ impl<A: Model, B: Model> Part<A, B> {
         self.acoustic.reset();
         self.analog.reset();
         self.switch.set(self.switch.model);
-        self.stop = 0;
+        self.stop_frames_left = 0;
     }
 
     /// Latches `model` for a strike (see [`ModelTransition::latch`]).
@@ -297,7 +297,7 @@ impl<A: Model, B: Model> Part<A, B> {
 
     /// Whether a stop fades it out.
     pub(super) fn stopping(&self) -> bool {
-        self.stop > 0
+        self.stop_frames_left > 0
     }
 
     /// Whether both models are silent.
@@ -333,16 +333,16 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
     fn stop(&mut self) {
         if Part::idle(self) {
             Part::reset(self);
-        } else if self.stop == 0 {
-            self.stop = self.switch.len;
+        } else if self.stop_frames_left == 0 {
+            self.stop_frames_left = self.switch.len;
         }
     }
 
     fn end_stop(&mut self) {
-        if self.stop > 0 {
+        if self.stop_frames_left > 0 {
             Part::clear(self);
         }
-        self.sends = true;
+        self.bus_sends_enabled = true;
     }
 
     fn reset(&mut self) {
@@ -350,16 +350,16 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
     }
 
     fn sends(&mut self) -> bool {
-        let sends = self.sends;
-        if self.stop == 0 {
-            self.sends = true;
+        let sends = self.bus_sends_enabled;
+        if self.stop_frames_left == 0 {
+            self.bus_sends_enabled = true;
         }
         sends
     }
 
     fn release_sends(&mut self) {
-        if self.stop > 0 {
-            self.sends = false;
+        if self.stop_frames_left > 0 {
+            self.bus_sends_enabled = false;
         }
     }
 

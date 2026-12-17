@@ -77,7 +77,7 @@ pub(super) fn strike(
     an.drive = 1.2;
     an.tone = 7000.0;
     if model == ACOUSTIC {
-        params.acoustic = false;
+        params.acoustic_dirty = false;
         part.acoustic.strike(force, tune, controls(&v));
     } else {
         part.analog.strike(force);
