@@ -105,7 +105,7 @@ pub(super) fn strike(
     let model = params.model();
     configure_acoustic(part, params, kit_tuning);
     configure_analog(part, params, kit_tuning);
-    part.switch.latch(model);
+    part.latch(model);
     let (stroke, hit) = match art {
         Art::Rimshot => (Stroke::Rimshot, Hit::Rimshot),
         Art::CrossStick => (Stroke::CrossStick, Hit::CrossStick),
@@ -123,7 +123,7 @@ pub(super) fn clap(part: &mut ClapPart, params: &PartParameters, kit_tuning: f32
     let model = params.model();
     let v = &params.values;
     let tune = v[common::TUNE] + kit_tuning;
-    part.switch.latch(model);
+    part.latch(model);
     if model == ACOUSTIC {
         let c = &mut part.acoustic;
         c.hands = v[snare::CLAP_HANDS].round().clamp(1.0, 8.0) as usize;

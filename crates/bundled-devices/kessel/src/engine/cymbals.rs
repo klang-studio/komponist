@@ -126,7 +126,7 @@ pub(super) fn hats(
 ) {
     let model = params.model();
     let v = &params.values;
-    part.switch.latch(model);
+    part.latch(model);
     let c = Controls {
         tune: v[common::TUNE] + kit_tuning,
         decay: v[hats::DECAY],
@@ -170,7 +170,7 @@ pub(super) fn ride(
 ) {
     let model = params.model();
     let v = &params.values;
-    part.switch.latch(model);
+    part.latch(model);
     if model == ACOUSTIC {
         let c = Controls {
             tune: v[common::TUNE] + kit_tuning,
@@ -208,7 +208,7 @@ pub(super) fn ride(
 pub(super) fn crash(part: &mut Crash, params: &PartParameters, kit_tuning: f32, force: f32) {
     let model = params.model();
     let v = &params.values;
-    part.switch.latch(model);
+    part.latch(model);
     if let Some(ac) = part.acoustic.as_mut().filter(|_| model == ACOUSTIC) {
         let c = resynth::Controls {
             tune: v[common::TUNE] + kit_tuning,

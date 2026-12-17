@@ -66,7 +66,7 @@ pub(super) fn strike(
 ) {
     let v = params.values;
     let tune = v[common::TUNE] + kit_tuning;
-    part.switch.latch(model);
+    part.latch(model);
     let an = &mut part.analog;
     an.f0 = ANALOG_F0[index] * semis(tune);
     an.decay = v[tom::A_DECAY];

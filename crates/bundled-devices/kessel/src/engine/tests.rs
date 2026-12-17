@@ -8,7 +8,7 @@ use super::*;
 /// samples and how often the old model was released.
 fn fade_over(blocks: impl Iterator<Item = usize>, total: usize) -> (Vec<f32>, usize) {
     let mut sw = ModelTransition::new(48_000.0);
-    sw.latch(ANALOG);
+    sw.latch(ANALOG, true);
     let mut out = Vec::new();
     let mut released = 0;
     let mut bufs = [[0.0; MAX_BLOCK]; 2];
@@ -84,7 +84,7 @@ fn model_gains_follow_the_fade_law_and_release_once() {
         for _ in 0..60 {
             if rng.uni() < 0.5 {
                 let wanted = if rng.uni() < 0.5 { ACOUSTIC } else { ANALOG };
-                sw.latch(wanted);
+                sw.latch(wanted, released[wanted]);
                 for m in 0..MODELS {
                     if sw.gains()[m] != gains[m] {
                         assert!(m == sw.model && released[m] && sw.gains()[m] == 1.0);

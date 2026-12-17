@@ -57,7 +57,7 @@ pub(crate) fn kick_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
 /// A strike with force `force`: latches the selected model and applies changed parameters.
 pub(super) fn strike(part: &mut Kick, params: &mut PartParameters, kit_tuning: f32, force: f32) {
     let model = params.model();
-    part.switch.latch(model);
+    part.latch(model);
     if let Some(v) = params.take_acoustic() {
         let tune = v[common::TUNE] + kit_tuning;
         part.acoustic.configure(kick_spec(&v, tune));

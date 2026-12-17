@@ -197,3 +197,41 @@ fn a_switch_back_during_the_fade_does_not_revive_the_old_model() {
         }
     }
 }
+
+/// A model that never sounded starts its first strike at full level, even when a switch to the
+/// other model and back happens within the fade (F29): acoustic kick selected, a switch to analog
+/// before any hit, an analog kick at velocity 1, the switch back after 1, 240 or 479 frames and an
+/// acoustic kick at 127. Its peak is the peak of the same kick on a fresh engine, within the soft
+/// analog hit's peak. (A model whose tail still rings continues its fade instead:
+/// [`a_switch_back_during_the_fade_does_not_revive_the_old_model`].) Every engine first lets its
+/// mix levels settle (100 ms of silence).
+#[test]
+fn a_model_that_never_sounded_starts_at_full_level() {
+    let model = SPEC.wire(&ParamId::new("kick_model")).unwrap() as usize;
+    let dry = [
+        ("kit_room", 0.0),
+        ("kit_overheads", -24.0),
+        ("kit_resonance", 0.0),
+    ];
+    let settled = || {
+        let mut e = engine_with(RATE, &dry);
+        render(&mut e, 4800);
+        e
+    };
+    let peak = |y: &[f32]| y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let fresh = peak(&strike(&mut settled(), Art::Kick, 127, 2400));
+    let mut analog = settled();
+    analog.set_param(model, 1.0);
+    let soft = peak(&strike(&mut analog, Art::Kick, 1, 2400));
+    for after in [1, 240, 479] {
+        let mut e = settled();
+        e.set_param(model, 1.0);
+        strike(&mut e, Art::Kick, 1, after);
+        e.set_param(model, 0.0);
+        let p = peak(&strike(&mut e, Art::Kick, 127, 2400));
+        assert!(
+            (p - fresh).abs() <= soft + 1e-4 * fresh,
+            "back after {after}: peak {p}, fresh {fresh}"
+        );
+    }
+}

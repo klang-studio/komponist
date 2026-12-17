@@ -97,16 +97,17 @@ impl ModelTransition {
         }
     }
 
-    /// Latches `wanted`; true when it changed.
-    pub(super) fn latch(&mut self, wanted: usize) -> bool {
+    /// Latches `wanted`, which is `silent` when nothing of it rings: a silent model starts at
+    /// full level (a fade it is still in has nothing left to fade), a ringing one continues its
+    /// fade from where it is.
+    pub(super) fn latch(&mut self, wanted: usize, silent: bool) {
         if wanted == self.model {
-            return false;
+            return;
         }
         self.model = wanted;
-        if self.levels[wanted] == 0 {
+        if silent {
             self.levels[wanted] = self.len;
         }
-        true
     }
 
     /// Plays `model` from now on, without a fade (after a reset, when nothing rings).
@@ -282,6 +283,16 @@ impl<A: Model, B: Model> Part<A, B> {
         self.analog.reset();
         self.switch.set(self.switch.model);
         self.stop = 0;
+    }
+
+    /// Latches `model` for a strike (see [`ModelTransition::latch`]).
+    pub(super) fn latch(&mut self, model: usize) {
+        let silent = if model == ACOUSTIC {
+            self.acoustic.idle()
+        } else {
+            self.analog.idle()
+        };
+        self.switch.latch(model, silent);
     }
 
     /// Whether a stop fades it out.
