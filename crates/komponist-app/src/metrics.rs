@@ -122,10 +122,14 @@ pub mod layout {
     pub const MAXIMISE_EDITOR_BELOW: f32 = 860.0;
     /// Effect buses start folded below this window height (overview finding 10).
     pub const FOLD_BUSES_BELOW: f32 = 800.0;
-    /// Default dock share of the body between transport and status.
+    /// Default dock share of the body between transport and status, for the editor and mixer tabs.
     pub const DOCK_FRACTION: f32 = 0.45;
-    /// Minimum height of the device chain's dock.
-    pub const DEVICE_DOCK_MIN: f32 = 290.0;
+    /// Default and minimum height of the device chain's dock: the shared row above one card at
+    /// chain height with the chain's padding, so the cards neither scroll nor leave a band below
+    /// them (overview finding 12; per-tab dock height, #593).
+    pub const DEVICE_DOCK: f32 = super::dock::ROW_HEIGHT
+        + 2.0 * komponist_tokens::device::chain::PADDING
+        + komponist_tokens::device::frame::TOTAL_H;
     /// Panel separation and the splitter's interactive hit zone.
     pub const GAP: f32 = size::PANEL_GAP;
     pub const GRAB: f32 = 3.0;

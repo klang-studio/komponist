@@ -116,7 +116,7 @@ fn the_empty_project_hint_speaks_english() {
 #[test]
 fn the_piano_roll_speaks_english() {
     let mut app = App::headless(demo_project()).with_lang(Lang::En);
-    app.ui_mut().layout.sizes[2].dock = Some(500.0);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(500.0);
     let clip = &app.project().tracks[2].clips[0];
     let komponist_model::ClipContent::Midi(midi) = &clip.content else {
         panic!("the demo lead is a MIDI clip");

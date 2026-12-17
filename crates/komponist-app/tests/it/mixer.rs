@@ -185,7 +185,8 @@ fn tab_shows_the_centre_mixer_and_the_dock_can_show_it_too() {
     assert!(h.query_by_role_and_label(Role::Group, &lead).is_none());
 
     // The compact tab shows the source and device summary. Sends stay in the fullscreen mixer.
-    h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
+    h.state_mut().ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(komponist_tokens::size::dock::DEFAULT);
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
     h.run_steps(2);
