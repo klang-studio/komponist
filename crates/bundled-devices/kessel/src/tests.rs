@@ -343,6 +343,59 @@ fn a_membrane_sounds_its_tuning_within_10_cents() {
     }
 }
 
+/// The kit's tuning moves every tuned part after its first hit, whether its own parameters
+/// changed or not (F02): two engines play the same first hit, then one gets kit tuning +12, the
+/// other kit tuning 0, and the second hit sounds an octave higher (its fundamental within
+/// 50 cents), with and without a reset in between.
+#[test]
+fn the_kit_tuning_retunes_every_part_after_its_first_hit() {
+    use crate::engine::{kick_spec, snare_spec};
+    let defaults = Engine::new(RATE);
+    let kick = defaults.values(crate::params::Obj::Kick as usize);
+    let snare = defaults.values(crate::params::Obj::Snare as usize);
+    // Part, model parameter, model, the fundamental at kit tuning 0.
+    let mut parts = vec![
+        (Art::Kick, "kick_model", 0.0, kick_spec(&kick, 0.0).f0),
+        (Art::Kick, "kick_model", 1.0, 49.0),
+        (Art::Snare, "snare_model", 0.0, snare_spec(&snare, 0.0).f0),
+        (Art::Snare, "snare_model", 1.0, 185.0),
+    ];
+    for i in 0..3 {
+        parts.push((Art::Tom(i), "toms_model", 0.0, crate::toms::NOMINAL[i]));
+        parts.push((Art::Tom(i), "toms_model", 1.0, [196.0, 147.0, 98.0][i]));
+    }
+    let tune = SPEC.wire(&ParamId::new("kit_tune")).unwrap() as usize;
+    for (art, model, m, f0) in parts {
+        for reset in [true, false] {
+            let set = [("kit_room", 0.0), ("kit_resonance", 0.0), (model, m)];
+            let mut a = engine_with(RATE, &set);
+            let mut b = engine_with(RATE, &set);
+            for e in [&mut a, &mut b] {
+                strike(e, art, 100, 4800);
+                if reset {
+                    e.reset();
+                }
+            }
+            a.set_param(tune, 0.0);
+            b.set_param(tune, 12.0);
+            let ya = strike(&mut a, art, 100, 9600);
+            let yb = strike(&mut b, art, 100, 9600);
+            let case = format!("{art:?} model {m}, reset {reset}");
+            assert!(ya != yb, "{case}: kit tuning +12 changed nothing");
+            if reset {
+                // After the attack, where the pitch drop has settled.
+                let fa = peak_freq(&ya[2400..], 0.85 * f0, 1.18 * f0);
+                let fb = peak_freq(&yb[2400..], 1.7 * f0, 2.36 * f0);
+                let up = cents(fb, fa);
+                assert!(
+                    (up - 1200.0).abs() < 50.0,
+                    "{case}: {fa} → {fb} Hz, {up} cents"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn velocity_raises_the_spectral_centroid() {
     use crate::membrane::{Membrane, Stroke};

@@ -421,6 +421,13 @@ impl Engine {
         let vals = &mut self.vals[obj as usize];
         vals.v[slot] = value as f32;
         vals.dirty = true;
+        if obj == Obj::Kit && slot == kit::TUNE {
+            // The parts that cache a tuned configuration until their next strike follow the
+            // kit's tuning as if their own tuning had changed.
+            for part in [Obj::Kick, Obj::Snare, Obj::Tom1, Obj::Tom2, Obj::Tom3] {
+                self.vals[part as usize].dirty = true;
+            }
+        }
         self.follow_outputs(false);
     }
 
