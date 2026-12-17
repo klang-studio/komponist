@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
+use komponist_bridge_protocol::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
 use komponist_plugin_api::params::param_flags;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};

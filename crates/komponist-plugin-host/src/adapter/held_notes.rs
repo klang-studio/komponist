@@ -557,7 +557,7 @@ mod tests {
         });
         assert_eq!(released, 2 * ADDRESSES + MIDI_REPEATS_KEPT);
         assert_eq!(
-            released + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY,
+            released + 16 + komponist_bridge_protocol::shm::INPUT_EVENT_CAPACITY,
             super::super::ALL_NOTES_OFF_ROOM
         );
     }

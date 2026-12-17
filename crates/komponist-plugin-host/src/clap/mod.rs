@@ -52,8 +52,8 @@ use clack_extensions::state_context::{PluginStateContext, StateContextType};
 use clack_extensions::timer::{PluginTimer, TimerId as ClapTimerId};
 use clack_host::events::Match;
 use clack_host::prelude::*;
-use komponist_ipc::shm::MAX_BLOCK;
-use komponist_ipc::{
+use komponist_bridge_protocol::shm::MAX_BLOCK;
+use komponist_bridge_protocol::{
     GuiSize, LogLevel, NoteName, PluginDescriptor, PluginFormat, RenderMode, WireEvent,
     WireEventKind,
 };

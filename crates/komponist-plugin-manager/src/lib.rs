@@ -55,4 +55,4 @@ pub use verify_bundles::verify_bundled_devices;
 pub const WARM_UP: std::time::Duration = std::time::Duration::from_millis(250);
 
 // The shared-memory audio buffers must hold the engine's largest block.
-const _: () = assert!(komponist_ipc::shm::MAX_BLOCK == komponist_engine::MAX_BLOCK);
+const _: () = assert!(komponist_bridge_protocol::shm::MAX_BLOCK == komponist_engine::MAX_BLOCK);

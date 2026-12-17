@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use komponist_ipc::{PluginDescriptor, PluginFormat, PluginKind, RenderMode};
+use komponist_bridge_protocol::{PluginDescriptor, PluginFormat, PluginKind, RenderMode};
 use komponist_model::{Device, DeviceId, DeviceRole};
 use komponist_processor::processor::EventBuffer;
 use komponist_processor::{

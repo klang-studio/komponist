@@ -279,19 +279,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-fuzz"
-version = "0.0.0"
-dependencies = [
- "komponist-audiofile",
- "komponist-ipc",
- "komponist-plugin-api",
- "komponist-plugin-host",
- "libfuzzer-sys",
- "postcard",
-]
-
-[[package]]
-name = "komponist-ipc"
+name = "komponist-bridge-protocol"
 version = "0.2.0"
 dependencies = [
  "komponist-plugin-api",
@@ -300,6 +288,18 @@ dependencies = [
  "rustix",
  "serde",
  "windows-sys",
+]
+
+[[package]]
+name = "komponist-fuzz"
+version = "0.0.0"
+dependencies = [
+ "komponist-audiofile",
+ "komponist-bridge-protocol",
+ "komponist-plugin-api",
+ "komponist-plugin-host",
+ "libfuzzer-sys",
+ "postcard",
 ]
 
 [[package]]
@@ -329,7 +329,7 @@ dependencies = [
  "clack-extensions",
  "clack-host",
  "clap-sys",
- "komponist-ipc",
+ "komponist-bridge-protocol",
  "komponist-plugin-api",
  "libc",
  "rtrb",

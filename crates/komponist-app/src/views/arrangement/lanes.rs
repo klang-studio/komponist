@@ -1487,7 +1487,7 @@ mod tests {
             activity_tap: None,
             follow_param: None,
         };
-        let names = [komponist_ipc::NoteName {
+        let names = [komponist_bridge_protocol::NoteName {
             key: 36,
             channel: None,
             name: "Clap".into(),

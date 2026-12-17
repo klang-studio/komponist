@@ -1,6 +1,6 @@
 //! The engine-side stand-in for a plugin running in a bridge process (ARCHITECTURE §8.1).
 //!
-//! Implements `komponist_processor::Processor` on top of `komponist_ipc::BridgeClient`. Per call:
+//! Implements `komponist_processor::Processor` on top of `komponist_bridge_protocol::BridgeClient`. Per call:
 //! convert the events to `WireEvent`s and the transport to `WireTransport`, `begin_block`, then
 //! `wait_done` until the callback's shared deadline (`ProcessContext::deadline`: 60 % of the
 //! callback period after the callback started, the same for every processor of the callback).
@@ -26,11 +26,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use komponist_ipc::shm::{
+use komponist_bridge_protocol::shm::{
     BLOCK_FLAG_OFFLINE, BLOCK_FLAG_RESET, INPUT_EVENT_CAPACITY, MAX_BLOCK, OUTPUT_EVENT_CAPACITY,
     TRANSPORT_LOOPING, TRANSPORT_PLAYING, TRANSPORT_RECORDING,
 };
-use komponist_ipc::{
+use komponist_bridge_protocol::{
     BlockError, BlockSpec, BlockStatus, BridgeClient, BridgeMonitor, WireEvent, WireEventKind,
     WireTransport,
 };
@@ -319,7 +319,7 @@ impl ExternalProcessor {
             .get()
             .filter(|_| !ctx.offline)
             .map_or(0, |taps| taps.begin(frames));
-        flags |= komponist_ipc::shm::signal_tap_flags(tap_mask);
+        flags |= komponist_bridge_protocol::shm::signal_tap_flags(tap_mask);
         let deadline = match ctx.deadline {
             _ if ctx.offline => entered + OFFLINE_DEADLINE,
             Some(deadline) => deadline,
@@ -750,7 +750,7 @@ mod tests {
 
     #[test]
     fn an_audio_bridge_keeps_the_callback_deadline_even_if_it_has_passed() {
-        use komponist_ipc::{BridgeState, ShmRegion};
+        use komponist_bridge_protocol::{BridgeState, ShmRegion};
 
         let region = Arc::new(ShmRegion::create().unwrap());
         region.set_bridge_state(BridgeState::Active);
@@ -807,7 +807,7 @@ mod tests {
 
     #[test]
     fn an_audio_bridge_delivers_held_parameter_values_after_activation() {
-        use komponist_ipc::{BlockResult, BridgeServer, BridgeState, ShmRegion};
+        use komponist_bridge_protocol::{BlockResult, BridgeServer, BridgeState, ShmRegion};
 
         let region = Arc::new(ShmRegion::create().unwrap());
         let shared = Arc::new(Shared::new());
@@ -882,7 +882,7 @@ mod tests {
 
     #[test]
     fn midi_bridge_defers_parameters_to_keep_timed_note_releases_in_their_block() {
-        use komponist_ipc::ShmRegion;
+        use komponist_bridge_protocol::ShmRegion;
 
         let region = Arc::new(ShmRegion::create().unwrap());
         let mut processor = ExternalProcessor::new(
@@ -922,7 +922,7 @@ mod tests {
     fn midi_stage_discards_stale_and_partial_notes_and_resets_after_loss() {
         use std::sync::mpsc;
 
-        use komponist_ipc::{BlockResult, BridgeServer, BridgeState, ShmRegion};
+        use komponist_bridge_protocol::{BlockResult, BridgeServer, BridgeState, ShmRegion};
         use komponist_processor::processor::EventBuffer;
 
         let region = Arc::new(ShmRegion::create().unwrap());
@@ -1124,7 +1124,7 @@ mod tests {
     /// later subsegment: the offset saturates (it overflowed before, a panic in debug builds).
     #[test]
     fn a_hostile_edit_offset_saturates() {
-        use komponist_ipc::{BlockResult, BridgeServer, BridgeState, ShmRegion};
+        use komponist_bridge_protocol::{BlockResult, BridgeServer, BridgeState, ShmRegion};
         use komponist_processor::processor::{EventBuffer, EventSink};
 
         let region = Arc::new(ShmRegion::create().unwrap());

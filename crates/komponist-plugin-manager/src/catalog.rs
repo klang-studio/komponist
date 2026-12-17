@@ -1,6 +1,6 @@
 //! The plugin catalog: scanned CLAP and VST3 bundles (ARCHITECTURE §8.3, §8.5).
 //!
-//! Scanning runs `komponist-bridge --scan <bundle>` per bundle as separate processes, in parallel,
+//! Scanning runs `komponist-plugin-bridge --scan <bundle>` per bundle as separate processes, in parallel,
 //! with [`SCAN_TIMEOUT`] each, and caches results by path and modification time in
 //! `~/.cache/komponist/plugins.json` (macOS `~/Library/Caches/komponist/`; [`ScanCache`]). A bundle that crashes or times out is listed
 //! as skipped ("1 Plugin übersprungen", S07).
@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
+use komponist_bridge_protocol::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
 use komponist_model::PluginRef;
 use komponist_plugin_api::clap_presets::ClapPreset;
 

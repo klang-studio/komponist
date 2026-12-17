@@ -23,11 +23,11 @@ use komponist_app::dialogs::export::{self as view};
 use komponist_app::settings::{self, Settings};
 use komponist_app::ui_state::{Dialog, FocusArea, StatusKind};
 use komponist_app::{Action, App, ProjectAction, TransportAction, UiAction};
+use komponist_bridge_protocol::RenderMode;
 use komponist_engine::TransportState;
 use komponist_engine::export::{ExportJob, NORMALIZE_TARGET_DB};
 use komponist_engine::testing::TestPanic;
 use komponist_i18n::{Lang, de};
-use komponist_ipc::RenderMode;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{

@@ -752,7 +752,7 @@ mod tests {
 
     #[test]
     fn mapping_mode_preserves_pan_then_the_macro_pans_a_real_synth() {
-        use komponist_ipc::control::RenderMode;
+        use komponist_bridge_protocol::control::RenderMode;
         use komponist_plugin_manager::DeviceStatus;
         use komponist_session::device_host::PluginCatalogHost as _;
         use std::time::{Duration, Instant};

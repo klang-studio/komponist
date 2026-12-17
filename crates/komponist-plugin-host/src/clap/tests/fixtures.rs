@@ -1,6 +1,6 @@
 //! Tests against the WP-27 fixtures `kp-test-synth` and `kp-test-fx` (plus scans of the others).
 
-use komponist_ipc::{GuiSize, PluginKind, RenderMode, WireEventKind};
+use komponist_bridge_protocol::{GuiSize, PluginKind, RenderMode, WireEventKind};
 
 use super::*;
 use crate::clap::events::NO_NOTE_ID;

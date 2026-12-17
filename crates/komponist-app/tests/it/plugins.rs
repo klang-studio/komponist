@@ -282,7 +282,7 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
         id: crash_param,
         value: 1.0,
     }));
-    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-ipc reports as the
+    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-bridge-protocol reports as the
     // signal (an NTSTATUS crash).
     let segv = if cfg!(windows) {
         0xC000_0005_u32 as i32
@@ -1779,7 +1779,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
     let synth_base = app.engine().host().param_base(synth, synth_gain).unwrap();
     let fx_default = app.engine().host().param_base(fx, fx_gain).unwrap();
     let note_level = |app: &mut App, phase: &str| {
-        use komponist_ipc::control::RenderMode;
+        use komponist_bridge_protocol::control::RenderMode;
         app.engine_mut()
             .hold_engine()
             .expect("hold the null backend for the tone probe");
@@ -1930,7 +1930,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
 /// (`run_held_capture`), which would give up after about 3 ms and play the fallback.
 #[test]
 fn held_offline_render_waits_for_a_slow_bridge() {
-    use komponist_ipc::control::RenderMode;
+    use komponist_bridge_protocol::control::RenderMode;
     use komponist_model::edits::{self, NewTrack};
 
     const SLOW: &str = "de.klang-studio.kp-test-slow";

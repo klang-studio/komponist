@@ -1,11 +1,11 @@
-//! Shared harness of the integration tests: the real `komponist-bridge` binary, the WP-27 test
+//! Shared harness of the integration tests: the real `komponist-plugin-bridge` binary, the WP-27 test
 //! plugins, projects with external devices, and a rig that compiles a project, creates the
 //! processors through the `PluginManager` and drives the engine with every `Engine::process` /
 //! `Engine::render` call inside `assert_no_alloc`.
 //!
-//! The bridge binary: `$KOMPONIST_BRIDGE_EXE` if set, else `target/<profile>/komponist-bridge`
+//! The bridge binary: `$KOMPONIST_BRIDGE_EXE` if set, else `target/<profile>/komponist-plugin-bridge`
 //! (built by `cargo test --workspace` for the bridge's own tests). If that is missing or older than
-//! the sources of komponist-bridge, komponist-ipc or komponist-plugin-host, it is built with cargo first.
+//! the sources of komponist-plugin-bridge, komponist-bridge-protocol or komponist-plugin-host, it is built with cargo first.
 
 #![allow(dead_code)]
 
@@ -59,7 +59,7 @@ pub const SETUP: ProcessorSetup = ProcessorSetup {
 };
 
 /// How a null-pointer write in a plugin ends its bridge: SIGSEGV, or on Windows the access
-/// violation `0xC000_0005` (komponist-ipc reports an NTSTATUS crash as the signal).
+/// violation `0xC000_0005` (komponist-bridge-protocol reports an NTSTATUS crash as the signal).
 #[cfg(unix)]
 pub const SEGV: i32 = 11;
 #[cfg(windows)]
@@ -70,14 +70,14 @@ fn target_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }
 
-/// The `komponist-bridge` binary (see the module docs).
+/// The `komponist-plugin-bridge` binary (see the module docs).
 pub fn bridge_exe() -> PathBuf {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
     EXE.get_or_init(|| {
         if let Some(exe) = std::env::var_os("KOMPONIST_BRIDGE_EXE") {
             return PathBuf::from(exe);
         }
-        // target/<profile>/deps/<test> → target/<profile>/komponist-bridge; Cargo's newer layout
+        // target/<profile>/deps/<test> → target/<profile>/komponist-plugin-bridge; Cargo's newer layout
         // puts tests deeper (target/<profile>/build/<package>/<hash>/<test>), so the profile
         // folder is the nearest `debug` or `release` above the test.
         let test = std::env::current_exe().expect("test executable");
@@ -93,12 +93,15 @@ pub fn bridge_exe() -> PathBuf {
         let exe = profile_dir.join(format!("komponist-bridge{}", std::env::consts::EXE_SUFFIX));
         if !is_fresh(&exe) {
             let mut cargo = Command::new(env!("CARGO"));
-            cargo.args(["build", "-p", "komponist-bridge"]);
+            cargo.args(["build", "-p", "komponist-plugin-bridge"]);
             if !cfg!(debug_assertions) {
                 cargo.arg("--release");
             }
             let status = cargo.status().expect("run cargo build");
-            assert!(status.success(), "cargo build -p komponist-bridge failed");
+            assert!(
+                status.success(),
+                "cargo build -p komponist-plugin-bridge failed"
+            );
         }
         exe
     })
@@ -111,9 +114,13 @@ fn is_fresh(exe: &Path) -> bool {
         return false;
     };
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    ["komponist-bridge", "komponist-ipc", "komponist-plugin-host"]
-        .iter()
-        .all(|name| newest(&crates.join(name)) <= built)
+    [
+        "komponist-plugin-bridge",
+        "komponist-bridge-protocol",
+        "komponist-plugin-host",
+    ]
+    .iter()
+    .all(|name| newest(&crates.join(name)) <= built)
 }
 
 fn newest(dir: &Path) -> SystemTime {

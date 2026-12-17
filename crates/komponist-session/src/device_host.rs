@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use komponist_ipc::{GuiSize, GuiTarget, NoteName, PluginKind, RenderMode};
+use komponist_bridge_protocol::{GuiSize, GuiTarget, NoteName, PluginKind, RenderMode};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project};

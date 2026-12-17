@@ -16,7 +16,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::*;
-use komponist_ipc::GuiSize;
+use komponist_bridge_protocol::GuiSize;
 use komponist_model::{DeviceId, DeviceRole};
 use komponist_plugin_manager::{DeviceStatus, PluginDirs, PluginManager, PluginManagerEvent};
 use x11rb::connection::Connection;
@@ -195,7 +195,7 @@ fn route(rig: &mut Rig, parent: &Parent) -> (GuiSize, bool) {
     rig.manager
         .open_gui(
             device,
-            komponist_ipc::GuiTarget::X11Child {
+            komponist_bridge_protocol::GuiTarget::X11Child {
                 xid: u64::from(parent.window),
                 scale: 1.0,
             },
@@ -297,7 +297,7 @@ fn gui_edits_of_dexed_reach_the_manager() {
     rig.manager
         .open_gui(
             DeviceId(10),
-            komponist_ipc::GuiTarget::X11Child {
+            komponist_bridge_protocol::GuiTarget::X11Child {
                 xid: u64::from(parent.window),
                 scale: 1.0,
             },

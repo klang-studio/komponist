@@ -49,7 +49,7 @@ done
 # return early when the plugin is not installed, so only the kp-test-* editors are guaranteed coverage.
 xvfb-run -a -s "-screen 0 1920x1080x24" \
     cargo test -p komponist-plugin-host --lib -- --ignored --nocapture --test-threads=1 ::gui::
-for crate in komponist-bridge komponist-plugin-manager; do
+for crate in komponist-plugin-bridge komponist-plugin-manager; do
     xvfb-run -a -s "-screen 0 1920x1080x24" \
         cargo test -p "$crate" --test it -- --ignored --nocapture --test-threads=1 gui::
 done

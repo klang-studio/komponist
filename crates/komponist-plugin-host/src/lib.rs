@@ -1,7 +1,7 @@
 //! The plugin format layer of komponist: CLAP and VST3 hosting and scanning.
 //!
 //! Everything behind the [`HostedPlugin`] / [`HostedProcessor`] traits. Two crates link it:
-//! `komponist-bridge`, which runs each third-party plugin in its own process, and
+//! `komponist-plugin-bridge`, which runs each third-party plugin in its own process, and
 //! `komponist-plugin-manager`, whose `direct` path loads the bundled devices in-process (D11).
 //! Third-party plugin code never runs inside the app process. Which implementation sits
 //! behind the traits (an adapter onto truce-rack, or an own layer on clack-host 0.2 + vst3 0.3) is
@@ -32,7 +32,7 @@
 //! IHostApplication, IComponentHandler, IParameterChanges / IEventList, IBStream, IPlugView (X11
 //! or NSView embed), IPlugFrame, Linux IRunLoop (Unix), IPlugViewContentScaleSupport.
 //!
-//! Shared vocabulary comes from `komponist-ipc` and is re-exported here: [`PluginDescriptor`],
+//! Shared vocabulary comes from `komponist-bridge-protocol` and is re-exported here: [`PluginDescriptor`],
 //! [`ParamInfo`], [`NoteName`], [`RenderMode`], [`GuiSize`].
 
 // Missing SAFETY comments: 81 (macOS build; the VST3 and CLAP host code is the bulk). Remove this allow when the crate is clean (#241 follow-up).
@@ -59,7 +59,7 @@ mod scan;
 mod vst3;
 
 pub use host::{FdEvents, HostContext, HostLoop, HostNotification, HostNotify, TimerId};
-pub use komponist_ipc::{
+pub use komponist_bridge_protocol::{
     GuiSize, NoteName, PluginDescriptor, PluginFormat, PluginKind, RenderMode,
 };
 pub use komponist_plugin_api::params::ParamInfo;
@@ -101,7 +101,7 @@ pub fn load(
     }
 }
 
-/// Lists the plugins in a bundle (`komponist-bridge --scan`), without activating them. The format
+/// Lists the plugins in a bundle (`komponist-plugin-bridge --scan`), without activating them. The format
 /// comes from [`bundle_format`]. Runs in a throwaway process, so a crashing bundle only fails its
 /// own scan.
 pub fn scan(bundle: &Path) -> Result<Vec<PluginDescriptor>, HostingError> {
@@ -134,7 +134,7 @@ pub fn bundle_format(path: &Path) -> Option<PluginFormat> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_ipc::WireEvent;
+    use komponist_bridge_protocol::WireEvent;
 
     #[test]
     fn bundle_format_by_extension() {

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use komponist_bridge_protocol::PluginKind;
 use komponist_i18n::Lang;
-use komponist_ipc::PluginKind;
 use komponist_model::{ClipContent, ClipId, PluginRef, Project, TrackId};
 use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource};
 use komponist_plugin_manager::{Catalog, CatalogEntry, EffectCategory, requires_bundled};
@@ -916,8 +916,8 @@ pub fn activate(row: &Row, project: &Project, track: Option<TrackId>) -> Vec<Act
 #[cfg(test)]
 mod tests {
     use super::*;
+    use komponist_bridge_protocol::{PluginDescriptor, PluginFormat as BundleFormat};
     use komponist_i18n::de;
-    use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat};
     use komponist_model::fixtures::demo_project;
 
     fn descriptor(id: &str, name: &str, kind: PluginKind, features: &[&str]) -> PluginDescriptor {

@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use komponist_ipc::{GuiSize, WireEventKind};
+use komponist_bridge_protocol::{GuiSize, WireEventKind};
 use x11rb::protocol::xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
 
 use super::installed::{DECENT_SAMPLER, DEXED, KLOPFER, SHORTCIRCUIT_XT, SURGE_XT, SURGE_XT_FX};
@@ -350,7 +350,7 @@ fn gui_dexed_edit_while_processing() {
             let mut events = Vec::new();
             let mut peak = 0.0f32;
             let note = |on| {
-                komponist_ipc::WireEvent::new(
+                komponist_bridge_protocol::WireEvent::new(
                     0,
                     if on {
                         WireEventKind::NoteOn {
@@ -404,7 +404,7 @@ fn gui_dexed_edit_while_processing() {
     // The processor echoed the edit with its gestures as output events.
     let kinds: Vec<_> = events
         .iter()
-        .filter_map(komponist_ipc::WireEvent::decode)
+        .filter_map(komponist_bridge_protocol::WireEvent::decode)
         .collect();
     assert!(
         kinds.contains(&WireEventKind::ParamGesture { id, begin: true })

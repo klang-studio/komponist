@@ -72,8 +72,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use komponist_ipc::shm::MAX_BLOCK;
-use komponist_ipc::{
+use komponist_bridge_protocol::shm::MAX_BLOCK;
+use komponist_bridge_protocol::{
     GuiSize, LogLevel, NoteName, PluginDescriptor, RenderMode, WireEvent, WireEventKind,
 };
 use komponist_plugin_api::params::ParamInfo;

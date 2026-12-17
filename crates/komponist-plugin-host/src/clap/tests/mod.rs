@@ -25,8 +25,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use assert_no_alloc::assert_no_alloc;
-use komponist_ipc::shm::OUTPUT_EVENT_CAPACITY;
-use komponist_ipc::{WireEvent, WireTransport};
+use komponist_bridge_protocol::shm::OUTPUT_EVENT_CAPACITY;
+use komponist_bridge_protocol::{WireEvent, WireTransport};
 
 use crate::host_loop::PollLoop;
 use crate::plugin::{ActivateConfig, EventOut, HostedPlugin, HostedProcessor, ProcessBlock};

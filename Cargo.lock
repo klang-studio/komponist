@@ -2645,13 +2645,13 @@ dependencies = [
  "klang-dsp",
  "komponist-audio",
  "komponist-audiofile",
- "komponist-bridge",
+ "komponist-bridge-protocol",
  "komponist-device-dsp",
  "komponist-engine",
  "komponist-i18n",
- "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
+ "komponist-plugin-bridge",
  "komponist-plugin-manager",
  "komponist-processor",
  "komponist-session",
@@ -2716,33 +2716,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-bridge"
+name = "komponist-bridge-protocol"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
- "block2 0.6.2",
- "eframe",
- "egui",
- "komponist-i18n",
- "komponist-ipc",
  "komponist-plugin-api",
- "komponist-plugin-host",
  "komponist-rt",
  "komponist-testkit",
- "komponist-tokens",
- "komponist-ui",
- "libc",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "raw-window-handle",
- "rtrb",
+ "postcard",
+ "proptest",
  "rustix 1.1.6",
- "serde_json",
+ "serde",
  "windows-sys 0.61.2",
- "winit",
- "x11rb 0.14.0",
 ]
 
 [[package]]
@@ -3106,21 +3091,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-ipc"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "komponist-plugin-api",
- "komponist-rt",
- "komponist-testkit",
- "postcard",
- "proptest",
- "rustix 1.1.6",
- "serde",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "komponist-limiter"
 version = "0.2.0"
 dependencies = [
@@ -3168,6 +3138,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-plugin-bridge"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "block2 0.6.2",
+ "eframe",
+ "egui",
+ "komponist-bridge-protocol",
+ "komponist-i18n",
+ "komponist-plugin-api",
+ "komponist-plugin-host",
+ "komponist-rt",
+ "komponist-testkit",
+ "komponist-tokens",
+ "komponist-ui",
+ "libc",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rtrb",
+ "rustix 1.1.6",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "winit",
+ "x11rb 0.14.0",
+]
+
+[[package]]
 name = "komponist-plugin-host"
 version = "0.2.0"
 dependencies = [
@@ -3175,7 +3175,7 @@ dependencies = [
  "clack-extensions",
  "clack-host",
  "clap-sys",
- "komponist-ipc",
+ "komponist-bridge-protocol",
  "komponist-plugin-api",
  "komponist-testkit",
  "libc",
@@ -3193,8 +3193,8 @@ name = "komponist-plugin-manager"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "komponist-bridge-protocol",
  "komponist-engine",
- "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
  "komponist-plugin-host",
@@ -3317,8 +3317,8 @@ dependencies = [
  "hound",
  "klang-dsp",
  "komponist-audio",
+ "komponist-bridge-protocol",
  "komponist-engine",
- "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
  "komponist-plugin-manager",

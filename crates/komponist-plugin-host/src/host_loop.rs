@@ -40,7 +40,7 @@
 //! 15.6 ms late at the default clock resolution), and every window message of the thread is
 //! dispatched before it returns. Plugins create hidden windows, timers and COM objects on their
 //! main thread and rely on its message pump even without a visible GUI. The bridge's main loop
-//! (`komponist-bridge` `win_loop`) uses the same [`wake`] functions.
+//! (`komponist-plugin-bridge` `win_loop`) uses the same [`wake`] functions.
 
 use std::cell::{Cell, RefCell};
 #[cfg(unix)]
@@ -50,7 +50,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use komponist_ipc::{GuiSize, LogLevel, WireEvent};
+use komponist_bridge_protocol::{GuiSize, LogLevel, WireEvent};
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec};
 
@@ -1072,7 +1072,9 @@ impl HostLoop for PollLoop {
 mod tests {
     use super::*;
     use crate::plugin::{ActivateConfig, GuiInfo, HostedProcessor};
-    use komponist_ipc::{NoteName, PluginDescriptor, PluginFormat, PluginKind, RenderMode};
+    use komponist_bridge_protocol::{
+        NoteName, PluginDescriptor, PluginFormat, PluginKind, RenderMode,
+    };
     use komponist_plugin_api::params::ParamInfo;
     #[cfg(unix)]
     use std::io::Write;

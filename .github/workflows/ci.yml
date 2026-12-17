@@ -26,7 +26,7 @@
 name: CI
 
 # Documentation and README media changes need no build, except the two docs files that code and tests read:
-# `docs/device-extensions/example.json` (`include_bytes!` in komponist-ipc) and `docs/INSTALL.md` (the packaging
+# `docs/device-extensions/example.json` (`include_bytes!` in komponist-bridge-protocol) and `docs/INSTALL.md` (the packaging
 # test). `paths-ignore` cannot re-include a file (no `!`), so this is a `paths` list: everything, minus docs and
 # Markdown, plus those two files (a later positive pattern re-includes what a `!` pattern removed).
 on:
@@ -165,7 +165,7 @@ jobs:
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
             cargo test --locked -p komponist-app --test it standalone_clap_preset_
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
-            cargo test --locked -p komponist-bridge --test it an_unsolicited_preset_supersedes
+            cargo test --locked -p komponist-plugin-bridge --test it an_unsolicited_preset_supersedes
 
       - name: Verify standalone CLAP parameter presentation
         if: matrix.part == 'it-1of2'
@@ -358,7 +358,7 @@ jobs:
         if: always() && matrix.part == 'rest'
         timeout-minutes: 5
         run: >-
-          cargo test --locked -p komponist-rt -p komponist-ipc --lib a_timed_out_wait_ends_close_to_its_deadline
+          cargo test --locked -p komponist-rt -p komponist-bridge-protocol --lib a_timed_out_wait_ends_close_to_its_deadline
           -- --nocapture
 
   # The required check: green only when every macOS part passed. Runs on Linux: starts faster and does not count

@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use komponist_ipc::{PluginKind, WireEventKind};
+use komponist_bridge_protocol::{PluginKind, WireEventKind};
 
 use super::*;
 use crate::clap::events::NO_NOTE_ID;

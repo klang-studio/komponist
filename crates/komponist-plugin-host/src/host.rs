@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use komponist_ipc::{GuiSize, LogLevel};
+use komponist_bridge_protocol::{GuiSize, LogLevel};
 
 use crate::plugin::HostingError;
 

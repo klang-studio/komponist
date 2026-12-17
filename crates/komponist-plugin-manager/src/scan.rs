@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use komponist_ipc::{
+use komponist_bridge_protocol::{
     PluginDescriptor, PluginFormat, PluginKind, ProcessExit, ProcessGroup, ProcessWatcher,
 };
 use komponist_plugin_api::clap_presets::ClapPreset;
@@ -58,7 +58,7 @@ const MAX_STDOUT: usize = 16 << 20;
 /// Bytes of stderr kept for the error message (the tail).
 const MAX_STDERR: usize = 8 << 10;
 
-/// Exit code of `komponist-bridge --scan` for a bundle that could not be scanned.
+/// Exit code of `komponist-plugin-bridge --scan` for a bundle that could not be scanned.
 const EXIT_FAILURE: i32 = 1;
 /// Exit code for a format without hosting (VST3 until WP-32).
 const EXIT_UNSUPPORTED: i32 = 3;
@@ -594,7 +594,7 @@ pub(crate) fn bundle_mtime(path: &Path) -> u64 {
     newest
 }
 
-/// Runs `komponist-bridge --scan bundle` with a timeout; `None` when cancelled.
+/// Runs `komponist-plugin-bridge --scan bundle` with a timeout; `None` when cancelled.
 pub(crate) fn scan_bundle(
     bridge_exe: &Path,
     bridge_args: &[OsString],
@@ -833,7 +833,7 @@ pub(crate) fn interpret(exit: ProcessExit, stdout: &[u8], stderr: &[u8], bundle:
 }
 
 /// How a crash reads in the report: the signal, or on Windows the exception (an NTSTATUS error
-/// code, which `komponist-ipc` reports in place of the signal).
+/// code, which `komponist-bridge-protocol` reports in place of the signal).
 fn crash_reason(signal: i32) -> String {
     #[cfg(windows)]
     if signal as u32 & 0xC000_0000 == 0xC000_0000 {

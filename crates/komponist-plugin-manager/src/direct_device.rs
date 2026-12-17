@@ -5,8 +5,8 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use komponist_ipc::control::MAX_STATE_PARAMETER_BASES;
-use komponist_ipc::{NoteName, RenderMode, WireEvent, WireEventKind};
+use komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES;
+use komponist_bridge_protocol::{NoteName, RenderMode, WireEvent, WireEventKind};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DeviceRole};
 use komponist_plugin_api::clap_presets::{PresetLoad, PresetReport};

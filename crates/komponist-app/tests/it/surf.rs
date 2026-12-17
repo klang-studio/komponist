@@ -147,7 +147,10 @@ fn surf_is_an_instrument_in_the_catalog_and_adding_it_makes_a_track() {
         .find(|e| e.plugin.name == "Surf")
         .expect("in the catalog")
         .clone();
-    assert_eq!(entry.kind, komponist_ipc::PluginKind::Instrument);
+    assert_eq!(
+        entry.kind,
+        komponist_bridge_protocol::PluginKind::Instrument
+    );
     assert_eq!(entry.plugin.id, PLUGIN);
     assert!(komponist_plugin_manager::requires_bundled(&entry.plugin));
     app.dispatch(Action::Plugin(PluginAction::Add {

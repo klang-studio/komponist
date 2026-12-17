@@ -51,7 +51,7 @@ versioned JSON, with external plugin states stored as base64.
 
 The host implements its own format-independent `HostedPlugin` interface over **clack-host 0.2**
 for CLAP and **vst3 0.3** for VST3. `komponist-plugin-host` implements both formats. The app uses
-its CLAP implementation directly for verified shipped devices. `komponist-bridge` uses the same
+its CLAP implementation directly for verified shipped devices. `komponist-plugin-bridge` uses the same
 hosting layer for third-party CLAP and VST3 instances and communicates with the app through IPC.
 The **nice-plug** fixtures in `test-plugins/` export both formats from the same test sources.
 
@@ -143,9 +143,9 @@ Their READMEs record provenance.
 | [`komponist-device-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
 | [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
 | [`komponist-plugin-api`](../crates/komponist-plugin-api/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
-| [`komponist-ipc`](../crates/komponist-ipc/README.md) | Shared-memory layout, signalling, control protocol and process watching |
+| [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | Shared-memory layout, signalling, control protocol and process watching |
 | [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
-| [`komponist-bridge`](../crates/komponist-bridge/README.md) | Bridge library and utility executable; instance and scan modes |
+| [`komponist-plugin-bridge`](../crates/komponist-plugin-bridge/README.md) | Bridge library and utility executable; instance and scan modes |
 | [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | App-side catalog, scan cache, direct and bridge lifecycle, processor adapters |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md) | Generated design tokens, colour conversion and embedded font assets |
 | [`komponist-i18n`](../crates/komponist-i18n/README.md) | Generated typed DE/EN text catalog from Fluent sources |
@@ -685,16 +685,17 @@ most 128 inputs per session and reports further ones as refused.
 
 The distributed app is **one executable**. `komponist --bridge --instance` enters bridge mode
 before UI/settings/audio initialization; scans use `komponist --bridge --scan <bundle>`.
-The utility `komponist-bridge` binary remains for tests and tools. Every third-party instance has its
-own process and RT thread; the plugin manager controls its lifecycle and saved state.
+The utility binary `komponist-bridge` (crate `komponist-plugin-bridge`) remains for tests and
+tools. Every third-party instance has its own process and RT thread; the plugin manager controls
+its lifecycle and saved state.
 
 Shared memory contains request/completion sequence words, transport/status, latency, bounded
 event rings, stereo input/output and stereo sidechain input. Each request marks whether sidechain
 audio is present. Absent sidechains receive silence. The current postcard control protocol uses
 length-prefixed frames for load, activation, state, parameters, GUI and header actions, render
 mode, heartbeat and shutdown. The version markers are
-[`SHM_VERSION`](../crates/komponist-ipc/src/shm.rs) for the shared mapping and
-[`PROTOCOL_VERSION`](../crates/komponist-ipc/src/control.rs) for control messages.
+[`SHM_VERSION`](../crates/komponist-bridge-protocol/src/shm.rs) for the shared mapping and
+[`PROTOCOL_VERSION`](../crates/komponist-bridge-protocol/src/control.rs) for control messages.
 
 The plugin manager loads an instance, restores saved state if present, then activates it.
 `SetState` carries a request ID. `StateApplied` returns that ID with the restored parameter

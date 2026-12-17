@@ -22,10 +22,10 @@ use komponist_app::windows::plugin_frame::body::{self, BodyEvent, BodyModel, Par
 use komponist_app::windows::plugin_frame::header::{self, HeaderEvent, HeaderModel, Mark};
 use komponist_app::windows::plugin_frame::metrics;
 use komponist_app::{Action, App};
-use komponist_i18n::{Lang, de};
-use komponist_ipc::{
+use komponist_bridge_protocol::{
     GuiSize, GuiTarget, PluginDescriptor, PluginFormat as BundleFormat, PluginKind,
 };
+use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef};
 use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetLocation, ClapPresetSource};

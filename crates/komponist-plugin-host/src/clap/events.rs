@@ -1,6 +1,6 @@
 //! Conversion between komponist's [`WireEvent`]s and CLAP events, without allocation.
 //!
-//! Wire events are decoded and built with komponist-ipc's [`WireEvent::decode`] /
+//! Wire events are decoded and built with komponist-bridge-protocol's [`WireEvent::decode`] /
 //! [`WireEvent::new`].
 //!
 //! - [`InputEventList`]: a fixed-capacity CLAP input event list built per block.
@@ -14,7 +14,7 @@ use clack_host::events::event_types::{
 use clack_host::events::io::{InputEventBuffer, OutputEventBuffer, TryPushError};
 use clack_host::events::{EventFlags, Match, Pckn};
 use clack_host::prelude::*;
-use komponist_ipc::{WireEvent, WireEventKind};
+use komponist_bridge_protocol::{WireEvent, WireEventKind};
 
 pub(crate) use crate::adapter::NO_NOTE_ID;
 
@@ -294,7 +294,7 @@ mod tests {
             },
             WireEventKind::AllNotesOff,
         ];
-        // The layer relies on komponist-ipc's encoding round-tripping every kind it handles.
+        // The layer relies on komponist-bridge-protocol's encoding round-tripping every kind it handles.
         for (i, k) in kinds.into_iter().enumerate() {
             let e = WireEvent::new(i as u32, k);
             assert_eq!(e.offset, i as u32);

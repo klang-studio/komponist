@@ -1,8 +1,8 @@
 //! Source controls for the selected track and recording controls for a bus.
 
 use egui::{Rangef, Ui};
+use komponist_bridge_protocol::PluginKind;
 use komponist_i18n::Lang;
-use komponist_ipc::PluginKind;
 use komponist_model::edits::TrackProp;
 use komponist_model::{MidiChannelSel, MidiInputSel, PluginRef, Project, Track};
 use komponist_ui::widgets::dropdown::{Dropdown, Item};

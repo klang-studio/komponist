@@ -9,11 +9,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use komponist_audio::AudioSystemError;
+use komponist_bridge_protocol::RenderMode;
 use komponist_engine::export::{
     ExportError, ExportJob, ExportReport, Progress, TrackExport, export, export_track, recompile,
 };
 use komponist_engine::{Command, Program, SlotId};
-use komponist_ipc::RenderMode;
 use komponist_model::Project;
 use komponist_plugin_api::device_assets::OfflineRequest;
 

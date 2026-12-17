@@ -62,7 +62,7 @@ pub fn deadline(deadline: Instant) -> u64 {
     now().saturating_add(ticks(remaining))
 }
 
-/// Non-RT, for the leeway tests (here and in `komponist-ipc`). The median of 40 overshoots of
+/// Non-RT, for the leeway tests (here and in `komponist-bridge-protocol`). The median of 40 overshoots of
 /// `wait` past a deadline 1 ms ahead; `wait` gets the deadline and must not return before it.
 pub fn median_overshoot(mut wait: impl FnMut(Instant)) -> Duration {
     let mut late: Vec<Duration> = (0..40)

@@ -14,14 +14,14 @@
 //! shared instance behind a lock the RT half only `try_lock`s, or an upstream change); this is one
 //! of the questions of spike WP-15.
 //!
-//! Per-block data reuses the shared-memory types of `komponist-ipc` ([`WireEvent`],
+//! Per-block data reuses the shared-memory types of `komponist-bridge-protocol` ([`WireEvent`],
 //! [`WireTransport`]), so the bridge passes what it read from the rings without conversion and the
 //! format layers decode with [`WireEvent::decode`]. Audio is always stereo in and out, plus an
 //! optional stereo sidechain in (#6); the format layer adapts mono or multi-channel ports
 //! (WP-26/WP-32).
 
-use komponist_ipc::{GuiSize, NoteName, PluginDescriptor, RenderMode};
-use komponist_ipc::{WireEvent, WireTransport};
+use komponist_bridge_protocol::{GuiSize, NoteName, PluginDescriptor, RenderMode};
+use komponist_bridge_protocol::{WireEvent, WireTransport};
 use komponist_plugin_api::params::ParamInfo;
 #[cfg(unix)]
 use std::os::fd::RawFd;
@@ -106,7 +106,7 @@ pub struct ActivateConfig {
     pub sample_rate: f64,
     /// Smallest block the host will send (1).
     pub min_frames: u32,
-    /// Largest block the host will send (≤ `komponist_ipc::shm::MAX_BLOCK`).
+    /// Largest block the host will send (≤ `komponist_bridge_protocol::shm::MAX_BLOCK`).
     pub max_frames: u32,
 }
 

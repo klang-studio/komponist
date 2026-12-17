@@ -549,7 +549,7 @@ impl crate::App {
                     .instrument
                     .as_ref()
                     .and_then(|plugin| catalog.resolve(plugin))
-                    .filter(|entry| entry.kind == komponist_ipc::PluginKind::Instrument)
+                    .filter(|entry| entry.kind == komponist_bridge_protocol::PluginKind::Instrument)
                     .map(|entry| &entry.plugin);
                 if state.instrument.as_ref() != instrument {
                     state.instrument = instrument.cloned();

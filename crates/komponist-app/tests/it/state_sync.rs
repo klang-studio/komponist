@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use komponist_app::{Action, App, EditAction, PluginAction};
 use komponist_audiofile::fixtures as testkit;
+use komponist_bridge_protocol::control::RenderMode;
 use komponist_engine::Command;
-use komponist_ipc::control::RenderMode;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;

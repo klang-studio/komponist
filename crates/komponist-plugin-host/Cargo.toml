@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 # Shared plugin vocabulary and the per-block wire types (no plugin format, no audio backend).
-komponist-ipc.workspace = true
+komponist-bridge-protocol.workspace = true
 komponist-plugin-api.workspace = true
 # CLAP hosting (WP-26).
 clack-host.workspace = true

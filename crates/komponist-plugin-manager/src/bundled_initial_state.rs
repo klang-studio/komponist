@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use komponist_plugin_host::HostedPlugin;
 
-use komponist_ipc::{PluginKind, WireEvent, WireEventKind};
+use komponist_bridge_protocol::{PluginKind, WireEvent, WireEventKind};
 use komponist_model::params::ParamId;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
 use komponist_plugin_api::clap_presets::{ClapPresetLocation, DevicePreset};

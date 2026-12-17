@@ -76,7 +76,7 @@ fn instance_bootstrap_error_is_logged_when_the_control_channel_is_unavailable() 
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     let text = std::fs::read_to_string(cache.path().join("komponist.log")).unwrap();
-    assert!(text.contains("ERROR komponist_bridge::instance"));
+    assert!(text.contains("ERROR komponist_plugin_bridge::instance"));
     assert!(text.contains("control channel") || text.contains("control pipe"));
 }
 

@@ -89,8 +89,8 @@ use egui::{
     Context, Event, Rect, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId,
     WindowLevel, vec2,
 };
+use komponist_bridge_protocol::GuiTarget;
 use komponist_i18n::Lang;
-use komponist_ipc::GuiTarget;
 use komponist_model::{ChannelRef, DeviceId};
 use komponist_plugin_api::clap_presets::ClapPresetSource;
 use komponist_plugin_api::frame::{FrameKeyEvent, FrameRect};

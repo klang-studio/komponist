@@ -766,7 +766,7 @@ mod tests {
     fn startup_excludes_a_cached_bundle_when_a_required_member_is_missing() {
         use crate::catalog::{CLAP_DESCRIPTOR_REVISION, CachedBundle, ScanCache};
         use crate::manager::{PluginManager, PluginManagerConfig, PluginManagerEvent};
-        use komponist_ipc::{PluginDescriptor, PluginFormat, PluginKind};
+        use komponist_bridge_protocol::{PluginDescriptor, PluginFormat, PluginKind};
 
         const LIBRARY: &str = "fixture.clap/Contents/MacOS/fixture";
         const INFO: &str = "fixture.clap/Contents/Info.plist";

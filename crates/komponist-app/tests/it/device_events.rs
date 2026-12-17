@@ -15,7 +15,9 @@ use komponist_app::actions::{EditAction, PluginAction, ProjectAction, SettingsAc
 use komponist_app::settings::Settings;
 use komponist_app::ui_state::{PluginView, StatusKind};
 use komponist_app::{Action, App};
-use komponist_ipc::{LogLevel, PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
+use komponist_bridge_protocol::{
+    LogLevel, PluginDescriptor, PluginFormat as BundleFormat, PluginKind,
+};
 use komponist_model::edits::ProjectProp;
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef, TrackId, persist};
@@ -414,7 +416,7 @@ impl PluginWindowHost for FakeHost {
     fn open_gui(
         &mut self,
         device: DeviceId,
-        _target: komponist_ipc::GuiTarget,
+        _target: komponist_bridge_protocol::GuiTarget,
     ) -> Result<(), PluginError> {
         Err(PluginError::UnknownDevice(device))
     }

@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use komponist_ipc::{GuiSize, LogLevel};
+use komponist_bridge_protocol::{GuiSize, LogLevel};
 #[cfg(unix)]
 use vst3::Steinberg::Linux::{
     FileDescriptor, IEventHandler, IEventHandlerTrait, IRunLoop, IRunLoopTrait, TimerInterval,

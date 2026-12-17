@@ -148,7 +148,7 @@ fn application_type(pid: u32) -> String {
 /// for a second komponist, and JUCE's `NSApplication` gave it a bouncing Dock tile). The bundle is
 /// `KOMPONIST_BUNDLE` (a `komponist.app` from `scripts/bundle-macos.sh`; its executable runs with
 /// `--bridge`) or, without it, a minimal app bundle with the real `Info.plist` around
-/// `komponist-bridge`. Needs Surge XT in `/Library/Audio/Plug-Ins/CLAP`. With
+/// `komponist-plugin-bridge`. Needs Surge XT in `/Library/Audio/Plug-Ins/CLAP`. With
 /// `KOMPONIST_FRAME_OFFSCREEN=1` it also opens Surge's frame, off screen (never on the desktop),
 /// and samples the process while the frame opens.
 #[cfg(target_os = "macos")]
@@ -164,7 +164,7 @@ fn a_bridge_inside_an_app_bundle_has_no_dock_icon() {
         config.bridge_exe = PathBuf::from(bundle).join("Contents/MacOS/komponist");
         config.bridge_args = vec!["--bridge".into()];
     } else {
-        // The bundle's real Info.plist, with `komponist-bridge` as its executable and its own id.
+        // The bundle's real Info.plist, with `komponist-plugin-bridge` as its executable and its own id.
         let contents = dir.join("Bridge Test.app/Contents");
         std::fs::create_dir_all(contents.join("MacOS")).unwrap();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -217,7 +217,7 @@ fn a_bridge_inside_an_app_bundle_has_no_dock_icon() {
     let mut kinds = vec![("loaded", application_type(pid))];
     // The frame, off screen: the bridge inherits `KOMPONIST_FRAME_OFFSCREEN=1` (never on screen).
     if std::env::var_os("KOMPONIST_FRAME_OFFSCREEN").is_some_and(|v| v == "1") {
-        let frame = komponist_ipc::GuiTarget::OwnFrame {
+        let frame = komponist_bridge_protocol::GuiTarget::OwnFrame {
             header: komponist_plugin_api::frame::HeaderModel {
                 name: "Surge XT".into(),
                 sub: "Pad · CLAP".into(),

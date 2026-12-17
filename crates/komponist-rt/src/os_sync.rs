@@ -1,5 +1,5 @@
 //! Wait and wake on a 32-bit word with a deadline, on every OS: the one wait the engine's worker
-//! pool and the block handshake of komponist-ipc use on their realtime threads (#243).
+//! pool and the block handshake of komponist-bridge-protocol use on their realtime threads (#243).
 //!
 //! [`wait_while`] blocks while the word holds a value, until another thread (or, with
 //! `Scope::Shared`, process) changes it and calls [`wake`], or until a deadline. The deadline is
@@ -16,7 +16,7 @@
 //!   on the system clock tick (up to 15.6 ms late at the default timer resolution; spike
 //!   windows-wake S1, internal notes), and `WakeByAddressSingle` / `WakeByAddressAll`. There is no
 //!   cross-process address wait on Windows, so `Scope::Shared` does not exist there; the block
-//!   handshake uses events and a high-resolution timer instead (komponist-ipc `signal`). The
+//!   handshake uses events and a high-resolution timer instead (komponist-bridge-protocol `signal`). The
 //!   engine's workers accept the coarse timeout: their deadline only counts a late job.
 //!
 //! RT: [`wait_while`] with a deadline and [`wake`] allocate nothing and take no lock; the only

@@ -366,7 +366,7 @@ fn the_browser_lists_the_midi_effects_in_their_own_section() {
             matches!(
                 row.kind,
                 RowKind::Plugin {
-                    kind: komponist_ipc::PluginKind::MidiEffect,
+                    kind: komponist_bridge_protocol::PluginKind::MidiEffect,
                     ..
                 }
             )

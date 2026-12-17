@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use komponist_ipc::shm::{INPUT_EVENT_CAPACITY, MAX_BLOCK, OUTPUT_EVENT_CAPACITY};
-use komponist_ipc::{PluginFormat, WireEvent, WireEventKind};
+use komponist_bridge_protocol::shm::{INPUT_EVENT_CAPACITY, MAX_BLOCK, OUTPUT_EVENT_CAPACITY};
+use komponist_bridge_protocol::{PluginFormat, WireEvent, WireEventKind};
 use komponist_model::DeviceRole;
 use komponist_plugin_api::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,

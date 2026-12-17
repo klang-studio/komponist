@@ -1,7 +1,7 @@
 //! One bridge process as the plugin manager sees it (ARCHITECTURE §8.1).
 //!
-//! [`Bridge::spawn`] starts `komponist-bridge --instance --control-fd N` with the bridge end of a
-//! fresh control socket, tied to the app so that it ends with it (`komponist_ipc::spawn_tied`,
+//! [`Bridge::spawn`] starts `komponist-plugin-bridge --instance --control-fd N` with the bridge end of a
+//! fresh control socket, tied to the app so that it ends with it (`komponist_bridge_protocol::spawn_tied`,
 //! #218), watches it through a pidfd, sends the memfd (Windows: `--instance` with the
 //! control pipe as the child's stdin, a process handle, the section and its events duplicated into
 //! the bridge) and queues the start-up
@@ -47,10 +47,10 @@ use std::time::{Duration, Instant};
 use komponist_plugin_api::clap_presets::{ClapPresetSource, PresetLoad, PresetReport};
 use std::num::NonZeroU32;
 
-use komponist_ipc::control::{
+use komponist_bridge_protocol::control::{
     AppliedClapPreset, PROTOCOL_VERSION, ReportedPresetValues, StateRestoreError, socket_pair,
 };
-use komponist_ipc::{
+use komponist_bridge_protocol::{
     AppChannel, BridgeClient, BridgeMsg, ChannelError, ControlMsg, ErrorContext, GuiTarget,
     LogLevel, NoteName, PluginFormat, ProcessExit, ProcessWatcher, RenderMode, ShmRegion,
 };
@@ -139,7 +139,7 @@ pub(crate) type Collected = (u32, SavedPluginState);
 
 /// Starts `exe args… --instance` with the bridge end of a fresh control channel and watches it:
 /// on Unix the end is an inherited fd named by `--control-fd`; on Windows it is the child's stdin
-/// (komponist-ipc `socket_pair`), so no handle goes on the command line and std's spawn lock keeps
+/// (komponist-bridge-protocol `socket_pair`), so no handle goes on the command line and std's spawn lock keeps
 /// it out of every other child.
 fn spawn_process(
     exe: &Path,
@@ -180,7 +180,7 @@ fn spawn_process(
         (channel, command)
     };
     // Tied to the app: the bridge ends with it even while stuck in a plugin call (#218).
-    let mut child = komponist_ipc::spawn_tied(&mut command)
+    let mut child = komponist_bridge_protocol::spawn_tied(&mut command)
         .map_err(|e| PluginError::Spawn(format!("{}: {e}", exe.display())))?;
     let watcher = match ProcessWatcher::new(child.id()) {
         Ok(watcher) => watcher,
@@ -1876,7 +1876,7 @@ impl Bridge {
             BridgeMsg::DeviceDisplay { request, reply } => {
                 if self.display_request == Some(request) {
                     self.display_request = None;
-                    use komponist_ipc::control::DisplayReply;
+                    use komponist_bridge_protocol::control::DisplayReply;
                     match reply {
                         DisplayReply::Absent => {
                             self.display_revision = None;
@@ -2350,7 +2350,7 @@ impl Bridge {
 
 impl Drop for Bridge {
     /// Never leaves a bridge behind, and never waits for it (#218): SIGKILL; the watcher reaps the
-    /// process when it is dropped, or hands it to komponist-ipc's reaper if it has not exited yet.
+    /// process when it is dropped, or hands it to komponist-bridge-protocol's reaper if it has not exited yet.
     /// [`kill_and_reap`] waits a moment for several bridges at once first.
     fn drop(&mut self) {
         self.shared.run.store(RUN_DEAD, Ordering::Release);
@@ -2367,7 +2367,7 @@ pub(crate) const REAP_WAIT: Duration = Duration::from_millis(500);
 /// Kills `bridges` and waits up to [`REAP_WAIT`] in total, not per bridge, for them to exit
 /// (#218): closing a project or the app with many bridges costs one wait, not one each. A bridge
 /// that has not exited by then (a process in uninterruptible sleep) is reaped later, by
-/// komponist-ipc's reaper once the bridge is dropped.
+/// komponist-bridge-protocol's reaper once the bridge is dropped.
 pub(crate) fn kill_and_reap<'a>(bridges: impl IntoIterator<Item = &'a mut Bridge>) {
     let mut bridges: Vec<&mut Bridge> = bridges.into_iter().collect();
     for bridge in &mut bridges {

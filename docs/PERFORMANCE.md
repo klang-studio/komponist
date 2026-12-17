@@ -56,9 +56,9 @@ are checked:
 | Hexa `HexaProcessor::process` / `reset` / parameter events | `komponist-hexa` `tests/hexa` |
 | `ExternalProcessor::process` (bridge client: wire events, stash, futex wait, fallbacks) | `komponist-plugin-manager` `tests/it/engine.rs` (`call` and `Rig`) |
 | `ExternalProcessor::process_sidechain` (#6: the sidechain through the shared memory) | `komponist-plugin-manager` `tests/it/sidechain.rs` (direct calls and `Rig`) |
-| IPC `begin_block` / `wait_done` / output events | `komponist-ipc` `tests/bridge_process.rs` (10 000 checked blocks), sidechain blocks in `shm.rs` unit tests |
+| IPC `begin_block` / `wait_done` / output events | `komponist-bridge-protocol` `tests/bridge_process.rs` (10 000 checked blocks), sidechain blocks in `shm.rs` unit tests |
 | CLAP / VST3 `process` with a sidechain port | `komponist-plugin-host` fixture tests (`Blocks::run`, `sidechain_reaches_the_port`) |
-| Bridge RT loop | `komponist-bridge` `rt.rs` runs its loop inside `assert_no_alloc` in debug builds |
+| Bridge RT loop | `komponist-plugin-bridge` `rt.rs` runs its loop inside `assert_no_alloc` in debug builds |
 | Audio callback: backend → `EngineSlot` (attach/detach mailbox) → `EngineProcess` (MIDI → frames) → engine | `komponist-audio` `StreamCallback::run` wraps every callback; every app test on the null backend runs it (acceptance flows, soak) |
 | Audio clips: `Voice::prepare` / `render` (ring read, heads, de-click, tails, epoch starts), compile of plans, program swaps with audio tracks, loop wraps, locates, stops | `komponist-engine` `tests/engine/audio.rs` (every call via `Rig`; `playing_clips_never_allocate_on_the_audio_thread`), the streamer thread is outside the rule and allocates freely |
 | **Export render** | new: `komponist_engine::export` wraps every `Engine::render` call (WP-61); checked by the engine export tests, `export_bridges`, `klopfer`, acceptance flow 5 and the soak |
@@ -245,7 +245,7 @@ cargo test --release -p komponist-forte --lib cpu_per_block -- --ignored --nocap
 cargo test --release -p komponist-plugin-host --lib panic_cost -- --ignored --nocapture
 
 # IPC round trip (back to back / paced / spin), RT via chrt on the test binary:
-cargo test --release -p komponist-ipc --test bridge_process --no-run   # prints the binary
+cargo test --release -p komponist-bridge-protocol --test bridge_process --no-run   # prints the binary
 chrt -f 80 env KOMPONIST_IPC_BLOCKS=100000 <binary> latency_report --exact --ignored --nocapture
 chrt -f 80 env KOMPONIST_IPC_BLOCKS=10000 KOMPONIST_IPC_PACED_US=5333 KOMPONIST_IPC_SPIN_US=50 \
     <binary> latency_report --exact --ignored --nocapture
@@ -265,7 +265,7 @@ cargo test --release -p komponist-audio device_enumeration_time -- --ignored --n
 
 # Latency bounds taken out of the default tests (#231; those assert behaviour only)
 cargo test --release -p komponist-engine --test compile demo_compile_time -- --ignored --nocapture
-cargo test --release -p komponist-ipc --test bridge_process pidfd_detects -- --ignored --nocapture
+cargo test --release -p komponist-bridge-protocol --test bridge_process pidfd_detects -- --ignored --nocapture
 ```
 
 ### 5.1 Nightly job

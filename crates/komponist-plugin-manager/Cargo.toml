@@ -13,12 +13,12 @@ workspace = true
 komponist-model.workspace = true
 komponist-engine.workspace = true
 komponist-processor.workspace = true
-komponist-ipc.workspace = true
+komponist-bridge-protocol.workspace = true
 komponist-plugin-api.workspace = true
 komponist-plugin-host.workspace = true
 rtrb.workspace = true
 serde.workspace = true
-# The scan cache file and the JSON output of `komponist-bridge --scan`.
+# The scan cache file and the JSON output of `komponist-plugin-bridge --scan`.
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

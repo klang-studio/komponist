@@ -28,7 +28,7 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use komponist_ipc::{PluginDescriptor, PluginFormat};
+use komponist_bridge_protocol::{PluginDescriptor, PluginFormat};
 use vst3::ComPtr;
 use vst3::Steinberg::kResultOk;
 use vst3::Steinberg::{

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
+use komponist_bridge_protocol::GuiTarget;
 use komponist_engine::Command;
-use komponist_ipc::GuiTarget;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, TrackId};
 use komponist_plugin_manager::{
@@ -979,7 +979,7 @@ fn the_manager_emits_realtime_outcomes_only_when_they_change() {
     assert_eq!(outcomes(&rig.events), 1);
     let activation = rig.events.len();
     rig.manager
-        .set_render_mode(komponist_ipc::RenderMode::Offline);
+        .set_render_mode(komponist_bridge_protocol::RenderMode::Offline);
     rig.run_until("device finished reactivation", |rig| {
         rig.events[activation..].iter().any(|event| {
             matches!(
@@ -1115,7 +1115,7 @@ fn a_state_that_fails_to_load_is_kept_until_the_user_changes_something() {
 /// Windows: the process can be opened and has no exit code yet.
 fn alive(pid: u32) -> bool {
     if cfg!(windows) {
-        komponist_ipc::ProcessWatcher::new(pid)
+        komponist_bridge_protocol::ProcessWatcher::new(pid)
             .is_ok_and(|mut w| w.try_exit().is_ok_and(|exit| exit.is_none()))
     } else if cfg!(target_os = "linux") {
         std::path::Path::new(&format!("/proc/{pid}")).exists()
@@ -1322,8 +1322,10 @@ const SLOW_SEND: Duration = Duration::from_millis(2000);
 #[cfg(unix)]
 #[test]
 fn fake_bridge_entry() {
-    use komponist_ipc::control::StateRestoreError;
-    use komponist_ipc::{BridgeChannel, BridgeMsg, ControlMsg, LoadedInfo, PluginDescriptor};
+    use komponist_bridge_protocol::control::StateRestoreError;
+    use komponist_bridge_protocol::{
+        BridgeChannel, BridgeMsg, ControlMsg, LoadedInfo, PluginDescriptor,
+    };
     use komponist_plugin_api::params::ParamInfo;
     use komponist_plugin_api::params::{ParamValue, param_flags};
     use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -1361,7 +1363,7 @@ fn fake_bridge_entry() {
         }
     };
     send(BridgeMsg::Hello {
-        protocol: komponist_ipc::control::PROTOCOL_VERSION,
+        protocol: komponist_bridge_protocol::control::PROTOCOL_VERSION,
         pid: std::process::id(),
     });
     let Ok(_region) = channel.recv_fd() else {
@@ -1392,12 +1394,12 @@ fn fake_bridge_entry() {
             Ok(ControlMsg::Load { bundle, .. }) => send(BridgeMsg::Loaded(Box::new(LoadedInfo {
                 descriptor: PluginDescriptor {
                     localized: None,
-                    format: komponist_ipc::PluginFormat::Clap,
+                    format: komponist_bridge_protocol::PluginFormat::Clap,
                     id: SYNTH.into(),
                     name: "kp-test-synth".into(),
                     vendor: "klang-studio".into(),
                     version: "0.1.0".into(),
-                    kind: komponist_ipc::PluginKind::Instrument,
+                    kind: komponist_bridge_protocol::PluginKind::Instrument,
                     features: Vec::new(),
                     bundle,
                     sidechain: false,
@@ -1483,7 +1485,7 @@ fn fake_bridge_entry() {
                     // The frames `send` writes, captured, then written in slices with pauses:
                     // the `Pong` queues behind a message that takes several pong timeouts.
                     let wire = wire_of(&BridgeMsg::Log {
-                        level: komponist_ipc::LogLevel::Info,
+                        level: komponist_bridge_protocol::LogLevel::Info,
                         message: "x".repeat(SLOW_LOG_LEN),
                     });
                     let slices = 100;
@@ -1618,10 +1620,10 @@ fn removing_an_automated_parameter_preserves_snapshots_for_remaining_controls() 
 /// The bytes `Channel::send` writes for `msg`, captured through a socket pair of its own (so the
 /// fake bridge can write them at its own pace).
 #[cfg(unix)]
-fn wire_of(msg: &komponist_ipc::BridgeMsg) -> Vec<u8> {
+fn wire_of(msg: &komponist_bridge_protocol::BridgeMsg) -> Vec<u8> {
     use std::os::fd::AsFd;
-    let (reader, writer) = komponist_ipc::control::socket_pair().expect("socket pair");
-    let writer = komponist_ipc::BridgeChannel::from_fd(writer);
+    let (reader, writer) = komponist_bridge_protocol::control::socket_pair().expect("socket pair");
+    let writer = komponist_bridge_protocol::BridgeChannel::from_fd(writer);
     std::thread::scope(|scope| {
         scope.spawn(move || writer.send(msg).expect("capture send"));
         let mut wire = Vec::new();

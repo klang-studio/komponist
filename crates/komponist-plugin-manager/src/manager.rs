@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use komponist_ipc::shm::MAX_BLOCK;
-use komponist_ipc::{ControlMsg, GuiSize, GuiTarget, LogLevel, NoteName, RenderMode};
+use komponist_bridge_protocol::shm::MAX_BLOCK;
+use komponist_bridge_protocol::{ControlMsg, GuiSize, GuiTarget, LogLevel, NoteName, RenderMode};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project, TrackId};
 use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource, PresetLoad};
@@ -356,7 +356,7 @@ pub const BRIDGE_FLAG: &str = "--bridge";
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PluginManagerConfig {
     /// The bridge launcher: this executable runs the bridge (the app's own executable by default,
-    /// or the `komponist-bridge` binary) …
+    /// or the `komponist-plugin-bridge` binary) …
     pub bridge_exe: PathBuf,
     /// … with these leading arguments (`--bridge` for the app's executable). The bridge's own
     /// arguments (`--instance …`, `--scan <bundle>`) follow.
@@ -399,7 +399,7 @@ pub struct ProcessorSetup {
 ///
 /// Dropping the manager kills every bridge (SIGKILL, then one short wait for all of them) and
 /// cancels a running scan; [`PluginManager::shutdown`] is the graceful way. Bridges also end with
-/// the app process when it dies without either (#218, `komponist_ipc::spawn_tied`).
+/// the app process when it dies without either (#218, `komponist_bridge_protocol::spawn_tied`).
 #[derive(Debug)]
 pub struct PluginManager {
     config: PluginManagerConfig,
@@ -469,7 +469,7 @@ impl PluginManager {
                     .is_some_and(|entry| {
                         entry.preset_discovery_complete
                             && entry.descriptors.iter().any(|descriptor| {
-                                descriptor.format == komponist_ipc::PluginFormat::Clap
+                                descriptor.format == komponist_bridge_protocol::PluginFormat::Clap
                                     && descriptor.bundle == path
                                     && descriptor.id == id
                             })
@@ -567,8 +567,8 @@ impl PluginManager {
                     .filter(|(path, _)| inventory.has_required_files(path))
             })
             .collect();
-        let shipped = |descriptor: &komponist_ipc::PluginDescriptor| {
-            descriptor.format == komponist_ipc::PluginFormat::Clap
+        let shipped = |descriptor: &komponist_bridge_protocol::PluginDescriptor| {
+            descriptor.format == komponist_bridge_protocol::PluginFormat::Clap
                 && available_bundles
                     .contains(&(descriptor.bundle.as_path(), descriptor.id.as_str()))
         };
@@ -582,13 +582,13 @@ impl PluginManager {
         });
         for descriptor in &mut descriptors {
             if shipped(descriptor)
-                && descriptor.kind == komponist_ipc::PluginKind::Other
+                && descriptor.kind == komponist_bridge_protocol::PluginKind::Other
                 && descriptor
                     .features
                     .iter()
                     .any(|feature| feature == "note-effect")
             {
-                descriptor.kind = komponist_ipc::PluginKind::MidiEffect;
+                descriptor.kind = komponist_bridge_protocol::PluginKind::MidiEffect;
             }
         }
         // Verification still runs at load time; scanner metadata grants no trust.
@@ -1233,7 +1233,7 @@ impl PluginManager {
         if source
             .as_deref()
             .is_some_and(|state| !edit_state::valid_state(state))
-            || parameter_bases.len() > komponist_ipc::control::MAX_STATE_PARAMETER_BASES
+            || parameter_bases.len() > komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES
         {
             return Err(id);
         }
@@ -1775,7 +1775,7 @@ impl PluginManager {
         let entry = self.catalog.resolve(plugin)?;
         let PluginLocation::Bundle {
             path,
-            format: komponist_ipc::PluginFormat::Clap,
+            format: komponist_bridge_protocol::PluginFormat::Clap,
             ..
         } = &entry.location
         else {
@@ -2301,14 +2301,14 @@ mod tests {
         // A scanned plugin whose bridge cannot start.
         manager
             .catalog
-            .set_scanned(&[komponist_ipc::PluginDescriptor {
+            .set_scanned(&[komponist_bridge_protocol::PluginDescriptor {
                 localized: None,
-                format: komponist_ipc::PluginFormat::Clap,
+                format: komponist_bridge_protocol::PluginFormat::Clap,
                 id: "x.synth".into(),
                 name: "Synth".into(),
                 vendor: "Vendor".into(),
                 version: "1.0".into(),
-                kind: komponist_ipc::PluginKind::Instrument,
+                kind: komponist_bridge_protocol::PluginKind::Instrument,
                 features: Vec::new(),
                 bundle: "/nonexistent/Synth.clap".into(),
                 sidechain: false,

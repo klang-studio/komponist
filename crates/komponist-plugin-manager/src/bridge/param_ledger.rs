@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use komponist_ipc::PluginFormat;
-use komponist_ipc::control::ReportedPresetValues;
+use komponist_bridge_protocol::PluginFormat;
+use komponist_bridge_protocol::control::ReportedPresetValues;
 use komponist_model::project::SavedPluginState;
 use komponist_plugin_api::native_layout::NativeLayout;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
@@ -231,7 +231,7 @@ impl ParamLedger {
         if corrections.is_empty() {
             return Some(Arc::<[u8]>::from(state).into());
         }
-        if corrections.len() > komponist_ipc::control::MAX_STATE_PARAMETER_BASES {
+        if corrections.len() > komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES {
             return None;
         }
         Some(SavedPluginState {

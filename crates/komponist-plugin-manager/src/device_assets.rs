@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use komponist_ipc::LogLevel;
+use komponist_bridge_protocol::LogLevel;
 use komponist_model::DeviceId;
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;

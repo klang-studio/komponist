@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use komponist_ipc::GuiSize;
+use komponist_bridge_protocol::GuiSize;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConnectionExt as _, CreateWindowAux, EventMask,
@@ -24,7 +24,7 @@ use super::*;
 use crate::host::FdEvents;
 use crate::host_loop::notification_bits as bits;
 use crate::plugin::HostedPlugin;
-use komponist_ipc::WireEventKind;
+use komponist_bridge_protocol::WireEventKind;
 
 /// Atoms JUCE looks up with `only_if_exists`; on a pristine Xvfb nobody has created them yet and
 /// JUCE then sends atom 0 (`BadAtom`, spike WP-15 §1.8). A real desktop has them all.

@@ -1,8 +1,10 @@
 //! Tests against the VST3 builds of the WP-27 fixtures `kp-test-synth` and `kp-test-fx` (plus
 //! scans of the others).
 
-use komponist_ipc::shm::TRANSPORT_PLAYING;
-use komponist_ipc::{GuiSize, PluginKind, RenderMode, WireEvent, WireEventKind, WireTransport};
+use komponist_bridge_protocol::shm::TRANSPORT_PLAYING;
+use komponist_bridge_protocol::{
+    GuiSize, PluginKind, RenderMode, WireEvent, WireEventKind, WireTransport,
+};
 
 use super::*;
 use crate::host_loop::notification_bits as bits;

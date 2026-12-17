@@ -400,9 +400,9 @@ Rules that follow from this picture:
 | [`komponist-model`](../crates/komponist-model/README.md) | ~22k | `project.rs`, `time.rs`, `document.rs`, `edits/mod.rs` |
 | [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | ~15k | `manager.rs`, `external.rs`, `bridge.rs` |
 | [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | ~13k | `plugin.rs` |
-| [`komponist-bridge`](../crates/komponist-bridge/README.md) | ~12k | `lib.rs`, `instance.rs`, `rt.rs` |
+| [`komponist-plugin-bridge`](../crates/komponist-plugin-bridge/README.md) | ~12k | `lib.rs`, `instance.rs`, `rt.rs` |
 | [`komponist-audio`](../crates/komponist-audio/README.md) | ~10k | `process.rs`, `slot.rs`, `system.rs` |
-| [`komponist-ipc`](../crates/komponist-ipc/README.md) | ~8k | `shm.rs`, `control.rs` |
+| [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | ~8k | `shm.rs`, `control.rs` |
 | [`komponist-audiofile`](../crates/komponist-audiofile/README.md) | ~4k | `pool.rs` |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md), [`komponist-i18n`](../crates/komponist-i18n/README.md) | ~3k, ~2k | their READMEs |
 | [`komponist-rt`](../crates/komponist-rt/README.md), [`komponist-stretch`](../crates/komponist-stretch/README.md) | ~1.5k, ~1k | their READMEs |
@@ -852,13 +852,13 @@ become permanent. Hexa uses `org.klang-studio.komponist.hexa` and Klopfer uses
 | Crate | Process | Job |
 |---|---|---|
 | `komponist-plugin-manager` | app | catalog and scan cache, `PluginManager` (lifecycle, status, state), `Bridge` (one child process), `ExternalProcessor` (the engine-side `Processor`) |
-| `komponist-ipc` | both | shared-memory layout, ring buffers, wait/wake primitives, control protocol, process watching |
-| `komponist-bridge` | bridge | instance mode (load a plugin, serve audio) and scan mode |
+| `komponist-bridge-protocol` | both | shared-memory layout, ring buffers, wait/wake primitives, control protocol, process watching |
+| `komponist-plugin-bridge` | bridge | instance mode (load a plugin, serve audio) and scan mode |
 | `komponist-plugin-host` | app and bridge | CLAP (clack-host) for verified shipped bundles in the app, and CLAP/VST3 hosting and scans in the bridge |
 
 The bridge is the same executable: `main()` in
 [`komponist-app/src/main.rs`](../crates/komponist-app/src/main.rs) checks for `--bridge` before
-anything else starts and hands over to `komponist_bridge::run`.
+anything else starts and hands over to `komponist_plugin_bridge::run`.
 
 ### 14.2 Scanning
 
@@ -882,12 +882,12 @@ processor, which ends in `PluginManager::create_processor`:
    warm-up), the device status is `Loading`: an effect passes audio through, an instrument is silent.
 
 Control messages (`ControlMsg` app→bridge, `BridgeMsg` bridge→app,
-[`control.rs`](../crates/komponist-ipc/src/control.rs)) are encoded with `postcard` and framed;
+[`control.rs`](../crates/komponist-bridge-protocol/src/control.rs)) are encoded with `postcard` and framed;
 `PROTOCOL_VERSION` is checked in the bridge's `Hello`.
 
 ### 14.4 One audio block across two processes
 
-The shared memory ([`shm.rs`](../crates/komponist-ipc/src/shm.rs), `ShmLayout`, `#[repr(C)]`)
+The shared memory ([`shm.rs`](../crates/komponist-bridge-protocol/src/shm.rs), `ShmLayout`, `#[repr(C)]`)
 holds a header with two sequence counters (`request_seq`, `done_seq`), an input and an output event
 ring (1024 events each), and stereo input, sidechain and output buffers of `MAX_BLOCK` frames.
 
@@ -907,7 +907,7 @@ ExternalProcessor::process                                      |
 
 The wait is a shared futex on Linux (`memfd` shared memory) and a shared-address wait on macOS, both
 through [`os_sync`](../crates/komponist-rt/src/os_sync.rs), and events plus a high-resolution timer
-on Windows ([`signal.rs`](../crates/komponist-ipc/src/signal.rs)).
+on Windows ([`signal.rs`](../crates/komponist-bridge-protocol/src/signal.rs)).
 
 `begin` is the trick that hides the cross-process cost: the engine calls it for instruments at the
 head of a chain as soon as their notes for the segment are known, then processes other tracks while
@@ -945,7 +945,7 @@ These cfgs are set by the build scripts of the app, bridge and hosting crates.
 
 ```text
 main
- ├── "--bridge" first?  → komponist_bridge::run (plugin process, no UI)
+ ├── "--bridge" first?  → komponist_plugin_bridge::run (plugin process, no UI)
  └── run_app
       load settings → choose audio (null with --null-audio) → PluginHost → demo project (--demo)
       → start plugin scan → EngineSync::new → App::new(Document, EngineSync, settings)
@@ -1125,7 +1125,7 @@ syscalls would hide the shared-memory mappings from the sanitizers):
 ```bash
 RUSTFLAGS='-Zsanitizer=thread --cfg rustix_use_libc' cargo +nightly test -Zbuild-std \
     --target x86_64-unknown-linux-gnu --target-dir target/sanitizer \
-    -p komponist-rt -p komponist-ipc -p komponist-engine --lib
+    -p komponist-rt -p komponist-bridge-protocol -p komponist-engine --lib
 ```
 
 ### 17.2 UI tests and snapshots

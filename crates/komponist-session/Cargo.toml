@@ -16,7 +16,7 @@ test-support = []
 [dependencies]
 komponist-audio.workspace = true
 komponist-engine.workspace = true
-komponist-ipc.workspace = true
+komponist-bridge-protocol.workspace = true
 komponist-model.workspace = true
 komponist-plugin-api.workspace = true
 komponist-plugin-manager.workspace = true

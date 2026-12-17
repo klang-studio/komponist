@@ -118,7 +118,7 @@ pub fn native_fixture(dir: &Path, bundle: &str, id: &str) -> Option<(PluginHost,
 /// Add scripted scan results to the verified inventory used by the UI fixtures.
 pub fn fixture_catalog(
     bundled: &komponist_plugin_manager::Catalog,
-    descriptors: &[komponist_ipc::PluginDescriptor],
+    descriptors: &[komponist_bridge_protocol::PluginDescriptor],
 ) -> komponist_plugin_manager::Catalog {
     let mut external = komponist_plugin_manager::Catalog::default();
     external.set_scanned(descriptors);
@@ -449,7 +449,7 @@ pub fn all_ok(app: &App) -> bool {
     statuses(app).iter().all(|(_, _, s)| *s == DeviceStatus::Ok)
 }
 
-/// Process ids of this process's child processes running `komponist-bridge` (scans included).
+/// Process ids of this process's child processes running `komponist-plugin-bridge` (scans included).
 #[cfg(target_os = "linux")]
 pub fn bridge_children() -> Vec<u32> {
     let me = std::process::id();

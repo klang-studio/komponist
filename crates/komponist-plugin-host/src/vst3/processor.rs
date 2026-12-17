@@ -23,10 +23,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use komponist_ipc::shm::{
+use komponist_bridge_protocol::shm::{
     INPUT_EVENT_CAPACITY, TRANSPORT_LOOPING, TRANSPORT_PLAYING, TRANSPORT_RECORDING,
 };
-use komponist_ipc::{WireEvent, WireEventKind, WireTransport};
+use komponist_bridge_protocol::{WireEvent, WireEventKind, WireTransport};
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{
     kBarPositionValid, kContTimeValid, kCycleActive, kCycleValid, kPlaying, kProjectTimeMusicValid,

@@ -41,7 +41,7 @@ pub(crate) const CC_SUSTAIN: u8 = 64;
 /// pressed in the block and released by a later all-notes-off takes two slots, its own and its
 /// release's. So any number of all-notes-offs in one block fits.
 pub(crate) const ALL_NOTES_OFF_ROOM: usize =
-    2 * 16 * 128 + MIDI_REPEATS_KEPT + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY;
+    2 * 16 * 128 + MIDI_REPEATS_KEPT + 16 + komponist_bridge_protocol::shm::INPUT_EVENT_CAPACITY;
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.

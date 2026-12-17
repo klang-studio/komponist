@@ -24,8 +24,8 @@
 
 use std::borrow::Cow;
 
+use komponist_bridge_protocol::NoteName;
 use komponist_i18n::Lang;
-use komponist_ipc::NoteName;
 use komponist_model::edits::StepRowSpec;
 use komponist_model::format::note_name;
 use komponist_model::project::DEFAULT_STEP_ROWS;

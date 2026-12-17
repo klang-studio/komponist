@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use komponist_audiofile::peaks::cache;
 use komponist_audiofile::{FileId, PeakData};
-use komponist_ipc::control::{BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair};
-use komponist_ipc::shm::{WireEvent, WireEventKind};
+use komponist_bridge_protocol::control::{BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair};
+use komponist_bridge_protocol::shm::{WireEvent, WireEventKind};
 use komponist_plugin_api::params::ParamInfo;
 use komponist_plugin_api::{device_assets, sampler_ui, waveform_markers};
 
@@ -221,7 +221,7 @@ fn bridge_messages() -> Vec<BridgeMsg> {
     };
     vec![
         BridgeMsg::Hello {
-            protocol: komponist_ipc::control::PROTOCOL_VERSION,
+            protocol: komponist_bridge_protocol::control::PROTOCOL_VERSION,
             pid: 4242,
         },
         BridgeMsg::Activated { latency: 64 },

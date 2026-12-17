@@ -134,7 +134,7 @@ fn main() -> ExitCode {
         {
             logging::init(&PathBuf::from(cache));
         }
-        return komponist_bridge::run(argv);
+        return komponist_plugin_bridge::run(argv);
     }
     if argv
         .next_if(|arg| arg == "--verify-bundled-devices")

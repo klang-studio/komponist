@@ -10,9 +10,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{SnapshotOptions, SnapshotResults};
 use komponist_app::ui_state::{FocusArea, StatusKind};
 use komponist_app::{Action, App, EditAction, ProjectAction};
+use komponist_bridge_protocol::RenderMode;
 use komponist_engine::testing::{TestMidiFx, TestPanic};
 use komponist_i18n::Lang;
-use komponist_ipc::RenderMode;
 use komponist_model::edits::{self, NewBus, NewClip, NewClipContent, NewDevice, NewNote, NewTrack};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{

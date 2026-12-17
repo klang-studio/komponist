@@ -299,9 +299,18 @@ fn scan_rows(ui: &Ui, ctx: &ViewCtx<'_>, rows: &mut Vec<Row>) {
     }
     if let Some(report) = host.last_scan() {
         let groups = [
-            ("instruments", Some(komponist_ipc::PluginKind::Instrument)),
-            ("effects", Some(komponist_ipc::PluginKind::Effect)),
-            ("midi-effects", Some(komponist_ipc::PluginKind::MidiEffect)),
+            (
+                "instruments",
+                Some(komponist_bridge_protocol::PluginKind::Instrument),
+            ),
+            (
+                "effects",
+                Some(komponist_bridge_protocol::PluginKind::Effect),
+            ),
+            (
+                "midi-effects",
+                Some(komponist_bridge_protocol::PluginKind::MidiEffect),
+            ),
             ("unclassified", None),
         ];
         for (area, kind) in groups {
@@ -337,9 +346,9 @@ fn append_failures(
     rows: &mut Vec<Row>,
     report: &ScanReport,
     area: &str,
-    kind: Option<komponist_ipc::PluginKind>,
+    kind: Option<komponist_bridge_protocol::PluginKind>,
 ) {
-    use komponist_ipc::PluginKind;
+    use komponist_bridge_protocol::PluginKind;
     let failures: Vec<_> = report
         .skipped
         .iter()
@@ -1275,7 +1284,7 @@ mod tests {
             let mut row = Row::new(
                 RowKind::Plugin {
                     plugin: plugin.clone(),
-                    kind: komponist_ipc::PluginKind::Effect,
+                    kind: komponist_bridge_protocol::PluginKind::Effect,
                     favorite: false,
                 },
                 "Hall",

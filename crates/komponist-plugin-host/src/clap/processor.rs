@@ -18,10 +18,10 @@ use clack_host::events::event_types::{
 };
 use clack_host::prelude::*;
 use clack_host::utils::BeatTime;
-use komponist_ipc::shm::{
+use komponist_bridge_protocol::shm::{
     INPUT_EVENT_CAPACITY, TRANSPORT_LOOPING, TRANSPORT_PLAYING, TRANSPORT_RECORDING,
 };
-use komponist_ipc::{WireEventKind, WireTransport};
+use komponist_bridge_protocol::{WireEventKind, WireTransport};
 
 use super::events::{self, InEvent, InputEventList, WireSink};
 use super::host::{AudioThreadScope, KpHost};

@@ -47,11 +47,11 @@ use std::time::Duration;
 
 use egui::{Context, Event, FocusDirection, Ui};
 use komponist_audio::{AudioState, AudioSystemError, InputConfig};
+use komponist_bridge_protocol::LogLevel;
 #[cfg(test)]
 use komponist_engine::EngineEvent;
 use komponist_engine::{Command, TransportState};
 use komponist_i18n::Lang;
-use komponist_ipc::LogLevel;
 use komponist_model::edits::{self, EditResult, NewDevice, NewTrack, ProjectProp, TrackProp};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{
@@ -2326,7 +2326,7 @@ impl App {
             Some(None) => None,
             Some(Some(last)) => catalog
                 .resolve(last)
-                .filter(|entry| entry.kind == komponist_ipc::PluginKind::Instrument)
+                .filter(|entry| entry.kind == komponist_bridge_protocol::PluginKind::Instrument)
                 .map(|entry| entry.plugin.clone())
                 .or_else(|| self.default_instrument()),
             None => self.default_instrument(),

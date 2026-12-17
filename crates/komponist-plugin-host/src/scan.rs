@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use komponist_ipc::{LogLevel, PluginDescriptor, PluginFormat, PluginKind};
+use komponist_bridge_protocol::{LogLevel, PluginDescriptor, PluginFormat, PluginKind};
 
 #[cfg(unix)]
 use crate::host::FdEvents;

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use komponist_ipc::control::MAX_STATE_PARAMETER_BASES;
+use komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES;
 use komponist_model::project::SavedPluginState;
 use komponist_plugin_api::native_layout::NativeLayout;
 use komponist_plugin_api::params::ParamInfo;
