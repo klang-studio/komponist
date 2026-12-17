@@ -436,6 +436,22 @@ budget of the proposal is at most 1.5 × Volt, without a measurement margin.
 cargo test --release -p komponist-surf --lib bench -- --ignored --nocapture
 ```
 
+### 8.2 Kessel (#580)
+
+`cargo test --release -p komponist-kessel dense_pattern -- --ignored --nocapture` plays a dense two-bar pattern for
+20 s through the device core (48 kHz, 256-frame blocks): 16th hats with open hats and pedal, kick and snare with ghost
+notes, a tom fill, 8th ride with bells, a crash per bar and claps. Apple M1 Pro, scalar code:
+
+| Kit | Load (one core) |
+|---|---|
+| Studio (acoustic models, recorded cymbals) | 2.2–2.4 % |
+| Circuit (analog models) | 1.1 % |
+
+The budget is 5 % of a core (spike: 3.5 %, scalar); the test asserts it in release builds. The recorded cymbals
+(Karoryfer Samples, CC0) are 12.8 MiB of FLAC in the binary and 43.4 MiB of 16-bit samples in memory, decoded once per
+process at the first activation (about 0.2 s, off the audio thread) and shared by every instance. Not yet measured: the
+packaged `engine_perf` workloads (`scripts/measure-bundled-devices.py`) and Linux x86_64.
+
 ## 9. Routing graph (WP-102)
 
 Measured 2026-11-15 on the branch `wp/WP-102`, same machine as §1, **not idle**: other agents built and tested in
@@ -565,7 +581,7 @@ block-rate fan-out. Timeline ramps may emit several values per block and are cov
 
 ## Bundled devices (#197, #295)
 
-The thirteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
+The fourteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
 third-party plugins only, so there is no bridge comparison for bundles. The measurements below run
 the packaged app's verified payload through the existing release test runners.
 

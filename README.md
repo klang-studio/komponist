@@ -103,6 +103,11 @@ it:
 
 ![Volt, a subtractive synth, with an EQ and Presse](docs/media/device-volt.png)
 
+**Kessel** is a drum kit from physical models and analog circuits: modal membranes with snare wires for kick,
+snare and toms, recorded cymbals, a clapping ensemble, and an analog model for every part, on one kit bus with
+overheads and a room. Its cymbal recordings come from Karoryfer Samples (Unruly Drums, CC0); its clap follows
+the VCSL recordings (CC0).
+
 **Klopfer** is the built-in drum sampler. The demo kit is synthesized, so it needs
 no sample files. Next to it, the Presse compressor:
 

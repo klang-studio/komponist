@@ -23,7 +23,7 @@ host latency.
 | Scale (Tonleiter) | `komponist-bundled-scale` | `org.klang-studio.komponist.scale` |
 
 The bundles publish their panels through the public device layout extension. The bundled DSP
-accepts the device core's 8–384 kHz sample-rate range. Release packages include all thirteen bundles,
+accepts the device core's 8–384 kHz sample-rate range. Release packages include all fourteen bundles,
 including Hexa. The app reads the CLAP inventory at runtime and creates each device instance
 through its bundle.
 
@@ -36,7 +36,7 @@ the detector independently, including when the source is silent.
 From the repository root, run
 `cargo test --locked --workspace -p 'komponist-bundled-*'` to validate the
 layout metadata against the real CLAP parameter inventory. The bundled device package
-workflow tests the thirteen-device archive in-process (D11: bundled devices are hosted
+workflow tests the fourteen-device archive in-process (D11: bundled devices are hosted
 in-process; the bridge scans them and hosts third-party plugins). The current-format project
 check for an unpacked package is available with
 `python3 scripts/measure-bundled-devices.py --current-projects /path/to/unpacked/komponist`.

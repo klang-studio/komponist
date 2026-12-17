@@ -137,7 +137,7 @@ not for any check starting with "Linux x86_64". A failure is in the part job's l
 
 ## Bundled devices in a worktree
 
-The thirteen devices are separate CLAP bundles in `bundled-devices/` next to the executable (`Contents/Resources/bundled-devices`
+The fourteen devices are separate CLAP bundles in `bundled-devices/` next to the executable (`Contents/Resources/bundled-devices`
 in the macOS app), verified against a manifest hash that is compiled into the binary. A worktree needs no setup:
 `scripts/run.sh` builds and stages them for the app, `scripts/build-test-plugins.sh` (run by `scripts/check.sh`) stages
 them under `target/test-plugins/<os>/headless-bundles` for the tests. Release packages are built from the same stage
@@ -147,7 +147,7 @@ them under `target/test-plugins/<os>/headless-bundles` for the tests. Release pa
 
 | Command | What it does |
 |---|---|
-| `scripts/run.sh [args]` | Builds the thirteen bundled device CLAPs, stages them with their manifest, builds `komponist` (release) with the manifest hash and starts it with the arguments (`--demo`, `--null-audio`, `--open-plugin NAME`, `--scale F`); `--build-only` prints the staged executable instead of starting it. The devices are only found next to an executable built this way, so a plain `cargo run -p komponist-app` starts with an empty device catalog and a warning. The plugin bridge is part of the executable (`komponist --bridge`, WP-94), used for third-party plugins only: bundled devices run in-process (D11). |
+| `scripts/run.sh [args]` | Builds the fourteen bundled device CLAPs, stages them with their manifest, builds `komponist` (release) with the manifest hash and starts it with the arguments (`--demo`, `--null-audio`, `--open-plugin NAME`, `--scale F`); `--build-only` prints the staged executable instead of starting it. The devices are only found next to an executable built this way, so a plain `cargo run -p komponist-app` starts with an empty device catalog and a warning. The plugin bridge is part of the executable (`komponist --bridge`, WP-94), used for third-party plugins only: bundled devices run in-process (D11). |
 | `scripts/worktree.sh add\|remove <name> [branch]` | Creates an agent worktree in `../.claude/worktrees/` with its build folders on the NVMe, or removes it with them. |
 | `scripts/worktree.sh link [<name>]` | Makes the target folders of this checkout (or of worktree `<name>`) symlinks into the NVMe build folder; prints how to move a real one instead of touching it. |
 | `scripts/check.sh` | The gate before every report: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. |
