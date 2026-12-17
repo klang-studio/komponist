@@ -460,6 +460,11 @@ fn without_resonance_the_snare_stays_silent_under_the_kick() {
 }
 
 #[test]
+fn the_rivets_sizzle_on_the_ride() {
+    assert!(differs(&[("kit_room", 0.0)], ("ride_rivets", 1.0), Art::Bow) > 1e-3);
+}
+
+#[test]
 fn silent_objects_sleep() {
     for model in [0.0, 1.0] {
         let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
@@ -653,4 +658,116 @@ fn the_recordings_load_once_for_every_instance() {
     assert_eq!(instances.len(), 3);
     assert!(crate::sampler::store().is_ok());
     assert_eq!(crate::sampler::loads(), 1);
+}
+
+/// BS.1770 K-weighted loudness (48 kHz) of `x`, ungated (dB).
+fn k_loudness(x: &[f32]) -> f32 {
+    use crate::filter::Biquad;
+    let mut s1 = Biquad::raw(
+        [1.535_124_9, -2.691_696_2, 1.198_392_8],
+        [-1.690_659_3, 0.732_480_8],
+    );
+    let mut s2 = Biquad::raw([1.0, -2.0, 1.0], [-1.990_047_5, 0.990_072_25]);
+    let acc: f64 = x
+        .iter()
+        .map(|v| f64::from(s2.run(s1.run(*v))).powi(2))
+        .sum();
+    (-0.691 + 10.0 * (acc / x.len().max(1) as f64).max(1e-20).log10()) as f32
+}
+
+/// The reference strikes of the spike: part, articulation, window (s), target (dB).
+const REFERENCE: [(&str, Art, f32, f32); 7] = [
+    ("kick", Art::Kick, 1.0, -14.0),
+    ("snare", Art::Snare, 1.0, -15.0),
+    ("snare", Art::Clap, 1.0, -17.0),
+    ("toms", Art::Tom(1), 1.0, -16.0),
+    ("hats", Art::Closed, 0.5, -23.0),
+    ("ride", Art::Bow, 2.0, -18.0),
+    ("crash", Art::Crash, 3.0, -18.0),
+];
+
+/// The loudness of a reference strike (velocity 102, about 0.8) of the close signal, without the
+/// sympathetic resonance of the other drums.
+fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
+    let key = format!("{part}_model");
+    let mut e = engine_with(
+        RATE,
+        &[
+            (key.as_str(), model),
+            ("kit_room", 0.0),
+            ("kit_overheads", -24.0),
+            ("kit_resonance", 0.0),
+        ],
+    );
+    e.strike(art, 102);
+    let y = render(&mut e, (window * RATE) as usize);
+    let x: Vec<f32> = y[0]
+        .iter()
+        .zip(&y[1])
+        .map(|(l, r)| (l + r) * std::f32::consts::FRAC_1_SQRT_2)
+        .collect();
+    k_loudness(&x)
+}
+
+#[test]
+fn every_part_meets_its_loudness_target_in_both_models() {
+    for (part, art, window, target) in REFERENCE {
+        for model in [0.0, 1.0] {
+            let l = reference_loudness(part, art, window, model);
+            assert!(
+                (l - target).abs() < 1.5,
+                "{art:?} model {model}: {l:.1} dB, target {target}"
+            );
+        }
+    }
+}
+
+/// Prints the trims that meet the targets (`cargo test -p komponist-kessel print_trims --
+/// --ignored --nocapture`), to copy into `engine::trim`.
+#[test]
+#[ignore]
+fn print_trims() {
+    for (part, art, window, target) in REFERENCE {
+        let g: Vec<String> = [0.0, 1.0]
+            .iter()
+            .map(|&m| {
+                let l = reference_loudness(part, art, window, m);
+                format!("{:.3}", crate::filter::undb(target - l))
+            })
+            .collect();
+        eprintln!(
+            "{art:?}: [{}] (relative to the current trims)",
+            g.join(", ")
+        );
+    }
+}
+
+#[test]
+fn the_sympathetic_resonance_colours_without_taking_over() {
+    for (art, part) in [(Art::Kick, "kick"), (Art::Tom(2), "toms")] {
+        let key = format!("{part}_model");
+        let level = |res: f64| {
+            let mut e = engine_with(
+                RATE,
+                &[
+                    (key.as_str(), 0.0),
+                    ("kit_room", 0.0),
+                    ("kit_overheads", -24.0),
+                    ("kit_resonance", res),
+                ],
+            );
+            e.strike(art, 102);
+            k_loudness(&mono(&render(&mut e, RATE as usize)))
+        };
+        let (dry, wet, full) = (level(0.0), level(0.35), level(1.0));
+        eprintln!("{art:?}: dry {dry:.2} default {wet:.2} full {full:.2}");
+        assert!(
+            wet - dry > 0.02 && wet - dry < 1.0,
+            "{art:?}: {dry:.1} → {wet:.1} dB"
+        );
+        assert!(
+            full - dry < 3.0,
+            "{art:?}: {dry:.1} → {full:.1} dB at full resonance"
+        );
+    }
 }

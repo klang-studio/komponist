@@ -125,6 +125,19 @@ impl Biquad {
         }
     }
 
+    /// From normalized coefficients `b` and `a1`, `a2`.
+    pub const fn raw(b: [f32; 3], a: [f32; 2]) -> Self {
+        Biquad {
+            b0: b[0],
+            b1: b[1],
+            b2: b[2],
+            a1: a[0],
+            a2: a[1],
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
     pub fn lowpass(f: f32, q: f32, fs: f32) -> Self {
         Self::rbj(0, f, q, fs, 0.0)
     }

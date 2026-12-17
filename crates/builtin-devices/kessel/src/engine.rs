@@ -87,14 +87,20 @@ const POS_CLAP: f32 = 0.0;
 /// loudness targets (kick −14, snare −15, toms −16, closed hat −23, ride −18, crash −18, clap −17
 /// LUFS-like over the strike; `tests.rs` checks them).
 mod trim {
-    pub const KICK: [f32; 2] = [1.0, 1.0];
-    pub const SNARE: [f32; 2] = [1.0, 1.0];
-    pub const TOM: [f32; 2] = [1.0, 1.0];
-    pub const HATS: [f32; 2] = [1.0, 1.0];
-    pub const RIDE: [f32; 2] = [1.0, 1.0];
-    pub const CRASH: [f32; 2] = [1.0, 1.0];
-    pub const CLAP: [f32; 2] = [1.0, 1.0];
+    pub const KICK: [f32; 2] = [3.63, 0.834];
+    pub const SNARE: [f32; 2] = [2.0, 1.082];
+    pub const TOM: [f32; 2] = [1.498, 0.436];
+    pub const HATS: [f32; 2] = [1.619, 2.602];
+    pub const RIDE: [f32; 2] = [23.507, 1.351];
+    pub const CRASH: [f32; 2] = [10.606, 0.915];
+    pub const CLAP: [f32; 2] = [21.798, 2.944];
 }
+
+/// Sympathetic sends at full resonance: the kick's close signal into the toms' heads, kick and
+/// toms into the snare's head and wires (as force per sample; at the default resonance they add a
+/// few tenths of a dB, `tests.rs` checks it).
+const SYM_TOMS: f32 = 3.6e-4;
+const SYM_SNARE: f32 = 1.8e-4;
 
 /// The model switch of one object: latched at a strike, the old model's tail fades.
 #[derive(Clone, Copy, Debug)]
@@ -779,7 +785,7 @@ impl Engine {
         }
         // Sympathetic: kick → toms.
         for i in 0..n {
-            self.sym[i] = self.kick.3.buf[0][i] * res * 0.02;
+            self.sym[i] = self.kick.3.buf[0][i] * res * SYM_TOMS;
             self.sym2[i] = self.kick.3.buf[0][i];
         }
         let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
@@ -806,7 +812,7 @@ impl Engine {
         }
         // Sympathetic: kick and toms → snare head and wires.
         for i in 0..n {
-            self.sym[i] = self.sym2[i] * res * 0.01;
+            self.sym[i] = self.sym2[i] * res * SYM_SNARE;
         }
         let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
         {
@@ -857,7 +863,7 @@ impl Engine {
             if k == 1 && self.rivets.amount > 0.0 {
                 // The rivets ride on the bow's motion.
                 for v in &mut out.buf[0][..n] {
-                    *v += self.rivets.run(*v * 8.0);
+                    *v += self.rivets.run(*v * 4.0 * trim::RIDE[0]) / trim::RIDE[0];
                 }
             }
             an.render(&mut out.buf[1][..n]);
