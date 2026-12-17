@@ -180,3 +180,27 @@ fn sound_parameter_changes_still_reconfigure_a_ringing_tom() {
         "the damping did not shorten the ring"
     );
 }
+
+/// An acoustic closed or pedal hi-hat closes the analog model's open tail with force 0, which
+/// struck the analog cluster at 1 % instead: the analog parameters changed the acoustic hat (F27,
+/// found by the random sequences).
+#[test]
+fn an_acoustic_hat_does_not_play_the_analog_cluster() {
+    let analog = [
+        ("hats_analog_spread", 1.5),
+        ("hats_analog_bright", 1.0),
+        ("hats_analog_reso", 1.0),
+        ("hats_analog_closed", 0.2),
+    ];
+    for art in [Art::Closed, Art::Pedal, Art::Open] {
+        let mut plain = engine_with(RATE, &[("hats_model", 0.0)]);
+        let mut set = engine_with(RATE, &[("hats_model", 0.0)]);
+        for (id, v) in analog {
+            let index = SPEC.wire(&ParamId::new(id)).unwrap() as usize;
+            set.set_param(index, SPEC.params()[index].snap(v));
+        }
+        let a = strike(&mut plain, art, 100, 4800);
+        let b = strike(&mut set, art, 100, 4800);
+        assert_eq!(a, b, "{art:?}");
+    }
+}

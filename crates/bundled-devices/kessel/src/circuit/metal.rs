@@ -171,9 +171,17 @@ impl Metal {
         self.freqs
     }
 
+    /// A hit at force `vel`; force 0 only closes the hi-hat's plates on an open tail (an acoustic
+    /// closed or pedal hit), it strikes nothing.
     pub fn strike(&mut self, hit: Hit, vel: f32) {
-        let v = vel.clamp(0.01, 1.0);
         let fs = self.fs;
+        if vel <= 0.0 {
+            if self.kind == MetalKind::Hats && hit != Hit::Open {
+                self.o_dec = t60_coef(0.03, fs);
+            }
+            return;
+        }
+        let v = vel.clamp(0.01, 1.0);
         self.latch();
         self.vel = v;
         self.c_dec = t60_coef(self.closed, fs);
