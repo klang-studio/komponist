@@ -5,15 +5,19 @@
 //! attack, a mix write's ramp and a reset, no step between samples exceeds 2.5 times the largest
 //! of the 10 ms before it; and writes that cannot change the sound (same-value writes, mixer writes
 //! taken back in the same frame, writes to the model a part does not play) leave it bit-identical
-//! against a twin engine without them; and two independent block partitions of the same
-//! sequence render bit-identically.
+//! against a twin engine without them; two independent block partitions of the same
+//! sequence render bit-identically; once a panic's fade has ended, every part feeds the
+//! overheads and room again. Equivalences: a reset after a random history renders like a reset
+//! after the same parameter writes alone, and switching a silent part's model away and back
+//! before its first strike changes nothing.
 //!
 //! A failure names its seed; rerun one with
-//! `KESSEL_SEED=<seed> cargo test -p komponist-kessel random::`. The normal run covers 400
-//! sequences, `--ignored` 6000 more.
+//! `KESSEL_SEED=<seed> cargo test -p komponist-kessel random::`. The normal run covers 1000
+//! sequences, `--ignored` 15000 more.
 
 use super::*;
 use crate::filter::Rng;
+use crate::grid::GRID;
 use crate::params::{Effect, effects, routes};
 
 const FADE: usize = 480;
@@ -166,6 +170,12 @@ fn check(seed: u32) -> Result<(), String> {
         let at = actions[i].0;
         if at > out[0].len() {
             render_into(&mut e, &mut rng, at - out[0].len(), &mut out);
+        }
+        // A stop that has ended leaves every part feeding the bus again (F28).
+        if panic_at.is_some_and(|p| p + FADE + GRID <= at) && !e.sends_on() {
+            return Err(format!(
+                "a part feeds no overheads and room at frame {at}, after the panic at {panic_at:?}"
+            ));
         }
         while i < actions.len() && actions[i].0 == at {
             let action = actions[i].1;
@@ -374,6 +384,180 @@ fn check_partition(seed: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Renders `actions` (frames relative to `from`) into `e` and its output from frame `from` on,
+/// in blocks from `blocks`, until frame `from + total`.
+fn play(
+    e: &mut Engine,
+    blocks: &mut Rng,
+    actions: &[(usize, Action)],
+    from: usize,
+    total: usize,
+    out: &mut [Vec<f32>; 2],
+) {
+    for &(at, action) in actions {
+        let n = from + at - out[0].len();
+        render_into(e, blocks, n, out);
+        apply(e, action);
+    }
+    let n = from + total - out[0].len();
+    render_into(e, blocks, n, out);
+}
+
+/// The first frame from `from` on where `a` and `b` differ, with both values.
+fn first_difference(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2], from: usize) -> Option<String> {
+    a.iter().zip(b).find_map(|(a, b)| {
+        (from..a.len())
+            .find(|f| a[*f] != b[*f])
+            .map(|f| format!("frame {f} ({} vs {})", a[f], b[f]))
+    })
+}
+
+/// A reset forgets everything but the parameters: an engine with a random history (strikes,
+/// switches, panics, chokes, resets) and one that only got the same parameter writes, reset at
+/// the same frame, render the same afterwards for the same random sequence.
+fn check_reset(seed: u32) -> Result<(), String> {
+    let mut rng = Rng::new(seed);
+    let (mut history, _) = sequence(&mut rng, true);
+    history.pop(); // the final panic
+    let reset_at = history.last().map_or(0, |a| a.0) + (rng.next_u32() % 3000) as usize;
+    let (after, total) = sequence(&mut rng, true);
+    let blocks = rng.next_u32();
+    reset_difference(&history, reset_at, &after, total, blocks)
+}
+
+/// For [`check_reset`].
+fn reset_difference(
+    history: &[(usize, Action)],
+    reset_at: usize,
+    after: &[(usize, Action)],
+    total: usize,
+    blocks: u32,
+) -> Result<(), String> {
+    let writes: Vec<(usize, Action)> = history
+        .iter()
+        .filter(|(_, a)| matches!(a, Action::Set(..)))
+        .copied()
+        .collect();
+    let mut loud = Engine::new(RATE);
+    let mut quiet = Engine::new(RATE);
+    let mut out_loud = [Vec::new(), Vec::new()];
+    let mut out_quiet = [Vec::new(), Vec::new()];
+    let mut blocks_loud = Rng::new(blocks);
+    let mut blocks_quiet = Rng::new(blocks);
+    play(
+        &mut loud,
+        &mut blocks_loud,
+        history,
+        0,
+        reset_at,
+        &mut out_loud,
+    );
+    play(
+        &mut quiet,
+        &mut blocks_quiet,
+        &writes,
+        0,
+        reset_at,
+        &mut out_quiet,
+    );
+    loud.reset();
+    quiet.reset();
+    play(
+        &mut loud,
+        &mut blocks_loud,
+        after,
+        reset_at,
+        total,
+        &mut out_loud,
+    );
+    play(
+        &mut quiet,
+        &mut blocks_quiet,
+        after,
+        reset_at,
+        total,
+        &mut out_quiet,
+    );
+    match first_difference(&out_loud, &out_quiet, reset_at) {
+        Some(at) => Err(format!(
+            "differs after the reset at {reset_at}: {at}; history {history:?}; after it {after:?}"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The model parameter that selects the model of `art`'s part.
+fn model_of_art(art: Art) -> &'static str {
+    match art {
+        Art::Kick => "kick_model",
+        Art::Snare | Art::Rimshot | Art::CrossStick | Art::Clap => "snare_model",
+        Art::Tom(_) => "toms_model",
+        Art::Closed | Art::Open | Art::Pedal => "hats_model",
+        Art::Bow | Art::Bell => "ride_model",
+        Art::Crash => "crash_model",
+    }
+}
+
+/// A model choice that never sounded changes nothing: before a part's first strike, switching
+/// its model away and back (the sympathetic resonance off, so the part is silent) leaves the
+/// sound bit-identical against a twin without the switches, the first attack included (F29).
+fn check_unsounded_model(seed: u32) -> Result<(), String> {
+    let mut rng = Rng::new(seed);
+    let models: Vec<(&str, f64)> = every_model(0.0)
+        .into_iter()
+        .map(|(id, _)| (id, f64::from(rng.next_u32() % 2)))
+        .collect();
+    let (id, model) = models[(rng.next_u32() as usize) % models.len()];
+    let resonance = wire("kit_resonance");
+    let (mut shared, total) = sequence(&mut rng, false);
+    shared.retain(|(_, a)| !matches!(a, Action::Set(i, _) if *i == resonance));
+    let first = shared
+        .iter()
+        .find(|(_, a)| matches!(a, Action::Strike(art, _) if model_of_art(*art) == id))
+        .map_or(total, |a| a.0);
+    if first == 0 {
+        return Ok(());
+    }
+    // Away at one frame, back at the next one drawn (or the same), all before the first strike.
+    let mut frames: Vec<usize> = (0..2 * (1 + rng.next_u32() % 3))
+        .map(|_| (rng.next_u32() as usize) % first)
+        .collect();
+    frames.sort_unstable();
+    let index = wire(id);
+    let mut switches: Vec<(usize, Action)> = frames
+        .chunks(2)
+        .flat_map(|pair| {
+            [
+                (pair[0], Action::Set(index, 1.0 - model)),
+                (pair[1], Action::Set(index, model)),
+            ]
+        })
+        .chain(shared.iter().copied())
+        .collect();
+    switches.sort_by_key(|(at, _)| *at);
+    let set = [models.as_slice(), &[("kit_resonance", 0.0)]].concat();
+    let blocks = rng.next_u32();
+    let mut a = engine_with(RATE, &set);
+    let mut b = engine_with(RATE, &set);
+    let mut out_a = [Vec::new(), Vec::new()];
+    let mut out_b = [Vec::new(), Vec::new()];
+    play(
+        &mut a,
+        &mut Rng::new(blocks),
+        &switches,
+        0,
+        total,
+        &mut out_a,
+    );
+    play(&mut b, &mut Rng::new(blocks), &shared, 0, total, &mut out_b);
+    match first_difference(&out_a, &out_b, 0) {
+        Some(at) => Err(format!(
+            "{id} away from {model} before frame {first} changes {at}; switches at {frames:?}"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn run_seeds(check: fn(u32) -> Result<(), String>, first: u32, count: u32) {
     let failures: Vec<String> = seeds(first, count)
         .into_iter()
@@ -400,6 +584,28 @@ fn random_neutral_writes_leave_the_sound_unchanged() {
 #[test]
 fn random_block_partitions_render_the_same() {
     run_seeds(check_partition, 1, 200);
+}
+
+#[test]
+fn random_resets_forget_the_history() {
+    run_seeds(check_reset, 1, 200);
+}
+
+#[test]
+#[ignore = "long: thousands of random sequences"]
+fn random_resets_forget_the_history_long() {
+    run_seeds(check_reset, 1000, 3000);
+}
+
+#[test]
+fn random_unsounded_model_choices_change_nothing() {
+    run_seeds(check_unsounded_model, 1, 200);
+}
+
+#[test]
+#[ignore = "long: thousands of random sequences"]
+fn random_unsounded_model_choices_change_nothing_long() {
+    run_seeds(check_unsounded_model, 1000, 3000);
 }
 
 #[test]

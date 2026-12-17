@@ -362,6 +362,9 @@ pub(super) trait AnyPart {
     /// Whether both models are silent.
     #[cfg(test)]
     fn idle(&self) -> bool;
+    /// Whether it feeds the kit bus or fades out of a stop.
+    #[cfg(test)]
+    fn sends_or_stops(&self) -> bool;
     fn switch(&mut self) -> &mut ModelTransition;
     fn output(&mut self) -> &mut PartOutput;
 }
@@ -403,6 +406,11 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
     #[cfg(test)]
     fn idle(&self) -> bool {
         Part::idle(self)
+    }
+
+    #[cfg(test)]
+    fn sends_or_stops(&self) -> bool {
+        self.bus_sends_enabled || self.stopping()
     }
 
     fn switch(&mut self) -> &mut ModelTransition {

@@ -431,6 +431,14 @@ impl Engine {
         self.bus.size()
     }
 
+    /// Whether every part that no stop fades out feeds the kit bus.
+    #[cfg(test)]
+    pub fn sends_on(&mut self) -> bool {
+        PartId::ALL
+            .iter()
+            .all(|id| self.parts.get(*id).sends_or_stops())
+    }
+
     /// Whether every object is silent.
     #[cfg(test)]
     pub fn idle(&mut self) -> bool {
