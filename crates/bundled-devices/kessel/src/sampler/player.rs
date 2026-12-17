@@ -241,6 +241,7 @@ impl Cymbal {
     }
 
     /// Whether the recordings are there.
+    #[cfg(test)]
     pub fn loaded(&self) -> bool {
         self.store.is_some()
     }

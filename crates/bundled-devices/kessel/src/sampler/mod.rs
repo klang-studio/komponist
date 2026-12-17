@@ -29,7 +29,7 @@ mod decoding;
 mod player;
 mod store;
 
-pub use player::{Controls, Cymbal, HAT_CHOKE_T60};
+pub use player::{Controls, Cymbal};
 pub use store::*;
 
 /// The rate of the recordings.

@@ -2,6 +2,7 @@
 //! interpolation tables and the resynthesis models (loaded once, non-RT).
 
 use std::sync::OnceLock;
+#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::decoding::{decode_file, decode_wav, embedded};
@@ -9,6 +10,7 @@ use super::{PHASES, SOURCE_RATE, Set, TABLES, TAPS};
 use crate::filter::undb;
 use crate::resynth::{self, Model};
 
+#[cfg(test)]
 pub use super::decoding::embedded_bytes;
 
 /// One velocity layer: its round robins and the analysis of the first.
@@ -81,24 +83,39 @@ pub const CLAP_PARTIALS: usize = 8;
 /// The decoded recordings and the resynthesis models.
 pub struct Store {
     sets: Vec<SampleSet>,
-    pub(super) tables: Vec<Box<[f32]>>,
+    pub(super) tables: Tables,
     /// The crash's resynthesis model.
     pub crash: Model,
     /// The 14″, 18″ and 22″ toms' resynthesis models.
     pub toms: [Model; 3],
     /// The solo clap's resynthesis model, which every clapper plays.
     pub clap: Model,
-    /// Bytes of decoded audio and models in memory.
-    pub bytes: usize,
 }
 
 impl Store {
     pub fn set(&self, s: Set) -> &SampleSet {
         &self.sets[s as usize]
     }
+
+    /// Bytes of decoded audio and models in memory.
+    #[cfg(test)]
+    pub fn bytes(&self) -> usize {
+        let audio: usize = self
+            .sets
+            .iter()
+            .flat_map(|s| &s.layers)
+            .flat_map(|l| &l.takes)
+            .map(|x| x.len() * 2)
+            .sum();
+        audio
+            + self.crash.bytes()
+            + self.toms.iter().map(Model::bytes).sum::<usize>()
+            + self.clap.bytes()
+    }
 }
 
 static STORE: OnceLock<Result<Store, String>> = OnceLock::new();
+#[cfg(test)]
 static LOADS: AtomicUsize = AtomicUsize::new(0);
 
 /// The process-wide store, loaded at the first call (non-RT). An error means a recording did not
@@ -107,6 +124,7 @@ static LOADS: AtomicUsize = AtomicUsize::new(0);
 pub fn store() -> Result<&'static Store, &'static str> {
     STORE
         .get_or_init(|| {
+            #[cfg(test)]
             LOADS.fetch_add(1, Ordering::Relaxed);
             let store = load();
             if let Err(e) = &store {
@@ -125,6 +143,7 @@ pub fn store() -> Result<&'static Store, &'static str> {
 }
 
 /// How often the store has been loaded in this process.
+#[cfg(test)]
 pub fn loads() -> usize {
     LOADS.load(Ordering::Relaxed)
 }
@@ -138,7 +157,7 @@ fn load() -> Result<Store, String> {
         let toms = TOM_FILES
             .map(|f| scope.spawn(move || model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS)));
         let clap = scope.spawn(|| model(&CLAP_FILES, &CLAP_VELS, &resynth::CLAP, CLAP_PARTIALS));
-        let (sets, tables, bytes) = load_sets()?;
+        let (sets, tables) = load_sets()?;
         let join = |h: std::thread::ScopedJoinHandle<'_, Result<Model, String>>| {
             h.join().map_err(|_| "the analysis panicked".to_string())?
         };
@@ -146,24 +165,22 @@ fn load() -> Result<Store, String> {
         let [t0, t1, t2] = toms.map(join);
         let toms = [t0?, t1?, t2?];
         let clap = join(clap)?;
-        let bytes =
-            bytes + crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>() + clap.bytes();
         Ok(Store {
             sets,
             tables,
             crash,
             toms,
             clap,
-            bytes,
         })
     })
 }
 
-/// The hi-hat and ride recordings, the interpolation tables and the bytes they take.
-#[allow(clippy::type_complexity)]
-fn load_sets() -> Result<(Vec<SampleSet>, Vec<Box<[f32]>>, usize), String> {
+/// The interpolation tables, one per cut-off.
+type Tables = Vec<Box<[f32]>>;
+
+/// The hi-hat and ride recordings and the interpolation tables.
+fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
     let mut sets = Vec::new();
-    let mut bytes = 0;
     for s in Set::ALL {
         let (prefix, layers, top, rrs) = s.files();
         let names: Vec<(f32, Vec<String>)> = layers
@@ -181,7 +198,6 @@ fn load_sets() -> Result<(Vec<SampleSet>, Vec<Box<[f32]>>, usize), String> {
             let mut xs = Vec::new();
             for name in takes {
                 let x = trim(decode_file(&name)?);
-                bytes += x.len() * 2;
                 xs.push(x);
             }
             let (loud, rate) = analyse(&xs[0]);
@@ -197,7 +213,7 @@ fn load_sets() -> Result<(Vec<SampleSet>, Vec<Box<[f32]>>, usize), String> {
     let tables = (0..TABLES)
         .map(|k| sinc_table(0.97 * 2f32.powf(-(k as f32) / 4.0)))
         .collect();
-    Ok((sets, tables, bytes))
+    Ok((sets, tables))
 }
 
 /// The resynthesis model of the recordings `names` played at `vels`.

@@ -7,6 +7,7 @@ mod files {
 }
 
 /// The compressed size of the embedded recordings.
+#[cfg(test)]
 pub fn embedded_bytes() -> usize {
     files::FILES.iter().map(|(_, b)| b.len()).sum()
 }

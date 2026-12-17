@@ -40,12 +40,6 @@ impl Rng {
     }
 }
 
-/// Decibels of an amplitude.
-#[inline]
-pub fn db(x: f32) -> f32 {
-    20.0 * x.max(1e-12).log10()
-}
-
 /// Amplitude of decibels.
 #[inline]
 pub fn undb(d: f32) -> f32 {
@@ -126,6 +120,7 @@ impl Biquad {
     }
 
     /// From normalized coefficients `b` and `a1`, `a2`.
+    #[cfg(test)]
     pub const fn raw(b: [f32; 3], a: [f32; 2]) -> Self {
         Biquad {
             b0: b[0],

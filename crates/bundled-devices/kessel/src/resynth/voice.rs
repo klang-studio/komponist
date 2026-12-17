@@ -164,11 +164,6 @@ impl Voice {
         v
     }
 
-    /// Bank modes in use.
-    pub fn modes(&self) -> usize {
-        self.map.len()
-    }
-
     /// A strike at velocity `vel` (0 … 1) with gain `gain`, latching `c`.
     pub fn strike(&mut self, vel: f32, gain: f32, c: Controls) {
         if vel <= 0.0 || gain <= 0.0 {

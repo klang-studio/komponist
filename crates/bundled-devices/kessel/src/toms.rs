@@ -75,6 +75,7 @@ impl Tom {
     }
 
     /// Whether the recordings are there.
+    #[cfg(test)]
     pub fn loaded(&self) -> bool {
         !self.voices.is_empty()
     }

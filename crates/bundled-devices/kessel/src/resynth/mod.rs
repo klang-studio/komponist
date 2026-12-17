@@ -27,7 +27,7 @@ mod model;
 mod noise;
 mod voice;
 
-pub use analysis::{ANALYSIS_RATE, Layer, analyse, to_48k, trim_onset};
+pub use analysis::{ANALYSIS_RATE, analyse, to_48k, trim_onset};
 pub use model::Model;
 pub use voice::{Controls, Voice};
 

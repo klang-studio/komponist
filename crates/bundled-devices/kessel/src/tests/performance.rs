@@ -54,7 +54,7 @@ fn dense_pattern_stays_under_5_percent_of_a_core() {
     eprintln!(
         "Kessel recordings: {:.1} MiB FLAC embedded, {:.1} MiB decoded, loaded in {:?} (or earlier)",
         crate::sampler::embedded_bytes() as f64 / 1048576.0,
-        store.bytes as f64 / 1048576.0,
+        store.bytes() as f64 / 1048576.0,
         started.elapsed()
     );
     for (name, preset) in [("Studio", 0), ("Circuit", 6)] {

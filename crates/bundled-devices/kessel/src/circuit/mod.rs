@@ -22,13 +22,14 @@ mod snare;
 
 pub use bridged_t::BridgedT;
 pub use clap::AnalogClap;
-pub use metal::{CLUSTER, Metal, MetalKind, prepare};
+pub use metal::{Metal, MetalKind};
 pub use snare::AnalogSnare;
 
 /// Strike articulations the circuits know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
-    Hit,
+    /// A plain hit on the head (snare) or the cymbal (crash).
+    Plain,
     Rimshot,
     CrossStick,
     Closed,

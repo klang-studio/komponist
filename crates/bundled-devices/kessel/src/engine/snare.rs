@@ -101,7 +101,7 @@ pub(super) fn strike(
     let (stroke, hit) = match art {
         Art::Rimshot => (Stroke::Rimshot, Hit::Rimshot),
         Art::CrossStick => (Stroke::CrossStick, Hit::CrossStick),
-        _ => (Stroke::Hit, Hit::Hit),
+        _ => (Stroke::Hit, Hit::Plain),
     };
     if model == ACOUSTIC {
         part.acoustic.strike(stroke, force);

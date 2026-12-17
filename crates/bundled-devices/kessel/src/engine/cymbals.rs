@@ -195,7 +195,7 @@ pub(super) fn crash(part: &mut Crash, params: &PartParameters, kit_tuning: f32, 
     an.noise = v[crash::A_NOISE];
     an.open = v[crash::A_DECAY];
     if model == ANALOG {
-        an.strike(Hit::Hit, force);
+        an.strike(Hit::Plain, force);
     }
 }
 

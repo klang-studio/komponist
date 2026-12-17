@@ -26,21 +26,21 @@ use komponist_model::params::layout::DeviceLayout;
 
 use komponist_device_core::{CatalogSpec, Dsp, Spec, SpecCache};
 
-pub mod circuit;
-pub mod clap;
-pub mod engine;
-pub mod exciter;
-pub mod filter;
-pub mod kit;
-pub mod layout;
-pub mod membrane;
-pub mod modal;
+mod circuit;
+mod clap;
+mod engine;
+mod exciter;
+mod filter;
+mod kit;
+mod layout;
+mod membrane;
+mod modal;
 pub mod params;
-pub mod presets;
-pub mod resynth;
-pub mod sampler;
-pub mod toms;
-pub mod wires;
+mod presets;
+mod resynth;
+mod sampler;
+mod toms;
+mod wires;
 
 #[cfg(test)]
 mod golden_tests;

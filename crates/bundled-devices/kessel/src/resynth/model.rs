@@ -81,20 +81,8 @@ impl Model {
         }
     }
 
-    /// Bank modes a voice of this model needs (one per slope).
-    pub fn modes(&self) -> usize {
-        self.p
-            .iter()
-            .map(|v| 1 + usize::from(v.iter().any(|x| x.a_fast > 0.0)))
-            .sum()
-    }
-
-    /// The partials' frequencies (Hz).
-    pub fn freqs(&self) -> &[f32] {
-        &self.f
-    }
-
     /// Stored size (f32 partials and envelopes, 16-bit transients).
+    #[cfg(test)]
     pub fn bytes(&self) -> usize {
         let nl = self.vels.len();
         self.f.len() * (1 + 4 * nl) * 4

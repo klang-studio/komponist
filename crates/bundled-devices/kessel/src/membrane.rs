@@ -560,6 +560,7 @@ impl Membrane {
     }
 
     /// The lowest mode's frequency at rest (Hz).
+    #[cfg(test)]
     pub fn fundamental(&self) -> f32 {
         if self.used == 0 {
             0.0

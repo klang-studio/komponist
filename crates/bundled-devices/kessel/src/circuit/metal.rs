@@ -33,7 +33,7 @@ fn square_tables() -> &'static [Vec<f32>] {
 }
 
 /// Builds the square tables (non-RT, once per process).
-pub fn prepare() {
+fn prepare() {
     let _ = square_tables();
 }
 
@@ -166,6 +166,7 @@ impl Metal {
     }
 
     /// The cluster's oscillator frequencies (Hz) after the last strike.
+    #[cfg(test)]
     pub fn freqs(&self) -> [f32; 6] {
         self.freqs
     }
@@ -237,6 +238,7 @@ impl Metal {
     }
 
     /// The raw cluster (no filters, no envelope), for the aliasing test.
+    #[cfg(test)]
     pub fn raw(&mut self, out: &mut [f32]) {
         for o in out {
             *o = self.cluster();
