@@ -43,6 +43,8 @@ pub mod toms;
 pub mod wires;
 
 #[cfg(test)]
+mod golden_tests;
+#[cfg(test)]
 mod recordings;
 #[cfg(test)]
 mod recordings_tests;
