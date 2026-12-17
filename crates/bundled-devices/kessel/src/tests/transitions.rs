@@ -358,3 +358,98 @@ fn targeted_choke_stops_the_addressed_part() {
         );
     }
 }
+
+/// A DSP with `set` applied before its activation at `rate` and a reset, as the host does.
+fn activated_at(rate: f32, set: &[(&str, f64)]) -> Box<dyn komponist_device_core::Dsp> {
+    let mut d = dsp();
+    for (key, value) in set {
+        let index = SPEC.wire(&ParamId::new(*key)).unwrap() as usize;
+        d.set_param(index, SPEC.params()[index].snap(*value));
+    }
+    d.activate(rate);
+    d.reset();
+    d
+}
+
+/// `frames` of a DSP's stereo output.
+fn run_stereo(d: &mut dyn komponist_device_core::Dsp, frames: usize) -> [Vec<f32>; 2] {
+    let mut l = vec![0.0; frames];
+    let mut r = vec![0.0; frames];
+    for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        d.process([&[], &[]], [l, r]);
+    }
+    [l, r]
+}
+
+/// The dry kit: no room, overheads or sympathetic resonance.
+const DRY: [(&str, f64); 3] = [
+    ("kit_room", 0.0),
+    ("kit_overheads", -24.0),
+    ("kit_resonance", 0.0),
+];
+
+/// A kit muted before its activation is silent from the first frame at every rate (F11): the
+/// levels set before an activation or a reset apply at once, not smoothed from the defaults.
+#[test]
+fn muted_kit_is_silent_from_the_first_frame() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        let mut set = DRY.to_vec();
+        set.push(("kit_volume", -24.0));
+        let mut d = activated_at(rate, &set);
+        d.note_on(36, 127);
+        let [l, r] = run_stereo(d.as_mut(), 4800);
+        let peak = l.iter().chain(&r).fold(0.0f32, |a, v| a.max(v.abs()));
+        assert_eq!(peak, 0.0, "{rate} Hz: the muted kit sounds");
+    }
+}
+
+/// A part's level and pan set before the activation hold from the first frame at every rate
+/// (F11): the kick at −12 dB is 12 dB below the kick at 0 dB over its first 512 frames, panned
+/// hard right it leaves the left channel silent. Running automation stays smoothed: a level
+/// change after the activation ramps.
+#[test]
+fn activation_applies_initial_mix_at_every_rate() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        let first = |set: &[(&str, f64)]| {
+            let mut set = set.to_vec();
+            set.extend(DRY);
+            let mut d = activated_at(rate, &set);
+            d.note_on(36, 127);
+            run_stereo(d.as_mut(), 512)
+        };
+        let full = mono(&first(&[]));
+        let low = mono(&first(&[("kick_level", -12.0)]));
+        let ratio = rms(&low) / rms(&full);
+        let want = 10f32.powf(-12.0 / 20.0);
+        assert!(
+            (ratio / want - 1.0).abs() < 0.01,
+            "{rate} Hz: kick at −12 dB plays at {} dB",
+            20.0 * ratio.log10()
+        );
+        let [l, r] = first(&[("kick_pan", 1.0)]);
+        let peak = |x: &[f32]| x.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        assert!(
+            peak(&l) <= 1e-6 * peak(&r),
+            "{rate} Hz: the kick panned right sounds left ({} of {})",
+            peak(&l),
+            peak(&r)
+        );
+    }
+    // Automation after the activation: the level ramps (the step to −24 dB, muted, takes a few
+    // milliseconds instead of cutting the kick off).
+    let mut d = activated_at(RATE, &DRY);
+    d.note_on(36, 127);
+    let before = run_stereo(d.as_mut(), 256);
+    let level = SPEC.wire(&ParamId::new("kick_level")).unwrap() as usize;
+    d.set_param(level, -24.0);
+    let after = mono(&run_stereo(d.as_mut(), 9600));
+    assert!(mono(&before).iter().any(|v| *v != 0.0));
+    assert!(
+        after[..64].iter().any(|v| *v != 0.0),
+        "the level cut at once"
+    );
+    assert!(
+        after[6000..].iter().all(|v| *v == 0.0),
+        "the level never arrived"
+    );
+}

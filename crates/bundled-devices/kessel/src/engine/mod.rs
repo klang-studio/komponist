@@ -385,7 +385,8 @@ impl Engine {
         self.bus.stop(((MODEL_FADE * self.fs) as usize).max(1));
     }
 
-    /// Clears every tail.
+    /// Clears every tail; levels and pans jump to their targets (an activation or a host reset
+    /// starts from the current mix, not from a ramp).
     pub fn reset(&mut self) {
         self.parts.kick.reset();
         self.parts.snare.reset();
@@ -397,6 +398,7 @@ impl Engine {
         self.parts.ride.reset();
         self.parts.crash.reset();
         self.bus.reset();
+        self.follow_outputs(true);
     }
 
     /// Whether every object and the room are silent.
