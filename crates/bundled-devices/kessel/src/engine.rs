@@ -159,6 +159,8 @@ impl Switch {
     }
 
     /// Fades the old model's buffer for `n` frames; returns the old model when its fade ended.
+    /// The ramp reaches 0 at the fade's end, so the frames after it in the last block are
+    /// already silent and the frames before it keep their faded tail.
     fn fade(&mut self, bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize) -> Option<usize> {
         if self.left == 0 {
             return None;
@@ -169,12 +171,7 @@ impl Switch {
             *v *= left / self.len as f32;
         }
         self.left = self.left.saturating_sub(n);
-        if self.left == 0 {
-            b[..n].fill(0.0);
-            Some(self.old)
-        } else {
-            None
-        }
+        (self.left == 0).then_some(self.old)
     }
 }
 
@@ -988,3 +985,7 @@ fn scale(bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize, t: [f32; 2]) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;
