@@ -20,6 +20,8 @@
 //! | Glass Slices | −24 dB | Sampler, MIDI-triggered slices of the same recording, the same LFO |
 //! | Vowel Pad | −10 dB | surf („Vowel Pad“): a voice over the Pad from bar 9, LFOs on both table positions, automation of Position A (through the whole table) and Position B |
 //! | Chip | see `pixel` | Pixel („Chip Chord“, chip arpeggio): an octave countermelody to the Lead from bar 9 |
+//! | Tines | see `forte` | Forte („Velvet“), syncopated voicings in the first eight bars |
+//! | Upright | see `forte` | Forte („Parlour“, the Upright model): broken piano chords in bars 9–16 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |
 //!
@@ -50,6 +52,7 @@ pub(crate) mod audio;
 mod sampler;
 #[doc(hidden)]
 pub use sampler::{GeneralSamplerFixture, general_sampler_fixture};
+pub mod forte;
 pub mod pixel;
 pub mod surf;
 
@@ -335,6 +338,7 @@ fn build(
     sampler::add_tracks(&mut project, host, kit_dir)?;
     surf::add_track(&mut project, host)?;
     pixel::add_track(&mut project, host)?;
+    forte::add_tracks(&mut project, host)?;
     add_automation(&mut project, &d);
     add_track_macros(&mut project, &d);
     Ok(project)

@@ -45,7 +45,9 @@ use super::events::{
 };
 use super::host::{Edit, Edits, ParamChange, QueuedEdit};
 use super::module::Module;
-use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
+use crate::adapter::{
+    ALL_NOTES_OFF_ROOM, AudioLayout, CC_SUSTAIN, HeldNotes, Note, Pedals, StereoAdapter,
+};
 use crate::host::{HostNotification, HostNotify};
 use crate::plugin::{
     HostedProcessor, HostingError, ProcessBlock, ProcessStatus, Vst3ControllerRouting,
@@ -210,6 +212,9 @@ pub(crate) struct Vst3Processor {
     to_controller: rtrb::Producer<ParamChange>,
     host_controller_updates: Option<Vec<ParamChange>>,
     held: HeldNotes,
+    /// The sustain pedals passed down, and the releases still to send.
+    pedals: Pedals,
+    pending_pedal_releases: Pedals,
     started: bool,
     release_held: bool,
     alive: Arc<AtomicBool>,
@@ -250,6 +255,8 @@ impl Vst3Processor {
             to_controller: setup.to_controller,
             host_controller_updates: None,
             held: HeldNotes::new(),
+            pedals: Pedals::default(),
+            pending_pedal_releases: Pedals::default(),
             started: false,
             release_held: false,
             alive: setup.alive,
@@ -259,30 +266,28 @@ impl Vst3Processor {
 
     /// A note on or off that [`HeldNotes`] recorded (`None`: out of range), as an event on bus 0.
     fn push_note(&mut self, time: u32, note: Option<Note>) {
-        let Some(note) = note else {
-            return;
-        };
-        if !self.notes {
-            return;
-        }
-        let Note {
-            channel,
-            key,
-            velocity,
-            note_id,
-        } = note;
-        self.events_in.push(if note.is_on() {
-            note_on(time, channel, key, velocity, note_id)
-        } else {
-            note_off(time, channel, key, 0, note_id)
-        });
+        push_note(&self.events_in, self.notes, time, note);
     }
 
-    /// Note-offs for every held note.
+    /// Note-offs for every held note, and sustain off for every pedal the plugin was given.
     fn release_all(&mut self, time: u32) {
         for note in self.held.release_all() {
-            self.push_note(time, Some(note));
+            push_note(&self.events_in, self.notes, time, Some(note));
         }
+        let mut pedals = std::mem::take(&mut self.pedals);
+        self.lift_pedals(&mut pedals, time);
+    }
+
+    /// Sustain off through the plugin's MIDI mapping for the channels in `pedals`. A release the
+    /// full parameter pool drops stays in [`Self::pending_pedal_releases`] and is sent at the next block's
+    /// start: a panic must not be lost to a busy block.
+    fn lift_pedals(&mut self, pedals: &mut Pedals, time: u32) {
+        let (map, params) = (&self.midi_map, &self.params_in);
+        pedals.lift(&mut self.pending_pedal_releases, |channel| {
+            // An unmapped pedal never reached the plugin: nothing to lift.
+            map.get(channel, usize::from(CC_SUSTAIN))
+                .is_none_or(|id| params.add(id, time, 0.0))
+        });
     }
 
     /// A MIDI 1.0 channel message: notes and poly pressure as events, controllers, channel
@@ -290,13 +295,11 @@ impl Vst3Processor {
     fn midi(&mut self, time: u32, [status, d1, d2]: [u8; 3]) {
         let channel = status & 0x0F;
         let (d1, d2) = (d1 & 0x7F, d2 & 0x7F);
-        let mapped = |this: &Self, controller: usize, value: f64| {
-            if let Some(id) = this.midi_map.get(channel, controller) {
-                this.params_in.add(id, time, value);
-                true
-            } else {
-                false
-            }
+        // `None` where the plugin maps no parameter, `Some(false)` where the full pool dropped it.
+        let enqueue_mapped_controller = |this: &Self, controller: usize, value: f64| {
+            this.midi_map
+                .get(channel, controller)
+                .map(|id| this.params_in.add(id, time, value))
         };
         match status & 0xF0 {
             0x80 | 0x90 => {
@@ -307,16 +310,23 @@ impl Vst3Processor {
                 self.events_in.push(poly_pressure(time, channel, d1, d2));
             }
             0xB0 => {
-                if !mapped(self, usize::from(d1), f64::from(d2) / 127.0) && d1 == CC_ALL_NOTES_OFF {
+                let delivered =
+                    enqueue_mapped_controller(self, usize::from(d1), f64::from(d2) / 127.0);
+                self.pedals.deliver(
+                    &mut self.pending_pedal_releases,
+                    [status, d1, d2],
+                    delivered,
+                );
+                if delivered.is_none() && d1 == CC_ALL_NOTES_OFF {
                     self.release_all(time);
                 }
             }
             0xD0 => {
-                mapped(self, CTRL_AFTERTOUCH, f64::from(d1) / 127.0);
+                enqueue_mapped_controller(self, CTRL_AFTERTOUCH, f64::from(d1) / 127.0);
             }
             0xE0 => {
                 let bend = (u16::from(d2) << 7) | u16::from(d1);
-                mapped(self, CTRL_PITCH_BEND, f64::from(bend) / 16383.0);
+                enqueue_mapped_controller(self, CTRL_PITCH_BEND, f64::from(bend) / 16383.0);
             }
             _ => {}
         }
@@ -362,6 +372,9 @@ impl Vst3Processor {
         self.params_in.clear();
         self.events_in.clear();
         self.apply_main_thread_edits(Some(&mut block.events_out));
+        // Pedal releases a full pool dropped in the last block come first.
+        let mut pending = std::mem::take(&mut self.pending_pedal_releases);
+        self.lift_pedals(&mut pending, 0);
         if std::mem::take(&mut self.release_held) {
             self.release_all(0);
         }
@@ -584,6 +597,26 @@ impl Drop for Vst3Processor {
         self.edits.disconnect(leftover);
         self.alive.store(false, Ordering::Release);
     }
+}
+
+/// Pushes a note on or off that [`HeldNotes`] recorded (`None`: out of range) as an event on bus
+/// 0, when the plugin takes notes.
+fn push_note(events: &EventList, notes: bool, time: u32, note: Option<Note>) {
+    let Some(note) = note.filter(|_| notes) else {
+        return;
+    };
+    let Note {
+        channel,
+        key,
+        velocity,
+        note_id,
+        ..
+    } = note;
+    events.push(if note.is_on() {
+        note_on(time, channel, key, velocity, note_id)
+    } else {
+        note_off(time, channel, key, 0, note_id)
+    });
 }
 
 #[cfg(test)]

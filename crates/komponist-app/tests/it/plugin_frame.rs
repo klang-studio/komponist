@@ -357,6 +357,8 @@ fn knobs_report_plain_values_on_the_step_grid() {
             // The drag is one undo gesture around the values.
             BodyEvent::BeginGesture { id } => assert_eq!(id, algorithm),
             BodyEvent::EndGesture => {}
+            // The gesture's tag, for a late end if the window closes mid-drag.
+            BodyEvent::ControlAction(Action::Edit(EditAction::TagGesture(_))) => {}
             BodyEvent::ControlAction(ref action) => panic!("unexpected macro action {action:?}"),
             BodyEvent::SetParam { id, value } => {
                 assert_eq!(id, algorithm);

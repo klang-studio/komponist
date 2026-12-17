@@ -48,6 +48,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::ActionMenu => lang.devices_widget_action_menu(),
         K::ParamList => lang.devices_widget_param_list(),
         K::ParamGrid => lang.devices_widget_param_grid(),
+        K::SliderList => lang.devices_widget_slider_list(),
     }
 }
 
@@ -211,6 +212,10 @@ pub struct Card {
     pub(super) data: Option<komponist_plugin_api::device_data::Snapshot>,
     /// The latest step each sounding voice plays per array (set by the view from the tap).
     pub(super) step_positions: Option<komponist_plugin_api::signal_taps::StepPositions>,
+    /// The latest live values of each canvas on the shown page with a live source, by canvas key
+    /// (set by the view from the canvas's tap, #585).
+    pub(super) canvas_live:
+        std::collections::BTreeMap<String, komponist_plugin_api::signal_taps::LiveValues>,
     /// The declarative layout of the body, with an automatic layout for generic plugins.
     pub layout: DeviceLayout,
     /// The page shown (set by the view from the view state).
@@ -321,6 +326,35 @@ impl Card {
         }
     }
 
+    /// The option labels `selector` shows now: those of the value its `option_variants`
+    /// parameter has (#585), else its own.
+    pub(super) fn selector_options<'s>(
+        &self,
+        selector: &'s komponist_plugin_api::native_layout::Selector,
+    ) -> &'s [komponist_plugin_api::native_layout::Labels] {
+        let driver = selector.option_variants.as_ref().and_then(|variants| {
+            self.params
+                .iter()
+                .find(|param| param.wire == variants.param_id)
+        });
+        match driver {
+            Some(driver) => selector.options_at(
+                Some(self.wire_value(driver, driver.value)),
+                self.wire_value(driver, driver.info.range().0),
+            ),
+            None => &selector.options,
+        }
+    }
+
+    /// The value the card shows for the CLAP plain value `wire`: the inverse of
+    /// [`wire_value`](Self::wire_value), for controls and canvas targets that name CLAP values.
+    pub(super) fn value_at_wire(&self, param: &Param, wire: f64) -> f64 {
+        match self.parameter_display(param) {
+            Some(display) => display_value(display, &param.info, wire),
+            None => wire,
+        }
+    }
+
     pub(super) fn parameter_display(&self, param: &Param) -> Option<&ParameterDisplay> {
         self.native_layout.as_ref()?.parameter_display(param.wire)
     }
@@ -332,6 +366,15 @@ impl Card {
 
     pub(super) fn value_at_normalized(&self, param: &Param, position: f64) -> f64 {
         param.display_at_position(self.parameter_display(param), position)
+    }
+
+    /// The canvases whose live channels are not all at rest.
+    pub(crate) fn moving_canvases(&self) -> Vec<String> {
+        self.canvas_live
+            .iter()
+            .filter(|(_, values)| values.0.iter().any(|value| *value != 0.0))
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     pub(super) fn native_page(&self) -> Option<&komponist_plugin_api::native_layout::Page> {
@@ -621,6 +664,7 @@ pub(crate) fn card(
         pad_activity: None,
         data,
         step_positions: None,
+        canvas_live: Default::default(),
         page: 0,
         part: None,
         collapsed: false,
@@ -764,6 +808,7 @@ pub(super) fn native_card_layout(
                             Widget::ParamList => unreachable!("validated parameter list"),
                             Widget::ParamGrid => unreachable!("validated parameter grid"),
                             Widget::Canvas
+                            | Widget::SliderList
                             | Widget::MeterGr
                             | Widget::PadGrid
                             | Widget::Selector
@@ -772,6 +817,7 @@ pub(super) fn native_card_layout(
                             | Widget::ActionMenu => {
                                 let widget = match cell.widget {
                                     Widget::Canvas => WidgetKind::Canvas,
+                                    Widget::SliderList => WidgetKind::SliderList,
                                     Widget::MeterGr => WidgetKind::MeterGr,
                                     Widget::Selector => WidgetKind::Segment,
                                     Widget::DropdownSelector => WidgetKind::Dropdown,

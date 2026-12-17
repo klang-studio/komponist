@@ -678,9 +678,7 @@ fn the_fm_display_draws_the_real_routing_for_algorithm_zero() {
     select_track(&mut app, track);
     wait_for_layout(&mut app, device);
     step_until(&mut app, "the edited free routing", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| routing.algorithm.is_none() && routing.outputs == 0b000100)
     });
@@ -770,9 +768,7 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
     select_track(&mut app, track);
     wait_for_layout(&mut app, device);
     step_until(&mut app, "the restored free FM graph", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| {
                 routing.algorithm.is_none()

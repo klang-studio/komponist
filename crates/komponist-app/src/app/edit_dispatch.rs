@@ -19,6 +19,8 @@ impl App {
                 self.session.document_mut().begin_gesture(label);
             }
             EditAction::EndGesture => self.end_gesture(),
+            EditAction::TagGesture(token) => self.tag_gesture(token),
+            EditAction::EndTaggedGesture(token) => self.end_tagged_gesture(token),
             EditAction::CancelGesture => self.cancel_gesture(),
             EditAction::SetArrangementLoopRange { range, edge } => {
                 let label = if edge {

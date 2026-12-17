@@ -119,7 +119,7 @@ const X11_POLL: Duration = Duration::from_millis(16);
 const TOKEN_PREFIX: &str = "komponist-plugin-frame";
 
 /// What a frame shows and holds, for tests and diagnostics ([`App::plugin_frame`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameInfo {
     /// The frame viewport's X11 window, once found.
     pub window: Option<u32>,
@@ -137,6 +137,8 @@ pub struct FrameInfo {
     pub min_width_px: u32,
     /// "Oben halten" is on.
     pub keep_on_top: bool,
+    /// The canvases of a native body whose live channels move now (not all at rest).
+    pub moving_canvases: Vec<String>,
 }
 
 /// Owns the app and bridge frame lifecycle, focus requests and the shared X11 connection.
@@ -388,6 +390,10 @@ impl PluginFrames {
             header_px: (metrics::HEADER * seen.ppp).round() as u32,
             min_width_px: (seen.header_width * seen.ppp).ceil() as u32,
             keep_on_top: f.keep_on_top,
+            moving_canvases: match &lock(&f.shared).body {
+                body::BodyModel::Native(card) => card.moving_canvases(),
+                _ => Vec::new(),
+            },
         })
     }
 
@@ -1583,7 +1589,7 @@ impl App {
                 PluginView::Params
                     if self.session.engine().host().native_layout(device).is_some() =>
                 {
-                    self.project().find_device(device).map(|(_, _, device)| {
+                    let card = self.project().find_device(device).map(|(_, _, device)| {
                         let mut card = crate::views::devices::model::card(
                             self.lang,
                             device,
@@ -1591,6 +1597,19 @@ impl App {
                             &self.ui.plugin_windows,
                         );
                         card.macros = self.param_grid(i).macros;
+                        card
+                    });
+                    card.map(|mut card| {
+                        // The window shows the canvases and their motion as the dock does; its
+                        // page is its own, so all pages are fed.
+                        let live = !card.bypass;
+                        crate::views::devices::feed_canvases(
+                            &mut card,
+                            crate::views::devices::ShownPages::AllPages,
+                            live,
+                            self.session.engine().host(),
+                            &mut self.meters,
+                        );
                         BodyModel::Native(Box::new(card))
                     })
                 }

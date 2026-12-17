@@ -496,9 +496,7 @@ fn carriers_fill_in_the_track_colour_and_modulators_in_text_2() {
         value: 1.0,
     }));
     step_until(&mut app, "Hexa's authored carrier routing", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| routing.algorithm == Some(1) && routing.outputs == 0b000101)
     });

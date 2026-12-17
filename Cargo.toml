@@ -15,6 +15,7 @@ members = [
     "crates/builtin-devices/hexa/clap",
     "crates/builtin-devices/kessel/clap",
     "crates/builtin-devices/limiter/clap",
+    "crates/builtin-devices/forte/clap",
     "crates/builtin-devices/pixel/clap",
     "crates/builtin-devices/presse/clap",
     "crates/builtin-devices/reverb/clap",
@@ -63,6 +64,7 @@ komponist-hexa = { path = "crates/builtin-devices/hexa" }
 komponist-kessel = { path = "crates/builtin-devices/kessel" }
 komponist-limiter = { path = "crates/builtin-devices/limiter" }
 komponist-device-sdk = { path = "crates/plugin-sdk/author" }
+komponist-forte = { path = "crates/builtin-devices/forte" }
 komponist-pixel = { path = "crates/builtin-devices/pixel" }
 komponist-presse = { path = "crates/builtin-devices/presse" }
 komponist-reverb = { path = "crates/builtin-devices/reverb" }
@@ -202,6 +204,9 @@ opt-level = 1
 opt-level = 2
 
 [profile.dev.package.sampler-core]
+opt-level = 2
+
+[profile.dev.package.komponist-forte]
 opt-level = 2
 
 [profile.dev.package.komponist-kessel]

@@ -52,6 +52,8 @@ device-description-arpeggiator = Plays held notes in a rhythmic sequence.
 device-name-tonleiter = Scale
 device-description-tonleiter = Maps incoming notes to a scale.
 
+device-name-forte = Forte
+device-description-forte = Modelled piano: electric with tine or reed, or an acoustic upright, plus stereo tremolo.
 # Name of the drum kit of physical models (brand).
 device-name-kessel = Kessel
 device-description-kessel = Drum kit from physical models and analog circuits. Recordings: Karoryfer Samples and VCSL (CC0).

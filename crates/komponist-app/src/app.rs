@@ -630,6 +630,9 @@ impl App {
         self.shell.panel_drag = false;
         self.ui.waveform.readout = None;
         self.draw_shell(&mut root);
+        // A gesture whose control went away mid-drag (its card folded, another track, a model
+        // change hid it, its plugin window closed) ends here.
+        crate::views::gesture::end_orphaned_gestures(&ctx, &mut self.queue);
         self.shell.requests = Requests::default();
         self.flush_queue();
         if komponist_ui::lang(&ctx) != self.lang {
@@ -2791,7 +2794,9 @@ impl App {
                 device,
                 param,
                 dragging,
-            } => self.touch_param(device, param, dragging),
+                gesture,
+            } => self.touch_param(device, param, dragging, gesture),
+            UiAction::EndParamTouch(token) => self.end_param_touch(token),
         }
     }
 

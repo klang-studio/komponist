@@ -1023,15 +1023,12 @@ fn bundled_sampler_panels_edit_and_restore_current_state() {
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_lfo());
         h.get_by_role_and_label(Role::Label, lang.devices_sampler_velocity());
         run_until(&mut h, "the Sampler filter envelope display", |app| {
-            app.engine()
-                .host()
-                .device_display(general)
-                .is_some_and(|display| {
-                    display
-                        .frames
-                        .iter()
-                        .any(|frame| frame.key == "filter-envelope")
-                })
+            crate::common::shown_display(app, general).is_some_and(|display| {
+                display
+                    .frames
+                    .iter()
+                    .any(|frame| frame.key == "filter-envelope")
+            })
         });
         save_screenshot(&mut h, "general-sampler-modulation", code, None);
         let sample = h

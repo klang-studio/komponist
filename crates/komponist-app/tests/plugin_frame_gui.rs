@@ -149,6 +149,7 @@ fn test_plugins_in_real_frames() {
         let f = before
             .lock()
             .unwrap()
+            .clone()
             .expect("frame before the new project");
         if !w.app.ui().plugin_windows.is_empty() || !w.app.project().tracks.is_empty() {
             return Err("the new project still has windows or tracks".into());

@@ -17,7 +17,12 @@ full rows.
 
 The layout also supports [canvas cells](device-display.md) for imperative drawing. Each
 canvas declares `key`, `name`, and `description` in its `canvas` object. Set
-`show_title` to draw the localized `name` inside the canvas.
+`show_title` to draw the localized `name` inside the canvas. With `device-canvas` in
+`required_capabilities` a canvas can also declare a `view_box` (`[width, height]`, the units its
+display list draws in), `labels` (an object of up to 64 keys, each with localized labels, for the
+texts and target names of its display list) and `live` (a `tap` of kind 7 and the names of its
+one to sixteen `channels`, in frame order). A canvas with an FM diagram or a horizontal viewport
+has none of these. [canvas-example.json](canvas-example.json) shows a full instrument page.
 
 Graph slots bind directly to numeric CLAP parameter IDs. Omit a slot to draw it
 with the host configuration's default value and without editing. The host
@@ -111,6 +116,31 @@ columns wide in a half cell. Its `selector.option_headings` can list
 headings in the open list, each an object with `before`, the zero-based
 option the heading stands above, and localized `labels`, in ascending
 order. Only a dropdown selector has headings.
+
+With `option-variants` in `required_capabilities`, `selector.option_variants` lets a selector's
+option texts follow a stepped parameter, such as the parts of a model („Hammer, Stab“ for one,
+„Hammer, Saiten“ for the other). It names the parameter's `param_id` and lists `variants`: one
+list of option labels per CLAP plain value from the parameter's minimum, each as long as
+`options`. Values past the list show `options`. The selection itself keeps its index.
+
+A `slider_list` cell, with `slider-lists` in `required_capabilities`, shows labelled horizontal
+sliders in sections, two or more columns wide and one to three full rows high. Its
+`slider_list.sections` holds one list of one to four sections per option of the selector the cell
+`follows` (the cell needs `cell-selections` for that), or exactly one list without `follows`.
+Instead of following, the cell may carry its own `selector` (`key`, `labels`, `options` and
+`option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
+the sections, and canvas targets and conditions name it like any selector of the page.
+Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
+a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
+`shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
+which the row hides and the rows below it move up. `min_rows` (1–12, default 1) divides a section
+into at least that many rows, so a short section keeps the spacing of a long one. Every option
+must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
+with 2-point gutters) evenly among the option's sections, and each section needs its 24-point
+header, if it has labels, and 20 points per row for the rows that can show at once (rows whose
+`shown_when` ranges on one parameter do not overlap count once). The host rejects a layout whose
+list does not fit. Each slider
+edits its parameter like a knob: a drag or click is one undo step, the arrow keys step it.
 
 With `panel-selections`, `selector.linked` can name the key of another
 selector of the panel, on any page, with no more options than this one.

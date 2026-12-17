@@ -1,5 +1,6 @@
 //! What the CLAP and VST3 processors share (#243): the stereo adaptation of a plugin's audio ports
-//! ([`StereoAdapter`]) and the held-note tracking behind all-notes-off ([`HeldNotes`]).
+//! ([`StereoAdapter`]) and the held-note tracking behind all-notes-off ([`HeldNotes`], in its own
+//! module).
 //!
 //! komponist always hands a plugin stereo in and stereo out; the plugin's ports (CLAP) or buses
 //! (VST3) are adapted:
@@ -17,15 +18,30 @@
 //! Notes: a wire `NoteOn` is always a note-on, its velocity clamped into `1 ..= 127` (the wire
 //! contract's range; a note end has its own kind, `NoteOff`). Channels ≥ 16 and keys ≥ 128 are
 //! dropped (the wire format does not range-check them). All-notes-off becomes one note-off per
-//! held note, so the event lists keep [`ALL_NOTES_OFF_ROOM`] spare slots.
+//! held note and sustain off (CC 64 = 0) on every channel whose pedal the host passed down
+//! ([`Pedals`]), so notes a pedal holds after their key went up end too; the event lists keep
+//! [`ALL_NOTES_OFF_ROOM`] spare slots. The hard cut stays the processor's reset.
 //!
 //! Everything is allocated in the constructors (activation, main thread); the rest is RT.
 
 /// "No note id" in `WireEvent::note_id`.
 pub(crate) const NO_NOTE_ID: u32 = u32::MAX;
 
-/// Room in an input event list for an all-notes-off expanded to one note-off per held note.
-pub(crate) const ALL_NOTES_OFF_ROOM: usize = 16 * 128;
+mod held_notes;
+
+pub(crate) use held_notes::{HeldNotes, MIDI_REPEATS_KEPT, Note};
+
+/// The sustain controller.
+pub(crate) const CC_SUSTAIN: u8 = 64;
+
+/// Room in an input event list beyond one slot per wire event, for all-notes-offs: a structured
+/// and a MIDI note-off for every address held when the block began, one more MIDI note-off for
+/// each repeated MIDI strike counted then ([`MIDI_REPEATS_KEPT`]) and a sustain off for every
+/// pedal down then, plus one release for each wire event of the block, since a note or pedal
+/// pressed in the block and released by a later all-notes-off takes two slots, its own and its
+/// release's. So any number of all-notes-offs in one block fits.
+pub(crate) const ALL_NOTES_OFF_ROOM: usize =
+    2 * 16 * 128 + MIDI_REPEATS_KEPT + 16 + komponist_ipc::shm::INPUT_EVENT_CAPACITY;
 
 /// Channel counts of one direction's audio ports (CLAP) or buses (VST3) and which ones are the
 /// main and the sidechain port.
@@ -229,113 +245,146 @@ impl StereoAdapter {
     }
 }
 
-/// A note-on (`velocity` 1 ..= 127) or note-off (`velocity` 0) for a plugin, after [`HeldNotes`]
-/// recorded it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Note {
-    pub(crate) channel: u8,
-    pub(crate) key: u8,
-    pub(crate) velocity: u8,
-    /// The plugin's note id: `-1` for none, else the wire id's low 31 bits.
-    pub(crate) note_id: i32,
-}
+/// The channels whose sustain pedal the host passed down to the plugin and not up again, so an
+/// all-notes-off lifts exactly those: notes a pedal holds after their key went up get no
+/// note-off. RT: no allocation.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Pedals(u16);
 
-impl Note {
-    pub(crate) fn is_on(&self) -> bool {
-        self.velocity > 0
-    }
-}
-
-/// The note id a plugin gets for a wire note id: `-1` for [`NO_NOTE_ID`], else its low 31 bits
-/// (CLAP and VST3 ids are non-negative `i32`s).
-pub(crate) fn plugin_note_id(note_id: u32) -> i32 {
-    if note_id == NO_NOTE_ID {
-        -1
-    } else {
-        (note_id & i32::MAX as u32) as i32
-    }
-}
-
-/// The notes a plugin holds, per key a bit per MIDI channel, so an all-notes-off can end each of
-/// them with a note-off. RT: no allocation.
-#[derive(Debug, Clone)]
-pub(crate) struct HeldNotes {
-    /// Bit `c` of `held[key]` = channel `c`.
-    held: [u16; 128],
-}
-
-impl HeldNotes {
-    pub(crate) fn new() -> HeldNotes {
-        HeldNotes { held: [0; 128] }
-    }
-
-    /// RT. A note-on: recorded and returned, its velocity clamped into `1 ..= 127`. `None` for a
-    /// channel ≥ 16 or a key ≥ 128.
-    pub(crate) fn on(&mut self, channel: u8, key: u8, velocity: u8, note_id: u32) -> Option<Note> {
-        let held = self.slot(channel, key)?;
-        *held |= 1 << channel;
-        Some(Note {
-            channel,
-            key,
-            velocity: velocity.clamp(1, 127),
-            note_id: plugin_note_id(note_id),
-        })
-    }
-
-    /// RT. A note-off: recorded and returned (also for a note that was not held). `None` for a
-    /// channel ≥ 16 or a key ≥ 128.
-    pub(crate) fn off(&mut self, channel: u8, key: u8, note_id: u32) -> Option<Note> {
-        let held = self.slot(channel, key)?;
-        *held &= !(1 << channel);
-        Some(Note {
-            channel,
-            key,
-            velocity: 0,
-            note_id: plugin_note_id(note_id),
-        })
-    }
-
-    /// RT. A MIDI note message's note: a note-on with velocity 0 is a note-off (MIDI 1.0).
-    pub(crate) fn midi(&mut self, channel: u8, key: u8, velocity: u8, on: bool) -> Option<Note> {
-        if on && velocity > 0 {
-            self.on(channel, key, velocity, NO_NOTE_ID)
-        } else {
-            self.off(channel, key, NO_NOTE_ID)
+impl Pedals {
+    /// Follows a MIDI 1.0 message the plugin receives: sustain (CC 64, down from 64) and Reset All
+    /// Controllers (CC 121, pedal up).
+    pub(crate) fn observe(&mut self, [status, controller, value]: [u8; 3]) {
+        if status & 0xF0 != 0xB0 {
+            return;
+        }
+        let bit = 1 << (status & 0x0F);
+        match controller & 0x7F {
+            CC_SUSTAIN if value & 0x7F >= 64 => self.0 |= bit,
+            CC_SUSTAIN | 121 => self.0 &= !bit,
+            _ => {}
         }
     }
 
-    /// RT. A note-off for every held note, by key, then channel; afterwards nothing is held.
-    pub(crate) fn release_all(&mut self) -> impl Iterator<Item = Note> + use<> {
-        let held = std::mem::replace(&mut self.held, [0; 128]);
-        (0..128u8).flat_map(move |key| {
-            let mut channels = held[key as usize];
-            std::iter::from_fn(move || {
-                if channels == 0 {
-                    return None;
-                }
-                let channel = channels.trailing_zeros() as u8;
-                channels &= channels - 1;
-                Some(Note {
-                    channel,
-                    key,
-                    velocity: 0,
-                    note_id: -1,
-                })
-            })
+    /// The channels whose pedal is down, lowest first; afterwards none is.
+    pub(crate) fn release(&mut self) -> impl Iterator<Item = u8> + use<> {
+        let mut down = std::mem::take(&mut self.0);
+        std::iter::from_fn(move || {
+            if down == 0 {
+                return None;
+            }
+            let channel = down.trailing_zeros() as u8;
+            down &= down - 1;
+            Some(channel)
         })
     }
 
-    /// RT. Forgets every held note without note-offs.
-    pub(crate) fn clear(&mut self) {
-        self.held = [0; 128];
+    /// Marks `channel`'s pedal down again (a release that could not be sent).
+    pub(crate) fn keep(&mut self, channel: u8) {
+        self.0 |= 1 << (channel & 0x0F);
     }
 
-    fn slot(&mut self, channel: u8, key: u8) -> Option<&mut u16> {
-        if channel < 16 {
-            self.held.get_mut(usize::from(key))
-        } else {
-            None
+    /// Follows a controller the host tried to pass on through a mapping (VST3): `delivered` is
+    /// `None` where the plugin maps no parameter to it, `Some(false)` where the mapped change was
+    /// dropped. Only what reached the plugin changes its pedal; a dropped release goes to `retry`.
+    pub(crate) fn deliver(
+        &mut self,
+        retry: &mut Pedals,
+        message: [u8; 3],
+        delivered: Option<bool>,
+    ) {
+        let [status, controller, value] = message;
+        let release = match controller & 0x7F {
+            CC_SUSTAIN => value & 0x7F < 64,
+            121 => true,
+            _ => return,
+        };
+        match delivered {
+            Some(true) => self.observe(message),
+            Some(false) if release && self.0 & (1 << (status & 0x0F)) != 0 => {
+                retry.keep(status & 0x0F);
+            }
+            // Unmapped, or a press that did not arrive: the plugin's pedal did not change.
+            Some(false) | None => {}
         }
+    }
+
+    /// Releases every pedal through `send` (`false`: the release was dropped), keeping each
+    /// dropped one in `retry` for the next attempt.
+    pub(crate) fn lift(&mut self, retry: &mut Pedals, mut send: impl FnMut(u8) -> bool) {
+        for channel in self.release() {
+            if !send(channel) {
+                retry.keep(channel);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod pedal_tests {
+    use super::*;
+
+    #[test]
+    fn pedals_follow_sustain_and_reset_and_lift_once() {
+        let mut pedals = Pedals::default();
+        pedals.observe([0xB0, 64, 127]);
+        pedals.observe([0xB3, 64, 64]);
+        pedals.observe([0xB5, 64, 63]);
+        pedals.observe([0x93, 64, 127]);
+        assert_eq!(pedals.release().collect::<Vec<_>>(), [0, 3]);
+        assert_eq!(pedals.release().count(), 0, "a second panic lifts nothing");
+        pedals.observe([0xB2, 64, 127]);
+        pedals.observe([0xB2, 121, 0]);
+        assert_eq!(
+            pedals.release().count(),
+            0,
+            "reset all controllers lifts it"
+        );
+    }
+
+    #[test]
+    fn only_controllers_that_reach_the_plugin_change_its_pedal() {
+        let (mut pedals, mut retry) = (Pedals::default(), Pedals::default());
+        // A press that the full pool dropped did not reach the plugin.
+        pedals.deliver(&mut retry, [0xB0, 64, 127], Some(false));
+        assert_eq!(pedals.release().count(), 0);
+        pedals.deliver(&mut retry, [0xB1, 64, 127], Some(true));
+        // CC 121 the plugin does not map leaves its pedal down.
+        pedals.deliver(&mut retry, [0xB1, 121, 0], None);
+        // A dropped release is retried; the pedal stays down until one arrives.
+        pedals.deliver(&mut retry, [0xB1, 64, 0], Some(false));
+        assert_eq!(retry.release().collect::<Vec<_>>(), [1]);
+        assert_eq!(pedals.release().collect::<Vec<_>>(), [1]);
+        // An arrived release lifts it.
+        pedals.deliver(&mut retry, [0xB2, 64, 127], Some(true));
+        pedals.deliver(&mut retry, [0xB2, 64, 0], Some(true));
+        assert_eq!(pedals.release().count(), 0);
+        assert_eq!(retry.release().count(), 0);
+    }
+
+    #[test]
+    fn a_dropped_release_is_kept_for_the_next_block() {
+        let mut pedals = Pedals::default();
+        for channel in [1, 4, 9] {
+            pedals.observe([0xB0 | channel, 64, 100]);
+        }
+        let mut retry = Pedals::default();
+        // A full pool takes only the first release.
+        let mut room = 1;
+        pedals.lift(&mut retry, |_| {
+            let sent = room > 0;
+            room -= i32::from(sent);
+            sent
+        });
+        assert_eq!(pedals.release().count(), 0);
+        let mut sent = Vec::new();
+        let mut next = Pedals::default();
+        retry.lift(&mut next, |channel| {
+            sent.push(channel);
+            true
+        });
+        assert_eq!(sent, [4, 9]);
+        assert_eq!(next.release().count(), 0);
     }
 }
 
@@ -502,84 +551,5 @@ mod tests {
             ports.read_to_stereo([&left, &right], &mut [&mut l, &mut r], 4, 0);
             assert_eq!(channels, 4);
         });
-    }
-
-    #[test]
-    fn notes_are_held_until_released() {
-        let mut held = HeldNotes::new();
-        let on = held.on(2, 60, 100, 7).unwrap();
-        assert_eq!(
-            on,
-            Note {
-                channel: 2,
-                key: 60,
-                velocity: 100,
-                note_id: 7
-            }
-        );
-        assert!(on.is_on());
-        held.on(0, 60, 1, NO_NOTE_ID).unwrap();
-        held.on(15, 127, 127, u32::MAX - 1).unwrap();
-        held.on(1, 0, 64, NO_NOTE_ID).unwrap();
-        // Ended before the all-notes-off: not released again.
-        let off = held.off(1, 0, 9).unwrap();
-        assert!(!off.is_on());
-        assert_eq!(off.note_id, 9);
-        let released: Vec<(u8, u8)> = held.release_all().map(|n| (n.key, n.channel)).collect();
-        // By key, then channel.
-        assert_eq!(released, [(60, 0), (60, 2), (127, 15)]);
-        assert!(held.release_all().all(|n| !n.is_on() && n.note_id == -1));
-        assert_eq!(held.release_all().count(), 0);
-    }
-
-    #[test]
-    fn out_of_range_notes_are_dropped() {
-        let mut held = HeldNotes::new();
-        assert!(held.on(16, 60, 100, NO_NOTE_ID).is_none());
-        assert!(held.on(0, 128, 100, NO_NOTE_ID).is_none());
-        assert!(held.off(255, 255, NO_NOTE_ID).is_none());
-        assert!(held.on(0, 0, 1, NO_NOTE_ID).is_some() && held.on(15, 127, 1, 0).is_some());
-        assert_eq!(held.release_all().count(), 2);
-    }
-
-    /// The divergence #243 resolved: a wire note-on with velocity 0 (outside the wire contract)
-    /// stays a note-on (CLAP read it as a note-off, VST3 clamped it), and above 127 it is clamped.
-    #[test]
-    fn a_wire_note_on_is_always_a_note_on_with_a_valid_velocity() {
-        let mut held = HeldNotes::new();
-        assert_eq!(held.on(0, 60, 0, NO_NOTE_ID).unwrap().velocity, 1);
-        assert_eq!(held.on(0, 61, 200, NO_NOTE_ID).unwrap().velocity, 127);
-        assert_eq!(held.release_all().count(), 2);
-        // A MIDI note-on with velocity 0 is a note-off.
-        held.on(3, 62, 90, NO_NOTE_ID);
-        assert!(!held.midi(3, 62, 0, true).unwrap().is_on());
-        assert!(held.midi(3, 62, 5, true).unwrap().is_on());
-        assert!(!held.midi(3, 62, 5, false).unwrap().is_on());
-        assert_eq!(held.release_all().count(), 0);
-    }
-
-    #[test]
-    fn note_ids_map_to_non_negative_plugin_ids() {
-        assert_eq!(plugin_note_id(NO_NOTE_ID), -1);
-        assert_eq!(plugin_note_id(0), 0);
-        assert_eq!(plugin_note_id(u32::MAX - 1), i32::MAX - 1);
-        assert_eq!(plugin_note_id((1 << 31) | 5), 5);
-    }
-
-    #[test]
-    fn held_notes_allocate_nothing() {
-        let mut held = HeldNotes::new();
-        let released = assert_no_alloc::assert_no_alloc(|| {
-            for key in 0..128 {
-                for channel in 0..16 {
-                    held.on(channel, key, 100, NO_NOTE_ID);
-                }
-            }
-            let released = held.release_all().count();
-            held.on(0, 1, 1, 1);
-            held.clear();
-            released + held.release_all().count()
-        });
-        assert_eq!(released, ALL_NOTES_OFF_ROOM);
     }
 }

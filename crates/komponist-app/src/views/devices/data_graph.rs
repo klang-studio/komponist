@@ -210,9 +210,10 @@ fn markers(
         wheel: false,
         hovered: shown.response.hovered(),
     };
+    let owner = shown.response.id.with("komponist_step_markers");
     gesture_touch(
         cu.ctx(),
-        shown.response.id.with("komponist_step_markers"),
+        owner,
         touch,
         !shown.markers.is_empty(),
         || begin_param(card, wire),
@@ -228,7 +229,8 @@ fn markers(
     if (shown.touch.clicked || shown.touch.dragging || !shown.markers.is_empty())
         && let Some(p) = first
     {
-        out.push(touch_action(card, p, shown.touch.dragging));
+        let gesture = crate::views::gesture::holding(cu.ctx(), owner);
+        out.push(touch_action(card, p, shown.touch.dragging, gesture));
     }
 }
 

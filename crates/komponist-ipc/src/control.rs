@@ -116,7 +116,7 @@ use komponist_plugin_api::{
 /// 27 (#344) forwards the plug-in's own preset loads reported through CLAP preset-load.
 /// 30 (#344) distinguishes overlapping writes settled by the final preset values.
 /// 31 (#240) carries audio work-interval failures in `RtPriority`.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Maximum number of parameter bases that can follow an active state restore.
 pub const MAX_STATE_PARAMETER_BASES: usize = crate::shm::INPUT_EVENT_CAPACITY;
@@ -411,8 +411,9 @@ pub enum ControlMsg {
         /// Echoed in the answer.
         seq: u32,
     },
-    /// Query a display list on the bridge's CLAP main thread.
-    GetDeviceDisplay(u32),
+    /// Query the display revision on the bridge's CLAP main thread, and the display list unless
+    /// the revision is `drawn`.
+    GetDeviceDisplay { request: u32, drawn: Option<u64> },
     /// Query a slot's marker snapshot, with a request sequence and asset slot ID.
     GetWaveformMarkers(u32, u32),
     /// Apply one revision-checked edit and capture opaque project state.
@@ -441,6 +442,19 @@ pub enum ControlMsg {
         state: Vec<u8>,
         parameter_bases: std::collections::BTreeMap<u32, f64>,
     },
+}
+
+/// A plugin's answer to a display poll over the bridge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayReply {
+    /// The plugin draws no canvas.
+    Absent,
+    /// The plugin still shows the revision the request named.
+    Unchanged,
+    /// A new revision and its bounded display list in the public display schema.
+    Updated { revision: u64, list: Vec<u8> },
+    /// The plugin gave no valid list now; the host asks again.
+    Unavailable,
 }
 
 /// Bridge → app.
@@ -599,8 +613,11 @@ pub enum BridgeMsg {
         /// macOS audio work-interval error, or 0 if the system created no interval.
         work_interval_error: Option<i32>,
     },
-    /// Bounded display list encoded with the public display schema.
-    DeviceDisplay(u32, Option<Vec<u8>>),
+    /// The answer to [`ControlMsg::GetDeviceDisplay`].
+    DeviceDisplay {
+        request: u32,
+        reply: DisplayReply,
+    },
     /// Immutable named signal streams advertised by the loaded plugin.
     SignalTaps(Vec<signal_taps::Descriptor>),
     /// An absent snapshot indicates that the extension or slot was unavailable.

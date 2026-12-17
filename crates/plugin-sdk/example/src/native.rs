@@ -1,7 +1,7 @@
 use komponist_device_sdk::{
     Canvas, Cell, CellParam, DeviceLayout, GraphBinding, GraphConfig, GraphLabels, Labels,
     NativeClapLayout, Page, PageLabels, Panel, ParamId, PluginLabels, WidgetKind,
-    display::{Display, DisplaySource, Tone},
+    display::{Display, DisplaySource, INK, Paint},
     layout::knob,
 };
 
@@ -109,6 +109,9 @@ impl NativeClapLayout for NativeGain {
                         "Output gain from zero to full mix.",
                         "Ausgangspegel von null bis zur vollen Mischung.",
                     ),
+                    view_box: None,
+                    labels: Default::default(),
+                    live: None,
                 },
             )]
             .into(),
@@ -121,13 +124,17 @@ impl NativeClapLayout for NativeGain {
 }
 
 impl DisplaySource for GainParams {
+    fn revision(&self) -> u64 {
+        u64::from(self.gain.value().to_bits()) << 32 | u64::from(self.mix.value().to_bits())
+    }
+
     fn paint(&self, display: &mut Display) {
         display.canvas("response", |painter| {
             let gain = (self.gain.value() + 36.0) / 48.0;
             let mix = self.mix.value();
-            painter.line([0.0, 0.25], [1.0, 0.25], Tone::Grid);
-            painter.line([0.0, 0.25], [1.0, 1.0 - gain], Tone::Accent);
-            painter.line([mix, 0.0], [mix, 1.0], Tone::Muted);
+            painter.line([0.0, 0.25], [1.0, 0.25], Paint::role("line.2"), 1.5);
+            painter.line([0.0, 0.25], [1.0, 1.0 - gain], Paint::role(INK), 1.5);
+            painter.line([mix, 0.0], [mix, 1.0], Paint::role("text.3"), 1.5);
         });
     }
 }

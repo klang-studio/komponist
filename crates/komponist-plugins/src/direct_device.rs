@@ -87,7 +87,11 @@ pub(crate) struct DirectDevice {
     after_preset_writes: BTreeMap<u32, (f64, NonZeroU32)>,
     capture_preset: bool,
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
-    display_at: Instant,
+    /// The revision of `display`.
+    display_revision: Option<u64>,
+    /// A view asked for the display since the last poll (`request_display`): only shown
+    /// canvases are polled.
+    pub(crate) display_wanted: std::sync::atomic::AtomicBool,
     macro_params: BTreeMap<u32, f64>,
     /// A direct lane retains the host base. An automated macro retains its saved output.
     automated_params: BTreeMap<u32, Option<f64>>,
@@ -267,7 +271,8 @@ impl DirectDevice {
             after_preset_writes: BTreeMap::new(),
             capture_preset: false,
             display: None,
-            display_at: Instant::now(),
+            display_revision: None,
+            display_wanted: std::sync::atomic::AtomicBool::new(false),
             macro_params: BTreeMap::new(),
             automated_params: BTreeMap::new(),
             released_automation: BTreeSet::new(),
@@ -544,9 +549,13 @@ impl DirectDevice {
         self.session.preview_waveform(slot, time);
     }
 
+    /// Every frame: asks the device for its display revision and redraws on a new one, so a
+    /// drag on a canvas target shows in the next frame.
     pub(crate) fn poll_display(&mut self) {
-        let now = Instant::now();
-        if now >= self.display_at
+        // Only a canvas someone looks at is polled: its view asks for it every frame.
+        if self
+            .display_wanted
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
             && self.pending_restore.is_none()
             && self.status == DeviceStatus::Ok
             && self
@@ -554,8 +563,20 @@ impl DirectDevice {
                 .as_ref()
                 .is_some_and(|layout| layout.has_canvas())
         {
-            self.display_at = now + komponist_plugin_api::device_canvas::REFRESH;
-            self.display = self.session.device_display().map(Arc::new);
+            use komponist_plugin_api::device_canvas::DisplayPoll;
+            match self.session.device_display(self.display_revision) {
+                Some(DisplayPoll::Unchanged) => {}
+                Some(DisplayPoll::Updated { revision, list }) => {
+                    self.display_revision = Some(revision);
+                    self.display = Some(Arc::new(list));
+                }
+                // Keep what is drawn and ask again on the next poll.
+                Some(DisplayPoll::Unavailable) => self.display_revision = None,
+                None => {
+                    self.display_revision = None;
+                    self.display = None;
+                }
+            }
         }
     }
 

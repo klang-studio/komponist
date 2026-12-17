@@ -31,10 +31,11 @@ use komponist_model::params::layout::ListKind;
 use komponist_model::params::layout::validate;
 use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_api::native_layout::{
-    CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_DATA, CAP_EQ_BAND_CONTROLS,
-    CAP_FM_TOPOLOGY, CAP_PAD_BANK, CAP_PANEL_SELECTIONS, CAP_PARAM_GRIDS, CAP_PARAM_GROUPS,
-    CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind,
-    MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout, localized_label, valid_author_id,
+    CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
+    CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_OPTION_VARIANTS, CAP_PAD_BANK, CAP_PANEL_SELECTIONS,
+    CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
+    CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
+    localized_label, valid_author_id,
 };
 use komponist_plugin_api::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -54,8 +55,8 @@ pub use komponist_plugin_api::device_assets;
 pub use komponist_plugin_api::effect_meter;
 pub use komponist_plugin_api::native_layout::{
     Canvas, ChoiceGlyph, DataArray, DataFormat, DataMode, DataStyle, DisplayScale, DisplayUnit,
-    FmCarrier, FmDiagram, Heading, Labels, Pad, PadNote, PadPresentation, ParameterDisplay,
-    TrimUnit,
+    FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
+    ParameterDisplay, TrimUnit,
 };
 pub use komponist_plugin_api::sampler_ui;
 pub use komponist_plugin_api::signal_taps;
@@ -125,6 +126,14 @@ pub struct Panel {
     pub graph_variant_names: BTreeMap<(usize, usize), Vec<Labels>>,
     /// The metadata of every canvas cell, by zero-based page and cell indices.
     pub canvases: BTreeMap<(usize, usize), Canvas>,
+    /// The rows of every [`WidgetKind::SliderList`] cell, by zero-based page and cell indices
+    /// (#585).
+    pub slider_lists: BTreeMap<(usize, usize), SliderList>,
+    /// Option labels of a selector that follow another parameter (#585), keyed by the
+    /// selector's context key: the parameter's author ID and one list of option labels per
+    /// CLAP plain value from its minimum („Hammer, Zunge, Dämpfer“ for one model, „Hammer,
+    /// Saite, Dämpfer“ for another).
+    pub option_variants: BTreeMap<ParamId, (ParamId, Vec<Vec<Labels>>)>,
     /// Signal tap keys for gain-reduction meter cells, by zero-based page and cell indices.
     pub reduction_taps: BTreeMap<(usize, usize), String>,
     /// Select pages from a pad grid instead of from the panel header.
@@ -184,6 +193,62 @@ pub struct GroupPreset {
     pub name: Labels,
     /// `(author ID, CLAP plain value)` of parameters of the group.
     pub values: Vec<(ParamId, f64)>,
+}
+
+/// The rows of a slider list (#585), as [`native_layout::SliderList`] with author IDs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SliderList {
+    /// The context key of the selector whose options switch the sections, if any.
+    pub follows: Option<&'static str>,
+    /// The list's own selector, drawn as tabs above the sections, instead of `follows`.
+    pub tabs: Option<SliderTabs>,
+    /// One list of sections per option of that selector, else exactly one.
+    pub sections: Vec<Vec<SliderSection>>,
+    /// The rows a section is divided into at least.
+    pub min_rows: u8,
+}
+
+/// The selector a [`SliderList`] draws as tabs: its context key, its accessible name and one
+/// label per option. [`Panel::option_variants`] may let the labels follow a parameter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SliderTabs {
+    /// The selection's context key, which canvas targets and conditions name too.
+    pub key: &'static str,
+    /// The accessible name of the selection.
+    pub labels: Labels,
+    /// One label per tab, in option order.
+    pub options: Vec<Labels>,
+}
+
+/// A section of a [`SliderList`]: an optional header and its rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SliderSection {
+    /// The header above the rows; none for a section without one.
+    pub labels: Option<Labels>,
+    /// The sliders, top to bottom.
+    pub rows: Vec<SliderRow>,
+}
+
+/// A slider of a [`SliderSection`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SliderRow {
+    /// The continuous parameter the slider edits, by author ID.
+    pub param: ParamId,
+    /// The parameter's name; without it the panel's `parameter_labels` name it.
+    pub labels: Option<Labels>,
+    /// The row shows only while this parameter (author ID) has a CLAP plain value in the range.
+    pub shown_when: Option<(ParamId, f64, f64)>,
+}
+
+impl SliderRow {
+    /// A slider for `param` under its own name, always shown.
+    pub fn new(param: impl Into<String>) -> Self {
+        Self {
+            param: ParamId::new(param.into()),
+            labels: None,
+            shown_when: None,
+        }
+    }
 }
 
 /// The translated texts of a [`GridBinding`], in its order.
@@ -383,6 +448,8 @@ pub unsafe fn compile<P: ClapPlugin>(
     let mut action_menus = false;
     let mut param_lists = false;
     let mut param_grids = false;
+    let mut slider_lists = false;
+    let mut option_variants = false;
     // A numeric selection on several pages is shared across them, and so is any selection a
     // parameter grid's rows select (a numeric one or a named `Choice`).
     let mut numeric_selectors: BTreeMap<&str, usize> = BTreeMap::new();
@@ -479,6 +546,84 @@ pub unsafe fn compile<P: ClapPlugin>(
                     "widget": "canvas", "col": cell.col, "row": cell.row,
                     "cols": cell.cols, "rows": cell.rows, "canvas": canvas,
                 }));
+                continue;
+            }
+            if cell.widget == WidgetKind::SliderList {
+                let list = panel
+                    .slider_lists
+                    .get(&index)
+                    .ok_or_else(|| error("missing slider list rows"))?;
+                if cell.half.is_some()
+                    || cell.carrier.is_some()
+                    || cell.disabled_by.is_some()
+                    || cell.enabled_when.is_some()
+                    || cell.param != CellParam::None
+                {
+                    return Err(error(
+                        "a slider list needs a full cell without parameter bindings",
+                    ));
+                }
+                let mut sections = Vec::new();
+                for option in &list.sections {
+                    let mut compiled = Vec::new();
+                    for section in option {
+                        let mut rows = Vec::new();
+                        for row in &section.rows {
+                            let mut value = json!({"param_id": resolve_id(&row.param)?});
+                            // The row names its parameter in every view, as a control does.
+                            if let Some(labels) = row
+                                .labels
+                                .as_ref()
+                                .or_else(|| panel.parameter_labels.get(&row.param))
+                            {
+                                value["labels"] = json!(compact(labels.clone(), panel));
+                            }
+                            if let Some((driver, min, max)) = &row.shown_when {
+                                value["shown_when"] = json!({
+                                    "param_id": resolve_id(driver)?, "min": min, "max": max,
+                                });
+                            }
+                            rows.push(value);
+                        }
+                        let mut value = json!({"rows": rows});
+                        if let Some(labels) = &section.labels {
+                            value["labels"] = json!(labels);
+                        }
+                        compiled.push(value);
+                    }
+                    sections.push(compiled);
+                }
+                let mut wire_cell = json!({
+                    "widget": "slider_list", "col": cell.col, "row": cell.row,
+                    "cols": cell.cols, "rows": cell.rows,
+                    "slider_list": {"sections": sections, "min_rows": list.min_rows.max(1)},
+                });
+                if let Some(follows) = list.follows {
+                    wire_cell["follows"] = json!(follows);
+                    cell_selections = true;
+                }
+                if let Some(tabs) = &list.tabs {
+                    let mut selector =
+                        json!({"key": tabs.key, "labels": tabs.labels, "options": tabs.options});
+                    if let Some((driver, variants)) =
+                        panel.option_variants.get(&ParamId::new(tabs.key))
+                    {
+                        if variants
+                            .iter()
+                            .any(|labels| labels.len() != tabs.options.len())
+                        {
+                            return Err(error("option variants must match the selector's options"));
+                        }
+                        selector["option_variants"] =
+                            json!({"param_id": resolve_id(driver)?, "variants": variants});
+                        option_variants = true;
+                    }
+                    wire_cell["selector"] = selector;
+                    cell_selections = true;
+                    panel_selections |= tabs.options.len() > 4;
+                }
+                cells.push(wire_cell);
+                slider_lists = true;
                 continue;
             }
             if let CellParam::Graph(binding) = &cell.param {
@@ -611,6 +756,14 @@ pub unsafe fn compile<P: ClapPlugin>(
                 }
                 if let Some(linked) = mirrors {
                     selector["linked"] = json!(linked);
+                }
+                if let Some((driver, variants)) = panel.option_variants.get(&id) {
+                    if variants.iter().any(|labels| labels.len() != options.len()) {
+                        return Err(error("option variants must match the selector's options"));
+                    }
+                    selector["option_variants"] =
+                        json!({"param_id": resolve_id(driver)?, "variants": variants});
+                    option_variants = true;
                 }
                 let mut wire_cell = json!({
                     "widget": widget, "col": cell.col, "row": cell.row,
@@ -1024,6 +1177,17 @@ pub unsafe fn compile<P: ClapPlugin>(
     }
     if param_grids {
         capabilities.push(CAP_PARAM_GRIDS);
+    }
+    if slider_lists {
+        capabilities.push(CAP_SLIDER_LISTS);
+    }
+    if option_variants {
+        capabilities.push(CAP_OPTION_VARIANTS);
+    }
+    if panel.canvases.values().any(|canvas| {
+        canvas.view_box.is_some() || !canvas.labels.is_empty() || canvas.live.is_some()
+    }) {
+        capabilities.push(CAP_DEVICE_CANVAS);
     }
     if !parameter_display.is_empty() {
         capabilities.push(CAP_PARAMETER_DISPLAY);

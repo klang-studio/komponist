@@ -1,0 +1,80 @@
+{
+  "default_locale": "en",
+  "locales": ["en", "de"],
+  "required_capabilities": ["cell-selections", "device-canvas", "option-variants", "slider-lists"],
+  "pages": [
+    {
+      "key": "instrument",
+      "labels": {"en": "Instrument", "de": "Instrument"},
+      "columns": 8,
+      "cells": [
+        {
+          "widget": "selector", "col": 0, "row": 0, "cols": 2, "rows": 1, "half": "top",
+          "selector": {
+            "key": "part",
+            "labels": {"en": "Part", "de": "Teil"},
+            "options": [{"en": "Hammer", "de": "Hammer"}, {"en": "Bar", "de": "Stab"}],
+            "option_variants": {
+              "param_id": 1,
+              "variants": [
+                [{"en": "Hammer", "de": "Hammer"}, {"en": "Bar", "de": "Stab"}],
+                [{"en": "Hammer", "de": "Hammer"}, {"en": "Strings", "de": "Saiten"}]
+              ]
+            }
+          }
+        },
+        {
+          "widget": "segment", "col": 0, "row": 0, "cols": 2, "rows": 1, "half": "bottom",
+          "param_id": 1,
+          "choices": [
+            {"value": 0, "labels": {"en": "Tine", "de": "Zunge"}},
+            {"value": 1, "labels": {"en": "Upright", "de": "Klavier"}}
+          ]
+        },
+        {
+          "widget": "slider_list", "col": 0, "row": 1, "cols": 2, "rows": 2,
+          "follows": "part",
+          "slider_list": {
+            "min_rows": 3,
+            "sections": [
+              [
+                {
+                  "rows": [
+                    {"param_id": 2, "labels": {"en": "Hardness", "de": "Härte"}},
+                    {"param_id": 3, "shown_when": {"param_id": 1, "min": 1, "max": 1}}
+                  ]
+                }
+              ],
+              [
+                {
+                  "labels": {"en": "Pickup", "de": "Tonabnehmer"},
+                  "rows": [{"param_id": 4}]
+                }
+              ]
+            ]
+          }
+        },
+        {
+          "widget": "canvas", "col": 2, "row": 0, "cols": 6, "rows": 3,
+          "canvas": {
+            "key": "mechanism",
+            "name": {"en": "Mechanism", "de": "Mechanik"},
+            "description": {
+              "en": "The action of one key. Drag the pickup to move it.",
+              "de": "Die Mechanik einer Taste. Zieh den Tonabnehmer, um ihn zu verschieben."
+            },
+            "view_box": [476, 200],
+            "labels": {
+              "hammer": {"en": "Hammer", "de": "Hammer"},
+              "pickup": {"en": "Pickup position", "de": "Position des Tonabnehmers"},
+              "show-bar": {"en": "Show the bar", "de": "Stab zeigen"},
+              "upright": {"en": "Upright", "de": "Klavier"},
+              "strike": {"en": "Strike", "de": "Anschlagen"}
+            },
+            "live": {"tap": "action", "channels": ["strikes", "damper"]}
+          }
+        }
+      ]
+    }
+  ]
+}

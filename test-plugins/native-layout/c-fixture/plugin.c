@@ -306,19 +306,31 @@ static uint32_t CLAP_ABI get_layout(const clap_plugin_t *plugin, uint8_t *buffer
 
 static const komponist_clap_device_layout_t layout_extension = {.get_layout = get_layout};
 
+/* The drawn gain in thousandths: the list changes exactly when it does. */
+static unsigned drawn_gain(const clap_plugin_t *plugin) {
+    return (unsigned)(atomic_load(&instance(plugin)->rendered_gain) * 1000.0f);
+}
+
+static uint64_t CLAP_ABI revision(const clap_plugin_t *plugin) {
+    return drawn_gain(plugin);
+}
+
 static uint32_t CLAP_ABI draw(const clap_plugin_t *plugin, uint8_t *buffer,
                              uint32_t capacity) {
     if (!buffer || !capacity)
         return 0;
-    const unsigned gain = (unsigned)(atomic_load(&instance(plugin)->rendered_gain) * 1000.0f);
+    const unsigned gain = drawn_gain(plugin);
     const int written = snprintf((char *)buffer, capacity,
-        "{\"frames\":[{\"key\":\"scope\",\"primitives\":["
-        "{\"kind\":\"line\",\"from\":[0,0.75],\"to\":[1,%u.%03u],\"tone\":\"accent\"}]}]}",
+        "{\"frames\":[{\"key\":\"scope\",\"shapes\":["
+        "{\"kind\":\"path\",\"points\":[[0,0.75],[1,%u.%03u]],\"stroke\":{\"role\":\"ink\"}}]}]}",
         gain / 1000, gain % 1000);
     return written > 0 && (uint32_t)written < capacity ? (uint32_t)written : 0;
 }
 
-static const komponist_clap_device_display_t display_extension = {.draw = draw};
+static const komponist_clap_device_display_t display_extension = {
+    .revision = revision,
+    .draw = draw,
+};
 
 static bool CLAP_ABI plugin_init(const clap_plugin_t *plugin) {
     (void)plugin;

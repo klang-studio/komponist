@@ -11,10 +11,37 @@ use nice_plug::prelude::*;
 
 use crate::{AudioDefinition, STEREO, audio_panel_for, parameter};
 
+/// What an instrument's CLAP extensions read from the instance: its signal taps and, for a
+/// device that draws a canvas, its parameters.
+pub(crate) struct InstrumentData<T> {
+    meter: Option<crate::meter::Meter>,
+    params: Arc<parameter::Parameters>,
+    definition: PhantomData<fn() -> T>,
+}
+
+impl<T: AudioDefinition> crate::meter::MeterSource for InstrumentData<T> {
+    fn meter(&self) -> Option<&crate::meter::Meter> {
+        self.meter.as_ref()
+    }
+}
+
+impl<T: AudioDefinition> komponist_device_sdk::display::DisplaySource for InstrumentData<T> {
+    fn revision(&self) -> u64 {
+        self.params.revision()
+    }
+
+    fn paint(&self, display: &mut komponist_device_sdk::display::Display) {
+        if let Some(paint) = T::DISPLAY {
+            paint(&self.params, display);
+        }
+    }
+}
+
 /// A stereo instrument backed by an existing spec DSP.
 pub struct Instrument<T> {
     params: Arc<parameter::Parameters>,
     dsp: Box<dyn Dsp>,
+    data: Arc<InstrumentData<T>>,
     applied: Vec<Option<f64>>,
     silence: Vec<f32>,
     // Volt retriggers voices by key. Track the corresponding CLAP address for each key.
@@ -24,11 +51,18 @@ pub struct Instrument<T> {
 
 impl<T: AudioDefinition> Default for Instrument<T> {
     fn default() -> Self {
-        let params = parameter::Parameters::new(T::SPEC, T::choice);
+        let params = Arc::new(parameter::Parameters::new(T::SPEC, T::choice));
+        let dsp = T::dsp();
+        let meter = (!T::SIGNAL_TAPS.is_empty()).then(|| crate::meter::Meter::new(dsp.tap()));
         Self {
+            data: Arc::new(InstrumentData {
+                meter,
+                params: Arc::clone(&params),
+                definition: PhantomData,
+            }),
             applied: vec![None; params.len()],
-            params: Arc::new(params),
-            dsp: T::dsp(),
+            params,
+            dsp,
             silence: Vec::new(),
             notes: [None; 128],
             definition: PhantomData,
@@ -113,7 +147,13 @@ impl<T: AudioDefinition> Plugin for Instrument<T> {
                 );
                 done = at;
             }
-            apply_note(&mut *self.dsp, &mut self.notes, event);
+            if T::ADDRESSED_NOTES {
+                if let Some(note) = to_device_note(event) {
+                    dispatch_note(&mut *self.dsp, note);
+                }
+            } else {
+                apply_note(&mut *self.dsp, &mut self.notes, event);
+            }
         }
         if done < left.len() {
             self.dsp.process(
@@ -252,12 +292,8 @@ pub fn to_device_note(event: NoteEvent<()>) -> Option<DeviceNote> {
             note_id: None,
             channel: Some(channel),
         },
-        NoteEvent::Choke {
-            channel: Channel::Wildcard,
-            key: Key::Wildcard,
-            voice_id: VoiceID::Wildcard,
-            ..
-        } => DeviceNote::AllNotesOff,
+        // A choke stays a choke, a fully wildcard one too: a device that has its own choke cuts
+        // every voice, the default turns it into all notes off (`Dsp::choke_note`).
         NoteEvent::Choke {
             channel,
             key,
@@ -289,7 +325,17 @@ impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = T::FEATURES;
 
+    fn clap_custom_extension_data(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        Some(self.data.clone() as Arc<_>)
+    }
     unsafe fn clap_custom_extension(id: &CStr) -> *const c_void {
+        let taps = crate::meter::instrument_extension::<T>(id);
+        if !taps.is_null() {
+            return taps;
+        }
+        if id == komponist_device_sdk::display::EXTENSION_ID && T::DISPLAY.is_some() {
+            return komponist_device_sdk::display::extension::<Self, InstrumentData<T>>(id);
+        }
         let preset = crate::presets::load_extension::<T>(id);
         if !preset.is_null() {
             return preset;

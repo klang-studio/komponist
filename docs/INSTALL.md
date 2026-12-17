@@ -33,7 +33,7 @@ some WebView GUIs) could fail under komponist's hardened runtime; please report 
 (`settings.json`, `recent.json`), the plugin scan cache in `~/Library/Caches/komponist/plugins.json`. Delete the cache
 file to force a full rescan; remove the folders to reset komponist.
 
-**Building the app bundle yourself:** `scripts/bundle-macos.sh` builds `dist/komponist.app` (executable, fourteen bundled devices,
+**Building the app bundle yourself:** `scripts/bundle-macos.sh` builds `dist/komponist.app` (executable, fifteen bundled devices,
 `Info.plist`, icon, hardened-runtime signature; ad-hoc unless `KOMPONIST_SIGN_IDENTITY` is set, see the header of the script).
 `ARCHITECTURE.md` §8.7 describes the bundle.
 
@@ -78,7 +78,7 @@ submenu of the "⋯" menu lists every open plugin window.
 attaches to that console for `--help` and error messages; the terminal does not wait for it, so the output can appear
 after the next prompt. Piping it (`komponist.exe --help | more`) makes the shell wait.
 
-**Building the zip yourself:** `scripts/package-windows.sh` (Git Bash) builds `komponist.exe` and the fourteen bundled devices, then writes
+**Building the zip yourself:** `scripts/package-windows.sh` (Git Bash) builds `komponist.exe` and the fifteen bundled devices, then writes
 `dist/komponist-<version>-windows-x86_64.zip` with its `.sha256`; signing is optional, see the header of the script.
 `ARCHITECTURE.md` §8.8 describes the package. The script builds with ASIO and stops with an error when LLVM's
 `libclang.dll` is missing (`--no-asio` builds without ASIO).
@@ -145,7 +145,7 @@ Git LFS supplies the UI snapshot references. Install Git LFS, then run `git lfs 
 `git lfs pull` before running the test gate in an existing checkout.
 
 Run `scripts/build-test-plugins.sh` to build the CLAP and VST3 fixtures for the local platform and
-stage the fourteen shipped CLAP bundles with their manifest for headless tests. Then run
+stage the fifteen shipped CLAP bundles with their manifest for headless tests. Then run
 `scripts/check.sh`. The gate refreshes the fixtures and sets `KOMPONIST_REQUIRE_FIXTURES=1` so
 missing bundles fail the tests that need them.
 
@@ -160,12 +160,13 @@ The test uses the staged headless bundles. To exercise an authenticated release 
 scripts/run.sh --demo
 ```
 
-The script uses Python 3 to stage the fourteen CLAP bundles, builds the app with their manifest hash, and launches
+The script uses Python 3 to stage the fifteen CLAP bundles, builds the app with their manifest hash, and launches
 them together; this is also the development override: an executable built without the staged payload (a plain
 `cargo build`) starts with an empty shipped-device catalog and a status-bar warning. An affected
 project opens the missing-plugin dialog and retains the saved state of each missing device.
 
-The fourteen devices (Hall, Delay, EQ, Presse, Limiter, Hexa, Volt, Surf, Pixel, Kessel, Klopfer, Sampler, Arpeggiator, Scale) are
+The fifteen devices (Hall, Delay, EQ, Presse, Limiter, Hexa, Volt, Surf, Forte, Pixel, Kessel, Klopfer, Sampler,
+Arpeggiator, Scale) are
 separate CLAP bundles. komponist verifies the inventory against the manifest and loads device
 instances in process when a project needs them. Release packages carry the bundles alongside
 the executable.
