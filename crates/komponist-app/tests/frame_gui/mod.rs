@@ -893,7 +893,7 @@ pub fn closed(name: &str) -> Vec<Step> {
         step(format!("{name}: frame gone, GUI closed, device runs"), {
             let n = name.to_owned();
             move |w| {
-                let f = r2.lock().unwrap().expect("frame before closing");
+                let f = r2.lock().unwrap().clone().expect("frame before closing");
                 if w.frame(&n).is_some() {
                     return Err("frame still listed".into());
                 }
