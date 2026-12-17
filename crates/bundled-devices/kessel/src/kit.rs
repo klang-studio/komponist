@@ -162,11 +162,13 @@ impl Bus {
     }
 
     /// Before a strike: a stop that still fades ends now (the tails are cleared), so the new
-    /// strike's overheads and room are not faded out with them.
-    pub fn end_stop(&mut self) {
-        if self.stop.0 > 0 {
+    /// strike's overheads and room are not faded out with them; true when one did.
+    pub fn end_stop(&mut self) -> bool {
+        let stopping = self.stop.0 > 0;
+        if stopping {
             self.reset();
         }
+        stopping
     }
 
     /// Mixes overheads and room for `n` frames into `out` (adding), then advances.

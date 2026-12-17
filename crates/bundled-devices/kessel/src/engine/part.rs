@@ -214,6 +214,9 @@ pub(super) struct Part<A, B> {
     pub(super) switch: ModelTransition,
     /// Frames left of a stop's fade of both models (0: none runs).
     stop: usize,
+    /// Whether it feeds the kit bus's overheads and room: not while it fades out of a stop after
+    /// the bus started afresh for a new strike.
+    sends: bool,
     pub(super) acoustic: A,
     pub(super) analog: B,
     pub(super) output: PartOutput,
@@ -224,6 +227,7 @@ impl<A: Model, B: Model> Part<A, B> {
         Part {
             switch: ModelTransition::new(fs),
             stop: 0,
+            sends: true,
             acoustic,
             analog,
             output: PartOutput::new(),
@@ -258,14 +262,22 @@ impl<A: Model, B: Model> Part<A, B> {
             fade_out(&mut a[..n], self.stop, len);
             self.stop = fade_out(&mut b[..n], self.stop, len);
             if self.stop == 0 {
-                self.reset();
+                // Its sends stay as they are: a part released from a fresh bus feeds it again
+                // only from its next strike.
+                self.clear();
             }
         }
         scale(&mut self.output.buffers, n, trim);
     }
 
-    /// Clears both models' tails and ends a fade.
+    /// Clears both models' tails and ends a fade; it feeds the bus again.
     pub(super) fn reset(&mut self) {
+        self.clear();
+        self.sends = true;
+    }
+
+    /// Clears both models' tails and ends a fade.
+    fn clear(&mut self) {
         self.acoustic.reset();
         self.analog.reset();
         self.switch.set(self.switch.model);
@@ -293,6 +305,10 @@ pub(super) trait AnyPart {
     fn end_stop(&mut self);
     /// Clears both models' tails and ends a fade.
     fn reset(&mut self);
+    /// Whether it feeds the kit bus's overheads and room.
+    fn sends(&self) -> bool;
+    /// While it fades out of a stop, it feeds the bus no more: the bus started afresh.
+    fn release_sends(&mut self);
     /// Whether both models are silent.
     #[cfg(test)]
     fn idle(&self) -> bool;
@@ -311,12 +327,23 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
 
     fn end_stop(&mut self) {
         if self.stop > 0 {
-            Part::reset(self);
+            Part::clear(self);
         }
+        self.sends = true;
     }
 
     fn reset(&mut self) {
         Part::reset(self);
+    }
+
+    fn sends(&self) -> bool {
+        self.sends
+    }
+
+    fn release_sends(&mut self) {
+        if self.stop > 0 {
+            self.sends = false;
+        }
     }
 
     #[cfg(test)]

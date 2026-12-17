@@ -173,3 +173,39 @@ fn an_early_panic_leaves_no_resonance() {
         );
     }
 }
+
+/// A strike during a panic's fade takes none of the stopped parts' sound into the room or the
+/// overheads it starts afresh (F21): the ride, 2400 frames, all notes off, 64 frames, a kick,
+/// with room 0 and 100 %, overheads off and on. From the end of the ride's fade on, the render
+/// equals the same kick after a panic without the ride.
+#[test]
+fn a_strike_during_a_panic_takes_no_old_sound_into_the_bus() {
+    let fade = (0.010 * RATE) as usize;
+    for room in [0.0, 1.0] {
+        for overheads in [-24.0, 0.0] {
+            let set = [
+                ("kit_room", room),
+                ("kit_overheads", overheads),
+                ("kit_resonance", 0.0),
+            ];
+            let play = |ride: bool| {
+                let mut e = engine_with(RATE, &set);
+                if ride {
+                    e.strike(Art::Bow, 127);
+                }
+                render(&mut e, 2400);
+                e.stop_all();
+                let mut y = mono(&render(&mut e, 64));
+                y.extend(strike(&mut e, Art::Kick, 120, 9600));
+                y
+            };
+            let (a, b) = (play(true), play(false));
+            let diff = a[fade + 64..]
+                .iter()
+                .zip(&b[fade + 64..])
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f32::max);
+            assert_eq!(diff, 0.0, "room {room}, overheads {overheads}: old sound");
+        }
+    }
+}

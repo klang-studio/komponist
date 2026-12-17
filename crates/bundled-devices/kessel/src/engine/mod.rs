@@ -7,7 +7,7 @@
 //!   the part that key plays ([`Engine::stop`]); a global choke, all notes off and MIDI CC 120
 //!   and 123 stop every part and the kit bus's overheads and room ([`Engine::stop_all`]). A stop
 //!   fades the tails out over 10 ms and clears them; a strike during the fade clears its part's
-//!   tail (and the bus's) at once.
+//!   tail (and the bus's) at once, and the parts still fading feed the fresh bus no more.
 //! - **Objects** ([`crate::params::Obj`]): one per component, strikes add energy to the running
 //!   state, there is no voice stealing. Each holds its acoustic and its analog model, allocated at
 //!   activation. A model change is latched at the object's next strike (or at a reset); the
@@ -294,7 +294,13 @@ impl Engine {
         let hit = force(velocity, kit_values[kit::DYNAMICS]);
         let kit_tuning = kit_values[kit::TUNE];
         self.parts.get(PartId::of(art)).end_stop();
-        self.bus.end_stop();
+        if self.bus.end_stop() {
+            // The bus starts afresh for this strike: the parts that still fade out of the stop
+            // feed it no more, so none of their sound returns in its room or overheads.
+            for id in PartId::ALL {
+                self.parts.get(id).release_sends();
+            }
+        }
         let p = &mut self.parameters;
         match art {
             Art::Kick => kick::strike(
@@ -550,7 +556,9 @@ impl Engine {
         let c = (-1.0 / (0.005 * self.fs)).exp();
         let heard: [f32; 9] = PartId::ALL.map(|id| self.heard(id.position()));
         for (k, id) in PartId::ALL.into_iter().enumerate() {
-            let out = self.parts.get(id).output();
+            let part = self.parts.get(id);
+            let sends = part.sends();
+            let out = part.output();
             let (g0, g1) = out.gain.block(c, n);
             let (p0, p1) = out.pan.block(c, n);
             let silent = out.buffers[0][..n]
@@ -569,11 +577,15 @@ impl Engine {
                 let x = (out.buffers[0][i] + out.buffers[1][i]) * g;
                 l[i] += x * (a0 + (a1 - a0) * t);
                 r[i] += x * (b0 + (b1 - b0) * t);
-                self.bus.room_in[i] += x;
+                if sends {
+                    self.bus.room_in[i] += x;
+                }
                 out.buffers[0][i] *= g;
             }
-            self.bus
-                .overheads(&out.buffers[0][..n], heard[k], overheads);
+            if sends {
+                self.bus
+                    .overheads(&out.buffers[0][..n], heard[k], overheads);
+            }
         }
         self.bus.finish([l, r], n, room);
         let (v0, v1) = self.volume.block(c, n);
