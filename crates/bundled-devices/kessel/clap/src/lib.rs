@@ -279,6 +279,8 @@ impl komponist_device_adapter::AudioDefinition for Kessel {
 komponist_device_adapter::export_spec_with_presets!(Kessel, KesselPlugin);
 
 #[cfg(test)]
+mod event_tests;
+#[cfg(test)]
 mod tests;
 
 /// The shared CLAP test host of the bundled devices (#231).
