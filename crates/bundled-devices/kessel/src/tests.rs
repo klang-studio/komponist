@@ -932,6 +932,67 @@ fn only_acoustic_receivers_resonate() {
     }
 }
 
+/// The snare resonates with its own configuration before its first hit (F05): the first kick
+/// already sounds the snare's wires, and after a preset change the next kick sounds the
+/// preset's; at resonance 0 the wires change nothing.
+#[test]
+fn the_snare_resonates_with_its_own_wires_before_its_first_hit() {
+    let dry = [
+        ("kit_resonance", 1.0),
+        ("kit_room", 0.0),
+        ("kit_overheads", -24.0),
+        ("kick_model", 0.0),
+        ("snare_model", 0.0),
+    ];
+    let largest = |a: &[f32], b: &[f32]| {
+        a.iter()
+            .zip(b)
+            .map(|(p, q)| (p - q).abs())
+            .fold(0.0, f32::max)
+    };
+    let first_kick = |res: f64, wires: f64| {
+        let set: Vec<(&str, f64)> = dry
+            .iter()
+            .copied()
+            .chain([("kit_resonance", res), ("snare_wires", wires)])
+            .collect();
+        let mut e = engine_with(RATE, &set);
+        strike(&mut e, Art::Kick, 110, 24_000)
+    };
+    let wired = largest(&first_kick(1.0, 0.0), &first_kick(1.0, 1.0));
+    assert!(
+        wired > 1e-6,
+        "the first kick does not sound the snare's wires"
+    );
+    assert_eq!(largest(&first_kick(0.0, 0.0), &first_kick(0.0, 1.0)), 0.0);
+
+    let preset = SPEC
+        .presets()
+        .iter()
+        .position(|p| p.name == "Club Jazz")
+        .unwrap();
+    let values = SPEC.preset_values(preset).unwrap();
+    let wires = SPEC.wire(&ParamId::new("snare_wires")).unwrap() as usize;
+    assert!(values[wires] > 0.0);
+    let [a, b] = [values[wires], 0.0].map(|w| {
+        let mut e = engine_with(RATE, &dry);
+        strike(&mut e, Art::Kick, 110, 24_000);
+        render(&mut e, 96_000);
+        for (wire, value) in values.iter().enumerate() {
+            e.set_param(wire, *value);
+        }
+        for (key, value) in dry {
+            e.set_param(SPEC.wire(&ParamId::new(key)).unwrap() as usize, value);
+        }
+        e.set_param(wires, w);
+        strike(&mut e, Art::Kick, 110, 24_000)
+    });
+    assert!(
+        largest(&a, &b) > 1e-6,
+        "the kick after the preset ignores its wires"
+    );
+}
+
 /// A groove over every articulation (the instrument phrase of the other devices plays notes
 /// Kessel ignores): kick, snare, hats, a tom fill, ride, crash and clap in one second.
 fn kit_phrase() -> Vec<(u32, komponist_processor::EventKind)> {

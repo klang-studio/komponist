@@ -529,20 +529,9 @@ impl Engine {
             }
             Art::Snare | Art::Rimshot | Art::CrossStick => {
                 let m = self.model(Obj::Snare);
-                let vals = &mut self.vals[Obj::Snare as usize];
-                let v = vals.v;
-                let tune = v[common::TUNE] + kt;
+                self.configure_snare();
                 let (sw, ac, an, _) = &mut self.snare;
                 sw.latch(m);
-                if std::mem::take(&mut vals.dirty) {
-                    ac.configure(snare_spec(&v, tune));
-                    an.f1 = 185.0 * semis(tune);
-                    an.interval = v[snare::A_INTERVAL];
-                    an.decay = v[snare::A_DECAY];
-                    an.noise = 1.6 * v[snare::A_NOISE];
-                    an.noise_decay = v[snare::A_NOISE_DECAY];
-                    an.bright = v[snare::A_BRIGHT];
-                }
                 let (stroke, hit) = match art {
                     Art::Rimshot => (Stroke::Rimshot, Hit::Rimshot),
                     Art::CrossStick => (Stroke::CrossStick, Hit::CrossStick),
@@ -700,6 +689,27 @@ impl Engine {
         }
     }
 
+    /// Applies the snare's changed parameters to both its models (allocation-free): at a strike,
+    /// and before the sympathetic resonance excites its head, so that resonates with the snare's
+    /// own configuration before its first hit and after a parameter or preset change.
+    fn configure_snare(&mut self) {
+        let kt = self.v(Obj::Kit)[kit::TUNE];
+        let vals = &mut self.vals[Obj::Snare as usize];
+        if !std::mem::take(&mut vals.dirty) {
+            return;
+        }
+        let v = vals.v;
+        let tune = v[common::TUNE] + kt;
+        let (_, ac, an, _) = &mut self.snare;
+        ac.configure(snare_spec(&v, tune));
+        an.f1 = 185.0 * semis(tune);
+        an.interval = v[snare::A_INTERVAL];
+        an.decay = v[snare::A_DECAY];
+        an.noise = 1.6 * v[snare::A_NOISE];
+        an.noise_decay = v[snare::A_NOISE_DECAY];
+        an.bright = v[snare::A_BRIGHT];
+    }
+
     /// The hand on the crash's edge.
     pub fn choke_crash(&mut self) {
         self.crash.2.choke();
@@ -837,12 +847,14 @@ impl Engine {
             self.sym[i] = self.sym2[i] * res * SYM_SNARE;
         }
         let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
-        let snare_takes = self.model(Obj::Snare) == ACOUSTIC;
+        let takes = sym_on && self.model(Obj::Snare) == ACOUSTIC && self.snare.0.model == ACOUSTIC;
+        if takes {
+            self.configure_snare();
+        }
         {
             let (sw, ac, an, out) = &mut self.snare;
             out.buf[0][..n].fill(0.0);
             out.buf[1][..n].fill(0.0);
-            let takes = sym_on && snare_takes && sw.model == ACOUSTIC;
             ac.render(
                 if takes { &self.sym[..n] } else { &[] },
                 &mut out.buf[0][..n],
