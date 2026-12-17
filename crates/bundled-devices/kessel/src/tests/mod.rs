@@ -19,6 +19,7 @@ mod acoustics;
 mod contract;
 mod lifecycle;
 mod performance;
+mod random;
 mod resonance;
 mod room;
 mod stop;
