@@ -5,7 +5,8 @@
 //! attack, a mix write's ramp and a reset, no step between samples exceeds 2.5 times the largest
 //! of the 10 ms before it; and writes that cannot change the sound (same-value writes, mixer writes
 //! taken back in the same frame, writes to the model a part does not play) leave it bit-identical
-//! against a twin engine without them.
+//! against a twin engine without them; and two independent block partitions of the same
+//! sequence render bit-identically.
 //!
 //! A failure names its seed; rerun one with
 //! `KESSEL_SEED=<seed> cargo test -p komponist-kessel random::`. The normal run covers 400
@@ -337,6 +338,42 @@ fn check_twin(seed: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// The same sequence at the same frames in two independent random block partitions renders
+/// bit-identically: block sizes and extra splits change nothing (F30, F31).
+fn check_partition(seed: u32) -> Result<(), String> {
+    let mut rng = Rng::new(seed);
+    let (actions, total) = sequence(&mut rng, true);
+    let mut a = Engine::new(RATE);
+    let mut b = Engine::new(RATE);
+    let mut blocks_a = Rng::new(rng.next_u32());
+    let mut blocks_b = Rng::new(rng.next_u32());
+    let mut out_a = [Vec::new(), Vec::new()];
+    let mut out_b = [Vec::new(), Vec::new()];
+    for &(at, action) in &actions {
+        let n = at - out_a[0].len();
+        render_into(&mut a, &mut blocks_a, n, &mut out_a);
+        render_into(&mut b, &mut blocks_b, n, &mut out_b);
+        apply(&mut a, action);
+        apply(&mut b, action);
+    }
+    let n = total - out_a[0].len();
+    render_into(&mut a, &mut blocks_a, n, &mut out_a);
+    render_into(&mut b, &mut blocks_b, n, &mut out_b);
+    for (a, b) in out_a.iter().zip(&out_b) {
+        if let Some(f) = (0..total).find(|f| a[*f] != b[*f]) {
+            let near: Vec<_> = actions
+                .iter()
+                .filter(|(at, _)| *at + 6000 >= f && *at <= f)
+                .collect();
+            return Err(format!(
+                "differs at frame {f} ({} vs {}), actions before it: {near:?}",
+                a[f], b[f]
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn run_seeds(check: fn(u32) -> Result<(), String>, first: u32, count: u32) {
     let failures: Vec<String> = seeds(first, count)
         .into_iter()
@@ -358,6 +395,17 @@ fn random_transitions_keep_the_invariants() {
 #[test]
 fn random_neutral_writes_leave_the_sound_unchanged() {
     run_seeds(check_twin, 1, 200);
+}
+
+#[test]
+fn random_block_partitions_render_the_same() {
+    run_seeds(check_partition, 1, 200);
+}
+
+#[test]
+#[ignore = "long: thousands of random sequences"]
+fn random_block_partitions_render_the_same_long() {
+    run_seeds(check_partition, 1000, 3000);
 }
 
 #[test]

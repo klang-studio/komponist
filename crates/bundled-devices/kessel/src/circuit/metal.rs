@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use super::Hit;
 use crate::filter::{Biquad, Rng, semis, t60_coef};
+use crate::grid::Span;
 
 /// The six oscillator frequencies of the classic cymbal and hi-hat circuit (Hz).
 pub const CLUSTER: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
@@ -94,6 +95,8 @@ pub struct Metal {
     /// The generator's state at construction: a reset restarts it there.
     rng_start: Rng,
     vel: f32,
+    /// Sounding since a strike; it falls asleep only at a cell's end ([`crate::grid`]).
+    awake: bool,
 }
 
 impl Metal {
@@ -134,6 +137,7 @@ impl Metal {
             rng: Rng::new(seed),
             rng_start: Rng::new(seed),
             vel: 0.0,
+            awake: false,
         };
         m.latch();
         m
@@ -185,6 +189,7 @@ impl Metal {
             return;
         }
         let v = vel.clamp(0.01, 1.0);
+        self.awake = true;
         self.latch();
         self.vel = v;
         self.c_dec = t60_coef(self.closed, fs);
@@ -256,8 +261,9 @@ impl Metal {
         }
     }
 
-    pub fn render(&mut self, out: &mut [f32]) {
-        if self.idle() {
+    /// Adds the frames of `span`.
+    pub fn render(&mut self, out: &mut [f32], span: Span) {
+        if !self.awake {
             return;
         }
         let bell_f = [2180.0 * semis(self.tune), 3270.0 * semis(self.tune)];
@@ -286,7 +292,8 @@ impl Metal {
             }
             *o += s * 2.5;
         }
-        if self.idle() {
+        if span.last && self.quiet() {
+            self.awake = false;
             self.env_c = 0.0;
             self.env_o = 0.0;
             self.env_b = 0.0;
@@ -300,11 +307,17 @@ impl Metal {
     }
 
     pub fn idle(&self) -> bool {
+        !self.awake
+    }
+
+    /// Every envelope is below −120 dB.
+    fn quiet(&self) -> bool {
         self.env_c < 1e-6 && self.env_o < 1e-6 && self.env_b < 1e-6 && self.env_n < 1e-6
     }
 
     pub fn reset(&mut self) {
         self.rng = self.rng_start;
+        self.awake = false;
         self.env_c = 0.0;
         self.env_o = 0.0;
         self.env_b = 0.0;

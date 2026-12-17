@@ -67,7 +67,8 @@ impl NoiseBank {
         self.s = seeds();
     }
 
-    pub(super) fn process(&mut self, gains: &[f32; NB], out: &mut [f32]) {
+    /// Adds the bands at `gains` to `out`; `flush` (at a cell's end) clears denormal states.
+    pub(super) fn process(&mut self, gains: &[f32; NB], out: &mut [f32], flush: bool) {
         for g in 0..GROUPS {
             let mut gl = [0.0f32; LANES];
             let mut any = false;
@@ -103,9 +104,11 @@ impl NoiseBank {
                 }
                 *o += (acc[0] + acc[4]) + (acc[1] + acc[5]) + (acc[2] + acc[6]) + (acc[3] + acc[7]);
             }
-            for v in z.iter_mut().flatten() {
-                if v.abs() < 1e-20 {
-                    *v = 0.0;
+            if flush {
+                for v in z.iter_mut().flatten() {
+                    if v.abs() < 1e-20 {
+                        *v = 0.0;
+                    }
                 }
             }
             self.z[g] = z;

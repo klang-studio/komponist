@@ -1,6 +1,7 @@
 //! The analog clap.
 
 use crate::filter::{Biquad, Rng, semis, t60_coef};
+use crate::grid::Span;
 
 /// The classic clap circuit: band-passed noise with a sawtooth envelope retriggered several
 /// times, then a longer noise tail (concept §4.11).
@@ -24,6 +25,8 @@ pub struct AnalogClap {
     rng_start: Rng,
     tail: f32,
     tail_c: f32,
+    /// Sounding since its last strike; it falls asleep only at a cell's end ([`crate::grid`]).
+    awake: bool,
 }
 
 impl AnalogClap {
@@ -44,6 +47,7 @@ impl AnalogClap {
             rng_start: Rng::new(seed),
             tail: 0.0,
             tail_c: 0.0,
+            awake: false,
         }
     }
 
@@ -57,6 +61,7 @@ impl AnalogClap {
         self.tail_bp.retune(Biquad::bandpass(f * 0.9, 1.2, fs));
         self.tail_c = t60_coef(self.decay, fs);
         self.active = true;
+        self.awake = true;
     }
 
     fn burst_env(&self, t: usize) -> f32 {
@@ -69,8 +74,9 @@ impl AnalogClap {
         }
     }
 
-    pub fn render(&mut self, out: &mut [f32]) {
-        if self.idle() {
+    /// Adds the frames of `span`.
+    pub fn render(&mut self, out: &mut [f32], span: Span) {
+        if !self.awake {
             return;
         }
         for o in out.iter_mut() {
@@ -88,20 +94,22 @@ impl AnalogClap {
             self.tail *= self.tail_c;
             *o += y * 3.0;
         }
-        if self.idle() {
+        if span.last && !self.active && self.tail < 1e-6 {
             self.tail = 0.0;
             self.bp.reset();
             self.tail_bp.reset();
+            self.awake = false;
         }
     }
 
     pub fn idle(&self) -> bool {
-        !self.active && self.tail < 1e-6
+        !self.awake
     }
 
     pub fn reset(&mut self) {
         self.rng = self.rng_start;
         self.active = false;
+        self.awake = false;
         self.tail = 0.0;
         self.bp.reset();
         self.tail_bp.reset();

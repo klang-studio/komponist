@@ -100,6 +100,11 @@ impl Rivets {
         }
         let g = trim / RIVET_REF;
         for v in plate {
+            // Without an amount they rest once the rattle is quiet (per frame, so the block
+            // partition does not matter).
+            if self.rattle.amount <= 0.0 && !self.rattle.busy() {
+                continue;
+            }
             self.level += (v.abs() * g - self.level) * self.coef;
             *v += self.rattle.run(self.level) / trim;
         }

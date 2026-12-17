@@ -158,9 +158,10 @@ fn an_early_panic_leaves_no_resonance() {
         render(&mut panicked, 16);
         panicked.stop_all();
         render(&mut panicked, 9600);
-        // The fresh kit's room and overheads levels settle at their values first.
+        // The fresh kit's room and overheads levels settle at their values first; its kick comes
+        // at the same place on the control grid (`crate::grid`) as the panicked one's.
         let mut fresh = engine_with(RATE, &set);
-        render(&mut fresh, 4800);
+        render(&mut fresh, 4800 + 16);
         let a = strike(&mut panicked, Art::Kick, 100, 9600);
         let b = strike(&mut fresh, Art::Kick, 100, 9600);
         let diff = a

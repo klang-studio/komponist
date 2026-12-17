@@ -1,6 +1,7 @@
 //! The bridged-T drum of the analog kick and toms.
 
 use crate::filter::{Biquad, Decim2, Rng, Svf, svf_g, t60_coef};
+use crate::grid::Span;
 
 /// Trigger pulse, resonator with pitch envelope, clipping, tone. Kick and toms.
 pub struct BridgedT {
@@ -28,6 +29,8 @@ pub struct BridgedT {
     /// The generator's state at construction: a reset restarts it there.
     rng_start: Rng,
     awake: bool,
+    /// The output's peak in the current cell so far ([`crate::grid`]).
+    cell_peak: f32,
 }
 
 impl BridgedT {
@@ -56,6 +59,7 @@ impl BridgedT {
             rng: Rng::new(seed),
             rng_start: Rng::new(seed),
             awake: false,
+            cell_peak: 0.0,
         }
     }
 
@@ -74,7 +78,8 @@ impl BridgedT {
         self.awake = true;
     }
 
-    pub fn render(&mut self, out: &mut [f32]) {
+    /// Adds the frames of `span`; it falls asleep only at a cell's end.
+    pub fn render(&mut self, out: &mut [f32], span: Span) {
         if !self.awake {
             return;
         }
@@ -109,6 +114,11 @@ impl BridgedT {
             peak = peak.max(y.abs());
             *o += y;
         }
+        self.cell_peak = self.cell_peak.max(peak);
+        if !span.last {
+            return;
+        }
+        let peak = std::mem::take(&mut self.cell_peak);
         if peak < 1e-6
             && self.trig_left <= 0.0
             && self.svf.energy() < 1e-12
@@ -130,6 +140,7 @@ impl BridgedT {
     pub fn reset(&mut self) {
         self.rng = self.rng_start;
         self.awake = false;
+        self.cell_peak = 0.0;
         self.svf.reset();
         self.noise_env = 0.0;
         self.trig_left = 0.0;

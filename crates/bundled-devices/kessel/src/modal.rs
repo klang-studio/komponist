@@ -3,11 +3,14 @@
 //!
 //! - **Culling:** modes at or above 0.45 × the sample rate get no input and no output weight (the
 //!   bank is sorted by frequency, so they are the last ones).
-//! - **Sleep:** a group whose state and input stay below the floor (−120 dB) is cleared and
-//!   skipped until input reaches it again; [`ModalBank::idle`] is true when every group sleeps.
+//! - **Sleep:** a group whose state and input stay below the floor (−120 dB) over a cell of the
+//!   control grid ([`crate::grid`]) is cleared at the cell's end and skipped from the first input
+//!   frame that reaches it again; [`ModalBank::idle`] is true when every group sleeps.
 //! - **Parameters** change at a strike (the objects latch them), so the coefficient update in
 //!   [`ModalBank::commit`] costs nothing while the bank rings, except the pitch drop
 //!   ([`ModalBank::set_fscale`]).
+
+use crate::grid::Span;
 
 /// Lanes per group.
 pub const LANES: usize = 8;
@@ -36,6 +39,8 @@ pub struct ModalBank {
     fs: f32,
     fscale: f32,
     acc: Vec<Lane>,
+    /// The input's peak in the current cell so far.
+    cell_in: f32,
 }
 
 impl ModalBank {
@@ -57,6 +62,7 @@ impl ModalBank {
             fs,
             fscale: 1.0,
             acc: vec![ZERO; MAX_BLOCK],
+            cell_in: 0.0,
         }
     }
 
@@ -154,27 +160,37 @@ impl ModalBank {
         self.re.fill(ZERO);
         self.im.fill(ZERO);
         self.active.fill(false);
+        self.cell_in = 0.0;
     }
 
-    /// Adds the bank's output for `input.len() ≤ MAX_BLOCK` frames to `out`.
-    pub fn process(&mut self, input: &[f32], out: &mut [f32]) {
+    /// Adds the bank's output for the frames of `span` (`input.len()`, at most [`MAX_BLOCK`]) to
+    /// `out`. A sleeping group wakes at the first input frame that reaches it.
+    pub fn process(&mut self, input: &[f32], out: &mut [f32], span: Span) {
         let len = input.len().min(MAX_BLOCK);
         let inpk = input[..len].iter().fold(0.0f32, |a, &x| a.max(x.abs()));
+        self.cell_in = self.cell_in.max(inpk);
         let acc = &mut self.acc[..len];
         acc.fill(ZERO);
         let mut any = false;
         for g in 0..self.groups {
-            if !self.active[g] {
+            let from = if self.active[g] {
+                0
+            } else {
                 if inpk * self.inmax[g] < FLOOR {
                     continue;
                 }
-                self.active[g] = true;
-            }
+                let reaches = |x: &f32| x.abs() * self.inmax[g] >= FLOOR;
+                match input[..len].iter().position(reaches) {
+                    Some(i) => i,
+                    None => continue,
+                }
+            };
+            self.active[g] = true;
             any = true;
             let (cr, ci, w, o) = (self.cr[g], self.ci[g], self.inw[g], self.outw[g]);
             let mut re = self.re[g];
             let mut im = self.im[g];
-            for (a, &x) in acc.iter_mut().zip(&input[..len]) {
+            for (a, &x) in acc[from..].iter_mut().zip(&input[from..len]) {
                 for l in 0..LANES {
                     let r = cr[l] * re[l] - ci[l] * im[l] + w[l] * x;
                     let m = ci[l] * re[l] + cr[l] * im[l];
@@ -183,18 +199,23 @@ impl ModalBank {
                     a[l] += o[l] * m;
                 }
             }
-            let mut e = 0.0f32;
-            for l in 0..LANES {
-                let m2 = (re[l] * re[l] + im[l] * im[l]) * o[l].abs().max(1e-3).powi(2);
-                e = e.max(m2);
-            }
-            if e < FLOOR * FLOOR && inpk * self.inmax[g] < FLOOR {
-                re = ZERO;
-                im = ZERO;
-                self.active[g] = false;
+            if span.last {
+                let mut e = 0.0f32;
+                for l in 0..LANES {
+                    let m2 = (re[l] * re[l] + im[l] * im[l]) * o[l].abs().max(1e-3).powi(2);
+                    e = e.max(m2);
+                }
+                if e < FLOOR * FLOOR && self.cell_in * self.inmax[g] < FLOOR {
+                    re = ZERO;
+                    im = ZERO;
+                    self.active[g] = false;
+                }
             }
             self.re[g] = re;
             self.im[g] = im;
+        }
+        if span.last {
+            self.cell_in = 0.0;
         }
         if any {
             for (o, a) in out.iter_mut().zip(acc.iter()) {

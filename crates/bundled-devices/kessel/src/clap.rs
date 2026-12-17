@@ -13,6 +13,7 @@
 
 use crate::circuit::AnalogClap;
 use crate::filter::{Biquad, Rng, t60_coef};
+use crate::grid::Span;
 use crate::modal::MAX_BLOCK;
 use crate::resynth::{Controls, Voice};
 use crate::sampler::store;
@@ -116,7 +117,10 @@ pub struct ClapEnsemble {
     /// The ensemble's colour ([`GROUP`]; the tests vary it).
     pub(crate) group: Group,
     dry: [f32; MAX_BLOCK],
+    /// Frames of whole cells ([`crate::grid`]) since the output was last above −120 dB.
     quiet: usize,
+    /// Whether the current cell's output was above −120 dB so far.
+    cell_loud: bool,
     /// Onset of every clapper of the last strike (s), for the tests.
     pub onsets: [f32; MAX_HANDS],
 }
@@ -189,6 +193,7 @@ impl ClapEnsemble {
             low: 0.0,
             dry: [0.0; MAX_BLOCK],
             quiet: 0,
+            cell_loud: false,
             onsets: [0.0; MAX_HANDS],
         }
     }
@@ -236,18 +241,14 @@ impl ClapEnsemble {
         self.quiet = 0;
     }
 
-    /// Adds the ensemble to `out` (any length).
-    pub fn render(&mut self, out: &mut [f32]) {
-        for chunk in out.chunks_mut(MAX_BLOCK) {
-            if self.idle() {
-                return;
-            }
-            self.block(chunk);
+    /// Adds the frames of `span` (`out.len()`, at most [`MAX_BLOCK`]) to `out`. It falls silent
+    /// (and is cleared) only at a cell's end.
+    pub fn render(&mut self, out: &mut [f32], span: Span) {
+        if self.active == 0 {
+            return;
         }
-    }
-
-    fn block(&mut self, out: &mut [f32]) {
-        let n = out.len();
+        let n = out.len().min(MAX_BLOCK);
+        let out = &mut out[..n];
         self.dry[..n].fill(0.0);
         for k in 0..self.active.min(self.voices.len()) {
             let h = self.hs[k];
@@ -255,15 +256,16 @@ impl ClapEnsemble {
             let voice = &mut self.voices[k];
             if h.delay >= 0 && (h.delay as usize) < n {
                 let d = h.delay as usize;
-                voice.render(&mut self.dry[..d]);
+                let (head, tail) = span.split(d);
+                voice.render(&mut self.dry[..d], head);
                 voice.strike(h.vel, h.gain, c);
-                voice.render(&mut self.dry[d..n]);
+                voice.render(&mut self.dry[d..n], tail);
                 self.hs[k].delay = -1;
             } else {
                 if h.delay >= 0 {
                     self.hs[k].delay -= n as i64;
                 }
-                voice.render(&mut self.dry[..n]);
+                voice.render(&mut self.dry[..n], span);
             }
         }
         let mut loud = false;
@@ -273,9 +275,17 @@ impl ClapEnsemble {
             loud |= y.abs() > 1e-6;
             *o += y;
         }
-        self.quiet = if loud { 0 } else { self.quiet + n };
-        if self.idle() {
-            self.clear();
+        self.cell_loud |= loud;
+        if span.last {
+            self.quiet = if self.cell_loud {
+                0
+            } else {
+                self.quiet + span.phase + span.len
+            };
+            self.cell_loud = false;
+            if self.idle() {
+                self.clear();
+            }
         }
     }
 
@@ -284,6 +294,7 @@ impl ClapEnsemble {
     fn clear(&mut self) {
         self.active = 0;
         self.quiet = 0;
+        self.cell_loud = false;
         self.room.reset();
         self.thud.reset();
         for h in &mut self.hs {

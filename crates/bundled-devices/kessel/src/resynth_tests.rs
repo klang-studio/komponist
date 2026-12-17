@@ -7,6 +7,7 @@
 use realfft::RealFftPlanner;
 
 use crate::filter::Biquad;
+use crate::grid::{Span, cells};
 use crate::resynth::{self, Controls, Model, Voice};
 use crate::sampler;
 use crate::toms::{self, NOMINAL, Tom};
@@ -26,7 +27,7 @@ fn render(model: &'static Model, vel: f32, secs: f32) -> Vec<f32> {
     v.strike(vel, 1.0, Controls::default());
     let mut x = vec![0.0f32; (secs * FS) as usize];
     for c in x.chunks_mut(64) {
-        v.render(c);
+        v.render(c, Span::cell(c.len()));
     }
     x
 }
@@ -251,7 +252,7 @@ fn a_choked_crash_falls_40_db_within_a_second() {
     let block = |v: &mut Voice, secs: f32| {
         let mut x = vec![0.0f32; (secs * FS) as usize];
         for c in x.chunks_mut(64) {
-            v.render(c);
+            v.render(c, Span::cell(c.len()));
         }
         x
     };
@@ -454,7 +455,7 @@ fn a_retuned_tom_sounds_its_pitch() {
         t.strike(0.7, st, Controls::default());
         let mut x = vec![0.0f32; FS as usize];
         for c in x.chunks_mut(64) {
-            t.render(&[], c);
+            t.render(&[], c, Span::cell(c.len()));
         }
         let want = f64::from(NOMINAL[0] * crate::filter::semis(st));
         let f = fundamental(&x, 0.15);
@@ -596,7 +597,7 @@ fn group_claps(g: crate::clap::Group) -> Vec<ClapM> {
             e.group = g;
             e.strike(1.0, 0.0);
             let mut x = vec![0.0f32; (0.6 * FS) as usize];
-            e.render(&mut x);
+            cells(&mut x, |s, c| e.render(c, s));
             clap_m(&x)
         })
         .collect()

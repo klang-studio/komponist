@@ -412,3 +412,29 @@ fn all_sound_off_and_all_notes_off_stop_everything() {
         );
     }
 }
+
+/// An ignored note splits the host's block where it lies, which changes nothing (F30): a snare
+/// with its wires full sounds the same with note 80 at frame 64, at frame 65 or without it.
+#[test]
+fn an_ignored_note_does_not_change_the_sound() {
+    let values = [DRY[0], DRY[1], ("snare_wires", 1.0)];
+    let snare = Ev::On {
+        at: 0,
+        key: 38,
+        id: -1,
+        ch: 0,
+    };
+    let ignored = |at| Ev::On {
+        at,
+        key: 80,
+        id: -1,
+        ch: 0,
+    };
+    let alone = play(&values, &[snare], 4 * BLOCK);
+    assert!(peak(&alone) > 0.1);
+    for at in [64, 65] {
+        let y = play(&values, &[snare, ignored(at)], 4 * BLOCK);
+        let first = y.iter().zip(&alone).position(|(a, b)| a != b);
+        assert_eq!(first, None, "note 80 at {at} changes frame {first:?}");
+    }
+}

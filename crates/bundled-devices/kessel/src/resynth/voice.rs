@@ -5,6 +5,7 @@ use super::noise::NoiseBank;
 use super::{BANDS, BP_MS, CONTACT, EVENTS, NB, NBP, NOISE_FLOOR};
 use crate::exciter::PulseBuf;
 use crate::filter::{semis, undb};
+use crate::grid::Span;
 use crate::modal::{MAX_BLOCK, ModalBank};
 
 /// The settings a strike latches.
@@ -81,6 +82,12 @@ pub struct Voice {
     glide: (u64, f32, f32),
     input: [f32; MAX_BLOCK],
     tmp: [f32; MAX_BLOCK],
+    /// The noise bands' gains for the rest of the current cell ([`crate::grid`]).
+    gains: Option<[f32; NB]>,
+    /// A strike or a choke changed the noise since the gains were computed.
+    stale: bool,
+    /// Silent since the end of a cell: a render without input skips it.
+    asleep: bool,
 }
 
 impl Voice {
@@ -154,6 +161,9 @@ impl Voice {
             glide: (0, 0.0, 0.1),
             input: [0.0; MAX_BLOCK],
             tmp: [0.0; MAX_BLOCK],
+            gains: None,
+            stale: false,
+            asleep: true,
         });
         // An input reaches the modes before the first strike (the sympathetic resonance of the
         // toms).
@@ -176,6 +186,8 @@ impl Voice {
             return;
         }
         let (i, j, w, g) = self.configure(vel, gain, c);
+        self.stale = true;
+        self.asleep = false;
         self.choke_at = None;
         self.pulses.strike(CONTACT, vel, 1.0 / vel, self.fs, 0);
         self.start_residual(i, j, w, g);
@@ -296,6 +308,7 @@ impl Voice {
         let s = self.bank.fscale();
         self.bank.commit_scaled(s);
         self.choke_at = Some((self.now, t60));
+        self.stale = true;
     }
 
     pub fn idle(&self) -> bool {
@@ -318,35 +331,56 @@ impl Voice {
         self.choke_at = None;
         self.now = 0;
         self.glide = (0, 0.0, 0.1);
+        self.gains = None;
+        self.stale = false;
+        self.asleep = true;
     }
 
     /// Adds `out.len() ≤ MAX_BLOCK` frames to `out`.
-    pub fn render(&mut self, out: &mut [f32]) {
-        self.render_with(&[], out);
+    pub fn render(&mut self, out: &mut [f32], span: Span) {
+        self.render_with(&[], out, span);
     }
 
     /// [`Voice::render`] with `input` (as many frames, or none) added to the strike force: a
-    /// sympathetic excitation through the weights of the last strike.
-    pub fn render_with(&mut self, input: &[f32], out: &mut [f32]) {
+    /// sympathetic excitation through the weights of the last strike. Input up to 1e-7 does not
+    /// reach the modes.
+    pub fn render_with(&mut self, input: &[f32], out: &mut [f32], span: Span) {
         let n = out.len().min(MAX_BLOCK);
-        if self.idle() && input.iter().all(|x| x.abs() < 1e-9) {
+        if (span.first() && !self.asleep) || self.stale {
+            self.follow_controls(span);
+        }
+        let sym = input[..input.len().min(n)].iter().any(|x| x.abs() > 1e-7);
+        if self.asleep && !sym {
             self.now += n as u64;
             return;
         }
+        self.asleep = false;
         let ft = semis(self.c.tune);
         let fade = Fade::new(self.model, self.fs);
-        self.follow_glide(ft);
-        self.render_partials(input, n, fade);
-        let t_mid = self.now + n as u64 / 2;
-        let choke_mid = choke_gain(self.choke_at, self.fs, t_mid);
-        if let Some(gains) = self.noise_gains(t_mid, choke_mid, fade) {
-            self.noise.process(&gains, &mut self.tmp[..n]);
+        self.render_partials(input, n, fade, span);
+        if let Some(gains) = self.gains {
+            self.noise.process(&gains, &mut self.tmp[..n], span.last);
         }
         self.render_transients(n, ft);
         for (o, v) in out[..n].iter_mut().zip(&self.tmp[..n]) {
             *o += v;
         }
         self.now += n as u64;
+        if span.last && self.idle() {
+            self.asleep = true;
+            self.gains = None;
+        }
+    }
+
+    /// At a cell's start, and after a strike or a choke for the rest of the cell: the pitch
+    /// glide and the noise bands' gains (at the middle of the frames to the cell's end).
+    fn follow_controls(&mut self, span: Span) {
+        self.stale = false;
+        self.follow_glide(semis(self.c.tune));
+        let fade = Fade::new(self.model, self.fs);
+        let t_mid = self.now + span.rest() as u64 / 2;
+        let choke_mid = choke_gain(self.choke_at, self.fs, t_mid);
+        self.gains = self.noise_gains(t_mid, choke_mid, fade);
     }
 
     /// Moves the bank's frequencies along the pitch glide of the last strike (tuned by `ft`).
@@ -365,13 +399,16 @@ impl Voice {
 
     /// The partials of `n` frames into `tmp`: the contact pulses plus `input` through the bank,
     /// faded in behind the transient where the model asks for it.
-    fn render_partials(&mut self, input: &[f32], n: usize, fade: Fade) {
+    fn render_partials(&mut self, input: &[f32], n: usize, fade: Fade, span: Span) {
         self.pulses.read(&mut self.input[..n]);
         for (a, b) in self.input[..n].iter_mut().zip(input) {
-            *a += b;
+            if b.abs() > 1e-7 {
+                *a += b;
+            }
         }
         self.tmp[..n].fill(0.0);
-        self.bank.process(&self.input[..n], &mut self.tmp[..n]);
+        self.bank
+            .process(&self.input[..n], &mut self.tmp[..n], span);
         if self.model.ramp_partials {
             for (k, v) in self.tmp[..n].iter_mut().enumerate() {
                 *v *= fade.ramp((self.now + k as u64).saturating_sub(self.glide.0));

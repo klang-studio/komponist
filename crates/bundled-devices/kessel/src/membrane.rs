@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 use crate::exciter::{Contact, PulseBuf};
 use crate::filter::{Biquad, Rng, t60_coef};
+use crate::grid::Span;
 use crate::modal::{MAX_BLOCK, ModalBank};
 use crate::wires::{Rattle, SNARE_BANDS};
 
@@ -228,6 +229,9 @@ pub struct Membrane {
     rng_start: Rng,
     force: [f32; MAX_BLOCK],
     head: [f32; MAX_BLOCK],
+    /// Silent since the end of a cell ([`crate::grid`]): its filters are clear and a render
+    /// without input skips it.
+    asleep: bool,
 }
 
 impl Membrane {
@@ -262,6 +266,7 @@ impl Membrane {
             rng_start: Rng::new(seed),
             force: [0.0; MAX_BLOCK],
             head: [0.0; MAX_BLOCK],
+            asleep: true,
         };
         m.configure(MembraneSpec::default());
         m
@@ -434,6 +439,7 @@ impl Membrane {
 
     /// A strike at velocity `v` (0 … 1).
     pub fn strike(&mut self, stroke: Stroke, v: f32) {
+        self.asleep = false;
         let v = v.clamp(0.01, 1.0);
         let stroke = if self.spec.rim { stroke } else { Stroke::Hit };
         let fs = self.fs;
@@ -466,30 +472,29 @@ impl Membrane {
         }
     }
 
-    /// Adds `out.len() ≤ MAX_BLOCK` frames; `extra` is sympathetic input into the head (or empty).
-    pub fn render(&mut self, extra: &[f32], out: &mut [f32]) {
+    /// Adds the frames of `span` (`out.len()`, at most [`MAX_BLOCK`]); `extra` is sympathetic
+    /// input into the head (as many frames, or none). Input up to 1e-7 does not reach it.
+    pub fn render(&mut self, extra: &[f32], out: &mut [f32], span: Span) {
         let n = out.len().min(MAX_BLOCK);
-        let sym = !extra.is_empty() && extra.iter().any(|x| x.abs() > 1e-7);
-        if self.idle() && !sym {
-            return;
-        }
-        let e = self.bank.energy(6) / self.e_ref;
-        self.e_sm += (e - self.e_sm) * 0.35;
-        let fsc = 1.0 + self.spec.pitch_drop * self.e_sm.min(2.0);
-        if (fsc - self.bank.fscale()).abs() > 2e-5 {
-            self.bank.set_fscale(fsc);
-            self.set_drv(fsc);
+        if span.first() && !self.asleep {
+            self.follow_energy();
         }
         let force = &mut self.force[..n];
         self.pulses.read(force);
-        if sym {
-            for (f, e) in force.iter_mut().zip(extra) {
+        let mut sym = false;
+        for (f, e) in force.iter_mut().zip(extra) {
+            if e.abs() > 1e-7 {
                 *f += *e;
+                sym = true;
             }
         }
+        if self.asleep && !sym {
+            return;
+        }
+        self.asleep = false;
         let head = &mut self.head[..n];
         head.fill(0.0);
-        self.bank.process(force, head);
+        self.bank.process(force, head, span);
         let wires_on = self.spec.wires > 0.0;
         let click = self.spec.click / self.norm * 4.0;
         for i in 0..n {
@@ -511,26 +516,52 @@ impl Membrane {
                 self.stick_env *= self.stick_dec;
             }
         }
-        if wires_on && self.drv[0].abs() + self.drv[1].abs() < 1e-9 {
-            self.drv = [0.0; 2];
-        }
         if self.spec.rim {
             let fr = &mut self.force[..n];
             let y = &mut self.head[..n];
             y.fill(0.0);
             self.rim_pulses.read(fr);
-            self.rim_metal.process(fr, y);
+            self.rim_metal.process(fr, y, span);
             self.wood_pulses.read(fr);
-            self.rim_wood.process(fr, y);
+            self.rim_wood.process(fr, y, span);
             for (o, v) in out.iter_mut().zip(y.iter()) {
                 *o += v * 1.2;
             }
+        }
+        if span.last {
+            self.end_cell();
+        }
+    }
+
+    /// At the start of a cell it rings in: the pitch drop follows the head's smoothed energy.
+    fn follow_energy(&mut self) {
+        let e = self.bank.energy(6) / self.e_ref;
+        self.e_sm += (e - self.e_sm) * 0.35;
+        let fsc = 1.0 + self.spec.pitch_drop * self.e_sm.min(2.0);
+        if (fsc - self.bank.fscale()).abs() > 2e-5 {
+            self.bank.set_fscale(fsc);
+            self.set_drv(fsc);
+        }
+    }
+
+    /// At a cell's end: flushes the filters; a silent head falls asleep with its filters clear.
+    fn end_cell(&mut self) {
+        if self.spec.wires > 0.0 && self.drv[0].abs() + self.drv[1].abs() < 1e-9 {
+            self.drv = [0.0; 2];
         }
         for (b, _) in &mut self.shell {
             b.flush();
         }
         self.click_hp.flush();
         self.stick_bp.flush();
+        if self.idle() {
+            self.asleep = true;
+            self.drv = [0.0; 2];
+            for (b, _) in &mut self.shell {
+                b.reset();
+            }
+            self.click_hp.reset();
+        }
     }
 
     pub fn idle(&self) -> bool {
@@ -553,7 +584,13 @@ impl Membrane {
         self.rim_pulses.reset();
         self.wood_pulses.reset();
         self.wires.reset();
+        // The pitch drop of the forgotten history ends too (the next control tick may come
+        // after the next strike).
         self.e_sm = 0.0;
+        if self.bank.fscale() != 1.0 {
+            self.bank.set_fscale(1.0);
+            self.set_drv(1.0);
+        }
         self.drv = [0.0; 2];
         self.stick_env = 0.0;
         for (b, _) in &mut self.shell {
@@ -561,6 +598,7 @@ impl Membrane {
         }
         self.click_hp.reset();
         self.stick_bp.reset();
+        self.asleep = true;
     }
 
     /// The lowest mode's frequency at rest (Hz).

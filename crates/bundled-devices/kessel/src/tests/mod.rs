@@ -18,6 +18,7 @@ use crate::{SPEC, dsp};
 mod acoustics;
 mod contract;
 mod lifecycle;
+mod partition;
 mod performance;
 mod random;
 mod resonance;

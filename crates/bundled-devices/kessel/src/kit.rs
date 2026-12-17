@@ -13,6 +13,7 @@
 //! that order.
 
 use crate::filter::{Biquad, t60_coef};
+use crate::grid::{GRID, Span};
 use crate::modal::MAX_BLOCK;
 
 /// The FDN's line lengths at 48 kHz (mutually prime).
@@ -32,11 +33,14 @@ pub fn pan_gains(p: f32) -> [f32; 2] {
     [a.cos(), a.sin()]
 }
 
-/// A one-pole smoother towards a target, per sample.
+/// A one-pole smoother towards a target, on the control grid ([`crate::grid`]): at a cell's start
+/// it advances a whole cell and ramps linearly across it.
 #[derive(Clone, Copy, Debug)]
 pub struct Smooth {
     pub value: f32,
     pub target: f32,
+    /// The current cell's ramp: start and end value.
+    ramp: (f32, f32),
 }
 
 impl Smooth {
@@ -44,21 +48,37 @@ impl Smooth {
         Smooth {
             value: v,
             target: v,
+            ramp: (v, v),
         }
     }
 
-    /// Advances one block of `n` frames with coefficient `c` per frame and returns the start and
-    /// the end value (for a linear ramp across the block).
-    #[inline]
-    pub fn block(&mut self, c: f32, n: usize) -> (f32, f32) {
-        let start = self.value;
-        let k = c.powi(n as i32);
-        self.value = self.target + (self.value - self.target) * k;
-        if (self.value - self.target).abs() < 1e-6 {
-            self.value = self.target;
-        }
-        (start, self.value)
+    /// Jumps to the target (for the rest of the cell too).
+    pub fn jump(&mut self) {
+        self.value = self.target;
+        self.ramp = (self.target, self.target);
     }
+
+    /// The ramp of the cell `span` lies in, with coefficient `c` per frame: at the cell's start
+    /// it advances [`GRID`] frames.
+    #[inline]
+    pub fn cell(&mut self, c: f32, span: Span) -> (f32, f32) {
+        if span.first() {
+            let start = self.value;
+            let k = c.powi(GRID as i32);
+            self.value = self.target + (self.value - self.target) * k;
+            if (self.value - self.target).abs() < 1e-6 {
+                self.value = self.target;
+            }
+            self.ramp = (start, self.value);
+        }
+        self.ramp
+    }
+}
+
+/// The weight of frame `i` of `span` on its cell's linear ramp (0 at the cell's start).
+#[inline]
+pub fn ramp_at(span: Span, i: usize) -> f32 {
+    (span.phase + i) as f32 * (1.0 / GRID as f32)
 }
 
 /// A linear fade-out over a fixed number of frames: the falling ramp of the engine's
@@ -105,11 +125,17 @@ impl Fade {
     }
 }
 
+/// Frames of an overhead ring: two blocks and the longest delay.
+const OH_RING: usize = 2 * MAX_BLOCK + 64;
+
 /// Overheads and room, with the stereo mix.
 pub struct Bus {
     fs: f32,
-    /// Overheads: future-add rings, one per channel.
-    oh: [[f32; 2 * MAX_BLOCK + 64]; 2],
+    /// Overheads: future-add rings, one per source and channel, summed in the sources' order,
+    /// so a frame's sum does not depend on the block partition.
+    oh: Vec<[[f32; OH_RING]; 2]>,
+    /// Frames until each source's ring holds nothing more.
+    oh_left: Vec<usize>,
     oh_pos: usize,
     oh_max: usize,
     shelf: [Biquad; 2],
@@ -132,11 +158,14 @@ pub struct Bus {
     awake: usize,
     /// A stop's fade of overheads and room.
     stop: Fade,
+    /// The stop's fade ended in the current cell ([`crate::grid`]): silent, cleared at the
+    /// cell's end.
+    stop_ended: bool,
 }
 
 impl Bus {
-    /// Non-RT: allocates the room's lines for rate `fs`.
-    pub fn new(fs: f32) -> Self {
+    /// Non-RT: allocates the room's lines for rate `fs` and the overheads' rings for `sources`.
+    pub fn new(fs: f32, sources: usize) -> Self {
         let k = fs / 48_000.0 * MAX_SIZE;
         let lines = LINES
             .iter()
@@ -145,7 +174,8 @@ impl Bus {
         let oh_max = ((2.0 * OH_SPREAD * fs).ceil() as usize).min(63);
         let mut b = Bus {
             fs,
-            oh: [[0.0; 2 * MAX_BLOCK + 64]; 2],
+            oh: vec![[[0.0; OH_RING]; 2]; sources],
+            oh_left: vec![0; sources],
             oh_pos: 0,
             oh_max,
             shelf: [Biquad::high_shelf(6000.0, 3.0, fs); 2],
@@ -162,6 +192,7 @@ impl Bus {
             room_in: [0.0; MAX_BLOCK],
             awake: 0,
             stop: Fade::new(1),
+            stop_ended: false,
         };
         b.set_size(0.5);
         b
@@ -194,34 +225,38 @@ impl Bus {
         self.fb = (-2.0 * std::f32::consts::PI * (3500.0 + 4000.0 * (1.0 - size)) / self.fs).exp();
     }
 
-    /// Adds an acoustic object's signal to the overheads, at position `pos` (−1 … 1), with a
-    /// gain that runs linearly from `gain.0` to `gain.1` across the block.
-    pub fn overheads(&mut self, x: &[f32], pos: f32, gain: (f32, f32)) {
+    /// Adds the signal of acoustic object `source` for the frames of `span` to the overheads, at
+    /// position `pos` (−1 … 1), with a gain that runs linearly from `gain.0` to `gain.1` across
+    /// the cell.
+    pub fn overheads(&mut self, source: usize, x: &[f32], pos: f32, gain: (f32, f32), span: Span) {
         let (g0, g1) = gain;
         if g0 <= 0.0 && g1 <= 0.0 {
             return;
         }
-        let ring = self.oh[0].len();
+        let ring = OH_RING;
         let half = self.oh_max as f32 / 2.0;
         let d = [
             ((1.0 + pos) * half).round() as usize,
             ((1.0 - pos) * half).round() as usize,
         ];
         let side = [1.0 - 0.3 * pos, 1.0 + 0.3 * pos];
-        let step = 1.0 / x.len().max(1) as f32;
+        let step = 1.0 / GRID as f32;
+        let oh = &mut self.oh[source];
         for ch in 0..2 {
             for (i, &v) in x.iter().enumerate() {
                 let j = (self.oh_pos + i + d[ch]) % ring;
-                let g = g0 + (g1 - g0) * i as f32 * step;
-                self.oh[ch][j] += v * (g * side[ch]);
+                let g = g0 + (g1 - g0) * (span.phase + i) as f32 * step;
+                oh[ch][j] += v * (g * side[ch]);
             }
         }
+        let left = &mut self.oh_left[source];
+        *left = (*left).max(x.len() + d[0].max(d[1]));
     }
 
     /// Stops the overheads' and the room's tails: they fade out over `frames` and are cleared at
     /// the fade's end.
     pub fn stop(&mut self, frames: usize) {
-        if !self.stop.running() {
+        if !self.stop.running() && !self.stop_ended {
             self.stop = Fade::new(frames);
             self.stop.start();
         }
@@ -230,46 +265,75 @@ impl Bus {
     /// Before a strike: a stop that still fades ends now (the tails are cleared), so the new
     /// strike's overheads and room are not faded out with them; true when one did.
     pub fn end_stop(&mut self) -> bool {
-        let stopping = self.stop.running();
+        let stopping = self.stop.running() || self.stop_ended;
         if stopping {
             self.reset();
         }
         stopping
     }
 
-    /// Mixes overheads and room for `n` frames into `out` (adding), then advances.
-    pub fn finish(&mut self, out: [&mut [f32]; 2], n: usize, room: (f32, f32)) {
-        let ring = self.oh[0].len();
+    /// Mixes overheads and room for the frames of `span` into `out` (adding), then advances;
+    /// `room` is the room level's ramp across the cell.
+    pub fn finish(&mut self, out: [&mut [f32]; 2], span: Span, room: (f32, f32)) {
+        let n = span.len;
+        let ring = OH_RING;
         let (room0, room1) = room;
-        let room_step = (room1 - room0) / n.max(1) as f32;
+        let room_step = (room1 - room0) / GRID as f32;
         let [ol, or] = out;
-        // The gain of frame `i` while a stop fades.
-        let stop = self.stop;
+        // The gain of frame `i` while a stop fades, and after its end in the same cell.
+        let (stop, ended) = (self.stop, self.stop_ended);
         let fade = |i: usize| {
-            if stop.running() { stop.weight(i) } else { 1.0 }
+            if stop.running() {
+                stop.weight(i)
+            } else if ended {
+                0.0
+            } else {
+                1.0
+            }
         };
+        // Every frame sums the sources in their order.
+        let mut sum = [[0.0f32; MAX_BLOCK]; 2];
+        for (oh, &left) in self.oh.iter_mut().zip(&self.oh_left) {
+            for (ring_ch, sum_ch) in oh.iter_mut().zip(&mut sum) {
+                for (i, s) in sum_ch[..left.min(n)].iter_mut().enumerate() {
+                    let j = (self.oh_pos + i) % ring;
+                    *s += ring_ch[j];
+                    ring_ch[j] = 0.0;
+                }
+            }
+        }
         for i in 0..n {
-            let j = (self.oh_pos + i) % ring;
-            let l = self.oh[0][j];
-            let r = self.oh[1][j];
-            self.oh[0][j] = 0.0;
-            self.oh[1][j] = 0.0;
+            let (l, r) = (sum[0][i], sum[1][i]);
             let g = fade(i);
             ol[i] += self.shelf[0].run(l) * g;
             or[i] += self.shelf[1].run(r) * g;
         }
         self.oh_pos = (self.oh_pos + n) % ring;
-        for s in &mut self.shelf {
-            s.flush();
+        for left in &mut self.oh_left {
+            *left = left.saturating_sub(n);
         }
-        let input = self.room_in[..n].iter().any(|v| v.abs() > 1e-9);
-        if input {
-            self.awake = (self.fs * 1.2 * (0.25 + 0.75 * self.size)) as usize + 4096;
+        if span.last {
+            for s in &mut self.shelf {
+                s.flush();
+            }
         }
+        // Input above −180 dB keeps the room awake for its decay plus a margin, counted from the
+        // cell's start, so it falls asleep at a cell's end; a sleeping room wakes at the first
+        // such frame (its lines are clear, so the frames before it change nothing).
+        let loud = |v: &f32| v.abs() > 1e-9;
         if self.awake == 0 {
-            self.room_in[..n].fill(0.0);
-            self.end_stop_fade(n);
-            return;
+            match self.room_in[..n].iter().position(loud) {
+                Some(first) => self.room_in[..first].fill(0.0),
+                None => {
+                    self.room_in[..n].fill(0.0);
+                    self.end_stop_fade(span);
+                    return;
+                }
+            }
+        }
+        if self.room_in[..n].iter().any(loud) {
+            let decay = (self.fs * 1.2 * (0.25 + 0.75 * self.size)) as usize + 4096;
+            self.awake = decay.next_multiple_of(GRID) - span.phase;
         }
         self.awake = self.awake.saturating_sub(n);
         for i in 0..n {
@@ -303,7 +367,7 @@ impl Bus {
             let l = y[0] + y[2] + y[4] + y[6];
             let r = y[1] + y[3] + y[5] + y[7];
             let g = fade(i);
-            let room = room0 + room_step * i as f32;
+            let room = room0 + room_step * (span.phase + i) as f32;
             ol[i] += l * room * 0.5 * g;
             or[i] += r * room * 0.5 * g;
         }
@@ -312,12 +376,16 @@ impl Bus {
         if self.awake == 0 {
             self.clear_room();
         }
-        self.end_stop_fade(n);
+        self.end_stop_fade(span);
     }
 
-    /// Advances a stop's fade by `n` frames and clears the tails at its end.
-    fn end_stop_fade(&mut self, n: usize) {
-        if self.stop.advance(n) {
+    /// Advances a stop's fade over `span`; the tails are cleared at the end of the cell in which
+    /// it ends.
+    fn end_stop_fade(&mut self, span: Span) {
+        if self.stop.advance(span.len) {
+            self.stop_ended = true;
+        }
+        if span.last && self.stop_ended {
             self.reset();
         }
     }
@@ -331,7 +399,8 @@ impl Bus {
     }
 
     pub fn reset(&mut self) {
-        self.oh = [[0.0; 2 * MAX_BLOCK + 64]; 2];
+        self.oh.fill([[0.0; OH_RING]; 2]);
+        self.oh_left.fill(0);
         for s in &mut self.shelf {
             s.reset();
         }
@@ -339,6 +408,7 @@ impl Bus {
         self.room_in = [0.0; MAX_BLOCK];
         self.awake = 0;
         self.stop.end();
+        self.stop_ended = false;
     }
 }
 

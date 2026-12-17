@@ -8,6 +8,7 @@
 //! retuned to the same pitch, so a tom tuned an octave down sounds like a bigger drum, not a
 //! slowed-down small one.
 
+use crate::grid::Span;
 use crate::resynth::{Controls, Voice};
 use crate::sampler::store;
 
@@ -85,13 +86,14 @@ impl Tom {
         f
     }
 
-    /// Adds the tom to `out`; `input` (as many frames, or none) excites the sounding sizes.
-    pub fn render(&mut self, input: &[f32], out: &mut [f32]) {
+    /// Adds the frames of `span` to `out`; `input` (as many frames, or none) excites the
+    /// sounding sizes.
+    pub fn render(&mut self, input: &[f32], out: &mut [f32], span: Span) {
         for (voice, &w) in self.voices.iter_mut().zip(&self.weights) {
             if w > 0.0 {
-                voice.render_with(input, out);
+                voice.render_with(input, out, span);
             } else {
-                voice.render(out);
+                voice.render(out, span);
             }
         }
     }

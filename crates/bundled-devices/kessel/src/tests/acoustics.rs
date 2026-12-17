@@ -2,6 +2,7 @@
 //! the sympathetic resonance, the factory kits and the headroom.
 
 use super::*;
+use crate::grid::{Span, cells};
 
 #[test]
 fn a_membrane_sounds_its_tuning_within_10_cents() {
@@ -23,7 +24,7 @@ fn a_membrane_sounds_its_tuning_within_10_cents() {
         m.strike(Stroke::Hit, 0.3);
         let mut y = vec![0.0; RATE as usize];
         for c in y.chunks_mut(64) {
-            m.render(&[], c);
+            m.render(&[], c, Span::cell(c.len()));
         }
         let f = peak_freq(&y[4800..], f0 * 0.9, f0 * 1.1);
         assert!(cents(f, f0).abs() < 10.0, "f0 {f0}: sounds {f} Hz");
@@ -45,7 +46,7 @@ fn velocity_raises_the_spectral_centroid() {
             m.strike(Stroke::Hit, v);
             let mut y = vec![0.0; 24_000];
             for ch in y.chunks_mut(64) {
-                m.render(&[], ch);
+                m.render(&[], ch, Span::cell(ch.len()));
             }
             centroid(&y)
         })
@@ -89,9 +90,9 @@ fn a_closed_hit_brings_the_open_hat_down_40_db_within_60_ms() {
     let mut m = Metal::new(MetalKind::Hats, RATE, 3);
     m.strike(Hit::Open, 0.8);
     let mut y = vec![0.0; ms(400.0)];
-    m.render(&mut y[..ms(200.0)]);
+    cells(&mut y[..ms(200.0)], |s, c| m.render(c, s));
     m.strike(Hit::Closed, 0.0);
-    m.render(&mut y[ms(200.0)..]);
+    cells(&mut y[ms(200.0)..], |s, c| m.render(c, s));
     let before = rms(&y[ms(190.0)..ms(200.0)]);
     let after = rms(&y[ms(255.0)..ms(265.0)]);
     assert!(
@@ -158,7 +159,7 @@ fn clap_onsets_follow_the_spread() {
     let mut c = ClapEnsemble::new(RATE, 9);
     c.strike(0.8, 0.0);
     let mut y = vec![0.0; RATE as usize / 4];
-    c.render(&mut y);
+    cells(&mut y, |s, x| c.render(x, s));
     let env = envelope_db(&y);
     let top = env.iter().copied().fold(-200.0, f32::max);
     let on = env.iter().rposition(|e| *e > top - 6.0).unwrap();
@@ -173,7 +174,7 @@ fn the_analog_clap_retriggers_three_or_four_times() {
         c.spread = spread;
         c.strike(0.9, 0.0);
         let mut y = vec![0.0; RATE as usize / 10];
-        c.render(&mut y);
+        cells(&mut y, |s, x| c.render(x, s));
         // Bursts: the 1 ms envelope crosses half its peak upwards, after falling below a fifth.
         let env: Vec<f32> = y.chunks(48).map(rms).collect();
         let top = env.iter().copied().fold(0.0, f32::max);

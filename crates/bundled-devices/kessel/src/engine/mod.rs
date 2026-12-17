@@ -39,7 +39,8 @@ mod parts;
 mod snare;
 mod toms;
 
-use crate::kit::{Bus, Smooth, pan_gains};
+use crate::grid::{GRID, Span};
+use crate::kit::{Bus, Smooth, pan_gains, ramp_at};
 use crate::modal::MAX_BLOCK;
 use crate::params::{self, ACOUSTIC, BLOCK, Effect, Obj, common, kit};
 use part::PartParameters;
@@ -155,6 +156,8 @@ pub struct Engine {
     resonance_input: [f32; MAX_BLOCK],
     /// The kick's and the toms' acoustic close signals, which excite the snare.
     snare_excitation: [f32; MAX_BLOCK],
+    /// Frames rendered since the start of the current cell of the control grid.
+    phase: usize,
 }
 
 impl Default for Engine {
@@ -179,12 +182,13 @@ impl Engine {
                 ride: cymbals::new_ride(fs),
                 crash: cymbals::new_crash(fs),
             },
-            bus: Bus::new(fs),
+            bus: Bus::new(fs, PartId::ALL.len()),
             volume: Smooth::new(1.0),
             room: Smooth::new(0.0),
             overheads: Smooth::new(0.0),
             resonance_input: [0.0; MAX_BLOCK],
             snare_excitation: [0.0; MAX_BLOCK],
+            phase: 0,
             routes: Vec::new(),
             effects: params::effects(),
         };
@@ -272,8 +276,8 @@ impl Engine {
             out.gain.target = level_gain(v[common::LEVEL]);
             out.pan.target = (id.position() * mirror * width + v[common::PAN]).clamp(-1.0, 1.0);
             if snap {
-                out.gain.value = out.gain.target;
-                out.pan.value = out.pan.target;
+                out.gain.jump();
+                out.pan.jump();
             }
         }
         let room = k[kit::ROOM];
@@ -285,7 +289,7 @@ impl Engine {
         ] {
             smooth.target = target;
             if snap {
-                smooth.value = target;
+                smooth.jump();
             }
         }
     }
@@ -423,26 +427,30 @@ impl Engine {
         PartId::ALL.iter().all(|id| self.parts.get(*id).idle())
     }
 
-    /// Renders `out[0].len()` frames (stereo, overwriting).
+    /// Renders `out[0].len()` frames (stereo, overwriting), cut at the cells of the control
+    /// grid ([`crate::grid`]).
     pub fn process(&mut self, out: [&mut [f32]; 2]) {
         let [l, r] = out;
         let frames = l.len().min(r.len());
         let mut at = 0;
         while at < frames {
-            let n = (frames - at).min(MAX_BLOCK);
-            self.block(&mut l[at..at + n], &mut r[at..at + n]);
+            let n = (frames - at).min(GRID - self.phase);
+            let span = Span::within(self.phase, n);
+            self.block(&mut l[at..at + n], &mut r[at..at + n], span);
+            self.phase = (self.phase + n) % GRID;
             at += n;
         }
     }
 
-    fn block(&mut self, l: &mut [f32], r: &mut [f32]) {
-        let n = l.len();
+    fn block(&mut self, l: &mut [f32], r: &mut [f32], span: Span) {
         l.fill(0.0);
         r.fill(0.0);
         let kit_values = *self.v(Obj::Kit);
-        self.bus.set_size(kit_values[kit::ROOM_SIZE]);
-        self.render_parts(n, kit_values[kit::RESONANCE]);
-        self.mix(l, r, n);
+        if span.first() {
+            self.bus.set_size(kit_values[kit::ROOM_SIZE]);
+        }
+        self.render_parts(span, kit_values[kit::RESONANCE]);
+        self.mix(l, r, span);
     }
 
     /// Whether the sympathetic input of the next receiver is worth rendering.
@@ -450,18 +458,20 @@ impl Engine {
         resonance > 0.0 && self.resonance_input[..n].iter().any(|x| x.abs() > 1e-7)
     }
 
-    /// Renders every part's models for `n` frames into its output, in the order the sympathetic
-    /// resonance needs: the kick, then the toms (excited by the kick), then the snare (excited by
-    /// both), then the parts that neither send nor receive.
-    fn render_parts(&mut self, n: usize, resonance: f32) {
+    /// Renders every part's models for the frames of `span` into its output, in the order the
+    /// sympathetic resonance needs: the kick, then the toms (excited by the kick), then the snare
+    /// (excited by both), then the parts that neither send nor receive. While the resonance is
+    /// on, an acoustic tom or snare takes its changed parameters for it at a cell's start.
+    fn render_parts(&mut self, span: Span, resonance: f32) {
+        let n = span.len;
         let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
         // A part that stops sends no sympathetic excitation: what it would excite outlived it.
         let kick_sends = !self.parts.kick.stopping();
         self.parts.kick.render(
-            n,
+            span,
             trim::KICK,
-            |ac, out| ac.render(&[], out),
-            |an, out| an.render(out),
+            |ac, out| ac.render(&[], out, span),
+            |an, out| an.render(out, span),
         );
 
         // Kick → toms. Only an acoustic receiver takes new excitation: its latched model and its
@@ -477,8 +487,9 @@ impl Engine {
             self.resonance_input[..n].fill(0.0);
             self.snare_excitation[..n].fill(0.0);
         }
-        let toms_take = self.resonates(n, resonance) && self.model(Obj::Tom1) == ACOUSTIC;
-        if toms_take {
+        let toms_acoustic = self.model(Obj::Tom1) == ACOUSTIC;
+        let toms_take = self.resonates(n, resonance) && toms_acoustic;
+        if span.first() && resonance > 0.0 && toms_acoustic {
             for (i, tom) in self.parts.toms.iter_mut().enumerate() {
                 let params = &mut self.parameters[Obj::Tom1 as usize + i];
                 toms::configure(tom, params, kit_tuning);
@@ -492,10 +503,10 @@ impl Engine {
             };
             let sends = !tom.stopping();
             tom.render(
-                n,
+                span,
                 trim::TOM,
-                |ac, out| ac.render(input, out),
-                |an, out| an.render(out),
+                |ac, out| ac.render(input, out, span),
+                |an, out| an.render(out, span),
             );
             if sends {
                 for i in 0..n {
@@ -508,10 +519,10 @@ impl Engine {
         for i in 0..n {
             self.resonance_input[i] = self.snare_excitation[i] * resonance * SYM_SNARE;
         }
-        let snare_takes = self.resonates(n, resonance)
-            && self.model(Obj::Snare) == ACOUSTIC
-            && self.parts.snare.switch.model == ACOUSTIC;
-        if snare_takes {
+        let snare_acoustic =
+            self.model(Obj::Snare) == ACOUSTIC && self.parts.snare.switch.model == ACOUSTIC;
+        let snare_takes = self.resonates(n, resonance) && snare_acoustic;
+        if span.first() && resonance > 0.0 && snare_acoustic {
             snare::configure_acoustic(
                 &mut self.parts.snare,
                 &mut self.parameters[Obj::Snare as usize],
@@ -524,55 +535,56 @@ impl Engine {
             &[]
         };
         self.parts.snare.render(
-            n,
+            span,
             trim::SNARE,
-            |ac, out| ac.render(input, out),
-            |an, out| an.render(out),
+            |ac, out| ac.render(input, out, span),
+            |an, out| an.render(out, span),
         );
 
         self.parts.clap.render(
-            n,
+            span,
             trim::CLAP,
-            |ac, out| ac.render(out),
-            |an, out| an.render(out),
+            |ac, out| ac.render(out, span),
+            |an, out| an.render(out, span),
         );
         self.parts.crash.render(
-            n,
+            span,
             trim::CRASH,
             |ac, out| {
                 if let Some(ac) = ac.as_mut() {
-                    ac.render(out);
+                    ac.render(out, span);
                 }
             },
-            |an, out| an.render(out),
+            |an, out| an.render(out, span),
         );
         self.parts.hats.render(
-            n,
+            span,
             trim::HATS,
             |ac, out| ac.render(out),
-            |an, out| an.render(out),
+            |an, out| an.render(out, span),
         );
         self.parts.ride.render(
-            n,
+            span,
             trim::RIDE,
             |ac, out| ac.render(out),
-            |an, out| an.render(out),
+            |an, out| an.render(out, span),
         );
     }
 
     /// Mixes the parts' outputs: close signals, overheads (acoustic only), room (both), then the
     /// kit's volume.
-    fn mix(&mut self, l: &mut [f32], r: &mut [f32], n: usize) {
+    fn mix(&mut self, l: &mut [f32], r: &mut [f32], span: Span) {
+        let n = span.len;
         let c = (-1.0 / (0.005 * self.fs)).exp();
-        let overheads = self.overheads.block(c, n);
-        let room = self.room.block(c, n);
+        let overheads = self.overheads.cell(c, span);
+        let room = self.room.cell(c, span);
         let heard: [f32; 9] = PartId::ALL.map(|id| self.heard(id.position()));
         for (k, id) in PartId::ALL.into_iter().enumerate() {
             let part = self.parts.get(id);
             let sends = part.sends();
             let out = part.output();
-            let (g0, g1) = out.gain.block(c, n);
-            let (p0, p1) = out.pan.block(c, n);
+            let (g0, g1) = out.gain.cell(c, span);
+            let (p0, p1) = out.pan.cell(c, span);
             let silent = out.buffers[0][..n]
                 .iter()
                 .chain(&out.buffers[1][..n])
@@ -582,9 +594,8 @@ impl Engine {
             }
             let [a0, b0] = pan_gains(p0);
             let [a1, b1] = pan_gains(p1);
-            let step = 1.0 / n as f32;
             for i in 0..n {
-                let t = i as f32 * step;
+                let t = ramp_at(span, i);
                 let g = g0 + (g1 - g0) * t;
                 let x = (out.buffers[0][i] + out.buffers[1][i]) * g;
                 l[i] += x * (a0 + (a1 - a0) * t);
@@ -596,14 +607,14 @@ impl Engine {
             }
             if sends {
                 self.bus
-                    .overheads(&out.buffers[0][..n], heard[k], overheads);
+                    .overheads(k, &out.buffers[0][..n], heard[k], overheads, span);
             }
         }
-        self.bus.finish([l, r], n, room);
-        let (v0, v1) = self.volume.block(c, n);
-        let step = 1.0 / n as f32;
+        self.bus.finish([l, r], span, room);
+        let (v0, v1) = self.volume.cell(c, span);
+        let step = 1.0 / GRID as f32;
         for i in 0..n {
-            let g = v0 + (v1 - v0) * i as f32 * step;
+            let g = v0 + (v1 - v0) * (span.phase + i) as f32 * step;
             l[i] = flush(l[i] * g);
             r[i] = flush(r[i] * g);
         }

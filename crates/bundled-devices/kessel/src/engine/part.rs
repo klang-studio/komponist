@@ -2,6 +2,7 @@
 //! output, and the render step around the models (clear, render, fade the old model, release it,
 //! fade a stop, trim).
 
+use crate::grid::Span;
 use crate::kit::Smooth;
 use crate::modal::MAX_BLOCK;
 use crate::params::{ACOUSTIC, ANALOG, BLOCK, common};
@@ -215,8 +216,15 @@ pub(super) struct Part<A, B> {
     pub(super) switch: ModelTransition,
     /// Frames left of a stop's fade of both models (0: none runs).
     stop_frames_left: usize,
+    /// A stop's fade ended in the current cell ([`crate::grid`]): the part is silent and is
+    /// cleared at the cell's end.
+    stop_ended: bool,
+    /// The models whose fade after a switch ended in the current cell: they are released at the
+    /// cell's end (or at the next strike, if that comes first).
+    released: [bool; MODELS],
     /// Whether it feeds the kit bus's overheads and room: not while it fades out of a stop after
-    /// the bus started afresh for a new strike; again from the block after that fade's end.
+    /// the bus started afresh for a new strike; again from the cell after the one its fade ends
+    /// in.
     bus_sends_enabled: bool,
     pub(super) acoustic: A,
     pub(super) analog: B,
@@ -228,6 +236,8 @@ impl<A: Model, B: Model> Part<A, B> {
         Part {
             switch: ModelTransition::new(fs),
             stop_frames_left: 0,
+            stop_ended: false,
+            released: [false; MODELS],
             bus_sends_enabled: true,
             acoustic,
             analog,
@@ -235,40 +245,63 @@ impl<A: Model, B: Model> Part<A, B> {
         }
     }
 
-    /// One block of `n` frames: clears both buffers, lets each model render into its own, fades
-    /// the old model after a switch (and releases it at the fade's end), fades both after a stop
-    /// (and clears them at its end) and applies `trim`.
+    /// The frames of `span`: clears both buffers, lets each model render into its own, fades
+    /// the old model after a switch (and releases it at the end of the cell in which the fade
+    /// ends), fades both after a stop (silent from the fade's end, cleared at the end of that
+    /// cell) and applies `trim`.
     pub(super) fn render(
         &mut self,
-        n: usize,
+        span: Span,
         trim: [f32; 2],
         acoustic: impl FnOnce(&mut A, &mut [f32]),
         analog: impl FnOnce(&mut B, &mut [f32]),
     ) {
+        let n = span.len;
         let [a, b] = &mut self.output.buffers;
         a[..n].fill(0.0);
         b[..n].fill(0.0);
         acoustic(&mut self.acoustic, &mut a[..n]);
         analog(&mut self.analog, &mut b[..n]);
+        // A model whose fade ended earlier in the cell stays silent until its release.
+        for (buf, released) in self.output.buffers.iter_mut().zip(self.released) {
+            if released {
+                buf[..n].fill(0.0);
+            }
+        }
         let ended = self.switch.apply(&mut self.output.buffers, n);
-        if ended[ACOUSTIC] {
-            self.acoustic.reset();
+        for (released, ended) in self.released.iter_mut().zip(ended) {
+            *released |= ended;
         }
-        if ended[ANALOG] {
-            self.analog.reset();
-        }
+        let [a, b] = &mut self.output.buffers;
         if self.stop_frames_left > 0 {
             let len = self.switch.len;
-            let [a, b] = &mut self.output.buffers;
             fade_out(&mut a[..n], self.stop_frames_left, len);
             self.stop_frames_left = fade_out(&mut b[..n], self.stop_frames_left, len);
-            if self.stop_frames_left == 0 {
+            self.stop_ended = self.stop_frames_left == 0;
+        } else if self.stop_ended {
+            a[..n].fill(0.0);
+            b[..n].fill(0.0);
+        }
+        if span.last {
+            if self.stop_ended {
                 // Its sends stay as they are: a part released from a fresh bus feeds it again
                 // only from its next strike.
                 self.clear();
+            } else {
+                self.release();
             }
         }
         scale(&mut self.output.buffers, n, trim);
+    }
+
+    /// Resets the models whose fade after a switch ended.
+    fn release(&mut self) {
+        if std::mem::take(&mut self.released[ACOUSTIC]) {
+            self.acoustic.reset();
+        }
+        if std::mem::take(&mut self.released[ANALOG]) {
+            self.analog.reset();
+        }
     }
 
     /// Clears both models' tails and ends a fade; it feeds the bus again.
@@ -283,10 +316,14 @@ impl<A: Model, B: Model> Part<A, B> {
         self.analog.reset();
         self.switch.set(self.switch.model);
         self.stop_frames_left = 0;
+        self.stop_ended = false;
+        self.released = [false; MODELS];
     }
 
-    /// Latches `model` for a strike (see [`ModelTransition::latch`]).
+    /// Latches `model` for a strike (see [`ModelTransition::latch`]); a model whose fade ended
+    /// earlier in the cell is released first.
     pub(super) fn latch(&mut self, model: usize) {
+        self.release();
         let silent = if model == ACOUSTIC {
             self.acoustic.idle()
         } else {
@@ -295,9 +332,9 @@ impl<A: Model, B: Model> Part<A, B> {
         self.switch.latch(model, silent);
     }
 
-    /// Whether a stop fades it out.
+    /// Whether a stop fades it out (or its fade ended in the current cell).
     pub(super) fn stopping(&self) -> bool {
-        self.stop_frames_left > 0
+        self.stop_frames_left > 0 || self.stop_ended
     }
 
     /// Whether both models are silent.
@@ -317,8 +354,8 @@ pub(super) trait AnyPart {
     /// Clears both models' tails and ends a fade.
     fn reset(&mut self);
     /// Whether this block feeds the kit bus's overheads and room (asked once per block, after
-    /// the render). A part that a restarted bus left out feeds it again from the block after its
-    /// stop's fade ends, so the last faded block stays out too.
+    /// the render). A part that a restarted bus left out feeds it again from the cell after the
+    /// one its stop's fade ends in, so the last faded frames stay out too.
     fn sends(&mut self) -> bool;
     /// While it fades out of a stop, it feeds the bus no more: the bus started afresh.
     fn release_sends(&mut self);
@@ -333,13 +370,13 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
     fn stop(&mut self) {
         if Part::idle(self) {
             Part::reset(self);
-        } else if self.stop_frames_left == 0 {
+        } else if !self.stopping() {
             self.stop_frames_left = self.switch.len;
         }
     }
 
     fn end_stop(&mut self) {
-        if self.stop_frames_left > 0 {
+        if self.stopping() {
             Part::clear(self);
         }
         self.bus_sends_enabled = true;
@@ -351,14 +388,14 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
 
     fn sends(&mut self) -> bool {
         let sends = self.bus_sends_enabled;
-        if self.stop_frames_left == 0 {
+        if !self.stopping() {
             self.bus_sends_enabled = true;
         }
         sends
     }
 
     fn release_sends(&mut self) {
-        if self.stop_frames_left > 0 {
+        if self.stopping() {
             self.bus_sends_enabled = false;
         }
     }
