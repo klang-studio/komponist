@@ -3,11 +3,11 @@
 
 use super::*;
 
-/// The fade of `Switch` over the block partition `blocks` (frames per block, each ≤ `MAX_BLOCK`)
+/// The fade of `ModelSwitch` over the block partition `blocks` (frames per block, each ≤ `MAX_BLOCK`)
 /// of an old model that plays 1.0 until it is released (the engine resets it then): the faded
 /// samples and how often the old model was released.
 fn fade_over(blocks: impl Iterator<Item = usize>, total: usize) -> (Vec<f32>, usize) {
-    let mut sw = Switch::new(48_000.0);
+    let mut sw = ModelSwitch::new(48_000.0);
     sw.latch(ANALOG);
     let mut out = Vec::new();
     let mut released = 0;

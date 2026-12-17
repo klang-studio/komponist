@@ -19,8 +19,8 @@
 //!   selected); an analog snare or toms stay dry, an acoustic tail that fades after a switch
 //!   rings out without new input.
 
-use crate::circuit::{AnalogSnare, BridgedT, Hit, Metal, MetalKind};
-use crate::clap::Clap;
+use crate::circuit::{AnalogClap, AnalogSnare, BridgedT, Hit, Metal, MetalKind};
+use crate::clap::{Clap, ClapEnsemble};
 use crate::exciter::Contact;
 use crate::filter::{semis, undb};
 use crate::kit::{Bus, Smooth, pan_gains};
@@ -33,6 +33,12 @@ use crate::resynth::{self, Voice};
 use crate::sampler::{Controls, Cymbal, Set, store};
 use crate::toms::Tom;
 use crate::wires::{RIVET_BANDS, Rattle};
+
+mod part;
+
+#[cfg(test)]
+use part::{MODEL_FADE, ModelSwitch};
+use part::{Part, PartOutput, PartParameters};
 
 /// The articulations of the note map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +80,6 @@ pub fn art_of(key: u8) -> Option<Art> {
 
 /// The crash's key, which a CLAP choke addresses.
 pub const CRASH_KEY: u8 = 49;
-
-/// Fade of the other model's tail after a model change (s).
-const MODEL_FADE: f32 = 0.010;
 
 /// Position in the kit from the drummer's seat (−1 left … +1 right).
 const POS_KICK: f32 = 0.0;
@@ -129,86 +132,6 @@ pub(crate) const OUTPUT: f32 = 0.1;
 /// polarity at which their low partials add to the kick's instead of thinning it.
 const SYM_TOMS: f32 = -8.0e-4;
 const SYM_SNARE: f32 = 1.8e-4;
-
-/// The model switch of one object: latched at a strike, the old model's tail fades.
-#[derive(Clone, Copy, Debug)]
-struct Switch {
-    model: usize,
-    old: usize,
-    left: usize,
-    len: usize,
-}
-
-impl Switch {
-    fn new(fs: f32) -> Self {
-        Switch {
-            model: ACOUSTIC,
-            old: ACOUSTIC,
-            left: 0,
-            len: ((MODEL_FADE * fs) as usize).max(1),
-        }
-    }
-
-    /// Latches `wanted`; true when it changed.
-    fn latch(&mut self, wanted: usize) -> bool {
-        if wanted == self.model {
-            return false;
-        }
-        self.old = self.model;
-        self.model = wanted;
-        self.left = self.len;
-        true
-    }
-
-    /// Fades the old model's buffer for `n` frames; returns the old model when its fade ended.
-    /// The ramp reaches 0 at the fade's end, so the frames after it in the last block are
-    /// already silent and the frames before it keep their faded tail.
-    fn fade(&mut self, bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize) -> Option<usize> {
-        if self.left == 0 {
-            return None;
-        }
-        let b = &mut bufs[self.old];
-        for (i, v) in b.iter_mut().take(n).enumerate() {
-            let left = self.left.saturating_sub(i) as f32;
-            *v *= left / self.len as f32;
-        }
-        self.left = self.left.saturating_sub(n);
-        (self.left == 0).then_some(self.old)
-    }
-}
-
-/// Plain parameter values of one block (by slot) and whether they changed since the last strike.
-struct Vals {
-    v: [f32; BLOCK],
-    dirty: bool,
-}
-
-impl Vals {
-    fn new() -> Self {
-        Vals {
-            v: [0.0; BLOCK],
-            dirty: true,
-        }
-    }
-}
-
-/// Close-signal level and pan of an object, smoothed.
-struct Out {
-    gain: Smooth,
-    pan: Smooth,
-    /// Acoustic and analog output of the current block.
-    buf: [[f32; MAX_BLOCK]; 2],
-}
-
-impl Out {
-    fn new() -> Self {
-        Out {
-            gain: Smooth::new(1.0),
-            pan: Smooth::new(0.0),
-            buf: [[0.0; MAX_BLOCK]; 2],
-        }
-    }
-}
 
 fn level_gain(db: f32) -> f32 {
     if db <= -24.0 {
@@ -314,21 +237,24 @@ pub(crate) fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
 pub struct Engine {
     fs: f32,
     routes: Vec<(Obj, usize)>,
-    vals: [Vals; 9],
-    kick: (Switch, Membrane, BridgedT, Out),
-    snare: (Switch, Membrane, AnalogSnare, Out),
-    clap: (Switch, Clap, Out),
-    toms: [(Switch, Tom, BridgedT, Out); 3],
-    hats: (Switch, Cymbal, Metal, Out),
-    ride: (Switch, Cymbal, Metal, Out),
+    /// The parameters of every block, by [`Obj`].
+    parameters: [PartParameters; 9],
+    kick: Part<Membrane, BridgedT>,
+    snare: Part<Membrane, AnalogSnare>,
+    clap: Part<ClapEnsemble, AnalogClap>,
+    toms: [Part<Tom, BridgedT>; 3],
+    hats: Part<Cymbal, Metal>,
+    ride: Part<Cymbal, Metal>,
     rivets: Rattle,
     rivet_env: f32,
     rivet_c: f32,
-    crash: (Switch, Option<Box<Voice>>, Metal, Out),
+    crash: Part<Option<Box<Voice>>, Metal>,
     bus: Bus,
     volume: Smooth,
-    sym: [f32; MAX_BLOCK],
-    sym2: [f32; MAX_BLOCK],
+    /// The sympathetic force into the receiver that renders next (toms, then snare).
+    resonance_input: [f32; MAX_BLOCK],
+    /// The kick's and the toms' acoustic close signals, which excite the snare.
+    snare_excitation: [f32; MAX_BLOCK],
 }
 
 impl Default for Engine {
@@ -343,58 +269,35 @@ impl Engine {
         let routes = params::routes();
         let mut e = Engine {
             fs,
-            vals: std::array::from_fn(|_| Vals::new()),
-            kick: (
-                Switch::new(fs),
-                Membrane::new(24, fs, 11),
-                BridgedT::new(fs, 41),
-                Out::new(),
-            ),
-            snare: (
-                Switch::new(fs),
-                Membrane::new(32, fs, 23),
-                AnalogSnare::new(fs, 51),
-                Out::new(),
-            ),
-            clap: (Switch::new(fs), Clap::new(fs), Out::new()),
+            parameters: std::array::from_fn(|_| PartParameters::new()),
+            kick: Part::new(fs, Membrane::new(24, fs, 11), BridgedT::new(fs, 41)),
+            snare: Part::new(fs, Membrane::new(32, fs, 23), AnalogSnare::new(fs, 51)),
+            clap: {
+                let Clap { acoustic, analog } = Clap::new(fs);
+                Part::new(fs, acoustic, analog)
+            },
             toms: std::array::from_fn(|i| {
-                (
-                    Switch::new(fs),
-                    Tom::new(i, fs),
-                    BridgedT::new(fs, 43 + i as u32),
-                    Out::new(),
-                )
+                Part::new(fs, Tom::new(i, fs), BridgedT::new(fs, 43 + i as u32))
             }),
-            hats: (
-                Switch::new(fs),
-                Cymbal::new(fs),
-                Metal::new(MetalKind::Hats, fs, 61),
-                Out::new(),
-            ),
-            ride: (
-                Switch::new(fs),
-                Cymbal::new(fs),
-                Metal::new(MetalKind::Ride, fs, 62),
-                Out::new(),
-            ),
+            hats: Part::new(fs, Cymbal::new(fs), Metal::new(MetalKind::Hats, fs, 61)),
+            ride: Part::new(fs, Cymbal::new(fs), Metal::new(MetalKind::Ride, fs, 62)),
             rivets: Rattle::new(64),
             rivet_env: 0.0,
             rivet_c: 1.0 - (-1.0 / (0.02 * fs)).exp(),
-            crash: (
-                Switch::new(fs),
+            crash: Part::new(
+                fs,
                 store().ok().map(|s| Voice::new(&s.crash, fs)),
                 Metal::new(MetalKind::Crash, fs, 63),
-                Out::new(),
             ),
             bus: Bus::new(fs),
             volume: Smooth::new(1.0),
-            sym: [0.0; MAX_BLOCK],
-            sym2: [0.0; MAX_BLOCK],
+            resonance_input: [0.0; MAX_BLOCK],
+            snare_excitation: [0.0; MAX_BLOCK],
             routes: Vec::new(),
         };
         for (wire, info) in params::params(komponist_i18n::Lang::De).iter().enumerate() {
             let (obj, slot) = routes[wire];
-            e.vals[obj as usize].v[slot] = info.default as f32;
+            e.parameters[obj as usize].values[slot] = info.default as f32;
         }
         e.routes = routes;
         e.rivets.configure(&RIVET_BANDS, 0.06, 0.02, 3.0, fs);
@@ -404,9 +307,9 @@ impl Engine {
 
     /// Takes the parameters of another engine (after a rate change).
     pub fn take_values(&mut self, other: &Engine) {
-        for (a, b) in self.vals.iter_mut().zip(&other.vals) {
-            a.v = b.v;
-            a.dirty = true;
+        for (a, b) in self.parameters.iter_mut().zip(&other.parameters) {
+            a.values = b.values;
+            a.changed = true;
         }
         self.follow_outputs(true);
     }
@@ -420,14 +323,14 @@ impl Engine {
         let Some(&(obj, slot)) = self.routes.get(wire) else {
             return;
         };
-        let vals = &mut self.vals[obj as usize];
-        vals.v[slot] = value as f32;
-        vals.dirty = true;
+        let parameters = &mut self.parameters[obj as usize];
+        parameters.values[slot] = value as f32;
+        parameters.changed = true;
         if obj == Obj::Kit && slot == kit::TUNE {
             // The parts that cache a tuned configuration until their next strike follow the
             // kit's tuning as if their own tuning had changed.
             for part in [Obj::Kick, Obj::Snare, Obj::Tom1, Obj::Tom2, Obj::Tom3] {
-                self.vals[part as usize].dirty = true;
+                self.parameters[part as usize].changed = true;
             }
         }
         self.follow_outputs(false);
@@ -436,11 +339,11 @@ impl Engine {
     /// The plain values of object `obj` (by index).
     #[cfg(test)]
     pub(crate) fn values(&self, obj: usize) -> [f32; BLOCK] {
-        self.vals[obj].v
+        self.parameters[obj].values
     }
 
     fn v(&self, obj: Obj) -> &[f32; BLOCK] {
-        &self.vals[obj as usize].v
+        &self.parameters[obj as usize].values
     }
 
     /// Level and pan targets of every object (snap: jump there).
@@ -453,7 +356,7 @@ impl Engine {
             1.0
         };
         let vol = level_gain(k[kit::VOLUME]) * OUTPUT;
-        let set = |out: &mut Out, v: &[f32; BLOCK], pos: f32| {
+        let set = |out: &mut PartOutput, v: &[f32; BLOCK], pos: f32| {
             out.gain.target = level_gain(v[common::LEVEL]);
             out.pan.target = (pos * mirror * width + v[common::PAN]).clamp(-1.0, 1.0);
             if snap {
@@ -461,16 +364,24 @@ impl Engine {
                 out.pan.value = out.pan.target;
             }
         };
-        let vals: [[f32; BLOCK]; 9] = std::array::from_fn(|i| self.vals[i].v);
-        set(&mut self.kick.3, &vals[Obj::Kick as usize], POS_KICK);
-        set(&mut self.snare.3, &vals[Obj::Snare as usize], POS_SNARE);
-        set(&mut self.clap.2, &vals[Obj::Snare as usize], POS_CLAP);
+        let vals: [[f32; BLOCK]; 9] = std::array::from_fn(|i| self.parameters[i].values);
+        set(&mut self.kick.output, &vals[Obj::Kick as usize], POS_KICK);
+        set(
+            &mut self.snare.output,
+            &vals[Obj::Snare as usize],
+            POS_SNARE,
+        );
+        set(&mut self.clap.output, &vals[Obj::Snare as usize], POS_CLAP);
         for (i, t) in self.toms.iter_mut().enumerate() {
-            set(&mut t.3, &vals[Obj::Tom1 as usize + i], POS_TOMS[i]);
+            set(&mut t.output, &vals[Obj::Tom1 as usize + i], POS_TOMS[i]);
         }
-        set(&mut self.hats.3, &vals[Obj::Hats as usize], POS_HATS);
-        set(&mut self.ride.3, &vals[Obj::Ride as usize], POS_RIDE);
-        set(&mut self.crash.3, &vals[Obj::Crash as usize], POS_CRASH);
+        set(&mut self.hats.output, &vals[Obj::Hats as usize], POS_HATS);
+        set(&mut self.ride.output, &vals[Obj::Ride as usize], POS_RIDE);
+        set(
+            &mut self.crash.output,
+            &vals[Obj::Crash as usize],
+            POS_CRASH,
+        );
         self.volume.target = vol;
         if snap {
             self.volume.value = vol;
@@ -489,28 +400,28 @@ impl Engine {
     }
 
     fn model(&self, obj: Obj) -> usize {
-        let v = self.v(obj)[common::MODEL];
-        if v.round() as usize == ANALOG {
-            ANALOG
-        } else {
-            ACOUSTIC
-        }
+        self.parameters[obj as usize].model()
     }
 
     /// A strike of `art` with MIDI velocity `velocity`.
     pub fn strike(&mut self, art: Art, velocity: u8) {
         let kitv = *self.v(Obj::Kit);
         let f = force(velocity, kitv[kit::DYNAMICS]);
-        let kt = kitv[kit::TUNE];
+        let kit_tuning = kitv[kit::TUNE];
         match art {
             Art::Kick => {
                 let m = self.model(Obj::Kick);
-                let vals = &mut self.vals[Obj::Kick as usize];
-                let v = vals.v;
-                let tune = v[common::TUNE] + kt;
-                let (sw, ac, an, _) = &mut self.kick;
+                let parameters = &mut self.parameters[Obj::Kick as usize];
+                let v = parameters.values;
+                let tune = v[common::TUNE] + kit_tuning;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.kick;
                 sw.latch(m);
-                if std::mem::take(&mut vals.dirty) {
+                if parameters.take_changed().is_some() {
                     ac.configure(kick_spec(&v, tune));
                     an.f0 = 49.0 * semis(tune);
                     an.decay = v[kick::A_DECAY];
@@ -530,7 +441,12 @@ impl Engine {
             Art::Snare | Art::Rimshot | Art::CrossStick => {
                 let m = self.model(Obj::Snare);
                 self.configure_snare();
-                let (sw, ac, an, _) = &mut self.snare;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.snare;
                 sw.latch(m);
                 let (stroke, hit) = match art {
                     Art::Rimshot => (Stroke::Rimshot, Hit::Rimshot),
@@ -545,10 +461,10 @@ impl Engine {
             }
             Art::Clap => {
                 let m = self.model(Obj::Snare);
-                let v = self.vals[Obj::Snare as usize].v;
-                let tune = v[common::TUNE] + kt;
-                let (sw, c, _) = &mut self.clap;
-                sw.latch(m);
+                let v = self.parameters[Obj::Snare as usize].values;
+                let tune = v[common::TUNE] + kit_tuning;
+                let c = &mut self.clap;
+                c.switch.latch(m);
                 if m == ACOUSTIC {
                     c.acoustic.hands = v[snare::CLAP_HANDS].round().clamp(1.0, 8.0) as usize;
                     c.acoustic.spread = v[snare::CLAP_SPREAD] * 1e-3;
@@ -564,12 +480,17 @@ impl Engine {
             Art::Tom(i) => {
                 let m = self.model(Obj::Tom1);
                 let obj = Obj::ALL[Obj::Tom1 as usize + i];
-                let vals = &mut self.vals[obj as usize];
-                let v = vals.v;
-                let tune = v[common::TUNE] + kt;
-                let (sw, ac, an, _) = &mut self.toms[i];
+                let parameters = &mut self.parameters[obj as usize];
+                let v = parameters.values;
+                let tune = v[common::TUNE] + kit_tuning;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.toms[i];
                 sw.latch(m);
-                if std::mem::take(&mut vals.dirty) {
+                if parameters.take_changed().is_some() {
                     an.f0 = [196.0, 147.0, 98.0][i] * semis(tune);
                     an.decay = v[tom::A_DECAY];
                     an.depth = semis(v[tom::A_DEPTH]) - 1.0;
@@ -594,16 +515,21 @@ impl Engine {
             }
             Art::Closed | Art::Open | Art::Pedal => {
                 let m = self.model(Obj::Hats);
-                let v = self.vals[Obj::Hats as usize].v;
-                let (sw, ac, an, _) = &mut self.hats;
+                let v = self.parameters[Obj::Hats as usize].values;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.hats;
                 sw.latch(m);
                 let c = Controls {
-                    tune: v[common::TUNE] + kt,
+                    tune: v[common::TUNE] + kit_tuning,
                     decay: v[hats::DECAY],
                     bright: v[hats::BRIGHT],
                 };
                 an.spread = v[hats::A_SPREAD];
-                an.tune = v[common::TUNE] + kt;
+                an.tune = v[common::TUNE] + kit_tuning;
                 an.bright = v[hats::A_BRIGHT];
                 an.reso = v[hats::A_RESO];
                 an.closed = v[hats::A_CLOSED];
@@ -630,12 +556,17 @@ impl Engine {
             }
             Art::Bow | Art::Bell => {
                 let m = self.model(Obj::Ride);
-                let v = self.vals[Obj::Ride as usize].v;
-                let (sw, ac, an, _) = &mut self.ride;
+                let v = self.parameters[Obj::Ride as usize].values;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.ride;
                 sw.latch(m);
                 if m == ACOUSTIC {
                     let c = Controls {
-                        tune: v[common::TUNE] + kt,
+                        tune: v[common::TUNE] + kit_tuning,
                         decay: v[ride::DECAY],
                         bright: v[ride::BRIGHT],
                     };
@@ -647,7 +578,7 @@ impl Engine {
                     self.rivets.amount = 2.5 * v[ride::RIVETS];
                 }
                 an.spread = v[ride::A_SPREAD];
-                an.tune = v[common::TUNE] + kt;
+                an.tune = v[common::TUNE] + kit_tuning;
                 an.bright = v[ride::A_BRIGHT];
                 an.bell = v[ride::A_BELL];
                 an.open = v[ride::A_DECAY];
@@ -664,12 +595,17 @@ impl Engine {
             }
             Art::Crash => {
                 let m = self.model(Obj::Crash);
-                let v = self.vals[Obj::Crash as usize].v;
-                let (sw, ac, an, _) = &mut self.crash;
+                let v = self.parameters[Obj::Crash as usize].values;
+                let Part {
+                    switch: sw,
+                    acoustic: ac,
+                    analog: an,
+                    ..
+                } = &mut self.crash;
                 sw.latch(m);
                 if let Some(ac) = ac.as_mut().filter(|_| m == ACOUSTIC) {
                     let c = resynth::Controls {
-                        tune: v[common::TUNE] + kt,
+                        tune: v[common::TUNE] + kit_tuning,
                         decay: v[crash::DECAY],
                         bright: CRASH_TILT * v[crash::BRIGHT],
                         attack: undb((v[crash::ATTACK] - 0.5) * 12.0),
@@ -678,7 +614,7 @@ impl Engine {
                     ac.strike(f, 1.0, c);
                 }
                 an.spread = v[crash::A_SPREAD];
-                an.tune = v[common::TUNE] + kt;
+                an.tune = v[common::TUNE] + kit_tuning;
                 an.bright = v[crash::A_BRIGHT];
                 an.noise = v[crash::A_NOISE];
                 an.open = v[crash::A_DECAY];
@@ -693,14 +629,16 @@ impl Engine {
     /// and before the sympathetic resonance excites its head, so that resonates with the snare's
     /// own configuration before its first hit and after a parameter or preset change.
     fn configure_snare(&mut self) {
-        let kt = self.v(Obj::Kit)[kit::TUNE];
-        let vals = &mut self.vals[Obj::Snare as usize];
-        if !std::mem::take(&mut vals.dirty) {
+        let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
+        let Some(v) = self.parameters[Obj::Snare as usize].take_changed() else {
             return;
-        }
-        let v = vals.v;
-        let tune = v[common::TUNE] + kt;
-        let (_, ac, an, _) = &mut self.snare;
+        };
+        let tune = v[common::TUNE] + kit_tuning;
+        let Part {
+            acoustic: ac,
+            analog: an,
+            ..
+        } = &mut self.snare;
         ac.configure(snare_spec(&v, tune));
         an.f1 = 185.0 * semis(tune);
         an.interval = v[snare::A_INTERVAL];
@@ -712,64 +650,67 @@ impl Engine {
 
     /// The hand on the crash's edge.
     pub fn choke_crash(&mut self) {
-        self.crash.2.choke();
-        if let Some(c) = self.crash.1.as_mut() {
+        self.crash.analog.choke();
+        if let Some(c) = self.crash.acoustic.as_mut() {
             c.choke(CRASH_CHOKE_T60);
         }
     }
 
     /// Clears every tail.
     pub fn reset(&mut self) {
-        self.kick.1.reset();
-        self.kick.2.reset();
-        self.snare.1.reset();
-        self.snare.2.reset();
-        self.clap.1.acoustic.reset();
-        self.clap.1.analog.reset();
+        self.kick.acoustic.reset();
+        self.kick.analog.reset();
+        self.snare.acoustic.reset();
+        self.snare.analog.reset();
+        self.clap.acoustic.reset();
+        self.clap.analog.reset();
         for t in &mut self.toms {
-            t.1.reset();
-            t.2.reset();
+            t.acoustic.reset();
+            t.analog.reset();
         }
         for c in [&mut self.hats, &mut self.ride] {
-            c.1.reset();
-            c.2.reset();
+            c.acoustic.reset();
+            c.analog.reset();
         }
-        if let Some(c) = self.crash.1.as_mut() {
+        if let Some(c) = self.crash.acoustic.as_mut() {
             c.reset();
         }
-        self.crash.2.reset();
+        self.crash.analog.reset();
         self.rivets.reset();
         self.rivet_env = 0.0;
         self.bus.reset();
         for sw in [
-            &mut self.kick.0,
-            &mut self.snare.0,
-            &mut self.clap.0,
-            &mut self.hats.0,
-            &mut self.ride.0,
-            &mut self.crash.0,
+            &mut self.kick.switch,
+            &mut self.snare.switch,
+            &mut self.clap.switch,
+            &mut self.hats.switch,
+            &mut self.ride.switch,
+            &mut self.crash.switch,
         ] {
             sw.left = 0;
         }
         for t in &mut self.toms {
-            t.0.left = 0;
+            t.switch.left = 0;
         }
     }
 
     /// Whether every object and the room are silent.
     pub fn idle(&self) -> bool {
-        self.kick.1.idle()
-            && self.kick.2.idle()
-            && self.snare.1.idle()
-            && self.snare.2.idle()
-            && self.clap.1.acoustic.idle()
-            && self.clap.1.analog.idle()
-            && self.toms.iter().all(|t| t.1.idle() && t.2.idle())
+        self.kick.acoustic.idle()
+            && self.kick.analog.idle()
+            && self.snare.acoustic.idle()
+            && self.snare.analog.idle()
+            && self.clap.acoustic.idle()
+            && self.clap.analog.idle()
+            && self
+                .toms
+                .iter()
+                .all(|t| t.acoustic.idle() && t.analog.idle())
             && [&self.hats, &self.ride]
                 .iter()
-                .all(|c| c.1.idle() && c.2.idle())
-            && self.crash.1.as_ref().is_none_or(|c| c.idle())
-            && self.crash.2.idle()
+                .all(|c| c.acoustic.idle() && c.analog.idle())
+            && self.crash.acoustic.as_ref().is_none_or(|c| c.idle())
+            && self.crash.analog.idle()
             && !self.rivets.busy()
     }
 
@@ -797,102 +738,136 @@ impl Engine {
 
         // Kick.
         {
-            let (sw, ac, an, out) = &mut self.kick;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
-            ac.render(&[], &mut out.buf[0][..n]);
-            an.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = &mut self.kick;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
+            ac.render(&[], &mut out.buffers[0][..n]);
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
                     ac.reset()
                 } else {
                     an.reset()
                 }
             }
-            scale(&mut out.buf, n, trim::KICK);
+            scale(&mut out.buffers, n, trim::KICK);
         }
         // Sympathetic: kick → toms.
         for i in 0..n {
-            self.sym[i] = self.kick.3.buf[0][i] * res * SYM_TOMS;
-            self.sym2[i] = self.kick.3.buf[0][i];
+            self.resonance_input[i] = self.kick.output.buffers[0][i] * res * SYM_TOMS;
+            self.snare_excitation[i] = self.kick.output.buffers[0][i];
         }
-        let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
+        let sym_on = res > 0.0 && self.resonance_input[..n].iter().any(|x| x.abs() > 1e-7);
         // Only an acoustic receiver takes new excitation: its latched model and its parameter
         // are acoustic. An acoustic tail that fades after a switch rings out without input.
         let toms_take = self.model(Obj::Tom1) == ACOUSTIC;
         for t in &mut self.toms {
-            let (sw, ac, an, out) = t;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = t;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
             let takes = sym_on && toms_take && sw.model == ACOUSTIC;
             ac.render(
-                if takes { &self.sym[..n] } else { &[] },
-                &mut out.buf[0][..n],
+                if takes {
+                    &self.resonance_input[..n]
+                } else {
+                    &[]
+                },
+                &mut out.buffers[0][..n],
             );
-            an.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
                     ac.reset()
                 } else {
                     an.reset()
                 }
             }
-            scale(&mut out.buf, n, trim::TOM);
+            scale(&mut out.buffers, n, trim::TOM);
             for i in 0..n {
-                self.sym2[i] += out.buf[0][i];
+                self.snare_excitation[i] += out.buffers[0][i];
             }
         }
         // Sympathetic: kick and toms → snare head and wires.
         for i in 0..n {
-            self.sym[i] = self.sym2[i] * res * SYM_SNARE;
+            self.resonance_input[i] = self.snare_excitation[i] * res * SYM_SNARE;
         }
-        let sym_on = res > 0.0 && self.sym[..n].iter().any(|x| x.abs() > 1e-7);
-        let takes = sym_on && self.model(Obj::Snare) == ACOUSTIC && self.snare.0.model == ACOUSTIC;
+        let sym_on = res > 0.0 && self.resonance_input[..n].iter().any(|x| x.abs() > 1e-7);
+        let takes =
+            sym_on && self.model(Obj::Snare) == ACOUSTIC && self.snare.switch.model == ACOUSTIC;
         if takes {
             self.configure_snare();
         }
         {
-            let (sw, ac, an, out) = &mut self.snare;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = &mut self.snare;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
             ac.render(
-                if takes { &self.sym[..n] } else { &[] },
-                &mut out.buf[0][..n],
+                if takes {
+                    &self.resonance_input[..n]
+                } else {
+                    &[]
+                },
+                &mut out.buffers[0][..n],
             );
-            an.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
                     ac.reset()
                 } else {
                     an.reset()
                 }
             }
-            scale(&mut out.buf, n, trim::SNARE);
+            scale(&mut out.buffers, n, trim::SNARE);
         }
         {
-            let (sw, c, out) = &mut self.clap;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
-            c.acoustic.render(&mut out.buf[0][..n]);
-            c.analog.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = &mut self.clap;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
+            ac.render(&mut out.buffers[0][..n]);
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
-                    c.acoustic.reset()
+                    ac.reset()
                 } else {
-                    c.analog.reset()
+                    an.reset()
                 }
             }
-            scale(&mut out.buf, n, trim::CLAP);
+            scale(&mut out.buffers, n, trim::CLAP);
         }
         {
-            let (sw, ac, an, out) = &mut self.crash;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = &mut self.crash;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
             if let Some(ac) = ac.as_mut() {
-                ac.render(&mut out.buf[0][..n]);
+                ac.render(&mut out.buffers[0][..n]);
             }
-            an.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
                     if let Some(ac) = ac.as_mut() {
                         ac.reset();
@@ -901,34 +876,39 @@ impl Engine {
                     an.reset();
                 }
             }
-            scale(&mut out.buf, n, trim::CRASH);
+            scale(&mut out.buffers, n, trim::CRASH);
         }
         for (k, (obj, t)) in [(&mut self.hats, trim::HATS), (&mut self.ride, trim::RIDE)]
             .into_iter()
             .enumerate()
         {
-            let (sw, ac, an, out) = obj;
-            out.buf[0][..n].fill(0.0);
-            out.buf[1][..n].fill(0.0);
-            ac.render(&mut out.buf[0][..n]);
+            let Part {
+                switch: sw,
+                acoustic: ac,
+                analog: an,
+                output: out,
+            } = obj;
+            out.buffers[0][..n].fill(0.0);
+            out.buffers[1][..n].fill(0.0);
+            ac.render(&mut out.buffers[0][..n]);
             if k == 1 && (self.rivets.amount > 0.0 || self.rivets.busy()) {
                 // The rivets ride on the plate's motion: its smoothed level, about 1 after a
                 // full-force strike (spike: driven by the low modes' energy).
                 let g = trim::RIDE[0] / RIVET_REF;
-                for v in &mut out.buf[0][..n] {
+                for v in &mut out.buffers[0][..n] {
                     self.rivet_env += (v.abs() * g - self.rivet_env) * self.rivet_c;
                     *v += self.rivets.run(self.rivet_env) / trim::RIDE[0];
                 }
             }
-            an.render(&mut out.buf[1][..n]);
-            if let Some(old) = sw.fade(&mut out.buf, n) {
+            an.render(&mut out.buffers[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buffers, n) {
                 if old == ACOUSTIC {
                     ac.reset();
                 } else {
                     an.reset();
                 }
             }
-            scale(&mut out.buf, n, t);
+            scale(&mut out.buffers, n, t);
         }
 
         // Mix: close signals, overheads (acoustic only), room (both).
@@ -945,26 +925,26 @@ impl Engine {
             POS_CRASH,
         ];
         let heard: [f32; 9] = positions.map(|p| self.heard(p));
-        let outs: [&mut Out; 9] = {
+        let outs: [&mut PartOutput; 9] = {
             let [t0, t1, t2] = &mut self.toms;
             [
-                &mut self.kick.3,
-                &mut self.snare.3,
-                &mut self.clap.2,
-                &mut t0.3,
-                &mut t1.3,
-                &mut t2.3,
-                &mut self.hats.3,
-                &mut self.ride.3,
-                &mut self.crash.3,
+                &mut self.kick.output,
+                &mut self.snare.output,
+                &mut self.clap.output,
+                &mut t0.output,
+                &mut t1.output,
+                &mut t2.output,
+                &mut self.hats.output,
+                &mut self.ride.output,
+                &mut self.crash.output,
             ]
         };
         for (k, out) in outs.into_iter().enumerate() {
             let (g0, g1) = out.gain.block(c, n);
             let (p0, p1) = out.pan.block(c, n);
-            let silent = out.buf[0][..n]
+            let silent = out.buffers[0][..n]
                 .iter()
-                .chain(&out.buf[1][..n])
+                .chain(&out.buffers[1][..n])
                 .all(|v| *v == 0.0);
             if silent {
                 continue;
@@ -975,13 +955,13 @@ impl Engine {
             for i in 0..n {
                 let t = i as f32 * step;
                 let g = g0 + (g1 - g0) * t;
-                let x = (out.buf[0][i] + out.buf[1][i]) * g;
+                let x = (out.buffers[0][i] + out.buffers[1][i]) * g;
                 l[i] += x * (a0 + (a1 - a0) * t);
                 r[i] += x * (b0 + (b1 - b0) * t);
                 self.bus.room_in[i] += x;
-                out.buf[0][i] *= g;
+                out.buffers[0][i] *= g;
             }
-            self.bus.overheads(&out.buf[0][..n], heard[k], oh);
+            self.bus.overheads(&out.buffers[0][..n], heard[k], oh);
         }
         self.bus.finish([l, r], n, room);
         let (v0, v1) = self.volume.block(c, n);
@@ -1014,5 +994,4 @@ fn scale(bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize, t: [f32; 2]) {
 }
 
 #[cfg(test)]
-#[path = "engine_tests.rs"]
 mod tests;
