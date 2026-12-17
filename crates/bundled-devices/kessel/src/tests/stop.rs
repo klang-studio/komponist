@@ -125,3 +125,51 @@ fn targeted_choke_stops_the_addressed_part() {
         );
     }
 }
+
+/// A panic right after a kick leaves no sympathetic resonance behind (F20): the acoustic kick
+/// at full force, all notes off after 0 … 2400 frames, at resonance 30 % and 100 %, room and
+/// overheads off. From the end of the stop's fade on, the output is exactly silent; a kick after
+/// the panic sounds (with its resonance) as on a fresh kit, within a thousandth of its peak.
+#[test]
+fn an_early_panic_leaves_no_resonance() {
+    let fade = (0.010 * RATE) as usize;
+    for resonance in [0.3, 1.0] {
+        let mut set = every_model(0.0);
+        set.extend([
+            ("kit_room", 0.0),
+            ("kit_overheads", -24.0),
+            ("kit_resonance", resonance),
+        ]);
+        for at in [0, 1, 16, 64, 128, 2400] {
+            let mut e = engine_with(RATE, &set);
+            e.strike(Art::Kick, 127);
+            render(&mut e, at);
+            e.stop_all();
+            let y = mono(&render(&mut e, 9600));
+            let left = y[fade..].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            assert_eq!(
+                left, 0.0,
+                "resonance {resonance}, panic after {at}: rings on"
+            );
+        }
+        // A kick after the panic resonates as on a fresh kit.
+        let mut panicked = engine_with(RATE, &set);
+        panicked.strike(Art::Kick, 127);
+        render(&mut panicked, 16);
+        panicked.stop_all();
+        render(&mut panicked, 9600);
+        let mut fresh = engine_with(RATE, &set);
+        let a = strike(&mut panicked, Art::Kick, 100, 9600);
+        let b = strike(&mut fresh, Art::Kick, 100, 9600);
+        let diff = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f32::max);
+        let peak = b.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(
+            diff <= 1e-3 * peak,
+            "resonance {resonance}: {diff} of {peak}"
+        );
+    }
+}

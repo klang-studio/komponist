@@ -24,7 +24,8 @@
 //!   order, [`Engine::render_parts`]), so nothing can build up. At 0 the objects
 //!   are independent. Only receivers that play their acoustic model take it (latched and
 //!   selected); an analog snare or toms stay dry, an acoustic tail that fades after a switch
-//!   rings out without new input.
+//!   rings out without new input. A part that stops (a choke or a panic) sends nothing, so no
+//!   receiver outlives the stop.
 
 //!
 //! Each part's configuration, articulations and models live in its own module (`kick`, `snare`
@@ -435,6 +436,8 @@ impl Engine {
     /// both), then the parts that neither send nor receive.
     fn render_parts(&mut self, n: usize, resonance: f32) {
         let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
+        // A part that stops sends no sympathetic excitation: what it would excite outlived it.
+        let kick_sends = !self.parts.kick.stopping();
         self.parts.kick.render(
             n,
             trim::KICK,
@@ -446,9 +449,14 @@ impl Engine {
         // parameter are acoustic. An acoustic tail that fades after a switch rings out without
         // input.
         let kick = &self.parts.kick.output.buffers[ACOUSTIC];
-        for i in 0..n {
-            self.resonance_input[i] = kick[i] * resonance * SYM_TOMS;
-            self.snare_excitation[i] = kick[i];
+        if kick_sends {
+            for i in 0..n {
+                self.resonance_input[i] = kick[i] * resonance * SYM_TOMS;
+                self.snare_excitation[i] = kick[i];
+            }
+        } else {
+            self.resonance_input[..n].fill(0.0);
+            self.snare_excitation[..n].fill(0.0);
         }
         let toms_take = self.resonates(n, resonance) && self.model(Obj::Tom1) == ACOUSTIC;
         if toms_take {
@@ -463,14 +471,17 @@ impl Engine {
             } else {
                 &[]
             };
+            let sends = !tom.stopping();
             tom.render(
                 n,
                 trim::TOM,
                 |ac, out| ac.render(input, out),
                 |an, out| an.render(out),
             );
-            for i in 0..n {
-                self.snare_excitation[i] += tom.output.buffers[ACOUSTIC][i];
+            if sends {
+                for i in 0..n {
+                    self.snare_excitation[i] += tom.output.buffers[ACOUSTIC][i];
+                }
             }
         }
 

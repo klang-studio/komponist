@@ -272,6 +272,11 @@ impl<A: Model, B: Model> Part<A, B> {
         self.stop = 0;
     }
 
+    /// Whether a stop fades it out.
+    pub(super) fn stopping(&self) -> bool {
+        self.stop > 0
+    }
+
     /// Whether both models are silent.
     pub(super) fn idle(&self) -> bool {
         self.acoustic.idle() && self.analog.idle()
