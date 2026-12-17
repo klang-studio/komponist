@@ -30,7 +30,7 @@ pub fn entries(
     lang: Lang,
     project: &Project,
     windows: &[PluginWindow],
-    catalog: &komponist_plugins::Catalog,
+    catalog: &komponist_plugin_manager::Catalog,
 ) -> Vec<WindowEntry> {
     let open = |id: DeviceId| windows.iter().any(|w| w.device == id);
     let tracks = project

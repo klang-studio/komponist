@@ -27,7 +27,7 @@ use komponist_engine::Command;
 use komponist_model::edits::{self, NewDevice, NewTrack};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{ChannelRef, DeviceId, Project, TrackId};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginHost;
 
 // ------------------------------------------------------------------------------------------------
@@ -1121,7 +1121,7 @@ fn bridged_app(name: &str) -> Option<(App, DeviceId, u32)> {
     }));
     let synth = app.project().tracks[0].channel.devices[0].id;
     step_until(&mut app, "the plugin", |a| {
-        a.engine().device_status(synth) == komponist_plugins::DeviceStatus::Ok
+        a.engine().device_status(synth) == komponist_plugin_manager::DeviceStatus::Ok
     });
     let gain = app
         .engine()

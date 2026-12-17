@@ -7,7 +7,7 @@ use komponist_i18n::Lang;
 use komponist_ipc::PluginKind;
 use komponist_model::{ClipContent, ClipId, PluginRef, Project, TrackId};
 use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource};
-use komponist_plugins::{Catalog, CatalogEntry, EffectCategory, requires_bundled};
+use komponist_plugin_manager::{Catalog, CatalogEntry, EffectCategory, requires_bundled};
 
 use crate::actions::{Action, DropTarget, EditAction, PluginAction, UiAction};
 use crate::settings::Favorites;
@@ -62,7 +62,7 @@ pub enum RowKind {
     /// The boundary between bundled devices and installed plugins.
     Separator,
     /// Progress of the scanner in the place of the installed plugin rows.
-    ScanProgress(Option<komponist_plugins::ScanProgress>),
+    ScanProgress(Option<komponist_plugin_manager::ScanProgress>),
     /// A failed probe with the full diagnostic as a tooltip and a retry menu.
     ScanFailure(std::path::PathBuf),
     /// A filesystem directory.

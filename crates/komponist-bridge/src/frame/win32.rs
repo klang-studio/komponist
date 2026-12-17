@@ -40,9 +40,9 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use egui::{Rect, ViewportCommand, vec2};
-use komponist_hosting::GuiParent;
 use komponist_plugin_api::frame::FrameRect;
 use komponist_plugin_api::frame::keys::{PolicyKey, PolicyMods};
+use komponist_plugin_host::GuiParent;
 use komponist_tokens::color;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{

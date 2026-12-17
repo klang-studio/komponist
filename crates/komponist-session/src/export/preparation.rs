@@ -7,7 +7,7 @@ use komponist_engine::export::{ExportError, TrackExport};
 use komponist_ipc::RenderMode;
 use komponist_model::{Device, DeviceId, Project, TrackId};
 use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, OfflineRequest, OfflineStatus};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 use crate::Session;
 use crate::device_host::DeviceHost;

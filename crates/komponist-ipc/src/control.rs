@@ -198,7 +198,7 @@ pub struct PluginDescriptor {
     /// Instrument, effect or other.
     pub kind: PluginKind,
     /// CLAP features or VST3 subcategories (split at `|`), lower-case, in plugin order. The
-    /// browser categories ("EQ und Filter", …) are derived from them by `komponist-plugins`.
+    /// browser categories ("EQ und Filter", …) are derived from them by `komponist-plugin-manager`.
     pub features: Vec<String>,
     /// Absolute path of the bundle (`X.clap` file, or the `X.vst3` directory).
     pub bundle: PathBuf,

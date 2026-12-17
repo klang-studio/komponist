@@ -15,7 +15,7 @@ use komponist_model::params::ParamId;
 use komponist_model::{
     ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::MissingPlugin;
+use komponist_plugin_manager::MissingPlugin;
 use komponist_tokens::size;
 
 use crate::actions::{Action, ExportSettings};

@@ -2,5 +2,5 @@
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|blob: &[u8]| {
-    komponist_hosting::fuzzing::vst3_state(blob);
+    komponist_plugin_host::fuzzing::vst3_state(blob);
 });

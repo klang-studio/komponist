@@ -16,7 +16,7 @@ use komponist_model::project::SavedPluginState;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
 use komponist_plugin_api::device_assets::AssetStatus;
 use komponist_plugin_api::waveform_markers::{Edit, Request, SliceOptions};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginHost;
 
 use crate::common::ui::{self, click_at, run_until_ui};
@@ -224,7 +224,7 @@ fn edit_markers(app: &mut App, device: DeviceId, count: usize, operation: Edit) 
 }
 
 fn marker_edit_persisted(app: &App, device: DeviceId) -> bool {
-    use komponist_plugins::CapturedEditResult;
+    use komponist_plugin_manager::CapturedEditResult;
     app.device_events().iter().any(|event| {
         matches!(event, PluginManagerEvent::WaveformMarkersEdited {
             device: edited,

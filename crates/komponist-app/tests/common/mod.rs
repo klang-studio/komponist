@@ -29,7 +29,7 @@ use komponist_model::fixtures::demo_project;
 use komponist_model::{
     Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, Project, TrackId,
 };
-use komponist_plugins::{DeviceStatus, PluginDirs, PluginManagerConfig, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginDirs, PluginManagerConfig, PluginManagerEvent};
 use komponist_session::device_host::{PluginCatalogHost, PluginHost, ProcessorHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 
@@ -117,13 +117,13 @@ pub fn native_fixture(dir: &Path, bundle: &str, id: &str) -> Option<(PluginHost,
 
 /// Add scripted scan results to the verified inventory used by the UI fixtures.
 pub fn fixture_catalog(
-    bundled: &komponist_plugins::Catalog,
+    bundled: &komponist_plugin_manager::Catalog,
     descriptors: &[komponist_ipc::PluginDescriptor],
-) -> komponist_plugins::Catalog {
-    let mut external = komponist_plugins::Catalog::default();
+) -> komponist_plugin_manager::Catalog {
+    let mut external = komponist_plugin_manager::Catalog::default();
     external.set_scanned(descriptors);
     let entries = bundled.entries().iter().chain(external.entries()).cloned();
-    komponist_plugins::Catalog::from_entries(entries.collect())
+    komponist_plugin_manager::Catalog::from_entries(entries.collect())
 }
 
 /// The exact reference discovered from the test build of a shipped CLAP bundle.
@@ -131,7 +131,9 @@ pub fn shipped_plugin(host: &dyn PluginCatalogHost, id: &str) -> Option<PluginRe
     host.catalog()
         .entries()
         .iter()
-        .find(|entry| entry.plugin.id == id && komponist_plugins::requires_bundled(&entry.plugin))
+        .find(|entry| {
+            entry.plugin.id == id && komponist_plugin_manager::requires_bundled(&entry.plugin)
+        })
         .map(|entry| entry.plugin.clone())
 }
 
@@ -312,7 +314,7 @@ pub fn config(dir: &Path) -> PluginManagerConfig {
     PluginManagerConfig {
         // The way the app starts bridges (WP-94): its own executable, `komponist --bridge`.
         bridge_exe: PathBuf::from(env!("CARGO_BIN_EXE_komponist")),
-        bridge_args: vec![komponist_plugins::BRIDGE_FLAG.into()],
+        bridge_args: vec![komponist_plugin_manager::BRIDGE_FLAG.into()],
         cache_file: dir.join("cache/plugins.json"),
         parallel_scans: 4,
     }
@@ -359,7 +361,7 @@ pub fn devices(project: &Project) -> Vec<(TrackId, Device)> {
 pub fn bridged(project: &Project) -> Vec<DeviceId> {
     devices(project)
         .into_iter()
-        .filter(|(_, device)| !komponist_plugins::requires_bundled(&device.plugin))
+        .filter(|(_, device)| !komponist_plugin_manager::requires_bundled(&device.plugin))
         .map(|(_, d)| d.id)
         .collect()
 }

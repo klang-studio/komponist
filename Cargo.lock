@@ -2652,7 +2652,7 @@ dependencies = [
  "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
- "komponist-plugins",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-session",
  "komponist-testkit",
@@ -2723,10 +2723,10 @@ dependencies = [
  "block2 0.6.2",
  "eframe",
  "egui",
- "komponist-hosting",
  "komponist-i18n",
  "komponist-ipc",
  "komponist-plugin-api",
+ "komponist-plugin-host",
  "komponist-rt",
  "komponist-testkit",
  "komponist-tokens",
@@ -3034,7 +3034,7 @@ dependencies = [
  "klang-dsp",
  "komponist-audiofile",
  "komponist-model",
- "komponist-plugins",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-rt",
  "komponist-session",
@@ -3096,27 +3096,6 @@ dependencies = [
  "komponist-processor",
  "komponist-testkit",
  "serde_json",
-]
-
-[[package]]
-name = "komponist-hosting"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "clack-extensions",
- "clack-host",
- "clap-sys",
- "komponist-ipc",
- "komponist-plugin-api",
- "komponist-testkit",
- "libc",
- "proptest",
- "rtrb",
- "rustix 1.1.6",
- "serde_json",
- "vst3",
- "windows-sys 0.61.2",
- "x11rb 0.14.0",
 ]
 
 [[package]]
@@ -3189,15 +3168,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugins"
+name = "komponist-plugin-host"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "clack-extensions",
+ "clack-host",
+ "clap-sys",
+ "komponist-ipc",
+ "komponist-plugin-api",
+ "komponist-testkit",
+ "libc",
+ "proptest",
+ "rtrb",
+ "rustix 1.1.6",
+ "serde_json",
+ "vst3",
+ "windows-sys 0.61.2",
+ "x11rb 0.14.0",
+]
+
+[[package]]
+name = "komponist-plugin-manager"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "komponist-engine",
- "komponist-hosting",
  "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
+ "komponist-plugin-host",
  "komponist-processor",
  "komponist-rt",
  "komponist-testkit",
@@ -3321,7 +3321,7 @@ dependencies = [
  "komponist-ipc",
  "komponist-model",
  "komponist-plugin-api",
- "komponist-plugins",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-testkit",
  "libc",

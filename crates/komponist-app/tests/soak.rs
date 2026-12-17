@@ -312,7 +312,7 @@ fn act(
         76..=77 if tracks(app).len() < MAX_TRACKS => {
             let host = app.engine().host();
             let entry = host.catalog().preset_entries().find(|entry| {
-                entry.plugin.id == HEXA && komponist_plugins::requires_bundled(&entry.plugin)
+                entry.plugin.id == HEXA && komponist_plugin_manager::requires_bundled(&entry.plugin)
             })?;
             Action::Plugin(PluginAction::AddFromPreset {
                 plugin: entry.plugin.clone(),

@@ -94,7 +94,7 @@ use komponist_ipc::GuiTarget;
 use komponist_model::{ChannelRef, DeviceId};
 use komponist_plugin_api::clap_presets::ClapPresetSource;
 use komponist_plugin_api::frame::{FrameKeyEvent, FrameRect};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_tokens::color;
 
 use self::body::{BodyEvent, BodyModel, ParamGrid};

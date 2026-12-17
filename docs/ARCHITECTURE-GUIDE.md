@@ -384,9 +384,9 @@ Rules that follow from this picture:
 - **`komponist-device-dsp` shares device math.** The device crates and UI graphs use the same curves.
 - **`komponist-plugin-api` defines shared extension and frame data.** The UI and SDK use these
   contracts directly. The bridge protocol uses the same types as message payloads.
-- **`komponist-hosting` implements the plugin formats.** In the app process, `komponist-plugins`
+- **`komponist-plugin-host` implements the plugin formats.** In the app process, `komponist-plugin-manager`
   uses it to host verified shipped CLAP bundles. The bridge uses it for third-party CLAP and VST3
-  instances and for scanning. The app interacts with both paths through `komponist-plugins`.
+  instances and for scanning. The app interacts with both paths through `komponist-plugin-manager`.
 
 ### 8.2 Sizes and where to start
 
@@ -398,8 +398,8 @@ Rules that follow from this picture:
 | [`komponist-engine`](../crates/komponist-engine/README.md) | ~35k | `api.rs`, `compile.rs`, `program.rs`, `engine.rs` |
 | [`komponist-ui`](../crates/komponist-ui/README.md) | ~31k | `lib.rs`, `widgets/`, `timeline/mod.rs` |
 | [`komponist-model`](../crates/komponist-model/README.md) | ~22k | `project.rs`, `time.rs`, `document.rs`, `edits/mod.rs` |
-| [`komponist-plugins`](../crates/komponist-plugins/README.md) | ~15k | `manager.rs`, `external.rs`, `bridge.rs` |
-| [`komponist-hosting`](../crates/komponist-hosting/README.md) | ~13k | `plugin.rs` |
+| [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | ~15k | `manager.rs`, `external.rs`, `bridge.rs` |
+| [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | ~13k | `plugin.rs` |
 | [`komponist-bridge`](../crates/komponist-bridge/README.md) | ~12k | `lib.rs`, `instance.rs`, `rt.rs` |
 | [`komponist-audio`](../crates/komponist-audio/README.md) | ~10k | `process.rs`, `slot.rs`, `system.rs` |
 | [`komponist-ipc`](../crates/komponist-ipc/README.md) | ~8k | `shm.rs`, `control.rs` |
@@ -851,10 +851,10 @@ become permanent. Hexa uses `org.klang-studio.komponist.hexa` and Klopfer uses
 
 | Crate | Process | Job |
 |---|---|---|
-| `komponist-plugins` | app | catalog and scan cache, `PluginManager` (lifecycle, status, state), `Bridge` (one child process), `ExternalProcessor` (the engine-side `Processor`) |
+| `komponist-plugin-manager` | app | catalog and scan cache, `PluginManager` (lifecycle, status, state), `Bridge` (one child process), `ExternalProcessor` (the engine-side `Processor`) |
 | `komponist-ipc` | both | shared-memory layout, ring buffers, wait/wake primitives, control protocol, process watching |
 | `komponist-bridge` | bridge | instance mode (load a plugin, serve audio) and scan mode |
-| `komponist-hosting` | app and bridge | CLAP (clack-host) for verified shipped bundles in the app, and CLAP/VST3 hosting and scans in the bridge |
+| `komponist-plugin-host` | app and bridge | CLAP (clack-host) for verified shipped bundles in the app, and CLAP/VST3 hosting and scans in the bridge |
 
 The bridge is the same executable: `main()` in
 [`komponist-app/src/main.rs`](../crates/komponist-app/src/main.rs) checks for `--bridge` before

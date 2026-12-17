@@ -14,14 +14,14 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
-use komponist_hosting::HostingError;
+use komponist_plugin_host::HostingError;
 
 use crate::exit;
 
 /// Runs a scan of `bundle`; the process exit code ([`crate::exit`]).
 pub fn run(bundle: &Path) -> u8 {
     run_output(bundle, true, |out| {
-        let descriptors = komponist_hosting::scan(bundle)?;
+        let descriptors = komponist_plugin_host::scan(bundle)?;
         serde_json::to_writer(out, &descriptors)
             .map_err(|error| HostingError::State(error.to_string()))
     })
@@ -30,7 +30,7 @@ pub fn run(bundle: &Path) -> u8 {
 /// Runs CLAP preset discovery in the same isolation as the plug-in descriptor scan.
 pub fn run_presets(bundle: &Path) -> u8 {
     run_output(bundle, true, |out| {
-        let presets = komponist_hosting::discover_clap_presets(bundle)?;
+        let presets = komponist_plugin_host::discover_clap_presets(bundle)?;
         serde_json::to_writer(out, &presets).map_err(|error| HostingError::State(error.to_string()))
     })
 }
@@ -41,8 +41,8 @@ pub fn run_preset_state(bundle: &Path, preset: &str) -> u8 {
         use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource};
         let (plugin_id, source): (String, ClapPresetSource) =
             serde_json::from_str(preset).map_err(|error| HostingError::State(error.to_string()))?;
-        let bridge = komponist_hosting::host_loop::PollLoop::new(false)?;
-        let mut plugin = komponist_hosting::load(
+        let bridge = komponist_plugin_host::host_loop::PollLoop::new(false)?;
+        let mut plugin = komponist_plugin_host::load(
             komponist_ipc::PluginFormat::Clap,
             bundle,
             &plugin_id,

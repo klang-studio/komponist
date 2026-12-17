@@ -12,7 +12,7 @@ use komponist_engine::export::{
 use komponist_engine::{SlotId, TransportState};
 use komponist_model::format::fmt_bar_pos;
 use komponist_model::{ClipId, Tick, TickRange};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 
 use crate::actions::{Action, BitDepth, ExportRange, ExportSettings, ProjectAction, UiAction};
 use crate::app::App;

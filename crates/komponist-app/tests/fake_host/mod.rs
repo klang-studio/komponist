@@ -10,7 +10,7 @@ use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
 use komponist_plugin_api::params::param_flags;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{
+use komponist_plugin_manager::{
     Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup, ScanProgress, ScanReport,
 };
 use komponist_processor::Processor;
@@ -223,7 +223,7 @@ impl ProcessorHost for FakeHost {
         device: &Device,
         setup: ProcessorSetup,
     ) -> Option<Box<dyn Processor>> {
-        if komponist_plugins::requires_bundled(&device.plugin) {
+        if komponist_plugin_manager::requires_bundled(&device.plugin) {
             return self.bundled.as_mut()?.create_processor(device, setup);
         }
         self.statuses

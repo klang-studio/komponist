@@ -9,9 +9,9 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use egui::Rect;
-use komponist_hosting::GuiParent;
 use komponist_plugin_api::frame::FrameRect;
 use komponist_plugin_api::frame::keys::{PolicyKey, PolicyMods};
+use komponist_plugin_host::GuiParent;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{

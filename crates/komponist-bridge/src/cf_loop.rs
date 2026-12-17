@@ -54,8 +54,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use komponist_hosting::host_loop::DEFAULT_WRITE_INTERVAL;
-use komponist_hosting::{FdEvents, HostLoop, HostingError, TimerId};
+use komponist_plugin_host::host_loop::DEFAULT_WRITE_INTERVAL;
+use komponist_plugin_host::{FdEvents, HostLoop, HostingError, TimerId};
 use rustix::event::{PollFd, PollFlags, Timespec};
 
 mod ffi {

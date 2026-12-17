@@ -77,8 +77,8 @@ komponist-plugin-api = { path = "crates/komponist-plugin-api" }
 komponist-rt = { path = "crates/komponist-rt" }
 komponist-audiofile = { path = "crates/komponist-audiofile" }
 komponist-stretch = { path = "crates/komponist-stretch" }
-komponist-hosting = { path = "crates/komponist-hosting" }
-komponist-plugins = { path = "crates/komponist-plugins" }
+komponist-plugin-host = { path = "crates/komponist-plugin-host" }
+komponist-plugin-manager = { path = "crates/komponist-plugin-manager" }
 komponist-bridge = { path = "crates/komponist-bridge" }
 komponist-ui = { path = "crates/komponist-ui" }
 komponist-i18n = { path = "crates/komponist-i18n" }
@@ -127,8 +127,8 @@ jack = "0.13.5"
 jack-sys = "0.5.1"
 midir = "0.11.1"
 
-# Plugin format layer (linked only by komponist-bridge via komponist-hosting; the komponist binary
-# carries the bridge since WP-94).
+# Plugin format layer (komponist-plugin-host, linked by the bridge, which the komponist binary carries since
+# WP-94, and by the in-process path of the bundled devices, D11).
 # truce-rack is added only if gate G4 picks it (ARCHITECTURE §2.4, D3).
 clack-host = "0.2.0"
 clap-sys = "0.5.0"
@@ -163,7 +163,7 @@ log = { version = "0.4.35", features = ["std"] }
 # Serialization and files.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-# Exact pins, moved here from the crates that used them (#241, rule 8): sha2 in komponist-plugins,
+# Exact pins, moved here from the crates that used them (#241, rule 8): sha2 in komponist-plugin-manager,
 # crossbeam-queue in the bundled devices.
 sha2 = "=0.11.3"
 crossbeam-queue = "=0.3.14"

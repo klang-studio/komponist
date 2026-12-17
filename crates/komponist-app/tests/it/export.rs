@@ -34,7 +34,7 @@ use komponist_model::{
     ChannelRef, Device, DeviceId, DeviceRole, Document, Meter, PluginFormat, PluginRef, Project,
     Tick, TickRange,
 };
-use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{
     Event, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };

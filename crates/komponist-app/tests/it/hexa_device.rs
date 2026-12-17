@@ -15,7 +15,7 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 use crate::common::ui::{click_at, drag, harness, press_and_move, release};
 use crate::common::{author_wire_value, instrument_project, set_authored_param, step_until};

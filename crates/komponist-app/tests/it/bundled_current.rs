@@ -19,7 +19,9 @@ use komponist_model::{
     Tick, TickRange, TrackId,
 };
 use komponist_plugin_api::device_assets::{OfflineRequest, OfflineStatus};
-use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{
+    DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_processor::{EventKind, Processor};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost};
 use komponist_session::project_io::{load_project, save_project};
@@ -80,7 +82,7 @@ fn initial_device(
     slug: &str,
     preset: Option<&str>,
     edits: &[(&str, f64)],
-) -> komponist_plugins::bundled_initial_state::InitialDevice {
+) -> komponist_plugin_manager::bundled_initial_state::InitialDevice {
     host.manager()
         .prepare_bundled_device(&format!("{DEVICE_PREFIX}{slug}"), preset, edits, &[])
         .unwrap_or_else(|error| panic!("fixture {slug}: {error}"))

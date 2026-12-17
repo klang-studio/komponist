@@ -13,7 +13,7 @@ use komponist_model::{ChannelRef, Device, DeviceId, TrackId, edits};
 use komponist_plugin_api::device_assets::{
     AssetKind, Binding, Bindings, MAX_PATH_BYTES, edit_state,
 };
-use komponist_plugins::{AssetEdit, AssetEditPreparation, DeviceStatus};
+use komponist_plugin_manager::{AssetEdit, AssetEditPreparation, DeviceStatus};
 
 use crate::app::App;
 use crate::dialogs::file::{Purpose, is_audio_file};
@@ -637,7 +637,7 @@ mod tests {
         assert!(expired.is_empty() && retry.is_empty());
     }
     use komponist_model::{DeviceRole, Document, PluginFormat, PluginRef, Project};
-    use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+    use komponist_plugin_manager::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
     use komponist_processor::Processor;
     use komponist_session::device_host::{
         AssetHost, DevicePresentationHost, DeviceStateHost, OfflineRenderHost, ParameterHost,

@@ -3,7 +3,7 @@
 //! Shared memory, cross-process wait/wake with deadlines, SPSC event rings in shared memory and
 //! the control protocol over a Unix socket (Windows: a named pipe). Both sides use this crate: the
 //! app's
-//! `ExternalProcessor` and plugin manager (`komponist-plugins`) and `komponist-bridge`.
+//! `ExternalProcessor` and plugin manager (`komponist-plugin-manager`) and `komponist-bridge`.
 //!
 //! Module map (ARCHITECTURE §8.1):
 //! - [`shm`]: the `#[repr(C)]` shared layout, [`ShmRegion`], the RT roles [`BridgeClient`] (app)

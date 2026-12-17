@@ -23,7 +23,7 @@ use komponist_audio::StreamConfig;
 use komponist_i18n::Lang;
 use komponist_model::project::DRUM_SAMPLER_CLAP_ID;
 use komponist_model::{PluginFormat, PluginRef};
-use komponist_plugins::PluginDirs;
+use komponist_plugin_manager::PluginDirs;
 use komponist_tokens::size;
 
 use crate::actions::{BitDepth, ExportRange, ExportSettings};
@@ -209,7 +209,7 @@ impl Favorite {
         Favorite {
             format: plugin.format,
             id: plugin.id.clone(),
-            bundled: komponist_plugins::requires_bundled(plugin),
+            bundled: komponist_plugin_manager::requires_bundled(plugin),
             preset: None,
         }
     }
@@ -222,7 +222,7 @@ impl Favorite {
     fn matches_plugin(&self, plugin: &PluginRef) -> bool {
         self.format == plugin.format
             && self.id == plugin.id
-            && self.bundled == komponist_plugins::requires_bundled(plugin)
+            && self.bundled == komponist_plugin_manager::requires_bundled(plugin)
     }
 }
 

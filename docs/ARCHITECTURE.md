@@ -50,7 +50,7 @@ versioned JSON, with external plugin states stored as base64.
 ### 2.4 Plugin format layer
 
 The host implements its own format-independent `HostedPlugin` interface over **clack-host 0.2**
-for CLAP and **vst3 0.3** for VST3. `komponist-hosting` implements both formats. The app uses
+for CLAP and **vst3 0.3** for VST3. `komponist-plugin-host` implements both formats. The app uses
 its CLAP implementation directly for verified shipped devices. `komponist-bridge` uses the same
 hosting layer for third-party CLAP and VST3 instances and communicates with the app through IPC.
 The **nice-plug** fixtures in `test-plugins/` export both formats from the same test sources.
@@ -144,9 +144,9 @@ Their READMEs record provenance.
 | [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
 | [`komponist-plugin-api`](../crates/komponist-plugin-api/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
 | [`komponist-ipc`](../crates/komponist-ipc/README.md) | Shared-memory layout, signalling, control protocol and process watching |
-| [`komponist-hosting`](../crates/komponist-hosting/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
+| [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
 | [`komponist-bridge`](../crates/komponist-bridge/README.md) | Bridge library and utility executable; instance and scan modes |
-| [`komponist-plugins`](../crates/komponist-plugins/README.md) | App-side catalog, scan cache, direct and bridge lifecycle, processor adapters |
+| [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | App-side catalog, scan cache, direct and bridge lifecycle, processor adapters |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md) | Generated design tokens, colour conversion and embedded font assets |
 | [`komponist-i18n`](../crates/komponist-i18n/README.md) | Generated typed DE/EN text catalog from Fluent sources |
 | [`komponist-ui`](../crates/komponist-ui/README.md) | Shared egui theme, widgets, canvases, plugin-frame header, gallery |
@@ -791,7 +791,7 @@ again only while a view shows it and after something may have changed it (load, 
 edit, parameter change, `mark_dirty`). Bridge exit suppresses plugin teardown code
 that could run after unloading. Scan stdout is isolated from plugin output to preserve JSON.
 
-### 8.2 Hosting core (`komponist-hosting`)
+### 8.2 Hosting core (`komponist-plugin-host`)
 
 `HostedPlugin` covers activation, audio/events, state, parameters, latency, GUI and render mode.
 What only one format or komponist's own devices have is a capability object the plugin hands out
@@ -898,7 +898,7 @@ each plugin. To authorize an in-process instance, the plugin manager additionall
 exact installed bundle path, CLAP ID and file inventory against the manifest. It checks the file
 hashes and loads the library and resources from a private, verified copy in the app's cache.
 Builds without the embedded digest have no shipped inventory. Headless tests can supply a fixture
-inventory and digest through the test API. See [bundle verification](../crates/komponist-plugins/src/bundled_devices.rs)
+inventory and digest through the test API. See [bundle verification](../crates/komponist-plugin-manager/src/bundled_devices.rs)
 and [packaging](INSTALL.md).
 
 Third-party CLAP and VST3 instances use the bridge, including a user-installed copy with the

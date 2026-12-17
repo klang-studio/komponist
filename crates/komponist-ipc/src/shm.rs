@@ -75,7 +75,7 @@ pub const SHM_MAGIC: u32 = u32::from_le_bytes(*b"KPSM");
 pub const SHM_VERSION: u32 = 7;
 
 /// Frames of audio per block the mapping holds. Must equal `komponist_engine::MAX_BLOCK`
-/// (`komponist-plugins` asserts it in a test).
+/// (`komponist-plugin-manager` asserts it in a test).
 pub const MAX_BLOCK: usize = signal_taps::MAX_BLOCK_SAMPLES;
 
 /// Slots of the input event ring (app → bridge). A block carries at most this many events.

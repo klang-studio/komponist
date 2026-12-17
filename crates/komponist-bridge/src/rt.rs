@@ -35,11 +35,11 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use komponist_hosting::{EventOut, HostedProcessor, HostingError, ProcessBlock, ProcessStatus};
 use komponist_ipc::shm::{BLOCK_FLAG_RESET, INPUT_EVENT_CAPACITY, OUTPUT_EVENT_CAPACITY};
 use komponist_ipc::{
     BlockRequest, BlockResult, BlockStatus, BridgeServer, WireEvent, WireEventKind,
 };
+use komponist_plugin_host::{EventOut, HostedProcessor, HostingError, ProcessBlock, ProcessStatus};
 use komponist_rt::WorkInterval;
 use rtrb::{Consumer, Producer, RingBuffer};
 

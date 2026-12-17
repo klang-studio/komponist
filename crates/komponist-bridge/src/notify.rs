@@ -1,6 +1,6 @@
 //! [`BridgeNotify`]: the bridge's [`HostNotify`], the way plugin threads reach the main loop.
 //!
-//! Built on `komponist_hosting::host_loop::PendingNotifications` like `LoopNotify` (same bits, same
+//! Built on `komponist_plugin_host::host_loop::PendingNotifications` like `LoopNotify` (same bits, same
 //! eventfd wake; #243), plus what a real bridge needs on top:
 //!
 //! - **Log lines** are queued with their text for the main loop, which forwards them to the app as
@@ -15,9 +15,9 @@ use std::os::fd::BorrowedFd;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use komponist_hosting::host_loop::PendingNotifications;
-use komponist_hosting::{GuiSize, HostNotification, HostNotify};
 use komponist_ipc::LogLevel;
+use komponist_plugin_host::host_loop::PendingNotifications;
+use komponist_plugin_host::{GuiSize, HostNotification, HostNotify};
 
 /// Pending bit for queued log lines (above every `notification_bits` value).
 pub const LOG_PENDING: u32 = 1 << 31;
@@ -176,7 +176,7 @@ impl HostNotify for BridgeNotify {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_hosting::host_loop::notification_bits as bits;
+    use komponist_plugin_host::host_loop::notification_bits as bits;
 
     #[cfg(windows)]
     fn readable(notify: &BridgeNotify) -> bool {

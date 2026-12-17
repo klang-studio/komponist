@@ -283,27 +283,11 @@ name = "komponist-fuzz"
 version = "0.0.0"
 dependencies = [
  "komponist-audiofile",
- "komponist-hosting",
  "komponist-ipc",
  "komponist-plugin-api",
+ "komponist-plugin-host",
  "libfuzzer-sys",
  "postcard",
-]
-
-[[package]]
-name = "komponist-hosting"
-version = "0.2.0"
-dependencies = [
- "clack-extensions",
- "clack-host",
- "clap-sys",
- "komponist-ipc",
- "komponist-plugin-api",
- "libc",
- "rtrb",
- "rustix",
- "vst3",
- "windows-sys",
 ]
 
 [[package]]
@@ -336,6 +320,22 @@ dependencies = [
  "postcard",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "komponist-plugin-host"
+version = "0.2.0"
+dependencies = [
+ "clack-extensions",
+ "clack-host",
+ "clap-sys",
+ "komponist-ipc",
+ "komponist-plugin-api",
+ "libc",
+ "rtrb",
+ "rustix",
+ "vst3",
+ "windows-sys",
 ]
 
 [[package]]

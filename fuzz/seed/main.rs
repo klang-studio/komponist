@@ -269,7 +269,7 @@ fn wire_event_bytes(e: &WireEvent) -> Vec<u8> {
     out
 }
 
-/// A `KPV3` blob (layout in `komponist-hosting/src/vst3/stream.rs`).
+/// A `KPV3` blob (layout in `komponist-plugin-host/src/vst3/stream.rs`).
 fn vst3_state(component: &[u8], controller: &[u8]) -> Vec<u8> {
     let mut blob = b"KPV3".to_vec();
     blob.extend_from_slice(&1u16.to_le_bytes());

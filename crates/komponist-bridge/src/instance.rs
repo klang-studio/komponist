@@ -45,16 +45,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use komponist_plugin_api::clap_presets::PresetReport;
 #[cfg(unix)]
-use komponist_hosting::FdEvents;
+use komponist_plugin_host::FdEvents;
 #[cfg(x11_embed)]
-use komponist_hosting::GuiParent;
-use komponist_hosting::host_loop::notification_bits as bits;
-use komponist_hosting::{
+use komponist_plugin_host::GuiParent;
+use komponist_plugin_host::host_loop::notification_bits as bits;
+use komponist_plugin_host::{
     ActivateConfig, ClapPresetApplyError, HostContext, HostNotify, HostedPlugin, HostingError,
     PluginKind, RenderMode, TimerId,
 };
-use komponist_plugin_api::clap_presets::PresetReport;
 use std::num::NonZeroU32;
 
 use komponist_ipc::control::{PROTOCOL_VERSION, ReportedPresetValues, StateRestoreError};
@@ -1142,7 +1142,7 @@ impl Bridge {
             host_name: "komponist",
             host_version: env!("CARGO_PKG_VERSION"),
         };
-        let plugin = match komponist_hosting::load(format, bundle, plugin_id, context) {
+        let plugin = match komponist_plugin_host::load(format, bundle, plugin_id, context) {
             Ok(plugin) => plugin,
             Err(e) => return self.error(ErrorContext::Load, e.to_string()),
         };
@@ -1666,7 +1666,7 @@ impl Bridge {
 
         let result = match Request::decode(encoded) {
             Some(edit) => self.captured_edit(|plugin| {
-                komponist_hosting::edit_waveform_marker_state(plugin, slot, edit, expected)
+                komponist_plugin_host::edit_waveform_marker_state(plugin, slot, edit, expected)
             }),
             None => EditResult::Rejected(EditStatus::Invalid),
         };
@@ -1695,7 +1695,7 @@ impl Bridge {
         };
         let result = match Request::decode(encoded) {
             Some(edit) if declared(&edit) => self.captured_edit(|plugin| {
-                komponist_hosting::edit_device_data_state(plugin, &edit, expected)
+                komponist_plugin_host::edit_device_data_state(plugin, &edit, expected)
             }),
             _ => EditResult::Rejected(EditStatus::Invalid),
         };
@@ -1708,7 +1708,7 @@ impl Bridge {
     fn captured_edit(
         &mut self,
         edit: impl FnOnce(
-            &mut dyn komponist_hosting::HostedPlugin,
+            &mut dyn komponist_plugin_host::HostedPlugin,
         ) -> komponist_plugin_api::waveform_markers::EditResult,
     ) -> komponist_plugin_api::waveform_markers::EditResult {
         use komponist_plugin_api::waveform_markers::{EditResult, EditStatus};

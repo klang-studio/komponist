@@ -409,7 +409,7 @@ fn state_line(ctx: &ViewCtx<'_>, id: komponist_model::TrackId) -> Option<String>
     }
     let (_, instrument) = track.channel.instrument()?;
     match ctx.engine.device_status(instrument.id) {
-        komponist_plugins::DeviceStatus::Missing => {
+        komponist_plugin_manager::DeviceStatus::Missing => {
             let name = crate::views::catalog_plugin_name(
                 lang,
                 ctx.engine.host().catalog(),
@@ -417,7 +417,7 @@ fn state_line(ctx: &ViewCtx<'_>, id: komponist_model::TrackId) -> Option<String>
             );
             Some(lang.inspector_track_silent(lang.arrangement_plugin_missing(name)))
         }
-        komponist_plugins::DeviceStatus::Crashed(reason) => {
+        komponist_plugin_manager::DeviceStatus::Crashed(reason) => {
             Some(lang.inspector_track_silent(
                 crate::views::devices::model::failure_texts(lang, &reason).1,
             ))

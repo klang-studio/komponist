@@ -18,7 +18,7 @@ use komponist_engine::{
     MidiPort, Telemetry, TransportState,
 };
 use komponist_model::Tick;
-use komponist_plugins::ProcessorSetup;
+use komponist_plugin_manager::ProcessorSetup;
 use komponist_processor::MAX_EVENTS_PER_BLOCK;
 
 /// How long [`super::EngineSync::shutdown`] lets the engine drain its last commands.

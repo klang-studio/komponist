@@ -8,7 +8,7 @@ use std::sync::Arc;
 use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{Hue, PluginRef, Project, Tempo, Tick, TrackId};
-use komponist_plugins::bundled_initial_state::InitialMarkers;
+use komponist_plugin_manager::bundled_initial_state::InitialMarkers;
 
 use super::{log_position, prepare_device};
 

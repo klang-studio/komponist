@@ -14,7 +14,7 @@ use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{DeviceId, Project, TrackId};
 use komponist_plugin_api::device_assets::AssetStatus;
 use komponist_plugin_api::waveform_markers::SliceOptions;
-use komponist_plugins::{DeviceStatus, PluginDirs, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginDirs, PluginManagerEvent};
 use komponist_session::device_host::{PluginCatalogHost, PluginHost};
 use komponist_session::project_io::{load_project, save_project};
 use serde_json::{Value, json};

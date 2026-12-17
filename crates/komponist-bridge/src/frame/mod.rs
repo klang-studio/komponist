@@ -83,10 +83,10 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use egui::{Event, Rect, ViewportCommand, vec2};
-use komponist_hosting::GuiSize;
 use komponist_i18n::Lang;
 use komponist_ipc::{BridgeChannel, BridgeMsg, ErrorContext};
 use komponist_plugin_api::frame::{FrameKeyEvent, FrameRect, HeaderModel, KeyMods, keys::Typing};
+use komponist_plugin_host::GuiSize;
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;
 use komponist_ui::plugin_frame::{header, metrics, window_title};

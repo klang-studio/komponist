@@ -58,7 +58,7 @@ use komponist_model::{
     AudioInput, ChannelRef, ClipContent, DeviceId, DeviceRole, Document, EditError, PluginRef,
     Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::{DeviceStatus, FailReason, PluginManagerEvent, SaveSnapshots};
+use komponist_plugin_manager::{DeviceStatus, FailReason, PluginManagerEvent, SaveSnapshots};
 
 use crate::actions::{
     Action, DropTarget, EditAction, GridTarget, PluginAction, ProjectAction, SelectMode,
@@ -983,7 +983,7 @@ impl App {
             }
             PluginManagerEvent::WaveformMarkersEdited { device, result, .. } => {
                 use komponist_plugin_api::waveform_markers::EditStatus;
-                use komponist_plugins::CapturedEditResult;
+                use komponist_plugin_manager::CapturedEditResult;
 
                 match result {
                     CapturedEditResult::Applied {
@@ -1011,7 +1011,7 @@ impl App {
             }
             PluginManagerEvent::DeviceDataEdited { device, result } => {
                 use komponist_plugin_api::device_data::EditStatus;
-                use komponist_plugins::CapturedEditResult;
+                use komponist_plugin_manager::CapturedEditResult;
 
                 match result {
                     CapturedEditResult::Applied {
@@ -3907,8 +3907,8 @@ mod tests {
     };
 
     struct StartupCatalogHost {
-        catalog: komponist_plugins::Catalog,
-        published: komponist_plugins::Catalog,
+        catalog: komponist_plugin_manager::Catalog,
+        published: komponist_plugin_manager::Catalog,
         scanning: Arc<AtomicBool>,
     }
 
@@ -3916,7 +3916,7 @@ mod tests {
         fn create_processor(
             &mut self,
             _: &komponist_model::Device,
-            _: komponist_plugins::ProcessorSetup,
+            _: komponist_plugin_manager::ProcessorSetup,
         ) -> Option<Box<dyn komponist_processor::Processor>> {
             None
         }
@@ -3948,7 +3948,7 @@ mod tests {
             self.catalog.resolve(plugin).map(|_| DeviceRole::Instrument)
         }
 
-        fn catalog(&self) -> &komponist_plugins::Catalog {
+        fn catalog(&self) -> &komponist_plugin_manager::Catalog {
             &self.catalog
         }
 
@@ -3967,7 +3967,7 @@ mod tests {
 
     impl DevicePresentationHost for StartupCatalogHost {}
 
-    fn cold_catalog_app(published: komponist_plugins::Catalog) -> (App, Arc<AtomicBool>) {
+    fn cold_catalog_app(published: komponist_plugin_manager::Catalog) -> (App, Arc<AtomicBool>) {
         let scanning = Arc::new(AtomicBool::new(true));
         let host = StartupCatalogHost {
             catalog: Default::default(),
@@ -3987,7 +3987,9 @@ mod tests {
             return;
         };
         let (mut app, scanning) =
-            cold_catalog_app(komponist_plugins::Catalog::from_entries(vec![hexa.clone()]));
+            cold_catalog_app(komponist_plugin_manager::Catalog::from_entries(vec![
+                hexa.clone(),
+            ]));
         app.dispatch(Action::Edit(EditAction::NewMidiTrack));
         app.dispatch(Action::Ui(UiAction::OpenNewTrackDialog));
         assert!(app.project().tracks.is_empty());
@@ -4034,7 +4036,7 @@ mod tests {
             .catalog()
             .entries()
             .iter()
-            .find(|entry| komponist_plugins::requires_bundled(&entry.plugin))
+            .find(|entry| komponist_plugin_manager::requires_bundled(&entry.plugin))
             .map(|entry| entry.plugin.clone())
         else {
             eprintln!(
@@ -4044,7 +4046,7 @@ mod tests {
         };
         app.ui.dialog = Some(Dialog::Flatten);
         app.dialogs.queued = Some(Dialog::MissingPlugins(vec![
-            komponist_plugins::MissingPlugin {
+            komponist_plugin_manager::MissingPlugin {
                 track: None,
                 device: DeviceId(1),
                 role: DeviceRole::Instrument,

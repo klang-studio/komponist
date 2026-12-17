@@ -24,7 +24,7 @@ use komponist_app::App;
 use komponist_app::actions::{DropTarget, PluginAction};
 use komponist_app::windows::plugin_frame::FrameInfo;
 use komponist_model::{DeviceId, PluginRef};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use x11rb::connection::Connection;
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};

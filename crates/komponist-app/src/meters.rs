@@ -12,7 +12,7 @@ use std::sync::{Arc, Weak};
 
 use komponist_model::{DeviceId, TrackId};
 use komponist_plugin_api::signal_taps::PadActivity;
-use komponist_plugins::signal_taps::SignalTap;
+use komponist_plugin_manager::signal_taps::SignalTap;
 use komponist_processor::{DeviceMeter, SampleTap};
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};

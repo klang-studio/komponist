@@ -27,7 +27,7 @@ use crate::common::ui::{
     button, click_at, click_with, double_click, drag, drag_with, harness, harness_at, right_click,
     run_until,
 };
-use komponist_plugins::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
 
 /// The reference screens show external instruments as installed, even without those bundles.
 struct AllInstalled(PluginHost);
@@ -67,11 +67,11 @@ impl PluginCatalogHost for AllInstalled {
         self.0.role(plugin)
     }
 
-    fn catalog(&self) -> &komponist_plugins::Catalog {
+    fn catalog(&self) -> &komponist_plugin_manager::Catalog {
         self.0.catalog()
     }
 
-    fn missing_plugins(&self, _project: &Project) -> Vec<komponist_plugins::MissingPlugin> {
+    fn missing_plugins(&self, _project: &Project) -> Vec<komponist_plugin_manager::MissingPlugin> {
         Vec::new()
     }
 }

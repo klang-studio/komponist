@@ -20,7 +20,7 @@ use komponist_model::{
     Sidechain, Tap, Tick, TrackId, TrackKind,
 };
 use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, Slot, Snapshot};
-use komponist_plugins::{
+use komponist_plugin_manager::{
     Catalog, DeviceSnapshots, DeviceStatus, PluginManagerEvent, ProcessorSetup,
 };
 use komponist_processor::{
@@ -484,7 +484,7 @@ fn flatten_processes_verified_clap_scale_and_restores_its_state() {
     let dir = tempfile::tempdir().unwrap();
     let host = crate::bundled_current::scan(Path::new(&launcher), dir.path());
     let scale = crate::bundled_current::shipped(&host, "scale");
-    assert!(komponist_plugins::requires_bundled(&scale));
+    assert!(komponist_plugin_manager::requires_bundled(&scale));
     assert_complete_chain(dir.path(), scale, Box::new(host), 0.62, true);
 }
 

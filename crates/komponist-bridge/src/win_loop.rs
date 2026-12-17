@@ -4,7 +4,7 @@
 //! Windows plugins need a message pump on their main thread even without a visible GUI: they
 //! create hidden windows, `SetTimer` timers and COM objects there and post work to them. So the
 //! main thread does nothing but pump window messages ([`WinEventLoop::run`], a
-//! `MsgWaitForMultipleObjectsEx(QS_ALLINPUT)` through `komponist_hosting::host_loop::wake::wait`),
+//! `MsgWaitForMultipleObjectsEx(QS_ALLINPUT)` through `komponist_plugin_host::host_loop::wake::wait`),
 //! and the bridge's work reaches it as a window message of its own.
 //!
 //! # The wake relay (port W6)
@@ -50,9 +50,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use komponist_hosting::host_loop::wake::{self, DeadlineTimer, WakeEvent};
-use komponist_hosting::{HostLoop, HostingError, TimerId};
 use komponist_ipc::{BridgeChannel, ChannelError, ControlMsg};
+use komponist_plugin_host::host_loop::wake::{self, DeadlineTimer, WakeEvent};
+use komponist_plugin_host::{HostLoop, HostingError, TimerId};
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WAIT_FAILED, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};

@@ -4693,7 +4693,7 @@ mod tests {
             .iter()
             .find(|entry| {
                 entry.plugin.id == "org.klang-studio.komponist.presse"
-                    && komponist_plugins::requires_bundled(&entry.plugin)
+                    && komponist_plugin_manager::requires_bundled(&entry.plugin)
             })
             .expect("build the bundles with scripts/build-test-plugins.sh")
             .plugin
@@ -4711,7 +4711,7 @@ mod tests {
         };
         let _ = host.create_processor(
             &device,
-            komponist_plugins::ProcessorSetup {
+            komponist_plugin_manager::ProcessorSetup {
                 sample_rate: 48_000.0,
                 max_block: 256,
             },
@@ -4732,7 +4732,7 @@ mod tests {
             &mut host,
             "native layout of the Presse",
             Box::new(|host| {
-                host.status(device.id) == komponist_plugins::DeviceStatus::Ok
+                host.status(device.id) == komponist_plugin_manager::DeviceStatus::Ok
                     && host.native_layout(device.id).is_some()
                     && host.params(device.id).is_some()
             }),

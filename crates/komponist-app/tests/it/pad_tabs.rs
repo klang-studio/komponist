@@ -22,7 +22,7 @@ use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewClip, NewClipContent, NewTrack, StepRowSpec};
 use komponist_model::{ClipId, DeviceId, PluginFormat, Project, Tick, TrackId};
 use komponist_plugin_api::native_layout::PadPresentation;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginCatalogHost as _;
 
 const PADS: &str = "org.klang-studio.komponist.test-pads";

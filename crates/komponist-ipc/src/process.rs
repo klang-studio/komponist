@@ -85,7 +85,7 @@ use rustix::process::Pid;
 #[cfg(unix)]
 use rustix::time::Timespec;
 
-/// How a watched process ended; the fields of `komponist_plugins::FailReason::Exited`.
+/// How a watched process ended; the fields of `komponist_plugin_manager::FailReason::Exited`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ProcessExit {
     /// Exit code, if it exited normally.

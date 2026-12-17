@@ -32,7 +32,7 @@ use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::{
     Device, DeviceId, DeviceRole, Document, PluginRef, Project, Tick, TickRange,
 };
-use komponist_plugins::PluginManagerEvent;
+use komponist_plugin_manager::PluginManagerEvent;
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 
@@ -272,7 +272,7 @@ fn engine_cpu_16_hexa_tracks_and_8_bridges() {
     }
 }
 
-fn bridges_case(dirs: &komponist_plugins::PluginDirs, workers: u32) {
+fn bridges_case(dirs: &komponist_plugin_manager::PluginDirs, workers: u32) {
     let mut host = komponist_session::device_host::PluginHost::headless_fixture();
     host.start_scan(dirs);
     let deadline = Instant::now() + PATIENCE;

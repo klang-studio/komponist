@@ -23,7 +23,7 @@ use komponist_plugin_api::clap_presets::{
     ClapPreset, ClapPresetLocation, ClapPresetSource, DevicePreset,
 };
 use komponist_plugin_api::params::ParamInfo;
-use komponist_plugins::{
+use komponist_plugin_manager::{
     Catalog, DeviceSnapshots, DeviceStatus, FailReason, PluginDirs, PluginError,
     PluginManagerEvent, ProcessorSetup, SaveSnapshots, ScanReport,
 };

@@ -23,7 +23,7 @@ use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::project::VOLUME_DB_MIN;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, Tick, TrackId};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 use fake_host::{FakeHost, plugin, screens_catalog};
 
@@ -1148,7 +1148,7 @@ fn insert_slots_show_the_device_status() {
     let (surge, eq) = (pad.channel.devices[0].id, pad.channel.devices[1].id);
     let host = FakeHost::new().status(surge, DeviceStatus::Loading).status(
         eq,
-        DeviceStatus::Crashed(komponist_plugins::FailReason::Exited {
+        DeviceStatus::Crashed(komponist_plugin_manager::FailReason::Exited {
             code: None,
             signal: Some(11),
         }),

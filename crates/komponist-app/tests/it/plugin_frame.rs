@@ -31,7 +31,7 @@ use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef};
 use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetLocation, ClapPresetSource};
 use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, KeyMods};
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{
+use komponist_plugin_manager::{
     Catalog, DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup,
 };
 use komponist_processor::Processor;
@@ -471,7 +471,7 @@ impl ProcessorHost for FakeHost {
         let mut s = self.script.borrow_mut();
         s.created.push(device.id);
         let status = if self.catalog.resolve(&device.plugin).is_some() {
-            if !komponist_plugins::requires_bundled(&device.plugin) {
+            if !komponist_plugin_manager::requires_bundled(&device.plugin) {
                 s.known.push(device.id);
             }
             DeviceStatus::Ok
@@ -546,7 +546,7 @@ impl PresetHost for FakeHost {
         } else {
             self.catalog
                 .resolve(&device.plugin)
-                .filter(|entry| komponist_plugins::requires_bundled(&entry.plugin))
+                .filter(|entry| komponist_plugin_manager::requires_bundled(&entry.plugin))
                 .map_or(&[], |entry| entry.clap_presets.as_slice())
         }
     }

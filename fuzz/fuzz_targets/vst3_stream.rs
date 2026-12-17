@@ -8,5 +8,5 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         return;
     };
     let (initial, ops) = rest.split_at(usize::from(len).min(rest.len()));
-    komponist_hosting::fuzzing::vst3_stream(initial, ops);
+    komponist_plugin_host::fuzzing::vst3_stream(initial, ops);
 });

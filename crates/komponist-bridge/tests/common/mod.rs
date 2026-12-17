@@ -399,7 +399,7 @@ impl Bridge {
     /// Loads `plugin_id` from `bundle`; the format comes from the extension (`.clap`, `.vst3`).
     pub fn load(&mut self, bundle: &Path, plugin_id: &str) -> LoadedInfo {
         self.send(ControlMsg::Load {
-            format: komponist_hosting::bundle_format(bundle).unwrap_or(PluginFormat::Clap),
+            format: komponist_plugin_host::bundle_format(bundle).unwrap_or(PluginFormat::Clap),
             bundle: bundle.to_path_buf(),
             plugin_id: plugin_id.into(),
         });

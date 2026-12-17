@@ -21,7 +21,7 @@ use komponist_plugin_api::device_assets::{
 };
 use komponist_plugin_api::frame::HeaderModel;
 use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{
+use komponist_plugin_manager::{
     AssetEdit, AssetEditPreparation, Catalog, DeviceSnapshots, DeviceStatus, MissingPlugin,
     PluginDirs, PluginError, PluginManager, PluginManagerConfig, PluginManagerEvent,
     ProcessorSetup, SaveSnapshots, ScanProgress, ScanReport,
@@ -336,7 +336,7 @@ pub trait PresetHost {
         &self,
         _plugin: &PluginRef,
         _source: &ClapPresetSource,
-    ) -> Option<komponist_plugins::PresetPreparation> {
+    ) -> Option<komponist_plugin_manager::PresetPreparation> {
         None
     }
 }
@@ -541,7 +541,7 @@ pub trait DevicePresentationHost {
         &self,
         _device: DeviceId,
         _key: &str,
-    ) -> Option<&komponist_plugins::signal_taps::SignalTap> {
+    ) -> Option<&komponist_plugin_manager::signal_taps::SignalTap> {
         None
     }
 
@@ -632,7 +632,7 @@ impl PluginHost {
 
     fn for_test_inventory(
         config: PluginManagerConfig,
-        inventory: Arc<komponist_plugins::bundled_devices::BundledClap>,
+        inventory: Arc<komponist_plugin_manager::bundled_devices::BundledClap>,
     ) -> Self {
         Self {
             manager: PluginManager::for_test_inventory(config, inventory),
@@ -647,10 +647,10 @@ impl PluginHost {
         use std::sync::OnceLock;
         use std::time::{Duration, Instant};
 
-        use komponist_plugins::bundled_devices::BundledClap;
+        use komponist_plugin_manager::bundled_devices::BundledClap;
 
         struct Fixtures {
-            config: komponist_plugins::PluginManagerConfig,
+            config: komponist_plugin_manager::PluginManagerConfig,
             inventory: Option<Arc<BundledClap>>,
             _cache_dir: tempfile::TempDir,
         }
@@ -675,7 +675,7 @@ impl PluginHost {
                         .catalog()
                         .entries()
                         .iter()
-                        .any(|entry| { komponist_plugins::requires_bundled(&entry.plugin) }),
+                        .any(|entry| { komponist_plugin_manager::requires_bundled(&entry.plugin) }),
                 "the required headless fixture scan found no verified CLAP devices"
             );
             host
@@ -688,7 +688,8 @@ impl PluginHost {
         static FIXTURES: OnceLock<Fixtures> = OnceLock::new();
         let fixtures = FIXTURES.get_or_init(|| {
             let cache_dir = tempfile::tempdir().expect("create headless fixture cache");
-            let mut config = komponist_plugins::PluginManagerConfig::defaults(cache_dir.path());
+            let mut config =
+                komponist_plugin_manager::PluginManagerConfig::defaults(cache_dir.path());
             let workspace_target =
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
             let candidate = std::env::current_exe().ok().and_then(|exe| {
@@ -996,7 +997,7 @@ impl PresetHost for PluginHost {
         &self,
         plugin: &PluginRef,
         source: &ClapPresetSource,
-    ) -> Option<komponist_plugins::PresetPreparation> {
+    ) -> Option<komponist_plugin_manager::PresetPreparation> {
         self.manager.prepare_clap_preset(plugin, source)
     }
 
@@ -1176,7 +1177,7 @@ impl DevicePresentationHost for PluginHost {
         &self,
         device: DeviceId,
         key: &str,
-    ) -> Option<&komponist_plugins::signal_taps::SignalTap> {
+    ) -> Option<&komponist_plugin_manager::signal_taps::SignalTap> {
         self.manager.signal_tap(device, key)
     }
 

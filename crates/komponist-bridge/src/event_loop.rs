@@ -2,8 +2,8 @@
 //!
 //! One `poll()` per tick over the caller's own fds (the control socket and the notification
 //! eventfd) and every fd the plugin registered, with a timeout that ends at the next due timer.
-//! No X11 connection of its own. The fds and their policies are `komponist_hosting`'s
-//! [`PluginFds`], the same as in `komponist_hosting::host_loop::PollLoop` (its module docs explain
+//! No X11 connection of its own. The fds and their policies are `komponist_plugin_host`'s
+//! [`PluginFds`], the same as in `komponist_plugin_host::host_loop::PollLoop` (its module docs explain
 //! them; #243): the write cooldown (`DEFAULT_WRITE_INTERVAL`, 50 ms after the last `WRITE` report,
 //! so a JUCE plugin that registers its always-writable X11 socket with `READ | WRITE`, Dexed,
 //! cannot make the loop spin) and `POLLNVAL` parking. Unlike `PollLoop` this loop also polls the
@@ -17,8 +17,8 @@ use std::os::fd::RawFd;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use komponist_hosting::host_loop::{DEFAULT_WRITE_INTERVAL, PluginFds};
-use komponist_hosting::{FdEvents, HostLoop, HostingError, TimerId};
+use komponist_plugin_host::host_loop::{DEFAULT_WRITE_INTERVAL, PluginFds};
+use komponist_plugin_host::{FdEvents, HostLoop, HostingError, TimerId};
 use rustix::event::PollFd;
 
 /// Plugin fds that are ready and timers that are due after one [`EventLoop::poll`].

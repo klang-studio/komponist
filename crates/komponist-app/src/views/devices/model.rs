@@ -11,8 +11,8 @@ use komponist_plugin_api::native_layout::{
 };
 use komponist_plugin_api::params::ParamInfo as WireInfo;
 use komponist_plugin_api::params::ParamValue;
-use komponist_plugins::params::{is_listed, param_info};
-use komponist_plugins::{DeviceStatus, FailReason, requires_bundled};
+use komponist_plugin_manager::params::{is_listed, param_info};
+use komponist_plugin_manager::{DeviceStatus, FailReason, requires_bundled};
 use komponist_session::device_host::DeviceHost;
 use komponist_session::spectrum::Analysis;
 use komponist_tokens::{device, typography};

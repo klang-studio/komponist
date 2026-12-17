@@ -245,7 +245,7 @@ fn the_dropdown_shows_the_loaded_preset_and_a_star_after_an_edit_until_undo() {
 
 #[test]
 fn a_fresh_direct_device_reports_its_baseline_before_the_start_preset() {
-    use komponist_plugins::PluginManagerEvent;
+    use komponist_plugin_manager::PluginManagerEvent;
 
     let mut app = App::headless(Project::new("Preset baseline"));
     let plugin = plugin(&app, "hexa");
@@ -333,13 +333,13 @@ fn a_saved_modified_preset_reopens_with_its_mark_not_the_start_preset() {
 
     let mut app = App::headless(komponist_model::persist::from_json(&serialized).unwrap());
     let mut seen = step_until(&mut app, "the reopened Hexa", |app| {
-        app.engine().host().status(device) == komponist_plugins::DeviceStatus::Ok
+        app.engine().host().status(device) == komponist_plugin_manager::DeviceStatus::Ok
     });
     seen.extend(step_for(&mut app, std::time::Duration::from_millis(300)));
     assert!(
         seen.iter().any(|event| matches!(
             event,
-            komponist_plugins::PluginManagerEvent::ClapPresetReported { startup: true, .. }
+            komponist_plugin_manager::PluginManagerEvent::ClapPresetReported { startup: true, .. }
         )),
         "Hexa reports Init at startup: {seen:?}"
     );

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTECTED = {
     "komponist-app",
     "komponist-ui",
-    "komponist-plugins",
+    "komponist-plugin-manager",
     "komponist-engine",
     "komponist-model",
     "komponist-processor",

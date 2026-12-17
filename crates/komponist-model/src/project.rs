@@ -6,7 +6,7 @@
 //! device.
 //!
 //! Only what must survive a save lives here. Runtime state (device status "lädt / abgestürzt /
-//! fehlt", playhead, selection, zoom) belongs to `komponist-plugins`, the engine and the app.
+//! fehlt", playhead, selection, zoom) belongs to `komponist-plugin-manager`, the engine and the app.
 //!
 //! Units used throughout: positions and lengths in [`Tick`]s (960 PPQ); MIDI pitch and velocity
 //! `0 ..= 127`; volume in dB; pan `-1.0 ..= 1.0` (left … right).
@@ -734,7 +734,7 @@ pub enum DeviceRole {
 
 /// Identifies a plugin independent of where it is installed.
 ///
-/// Resolved against the catalog of `komponist-plugins` when a project opens. An unresolved
+/// Resolved against the catalog of `komponist-plugin-manager` when a project opens. An unresolved
 /// reference makes the device "fehlt" (S06), with its state kept.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PluginRef {

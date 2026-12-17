@@ -23,7 +23,7 @@ use egui::{
     vec2,
 };
 use komponist_model::PluginRef;
-use komponist_plugins::{ScanReport, SkippedBundleKind};
+use komponist_plugin_manager::{ScanReport, SkippedBundleKind};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{Icon, TrackPalette, color, radius};
@@ -275,7 +275,7 @@ fn scan_rows(ui: &Ui, ctx: &ViewCtx<'_>, rows: &mut Vec<Row>) {
         );
         let external = rows.iter().position(|row| {
             matches!(&row.kind,
-            RowKind::Plugin { plugin, .. } if !komponist_plugins::requires_bundled(plugin))
+            RowKind::Plugin { plugin, .. } if !komponist_plugin_manager::requires_bundled(plugin))
         });
         let area = if segment == BrowserSegment::Effects {
             "effects"
@@ -1227,7 +1227,7 @@ fn match_range(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
 }
 
 /// While a plugin is dragged: its name at the pointer, in a tooltip frame.
-fn drag_ghost(ctx: &egui::Context, catalog: &komponist_plugins::Catalog) {
+fn drag_ghost(ctx: &egui::Context, catalog: &komponist_plugin_manager::Catalog) {
     let text = if let Some(plugin) = egui::DragAndDrop::payload::<PluginRef>(ctx) {
         crate::views::catalog_plugin_name(komponist_ui::lang(ctx), catalog, &plugin)
     } else if let Some(preset) = egui::DragAndDrop::payload::<PresetDrag>(ctx) {

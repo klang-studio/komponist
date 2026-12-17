@@ -4,7 +4,7 @@ use super::*;
 
 use crate::dialogs::file::Purpose;
 use komponist_plugin_api::clap_presets::{ClapPresetSource, DevicePreset};
-use komponist_plugins::PresetPreparation;
+use komponist_plugin_manager::PresetPreparation;
 use serde::{Deserialize, Serialize};
 use std::io::Read as _;
 use std::sync::mpsc::{self, Receiver, TryRecvError};

@@ -9,7 +9,7 @@ use komponist_engine::export::{
     BitDepth, ExportError, ExportJob, ExportReport, TRACK_TAIL_SECONDS, TrackExport,
 };
 use komponist_model::{DeviceId, Project, TrackId, TrackKind, edits};
-use komponist_plugins::DeviceSnapshots;
+use komponist_plugin_manager::DeviceSnapshots;
 use komponist_session::export::TrackRender;
 
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};

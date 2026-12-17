@@ -22,7 +22,9 @@ use komponist_app::{Action, App};
 use komponist_engine::compile::{self, CompileEnv};
 use komponist_engine::{Command, Engine, EngineConfig, MAX_BLOCK, MidiPort, Program};
 use komponist_model::{DeviceId, DeviceRole, Project, Tick, TrackId, persist};
-use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{
+    DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
 
 const RATE: f32 = 48_000.0;
@@ -1507,7 +1509,8 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             .catalog()
             .resolve(&plugin)
             .expect("scanned SDK example");
-        let komponist_plugins::catalog::PluginLocation::Bundle { path, .. } = &descriptor.location;
+        let komponist_plugin_manager::catalog::PluginLocation::Bundle { path, .. } =
+            &descriptor.location;
         assert_eq!(
             std::fs::canonicalize(path).unwrap(),
             std::fs::canonicalize(bundle).unwrap(),
@@ -1768,7 +1771,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
             .iter()
             .find(|info| info.name == "Gain")
             .unwrap();
-        assert!(komponist_plugins::params::is_automatable(info));
+        assert!(komponist_plugin_manager::params::is_automatable(info));
         info.id
     };
     let synth_gain = gain_id(synth);

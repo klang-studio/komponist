@@ -17,7 +17,7 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, UiAction};
 use komponist_model::DeviceRole;
 use komponist_model::fixtures::empty_project;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginHost;
 
 #[test]

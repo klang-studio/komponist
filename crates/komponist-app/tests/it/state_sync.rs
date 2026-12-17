@@ -16,7 +16,7 @@ use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
 use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginCatalogHost;
 
 fn undo(app: &mut App) {
