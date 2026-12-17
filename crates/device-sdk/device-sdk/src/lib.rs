@@ -1935,6 +1935,34 @@ fn card_labels(
     carded: &mut BTreeSet<ParamId>,
 ) -> Result<(), LayoutError> {
     let bound: Vec<ParamId> = bound.into_iter().collect();
+    let own = own_card_labels(panel, &bound, carded);
+    if let Some(shared) = shared_card_labels(&own) {
+        if let Some(labels) = shared {
+            wire_cell["card_labels"] = json!(compact(labels.clone(), panel));
+        }
+        return Ok(());
+    }
+    if wire_cell.get("band_controls").is_some() {
+        return Err(error("band controls need the same card labels"));
+    }
+    // Each parameter's compact labels by its CLAP id, compacted once.
+    let mut by_wire = BTreeMap::new();
+    for (id, labels) in bound.iter().zip(own) {
+        if let Some(labels) = labels {
+            by_wire.insert(resolve_id(id)?, json!(compact(labels.clone(), panel)));
+        }
+    }
+    label_variant_bindings(wire_cell, &by_wire);
+    Ok(())
+}
+
+/// The card labels of each parameter in `bound` (`None` without), recording in `carded` the
+/// parameters that have some.
+fn own_card_labels<'a>(
+    panel: &'a Panel,
+    bound: &[ParamId],
+    carded: &mut BTreeSet<ParamId>,
+) -> Vec<Option<&'a Labels>> {
     let own: Vec<Option<&Labels>> = bound.iter().map(|id| panel.card_labels.get(id)).collect();
     carded.extend(
         bound
@@ -1943,47 +1971,43 @@ fn card_labels(
             .filter(|(_, labels)| labels.is_some())
             .map(|(id, _)| id.clone()),
     );
-    if own.windows(2).all(|pair| pair[0] == pair[1]) {
-        if let Some(Some(labels)) = own.first() {
-            wire_cell["card_labels"] = json!(compact((*labels).clone(), panel));
-        }
-        return Ok(());
-    }
-    if wire_cell.get("band_controls").is_some() {
-        return Err(error("band controls need the same card labels"));
-    }
-    let mut by_wire = BTreeMap::new();
-    for (id, labels) in bound.iter().zip(own) {
-        if let Some(labels) = labels {
-            by_wire.insert(resolve_id(id)?, labels);
-        }
-    }
-    let bindings: Vec<&mut Value> = match wire_cell {
-        Value::Object(cell) => cell
-            .iter_mut()
-            .filter(|(key, _)| *key == "variants" || *key == "value_variants")
-            .flat_map(|(key, list)| match (key.as_str(), list) {
-                ("variants", Value::Array(list)) => list.iter_mut().collect::<Vec<_>>(),
-                ("value_variants", Value::Array(entries)) => entries
-                    .iter_mut()
-                    .filter_map(|entry| entry.get_mut("variants")?.as_array_mut())
-                    .flatten()
-                    .collect(),
-                _ => Vec::new(),
-            })
-            .collect(),
-        _ => Vec::new(),
+    own
+}
+
+/// The card labels every binding shares (`Some(None)`: none has any), or `None` where they
+/// differ.
+fn shared_card_labels<'a>(own: &[Option<&'a Labels>]) -> Option<Option<&'a Labels>> {
+    own.windows(2)
+        .all(|pair| pair[0] == pair[1])
+        .then(|| own.first().copied().flatten())
+}
+
+/// Sets `card_labels` on every binding of the cell's `variants` and `value_variants` whose
+/// parameter has an entry in `by_wire`, visiting each binding once in place.
+fn label_variant_bindings(wire_cell: &mut Value, by_wire: &BTreeMap<u32, Value>) {
+    let Value::Object(cell) = wire_cell else {
+        return;
     };
-    for binding in bindings {
+    let mut label = |binding: &mut Value| {
         let labels = binding
             .get("param_id")
             .and_then(Value::as_u64)
             .and_then(|id| by_wire.get(&(id as u32)));
         if let Some(labels) = labels {
-            binding["card_labels"] = json!(compact((*labels).clone(), panel));
+            binding["card_labels"] = labels.clone();
+        }
+    };
+    for (key, list) in cell.iter_mut() {
+        match (key.as_str(), list) {
+            ("variants", Value::Array(list)) => list.iter_mut().for_each(&mut label),
+            ("value_variants", Value::Array(entries)) => entries
+                .iter_mut()
+                .filter_map(|entry| entry.get_mut("variants")?.as_array_mut())
+                .flatten()
+                .for_each(&mut label),
+            _ => {}
         }
     }
-    Ok(())
 }
 
 fn fixed_binding(cell: &Cell) -> Result<&ParamId, LayoutError> {
