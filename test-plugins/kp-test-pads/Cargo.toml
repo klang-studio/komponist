@@ -11,5 +11,5 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 clap-sys = "=0.5.0"
-# The layout types and the signal-tap codecs (precedent: the plugin SDK's path dependency).
+# The layout types and the signal-tap codecs (precedent: the device SDK's path dependency).
 komponist-plugin-contract = { path = "../../crates/komponist-plugin-contract" }

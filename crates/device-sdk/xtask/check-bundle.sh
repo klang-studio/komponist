@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The workflow runs this from crates/plugin-sdk on each native target.
+# The workflow runs this from crates/device-sdk on each native target.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then

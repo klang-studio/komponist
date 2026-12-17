@@ -1,6 +1,6 @@
 /target
 /dist
 /test-plugins/target
-/crates/plugin-sdk/target
+/crates/device-sdk/target
 /scripts/local.env
 __pycache__/

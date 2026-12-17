@@ -1,10 +1,10 @@
-name: Plugin SDK
+name: Device SDK
 
 on:
   push:
     branches: [main]
     paths:
-      - "crates/plugin-sdk/**"
+      - "crates/device-sdk/**"
       - "docs/device-extensions/**"
       - "crates/builtin-devices/core/**"
       - "crates/komponist-processor/**"
@@ -21,7 +21,7 @@ on:
       - ".github/workflows/device-sdk.yml"
   pull_request:
     paths:
-      - "crates/plugin-sdk/**"
+      - "crates/device-sdk/**"
       - "docs/device-extensions/**"
       - "crates/builtin-devices/core/**"
       - "crates/komponist-processor/**"
@@ -62,7 +62,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: crates/plugin-sdk
+        working-directory: crates/device-sdk
     env:
       CARGO_TERM_COLOR: always
       TARGET: ${{ matrix.target }}
@@ -76,7 +76,7 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: crates/plugin-sdk -> target
+          workspaces: crates/device-sdk -> target
       - name: Clippy the SDK
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test the SDK source
@@ -90,6 +90,6 @@ jobs:
         with:
           name: device-sdk-example-${{ matrix.target }}
           path: |
-            crates/plugin-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.tar.gz
-            crates/plugin-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.json
+            crates/device-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.tar.gz
+            crates/device-sdk/target/device-sdk-dist/device-sdk-example-${{ matrix.target }}.json
           if-no-files-found: error

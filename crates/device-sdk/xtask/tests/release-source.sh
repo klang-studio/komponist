@@ -6,7 +6,7 @@ sdk="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 repo="$scratch/checkout"
-sdk_dir="$repo/crates/plugin-sdk"
+sdk_dir="$repo/crates/device-sdk"
 mkdir -p "$sdk_dir/xtask" "$sdk_dir/licenses" "$scratch/bin"
 cp "$sdk/../../.gitignore" "$repo/.gitignore"
 cp "$sdk/xtask/check-bundle.sh" "$sdk_dir/xtask/check-bundle.sh"

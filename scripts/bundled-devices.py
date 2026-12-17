@@ -15,7 +15,7 @@ import tempfile
 from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
-SDK = REPO / "crates" / "plugin-sdk"
+SDK = REPO / "crates" / "device-sdk"
 MANIFEST = "manifest.json"
 LICENSES = {
     "LICENSE": REPO / "LICENSE",

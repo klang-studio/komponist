@@ -1,6 +1,6 @@
 # komponist-plugin-contract
 
-Defines the CLAP extension contracts, parameter metadata and frame types shared by the plugin SDK,
+Defines the CLAP extension contracts, parameter metadata and frame types shared by the device SDK,
 the app and plugin hosts.
 
 - [Native layout](src/native_layout.rs), [canvas data](src/device_canvas.rs) and

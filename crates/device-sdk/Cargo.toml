@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
-    "author",
+    "device-sdk",
     "example",
     "xtask",
-    "bundled-adapter",
+    "device-adapter",
 ]
 
 [workspace.package]
@@ -22,5 +22,5 @@ komponist-i18n = { path = "../komponist-i18n" }
 komponist-plugin-contract = { path = "../komponist-plugin-contract" }
 komponist-model = { path = "../komponist-model" }
 komponist-device-dsp = { path = "../komponist-device-dsp" }
-komponist-device-sdk = { path = "author" }
+komponist-device-sdk = { path = "device-sdk" }
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }

@@ -1,12 +1,12 @@
-# Plugin SDK
+# Device SDK
 
-This workspace contains a source-pinned [Rust SDK](author/) and a [stereo gain example](example/).
+This workspace contains a source-pinned [Rust SDK](device-sdk/) and a [stereo gain example](example/).
 The example is an ordinary CLAP audio effect. It reports Gain and Mix through the standard CLAP
 parameter extension and supplies a localized native panel through the [device-layout
 extension](../../docs/device-extensions/README.md). A CLAP host can load the bundle as usual.
 Komponist runs DSP in its plugin bridge and draws the validated panel in the app.
 
-The internal [`bundled-adapter`](bundled-adapter/) package connects Komponist's own device
+The internal [`device-adapter`](device-adapter/) package connects Komponist's own device
 processors to the SDK. The sources for each shipped bundle are in its
 [device directory](../builtin-devices/).
 
@@ -18,14 +18,14 @@ on Linux, Xcode Command Line Tools on macOS, MSVC Build Tools on Windows). The s
 workspace builds the CLAP example independently of the app. It uses its own lockfile.
 
 ```sh
-cd crates/plugin-sdk
+cd crates/device-sdk
 cargo test --locked --workspace
 cargo run --locked -p device-sdk-xtask -- bundle --release
 cargo run --locked -p device-sdk-xtask -- validate target/bundled/device_sdk_example.clap
 ```
 
 With the default Cargo target directory, the bundle is at
-`crates/plugin-sdk/target/bundled/device_sdk_example.clap`. The app and the bundle must target
+`crates/device-sdk/target/bundled/device_sdk_example.clap`. The app and the bundle must target
 the same architecture. The bundle command accepts `--target TRIPLE` and `--out-dir DIRECTORY`
 when you need to specify the build target or stage the output elsewhere.
 
@@ -72,7 +72,7 @@ from the repository root in Bash on Linux or macOS:
 
 ```sh
 scratch="$(mktemp -d)"
-sdk=crates/plugin-sdk/Cargo.toml
+sdk=crates/device-sdk/Cargo.toml
 cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --release --out-dir "$scratch/native"
 cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --release --no-default-features --out-dir "$scratch/plain"
 KOMPONIST_SDK_EXAMPLE="$scratch/native/device_sdk_example.clap" \
@@ -86,7 +86,7 @@ On Windows, run this in PowerShell from the repository root:
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 $native = Join-Path $scratch 'native'
 $plain = Join-Path $scratch 'plain'
-$sdk = 'crates/plugin-sdk/Cargo.toml'
+$sdk = 'crates/device-sdk/Cargo.toml'
 cargo run --locked --manifest-path $sdk -p device-sdk-xtask -- bundle --release --out-dir $native
 cargo run --locked --manifest-path $sdk -p device-sdk-xtask -- bundle --release --no-default-features --out-dir $plain
 $env:KOMPONIST_SDK_EXAMPLE = Join-Path $native 'device_sdk_example.clap'
@@ -105,7 +105,7 @@ device core. For example, with a pinned checkout in a sibling directory named
 ```toml
 [dependencies]
 komponist-device-core = { path = "../komponist-source/crates/builtin-devices/core" }
-komponist-device-sdk = { path = "../komponist-source/crates/plugin-sdk/author" }
+komponist-device-sdk = { path = "../komponist-source/crates/device-sdk/device-sdk" }
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 ```
 
@@ -226,7 +226,7 @@ the preset name into your state for the host: komponist does not read it. See
 ## Prepare release metadata
 
 Use a clean Git checkout of the reviewed revision. Run the same release script as CI from
-`crates/plugin-sdk` on the native build host. It uses Bash (Git Bash on Windows) and Python.
+`crates/device-sdk` on the native build host. It uses Bash (Git Bash on Windows) and Python.
 For example, on Linux x86-64:
 
 ```sh

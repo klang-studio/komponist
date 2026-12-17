@@ -2,7 +2,7 @@
 
 Each built-in instrument, audio effect and MIDI effect keeps its implementation, CLAP entry
 and tests in one device directory. The `clap/` package produces the standalone bundle and
-uses the shared adapter in the [Plugin SDK](../plugin-sdk/). See [Bundled devices](BUNDLED-DEVICES.md)
+uses the shared adapter in the [Device SDK](../device-sdk/). See [Bundled devices](BUNDLED-DEVICES.md)
 for the release inventory and tests.
 
 The [device core](core/) defines the unstable Rust API for catalog metadata, parameters, layouts,

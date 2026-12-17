@@ -117,9 +117,9 @@ keep their stdout and stderr protocols.
 
 ## 4. Workspace and crates
 
-The Cargo workspace uses Rust edition 2024 and resolver 3. The [Plugin SDK](../crates/plugin-sdk/README.md)
+The Cargo workspace uses Rust edition 2024 and resolver 3. The [Device SDK](../crates/device-sdk/README.md)
 and `test-plugins/` have their own workspaces. The root workspace builds the shipped CLAP packages
-using the SDK's author crate and bundled adapter as path dependencies.
+using the SDK's `komponist-device-sdk` and `komponist-device-adapter` as path dependencies.
 A clone builds without sibling repositories: **klang-dsp** is a git dependency pinned to a commit;
 **hexa-core** and **sampler-core** are vendored engines developed independently in this repository.
 Their READMEs record provenance.
@@ -139,8 +139,8 @@ Their READMEs record provenance.
 | [`komponist-device-core`](../crates/builtin-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
 | [`komponist-sampler-shared`](../crates/builtin-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
 | [`komponist-sampler-clap`](../crates/builtin-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
-| [`komponist-device-sdk`](../crates/plugin-sdk/author/) | Author-facing Rust SDK for CLAP devices and native layouts |
-| [`komponist-device-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
+| [`komponist-device-sdk`](../crates/device-sdk/device-sdk/) | Author-facing Rust SDK for CLAP devices and native layouts |
+| [`komponist-device-adapter`](../crates/device-sdk/device-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
 | [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
 | [`komponist-plugin-contract`](../crates/komponist-plugin-contract/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
 | [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | Shared-memory layout, signalling, control protocol and process watching |

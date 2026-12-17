@@ -38,7 +38,7 @@ scripts/worktree.sh remove kp-wt-WP-60            # after the merge
 Each worktree builds into its own `target/`, which `scripts/worktree.sh` makes a symlink into
 `$KOMPONIST_TARGET_ROOT/<name>/` when that variable is set (on the owner's machine an NVMe folder, set in the
 untracked `scripts/local.env` of the main checkout), so build I/O stays off the encrypted system disk. The same goes
-for the target folders of the separate cargo workspaces (`crates/plugin-sdk/target`, `test-plugins/target`,
+for the target folders of the separate cargo workspaces (`crates/device-sdk/target`, `test-plugins/target`,
 `fuzz/target`; the list is `BUILD_DIRS` in the script). The first build of egui/wgpu takes a few minutes.
 
 `scripts/worktree.sh link` sets up the same symlinks in the checkout it runs from (in `komponist/`: under

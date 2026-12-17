@@ -413,7 +413,7 @@ explains the module's job and its threading rules. Read those first. Comments of
 thread a function runs on ("Non-RT", "RT", "UI thread only"): take them seriously.
 
 Not part of the main workspace: [`test-plugins/`](../test-plugins/README.md) (CLAP/VST3 fixtures
-for tests, own workspace) and [`crates/plugin-sdk/`](../crates/plugin-sdk/README.md) (SDK for
+for tests, own workspace) and [`crates/device-sdk/`](../crates/device-sdk/README.md) (SDK for
 third-party CLAP devices with native komponist panels, own workspace). `vendor/` holds the
 Signalsmith Stretch sources and the ASIO SDK.
 

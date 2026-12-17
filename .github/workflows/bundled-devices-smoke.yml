@@ -12,7 +12,7 @@ on:
         default: all
   pull_request:
     paths:
-      - "crates/plugin-sdk/**"
+      - "crates/device-sdk/**"
       - "crates/builtin-devices/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-contract/**"
@@ -102,7 +102,7 @@ jobs:
         with:
           workspaces: |
             . -> target
-            crates/plugin-sdk -> target
+            crates/device-sdk -> target
           key: bundled-devices-release
       - name: Build and stage final CLAP payloads
         run: |
