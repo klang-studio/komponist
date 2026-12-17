@@ -161,3 +161,26 @@ fn reset_synchronizes_the_selected_models() {
         .fold(0.0, f32::max);
     assert_eq!(diff, 0.0, "the used engine kept a model through the reset");
 }
+
+/// A reset clears the acoustic clap's whole state (F27): an eight-hand clap at full force or at
+/// velocity 1, 64 frames, a reset and a second of silence, then a clap at velocity 1 renders
+/// bit-identically either way.
+#[test]
+fn a_reset_clears_the_clap() {
+    let play = |first: u8| {
+        let mut e = engine_with(RATE, &[("snare_model", 0.0), ("clap_hands", 8.0)]);
+        e.strike(Art::Clap, first);
+        render(&mut e, 64);
+        e.reset();
+        render(&mut e, 48_000);
+        strike(&mut e, Art::Clap, 1, 9600)
+    };
+    let (loud, quiet) = (play(127), play(1));
+    assert!(rms(&quiet) > 1e-5, "silent");
+    let diff = loud
+        .iter()
+        .zip(&quiet)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert_eq!(diff, 0.0, "the loud clap before the reset changed the next one");
+}

@@ -84,6 +84,7 @@ impl ClapRoom {
 
     fn reset(&mut self) {
         self.buf.fill(0.0);
+        self.pos = 0;
         self.e = 0.0;
         self.tone.reset();
         self.tone2.reset();
@@ -271,9 +272,22 @@ impl ClapEnsemble {
         }
         self.quiet = if loud { 0 } else { self.quiet + n };
         if self.idle() {
-            self.active = 0;
-            self.room.reset();
-            self.thud.reset();
+            self.clear();
+        }
+    }
+
+    /// Back to silence: every clapper, voice, the thud and the room. The idle path and a reset
+    /// share it, so neither keeps state the other clears.
+    fn clear(&mut self) {
+        self.active = 0;
+        self.quiet = 0;
+        self.room.reset();
+        self.thud.reset();
+        for h in &mut self.hs {
+            h.delay = -1;
+        }
+        for v in &mut self.voices {
+            v.reset();
         }
     }
 
@@ -285,14 +299,7 @@ impl ClapEnsemble {
     }
 
     pub fn reset(&mut self) {
-        self.active = 0;
-        self.room.reset();
-        for h in &mut self.hs {
-            h.delay = -1;
-        }
-        for v in &mut self.voices {
-            v.reset();
-        }
+        self.clear();
     }
 }
 
