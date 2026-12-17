@@ -1,7 +1,7 @@
 //! Instance mode with the VST3 builds of the WP-27 fixtures, through the real binary and the full
 //! IPC path (PLAN WP-32 "Done when"): sound, effect and latency, parameter changes from the app,
 //! state between bridges, `kp-test-crash` killing only its bridge, `kp-test-slow` producing
-//! `Late`. The VST3 layer is the hosting crate's; the bridge dispatches by format.
+//! `Late`. The VST3 layer is the plugin host crate's; the bridge dispatches by format.
 //!
 //! Each test is skipped with a note when its fixture is missing (`scripts/build-test-plugins.sh`).
 

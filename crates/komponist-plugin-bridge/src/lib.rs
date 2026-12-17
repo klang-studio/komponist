@@ -81,7 +81,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 /// Whether bridges embed plugin GUIs on this OS (Linux: into the app's frame; macOS and Windows:
 /// into the bridge's own frame window, #52 and port W6). For the app and its tests, which do not
-/// link the hosting crate directly.
+/// link the plugin host crate directly.
 pub use komponist_plugin_host::GUI_EMBEDDING;
 
 /// Process exit codes.
