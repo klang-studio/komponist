@@ -5,8 +5,10 @@ mod panel;
 use komponist_device_adapter::{Binding, DeviceDefinition};
 use komponist_device_core::{Dsp, Spec};
 use komponist_model::params::ParamInfo;
-use komponist_sampler_clap::{AssetEditIntent, Sampled, SampledDefinition, SliceSettingsCodec};
 use komponist_sampler_shared::{ManagedLoader, SamplerHandle};
+use komponist_sampler_shared_clap::{
+    AssetEditIntent, Sampled, SampledDefinition, SliceSettingsCodec,
+};
 use nice_plug::prelude::*;
 
 struct GeneralSampler;

@@ -98,7 +98,7 @@ pub fn wait_for_scan(host: &mut PluginHost, what: &str) {
 
 /// Scan a real device fixture as an ordinary external CLAP.
 pub fn native_fixture(dir: &Path, bundle: &str, id: &str) -> Option<(PluginHost, PluginRef)> {
-    let dirs = clap_fixture_dirs("builtin-clap", bundle)?;
+    let dirs = clap_fixture_dirs("bundled-clap", bundle)?;
     let host = scan_fixture_host(dir, &dirs);
     let plugin = host
         .catalog()

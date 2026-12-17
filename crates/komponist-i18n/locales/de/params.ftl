@@ -987,7 +987,7 @@ param-general-sampler-velocity-target = Velocity-Ziel
 param-general-sampler-velocity-depth = Velocity-Stärke
 param-general-sampler-pitch = Tonhöhe
 
-## surf (`builtin-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
+## surf (`bundled-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
 
 # surf: the wavetable of oscillator A.
 param-surf-table-a = Tabelle A
@@ -1058,7 +1058,7 @@ choice-surf-table-resonance = Resonanz
 # surf: factory wavetable.
 choice-surf-table-random = Zufall
 
-## pixel (`builtin-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
+## pixel (`bundled-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
 
 # pixel: the oscillator's shape (also the vibrato's shape).
 param-pixel-shape = Form

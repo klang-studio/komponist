@@ -1,4 +1,4 @@
-//! **volt** (WP-95): a virtual-analog synthesizer, an internal instrument.
+//! **volt** (WP-95): a virtual-analog synthesizer, a bundled instrument.
 //!
 //! Variant B „standard“ of the VA-synth proposal (internal notes) (owner decision 2026-11-15): two
 //! oscillators with a sub and noise, a high-pass, one multimode filter, three envelopes, two

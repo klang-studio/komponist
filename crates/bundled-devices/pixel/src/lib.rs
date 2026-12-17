@@ -1,4 +1,4 @@
-//! **Pixel** (#419): a chiptune synthesizer, an internal instrument. Pixel proposal (internal notes,
+//! **Pixel** (#419): a chiptune synthesizer, a bundled instrument. Pixel proposal (internal notes,
 //! `proposals/pixel/SPEC.md` §3, §4, §7, §8; decisions in `DECISIONS.md`). The name is [`NAME`],
 //! the only place it is written.
 //!

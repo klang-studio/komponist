@@ -1,4 +1,4 @@
-//! **surf** (#107): a wavetable synthesizer, an internal instrument.
+//! **surf** (#107): a wavetable synthesizer, a bundled instrument.
 //!
 //! Proposal `107-wavetable` (internal notes), owner decision 2026-11-21: layout B (one 3D graph with
 //! an A/B switch, volt's width), volt's voice shared. surf is volt's engine

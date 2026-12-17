@@ -20,7 +20,7 @@ PROTECTED = {
     "komponist-plugin-contract",
     "komponist-device-dsp",
 }
-DEVICE_DIR = ROOT / "crates" / "builtin-devices"
+DEVICE_DIR = ROOT / "crates" / "bundled-devices"
 # Opt-in DSP crates that only devices and plugins may link (#352); the host never does.
 PLUGIN_ONLY = {"klang-synth"}
 BASELINE = "scripts/device-boundary-baseline.tsv"
@@ -31,7 +31,7 @@ def run(*args):
 
 
 def device_crates(packages):
-    """Derive names from every package under builtin-devices, including its CLAP adapters,
+    """Derive names from every package under bundled-devices, including its CLAP adapters,
     plus the plugin-only crates."""
     local_names = {
         package["name"]

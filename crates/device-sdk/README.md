@@ -8,7 +8,7 @@ Komponist runs DSP in its plugin bridge and draws the validated panel in the app
 
 The internal [`device-adapter`](device-adapter/) package connects Komponist's own device
 processors to the SDK. The sources for each shipped bundle are in its
-[device directory](../builtin-devices/).
+[device directory](../bundled-devices/).
 
 ## Build and verify the example
 
@@ -104,7 +104,7 @@ device core. For example, with a pinned checkout in a sibling directory named
 
 ```toml
 [dependencies]
-komponist-device-core = { path = "../komponist-source/crates/builtin-devices/core" }
+komponist-device-core = { path = "../komponist-source/crates/bundled-devices/core" }
 komponist-device-sdk = { path = "../komponist-source/crates/device-sdk/device-sdk" }
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 ```

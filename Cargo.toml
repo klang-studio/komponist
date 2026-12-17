@@ -2,27 +2,27 @@
 resolver = "3"
 members = [
     "crates/komponist-*",
-    "crates/builtin-devices/hexa/core",
-    "crates/builtin-devices/sampler-shared/core",
-    "crates/builtin-devices/*",
+    "crates/bundled-devices/hexa/core",
+    "crates/bundled-devices/sampler-shared/core",
+    "crates/bundled-devices/*",
     # The CLAP crates one level deeper are listed one by one (add a new device's here): Dependabot does not expand
     # a glob in the middle of a path ("*/clap"), so it dropped them from Cargo.lock and every update failed
     # `--locked`.
-    "crates/builtin-devices/arpeggiator/clap",
-    "crates/builtin-devices/delay/clap",
-    "crates/builtin-devices/eq/clap",
-    "crates/builtin-devices/general-sampler/clap",
-    "crates/builtin-devices/hexa/clap",
-    "crates/builtin-devices/limiter/clap",
-    "crates/builtin-devices/forte/clap",
-    "crates/builtin-devices/pixel/clap",
-    "crates/builtin-devices/presse/clap",
-    "crates/builtin-devices/reverb/clap",
-    "crates/builtin-devices/sampler/clap",
-    "crates/builtin-devices/sampler-shared/clap",
-    "crates/builtin-devices/scale/clap",
-    "crates/builtin-devices/surf/clap",
-    "crates/builtin-devices/volt/clap",
+    "crates/bundled-devices/arpeggiator/clap",
+    "crates/bundled-devices/delay/clap",
+    "crates/bundled-devices/eq/clap",
+    "crates/bundled-devices/general-sampler/clap",
+    "crates/bundled-devices/hexa/clap",
+    "crates/bundled-devices/limiter/clap",
+    "crates/bundled-devices/forte/clap",
+    "crates/bundled-devices/pixel/clap",
+    "crates/bundled-devices/presse/clap",
+    "crates/bundled-devices/reverb/clap",
+    "crates/bundled-devices/sampler/clap",
+    "crates/bundled-devices/sampler-shared/clap",
+    "crates/bundled-devices/scale/clap",
+    "crates/bundled-devices/surf/clap",
+    "crates/bundled-devices/volt/clap",
 ]
 # Own workspaces or throwaway code, never part of this build (ARCHITECTURE §4).
 exclude = ["test-plugins", "crates/device-sdk", "fuzz"]
@@ -53,25 +53,25 @@ komponist-session = { path = "crates/komponist-session" }
 komponist-engine = { path = "crates/komponist-engine" }
 komponist-processor = { path = "crates/komponist-processor" }
 komponist-audio = { path = "crates/komponist-audio" }
-komponist-arpeggiator = { path = "crates/builtin-devices/arpeggiator" }
+komponist-arpeggiator = { path = "crates/bundled-devices/arpeggiator" }
 komponist-device-adapter = { path = "crates/device-sdk/device-adapter" }
-komponist-delay = { path = "crates/builtin-devices/delay" }
-komponist-device-core = { path = "crates/builtin-devices/core" }
-komponist-eq = { path = "crates/builtin-devices/eq" }
-komponist-general-sampler = { path = "crates/builtin-devices/general-sampler" }
-komponist-hexa = { path = "crates/builtin-devices/hexa" }
-komponist-limiter = { path = "crates/builtin-devices/limiter" }
+komponist-delay = { path = "crates/bundled-devices/delay" }
+komponist-device-core = { path = "crates/bundled-devices/core" }
+komponist-eq = { path = "crates/bundled-devices/eq" }
+komponist-general-sampler = { path = "crates/bundled-devices/general-sampler" }
+komponist-hexa = { path = "crates/bundled-devices/hexa" }
+komponist-limiter = { path = "crates/bundled-devices/limiter" }
 komponist-device-sdk = { path = "crates/device-sdk/device-sdk" }
-komponist-forte = { path = "crates/builtin-devices/forte" }
-komponist-pixel = { path = "crates/builtin-devices/pixel" }
-komponist-presse = { path = "crates/builtin-devices/presse" }
-komponist-reverb = { path = "crates/builtin-devices/reverb" }
-komponist-sampler = { path = "crates/builtin-devices/sampler" }
-komponist-sampler-clap = { path = "crates/builtin-devices/sampler-shared/clap" }
-komponist-sampler-shared = { path = "crates/builtin-devices/sampler-shared" }
-komponist-scale = { path = "crates/builtin-devices/scale" }
-komponist-surf = { path = "crates/builtin-devices/surf" }
-komponist-volt = { path = "crates/builtin-devices/volt" }
+komponist-forte = { path = "crates/bundled-devices/forte" }
+komponist-pixel = { path = "crates/bundled-devices/pixel" }
+komponist-presse = { path = "crates/bundled-devices/presse" }
+komponist-reverb = { path = "crates/bundled-devices/reverb" }
+komponist-sampler = { path = "crates/bundled-devices/sampler" }
+komponist-sampler-shared-clap = { path = "crates/bundled-devices/sampler-shared/clap" }
+komponist-sampler-shared = { path = "crates/bundled-devices/sampler-shared" }
+komponist-scale = { path = "crates/bundled-devices/scale" }
+komponist-surf = { path = "crates/bundled-devices/surf" }
+komponist-volt = { path = "crates/bundled-devices/volt" }
 komponist-bridge-protocol = { path = "crates/komponist-bridge-protocol" }
 komponist-plugin-contract = { path = "crates/komponist-plugin-contract" }
 komponist-rt = { path = "crates/komponist-rt" }
@@ -83,9 +83,9 @@ komponist-plugin-bridge = { path = "crates/komponist-plugin-bridge" }
 komponist-ui = { path = "crates/komponist-ui" }
 komponist-i18n = { path = "crates/komponist-i18n" }
 komponist-testkit = { path = "crates/komponist-testkit" }
-hexa-core = { path = "crates/builtin-devices/hexa/core", features = ["serde"] }
+hexa-core = { path = "crates/bundled-devices/hexa/core", features = ["serde"] }
 # The Sampler's RT engine, vendored from klopfer's `dsp` crate (WP-87).
-sampler-core = { path = "crates/builtin-devices/sampler-shared/core" }
+sampler-core = { path = "crates/bundled-devices/sampler-shared/core" }
 
 nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }
 

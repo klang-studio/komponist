@@ -6,7 +6,7 @@ on:
     paths:
       - "crates/device-sdk/**"
       - "docs/device-extensions/**"
-      - "crates/builtin-devices/core/**"
+      - "crates/bundled-devices/core/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"
@@ -23,7 +23,7 @@ on:
     paths:
       - "crates/device-sdk/**"
       - "docs/device-extensions/**"
-      - "crates/builtin-devices/core/**"
+      - "crates/bundled-devices/core/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"

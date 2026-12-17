@@ -133,15 +133,15 @@ Their READMEs record provenance.
 | [`komponist-rt`](../crates/komponist-rt/README.md) | OS realtime scheduling, workgroups and wait primitives |
 | [`komponist-audiofile`](../crates/komponist-audiofile/README.md) | Seekable decoding, resampling, shared file pool, peak cache, source tempo analysis |
 | [`komponist-stretch`](../crates/komponist-stretch/README.md) | Worker-only Rust/C++ wrapper around vendored Signalsmith Stretch/Linear |
-| [`hexa-core`](../crates/builtin-devices/hexa/core/README.md) | Hexa six-operator FM engine |
-| [`sampler-core`](../crates/builtin-devices/sampler-shared/core/README.md) | Shared Klopfer and Sampler engine |
+| [`hexa-core`](../crates/bundled-devices/hexa/core/README.md) | Hexa six-operator FM engine |
+| [`sampler-core`](../crates/bundled-devices/sampler-shared/core/README.md) | Shared Klopfer and Sampler engine |
 | [`komponist-device-dsp`](../crates/komponist-device-dsp/README.md) | Shared device math for DSP and visualizations |
-| [`komponist-device-core`](../crates/builtin-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
-| [`komponist-sampler-shared`](../crates/builtin-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
-| [`komponist-sampler-clap`](../crates/builtin-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
+| [`komponist-device-core`](../crates/bundled-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
+| [`komponist-sampler-shared`](../crates/bundled-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
+| [`komponist-sampler-shared-clap`](../crates/bundled-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
 | [`komponist-device-sdk`](../crates/device-sdk/device-sdk/) | Author-facing Rust SDK for CLAP devices and native layouts |
 | [`komponist-device-adapter`](../crates/device-sdk/device-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
-| [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
+| [Device crates](../crates/bundled-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
 | [`komponist-plugin-contract`](../crates/komponist-plugin-contract/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
 | [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | Shared-memory layout, signalling, control protocol and process watching |
 | [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |

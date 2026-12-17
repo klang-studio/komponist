@@ -2804,8 +2804,8 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-plugin-contract",
- "komponist-sampler-clap",
  "komponist-sampler-shared",
+ "komponist-sampler-shared-clap",
  "komponist-testkit",
  "komponist-tokens",
  "nice-plug",
@@ -2902,8 +2902,8 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-sampler",
- "komponist-sampler-clap",
  "komponist-sampler-shared",
+ "komponist-sampler-shared-clap",
  "komponist-testkit",
  "nice-plug",
  "serde_json",
@@ -3269,20 +3269,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-sampler-clap"
-version = "0.2.0"
-dependencies = [
- "clap-sys",
- "komponist-device-adapter",
- "komponist-device-core",
- "komponist-device-sdk",
- "komponist-plugin-contract",
- "komponist-sampler-shared",
- "nice-plug",
- "serde_json",
-]
-
-[[package]]
 name = "komponist-sampler-shared"
 version = "0.2.0"
 dependencies = [
@@ -3296,6 +3282,20 @@ dependencies = [
  "sampler-core",
  "serde_json",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "komponist-sampler-shared-clap"
+version = "0.2.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-plugin-contract",
+ "komponist-sampler-shared",
+ "nice-plug",
+ "serde_json",
 ]
 
 [[package]]

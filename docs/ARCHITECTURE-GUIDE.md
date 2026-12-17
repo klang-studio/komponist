@@ -223,7 +223,7 @@ in atomics, the UI does the "ballistics" (how fast the bar falls).
 If a gain jumps from 0.2 to 0.8 between two samples, the waveform gets a step, and you hear a click
 ("zipper noise"). DSP code therefore **smooths** parameter changes over a few milliseconds. In the
 device code, a parameter has a `target` and the processor moves towards it at control rate
-(`CONTROL = 32` samples in [`builtin-devices/core/src/dsp.rs`](../crates/builtin-devices/core/src/dsp.rs)).
+(`CONTROL = 32` samples in [`bundled-devices/core/src/dsp.rs`](../crates/bundled-devices/core/src/dsp.rs)).
 The engine also ramps fader and send changes, and fades audio in and out briefly when you stop,
 locate or split clips.
 
@@ -394,7 +394,7 @@ Rules that follow from this picture:
 |---|---:|---|
 | [`komponist-app`](../crates/komponist-app/README.md) | ~119k (40k tests) | `main.rs`, `app.rs`, `actions.rs` |
 | [`komponist-session`](../crates/komponist-session/README.md) | ~4k | `session.rs`, `engine_sync.rs`, `device_host.rs`, `project_io.rs` |
-| [`builtin-devices/*`](../crates/builtin-devices/README.md) | ~47k (Hexa alone 23k) | `core/src/processor.rs`, `delay/src/lib.rs` |
+| [`bundled-devices/*`](../crates/bundled-devices/README.md) | ~47k (Hexa alone 23k) | `core/src/processor.rs`, `delay/src/lib.rs` |
 | [`komponist-engine`](../crates/komponist-engine/README.md) | ~35k | `api.rs`, `compile.rs`, `program.rs`, `engine.rs` |
 | [`komponist-ui`](../crates/komponist-ui/README.md) | ~31k | `lib.rs`, `widgets/`, `timeline/mod.rs` |
 | [`komponist-model`](../crates/komponist-model/README.md) | ~22k | `project.rs`, `time.rs`, `document.rs`, `edits/mod.rs` |
@@ -796,11 +796,11 @@ interleaved buffer.
 
 ### 13.1 Structure
 
-Every built-in device lives in [`crates/builtin-devices/<name>/`](../crates/builtin-devices/README.md):
+Every built-in device lives in [`crates/bundled-devices/<name>/`](../crates/bundled-devices/README.md):
 its DSP, parameter table, layout, state handling, presets, tests and a `clap/` package that builds
 the same device as a standalone CLAP plugin. Shared pieces:
 
-- [`core/`](../crates/builtin-devices/core/) (`komponist-device-core`): the device API.
+- [`core/`](../crates/bundled-devices/core/) (`komponist-device-core`): the device API.
   `Spec`/`CatalogSpec` describe a device (catalog id, parameters, layout, localized names);
   the `Dsp` trait is the simple interface a device implements; `InternalProcessor` adapts a `Dsp`
   to the engine's `Processor` (splitting blocks at parameter events, feeding meters); `dsp.rs` has
@@ -813,7 +813,7 @@ the same device as a standalone CLAP plugin. Shared pieces:
 
 ### 13.2 Reading a device: the Delay
 
-[`delay/src/lib.rs`](../crates/builtin-devices/delay/src/lib.rs) is about 400 lines and a good
+[`delay/src/lib.rs`](../crates/bundled-devices/delay/src/lib.rs) is about 400 lines and a good
 first device to read. It implements `Dsp`:
 
 ```rust
@@ -843,7 +843,7 @@ The catalog id and parameter ids are stored in project files and automation lane
 change breaks the projects that hold the old id, because there is no migration (D10); at 1.0 they
 become permanent. Hexa uses `org.klang-studio.komponist.hexa` and Klopfer uses
 `org.klang-studio.komponist.sampler`. The device checklist in
-[builtin-devices/README.md](../crates/builtin-devices/README.md) lists everything a new device needs.
+[bundled-devices/README.md](../crates/bundled-devices/README.md) lists everything a new device needs.
 
 ## 14. External plugins and the bridge
 
@@ -1189,7 +1189,7 @@ expensive work in the compiler, keep the engine's per-sample work simple. Check 
 tracks still reuse their compiled program (pointer equality).
 
 **… add a built-in instrument or effect.** Follow the checklist in
-[builtin-devices/README.md](../crates/builtin-devices/README.md): a crate with `Spec`, `Dsp`
+[bundled-devices/README.md](../crates/bundled-devices/README.md): a crate with `Spec`, `Dsp`
 implementation, stable CLAP and parameter IDs, DE/EN names, packaging, and a musically sensible
 use in the demo project (`bundled_demo()`, rule 15) with a balanced mix.
 

@@ -7,8 +7,8 @@ use komponist_i18n::Lang;
 use komponist_model::params::layout::{CellParam, DeviceLayout, SEL, WidgetKind};
 use komponist_model::params::{ParamContext, ParamId, ParamInfo, resolve};
 use komponist_sampler::{PADS, PadField};
-use komponist_sampler_clap::{AssetEditIntent, Sampled, SampledDefinition};
 use komponist_sampler_shared::{ManagedLoader, SamplerHandle};
+use komponist_sampler_shared_clap::{AssetEditIntent, Sampled, SampledDefinition};
 use nice_plug::prelude::*;
 
 struct DrumSampler;

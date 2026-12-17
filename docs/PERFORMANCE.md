@@ -135,7 +135,7 @@ passthrough, as designed). Not fixed in WP-61, because both remedies are bigger 
 - **Parallel track processing** (ARCHITECTURE §8.1 "later optimisation"): tracks are independent
   until the master bus; a worker pool (or bridge fan-out) would spread 16 tracks over the cores.
   Recommended as a work package after v0.1.
-- **Hexa DSP cost** (`crates/builtin-devices/hexa/core`, WP-34's klang-dsp migration is the place).
+- **Hexa DSP cost** (`crates/bundled-devices/hexa/core`, WP-34's klang-dsp migration is the place).
 - Meanwhile a 512-frame buffer halves the per-callback scheduling risk.
 
 ### 4.2 Note chasing: yes, like Ableton

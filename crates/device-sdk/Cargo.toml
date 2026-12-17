@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 clap-sys = "=0.5.0"
 serde_json = "=1.0.157"
-komponist-device-core = { path = "../builtin-devices/core" }
+komponist-device-core = { path = "../bundled-devices/core" }
 komponist-processor = { path = "../komponist-processor" }
 komponist-i18n = { path = "../komponist-i18n" }
 komponist-plugin-contract = { path = "../komponist-plugin-contract" }

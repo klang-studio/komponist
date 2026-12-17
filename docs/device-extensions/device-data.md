@@ -69,5 +69,5 @@ Devices written with the [device SDK](../../crates/device-sdk/README.md) impleme
 `komponist_device_sdk::device_data::DataSource` and register
 `device_data::extension::<Plugin, Data>`. An action that sets the device's own parameters changes
 them in the state object of the `OwnState` the edit receives and hands it back: the wrapper
-applies it as a state load and the host rescans the values. Pixel (`builtin-devices/pixel`) is an
+applies it as a state load and the host rescans the values. Pixel (`bundled-devices/pixel`) is an
 example; the test instrument `test-plugins/kp-test-data` is one in plain `clap-sys`.

@@ -13,7 +13,7 @@ on:
   pull_request:
     paths:
       - "crates/device-sdk/**"
-      - "crates/builtin-devices/**"
+      - "crates/bundled-devices/**"
       - "crates/komponist-processor/**"
       - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"
