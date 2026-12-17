@@ -17,6 +17,12 @@
 //!   the clap circuit (`circuit`).
 //! - The kit bus: placement, overheads, room (`kit`), the note map and the objects
 //!   (`engine`).
+//! - The control grid (`grid`): control values (smoothers, glides, noise envelopes, sleep
+//!   checks) move on a grid of 64 frames of the running frame count, so block sizes and the
+//!   splits that events cause do not change the sound. A parameter write reaches a sounding
+//!   model at the next cell (within 1.3 ms at 48 kHz); the room size and the overheads'
+//!   placement crossfade over 10 ms, and a change during a crossfade waits for its end, so their
+//!   automation moves in steps of 10–11.3 ms.
 //!
 //! Parameters are numbered three ways ([`params`]): by core index (dense, the table's order), by
 //! concept slot (object and slot, which the DSP routes by) and by CLAP ID (a hash of the string

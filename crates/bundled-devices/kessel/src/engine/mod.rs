@@ -421,6 +421,12 @@ impl Engine {
         }
     }
 
+    /// The room size the kit bus plays.
+    #[cfg(test)]
+    pub fn room_size(&self) -> f32 {
+        self.bus.size()
+    }
+
     /// Whether every object is silent.
     #[cfg(test)]
     pub fn idle(&mut self) -> bool {

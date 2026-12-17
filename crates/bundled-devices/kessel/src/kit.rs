@@ -217,9 +217,18 @@ impl Bus {
         b
     }
 
+    /// The room size it plays.
+    #[cfg(test)]
+    pub fn size(&self) -> f32 {
+        self.size
+    }
+
     /// Room size 0 … 1: line lengths and decay (RT60 0.25 … 1.0 s). While the room rings, it
-    /// crossfades from its old lines to the new ones over 10 ms; a change during the crossfade
-    /// waits for its end (the engine sets the size before every block).
+    /// crossfades from its old lines to the new ones over 10 ms. A change during the crossfade
+    /// waits for its end: the engine sets the size at the start of every cell of the control
+    /// grid ([`crate::grid`]), so automation moves the room in steps of 10–11.3 ms (the crossfade
+    /// and the rest of the cell it ends in) rather than continuously, whatever the block sizes;
+    /// the last value is reached within one step of its write.
     pub fn set_size(&mut self, size: f32) {
         if (size - self.size).abs() < 1e-4 || self.size_fade.running() {
             return;

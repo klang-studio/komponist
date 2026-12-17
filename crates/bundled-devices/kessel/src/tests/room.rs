@@ -178,3 +178,37 @@ fn width_and_perspective_move_the_overheads_smoothly() {
         }
     }
 }
+
+/// Room-size automation faster than the room's crossfade (F32): a size change crossfades the
+/// room's lines over 10 ms and one during the crossfade waits for its end and the next cell of
+/// the control grid, so the room follows in steps of 10–11.3 ms whatever the block sizes. A sweep
+/// 0.2 → 0.9 in 100 ms (a new value every 64 frames) does not click and the room ends at 0.9
+/// one crossfade and a cell after the last write.
+#[test]
+fn a_fast_room_size_sweep_reaches_its_end_without_clicks() {
+    let frames = RATE as usize;
+    let sweep = (0.1 * RATE) as usize / 64;
+    let size = |b: usize| {
+        if b < sweep {
+            0.2 + 0.7 * b as f64 / sweep as f64
+        } else {
+            0.9
+        }
+    };
+    let a =
+        largest_step(&room_only(|_| 0.2, frames)).max(largest_step(&room_only(|_| 0.9, frames)));
+    let b = largest_step(&room_only(size, frames));
+    assert!(b <= 2.0 * a, "the sweep clicks: {b} (fixed sizes: {a})");
+    let index = SPEC.wire(&ParamId::new("kit_room_size")).unwrap() as usize;
+    let snap = |v: f64| SPEC.params()[index].snap(v);
+    let mut e = engine_with(RATE, &[("kit_room", 1.0), ("kit_resonance", 0.0)]);
+    e.strike(Art::Snare, 110);
+    for block in 0..=sweep {
+        e.set_param(index, snap(size(block)));
+        // Blocks off the grid: the room follows the same steps.
+        render(&mut e, 64 + block % 3);
+    }
+    assert_ne!(e.room_size(), snap(0.9) as f32, "already at the end");
+    render(&mut e, (0.010 * RATE) as usize + 64);
+    assert_eq!(e.room_size(), snap(0.9) as f32);
+}
