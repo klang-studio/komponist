@@ -68,7 +68,9 @@ pub struct Bus {
     oh_max: usize,
     shelf: [Biquad; 2],
     lines: Vec<Vec<f32>>,
+    /// Delay of each line (frames, at most its capacity − 1).
     len: [usize; 8],
+    /// Write position of each line in its whole capacity.
     pos: [usize; 8],
     damp: [f32; 8],
     lp: [f32; 8],
@@ -121,10 +123,9 @@ impl Bus {
         let rt60 = 0.25 + 0.75 * size;
         for i in 0..8 {
             let l = ((LINES[i] * k) as usize).clamp(1, self.lines[i].len() - 1);
+            // The write position runs over the line's whole capacity and the read position
+            // follows it at the delay, so a new length only moves the read position.
             self.len[i] = l;
-            if self.pos[i] >= l {
-                self.pos[i] = 0;
-            }
             // Gain per pass so the line falls 60 dB in rt60.
             self.damp[i] = t60_coef(rt60, self.fs).powf(l as f32);
         }

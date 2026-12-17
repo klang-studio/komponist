@@ -580,3 +580,65 @@ fn reset_discards_previous_tom_configuration() {
         );
     }
 }
+
+/// The room alone: a kick and a snare with full room, rendered in 64-frame blocks while
+/// `size(block)` sets the room size before each block, minus the same render without room (the
+/// room only adds to the close signals and overheads).
+fn room_only(size: impl Fn(usize) -> f64, frames: usize) -> Vec<f32> {
+    let index = SPEC.wire(&ParamId::new("kit_room_size")).unwrap() as usize;
+    let play = |room: f64| {
+        let mut e = engine_with(RATE, &[("kit_room", room), ("kit_resonance", 0.0)]);
+        e.strike(Art::Kick, 120);
+        e.strike(Art::Snare, 110);
+        let mut out = Vec::new();
+        for block in 0..frames / 64 {
+            e.set_param(index, size(block));
+            out.extend(mono(&render(&mut e, 64)));
+        }
+        out
+    };
+    let wet = play(1.0);
+    let dry = play(0.0);
+    wet.iter().zip(&dry).map(|(w, d)| w - d).collect()
+}
+
+/// A room-size change too small to move any delay line leaves the room's lines where they are
+/// (F15): 0.475 → 0.47511 (every line keeps its length in frames) after 2000 frames changes the
+/// room's tail by no more than the change of its decay (a thousandth of its peak), instead of
+/// jumping to other positions in the lines.
+#[test]
+fn unchanged_delay_lengths_preserve_ring_positions() {
+    let frames = 24_000;
+    let steady = room_only(|_| 0.475, frames);
+    let nudged = room_only(|b| if b < 2000 / 64 { 0.475 } else { 0.47511 }, frames);
+    let peak = steady.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    let diff = steady
+        .iter()
+        .zip(&nudged)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(peak > 1e-3, "no room");
+    assert!(
+        diff < 1e-3 * peak,
+        "the nudge moved the room: {diff} (peak {peak})"
+    );
+}
+
+/// A slow sweep of the room size (0.3 → 0.7 over 2 s, and back) moves the room's lines without
+/// discontinuities: its largest step between samples stays within twice the largest of the
+/// room at a fixed size.
+#[test]
+fn a_slow_room_size_sweep_does_not_click() {
+    let frames = 2 * RATE as usize;
+    let blocks = (frames / 64) as f64;
+    let steady = room_only(|_| 0.5, frames);
+    let a = largest_step(&steady);
+    for (from, to) in [(0.3, 0.7), (0.7, 0.3)] {
+        let swept = room_only(|b| from + (to - from) * b as f64 / blocks, frames);
+        let b = largest_step(&swept);
+        assert!(
+            b <= 2.0 * a,
+            "{from} → {to}: the sweep clicks: {b} (fixed size: {a})"
+        );
+    }
+}
