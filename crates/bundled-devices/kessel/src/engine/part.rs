@@ -64,26 +64,36 @@ impl PartParameters {
     }
 }
 
-/// The model switch of one part: latched at a strike, the old model's tail fades.
+/// How many models a part has: acoustic and analog.
+pub(super) const MODELS: usize = 2;
+
+/// The model transition of one part: the model that plays, latched at a strike, and the gain
+/// of every model in frames of the fade (`levels[m] / len`).
+///
+/// The fade law: a model that is not selected falls linearly to 0 over the fade (`len` frames)
+/// and is reset there, once; the selected model rises linearly to 1 from where it is. A model
+/// that was reset (gain 0, silent) starts at 1 when it is selected, so a strike on it is not
+/// faded in. A switch back during a fade therefore continues from the current gains, the
+/// returning model's tail rises again from its faded level instead of jumping back.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ModelSwitch {
+pub(super) struct ModelTransition {
     /// The model that plays.
     pub(super) model: usize,
-    /// The model that fades out.
-    pub(super) old: usize,
-    /// Frames left of the fade.
-    pub(super) left: usize,
+    /// Every model's gain in frames of the fade (0 … `len`).
+    levels: [usize; MODELS],
     /// Frames of a whole fade.
     pub(super) len: usize,
 }
 
-impl ModelSwitch {
+impl ModelTransition {
     pub(super) fn new(fs: f32) -> Self {
-        ModelSwitch {
+        let len = ((MODEL_FADE * fs) as usize).max(1);
+        let mut levels = [0; MODELS];
+        levels[ACOUSTIC] = len;
+        ModelTransition {
             model: ACOUSTIC,
-            old: ACOUSTIC,
-            left: 0,
-            len: ((MODEL_FADE * fs) as usize).max(1),
+            levels,
+            len,
         }
     }
 
@@ -92,28 +102,47 @@ impl ModelSwitch {
         if wanted == self.model {
             return false;
         }
-        self.old = self.model;
         self.model = wanted;
-        self.left = self.len;
+        if self.levels[wanted] == 0 {
+            self.levels[wanted] = self.len;
+        }
         true
     }
 
     /// Plays `model` from now on, without a fade (after a reset, when nothing rings).
     pub(super) fn set(&mut self, model: usize) {
         self.model = model;
-        self.old = model;
-        self.left = 0;
+        self.levels = [0; MODELS];
+        self.levels[model] = self.len;
     }
 
-    /// Fades the old model's buffer for `n` frames; returns the old model when its fade ended.
-    /// The ramp reaches 0 at the fade's end, so the frames after it in the last block are
-    /// already silent and the frames before it keep their faded tail.
-    pub(super) fn fade(&mut self, bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize) -> Option<usize> {
-        if self.left == 0 {
-            return None;
+    /// Applies every model's gain for `n` frames to its buffer; returns the models whose gain
+    /// reached 0 in these frames, which the part resets. A falling ramp reaches 0 at the fade's
+    /// end, so the frames after it in the last block are already silent.
+    pub(super) fn apply(&mut self, bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize) -> [bool; MODELS] {
+        let mut ended = [false; MODELS];
+        for (m, buf) in bufs.iter_mut().enumerate() {
+            let level = self.levels[m];
+            if m == self.model {
+                if level < self.len {
+                    // Continues from the gain of the falling ramp's last frame, (level + 1) / len.
+                    for (i, v) in buf[..n].iter_mut().enumerate() {
+                        *v *= (level + 1 + i).min(self.len) as f32 / self.len as f32;
+                    }
+                    self.levels[m] = (level + n).min(self.len);
+                }
+            } else if level > 0 {
+                self.levels[m] = fade_out(&mut buf[..n], level, self.len);
+                ended[m] = self.levels[m] == 0;
+            }
         }
-        self.left = fade_out(&mut bufs[self.old][..n], self.left, self.len);
-        (self.left == 0).then_some(self.old)
+        ended
+    }
+
+    /// Every model's gain, 0 … 1.
+    #[cfg(test)]
+    pub(super) fn gains(&self) -> [f32; MODELS] {
+        self.levels.map(|l| l as f32 / self.len as f32)
     }
 }
 
@@ -182,7 +211,7 @@ impl Model for Option<Box<crate::resynth::Voice>> {
 
 /// One part: its model switch, its acoustic and its analog model, and its output.
 pub(super) struct Part<A, B> {
-    pub(super) switch: ModelSwitch,
+    pub(super) switch: ModelTransition,
     /// Frames left of a stop's fade of both models (0: none runs).
     stop: usize,
     pub(super) acoustic: A,
@@ -193,7 +222,7 @@ pub(super) struct Part<A, B> {
 impl<A: Model, B: Model> Part<A, B> {
     pub(super) fn new(fs: f32, acoustic: A, analog: B) -> Self {
         Part {
-            switch: ModelSwitch::new(fs),
+            switch: ModelTransition::new(fs),
             stop: 0,
             acoustic,
             analog,
@@ -216,12 +245,12 @@ impl<A: Model, B: Model> Part<A, B> {
         b[..n].fill(0.0);
         acoustic(&mut self.acoustic, &mut a[..n]);
         analog(&mut self.analog, &mut b[..n]);
-        if let Some(old) = self.switch.fade(&mut self.output.buffers, n) {
-            if old == ACOUSTIC {
-                self.acoustic.reset();
-            } else {
-                self.analog.reset();
-            }
+        let ended = self.switch.apply(&mut self.output.buffers, n);
+        if ended[ACOUSTIC] {
+            self.acoustic.reset();
+        }
+        if ended[ANALOG] {
+            self.analog.reset();
         }
         if self.stop > 0 {
             let len = self.switch.len;
@@ -239,7 +268,7 @@ impl<A: Model, B: Model> Part<A, B> {
     pub(super) fn reset(&mut self) {
         self.acoustic.reset();
         self.analog.reset();
-        self.switch.left = 0;
+        self.switch.set(self.switch.model);
         self.stop = 0;
     }
 
@@ -262,7 +291,7 @@ pub(super) trait AnyPart {
     /// Whether both models are silent.
     #[cfg(test)]
     fn idle(&self) -> bool;
-    fn switch(&mut self) -> &mut ModelSwitch;
+    fn switch(&mut self) -> &mut ModelTransition;
     fn output(&mut self) -> &mut PartOutput;
 }
 
@@ -290,7 +319,7 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
         Part::idle(self)
     }
 
-    fn switch(&mut self) -> &mut ModelSwitch {
+    fn switch(&mut self) -> &mut ModelTransition {
         &mut self.switch
     }
 

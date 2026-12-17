@@ -147,3 +147,53 @@ fn ride_rivets_stay_silent_after_model_fade() {
         .fold(0.0, f32::max);
     assert_eq!(after, 0.0, "the rivets ring on after the fade: {after}");
 }
+
+/// Renders `frames` of an engine (mono) in blocks of the sizes `blocks` cycles through.
+fn render_blocks(e: &mut Engine, frames: usize, blocks: &[usize]) -> Vec<f32> {
+    let mut out = Vec::new();
+    for &n in blocks.iter().cycle() {
+        if out.len() >= frames {
+            break;
+        }
+        let n = n.min(frames - out.len());
+        out.extend(mono(&render(e, n)));
+    }
+    out
+}
+
+/// A switch back during a model fade continues from the faded level instead of reviving the
+/// old model (F23): the acoustic ride at full force, 100 ms, a soft analog hit (the switch),
+/// then at every frame of the 10 ms fade a soft acoustic hit (the switch back), in blocks of 1,
+/// 64 and irregular ones. The two steps across the switch back stay within twice the largest
+/// step of the 32 frames before it plus the steps soft hits of both models make alone.
+#[test]
+fn a_switch_back_during_the_fade_does_not_revive_the_old_model() {
+    let model = SPEC.wire(&ParamId::new("ride_model")).unwrap() as usize;
+    let dry = [("kit_room", 0.0), ("kit_resonance", 0.0)];
+    let onset = |m: f64| {
+        let mut alone = engine_with(RATE, &[dry[0], dry[1], ("ride_model", m)]);
+        largest_step(&strike(&mut alone, Art::Bow, 1, 512))
+    };
+    let onsets = onset(0.0) + onset(1.0);
+    let fade = (0.010 * RATE) as usize;
+    let irregular = [7, 64, 3, 50, 1, 33, 17, 2];
+    for blocks in [&[1][..], &[64], &irregular] {
+        for offset in 0..=fade {
+            let mut e = engine_with(RATE, &dry);
+            let mut y = strike(&mut e, Art::Bow, 127, 4800);
+            e.set_param(model, 1.0);
+            e.strike(Art::Bow, 1);
+            y.extend(render_blocks(&mut e, offset, blocks));
+            let at = y.len();
+            e.set_param(model, 0.0);
+            e.strike(Art::Bow, 1);
+            y.extend(render_blocks(&mut e, 64, blocks));
+            let bound = 2.0 * largest_step(&y[at - 32..at]) + onsets;
+            let step = largest_step(&y[at - 1..at + 2]);
+            assert!(
+                step <= bound,
+                "blocks {blocks:?}, back after {offset}: step {step} > {bound}"
+            );
+        }
+    }
+}

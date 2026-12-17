@@ -11,7 +11,8 @@
 //! - **Objects** ([`crate::params::Obj`]): one per component, strikes add energy to the running
 //!   state, there is no voice stealing. Each holds its acoustic and its analog model, allocated at
 //!   activation. A model change is latched at the object's next strike (or at a reset); the
-//!   other model's tail fades out over 10 ms.
+//!   other model's tail fades out over 10 ms, and a switch back during the fade continues from
+//!   the faded level ([`part::ModelTransition`]).
 //! - **Parameters** of an object are latched at its next strike as well, except level and pan,
 //!   which follow at once (smoothed).
 //! - **Routing:** acoustic outputs feed the close signal, the overheads, the room and the
@@ -49,7 +50,7 @@ use crate::params::ANALOG;
 pub(crate) use kick::kick_spec;
 use part::MODEL_FADE;
 #[cfg(test)]
-use part::ModelSwitch;
+use part::{MODELS, ModelTransition};
 #[cfg(test)]
 pub(crate) use snare::snare_spec;
 
