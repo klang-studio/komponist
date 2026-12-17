@@ -2,8 +2,12 @@
 //!
 //! - **Note map** (General MIDI, concept §3): kick 36; snare 38, rimshot 40, cross-stick 37,
 //!   clap 39; toms 48, 45, 43; hi-hat closed 42, open 46, pedal 44; ride bow 51, bell 53;
-//!   crash 49. Other notes are ignored. Note-offs are ignored too (drums ring out); a CLAP choke
-//!   on key 49 (or a global one) chokes the crash, the hand on its edge.
+//!   crash 49. Other notes are ignored. Note-offs are ignored too (drums ring out).
+//! - **Stops:** a choke of key 49 is the hand on the crash's edge; a choke of another key stops
+//!   the part that key plays ([`Engine::stop`]); a global choke, all notes off and MIDI CC 120
+//!   and 123 stop every part and the kit bus's overheads and room ([`Engine::stop_all`]). A stop
+//!   fades the tails out over 10 ms and clears them; a strike during the fade clears its part's
+//!   tail (and the bus's) at once.
 //! - **Objects** ([`crate::params::Obj`]): one per component, strikes add energy to the running
 //!   state, there is no voice stealing. Each holds its acoustic and its analog model, allocated at
 //!   activation. A model change is latched at the object's next strike; the other model's tail
@@ -34,14 +38,15 @@ mod toms;
 use crate::kit::{Bus, Smooth, pan_gains};
 use crate::modal::MAX_BLOCK;
 use crate::params::{self, ACOUSTIC, BLOCK, Obj, common, kit};
-use part::{PartOutput, PartParameters};
+use part::{PartOutput, PartParameters, Stop};
 
 #[cfg(test)]
 use crate::params::ANALOG;
 #[cfg(test)]
 pub(crate) use kick::kick_spec;
+use part::MODEL_FADE;
 #[cfg(test)]
-use part::{MODEL_FADE, ModelSwitch};
+use part::ModelSwitch;
 #[cfg(test)]
 pub(crate) use snare::snare_spec;
 
@@ -291,6 +296,8 @@ impl Engine {
         let kit_values = *self.v(Obj::Kit);
         let hit = force(velocity, kit_values[kit::DYNAMICS]);
         let kit_tuning = kit_values[kit::TUNE];
+        self.parts.part(art).end_stop();
+        self.bus.end_stop();
         let p = &mut self.parameters;
         match art {
             Art::Kick => kick::strike(
@@ -353,6 +360,29 @@ impl Engine {
     /// The hand on the crash's edge.
     pub fn choke_crash(&mut self) {
         cymbals::choke_crash(&mut self.parts.crash);
+    }
+
+    /// Stops the part that plays `art`: both its models fade out over 10 ms.
+    pub fn stop(&mut self, art: Art) {
+        self.parts.part(art).stop();
+    }
+
+    /// Stops every part and the kit bus's overheads and room: they fade out over 10 ms.
+    pub fn stop_all(&mut self) {
+        for art in [
+            Art::Kick,
+            Art::Snare,
+            Art::Clap,
+            Art::Tom(0),
+            Art::Tom(1),
+            Art::Tom(2),
+            Art::Closed,
+            Art::Bow,
+            Art::Crash,
+        ] {
+            self.parts.part(art).stop();
+        }
+        self.bus.stop(((MODEL_FADE * self.fs) as usize).max(1));
     }
 
     /// Clears every tail.
@@ -557,6 +587,19 @@ struct Parts {
 }
 
 impl Parts {
+    /// The part that plays `art`.
+    fn part(&mut self, art: Art) -> &mut dyn Stop {
+        match art {
+            Art::Kick => &mut self.kick,
+            Art::Snare | Art::Rimshot | Art::CrossStick => &mut self.snare,
+            Art::Clap => &mut self.clap,
+            Art::Tom(i) => &mut self.toms[i],
+            Art::Closed | Art::Open | Art::Pedal => &mut self.hats,
+            Art::Bow | Art::Bell => &mut self.ride,
+            Art::Crash => &mut self.crash,
+        }
+    }
+
     /// Every part's output, in the order of [`MIX`].
     fn outputs(&mut self) -> [&mut PartOutput; 9] {
         let [t0, t1, t2] = &mut self.toms;

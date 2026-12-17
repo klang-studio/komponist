@@ -169,14 +169,25 @@ impl Dsp for Kessel {
     ) {
     }
 
+    /// A choke of the crash's key is the hand on its edge, a choke of another key stops the part
+    /// it plays, a global one stops everything. Kessel keeps no note ids or channels: a choke
+    /// addressed only by them is ignored.
     fn choke_note(&mut self, key: Option<u8>, note_id: Option<u32>, channel: Option<u8>) {
-        let global = key.is_none() && note_id.is_none() && channel.is_none();
-        if global || key == Some(engine::CRASH_KEY) {
-            self.engine.choke_crash();
+        match key {
+            Some(engine::CRASH_KEY) => self.engine.choke_crash(),
+            Some(key) => {
+                if let Some(art) = engine::art_of(key) {
+                    self.engine.stop(art);
+                }
+            }
+            None if note_id.is_none() && channel.is_none() => self.engine.stop_all(),
+            None => {}
         }
     }
 
+    /// All notes off and MIDI CC 120 and 123 (the default [`Dsp::controller`]) stop every part
+    /// and the kit bus's tails.
     fn all_notes_off(&mut self) {
-        self.engine.choke_crash();
+        self.engine.stop_all();
     }
 }

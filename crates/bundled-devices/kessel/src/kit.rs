@@ -77,6 +77,8 @@ pub struct Bus {
     /// Room input of the current block (mono).
     pub room_in: [f32; MAX_BLOCK],
     awake: usize,
+    /// A stop's fade of overheads and room: frames left (0: none runs) and its length.
+    stop: (usize, usize),
 }
 
 impl Bus {
@@ -103,6 +105,7 @@ impl Bus {
             size: -1.0,
             room_in: [0.0; MAX_BLOCK],
             awake: 0,
+            stop: (0, 1),
         };
         b.set_size(0.5);
         b
@@ -149,18 +152,44 @@ impl Bus {
         }
     }
 
+    /// Stops the overheads' and the room's tails: they fade out over `frames` and are cleared at
+    /// the fade's end.
+    pub fn stop(&mut self, frames: usize) {
+        if self.stop.0 == 0 {
+            self.stop = (frames.max(1), frames.max(1));
+        }
+    }
+
+    /// Before a strike: a stop that still fades ends now (the tails are cleared), so the new
+    /// strike's overheads and room are not faded out with them.
+    pub fn end_stop(&mut self) {
+        if self.stop.0 > 0 {
+            self.reset();
+        }
+    }
+
     /// Mixes overheads and room for `n` frames into `out` (adding), then advances.
     pub fn finish(&mut self, out: [&mut [f32]; 2], n: usize, room: f32) {
         let ring = self.oh[0].len();
         let [ol, or] = out;
+        // The gain of frame `i` while a stop fades (the falling ramp of `fade_out`).
+        let (stop, stop_len) = self.stop;
+        let fade = |i: usize| {
+            if stop > 0 {
+                stop.saturating_sub(i) as f32 / stop_len as f32
+            } else {
+                1.0
+            }
+        };
         for i in 0..n {
             let j = (self.oh_pos + i) % ring;
             let l = self.oh[0][j];
             let r = self.oh[1][j];
             self.oh[0][j] = 0.0;
             self.oh[1][j] = 0.0;
-            ol[i] += self.shelf[0].run(l);
-            or[i] += self.shelf[1].run(r);
+            let g = fade(i);
+            ol[i] += self.shelf[0].run(l) * g;
+            or[i] += self.shelf[1].run(r) * g;
         }
         self.oh_pos = (self.oh_pos + n) % ring;
         for s in &mut self.shelf {
@@ -172,6 +201,7 @@ impl Bus {
         }
         if self.awake == 0 {
             self.room_in[..n].fill(0.0);
+            self.end_stop_fade(n);
             return;
         }
         self.awake = self.awake.saturating_sub(n);
@@ -197,12 +227,24 @@ impl Bus {
             }
             let l = y[0] + y[2] + y[4] + y[6];
             let r = y[1] + y[3] + y[5] + y[7];
-            ol[i] += l * room * 0.5;
-            or[i] += r * room * 0.5;
+            let g = fade(i);
+            ol[i] += l * room * 0.5 * g;
+            or[i] += r * room * 0.5 * g;
         }
         self.room_in[..n].fill(0.0);
         if self.awake == 0 {
             self.clear_room();
+        }
+        self.end_stop_fade(n);
+    }
+
+    /// Advances a stop's fade by `n` frames and clears the tails at its end.
+    fn end_stop_fade(&mut self, n: usize) {
+        if self.stop.0 > 0 {
+            self.stop.0 = self.stop.0.saturating_sub(n);
+            if self.stop.0 == 0 {
+                self.reset();
+            }
         }
     }
 
@@ -221,6 +263,7 @@ impl Bus {
         self.clear_room();
         self.room_in = [0.0; MAX_BLOCK];
         self.awake = 0;
+        self.stop.0 = 0;
     }
 }
 

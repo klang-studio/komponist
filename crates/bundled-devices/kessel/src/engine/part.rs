@@ -1,13 +1,23 @@
 //! What every part of the kit shares: its parameters, its model switch, its two models and its
 //! output, and the render step around the models (clear, render, fade the old model, release it,
-//! trim).
+//! fade a stop, trim).
 
 use crate::kit::Smooth;
 use crate::modal::MAX_BLOCK;
 use crate::params::{ACOUSTIC, ANALOG, BLOCK, common};
 
-/// Fade of the other model's tail after a model change (s).
+/// Fade of the other model's tail after a model change (s), and of every tail after a stop.
 pub(super) const MODEL_FADE: f32 = 0.010;
+
+/// Multiplies `b` by the falling linear ramp of a fade of `len` frames with `left` frames to go,
+/// which reaches 0 at the fade's end; returns the frames left after `b`.
+pub(super) fn fade_out(b: &mut [f32], left: usize, len: usize) -> usize {
+    for (i, v) in b.iter_mut().enumerate() {
+        let left = left.saturating_sub(i) as f32;
+        *v *= left / len as f32;
+    }
+    left.saturating_sub(b.len())
+}
 
 /// Plain parameter values of one part's block (by slot) and whether they changed since the part
 /// last applied them.
@@ -80,12 +90,7 @@ impl ModelSwitch {
         if self.left == 0 {
             return None;
         }
-        let b = &mut bufs[self.old];
-        for (i, v) in b.iter_mut().take(n).enumerate() {
-            let left = self.left.saturating_sub(i) as f32;
-            *v *= left / self.len as f32;
-        }
-        self.left = self.left.saturating_sub(n);
+        self.left = fade_out(&mut bufs[self.old][..n], self.left, self.len);
         (self.left == 0).then_some(self.old)
     }
 }
@@ -156,6 +161,8 @@ impl Model for Option<Box<crate::resynth::Voice>> {
 /// One part: its model switch, its acoustic and its analog model, and its output.
 pub(super) struct Part<A, B> {
     pub(super) switch: ModelSwitch,
+    /// Frames left of a stop's fade of both models (0: none runs).
+    stop: usize,
     pub(super) acoustic: A,
     pub(super) analog: B,
     pub(super) output: PartOutput,
@@ -165,6 +172,7 @@ impl<A: Model, B: Model> Part<A, B> {
     pub(super) fn new(fs: f32, acoustic: A, analog: B) -> Self {
         Part {
             switch: ModelSwitch::new(fs),
+            stop: 0,
             acoustic,
             analog,
             output: PartOutput::new(),
@@ -172,7 +180,8 @@ impl<A: Model, B: Model> Part<A, B> {
     }
 
     /// One block of `n` frames: clears both buffers, lets each model render into its own, fades
-    /// the old model after a switch (and releases it at the fade's end) and applies `trim`.
+    /// the old model after a switch (and releases it at the fade's end), fades both after a stop
+    /// (and clears them at its end) and applies `trim`.
     pub(super) fn render(
         &mut self,
         n: usize,
@@ -192,6 +201,15 @@ impl<A: Model, B: Model> Part<A, B> {
                 self.analog.reset();
             }
         }
+        if self.stop > 0 {
+            let len = self.switch.len;
+            let [a, b] = &mut self.output.buffers;
+            fade_out(&mut a[..n], self.stop, len);
+            self.stop = fade_out(&mut b[..n], self.stop, len);
+            if self.stop == 0 {
+                self.reset();
+            }
+        }
         scale(&mut self.output.buffers, n, trim);
     }
 
@@ -200,11 +218,38 @@ impl<A: Model, B: Model> Part<A, B> {
         self.acoustic.reset();
         self.analog.reset();
         self.switch.left = 0;
+        self.stop = 0;
     }
 
     /// Whether both models are silent.
     pub(super) fn idle(&self) -> bool {
         self.acoustic.idle() && self.analog.idle()
+    }
+}
+
+/// The stop of a part, whatever its models.
+pub(super) trait Stop {
+    /// Stops both models: their tails fade out over the model fade and are cleared at its end
+    /// (a silent part is cleared at once).
+    fn stop(&mut self);
+    /// Before a strike: a stop that still fades ends now, so the new strike is not faded out
+    /// with the old tail (which is cleared, already lowered by the fade).
+    fn end_stop(&mut self);
+}
+
+impl<A: Model, B: Model> Stop for Part<A, B> {
+    fn stop(&mut self) {
+        if self.idle() {
+            self.reset();
+        } else if self.stop == 0 {
+            self.stop = self.switch.len;
+        }
+    }
+
+    fn end_stop(&mut self) {
+        if self.stop > 0 {
+            self.reset();
+        }
     }
 }
 

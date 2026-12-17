@@ -157,3 +157,105 @@ fn every_part_is_a_parameter_group_with_the_factory_kits() {
         PARTS.len()
     );
 }
+
+/// Feeds a CLAP note event to a Kessel DSP the way the device adapter does: translated by the
+/// adapter, dispatched by the device core.
+fn send(dsp: &mut dyn komponist_device_core::Dsp, event: NoteEvent<()>) {
+    let note = komponist_device_adapter::to_device_note(event).expect("a device note");
+    komponist_device_core::dispatch_note(dsp, note);
+}
+
+fn note_on(key: u8) -> NoteEvent<()> {
+    use nice_plug::midi::{Channel, Key, VoiceID};
+    NoteEvent::NoteOn {
+        timing: 0,
+        channel: Channel::Number(0),
+        key: Key::Number(key),
+        voice_id: VoiceID::Wildcard,
+        velocity: 1.0,
+    }
+}
+
+/// Renders `frames` (mono sum).
+fn run(dsp: &mut dyn komponist_device_core::Dsp, frames: usize) -> Vec<f32> {
+    let mut l = vec![0.0; frames];
+    let mut r = vec![0.0; frames];
+    for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        dsp.process([&[], &[]], [l, r]);
+    }
+    l.iter().zip(&r).map(|(a, b)| a + b).collect()
+}
+
+/// MIDI CC 120 and 123 and a wildcard choke, as CLAP events through the adapter, silence every
+/// part and the room within the 10 ms fade (F10).
+#[test]
+fn all_sound_off_silences_every_part() {
+    use nice_plug::midi::{Channel, Key, VoiceID};
+    let fade = (0.010 * komponist_device_core::INITIAL_RATE) as usize;
+    let stops = [
+        NoteEvent::MidiCC {
+            timing: 0,
+            channel: 0,
+            cc: 120,
+            value: 0.0,
+        },
+        NoteEvent::MidiCC {
+            timing: 0,
+            channel: 9,
+            cc: 123,
+            value: 0.0,
+        },
+        NoteEvent::Choke {
+            timing: 0,
+            channel: Channel::Wildcard,
+            key: Key::Wildcard,
+            voice_id: VoiceID::Wildcard,
+        },
+    ];
+    for stop in stops {
+        let mut dsp = komponist_kessel::dsp();
+        dsp.activate(komponist_device_core::INITIAL_RATE);
+        for key in [36, 38, 39, 48, 45, 43, 42, 46, 51, 53, 49] {
+            send(dsp.as_mut(), note_on(key));
+        }
+        let before = run(dsp.as_mut(), 2400);
+        assert!(before.iter().any(|v| v.abs() > 1e-3), "{stop:?}: silent");
+        send(dsp.as_mut(), stop);
+        let after = run(dsp.as_mut(), 9600);
+        assert!(
+            after[fade..].iter().all(|v| *v == 0.0),
+            "{stop:?}: still sounding after the fade"
+        );
+    }
+}
+
+/// A CLAP choke of one key, through the adapter, stops that part: the ride alone (room and
+/// overheads off, which a targeted choke leaves ringing) falls silent within the 10 ms fade (F10).
+#[test]
+fn targeted_choke_stops_the_addressed_part() {
+    use nice_plug::midi::{Channel, Key, VoiceID};
+    let fade = (0.010 * komponist_device_core::INITIAL_RATE) as usize;
+    let mut dsp = komponist_kessel::dsp();
+    for (id, value) in [("kit_room", 0.0), ("kit_overheads", -24.0)] {
+        let index = Kessel::SPEC.wire(&ParamId::new(id)).unwrap() as usize;
+        dsp.set_param(index, value);
+    }
+    dsp.activate(komponist_device_core::INITIAL_RATE);
+    send(dsp.as_mut(), note_on(51));
+    let before = run(dsp.as_mut(), 2400);
+    assert!(before.iter().any(|v| v.abs() > 1e-3));
+    send(
+        dsp.as_mut(),
+        NoteEvent::Choke {
+            timing: 0,
+            channel: Channel::Number(0),
+            key: Key::Number(51),
+            voice_id: VoiceID::Wildcard,
+        },
+    );
+    let after = run(dsp.as_mut(), 9600);
+    assert!(
+        after[fade..].iter().all(|v| *v == 0.0),
+        "the ride rings on after its choke"
+    );
+}
