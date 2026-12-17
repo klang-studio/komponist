@@ -88,6 +88,17 @@ impl ModalBank {
         self.freq[k / LANES][k % LANES]
     }
 
+    /// Sets the T60 of mode `k` (s); takes effect at [`ModalBank::commit`].
+    pub fn set_t60(&mut self, k: usize, t60: f32) {
+        self.t60[k / LANES][k % LANES] = t60;
+    }
+
+    /// [`ModalBank::commit`] with a new common frequency factor (one coefficient pass).
+    pub fn commit_scaled(&mut self, s: f32) {
+        self.fscale = s;
+        self.commit();
+    }
+
     /// Recomputes the coefficients from the modes, culls those at or above 0.45 fs.
     pub fn commit(&mut self) {
         let limit = 0.45 * self.fs;

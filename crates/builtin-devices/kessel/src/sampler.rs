@@ -1,9 +1,11 @@
-//! The recorded cymbals (Karoryfer Samples, Unruly Drums and Unruly Cymbals, close mics, CC0):
-//! a process-wide sample store and the player of the acoustic hi-hat, ride and crash.
+//! The recordings (Karoryfer Samples, Unruly Drums and Unruly Cymbals, close mics, CC0): a
+//! process-wide store, and the player of the acoustic hi-hat and ride.
 //!
-//! - Store: the FLAC files in `samples/` are compiled into the binary, decoded once per process
-//!   on the first activation (never on the audio thread), trimmed (onset, tail below −70 dB) and
-//!   kept as 16-bit mono at their recorded 44.1 kHz, shared by every instance.
+//! - Store: the FLAC files in `samples/` are compiled into the binary and decoded once per
+//!   process on the first activation (never on the audio thread), shared by every instance. The
+//!   hi-hat and ride recordings are trimmed (onset, tail below −70 dB) and kept as 16-bit mono at
+//!   their recorded 44.1 kHz. The crash recordings are only analysed for its resynthesis
+//!   ([`crate::resynth`]); the store keeps the model, not the audio.
 //! - Velocity: the nearest recorded layer, with a gain that follows the layers' loudness
 //!   (interpolated in dB between neighbouring layers, extrapolated below the softest); the round
 //!   robins of a layer take turns.
@@ -22,6 +24,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::filter::undb;
+use crate::resynth::{self, Model};
 
 mod files {
     include!(concat!(env!("OUT_DIR"), "/files.rs"));
@@ -43,12 +46,10 @@ pub enum Set {
     Pedal,
     Bow,
     Bell,
-    Crash,
-    Choke,
 }
 
 impl Set {
-    pub const ALL: [Set; 12] = [
+    pub const ALL: [Set; 10] = [
         Set::ClosedTip,
         Set::ClosedShank,
         Set::Tight,
@@ -59,8 +60,6 @@ impl Set {
         Set::Pedal,
         Set::Bow,
         Set::Bell,
-        Set::Crash,
-        Set::Choke,
     ];
 
     /// File prefix, recorded layers, the highest layer number of the original library, round
@@ -78,8 +77,6 @@ impl Set {
             Set::Pedal => ("hh_footchik", &[1, 3, 4, 6], 6.0, HAT),
             Set::Bow => ("ride_bow", &[1, 3, 6, 8], 8.0, HAT),
             Set::Bell => ("ride_bell", &[1, 3, 4, 6], 6.0, HAT),
-            Set::Crash => ("cr_edge", &[1, 3, 5], 5.0, &[1]),
-            Set::Choke => ("cr_choke", &[], 1.0, &[1]),
         }
     }
 
@@ -134,11 +131,20 @@ const PHASES: usize = 256;
 /// Sinc tables, a quarter octave of cut-off apart: table k cuts at 0.97 · 2^(−k/4) of Nyquist.
 const TABLES: usize = 12;
 
-/// The decoded recordings.
+/// The crash recordings (edge hits, soft, middle and loud) and the velocities the analysis
+/// gives them (spike round 4).
+pub const CRASH_FILES: [&str; 3] = ["cr_edge_vl1_rr1", "cr_edge_vl3_rr1", "cr_edge_vl5_rr1"];
+pub const CRASH_VELS: [f32; 3] = [0.3, 0.65, 1.0];
+/// Partials of the crash model (round 4: N600 buys little over N300 for twice the CPU).
+pub const CRASH_PARTIALS: usize = 300;
+
+/// The decoded recordings and the resynthesis models.
 pub struct Store {
     sets: Vec<SampleSet>,
     tables: Vec<Box<[f32]>>,
-    /// Bytes of decoded audio.
+    /// The crash's resynthesis model.
+    pub crash: Model,
+    /// Bytes of decoded audio and models in memory.
     pub bytes: usize,
 }
 
@@ -178,30 +184,21 @@ fn load() -> Result<Store, String> {
     let mut bytes = 0;
     for s in Set::ALL {
         let (prefix, layers, top, rrs) = s.files();
-        let names: Vec<(f32, Vec<String>)> = if layers.is_empty() {
-            vec![(1.0, rrs.iter().map(|r| format!("{prefix}_rr{r}")).collect())]
-        } else {
-            layers
-                .iter()
-                .map(|&l| {
-                    let takes = rrs
-                        .iter()
-                        .map(|r| format!("{prefix}_vl{l}_rr{r}"))
-                        .collect();
-                    (f32::from(l) / top, takes)
-                })
-                .collect()
-        };
+        let names: Vec<(f32, Vec<String>)> = layers
+            .iter()
+            .map(|&l| {
+                let takes = rrs
+                    .iter()
+                    .map(|r| format!("{prefix}_vl{l}_rr{r}"))
+                    .collect();
+                (f32::from(l) / top, takes)
+            })
+            .collect();
         let mut out = Vec::new();
         for (vel, takes) in names {
             let mut xs = Vec::new();
             for name in takes {
-                let data = files::FILES
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .ok_or_else(|| format!("{name}.flac is missing"))?
-                    .1;
-                let x = trim(decode(data).map_err(|e| format!("{name}.flac: {e}"))?);
+                let x = trim(decode_file(&name)?);
                 bytes += x.len() * 2;
                 xs.push(x);
             }
@@ -218,11 +215,48 @@ fn load() -> Result<Store, String> {
     let tables = (0..TABLES)
         .map(|k| sinc_table(0.97 * 2f32.powf(-(k as f32) / 4.0)))
         .collect();
+    let crash = model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS)?;
+    bytes += crash.bytes();
     Ok(Store {
         sets,
         tables,
+        crash,
         bytes,
     })
+}
+
+/// The resynthesis model of the recordings `names` played at `vels`.
+fn model(
+    names: &[&str],
+    vels: &[f32],
+    cfg: &resynth::Cfg,
+    partials: usize,
+) -> Result<Model, String> {
+    let layers = names
+        .iter()
+        .zip(vels)
+        .map(|(name, &vel)| Ok(resynth::analyse(&recording(name)?, SOURCE_RATE, vel, cfg)))
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Model::new(&layers.iter().collect::<Vec<_>>(), partials))
+}
+
+/// Recording `name` (a file stem in `samples/`) as samples at [`SOURCE_RATE`], cut to its onset
+/// (non-RT: decodes).
+pub fn recording(name: &str) -> Result<Vec<f32>, String> {
+    let x: Vec<f32> = decode_file(name)?
+        .iter()
+        .map(|v| f32::from(*v) / 32768.0)
+        .collect();
+    Ok(resynth::trim_onset(&x, SOURCE_RATE))
+}
+
+fn decode_file(name: &str) -> Result<Vec<i16>, String> {
+    let data = files::FILES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .ok_or_else(|| format!("{name}.flac is missing"))?
+        .1;
+    decode(data).map_err(|e| format!("{name}.flac: {e}"))
 }
 
 /// Decodes a mono 44.1 kHz FLAC file to 16-bit samples.
@@ -369,8 +403,6 @@ const PLAYS: usize = 12;
 const FADE_START: f32 = 0.05;
 /// T60 of the closing hi-hat (s): 40 dB within 50 ms.
 pub const HAT_CHOKE_T60: f32 = 0.075;
-/// T60 of a hand on the crash's edge (s).
-pub const CRASH_CHOKE_T60: f32 = 0.5;
 
 #[derive(Clone, Copy)]
 struct Play {
@@ -385,8 +417,6 @@ struct Play {
     fade: f32,
     fade_mul: f32,
     choke_mul: f32,
-    /// Extra gain of the first 15 ms (the crash's attack), back to 1 by 30 ms.
-    head: f32,
     age: u32,
     lp: f32,
     bright: f32,
@@ -395,7 +425,7 @@ struct Play {
 impl Play {
     const OFF: Play = Play {
         on: false,
-        set: Set::Crash,
+        set: Set::Bow,
         layer: 0,
         take: 0,
         table: 0,
@@ -405,7 +435,6 @@ impl Play {
         fade: 0.0,
         fade_mul: 1.0,
         choke_mul: 1.0,
-        head: 1.0,
         age: 0,
         lp: 0.0,
         bright: 0.0,
@@ -421,8 +450,6 @@ pub struct Controls {
     pub decay: f32,
     /// Shelf amount −1 … 1.
     pub bright: f32,
-    /// Gain of the first 15 ms (linear).
-    pub head: f32,
 }
 
 impl Default for Controls {
@@ -431,7 +458,6 @@ impl Default for Controls {
             tune: 0.0,
             decay: 1.0,
             bright: 0.0,
-            head: 1.0,
         }
     }
 }
@@ -441,7 +467,7 @@ pub struct Cymbal {
     store: Option<&'static Store>,
     fs: f32,
     plays: [Play; PLAYS],
-    turn: [u8; 12],
+    turn: [u8; 10],
     lp_a: f32,
 }
 
@@ -452,7 +478,7 @@ impl Cymbal {
             store: store().ok(),
             fs,
             plays: [Play::OFF; PLAYS],
-            turn: [0; 12],
+            turn: [0; 10],
             lp_a: (-2.0 * std::f32::consts::PI * 2000.0 / fs).exp(),
         }
     }
@@ -504,7 +530,6 @@ impl Cymbal {
             fade: 1.0,
             fade_mul: undb(-extra / self.fs),
             choke_mul: 1.0,
-            head: c.head,
             age: 0,
             lp: 0.0,
             bright: c.bright,
@@ -526,7 +551,6 @@ impl Cymbal {
         };
         let half = TAPS / 2 - 1;
         let fade_start = (FADE_START * self.fs) as u32;
-        let (h1, h2) = ((0.015 * self.fs) as u32, (0.03 * self.fs) as u32);
         let lp_a = self.lp_a;
         for p in self.plays.iter_mut().filter(|p| p.on) {
             let x = &store.set(p.set).layers[p.layer as usize].takes[p.take as usize];
@@ -556,14 +580,7 @@ impl Cymbal {
                 s *= 1.0 / 32768.0;
                 p.lp = s + lp_a * (p.lp - s);
                 let y = s + p.bright * (s - p.lp);
-                let head = if p.head == 1.0 || p.age >= h2 {
-                    1.0
-                } else if p.age < h1 {
-                    p.head
-                } else {
-                    p.head + (1.0 - p.head) * (p.age - h1) as f32 / (h2 - h1) as f32
-                };
-                *o += y * p.gain * p.fade * head;
+                *o += y * p.gain * p.fade;
                 if p.age > fade_start {
                     p.fade *= p.fade_mul;
                 }

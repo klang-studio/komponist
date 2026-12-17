@@ -27,7 +27,8 @@ use crate::modal::MAX_BLOCK;
 use crate::params::{
     self, ACOUSTIC, ANALOG, BLOCK, Obj, common, crash, hats, kick, kit, ride, snare, tom,
 };
-use crate::sampler::{self as rec, Controls, Cymbal, Set};
+use crate::resynth::{self, Voice};
+use crate::sampler::{Controls, Cymbal, Set, store};
 use crate::wires::{RIVET_BANDS, Rattle};
 
 /// The articulations of the note map.
@@ -93,9 +94,15 @@ mod trim {
     pub const TOM: [f32; 2] = [0.893, 0.436];
     pub const HATS: [f32; 2] = [1.321, 2.602];
     pub const RIDE: [f32; 2] = [18.288, 1.351];
-    pub const CRASH: [f32; 2] = [8.771, 0.915];
+    pub const CRASH: [f32; 2] = [10.069, 0.915];
     pub const CLAP: [f32; 2] = [16.436, 2.944];
 }
+
+/// The hand on the crash's edge: T60 (s) of its partials, noise and attack (spike round 4).
+const CRASH_CHOKE_T60: f32 = 0.5;
+
+/// The crash's brightness at ±1: spectral tilt in dB per octave around 1 kHz.
+const CRASH_TILT: f32 = 3.0;
 
 /// The trimmed ride's smoothed level after a full-force bow strike, which drives the rivets at 1.
 const RIVET_REF: f32 = 0.15;
@@ -335,7 +342,7 @@ pub struct Engine {
     rivets: Rattle,
     rivet_env: f32,
     rivet_c: f32,
-    crash: (Switch, Cymbal, Metal, Out),
+    crash: (Switch, Option<Box<Voice>>, Metal, Out),
     bus: Bus,
     volume: Smooth,
     sym: [f32; MAX_BLOCK],
@@ -393,7 +400,7 @@ impl Engine {
             rivet_c: 1.0 - (-1.0 / (0.02 * fs)).exp(),
             crash: (
                 Switch::new(fs),
-                Cymbal::new(fs),
+                store().ok().map(|s| Voice::new(&s.crash, fs)),
                 Metal::new(MetalKind::Crash, fs, 63),
                 Out::new(),
             ),
@@ -610,7 +617,6 @@ impl Engine {
                     tune: v[common::TUNE] + kt,
                     decay: v[hats::DECAY],
                     bright: v[hats::BRIGHT],
-                    head: 1.0,
                 };
                 an.spread = v[hats::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
@@ -648,7 +654,6 @@ impl Engine {
                         tune: v[common::TUNE] + kt,
                         decay: v[ride::DECAY],
                         bright: v[ride::BRIGHT],
-                        head: 1.0,
                     };
                     if art == Art::Bell {
                         ac.play(Set::Bell, f, undb((v[ride::BELL] - 0.5) * 12.0), c);
@@ -678,14 +683,15 @@ impl Engine {
                 let v = self.vals[Obj::Crash as usize].v;
                 let (sw, ac, an, _) = &mut self.crash;
                 sw.latch(m);
-                if m == ACOUSTIC {
-                    let c = Controls {
+                if let Some(ac) = ac.as_mut().filter(|_| m == ACOUSTIC) {
+                    let c = resynth::Controls {
                         tune: v[common::TUNE] + kt,
                         decay: v[crash::DECAY],
-                        bright: v[crash::BRIGHT],
-                        head: undb((v[crash::ATTACK] - 0.5) * 12.0),
+                        bright: CRASH_TILT * v[crash::BRIGHT],
+                        attack: undb((v[crash::ATTACK] - 0.5) * 12.0),
+                        glide: 0.0,
                     };
-                    ac.play(Set::Crash, f, 1.0, c);
+                    ac.strike(f, 1.0, c);
                 }
                 an.spread = v[crash::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
@@ -702,10 +708,8 @@ impl Engine {
     /// The hand on the crash's edge.
     pub fn choke_crash(&mut self) {
         self.crash.2.choke();
-        let c = &mut self.crash.1;
-        if !c.idle() {
-            c.choke(|s| s == Set::Crash, rec::CRASH_CHOKE_T60);
-            c.play(Set::Choke, 0.8, 1.0, Controls::default());
+        if let Some(c) = self.crash.1.as_mut() {
+            c.choke(CRASH_CHOKE_T60);
         }
     }
 
@@ -721,10 +725,14 @@ impl Engine {
             t.1.reset();
             t.2.reset();
         }
-        for c in [&mut self.hats, &mut self.ride, &mut self.crash] {
+        for c in [&mut self.hats, &mut self.ride] {
             c.1.reset();
             c.2.reset();
         }
+        if let Some(c) = self.crash.1.as_mut() {
+            c.reset();
+        }
+        self.crash.2.reset();
         self.rivets.reset();
         self.rivet_env = 0.0;
         self.bus.reset();
@@ -752,9 +760,11 @@ impl Engine {
             && self.clap.1.acoustic.idle()
             && self.clap.1.analog.idle()
             && self.toms.iter().all(|t| t.1.idle() && t.2.idle())
-            && [&self.hats, &self.ride, &self.crash]
+            && [&self.hats, &self.ride]
                 .iter()
                 .all(|c| c.1.idle() && c.2.idle())
+            && self.crash.1.as_ref().is_none_or(|c| c.idle())
+            && self.crash.2.idle()
             && !self.rivets.busy()
     }
 
@@ -861,13 +871,28 @@ impl Engine {
             }
             scale(&mut out.buf, n, trim::CLAP);
         }
-        for (k, (obj, t)) in [
-            (&mut self.hats, trim::HATS),
-            (&mut self.ride, trim::RIDE),
-            (&mut self.crash, trim::CRASH),
-        ]
-        .into_iter()
-        .enumerate()
+        {
+            let (sw, ac, an, out) = &mut self.crash;
+            out.buf[0][..n].fill(0.0);
+            out.buf[1][..n].fill(0.0);
+            if let Some(ac) = ac.as_mut() {
+                ac.render(&mut out.buf[0][..n]);
+            }
+            an.render(&mut out.buf[1][..n]);
+            if let Some(old) = sw.fade(&mut out.buf, n) {
+                if old == ACOUSTIC {
+                    if let Some(ac) = ac.as_mut() {
+                        ac.reset();
+                    }
+                } else {
+                    an.reset();
+                }
+            }
+            scale(&mut out.buf, n, trim::CRASH);
+        }
+        for (k, (obj, t)) in [(&mut self.hats, trim::HATS), (&mut self.ride, trim::RIDE)]
+            .into_iter()
+            .enumerate()
         {
             let (sw, ac, an, out) = obj;
             out.buf[0][..n].fill(0.0);
