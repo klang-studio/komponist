@@ -63,3 +63,27 @@ fn a_slow_room_size_sweep_does_not_click() {
         );
     }
 }
+
+/// A sudden room-size change crossfades the room to its new lines instead of jumping (F28, found
+/// by the random sequences): 0.3 → 0.9 (and back) at frame 4800, while the room rings. The change
+/// of the room's output starts from 0: within its first 4 frames it stays below a twentieth of
+/// its peak.
+#[test]
+fn a_sudden_room_size_change_does_not_click() {
+    let at = 4800;
+    for (from, to) in [(0.3, 0.9), (0.9, 0.3)] {
+        let steady = room_only(|_| from, 12_000);
+        let jumped = room_only(|b| if b < at / 64 { from } else { to }, 12_000);
+        let change: Vec<f32> = jumped.iter().zip(&steady).map(|(j, s)| j - s).collect();
+        assert!(change[..at].iter().all(|d| *d == 0.0));
+        let peak = change.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let first = change[at..at + 4]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 1e-3, "{from} → {to}: no change");
+        assert!(
+            first <= 0.05 * peak,
+            "{from} → {to}: the room jumps by {first} (peak of the change {peak})"
+        );
+    }
+}

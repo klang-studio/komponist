@@ -21,6 +21,8 @@ const LINES: [f32; 8] = [
 ];
 /// The largest room-size factor.
 const MAX_SIZE: f32 = 1.4;
+/// The crossfade of the room from its old lines to new ones after a size change (s).
+const SIZE_FADE: f32 = 0.010;
 /// Overhead delay between the channels for an object at the far side (s).
 const OH_SPREAD: f32 = 0.000_25;
 
@@ -73,6 +75,11 @@ pub struct Bus {
     /// Write position of each line in its whole capacity.
     pos: [usize; 8],
     damp: [f32; 8],
+    /// The delays and gains the room crossfades from after a size change.
+    from_len: [usize; 8],
+    from_damp: [f32; 8],
+    /// The size change's crossfade: frames left (0: none runs) and its length.
+    size_fade: (usize, usize),
     lp: [f32; 8],
     fb: f32,
     size: f32,
@@ -102,6 +109,9 @@ impl Bus {
             len: [1; 8],
             pos: [0; 8],
             damp: [0.0; 8],
+            from_len: [1; 8],
+            from_damp: [0.0; 8],
+            size_fade: (0, ((SIZE_FADE * fs) as usize).max(1)),
             lp: [0.0; 8],
             fb: 0.0,
             size: -1.0,
@@ -113,10 +123,17 @@ impl Bus {
         b
     }
 
-    /// Room size 0 … 1: line lengths and decay (RT60 0.25 … 1.0 s).
+    /// Room size 0 … 1: line lengths and decay (RT60 0.25 … 1.0 s). While the room rings, it
+    /// crossfades from its old lines to the new ones over 10 ms; a change during the crossfade
+    /// waits for its end (the engine sets the size before every block).
     pub fn set_size(&mut self, size: f32) {
-        if (size - self.size).abs() < 1e-4 {
+        if (size - self.size).abs() < 1e-4 || self.size_fade.0 > 0 {
             return;
+        }
+        if self.awake > 0 {
+            self.from_len = self.len;
+            self.from_damp = self.damp;
+            self.size_fade.0 = self.size_fade.1;
         }
         self.size = size;
         let k = self.fs / 48_000.0 * (0.4 + size);
@@ -211,12 +228,20 @@ impl Bus {
         for i in 0..n {
             let x = self.room_in[i];
             let mut y = [0.0f32; 8];
+            // The weight of the lines before a size change (the falling ramp of its crossfade).
+            let from = self.size_fade.0.saturating_sub(i) as f32 / self.size_fade.1 as f32;
             for (k, v) in y.iter_mut().enumerate() {
-                let l = self.len[k];
-                let p = (self.pos[k] + self.lines[k].len() - l) % self.lines[k].len();
-                let raw = self.lines[k][p];
+                let line = &self.lines[k];
+                let tap = |l: usize| line[(self.pos[k] + line.len() - l) % line.len()];
+                let (raw, damp) = if from > 0.0 {
+                    let (a, b) = (tap(self.len[k]), tap(self.from_len[k]));
+                    let (da, db) = (self.damp[k], self.from_damp[k]);
+                    (a + (b - a) * from, da + (db - da) * from)
+                } else {
+                    (tap(self.len[k]), self.damp[k])
+                };
                 self.lp[k] = raw + (self.lp[k] - raw) * self.fb;
-                *v = self.lp[k] * self.damp[k];
+                *v = self.lp[k] * damp;
             }
             // Hadamard 8 (unnormalized), scaled by 1/√8.
             let h = hadamard(y);
@@ -235,6 +260,7 @@ impl Bus {
             or[i] += r * room * 0.5 * g;
         }
         self.room_in[..n].fill(0.0);
+        self.size_fade.0 = self.size_fade.0.saturating_sub(n);
         if self.awake == 0 {
             self.clear_room();
         }
@@ -256,6 +282,7 @@ impl Bus {
             l.fill(0.0);
         }
         self.lp = [0.0; 8];
+        self.size_fade.0 = 0;
     }
 
     pub fn reset(&mut self) {
