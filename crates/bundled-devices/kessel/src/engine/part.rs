@@ -234,20 +234,27 @@ impl<A: Model, B: Model> Part<A, B> {
     }
 }
 
-/// The stop of a part, whatever its models.
-pub(super) trait Stop {
+/// A part, whatever its models: what the engine does with every part alike.
+pub(super) trait AnyPart {
     /// Stops both models: their tails fade out over the model fade and are cleared at its end
     /// (a silent part is cleared at once).
     fn stop(&mut self);
     /// Before a strike: a stop that still fades ends now, so the new strike is not faded out
     /// with the old tail (which is cleared, already lowered by the fade).
     fn end_stop(&mut self);
+    /// Clears both models' tails and ends a fade.
+    fn reset(&mut self);
+    /// Whether both models are silent.
+    #[cfg(test)]
+    fn idle(&self) -> bool;
+    fn switch(&mut self) -> &mut ModelSwitch;
+    fn output(&mut self) -> &mut PartOutput;
 }
 
-impl<A: Model, B: Model> Stop for Part<A, B> {
+impl<A: Model, B: Model> AnyPart for Part<A, B> {
     fn stop(&mut self) {
-        if self.idle() {
-            self.reset();
+        if Part::idle(self) {
+            Part::reset(self);
         } else if self.stop == 0 {
             self.stop = self.switch.len;
         }
@@ -255,8 +262,25 @@ impl<A: Model, B: Model> Stop for Part<A, B> {
 
     fn end_stop(&mut self) {
         if self.stop > 0 {
-            self.reset();
+            Part::reset(self);
         }
+    }
+
+    fn reset(&mut self) {
+        Part::reset(self);
+    }
+
+    #[cfg(test)]
+    fn idle(&self) -> bool {
+        Part::idle(self)
+    }
+
+    fn switch(&mut self) -> &mut ModelSwitch {
+        &mut self.switch
+    }
+
+    fn output(&mut self) -> &mut PartOutput {
+        &mut self.output
     }
 }
 

@@ -33,13 +33,15 @@
 mod cymbals;
 mod kick;
 mod part;
+mod parts;
 mod snare;
 mod toms;
 
 use crate::kit::{Bus, Smooth, pan_gains};
 use crate::modal::MAX_BLOCK;
 use crate::params::{self, ACOUSTIC, BLOCK, Obj, common, kit};
-use part::{PartOutput, PartParameters, Stop};
+use part::PartParameters;
+use parts::{PartId, Parts};
 
 #[cfg(test)]
 use crate::params::ANALOG;
@@ -91,29 +93,6 @@ pub fn art_of(key: u8) -> Option<Art> {
 
 /// The crash's key, which a CLAP choke addresses.
 pub const CRASH_KEY: u8 = 49;
-
-/// Position in the kit from the drummer's seat (−1 left … +1 right).
-const POS_KICK: f32 = 0.0;
-const POS_SNARE: f32 = -0.25;
-const POS_TOMS: [f32; 3] = [-0.15, 0.2, 0.55];
-const POS_HATS: f32 = -0.6;
-const POS_RIDE: f32 = 0.6;
-const POS_CRASH: f32 = -0.45;
-const POS_CLAP: f32 = 0.0;
-
-/// The parts' outputs in mixing order ([`Engine::outputs`]): the parameter block that sets each
-/// one's level and pan, and its position.
-const MIX: [(Obj, f32); 9] = [
-    (Obj::Kick, POS_KICK),
-    (Obj::Snare, POS_SNARE),
-    (Obj::Snare, POS_CLAP),
-    (Obj::Tom1, POS_TOMS[0]),
-    (Obj::Tom2, POS_TOMS[1]),
-    (Obj::Tom3, POS_TOMS[2]),
-    (Obj::Hats, POS_HATS),
-    (Obj::Ride, POS_RIDE),
-    (Obj::Crash, POS_CRASH),
-];
 
 /// Output trims per object and model, so a reference strike (velocity 0.8, with its overheads)
 /// meets the spike's loudness targets before the output gain (kick −14, snare −15, toms −16,
@@ -266,11 +245,11 @@ impl Engine {
             1.0
         };
         let vol = level_gain(k[kit::VOLUME]) * OUTPUT;
-        let values: [[f32; BLOCK]; 9] = std::array::from_fn(|i| self.parameters[i].values);
-        for (out, (obj, pos)) in self.parts.outputs().into_iter().zip(MIX) {
-            let v = &values[obj as usize];
+        for id in PartId::ALL {
+            let v = &self.parameters[id.mix_block() as usize].values;
+            let out = self.parts.get(id).output();
             out.gain.target = level_gain(v[common::LEVEL]);
-            out.pan.target = (pos * mirror * width + v[common::PAN]).clamp(-1.0, 1.0);
+            out.pan.target = (id.position() * mirror * width + v[common::PAN]).clamp(-1.0, 1.0);
             if snap {
                 out.gain.value = out.gain.target;
                 out.pan.value = out.pan.target;
@@ -298,7 +277,7 @@ impl Engine {
         let kit_values = *self.v(Obj::Kit);
         let hit = force(velocity, kit_values[kit::DYNAMICS]);
         let kit_tuning = kit_values[kit::TUNE];
-        self.parts.part(art).end_stop();
+        self.parts.get(PartId::of(art)).end_stop();
         self.bus.end_stop();
         let p = &mut self.parameters;
         match art {
@@ -366,23 +345,13 @@ impl Engine {
 
     /// Stops the part that plays `art`: both its models fade out over 10 ms.
     pub fn stop(&mut self, art: Art) {
-        self.parts.part(art).stop();
+        self.parts.get(PartId::of(art)).stop();
     }
 
     /// Stops every part and the kit bus's overheads and room: they fade out over 10 ms.
     pub fn stop_all(&mut self) {
-        for art in [
-            Art::Kick,
-            Art::Snare,
-            Art::Clap,
-            Art::Tom(0),
-            Art::Tom(1),
-            Art::Tom(2),
-            Art::Closed,
-            Art::Bow,
-            Art::Crash,
-        ] {
-            self.parts.part(art).stop();
+        for id in PartId::ALL {
+            self.parts.get(id).stop();
         }
         self.bus.stop(((MODEL_FADE * self.fs) as usize).max(1));
     }
@@ -390,15 +359,9 @@ impl Engine {
     /// Clears every tail; levels and pans jump to their targets (an activation or a host reset
     /// starts from the current mix, not from a ramp).
     pub fn reset(&mut self) {
-        self.parts.kick.reset();
-        self.parts.snare.reset();
-        self.parts.clap.reset();
-        for t in &mut self.parts.toms {
-            t.reset();
+        for id in PartId::ALL {
+            self.parts.get(id).reset();
         }
-        self.parts.hats.reset();
-        self.parts.ride.reset();
-        self.parts.crash.reset();
         self.bus.reset();
         // The toms' strikes configured them for their velocity: they configure again for the
         // sympathetic resonance.
@@ -413,37 +376,16 @@ impl Engine {
     /// are tom 1's), as if each had just been struck: after a reset nothing rings, so the next
     /// strike and the sympathetic resonance follow the current selection.
     fn set_models(&mut self) {
-        let [kick, snare, toms, hats, ride, crash] = [
-            Obj::Kick,
-            Obj::Snare,
-            Obj::Tom1,
-            Obj::Hats,
-            Obj::Ride,
-            Obj::Crash,
-        ]
-        .map(|obj| self.model(obj));
-        let parts = &mut self.parts;
-        parts.kick.switch.set(kick);
-        parts.snare.switch.set(snare);
-        parts.clap.switch.set(snare);
-        for tom in &mut parts.toms {
-            tom.switch.set(toms);
+        for id in PartId::ALL {
+            let model = self.model(id.model_block());
+            self.parts.get(id).switch().set(model);
         }
-        parts.hats.switch.set(hats);
-        parts.ride.switch.set(ride);
-        parts.crash.switch.set(crash);
     }
 
     /// Whether every object is silent.
     #[cfg(test)]
-    pub fn idle(&self) -> bool {
-        self.parts.kick.idle()
-            && self.parts.snare.idle()
-            && self.parts.clap.idle()
-            && self.parts.toms.iter().all(|t| t.idle())
-            && self.parts.hats.idle()
-            && self.parts.ride.idle()
-            && self.parts.crash.idle()
+    pub fn idle(&mut self) -> bool {
+        PartId::ALL.iter().all(|id| self.parts.get(*id).idle())
     }
 
     /// Renders `out[0].len()` frames (stereo, overwriting).
@@ -580,8 +522,9 @@ impl Engine {
         let overheads = level_gain(kit_values[kit::OVERHEADS]) * 0.5;
         let room = kit_values[kit::ROOM];
         let c = (-1.0 / (0.005 * self.fs)).exp();
-        let heard: [f32; 9] = MIX.map(|(_, pos)| self.heard(pos));
-        for (k, out) in self.parts.outputs().into_iter().enumerate() {
+        let heard: [f32; 9] = PartId::ALL.map(|id| self.heard(id.position()));
+        for (k, id) in PartId::ALL.into_iter().enumerate() {
+            let out = self.parts.get(id).output();
             let (g0, g1) = out.gain.block(c, n);
             let (p0, p1) = out.pan.block(c, n);
             let silent = out.buffers[0][..n]
@@ -614,48 +557,6 @@ impl Engine {
             l[i] = flush(l[i] * g);
             r[i] = flush(r[i] * g);
         }
-    }
-}
-
-/// The parts of the kit.
-struct Parts {
-    kick: kick::Kick,
-    snare: snare::Snare,
-    clap: snare::ClapPart,
-    toms: [toms::TomPart; 3],
-    hats: cymbals::Hats,
-    ride: cymbals::Ride,
-    crash: cymbals::Crash,
-}
-
-impl Parts {
-    /// The part that plays `art`.
-    fn part(&mut self, art: Art) -> &mut dyn Stop {
-        match art {
-            Art::Kick => &mut self.kick,
-            Art::Snare | Art::Rimshot | Art::CrossStick => &mut self.snare,
-            Art::Clap => &mut self.clap,
-            Art::Tom(i) => &mut self.toms[i],
-            Art::Closed | Art::Open | Art::Pedal => &mut self.hats,
-            Art::Bow | Art::Bell => &mut self.ride,
-            Art::Crash => &mut self.crash,
-        }
-    }
-
-    /// Every part's output, in the order of [`MIX`].
-    fn outputs(&mut self) -> [&mut PartOutput; 9] {
-        let [t0, t1, t2] = &mut self.toms;
-        [
-            &mut self.kick.output,
-            &mut self.snare.output,
-            &mut self.clap.output,
-            &mut t0.output,
-            &mut t1.output,
-            &mut t2.output,
-            &mut self.hats.output,
-            &mut self.ride.output,
-            &mut self.crash.output,
-        ]
     }
 }
 
