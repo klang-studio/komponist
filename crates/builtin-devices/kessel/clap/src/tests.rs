@@ -23,6 +23,24 @@ fn every_parameter_has_a_stable_bilingual_binding() {
     super::layout_contract::assert_localized_bindings::<KesselPlugin>(Kessel::SPEC.params().len());
 }
 
+/// The CLAP IDs `Parameters::wire_id` computes for Kessel's parameters are the ones the wrapper
+/// exports, so a display list (#582) can name every parameter.
+#[test]
+fn the_computed_wire_ids_match_the_exported_ones() {
+    use nice_plug::wrapper::clap::Wrapper;
+
+    let params = komponist_device_adapter::Parameters::new(Kessel::SPEC, Kessel::choice);
+    let instance = Instance::new::<KesselPlugin>();
+    for info in Kessel::SPEC.params() {
+        let id = info.id.as_str();
+        // SAFETY: The instance is live and was created by this wrapper type.
+        let exported =
+            unsafe { Wrapper::<KesselPlugin>::custom_extension_param_id(instance.0, id) };
+        assert!(exported.is_some(), "the wrapper exports {id}");
+        assert_eq!(params.wire_id(id), exported, "parameter {id}");
+    }
+}
+
 #[test]
 fn the_state_round_trips() {
     super::midi_contract::assert_state_round_trip::<KesselPlugin>("kick_beater");

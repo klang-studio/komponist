@@ -101,7 +101,9 @@ fn snapshot_of_the_seven_pages() {
         let mut h = harness(app.with_lang(lang));
         let tabs = match lang {
             Lang::En => ["Kit", "Kick", "Snare", "Hi-hat", "Toms", "Ride", "Crash"],
-            _ => ["Kit", "Bassdrum", "Snare", "Hi-Hat", "Toms", "Ride", "Crash"],
+            _ => [
+                "Kit", "Bassdrum", "Snare", "Hi-Hat", "Toms", "Ride", "Crash",
+            ],
         };
         for (tab, name) in tabs
             .into_iter()
