@@ -2,13 +2,16 @@
 //! switches in a tail, kit tuning, resonance, room, every factory kit with a dense pattern, several
 //! block sizes) and the parameter list and card layout, hashed and compared with
 //! `testdata/render-hashes-<os>-<arch>-<profile>.txt`. They guard refactors that must not change
-//! the sound; a target without a reference file skips with a note (the platform's libm, and the
-//! constant folding of an optimized build, may differ in the last bit).
+//! the sound. The repository holds the references of macOS aarch64 (dev and release; CI runs the
+//! dev build there), where a missing file fails; another target without a reference file skips
+//! with a note (the platform's libm, and the constant folding of an optimized build, may differ
+//! in the last bit).
 //!
 //! `KESSEL_WRITE_RENDER_HASHES=1` writes the reference of the current target instead of
 //! comparing; only for a change that is meant to alter the sound, explained in its commit.
 
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
 use komponist_i18n::Lang;
 use komponist_model::params::ParamId;
@@ -231,36 +234,80 @@ fn scenarios() -> Vec<(String, u64)> {
     out
 }
 
-fn reference_path() -> std::path::PathBuf {
-    let profile = if cfg!(debug_assertions) {
+/// The targets the repository holds reference renders for (both profiles): a missing reference
+/// there is an error, not a skip.
+const SUPPORTED: [(&str, &str); 1] = [("macos", "aarch64")];
+
+/// The build profile of this test binary, as the reference file names it.
+fn profile() -> &'static str {
+    if cfg!(debug_assertions) {
         "dev"
     } else {
         "release"
-    };
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "testdata/render-hashes-{}-{}-{profile}.txt",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    ))
+    }
+}
+
+fn reference_path(os: &str, arch: &str, profile: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("testdata/render-hashes-{os}-{arch}-{profile}.txt"))
+}
+
+/// The reference renders at `path`, or `None` when there are none and they are not `required`;
+/// any other read error, and a missing required reference, is an error.
+fn load_reference(path: &Path, required: bool) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !required => Ok(None),
+        Err(e) => Err(format!("reference renders {}: {e}", path.display())),
+    }
+}
+
+/// The reference files of every supported target exist, and a missing reference only skips on
+/// another target (F16): a deleted or misnamed file must not turn the bit-exactness check off.
+#[test]
+fn required_render_references_must_exist() {
+    for (os, arch) in SUPPORTED {
+        for profile in ["dev", "release"] {
+            let path = reference_path(os, arch, profile);
+            assert!(path.is_file(), "missing {}", path.display());
+        }
+    }
+    let missing = reference_path("none", "none", "dev");
+    assert!(load_reference(&missing, true).is_err());
+    assert_eq!(load_reference(&missing, false), Ok(None));
+    // Another read error (here: a directory) is an error even where no reference is required.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
+    assert!(load_reference(&dir, false).is_err());
 }
 
 #[test]
 fn the_reference_renders_stay_bit_identical() {
+    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+    let path = reference_path(os, arch, profile());
+    let write = std::env::var_os("KESSEL_WRITE_RENDER_HASHES").is_some();
+    let reference = if write {
+        None
+    } else {
+        let required = SUPPORTED.contains(&(os, arch));
+        match load_reference(&path, required) {
+            Ok(Some(text)) => Some(text),
+            Ok(None) => {
+                eprintln!(
+                    "no reference renders for this target ({}); skipped",
+                    path.display()
+                );
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        }
+    };
     let got = scenarios();
     let mut text = String::new();
     for (name, hash) in &got {
         writeln!(text, "{hash:016x} {name}").unwrap();
     }
-    let path = reference_path();
-    if std::env::var_os("KESSEL_WRITE_RENDER_HASHES").is_some() {
+    let Some(reference) = reference else {
         std::fs::write(&path, &text).unwrap();
-        return;
-    }
-    let Ok(reference) = std::fs::read_to_string(&path) else {
-        eprintln!(
-            "no reference renders for this target ({}); skipped",
-            path.display()
-        );
         return;
     };
     let mut changed = Vec::new();
