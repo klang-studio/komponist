@@ -32,6 +32,7 @@ pub mod membrane;
 pub mod modal;
 pub mod params;
 pub mod presets;
+pub mod sampler;
 pub mod wires;
 
 #[cfg(test)]

@@ -206,30 +206,451 @@ pub(crate) fn strike(e: &mut Engine, art: Art, vel: u8, frames: usize) -> Vec<f3
 }
 
 #[test]
-fn every_note_of_the_map_sounds_and_others_do_not() {
+fn every_note_of_the_map_sounds_in_both_models_and_others_do_not() {
+    let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
+    for model in [0.0, 1.0] {
+        let set: Vec<(String, f64)> = std::iter::once(("kit_room".to_owned(), 0.0))
+            .chain(models.iter().map(|m| (format!("{m}_model"), model)))
+            .collect();
+        let set: Vec<(&str, f64)> = set.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        for key in 0..128u8 {
+            if let Some(art) = crate::engine::art_of(key) {
+                let mut e = engine_with(RATE, &set);
+                let y = strike(&mut e, art, 100, 9600);
+                assert!(
+                    rms(&y) > 1e-4,
+                    "model {model}: key {key} ({art:?}) is silent"
+                );
+            }
+        }
+    }
     let mut d = dsp();
     d.activate(RATE);
-    for key in 0..128u8 {
-        // The acoustic cymbals follow with the sample store and the resynthesis player.
-        let mut e = engine_with(
-            RATE,
-            &[
-                ("kit_room", 0.0),
-                ("hats_model", 1.0),
-                ("ride_model", 1.0),
-                ("crash_model", 1.0),
-            ],
-        );
-        let art = crate::engine::art_of(key);
-        if let Some(art) = art {
-            let y = strike(&mut e, art, 100, 9600);
-            assert!(rms(&y) > 1e-4, "key {key} ({art:?}) is silent");
-        } else {
-            d.note_on(key, 100);
-        }
+    for key in (0..128u8).filter(|k| crate::engine::art_of(*k).is_none()) {
+        d.note_on(key, 100);
     }
     let mut out = [vec![0.0; 4800], vec![0.0; 4800]];
     let [l, r] = &mut out;
     d.process([&[], &[]], [l, r]);
     assert!(out[0].iter().all(|v| *v == 0.0), "an unmapped note sounded");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Analysis helpers
+
+/// Magnitude spectrum (Blackman–Harris window) of `x`, padded to a power of two.
+fn spectrum(x: &[f32]) -> Vec<f32> {
+    let n = x.len().next_power_of_two();
+    let mut buf = vec![0.0f32; n];
+    let m = x.len() as f32;
+    for (i, (b, v)) in buf.iter_mut().zip(x).enumerate() {
+        let t = 2.0 * std::f32::consts::PI * i as f32 / m;
+        let w = 0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos();
+        *b = v * w;
+    }
+    let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(n);
+    let mut out = fft.make_output_vec();
+    fft.process(&mut buf, &mut out).unwrap();
+    out.iter().map(|c| c.norm()).collect()
+}
+
+/// Spectral centroid (Hz) of `x` at `RATE`.
+fn centroid(x: &[f32]) -> f32 {
+    let s = spectrum(x);
+    let bin = RATE / (2 * (s.len() - 1)) as f32;
+    let (mut a, mut b) = (0.0, 0.0);
+    for (k, m) in s.iter().enumerate() {
+        a += k as f32 * bin * m * m;
+        b += m * m;
+    }
+    a / b.max(1e-30)
+}
+
+/// RMS of 10 ms windows, in dB.
+fn envelope_db(x: &[f32]) -> Vec<f32> {
+    x.chunks((RATE / 100.0) as usize)
+        .map(|c| 20.0 * rms(c).max(1e-12).log10())
+        .collect()
+}
+
+/// The frequency of the strongest component between `lo` and `hi` (Hz), by a fine Goertzel scan.
+fn peak_freq(x: &[f32], lo: f32, hi: f32) -> f32 {
+    let mut best = (0.0, lo);
+    let mut f = lo;
+    while f <= hi {
+        let w = 2.0 * std::f64::consts::PI * f64::from(f) / f64::from(RATE);
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let a = w * i as f64;
+            re += f64::from(*v) * a.cos();
+            im += f64::from(*v) * a.sin();
+        }
+        let p = re * re + im * im;
+        if p > best.0 {
+            best = (p, f);
+        }
+        f *= 2f32.powf(0.5 / 1200.0);
+    }
+    best.1
+}
+
+fn cents(a: f32, b: f32) -> f32 {
+    1200.0 * (a / b).log2()
+}
+
+/// Two renders of the same strikes, with one parameter changed in the second.
+fn differs(base: &[(&str, f64)], change: (&str, f64), art: Art) -> f32 {
+    let mut a = engine_with(RATE, base);
+    let mut changed: Vec<(&str, f64)> = base.to_vec();
+    changed.push(change);
+    let mut b = engine_with(RATE, &changed);
+    let ya = strike(&mut a, art, 110, 24_000);
+    let yb = strike(&mut b, art, 110, 24_000);
+    ya.iter()
+        .zip(&yb)
+        .map(|(p, q)| (p - q).abs())
+        .fold(0.0, f32::max)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Physics
+
+#[test]
+fn a_membrane_sounds_its_tuning_within_10_cents() {
+    use crate::membrane::{Membrane, MembraneSpec, Stroke};
+    for f0 in [55.0, 110.0, 220.0] {
+        let mut m = Membrane::new(24, RATE, 7);
+        m.configure(MembraneSpec {
+            f0,
+            modes: 24,
+            pitch_drop: 0.0,
+            pairs: 0,
+            reso_gain: 0.0,
+            coupling: 0.0,
+            wires: 0.0,
+            click: 0.0,
+            stick: 0.0,
+            ..MembraneSpec::default()
+        });
+        m.strike(Stroke::Hit, 0.3);
+        let mut y = vec![0.0; RATE as usize];
+        for c in y.chunks_mut(64) {
+            m.render(&[], c);
+        }
+        let f = peak_freq(&y[4800..], f0 * 0.9, f0 * 1.1);
+        assert!(cents(f, f0).abs() < 10.0, "f0 {f0}: sounds {f} Hz");
+        assert!(cents(m.fundamental(), f0).abs() < 10.0);
+    }
+}
+
+#[test]
+fn velocity_raises_the_spectral_centroid() {
+    use crate::membrane::{Membrane, Stroke};
+    // The membranes, as the spike measured them: 0.5 s after strikes of rising force.
+    let e = Engine::new(RATE);
+    let vals = |o: Obj| e.values(o as usize);
+    for (name, spec) in [
+        ("snare", crate::engine::snare_spec(&vals(Obj::Snare), 0.0)),
+        ("tom", crate::engine::tom_spec(1, &vals(Obj::Tom2), 0.0)),
+    ] {
+        let c: Vec<f32> = [0.2f32, 0.6, 1.0]
+            .iter()
+            .map(|&v| {
+                let mut m = Membrane::new(80, RATE, 3);
+                m.configure(spec);
+                m.strike(Stroke::Hit, v);
+                let mut y = vec![0.0; 24_000];
+                for ch in y.chunks_mut(64) {
+                    m.render(&[], ch);
+                }
+                centroid(&y)
+            })
+            .collect();
+        assert!(c[0] < c[1] && c[1] < c[2], "{name}: {c:?}");
+    }
+    // The recorded cymbals through the engine.
+    for art in [Art::Closed, Art::Bow, Art::Crash] {
+        let c = |vel| {
+            let mut e = engine_with(RATE, &[("kit_room", 0.0), ("kit_overheads", -24.0)]);
+            centroid(&strike(&mut e, art, vel, 4800))
+        };
+        let (soft, hard) = (c(30), c(127));
+        assert!(
+            hard > soft * 1.05,
+            "{art:?}: {soft} Hz soft, {hard} Hz hard"
+        );
+    }
+}
+
+#[test]
+fn a_closed_hit_brings_the_open_hat_down_40_db_within_60_ms() {
+    use crate::circuit::{Hit, Metal, MetalKind};
+    use crate::sampler::{Controls, Cymbal};
+    let ms = |t: f32| (t * RATE / 1000.0) as usize;
+    // Acoustic: the open recordings alone, closed by a hit of zero loudness.
+    let mut c = Cymbal::new(RATE);
+    assert!(c.loaded(), "the recordings are missing (git lfs pull)");
+    c.hat_open(0.8, 1.0, 1.0, Controls::default());
+    let mut y = vec![0.0; ms(400.0)];
+    c.render(&mut y[..ms(200.0)]);
+    c.hat_closed(0.0, 0.5, 0.0, 1.0, Controls::default());
+    c.render(&mut y[ms(200.0)..]);
+    let before = rms(&y[ms(190.0)..ms(200.0)]);
+    let after = rms(&y[ms(255.0)..ms(265.0)]);
+    assert!(
+        20.0 * (before / after.max(1e-12)).log10() >= 40.0,
+        "acoustic: {before} → {after}"
+    );
+    // Analog: the engine closes the plates with a strike of force 0.
+    let mut m = Metal::new(MetalKind::Hats, RATE, 3);
+    m.strike(Hit::Open, 0.8);
+    let mut y = vec![0.0; ms(400.0)];
+    m.render(&mut y[..ms(200.0)]);
+    m.strike(Hit::Closed, 0.0);
+    m.render(&mut y[ms(200.0)..]);
+    let before = rms(&y[ms(190.0)..ms(200.0)]);
+    let after = rms(&y[ms(255.0)..ms(265.0)]);
+    assert!(
+        20.0 * (before / after.max(1e-12)).log10() >= 40.0,
+        "analog: {before} → {after}"
+    );
+}
+
+#[test]
+fn repeated_strikes_stay_finite_without_clicks() {
+    for model in [0.0, 1.0] {
+        for (art, part) in [
+            (Art::Snare, "snare"),
+            (Art::Kick, "kick"),
+            (Art::Closed, "hats"),
+        ] {
+            let key = format!("{part}_model");
+            let mut e = engine_with(RATE, &[(key.as_str(), model)]);
+            let jump = |y: &[f32]| {
+                y.windows(2)
+                    .map(|w| (w[1] - w[0]).abs())
+                    .fold(0.0, f32::max)
+            };
+            let mut tail = strike(&mut e, art, 1, 1200);
+            for i in 0..64 {
+                let vel = 60 + (i * 7 % 67) as u8;
+                // What a fresh strike at this velocity jumps by, plus the ringing it lands in.
+                let mut fresh = engine_with(RATE, &[(key.as_str(), model)]);
+                let alone = jump(&strike(&mut fresh, art, vel, 1200));
+                let limit = 1.5 * (alone + jump(&tail[960..]));
+                let y = strike(&mut e, art, vel, 1200);
+                assert!(y.iter().all(|v| v.is_finite()), "{art:?}");
+                assert!(
+                    y.iter().all(|v| *v == 0.0 || v.abs() > 1e-30),
+                    "{art:?}: a denormal"
+                );
+                assert!(jump(&y) <= limit, "{art:?} model {model}: a click");
+                tail = y;
+            }
+        }
+    }
+}
+
+#[test]
+fn without_resonance_the_snare_stays_silent_under_the_kick() {
+    let base = [("kit_room", 0.0), ("kit_resonance", 0.0)];
+    assert_eq!(differs(&base, ("snare_level", -24.0), Art::Kick), 0.0);
+    let base = [("kit_room", 0.0), ("kit_resonance", 1.0)];
+    assert!(differs(&base, ("snare_level", -24.0), Art::Kick) > 0.0);
+}
+
+#[test]
+fn silent_objects_sleep() {
+    for model in [0.0, 1.0] {
+        let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
+        let set: Vec<String> = models.iter().map(|m| format!("{m}_model")).collect();
+        let set: Vec<(&str, f64)> = set.iter().map(|k| (k.as_str(), model)).collect();
+        let mut e = engine_with(RATE, &set);
+        assert!(e.idle());
+        for art in [Art::Kick, Art::Snare, Art::Tom(0), Art::Closed, Art::Clap] {
+            e.strike(art, 100);
+        }
+        assert!(!e.idle());
+        render(&mut e, 8 * RATE as usize);
+        assert!(e.idle(), "model {model}: still awake after 8 s");
+    }
+}
+
+#[test]
+fn the_analog_hat_cluster_does_not_alias_above_minus_90_db() {
+    use crate::circuit::{Hit, Metal, MetalKind};
+    let fs = 48_000.0;
+    for tune in [0.0, 12.0] {
+        let mut m = Metal::new(MetalKind::Hats, fs, 5);
+        m.tune = tune;
+        m.strike(Hit::Open, 1.0);
+        let mut y = vec![0.0; 1 << 16];
+        m.raw(&mut y);
+        let s = spectrum(&y);
+        let bin = fs / (2 * (s.len() - 1)) as f32;
+        let top = s.iter().copied().fold(0.0, f32::max);
+        let mut expected = vec![false; s.len()];
+        for f in m.freqs() {
+            let mut h = f;
+            while h < fs / 2.0 {
+                let k = (h / bin).round() as isize;
+                for j in (k - 8).max(0)..(k + 9).min(s.len() as isize) {
+                    expected[j as usize] = true;
+                }
+                h += 2.0 * f;
+            }
+        }
+        let worst = s
+            .iter()
+            .zip(&expected)
+            .filter(|(_, e)| !**e)
+            .map(|(m, _)| *m)
+            .fold(0.0, f32::max);
+        let db = 20.0 * (worst / top).log10();
+        assert!(db < -90.0, "tune {tune}: alias at {db} dB");
+    }
+}
+
+#[test]
+fn a_model_switch_in_the_tail_does_not_click() {
+    for (part, art) in [
+        ("kick", Art::Kick),
+        ("snare", Art::Snare),
+        ("hats", Art::Open),
+    ] {
+        let key = format!("{part}_model");
+        let mut e = engine_with(RATE, &[(key.as_str(), 0.0), ("kit_room", 0.0)]);
+        let tail = strike(&mut e, art, 120, 4800);
+        let jump = |y: &[f32]| {
+            y.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max)
+        };
+        let before = jump(&tail[2400..]);
+        let wire = SPEC.wire(&ParamId::new(key.as_str())).unwrap() as usize;
+        e.set_param(wire, 1.0);
+        // The next strike latches the model; a soft one keeps the new transient small.
+        let y = strike(&mut e, art, 1, 960);
+        let peak = tail[2400..].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        assert!(
+            jump(&y[..480]) <= 2.0 * before + 0.02 * peak.max(1e-3),
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn analog_parts_send_nothing_to_overheads_or_resonance() {
+    for (part, art) in [
+        ("kick", Art::Kick),
+        ("toms", Art::Tom(0)),
+        ("snare", Art::Snare),
+    ] {
+        let key = format!("{part}_model");
+        let base = [(key.as_str(), 1.0), ("kit_room", 0.0)];
+        assert_eq!(differs(&base, ("kit_overheads", -24.0), art), 0.0, "{part}");
+        let base = [(key.as_str(), 0.0), ("kit_room", 0.0)];
+        assert!(
+            differs(&base, ("kit_overheads", -24.0), art) > 0.0,
+            "{part}"
+        );
+    }
+    let base = [
+        ("kick_model", 1.0),
+        ("toms_model", 1.0),
+        ("kit_room", 0.0),
+        ("kit_resonance", 1.0),
+    ];
+    assert_eq!(differs(&base, ("snare_level", -24.0), Art::Kick), 0.0);
+}
+
+#[test]
+fn clap_onsets_follow_the_spread() {
+    use crate::clap::ClapEnsemble;
+    let mut last = 0.0;
+    for spread_ms in [10.0, 30.0, 60.0, 120.0] {
+        let mut c = ClapEnsemble::new(RATE, 9);
+        c.hands = 8;
+        c.spread = spread_ms / 1000.0;
+        c.strike(0.8, 0.0);
+        let span = c.onsets.iter().copied().fold(0.0, f32::max);
+        assert!(span <= spread_ms / 1000.0, "{spread_ms} ms: {span}");
+        assert!(span > last, "the span grows with the spread");
+        last = span;
+    }
+    // The default ensemble: every clapper within 30 ms of the spread window's end.
+    let mut c = ClapEnsemble::new(RATE, 9);
+    c.strike(0.8, 0.0);
+    let mut y = vec![0.0; RATE as usize / 4];
+    c.render(&mut y);
+    let env = envelope_db(&y);
+    let top = env.iter().copied().fold(-200.0, f32::max);
+    let on = env.iter().rposition(|e| *e > top - 6.0).unwrap();
+    assert!((on as f32) * 0.01 <= c.spread + 0.03, "a burst at {on}0 ms");
+}
+
+#[test]
+fn the_analog_clap_retriggers_three_or_four_times() {
+    use crate::circuit::AnalogClap;
+    for spread in [0.006, 0.010, 0.016] {
+        let mut c = AnalogClap::new(RATE, 4);
+        c.spread = spread;
+        c.strike(0.9, 0.0);
+        let mut y = vec![0.0; RATE as usize / 10];
+        c.render(&mut y);
+        // Bursts: the 1 ms envelope crosses half its peak upwards, after falling below a fifth.
+        let env: Vec<f32> = y.chunks(48).map(rms).collect();
+        let top = env.iter().copied().fold(0.0, f32::max);
+        let mut bursts = 0;
+        let mut armed = true;
+        for e in &env {
+            if armed && *e > 0.5 * top {
+                bursts += 1;
+                armed = false;
+            } else if *e < 0.2 * top {
+                armed = true;
+            }
+        }
+        assert!(
+            (3..=4).contains(&bursts),
+            "spread {spread}: {bursts} bursts"
+        );
+    }
+}
+
+#[test]
+fn strikes_across_sleep_and_rate_changes_do_not_allocate() {
+    let mut d = dsp();
+    let mut l = vec![0.0; 512];
+    let mut r = vec![0.0; 512];
+    for rate in [44_100.0, 96_000.0, 48_000.0] {
+        d.activate(rate);
+        for round in 0..3 {
+            assert_no_alloc::assert_no_alloc(|| {
+                for key in [36, 38, 42, 46, 44, 51, 53, 49, 39, 48] {
+                    d.note_on(key, 100);
+                }
+                d.process([&[], &[]], [&mut l, &mut r]);
+                // Long enough to fall asleep, then wake with the next round.
+                for _ in 0..(round * 400) {
+                    d.process([&[], &[]], [&mut l, &mut r]);
+                }
+                d.choke_note(None, None, None);
+            });
+        }
+    }
+}
+
+#[test]
+fn the_recordings_load_once_for_every_instance() {
+    let instances: Vec<_> = (0..3)
+        .map(|_| {
+            let mut d = dsp();
+            d.activate(RATE);
+            d
+        })
+        .collect();
+    assert_eq!(instances.len(), 3);
+    assert!(crate::sampler::store().is_ok());
+    assert_eq!(crate::sampler::loads(), 1);
 }

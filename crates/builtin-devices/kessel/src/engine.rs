@@ -20,13 +20,15 @@
 use crate::circuit::{AnalogSnare, BridgedT, Hit, Metal, MetalKind};
 use crate::clap::Clap;
 use crate::exciter::Contact;
-use crate::filter::semis;
+use crate::filter::{semis, undb};
 use crate::kit::{Bus, Smooth, pan_gains};
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
 use crate::modal::MAX_BLOCK;
 use crate::params::{
     self, ACOUSTIC, ANALOG, BLOCK, Obj, common, crash, hats, kick, kit, ride, snare, tom,
 };
+use crate::sampler::{self as rec, Controls, Cymbal, Set};
+use crate::wires::{RIVET_BANDS, Rattle};
 
 /// The articulations of the note map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +193,7 @@ pub fn force(velocity: u8, dynamics: f32) -> f32 {
     x.powf(0.15 + 2.0 * dynamics.clamp(0.0, 1.0))
 }
 
-fn kick_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
+pub(crate) fn kick_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     let size = v[kick::SIZE].clamp(16.0, 26.0);
     let k = 22.0 / size;
     let (reso_gain, coupling, t60_mul, pairs) = match v[kick::RESO_HEAD].round() as i32 {
@@ -231,7 +233,7 @@ fn kick_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     }
 }
 
-fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
+pub(crate) fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     let size = v[snare::SIZE].clamp(12.0, 14.0);
     let depth = v[snare::DEPTH].clamp(4.0, 8.0);
     let dk = 5.5 / depth;
@@ -278,7 +280,7 @@ fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
 }
 
 /// A tom's head (the spike's round-5 membrane, sized after the 14″, 18″ and 22″ references).
-fn tom_spec(i: usize, v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
+pub(crate) fn tom_spec(i: usize, v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     let d = v[tom::DAMPING];
     let attack = v[tom::ATTACK];
     MembraneSpec {
@@ -314,9 +316,10 @@ pub struct Engine {
     snare: (Switch, Membrane, AnalogSnare, Out),
     clap: (Switch, Clap, Out),
     toms: [(Switch, Membrane, BridgedT, Out); 3],
-    hats: (Switch, Metal, Out),
-    ride: (Switch, Metal, Out),
-    crash: (Switch, Metal, Out),
+    hats: (Switch, Cymbal, Metal, Out),
+    ride: (Switch, Cymbal, Metal, Out),
+    rivets: Rattle,
+    crash: (Switch, Cymbal, Metal, Out),
     bus: Bus,
     volume: Smooth,
     sym: [f32; MAX_BLOCK],
@@ -359,16 +362,20 @@ impl Engine {
             }),
             hats: (
                 Switch::new(fs),
+                Cymbal::new(fs),
                 Metal::new(MetalKind::Hats, fs, 61),
                 Out::new(),
             ),
             ride: (
                 Switch::new(fs),
+                Cymbal::new(fs),
                 Metal::new(MetalKind::Ride, fs, 62),
                 Out::new(),
             ),
+            rivets: Rattle::new(64),
             crash: (
                 Switch::new(fs),
+                Cymbal::new(fs),
                 Metal::new(MetalKind::Crash, fs, 63),
                 Out::new(),
             ),
@@ -383,6 +390,7 @@ impl Engine {
             e.vals[obj as usize].v[slot] = info.default as f32;
         }
         e.routes = routes;
+        e.rivets.configure(&RIVET_BANDS, 0.3, 2.0, 120.0, fs);
         e.follow_outputs(true);
         e
     }
@@ -409,6 +417,12 @@ impl Engine {
         vals.v[slot] = value as f32;
         vals.dirty = true;
         self.follow_outputs(false);
+    }
+
+    /// The plain values of object `obj` (by index).
+    #[cfg(test)]
+    pub(crate) fn values(&self, obj: usize) -> [f32; BLOCK] {
+        self.vals[obj].v
     }
 
     fn v(&self, obj: Obj) -> &[f32; BLOCK] {
@@ -440,9 +454,9 @@ impl Engine {
         for (i, t) in self.toms.iter_mut().enumerate() {
             set(&mut t.3, &vals[Obj::Tom1 as usize + i], POS_TOMS[i]);
         }
-        set(&mut self.hats.2, &vals[Obj::Hats as usize], POS_HATS);
-        set(&mut self.ride.2, &vals[Obj::Ride as usize], POS_RIDE);
-        set(&mut self.crash.2, &vals[Obj::Crash as usize], POS_CRASH);
+        set(&mut self.hats.3, &vals[Obj::Hats as usize], POS_HATS);
+        set(&mut self.ride.3, &vals[Obj::Ride as usize], POS_RIDE);
+        set(&mut self.crash.3, &vals[Obj::Crash as usize], POS_CRASH);
         self.volume.target = vol;
         if snap {
             self.volume.value = vol;
@@ -572,8 +586,14 @@ impl Engine {
             Art::Closed | Art::Open | Art::Pedal => {
                 let m = self.model(Obj::Hats);
                 let v = self.vals[Obj::Hats as usize].v;
-                let (sw, an, _) = &mut self.hats;
+                let (sw, ac, an, _) = &mut self.hats;
                 sw.latch(m);
+                let c = Controls {
+                    tune: v[common::TUNE] + kt,
+                    decay: v[hats::DECAY],
+                    bright: v[hats::BRIGHT],
+                    head: 1.0,
+                };
                 an.spread = v[hats::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
                 an.bright = v[hats::A_BRIGHT];
@@ -589,12 +609,36 @@ impl Engine {
                 if m == ANALOG || hit != Hit::Open {
                     an.strike(hit, if m == ANALOG { f } else { 0.0 });
                 }
+                let fa = if m == ACOUSTIC { f } else { 0.0 };
+                match hit {
+                    Hit::Open => {
+                        if m == ACOUSTIC {
+                            ac.hat_open(fa, v[hats::OPENING], 1.0, c);
+                        }
+                    }
+                    Hit::Pedal => ac.hat_pedal(fa, undb((v[hats::PEDAL] - 0.6) * 20.0), c),
+                    _ => ac.hat_closed(fa, v[hats::PRESSURE], v[hats::TIP], 1.0, c),
+                }
             }
             Art::Bow | Art::Bell => {
                 let m = self.model(Obj::Ride);
                 let v = self.vals[Obj::Ride as usize].v;
-                let (sw, an, _) = &mut self.ride;
+                let (sw, ac, an, _) = &mut self.ride;
                 sw.latch(m);
+                if m == ACOUSTIC {
+                    let c = Controls {
+                        tune: v[common::TUNE] + kt,
+                        decay: v[ride::DECAY],
+                        bright: v[ride::BRIGHT],
+                        head: 1.0,
+                    };
+                    if art == Art::Bell {
+                        ac.play(Set::Bell, f, undb((v[ride::BELL] - 0.5) * 12.0), c);
+                    } else {
+                        ac.play(Set::Bow, f, 1.0, c);
+                    }
+                    self.rivets.amount = v[ride::RIVETS];
+                }
                 an.spread = v[ride::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
                 an.bright = v[ride::A_BRIGHT];
@@ -614,8 +658,17 @@ impl Engine {
             Art::Crash => {
                 let m = self.model(Obj::Crash);
                 let v = self.vals[Obj::Crash as usize].v;
-                let (sw, an, _) = &mut self.crash;
+                let (sw, ac, an, _) = &mut self.crash;
                 sw.latch(m);
+                if m == ACOUSTIC {
+                    let c = Controls {
+                        tune: v[common::TUNE] + kt,
+                        decay: v[crash::DECAY],
+                        bright: v[crash::BRIGHT],
+                        head: undb((v[crash::ATTACK] - 0.5) * 12.0),
+                    };
+                    ac.play(Set::Crash, f, 1.0, c);
+                }
                 an.spread = v[crash::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
                 an.bright = v[crash::A_BRIGHT];
@@ -630,7 +683,12 @@ impl Engine {
 
     /// The hand on the crash's edge.
     pub fn choke_crash(&mut self) {
-        self.crash.1.choke();
+        self.crash.2.choke();
+        let c = &mut self.crash.1;
+        if !c.idle() {
+            c.choke(|s| s == Set::Crash, rec::CRASH_CHOKE_T60);
+            c.play(Set::Choke, 0.8, 1.0, Controls::default());
+        }
     }
 
     /// Clears every tail.
@@ -645,9 +703,11 @@ impl Engine {
             t.1.reset();
             t.2.reset();
         }
-        self.hats.1.reset();
-        self.ride.1.reset();
-        self.crash.1.reset();
+        for c in [&mut self.hats, &mut self.ride, &mut self.crash] {
+            c.1.reset();
+            c.2.reset();
+        }
+        self.rivets.reset();
         self.bus.reset();
         for sw in [
             &mut self.kick.0,
@@ -673,9 +733,10 @@ impl Engine {
             && self.clap.1.acoustic.idle()
             && self.clap.1.analog.idle()
             && self.toms.iter().all(|t| t.1.idle() && t.2.idle())
-            && self.hats.1.idle()
-            && self.ride.1.idle()
-            && self.crash.1.idle()
+            && [&self.hats, &self.ride, &self.crash]
+                .iter()
+                .all(|c| c.1.idle() && c.2.idle())
+            && !self.rivets.busy()
     }
 
     /// Renders `out[0].len()` frames (stereo, overwriting).
@@ -781,17 +842,29 @@ impl Engine {
             }
             scale(&mut out.buf, n, trim::CLAP);
         }
-        for (obj, t) in [
+        for (k, (obj, t)) in [
             (&mut self.hats, trim::HATS),
             (&mut self.ride, trim::RIDE),
             (&mut self.crash, trim::CRASH),
-        ] {
-            let (sw, an, out) = obj;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (sw, ac, an, out) = obj;
             out.buf[0][..n].fill(0.0);
             out.buf[1][..n].fill(0.0);
+            ac.render(&mut out.buf[0][..n]);
+            if k == 1 && self.rivets.amount > 0.0 {
+                // The rivets ride on the bow's motion.
+                for v in &mut out.buf[0][..n] {
+                    *v += self.rivets.run(*v * 8.0);
+                }
+            }
             an.render(&mut out.buf[1][..n]);
             if let Some(old) = sw.fade(&mut out.buf, n) {
-                if old == ANALOG {
+                if old == ACOUSTIC {
+                    ac.reset();
+                } else {
                     an.reset();
                 }
             }
@@ -821,9 +894,9 @@ impl Engine {
                 &mut t0.3,
                 &mut t1.3,
                 &mut t2.3,
-                &mut self.hats.2,
-                &mut self.ride.2,
-                &mut self.crash.2,
+                &mut self.hats.3,
+                &mut self.ride.3,
+                &mut self.crash.3,
             ]
         };
         for (k, out) in outs.into_iter().enumerate() {

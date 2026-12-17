@@ -13,9 +13,11 @@ workspace = true
 komponist-device-core.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
+symphonia.workspace = true
 
 [dev-dependencies]
 komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
 komponist-processor.workspace = true
+realfft.workspace = true
 serde_json.workspace = true

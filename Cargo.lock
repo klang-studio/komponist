@@ -3138,7 +3138,9 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+ "realfft",
  "serde_json",
+ "symphonia",
 ]
 
 [[package]]
