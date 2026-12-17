@@ -893,7 +893,8 @@ fn only_acoustic_receivers_resonate() {
     let snare_muted = [("snare_level", -24.0)];
     let toms = [Art::Tom(0), Art::Tom(1), Art::Tom(2)];
     // Receiver, its model parameter, the receiver's mute, the strikes that latch it, the sender.
-    let cases: [(&str, &str, &[(&str, f64)], &[Art], Art); 3] = [
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, f64)], &'a [Art], Art);
+    let cases: [Case; 3] = [
         ("kick → toms", "toms_model", &toms_muted, &toms, Art::Kick),
         (
             "kick → snare",
