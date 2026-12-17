@@ -656,6 +656,40 @@ fn the_recordings_load_once_for_every_instance() {
     assert_eq!(crate::sampler::loads(), 1);
 }
 
+/// Every part that plays the recordings sounds through its close signal alone in the acoustic
+/// model: room, resonance and overheads off, so a silent store cannot hide behind them (F01).
+#[test]
+fn every_recorded_part_sounds_on_its_own_in_the_acoustic_model() {
+    let dry = [
+        ("kit_room", 0.0),
+        ("kit_resonance", 0.0),
+        ("kit_overheads", -24.0),
+        ("snare_model", 0.0),
+        ("toms_model", 0.0),
+        ("hats_model", 0.0),
+        ("ride_model", 0.0),
+        ("crash_model", 0.0),
+    ];
+    assert!(crate::sampler::store().is_ok());
+    let parts = [
+        Art::Closed,
+        Art::Open,
+        Art::Pedal,
+        Art::Bow,
+        Art::Bell,
+        Art::Crash,
+        Art::Tom(0),
+        Art::Tom(1),
+        Art::Tom(2),
+        Art::Clap,
+    ];
+    for art in parts {
+        let mut e = engine_with(RATE, &dry);
+        let y = strike(&mut e, art, 100, 9600);
+        assert!(rms(&y) > 1e-4, "{art:?} is silent: {}", rms(&y));
+    }
+}
+
 /// BS.1770 K-weighted loudness (48 kHz) of `x`, ungated (dB).
 fn k_loudness(x: &[f32]) -> f32 {
     use crate::filter::Biquad;

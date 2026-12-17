@@ -1,22 +1,25 @@
 //! Embeds the CC0 recordings in `samples/` (Karoryfer Samples as FLAC, VCSL as WAV) into the
-//! crate: writes `files.rs` with one `include_bytes!` per file, keyed by its stem, sorted by name.
+//! crate: writes `files.rs` with one `include_bytes!` per file `samples/SOURCES.tsv` lists, keyed
+//! by its stem, sorted by name. Fails when a recording is missing, a Git LFS pointer or no
+//! FLAC or WAV file (`src/recordings.rs`).
 
 use std::fmt::Write as _;
 use std::path::Path;
 
+#[path = "src/recordings.rs"]
+mod recordings;
+
 fn main() {
     let dir = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("samples");
     println!("cargo:rerun-if-changed=samples");
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .expect("the samples folder")
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".flac") || n.ends_with(".wav"))
-        .collect();
-    names.sort();
+    let mut files = match recordings::check(&dir) {
+        Ok(files) => files,
+        Err(e) => panic!("Kessel's recordings: {e}"),
+    };
+    files.sort();
     let mut s = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
-    for n in &names {
-        let stem = n.trim_end_matches(".flac").trim_end_matches(".wav");
-        let path = dir.join(n);
+    for path in &files {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap();
         writeln!(
             s,
             "    ({stem:?}, include_bytes!({:?})),",

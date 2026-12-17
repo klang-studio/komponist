@@ -43,6 +43,10 @@ pub mod toms;
 pub mod wires;
 
 #[cfg(test)]
+mod recordings;
+#[cfg(test)]
+mod recordings_tests;
+#[cfg(test)]
 mod resynth_tests;
 #[cfg(test)]
 mod tests;

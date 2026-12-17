@@ -183,13 +183,24 @@ impl Store {
 static STORE: OnceLock<Result<Store, String>> = OnceLock::new();
 static LOADS: AtomicUsize = AtomicUsize::new(0);
 
-/// The process-wide store, loaded at the first call (non-RT). An error means the recordings are
-/// missing, e.g. a checkout without Git LFS.
+/// The process-wide store, loaded at the first call (non-RT). An error means a recording did not
+/// decode (`build.rs` already refuses missing recordings and Git LFS pointers); it is written to
+/// stderr once, and the parts that need the store stay silent.
 pub fn store() -> Result<&'static Store, &'static str> {
     STORE
         .get_or_init(|| {
             LOADS.fetch_add(1, Ordering::Relaxed);
-            load()
+            let store = load();
+            if let Err(e) = &store {
+                // Once per process, on the thread that creates the first instance (never the
+                // audio thread); the bundle has no logger of its own, so stderr is what the host
+                // and the bridge keep.
+                eprintln!(
+                    "komponist-kessel: the recordings did not load ({e}); the acoustic hi-hat, \
+                     ride, crash, toms and clap stay silent"
+                );
+            }
+            store
         })
         .as_ref()
         .map_err(String::as_str)

@@ -3129,6 +3129,7 @@ dependencies = [
  "realfft",
  "serde_json",
  "symphonia",
+ "tempfile",
 ]
 
 [[package]]

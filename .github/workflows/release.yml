@@ -41,6 +41,7 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
+          lfs: true
 
       - name: Install system packages
         run: |
@@ -141,6 +142,7 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
+          lfs: true
 
       # Xcode command line tools and rustup come with the runner image; no system packages needed.
       - name: Install Rust toolchain
@@ -223,6 +225,7 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
+          lfs: true
 
       # Visual Studio Build Tools (MSVC, rc.exe) and rustup come with the runner image; no system packages needed.
       - name: Install Rust toolchain

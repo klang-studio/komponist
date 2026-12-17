@@ -102,6 +102,11 @@ it downloads no C++ dependencies and needs no FFT library. Other dependencies ar
 `[workspace.dependencies]`), so a plain clone builds without any sibling checkout. The same repository holds
 `klang-synth`, opt-in synth blocks for plugins; both entries share one `rev`.
 
+You also need [Git LFS](https://git-lfs.com): Kessel's CC0 drum recordings
+(`crates/bundled-devices/kessel/samples/`) are stored in it and compiled into the Kessel bundle. Run
+`git lfs install` before cloning, or `git lfs install && git lfs pull` in an existing clone. Without them the
+build stops with an error that names the missing recording or Git LFS pointer.
+
 **macOS** (14.4 or newer, Apple Silicon only): install the Xcode command line tools (`xcode-select --install`) and
 Rust through [rustup](https://rustup.rs); no further system libraries are needed. The scripts in `scripts/` run with
 the stock `/bin/bash` 3.2; `scripts/check-gui.sh` is Linux only.
@@ -141,7 +146,7 @@ dependencies that are pinned by `rev`. Bump them by hand:
 
 ## Test fixtures in a fresh worktree
 
-Git LFS supplies the UI snapshot references. Install Git LFS, then run `git lfs install` and
+Git LFS supplies the UI snapshot references and Kessel's recordings. Install Git LFS, then run `git lfs install` and
 `git lfs pull` before running the test gate in an existing checkout.
 
 Run `scripts/build-test-plugins.sh` to build the CLAP and VST3 fixtures for the local platform and
