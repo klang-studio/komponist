@@ -1,0 +1,105 @@
+//! The analog clap.
+
+use crate::filter::{Biquad, Rng, semis, t60_coef};
+
+/// The classic clap circuit: band-passed noise with a sawtooth envelope retriggered several
+/// times, then a longer noise tail (concept §4.11).
+pub struct AnalogClap {
+    fs: f32,
+    /// Retrigger spacing (s).
+    pub spread: f32,
+    /// Band-pass centre (Hz).
+    pub bright: f32,
+    /// Tail decay (s).
+    pub decay: f32,
+    pub bursts: usize,
+    bp: Biquad,
+    tail_bp: Biquad,
+    t: usize,
+    sp: usize,
+    vel: f32,
+    active: bool,
+    rng: Rng,
+    tail: f32,
+    tail_c: f32,
+}
+
+impl AnalogClap {
+    pub fn new(fs: f32, seed: u32) -> Self {
+        AnalogClap {
+            fs,
+            spread: 0.010,
+            bright: 1150.0,
+            decay: 0.18,
+            bursts: 4,
+            bp: Biquad::default(),
+            tail_bp: Biquad::default(),
+            t: 0,
+            sp: 1,
+            vel: 0.0,
+            active: false,
+            rng: Rng::new(seed),
+            tail: 0.0,
+            tail_c: 0.0,
+        }
+    }
+
+    pub fn strike(&mut self, vel: f32, tune: f32) {
+        let fs = self.fs;
+        self.vel = vel.clamp(0.01, 1.0);
+        self.t = 0;
+        self.sp = ((self.spread * fs) as usize).max(1);
+        let f = (self.bright * semis(tune)).min(0.45 * fs);
+        self.bp.retune(Biquad::bandpass(f, 1.8, fs));
+        self.tail_bp.retune(Biquad::bandpass(f * 0.9, 1.2, fs));
+        self.tail_c = t60_coef(self.decay, fs);
+        self.active = true;
+    }
+
+    fn burst_env(&self, t: usize) -> f32 {
+        let k = t / self.sp;
+        if k < self.bursts - 1 {
+            let ph = (t % self.sp) as f32 / self.sp as f32;
+            (1.0 - ph).powi(3)
+        } else {
+            0.0
+        }
+    }
+
+    pub fn render(&mut self, out: &mut [f32]) {
+        if self.idle() {
+            return;
+        }
+        for o in out.iter_mut() {
+            let mut e = 0.0;
+            if self.active {
+                e = self.burst_env(self.t);
+                if self.t >= self.sp * (self.bursts - 1) {
+                    self.tail = self.vel;
+                    self.active = false;
+                }
+                self.t += 1;
+            }
+            let n = self.rng.bi();
+            let y = self.bp.run(n) * e * self.vel * 1.4 + self.tail_bp.run(n) * self.tail * 0.9;
+            self.tail *= self.tail_c;
+            *o += y * 3.0;
+        }
+        if self.idle() {
+            self.tail = 0.0;
+            self.bp.reset();
+            self.tail_bp.reset();
+        }
+    }
+
+    pub fn idle(&self) -> bool {
+        !self.active && self.tail < 1e-6
+    }
+
+    pub fn reset(&mut self) {
+        self.active = false;
+        self.tail = 0.0;
+        self.bp.reset();
+        self.tail_bp.reset();
+    }
+}
