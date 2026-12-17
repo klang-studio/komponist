@@ -317,6 +317,52 @@ fn card_text(t: Lang, id: &str) -> Option<&'static str> {
     })
 }
 
+/// What a parameter's change affects in the DSP, and so what a write of it invalidates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// A part's level or pan, the kit's width, perspective or volume: only output gains and pans.
+    Mix,
+    /// A part's model selection, latched at its next strike.
+    Model,
+    /// A part's tuning: the configurations of both its models.
+    Tune,
+    /// A sound parameter of a part's acoustic model.
+    Acoustic,
+    /// A sound parameter of a part's analog model.
+    Analog,
+    /// The kit's tuning: the configurations of every part that caches a tuned one.
+    KitTune,
+    /// Read where it is used, at a strike or per block (the clap's parameters, the kit's room,
+    /// overheads, resonance and dynamics): nothing to invalidate.
+    Live,
+}
+
+/// The effect of every parameter, by core index (non-RT).
+pub(crate) fn effects() -> Vec<Effect> {
+    table(Lang::De)
+        .into_iter()
+        .map(|d| {
+            let id = d.info.id.as_str();
+            if d.obj == Obj::Kit {
+                match d.slot {
+                    kit::TUNE => Effect::KitTune,
+                    kit::PERSPECTIVE | kit::WIDTH | kit::VOLUME => Effect::Mix,
+                    _ => Effect::Live,
+                }
+            } else {
+                match d.slot {
+                    common::MODEL => Effect::Model,
+                    common::PAN | common::LEVEL => Effect::Mix,
+                    common::TUNE => Effect::Tune,
+                    _ if id.starts_with("clap_") => Effect::Live,
+                    s if s >= common::ANALOG => Effect::Analog,
+                    _ => Effect::Acoustic,
+                }
+            }
+        })
+        .collect()
+}
+
 /// The concept slot `(object, slot)` of every parameter, by core index.
 pub fn routes() -> Vec<(Obj, usize)> {
     table(Lang::De)

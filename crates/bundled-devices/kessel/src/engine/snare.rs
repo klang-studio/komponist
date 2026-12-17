@@ -69,15 +69,22 @@ pub(crate) fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     }
 }
 
-/// Applies the snare's changed parameters to both its models (allocation-free): at a strike,
-/// and before the sympathetic resonance excites its head, so that resonates with the snare's
-/// own configuration before its first hit and after a parameter or preset change.
-pub(super) fn configure(part: &mut Snare, params: &mut PartParameters, kit_tuning: f32) {
-    let Some(v) = params.take_changed() else {
+/// Applies the snare's changed acoustic parameters to its membrane (allocation-free): at a
+/// strike, and before the sympathetic resonance excites its head, so that resonates with the
+/// snare's own configuration before its first hit and after a change of a sound parameter.
+pub(super) fn configure_acoustic(part: &mut Snare, params: &mut PartParameters, kit_tuning: f32) {
+    if let Some(v) = params.take_acoustic() {
+        part.acoustic
+            .configure(snare_spec(&v, v[common::TUNE] + kit_tuning));
+    }
+}
+
+/// Applies the snare's changed analog parameters to its circuit, at a strike.
+fn configure_analog(part: &mut Snare, params: &mut PartParameters, kit_tuning: f32) {
+    let Some(v) = params.take_analog() else {
         return;
     };
     let tune = v[common::TUNE] + kit_tuning;
-    part.acoustic.configure(snare_spec(&v, tune));
     let an = &mut part.analog;
     an.f1 = 185.0 * semis(tune);
     an.interval = v[snare::A_INTERVAL];
@@ -96,7 +103,8 @@ pub(super) fn strike(
     force: f32,
 ) {
     let model = params.model();
-    configure(part, params, kit_tuning);
+    configure_acoustic(part, params, kit_tuning);
+    configure_analog(part, params, kit_tuning);
     part.switch.latch(model);
     let (stroke, hit) = match art {
         Art::Rimshot => (Stroke::Rimshot, Hit::Rimshot),

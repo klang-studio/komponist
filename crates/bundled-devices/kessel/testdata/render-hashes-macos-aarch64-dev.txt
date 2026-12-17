@@ -26,10 +26,10 @@ eb8a874d4f52865f part 8 Closed model 1
 373df771fab0143c part 11 Bow model 1
 91b17a2b3223ae45 part 12 Bell model 1
 c43c05ac23945e99 part 13 Crash model 1
-8f03b9faa2e12a07 switch 0 Kick 0 → 1
-b2ad5fb59aeedf82 switch 1 Snare 0 → 1
-2d18ef01e6eff288 switch 2 Rimshot 0 → 1
-4e3a87a517279764 switch 3 CrossStick 0 → 1
+517bbf2955026a1c switch 0 Kick 0 → 1
+7dc6c83fa811d0b9 switch 1 Snare 0 → 1
+ccd967070d664fcc switch 2 Rimshot 0 → 1
+9705d54fbb0a67d8 switch 3 CrossStick 0 → 1
 d1038f96034b64f0 switch 4 Clap 0 → 1
 8aa3ab4b73c4ac9f switch 5 Tom(0) 0 → 1
 1f3091f01d20a2a7 switch 6 Tom(1) 0 → 1

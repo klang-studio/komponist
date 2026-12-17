@@ -41,11 +41,12 @@ fn controls(v: &[f32; BLOCK]) -> resynth::Controls {
 }
 
 /// Configures tom `index`'s acoustic model for the sympathetic resonance with its changed
-/// parameters (allocation-free), before the resonance excites it: so it resonates with its own
-/// tuning and controls before its first hit and after a parameter change, a preset change or a
-/// reset (which marks the toms changed). An acoustic strike configures the tom itself.
+/// acoustic parameters (allocation-free), before the resonance excites it: so it resonates with
+/// its own tuning and controls before its first hit and after a change of one of them, a preset
+/// change or a reset (which marks the toms stale). An acoustic strike configures the tom itself;
+/// a write that changes no acoustic sound parameter leaves the strike's configuration.
 pub(super) fn configure(part: &mut TomPart, params: &mut PartParameters, kit_tuning: f32) {
-    let Some(v) = params.take_changed() else {
+    let Some(v) = params.take_acoustic() else {
         return;
     };
     part.acoustic
@@ -76,7 +77,7 @@ pub(super) fn strike(
     an.drive = 1.2;
     an.tone = 7000.0;
     if model == ACOUSTIC {
-        params.changed = false;
+        params.acoustic = false;
         part.acoustic.strike(force, tune, controls(&v));
     } else {
         part.analog.strike(force);

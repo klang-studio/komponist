@@ -74,3 +74,109 @@ fn reset_discards_previous_tom_configuration() {
         );
     }
 }
+
+/// Sets parameter `key` to its default.
+fn set_default(e: &mut Engine, key: &str) {
+    let index = SPEC.wire(&ParamId::new(key)).unwrap() as usize;
+    e.set_param(index, SPEC.params()[index].default);
+}
+
+/// Sets parameter `key` to `value` (snapped).
+fn set(e: &mut Engine, key: &str, value: f64) {
+    let index = SPEC.wire(&ParamId::new(key)).unwrap() as usize;
+    e.set_param(index, SPEC.params()[index].snap(value));
+}
+
+/// Writes that change no sound parameter of a ringing part leave its sound unchanged (F22): a
+/// part struck hard, 1200 frames, then a write of the same value, of a parameter of the model
+/// it does not play, or of a mixer parameter there and back, then a kick that excites the toms
+/// and the snare. The render equals the twin engine's without the writes.
+#[test]
+fn mixer_and_inactive_model_writes_leave_the_sound_unchanged() {
+    // Parameter and value, `None` for back to its default.
+    type Writes = &'static [(&'static str, Option<f64>)];
+    // The part struck and the writes.
+    let cases: [(Art, Writes); 10] = [
+        (Art::Tom(0), &[("tom1_pan", Some(0.0))]),
+        (Art::Tom(0), &[("tom1_level", Some(0.0))]),
+        (Art::Tom(0), &[("tom1_analog_noise", Some(0.0))]),
+        (
+            Art::Tom(0),
+            &[("tom1_level", Some(-6.0)), ("tom1_level", None)],
+        ),
+        (Art::Tom(0), &[("tom1_pan", Some(0.5)), ("tom1_pan", None)]),
+        (
+            Art::Tom(0),
+            &[("kit_width", Some(0.1)), ("kit_width", None)],
+        ),
+        (
+            Art::Tom(0),
+            &[("kit_volume", Some(-6.0)), ("kit_volume", None)],
+        ),
+        (
+            Art::Tom(0),
+            &[("kit_perspective", Some(1.0)), ("kit_perspective", None)],
+        ),
+        (
+            Art::Snare,
+            &[("snare_level", Some(-6.0)), ("snare_level", None)],
+        ),
+        (Art::Kick, &[("kick_pan", Some(0.5)), ("kick_pan", None)]),
+    ];
+    let mut base = every_model(0.0);
+    base.extend([("kit_room", 0.0), ("kit_resonance", 1.0)]);
+    for (art, writes) in cases {
+        let mut written = engine_with(RATE, &base);
+        let mut twin = engine_with(RATE, &base);
+        for e in [&mut written, &mut twin] {
+            strike(e, art, 127, 1200);
+        }
+        for (key, value) in writes {
+            match value {
+                Some(v) => set(&mut written, key, *v),
+                None => set_default(&mut written, key),
+            }
+        }
+        let a = strike(&mut written, Art::Kick, 115, 9600);
+        let b = strike(&mut twin, Art::Kick, 115, 9600);
+        let diff = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f32::max);
+        assert_eq!(diff, 0.0, "{art:?} after {writes:?}: the sound changed");
+    }
+}
+
+/// A real change of a ringing tom's acoustic sound parameter still takes effect (F22): tom 1
+/// struck hard, then its tuning +12 moves its fundamental to the octave (within 50 cents), and
+/// its damping at the maximum shortens its ring.
+#[test]
+fn sound_parameter_changes_still_reconfigure_a_ringing_tom() {
+    let f0 = crate::toms::NOMINAL[0];
+    let after = |write: Option<(&str, f64)>| {
+        let mut e = tom1_resonating(0.0);
+        strike(&mut e, Art::Tom(0), 127, 1200);
+        if let Some((key, value)) = write {
+            set(&mut e, key, value);
+        }
+        kick_phrase(&mut e)
+    };
+    let plain = after(None);
+    let tuned = after(Some(("tom1_tune", 12.0)));
+    let damped = after(Some(("tom1_damping", 1.0)));
+    // The struck tom's strongest partial near its octave is not the octave (205 Hz); retuned,
+    // its fundamental lands there.
+    let octave = peak_freq(&tuned[..24_000], 1.7 * f0, 2.36 * f0);
+    let off = cents(octave, 2.0 * f0);
+    assert!(off.abs() < 50.0, "tom 1 at +12 rings at {octave} Hz");
+    let unchanged = peak_freq(&plain[..24_000], 1.7 * f0, 2.36 * f0);
+    assert!(
+        cents(unchanged, 2.0 * f0).abs() > 50.0,
+        "no test: {unchanged} Hz"
+    );
+    assert!(
+        rms(&damped[24_000..]) < 0.7 * rms(&plain[24_000..]),
+        "the damping did not shorten the ring"
+    );
+}

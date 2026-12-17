@@ -39,7 +39,7 @@ mod toms;
 
 use crate::kit::{Bus, Smooth, pan_gains};
 use crate::modal::MAX_BLOCK;
-use crate::params::{self, ACOUSTIC, BLOCK, Obj, common, kit};
+use crate::params::{self, ACOUSTIC, BLOCK, Effect, Obj, common, kit};
 use part::PartParameters;
 use parts::{PartId, Parts};
 
@@ -139,6 +139,8 @@ pub struct Engine {
     fs: f32,
     /// The concept slot of every parameter, by core index.
     routes: Vec<(Obj, usize)>,
+    /// What a write of every parameter invalidates, by core index.
+    effects: Vec<Effect>,
     /// The parameters of every block, by [`Obj`].
     parameters: [PartParameters; 9],
     parts: Parts,
@@ -177,6 +179,7 @@ impl Engine {
             resonance_input: [0.0; MAX_BLOCK],
             snare_excitation: [0.0; MAX_BLOCK],
             routes: Vec::new(),
+            effects: params::effects(),
         };
         for (index, info) in params::params(komponist_i18n::Lang::De).iter().enumerate() {
             let (obj, slot) = routes[index];
@@ -191,7 +194,7 @@ impl Engine {
     pub fn take_values(&mut self, other: &Engine) {
         for (a, b) in self.parameters.iter_mut().zip(&other.parameters) {
             a.values = b.values;
-            a.changed = true;
+            a.invalidate();
         }
         self.set_models();
         self.follow_outputs(true);
@@ -202,22 +205,33 @@ impl Engine {
     }
 
     /// The parameter at core index `index` (its position in [`params::table`]) is now `value`
-    /// (plain); its concept slot routes it.
+    /// (plain); its concept slot routes it. A write invalidates only what the parameter affects
+    /// ([`Effect`]); a write of the current value changes nothing.
     pub fn set_param(&mut self, index: usize, value: f64) {
-        let Some(&(obj, slot)) = self.routes.get(index) else {
+        let (Some(&(obj, slot)), Some(&effect)) = (self.routes.get(index), self.effects.get(index))
+        else {
             return;
         };
         let parameters = &mut self.parameters[obj as usize];
-        parameters.values[slot] = value as f32;
-        parameters.changed = true;
-        if obj == Obj::Kit && slot == kit::TUNE {
-            // The parts that cache a tuned configuration until their next strike follow the
-            // kit's tuning as if their own tuning had changed.
-            for part in [Obj::Kick, Obj::Snare, Obj::Tom1, Obj::Tom2, Obj::Tom3] {
-                self.parameters[part as usize].changed = true;
+        let value = value as f32;
+        if parameters.values[slot] == value {
+            return;
+        }
+        parameters.values[slot] = value;
+        match effect {
+            Effect::Mix => self.follow_outputs(false),
+            Effect::Model | Effect::Live => {}
+            Effect::Tune => parameters.invalidate(),
+            Effect::Acoustic => parameters.acoustic = true,
+            Effect::Analog => parameters.analog = true,
+            Effect::KitTune => {
+                // The parts that cache a tuned configuration until their next strike follow the
+                // kit's tuning as if their own tuning had changed.
+                for part in [Obj::Kick, Obj::Snare, Obj::Tom1, Obj::Tom2, Obj::Tom3] {
+                    self.parameters[part as usize].invalidate();
+                }
             }
         }
-        self.follow_outputs(false);
     }
 
     /// The plain values of object `obj` (by index).
@@ -366,7 +380,7 @@ impl Engine {
         // The toms' strikes configured them for their velocity: they configure again for the
         // sympathetic resonance.
         for tom in [Obj::Tom1, Obj::Tom2, Obj::Tom3] {
-            self.parameters[tom as usize].changed = true;
+            self.parameters[tom as usize].acoustic = true;
         }
         self.set_models();
         self.follow_outputs(true);
@@ -467,7 +481,7 @@ impl Engine {
             && self.model(Obj::Snare) == ACOUSTIC
             && self.parts.snare.switch.model == ACOUSTIC;
         if snare_takes {
-            snare::configure(
+            snare::configure_acoustic(
                 &mut self.parts.snare,
                 &mut self.parameters[Obj::Snare as usize],
                 kit_tuning,

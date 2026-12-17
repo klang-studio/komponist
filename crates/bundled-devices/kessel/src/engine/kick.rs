@@ -58,9 +58,12 @@ pub(crate) fn kick_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
 pub(super) fn strike(part: &mut Kick, params: &mut PartParameters, kit_tuning: f32, force: f32) {
     let model = params.model();
     part.switch.latch(model);
-    if let Some(v) = params.take_changed() {
+    if let Some(v) = params.take_acoustic() {
         let tune = v[common::TUNE] + kit_tuning;
         part.acoustic.configure(kick_spec(&v, tune));
+    }
+    if let Some(v) = params.take_analog() {
+        let tune = v[common::TUNE] + kit_tuning;
         let an = &mut part.analog;
         an.f0 = 49.0 * semis(tune);
         an.decay = v[kick::A_DECAY];

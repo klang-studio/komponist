@@ -19,19 +19,29 @@ pub(super) fn fade_out(b: &mut [f32], left: usize, len: usize) -> usize {
     left.saturating_sub(b.len())
 }
 
-/// Plain parameter values of one part's block (by slot) and whether they changed since the part
-/// last applied them.
+/// Plain parameter values of one part's block (by slot) and whether a sound parameter of each
+/// model changed since the part last applied them to that model.
 pub(super) struct PartParameters {
     pub(super) values: [f32; BLOCK],
-    pub(super) changed: bool,
+    /// The acoustic model's configuration is stale.
+    pub(super) acoustic: bool,
+    /// The analog model's configuration is stale.
+    pub(super) analog: bool,
 }
 
 impl PartParameters {
     pub(super) fn new() -> Self {
         PartParameters {
             values: [0.0; BLOCK],
-            changed: true,
+            acoustic: true,
+            analog: true,
         }
+    }
+
+    /// Marks both models' configurations stale.
+    pub(super) fn invalidate(&mut self) {
+        self.acoustic = true;
+        self.analog = true;
     }
 
     /// The model the parameters select.
@@ -43,9 +53,14 @@ impl PartParameters {
         }
     }
 
-    /// The values, if they changed since the last call (which clears the mark).
-    pub(super) fn take_changed(&mut self) -> Option<[f32; BLOCK]> {
-        std::mem::take(&mut self.changed).then_some(self.values)
+    /// The values, if the acoustic model's configuration is stale (which clears the mark).
+    pub(super) fn take_acoustic(&mut self) -> Option<[f32; BLOCK]> {
+        std::mem::take(&mut self.acoustic).then_some(self.values)
+    }
+
+    /// The values, if the analog model's configuration is stale (which clears the mark).
+    pub(super) fn take_analog(&mut self) -> Option<[f32; BLOCK]> {
+        std::mem::take(&mut self.analog).then_some(self.values)
     }
 }
 
