@@ -246,3 +246,43 @@ fn the_card_label_follows_the_model() {
     assert_eq!(description(&h, "Klick").as_deref(), Some("Bassdrum Klick"));
     assert!(h.query_by_role_and_label(Role::Slider, "Größe").is_none());
 }
+
+/// The card header keeps the device name whole next to the seven pad tabs, in both languages.
+#[test]
+fn the_header_shows_the_whole_name_next_to_the_tabs() {
+    use komponist_tokens::typography;
+    use komponist_ui::widgets::{font_at, metrics::SEMIBOLD};
+
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, _)) = app_with_kessel() else {
+            return;
+        };
+        let h = harness(app.with_lang(lang));
+        let tabs = h
+            .get_by_role_and_label(Role::RadioGroup, lang.devices_pages())
+            .rect();
+        let name = h
+            .get_all_by_role(Role::Label)
+            .find(|node| {
+                let r = node.rect();
+                r.center().y > tabs.top() && r.center().y < tabs.bottom() && r.right() < tabs.left()
+            })
+            .expect("the device name left of the tabs")
+            .rect();
+        let full = h.ctx.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    "Kessel".into(),
+                    font_at(&typography::UI, SEMIBOLD),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+        });
+        assert!(
+            name.width() >= full.floor(),
+            "{lang:?}: {} < {full}",
+            name.width()
+        );
+    }
+}

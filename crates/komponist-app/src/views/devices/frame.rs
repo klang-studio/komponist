@@ -317,12 +317,11 @@ fn desaturate(shape: &mut Shape, amount: f32) {
     }
 }
 
-/// The width the head needs so the name keeps at least [`metrics::NAME_MIN_WIDTH`] (or all of
-/// it, if shorter) next to its other parts; a narrower frame widens by what it lacks.
-pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
-    let t = komponist_ui::lang(ui.ctx());
+/// The room the device name keeps in the head before the page switch, the tag and the buttons:
+/// all of it, or [`metrics::NAME_MIN_WIDTH`] of a longer one.
+fn name_min_width(ui: &Ui, card: &Card) -> f32 {
     let style = typography::UI;
-    let name = w::galley(
+    w::galley(
         ui,
         &card.name,
         w::font_at(&style, wm::SEMIBOLD),
@@ -330,12 +329,19 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     )
     .size()
     .x
-    .ceil();
+    .ceil()
+    .min(metrics::NAME_MIN_WIDTH)
+}
+
+/// The width the head needs so the name keeps [`name_min_width`] next to its other parts; a
+/// narrower frame widens by what it lacks, so a pad bank's tabs never take the name's room.
+pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
+    let t = komponist_ui::lang(ui.ctx());
     let gap = metrics::HEAD_GAP;
     let mut width = metrics::HEAD_PAD_LEFT
         + device::frame::POWER[0]
         + gap
-        + name.min(metrics::NAME_MIN_WIDTH)
+        + name_min_width(ui, card)
         + gap
         + device::frame::MENU_BUTTON[0]
         + metrics::HEAD_PAD_RIGHT;
@@ -503,7 +509,9 @@ fn head_controls(
     let tag_room = tag
         .as_ref()
         .map_or(0.0, |(_, galley)| galley.size().x + metrics::HEAD_GAP);
-    let room = (rest.right() - x - pages_room - tag_room - metrics::HEAD_GAP).max(0.0);
+    // `rest` ends one gap before the buttons; the page switch and the tag bring their own gap.
+    // The name keeps its minimum room, which `head_width` widened the frame for.
+    let room = (rest.right() - x - pages_room - tag_room).max(name_min_width(cu, card));
     let name = elided_galley(
         cu,
         &card.name,
