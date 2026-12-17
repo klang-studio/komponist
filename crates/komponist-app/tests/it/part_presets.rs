@@ -21,7 +21,7 @@ use komponist_audio::{HostKind, StreamConfig};
 use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewTrack};
 use komponist_model::{DeviceId, Document, PluginFormat, Project};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginCatalogHost as _;
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 

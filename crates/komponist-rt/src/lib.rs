@@ -11,7 +11,7 @@
 //! - [`topology`]: [`topology::performance_cores`] for the worker count on Apple silicon.
 //! - [`os_sync`]: wait and wake on a 32-bit word with a deadline (futex, `os_sync_wait_on_address`
 //!   with the kernel's timer leeway compensated, `WaitOnAddress`), within a process or (Unix) across
-//!   processes; the engine's workers and the block handshake of komponist-ipc use it.
+//!   processes; the engine's workers and the block handshake of komponist-bridge-protocol use it.
 //! - macOS only: [`mach_time`] (the clock behind `Instant` in Mach ticks).
 //!
 //! Why macOS needs more than a priority (realtime spike #43, internal notes): on Apple silicon the

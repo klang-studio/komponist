@@ -24,7 +24,7 @@ use common::{app_with, config, scratch};
 use frame_gui::*;
 use komponist_model::PluginFormat;
 use komponist_model::fixtures::empty_project;
-use komponist_plugins::PluginDirs;
+use komponist_plugin_manager::PluginDirs;
 use komponist_session::device_host::PluginHost;
 
 #[test]

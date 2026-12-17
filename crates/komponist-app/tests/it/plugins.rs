@@ -22,7 +22,9 @@ use komponist_app::{Action, App};
 use komponist_engine::compile::{self, CompileEnv};
 use komponist_engine::{Command, Engine, EngineConfig, MAX_BLOCK, MidiPort, Program};
 use komponist_model::{DeviceId, DeviceRole, Project, Tick, TrackId, persist};
-use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{
+    DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
 
 const RATE: f32 = 48_000.0;
@@ -280,7 +282,7 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
         id: crash_param,
         value: 1.0,
     }));
-    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-ipc reports as the
+    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-bridge-protocol reports as the
     // signal (an NTSTATUS crash).
     let segv = if cfg!(windows) {
         0xC000_0005_u32 as i32
@@ -991,7 +993,7 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     };
     use komponist_model::params::ParamId;
     use komponist_model::{ChannelRef, PPQ};
-    use komponist_plugin_api::device_canvas::Shape as CanvasShape;
+    use komponist_plugin_contract::device_canvas::Shape as CanvasShape;
     use std::path::PathBuf;
 
     let Some(bundle) = std::env::var_os("KOMPONIST_LAYOUT_FIXTURE") else {
@@ -1429,7 +1431,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
     use komponist_model::ChannelRef;
     use komponist_model::edits::{NewDevice, NewTrack, add_track, insert_device};
     use komponist_model::params::ParamId;
-    use komponist_plugin_api::device_assets::{AssetStatus, OfflineRequest, OfflineStatus};
+    use komponist_plugin_contract::device_assets::{AssetStatus, OfflineRequest, OfflineStatus};
     use std::path::{Path, PathBuf};
 
     const PLUGIN_ID: &str = "org.klang-studio.komponist.device-sdk-example";
@@ -1507,7 +1509,8 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             .catalog()
             .resolve(&plugin)
             .expect("scanned SDK example");
-        let komponist_plugins::catalog::PluginLocation::Bundle { path, .. } = &descriptor.location;
+        let komponist_plugin_manager::catalog::PluginLocation::Bundle { path, .. } =
+            &descriptor.location;
         assert_eq!(
             std::fs::canonicalize(path).unwrap(),
             std::fs::canonicalize(bundle).unwrap(),
@@ -1768,7 +1771,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
             .iter()
             .find(|info| info.name == "Gain")
             .unwrap();
-        assert!(komponist_plugins::params::is_automatable(info));
+        assert!(komponist_plugin_manager::params::is_automatable(info));
         info.id
     };
     let synth_gain = gain_id(synth);
@@ -1776,7 +1779,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
     let synth_base = app.engine().host().param_base(synth, synth_gain).unwrap();
     let fx_default = app.engine().host().param_base(fx, fx_gain).unwrap();
     let note_level = |app: &mut App, phase: &str| {
-        use komponist_ipc::control::RenderMode;
+        use komponist_bridge_protocol::control::RenderMode;
         app.engine_mut()
             .hold_engine()
             .expect("hold the null backend for the tone probe");
@@ -1927,7 +1930,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
 /// (`run_held_capture`), which would give up after about 3 ms and play the fallback.
 #[test]
 fn held_offline_render_waits_for_a_slow_bridge() {
-    use komponist_ipc::control::RenderMode;
+    use komponist_bridge_protocol::control::RenderMode;
     use komponist_model::edits::{self, NewTrack};
 
     const SLOW: &str = "de.klang-studio.kp-test-slow";

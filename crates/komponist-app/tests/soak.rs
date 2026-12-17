@@ -67,8 +67,8 @@ const HEXA: &str = "org.klang-studio.komponist.hexa";
 /// Choose from the first eight advertised presets to keep the soak's preset variation bounded.
 fn preset_source(
     rng: &mut Rng,
-    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
-) -> Option<komponist_plugin_api::clap_presets::ClapPresetSource> {
+    presets: &[komponist_plugin_contract::clap_presets::ClapPreset],
+) -> Option<komponist_plugin_contract::clap_presets::ClapPresetSource> {
     let presets = &presets[..presets.len().min(8)];
     if presets.is_empty() {
         return None;
@@ -312,7 +312,7 @@ fn act(
         76..=77 if tracks(app).len() < MAX_TRACKS => {
             let host = app.engine().host();
             let entry = host.catalog().preset_entries().find(|entry| {
-                entry.plugin.id == HEXA && komponist_plugins::requires_bundled(&entry.plugin)
+                entry.plugin.id == HEXA && komponist_plugin_manager::requires_bundled(&entry.plugin)
             })?;
             Action::Plugin(PluginAction::AddFromPreset {
                 plugin: entry.plugin.clone(),

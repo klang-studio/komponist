@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = [
+    "device-sdk",
+    "example",
+    "xtask",
+    "device-adapter",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+clap-sys = "=0.5.0"
+serde_json = "=1.0.157"
+komponist-device-core = { path = "../bundled-devices/core" }
+komponist-processor = { path = "../komponist-processor" }
+komponist-i18n = { path = "../komponist-i18n" }
+komponist-plugin-contract = { path = "../komponist-plugin-contract" }
+komponist-model = { path = "../komponist-model" }
+komponist-device-dsp = { path = "../komponist-device-dsp" }
+komponist-device-sdk = { path = "device-sdk" }
+nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b4584ebeafbe5d5bd8106dce9158290349d", default-features = false }

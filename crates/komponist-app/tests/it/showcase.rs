@@ -15,8 +15,8 @@ use komponist_model::params::ParamId;
 use komponist_model::{
     ClipContent, Device, DeviceId, DeviceRole, Project, Tap, Track, TrackOutput,
 };
-use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugins::{DeviceStatus, requires_bundled};
+use komponist_plugin_contract::device_assets::AssetStatus;
+use komponist_plugin_manager::{DeviceStatus, requires_bundled};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost};
 
 use crate::common::step_until;

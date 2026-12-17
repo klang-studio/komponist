@@ -5,7 +5,7 @@ use std::ops::Range;
 use egui::{Align, Id, Layout, PointerButton, Rect, Ui, UiBuilder};
 use komponist_i18n::Lang;
 use komponist_model::format::note_name;
-use komponist_plugin_api::waveform_markers::{
+use komponist_plugin_contract::waveform_markers::{
     Edit, MAX_FADE_MS, MAX_MARKERS, Request, SliceOptions, Snapshot,
 };
 use komponist_tokens::device;

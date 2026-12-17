@@ -646,7 +646,7 @@ pub mod metrics {
         pub mod slider_list {
             /// Header and row heights: part of the layout contract, which accepts only lists
             /// that fit their cell with them.
-            pub use komponist_plugin_api::native_layout::slider_metrics::{
+            pub use komponist_plugin_contract::native_layout::slider_metrics::{
                 HEADER, ROW, TAB_GAP, TAB_HEIGHT,
             };
             /// Left edge of the name, the start and end of the rail, and the right edge of the

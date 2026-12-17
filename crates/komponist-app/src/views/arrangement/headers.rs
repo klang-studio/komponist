@@ -11,7 +11,7 @@ use komponist_i18n::Lang;
 use komponist_model::automation::AutomationOwner;
 use komponist_model::edits::{ChannelProp, ExclusiveFlag, TrackProp};
 use komponist_model::{Project, Track, TrackId, routing};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{space, typography};
 use komponist_ui::State;

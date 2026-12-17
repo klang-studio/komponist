@@ -31,8 +31,8 @@ use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{CLAP_PROCESS_CONTINUE, clap_process, clap_process_status};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
-use komponist_plugin_api::native_layout::MAX_PADS;
-use komponist_plugin_api::signal_taps::{
+use komponist_plugin_contract::native_layout::MAX_PADS;
+use komponist_plugin_contract::signal_taps::{
     self, Descriptor, MAX_PAD_ACTIVITY_FRAME, PAD_ACTIVITY, PadActivity,
 };
 
@@ -618,7 +618,7 @@ unsafe extern "C" fn get_extension(
         ptr::from_ref(&NOTE_PORTS_EXT).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         ptr::from_ref(&AUDIO_PORTS_EXT).cast()
-    } else if id == komponist_plugin_api::native_layout::EXTENSION_ID {
+    } else if id == komponist_plugin_contract::native_layout::EXTENSION_ID {
         ptr::from_ref(&LAYOUT_EXT).cast()
     } else if id == signal_taps::EXTENSION_ID {
         ptr::from_ref(&TAPS_EXT).cast()
@@ -743,7 +743,7 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::native_layout::{NativeLayout, PadPresentation};
+    use komponist_plugin_contract::native_layout::{NativeLayout, PadPresentation};
 
     use super::*;
 

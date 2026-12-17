@@ -16,8 +16,8 @@ use crate::actions::{Action, EditAction, PluginAction, UiAction};
 /// A mechanism drawn into the documented instrument page's canvas (#585): a hammer that
 /// turns with the `strikes` channel, a concave bar, a pickup with hover feedback, a drag
 /// target and a select target.
-fn mechanism() -> komponist_plugin_api::device_canvas::DisplayList {
-    use komponist_plugin_api::device_canvas::{
+fn mechanism() -> komponist_plugin_contract::device_canvas::DisplayList {
+    use komponist_plugin_contract::device_canvas::{
         Action as Target, Alignment, Axis, Condition, DisplayList, Frame, INK, Live, Paint, Rotate,
         Scale, Shape, Style, Text, TextStyle, Transform, Value,
     };
@@ -286,8 +286,8 @@ fn instrument_harness_with(
     lang: Lang,
     source: &[u8],
 ) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
-    use komponist_plugin_api::native_layout::NativeLayout;
-    use komponist_plugin_api::signal_taps::LiveValues;
+    use komponist_plugin_contract::native_layout::NativeLayout;
+    use komponist_plugin_contract::signal_taps::LiveValues;
     use std::sync::Arc;
 
     let layout = Arc::new(NativeLayout::parse(source).unwrap());
@@ -772,8 +772,8 @@ fn a_slider_list_draws_its_own_selector_as_tabs() {
 
 #[test]
 fn clap_values_and_displayed_values_convert_both_ways() {
-    use komponist_plugin_api::native_layout::{CAP_PARAMETER_DISPLAY, NativeLayout};
-    use komponist_plugin_api::params::ParamInfo as WireInfo;
+    use komponist_plugin_contract::native_layout::{CAP_PARAMETER_DISPLAY, NativeLayout};
+    use komponist_plugin_contract::params::ParamInfo as WireInfo;
     use serde_json::json;
     use std::sync::Arc;
 
@@ -812,7 +812,7 @@ fn clap_values_and_displayed_values_convert_both_ways() {
                     default: 0.0,
                     step_count,
                     flags: if step_count > 0 {
-                        komponist_plugin_api::params::param_flags::STEPPED
+                        komponist_plugin_contract::params::param_flags::STEPPED
                     } else {
                         flags as u32
                     },
@@ -911,7 +911,9 @@ fn a_slider_that_a_model_change_hides_mid_drag_ends_its_gesture() {
 
 #[test]
 fn of_two_targets_with_one_bounding_box_the_one_under_the_pointer_takes_it() {
-    use komponist_plugin_api::device_canvas::{Action as TargetAction, DisplayList, Frame, Shape};
+    use komponist_plugin_contract::device_canvas::{
+        Action as TargetAction, DisplayList, Frame, Shape,
+    };
     use std::sync::Arc;
 
     // Two triangles that halve one square: their bounding boxes are the same.
@@ -983,7 +985,7 @@ fn of_two_targets_with_one_bounding_box_the_one_under_the_pointer_takes_it() {
 /// zoomed in on a detail went past the fixed scale limit and vanished with its targets.
 #[test]
 fn a_zoomed_group_on_a_canvas_without_a_view_box_still_shows() {
-    use komponist_plugin_api::device_canvas::{
+    use komponist_plugin_contract::device_canvas::{
         Action as TargetAction, DisplayList, Frame, Scale, Shape, Transform, Value,
     };
     use std::sync::Arc;

@@ -26,7 +26,7 @@ use crate::views::devices::{
 use crate::views::gesture::gesture_actions;
 use crate::views::track_macros::{Control, Pick};
 use komponist_model::DeviceId;
-use komponist_plugins::FailReason;
+use komponist_plugin_manager::FailReason;
 
 /// The parameter grid: WP-44's knob model ([`Param`]: the parameter model's description, value
 /// and text) for all parameters, not just a device card's auto-layout.

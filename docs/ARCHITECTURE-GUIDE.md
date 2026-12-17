@@ -223,7 +223,7 @@ in atomics, the UI does the "ballistics" (how fast the bar falls).
 If a gain jumps from 0.2 to 0.8 between two samples, the waveform gets a step, and you hear a click
 ("zipper noise"). DSP code therefore **smooths** parameter changes over a few milliseconds. In the
 device code, a parameter has a `target` and the processor moves towards it at control rate
-(`CONTROL = 32` samples in [`builtin-devices/core/src/dsp.rs`](../crates/builtin-devices/core/src/dsp.rs)).
+(`CONTROL = 32` samples in [`bundled-devices/core/src/dsp.rs`](../crates/bundled-devices/core/src/dsp.rs)).
 The engine also ramps fader and send changes, and fades audio in and out briefly when you stop,
 locate or split clips.
 
@@ -382,11 +382,11 @@ Rules that follow from this picture:
 - **`komponist-audio` does not know the engine.** It drives anything that implements its
   `AudioProcess` trait; the app supplies the adapter (`EngineProcess`).
 - **`komponist-device-dsp` shares device math.** The device crates and UI graphs use the same curves.
-- **`komponist-plugin-api` defines shared extension and frame data.** The UI and SDK use these
+- **`komponist-plugin-contract` defines shared extension and frame data.** The UI and SDK use these
   contracts directly. The bridge protocol uses the same types as message payloads.
-- **`komponist-hosting` implements the plugin formats.** In the app process, `komponist-plugins`
+- **`komponist-plugin-host` implements the plugin formats.** In the app process, `komponist-plugin-manager`
   uses it to host verified shipped CLAP bundles. The bridge uses it for third-party CLAP and VST3
-  instances and for scanning. The app interacts with both paths through `komponist-plugins`.
+  instances and for scanning. The app interacts with both paths through `komponist-plugin-manager`.
 
 ### 8.2 Sizes and where to start
 
@@ -394,15 +394,15 @@ Rules that follow from this picture:
 |---|---:|---|
 | [`komponist-app`](../crates/komponist-app/README.md) | ~119k (40k tests) | `main.rs`, `app.rs`, `actions.rs` |
 | [`komponist-session`](../crates/komponist-session/README.md) | ~4k | `session.rs`, `engine_sync.rs`, `device_host.rs`, `project_io.rs` |
-| [`builtin-devices/*`](../crates/builtin-devices/README.md) | ~47k (Hexa alone 23k) | `core/src/processor.rs`, `delay/src/lib.rs` |
+| [`bundled-devices/*`](../crates/bundled-devices/README.md) | ~47k (Hexa alone 23k) | `core/src/processor.rs`, `delay/src/lib.rs` |
 | [`komponist-engine`](../crates/komponist-engine/README.md) | ~35k | `api.rs`, `compile.rs`, `program.rs`, `engine.rs` |
 | [`komponist-ui`](../crates/komponist-ui/README.md) | ~31k | `lib.rs`, `widgets/`, `timeline/mod.rs` |
 | [`komponist-model`](../crates/komponist-model/README.md) | ~22k | `project.rs`, `time.rs`, `document.rs`, `edits/mod.rs` |
-| [`komponist-plugins`](../crates/komponist-plugins/README.md) | ~15k | `manager.rs`, `external.rs`, `bridge.rs` |
-| [`komponist-hosting`](../crates/komponist-hosting/README.md) | ~13k | `plugin.rs` |
-| [`komponist-bridge`](../crates/komponist-bridge/README.md) | ~12k | `lib.rs`, `instance.rs`, `rt.rs` |
+| [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | ~15k | `manager.rs`, `external.rs`, `bridge.rs` |
+| [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | ~13k | `plugin.rs` |
+| [`komponist-plugin-bridge`](../crates/komponist-plugin-bridge/README.md) | ~12k | `lib.rs`, `instance.rs`, `rt.rs` |
 | [`komponist-audio`](../crates/komponist-audio/README.md) | ~10k | `process.rs`, `slot.rs`, `system.rs` |
-| [`komponist-ipc`](../crates/komponist-ipc/README.md) | ~8k | `shm.rs`, `control.rs` |
+| [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | ~8k | `shm.rs`, `control.rs` |
 | [`komponist-audiofile`](../crates/komponist-audiofile/README.md) | ~4k | `pool.rs` |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md), [`komponist-i18n`](../crates/komponist-i18n/README.md) | ~3k, ~2k | their READMEs |
 | [`komponist-rt`](../crates/komponist-rt/README.md), [`komponist-stretch`](../crates/komponist-stretch/README.md) | ~1.5k, ~1k | their READMEs |
@@ -413,7 +413,7 @@ explains the module's job and its threading rules. Read those first. Comments of
 thread a function runs on ("Non-RT", "RT", "UI thread only"): take them seriously.
 
 Not part of the main workspace: [`test-plugins/`](../test-plugins/README.md) (CLAP/VST3 fixtures
-for tests, own workspace) and [`crates/plugin-sdk/`](../crates/plugin-sdk/README.md) (SDK for
+for tests, own workspace) and [`crates/device-sdk/`](../crates/device-sdk/README.md) (SDK for
 third-party CLAP devices with native komponist panels, own workspace). `vendor/` holds the
 Signalsmith Stretch sources and the ASIO SDK.
 
@@ -796,11 +796,11 @@ interleaved buffer.
 
 ### 13.1 Structure
 
-Every built-in device lives in [`crates/builtin-devices/<name>/`](../crates/builtin-devices/README.md):
+Every built-in device lives in [`crates/bundled-devices/<name>/`](../crates/bundled-devices/README.md):
 its DSP, parameter table, layout, state handling, presets, tests and a `clap/` package that builds
 the same device as a standalone CLAP plugin. Shared pieces:
 
-- [`core/`](../crates/builtin-devices/core/) (`komponist-device-core`): the device API.
+- [`core/`](../crates/bundled-devices/core/) (`komponist-device-core`): the device API.
   `Spec`/`CatalogSpec` describe a device (catalog id, parameters, layout, localized names);
   the `Dsp` trait is the simple interface a device implements; `InternalProcessor` adapts a `Dsp`
   to the engine's `Processor` (splitting blocks at parameter events, feeding meters); `dsp.rs` has
@@ -813,7 +813,7 @@ the same device as a standalone CLAP plugin. Shared pieces:
 
 ### 13.2 Reading a device: the Delay
 
-[`delay/src/lib.rs`](../crates/builtin-devices/delay/src/lib.rs) is about 400 lines and a good
+[`delay/src/lib.rs`](../crates/bundled-devices/delay/src/lib.rs) is about 400 lines and a good
 first device to read. It implements `Dsp`:
 
 ```rust
@@ -843,7 +843,7 @@ The catalog id and parameter ids are stored in project files and automation lane
 change breaks the projects that hold the old id, because there is no migration (D10); at 1.0 they
 become permanent. Hexa uses `org.klang-studio.komponist.hexa` and Klopfer uses
 `org.klang-studio.komponist.sampler`. The device checklist in
-[builtin-devices/README.md](../crates/builtin-devices/README.md) lists everything a new device needs.
+[bundled-devices/README.md](../crates/bundled-devices/README.md) lists everything a new device needs.
 
 ## 14. External plugins and the bridge
 
@@ -851,14 +851,14 @@ become permanent. Hexa uses `org.klang-studio.komponist.hexa` and Klopfer uses
 
 | Crate | Process | Job |
 |---|---|---|
-| `komponist-plugins` | app | catalog and scan cache, `PluginManager` (lifecycle, status, state), `Bridge` (one child process), `ExternalProcessor` (the engine-side `Processor`) |
-| `komponist-ipc` | both | shared-memory layout, ring buffers, wait/wake primitives, control protocol, process watching |
-| `komponist-bridge` | bridge | instance mode (load a plugin, serve audio) and scan mode |
-| `komponist-hosting` | app and bridge | CLAP (clack-host) for verified shipped bundles in the app, and CLAP/VST3 hosting and scans in the bridge |
+| `komponist-plugin-manager` | app | catalog and scan cache, `PluginManager` (lifecycle, status, state), `Bridge` (one child process), `ExternalProcessor` (the engine-side `Processor`) |
+| `komponist-bridge-protocol` | both | shared-memory layout, ring buffers, wait/wake primitives, control protocol, process watching |
+| `komponist-plugin-bridge` | bridge | instance mode (load a plugin, serve audio) and scan mode |
+| `komponist-plugin-host` | app and bridge | CLAP (clack-host) for verified shipped bundles in the app, and CLAP/VST3 hosting and scans in the bridge |
 
 The bridge is the same executable: `main()` in
 [`komponist-app/src/main.rs`](../crates/komponist-app/src/main.rs) checks for `--bridge` before
-anything else starts and hands over to `komponist_bridge::run`.
+anything else starts and hands over to `komponist_plugin_bridge::run`.
 
 ### 14.2 Scanning
 
@@ -882,12 +882,12 @@ processor, which ends in `PluginManager::create_processor`:
    warm-up), the device status is `Loading`: an effect passes audio through, an instrument is silent.
 
 Control messages (`ControlMsg` app→bridge, `BridgeMsg` bridge→app,
-[`control.rs`](../crates/komponist-ipc/src/control.rs)) are encoded with `postcard` and framed;
+[`control.rs`](../crates/komponist-bridge-protocol/src/control.rs)) are encoded with `postcard` and framed;
 `PROTOCOL_VERSION` is checked in the bridge's `Hello`.
 
 ### 14.4 One audio block across two processes
 
-The shared memory ([`shm.rs`](../crates/komponist-ipc/src/shm.rs), `ShmLayout`, `#[repr(C)]`)
+The shared memory ([`shm.rs`](../crates/komponist-bridge-protocol/src/shm.rs), `ShmLayout`, `#[repr(C)]`)
 holds a header with two sequence counters (`request_seq`, `done_seq`), an input and an output event
 ring (1024 events each), and stereo input, sidechain and output buffers of `MAX_BLOCK` frames.
 
@@ -907,7 +907,7 @@ ExternalProcessor::process                                      |
 
 The wait is a shared futex on Linux (`memfd` shared memory) and a shared-address wait on macOS, both
 through [`os_sync`](../crates/komponist-rt/src/os_sync.rs), and events plus a high-resolution timer
-on Windows ([`signal.rs`](../crates/komponist-ipc/src/signal.rs)).
+on Windows ([`signal.rs`](../crates/komponist-bridge-protocol/src/signal.rs)).
 
 `begin` is the trick that hides the cross-process cost: the engine calls it for instruments at the
 head of a chain as soon as their notes for the segment are known, then processes other tracks while
@@ -945,7 +945,7 @@ These cfgs are set by the build scripts of the app, bridge and hosting crates.
 
 ```text
 main
- ├── "--bridge" first?  → komponist_bridge::run (plugin process, no UI)
+ ├── "--bridge" first?  → komponist_plugin_bridge::run (plugin process, no UI)
  └── run_app
       load settings → choose audio (null with --null-audio) → PluginHost → demo project (--demo)
       → start plugin scan → EngineSync::new → App::new(Document, EngineSync, settings)
@@ -1125,7 +1125,7 @@ syscalls would hide the shared-memory mappings from the sanitizers):
 ```bash
 RUSTFLAGS='-Zsanitizer=thread --cfg rustix_use_libc' cargo +nightly test -Zbuild-std \
     --target x86_64-unknown-linux-gnu --target-dir target/sanitizer \
-    -p komponist-rt -p komponist-ipc -p komponist-engine --lib
+    -p komponist-rt -p komponist-bridge-protocol -p komponist-engine --lib
 ```
 
 ### 17.2 UI tests and snapshots
@@ -1189,7 +1189,7 @@ expensive work in the compiler, keep the engine's per-sample work simple. Check 
 tracks still reuse their compiled program (pointer equality).
 
 **… add a built-in instrument or effect.** Follow the checklist in
-[builtin-devices/README.md](../crates/builtin-devices/README.md): a crate with `Spec`, `Dsp`
+[bundled-devices/README.md](../crates/bundled-devices/README.md): a crate with `Spec`, `Dsp`
 implementation, stable CLAP and parameter IDs, DE/EN names, packaging, and a musically sensible
 use in the demo project (`bundled_demo()`, rule 15) with a balanced mix.
 

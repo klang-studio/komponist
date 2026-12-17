@@ -3,7 +3,9 @@
 
 use egui::epaint::RectShape;
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape as EguiShape, Stroke, StrokeKind};
-use komponist_plugin_api::device_canvas::{Alignment, INK, Paint, Shape, Style, Text, TextStyle};
+use komponist_plugin_contract::device_canvas::{
+    Alignment, INK, Paint, Shape, Style, Text, TextStyle,
+};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_ui::fonts;

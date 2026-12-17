@@ -19,7 +19,7 @@ toolchain.
 | `resampler` | the stream resampler at a rate from an untrusted file header |
 
 The harnesses are in the crates (the `fuzzing` modules of komponist-audiofile, -plugin-api and
--hosting; `check_payload`, `receive_hostile_stream` and `check_wire_event` in komponist-ipc). The
+-hosting; `check_payload`, `receive_hostile_stream` and `check_wire_event` in komponist-bridge-protocol). The
 proptests of `cargo test --workspace` run the same harnesses on mutated fixtures, so a fix for a
 fuzz finding gets its regression test there.
 

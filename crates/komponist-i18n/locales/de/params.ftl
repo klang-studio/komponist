@@ -987,7 +987,7 @@ param-general-sampler-velocity-target = Velocity-Ziel
 param-general-sampler-velocity-depth = Velocity-Stärke
 param-general-sampler-pitch = Tonhöhe
 
-## surf (`builtin-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
+## surf (`bundled-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
 
 # surf: the wavetable of oscillator A.
 param-surf-table-a = Tabelle A
@@ -1058,7 +1058,7 @@ choice-surf-table-resonance = Resonanz
 # surf: factory wavetable.
 choice-surf-table-random = Zufall
 
-## pixel (`builtin-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
+## pixel (`bundled-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
 
 # pixel: the oscillator's shape (also the vibrato's shape).
 param-pixel-shape = Form
@@ -1365,7 +1365,7 @@ label-pixel-sequence-description = Schrittwerte der gewählten Sequenz
 # pixel: accessible description of the vibrato graph.
 label-pixel-vibrato-description = Vibratoform mit Verzögerung und Einblenden
 
-## kessel (`crates/builtin-devices/kessel/`).
+## kessel (`crates/bundled-devices/kessel/`).
 
 # kessel: a parameter's full name for automation and the parameter list, $part is the part („Bassdrum“, „Tom 2“), $name the parameter's name on the card.
 param-kessel-qualified = { $part } { $name }

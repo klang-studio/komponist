@@ -15,7 +15,7 @@ use komponist_model::params::ParamId;
 use komponist_model::{
     ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::MissingPlugin;
+use komponist_plugin_manager::MissingPlugin;
 use komponist_tokens::size;
 
 use crate::actions::{Action, ExportSettings};
@@ -740,7 +740,7 @@ pub struct ExportProgress {
 }
 
 /// What a plugin frame window shows (shared with the bridge, which draws the frame on macOS).
-pub use komponist_plugin_api::frame::PluginView;
+pub use komponist_plugin_contract::frame::PluginView;
 
 /// An open plugin frame window (S05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

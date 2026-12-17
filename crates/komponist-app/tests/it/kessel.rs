@@ -55,7 +55,7 @@ fn kessel_is_an_instrument_and_a_new_step_clip_gets_the_kit() {
         .find(|e| e.plugin.id == PLUGIN)
         .expect("in the catalog")
         .clone();
-    assert_eq!(entry.kind, komponist_ipc::PluginKind::Instrument);
+    assert_eq!(entry.kind, komponist_bridge_protocol::PluginKind::Instrument);
     assert_eq!(entry.plugin.name, "Kessel");
     let track = &app.project().tracks[0];
     for lang in [Lang::De, Lang::En] {

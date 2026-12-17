@@ -1,8 +1,8 @@
 use std::cell::Cell as Flag;
 
 use egui::{Id, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
-use komponist_plugin_api::device_canvas::{FmFrame, Frame, REFRESH};
-use komponist_plugin_api::native_layout::{Canvas, FmDiagram, NativeLayout};
+use komponist_plugin_contract::device_canvas::{FmFrame, Frame, REFRESH};
+use komponist_plugin_contract::native_layout::{Canvas, FmDiagram, NativeLayout};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::timeline::wheel;

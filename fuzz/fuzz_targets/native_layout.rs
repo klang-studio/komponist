@@ -2,5 +2,5 @@
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
-    komponist_plugin_api::fuzzing::native_layout(bytes);
+    komponist_plugin_contract::fuzzing::native_layout(bytes);
 });

@@ -23,7 +23,7 @@ use egui::{
     vec2,
 };
 use komponist_model::PluginRef;
-use komponist_plugins::{ScanReport, SkippedBundleKind};
+use komponist_plugin_manager::{ScanReport, SkippedBundleKind};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{Icon, TrackPalette, color, radius};
@@ -275,7 +275,7 @@ fn scan_rows(ui: &Ui, ctx: &ViewCtx<'_>, rows: &mut Vec<Row>) {
         );
         let external = rows.iter().position(|row| {
             matches!(&row.kind,
-            RowKind::Plugin { plugin, .. } if !komponist_plugins::requires_bundled(plugin))
+            RowKind::Plugin { plugin, .. } if !komponist_plugin_manager::requires_bundled(plugin))
         });
         let area = if segment == BrowserSegment::Effects {
             "effects"
@@ -299,9 +299,18 @@ fn scan_rows(ui: &Ui, ctx: &ViewCtx<'_>, rows: &mut Vec<Row>) {
     }
     if let Some(report) = host.last_scan() {
         let groups = [
-            ("instruments", Some(komponist_ipc::PluginKind::Instrument)),
-            ("effects", Some(komponist_ipc::PluginKind::Effect)),
-            ("midi-effects", Some(komponist_ipc::PluginKind::MidiEffect)),
+            (
+                "instruments",
+                Some(komponist_bridge_protocol::PluginKind::Instrument),
+            ),
+            (
+                "effects",
+                Some(komponist_bridge_protocol::PluginKind::Effect),
+            ),
+            (
+                "midi-effects",
+                Some(komponist_bridge_protocol::PluginKind::MidiEffect),
+            ),
             ("unclassified", None),
         ];
         for (area, kind) in groups {
@@ -337,9 +346,9 @@ fn append_failures(
     rows: &mut Vec<Row>,
     report: &ScanReport,
     area: &str,
-    kind: Option<komponist_ipc::PluginKind>,
+    kind: Option<komponist_bridge_protocol::PluginKind>,
 ) {
-    use komponist_ipc::PluginKind;
+    use komponist_bridge_protocol::PluginKind;
     let failures: Vec<_> = report
         .skipped
         .iter()
@@ -1227,7 +1236,7 @@ fn match_range(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
 }
 
 /// While a plugin is dragged: its name at the pointer, in a tooltip frame.
-fn drag_ghost(ctx: &egui::Context, catalog: &komponist_plugins::Catalog) {
+fn drag_ghost(ctx: &egui::Context, catalog: &komponist_plugin_manager::Catalog) {
     let text = if let Some(plugin) = egui::DragAndDrop::payload::<PluginRef>(ctx) {
         crate::views::catalog_plugin_name(komponist_ui::lang(ctx), catalog, &plugin)
     } else if let Some(preset) = egui::DragAndDrop::payload::<PresetDrag>(ctx) {
@@ -1275,7 +1284,7 @@ mod tests {
             let mut row = Row::new(
                 RowKind::Plugin {
                     plugin: plugin.clone(),
-                    kind: komponist_ipc::PluginKind::Effect,
+                    kind: komponist_bridge_protocol::PluginKind::Effect,
                     favorite: false,
                 },
                 "Hall",

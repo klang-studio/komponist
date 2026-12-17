@@ -11,7 +11,7 @@ use komponist_model::macros::TrackMacro;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 use komponist_model::project::{VOLUME_DB_MAX, VOLUME_DB_MIN};
 use komponist_model::{Channel, Device, Project, TrackSend};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{Icon, color, radius, size, space, typography};
 use komponist_ui::widgets::dropdown::{Dropdown, Item};
@@ -224,7 +224,7 @@ impl<'a> Catalog<'a> {
             .params(device.id)
             .unwrap_or_default()
             .iter()
-            .filter(|p| komponist_plugins::params::is_automatable(p))
+            .filter(|p| komponist_plugin_manager::params::is_automatable(p))
             .map(|p| self.device_target(device, p, name))
             .collect()
     }
@@ -234,23 +234,23 @@ impl<'a> Catalog<'a> {
         &self,
         device: &Device,
         id: &ParamId,
-    ) -> Option<&komponist_plugin_api::params::ParamInfo> {
+    ) -> Option<&komponist_plugin_contract::params::ParamInfo> {
         let wire = id.plugin_id()?;
         self.engine
             .host()
             .params(device.id)?
             .iter()
-            .find(|param| param.id == wire && komponist_plugins::params::is_listed(param))
+            .find(|param| param.id == wire && komponist_plugin_manager::params::is_listed(param))
     }
 
     fn device_target(
         &self,
         device: &Device,
-        wire: &komponist_plugin_api::params::ParamInfo,
+        wire: &komponist_plugin_contract::params::ParamInfo,
         prefix: &str,
     ) -> Target {
         let host = self.engine.host();
-        let mut info = komponist_plugins::params::param_info(wire)
+        let mut info = komponist_plugin_manager::params::param_info(wire)
             .texts(crate::views::parameter_value_texts(self.lang));
         let value = host.param_base(device.id, wire.id).unwrap_or(wire.default);
         // Lane values are normalized in the wire domain. An authored layout only changes
@@ -315,7 +315,7 @@ impl<'a> Catalog<'a> {
                     DeviceStatus::Ok => {}
                 }
                 if let Some(wire) = self.device_param(device, param) {
-                    if komponist_plugins::params::is_automatable(wire) {
+                    if komponist_plugin_manager::params::is_automatable(wire) {
                         return Ok(self.device_target(device, wire, &name));
                     }
                     return Err(TargetResolveError::NotAutomatable);
@@ -921,7 +921,7 @@ mod tests {
         assert!((target.parse("2.40 s").unwrap() - target.base).abs() < 1e-6);
         assert!((target.parse("2400 ms").unwrap() - target.base).abs() < 1e-6);
 
-        let generic = komponist_plugin_api::params::ParamInfo {
+        let generic = komponist_plugin_contract::params::ParamInfo {
             id: u32::MAX,
             ..wire.clone()
         };

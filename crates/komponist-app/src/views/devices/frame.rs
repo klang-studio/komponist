@@ -10,8 +10,8 @@ use egui::{
 };
 use komponist_i18n::Lang;
 use komponist_model::Track;
-use komponist_plugin_api::native_layout::PadBank;
-use komponist_plugin_api::signal_taps::PadActivity;
+use komponist_plugin_contract::native_layout::PadBank;
+use komponist_plugin_contract::signal_taps::PadActivity;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{Icon, Srgba, TrackPalette, color, device, radius, size};
@@ -705,7 +705,7 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
 fn preset_menu(
     t: Lang,
     response: &Response,
-    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    presets: &[komponist_plugin_contract::clap_presets::ClapPreset],
 ) -> Option<usize> {
     with_preset_entries(
         t,
@@ -722,11 +722,11 @@ fn preset_menu(
 /// The same category and label rules for the bundled dropdown and external plugin menu.
 fn with_preset_entries<A: Clone, R>(
     t: Lang,
-    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    presets: &[komponist_plugin_contract::clap_presets::ClapPreset],
     action: impl Fn(usize) -> A,
     show: impl FnOnce(&[Entry<'_, A>]) -> R,
 ) -> R {
-    let categories = komponist_plugin_api::clap_presets::categories(presets);
+    let categories = komponist_plugin_contract::clap_presets::categories(presets);
     let entries_for = |category| {
         let action = &action;
         presets
@@ -903,7 +903,7 @@ fn menu(
         .asset_slots
         .iter()
         .map(|(slot, _)| {
-            use komponist_plugin_api::device_assets::AssetStatus;
+            use komponist_plugin_contract::device_assets::AssetStatus;
             let status = match &slot.status {
                 AssetStatus::Empty => t.plugin_file_empty(),
                 AssetStatus::Loading => t.plugin_file_loading(),
@@ -1168,7 +1168,7 @@ fn place(cu: &mut Ui, g: Arc<Galley>, text: &str, x: f32, y: f32, color: Srgba) 
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::native_layout::{MAX_PADS, Pad, PadPresentation};
+    use komponist_plugin_contract::native_layout::{MAX_PADS, Pad, PadPresentation};
 
     use super::*;
 

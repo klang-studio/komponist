@@ -2,7 +2,7 @@
 //!
 //! A key counts as used when its accessor (`dock_devices`), its constant (`DOCK_DEVICES`) or the key
 //! itself (`"dock-devices"`, as in undo labels and `Lang::by_id`) appears as a whole word in any `.rs`
-//! file of the workspace outside the catalogs: sources, tests, `builtin-devices/` and the other crates.
+//! file of the workspace outside the catalogs: sources, tests, `bundled-devices/` and the other crates.
 //! Lines that only hold a comment do not count. A key that only tests use counts as used.
 //!
 //! Keys that are looked up by a computed name never show up as a word. Such a prefix goes into

@@ -66,9 +66,9 @@ fn snapshot_next_to_s01() {
 
 #[test]
 fn browser_p2_renders_its_main_views_in_both_languages() {
-    use komponist_ipc::PluginKind;
-    use komponist_plugins::catalog::SkippedBundle;
-    use komponist_plugins::{ScanProgress, ScanReport, SkippedBundleKind};
+    use komponist_bridge_protocol::PluginKind;
+    use komponist_plugin_manager::catalog::SkippedBundle;
+    use komponist_plugin_manager::{ScanProgress, ScanReport, SkippedBundleKind};
 
     let mut results = SnapshotResults::new();
     for lang in [Lang::De, Lang::En] {
@@ -328,10 +328,10 @@ fn a_preset_star_is_persisted_and_a_drag_names_its_track_target() {
 
 #[test]
 fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
-    use komponist_ipc::PluginKind;
+    use komponist_bridge_protocol::PluginKind;
     use komponist_model::Project;
-    use komponist_plugin_api::native_layout::LocalizedPlugin;
-    use komponist_plugins::Catalog;
+    use komponist_plugin_contract::native_layout::LocalizedPlugin;
+    use komponist_plugin_manager::Catalog;
 
     let mut descriptor = fake_host::descriptor(
         "org.example.synth",

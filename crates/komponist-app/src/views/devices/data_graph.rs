@@ -11,8 +11,8 @@
 
 use egui::{Rect, Ui};
 use komponist_model::params::ParamContext;
-use komponist_plugin_api::device_data::Edit;
-use komponist_plugin_api::native_layout::{self, DataFormat, DataStyle, GraphVariant, Widget};
+use komponist_plugin_contract::device_data::Edit;
+use komponist_plugin_contract::native_layout::{self, DataFormat, DataStyle, GraphVariant, Widget};
 use komponist_tokens::TrackPalette;
 use komponist_ui::widgets::device::graph::Look;
 use komponist_ui::widgets::device::graph::data::{DataEdit, DataView, Templates};
@@ -282,7 +282,7 @@ fn data_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_plugin_api::native_layout::{DataArray, DataMode};
+    use komponist_plugin_contract::native_layout::{DataArray, DataMode};
 
     #[test]
     fn the_view_takes_the_mode_of_the_mode_slot() {

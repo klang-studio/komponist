@@ -38,7 +38,7 @@ use komponist_app::{APP_ID, App};
 use komponist_audio::{HostKind, StreamConfig};
 use komponist_i18n::Lang;
 use komponist_model::Document;
-use komponist_plugins::{BRIDGE_FLAG, PluginManagerConfig};
+use komponist_plugin_manager::{BRIDGE_FLAG, PluginManagerConfig};
 use komponist_session::device_host::{PluginCatalogHost, PluginHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 use komponist_ui::RunOptions;
@@ -134,7 +134,7 @@ fn main() -> ExitCode {
         {
             logging::init(&PathBuf::from(cache));
         }
-        return komponist_bridge::run(argv);
+        return komponist_plugin_bridge::run(argv);
     }
     if argv
         .next_if(|arg| arg == "--verify-bundled-devices")
@@ -144,7 +144,8 @@ fn main() -> ExitCode {
             eprintln!("usage: komponist --verify-bundled-devices");
             return ExitCode::from(2);
         }
-        return match komponist_plugins::verify_bundled_devices(&settings::cache_dir_or_temp()) {
+        return match komponist_plugin_manager::verify_bundled_devices(&settings::cache_dir_or_temp())
+        {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("bundled device verification: {error}");

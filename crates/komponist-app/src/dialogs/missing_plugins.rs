@@ -13,7 +13,7 @@
 use egui::{Color32, Context, Rect, Role, Sense, Ui, pos2, vec2};
 use komponist_i18n::Lang;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, PluginFormat, PluginRef, Project};
-use komponist_plugins::MissingPlugin;
+use komponist_plugin_manager::MissingPlugin;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, typography};
 use komponist_ui::px;
@@ -160,7 +160,7 @@ pub fn missing_assets(
     t: Lang,
     project: &Project,
     dir: Option<&std::path::Path>,
-    catalog: &komponist_plugins::Catalog,
+    catalog: &komponist_plugin_manager::Catalog,
 ) -> Vec<Row> {
     let devices = project
         .tracks

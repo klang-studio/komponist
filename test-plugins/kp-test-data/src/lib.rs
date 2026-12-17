@@ -10,9 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_DONT_RECORD, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
-    CLAP_EVENT_PARAM_VALUE,
-    clap_event_header, clap_event_note, clap_event_param_value, clap_input_events,
-    clap_output_events,
+    CLAP_EVENT_PARAM_VALUE, clap_event_header, clap_event_note, clap_event_param_value,
+    clap_input_events, clap_output_events,
 };
 use clap_sys::ext::audio_ports::{
     CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS, CLAP_PORT_STEREO, clap_audio_port_info,
@@ -33,8 +32,8 @@ use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{CLAP_PROCESS_CONTINUE, clap_process, clap_process_status};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
-use komponist_plugin_api::device_data::{self, Array, Edit, EditStatus, Request, Snapshot};
-use komponist_plugin_api::signal_taps::{self, Descriptor, MAX_STEP_FRAME, StepPositions};
+use komponist_plugin_contract::device_data::{self, Array, Edit, EditStatus, Request, Snapshot};
+use komponist_plugin_contract::signal_taps::{self, Descriptor, MAX_STEP_FRAME, StepPositions};
 
 /// The plugin's CLAP ID.
 pub const ID: &CStr = c"org.klang-studio.komponist.test-data";
@@ -850,7 +849,7 @@ unsafe extern "C" fn get_extension(
         ptr::from_ref(&NOTE_PORTS_EXT).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         ptr::from_ref(&AUDIO_PORTS_EXT).cast()
-    } else if id == komponist_plugin_api::native_layout::EXTENSION_ID {
+    } else if id == komponist_plugin_contract::native_layout::EXTENSION_ID {
         ptr::from_ref(&LAYOUT_EXT).cast()
     } else if id == device_data::EXTENSION_ID {
         ptr::from_ref(&DATA_EXT).cast()
@@ -984,7 +983,7 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::native_layout::NativeLayout;
+    use komponist_plugin_contract::native_layout::NativeLayout;
 
     use super::*;
 

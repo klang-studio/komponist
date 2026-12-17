@@ -89,12 +89,12 @@ use egui::{
     Context, Event, Rect, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId,
     WindowLevel, vec2,
 };
+use komponist_bridge_protocol::GuiTarget;
 use komponist_i18n::Lang;
-use komponist_ipc::GuiTarget;
 use komponist_model::{ChannelRef, DeviceId};
-use komponist_plugin_api::clap_presets::ClapPresetSource;
-use komponist_plugin_api::frame::{FrameKeyEvent, FrameRect};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_contract::clap_presets::ClapPresetSource;
+use komponist_plugin_contract::frame::{FrameKeyEvent, FrameRect};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_tokens::color;
 
 use self::body::{BodyEvent, BodyModel, ParamGrid};
@@ -972,7 +972,7 @@ impl App {
     fn frame_shortcut(
         &mut self,
         device: DeviceId,
-        chord: &komponist_plugin_api::frame::FrameChord,
+        chord: &komponist_plugin_contract::frame::FrameChord,
     ) {
         let Some(chord) = keys::chord_from_frame(chord) else {
             return;

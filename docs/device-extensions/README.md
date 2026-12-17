@@ -137,7 +137,7 @@ examples of discovery, buffer transfer, validation and stable CLAP parameter IDs
 
 ## Rust author SDK
 
-The [author guide](../../crates/plugin-sdk/README.md) covers writing a Rust device with the SDK,
+The [author guide](../../crates/device-sdk/README.md) covers writing a Rust device with the SDK,
 building and validating its CLAP bundle, and installing it in komponist.
 
 See [CLAP preset interoperability](presets.md) for factory discovery and localized preset names.

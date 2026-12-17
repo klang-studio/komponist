@@ -10,7 +10,7 @@
 # release build is the longest step, 2-5 min). scripts/ci-test-part.sh splits `cargo test --workspace` so that the
 # parts of a platform together run each of its tests once:
 #   rest     the workspace tests outside the `it` suites (libraries, binaries, doc tests, the other test targets);
-#            on Linux and macOS also the checks (fmt, clippy, device boundary, plugin SDK, test-plugin fixtures),
+#            on Linux and macOS also the checks (fmt, clippy, device boundary, device SDK, test-plugin fixtures),
 #            on Linux the GUI tests
 #   it-…     the `it` suites in halves (Linux, macOS: it-1of2, it-2of2) or thirds (Windows: it-1of3 …)
 #   checks   Windows only: the checks, in a job of their own, since its runner builds slowest
@@ -26,7 +26,7 @@
 name: CI
 
 # Documentation and README media changes need no build, except the two docs files that code and tests read:
-# `docs/device-extensions/example.json` (`include_bytes!` in komponist-ipc) and `docs/INSTALL.md` (the packaging
+# `docs/device-extensions/example.json` (`include_bytes!` in komponist-bridge-protocol) and `docs/INSTALL.md` (the packaging
 # test). `paths-ignore` cannot re-include a file (no `!`), so this is a `paths` list: everything, minus docs and
 # Markdown, plus those two files (a later positive pattern re-includes what a `!` pattern removed).
 on:
@@ -107,7 +107,7 @@ jobs:
           workspaces: |
             . -> target
             test-plugins -> target
-            crates/plugin-sdk -> target
+            crates/device-sdk -> target
           # Save the dependency builds of a red run too, so a failing test does not make the next run cold.
           cache-on-failure: true
           # PR runs restore main's cache but do not save their own: saving took up to 2 min per run (#251).
@@ -134,16 +134,16 @@ jobs:
         if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
+      # The SDK is a workspace of its own (excluded from the root), but its SDK and adapter crates ship in
       # every komponist-bundled-* crate.
-      - name: Clippy (plugin SDK)
+      - name: Clippy (device SDK)
         if: matrix.part == 'rest'
-        run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --manifest-path crates/device-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
       # The SDK workflow (device-sdk.yml) runs these on all three OSes; here they gate the main workflow too.
-      - name: Test (plugin SDK)
+      - name: Test (device SDK)
         if: matrix.part == 'rest'
-        run: cargo test --manifest-path crates/plugin-sdk/Cargo.toml --workspace
+        run: cargo test --manifest-path crates/device-sdk/Cargo.toml --workspace
 
       # The standalone CLAP fixture steps run single `it` tests of komponist-app and -bridge with a fixture of their
       # own, in the it-1of2 part.
@@ -165,7 +165,7 @@ jobs:
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
             cargo test --locked -p komponist-app --test it standalone_clap_preset_
           KOMPONIST_LAYOUT_FIXTURE="$fixture/layout-fixture.clap" \
-            cargo test --locked -p komponist-bridge --test it an_unsolicited_preset_supersedes
+            cargo test --locked -p komponist-plugin-bridge --test it an_unsolicited_preset_supersedes
 
       - name: Verify standalone CLAP parameter presentation
         if: matrix.part == 'it-1of2'
@@ -193,7 +193,7 @@ jobs:
       - name: Exercise the SDK plugin and standard-only fallback in komponist
         if: matrix.part == 'it-1of2'
         run: |
-          sdk=crates/plugin-sdk/Cargo.toml
+          sdk=crates/device-sdk/Cargo.toml
           native="$RUNNER_TEMP/sdk-native-layout"
           plain="$RUNNER_TEMP/sdk-plain-layout"
           cargo run --locked --manifest-path "$sdk" -p device-sdk-xtask -- bundle --out-dir "$native"
@@ -314,11 +314,11 @@ jobs:
         if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
+      # The SDK is a workspace of its own (excluded from the root), but its SDK and adapter crates ship in
       # every komponist-bundled-* crate.
-      - name: Clippy (plugin SDK)
+      - name: Clippy (device SDK)
         if: matrix.part == 'rest'
-        run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --manifest-path crates/device-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
       # Without the bundles the plugin tests skip silently. Every part runs plugin tests. Their release build and
       # the part's test build use different target folders (target/<triple>/release and test-plugins/target, beside
@@ -358,7 +358,7 @@ jobs:
         if: always() && matrix.part == 'rest'
         timeout-minutes: 5
         run: >-
-          cargo test --locked -p komponist-rt -p komponist-ipc --lib a_timed_out_wait_ends_close_to_its_deadline
+          cargo test --locked -p komponist-rt -p komponist-bridge-protocol --lib a_timed_out_wait_ends_close_to_its_deadline
           -- --nocapture
 
   # The required check: green only when every macOS part passed. Runs on Linux: starts faster and does not count
@@ -452,12 +452,12 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      # The SDK is a workspace of its own (excluded from the root), but its adapter and author crates ship in
+      # The SDK is a workspace of its own (excluded from the root), but its SDK and adapter crates ship in
       # every komponist-bundled-* crate.
-      - name: Clippy (plugin SDK)
+      - name: Clippy (device SDK)
         if: matrix.part == 'checks'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: cargo clippy --manifest-path crates/plugin-sdk/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --manifest-path crates/device-sdk/Cargo.toml --workspace --all-targets -- -D warnings
 
       # Without the bundles the plugin tests skip silently. Every part but checks runs plugin tests. Their release
       # build and the part's test build use different target folders and run at the same time (see the Linux job).

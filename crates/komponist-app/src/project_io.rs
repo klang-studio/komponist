@@ -43,7 +43,7 @@ use komponist_model::asset_collection::Collector;
 use komponist_model::edits::ProjectProp;
 use komponist_model::persist::{FILE_EXTENSION, FORMAT_VERSION, PersistError};
 use komponist_model::{DeviceId, Document, Project};
-use komponist_plugins::{PluginManagerEvent, SaveSnapshots};
+use komponist_plugin_manager::{PluginManagerEvent, SaveSnapshots};
 use komponist_session::project_io::{
     ProjectIoError, load_project, load_project_repaired, name_from_path, resolve_project_parent,
     save_project_reporting, with_extension, write_atomic,
@@ -760,7 +760,7 @@ impl App {
     /// change keeps that device's collected state out of the file, as the plug-in manager does
     /// for commits that have not reached the app yet.
     pub(crate) fn note_device_event_for_save(&mut self, event: &PluginManagerEvent) {
-        use komponist_plugins::CapturedEditResult;
+        use komponist_plugin_manager::CapturedEditResult;
         if let Some(save) = &mut self.dialogs.saving
             && let PluginManagerEvent::ClapPresetLoaded { device, .. }
             | PluginManagerEvent::ClapPresetReported {

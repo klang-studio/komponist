@@ -21,7 +21,7 @@
 
 use std::time::{Duration, Instant};
 
-use komponist_ipc::GuiSize;
+use komponist_bridge_protocol::GuiSize;
 
 /// How long a reported frame size may still be the old one after the frame asked for a new one.
 pub const STALE: Duration = Duration::from_millis(500);

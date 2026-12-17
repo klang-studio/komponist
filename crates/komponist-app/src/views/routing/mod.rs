@@ -296,7 +296,7 @@ pub fn sidechain_users(
     lang: Lang,
     project: &Project,
     track: TrackId,
-    catalog: &komponist_plugins::Catalog,
+    catalog: &komponist_plugin_manager::Catalog,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let holders = project

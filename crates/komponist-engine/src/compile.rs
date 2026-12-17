@@ -9,7 +9,7 @@
 //! 1. `let next = build(&project, previous.as_ref(), &env);`
 //! 2. `let changes = slot_changes(previous.as_ref(), &next);`
 //! 3. For each `changes.added`: create the processor (builtin in process, external through
-//!    `komponist-plugins`), activate it at the engine's rate, send `Command::InsertProcessor`.
+//!    `komponist-plugin-manager`), activate it at the engine's rate, send `Command::InsertProcessor`.
 //! 4. Send `Command::SetProgram(Box::new(next.clone()))`, keep `next` as `previous`.
 //! 5. For each `changes.removed`: send `Command::RemoveProcessor`.
 //!
@@ -66,7 +66,7 @@ mod macros;
 pub use diagnostics::{Chain, Diagnostic, Reason, Subject};
 
 /// What the compiler needs from outside the document. Implemented by the app (from
-/// `komponist-audio`'s MIDI ports and `komponist-plugins`' latencies); [`NoEnv`] for tests.
+/// `komponist-audio`'s MIDI ports and `komponist-plugin-manager`' latencies); [`NoEnv`] for tests.
 pub trait CompileEnv {
     /// The port id of the MIDI input named `device_name`, or `None` if it is not present.
     fn midi_port(&self, device_name: &str) -> Option<MidiPort>;
