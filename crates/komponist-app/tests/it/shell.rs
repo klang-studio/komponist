@@ -318,16 +318,21 @@ fn edges_resize_panels_and_double_click_resets() {
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     drag(&mut h, from, pos2(from.x, 515.0));
     let dock_bottom = H - size::STATUSBAR - size::PANEL_GAP;
-    assert_eq!(
-        h.state().ui().layout.sizes[2].dock,
-        Some(dock_bottom - 515.0)
-    );
+    // Only the active tab's height changes (#593).
+    let tab = h.state().ui().layout.dock_tab;
+    let dock = |h: &Harness<'_, App>| h.state().ui().layout.sizes[2].dock_tabs;
+    assert_eq!(dock(&h).get(tab), Some(dock_bottom - 515.0));
+    for other in [DockTab::Editor, DockTab::Devices, DockTab::Mixer] {
+        if other != tab {
+            assert_eq!(dock(&h).get(other), None);
+        }
+    }
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     drag(&mut h, from, pos2(from.x, 60.0));
-    assert_eq!(h.state().ui().layout.sizes[2].dock, Some(H * 0.7));
+    assert_eq!(dock(&h).get(tab), Some(H * 0.7));
     let from = edge(&h, de::SHELL_DOCK_EDGE);
     double_click(&mut h, from);
-    assert_eq!(h.state().ui().layout.sizes[2].dock, None);
+    assert_eq!(dock(&h).get(tab), None);
     // The inspector's edge sits left of its level tabs and measures from the right window edge.
     let from = edge(&h, de::SHELL_INSPECTOR_EDGE);
     let right = from.x + size::PANEL_GAP / 2.0 + 300.0;

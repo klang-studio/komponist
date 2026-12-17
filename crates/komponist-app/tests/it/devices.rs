@@ -771,12 +771,13 @@ fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
     results.extend_harness(&mut h);
     results.unwrap();
 
-    h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
+    // The device tab opens at its cards' height (#593); a taller dock gives the knobs more rows.
+    h.state_mut().ui_mut().layout.sizes[2].dock_tabs.devices = Some(480.0);
     h.run_steps(3);
-    let short = card(&h, &label);
-    assert_eq!(short.get_all_by_role(Role::Slider).count(), knobs.len());
-    assert!(short.rect().width() > initial.width());
-    assert!(short.rect().height() < initial.height());
+    let tall = card(&h, &label);
+    assert_eq!(tall.get_all_by_role(Role::Slider).count(), knobs.len());
+    assert!(tall.rect().width() < initial.width());
+    assert!(tall.rect().height() > initial.height());
 }
 
 // ------------------------------------------------------------------------------------------------

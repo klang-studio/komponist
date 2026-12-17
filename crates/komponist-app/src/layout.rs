@@ -86,9 +86,19 @@ pub struct Layout {
 
 fn min_dock(tab: DockTab) -> f32 {
     if tab == DockTab::Devices {
-        m::DEVICE_DOCK_MIN
+        m::DEVICE_DOCK
     } else {
         size::dock::MIN
+    }
+}
+
+/// The open dock's height before the user drags it: the device chain fits its cards, the editors
+/// and the mixer take a share of the body (#593).
+fn default_dock(tab: DockTab, body_height: f32) -> f32 {
+    if tab == DockTab::Devices {
+        m::DEVICE_DOCK
+    } else {
+        body_height * m::DOCK_FRACTION
     }
 }
 
@@ -178,7 +188,10 @@ pub fn compute(screen: Rect, layout: &PanelLayout) -> Layout {
         (false, _) => size::dock::COLLAPSED,
         (_, true) => center.height(),
         (true, false) => clamp_dock(
-            sizes.dock.unwrap_or(body.height() * m::DOCK_FRACTION),
+            sizes
+                .dock_tabs
+                .get(layout.dock_tab)
+                .unwrap_or_else(|| default_dock(layout.dock_tab, body.height())),
             screen.height(),
             layout.dock_tab,
         ),
@@ -332,15 +345,20 @@ mod tests {
     }
 
     #[test]
-    fn overrides_are_per_class_and_devices_keep_their_minimum() {
+    fn overrides_are_per_class_and_per_tab() {
         let mut state = PanelLayout::default();
-        state.sizes[SizeClass::Medium.index()].sidebar = Some(280.0);
-        state.sizes[SizeClass::Medium.index()].dock = Some(210.0);
-        state.sizes[SizeClass::Medium.index()].inspector = Some(340.0);
+        let medium = &mut state.sizes[SizeClass::Medium.index()];
+        medium.sidebar = Some(280.0);
+        medium.dock_tabs.editor = Some(210.0);
+        medium.inspector = Some(340.0);
         assert_eq!(compute(screen(1280.0, 800.0), &state).dock.height(), 210.0);
+        // The mixer keeps the default share, the device chain its cards' height.
+        state.dock_tab = DockTab::Mixer;
+        let mixer = compute(screen(1280.0, 800.0), &state);
+        assert!((mixer.dock.height() - mixer.rail.height() * m::DOCK_FRACTION).abs() < 0.01);
         state.dock_tab = DockTab::Devices;
         let medium = compute(screen(1280.0, 800.0), &state);
-        assert_eq!(medium.dock.height(), 290.0);
+        assert_eq!(medium.dock.height(), m::DEVICE_DOCK);
         assert_eq!(medium.sidebar.unwrap().1.right(), 280.0);
         assert_eq!(medium.levels.left(), 1280.0 - 340.0);
         assert_eq!(
@@ -351,5 +369,24 @@ mod tests {
                 .right(),
             300.0
         );
+    }
+
+    #[test]
+    fn the_device_dock_fits_one_card_at_chain_height() {
+        use komponist_tokens::device;
+        let state = PanelLayout {
+            dock_tab: DockTab::Devices,
+            ..PanelLayout::default()
+        };
+        for (width, height) in [(1024.0, 700.0), (1600.0, 1000.0), (2560.0, 1440.0)] {
+            let dock = compute(screen(width, height), &state).dock;
+            let body = dock.height() - crate::metrics::dock::ROW_HEIGHT;
+            assert_eq!(body, device::frame::TOTAL_H + 2.0 * device::chain::PADDING);
+        }
+        // A dragged device dock never cuts the cards.
+        let mut state = state;
+        state.sizes[SizeClass::Wide.index()].dock_tabs.devices = Some(size::dock::MIN);
+        let dock = compute(screen(1600.0, 1000.0), &state).dock;
+        assert_eq!(dock.height(), m::DEVICE_DOCK);
     }
 }

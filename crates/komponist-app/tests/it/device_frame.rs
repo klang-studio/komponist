@@ -58,7 +58,9 @@ fn collapsed(app: &App) -> Vec<DeviceId> {
 
 #[test]
 fn cards_fill_the_dock_and_the_bundled_grid_stays_fixed() {
-    let (app, ..) = lead();
+    let (mut app, ..) = lead();
+    // Taller than the device tab's default, which fits the cards exactly.
+    app.ui_mut().layout.sizes[2].dock_tabs.devices = Some(400.0);
     let h = harness(app);
     let hexa = frame(&h, "Hexa");
     let eq = frame(&h, "LSP Para EQ x8");
@@ -318,11 +320,15 @@ fn the_wheel_scrolls_a_tall_chain_horizontally() {
 }
 
 #[test]
-fn a_short_dock_scrolls_to_keep_the_full_device_grid() {
+fn a_dragged_down_device_dock_still_shows_the_full_grid() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.sizes[2].dock = Some(size::dock::MIN);
+    // The device tab never gets shorter than its cards (#593), so dragging it down to the
+    // dock's minimum neither cuts nor scrolls the grid.
+    app.ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(size::dock::MIN);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
+    assert_eq!(before.height(), device::frame::TOTAL_H);
     // Over the frame's left edge: no knob, fader or field takes the wheel there.
     h.hover_at(before.left_center() + vec2(1.0, 0.0));
     h.step();
@@ -334,15 +340,20 @@ fn a_short_dock_scrolls_to_keep_the_full_device_grid() {
         source: egui::MouseWheelSource::Unknown,
     });
     h.run_steps(3);
-    assert!(h.state().ui().devices.scroll_y > 0.0);
-    assert!(frame(&h, "Hexa").top() < before.top());
-    h.get_by_role_and_label(Role::ScrollBar, de::DEVICES_SCROLL_V);
+    // The wheel has nothing to scroll vertically (it moves the chain sideways instead).
+    assert_eq!(h.state().ui().devices.scroll_y, 0.0);
+    assert_eq!(frame(&h, "Hexa").y_range(), before.y_range());
+    assert!(
+        h.query_by_role_and_label(Role::ScrollBar, de::DEVICES_SCROLL_V)
+            .is_none()
+    );
 }
 
 #[test]
 fn at_320_px_nothing_scrolls() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.sizes[2].dock = Some(size::dock::DEFAULT);
+    app.ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(size::dock::DEFAULT);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
     h.hover_at(before.center());
