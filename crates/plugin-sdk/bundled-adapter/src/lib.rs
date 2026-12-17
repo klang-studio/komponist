@@ -9,6 +9,8 @@ mod parity_tests;
 #[doc(hidden)]
 pub mod presets;
 pub mod spectrum;
+#[cfg(test)]
+mod wire_id_tests;
 
 use std::ffi::{CStr, c_void};
 use std::sync::Arc;
@@ -60,8 +62,12 @@ pub trait DeviceDefinition: Send + 'static {
 
 /// Builds the DSP for an effect or instrument.
 pub trait AudioDefinition: DeviceDefinition {
+    /// The DSP owns per-channel note addresses and resolves CLAP wildcards.
+    const ADDRESSED_NOTES: bool = false;
     /// Named streams backed by the DSP's audio tap or gain-reduction reporting.
     const SIGNAL_TAPS: &'static [signal_taps::Descriptor] = &[];
+    /// Draws the device's canvases from its parameters (#585); instruments only.
+    const DISPLAY: Option<fn(&Parameters, &mut komponist_device_sdk::display::Display)> = None;
 
     /// An authored panel, when the device supplies more than the standard grid.
     fn authored_panel() -> Option<Panel> {

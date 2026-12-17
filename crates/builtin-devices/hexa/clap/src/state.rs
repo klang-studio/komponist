@@ -153,6 +153,14 @@ impl HexaParams {
 }
 
 impl DisplaySource for HexaParams {
+    fn revision(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        // The diagram is the whole display: it changes exactly when the routing does.
+        let mut hasher = DefaultHasher::new();
+        self.fm_routing().hash(&mut hasher);
+        hasher.finish()
+    }
+
     fn paint(&self, display: &mut Display) {
         display.fm_topology(self.fm_routing());
     }

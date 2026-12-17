@@ -13,6 +13,7 @@ use super::{Levels, Meta, field_grid, field_key, frame, model, place};
 use crate::actions::{Action, EditAction};
 use crate::views::ViewCtx;
 use crate::views::gesture::send_gesture;
+use crate::views::gesture::wheel_burst_open;
 
 #[derive(Clone, Copy, Debug, Hash)]
 enum Field {
@@ -212,8 +213,7 @@ fn edit(
         )
     });
     let baseline = response.id.with("relative-note-edit");
-    let wheel = response.id.with("komponist_wheel_gesture");
-    let wheel_active = ui.data(|data| data.get_temp::<f64>(wheel).is_some());
+    let wheel_active = wheel_burst_open(ui.ctx(), response.id);
     if response.drag_started() || (wheel_turned(&response) && !wheel_active) {
         ui.data_mut(|data| data.insert_temp(baseline, minimum));
     }
@@ -222,8 +222,7 @@ fn edit(
     send_gesture(ctx, &response, field.undo(), || {
         Action::Edit(field.action(clip, notes.iter().map(|note| note.id).collect(), delta))
     });
-    if response.drag_stopped()
-        || (!response.dragged() && ui.data(|data| data.get_temp::<f64>(wheel).is_none()))
+    if response.drag_stopped() || (!response.dragged() && !wheel_burst_open(ui.ctx(), response.id))
     {
         ui.data_mut(|data| data.remove::<i64>(baseline));
     }

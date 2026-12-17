@@ -441,8 +441,8 @@ fn draw_row<'c>(
             for c in c..list.columns.len() {
                 let id = field_id(card, cell, r, c);
                 TreeDropdown::close(cu.ctx(), id);
-                let dragged = BipolarBar::abandon(cu.ctx(), id);
-                abandon_gesture(cu.ctx(), id, dragged, out);
+                BipolarBar::abandon(cu.ctx(), id);
+                abandon_gesture(cu.ctx(), id, out);
             }
             break;
         }

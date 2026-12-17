@@ -1,8 +1,9 @@
 # CLAP signal taps
 
 A plugin can expose mono samples for a spectrum, detector levels in dBFS,
-gain reduction in positive dB, an audio asset's playhead, pad activity, or step positions. The host draws
-these layers as described by [device layout](layout.md). The [C header](clap-signal-taps.h) defines
+gain reduction in positive dB, an audio asset's playhead, pad activity, step positions, or live values
+for a [device canvas](device-display.md). The host draws these layers as described by
+[device layout](layout.md). The [C header](clap-signal-taps.h) defines
 the optional `org.klang-studio.komponist.signal-taps` extension.
 
 The host calls `count` and `info` on the main thread after initialization.
@@ -54,3 +55,11 @@ indices, array by array in declaration order and voice by voice within an array:
 step the voice plays in that array, or −1 for an idle voice. Pad the rest with −1. A step must
 be below the array's declared length. The tap requires a history capacity of at least 516
 samples. Write the frame into fixed storage on the audio thread, without allocating.
+
+A [device canvas](device-display.md) can name a live-values stream (kind 7) in its `live`
+source. It reports a complete frame of 16 finite values after each leased block, one per channel
+in the order the canvas names them, 0 for unused channels. The host keeps the last frame while
+the device writes none, so a resting value stays drawn, and evaluates the display list's live
+values from it on every frame without asking the device. A channel that counts events (a hammer
+stroke) lets the canvas run an envelope from the moment the count changes. The tap requires a
+history capacity of at least 32 samples.

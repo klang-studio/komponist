@@ -51,3 +51,6 @@ device-description-arpeggiator = Spielt gehaltene Noten als rhythmische Folge.
 # Name of the scale MIDI effect.
 device-name-tonleiter = Tonleiter
 device-description-tonleiter = Passt eingehende Noten an eine Tonleiter an.
+
+device-name-forte = Forte
+device-description-forte = Modelliertes Klavier: E-Piano mit Klangstab oder Zunge oder akustisches Upright, dazu Stereo-Tremolo.

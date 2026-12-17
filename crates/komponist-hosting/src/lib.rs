@@ -38,8 +38,9 @@
 
 use std::path::Path;
 
-/// Unit tests check RT paths with `assert_no_alloc`, which needs its allocator.
-#[cfg(test)]
+/// Unit tests check RT paths with `assert_no_alloc`, which needs its allocator (debug builds
+/// only; in release builds `assert_no_alloc` is a no-op, and the release measurements run).
+#[cfg(all(test, debug_assertions))]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 

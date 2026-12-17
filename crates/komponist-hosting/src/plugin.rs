@@ -409,8 +409,12 @@ pub trait KomponistExtensions {
     /// Auditions a source position in an audio asset slot, or releases the active preview.
     fn preview_waveform(&self, slot: u32, time: Option<f64>);
 
-    /// A bounded list of primitives for an authored canvas.
-    fn device_display(&self) -> Option<komponist_plugin_api::device_canvas::DisplayList>;
+    /// The device's canvases against `drawn`, the revision the host drew last (`None`: the
+    /// device draws none).
+    fn device_display(
+        &self,
+        drawn: Option<u64>,
+    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll>;
 }
 
 /// Audio-thread half of an active plugin instance, created by [`HostedPlugin::activate`].

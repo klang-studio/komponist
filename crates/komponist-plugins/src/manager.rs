@@ -1115,6 +1115,17 @@ impl PluginManager {
         self.bridges.get(&device)?.display.as_ref()
     }
 
+    /// Asks for the device's display at the next poll: a view calls it every frame for each
+    /// canvas it shows, and a device nobody asks for is not polled.
+    pub fn request_display(&self, device: DeviceId) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if let Some(direct) = self.direct.get(&device) {
+            direct.display_wanted.store(true, Relaxed);
+        } else if let Some(bridge) = self.bridges.get(&device) {
+            bridge.display_wanted.store(true, Relaxed);
+        }
+    }
+
     /// The validated native layout for a running bridge.
     pub fn native_layout(
         &self,

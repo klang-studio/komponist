@@ -310,8 +310,9 @@ impl DirectSession {
 
     pub(crate) fn device_display(
         &self,
-    ) -> Option<komponist_plugin_api::device_canvas::DisplayList> {
-        self.host.device_display()
+        drawn: Option<u64>,
+    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll> {
+        self.host.device_display(drawn)
     }
 
     pub(crate) fn asset_slots(&self) -> (Option<Snapshot>, bool, bool, bool) {

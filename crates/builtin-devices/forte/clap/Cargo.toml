@@ -1,0 +1,29 @@
+[package]
+name = "komponist-bundled-forte"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "komponist_forte_clap"
+crate-type = ["cdylib"]
+
+[dependencies]
+komponist-device-adapter.workspace = true
+komponist-device-core.workspace = true
+komponist-i18n.workspace = true
+komponist-model.workspace = true
+komponist-device-sdk.workspace = true
+komponist-forte.workspace = true
+# The drawings take their corner radii from the design tokens.
+komponist-tokens.workspace = true
+nice-plug.workspace = true
+
+[dev-dependencies]
+clap-sys.workspace = true
+serde_json.workspace = true

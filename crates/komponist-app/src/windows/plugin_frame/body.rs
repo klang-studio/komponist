@@ -18,7 +18,7 @@ use komponist_ui::widgets::{self as w, metrics as wm};
 use komponist_ui::{fonts, px};
 
 use super::metrics as m;
-use crate::actions::{Action, PluginAction};
+use crate::actions::{Action, EditAction, PluginAction};
 use crate::views::devices::{
     cells::{choice_defaults, draw_cell},
     model::{Card, Param, failure_texts},
@@ -466,16 +466,22 @@ fn cell(
                     &mut actions,
                     |_| {},
                 );
-                let (begin, end): (Vec<_>, Vec<_>) = actions
-                    .into_iter()
-                    .partition(|a| matches!(a, Action::Plugin(_)));
-                events.extend(begin.iter().map(|_| BodyEvent::BeginGesture { id }));
+                // The begin (and its tag, and the end of a gesture another control left) come
+                // before the value, the end after it.
+                let mut ends = 0;
+                for action in actions {
+                    match action {
+                        Action::Plugin(_) => events.push(BodyEvent::BeginGesture { id }),
+                        Action::Edit(EditAction::EndGesture) => ends += 1,
+                        other => events.push(BodyEvent::ControlAction(other)),
+                    }
+                }
                 if moved {
                     p.text = p.info.format(plain);
                     p.value = plain;
                     events.push(BodyEvent::SetParam { id, value: plain });
                 }
-                events.extend(end.iter().map(|_| BodyEvent::EndGesture));
+                events.extend((0..ends).map(|_| BodyEvent::EndGesture));
             }
             let name = fonts::rich_text(p.name(), &name_style).color(color32(color::TEXT_2));
             ui.add(egui::Label::new(name).truncate());

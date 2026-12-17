@@ -27,6 +27,30 @@ fn colours() {
     assert_eq!(color::METER_TRACK, color::SURFACE_0);
 }
 
+#[test]
+fn colours_by_name() {
+    assert_eq!(color::by_name("surface.3"), Some(color::SURFACE_3));
+    assert_eq!(color::by_name("accent.default"), Some(color::ACCENT));
+    assert_eq!(
+        color::by_name("canvas.white-key"),
+        Some(color::CANVAS_WHITE_KEY)
+    );
+    assert_eq!(color::by_name("color.surface.3"), None);
+    assert_eq!(color::by_name("surface"), None);
+    let json: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../design/tokens.json"
+    )))
+    .unwrap();
+    let count: usize = json["color"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|group| group.as_object().unwrap().len())
+        .sum();
+    assert_eq!(color::NAMED.len(), count);
+}
+
 /// The colours komponist adds to the handoff tokens (`design/README.md`).
 #[test]
 fn komponist_colours() {

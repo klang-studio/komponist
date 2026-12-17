@@ -1011,14 +1011,24 @@ impl Bridge {
                 edit,
                 expected,
             } => self.edit_device_data(request, &edit, &expected),
-            ControlMsg::GetDeviceDisplay(request) => {
-                let bytes = self
+            ControlMsg::GetDeviceDisplay { request, drawn } => {
+                let poll = self
                     .plugin
                     .as_ref()
                     .and_then(|plugin| plugin.komponist())
-                    .and_then(|komponist| komponist.device_display())
-                    .and_then(|display| display.encode());
-                self.send(BridgeMsg::DeviceDisplay(request, bytes));
+                    .and_then(|komponist| komponist.device_display(drawn));
+                use komponist_ipc::control::DisplayReply;
+                use komponist_plugin_api::device_canvas::DisplayPoll;
+                let reply = match poll {
+                    None => DisplayReply::Absent,
+                    Some(DisplayPoll::Unchanged) => DisplayReply::Unchanged,
+                    Some(DisplayPoll::Updated { revision, list }) => match list.encode() {
+                        Some(list) => DisplayReply::Updated { revision, list },
+                        None => DisplayReply::Unavailable,
+                    },
+                    Some(DisplayPoll::Unavailable) => DisplayReply::Unavailable,
+                };
+                self.send(BridgeMsg::DeviceDisplay { request, reply });
             }
             ControlMsg::PreviewWaveform { slot, time } => {
                 if let Some(komponist) = self.plugin.as_ref().and_then(|plugin| plugin.komponist())

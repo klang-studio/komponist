@@ -239,6 +239,9 @@ pub(super) fn panel() -> Panel {
                                 selector: ENV_OP.into(),
                                 carriers: carriers.clone(),
                             }),
+                            view_box: None,
+                            labels: Default::default(),
+                            live: None,
                         },
                     );
                 }

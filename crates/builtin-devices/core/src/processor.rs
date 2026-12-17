@@ -125,6 +125,16 @@ pub trait Dsp: Send {
     /// RT, instruments only. Every sounding note ends now.
     fn all_notes_off(&mut self) {}
 
+    /// RT. Channel controllers, including pedals. By default panic messages
+    /// silence every channel, as for instruments without channel ownership.
+    fn controller(&mut self, _channel: u8, cc: u8, value: u8) {
+        match cc {
+            1 => self.mod_wheel(f32::from(value & 127) / 127.),
+            120 | 123 => self.all_notes_off(),
+            _ => {}
+        }
+    }
+
     /// RT, instruments only. The pitch wheel moved: −1 (all the way down) … +1 (all the way up),
     /// 0 at rest. The processor turns the 14-bit MIDI value into this (WP-95).
     fn pitch_bend(&mut self, value: f32) {

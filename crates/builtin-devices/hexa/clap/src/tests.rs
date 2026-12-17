@@ -685,6 +685,7 @@ fn load_patch(instance: &Instance, patch: &komponist_hexa::Patch) {
 fn fm_frame(instance: &Instance) -> FmFrame {
     #[repr(C)]
     struct DisplayTable {
+        revision: unsafe extern "C" fn(*const clap_plugin) -> u64,
         draw: unsafe extern "C" fn(*const clap_plugin, *mut u8, u32) -> u32,
     }
     let mut buffer = [0; 1024];
@@ -692,7 +693,10 @@ fn fm_frame(instance: &Instance) -> FmFrame {
     let len = unsafe {
         let table = ((*instance.0).get_extension.unwrap())(instance.0, DISPLAY_ID.as_ptr());
         assert!(!table.is_null());
-        ((*table.cast::<DisplayTable>()).draw)(instance.0, buffer.as_mut_ptr(), buffer.len() as u32)
+        let table = &*table.cast::<DisplayTable>();
+        // Nothing changes between two questions, so neither does the revision.
+        assert_eq!((table.revision)(instance.0), (table.revision)(instance.0));
+        (table.draw)(instance.0, buffer.as_mut_ptr(), buffer.len() as u32)
     };
     let display = DisplayList::decode(&buffer[..len as usize]).unwrap();
     assert_eq!(display.fm_topologies.len(), 1);

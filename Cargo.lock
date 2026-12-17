@@ -2791,6 +2791,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-forte"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-forte",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-tokens",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-general-sampler"
 version = "0.1.0"
 dependencies = [
@@ -2806,6 +2822,7 @@ dependencies = [
  "komponist-sampler-clap",
  "komponist-sampler-shared",
  "komponist-testkit",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
  "tempfile",
@@ -3040,6 +3057,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-forte"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+]
+
+[[package]]
 name = "komponist-general-sampler"
 version = "0.2.0"
 dependencies = [
@@ -3153,6 +3181,7 @@ name = "komponist-plugin-api"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
+ "komponist-tokens",
  "postcard",
  "proptest",
  "serde",

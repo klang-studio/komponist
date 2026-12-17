@@ -29,6 +29,43 @@ pub const PAD_ACTIVITY_HEADER: usize = 3;
 pub const MAX_PAD_ACTIVITY_FRAME: usize = PAD_ACTIVITY_HEADER + crate::native_layout::MAX_PADS;
 /// One frame per process block with the step each voice plays in each device-data array.
 pub const STEP_POSITIONS: u32 = 6;
+/// One frame per process block with the current value of each live channel of a device canvas
+/// (#585): a damper's opening, a counter the device advances on a hammer stroke.
+pub const LIVE_VALUES: u32 = 7;
+/// Most channels a live-values frame carries.
+pub const MAX_LIVE_CHANNELS: usize = 16;
+/// The fixed size of a live-values frame: one finite value per channel, unused channels 0.
+pub const LIVE_VALUES_FRAME: usize = MAX_LIVE_CHANNELS;
+
+/// A live-values frame: the value of each channel, in the order the layout names them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveValues(pub [f32; MAX_LIVE_CHANNELS]);
+
+impl LiveValues {
+    /// Audio thread. Write one complete frame into `out` (at least [`LIVE_VALUES_FRAME`] long);
+    /// channels past `values` are 0, non-finite values 0. Allocation-free.
+    pub fn write(out: &mut [f32], values: &[f32]) -> usize {
+        let Some(frame) = out.get_mut(..LIVE_VALUES_FRAME) else {
+            return 0;
+        };
+        frame.fill(0.0);
+        for (slot, value) in frame.iter_mut().zip(values) {
+            if value.is_finite() {
+                *slot = *value;
+            }
+        }
+        LIVE_VALUES_FRAME
+    }
+
+    /// Accept only a complete frame of finite values.
+    pub fn decode(samples: &[f32]) -> Option<Self> {
+        let frame: [f32; LIVE_VALUES_FRAME] = samples.try_into().ok()?;
+        frame
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(Self(frame))
+    }
+}
 /// Most voices a step frame reports.
 pub const MAX_STEP_VOICES: usize = 16;
 /// The voice and array counts before the positions in a step frame.
@@ -272,12 +309,14 @@ impl Descriptor {
                     | PLAYHEAD_POSITION
                     | PAD_ACTIVITY
                     | STEP_POSITIONS
+                    | LIVE_VALUES
             )
             && (1..=MAX_BLOCK_SAMPLES as u32).contains(&self.audio_frames_per_sample)
             && (self.reference_rate == 0 || (8_000..=384_000).contains(&self.reference_rate))
             && (2..=MAX_CAPACITY).contains(&self.capacity)
             && (self.kind != PAD_ACTIVITY || self.capacity >= 2 * MAX_PAD_ACTIVITY_FRAME as u32)
             && (self.kind != STEP_POSITIONS || self.capacity >= 2 * MAX_STEP_FRAME as u32)
+            && (self.kind != LIVE_VALUES || self.capacity >= 2 * LIVE_VALUES_FRAME as u32)
     }
 }
 
@@ -395,6 +434,21 @@ mod tests {
     }
 
     #[test]
+    fn live_frames_carry_finite_channel_values() {
+        let mut out = [f32::NAN; LIVE_VALUES_FRAME + 2];
+        assert_eq!(
+            LiveValues::write(&mut out, &[0.5, f32::INFINITY, 3.0]),
+            LIVE_VALUES_FRAME
+        );
+        let frame = LiveValues::decode(&out[..LIVE_VALUES_FRAME]).unwrap();
+        assert_eq!(frame.0[..4], [0.5, 0.0, 3.0, 0.0]);
+        assert_eq!(LiveValues::write(&mut [0.0; 3], &[1.0]), 0);
+        assert!(LiveValues::decode(&out[..LIVE_VALUES_FRAME - 1]).is_none());
+        out[1] = f32::NAN;
+        assert!(LiveValues::decode(&out[..LIVE_VALUES_FRAME]).is_none());
+    }
+
+    #[test]
     fn step_frames_carry_one_step_per_voice_and_array() {
         let mut frame = [0.0; MAX_STEP_FRAME];
         let written = StepPositions::write(&mut frame, 2, 3, |array, voice| {
@@ -429,6 +483,10 @@ mod tests {
         let mut short = [0.0; 4];
         assert_eq!(StepPositions::write(&mut short, 1, 1, |_, _| None), 0);
         let mut descriptor = Descriptor::new("steps", STEP_POSITIONS, 1, 2 * MAX_STEP_FRAME as u32);
+        assert!(descriptor.valid());
+        descriptor.capacity -= 1;
+        assert!(!descriptor.valid());
+        let mut descriptor = Descriptor::new("live", LIVE_VALUES, 1, 2 * LIVE_VALUES_FRAME as u32);
         assert!(descriptor.valid());
         descriptor.capacity -= 1;
         assert!(!descriptor.valid());

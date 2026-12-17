@@ -26,7 +26,9 @@ use komponist_ipc::{WireEventKind, WireTransport};
 use super::events::{self, InEvent, InputEventList, WireSink};
 use super::host::{AudioThreadScope, KpHost};
 use super::signal_taps::SignalTaps;
-use crate::adapter::{ALL_NOTES_OFF_ROOM, AudioLayout, HeldNotes, Note, StereoAdapter};
+use crate::adapter::{
+    ALL_NOTES_OFF_ROOM, AudioLayout, CC_SUSTAIN, HeldNotes, Note, Pedals, StereoAdapter,
+};
 use crate::plugin::{HostedProcessor, HostingError, ProcessBlock, ProcessStatus, SignalTapReader};
 
 /// Reads the audio ports of one direction of `plugin` (main thread, inactive): channel counts, the
@@ -70,13 +72,24 @@ fn sidechain_port(layout: &AudioLayout) -> Option<usize> {
 pub(crate) enum NoteTarget {
     /// No note input port: note events are dropped.
     None,
-    /// CLAP note events on this port.
-    Clap(u16),
+    /// CLAP note events on this port; `midi` when it takes MIDI 1.0 messages too.
+    Clap { port: u16, midi: bool },
     /// MIDI 1.0 messages on this port.
     Midi(u16),
 }
 
 impl NoteTarget {
+    /// The port that takes MIDI 1.0 messages, if the plugin has one.
+    pub(crate) fn midi_port(self) -> Option<u16> {
+        match self {
+            NoteTarget::Clap {
+                port, midi: true, ..
+            }
+            | NoteTarget::Midi(port) => Some(port),
+            NoteTarget::Clap { midi: false, .. } | NoteTarget::None => None,
+        }
+    }
+
     /// Picks the first note input port and its dialect (CLAP preferred over MIDI).
     pub(crate) fn query(
         ext: Option<PluginNotePorts>,
@@ -93,7 +106,10 @@ impl NoteTarget {
             return NoteTarget::None;
         };
         if info.supported_dialects.supports(NoteDialect::Clap) {
-            NoteTarget::Clap(0)
+            NoteTarget::Clap {
+                port: 0,
+                midi: info.supported_dialects.supports(NoteDialect::Midi),
+            }
         } else if info.supported_dialects.supports(NoteDialect::Midi) {
             NoteTarget::Midi(0)
         } else {
@@ -127,6 +143,7 @@ pub(crate) struct ClapProcessor {
     note_output: bool,
     events: InputEventList,
     held: HeldNotes,
+    pedals: Pedals,
     max_frames: u32,
     signal_taps: Option<SignalTaps>,
 }
@@ -149,6 +166,7 @@ impl ClapProcessor {
             note_output,
             events: InputEventList::with_capacity(INPUT_EVENT_CAPACITY + ALL_NOTES_OFF_ROOM),
             held: HeldNotes::new(),
+            pedals: Pedals::default(),
             max_frames,
             signal_taps: None,
         }
@@ -160,28 +178,9 @@ impl ClapProcessor {
 
     /// A note on or off that [`HeldNotes`] recorded, as an event on the note port.
     fn push_note(&mut self, time: u32, note: Note) {
-        let Note {
-            channel,
-            key,
-            velocity,
-            note_id,
-        } = note;
-        let event = match self.notes {
-            NoteTarget::None => return,
-            NoteTarget::Clap(port) => {
-                let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
-                if note.is_on() {
-                    InEvent::NoteOn(NoteOnEvent::new(time, pckn, f64::from(velocity) / 127.0))
-                } else {
-                    InEvent::NoteOff(NoteOffEvent::new(time, pckn, 0.0))
-                }
-            }
-            NoteTarget::Midi(port) => {
-                let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
-                InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
-            }
-        };
-        self.events.push(event);
+        if let Some(event) = note_event(self.notes, time, note) {
+            self.events.push(event);
+        }
     }
 
     /// Converts the block's wire events into `self.events`.
@@ -197,7 +196,9 @@ impl ClapProcessor {
                     velocity,
                     note_id,
                 }) => {
-                    if let Some(note) = self.held.on(channel, key, velocity, note_id) {
+                    if let Some(note) =
+                        record_on(&mut self.held, self.notes, channel, key, velocity, note_id)
+                    {
                         self.push_note(time, note);
                     }
                 }
@@ -206,17 +207,39 @@ impl ClapProcessor {
                     key,
                     note_id,
                 }) => {
-                    if let Some(note) = self.held.off(channel, key, note_id) {
+                    if let Some(note) =
+                        record_off(&mut self.held, self.notes, channel, key, note_id)
+                    {
                         self.push_note(time, note);
                     }
                 }
                 Some(WireEventKind::AllNotesOff) => {
                     for note in self.held.release_all() {
-                        self.push_note(time, note);
+                        if let Some(event) = note_event(self.notes, time, note) {
+                            self.events.push(event);
+                        }
+                    }
+                    // Lift the pedals the plugin was given, so the notes they hold end too.
+                    if let Some(port) = self.notes.midi_port() {
+                        for channel in self.pedals.release() {
+                            self.events.push(InEvent::Midi(MidiEvent::new(
+                                time,
+                                port,
+                                [0xB0 | channel, CC_SUSTAIN, 0],
+                            )));
+                        }
                     }
                 }
                 Some(WireEventKind::Midi(data)) => {
-                    if let NoteTarget::Clap(port) | NoteTarget::Midi(port) = self.notes {
+                    // Only a port that declares MIDI 1.0 gets MIDI messages.
+                    if let Some(port) = self.notes.midi_port() {
+                        self.pedals.observe(data);
+                        // Its notes are held like any other, so a panic ends them too.
+                        let [status, key, velocity] = data;
+                        if matches!(status & 0xF0, 0x80 | 0x90) {
+                            self.held
+                                .midi(status & 0x0F, key, velocity, status & 0xF0 == 0x90);
+                        }
                         self.events
                             .push(InEvent::Midi(MidiEvent::new(time, port, data)));
                     }
@@ -231,6 +254,72 @@ impl ClapProcessor {
             }
         }
     }
+}
+
+/// Records a wire note-on in the form the plugin gets it: a port that takes only MIDI gets a
+/// MIDI note-on, which a MIDI note-off pairs with (one per strike, whatever its ID), so it is
+/// counted as MIDI; a CLAP port keeps the note's ID.
+fn record_on(
+    held: &mut HeldNotes,
+    notes: NoteTarget,
+    channel: u8,
+    key: u8,
+    velocity: u8,
+    note_id: u32,
+) -> Option<Note> {
+    match notes {
+        NoteTarget::Midi(_) => held.midi(channel, key, velocity.clamp(1, 127), true),
+        NoteTarget::Clap { .. } | NoteTarget::None => held.on(channel, key, velocity, note_id),
+    }
+}
+
+/// Records a wire note-off as [`record_on`] does its note-on: on a port that takes only MIDI it
+/// becomes a MIDI note-off, which ends one strike of its key.
+fn record_off(
+    held: &mut HeldNotes,
+    notes: NoteTarget,
+    channel: u8,
+    key: u8,
+    note_id: u32,
+) -> Option<Note> {
+    match notes {
+        NoteTarget::Midi(_) => held.midi(channel, key, 0, false),
+        NoteTarget::Clap { .. } | NoteTarget::None => held.off(channel, key, note_id),
+    }
+}
+
+/// The event for a note on or off that [`HeldNotes`] recorded, on the note port of `notes`.
+fn note_event(notes: NoteTarget, time: u32, note: Note) -> Option<InEvent> {
+    let Note {
+        channel,
+        key,
+        velocity,
+        note_id,
+        midi,
+    } = note;
+    let event = match notes {
+        NoteTarget::None => return None,
+        // Notes that came as MIDI end as MIDI where the port takes it.
+        NoteTarget::Clap {
+            port, midi: true, ..
+        } if midi => {
+            let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
+            InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
+        }
+        NoteTarget::Clap { port, .. } => {
+            let pckn = Pckn::from_raw(port as i16, i16::from(channel), i16::from(key), note_id);
+            if note.is_on() {
+                InEvent::NoteOn(NoteOnEvent::new(time, pckn, f64::from(velocity) / 127.0))
+            } else {
+                InEvent::NoteOff(NoteOffEvent::new(time, pckn, 0.0))
+            }
+        }
+        NoteTarget::Midi(port) => {
+            let status = if note.is_on() { 0x90 } else { 0x80 } | channel;
+            InEvent::Midi(MidiEvent::new(time, port, [status, key, velocity]))
+        }
+    };
+    Some(event)
 }
 
 /// The CLAP transport for `t`; `None` without a tempo (no transport known).
@@ -469,5 +558,64 @@ mod tests {
             (e.time_signature_numerator, e.time_signature_denominator),
             (3, 4)
         );
+    }
+}
+
+#[cfg(test)]
+mod note_target_tests {
+    use super::{HeldNotes, InEvent, NoteTarget, note_event, record_off, record_on};
+    use crate::adapter::NO_NOTE_ID;
+
+    /// Eighth review: a port that takes only MIDI got two structured strikes of one key as two
+    /// MIDI note-ons, but the panic's one wildcard release became a single MIDI note-off, so a
+    /// plugin with a voice per strike kept one sounding.
+    #[test]
+    fn a_midi_only_port_gets_a_release_per_structured_strike() {
+        let notes = NoteTarget::Midi(0);
+        let mut held = HeldNotes::new();
+        record_on(&mut held, notes, 0, 60, 100, 1).unwrap();
+        record_on(&mut held, notes, 0, 60, 100, 2).unwrap();
+        record_on(&mut held, notes, 0, 62, 100, NO_NOTE_ID).unwrap();
+        record_off(&mut held, notes, 0, 62, NO_NOTE_ID).unwrap();
+        let releases: Vec<_> = held
+            .release_all()
+            .filter_map(|note| note_event(notes, 0, note))
+            .map(|event| match event {
+                InEvent::Midi(midi) => midi.data(),
+                _ => panic!("a MIDI port gets MIDI"),
+            })
+            .collect();
+        assert_eq!(releases, [[0x80, 60, 0], [0x80, 60, 0]]);
+        // A CLAP port keeps the IDs: one wildcard ends both.
+        let notes = NoteTarget::Clap {
+            port: 0,
+            midi: false,
+        };
+        record_on(&mut held, notes, 0, 60, 100, 1).unwrap();
+        record_on(&mut held, notes, 0, 60, 100, 2).unwrap();
+        assert_eq!(held.release_all().count(), 1);
+    }
+
+    #[test]
+    fn only_a_port_that_declares_midi_gets_midi_messages() {
+        assert_eq!(
+            NoteTarget::Clap {
+                port: 0,
+                midi: true
+            }
+            .midi_port(),
+            Some(0)
+        );
+        assert_eq!(NoteTarget::Midi(2).midi_port(), Some(2));
+        // A CLAP-only port gets neither forwarded MIDI nor a panic's sustain off.
+        assert_eq!(
+            NoteTarget::Clap {
+                port: 0,
+                midi: false
+            }
+            .midi_port(),
+            None
+        );
+        assert_eq!(NoteTarget::None.midi_port(), None);
     }
 }

@@ -109,6 +109,12 @@ pub enum EditAction {
     },
     /// End of a drag: push the undo step.
     EndGesture,
+    /// Names the gesture just begun (right after its `BeginGesture` or `BeginParamGesture`), so
+    /// an end that comes late can tell it from one that began since.
+    TagGesture(GestureToken),
+    /// End of the gesture tagged `token`, if that one is still open: a control that stopped being
+    /// drawn mid-drag ends its own gesture and no other.
+    EndTaggedGesture(GestureToken),
     /// Esc during a drag: restore the state from `BeginGesture`.
     CancelGesture,
     /// Set the arrangement loop range without changing whether playback loops.
@@ -882,7 +888,26 @@ pub enum UiAction {
         param: komponist_model::params::ParamId,
         /// The pointer holds the control and moves it.
         dragging: bool,
+        /// The gesture the control holds while `dragging`, so [`UiAction::EndParamTouch`] ends
+        /// this touch and no later one.
+        gesture: Option<GestureToken>,
     },
+    /// The control holding gesture `token` stopped being drawn: its touch stops dragging, if it
+    /// is still the parameter touched.
+    EndParamTouch(GestureToken),
+}
+
+/// One gesture of one control: a drag or a wheel burst from its begin to its end. Ends that come
+/// late (the control stopped being drawn) name it, so they close nothing that began since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GestureToken(u64);
+
+impl GestureToken {
+    /// A token no gesture had before.
+    pub fn next() -> GestureToken {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        GestureToken(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// Which editor a grid or snap action is for (the toolbars name theirs, instead of the action

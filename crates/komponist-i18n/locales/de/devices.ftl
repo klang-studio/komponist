@@ -253,6 +253,8 @@ devices-widget-param-list = Parameterliste
 
 # Placeholder: widget kind.
 devices-widget-param-grid = Parameterraster
+devices-widget-slider-list = Schiebereglerliste
+devices-canvas-animation = Beim Spielen animieren
 
 # Placeholder: widget kind.
 devices-widget-column-select = Spaltenwahl

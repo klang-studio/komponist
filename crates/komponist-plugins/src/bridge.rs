@@ -345,7 +345,11 @@ pub(crate) struct Bridge {
     marker_edit: Option<MarkerEdit>,
     pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
     display_request: Option<u32>,
-    display_at: Instant,
+    /// The revision of `display`.
+    display_revision: Option<u64>,
+    /// A view asked for the display since the last poll (`request_display`): only shown
+    /// canvases are polled.
+    pub(crate) display_wanted: std::sync::atomic::AtomicBool,
     pub native_layout: Option<Arc<komponist_plugin_api::native_layout::NativeLayout>>,
     bundle: PathBuf,
     macro_snapshots: Vec<Weak<[u8]>>,
@@ -501,7 +505,8 @@ impl Bridge {
             marker_edit: None,
             display: None,
             display_request: None,
-            display_at: Instant::now(),
+            display_revision: None,
+            display_wanted: std::sync::atomic::AtomicBool::new(false),
             native_layout: None,
             bundle: s.catalog_bundle.to_path_buf(),
             macro_snapshots: Vec::new(),
@@ -960,8 +965,10 @@ impl Bridge {
     }
 
     pub(crate) fn poll_display(&mut self) {
-        let now = Instant::now();
-        if now >= self.display_at
+        // Only a canvas someone looks at is polled: its view asks for it every frame.
+        if self
+            .display_wanted
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
             && self.running()
             && self.state_restores.is_empty()
             && self.display_request.is_none()
@@ -972,8 +979,10 @@ impl Bridge {
         {
             let request = self.seq();
             self.display_request = Some(request);
-            self.display_at = now + komponist_plugin_api::device_canvas::REFRESH;
-            self.send(ControlMsg::GetDeviceDisplay(request));
+            self.send(ControlMsg::GetDeviceDisplay {
+                request,
+                drawn: self.display_revision,
+            });
         }
     }
 
@@ -1864,13 +1873,28 @@ impl Bridge {
                 }
                 self.finish_waveform_marker_edit(request, result, events);
             }
-            BridgeMsg::DeviceDisplay(request, bytes) => {
+            BridgeMsg::DeviceDisplay { request, reply } => {
                 if self.display_request == Some(request) {
                     self.display_request = None;
-                    self.display = bytes
-                        .as_deref()
-                        .and_then(komponist_plugin_api::device_canvas::DisplayList::decode)
-                        .map(Arc::new);
+                    use komponist_ipc::control::DisplayReply;
+                    match reply {
+                        DisplayReply::Absent => {
+                            self.display_revision = None;
+                            self.display = None;
+                        }
+                        DisplayReply::Unchanged => {}
+                        DisplayReply::Updated { revision, list } => {
+                            match komponist_plugin_api::device_canvas::DisplayList::decode(&list) {
+                                Some(list) => {
+                                    self.display_revision = Some(revision);
+                                    self.display = Some(Arc::new(list));
+                                }
+                                // Keep what is drawn; the next poll asks again.
+                                None => self.display_revision = None,
+                            }
+                        }
+                        DisplayReply::Unavailable => self.display_revision = None,
+                    }
                 }
             }
             BridgeMsg::Pong { seq } => {

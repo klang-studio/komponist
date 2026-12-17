@@ -570,3 +570,14 @@ pub fn alive(pid: u32) -> bool {
         ok && code == STILL_ACTIVE as u32
     }
 }
+
+/// The device's display as a shown canvas sees it: asks for it, as its view does every frame,
+/// and reads the last one the host has.
+pub fn shown_display(
+    app: &App,
+    device: DeviceId,
+) -> Option<&std::sync::Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+    let host = app.engine().host();
+    host.request_display(device);
+    host.device_display(device)
+}

@@ -11,6 +11,10 @@ use serde_json::{Map, Number, Value};
 
 use crate::params::{ParamInfo, param_flags};
 
+mod canvas;
+mod option_variants;
+mod slider_list;
+
 pub const EXTENSION_ID: &CStr = c"org.klang-studio.komponist.device-layout";
 /// Required capability for layouts using source-fraction trim.
 pub const CAP_SOURCE_FRACTION_TRIM: &str = "source-fraction-trim";
@@ -38,6 +42,13 @@ pub const CAP_PARAM_LISTS: &str = "param-lists";
 /// Parameter grids (#460): parameters in named rows and columns, such as the FM routing of an
 /// operator synth.
 pub const CAP_PARAM_GRIDS: &str = "param-grids";
+/// Device canvases (#585) in the device's own coordinates (`view_box`), with the texts their
+/// display lists name by key and live channels from a signal tap.
+pub const CAP_DEVICE_CANVAS: &str = "device-canvas";
+/// Selector option labels that follow the value of a stepped parameter (#585).
+pub const CAP_OPTION_VARIANTS: &str = "option-variants";
+/// Slider lists (#585): labelled horizontal sliders in rows, by the followed selector's option.
+pub const CAP_SLIDER_LISTS: &str = "slider-lists";
 /// Parameter groups with factory part presets (#579): parts the host loads and saves on their
 /// own.
 pub const CAP_PARAM_GROUPS: &str = "param-groups";
@@ -335,6 +346,9 @@ pub enum Widget {
     ParamList,
     /// Parameters in named rows and columns over the full height, such as an FM routing (#460).
     ParamGrid,
+    /// Labelled horizontal sliders in rows, such as the controls of an instrument's selected
+    /// part (#585).
+    SliderList,
 }
 
 /// How a step graph draws the values of a device-data array.
@@ -550,10 +564,33 @@ pub struct Canvas {
     /// Allow the host to zoom and pan the display along its horizontal axis.
     #[serde(default)]
     pub horizontal_viewport: bool,
-    /// Use host-rendered operator nodes instead of display primitives.
+    /// Use host-rendered operator nodes instead of a display list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fm_topology: Option<FmDiagram>,
+    /// The display list's coordinates, `[width, height]` in the device's units: the host fits
+    /// them into the cell at one scale for both axes and centres them. Without it, 0…1 spans
+    /// the cell on each axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_box: Option<[u16; 2]>,
+    /// The texts the display list names by key: shape texts and the accessible names of its
+    /// targets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, Labels>,
+    /// The signal tap whose frames give the display list's live channels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveSource>,
 }
+
+/// Live channels for a canvas: a [`LIVE_VALUES`](crate::signal_taps::LIVE_VALUES) tap and the
+/// names of its channels in frame order.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct LiveSource {
+    pub tap: String,
+    pub channels: Vec<String>,
+}
+
+/// Texts a canvas's display list may name.
+pub const MAX_CANVAS_LABELS: usize = 64;
 
 /// Selection and carrier styling for a host-rendered FM diagram.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -852,6 +889,35 @@ pub struct Selector {
     /// options, in order: picking one of them here picks it there, and picking an option there
     /// picks it here (hexa's operator columns and the "Op 1" … "Op 6" of its envelope dropdown).
     pub linked: Option<String>,
+    /// Option labels by the value of a separate stepped parameter, which replace `options`
+    /// while the parameter has that value (an instrument's parts named by its model).
+    pub option_variants: Option<OptionVariants>,
+}
+
+/// A selector's option labels by the value of a stepped parameter (#585).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct OptionVariants {
+    pub param_id: u32,
+    /// One list of option labels per CLAP plain value of the parameter, from its minimum, each
+    /// as long as the selector's `options`; values past the list keep `options`.
+    pub variants: Vec<Vec<Labels>>,
+}
+
+impl Selector {
+    /// The option labels while the parameter of `option_variants`, whose lowest CLAP plain value
+    /// is `minimum`, has the value `value`.
+    pub fn options_at(&self, value: Option<f64>, minimum: f64) -> &[Labels] {
+        self.option_variants
+            .as_ref()
+            .zip(value)
+            .and_then(|(variants, value)| {
+                let index = (value - minimum).round();
+                (0.0..variants.variants.len() as f64)
+                    .contains(&index)
+                    .then(|| variants.variants[index as usize].as_slice())
+            })
+            .unwrap_or(&self.options)
+    }
 }
 
 /// A heading in a dropdown selector's list.
@@ -1163,6 +1229,82 @@ pub struct Cell {
     pub param_list: Option<ParamList>,
     /// A parameter grid's rows, columns and cells.
     pub param_grid: Option<ParamGrid>,
+    /// A slider list's sections and rows.
+    pub slider_list: Option<SliderList>,
+}
+
+/// Labelled horizontal sliders in rows (#585). The cell's height is divided among the
+/// sections; a section with a heading starts with it, and its rows share the rest evenly. The
+/// cell either follows a selector of the page or carries its own `selector`, which the host
+/// draws as tabs above the sections.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SliderList {
+    /// One list of sections per option of the followed selector, else exactly one.
+    pub sections: Vec<Vec<SliderSection>>,
+    /// The rows a section's height is divided into at least, so a short section keeps the
+    /// spacing of a longer one.
+    #[serde(default = "one_row")]
+    pub min_rows: u8,
+}
+
+fn one_row() -> u8 {
+    1
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SliderSection {
+    pub labels: Option<Labels>,
+    pub rows: Vec<SliderRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SliderRow {
+    pub param_id: u32,
+    /// The parameter's name, as a control cell's `labels`: it names the parameter in every view.
+    pub labels: Option<Labels>,
+    /// The row shows only while another parameter has a value in this range; the rows after
+    /// it move up.
+    pub shown_when: Option<EnabledWhen>,
+}
+
+/// Sections of one slider list's option.
+pub const MAX_SLIDER_SECTIONS: usize = 4;
+/// Rows of one slider section.
+pub const MAX_SLIDER_ROWS: usize = 12;
+
+/// The heights a slider list draws with, in points: the layout accepts only lists whose every
+/// option fits its cell, and the host draws with the same values (`komponist-ui`'s
+/// `metrics::device::slider_list`).
+pub mod slider_metrics {
+    /// A section's header row (stereo combo proposal: 24).
+    pub const HEADER: f32 = 24.0;
+    /// A slider row's pointer area (proposal: label height 20).
+    pub const ROW: f32 = 20.0;
+    /// A tab of the list's own selector and the gutter around the tabs (Forte proposal: two
+    /// 19-point rows with a two-point gutter and inset).
+    pub const TAB_HEIGHT: f32 = 19.0;
+    pub const TAB_GAP: f32 = 2.0;
+
+    /// The height the tabs of `options` take, with the gap below them; 0 without tabs.
+    pub fn tabs_height(options: usize) -> f32 {
+        if options == 0 {
+            return 0.0;
+        }
+        let rows = options.div_ceil(2) as f32;
+        // Inset above the well, the well (rows and their gutters), the gap below it.
+        2.0 * TAB_GAP + rows * (TAB_HEIGHT + TAB_GAP) + TAB_GAP + TAB_GAP
+    }
+}
+
+impl SliderList {
+    /// Every parameter the list shows or depends on.
+    pub fn parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.sections.iter().flatten().flat_map(|section| {
+            section.rows.iter().flat_map(|row| {
+                std::iter::once(row.param_id).chain(row.shown_when.map(|when| when.param_id))
+            })
+        })
+    }
 }
 
 impl Cell {
@@ -1183,6 +1325,13 @@ impl Cell {
                 self.param_grid
                     .iter()
                     .flat_map(|grid| grid.parameter_ids().chain(grid.title_param)),
+            )
+            .chain(self.slider_list.iter().flat_map(SliderList::parameter_ids))
+            .chain(
+                self.selector
+                    .iter()
+                    .filter_map(|selector| selector.option_variants.as_ref())
+                    .map(|variants| variants.param_id),
             )
             .chain(
                 self.choices
@@ -1433,6 +1582,9 @@ impl NativeLayout {
         let mut value_tables_supported = false;
         let mut param_lists_supported = false;
         let mut param_grids_supported = false;
+        let mut device_canvas_supported = false;
+        let mut option_variants_supported = false;
+        let mut slider_lists_supported = false;
         let mut param_groups_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
@@ -1462,6 +1614,9 @@ impl NativeLayout {
                         | CAP_VALUE_TABLES
                         | CAP_PARAM_LISTS
                         | CAP_PARAM_GRIDS
+                        | CAP_DEVICE_CANVAS
+                        | CAP_OPTION_VARIANTS
+                        | CAP_SLIDER_LISTS
                         | CAP_PARAM_GROUPS
                 )
             }) {
@@ -1479,6 +1634,9 @@ impl NativeLayout {
             value_tables_supported = seen.contains(CAP_VALUE_TABLES);
             param_lists_supported = seen.contains(CAP_PARAM_LISTS);
             param_grids_supported = seen.contains(CAP_PARAM_GRIDS);
+            device_canvas_supported = seen.contains(CAP_DEVICE_CANVAS);
+            option_variants_supported = seen.contains(CAP_OPTION_VARIANTS);
+            slider_lists_supported = seen.contains(CAP_SLIDER_LISTS);
             param_groups_supported = seen.contains(CAP_PARAM_GROUPS);
         }
         check(
@@ -1687,6 +1845,12 @@ impl NativeLayout {
                                         shared.as_bool() == Some(false)
                                             || panel_selections_supported
                                     })
+                                    && selector.get("option_variants").is_none_or(|variants| {
+                                        option_variants::option_variants_object(
+                                            variants,
+                                            option_variants_supported,
+                                        )
+                                    })
                             }) && cell.get("follows").is_none_or(|follows| {
                                 cell_selections_supported && follows.is_string()
                             }) && variants.is_none_or(|bindings| {
@@ -1746,6 +1910,7 @@ impl NativeLayout {
                                         | "action_menu"
                                         | "param_list"
                                         | "param_grid"
+                                        | "slider_list"
                                 )
                             {
                                 !cell.contains_key("param_id")
@@ -1757,6 +1922,13 @@ impl NativeLayout {
                         check(
                             cell.get("reduction_tap").is_none_or(Value::is_string),
                             "reduction tap key",
+                        )?;
+                        check(
+                            (widget == "slider_list") == cell.contains_key("slider_list")
+                                && cell.get("slider_list").is_none_or(|list| {
+                                    slider_list::slider_list_object(list, slider_lists_supported)
+                                }),
+                            "slider list",
                         )?;
                         check(
                             (widget == "param_list") == cell.contains_key("param_list")
@@ -1909,20 +2081,11 @@ impl NativeLayout {
                         }
                         if let Some(canvas) = cell.get("canvas") {
                             check(
-                                canvas.is_object()
-                                    && canvas["name"].is_object()
-                                    && canvas["description"].is_object()
-                                    && canvas.get("fm_topology").is_none_or(|fm| {
-                                        fm_topology_supported
-                                            && fm.is_object()
-                                            && fm.get("carriers").is_none_or(|carriers| {
-                                                carriers.as_array().is_some_and(|carriers| {
-                                                    carriers.len()
-                                                        <= crate::device_canvas::MAX_FM_OPERATORS
-                                                        && carriers.iter().all(Value::is_object)
-                                                })
-                                            })
-                                    }),
+                                canvas::canvas_object(
+                                    canvas,
+                                    device_canvas_supported,
+                                    fm_topology_supported,
+                                ),
                                 "canvas object",
                             )?;
                         }
@@ -2192,6 +2355,7 @@ impl NativeLayout {
                             .is_none(),
                     "selection key or options",
                 )?;
+                self.validate_option_variants(selector, &locales)?;
                 if selector.shared {
                     let count = selector.options.len();
                     check(
@@ -2252,6 +2416,7 @@ impl NativeLayout {
                     Widget::PadGrid => (1, max_columns, false, 1..=3),
                     Widget::ParamList => (4, max_columns, false, 3..=3),
                     Widget::ParamGrid => (3, max_columns, false, 3..=3),
+                    Widget::SliderList => (2, max_columns, false, 1..=3),
                 };
                 let half_graph = cell.widget == Widget::Graph && cell.half == Some(Half::Top);
                 check(
@@ -2495,40 +2660,14 @@ impl NativeLayout {
                         "graph signal taps",
                     )?;
                 } else if cell.widget == Widget::Canvas {
-                    check(
-                        cell.param_id.is_none() && cell.labels.is_none() && cell.graph.is_none(),
-                        "canvas binding",
+                    self.validate_canvas(
+                        page,
+                        cell,
+                        &selectors,
+                        &mut canvas_keys,
+                        &mut carrier_cells,
+                        &locales,
                     )?;
-                    let canvas = cell
-                        .canvas
-                        .as_ref()
-                        .ok_or(LayoutError::Invalid("missing canvas"))?;
-                    check(
-                        crate::device_canvas::canvas_key(&canvas.key)
-                            && canvas_keys.insert(&canvas.key)
-                            && canvas_keys.len() <= crate::device_canvas::MAX_CANVASES,
-                        "canvas key",
-                    )?;
-                    self.validate_labels(&canvas.name, &locales, true)?;
-                    self.validate_labels(&canvas.description, &locales, true)?;
-                    if let Some(fm) = &canvas.fm_topology {
-                        let count = selectors.get(fm.selector.as_str()).copied().unwrap_or(0);
-                        check(
-                            (2..=crate::device_canvas::MAX_FM_OPERATORS).contains(&count)
-                                && !canvas.show_title
-                                && !canvas.horizontal_viewport
-                                && fm.carriers.iter().all(|carrier| {
-                                    usize::from(carrier.operator) < count
-                                        && carrier_cells.insert((carrier.col, carrier.row))
-                                        && page.cells.iter().any(|cell| {
-                                            cell.widget == Widget::MiniFader
-                                                && cell.col == carrier.col
-                                                && cell.row == carrier.row
-                                        })
-                                }),
-                            "FM topology selector or carrier binding",
-                        )?;
-                    }
                 } else if cell.widget == Widget::ActionMenu {
                     check(
                         cell.param_id.is_none()
@@ -2561,6 +2700,13 @@ impl NativeLayout {
                     }
                 } else if cell.widget == Widget::ParamList {
                     self.validate_param_list(cell, &locales)?;
+                } else if cell.widget == Widget::SliderList {
+                    let options = match (&cell.selector, cell.follows.as_deref()) {
+                        (Some(selector), _) => Some(selector.options.len()),
+                        (None, Some(key)) => selectors.get(key).copied(),
+                        (None, None) => Some(1),
+                    };
+                    self.validate_slider_list(cell, options, &locales)?;
                 } else if cell.widget == Widget::ParamGrid {
                     let grid = self.validate_param_grid(cell, &locales)?;
                     if let Some(key) = &grid.selects {
@@ -2945,11 +3091,16 @@ impl NativeLayout {
             .as_ref()
             .map_or(&[][..], |graph| graph.variants.as_slice());
         check(
-            cell.selector.is_some()
-                == matches!(
-                    cell.widget,
-                    Widget::Selector | Widget::DropdownSelector | Widget::ColumnSelector
-                ),
+            if cell.widget == Widget::SliderList {
+                // A slider list may carry its own selector, drawn as tabs, or follow one.
+                cell.selector.is_none() || cell.follows.is_none()
+            } else {
+                cell.selector.is_some()
+                    == matches!(
+                        cell.widget,
+                        Widget::Selector | Widget::DropdownSelector | Widget::ColumnSelector
+                    )
+            },
             "selector binding",
         )?;
         let Some(key) = &cell.follows else {
@@ -3004,8 +3155,11 @@ impl NativeLayout {
                     self.validate_labels(name, locales, true)?;
                 }
             }
-        } else if cell.widget == Widget::ActionMenu || !cell.value_variants.is_empty() {
-            // The menu's lists are checked with the menu, value variants on their own.
+        } else if matches!(cell.widget, Widget::ActionMenu | Widget::SliderList)
+            || !cell.value_variants.is_empty()
+        {
+            // The menu's and the slider list's lists are checked with them, value variants on
+            // their own.
             check(cell.variants.is_empty(), "control variants")?;
         } else {
             check(
@@ -3558,6 +3712,8 @@ impl NativeLayout {
                     "value variants require one binding per value of a stepped parameter",
                 )?;
             }
+            option_variants::validate_option_variant_params(cell.selector.as_ref(), &ids)?;
+            slider_list::validate_slider_rows(cell, &ids)?;
             for setting in cell
                 .choices
                 .iter()
@@ -3643,6 +3799,16 @@ impl NativeLayout {
                     .map(|alternate| &alternate.binding)
                     .filter(|binding| binding.param_id == id)
                     .find_map(|binding| binding.labels.as_ref())
+            })
+            .or_else(|| {
+                self.pages
+                    .iter()
+                    .flat_map(|page| &page.cells)
+                    .filter_map(|cell| cell.slider_list.as_ref())
+                    .flat_map(|list| list.sections.iter().flatten())
+                    .flat_map(|section| &section.rows)
+                    .filter(|row| row.param_id == id)
+                    .find_map(|row| row.labels.as_ref())
             })
     }
 
@@ -3820,7 +3986,7 @@ mod tests {
     const EXAMPLE: &[u8] =
         include_bytes!("../../../test-plugins/native-layout/c-fixture/controls.json");
 
-    fn parameter(id: u32, max: f64, step_count: u32, flags: u32) -> ParamInfo {
+    pub(super) fn parameter(id: u32, max: f64, step_count: u32, flags: u32) -> ParamInfo {
         ParamInfo {
             id,
             name: String::new(),
@@ -4697,7 +4863,7 @@ mod tests {
         value["required_capabilities"] = json!([CAP_CELL_SELECTIONS]);
         let layout = parse(&value).unwrap();
         let params: Vec<_> = (1..=4).map(|id| parameter(id, 1.0, 0, 0)).collect();
-        assert!(layout.validate_params(&params).is_ok());
+        assert_eq!(layout.validate_params(&params), Ok(()));
         assert_eq!(
             layout.validate_params(&params[..3]).unwrap_err(),
             LayoutError::Invalid("unknown parameter ID")
@@ -4778,7 +4944,7 @@ mod tests {
             .map(|id| parameter(id, 1.0, 0, 0))
             .collect();
         params.extend([mode(6), mode(16)]);
-        assert!(layout.validate_params(&params).is_ok());
+        assert_eq!(layout.validate_params(&params), Ok(()));
         let last = params.len() - 1;
         params[last] = parameter(16, 2.0, 2, param_flags::STEPPED);
         assert_eq!(
@@ -5051,7 +5217,7 @@ mod tests {
                 _ => parameter(id, 1.0, 0, 0),
             })
             .collect();
-        assert!(layout.validate_params(&params).is_ok());
+        assert_eq!(layout.validate_params(&params), Ok(()));
         params[10].step_count = 0;
         params[10].flags = 0;
         assert_eq!(

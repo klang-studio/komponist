@@ -37,7 +37,9 @@ fn the_fixture_catalog_resolves_shipped_devices_and_reports_unavailable_plugins(
     let Some(hexa) = shipped(&host, "hexa") else {
         return;
     };
-    assert_eq!(host.catalog().entries().len(), 13);
+    assert_eq!(host.catalog().entries().len(), 14);
+    let forte = shipped(&host, "forte").expect("Forte in the verified catalog");
+    assert_eq!(host.role(&forte), Some(DeviceRole::Instrument));
     assert_eq!(host.role(&hexa), Some(DeviceRole::Instrument));
     let demo = komponist_model::fixtures::demo_project();
     for track in &demo.tracks[..3] {

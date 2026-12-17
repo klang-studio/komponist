@@ -324,17 +324,12 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
             &mut playback,
             "the live filter envelope to be drawn",
             |harness| {
-                harness
-                    .state()
-                    .engine()
-                    .host()
-                    .device_display(device)
-                    .is_some_and(|display| {
-                        display
-                            .frames
-                            .iter()
-                            .any(|frame| frame.key == "filter-envelope")
-                    })
+                crate::common::shown_display(harness.state(), device).is_some_and(|display| {
+                    display
+                        .frames
+                        .iter()
+                        .any(|frame| frame.key == "filter-envelope")
+                })
             },
         );
         playback.run_steps(2);

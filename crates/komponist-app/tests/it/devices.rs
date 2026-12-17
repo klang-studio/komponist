@@ -1059,7 +1059,7 @@ mod add_menu {
         let field = search(&h).expect("the search field");
         assert!(field.accesskit_node().is_focused(), "focused right away");
         let listed = option_names(&h);
-        for name in ["Hexa", "EQ", "Arpeggiator"] {
+        for name in ["Forte", "Hexa", "EQ", "Arpeggiator"] {
             assert!(listed.iter().any(|n| n == name), "{name} in {listed:?}");
         }
     }
@@ -1139,6 +1139,8 @@ mod add_menu {
         let (app, track) = app_with_track();
         let mut h = harness(app);
         open_by_click(&mut h);
+        // A growing inventory can move the row below the visible menu.
+        type_text(&mut h, "Limiter");
         let at = h
             .get_by_role_and_label(Role::ListBoxOption, "Limiter")
             .rect()

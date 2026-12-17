@@ -316,17 +316,34 @@ impl App {
         device: DeviceId,
         param: komponist_model::params::ParamId,
         dragging: bool,
+        gesture: Option<crate::actions::GestureToken>,
     ) {
         let touch = ParamTouch {
             device,
             param: param.clone(),
             dragging,
+            gesture: gesture.filter(|_| dragging),
         };
         let recent = &mut self.ui.devices.automation_recent;
         recent.retain(|old| old.device != device || old.param != param);
         recent.insert(0, touch.clone());
         recent.truncate(crate::views::automation::RECENT_TARGETS);
         self.ui.devices.touched = Some(touch);
+    }
+
+    /// `UiAction::EndParamTouch`: the touch of the gesture `token` stops dragging; a parameter
+    /// touched since keeps its touch.
+    pub(super) fn end_param_touch(&mut self, token: crate::actions::GestureToken) {
+        if let Some(touch) = self
+            .ui
+            .devices
+            .touched
+            .as_mut()
+            .filter(|touch| touch.gesture == Some(token))
+        {
+            touch.dragging = false;
+            touch.gesture = None;
+        }
     }
 }
 

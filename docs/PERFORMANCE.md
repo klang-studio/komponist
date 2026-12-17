@@ -240,6 +240,9 @@ cargo test --release -p komponist-app --test engine_perf -- --ignored --nocaptur
 KOMPONIST_PERF_WORKERS=4 KOMPONIST_PERF_SECS=300 <engine_perf binary> engine_cpu_16_hexa_tracks \
     --exact --ignored --nocapture                                  # the 5-minute stress run
 cargo test --release -p komponist-hexa --test hexa cpu_per_block -- --ignored --nocapture
+cargo test --release -p komponist-forte --lib cpu_per_block -- --ignored --nocapture  # idle, Tine, Reed, Upright
+# A plugin host's panic (all-notes-off) at 0, 16, 256 and 2048 held addresses
+cargo test --release -p komponist-hosting --lib panic_cost -- --ignored --nocapture
 
 # IPC round trip (back to back / paced / spin), RT via chrt on the test binary:
 cargo test --release -p komponist-ipc --test bridge_process --no-run   # prints the binary
@@ -565,7 +568,7 @@ block-rate fan-out. Timeline ramps may emit several values per block and are cov
 
 ## Bundled devices (#197, #295)
 
-The thirteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
+The fourteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
 third-party plugins only, so there is no bridge comparison for bundles. The measurements below run
 the packaged app's verified payload through the existing release test runners.
 

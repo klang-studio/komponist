@@ -180,20 +180,25 @@ pub(crate) fn draw_cell(
     let mut ctx = context(cu.ctx(), card.device);
     ctx.fill_missing(defaults);
     let native = card.native_cell(cell);
-    if let Some(selector) = native.and_then(|cell| cell.selector.as_ref()) {
+    // A slider list draws its own selector as tabs.
+    if let Some(selector) = native
+        .filter(|_| cell.widget != WidgetKind::SliderList)
+        .and_then(|cell| cell.selector.as_ref())
+    {
         let layout = card.native_layout.as_ref().expect("native selector");
         let locale = komponist_ui::lang(cu.ctx()).code();
         let text = |labels| layout.label(labels, locale).unwrap_or_default();
         let label = text(&selector.labels);
+        let options = card.selector_options(selector);
         let id = native_selection_id(card, &selector.key);
-        let count = selector.options.len();
+        let count = options.len();
         let mut selected = native_selection(cu.ctx(), id, count);
         let changed = if cell.widget == WidgetKind::ColumnSelect {
             draw_column_selector(cu, cell, rect, count, selected, |index| {
-                format!("{label} {}", text(&selector.options[index]))
+                format!("{label} {}", text(&options[index]))
             })
         } else if cell.widget == WidgetKind::Dropdown {
-            let names: Vec<_> = selector.options.iter().map(text).collect();
+            let names: Vec<_> = options.iter().map(text).collect();
             let items: Vec<Item<'_>> = names.iter().map(|name| Item::new(name)).collect();
             let mut details = vec![RowDetails::default(); count];
             for heading in &selector.option_headings {
@@ -210,8 +215,7 @@ pub(crate) fn draw_cell(
             .changed()
             .then_some(selected)
         } else {
-            let entries: Vec<_> = selector
-                .options
+            let entries: Vec<_> = options
                 .iter()
                 .map(|labels| SegmentOption::text(text(labels)))
                 .collect();
@@ -398,7 +402,8 @@ pub(crate) fn draw_cell(
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
         (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
-        (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
+        (WidgetKind::Canvas, _) => super::canvas::draw(cu, out, card, cell, palette, rect),
+        (WidgetKind::SliderList, _) => super::slider_list::draw(cu, out, card, cell, palette, rect),
         _ => false,
     };
     if !drawn {
@@ -579,7 +584,11 @@ pub(super) fn touch(
         );
     }
     if r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked() {
-        out.push(touch_action(card, p, r.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), r.id);
+        out.push(touch_action(card, p, r.dragged(), gesture));
+    }
+    if r.is_pointer_button_down_on() || r.dragged() {
+        mark_editing(cu.ctx(), card, &[p.wire]);
     }
     let mut enter = Entry::action(t.devices_enter_value(), ParamMenu::Enter);
     if entry.is_none() {
@@ -617,13 +626,13 @@ pub(super) fn touch(
     match pick {
         Some(ParamMenu::Default) => {
             set(out, card, p, p.info.default);
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Enter) => {
             if let Some(text) = entry {
                 open_value_entry(cu.ctx(), r.id, text);
             }
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Automation) => {
             if let Some(owner) = owner {
@@ -655,6 +664,40 @@ fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
     Some(full_name(card, p)).filter(|full| *full != p.name())
 }
 
+/// Records that a gesture on the parameters `wires` of the card's device is in progress in this
+/// frame, for canvases that show it ([`editing`]); a two-axis drag edits two at once.
+pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wires: &[u32]) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let slot = editing_slot(card);
+        let mut edited = data
+            .get_temp::<(Vec<u32>, u64)>(slot)
+            .filter(|(_, at)| *at == frame)
+            .map(|(edited, _)| edited)
+            .unwrap_or_default();
+        for wire in wires {
+            if !edited.contains(wire) {
+                edited.push(*wire);
+            }
+        }
+        data.insert_temp(slot, (edited, frame));
+    });
+}
+
+/// The parameters a gesture on the card's device edits, if one was in progress in this frame or
+/// the last one (a canvas may draw before the control that is held).
+pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Vec<u32> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<(Vec<u32>, u64)>(editing_slot(card)))
+        .filter(|(_, at)| at + 1 >= frame)
+        .map(|(edited, _)| edited)
+        .unwrap_or_default()
+}
+
+fn editing_slot(card: &Card) -> Id {
+    Id::unique(("komponist_editing", card.device))
+}
+
 /// Opens the undo gesture of parameter `id` of the card's device.
 pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     Action::Plugin(PluginAction::BeginParamGesture {
@@ -663,11 +706,18 @@ pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     })
 }
 
-pub(super) fn touch_action(card: &Card, p: &Param, dragging: bool) -> Action {
+/// The touch of parameter `p`; `gesture` is the gesture of the control while it drags.
+pub(super) fn touch_action(
+    card: &Card,
+    p: &Param,
+    dragging: bool,
+    gesture: Option<crate::actions::GestureToken>,
+) -> Action {
     Action::Ui(UiAction::TouchParam {
         device: card.device,
         param: p.info.id.clone(),
         dragging,
+        gesture,
     })
 }
 
@@ -709,7 +759,7 @@ fn put_param_editor(
     .inner
 }
 
-fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
+pub(super) fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
     let percent =
         unit == Unit::Percent && (displayed_unit == "%" || text.trim_end().ends_with('%'));
     if unit == Unit::Hz {
@@ -731,7 +781,7 @@ fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<
 }
 
 /// Keep a typed edit out of the frame's numeric gesture until CLAP parses it.
-fn commit_param_text(
+pub(super) fn commit_param_text(
     out: &mut Vec<Action>,
     card: &Card,
     p: &Param,
@@ -1935,7 +1985,7 @@ fn graph(
                         .iter()
                         .filter_map(|cell| cell.selector.as_ref())
                         .find(|selector| selector.key == key)?;
-                    let labels = selector.options.get(selected?)?;
+                    let labels = card.selector_options(selector).get(selected?)?;
                     card.native_layout.as_ref()?.label(labels, t.code())
                 })
                 .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
@@ -2407,7 +2457,8 @@ fn graph(
         && let Some(slot) = shown.selected_slot.or(shown.changed.first().map(|c| c.0))
         && let Some(p) = spec.slots.get(slot).and_then(|s| lookup(s))
     {
-        out.push(touch_action(card, p, shown.response.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), shown.response.id);
+        out.push(touch_action(card, p, shown.response.dragged(), gesture));
     }
     if let (Some(key), Some(handle)) = (binding.select, shown.selected) {
         set_context(cu.ctx(), card.device, key, handle + 1);
@@ -2486,7 +2537,7 @@ fn placeholder(cu: &mut Ui, cell: &Cell, param: Option<&Param>, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::devices::layout::{DeviceLayout, Half, Page};
+    use crate::views::devices::layout::{DeviceLayout, Page};
     use egui::accesskit::Role;
     use egui_kittest::kittest::NodeT as _;
     use egui_kittest::kittest::Queryable as _;
@@ -2495,24 +2546,7 @@ mod tests {
     use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
     use komponist_ui::widgets::device::cell_rect;
 
-    fn draw_test_cell(
-        ui: &mut Ui,
-        out: &mut Vec<Action>,
-        card: &Card,
-        palette: &TrackPalette,
-        cell: &Cell,
-        rect: Rect,
-    ) {
-        draw_cell(
-            ui,
-            out,
-            card,
-            palette,
-            cell,
-            rect,
-            &choice_defaults(&card.layout),
-        );
-    }
+    use super::super::test_support::{card, draw_test_cell, param, set_params};
 
     #[test]
     fn quantize_and_lfo_delay_take_their_parameters_ranges() {
@@ -2595,118 +2629,6 @@ mod tests {
         assert_eq!(parse_display_number("x", "kHz", Unit::Hz), None);
     }
 
-    fn param(wire: u32, name: &str, kind: ParamKind, default: f64, value: f64) -> Param {
-        let info = ParamInfo::new(ParamId::new(format!("p{wire}")), name, kind, default);
-        let text = info.format(value);
-        Param {
-            wire,
-            info,
-            value,
-            text,
-        }
-    }
-
-    /// A card with one cell of every kind that edits a parameter.
-    fn card() -> Card {
-        let id = |w: u32| ParamId::new(format!("p{w}"));
-        let cells = vec![
-            Cell::half(0, 0, 1, Half::Top, WidgetKind::Number, CellParam::Id(id(1))),
-            Cell::half(
-                1,
-                0,
-                2,
-                Half::Top,
-                WidgetKind::Segment,
-                CellParam::Id(id(2)),
-            ),
-            Cell::half(
-                0,
-                1,
-                1,
-                Half::Top,
-                WidgetKind::ToggleButton,
-                CellParam::Id(id(3)),
-            ),
-            Cell::half(
-                1,
-                1,
-                2,
-                Half::Top,
-                WidgetKind::Dropdown,
-                CellParam::Id(id(4)),
-            ),
-            Cell::span(3, 0, 1, 2, WidgetKind::MiniFader, CellParam::Id(id(5))),
-            Cell::span(0, 2, 2, 1, WidgetKind::KnobLarge, CellParam::Id(id(5))),
-        ];
-        Card {
-            native_layout: None,
-            display: None,
-            asset_slots: Vec::new(),
-            asset_waveforms: Default::default(),
-            asset_names: Default::default(),
-            pad_activity: None,
-            data: None,
-            step_positions: None,
-            device: DeviceId(7),
-            automation_owner: None,
-            automation: Default::default(),
-            macros: Default::default(),
-            macro_mapping: false,
-            macro_mappings: 0,
-            name: "Test".into(),
-            tag: "CLAP",
-            instrument: false,
-            midi_effect: false,
-            bypass: false,
-            state: super::super::model::CardState::Ok,
-            warning: None,
-            params: vec![
-                param(1, "Stimmen", ParamKind::Int { min: 1, max: 16 }, 8.0, 8.0),
-                param(
-                    2,
-                    "Typ",
-                    ParamKind::Enum(vec!["LC".into(), "LS".into(), "Gl.".into()]),
-                    0.0,
-                    0.0,
-                ),
-                param(3, "Loop", ParamKind::Bool, 0.0, 0.0),
-                param(
-                    4,
-                    "Kit",
-                    ParamKind::Enum(vec!["808".into(), "909".into()]),
-                    0.0,
-                    0.0,
-                ),
-                param(5, "Level", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
-            ],
-            bundled: false,
-            open: false,
-            layout: DeviceLayout::single(Page {
-                name: String::new(),
-                cols: 4,
-                cells,
-                dividers: Vec::new(),
-            }),
-            page: 0,
-            part: None,
-            collapsed: false,
-            presets: false,
-            user_presets: false,
-            preset: None,
-            preset_name: None,
-            preset_changed: false,
-            has_sidechain: false,
-            sidechain: None,
-            width: 244.0,
-            late: None,
-            levels: None,
-            native_meter_levels: Default::default(),
-            analysis: None,
-            dynamics: None,
-            graph_signals: Default::default(),
-        }
-    }
-
     fn harness() -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
         let mut h = komponist_ui::snapshot::builder(1.0)
             .with_size(egui::vec2(260.0, 240.0))
@@ -2724,17 +2646,6 @@ mod tests {
             );
         h.run();
         h
-    }
-
-    fn set_params(h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>) -> Vec<(u32, f64)> {
-        h.state()
-            .1
-            .iter()
-            .filter_map(|a| match a {
-                Action::Plugin(PluginAction::SetParam { id, value, .. }) => Some((*id, *value)),
-                _ => None,
-            })
-            .collect()
     }
 
     #[test]
@@ -3149,8 +3060,8 @@ mod tests {
         let display = Arc::new(
             DisplayList::decode(
                 br#"{
-            "frames":[{"key":"scope","primitives":[
-                {"kind":"line","from":[0,1],"to":[1,0],"tone":"accent"}
+            "frames":[{"key":"scope","shapes":[
+                {"kind":"path","points":[[0,1],[1,0]],"stroke":{"role":"ink"}}
             ]}]
         }"#,
             )

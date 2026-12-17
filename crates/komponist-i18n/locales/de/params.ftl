@@ -1364,3 +1364,55 @@ label-pixel-sequence-description = Schrittwerte der gewählten Sequenz
 
 # pixel: accessible description of the vibrato graph.
 label-pixel-vibrato-description = Vibratoform mit Verzögerung und Einblenden
+
+## Forte
+forte-model = Modell
+forte-hardness = Härte
+forte-wood = Holzanteil
+forte-distance = Abstand
+forte-position = Position
+forte-character = Charakter
+forte-age = Zustand
+forte-dynamics = Dynamik
+forte-curve = Kurve
+forte-decay = Ausklang
+forte-brightness = Brillanz
+forte-resonance = Resonanz
+forte-damper = Dämpfung
+forte-noise = Geräusch
+forte-release = Freigabe
+forte-drive = Drive
+forte-tone = Klang
+forte-depth = Tiefe
+forte-stereo = Stereo
+forte-rate = Rate
+forte-volume = Lautstärke
+forte-mechanism = Mechanik
+forte-amp = Verstärker
+forte-tremolo = Tremolo
+forte-hammer = Hammer
+forte-bar = Klangstab
+forte-reed = Zunge
+forte-mute = Dämpfer
+forte-pickup = Tonabnehmer
+forte-strike = Anschlagen
+forte-tine-model = Tine
+forte-reed-model = Reed
+forte-combo = Stereo-Combo
+
+forte-left = L
+forte-right = R
+forte-upper-handle = Oberen Tonabnehmer verschieben
+forte-lower-handle = Unteren Tonabnehmer verschieben
+forte-handle = Tonabnehmer verschieben
+forte-upright-model = Upright
+forte-felt = Filz
+forte-spread = Spreizung
+forte-stiffness = Steifigkeit
+forte-coupling = Kopplung
+forte-body = Körper
+forte-warmth = Wärme
+forte-width = Breite
+forte-tail = Nachklang
+forte-strings = Saiten
+forte-soundboard = Resonanzboden
