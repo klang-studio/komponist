@@ -2645,14 +2645,14 @@ dependencies = [
  "klang-dsp",
  "komponist-audio",
  "komponist-audiofile",
- "komponist-bridge",
+ "komponist-bridge-protocol",
  "komponist-device-dsp",
  "komponist-engine",
  "komponist-i18n",
- "komponist-ipc",
  "komponist-model",
- "komponist-plugin-api",
- "komponist-plugins",
+ "komponist-plugin-bridge",
+ "komponist-plugin-contract",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-session",
  "komponist-testkit",
@@ -2716,33 +2716,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-bridge"
+name = "komponist-bridge-protocol"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
- "block2 0.6.2",
- "eframe",
- "egui",
- "komponist-hosting",
- "komponist-i18n",
- "komponist-ipc",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-rt",
  "komponist-testkit",
- "komponist-tokens",
- "komponist-ui",
- "libc",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "raw-window-handle",
- "rtrb",
+ "postcard",
+ "proptest",
  "rustix 1.1.6",
- "serde_json",
+ "serde",
  "windows-sys 0.61.2",
- "winit",
- "x11rb 0.14.0",
 ]
 
 [[package]]
@@ -2818,9 +2803,9 @@ dependencies = [
  "komponist-general-sampler",
  "komponist-i18n",
  "komponist-model",
- "komponist-plugin-api",
- "komponist-sampler-clap",
+ "komponist-plugin-contract",
  "komponist-sampler-shared",
+ "komponist-sampler-shared-clap",
  "komponist-testkit",
  "komponist-tokens",
  "nice-plug",
@@ -2836,8 +2821,8 @@ dependencies = [
  "komponist-device-adapter",
  "komponist-device-core",
  "komponist-device-sdk",
+ "komponist-hall",
  "komponist-model",
- "komponist-reverb",
  "nice-plug",
  "serde_json",
 ]
@@ -2858,6 +2843,26 @@ dependencies = [
  "nice-plug",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "komponist-bundled-klopfer"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "hound",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-klopfer",
+ "komponist-model",
+ "komponist-sampler-shared",
+ "komponist-sampler-shared-clap",
+ "komponist-testkit",
+ "nice-plug",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2906,42 +2911,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-bundled-sampler"
-version = "0.1.0"
-dependencies = [
- "clap-sys",
- "hound",
- "komponist-device-adapter",
- "komponist-device-core",
- "komponist-device-sdk",
- "komponist-i18n",
- "komponist-model",
- "komponist-sampler",
- "komponist-sampler-clap",
- "komponist-sampler-shared",
- "komponist-testkit",
- "nice-plug",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "komponist-bundled-scale"
-version = "0.1.0"
-dependencies = [
- "clap-sys",
- "komponist-device-adapter",
- "komponist-device-core",
- "komponist-device-sdk",
- "komponist-i18n",
- "komponist-model",
- "komponist-processor",
- "komponist-scale",
- "nice-plug",
- "serde_json",
-]
-
-[[package]]
 name = "komponist-bundled-surf"
 version = "0.1.0"
 dependencies = [
@@ -2954,6 +2923,22 @@ dependencies = [
  "komponist-model",
  "komponist-surf",
  "komponist-volt",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
+name = "komponist-bundled-tonleiter"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "komponist-tonleiter",
  "nice-plug",
  "serde_json",
 ]
@@ -3020,7 +3005,7 @@ dependencies = [
  "clap-sys",
  "komponist-device-core",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "nice-plug",
  "serde_json",
 ]
@@ -3034,7 +3019,7 @@ dependencies = [
  "klang-dsp",
  "komponist-audiofile",
  "komponist-model",
- "komponist-plugins",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-rt",
  "komponist-session",
@@ -3083,6 +3068,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-hall"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+]
+
+[[package]]
 name = "komponist-hexa"
 version = "0.2.0"
 dependencies = [
@@ -3099,27 +3094,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-hosting"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "clack-extensions",
- "clack-host",
- "clap-sys",
- "komponist-ipc",
- "komponist-plugin-api",
- "komponist-testkit",
- "libc",
- "proptest",
- "rtrb",
- "rustix 1.1.6",
- "serde_json",
- "vst3",
- "windows-sys 0.61.2",
- "x11rb 0.14.0",
-]
-
-[[package]]
 name = "komponist-i18n"
 version = "0.2.0"
 dependencies = [
@@ -3127,18 +3101,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-ipc"
+name = "komponist-klopfer"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
- "komponist-plugin-api",
- "komponist-rt",
- "komponist-testkit",
- "postcard",
- "proptest",
- "rustix 1.1.6",
- "serde",
- "windows-sys 0.61.2",
+ "hound",
+ "komponist-audiofile",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "komponist-sampler-shared",
+ "rtrb",
+ "sampler-core",
 ]
 
 [[package]]
@@ -3177,7 +3152,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugin-api"
+name = "komponist-plugin-bridge"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "block2 0.6.2",
+ "eframe",
+ "egui",
+ "komponist-bridge-protocol",
+ "komponist-i18n",
+ "komponist-plugin-contract",
+ "komponist-plugin-host",
+ "komponist-rt",
+ "komponist-testkit",
+ "komponist-tokens",
+ "komponist-ui",
+ "libc",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rtrb",
+ "rustix 1.1.6",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "winit",
+ "x11rb 0.14.0",
+]
+
+[[package]]
+name = "komponist-plugin-contract"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
@@ -3189,15 +3194,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugins"
+name = "komponist-plugin-host"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "clack-extensions",
+ "clack-host",
+ "clap-sys",
+ "komponist-bridge-protocol",
+ "komponist-plugin-contract",
+ "komponist-testkit",
+ "libc",
+ "proptest",
+ "rtrb",
+ "rustix 1.1.6",
+ "serde_json",
+ "vst3",
+ "windows-sys 0.61.2",
+ "x11rb 0.14.0",
+]
+
+[[package]]
+name = "komponist-plugin-manager"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-bridge-protocol",
  "komponist-engine",
- "komponist-hosting",
- "komponist-ipc",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
+ "komponist-plugin-host",
  "komponist-processor",
  "komponist-rt",
  "komponist-testkit",
@@ -3232,16 +3258,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-reverb"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "komponist-device-core",
- "komponist-i18n",
- "komponist-model",
-]
-
-[[package]]
 name = "komponist-rt"
 version = "0.2.0"
 dependencies = [
@@ -3250,36 +3266,6 @@ dependencies = [
  "libc",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "komponist-sampler"
-version = "0.2.0"
-dependencies = [
- "assert_no_alloc",
- "hound",
- "komponist-audiofile",
- "komponist-device-core",
- "komponist-i18n",
- "komponist-model",
- "komponist-processor",
- "komponist-sampler-shared",
- "rtrb",
- "sampler-core",
-]
-
-[[package]]
-name = "komponist-sampler-clap"
-version = "0.2.0"
-dependencies = [
- "clap-sys",
- "komponist-device-adapter",
- "komponist-device-core",
- "komponist-device-sdk",
- "komponist-plugin-api",
- "komponist-sampler-shared",
- "nice-plug",
- "serde_json",
 ]
 
 [[package]]
@@ -3299,14 +3285,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-scale"
+name = "komponist-sampler-shared-clap"
 version = "0.2.0"
 dependencies = [
- "assert_no_alloc",
+ "clap-sys",
+ "komponist-device-adapter",
  "komponist-device-core",
- "komponist-i18n",
- "komponist-model",
- "komponist-processor",
+ "komponist-device-sdk",
+ "komponist-plugin-contract",
+ "komponist-sampler-shared",
+ "nice-plug",
+ "serde_json",
 ]
 
 [[package]]
@@ -3317,11 +3306,11 @@ dependencies = [
  "hound",
  "klang-dsp",
  "komponist-audio",
+ "komponist-bridge-protocol",
  "komponist-engine",
- "komponist-ipc",
  "komponist-model",
- "komponist-plugin-api",
- "komponist-plugins",
+ "komponist-plugin-contract",
+ "komponist-plugin-manager",
  "komponist-processor",
  "komponist-testkit",
  "libc",
@@ -3367,6 +3356,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-tonleiter"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+]
+
+[[package]]
 name = "komponist-ui"
 version = "0.2.0"
 dependencies = [
@@ -3380,7 +3380,7 @@ dependencies = [
  "komponist-device-dsp",
  "komponist-i18n",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-tokens",
  "komponist-ui",
  "windows-sys 0.61.2",

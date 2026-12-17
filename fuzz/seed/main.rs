@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 
 use komponist_audiofile::peaks::cache;
 use komponist_audiofile::{FileId, PeakData};
-use komponist_ipc::control::{BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair};
-use komponist_ipc::shm::{WireEvent, WireEventKind};
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::{device_assets, sampler_ui, waveform_markers};
+use komponist_bridge_protocol::control::{
+    BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair,
+};
+use komponist_bridge_protocol::shm::{WireEvent, WireEventKind};
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::{device_assets, sampler_ui, waveform_markers};
 
 fn main() {
     let fuzz = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -221,7 +223,7 @@ fn bridge_messages() -> Vec<BridgeMsg> {
     };
     vec![
         BridgeMsg::Hello {
-            protocol: komponist_ipc::control::PROTOCOL_VERSION,
+            protocol: komponist_bridge_protocol::control::PROTOCOL_VERSION,
             pid: 4242,
         },
         BridgeMsg::Activated { latency: 64 },
@@ -269,7 +271,7 @@ fn wire_event_bytes(e: &WireEvent) -> Vec<u8> {
     out
 }
 
-/// A `KPV3` blob (layout in `komponist-hosting/src/vst3/stream.rs`).
+/// A `KPV3` blob (layout in `komponist-plugin-host/src/vst3/stream.rs`).
 fn vst3_state(component: &[u8], controller: &[u8]) -> Vec<u8> {
     let mut blob = b"KPV3".to_vec();
     blob.extend_from_slice(&1u16.to_le_bytes());

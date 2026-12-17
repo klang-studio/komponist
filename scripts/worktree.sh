@@ -23,9 +23,9 @@ if [ -f "$main/scripts/local.env" ]; then
 fi
 
 # <folder in the checkout>:<folder under $KOMPONIST_TARGET_ROOT/<name>/>, one per cargo target folder: the root
-# workspace and the workspaces of their own, which scripts/check.sh (plugin SDK, test plugins),
+# workspace and the workspaces of their own, which scripts/check.sh (device SDK, test plugins),
 # scripts/build-test-plugins.sh (test-plugins/target/<os>) and the nightly fuzz job build.
-BUILD_DIRS="target:target test-plugins/target:test-plugins-target crates/plugin-sdk/target:plugin-sdk-target
+BUILD_DIRS="target:target test-plugins/target:test-plugins-target crates/device-sdk/target:device-sdk-target
     fuzz/target:fuzz-target"
 
 # Git Bash on Windows copies the target on `ln -s` unless told to make a native symlink, which needs Developer

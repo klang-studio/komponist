@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTECTED = {
     "komponist-app",
     "komponist-ui",
-    "komponist-plugins",
+    "komponist-plugin-manager",
     "komponist-engine",
     "komponist-model",
     "komponist-processor",
-    "komponist-plugin-api",
+    "komponist-plugin-contract",
     "komponist-device-dsp",
 }
-DEVICE_DIR = ROOT / "crates" / "builtin-devices"
+DEVICE_DIR = ROOT / "crates" / "bundled-devices"
 # Opt-in DSP crates that only devices and plugins may link (#352); the host never does.
 PLUGIN_ONLY = {"klang-synth"}
 BASELINE = "scripts/device-boundary-baseline.tsv"
@@ -31,7 +31,7 @@ def run(*args):
 
 
 def device_crates(packages):
-    """Derive names from every package under builtin-devices, including its CLAP adapters,
+    """Derive names from every package under bundled-devices, including its CLAP adapters,
     plus the plugin-only crates."""
     local_names = {
         package["name"]
@@ -103,10 +103,13 @@ def followed_by_path_separator(text, position):
 def rust_references(crate_dir, names):
     # Match whole identifiers, including crate names in comments and string paths.
     # This is a textual boundary, so it also covers tests, build scripts, and cfg-disabled source.
+    # The device source folder counts only as a path (`crates/bundled-devices`, `../bundled-devices`): the
+    # staged `bundled-devices/` folder next to the executable and the host's `bundled_devices` module are
+    # generic facilities that share the name.
     names = "|".join(re.escape(name) for name in sorted(names, key=lambda name: (-len(name), name)))
     references = re.compile(
         r"(?P<internal>\bInternal\b)|(?P<kind>\bBuiltinKind\b)|"
-        r"(?P<crate>\b(?:builtin[-_]devices|komponist[-_]bundled[-_][\w-]+"
+        r"(?P<crate>\b(?:(?:(?<=crates/)|(?<=\.\./))bundled-devices|komponist[-_]bundled[-_][\w-]+"
         + (f"|{names}" if names else "")
         + r")\b)"
     )

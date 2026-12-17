@@ -163,7 +163,7 @@ fn sidechain_line(
     col: &mut Col,
     project: &Project,
     track: &Track,
-    catalog: &komponist_plugins::Catalog,
+    catalog: &komponist_plugin_manager::Catalog,
 ) {
     let users = rt::sidechain_users(t, project, track.id, catalog);
     if users.is_empty() {

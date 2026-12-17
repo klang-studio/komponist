@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 use egui::{
     Align2, Color32, FontId, Id, Key, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
-use komponist_plugin_api::native_layout::{SliderRow, SliderSection};
+use komponist_plugin_contract::native_layout::{SliderRow, SliderSection};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::widgets::metrics::device::slider_list as m;

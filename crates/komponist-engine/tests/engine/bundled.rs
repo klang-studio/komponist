@@ -12,8 +12,8 @@ use std::collections::HashMap;
 
 use komponist_model::params::{Scale, to_normalized};
 use komponist_model::{Device, DeviceId};
-use komponist_plugins::bundled_initial_state::InitialDevice;
-use komponist_plugins::{DeviceStatus, ProcessorSetup};
+use komponist_plugin_manager::bundled_initial_state::InitialDevice;
+use komponist_plugin_manager::{DeviceStatus, ProcessorSetup};
 use komponist_processor::Processor;
 use komponist_session::device_host::{
     DevicePresentationHost, PluginCatalogHost, PluginHost, PluginWindowHost, ProcessorHost,

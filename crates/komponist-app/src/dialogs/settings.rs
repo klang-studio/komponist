@@ -431,7 +431,7 @@ pub struct Model {
 /// The summary line under the plugin folders.
 pub fn scan_summary(
     t: Lang,
-    report: Option<&komponist_plugins::ScanReport>,
+    report: Option<&komponist_plugin_manager::ScanReport>,
     scanning: bool,
     now: SystemTime,
 ) -> String {
@@ -457,7 +457,7 @@ pub fn scan_summary(
 /// counts of the last scan.
 pub fn dir_rows(
     settings: &crate::settings::Settings,
-    report: Option<&komponist_plugins::ScanReport>,
+    report: Option<&komponist_plugin_manager::ScanReport>,
 ) -> Vec<DirRow> {
     let dirs = settings.plugin_dirs();
     let mut rows = Vec::new();
@@ -1843,8 +1843,8 @@ mod tests {
 
     #[test]
     fn scan_summary_reads_like_s07() {
-        use komponist_plugins::ScanReport;
-        use komponist_plugins::catalog::SkippedBundle;
+        use komponist_plugin_manager::ScanReport;
+        use komponist_plugin_manager::catalog::SkippedBundle;
         let now = SystemTime::now();
         let report = ScanReport {
             found: 214,
@@ -1852,7 +1852,7 @@ mod tests {
             skipped: vec![SkippedBundle {
                 path: "/x.clap".into(),
                 reason: "crash".into(),
-                kind: komponist_plugins::SkippedBundleKind::Crash,
+                kind: komponist_plugin_manager::SkippedBundleKind::Crash,
                 plugin_kind: None,
             }],
             finished: now,

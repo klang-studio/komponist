@@ -23,18 +23,18 @@ use komponist_app::dialogs::export::{self as view};
 use komponist_app::settings::{self, Settings};
 use komponist_app::ui_state::{Dialog, FocusArea, StatusKind};
 use komponist_app::{Action, App, ProjectAction, TransportAction, UiAction};
+use komponist_bridge_protocol::RenderMode;
 use komponist_engine::TransportState;
 use komponist_engine::export::{ExportJob, NORMALIZE_TARGET_DB};
 use komponist_engine::testing::TestPanic;
 use komponist_i18n::{Lang, de};
-use komponist_ipc::RenderMode;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{
     ChannelRef, Device, DeviceId, DeviceRole, Document, Meter, PluginFormat, PluginRef, Project,
     Tick, TickRange,
 };
-use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{
     Event, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };
@@ -180,7 +180,7 @@ pub(crate) fn wait_for_export(app: &mut App, what: &str) {
 #[test]
 fn an_unreadable_clap_pad_blocks_wav_export() {
     use komponist_model::plugin_assets::AssetLink;
-    use komponist_plugin_api::device_assets::AssetStatus;
+    use komponist_plugin_contract::device_assets::AssetStatus;
 
     let dir = scratch("unreadable-clap-pad");
     let Some((host, plugin)) =

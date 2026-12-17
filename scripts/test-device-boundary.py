@@ -60,7 +60,7 @@ class DeviceBoundaryTests(unittest.TestCase):
             root = Path(directory)
             (root / "src.rs").write_text(
                 'use komponist_hexa::Macro;\n// Internal :: Foo; Internal::Bar; BuiltinKind\n'
-                'const PATH: &str = "../builtin-devices/hexa/patch";\n'
+                'const PATH: &str = "../bundled-devices/hexa/patch";\n'
                 '// UnrelatedBuiltinKind and komponist_hexadecimal\n',
                 encoding="utf-8",
             )
@@ -72,7 +72,7 @@ class DeviceBoundaryTests(unittest.TestCase):
                         ("source", "src.rs", "komponist_hexa"): 1,
                         ("source", "src.rs", "Internal::"): 2,
                         ("source", "src.rs", "BuiltinKind"): 1,
-                        ("source", "src.rs", "builtin-devices"): 1,
+                        ("source", "src.rs", "bundled-devices"): 1,
                         ("source", "test.rs", "Internal::"): 1,
                     },
                 )

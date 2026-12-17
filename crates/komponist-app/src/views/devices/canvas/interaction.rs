@@ -2,7 +2,7 @@
 //! over one or two axes, and arrow-key steps while a target has the keyboard focus.
 
 use egui::{Id, Key, Modifiers, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
-use komponist_plugin_api::device_canvas::{Action as TargetAction, Axis, PanelState};
+use komponist_plugin_contract::device_canvas::{Action as TargetAction, Axis, PanelState};
 
 use super::geometry::{self, Affine};
 use super::traversal::{Scene, Target};

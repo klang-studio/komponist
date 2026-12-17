@@ -14,7 +14,7 @@ use komponist_app::{Action, EditAction, ProjectAction, TransportAction};
 use komponist_engine::TransportState;
 use komponist_engine::export::ExportJob;
 use komponist_model::{ClipContent, Meter, Project, Tick, TickRange};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 

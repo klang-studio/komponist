@@ -22,8 +22,8 @@ use komponist_audiofile::fixtures as testkit;
 use komponist_engine::TransportState;
 use komponist_i18n::de;
 use komponist_model::{ClipContent, Meter, Tick};
-use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_contract::device_assets::AssetStatus;
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 
 const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 

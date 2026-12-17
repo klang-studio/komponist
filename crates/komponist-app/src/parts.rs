@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use komponist_plugin_api::native_layout::{NativeLayout, ParamGroup};
+use komponist_plugin_contract::native_layout::{NativeLayout, ParamGroup};
 use serde::{Deserialize, Serialize};
 
 /// The folder next to the settings file.

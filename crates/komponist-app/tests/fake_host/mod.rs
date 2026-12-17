@@ -6,11 +6,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use komponist_ipc::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
+use komponist_bridge_protocol::{PluginDescriptor, PluginFormat as BundleFormat, PluginKind};
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
-use komponist_plugin_api::params::param_flags;
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{
+use komponist_plugin_contract::params::param_flags;
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_manager::{
     Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup, ScanProgress, ScanReport,
 };
 use komponist_processor::Processor;
@@ -223,7 +223,7 @@ impl ProcessorHost for FakeHost {
         device: &Device,
         setup: ProcessorSetup,
     ) -> Option<Box<dyn Processor>> {
-        if komponist_plugins::requires_bundled(&device.plugin) {
+        if komponist_plugin_manager::requires_bundled(&device.plugin) {
             return self.bundled.as_mut()?.create_processor(device, setup);
         }
         self.statuses
@@ -325,7 +325,10 @@ impl PluginCatalogHost for FakeHost {
 }
 
 impl PresetHost for FakeHost {
-    fn clap_presets(&self, device: &Device) -> &[komponist_plugin_api::clap_presets::ClapPreset] {
+    fn clap_presets(
+        &self,
+        device: &Device,
+    ) -> &[komponist_plugin_contract::clap_presets::ClapPreset] {
         self.bundled
             .as_ref()
             .map_or(&[], |host| host.clap_presets(device))
@@ -346,14 +349,14 @@ impl DevicePresentationHost for FakeHost {
     fn native_layout(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::native_layout::NativeLayout>> {
+    ) -> Option<&Arc<komponist_plugin_contract::native_layout::NativeLayout>> {
         self.bundled.as_ref()?.native_layout(device)
     }
 
     fn device_display(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+    ) -> Option<&Arc<komponist_plugin_contract::device_canvas::DisplayList>> {
         self.bundled.as_ref()?.device_display(device)
     }
 

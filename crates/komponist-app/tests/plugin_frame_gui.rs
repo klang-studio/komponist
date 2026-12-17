@@ -29,7 +29,7 @@ use komponist_app::ui_state::PluginView;
 use komponist_app::windows::plugin_frame::FrameInfo;
 use komponist_model::PluginFormat;
 use komponist_model::fixtures::empty_project;
-use komponist_plugins::{DeviceStatus, PluginDirs};
+use komponist_plugin_manager::{DeviceStatus, PluginDirs};
 use komponist_session::device_host::PluginHost;
 
 fn fixture_dirs() -> Option<PluginDirs> {

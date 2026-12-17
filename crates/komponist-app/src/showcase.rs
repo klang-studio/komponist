@@ -46,7 +46,7 @@ use komponist_model::{
     ClipContent, Device, DeviceId, MidiClip, Note, NoteId, Project, Sidechain, Take, Tap, Tick,
     TickRange,
 };
-use komponist_plugins::bundled_initial_state::InitialDevice;
+use komponist_plugin_manager::bundled_initial_state::InitialDevice;
 
 pub(crate) mod audio;
 mod sampler;

@@ -50,8 +50,8 @@ versioned JSON, with external plugin states stored as base64.
 ### 2.4 Plugin format layer
 
 The host implements its own format-independent `HostedPlugin` interface over **clack-host 0.2**
-for CLAP and **vst3 0.3** for VST3. `komponist-hosting` implements both formats. The app uses
-its CLAP implementation directly for verified shipped devices. `komponist-bridge` uses the same
+for CLAP and **vst3 0.3** for VST3. `komponist-plugin-host` implements both formats. The app uses
+its CLAP implementation directly for verified shipped devices. `komponist-plugin-bridge` uses the same
 hosting layer for third-party CLAP and VST3 instances and communicates with the app through IPC.
 The **nice-plug** fixtures in `test-plugins/` export both formats from the same test sources.
 
@@ -117,9 +117,9 @@ keep their stdout and stderr protocols.
 
 ## 4. Workspace and crates
 
-The Cargo workspace uses Rust edition 2024 and resolver 3. The [Plugin SDK](../crates/plugin-sdk/README.md)
+The Cargo workspace uses Rust edition 2024 and resolver 3. The [Device SDK](../crates/device-sdk/README.md)
 and `test-plugins/` have their own workspaces. The root workspace builds the shipped CLAP packages
-using the SDK's author crate and bundled adapter as path dependencies.
+using the SDK's `komponist-device-sdk` and `komponist-device-adapter` as path dependencies.
 A clone builds without sibling repositories: **klang-dsp** is a git dependency pinned to a commit;
 **hexa-core** and **sampler-core** are vendored engines developed independently in this repository.
 Their READMEs record provenance.
@@ -133,20 +133,20 @@ Their READMEs record provenance.
 | [`komponist-rt`](../crates/komponist-rt/README.md) | OS realtime scheduling, workgroups and wait primitives |
 | [`komponist-audiofile`](../crates/komponist-audiofile/README.md) | Seekable decoding, resampling, shared file pool, peak cache, source tempo analysis |
 | [`komponist-stretch`](../crates/komponist-stretch/README.md) | Worker-only Rust/C++ wrapper around vendored Signalsmith Stretch/Linear |
-| [`hexa-core`](../crates/builtin-devices/hexa/core/README.md) | Hexa six-operator FM engine |
-| [`sampler-core`](../crates/builtin-devices/sampler-shared/core/README.md) | Shared Klopfer and Sampler engine |
+| [`hexa-core`](../crates/bundled-devices/hexa/core/README.md) | Hexa six-operator FM engine |
+| [`sampler-core`](../crates/bundled-devices/sampler-shared/core/README.md) | Shared Klopfer and Sampler engine |
 | [`komponist-device-dsp`](../crates/komponist-device-dsp/README.md) | Shared device math for DSP and visualizations |
-| [`komponist-device-core`](../crates/builtin-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
-| [`komponist-sampler-shared`](../crates/builtin-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
-| [`komponist-sampler-clap`](../crates/builtin-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
-| [`komponist-device-sdk`](../crates/plugin-sdk/author/) | Author-facing Rust SDK for CLAP devices and native layouts |
-| [`komponist-device-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
-| [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
-| [`komponist-plugin-api`](../crates/komponist-plugin-api/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
-| [`komponist-ipc`](../crates/komponist-ipc/README.md) | Shared-memory layout, signalling, control protocol and process watching |
-| [`komponist-hosting`](../crates/komponist-hosting/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
-| [`komponist-bridge`](../crates/komponist-bridge/README.md) | Bridge library and utility executable; instance and scan modes |
-| [`komponist-plugins`](../crates/komponist-plugins/README.md) | App-side catalog, scan cache, direct and bridge lifecycle, processor adapters |
+| [`komponist-device-core`](../crates/bundled-devices/core/src/lib.rs) | Unstable device API: catalog and parameter metadata, layouts, state, presets, processor adapters and shared DSP |
+| [`komponist-sampler-shared`](../crates/bundled-devices/sampler-shared/Cargo.toml) | Shared sample loading and instrument support for Klopfer and Sampler |
+| [`komponist-sampler-shared-clap`](../crates/bundled-devices/sampler-shared/clap/Cargo.toml) | Shared CLAP asset and sampler UI adapters |
+| [`komponist-device-sdk`](../crates/device-sdk/device-sdk/) | Author-facing Rust SDK for CLAP devices and native layouts |
+| [`komponist-device-adapter`](../crates/device-sdk/device-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
+| [Device crates](../crates/bundled-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
+| [`komponist-plugin-contract`](../crates/komponist-plugin-contract/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
+| [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | Shared-memory layout, signalling, control protocol and process watching |
+| [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
+| [`komponist-plugin-bridge`](../crates/komponist-plugin-bridge/README.md) | Bridge library and utility executable; instance and scan modes |
+| [`komponist-plugin-manager`](../crates/komponist-plugin-manager/README.md) | App-side catalog, scan cache, direct and bridge lifecycle, processor adapters |
 | [`komponist-tokens`](../crates/komponist-tokens/README.md) | Generated design tokens, colour conversion and embedded font assets |
 | [`komponist-i18n`](../crates/komponist-i18n/README.md) | Generated typed DE/EN text catalog from Fluent sources |
 | [`komponist-ui`](../crates/komponist-ui/README.md) | Shared egui theme, widgets, canvases, plugin-frame header, gallery |
@@ -685,16 +685,17 @@ most 128 inputs per session and reports further ones as refused.
 
 The distributed app is **one executable**. `komponist --bridge --instance` enters bridge mode
 before UI/settings/audio initialization; scans use `komponist --bridge --scan <bundle>`.
-The utility `komponist-bridge` binary remains for tests and tools. Every third-party instance has its
-own process and RT thread; the plugin manager controls its lifecycle and saved state.
+The utility binary `komponist-bridge` (crate `komponist-plugin-bridge`) remains for tests and
+tools. Every third-party instance has its own process and RT thread; the plugin manager controls
+its lifecycle and saved state.
 
 Shared memory contains request/completion sequence words, transport/status, latency, bounded
 event rings, stereo input/output and stereo sidechain input. Each request marks whether sidechain
 audio is present. Absent sidechains receive silence. The current postcard control protocol uses
 length-prefixed frames for load, activation, state, parameters, GUI and header actions, render
 mode, heartbeat and shutdown. The version markers are
-[`SHM_VERSION`](../crates/komponist-ipc/src/shm.rs) for the shared mapping and
-[`PROTOCOL_VERSION`](../crates/komponist-ipc/src/control.rs) for control messages.
+[`SHM_VERSION`](../crates/komponist-bridge-protocol/src/shm.rs) for the shared mapping and
+[`PROTOCOL_VERSION`](../crates/komponist-bridge-protocol/src/control.rs) for control messages.
 
 The plugin manager loads an instance, restores saved state if present, then activates it.
 `SetState` carries a request ID. `StateApplied` returns that ID with the restored parameter
@@ -791,7 +792,7 @@ again only while a view shows it and after something may have changed it (load, 
 edit, parameter change, `mark_dirty`). Bridge exit suppresses plugin teardown code
 that could run after unloading. Scan stdout is isolated from plugin output to preserve JSON.
 
-### 8.2 Hosting core (`komponist-hosting`)
+### 8.2 Hosting core (`komponist-plugin-host`)
 
 `HostedPlugin` covers activation, audio/events, state, parameters, latency, GUI and render mode.
 What only one format or komponist's own devices have is a capability object the plugin hands out
@@ -898,7 +899,7 @@ each plugin. To authorize an in-process instance, the plugin manager additionall
 exact installed bundle path, CLAP ID and file inventory against the manifest. It checks the file
 hashes and loads the library and resources from a private, verified copy in the app's cache.
 Builds without the embedded digest have no shipped inventory. Headless tests can supply a fixture
-inventory and digest through the test API. See [bundle verification](../crates/komponist-plugins/src/bundled_devices.rs)
+inventory and digest through the test API. See [bundle verification](../crates/komponist-plugin-manager/src/bundled_devices.rs)
 and [packaging](INSTALL.md).
 
 Third-party CLAP and VST3 instances use the bridge, including a user-installed copy with the

@@ -206,7 +206,7 @@ mod tests {
     use super::*;
     use komponist_model::edits::{self, ProjectProp};
     use komponist_model::fixtures::demo_project;
-    use komponist_plugins::PluginManagerConfig;
+    use komponist_plugin_manager::PluginManagerConfig;
 
     use crate::device_host::PluginHost;
 

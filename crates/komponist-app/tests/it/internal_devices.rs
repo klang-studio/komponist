@@ -11,7 +11,7 @@ use komponist_app::ui_state::{BrowserSegment, DockTab};
 use komponist_app::{Action, App, PluginAction, ProjectAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, PluginFormat, Project, TrackId};
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 use crate::common::ui::{click_at, double_click, drag, harness};
 use crate::common::{
@@ -366,7 +366,7 @@ fn the_browser_lists_the_midi_effects_in_their_own_section() {
             matches!(
                 row.kind,
                 RowKind::Plugin {
-                    kind: komponist_ipc::PluginKind::MidiEffect,
+                    kind: komponist_bridge_protocol::PluginKind::MidiEffect,
                     ..
                 }
             )

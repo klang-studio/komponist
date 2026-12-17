@@ -18,7 +18,7 @@ use komponist_i18n::{Lang, de};
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 
 use common::PATIENCE;
 use common::ui::{button, click_at, drag, harness, harness_at, right_click};

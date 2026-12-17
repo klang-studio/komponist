@@ -24,7 +24,9 @@ use komponist_audio::{
 use komponist_i18n::{Lang, de, en};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginFormat, PluginRef, Project};
-use komponist_plugins::{Catalog, DeviceStatus, MissingPlugin, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{
+    Catalog, DeviceStatus, MissingPlugin, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_processor::Processor;
 use komponist_session::device_host::{
     AssetHost, DevicePresentationHost, DeviceStateHost, OfflineRenderHost, ParameterHost,
@@ -855,7 +857,7 @@ impl ProcessorHost for Scanning {
         if !*self.scanning.lock().unwrap() && !self.finished {
             self.finished = true;
             events.push(PluginManagerEvent::ScanFinished(
-                komponist_plugins::ScanReport {
+                komponist_plugin_manager::ScanReport {
                     found: 0,
                     per_dir: Vec::new(),
                     skipped: Vec::new(),

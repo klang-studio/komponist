@@ -6,7 +6,7 @@ use std::cell::Cell as Flag;
 use std::collections::BTreeMap;
 
 use egui::{Painter, Pos2, Rect};
-use komponist_plugin_api::device_canvas::{Action as TargetAction, Live, Shape, Value};
+use komponist_plugin_contract::device_canvas::{Action as TargetAction, Live, Shape, Value};
 use komponist_tokens::TrackPalette;
 
 use super::geometry::Affine;

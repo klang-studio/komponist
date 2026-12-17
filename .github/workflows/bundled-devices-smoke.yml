@@ -12,10 +12,10 @@ on:
         default: all
   pull_request:
     paths:
-      - "crates/plugin-sdk/**"
-      - "crates/builtin-devices/**"
+      - "crates/device-sdk/**"
+      - "crates/bundled-devices/**"
       - "crates/komponist-processor/**"
-      - "crates/komponist-plugin-api/**"
+      - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"
       - "crates/komponist-engine/**"
       - "Cargo.toml"
@@ -35,11 +35,11 @@ on:
       - "crates/komponist-app/tests/it/param_undo.rs"
       - "crates/komponist-app/tests/it/showcase.rs"
       - "crates/komponist-app/src/views/devices/**"
-      - "crates/komponist-bridge/**"
-      - "crates/komponist-hosting/**"
-      - "crates/komponist-ipc/**"
+      - "crates/komponist-plugin-bridge/**"
+      - "crates/komponist-plugin-host/**"
+      - "crates/komponist-bridge-protocol/**"
       - "crates/komponist-model/src/fixtures.rs"
-      - "crates/komponist-plugins/**"
+      - "crates/komponist-plugin-manager/**"
       - "scripts/bundled-devices.py"
       - "scripts/sign-windows.sh"
       - "scripts/bundled-devices-build.sh"
@@ -102,7 +102,7 @@ jobs:
         with:
           workspaces: |
             . -> target
-            crates/plugin-sdk -> target
+            crates/device-sdk -> target
           key: bundled-devices-release
       - name: Build and stage final CLAP payloads
         run: |

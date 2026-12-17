@@ -478,7 +478,7 @@ unsafe extern "C" fn get_extension(
         ptr::from_ref(&NOTE_PORTS_EXT).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         ptr::from_ref(&AUDIO_PORTS_EXT).cast()
-    } else if id == komponist_plugin_api::native_layout::EXTENSION_ID {
+    } else if id == komponist_plugin_contract::native_layout::EXTENSION_ID {
         ptr::from_ref(&LAYOUT_EXT).cast()
     } else {
         ptr::null()
@@ -592,7 +592,7 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::native_layout::NativeLayout;
+    use komponist_plugin_contract::native_layout::NativeLayout;
 
     use super::*;
 

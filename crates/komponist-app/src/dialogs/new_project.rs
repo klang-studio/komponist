@@ -12,7 +12,7 @@ use egui::{Context, vec2};
 use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewClip, NewClipContent, NewTrack, StepProp};
 use komponist_model::{ClipId, Hue, PPQ, PluginRef, Project, Tick, TrackId};
-use komponist_plugins::Catalog;
+use komponist_plugin_manager::Catalog;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, typography};
 use komponist_ui::widgets::button::Kind;

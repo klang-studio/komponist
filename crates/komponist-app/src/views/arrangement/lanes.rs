@@ -1463,7 +1463,7 @@ mod tests {
 
     #[test]
     fn new_step_clips_keep_the_plugin_pad_order_and_use_the_project_grid() {
-        use komponist_plugin_api::native_layout::{Pad, PadBank};
+        use komponist_plugin_contract::native_layout::{Pad, PadBank};
 
         let p = demo_project();
         let v = ArrangementView::default();
@@ -1487,7 +1487,7 @@ mod tests {
             activity_tap: None,
             follow_param: None,
         };
-        let names = [komponist_ipc::NoteName {
+        let names = [komponist_bridge_protocol::NoteName {
             key: 36,
             channel: None,
             name: "Clap".into(),

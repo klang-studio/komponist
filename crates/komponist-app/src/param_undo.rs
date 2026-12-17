@@ -65,7 +65,7 @@ use komponist_model::edits;
 use komponist_model::macros::MAX_MAPPINGS;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DevicePreset, Project, TrackId};
-use komponist_plugin_api::clap_presets::ClapPresetSource;
+use komponist_plugin_contract::clap_presets::ClapPresetSource;
 
 use crate::app::App;
 use crate::undo_label;
@@ -688,7 +688,8 @@ impl App {
                 .project()
                 .find_device(device)
                 .is_some()
-            && self.session.engine().host().status(device) == komponist_plugins::DeviceStatus::Ok
+            && self.session.engine().host().status(device)
+                == komponist_plugin_manager::DeviceStatus::Ok
             && self
                 .session
                 .engine()
@@ -1424,14 +1425,14 @@ impl App {
                 self.param_undo.steps.remove(&device.id);
                 self.param_undo.cancel_text_edits(device.id);
                 self.forget_param_edits(device.id);
-                if komponist_plugins::requires_bundled(&device.plugin) {
+                if komponist_plugin_manager::requires_bundled(&device.plugin) {
                     self.param_undo.awaiting.remove(&device.id);
                     if device.state.is_none() {
                         self.reset_pad_hit(device.id);
                     }
                 }
                 if device.state.is_none()
-                    && !komponist_plugins::requires_bundled(&device.plugin)
+                    && !komponist_plugin_manager::requires_bundled(&device.plugin)
                     && let Some(baseline) = self.param_undo.baseline.get(&device.id).cloned()
                 {
                     self.session

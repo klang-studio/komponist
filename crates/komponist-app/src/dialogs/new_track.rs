@@ -370,7 +370,7 @@ pub fn default_names(t: Lang) -> DefaultNames {
 /// Track names reflect the selected plugin's advertised role before it is loaded.
 pub(crate) fn midi_names(
     t: Lang,
-    catalog: &komponist_plugins::Catalog,
+    catalog: &komponist_plugin_manager::Catalog,
     instrument: Option<&PluginRef>,
 ) -> DefaultNames {
     let mut names = default_names(t);

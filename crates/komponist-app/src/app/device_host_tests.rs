@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::app::App;
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{DeviceRole, PluginRef, Project};
-use komponist_plugins::{DeviceStatus, ProcessorSetup};
+use komponist_plugin_manager::{DeviceStatus, ProcessorSetup};
 use komponist_session::device_host::{
     ParameterHost, PluginCatalogHost, PluginHost, PluginWindowHost, ProcessorHost,
 };
@@ -19,7 +19,9 @@ fn shipped(host: &PluginHost, name: &str) -> Option<PluginRef> {
         .catalog()
         .entries()
         .iter()
-        .find(|entry| entry.plugin.id == id && komponist_plugins::requires_bundled(&entry.plugin))
+        .find(|entry| {
+            entry.plugin.id == id && komponist_plugin_manager::requires_bundled(&entry.plugin)
+        })
         .map(|entry| entry.plugin.clone());
     if plugin.is_none() {
         assert!(
@@ -82,7 +84,7 @@ fn the_fixture_catalog_resolves_shipped_devices_and_reports_unavailable_plugins(
 
 #[test]
 fn the_shipped_sampler_loads_linked_audio_into_its_authored_pad_bank() {
-    use komponist_plugin_api::device_assets::AssetStatus;
+    use komponist_plugin_contract::device_assets::AssetStatus;
     use std::time::Instant;
 
     let host = PluginHost::headless_fixture();

@@ -17,7 +17,7 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, UiAction};
 use komponist_model::DeviceRole;
 use komponist_model::fixtures::empty_project;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginHost;
 
 #[test]
@@ -72,9 +72,9 @@ fn a_plugin_loads_by_double_click_and_by_drag_and_offers_its_gui() {
     // The synth card’s window toggle asks the bridge to show its editor.
     assert_eq!(
         h.state().engine().host().has_gui(synth.id),
-        komponist_bridge::GUI_EMBEDDING
+        komponist_plugin_bridge::GUI_EMBEDDING
     );
-    if !komponist_bridge::GUI_EMBEDDING {
+    if !komponist_plugin_bridge::GUI_EMBEDDING {
         return;
     }
     h.state_mut()

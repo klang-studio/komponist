@@ -9,7 +9,7 @@ use komponist_engine::{Command, MAX_SLOTS, MidiPort, Program, SlotId, Telemetry,
 use komponist_model::edits::EditResult;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, Document, Project, Tick, TrackId};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_processor::processor::ParameterEditKind;
 
 use crate::device_host::{DeviceHost, ParameterHost, ProcessorHost};
@@ -51,7 +51,7 @@ impl<H: ProcessorHost + ParameterHost + ?Sized> CompileEnv for Env<'_, H> {
             .params(device.id)?
             .iter()
             .find(|p| p.id == wire_id)?;
-        komponist_plugins::params::is_automatable(info).then(|| Parameter {
+        komponist_plugin_manager::params::is_automatable(info).then(|| Parameter {
             wire_id,
             map: PlainMap::linear(info.min, info.max, info.step_count),
             base: self
@@ -436,7 +436,7 @@ impl ProgramSync {
     ) {
         if let Some(state) = device.saved_state() {
             if !self.host.restore_saved_state(device.id, &state)
-                && komponist_plugins::requires_bundled(&device.plugin)
+                && komponist_plugin_manager::requires_bundled(&device.plugin)
                 && self.host.status(device.id) == DeviceStatus::Loading
             {
                 // A replacement bridge is still loading the previous revision (for example
@@ -444,7 +444,7 @@ impl ProgramSync {
                 self.host.release(device.id);
                 self.reload_device(io, project, device.id);
             }
-        } else if komponist_plugins::requires_bundled(&device.plugin) {
+        } else if komponist_plugin_manager::requires_bundled(&device.plugin) {
             if startup_state.is_some_and(|state| self.host.restore_saved_state(device.id, state)) {
                 return;
             }
@@ -533,7 +533,7 @@ impl ProgramSync {
         self.host.params(device).is_some_and(|params| {
             params
                 .iter()
-                .any(|info| info.id == id && komponist_plugins::params::is_automatable(info))
+                .any(|info| info.id == id && komponist_plugin_manager::params::is_automatable(info))
         })
     }
 
@@ -697,7 +697,7 @@ mod tests {
             fn create_processor(
                 &mut self,
                 _: &komponist_model::Device,
-                _: komponist_plugins::ProcessorSetup,
+                _: komponist_plugin_manager::ProcessorSetup,
             ) -> Option<Box<dyn komponist_processor::Processor>> {
                 None
             }

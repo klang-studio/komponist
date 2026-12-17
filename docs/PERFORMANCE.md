@@ -54,11 +54,11 @@ are checked:
 | `Engine::process` / `render`: commands, transport, count-in, loop wrap, sequencer, **note chasing**, probability, live MIDI, `LiveNote`, recording capture, fast paths, program swap, processor insert/remove (garbage), panic, PDC, mixer, meters, metronome | `komponist-engine` `tests/engine` (every call via `Rig`), incl. 1 000 random command sequences (`random.rs`) and `chase.rs` (10 000-note scan) |
 | Held MIDI-input keys (telemetry) | `live.rs` `held_input_keys_…` |
 | Hexa `HexaProcessor::process` / `reset` / parameter events | `komponist-hexa` `tests/hexa` |
-| `ExternalProcessor::process` (bridge client: wire events, stash, futex wait, fallbacks) | `komponist-plugins` `tests/it/engine.rs` (`call` and `Rig`) |
-| `ExternalProcessor::process_sidechain` (#6: the sidechain through the shared memory) | `komponist-plugins` `tests/it/sidechain.rs` (direct calls and `Rig`) |
-| IPC `begin_block` / `wait_done` / output events | `komponist-ipc` `tests/bridge_process.rs` (10 000 checked blocks), sidechain blocks in `shm.rs` unit tests |
-| CLAP / VST3 `process` with a sidechain port | `komponist-hosting` fixture tests (`Blocks::run`, `sidechain_reaches_the_port`) |
-| Bridge RT loop | `komponist-bridge` `rt.rs` runs its loop inside `assert_no_alloc` in debug builds |
+| `ExternalProcessor::process` (bridge client: wire events, stash, futex wait, fallbacks) | `komponist-plugin-manager` `tests/it/engine.rs` (`call` and `Rig`) |
+| `ExternalProcessor::process_sidechain` (#6: the sidechain through the shared memory) | `komponist-plugin-manager` `tests/it/sidechain.rs` (direct calls and `Rig`) |
+| IPC `begin_block` / `wait_done` / output events | `komponist-bridge-protocol` `tests/bridge_process.rs` (10 000 checked blocks), sidechain blocks in `shm.rs` unit tests |
+| CLAP / VST3 `process` with a sidechain port | `komponist-plugin-host` fixture tests (`Blocks::run`, `sidechain_reaches_the_port`) |
+| Bridge RT loop | `komponist-plugin-bridge` `rt.rs` runs its loop inside `assert_no_alloc` in debug builds |
 | Audio callback: backend → `EngineSlot` (attach/detach mailbox) → `EngineProcess` (MIDI → frames) → engine | `komponist-audio` `StreamCallback::run` wraps every callback; every app test on the null backend runs it (acceptance flows, soak) |
 | Audio clips: `Voice::prepare` / `render` (ring read, heads, de-click, tails, epoch starts), compile of plans, program swaps with audio tracks, loop wraps, locates, stops | `komponist-engine` `tests/engine/audio.rs` (every call via `Rig`; `playing_clips_never_allocate_on_the_audio_thread`), the streamer thread is outside the rule and allocates freely |
 | **Export render** | new: `komponist_engine::export` wraps every `Engine::render` call (WP-61); checked by the engine export tests, `export_bridges`, `klopfer`, acceptance flow 5 and the soak |
@@ -135,7 +135,7 @@ passthrough, as designed). Not fixed in WP-61, because both remedies are bigger 
 - **Parallel track processing** (ARCHITECTURE §8.1 "later optimisation"): tracks are independent
   until the master bus; a worker pool (or bridge fan-out) would spread 16 tracks over the cores.
   Recommended as a work package after v0.1.
-- **Hexa DSP cost** (`crates/builtin-devices/hexa/core`, WP-34's klang-dsp migration is the place).
+- **Hexa DSP cost** (`crates/bundled-devices/hexa/core`, WP-34's klang-dsp migration is the place).
 - Meanwhile a 512-frame buffer halves the per-callback scheduling risk.
 
 ### 4.2 Note chasing: yes, like Ableton
@@ -159,7 +159,7 @@ only in the first call after the event (10 000 notes scan inside `assert_no_allo
 - The render-mode switch (`SetRenderMode`) deactivates and re-activates the plugin in the bridge,
   so it is treated the same way. Before WP-61 the export's second run could render silence when it
   started right after the first one (found by the updated `export_bridges` test).
-- `komponist_plugins::WARM_UP` (250 ms): after every activation the device stays `Loading` while
+- `komponist_plugin_manager::WARM_UP` (250 ms): after every activation the device stays `Loading` while
   audio already flows. It answers klopfer's cold start (WP-54 saw
   ~70 ms of silence; WP-61 measured 0.2–1.1 ms realtime and 9 ms offline, so 250 ms leaves margin
   for a loaded machine and a cold disk). `PluginManager::set_warm_up` changes it (tests).
@@ -242,10 +242,10 @@ KOMPONIST_PERF_WORKERS=4 KOMPONIST_PERF_SECS=300 <engine_perf binary> engine_cpu
 cargo test --release -p komponist-hexa --test hexa cpu_per_block -- --ignored --nocapture
 cargo test --release -p komponist-forte --lib cpu_per_block -- --ignored --nocapture  # idle, Tine, Reed, Upright
 # A plugin host's panic (all-notes-off) at 0, 16, 256 and 2048 held addresses
-cargo test --release -p komponist-hosting --lib panic_cost -- --ignored --nocapture
+cargo test --release -p komponist-plugin-host --lib panic_cost -- --ignored --nocapture
 
 # IPC round trip (back to back / paced / spin), RT via chrt on the test binary:
-cargo test --release -p komponist-ipc --test bridge_process --no-run   # prints the binary
+cargo test --release -p komponist-bridge-protocol --test bridge_process --no-run   # prints the binary
 chrt -f 80 env KOMPONIST_IPC_BLOCKS=100000 <binary> latency_report --exact --ignored --nocapture
 chrt -f 80 env KOMPONIST_IPC_BLOCKS=10000 KOMPONIST_IPC_PACED_US=5333 KOMPONIST_IPC_SPIN_US=50 \
     <binary> latency_report --exact --ignored --nocapture
@@ -258,14 +258,14 @@ KOMPONIST_SOAK_WORKERS=0 …     # single-threaded engine (default: the app's au
 KOMPONIST_SOAK_MIN_CALLBACKS=50 … # callback minimum in % (default 75 debug, 90 release; macOS CI VM)
 
 # klopfer cold start (needs scripts/build-klopfer.sh and klopfer's test kit)
-cargo test --release -p komponist-plugins --test it installed::klopfer_cold_start -- --ignored --nocapture
+cargo test --release -p komponist-plugin-manager --test it installed::klopfer_cold_start -- --ignored --nocapture
 
 # Audio device enumeration (talks to the audio servers, opens no stream)
 cargo test --release -p komponist-audio device_enumeration_time -- --ignored --nocapture
 
 # Latency bounds taken out of the default tests (#231; those assert behaviour only)
 cargo test --release -p komponist-engine --test compile demo_compile_time -- --ignored --nocapture
-cargo test --release -p komponist-ipc --test bridge_process pidfd_detects -- --ignored --nocapture
+cargo test --release -p komponist-bridge-protocol --test bridge_process pidfd_detects -- --ignored --nocapture
 ```
 
 ### 5.1 Nightly job
@@ -311,7 +311,7 @@ Notes:
   costs nothing single-threaded. The bit-exact tests prove they compute the same output.
 - The bridge case puts the kp-test-fx *after* Hexa, so those bridges cannot start early; their
   waits now overlap on the workers. Instrument bridges at the head of a chain start before any
-  chain runs (`Processor::begin`), checked by `komponist-plugins`
+  chain runs (`Processor::begin`), checked by `komponist-plugin-manager`
   `bridged_instruments_with_workers_match_single_threaded` (bit-exact offline, all realtime blocks
   in time).
 - The soak's peak load (63 % in one callback) is the attach after an export (the soak runs 42 of
@@ -365,7 +365,7 @@ engine test `bundled_effects_are_bit_exact_with_workers` runs 8 tracks × 5 effe
 `Presse` on every track.
 
 ```bash
-cargo test --release -p komponist-eq -p komponist-delay -p komponist-reverb -p komponist-limiter \
+cargo test --release -p komponist-eq -p komponist-delay -p komponist-hall -p komponist-limiter \
   -p komponist-presse --lib cpu_ -- --ignored --nocapture
 ```
 

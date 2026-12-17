@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use komponist_audio::HostKind;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project};
-use komponist_plugins::{DeviceStatus, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{DeviceStatus, PluginDirs, PluginManagerEvent, ProcessorSetup};
 use komponist_session::device_host::{
     DeviceHost, PluginCatalogHost, PluginHost, PluginWindowHost, ProcessorHost,
 };

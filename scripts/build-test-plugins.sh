@@ -51,7 +51,7 @@ echo "$out/parts-clap/kp-test-parts.clap"
 
 # Keep isolated external fixtures and the verified headless inventory in separate directories.
 target="$(rustc -vV | sed -n 's/^host: //p')"
-fixture_stage="$(mktemp -d "$out/.builtin-clap.XXXXXX")"
+fixture_stage="$(mktemp -d "$out/.bundled-clap.XXXXXX")"
 trap 'rm -rf "$fixture_stage"' EXIT
 python=python3
 if ! command -v "$python" >/dev/null; then
@@ -67,10 +67,10 @@ install_fixture() {
     mv "$fixture_stage/native-fixtures/$source.clap" "$fixture"
     echo "$fixture"
 }
-install_fixture komponist_sampler "$out/builtin-clap/klopfer.clap"
-install_fixture komponist_general_sampler "$out/builtin-clap/general-sampler.clap"
+install_fixture komponist_sampler "$out/bundled-clap/klopfer.clap"
+install_fixture komponist_general_sampler "$out/bundled-clap/general-sampler.clap"
 # State sync uses Limiter without adding an entry to the sampler snapshots' browser.
-rm -rf "$out/builtin-clap/limiter.clap"
+rm -rf "$out/bundled-clap/limiter.clap"
 install_fixture komponist_limiter "$out/state-sync-clap/limiter.clap"
 
 # Headless tests run the shipped devices from the same verified inventory as a packaged app.

@@ -357,7 +357,7 @@ fn prepare_card(
     // with its playheads).
     if c.pad_activity.is_some()
         && c.pad_bank().is_some_and(|bank| {
-            bank.presentation == komponist_plugin_api::native_layout::PadPresentation::Tabs
+            bank.presentation == komponist_plugin_contract::native_layout::PadPresentation::Tabs
         })
     {
         ui.ctx()
@@ -453,7 +453,7 @@ fn graph_signals(
                     && c.asset_slots.iter().any(|(slot, _)| {
                         slot.id == id
                             && slot.status
-                                == komponist_plugin_api::device_assets::AssetStatus::Ready
+                                == komponist_plugin_contract::device_assets::AssetStatus::Ready
                     })
             });
             let playhead = (reads_live_signals && playable_asset)

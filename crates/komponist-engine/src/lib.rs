@@ -66,7 +66,7 @@ pub use engine::{
 pub use program::{MidiPort, Program, SlotId};
 
 /// Largest number of frames per processor call. Device buffers above it are processed in chunks;
-/// shared memory to the bridges is sized for it (`komponist_ipc::shm::MAX_BLOCK` must be equal).
+/// shared memory to the bridges is sized for it (`komponist_bridge_protocol::shm::MAX_BLOCK` must be equal).
 pub const MAX_BLOCK: usize = 2048;
 
 /// Most tracks a program holds; the engine preallocates per-track state (active notes, RNG, PDC

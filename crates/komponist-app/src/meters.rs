@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use komponist_model::{DeviceId, TrackId};
-use komponist_plugin_api::signal_taps::PadActivity;
-use komponist_plugins::signal_taps::SignalTap;
+use komponist_plugin_contract::signal_taps::PadActivity;
+use komponist_plugin_manager::signal_taps::SignalTap;
 use komponist_processor::{DeviceMeter, SampleTap};
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
@@ -203,7 +203,7 @@ pub struct Meters {
 /// The latest live values of a canvas's tap and when a view last asked for them.
 #[derive(Debug, Clone, Copy)]
 struct LiveReading {
-    values: komponist_plugin_api::signal_taps::LiveValues,
+    values: komponist_plugin_contract::signal_taps::LiveValues,
     visible_at: f64,
 }
 
@@ -254,7 +254,7 @@ impl Meters {
         source: &SignalTap,
         now: f64,
     ) -> Option<DeviceLevels> {
-        use komponist_plugin_api::signal_taps::REDUCTION;
+        use komponist_plugin_contract::signal_taps::REDUCTION;
         if source.descriptor().kind != REDUCTION {
             return None;
         }
@@ -292,7 +292,7 @@ impl Meters {
         source: &SignalTap,
         now: f64,
     ) -> Option<f32> {
-        if source.descriptor().kind != komponist_plugin_api::signal_taps::PLAYHEAD_POSITION {
+        if source.descriptor().kind != komponist_plugin_contract::signal_taps::PLAYHEAD_POSITION {
             return None;
         }
         let reading = self.playhead_reading(device, source, now)?;
@@ -321,7 +321,7 @@ impl Meters {
         source: &SignalTap,
         lengths: &[u16],
         now: f64,
-    ) -> Option<komponist_plugin_api::signal_taps::StepPositions> {
+    ) -> Option<komponist_plugin_contract::signal_taps::StepPositions> {
         let reading = self.playhead_reading(device, source, now)?;
         let (cursor, frame) = source.step_positions(lengths)?;
         reading.fresh(cursor, now).then_some(frame)
@@ -333,7 +333,7 @@ impl Meters {
         &mut self,
         device: DeviceId,
         source: &SignalTap,
-    ) -> Option<komponist_plugin_api::signal_taps::LiveValues> {
+    ) -> Option<komponist_plugin_contract::signal_taps::LiveValues> {
         let key = (device, source.descriptor().key()?.to_owned());
         self.remember_live_values(key, source.live_values().map(|(_, values)| values))
     }
@@ -342,8 +342,8 @@ impl Meters {
     fn remember_live_values(
         &mut self,
         key: (DeviceId, String),
-        fresh: Option<komponist_plugin_api::signal_taps::LiveValues>,
-    ) -> Option<komponist_plugin_api::signal_taps::LiveValues> {
+        fresh: Option<komponist_plugin_contract::signal_taps::LiveValues>,
+    ) -> Option<komponist_plugin_contract::signal_taps::LiveValues> {
         let now = self.now;
         if let Some(values) = fresh {
             self.named_live_values.insert(
@@ -388,7 +388,7 @@ impl Meters {
         visible: bool,
         now: f64,
     ) -> Option<Analysis> {
-        use komponist_plugin_api::signal_taps::SPECTRUM_SOURCE;
+        use komponist_plugin_contract::signal_taps::SPECTRUM_SOURCE;
         if source.descriptor().kind != SPECTRUM_SOURCE {
             return None;
         }
@@ -418,7 +418,7 @@ impl Meters {
         now: f64,
     ) -> Dynamics {
         use crate::gain_trace::{LEVEL_FLOOR_DB, LEVEL_HEIGHT, POINTS};
-        use komponist_plugin_api::signal_taps::{LEVEL_HISTORY, REDUCTION};
+        use komponist_plugin_contract::signal_taps::{LEVEL_HISTORY, REDUCTION};
         let (level_db, input) = detector
             .filter(|tap| tap.descriptor().kind == LEVEL_HISTORY)
             .and_then(|tap| {
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn live_values_are_kept_while_asked_for_and_forgotten_after() {
-        use komponist_plugin_api::signal_taps::LiveValues;
+        use komponist_plugin_contract::signal_taps::LiveValues;
         let mut meters = Meters::new();
         let values = LiveValues::default();
         // Devices come and go, each with a canvas that was drawn for a while.

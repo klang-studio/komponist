@@ -1,5 +1,5 @@
 //! macOS (14.4+): the [`super`] wait and wake with `os_sync_wait_on_address`, the counterpart of a
-//! Linux futex. The engine's worker pool waits on process-private words, komponist-ipc on words in
+//! Linux futex. The engine's worker pool waits on process-private words, komponist-bridge-protocol on words in
 //! shared memory ([`Scope`]).
 //!
 //! **Timer leeway:** a timed-out `os_sync_wait_on_address_with_deadline` returns late, also on
@@ -475,7 +475,7 @@ mod tests {
                 let word = AtomicU32::new(0);
                 mach_time::against_baseline(|| {
                     let bare = kernel_overshoot(scope);
-                    // Through the public wait, as the engine and komponist-ipc call it.
+                    // Through the public wait, as the engine and komponist-bridge-protocol call it.
                     let compensated = mach_time::median_overshoot(|at| {
                         let outcome = super::super::wait_while(&word, 0, Some(at), scope);
                         assert_eq!(outcome, super::super::WaitOutcome::TimedOut);
