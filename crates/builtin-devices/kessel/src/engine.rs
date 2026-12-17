@@ -96,7 +96,7 @@ mod trim {
     pub const HATS: [f32; 2] = [1.321, 2.602];
     pub const RIDE: [f32; 2] = [18.288, 1.351];
     pub const CRASH: [f32; 2] = [9.827, 0.915];
-    pub const CLAP: [f32; 2] = [16.436, 2.944];
+    pub const CLAP: [f32; 2] = [7.708, 2.944];
 }
 
 /// The toms' defaults of damping, strike position and pitch drop, at which they play their

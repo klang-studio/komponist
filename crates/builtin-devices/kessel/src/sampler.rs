@@ -1,10 +1,11 @@
 //! The recordings (Karoryfer Samples: Unruly Drums, Unruly Cymbals and Big Rusty Drums, close
-//! mics, CC0): a process-wide store, and the player of the acoustic hi-hat and ride.
+//! mics; VCSL solo claps; all CC0): a process-wide store, and the player of the acoustic hi-hat
+//! and ride.
 //!
-//! - Store: the FLAC files in `samples/` are compiled into the binary and decoded once per
-//!   process on the first activation (never on the audio thread), shared by every instance. The
-//!   hi-hat and ride recordings are trimmed (onset, tail below −70 dB) and kept as 16-bit mono at
-//!   their recorded 44.1 kHz. The crash and tom recordings (Big Rusty Drums too) are only
+//! - Store: the files in `samples/` (FLAC, the claps WAV) are compiled into the binary and
+//!   decoded once per process on the first activation (never on the audio thread), shared by
+//!   every instance. The hi-hat and ride recordings are trimmed (onset, tail below −70 dB) and
+//!   kept as 16-bit mono at their recorded 44.1 kHz. The crash, tom and clap recordings are only
 //!   analysed for their resynthesis ([`crate::resynth`]); the store keeps the models, not the
 //!   audio.
 //! - Velocity: the nearest recorded layer, with a gain that follows the layers' loudness
@@ -148,6 +149,16 @@ pub const TOM_FILES: [[&str; 3]; 3] = [
 pub const TOM_VELS: [f32; 3] = [0.3, 0.65, 1.0];
 /// Partials per tom model (round 5).
 pub const TOM_PARTIALS: usize = 60;
+/// The solo clap recordings (VCSL, 44.1 kHz WAV), soft to loud, and their velocities.
+pub const CLAP_FILES: [&str; 4] = [
+    "SoloClap_vl1",
+    "SoloClap_vl2",
+    "SoloClap_vl3",
+    "SoloClap_vl4",
+];
+pub const CLAP_VELS: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
+/// Partials of the clap model (round 5: the palm resonance needs few, the noise does the rest).
+pub const CLAP_PARTIALS: usize = 8;
 
 /// The decoded recordings and the resynthesis models.
 pub struct Store {
@@ -157,6 +168,8 @@ pub struct Store {
     pub crash: Model,
     /// The 14″, 18″ and 22″ toms' resynthesis models.
     pub toms: [Model; 3],
+    /// The solo clap's resynthesis model, which every clapper plays.
+    pub clap: Model,
     /// Bytes of decoded audio and models in memory.
     pub bytes: usize,
 }
@@ -231,12 +244,14 @@ fn load() -> Result<Store, String> {
     let crash = model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS)?;
     let [t0, t1, t2] = TOM_FILES.map(|f| model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS));
     let toms = [t0?, t1?, t2?];
-    bytes += crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>();
+    let clap = model(&CLAP_FILES, &CLAP_VELS, &resynth::CLAP, CLAP_PARTIALS)?;
+    bytes += crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>() + clap.bytes();
     Ok(Store {
         sets,
         tables,
         crash,
         toms,
+        clap,
         bytes,
     })
 }
@@ -253,7 +268,7 @@ fn model(
         .zip(vels)
         .map(|(name, &vel)| {
             Ok(resynth::analyse(
-                &resynth::to_48k(&recording(name)?),
+                &recording(name)?,
                 resynth::ANALYSIS_RATE,
                 vel,
                 cfg,
@@ -263,22 +278,56 @@ fn model(
     Ok(Model::new(&layers.iter().collect::<Vec<_>>(), partials))
 }
 
-/// Recording `name` (a file stem in `samples/`) as samples at [`SOURCE_RATE`], cut to its onset
-/// (non-RT: decodes).
+/// Recording `name` (a file stem in `samples/`) at [`resynth::ANALYSIS_RATE`], mono, cut to its
+/// onset (non-RT: decodes and resamples).
 pub fn recording(name: &str) -> Result<Vec<f32>, String> {
-    let x: Vec<f32> = decode_file(name)?
+    let data = embedded(name)?;
+    let x: Vec<f32> = if data.starts_with(b"RIFF") {
+        decode_wav(data).map_err(|e| format!("{name}.wav: {e}"))?
+    } else {
+        decode_file(name)?
+            .iter()
+            .map(|v| f32::from(*v) / 32768.0)
+            .collect()
+    };
+    Ok(resynth::to_48k(&resynth::trim_onset(&x, SOURCE_RATE)))
+}
+
+fn embedded(name: &str) -> Result<&'static [u8], String> {
+    files::FILES
         .iter()
-        .map(|v| f32::from(*v) / 32768.0)
-        .collect();
-    Ok(resynth::trim_onset(&x, SOURCE_RATE))
+        .find(|(n, _)| *n == name)
+        .map(|f| f.1)
+        .ok_or_else(|| format!("recording {name} is missing"))
+}
+
+/// Decodes a 16- or 24-bit integer WAV file at [`SOURCE_RATE`] to mono (the channels' mean).
+fn decode_wav(data: &'static [u8]) -> Result<Vec<f32>, String> {
+    let mut r = hound::WavReader::new(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
+    let spec = r.spec();
+    let bits = spec.bits_per_sample;
+    if spec.sample_rate != SOURCE_RATE as u32
+        || spec.sample_format != hound::SampleFormat::Int
+        || !(bits == 16 || bits == 24)
+    {
+        return Err(format!(
+            "{} Hz, {bits} bit; expected 44100 Hz, 16 or 24 bit integer",
+            spec.sample_rate
+        ));
+    }
+    let ch = usize::from(spec.channels.max(1));
+    let scale = 1.0 / (ch as f32 * (1u32 << (bits - 1)) as f32);
+    let s: Vec<i32> = r
+        .samples::<i32>()
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(s.chunks(ch)
+        .map(|c| c.iter().map(|&v| v as f32).sum::<f32>() * scale)
+        .collect())
 }
 
 fn decode_file(name: &str) -> Result<Vec<i16>, String> {
-    let data = files::FILES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .ok_or_else(|| format!("{name}.flac is missing"))?
-        .1;
+    let data = embedded(name)?;
     decode(data).map_err(|e| format!("{name}.flac: {e}"))
 }
 

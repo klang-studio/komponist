@@ -3134,6 +3134,7 @@ name = "komponist-kessel"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "hound",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",

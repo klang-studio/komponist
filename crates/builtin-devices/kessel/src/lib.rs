@@ -7,7 +7,8 @@
 //!
 //! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
 //!   ([`membrane`], [`wires`], [`modal`], [`exciter`]).
-//! - The clap: an ensemble of clappers with a short room ([`clap`]).
+//! - The clap: an ensemble of clappers, each playing a resynthesized CC0 solo clap, with a short
+//!   room ([`clap`]).
 //! - Acoustic toms and crash: resynthesized from CC0 recordings (14″, 18″ and 22″ toms, a crash),
 //!   partials with two-slope decays, noise bands and the recorded attack ([`resynth`],
 //!   [`toms`]); acoustic hi-hat and ride play CC0 recordings. Recordings and models live in a

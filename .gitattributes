@@ -8,5 +8,6 @@ vendor/asio-sdk/** -text
 vendor/signalsmith-stretch/** -text -whitespace
 crates/komponist-app/tests/snapshots/**/*.png filter=lfs diff=lfs merge=lfs -text
 crates/komponist-ui/tests/snapshots/**/*.png filter=lfs diff=lfs merge=lfs -text
-# The CC0 recordings Kessel plays (Karoryfer Samples), byte-identical to upstream.
+# The CC0 recordings Kessel plays and analyses (Karoryfer Samples, VCSL), byte-identical to upstream.
 crates/builtin-devices/kessel/samples/*.flac filter=lfs diff=lfs merge=lfs -text
+crates/builtin-devices/kessel/samples/*.wav filter=lfs diff=lfs merge=lfs -text

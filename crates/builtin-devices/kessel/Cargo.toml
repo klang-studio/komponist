@@ -16,6 +16,8 @@ komponist-model.workspace = true
 # The resynthesis analysis at the store's first load (crash, toms, clap).
 realfft.workspace = true
 symphonia.workspace = true
+# The VCSL solo claps are WAV files (symphonia decodes the FLAC recordings).
+hound.workspace = true
 
 [dev-dependencies]
 komponist-device-core = { workspace = true, features = ["testing"] }

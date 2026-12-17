@@ -1,35 +1,34 @@
 //! The hand clap (concept §4.11): its own object behind the snare's fourth articulation; it never
 //! excites the snare head or its wires.
 //!
-//! **Acoustic:** an ensemble of up to eight clappers after the structure of Peltola et al.
-//! (2007): per clapper a noise burst (0.3 ms attack, T60 4 ms) through the resonance of the
-//! cavity between the palms (a narrow and a broad band-pass) plus the low thud of the palms;
-//! onsets spread over the ensemble window; a short room (four early reflections and a diffuse
-//! tail that follows the dry energy). The values are the spike's round-5 fit to the VCSL solo and
-//! group claps (CC0): one clapper matches the solo recordings (centroid 1.7–2.5 kHz, −40 dB after
-//! 50–100 ms), eight clappers over 65 ms the group recordings (6–9 bursts within 50–80 ms, −40 dB
+//! **Acoustic:** an ensemble of up to eight clappers. Each clapper plays the resynthesis of the
+//! VCSL solo claps (CC0; partials, noise bands and the recorded attack, [`crate::resynth`]) with
+//! its own habitual cavity (a retuning of ±0.3 octave around the ensemble's) and a little
+//! variation per hit; onsets spread over the ensemble window; a short room (four early
+//! reflections and a diffuse tail that follows the dry energy). One clapper matches the solo
+//! recordings; the default ensemble the VCSL group claps (6–9 bursts within 50–80 ms, −40 dB
 //! after about 0.2 s).
 //!
 //! **Analog:** the classic circuit ([`AnalogClap`]).
 
 use crate::circuit::AnalogClap;
-use crate::filter::{Biquad, Rng, semis, t60_coef};
+use crate::filter::{Biquad, Rng, t60_coef};
+use crate::modal::MAX_BLOCK;
+use crate::resynth::{Controls, Voice};
+use crate::sampler::store;
 
 /// The most clappers.
 pub const MAX_HANDS: usize = 8;
 
 #[derive(Clone, Copy, Default)]
 struct Hand {
-    /// Habitual cavity of this clapper as a factor on the ensemble's centre.
+    /// Habitual cavity of this clapper (semitones from the ensemble's).
     base: f32,
-    q: f32,
+    /// Frames until this clapper's clap; negative when it has clapped.
     delay: i64,
-    env: f32,
-    rise: f32,
+    vel: f32,
     gain: f32,
-    bp: Biquad,
-    bp2: Biquad,
-    lo: Biquad,
+    tune: f32,
 }
 
 /// Early reflections and a stochastic diffuse tail.
@@ -102,33 +101,74 @@ pub struct ClapEnsemble {
     pub cavity: f32,
     active: usize,
     hs: [Hand; MAX_HANDS],
+    /// One solo-clap voice per clapper (none if the recordings are missing).
+    voices: Vec<Box<Voice>>,
     rng: Rng,
     room: ClapRoom,
-    att: f32,
-    dec: f32,
+    /// The brightness tilt of the last strike (dB per octave).
+    bright: f32,
+    /// The palms' low thud a group adds (a low-passed copy of the dry claps) and its gain.
+    thud: Biquad,
     low: f32,
-    air: f32,
+    /// The ensemble's colour ([`GROUP`]; the tests vary it).
+    pub(crate) group: Group,
+    dry: [f32; MAX_BLOCK],
     quiet: usize,
     /// Onset of every clapper of the last strike (s), for the tests.
     pub onsets: [f32; MAX_HANDS],
 }
 
+/// Cavity 0 … 1 spans ±`CAVITY_ST` semitones around the recorded palm resonance.
+const CAVITY_ST: f32 = 6.0;
+/// The clappers' habitual cavities spread ±`HAND_ST` semitones (±0.3 octave).
+const HAND_ST: f32 = 2.4;
+/// How a full ensemble differs from one clapper (scaled by the hands beyond the first): the group
+/// claps' centroid lies 0.5–1 kHz above the solo claps' and they hold 10–18 % below 1 kHz
+/// against 3–8 % (spike round 5), from flatter, more open hands, the palms' thud and the room.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Group {
+    /// Cavity shift (semitones) and brightness tilt (dB per octave).
+    pub st: f32,
+    pub tilt: f32,
+    /// Gain of the thud (the dry claps low-passed at `thud_f`).
+    pub low: f32,
+    pub thud_f: f32,
+    /// The room's diffuse gain for one clapper and what a full ensemble adds.
+    pub room_solo: f32,
+    pub room_group: f32,
+}
+
+pub(crate) const GROUP: Group = Group {
+    st: 7.0,
+    tilt: 2.0,
+    low: 6.0,
+    thud_f: 500.0,
+    room_solo: 1.6,
+    room_group: 4.0,
+};
+
 impl ClapEnsemble {
     pub fn new(fs: f32, seed: u32) -> Self {
         let mut rng = Rng::new(seed);
         let mut hs = [Hand::default(); MAX_HANDS];
-        for (k, h) in hs.iter_mut().enumerate() {
-            // The first clapper is the solo one; the others spread ±0.3 octave around the
-            // ensemble's centre.
-            h.base = if k == 0 {
-                1.0
-            } else {
-                2f32.powf(0.3 * rng.bi())
-            };
-            h.q = if k == 0 { 10.0 } else { 6.0 + 6.0 * rng.uni() };
-            h.delay = -1;
-            h.lo = Biquad::lowpass(900.0, 0.7, fs);
+        // The first clapper is the solo one; the others' cavities spread evenly around the
+        // ensemble's, in a random order.
+        let mut order = [0usize; MAX_HANDS - 1];
+        for (k, o) in order.iter_mut().enumerate() {
+            *o = k;
         }
+        for k in (1..order.len()).rev() {
+            order.swap(k, (rng.uni() * (k + 1) as f32) as usize % (k + 1));
+        }
+        for (h, &o) in hs.iter_mut().skip(1).zip(&order) {
+            h.base = HAND_ST * (2.0 * o as f32 / (MAX_HANDS - 2) as f32 - 1.0);
+        }
+        for h in &mut hs {
+            h.delay = -1;
+        }
+        let voices = store()
+            .map(|s| (0..MAX_HANDS).map(|_| Voice::new(&s.clap, fs)).collect())
+            .unwrap_or_default();
         ClapEnsemble {
             fs,
             hands: 8,
@@ -136,12 +176,14 @@ impl ClapEnsemble {
             cavity: 0.5,
             active: 0,
             hs,
+            voices,
             rng,
             room: ClapRoom::new(fs),
-            att: 1.0 - (-1.0 / (0.0003 * fs)).exp(),
-            dec: t60_coef(0.004, fs),
-            low: 2.0,
-            air: 0.25,
+            bright: 0.0,
+            thud: Biquad::lowpass(GROUP.thud_f, 0.7, fs),
+            group: GROUP,
+            low: 0.0,
+            dry: [0.0; MAX_BLOCK],
             quiet: 0,
             onsets: [0.0; MAX_HANDS],
         }
@@ -152,83 +194,93 @@ impl ClapEnsemble {
         let v = v.clamp(0.01, 1.0);
         let fs = self.fs;
         let n = self.hands.clamp(1, MAX_HANDS);
-        self.active = n;
-        // A solo clapper's palm resonance sits at 2.05 kHz, a group's centroid 0.5–1 kHz higher.
+        // A clapper still waiting for its onset claps now, so a fast roll keeps every clap.
+        let bright = self.bright;
+        for (h, voice) in self.hs.iter_mut().zip(&mut self.voices).take(self.active) {
+            if h.delay >= 0 {
+                voice.strike(h.vel, h.gain, controls(h.tune, bright));
+                h.delay = -1;
+            }
+        }
+        self.active = self.active.max(n);
         let group = (n - 1) as f32 / (MAX_HANDS - 1) as f32;
-        let centre = (2050.0 + 550.0 * group) * 2f32.powf((self.cavity - 0.5) * 1.6) * semis(tune);
-        self.low = 0.9 + 1.1 * group;
-        self.air = 0.25 * group;
-        self.room.set(0.2 + 0.12 * group, 1.6 + 2.4 * group, fs);
+        let g = self.group;
+        let centre = (self.cavity - 0.5) * 2.0 * CAVITY_ST + g.st * group + tune;
+        self.bright = g.tilt * group;
+        self.low = g.low * group;
+        self.thud.retune(Biquad::lowpass(g.thud_f, 0.7, fs));
+        self.room
+            .set(0.2 + 0.12 * group, g.room_solo + g.room_group * group, fs);
         for i in 0..n {
             let r1 = self.rng.uni();
             let r2 = self.rng.gauss();
             let r3 = self.rng.uni();
             let h = &mut self.hs[i];
-            // Each clap varies its cavity a little (±4 %); a harder clap closes the cavity
-            // faster and sounds a little brighter.
-            let f =
-                (centre * h.base * (1.0 + 0.04 * r2) * (0.92 + 0.16 * v)).clamp(400.0, 0.45 * fs);
-            h.bp.retune(Biquad::bandpass(f, h.q, fs));
-            h.bp2.retune(Biquad::bandpass(f, h.q * 0.5, fs));
-            let onset = if i == 0 { 0.0 } else { self.spread * r1 };
+            // Each clap varies its cavity a little (±4 %, 0.7 semitones).
+            h.tune = centre + h.base + 0.7 * r2;
+            // The other hands follow over the window, one per slot of it, at random within it.
+            let onset = if i == 0 {
+                0.0
+            } else {
+                self.spread * ((i - 1) as f32 + r1) / (n - 1) as f32
+            };
             self.onsets[i] = onset;
             h.delay = (onset * fs) as i64;
-            h.env = 0.0;
-            h.rise = 0.0;
-            h.gain = v * (0.55 + 0.45 * r3) / (n as f32).sqrt();
+            h.vel = v * (0.75 + 0.25 * r3);
+            h.gain = 1.0 / (n as f32).sqrt();
         }
         self.quiet = 0;
     }
 
+    /// Adds the ensemble to `out` (any length).
     pub fn render(&mut self, out: &mut [f32]) {
-        if self.idle() {
-            return;
+        for chunk in out.chunks_mut(MAX_BLOCK) {
+            if self.idle() {
+                return;
+            }
+            self.block(chunk);
+        }
+    }
+
+    fn block(&mut self, out: &mut [f32]) {
+        let n = out.len();
+        self.dry[..n].fill(0.0);
+        for k in 0..self.active.min(self.voices.len()) {
+            let h = self.hs[k];
+            let c = controls(h.tune, self.bright);
+            let voice = &mut self.voices[k];
+            if h.delay >= 0 && (h.delay as usize) < n {
+                let d = h.delay as usize;
+                voice.render(&mut self.dry[..d]);
+                voice.strike(h.vel, h.gain, c);
+                voice.render(&mut self.dry[d..n]);
+                self.hs[k].delay = -1;
+            } else {
+                if h.delay >= 0 {
+                    self.hs[k].delay -= n as i64;
+                }
+                voice.render(&mut self.dry[..n]);
+            }
         }
         let mut loud = false;
-        for o in out.iter_mut() {
-            let mut s = 0.0;
-            for h in self.hs.iter_mut().take(self.active) {
-                if h.delay > 0 {
-                    h.delay -= 1;
-                    continue;
-                }
-                if h.delay == 0 {
-                    h.delay = -1;
-                    h.rise = 1.0;
-                }
-                h.env += (h.rise - h.env) * self.att;
-                h.rise *= self.dec;
-                if h.env < 1e-7 && h.rise < 1e-7 {
-                    h.env = 0.0;
-                    h.rise = 0.0;
-                    continue;
-                }
-                let n = self.rng.bi() * h.env * h.gain;
-                s += h.bp.run(n) * 7.0 + h.bp2.run(n) + h.lo.run(n) * self.low + n * self.air;
-            }
+        for (o, &d) in out.iter_mut().zip(&self.dry[..n]) {
+            let s = d + self.thud.run(d) * self.low;
             let y = s + self.room.run(s, &mut self.rng);
             loud |= y.abs() > 1e-6;
             *o += y;
         }
-        self.quiet = if loud { 0 } else { self.quiet + out.len() };
+        self.quiet = if loud { 0 } else { self.quiet + n };
         if self.idle() {
             self.active = 0;
             self.room.reset();
-            for h in &mut self.hs {
-                h.bp.reset();
-                h.bp2.reset();
-                h.lo.reset();
-            }
+            self.thud.reset();
         }
     }
 
     pub fn idle(&self) -> bool {
         self.active == 0
-            || (self
-                .hs
-                .iter()
-                .take(self.active)
-                .all(|h| h.delay < 0 && h.env < 1e-7 && h.rise < 1e-7)
+            || (self.hs.iter().take(self.active).all(|h| h.delay < 0)
+                && self.voices.iter().all(|v| v.idle())
                 && (self.room.e < 1e-12 || self.quiet as f32 > 0.1 * self.fs))
     }
 
@@ -237,12 +289,19 @@ impl ClapEnsemble {
         self.room.reset();
         for h in &mut self.hs {
             h.delay = -1;
-            h.env = 0.0;
-            h.rise = 0.0;
-            h.bp.reset();
-            h.bp2.reset();
-            h.lo.reset();
         }
+        for v in &mut self.voices {
+            v.reset();
+        }
+    }
+}
+
+/// A clapper's voice controls.
+fn controls(tune: f32, bright: f32) -> Controls {
+    Controls {
+        tune,
+        bright,
+        ..Controls::default()
     }
 }
 

@@ -17,7 +17,7 @@ const FS: f32 = resynth::ANALYSIS_RATE;
 
 /// Recording `name` at [`FS`].
 fn recording(name: &str) -> Vec<f32> {
-    resynth::to_48k(&sampler::recording(name).expect("recording"))
+    sampler::recording(name).expect("recording")
 }
 
 /// Renders `model` struck once at `vel` for `secs` at the recordings' rate.
@@ -464,4 +464,164 @@ fn a_retuned_tom_sounds_its_pitch() {
             "{st} st: {f:.1} Hz, want {want:.1} ({ct:+.0} ct)"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clap
+
+/// The spike's clap measures (round 5).
+#[derive(Debug)]
+struct ClapM {
+    /// Burst onsets (ms after the first).
+    bursts: Vec<f64>,
+    /// Centroid of the first 30 ms (Hz).
+    cent: f64,
+    /// Band shares (<1, 1–3, 3–12, >12 kHz) of the first 50 ms (%).
+    shares: [f64; 4],
+    /// Energy after 40 ms relative to the total (dB): the room tail.
+    tail_db: f64,
+    t40: f64,
+}
+
+fn clap_m(x: &[f32]) -> ClapM {
+    // 0.5 ms power envelope over 200 ms.
+    let step = (0.0005 * FS) as usize;
+    let e: Vec<f64> = (0..400)
+        .map(|i| {
+            x.get(i * step..((i + 1) * step).min(x.len()))
+                .map_or(0.0, |c| {
+                    c.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / step as f64
+                })
+        })
+        .collect();
+    let mx = e.iter().copied().fold(1e-30, f64::max);
+    let db: Vec<f64> = e
+        .iter()
+        .map(|v| 10.0 * (v / mx).max(1e-12).log10())
+        .collect();
+    // Bursts: rises of at least 6 dB within 1.5 ms to a local maximum above −18 dB, 2 ms apart.
+    let mut bursts: Vec<f64> = Vec::new();
+    let mut last = -100.0f64;
+    for i in 3..db.len() - 2 {
+        let t = i as f64 * 0.5;
+        let is_max = db[i] >= db[i - 1] && db[i] >= db[i + 1] && db[i] >= db[i + 2];
+        if is_max && db[i] > -18.0 && db[i] - db[i - 3] >= 6.0 && t - last >= 2.0 {
+            bursts.push(t);
+            last = t;
+        }
+    }
+    if bursts.is_empty() {
+        bursts.push(0.0);
+    }
+    let b0 = bursts[0];
+    let s0 = ((b0 / 0.5) as usize * step).saturating_sub(2 * step);
+    let spec = |len: usize| -> Vec<f64> {
+        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(4096);
+        let (mut input, mut out) = (fft.make_input_vec(), fft.make_output_vec());
+        for (i, v) in input.iter_mut().take(len.min(4096)).enumerate() {
+            *v = f64::from(*x.get(s0 + i).unwrap_or(&0.0));
+        }
+        let _ = fft.process(&mut input, &mut out);
+        out[..2048].iter().map(|c| c.norm_sqr()).collect()
+    };
+    let bin = f64::from(FS) / 4096.0;
+    let p30 = spec((0.03 * FS) as usize);
+    let (mut num, mut den) = (0.0, 0.0);
+    for (k, v) in p30.iter().enumerate().skip(1) {
+        num += k as f64 * bin * v;
+        den += v;
+    }
+    let p50 = spec((0.05 * FS) as usize);
+    let edges = [1000.0, 3000.0, 12000.0];
+    let tot: f64 = p50.iter().skip(1).sum::<f64>().max(1e-300);
+    let mut shares = [0.0; 4];
+    for (k, v) in p50.iter().enumerate().skip(1) {
+        let j = edges
+            .iter()
+            .position(|&e| (k as f64 * bin) < e)
+            .unwrap_or(3);
+        shares[j] += v / tot * 100.0;
+    }
+    let total: f64 = x
+        .iter()
+        .map(|v| f64::from(*v).powi(2))
+        .sum::<f64>()
+        .max(1e-30);
+    let after: f64 = x
+        .iter()
+        .skip(s0 + (0.04 * FS) as usize)
+        .map(|v| f64::from(*v).powi(2))
+        .sum();
+    ClapM {
+        bursts: bursts.iter().map(|t| t - b0).collect(),
+        cent: num / den.max(1e-300),
+        shares,
+        tail_db: 10.0 * (after / total).max(1e-12).log10(),
+        t40: time_to_minus(x, 40.0),
+    }
+}
+
+#[test]
+fn the_solo_clap_hold_outs_meet_the_recordings() {
+    use sampler::{CLAP_FILES, CLAP_PARTIALS, CLAP_VELS as V};
+    let m = model(
+        &[CLAP_FILES[0], CLAP_FILES[3]],
+        &[V[0], V[3]],
+        &resynth::CLAP,
+        CLAP_PARTIALS,
+    );
+    let mut bad = Vec::new();
+    for idx in [1, 2] {
+        let r = clap_m(&recording(CLAP_FILES[idx]));
+        let c = clap_m(&render(m, V[idx], 0.6));
+        eprintln!("{}: {c:?}\n  recording {r:?}", CLAP_FILES[idx]);
+        // The spike's ranges (round 5): one palm resonance, the recordings' tail.
+        if c.bursts.len() > 2
+            || !(1700.0..=2550.0).contains(&c.cent)
+            || c.shares[1] < 75.0
+            || (c.tail_db - r.tail_db).abs() > 3.5
+            || !(0.05..=0.1).contains(&c.t40)
+        {
+            bad.push(format!("{}: {c:?}", CLAP_FILES[idx]));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("; "));
+}
+
+/// The default ensemble's measures over six seeds.
+fn group_claps(g: crate::clap::Group) -> Vec<ClapM> {
+    (1..=6)
+        .map(|seed| {
+            let mut e = crate::clap::ClapEnsemble::new(FS, seed);
+            e.group = g;
+            e.strike(1.0, 0.0);
+            let mut x = vec![0.0f32; (0.6 * FS) as usize];
+            e.render(&mut x);
+            clap_m(&x)
+        })
+        .collect()
+}
+
+#[test]
+fn the_default_clap_ensemble_sounds_like_the_group_recordings() {
+    // The VCSL group claps (spike round 5): 6–9 bursts within 51–78 ms, centroid 2508–3440 Hz,
+    // 10–18 % below 1 kHz, tail −3.3 … −6.9 dB, −40 dB after 0.19–0.2 s; the spike's ranges.
+    let mut bad = Vec::new();
+    for (seed, c) in group_claps(crate::clap::GROUP).iter().enumerate() {
+        let span = c.bursts.last().copied().unwrap_or(0.0);
+        eprintln!(
+            "seed {seed}: {} bursts over {span:.0} ms, {c:?}",
+            c.bursts.len()
+        );
+        if !(5..=11).contains(&c.bursts.len())
+            || !(40.0..=85.0).contains(&span)
+            || !(2300.0..=3600.0).contains(&c.cent)
+            || c.shares[0] < 8.0
+            || !(-9.0..=-2.0).contains(&c.tail_db)
+            || !(0.13..=0.25).contains(&c.t40)
+        {
+            bad.push(format!("seed {seed}: {c:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("; "));
 }
