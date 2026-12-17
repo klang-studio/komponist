@@ -346,29 +346,25 @@ fn a_membrane_sounds_its_tuning_within_10_cents() {
 #[test]
 fn velocity_raises_the_spectral_centroid() {
     use crate::membrane::{Membrane, Stroke};
-    // The membranes, as the spike measured them: 0.5 s after strikes of rising force.
+    // The snare's membrane, as the spike measured it: 0.5 s after strikes of rising force.
     let e = Engine::new(RATE);
-    let vals = |o: Obj| e.values(o as usize);
-    for (name, spec) in [
-        ("snare", crate::engine::snare_spec(&vals(Obj::Snare), 0.0)),
-        ("tom", crate::engine::tom_spec(1, &vals(Obj::Tom2), 0.0)),
-    ] {
-        let c: Vec<f32> = [0.2f32, 0.6, 1.0]
-            .iter()
-            .map(|&v| {
-                let mut m = Membrane::new(80, RATE, 3);
-                m.configure(spec);
-                m.strike(Stroke::Hit, v);
-                let mut y = vec![0.0; 24_000];
-                for ch in y.chunks_mut(64) {
-                    m.render(&[], ch);
-                }
-                centroid(&y)
-            })
-            .collect();
-        assert!(c[0] < c[1] && c[1] < c[2], "{name}: {c:?}");
-    }
-    // The recorded cymbals through the engine.
+    let spec = crate::engine::snare_spec(&e.values(Obj::Snare as usize), 0.0);
+    let c: Vec<f32> = [0.2f32, 0.6, 1.0]
+        .iter()
+        .map(|&v| {
+            let mut m = Membrane::new(80, RATE, 3);
+            m.configure(spec);
+            m.strike(Stroke::Hit, v);
+            let mut y = vec![0.0; 24_000];
+            for ch in y.chunks_mut(64) {
+                m.render(&[], ch);
+            }
+            centroid(&y)
+        })
+        .collect();
+    assert!(c[0] < c[1] && c[1] < c[2], "snare: {c:?}");
+    // The recorded and resynthesized cymbals through the engine (the toms follow their
+    // recordings, whose centroid hardly moves with force: 92/89/95 Hz on the 18″, spike round 5).
     for art in [Art::Closed, Art::Bow, Art::Crash] {
         let c = |vel| {
             let mut e = engine_with(RATE, &[("kit_room", 0.0), ("kit_overheads", -24.0)]);

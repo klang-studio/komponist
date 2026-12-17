@@ -13,7 +13,7 @@
 //! - **Routing:** acoustic outputs feed the close signal, the overheads, the room and the
 //!   sympathetic send; analog outputs feed the close signal and the room only (concept §4.9).
 //! - **Sympathetic resonance** (concept §4.7): the kick's acoustic output excites the toms'
-//!   heads, kick and toms together the snare head and its wires, scaled by the kit's resonance;
+//!   partials (through the weights of their last strike), kick and toms together the snare head and its wires, scaled by the kit's resonance;
 //!   feed-forward only (objects render in that order), so nothing can build up. At 0 the objects
 //!   are independent.
 
@@ -29,6 +29,7 @@ use crate::params::{
 };
 use crate::resynth::{self, Voice};
 use crate::sampler::{Controls, Cymbal, Set, store};
+use crate::toms::Tom;
 use crate::wires::{RIVET_BANDS, Rattle};
 
 /// The articulations of the note map.
@@ -91,12 +92,20 @@ const POS_CLAP: f32 = 0.0;
 mod trim {
     pub const KICK: [f32; 2] = [2.134, 0.834];
     pub const SNARE: [f32; 2] = [1.494, 1.082];
-    pub const TOM: [f32; 2] = [0.893, 0.436];
+    pub const TOM: [f32; 2] = [2.841, 0.436];
     pub const HATS: [f32; 2] = [1.321, 2.602];
     pub const RIDE: [f32; 2] = [18.288, 1.351];
-    pub const CRASH: [f32; 2] = [10.069, 0.915];
+    pub const CRASH: [f32; 2] = [9.827, 0.915];
     pub const CLAP: [f32; 2] = [16.436, 2.944];
 }
+
+/// The toms' defaults of damping, strike position and pitch drop, at which they play their
+/// recordings unchanged; damping 1 shortens the decay by 0.3^0.7, strike position 1 (the edge)
+/// tilts the spectrum by `TOM_TILT` × 0.65 dB per octave.
+const TOM_DAMPING: f32 = 0.3;
+const TOM_STRIKE: f32 = 0.35;
+const TOM_DROP: f32 = 0.4;
+const TOM_TILT: f32 = 4.0;
 
 /// The hand on the crash's edge: T60 (s) of its partials, noise and attack (spike round 4).
 const CRASH_CHOKE_T60: f32 = 0.5;
@@ -114,7 +123,9 @@ pub(crate) const OUTPUT: f32 = 0.1;
 /// Sympathetic sends at full resonance: the kick's close signal into the toms' heads, kick and
 /// toms into the snare's head and wires (as force per sample; at the default resonance they add a
 /// few tenths of a dB, `tests.rs` checks it).
-const SYM_TOMS: f32 = 3.6e-4;
+/// The kick drives the resynthesized toms through their strike weights (unit-area force), in the
+/// polarity at which their low partials add to the kick's instead of thinning it.
+const SYM_TOMS: f32 = -8.0e-4;
 const SYM_SNARE: f32 = 1.8e-4;
 
 /// The model switch of one object: latched at a strike, the old model's tail fades.
@@ -300,34 +311,6 @@ pub(crate) fn snare_spec(v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
     }
 }
 
-/// A tom's head (the spike's round-5 membrane, sized after the 14″, 18″ and 22″ references).
-pub(crate) fn tom_spec(i: usize, v: &[f32; BLOCK], tune: f32) -> MembraneSpec {
-    let d = v[tom::DAMPING];
-    let attack = v[tom::ATTACK];
-    MembraneSpec {
-        f0: [95.5, 63.5, 44.5][i] * semis(tune),
-        modes: 80,
-        t60: [1.7, 1.05, 2.85][i] * v[tom::DECAY] * 0.3f32.powf(d - 0.3),
-        slope: 0.25,
-        damping: 0.05 + 0.3 * d,
-        pitch_drop: [0.025, 0.02, 0.01][i] * v[tom::DROP] / 0.4,
-        pairs: 0,
-        reso_gain: 0.0,
-        coupling: 0.0,
-        reso: 1.0,
-        strike_r: 0.1 + 0.65 * v[tom::STRIKE],
-        mic_r: 0.45,
-        mic_theta: 0.7,
-        contact: Contact::new(1.5, 0.0018),
-        click: 0.3 * attack,
-        shell: [(400.0, 4.0, 0.0); 3],
-        mono_damp: [0.4, 1.0, 0.4][i],
-        tilt: 0.8,
-        stick: 2.0 * attack,
-        ..MembraneSpec::default()
-    }
-}
-
 /// Kessel's engine.
 pub struct Engine {
     fs: f32,
@@ -336,7 +319,7 @@ pub struct Engine {
     kick: (Switch, Membrane, BridgedT, Out),
     snare: (Switch, Membrane, AnalogSnare, Out),
     clap: (Switch, Clap, Out),
-    toms: [(Switch, Membrane, BridgedT, Out); 3],
+    toms: [(Switch, Tom, BridgedT, Out); 3],
     hats: (Switch, Cymbal, Metal, Out),
     ride: (Switch, Cymbal, Metal, Out),
     rivets: Rattle,
@@ -378,7 +361,7 @@ impl Engine {
             toms: std::array::from_fn(|i| {
                 (
                     Switch::new(fs),
-                    Membrane::new(80, fs, 31 + i as u32),
+                    Tom::new(i, fs),
                     BridgedT::new(fs, 43 + i as u32),
                     Out::new(),
                 )
@@ -592,7 +575,6 @@ impl Engine {
                 let (sw, ac, an, _) = &mut self.toms[i];
                 sw.latch(m);
                 if std::mem::take(&mut vals.dirty) {
-                    ac.configure(tom_spec(i, &v, tune));
                     an.f0 = [196.0, 147.0, 98.0][i] * semis(tune);
                     an.decay = v[tom::A_DECAY];
                     an.depth = semis(v[tom::A_DEPTH]) - 1.0;
@@ -603,7 +585,14 @@ impl Engine {
                     an.tone = 7000.0;
                 }
                 if m == ACOUSTIC {
-                    ac.strike(Stroke::Hit, f);
+                    let c = resynth::Controls {
+                        tune: 0.0,
+                        decay: v[tom::DECAY] * 0.3f32.powf(v[tom::DAMPING] - TOM_DAMPING),
+                        bright: TOM_TILT * (v[tom::STRIKE] - TOM_STRIKE),
+                        attack: undb((v[tom::ATTACK] - 0.5) * 12.0),
+                        glide: v[tom::DROP] / TOM_DROP,
+                    };
+                    ac.strike(f, tune, c);
                 } else {
                     an.strike(f);
                 }

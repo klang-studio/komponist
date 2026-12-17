@@ -1,11 +1,12 @@
-//! The recordings (Karoryfer Samples, Unruly Drums and Unruly Cymbals, close mics, CC0): a
-//! process-wide store, and the player of the acoustic hi-hat and ride.
+//! The recordings (Karoryfer Samples: Unruly Drums, Unruly Cymbals and Big Rusty Drums, close
+//! mics, CC0): a process-wide store, and the player of the acoustic hi-hat and ride.
 //!
 //! - Store: the FLAC files in `samples/` are compiled into the binary and decoded once per
 //!   process on the first activation (never on the audio thread), shared by every instance. The
 //!   hi-hat and ride recordings are trimmed (onset, tail below −70 dB) and kept as 16-bit mono at
-//!   their recorded 44.1 kHz. The crash recordings are only analysed for its resynthesis
-//!   ([`crate::resynth`]); the store keeps the model, not the audio.
+//!   their recorded 44.1 kHz. The crash and tom recordings (Big Rusty Drums too) are only
+//!   analysed for their resynthesis ([`crate::resynth`]); the store keeps the models, not the
+//!   audio.
 //! - Velocity: the nearest recorded layer, with a gain that follows the layers' loudness
 //!   (interpolated in dB between neighbouring layers, extrapolated below the softest); the round
 //!   robins of a layer take turns.
@@ -137,6 +138,16 @@ pub const CRASH_FILES: [&str; 3] = ["cr_edge_vl1_rr1", "cr_edge_vl3_rr1", "cr_ed
 pub const CRASH_VELS: [f32; 3] = [0.3, 0.65, 1.0];
 /// Partials of the crash model (round 4: N600 buys little over N300 for twice the CPU).
 pub const CRASH_PARTIALS: usize = 300;
+/// The tom recordings (Big Rusty Drums, centre hits, close mic): 14″, 18″ and 22″, soft, middle
+/// and loud, and the velocities the analysis gives them (spike round 5).
+pub const TOM_FILES: [[&str; 3]; 3] = [
+    ["t14_vl1_rr1", "t14_vl4_rr1", "t14_vl6_rr1"],
+    ["t18_vl1_rr1", "t18_vl5_rr1", "t18_vl8_rr1"],
+    ["t22_vl1_rr1", "t22_vl4_rr1", "t22_vl7_rr1"],
+];
+pub const TOM_VELS: [f32; 3] = [0.3, 0.65, 1.0];
+/// Partials per tom model (round 5).
+pub const TOM_PARTIALS: usize = 60;
 
 /// The decoded recordings and the resynthesis models.
 pub struct Store {
@@ -144,6 +155,8 @@ pub struct Store {
     tables: Vec<Box<[f32]>>,
     /// The crash's resynthesis model.
     pub crash: Model,
+    /// The 14″, 18″ and 22″ toms' resynthesis models.
+    pub toms: [Model; 3],
     /// Bytes of decoded audio and models in memory.
     pub bytes: usize,
 }
@@ -216,11 +229,14 @@ fn load() -> Result<Store, String> {
         .map(|k| sinc_table(0.97 * 2f32.powf(-(k as f32) / 4.0)))
         .collect();
     let crash = model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS)?;
-    bytes += crash.bytes();
+    let [t0, t1, t2] = TOM_FILES.map(|f| model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS));
+    let toms = [t0?, t1?, t2?];
+    bytes += crash.bytes() + toms.iter().map(Model::bytes).sum::<usize>();
     Ok(Store {
         sets,
         tables,
         crash,
+        toms,
         bytes,
     })
 }
@@ -235,7 +251,14 @@ fn model(
     let layers = names
         .iter()
         .zip(vels)
-        .map(|(name, &vel)| Ok(resynth::analyse(&recording(name)?, SOURCE_RATE, vel, cfg)))
+        .map(|(name, &vel)| {
+            Ok(resynth::analyse(
+                &resynth::to_48k(&recording(name)?),
+                resynth::ANALYSIS_RATE,
+                vel,
+                cfg,
+            ))
+        })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(Model::new(&layers.iter().collect::<Vec<_>>(), partials))
 }

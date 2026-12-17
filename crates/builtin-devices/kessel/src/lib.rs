@@ -8,9 +8,10 @@
 //! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
 //!   ([`membrane`], [`wires`], [`modal`], [`exciter`]).
 //! - The clap: an ensemble of clappers with a short room ([`clap`]).
-//! - Acoustic crash: resynthesized from CC0 recordings, partials with two-slope decays, noise
-//!   bands and the recorded attack ([`resynth`]); acoustic hi-hat and ride play CC0 recordings
-//!   from a store shared by every instance ([`sampler`]).
+//! - Acoustic toms and crash: resynthesized from CC0 recordings (14″, 18″ and 22″ toms, a crash),
+//!   partials with two-slope decays, noise bands and the recorded attack ([`resynth`],
+//!   [`toms`]); acoustic hi-hat and ride play CC0 recordings. Recordings and models live in a
+//!   store shared by every instance ([`sampler`]).
 //! - Analog models: bridged-T resonators, the snare circuit, the six-square metallic cluster and
 //!   the clap circuit ([`circuit`]).
 //! - The kit bus: placement, overheads, room ([`kit`]), the note map and the objects
@@ -37,6 +38,7 @@ pub mod params;
 pub mod presets;
 pub mod resynth;
 pub mod sampler;
+pub mod toms;
 pub mod wires;
 
 #[cfg(test)]

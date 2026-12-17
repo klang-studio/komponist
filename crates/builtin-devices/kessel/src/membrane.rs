@@ -1,4 +1,4 @@
-//! Membranes (concept §4.3): kick and snare heads, and the toms' heads in the model variant.
+//! Membranes (concept §4.3): kick and snare heads.
 //!
 //! - **Modes:** the Bessel modes of a circular membrane (ratios `j_mn / j_01`), the lowest pulled
 //!   down by air loading and the second head ((1,1) × 0.94, (2,1) × 0.95, (0,2) × 0.97,
@@ -23,7 +23,7 @@ use crate::filter::{Biquad, Rng, t60_coef};
 use crate::modal::{MAX_BLOCK, ModalBank};
 use crate::wires::{Rattle, SNARE_BANDS};
 
-/// Modes kept in the table (the toms' model variant uses 80).
+/// Modes kept in the table.
 const TABLE_MODES: usize = 96;
 /// Radius steps of the shape table.
 const SHAPE_STEPS: usize = 32;

@@ -38,6 +38,8 @@ pub const BP_MS: [f32; NBP] = [
     6500.0, 8000.0, 10000.0, 13000.0, 16000.0,
 ];
 pub const NBP: usize = 32;
+/// Band power below which the residual is silent (−140 dB).
+const NOISE_FLOOR: f32 = 1e-14;
 /// From this time (s) on the residual comes from the high-resolution tracking STFT.
 const LONG_T: f32 = 0.2;
 /// The energy that sets a strike's level is measured over this time (s).
@@ -151,7 +153,7 @@ impl Fit {
 /// The analysis of one recording.
 pub struct Layer {
     vel: f32,
-    fits: Vec<Fit>,
+    pub(crate) fits: Vec<Fit>,
     /// Recording band power minus its noise floor, per band and breakpoint (mean-square signal
     /// power in the band).
     band_pow: Vec<[f32; NBP]>,
@@ -267,6 +269,38 @@ fn track_peak(x: &[f32], fs: f32, t: f32, f: f32) -> f32 {
     ((k as f64 + d.clamp(-0.5, 0.5)) * bin) as f32
 }
 
+/// The rate the analysis runs at: the spike's, so its window lengths and thresholds hold as
+/// tuned (`analyse` takes any rate, but the windows are counted in samples).
+pub const ANALYSIS_RATE: f32 = 48_000.0;
+
+/// Band-limited resampling of a whole recording from 44.1 to 48 kHz (zero-padded spectrum,
+/// non-RT).
+pub fn to_48k(x: &[f32]) -> Vec<f32> {
+    let n = x.len().div_ceil(147) * 147;
+    let m = n / 147 * 160;
+    let mut planner = RealFftPlanner::<f64>::new();
+    let fwd = planner.plan_fft_forward(n);
+    let inv = planner.plan_fft_inverse(m);
+    let mut input = fwd.make_input_vec();
+    for (a, b) in input.iter_mut().zip(x) {
+        *a = f64::from(*b);
+    }
+    let mut spec = fwd.make_output_vec();
+    let _ = fwd.process(&mut input, &mut spec);
+    let mut wide = inv.make_input_vec();
+    let top = spec.len() - 1;
+    wide[..top].copy_from_slice(&spec[..top]);
+    // The old Nyquist bin is split between its positive and negative frequency.
+    wide[top] = spec[top] * 0.5;
+    let mut out = inv.make_output_vec();
+    let _ = inv.process(&mut wide, &mut out);
+    let scale = 1.0 / n as f64;
+    out.iter()
+        .take(x.len() * 160 / 147)
+        .map(|v| (v * scale) as f32)
+        .collect()
+}
+
 /// Cuts a recording to 1 ms before its onset (−30 dB under the peak), as the spike did.
 pub fn trim_onset(x: &[f32], fs: f32) -> Vec<f32> {
     let pk = x.iter().fold(0.0f32, |a, v| a.max(v.abs()));
@@ -278,8 +312,7 @@ pub fn trim_onset(x: &[f32], fs: f32) -> Vec<f32> {
 pub fn analyse(x: &[f32], fs: f32, vel: f32, cfg: &Cfg) -> Layer {
     let dur = x.len() as f32 / fs;
     // 1. Frequencies: long STFT, power averaged over the frequency window.
-    let sc = |n: usize| (n as f32 * fs / 48_000.0).round() as usize & !1;
-    let (nl, nfl, hl) = (sc(16384), sc(32768), sc(4096));
+    let (nl, nfl, hl) = (16384usize, 32768usize, 4096usize);
     let binl = fs / nfl as f32;
     let frames_l = ((cfg.freq_secs.min(dur) * fs) as usize / hl).max(1);
     let skip = if cfg.freq_start > 0.0 {
@@ -357,7 +390,7 @@ pub fn analyse(x: &[f32], fs: f32, vel: f32, cfg: &Cfg) -> Layer {
     merged.truncate(2000);
 
     // 2. Tracking STFT and fits.
-    let nt = sc(cfg.nt);
+    let nt = cfg.nt;
     let hop = nt / 16;
     let bint = fs / nt as f32;
     let frames = x.len() / hop;
@@ -537,7 +570,7 @@ pub fn analyse(x: &[f32], fs: f32, vel: f32, cfg: &Cfg) -> Layer {
     let meas: Vec<[f32; NBP]> = order.iter().map(|&i| meas[i]).collect();
 
     // 3. Band power of the recording (short STFT), minus its noise floor, at the breakpoints.
-    let (ns, hs) = (sc(1024), (0.005 * fs) as usize);
+    let (ns, hs) = (1024usize, (0.005 * fs) as usize);
     let bins = fs / ns as f32;
     let fr_s = x.len() / hs;
     let st = stft_power(x, ns, ns, hs, fr_s);
@@ -905,6 +938,9 @@ struct Event {
     t: u64,
     g: f32,
     env: [[f32; NBP]; NB],
+    /// Breakpoint time (ms, before the decay control) after which every band stays below the
+    /// noise floor: the strike's residual ends there.
+    end: f32,
 }
 
 /// A recorded transient playing: layers `i` and `j` mixed by `w`, scaled by `s`.
@@ -982,7 +1018,7 @@ impl Voice {
             bank.set_mode(k, f, t, 0.0, sign[k]);
         }
         bank.commit();
-        Box::new(Voice {
+        let mut v = Box::new(Voice {
             model,
             fs,
             bank,
@@ -997,6 +1033,7 @@ impl Voice {
                 t: 0,
                 g: 0.0,
                 env: [[0.0; NBP]; NB],
+                end: 0.0,
             }; EVENTS],
             trans: [Trans {
                 on: false,
@@ -1014,7 +1051,14 @@ impl Voice {
             glide: (0, 0.0, 0.1),
             input: [0.0; MAX_BLOCK],
             tmp: [0.0; MAX_BLOCK],
-        })
+        });
+        // Weights of the middle layer, so an input reaches the modes before the first strike
+        // (the sympathetic resonance of the toms).
+        let mid = v.model.vels[v.model.vels.len() / 2];
+        v.configure(mid, 1.0, Controls::default());
+        v.glide.1 = 0.0;
+        v.bank.commit_scaled(1.0);
+        v
     }
 
     /// Bank modes in use.
@@ -1027,6 +1071,14 @@ impl Voice {
         if vel <= 0.0 || gain <= 0.0 {
             return;
         }
+        let (i, j, w, g) = self.configure(vel, gain, c);
+        self.choke_at = None;
+        self.pulses.strike(CONTACT, vel, 1.0 / vel, self.fs, 0);
+        self.events_and_transient(i, j, w, g, c);
+    }
+
+    /// Sets the modes for a strike at `vel` with `gain` and `c`: (layer pair, weight, gain).
+    fn configure(&mut self, vel: f32, gain: f32, c: Controls) -> (usize, usize, f32, f32) {
         let m = self.model;
         let (i, w, g) = m.interp(vel);
         let j = (i + 1).min(m.vels.len() - 1);
@@ -1080,8 +1132,12 @@ impl Voice {
             ga.1 * (1.0 - w) + gb.1 * w,
         );
         self.bank.commit_scaled(ft * (1.0 + self.glide.1));
-        self.choke_at = None;
-        self.pulses.strike(CONTACT, vel, 1.0 / vel, self.fs, 0);
+        (i, j, w, g)
+    }
+
+    /// Starts the residual envelope and the recorded transient of a strike.
+    fn events_and_transient(&mut self, i: usize, j: usize, w: f32, g: f32, c: Controls) {
+        let m = self.model;
         // The residual envelope of this strike (dB interpolation between layers).
         let k = slot(self.events.iter().map(|e| (e.on, e.t)));
         let e = &mut self.events[k];
@@ -1094,6 +1150,12 @@ impl Voice {
                 *v = (x.ln() * (1.0 - w) + y.ln() * w).exp();
             }
         }
+        let quiet = |k: usize| e.env.iter().all(|env| e.g * env[k] < NOISE_FLOOR);
+        let last = (0..NBP)
+            .rev()
+            .find(|&k| !quiet(k))
+            .map_or(0, |k| (k + 1).min(NBP - 1));
+        e.end = BP_MS[last];
         // The recorded transient, at the layers' interpolated level.
         if c.attack > 0.0 {
             let (ta, tb) = (&m.trans[i], &m.trans[j]);
@@ -1155,8 +1217,14 @@ impl Voice {
 
     /// Adds `out.len() ≤ MAX_BLOCK` frames to `out`.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_with(&[], out);
+    }
+
+    /// [`Voice::render`] with `input` (as many frames, or none) added to the strike force: a
+    /// sympathetic excitation through the weights of the last strike.
+    pub fn render_with(&mut self, input: &[f32], out: &mut [f32]) {
         let n = out.len().min(MAX_BLOCK);
-        if self.idle() {
+        if self.idle() && input.iter().all(|x| x.abs() < 1e-9) {
             self.now += n as u64;
             return;
         }
@@ -1182,6 +1250,9 @@ impl Voice {
             }
         }
         self.pulses.read(&mut self.input[..n]);
+        for (a, b) in self.input[..n].iter_mut().zip(input) {
+            *a += b;
+        }
         self.tmp[..n].fill(0.0);
         self.bank.process(&self.input[..n], &mut self.tmp[..n]);
         if m.ramp_partials {
@@ -1204,7 +1275,7 @@ impl Voice {
         let mut pows = [0.0f32; NB];
         for e in self.events.iter_mut().filter(|e| e.on) {
             let age = t_mid.saturating_sub(e.t);
-            if age as f32 / fs >= last || cg < 1e-4 {
+            if age as f32 / fs >= last.min(e.end / 1000.0 * dec) || cg < 1e-4 {
                 e.on = false;
                 continue;
             }
@@ -1221,7 +1292,7 @@ impl Voice {
         let mut any = false;
         for b in 0..NB {
             let p = pows[b] * cg * cg;
-            if p >= 1e-14 {
+            if p >= NOISE_FLOOR {
                 any = true;
                 gains[b] = (p / self.noise.var[b]).sqrt() * self.tilt[b] * 1.732_050_8;
             }
