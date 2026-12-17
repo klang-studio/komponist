@@ -919,6 +919,43 @@ pub fn short_names(t: Lang) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The text the card shows for every parameter in language `t`, `(id, text)` in wire order: the
+/// short name, or a shorter one where the short name does not fit one cell (52 points of
+/// `type.device-label`). The part's tab names the rest.
+pub fn card_names(t: Lang) -> Vec<(String, String)> {
+    short_names(t)
+        .into_iter()
+        .map(|(id, short)| {
+            let card = card_text(t, &id).map_or(short, str::to_owned);
+            (id, card)
+        })
+        .collect()
+}
+
+/// The card's text for `id` where its short name is too wide for one cell, else `None`.
+fn card_text(t: Lang, id: &str) -> Option<&'static str> {
+    Some(match id {
+        "kit_tune" => t.param_kessel_tuning(),
+        "kit_room_size" => t.param_kessel_size(),
+        "kit_overheads" => t.label_kessel_card_overheads(),
+        "kit_resonance" | "hats_analog_reso" => t.label_kessel_card_resonance(),
+        "kick_reso_head" => t.label_kessel_card_reso_head(),
+        "kick_reso_tune" => t.label_kessel_card_reso_tuning(),
+        "kick_shell" => t.label_kessel_card_shell_ring(),
+        "kick_mic" => t.label_kessel_card_mic(),
+        "snare_wire_tension" => t.label_kessel_card_wire_tension(),
+        "snare_rim_tone" => t.label_kessel_card_rim_tone(),
+        "snare_stick" => t.label_kessel_card_stick(),
+        "snare_analog_noise_decay" => t.label_kessel_card_noise_decay(),
+        "clap_analog_bright" => t.label_kessel_card_clap_tone(),
+        "clap_analog_decay" => t.label_kessel_card_clap_decay(),
+        "hats_tip" => t.label_kessel_card_tip(),
+        _ if id.ends_with("_strike") => t.label_kessel_card_strike(),
+        _ if id.ends_with("_bright") => t.label_kessel_card_brightness(),
+        _ => return None,
+    })
+}
+
 /// The `(object, slot)` of every wire id, in wire order.
 pub fn routes() -> Vec<(Obj, usize)> {
     table(Lang::De)

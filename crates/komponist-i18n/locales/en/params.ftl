@@ -1583,6 +1583,39 @@ label-kessel-pedal = Pedal
 # kessel: ride articulation and step row, the bell.
 label-kessel-bell = Bell
 
+# kessel: the card's texts where a part's parameter name does not fit one cell (52 points of
+# `type.device-label`); the full name stays in every other view (#580).
+# kessel card: the overhead level on the kit page.
+label-kessel-card-overheads = Overhead
+# kessel card: the kit's sympathetic resonance and the analog hi-hat's resonance.
+label-kessel-card-resonance = Reso
+# kessel card: the kick's resonant head.
+label-kessel-card-reso-head = Reso
+# kessel card: the kick's resonant head tuning.
+label-kessel-card-reso-tuning = Reso Tn.
+# kessel card: the kick's shell ring.
+label-kessel-card-shell-ring = Shell Ring
+# kessel card: the kick's microphone distance.
+label-kessel-card-mic = Mic Dist.
+# kessel card: the strike point of kick, snare and toms.
+label-kessel-card-strike = Strike
+# kessel card: the snare wires' tension.
+label-kessel-card-wire-tension = Tension
+# kessel card: the snare's rim tone.
+label-kessel-card-rim-tone = Rim Tone
+# kessel card: the stick weight on the snare.
+label-kessel-card-stick = Stick
+# kessel card: the analog snare's noise decay.
+label-kessel-card-noise-decay = Tail
+# kessel card: the brightness of a part.
+label-kessel-card-brightness = Bright
+# kessel card: the analog clap's brightness.
+label-kessel-card-clap-tone = Clap Tone
+# kessel card: the analog clap's decay.
+label-kessel-card-clap-decay = Clap Time
+# kessel card: the hi-hat's stick part, tip to shoulder.
+label-kessel-card-tip = Stick Part
+
 ## Forte
 forte-model = Model
 forte-hardness = Hardness

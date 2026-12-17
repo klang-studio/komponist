@@ -250,33 +250,11 @@ impl komponist_device_adapter::AudioDefinition for Kessel {
         }
         // The full names (part and parameter) serve automation and the parameter list; the card
         // shows the short ones under the part's tab. A cell that follows the model switch binds
-        // two parameters, which the SDK lets share one card label only, so those cells show the
-        // full names (contract change request in the #580 report).
-        let fixed: std::collections::BTreeSet<String> = english
-            .pages
-            .iter()
-            .flat_map(|page| &page.cells)
-            .filter_map(|cell| match &cell.param {
-                CellParam::Id(id) => Some(vec![id.as_str().to_owned()]),
-                CellParam::Template(t) => Some(
-                    (1..=3)
-                        .map(|n| {
-                            t.replace(
-                                &format!("{{{}}}", komponist_kessel::layout::TOM_VIEW),
-                                &n.to_string(),
-                            )
-                        })
-                        .collect(),
-                ),
-                _ => None,
-            })
-            .flatten()
-            .collect();
+        // one parameter per model, and each binding carries its own short name.
         let mut card_labels = BTreeMap::new();
-        for (en, de) in komponist_kessel::params::short_names(Lang::En)
+        for (en, de) in komponist_kessel::params::card_names(Lang::En)
             .into_iter()
-            .zip(komponist_kessel::params::short_names(Lang::De))
-            .filter(|(en, _)| fixed.contains(&en.0))
+            .zip(komponist_kessel::params::card_names(Lang::De))
         {
             card_labels.insert(
                 ParamId::new(en.0),

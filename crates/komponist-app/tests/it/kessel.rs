@@ -1,9 +1,9 @@
 //! Kessel (#580) in the app: the catalog entry, the kit's default step rows from its pad bank,
-//! and snapshots of its seven pages.
+//! the card's short labels per model, and snapshots of its seven pages.
 
 use egui::Pos2;
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
@@ -118,4 +118,131 @@ fn snapshot_of_the_seven_pages() {
         }
     }
     results.unwrap();
+}
+
+/// Click the option `option` of a segment or selector on the card („Modell: Analog“).
+fn click_option(h: &mut Harness<'_, App>, option: &str) {
+    let suffix = format!(": {option}");
+    let at = h
+        .get_all_by_role(Role::RadioButton)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.ends_with(&suffix))
+        })
+        .unwrap_or_else(|| panic!("option {option}"))
+        .rect()
+        .center();
+    click_at(h, at);
+    h.run_steps(3);
+}
+
+/// The names of the knobs on the card, as drawn: elided where they do not fit a cell.
+fn knob_names(h: &Harness<'_, App>) -> Vec<(String, String)> {
+    use komponist_ui::widgets::device::{LABEL, cell_width, elided_galley};
+    use komponist_ui::widgets::metrics::device::KNOB_CELL_NAME_INSET;
+
+    let painter = h.ctx.layer_painter(egui::LayerId::debug());
+    let room = cell_width(1) - 2.0 * KNOB_CELL_NAME_INSET;
+    // The knobs of the card in the dock, without the large volume knob (wider than the others),
+    // whose name has more room.
+    let knobs: Vec<_> = h
+        .get_all_by_role(Role::Slider)
+        .filter(|node| node.rect().min.y > 640.0)
+        .map(|node| {
+            let label = node
+                .accesskit_node()
+                .label()
+                .unwrap_or_default()
+                .to_string();
+            (label, node.rect().width())
+        })
+        .collect();
+    let regular = knobs.iter().map(|(_, w)| *w).fold(f32::INFINITY, f32::min);
+    let card = knobs
+        .into_iter()
+        .filter(|(_, width)| *width <= regular + 1.0)
+        .map(|(label, _)| label)
+        .collect::<Vec<_>>();
+    card.into_iter()
+        .map(|name| {
+            let drawn = elided_galley(&painter, &name, &LABEL, None, room)
+                .text()
+                .to_owned();
+            (name, drawn)
+        })
+        .collect()
+}
+
+/// Every knob of every page names its parameter in full, under both models and for each
+/// tom, in German and English: the card shows short labels per model (#580).
+#[test]
+fn every_knob_name_fits_its_cell() {
+    let mut cut = Vec::new();
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, _)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        let tabs = match lang {
+            Lang::En => ["Kit", "Kick", "Snare", "Hi-hat", "Toms", "Ride", "Crash"],
+            _ => [
+                "Kit", "Bassdrum", "Snare", "Hi-Hat", "Toms", "Ride", "Crash",
+            ],
+        };
+        let models = [
+            lang.choice_kessel_model_acoustic(),
+            lang.choice_kessel_model_analog(),
+        ];
+        for tab in tabs {
+            click_tab(&mut h, tab);
+            for model in models.iter().filter(|_| tab != "Kit") {
+                click_option(&mut h, model);
+                let toms: &[&str] = if tab == "Toms" {
+                    &["Tom 1", "Tom 2", "Tom 3"]
+                } else {
+                    &[""]
+                };
+                for tom in toms {
+                    if !tom.is_empty() {
+                        click_option(&mut h, tom);
+                    }
+                    for (name, drawn) in knob_names(&h) {
+                        if name != drawn {
+                            cut.push(format!("{lang:?} {tab} {model} {tom}: {name} → {drawn}"));
+                        }
+                    }
+                }
+            }
+            if tab == "Kit" {
+                for (name, drawn) in knob_names(&h) {
+                    if name != drawn {
+                        cut.push(format!("{lang:?} Kit: {name} → {drawn}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(cut.is_empty(), "elided:\n{}", cut.join("\n"));
+}
+
+/// A model-dependent knob shows the short name of the parameter it edits under each model
+/// („Größe“, then „Klick“), and describes itself with the full name.
+#[test]
+fn the_card_label_follows_the_model() {
+    let Some((app, _)) = app_with_kessel() else {
+        return;
+    };
+    let mut h = harness(app.with_lang(Lang::De));
+    click_tab(&mut h, "Bassdrum");
+    let description = |h: &Harness<'_, App>, name: &str| {
+        h.get_by_role_and_label(Role::Slider, name)
+            .accesskit_node()
+            .description()
+            .map(|d| d.to_string())
+    };
+    assert_eq!(description(&h, "Größe").as_deref(), Some("Bassdrum Größe"));
+    click_option(&mut h, "Analog");
+    assert_eq!(description(&h, "Klick").as_deref(), Some("Bassdrum Klick"));
+    assert!(h.query_by_role_and_label(Role::Slider, "Größe").is_none());
 }
