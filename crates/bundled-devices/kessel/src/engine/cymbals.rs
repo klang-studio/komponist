@@ -1,9 +1,10 @@
 //! The cymbals: hi-hat and ride play recordings (acoustic), the crash its resynthesis; each has
 //! the six-square metallic cluster as its analog model. The ride's rivets ride on its acoustic
-//! plate.
+//! plate and are part of its acoustic model ([`AcousticRide`]), so they fade and stop with it.
 
 use super::Art;
-use super::part::{Part, PartParameters};
+use super::part::{Model, Part, PartParameters};
+use super::trim;
 use crate::circuit::{Hit, Metal, MetalKind};
 use crate::filter::undb;
 use crate::params::{ACOUSTIC, ANALOG, common, crash, hats, ride};
@@ -12,7 +13,7 @@ use crate::sampler::{Controls, Cymbal, Set, store};
 use crate::wires::{RIVET_BANDS, Rattle};
 
 pub(super) type Hats = Part<Cymbal, Metal>;
-pub(super) type Ride = Part<Cymbal, Metal>;
+pub(super) type Ride = Part<AcousticRide, Metal>;
 pub(super) type Crash = Part<Option<Box<Voice>>, Metal>;
 
 /// The hand on the crash's edge: T60 (s) of its partials, noise and attack (spike round 4).
@@ -29,7 +30,11 @@ pub(super) fn new_hats(fs: f32) -> Hats {
 }
 
 pub(super) fn new_ride(fs: f32) -> Ride {
-    Part::new(fs, Cymbal::new(fs), Metal::new(MetalKind::Ride, fs, 62))
+    let acoustic = AcousticRide {
+        cymbal: Cymbal::new(fs),
+        rivets: Rivets::new(fs),
+    };
+    Part::new(fs, acoustic, Metal::new(MetalKind::Ride, fs, 62))
 }
 
 pub(super) fn new_crash(fs: f32) -> Crash {
@@ -40,8 +45,34 @@ pub(super) fn new_crash(fs: f32) -> Crash {
     )
 }
 
+/// The ride's acoustic model: the recorded plate with its rivets, which render, reset and fall
+/// asleep together.
+pub(super) struct AcousticRide {
+    cymbal: Cymbal,
+    rivets: Rivets,
+}
+
+impl AcousticRide {
+    /// Adds the plate and its rivets to `out` (untrimmed).
+    pub(super) fn render(&mut self, out: &mut [f32]) {
+        self.cymbal.render(out);
+        self.rivets.add(out, trim::RIDE[0]);
+    }
+}
+
+impl Model for AcousticRide {
+    fn idle(&self) -> bool {
+        self.cymbal.idle() && self.rivets.idle()
+    }
+
+    fn reset(&mut self) {
+        self.cymbal.reset();
+        self.rivets.reset();
+    }
+}
+
 /// The ride's rivets: a rattle driven by the acoustic plate's smoothed level.
-pub(super) struct Rivets {
+struct Rivets {
     rattle: Rattle,
     /// The plate's smoothed level.
     level: f32,
@@ -50,7 +81,7 @@ pub(super) struct Rivets {
 }
 
 impl Rivets {
-    pub(super) fn new(fs: f32) -> Self {
+    fn new(fs: f32) -> Self {
         let mut rattle = Rattle::new(64);
         rattle.configure(&RIVET_BANDS, 0.06, 0.02, 3.0, fs);
         Rivets {
@@ -63,7 +94,7 @@ impl Rivets {
     /// Adds the rivets to the ride's acoustic output `plate` (untrimmed; `trim` is the ride's
     /// acoustic trim): they ride on the plate's motion, its smoothed level, about 1 after a
     /// full-force strike (spike: driven by the low modes' energy).
-    pub(super) fn add(&mut self, plate: &mut [f32], trim: f32) {
+    fn add(&mut self, plate: &mut [f32], trim: f32) {
         if self.rattle.amount <= 0.0 && !self.rattle.busy() {
             return;
         }
@@ -74,12 +105,12 @@ impl Rivets {
         }
     }
 
-    pub(super) fn reset(&mut self) {
+    fn reset(&mut self) {
         self.rattle.reset();
         self.level = 0.0;
     }
 
-    pub(super) fn idle(&self) -> bool {
+    fn idle(&self) -> bool {
         !self.rattle.busy()
     }
 }
@@ -132,7 +163,6 @@ pub(super) fn hats(
 /// A bow or bell strike (`art`) with force `force`; an acoustic strike sets the rivets' amount.
 pub(super) fn ride(
     part: &mut Ride,
-    rivets: &mut Rivets,
     params: &PartParameters,
     kit_tuning: f32,
     art: Art,
@@ -147,13 +177,14 @@ pub(super) fn ride(
             decay: v[ride::DECAY],
             bright: v[ride::BRIGHT],
         };
+        let ac = &mut part.acoustic;
         if art == Art::Bell {
-            part.acoustic
+            ac.cymbal
                 .play(Set::Bell, force, undb((v[ride::BELL] - 0.5) * 12.0), c);
         } else {
-            part.acoustic.play(Set::Bow, force, 1.0, c);
+            ac.cymbal.play(Set::Bow, force, 1.0, c);
         }
-        rivets.rattle.amount = 2.5 * v[ride::RIVETS];
+        ac.rivets.rattle.amount = 2.5 * v[ride::RIVETS];
     }
     let an = &mut part.analog;
     an.spread = v[ride::A_SPREAD];

@@ -158,3 +158,32 @@ fn strikes_across_sleep_and_rate_changes_do_not_allocate() {
         }
     }
 }
+
+/// The ride's rivets belong to its acoustic model (F14): after a switch to the analog model they
+/// fade and stop with the plate. A full-force bow with the rivets on and off, 100 ms, then the
+/// switch and a quiet analog bow: from 1024 frames after the switch both renders are the same.
+#[test]
+fn ride_rivets_stay_silent_after_model_fade() {
+    let model = SPEC.wire(&ParamId::new("ride_model")).unwrap() as usize;
+    let render_with = |rivets: f64| {
+        let mut e = engine_with(
+            RATE,
+            &[
+                ("ride_rivets", rivets),
+                ("kit_room", 0.0),
+                ("kit_resonance", 0.0),
+            ],
+        );
+        strike(&mut e, Art::Bow, 127, 4800);
+        e.set_param(model, 1.0);
+        strike(&mut e, Art::Bow, 1, 9600)
+    };
+    let on = render_with(1.0);
+    let off = render_with(0.0);
+    let after = on[1024..]
+        .iter()
+        .zip(&off[1024..])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert_eq!(after, 0.0, "the rivets ring on after the fade: {after}");
+}

@@ -34,7 +34,6 @@ mod toms;
 use crate::kit::{Bus, Smooth, pan_gains};
 use crate::modal::MAX_BLOCK;
 use crate::params::{self, ACOUSTIC, BLOCK, Obj, common, kit};
-use cymbals::Rivets;
 use part::{PartOutput, PartParameters};
 
 #[cfg(test)]
@@ -158,7 +157,6 @@ pub struct Engine {
     /// The parameters of every block, by [`Obj`].
     parameters: [PartParameters; 9],
     parts: Parts,
-    rivets: Rivets,
     bus: Bus,
     volume: Smooth,
     /// The sympathetic force into the receiver that renders next (toms, then snare).
@@ -189,7 +187,6 @@ impl Engine {
                 ride: cymbals::new_ride(fs),
                 crash: cymbals::new_crash(fs),
             },
-            rivets: Rivets::new(fs),
             bus: Bus::new(fs),
             volume: Smooth::new(1.0),
             resonance_input: [0.0; MAX_BLOCK],
@@ -339,7 +336,6 @@ impl Engine {
             }
             Art::Bow | Art::Bell => cymbals::ride(
                 &mut self.parts.ride,
-                &mut self.rivets,
                 &p[Obj::Ride as usize],
                 kit_tuning,
                 art,
@@ -370,7 +366,6 @@ impl Engine {
         self.parts.hats.reset();
         self.parts.ride.reset();
         self.parts.crash.reset();
-        self.rivets.reset();
         self.bus.reset();
     }
 
@@ -383,7 +378,6 @@ impl Engine {
             && self.parts.hats.idle()
             && self.parts.ride.idle()
             && self.parts.crash.idle()
-            && self.rivets.idle()
     }
 
     /// Renders `out[0].len()` frames (stereo, overwriting).
@@ -499,14 +493,10 @@ impl Engine {
             |ac, out| ac.render(out),
             |an, out| an.render(out),
         );
-        let rivets = &mut self.rivets;
         self.parts.ride.render(
             n,
             trim::RIDE,
-            |ac, out| {
-                ac.render(out);
-                rivets.add(out, trim::RIDE[0]);
-            },
+            |ac, out| ac.render(out),
             |an, out| an.render(out),
         );
     }
