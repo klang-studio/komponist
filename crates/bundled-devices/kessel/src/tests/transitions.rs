@@ -453,3 +453,57 @@ fn activation_applies_initial_mix_at_every_rate() {
         "the level never arrived"
     );
 }
+
+/// A reset latches the model every part's parameters select (F12): an engine that played its
+/// snare, clap, toms and cymbals in the analog model and then gets the acoustic models back and a
+/// reset plays like a fresh engine with the same values and a reset. The phrase plays only the
+/// kick (deterministic, never struck before), with the acoustic snare and toms resonating.
+#[test]
+fn reset_synchronizes_the_selected_models() {
+    let preset = SPEC.preset_values(0).unwrap();
+    let acoustic = every_model(0.0);
+    let analog = every_model(1.0);
+    let load = |e: &mut Engine, models: &[(&str, f64)]| {
+        for (wire, value) in preset.iter().enumerate() {
+            e.set_param(wire, *value);
+        }
+        for (key, value) in models.iter().chain(&[("kit_resonance", 1.0)]) {
+            e.set_param(SPEC.wire(&ParamId::new(*key)).unwrap() as usize, *value);
+        }
+    };
+    let mut used = Engine::new(RATE);
+    load(&mut used, &analog);
+    for art in [
+        Art::Snare,
+        Art::Clap,
+        Art::Tom(0),
+        Art::Tom(1),
+        Art::Tom(2),
+        Art::Closed,
+        Art::Bow,
+        Art::Crash,
+    ] {
+        used.strike(art, 110);
+    }
+    render(&mut used, 4800);
+    load(&mut used, &acoustic);
+    used.reset();
+    let mut fresh = Engine::new(RATE);
+    load(&mut fresh, &acoustic);
+    fresh.reset();
+    let phrase = |e: &mut Engine| {
+        let mut out = Vec::new();
+        for vel in [120, 90, 127, 70] {
+            out.extend(strike(e, Art::Kick, vel, 12_000));
+        }
+        out
+    };
+    let a = phrase(&mut used);
+    let b = phrase(&mut fresh);
+    let diff = a
+        .iter()
+        .zip(&b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max);
+    assert_eq!(diff, 0.0, "the used engine kept a model through the reset");
+}

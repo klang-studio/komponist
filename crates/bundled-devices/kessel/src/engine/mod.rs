@@ -10,8 +10,8 @@
 //!   tail (and the bus's) at once.
 //! - **Objects** ([`crate::params::Obj`]): one per component, strikes add energy to the running
 //!   state, there is no voice stealing. Each holds its acoustic and its analog model, allocated at
-//!   activation. A model change is latched at the object's next strike; the other model's tail
-//!   fades out over 10 ms.
+//!   activation. A model change is latched at the object's next strike (or at a reset); the
+//!   other model's tail fades out over 10 ms.
 //! - **Parameters** of an object are latched at its next strike as well, except level and pan,
 //!   which follow at once (smoothed).
 //! - **Routing:** acoustic outputs feed the close signal, the overheads, the room and the
@@ -213,6 +213,7 @@ impl Engine {
             a.values = b.values;
             a.changed = true;
         }
+        self.set_models();
         self.follow_outputs(true);
     }
 
@@ -398,7 +399,33 @@ impl Engine {
         self.parts.ride.reset();
         self.parts.crash.reset();
         self.bus.reset();
+        self.set_models();
         self.follow_outputs(true);
+    }
+
+    /// Latches the model every part's parameters select (the clap's are the snare's, all toms'
+    /// are tom 1's), as if each had just been struck: after a reset nothing rings, so the next
+    /// strike and the sympathetic resonance follow the current selection.
+    fn set_models(&mut self) {
+        let [kick, snare, toms, hats, ride, crash] = [
+            Obj::Kick,
+            Obj::Snare,
+            Obj::Tom1,
+            Obj::Hats,
+            Obj::Ride,
+            Obj::Crash,
+        ]
+        .map(|obj| self.model(obj));
+        let parts = &mut self.parts;
+        parts.kick.switch.set(kick);
+        parts.snare.switch.set(snare);
+        parts.clap.switch.set(snare);
+        for tom in &mut parts.toms {
+            tom.switch.set(toms);
+        }
+        parts.hats.switch.set(hats);
+        parts.ride.switch.set(ride);
+        parts.crash.switch.set(crash);
     }
 
     /// Whether every object and the room are silent.

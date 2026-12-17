@@ -83,6 +83,13 @@ impl ModelSwitch {
         true
     }
 
+    /// Plays `model` from now on, without a fade (after a reset, when nothing rings).
+    pub(super) fn set(&mut self, model: usize) {
+        self.model = model;
+        self.old = model;
+        self.left = 0;
+    }
+
     /// Fades the old model's buffer for `n` frames; returns the old model when its fade ended.
     /// The ramp reaches 0 at the fade's end, so the frames after it in the last block are
     /// already silent and the frames before it keep their faded tail.
