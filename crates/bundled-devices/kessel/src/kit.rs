@@ -150,9 +150,11 @@ impl Bus {
         self.fb = (-2.0 * std::f32::consts::PI * (3500.0 + 4000.0 * (1.0 - size)) / self.fs).exp();
     }
 
-    /// Adds an acoustic object's signal to the overheads, at position `x` (−1 … 1).
-    pub fn overheads(&mut self, x: &[f32], pos: f32, gain: f32) {
-        if gain <= 0.0 {
+    /// Adds an acoustic object's signal to the overheads, at position `pos` (−1 … 1), with a
+    /// gain that runs linearly from `gain.0` to `gain.1` across the block.
+    pub fn overheads(&mut self, x: &[f32], pos: f32, gain: (f32, f32)) {
+        let (g0, g1) = gain;
+        if g0 <= 0.0 && g1 <= 0.0 {
             return;
         }
         let ring = self.oh[0].len();
@@ -161,11 +163,13 @@ impl Bus {
             ((1.0 + pos) * half).round() as usize,
             ((1.0 - pos) * half).round() as usize,
         ];
-        let g = [gain * (1.0 - 0.3 * pos), gain * (1.0 + 0.3 * pos)];
+        let side = [1.0 - 0.3 * pos, 1.0 + 0.3 * pos];
+        let step = 1.0 / x.len().max(1) as f32;
         for ch in 0..2 {
             for (i, &v) in x.iter().enumerate() {
                 let j = (self.oh_pos + i + d[ch]) % ring;
-                self.oh[ch][j] += v * g[ch];
+                let g = g0 + (g1 - g0) * i as f32 * step;
+                self.oh[ch][j] += v * (g * side[ch]);
             }
         }
     }
@@ -189,8 +193,10 @@ impl Bus {
     }
 
     /// Mixes overheads and room for `n` frames into `out` (adding), then advances.
-    pub fn finish(&mut self, out: [&mut [f32]; 2], n: usize, room: f32) {
+    pub fn finish(&mut self, out: [&mut [f32]; 2], n: usize, room: (f32, f32)) {
         let ring = self.oh[0].len();
+        let (room0, room1) = room;
+        let room_step = (room1 - room0) / n.max(1) as f32;
         let [ol, or] = out;
         // The gain of frame `i` while a stop fades (the falling ramp of `fade_out`).
         let (stop, stop_len) = self.stop;
@@ -256,6 +262,7 @@ impl Bus {
             let l = y[0] + y[2] + y[4] + y[6];
             let r = y[1] + y[3] + y[5] + y[7];
             let g = fade(i);
+            let room = room0 + room_step * i as f32;
             ol[i] += l * room * 0.5 * g;
             or[i] += r * room * 0.5 * g;
         }

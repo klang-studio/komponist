@@ -1,4 +1,4 @@
-//! The kit bus's room: size changes.
+//! The kit bus's room and overheads: size and level changes.
 
 use super::*;
 
@@ -84,6 +84,48 @@ fn a_sudden_room_size_change_does_not_click() {
         assert!(
             first <= 0.05 * peak,
             "{from} → {to}: the room jumps by {first} (peak of the change {peak})"
+        );
+    }
+}
+
+/// A change of the room's or the overheads' level follows over 5 ms like the other mix levels
+/// instead of jumping at the next block (F29, found by the random sequences): the ride and the
+/// snare ringing, each level switched on and off at frame 4800. The change of the output starts
+/// from 0: within its first 4 frames it stays below a twentieth of its peak.
+#[test]
+fn room_and_overhead_levels_do_not_jump() {
+    let at = 4800;
+    for (id, from, to) in [
+        ("kit_room", 1.0, 0.0),
+        ("kit_room", 0.0, 1.0),
+        ("kit_overheads", 0.0, -24.0),
+        ("kit_overheads", -24.0, 0.0),
+    ] {
+        let index = SPEC.wire(&ParamId::new(id)).unwrap() as usize;
+        let play = |switch: bool| {
+            let mut e = engine_with(RATE, &[("kit_resonance", 0.0), (id, from)]);
+            e.strike(Art::Bow, 127);
+            e.strike(Art::Snare, 100);
+            let mut y = mono(&render(&mut e, at));
+            if switch {
+                e.set_param(index, SPEC.params()[index].snap(to));
+            }
+            y.extend(mono(&render(&mut e, 4800)));
+            y
+        };
+        let change: Vec<f32> = play(true)
+            .iter()
+            .zip(&play(false))
+            .map(|(a, b)| a - b)
+            .collect();
+        let peak = change.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let first = change[at..at + 4]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 1e-3, "{id} {from} → {to}: no change");
+        assert!(
+            first <= 0.05 * peak,
+            "{id} {from} → {to}: jumps by {first} (peak of the change {peak})"
         );
     }
 }

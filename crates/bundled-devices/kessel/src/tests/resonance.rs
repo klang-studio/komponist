@@ -4,7 +4,8 @@ use super::*;
 
 /// Only tom 1 can be heard, resonating with the kick: every other part's level at −24 dB (muted;
 /// the kick still excites the toms before its level), no room or overheads, full resonance, all
-/// models acoustic.
+/// models acoustic. 100 ms of silence let the mix levels settle at these values (they follow a
+/// write with a time constant of 5 ms).
 fn tom1_resonating(tune: f64) -> Engine {
     let mut set = every_model(0.0);
     set.extend([
@@ -17,7 +18,9 @@ fn tom1_resonating(tune: f64) -> Engine {
         ("tom3_level", -24.0),
         ("tom1_tune", tune),
     ]);
-    engine_with(RATE, &set)
+    let mut e = engine_with(RATE, &set);
+    render(&mut e, 4800);
+    e
 }
 
 /// A kick-only phrase: four hits, 250 ms apart (mono).
@@ -30,20 +33,20 @@ fn kick_phrase(e: &mut Engine) -> Vec<f32> {
 }
 
 /// A tom that was never struck resonates at its current tuning (F13): tom 1 at 0 and at +12
-/// semitones, excited only by the kick, rings an octave apart (its fundamental, 95.5 Hz at 0,
-/// within 50 cents).
+/// semitones, excited only by the kick, rings at its fundamental (95.5 Hz at 0) and an octave
+/// above, within 50 cents. Each is looked for between its neighbouring modes: at 0 the tom's
+/// strongest partial is its 1.84 · f0 mode.
 #[test]
 fn tom_resonance_uses_current_tuning_before_first_hit() {
     let f0 = crate::toms::NOMINAL[0];
     let low = kick_phrase(&mut tom1_resonating(0.0));
     let high = kick_phrase(&mut tom1_resonating(12.0));
     assert!(rms(&low) > 1e-6, "tom 1 does not resonate");
-    let fl = peak_freq(&low[..24_000], 0.8 * f0, 2.5 * f0);
-    let fh = peak_freq(&high[..24_000], 0.8 * f0, 2.5 * f0);
-    let up = cents(fh, fl);
+    let fl = peak_freq(&low[..24_000], 0.8 * f0, 1.25 * f0);
+    let fh = peak_freq(&high[..24_000], 1.6 * f0, 2.5 * f0);
     assert!(
-        (up - 1200.0).abs() < 50.0,
-        "tom 1 at 0 and +12 resonates at {fl} and {fh} Hz ({up} cents)"
+        cents(fl, f0).abs() < 50.0 && cents(fh, 2.0 * f0).abs() < 50.0,
+        "tom 1 at 0 and +12 resonates at {fl} and {fh} Hz (f0 {f0} Hz)"
     );
 }
 

@@ -332,8 +332,8 @@ pub(crate) enum Effect {
     Analog,
     /// The kit's tuning: the configurations of every part that caches a tuned one.
     KitTune,
-    /// Read where it is used, at a strike or per block (the clap's parameters, the kit's room,
-    /// overheads, resonance and dynamics): nothing to invalidate.
+    /// Read where it is used, at a strike or per block (the clap's parameters, the kit's room
+    /// size, resonance and dynamics): nothing to invalidate.
     Live,
 }
 
@@ -346,7 +346,9 @@ pub(crate) fn effects() -> Vec<Effect> {
             if d.obj == Obj::Kit {
                 match d.slot {
                     kit::TUNE => Effect::KitTune,
-                    kit::PERSPECTIVE | kit::WIDTH | kit::VOLUME => Effect::Mix,
+                    kit::PERSPECTIVE | kit::WIDTH | kit::VOLUME | kit::ROOM | kit::OVERHEADS => {
+                        Effect::Mix
+                    }
                     _ => Effect::Live,
                 }
             } else {

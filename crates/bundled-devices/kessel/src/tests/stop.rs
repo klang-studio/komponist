@@ -158,7 +158,9 @@ fn an_early_panic_leaves_no_resonance() {
         render(&mut panicked, 16);
         panicked.stop_all();
         render(&mut panicked, 9600);
+        // The fresh kit's room and overheads levels settle at their values first.
         let mut fresh = engine_with(RATE, &set);
+        render(&mut fresh, 4800);
         let a = strike(&mut panicked, Art::Kick, 100, 9600);
         let b = strike(&mut fresh, Art::Kick, 100, 9600);
         let diff = a

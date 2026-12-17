@@ -148,6 +148,9 @@ pub struct Engine {
     parts: Parts,
     bus: Bus,
     volume: Smooth,
+    /// The room's and the overheads' levels: they follow a change over 5 ms, like the volume.
+    room: Smooth,
+    overheads: Smooth,
     /// The sympathetic force into the receiver that renders next (toms, then snare).
     resonance_input: [f32; MAX_BLOCK],
     /// The kick's and the toms' acoustic close signals, which excite the snare.
@@ -178,6 +181,8 @@ impl Engine {
             },
             bus: Bus::new(fs),
             volume: Smooth::new(1.0),
+            room: Smooth::new(0.0),
+            overheads: Smooth::new(0.0),
             resonance_input: [0.0; MAX_BLOCK],
             snare_excitation: [0.0; MAX_BLOCK],
             routes: Vec::new(),
@@ -253,7 +258,7 @@ impl Engine {
 
     /// Level and pan targets of every object (snap: jump there).
     fn follow_outputs(&mut self, snap: bool) {
-        let k = self.v(Obj::Kit);
+        let k = *self.v(Obj::Kit);
         let width = k[kit::WIDTH];
         let mirror = if k[kit::PERSPECTIVE].round() as i32 == 1 {
             -1.0
@@ -271,9 +276,17 @@ impl Engine {
                 out.pan.value = out.pan.target;
             }
         }
-        self.volume.target = vol;
-        if snap {
-            self.volume.value = vol;
+        let room = k[kit::ROOM];
+        let overheads = level_gain(k[kit::OVERHEADS]) * 0.5;
+        for (smooth, target) in [
+            (&mut self.volume, vol),
+            (&mut self.room, room),
+            (&mut self.overheads, overheads),
+        ] {
+            smooth.target = target;
+            if snap {
+                smooth.value = target;
+            }
         }
     }
 
@@ -550,10 +563,9 @@ impl Engine {
     /// Mixes the parts' outputs: close signals, overheads (acoustic only), room (both), then the
     /// kit's volume.
     fn mix(&mut self, l: &mut [f32], r: &mut [f32], n: usize) {
-        let kit_values = *self.v(Obj::Kit);
-        let overheads = level_gain(kit_values[kit::OVERHEADS]) * 0.5;
-        let room = kit_values[kit::ROOM];
         let c = (-1.0 / (0.005 * self.fs)).exp();
+        let overheads = self.overheads.block(c, n);
+        let room = self.room.block(c, n);
         let heard: [f32; 9] = PartId::ALL.map(|id| self.heard(id.position()));
         for (k, id) in PartId::ALL.into_iter().enumerate() {
             let part = self.parts.get(id);

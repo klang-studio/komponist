@@ -55,22 +55,22 @@ b22bd3e1bf5b7043 switch 11 Bow 1 → 0
 f53bae4d6ad15143 switch 12 Bell 1 → 0
 2721872e9cb25945 switch 13 Crash 1 → 0
 df6b6e5cc3361eed kit tune model 0
-475dc5d382c9386f resonance model 0
-7f50d07348fa0c70 room model 0
+3e86c4a670c9d09f resonance model 0
+cd098914644f1d5e room model 0
 ac8b8675e3912033 kit tune model 1
-763751577472ce8c resonance model 1
-1d568f6a33473e09 room model 1
+6747007a6818d8b1 resonance model 1
+4b031527ba331431 room model 1
 8b67369ad05c17c5 kit Studio blocks 1
 862ae804cb45dc50 kit Studio blocks 17
 257fb692280c6dcb kit Studio blocks 64
 953a08e84807aa68 kit Studio blocks 100
-b776f37131c92b27 kit Club Jazz blocks 64
-a8125ed891d3b466 kit Funk blocks 64
-8ccb7dbb741d1b7f kit Arena blocks 64
-5b0cf543102ef956 kit Seventies blocks 64
-9d2ff17337beac64 kit Tight blocks 64
-38a57b7dd1a01223 kit Circuit blocks 64
-7a7095889dfa97d5 kit Hybrid blocks 64
+ba5d96db906d68d3 kit Club Jazz blocks 64
+7e9cdfaae45581a8 kit Funk blocks 64
+f7ed6ec52ed09ca4 kit Arena blocks 64
+57444cd46bccea26 kit Seventies blocks 64
+e6e10eefa2ff29a4 kit Tight blocks 64
+879b76c4339abd4a kit Circuit blocks 64
+3d43010198b8ee77 kit Hybrid blocks 64
 316d6f7fcb995e23 params De
 35814e55e2d4f874 layout De
 c12f53f7f5d476d0 params En
