@@ -1,0 +1,96 @@
+use komponist_device_sdk::{NativeClapLayout, compile};
+
+use super::layout_contract::Instance;
+use super::*;
+
+#[test]
+fn the_panel_compiles() {
+    let instance = Instance::new::<KesselPlugin>();
+    // SAFETY: The instance belongs to this thread and stays initialized during the call.
+    let result = unsafe { compile::<KesselPlugin>(instance.0, &KesselPlugin::panel()) };
+    if let Err(error) = result {
+        panic!("{error:?}");
+    }
+}
+
+#[test]
+fn choice_bindings_match_the_model() {
+    komponist_device_adapter::assert_choice_bindings::<Kessel>();
+}
+
+#[test]
+fn every_parameter_has_a_stable_bilingual_binding() {
+    super::layout_contract::assert_localized_bindings::<KesselPlugin>(Kessel::SPEC.params().len());
+}
+
+#[test]
+fn the_state_round_trips() {
+    super::midi_contract::assert_state_round_trip::<KesselPlugin>("kick_beater");
+}
+
+/// Kit page plus six tabs; pads in tab order with their articulations; the default rows are the
+/// ten of concept §3 (kick, snare, rimshot, closed, open, toms 1–3, ride, crash).
+#[test]
+fn the_pad_bank_is_the_kit_in_tabs() {
+    let layout = super::layout_contract::read_layout::<KesselPlugin>();
+    let pages = layout["pages"].as_array().unwrap();
+    let bank = &layout["pad_bank"];
+    let pads = bank["pads"].as_array().unwrap();
+    assert_eq!(pages.len(), pads.len() + 1);
+    assert_eq!(bank["presentation"], "tabs");
+    assert_eq!(bank["overview"], true);
+    let mut rows = Vec::new();
+    let mut every = Vec::new();
+    for pad in pads {
+        rows.push(pad["note"].as_u64().unwrap());
+        every.push(pad["note"].as_u64().unwrap());
+        for art in pad["articulations"].as_array().into_iter().flatten() {
+            every.push(art["note"].as_u64().unwrap());
+            if art["default_row"] == true {
+                rows.push(art["note"].as_u64().unwrap());
+            }
+        }
+    }
+    assert_eq!(rows, [36, 38, 40, 42, 46, 48, 45, 43, 51, 49]);
+    every.sort_unstable();
+    assert_eq!(
+        every,
+        [36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 51, 53]
+    );
+    assert_eq!(pads[0]["name"]["de"], "Bassdrum");
+    assert_eq!(pads[0]["name"]["en"], "Kick");
+}
+
+/// One group per part, disjoint, covering every parameter; each factory kit is a preset of every
+/// group.
+#[test]
+fn every_part_is_a_parameter_group_with_the_factory_kits() {
+    let (groups, presets) = param_groups();
+    let mut all: Vec<&str> = groups
+        .iter()
+        .flat_map(|g| g.params.iter().map(ParamId::as_str))
+        .collect();
+    let count = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), count, "groups overlap");
+    assert_eq!(
+        count,
+        Kessel::SPEC.params().len(),
+        "a parameter is in no group"
+    );
+    for group in &groups {
+        let names: Vec<&str> = presets
+            .iter()
+            .filter(|p| p.group == group.key)
+            .map(|p| p.name["en"].as_str())
+            .collect();
+        let kits: Vec<&str> = Kessel::SPEC.presets().iter().map(|p| p.name).collect();
+        assert_eq!(names, kits, "{}", group.key);
+    }
+    let layout = super::layout_contract::read_layout::<KesselPlugin>();
+    assert_eq!(
+        layout["param_groups"].as_array().unwrap().len(),
+        PARTS.len()
+    );
+}

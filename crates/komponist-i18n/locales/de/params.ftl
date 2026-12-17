@@ -1364,3 +1364,221 @@ label-pixel-sequence-description = Schrittwerte der gewählten Sequenz
 
 # pixel: accessible description of the vibrato graph.
 label-pixel-vibrato-description = Vibratoform mit Verzögerung und Einblenden
+
+## kessel (`crates/builtin-devices/kessel/`).
+
+# kessel: a parameter's full name for automation and the parameter list, $part is the part („Bassdrum“, „Tom 2“), $name the parameter's name on the card.
+param-kessel-qualified = { $part } { $name }
+
+# kessel: model switch of a part (acoustic or analog).
+param-kessel-model = Modell
+
+# kessel: tuning of a part in semitones.
+param-kessel-tuning = Stimmung
+
+# kessel: level of a part.
+param-kessel-level = Pegel
+
+# kessel: diameter of a drum in inches.
+param-kessel-size = Größe
+
+# kessel: how far the pitch falls after a hard hit.
+param-kessel-pitch-drop = Tonabfall
+
+# kessel: thickness of the batter head.
+param-kessel-head = Fellstärke
+
+# kessel: the kick's resonant head (closed, ported, none).
+param-kessel-reso-head = Resonanzfell
+
+# kessel: tuning of the kick's resonant head against the batter head.
+param-kessel-reso-tuning = Reso-Stimmung
+
+# kessel: damping of a drum head.
+param-kessel-damping = Dämpfung
+
+# kessel: level of the kick's shell resonances.
+param-kessel-shell-resonance = Kesselklang
+
+# kessel: material of the snare shell.
+param-kessel-shell = Kessel
+
+# kessel: the kick's beater (felt, wood, plastic).
+param-kessel-beater = Schlägel
+
+# kessel: where the stick or beater hits, from the center to the edge.
+param-kessel-strike = Anschlagpunkt
+
+# kessel: distance of the close microphone.
+param-kessel-mic = Mikrofon
+
+# kessel: snare depth in inches; also the depth of an analog pitch envelope.
+param-kessel-depth = Tiefe
+
+# kessel: level of the snare head's upper modes.
+param-kessel-overtones = Obertöne
+
+# kessel: tension of the snare wires.
+param-kessel-wire-tension = Teppichspannung
+
+# kessel: amount of the snare wires' buzz.
+param-kessel-wires = Teppich
+
+# kessel: ring of the snare rim on rimshots and cross-sticks.
+param-kessel-rim-tone = Reifenklang
+
+# kessel: weight of the stick.
+param-kessel-stick = Stockgewicht
+
+# kessel: number of clappers.
+param-kessel-hands = Hände
+
+# kessel: timing spread of the clappers or bursts; also the frequency spread of an analog cymbal.
+param-kessel-spread = Streuung
+
+# kessel: the cavity between the palms, from darker to brighter.
+param-kessel-cavity = Hohlraum
+
+# kessel: click of the analog kick.
+param-kessel-click = Klick
+
+# kessel: decay of a part.
+param-kessel-decay = Abklingen
+
+# kessel: saturation of the analog kick.
+param-kessel-drive = Sättigung
+
+# kessel: tone filter of the analog kick.
+param-kessel-tone = Ton
+
+# kessel: frequency ratio of the analog snare's two resonators.
+param-kessel-interval = Intervall
+
+# kessel: noise level of an analog part.
+param-kessel-noise = Rauschen
+
+# kessel: decay of the analog snare's noise.
+param-kessel-noise-decay = Rauschabklingen
+
+# kessel: brightness of a part.
+param-kessel-brightness = Helligkeit
+
+# kessel: how far the hi-hat opens on an open hit.
+param-kessel-opening = Öffnung
+
+# kessel: foot pressure on the closed hi-hat.
+param-kessel-pressure = Druck
+
+# kessel: level of the hi-hat pedal chick.
+param-kessel-pedal = Pedal
+
+# kessel: closed hi-hat played with the stick tip or its shoulder.
+param-kessel-tip = Spitze–Schaft
+
+# kessel: decay of the analog hi-hat's closed sound.
+param-kessel-closed = Zu
+
+# kessel: decay of the analog hi-hat's open sound.
+param-kessel-open = Offen
+
+# kessel: level of the ride bell.
+param-kessel-bell = Glocke
+
+# kessel: sizzle of the ride's rivets.
+param-kessel-rivets = Nieten
+
+# kessel: tuning of the whole kit.
+param-kessel-kit-tuning = Kit-Stimmung
+
+# kessel: how strongly velocity changes the strike force.
+param-kessel-dynamics = Dynamik
+
+# kessel: stereo image from the drummer's or the audience's side.
+param-kessel-perspective = Perspektive
+
+# kessel: level of the overhead microphones.
+param-kessel-overheads = Overheads
+
+# kessel: level of the kit room.
+param-kessel-room = Raum
+
+# kessel: size of the kit room.
+param-kessel-room-size = Raumgröße
+
+# kessel: model switch, the acoustic model.
+choice-kessel-model-acoustic = Akustisch
+
+# kessel: model switch, the analog circuit.
+choice-kessel-model-analog = Analog
+
+# kessel: resonant head without a port.
+choice-kessel-head-closed = Zu
+
+# kessel: resonant head with a port.
+choice-kessel-head-ported = Loch
+
+# kessel: no resonant head.
+choice-kessel-head-none = Ohne
+
+# kessel: felt beater.
+choice-kessel-beater-felt = Filz
+
+# kessel: wooden beater.
+choice-kessel-beater-wood = Holz
+
+# kessel: plastic beater.
+choice-kessel-beater-plastic = Kunststoff
+
+# kessel: wooden snare shell.
+choice-kessel-shell-wood = Holz
+
+# kessel: brass snare shell.
+choice-kessel-shell-brass = Messing
+
+# kessel: steel snare shell.
+choice-kessel-shell-steel = Stahl
+
+# kessel: stereo image from the drummer's seat (hi-hat left).
+choice-kessel-perspective-drummer = Drummer
+
+# kessel: stereo image from the audience (hi-hat right).
+choice-kessel-perspective-audience = Publikum
+
+# kessel: page and tab of the kit bus.
+page-kessel-kit = Kit
+
+# kessel: page, tab and pad of the kick.
+page-kessel-kick = Bassdrum
+
+# kessel: page, tab and pad of the snare.
+page-kessel-snare = Snare
+
+# kessel: page, tab and pad of the hi-hat.
+page-kessel-hats = Hi-Hat
+
+# kessel: page, tab and pad of the three toms.
+page-kessel-toms = Toms
+
+# kessel: page, tab and pad of the ride.
+page-kessel-ride = Ride
+
+# kessel: page, tab and pad of the crash.
+page-kessel-crash = Crash
+
+# kessel: the switch above the toms page that picks tom 1, 2 or 3.
+label-kessel-tom = Tom
+
+# kessel: snare articulation and step row, the rimshot.
+label-kessel-rimshot = Rimshot
+
+# kessel: snare articulation and step row, the cross-stick.
+label-kessel-cross-stick = Rimclick
+
+# kessel: snare articulation and step row, the hand clap.
+label-kessel-clap = Clap
+
+# kessel: hi-hat articulation and step row, the pedal chick.
+label-kessel-pedal = Pedal
+
+# kessel: ride articulation and step row, the bell.
+label-kessel-bell = Glocke

@@ -2844,6 +2844,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-kessel"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-kessel",
+ "komponist-model",
+ "komponist-processor",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-limiter"
 version = "0.1.0"
 dependencies = [
@@ -3111,6 +3127,18 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "komponist-kessel"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "serde_json",
 ]
 
 [[package]]

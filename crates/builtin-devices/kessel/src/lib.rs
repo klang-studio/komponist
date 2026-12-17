@@ -1,0 +1,161 @@
+//! **Kessel** (#580): an acoustic drum kit by physical modelling, with an analog model of every
+//! part (concept and spike in the internal notes, `proposals/devices/kessel`, `spikes/kessel`).
+//!
+//! Seven components (kick, snare with its clap, three toms, hi-hat, ride, crash) are objects
+//! that keep ringing: a strike adds energy, nothing is ever stolen. Every component plays its
+//! acoustic model or the analog circuit drum machines use for it ([`params::common::MODEL`]).
+//!
+//! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
+//!   ([`membrane`], [`wires`], [`modal`], [`exciter`]).
+//! - The clap: an ensemble of clappers with a short room ([`clap`]).
+//! - Analog models: bridged-T resonators, the snare circuit, the six-square metallic cluster and
+//!   the clap circuit ([`circuit`]).
+//! - The kit bus: placement, overheads, room ([`kit`]), the note map and the objects
+//!   ([`engine`]).
+//!
+//! The name is [`NAME`], the only place it is written.
+
+use komponist_i18n::Lang;
+use komponist_model::params::ParamInfo;
+use komponist_model::params::layout::DeviceLayout;
+
+use komponist_device_core::{CatalogSpec, Dsp, Spec, SpecCache};
+
+pub mod circuit;
+pub mod clap;
+pub mod engine;
+pub mod exciter;
+pub mod filter;
+pub mod kit;
+pub mod layout;
+pub mod membrane;
+pub mod modal;
+pub mod params;
+pub mod presets;
+pub mod wires;
+
+#[cfg(test)]
+mod tests;
+
+pub use engine::Engine;
+
+/// The device's name in the browser and on the card.
+pub const NAME: &str = "Kessel";
+
+/// The stored id of the device in project files.
+pub const ID: &str = "kessel";
+
+/// Catalog, parameters, layout, presets and DSP for Kessel.
+pub static SPEC: Spec = Spec {
+    catalog: CatalogSpec {
+        id: ID,
+        name: NAME,
+        name_in: Lang::device_name_kessel,
+        description_in: Some(Lang::device_description_kessel),
+        role: komponist_model::DeviceRole::Instrument,
+        features: &["instrument", "drums", "stereo"],
+        vendor: "komponist",
+        sidechain: false,
+    },
+    params: spec_params,
+    layout: spec_layout,
+    presets: presets::presets,
+    cache: SpecCache::new(),
+};
+
+fn spec_params(t: Lang) -> Vec<ParamInfo> {
+    params::params(t)
+}
+
+fn spec_layout(t: Lang) -> DeviceLayout {
+    layout::layout(t)
+}
+
+/// A fresh DSP (not activated).
+pub fn dsp() -> Box<dyn Dsp> {
+    Box::new(Kessel::new())
+}
+
+/// Kessel as a device-core [`Dsp`].
+pub struct Kessel {
+    engine: Engine,
+}
+
+impl Default for Kessel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Kessel {
+    pub fn new() -> Self {
+        Kessel {
+            engine: Engine::new(komponist_device_core::INITIAL_RATE),
+        }
+    }
+
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    pub fn engine_mut(&mut self) -> &mut Engine {
+        &mut self.engine
+    }
+}
+
+impl Dsp for Kessel {
+    fn activate(&mut self, sample_rate: f32) {
+        if (sample_rate - self.engine.sample_rate()).abs() > 0.5 {
+            let mut fresh = Engine::new(sample_rate);
+            fresh.take_values(&self.engine);
+            self.engine = fresh;
+        } else {
+            self.engine.reset();
+        }
+    }
+
+    fn set_param(&mut self, index: usize, value: f64) {
+        self.engine.set_param(index, value);
+    }
+
+    fn process(&mut self, _input: [&[f32]; 2], output: [&mut [f32]; 2]) {
+        self.engine.process(output);
+    }
+
+    fn reset(&mut self) {
+        self.engine.reset();
+    }
+
+    fn is_instrument(&self) -> bool {
+        true
+    }
+
+    fn note_on(&mut self, key: u8, velocity: u8) {
+        if let Some(art) = engine::art_of(key) {
+            self.engine.strike(art, velocity);
+        }
+    }
+
+    fn note_off(&mut self, _key: u8) {}
+
+    fn note_off_with_id(&mut self, _key: u8, _note_id: Option<u32>, _channel: Option<u8>) {}
+
+    fn release_note_gates(
+        &mut self,
+        _key: Option<u8>,
+        _note_id: Option<u32>,
+        _channel: Option<u8>,
+    ) {
+    }
+
+    fn choke_note(&mut self, key: Option<u8>, note_id: Option<u32>, channel: Option<u8>) {
+        let global = key.is_none() && note_id.is_none() && channel.is_none();
+        if global || key == Some(engine::CRASH_KEY) {
+            self.engine.choke_crash();
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        self.engine.choke_crash();
+    }
+}

@@ -51,3 +51,7 @@ device-description-arpeggiator = Plays held notes in a rhythmic sequence.
 # Name of the scale MIDI effect.
 device-name-tonleiter = Scale
 device-description-tonleiter = Maps incoming notes to a scale.
+
+# Name of the drum kit of physical models (brand).
+device-name-kessel = Kessel
+device-description-kessel = Drum kit from physical models and analog circuits. Recordings: Karoryfer Samples and VCSL (CC0).

@@ -1,0 +1,244 @@
+//! The kit bus (concept §4.6, §4.7): placement, close signals, overheads and the room.
+//!
+//! - **Placement:** each object has a fixed position in the kit (−1 left … +1 right from the
+//!   drummer's seat; the audience perspective mirrors it), scaled by the width and offset by its
+//!   pan. The close signal is the object's mono output, panned (equal power).
+//! - **Overheads:** a spaced pair, two delays and gains per object from its position (up to
+//!   0.5 ms between the channels) and a gentle high shelf. Only acoustic objects feed them.
+//! - **Room:** a feedback delay network of eight lines (lengths 887 … 2251 frames at 48 kHz,
+//!   scaled by the room size), Hadamard feedback with damping, stereo taps. Acoustic and analog
+//!   objects feed it.
+//!
+//! The sympathetic send (kick → toms → snare) lives in the engine, which renders the objects in
+//! that order.
+
+use crate::filter::{Biquad, t60_coef};
+use crate::modal::MAX_BLOCK;
+
+/// The FDN's line lengths at 48 kHz (mutually prime).
+const LINES: [f32; 8] = [
+    887.0, 1093.0, 1291.0, 1447.0, 1663.0, 1871.0, 2063.0, 2251.0,
+];
+/// The largest room-size factor.
+const MAX_SIZE: f32 = 1.4;
+/// Overhead delay between the channels for an object at the far side (s).
+const OH_SPREAD: f32 = 0.000_25;
+
+/// Equal-power gains for `p` in −1 … 1.
+pub fn pan_gains(p: f32) -> [f32; 2] {
+    let a = (p.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+    [a.cos(), a.sin()]
+}
+
+/// A one-pole smoother towards a target, per sample.
+#[derive(Clone, Copy, Debug)]
+pub struct Smooth {
+    pub value: f32,
+    pub target: f32,
+}
+
+impl Smooth {
+    pub fn new(v: f32) -> Self {
+        Smooth {
+            value: v,
+            target: v,
+        }
+    }
+
+    /// Advances one block of `n` frames with coefficient `c` per frame and returns the start and
+    /// the end value (for a linear ramp across the block).
+    #[inline]
+    pub fn block(&mut self, c: f32, n: usize) -> (f32, f32) {
+        let start = self.value;
+        let k = c.powi(n as i32);
+        self.value = self.target + (self.value - self.target) * k;
+        if (self.value - self.target).abs() < 1e-6 {
+            self.value = self.target;
+        }
+        (start, self.value)
+    }
+}
+
+/// Overheads and room, with the stereo mix.
+pub struct Bus {
+    fs: f32,
+    /// Overheads: future-add rings, one per channel.
+    oh: [[f32; 2 * MAX_BLOCK + 64]; 2],
+    oh_pos: usize,
+    oh_max: usize,
+    shelf: [Biquad; 2],
+    lines: Vec<Vec<f32>>,
+    len: [usize; 8],
+    pos: [usize; 8],
+    damp: [f32; 8],
+    lp: [f32; 8],
+    fb: f32,
+    size: f32,
+    /// Room input of the current block (mono).
+    pub room_in: [f32; MAX_BLOCK],
+    awake: usize,
+}
+
+impl Bus {
+    /// Non-RT: allocates the room's lines for rate `fs`.
+    pub fn new(fs: f32) -> Self {
+        let k = fs / 48_000.0 * MAX_SIZE;
+        let lines = LINES
+            .iter()
+            .map(|l| vec![0.0; (l * k) as usize + 2])
+            .collect();
+        let oh_max = ((2.0 * OH_SPREAD * fs).ceil() as usize).min(63);
+        let mut b = Bus {
+            fs,
+            oh: [[0.0; 2 * MAX_BLOCK + 64]; 2],
+            oh_pos: 0,
+            oh_max,
+            shelf: [Biquad::high_shelf(6000.0, 3.0, fs); 2],
+            lines,
+            len: [1; 8],
+            pos: [0; 8],
+            damp: [0.0; 8],
+            lp: [0.0; 8],
+            fb: 0.0,
+            size: -1.0,
+            room_in: [0.0; MAX_BLOCK],
+            awake: 0,
+        };
+        b.set_size(0.5);
+        b
+    }
+
+    /// Room size 0 … 1: line lengths and decay (RT60 0.25 … 1.0 s).
+    pub fn set_size(&mut self, size: f32) {
+        if (size - self.size).abs() < 1e-4 {
+            return;
+        }
+        self.size = size;
+        let k = self.fs / 48_000.0 * (0.4 + size);
+        let rt60 = 0.25 + 0.75 * size;
+        for i in 0..8 {
+            let l = ((LINES[i] * k) as usize).clamp(1, self.lines[i].len() - 1);
+            self.len[i] = l;
+            if self.pos[i] >= l {
+                self.pos[i] = 0;
+            }
+            // Gain per pass so the line falls 60 dB in rt60.
+            self.damp[i] = t60_coef(rt60, self.fs).powf(l as f32);
+        }
+        // High frequencies decay faster: a one-pole low-pass in every line.
+        self.fb = (-2.0 * std::f32::consts::PI * (3500.0 + 4000.0 * (1.0 - size)) / self.fs).exp();
+    }
+
+    /// Adds an acoustic object's signal to the overheads, at position `x` (−1 … 1).
+    pub fn overheads(&mut self, x: &[f32], pos: f32, gain: f32) {
+        if gain <= 0.0 {
+            return;
+        }
+        let ring = self.oh[0].len();
+        let half = self.oh_max as f32 / 2.0;
+        let d = [
+            ((1.0 + pos) * half).round() as usize,
+            ((1.0 - pos) * half).round() as usize,
+        ];
+        let g = [gain * (1.0 - 0.3 * pos), gain * (1.0 + 0.3 * pos)];
+        for ch in 0..2 {
+            for (i, &v) in x.iter().enumerate() {
+                let j = (self.oh_pos + i + d[ch]) % ring;
+                self.oh[ch][j] += v * g[ch];
+            }
+        }
+    }
+
+    /// Mixes overheads and room for `n` frames into `out` (adding), then advances.
+    pub fn finish(&mut self, out: [&mut [f32]; 2], n: usize, room: f32) {
+        let ring = self.oh[0].len();
+        let [ol, or] = out;
+        for i in 0..n {
+            let j = (self.oh_pos + i) % ring;
+            let l = self.oh[0][j];
+            let r = self.oh[1][j];
+            self.oh[0][j] = 0.0;
+            self.oh[1][j] = 0.0;
+            ol[i] += self.shelf[0].run(l);
+            or[i] += self.shelf[1].run(r);
+        }
+        self.oh_pos = (self.oh_pos + n) % ring;
+        for s in &mut self.shelf {
+            s.flush();
+        }
+        let input = self.room_in[..n].iter().any(|v| v.abs() > 1e-9);
+        if input {
+            self.awake = (self.fs * 1.2 * (0.25 + 0.75 * self.size)) as usize + 4096;
+        }
+        if self.awake == 0 {
+            self.room_in[..n].fill(0.0);
+            return;
+        }
+        self.awake = self.awake.saturating_sub(n);
+        for i in 0..n {
+            let x = self.room_in[i];
+            let mut y = [0.0f32; 8];
+            for (k, v) in y.iter_mut().enumerate() {
+                let l = self.len[k];
+                let p = (self.pos[k] + self.lines[k].len() - l) % self.lines[k].len();
+                let raw = self.lines[k][p];
+                self.lp[k] = raw + (self.lp[k] - raw) * self.fb;
+                *v = self.lp[k] * self.damp[k];
+            }
+            // Hadamard 8 (unnormalized), scaled by 1/√8.
+            let h = hadamard(y);
+            let s = 0.353_553_4;
+            for k in 0..8 {
+                let len = self.lines[k].len();
+                let w = self.pos[k];
+                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                self.lines[k][w] = h[k] * s + x * sign * 0.35;
+                self.pos[k] = (w + 1) % len;
+            }
+            let l = y[0] + y[2] + y[4] + y[6];
+            let r = y[1] + y[3] + y[5] + y[7];
+            ol[i] += l * room * 0.5;
+            or[i] += r * room * 0.5;
+        }
+        self.room_in[..n].fill(0.0);
+        if self.awake == 0 {
+            self.clear_room();
+        }
+    }
+
+    fn clear_room(&mut self) {
+        for l in &mut self.lines {
+            l.fill(0.0);
+        }
+        self.lp = [0.0; 8];
+    }
+
+    pub fn reset(&mut self) {
+        self.oh = [[0.0; 2 * MAX_BLOCK + 64]; 2];
+        for s in &mut self.shelf {
+            s.reset();
+        }
+        self.clear_room();
+        self.room_in = [0.0; MAX_BLOCK];
+        self.awake = 0;
+    }
+}
+
+#[inline]
+fn hadamard(x: [f32; 8]) -> [f32; 8] {
+    let mut a = x;
+    let mut h = 1;
+    while h < 8 {
+        let mut i = 0;
+        while i < 8 {
+            for j in i..i + h {
+                let (u, v) = (a[j], a[j + h]);
+                a[j] = u + v;
+                a[j + h] = u - v;
+            }
+            i += 2 * h;
+        }
+        h *= 2;
+    }
+    a
+}
