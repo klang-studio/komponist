@@ -4,7 +4,7 @@
 //! A parameter has three numbers besides its string id, and they differ:
 //!
 //! - **Core index:** its position in the table, dense from 0 (`Spec::wire` in the device core,
-//!   [`Engine::set_param`](crate::Engine::set_param)). The table's order sets it.
+//!   `Engine::set_param`). The table's order sets it.
 //! - **Concept slot:** `(object, slot)`, which the DSP routes by; the concept numbers the slots of
 //!   every object's block of [`BLOCK`] ([`Obj::block_start`] + slot: `kick` 0–47, `snare` 48–95 …).
 //!   Within a block, slot 0 is the model switch, 1–3 tuning, pan and level, 4–19 the acoustic and

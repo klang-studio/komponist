@@ -6,17 +6,17 @@
 //! acoustic model or the analog circuit drum machines use for it ([`params::common::MODEL`]).
 //!
 //! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
-//!   ([`membrane`], [`wires`], [`modal`], [`exciter`]).
+//!   (`membrane`, `wires`, `modal`, `exciter`).
 //! - The clap: an ensemble of clappers, each playing a resynthesized CC0 solo clap, with a short
-//!   room ([`clap`]).
+//!   room (`clap`).
 //! - Acoustic toms and crash: resynthesized from CC0 recordings (14″, 18″ and 22″ toms, a crash),
-//!   partials with two-slope decays, noise bands and the recorded attack ([`resynth`],
-//!   [`toms`]); acoustic hi-hat and ride play CC0 recordings. Recordings and models live in a
-//!   store shared by every instance ([`sampler`]).
+//!   partials with two-slope decays, noise bands and the recorded attack (`resynth`,
+//!   `toms`); acoustic hi-hat and ride play CC0 recordings. Recordings and models live in a
+//!   store shared by every instance (`sampler`).
 //! - Analog models: bridged-T resonators, the snare circuit, the six-square metallic cluster and
-//!   the clap circuit ([`circuit`]).
-//! - The kit bus: placement, overheads, room ([`kit`]), the note map and the objects
-//!   ([`engine`]).
+//!   the clap circuit (`circuit`).
+//! - The kit bus: placement, overheads, room (`kit`), the note map and the objects
+//!   (`engine`).
 //!
 //! Parameters are numbered three ways ([`params`]): by core index (dense, the table's order), by
 //! concept slot (object and slot, which the DSP routes by) and by CLAP ID (a hash of the string
@@ -24,12 +24,31 @@
 //! dense: the device core numbers parameters by their position.
 //!
 //! The name is [`NAME`], the only place it is written.
+//!
+//! The public interface is what the bundle needs: [`SPEC`], [`NAME`], [`ID`], [`dsp`] and
+//! [`params`]. The engine and the DSP type stay internal:
+//!
+//! ```
+//! use komponist_device_core::Dsp;
+//! let dsp = komponist_kessel::dsp();
+//! assert!(dsp.is_instrument());
+//! ```
+//!
+//! ```compile_fail
+//! let engine = komponist_kessel::Engine::new(48_000.0);
+//! ```
+//!
+//! ```compile_fail
+//! let kessel = komponist_kessel::Kessel::new();
+//! ```
 
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
 use komponist_model::params::layout::DeviceLayout;
 
 use komponist_device_core::{CatalogSpec, Dsp, Spec, SpecCache};
+
+use engine::Engine;
 
 mod circuit;
 mod clap;
@@ -57,8 +76,6 @@ mod recordings_tests;
 mod resynth_tests;
 #[cfg(test)]
 mod tests;
-
-pub use engine::Engine;
 
 /// The device's name in the browser and on the card.
 pub const NAME: &str = "Kessel";
@@ -98,29 +115,15 @@ pub fn dsp() -> Box<dyn Dsp> {
 }
 
 /// Kessel as a device-core [`Dsp`].
-pub struct Kessel {
+struct Kessel {
     engine: Engine,
 }
 
-impl Default for Kessel {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Kessel {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Kessel {
             engine: Engine::new(komponist_device_core::INITIAL_RATE),
         }
-    }
-
-    pub fn engine(&self) -> &Engine {
-        &self.engine
-    }
-
-    pub fn engine_mut(&mut self) -> &mut Engine {
-        &mut self.engine
     }
 }
 

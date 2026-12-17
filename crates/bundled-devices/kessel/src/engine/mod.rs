@@ -434,7 +434,8 @@ impl Engine {
         parts.crash.switch.set(crash);
     }
 
-    /// Whether every object and the room are silent.
+    /// Whether every object is silent.
+    #[cfg(test)]
     pub fn idle(&self) -> bool {
         self.parts.kick.idle()
             && self.parts.snare.idle()
