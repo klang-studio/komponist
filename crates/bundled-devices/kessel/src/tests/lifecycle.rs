@@ -219,3 +219,44 @@ fn a_reset_forgets_a_loud_history() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A reset forgets which parts sounded (R6, found by the random reset property): each
+/// articulation struck at full force, 2400 frames, a reset, against an engine that rendered the
+/// same frames in silence; then every articulation in turn renders bit-identically, for both
+/// models, with full resonance. A rimshot or cross-stick left the snare's input at its place
+/// for the sympathetic resonance, a struck acoustic tom resonated with its strike's velocity
+/// until the next cell, and the analog hats, ride and crash kept the phases their oscillators
+/// had reached.
+#[test]
+fn a_reset_forgets_which_parts_sounded() {
+    let mut failures = Vec::new();
+    for model in [0.0, 1.0] {
+        let mut set = every_model(model);
+        set.push(("kit_resonance", 1.0));
+        for key in EVERY_KEY {
+            let art = crate::engine::art_of(key).unwrap();
+            let play = |sounded: bool| {
+                let mut e = engine_with(RATE, &set);
+                if sounded {
+                    e.strike(art, 127);
+                }
+                render(&mut e, 2400);
+                e.reset();
+                let mut out = Vec::new();
+                for key in EVERY_KEY {
+                    e.strike(crate::engine::art_of(key).unwrap(), 100);
+                    out.extend(mono(&render(&mut e, 2400)));
+                }
+                out
+            };
+            let (sounded, silent) = (play(true), play(false));
+            if let Some(f) = sounded.iter().zip(&silent).position(|(a, b)| a != b) {
+                failures.push(format!(
+                    "model {model} {art:?}: from frame {f} (key {})",
+                    EVERY_KEY[f / 2400]
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

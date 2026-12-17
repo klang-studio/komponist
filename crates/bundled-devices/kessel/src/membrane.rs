@@ -599,6 +599,11 @@ impl Membrane {
         self.click_hp.reset();
         self.stick_bp.reset();
         self.asleep = true;
+        // A rimshot or cross-stick moved the head's input to its place; sympathetic input
+        // enters at the stick's place again.
+        if self.used > 0 {
+            self.weights_at(self.spec.strike_r);
+        }
     }
 
     /// The lowest mode's frequency at rest (Hz).

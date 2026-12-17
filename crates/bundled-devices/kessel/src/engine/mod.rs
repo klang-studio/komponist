@@ -403,9 +403,13 @@ impl Engine {
         }
         self.bus.reset();
         // The toms' strikes configured them for their velocity: they configure again for the
-        // sympathetic resonance.
-        for tom in [Obj::Tom1, Obj::Tom2, Obj::Tom3] {
-            self.parameters[tom as usize].acoustic_dirty = true;
+        // sympathetic resonance, at once (a strike right after the reset excites them before
+        // the next cell).
+        let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
+        for (i, tom) in self.parts.toms.iter_mut().enumerate() {
+            let params = &mut self.parameters[Obj::Tom1 as usize + i];
+            params.acoustic_dirty = true;
+            toms::configure(tom, params, kit_tuning);
         }
         self.set_models();
         self.follow_outputs(true);

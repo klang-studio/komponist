@@ -55,6 +55,10 @@ pub enum MetalKind {
     Crash,
 }
 
+/// The six oscillators' phases at construction and after a reset (spread, so that they do not
+/// start in step).
+const PHASES: [f32; 6] = [0.0, 0.17, 0.41, 0.63, 0.29, 0.83];
+
 /// The metallic cluster with its filters and envelopes.
 pub struct Metal {
     fs: f32,
@@ -120,7 +124,7 @@ impl Metal {
             noise: 0.5,
             freqs: CLUSTER,
             table: [0; 6],
-            phase: [0.0, 0.17, 0.41, 0.63, 0.29, 0.83],
+            phase: PHASES,
             bp: Biquad::default(),
             bp2: Biquad::default(),
             hp: Biquad::default(),
@@ -318,6 +322,9 @@ impl Metal {
     pub fn reset(&mut self) {
         self.rng = self.rng_start;
         self.awake = false;
+        // The oscillators run only while it sounds: their phases are history too.
+        self.phase = PHASES;
+        self.bell_ph = [0.0; 2];
         self.env_c = 0.0;
         self.env_o = 0.0;
         self.env_b = 0.0;
