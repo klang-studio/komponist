@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 komponist-bridge-protocol.workspace = true
-komponist-plugin-api.workspace = true
+komponist-plugin-contract.workspace = true
 komponist-plugin-host.workspace = true
 # Realtime set-up of the RT thread: SCHED_FIFO (Linux), time-constraint policy and an own audio
 # work interval (macOS, #45), MMCSS (Windows).

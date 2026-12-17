@@ -35,14 +35,16 @@ use komponist_bridge_protocol::shm::MAX_BLOCK;
 use komponist_bridge_protocol::{ControlMsg, GuiSize, GuiTarget, LogLevel, NoteName, RenderMode};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project, TrackId};
-use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource, PresetLoad};
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::clap_presets::{ClapPreset, ClapPresetSource, PresetLoad};
+use komponist_plugin_contract::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,
 };
-use komponist_plugin_api::device_data;
-use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, HeaderEvent, HeaderModel};
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugin_api::waveform_markers::{self, EditStatus};
+use komponist_plugin_contract::device_data;
+use komponist_plugin_contract::frame::{
+    FrameChord, FrameKeyEvent, FrameRect, HeaderEvent, HeaderModel,
+};
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::waveform_markers::{self, EditStatus};
 use komponist_processor::Processor;
 
 use crate::bridge::{Bridge, SpawnSetup, StatePurpose, Timing, kill_and_reap};
@@ -1108,7 +1110,7 @@ impl PluginManager {
     pub fn device_display(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+    ) -> Option<&Arc<komponist_plugin_contract::device_canvas::DisplayList>> {
         if let Some(direct) = self.direct.get(&device) {
             return direct.display.as_ref();
         }
@@ -1130,7 +1132,7 @@ impl PluginManager {
     pub fn native_layout(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::native_layout::NativeLayout>> {
+    ) -> Option<&Arc<komponist_plugin_contract::native_layout::NativeLayout>> {
         if let Some(direct) = self.direct.get(&device) {
             return direct.layout.as_ref();
         }
@@ -1414,7 +1416,7 @@ impl PluginManager {
 
     /// Start or release an authored waveform preview through the live host route.
     pub fn preview_waveform(&self, device: DeviceId, slot: u32, time: Option<f64>) {
-        if komponist_plugin_api::waveform_preview::encode_time(time).is_none() {
+        if komponist_plugin_contract::waveform_preview::encode_time(time).is_none() {
             return;
         }
         if let Some(direct) = self
@@ -2176,8 +2178,8 @@ mod tests {
             // with its source.
             PluginManagerEvent::ClapPresetReported {
                 device,
-                source: komponist_plugin_api::clap_presets::ClapPresetSource {
-                    location: komponist_plugin_api::clap_presets::ClapPresetLocation::Plugin,
+                source: komponist_plugin_contract::clap_presets::ClapPresetSource {
+                    location: komponist_plugin_contract::clap_presets::ClapPresetLocation::Plugin,
                     load_key: Some(b"B".to_vec()),
                 },
                 startup: false,

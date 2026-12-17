@@ -16,7 +16,7 @@ use crate::common::{
     author_base, author_parameter, author_wire_value, set_authored_param as set_param,
     shipped_plugin, step_for, step_until, wait_for_layout,
 };
-use komponist_plugin_api::clap_presets::ClapPreset;
+use komponist_plugin_contract::clap_presets::ClapPreset;
 
 fn app_with(id: &str) -> (App, TrackId, DeviceId) {
     let mut app = App::headless(Project::new("Presets"));

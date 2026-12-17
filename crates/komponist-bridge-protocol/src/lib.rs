@@ -12,7 +12,7 @@
 //! - [`signal`]: wait with deadline and wake on shared words.
 //! - [`control`]: [`ControlMsg`] / [`BridgeMsg`] over a stream-socket [`Channel`], and the shared
 //!   bridge metadata ([`PluginDescriptor`], [`NoteName`], …). Extension payloads and the
-//!   frame vocabulary come from [`komponist_plugin_api`].
+//!   frame vocabulary come from [`komponist_plugin_contract`].
 //! - [`process`]: [`ProcessWatcher`], crash detection of a bridge process, and children that die
 //!   with the app ([`spawn_tied`], [`ProcessGroup`]).
 //!

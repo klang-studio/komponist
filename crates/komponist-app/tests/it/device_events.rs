@@ -21,10 +21,10 @@ use komponist_bridge_protocol::{
 use komponist_model::edits::ProjectProp;
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef, TrackId, persist};
-use komponist_plugin_api::clap_presets::{
+use komponist_plugin_contract::clap_presets::{
     ClapPreset, ClapPresetLocation, ClapPresetSource, DevicePreset,
 };
-use komponist_plugin_api::params::ParamInfo;
+use komponist_plugin_contract::params::ParamInfo;
 use komponist_plugin_manager::{
     Catalog, DeviceSnapshots, DeviceStatus, FailReason, PluginDirs, PluginError,
     PluginManagerEvent, ProcessorSetup, SaveSnapshots, ScanReport,
@@ -2135,7 +2135,7 @@ fn plugin_gui_automation(
     use komponist_model::automation::{AutomationOwner, AutomationTarget, Point, Points};
     use komponist_model::edits::automation::{add_lane, set_lane_mode, set_lane_points};
     use komponist_model::params::ParamId;
-    use komponist_plugin_api::params::param_flags;
+    use komponist_plugin_contract::params::param_flags;
 
     let project = demo_project();
     let (track, device) = project

@@ -41,7 +41,7 @@ fn app_with_forte(lang: Lang) -> Option<(App, DeviceId)> {
 
 #[test]
 fn audition_reaches_the_visible_mechanism_through_the_bundle() {
-    use komponist_plugin_api::signal_taps::{LIVE_VALUES_FRAME, LiveValues};
+    use komponist_plugin_contract::signal_taps::{LIVE_VALUES_FRAME, LiveValues};
     let Some((app, device)) = app_with_forte(Lang::De) else {
         return;
     };

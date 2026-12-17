@@ -507,7 +507,7 @@ pub enum PluginAction {
     EditWaveformMarkers {
         device: DeviceId,
         slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
+        request: komponist_plugin_contract::waveform_markers::Request,
     },
     /// A visible graph or action menu wants the device's data (#424).
     RequestDeviceData { device: DeviceId },
@@ -515,13 +515,13 @@ pub enum PluginAction {
     /// showed. It becomes one undo step named `label` (an [`crate::undo_label`] label).
     EditDeviceData {
         device: DeviceId,
-        request: komponist_plugin_api::device_data::Request,
+        request: komponist_plugin_contract::device_data::Request,
         label: String,
     },
     /// Load a discovered preset into the live CLAP instance.
     ApplyClapPreset {
         device: DeviceId,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
     },
     /// Choose a file in which to save the current CLAP preset.
     SaveUserPreset(DeviceId),
@@ -530,13 +530,13 @@ pub enum PluginAction {
     /// Insert a device with a preset already loaded.
     AddFromPreset {
         plugin: PluginRef,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
         track: Option<TrackId>,
     },
     /// Insert a preset at an arrangement drop target.
     DropPreset {
         plugin: PluginRef,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
         target: DropTarget,
     },
     /// "Öffnen" on a device card or insert click: open the plugin window (own GUI, or the generic

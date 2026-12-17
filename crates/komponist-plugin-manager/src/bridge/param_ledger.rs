@@ -10,8 +10,8 @@ use std::sync::Arc;
 use komponist_bridge_protocol::PluginFormat;
 use komponist_bridge_protocol::control::ReportedPresetValues;
 use komponist_model::project::SavedPluginState;
-use komponist_plugin_api::native_layout::NativeLayout;
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::native_layout::NativeLayout;
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
 
 use crate::captured_edit::{CaptureParameters, CaptureScope};
 

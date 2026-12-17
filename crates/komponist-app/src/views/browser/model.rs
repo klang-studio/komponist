@@ -6,7 +6,7 @@ use std::path::Path;
 use komponist_bridge_protocol::PluginKind;
 use komponist_i18n::Lang;
 use komponist_model::{ClipContent, ClipId, PluginRef, Project, TrackId};
-use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource};
+use komponist_plugin_contract::clap_presets::{ClapPreset, ClapPresetSource};
 use komponist_plugin_manager::{Catalog, CatalogEntry, EffectCategory, requires_bundled};
 
 use crate::actions::{Action, DropTarget, EditAction, PluginAction, UiAction};
@@ -997,7 +997,7 @@ mod tests {
     #[test]
     fn rows_show_device_labels_in_the_current_language() {
         let mut entry = descriptor("gain", "Test Gain", PluginKind::Effect, &["utility"]);
-        entry.localized = Some(komponist_plugin_api::native_layout::LocalizedPlugin {
+        entry.localized = Some(komponist_plugin_contract::native_layout::LocalizedPlugin {
             default_locale: "en".into(),
             names: [
                 ("en".into(), "Test Gain".into()),
@@ -1340,7 +1340,7 @@ mod tests {
         // Lead plays hexa; Pad plays Surge XT (no hexa there).
         let plugin = p.tracks[2].channel.devices[0].plugin.clone();
         let source = ClapPresetSource {
-            location: komponist_plugin_api::clap_presets::ClapPresetLocation::Plugin,
+            location: komponist_plugin_contract::clap_presets::ClapPresetLocation::Plugin,
             load_key: Some(b"test-preset".to_vec()),
         };
         let preset = Row::new(

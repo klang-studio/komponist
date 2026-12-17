@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use komponist_plugin_api::signal_taps::{
+use komponist_plugin_contract::signal_taps::{
     BlockTaps, Descriptor, LIVE_VALUES, LIVE_VALUES_FRAME, LiveValues, MAX_PAD_ACTIVITY_FRAME,
     MAX_STEP_FRAME, PAD_ACTIVITY, PadActivity, REDUCTION, STEP_POSITIONS, StepPositions,
     valid_inventory,
@@ -168,7 +168,7 @@ fn stereo_peak(channels: [&[f32]; 2]) -> f32 {
 mod tests {
     use super::*;
     use assert_no_alloc::assert_no_alloc;
-    use komponist_plugin_api::signal_taps::{LEVEL_HISTORY, SPECTRUM_SOURCE};
+    use komponist_plugin_contract::signal_taps::{LEVEL_HISTORY, SPECTRUM_SOURCE};
 
     #[cfg(debug_assertions)]
     #[global_allocator]

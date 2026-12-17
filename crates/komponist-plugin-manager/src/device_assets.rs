@@ -9,7 +9,7 @@ use komponist_bridge_protocol::LogLevel;
 use komponist_model::DeviceId;
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::device_assets::{
     Binding, Bindings, MAX_SLOTS, OfflineRequest, OfflineStatus, Snapshot, edit_state,
 };
 
@@ -367,7 +367,7 @@ impl DeviceAssets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, Slot};
+    use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus, Slot};
 
     fn bindings(id: u32) -> Bindings {
         Bindings {

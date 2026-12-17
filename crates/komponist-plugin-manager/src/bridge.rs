@@ -44,7 +44,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use komponist_plugin_api::clap_presets::{ClapPresetSource, PresetLoad, PresetReport};
+use komponist_plugin_contract::clap_presets::{ClapPresetSource, PresetLoad, PresetReport};
 use std::num::NonZeroU32;
 
 use komponist_bridge_protocol::control::{
@@ -56,12 +56,12 @@ use komponist_bridge_protocol::{
 };
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DeviceRole};
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::device_assets::{
     MAX_BINDINGS_BYTES, OfflineRequest, Snapshot, edit_state,
 };
-use komponist_plugin_api::device_data;
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugin_api::waveform_markers::{self, EditResult, EditStatus};
+use komponist_plugin_contract::device_data;
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::waveform_markers::{self, EditResult, EditStatus};
 
 use crate::captured_edit::{CaptureParameters, CaptureScope, CapturedEditResult};
 use crate::device_data::DataCache;
@@ -343,14 +343,14 @@ pub(crate) struct Bridge {
     pub(crate) data: DataCache,
     data_read: Option<u32>,
     marker_edit: Option<MarkerEdit>,
-    pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
+    pub(crate) display: Option<Arc<komponist_plugin_contract::device_canvas::DisplayList>>,
     display_request: Option<u32>,
     /// The revision of `display`.
     display_revision: Option<u64>,
     /// A view asked for the display since the last poll (`request_display`): only shown
     /// canvases are polled.
     pub(crate) display_wanted: std::sync::atomic::AtomicBool,
-    pub native_layout: Option<Arc<komponist_plugin_api::native_layout::NativeLayout>>,
+    pub native_layout: Option<Arc<komponist_plugin_contract::native_layout::NativeLayout>>,
     bundle: PathBuf,
     macro_snapshots: Vec<Weak<[u8]>>,
     pub note_names: Vec<NoteName>,
@@ -1391,12 +1391,11 @@ impl Bridge {
         events: &mut Vec<PluginManagerEvent>,
     ) {
         self.native_layout = bytes.and_then(|bytes| {
-            let layout = komponist_plugin_api::native_layout::NativeLayout::parse(&bytes).and_then(
-                |layout| {
+            let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(&bytes)
+                .and_then(|layout| {
                     layout.validate_params(self.param_ledger.params())?;
                     Ok(layout)
-                },
-            );
+                });
             match layout {
                 Ok(layout) => Some(Arc::new(layout)),
                 Err(error) => {
@@ -1884,7 +1883,9 @@ impl Bridge {
                         }
                         DisplayReply::Unchanged => {}
                         DisplayReply::Updated { revision, list } => {
-                            match komponist_plugin_api::device_canvas::DisplayList::decode(&list) {
+                            match komponist_plugin_contract::device_canvas::DisplayList::decode(
+                                &list,
+                            ) {
                                 Some(list) => {
                                     self.display_revision = Some(revision);
                                     self.display = Some(Arc::new(list));

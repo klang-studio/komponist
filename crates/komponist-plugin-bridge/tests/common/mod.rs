@@ -465,7 +465,7 @@ impl Bridge {
         &mut self,
         request: u32,
     ) -> Result<
-        Vec<komponist_plugin_api::params::ParamValue>,
+        Vec<komponist_plugin_contract::params::ParamValue>,
         komponist_bridge_protocol::control::StateRestoreError,
     > {
         self.expect(

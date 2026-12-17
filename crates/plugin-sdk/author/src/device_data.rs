@@ -10,7 +10,7 @@ use clap_sys::plugin::clap_plugin;
 use nice_plug::prelude::{ClapPlugin, PluginState};
 use nice_plug::wrapper::clap::Wrapper;
 
-pub use komponist_plugin_api::device_data::{
+pub use komponist_plugin_contract::device_data::{
     Array, EXTENSION_ID, Edit, EditStatus, MAX_EDIT_BYTES, MAX_SNAPSHOT_BYTES, Request, Snapshot,
 };
 

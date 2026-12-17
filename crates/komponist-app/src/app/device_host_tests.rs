@@ -84,7 +84,7 @@ fn the_fixture_catalog_resolves_shipped_devices_and_reports_unavailable_plugins(
 
 #[test]
 fn the_shipped_sampler_loads_linked_audio_into_its_authored_pad_bank() {
-    use komponist_plugin_api::device_assets::AssetStatus;
+    use komponist_plugin_contract::device_assets::AssetStatus;
     use std::time::Instant;
 
     let host = PluginHost::headless_fixture();

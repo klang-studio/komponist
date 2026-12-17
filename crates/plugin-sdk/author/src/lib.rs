@@ -30,14 +30,14 @@ use komponist_model::params::context::{BAND, placeholders};
 use komponist_model::params::layout::ListKind;
 use komponist_model::params::layout::validate;
 use komponist_model::params::{ParamContext, resolve};
-use komponist_plugin_api::native_layout::{
+use komponist_plugin_contract::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
     CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_OPTION_VARIANTS, CAP_PAD_BANK, CAP_PANEL_SELECTIONS,
     CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
     CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
     localized_label, valid_author_id,
 };
-use komponist_plugin_api::params::{ParamInfo, param_flags};
+use komponist_plugin_contract::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
 use nice_plug::wrapper::clap::Wrapper;
 use serde_json::{Value, json};
@@ -51,20 +51,20 @@ pub use komponist_model::params::{
         TableEntry, TableGroup, ValueTable, WidgetKind,
     },
 };
-pub use komponist_plugin_api::device_assets;
-pub use komponist_plugin_api::effect_meter;
-pub use komponist_plugin_api::native_layout::{
+pub use komponist_plugin_contract::device_assets;
+pub use komponist_plugin_contract::effect_meter;
+pub use komponist_plugin_contract::native_layout::{
     Canvas, ChoiceGlyph, DataArray, DataFormat, DataMode, DataStyle, DisplayScale, DisplayUnit,
     FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
     ParameterDisplay, TrimUnit,
 };
-pub use komponist_plugin_api::sampler_ui;
-pub use komponist_plugin_api::signal_taps;
+pub use komponist_plugin_contract::sampler_ui;
+pub use komponist_plugin_contract::signal_taps;
 
 /// ID of the native device layout extension.
-pub use komponist_plugin_api::native_layout::EXTENSION_ID;
+pub use komponist_plugin_contract::native_layout::EXTENSION_ID;
 /// The largest compiled layout document, in bytes.
-pub use komponist_plugin_api::native_layout::MAX_BYTES as MAX_LAYOUT_BYTES;
+pub use komponist_plugin_contract::native_layout::MAX_BYTES as MAX_LAYOUT_BYTES;
 
 const OK: u32 = 0;
 const BUFFER_TOO_SMALL: u32 = 2;
@@ -400,7 +400,9 @@ pub fn extension<P: NativeClapLayout>(id: &CStr) -> *const c_void {
 /// and an auxiliary sidechain. Pass `u32::MAX` if the default configuration already has one.
 /// Ordinary hosts can still use the standard audio ports config extension.
 pub fn sidechain_fallback_to_main<const AUX_CONFIGURATION_ID: u32>(id: &CStr) -> *const c_void {
-    use komponist_plugin_api::sidechain_fallback::{EXTENSION_ID, MAIN_INPUT, SidechainFallback};
+    use komponist_plugin_contract::sidechain_fallback::{
+        EXTENSION_ID, MAIN_INPUT, SidechainFallback,
+    };
 
     if id != EXTENSION_ID {
         return ptr::null();
@@ -1271,9 +1273,11 @@ pub unsafe fn compile<P: ClapPlugin>(
     NativeLayout::parse(&bytes)
         .and_then(|layout| {
             if panel.device_labels.is_some() && layout.localized_plugin().is_none() {
-                return Err(komponist_plugin_api::native_layout::LayoutError::Invalid(
-                    "plugin metadata",
-                ));
+                return Err(
+                    komponist_plugin_contract::native_layout::LayoutError::Invalid(
+                        "plugin metadata",
+                    ),
+                );
             }
             layout.validate_params(&inventory)
         })

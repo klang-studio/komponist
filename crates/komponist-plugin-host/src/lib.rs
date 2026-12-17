@@ -62,7 +62,7 @@ pub use host::{FdEvents, HostContext, HostLoop, HostNotification, HostNotify, Ti
 pub use komponist_bridge_protocol::{
     GuiSize, NoteName, PluginDescriptor, PluginFormat, PluginKind, RenderMode,
 };
-pub use komponist_plugin_api::params::ParamInfo;
+pub use komponist_plugin_contract::params::ParamInfo;
 pub use plugin::{
     ActivateConfig, ClapPresetApplyError, ClapPresets, EventOut, GUI_EMBEDDING, GuiInfo, GuiParent,
     HostedPlugin, HostedProcessor, HostingError, KomponistExtensions, ProcessBlock, ProcessStatus,
@@ -112,7 +112,7 @@ pub fn scan(bundle: &Path) -> Result<Vec<PluginDescriptor>, HostingError> {
 /// Call from a disposable process when inspecting external plug-ins.
 pub fn discover_clap_presets(
     bundle: &Path,
-) -> Result<Vec<komponist_plugin_api::clap_presets::ClapPreset>, HostingError> {
+) -> Result<Vec<komponist_plugin_contract::clap_presets::ClapPreset>, HostingError> {
     if bundle_format(bundle) != Some(PluginFormat::Clap) {
         return Err(HostingError::Unsupported(
             "preset discovery requires a CLAP bundle",

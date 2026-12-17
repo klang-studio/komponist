@@ -282,7 +282,7 @@ dependencies = [
 name = "komponist-bridge-protocol"
 version = "0.2.0"
 dependencies = [
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-rt",
  "postcard",
  "rustix",
@@ -296,7 +296,7 @@ version = "0.0.0"
 dependencies = [
  "komponist-audiofile",
  "komponist-bridge-protocol",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-plugin-host",
  "libfuzzer-sys",
  "postcard",
@@ -312,7 +312,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugin-api"
+name = "komponist-plugin-contract"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
@@ -330,7 +330,7 @@ dependencies = [
  "clack-host",
  "clap-sys",
  "komponist-bridge-protocol",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "libc",
  "rtrb",
  "rustix",

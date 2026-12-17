@@ -1,8 +1,10 @@
 //! Project-state capture around one plugin-side edit (waveform markers, device data) on either
 //! hosting route: the states before and after the edit become one undo step.
 
-use komponist_plugin_api::device_data;
-use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, MAX_STATE_BYTES, Request};
+use komponist_plugin_contract::device_data;
+use komponist_plugin_contract::waveform_markers::{
+    EditResult, EditStatus, MAX_STATE_BYTES, Request,
+};
 
 use crate::HostedPlugin;
 

@@ -982,7 +982,7 @@ impl App {
                 self.finish_plugin_asset_edit(*device, *request, result);
             }
             PluginManagerEvent::WaveformMarkersEdited { device, result, .. } => {
-                use komponist_plugin_api::waveform_markers::EditStatus;
+                use komponist_plugin_contract::waveform_markers::EditStatus;
                 use komponist_plugin_manager::CapturedEditResult;
 
                 match result {
@@ -1010,7 +1010,7 @@ impl App {
                 }
             }
             PluginManagerEvent::DeviceDataEdited { device, result } => {
-                use komponist_plugin_api::device_data::EditStatus;
+                use komponist_plugin_contract::device_data::EditStatus;
                 use komponist_plugin_manager::CapturedEditResult;
 
                 match result {

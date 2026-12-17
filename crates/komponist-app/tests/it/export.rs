@@ -180,7 +180,7 @@ pub(crate) fn wait_for_export(app: &mut App, what: &str) {
 #[test]
 fn an_unreadable_clap_pad_blocks_wav_export() {
     use komponist_model::plugin_assets::AssetLink;
-    use komponist_plugin_api::device_assets::AssetStatus;
+    use komponist_plugin_contract::device_assets::AssetStatus;
 
     let dir = scratch("unreadable-clap-pad");
     let Some((host, plugin)) =

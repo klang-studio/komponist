@@ -19,7 +19,7 @@ const PLUGIN_ID: &str = "org.klang-studio.komponist.device-sdk-example";
 const PLUGIN_PACKAGE: &str = "device-sdk-example";
 const PLUGIN_BINARY: &str = "device_sdk_example";
 const BUNDLE_NAME: &str = "device_sdk_example.clap";
-use komponist_plugin_api::native_layout::EXTENSION_ID;
+use komponist_plugin_contract::native_layout::EXTENSION_ID;
 const USAGE: &str = "usage: device-sdk-xtask bundle [--release] [--target TRIPLE] [--no-default-features] [--out-dir DIR]\n\
        device-sdk-xtask validate BUNDLE [--plain]\n\
        device-sdk-xtask metadata BUNDLE ARCHIVE TARGET SOURCE_REV OUTPUT";

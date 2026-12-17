@@ -8,8 +8,8 @@ use crate::common;
 
 use common::*;
 use komponist_bridge_protocol::{BridgeMsg, ControlMsg};
-use komponist_plugin_api::device_data::{Edit, EditResult, EditStatus, Request, Snapshot};
-use komponist_plugin_api::native_layout::NativeLayout;
+use komponist_plugin_contract::device_data::{Edit, EditResult, EditStatus, Request, Snapshot};
+use komponist_plugin_contract::native_layout::NativeLayout;
 
 const DATA: &str = "org.klang-studio.komponist.test-data";
 const A_LEN: u32 = 2;
@@ -24,7 +24,7 @@ fn snapshot(bridge: &mut Bridge, request: u32) -> Snapshot {
 }
 
 fn edit(bridge: &mut Bridge, request: u32, edit: &Request) -> (EditResult, Snapshot) {
-    let mut bytes = vec![0; komponist_plugin_api::device_data::MAX_EDIT_BYTES];
+    let mut bytes = vec![0; komponist_plugin_contract::device_data::MAX_EDIT_BYTES];
     let len = edit.encode(&mut bytes).expect("a bounded request");
     bridge.send(ControlMsg::EditDeviceData {
         request,

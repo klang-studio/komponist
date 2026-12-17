@@ -26,7 +26,7 @@ use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewClip, NewClipContent, NewTrack, StepRowSpec};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{DeviceId, Project, Tick, TickRange, TrackId, persist};
-use komponist_plugin_api::device_assets::AssetStatus;
+use komponist_plugin_contract::device_assets::AssetStatus;
 use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginHost;
 

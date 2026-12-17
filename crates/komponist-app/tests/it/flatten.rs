@@ -19,7 +19,7 @@ use komponist_model::{
     ChannelRef, ClipContent, Device, DeviceId, DeviceRole, PluginFormat, PluginRef, Project,
     Sidechain, Tap, Tick, TrackId, TrackKind,
 };
-use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, Slot, Snapshot};
+use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus, Slot, Snapshot};
 use komponist_plugin_manager::{
     Catalog, DeviceSnapshots, DeviceStatus, PluginManagerEvent, ProcessorSetup,
 };

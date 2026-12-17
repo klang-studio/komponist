@@ -11,7 +11,7 @@ bridges.
 - [src/signal.rs](src/signal.rs) — Documents the handshake's deadline waits and wakes
   (`komponist_rt::os_sync` on Linux and macOS) and implements the Windows event wait.
 - [src/control.rs](src/control.rs) — Defines framed control messages using shared extension
-  and frame types from [komponist-plugin-api](../komponist-plugin-api/README.md).
+  and frame types from [komponist-plugin-contract](../komponist-plugin-contract/README.md).
 - [src/process.rs](src/process.rs) — Watches bridge exits.
 
 ## How it works

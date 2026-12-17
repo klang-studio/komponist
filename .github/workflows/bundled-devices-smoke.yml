@@ -15,7 +15,7 @@ on:
       - "crates/plugin-sdk/**"
       - "crates/builtin-devices/**"
       - "crates/komponist-processor/**"
-      - "crates/komponist-plugin-api/**"
+      - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"
       - "crates/komponist-engine/**"
       - "Cargo.toml"

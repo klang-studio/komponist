@@ -30,7 +30,7 @@ use komponist_model::edits::StepRowSpec;
 use komponist_model::format::note_name;
 use komponist_model::project::DEFAULT_STEP_ROWS;
 use komponist_model::{Device, StepClip, Track};
-use komponist_plugin_api::native_layout::{PadBank, PadNote, PadPresentation};
+use komponist_plugin_contract::native_layout::{PadBank, PadNote, PadPresentation};
 
 use komponist_session::device_host::DevicePresentationHost;
 
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_native_pad_bank_preserves_declared_order_and_labels() {
-        use komponist_plugin_api::native_layout::Pad;
+        use komponist_plugin_contract::native_layout::Pad;
 
         let bank = PadBank {
             pads: vec![
@@ -338,8 +338,11 @@ mod tests {
         assert_eq!(device_row_label(Some(&tabs), 61), note_name(61));
     }
 
-    fn pad(note: u8, articulations: &[(u8, bool)]) -> komponist_plugin_api::native_layout::Pad {
-        use komponist_plugin_api::native_layout::{Pad, PadNote};
+    fn pad(
+        note: u8,
+        articulations: &[(u8, bool)],
+    ) -> komponist_plugin_contract::native_layout::Pad {
+        use komponist_plugin_contract::native_layout::{Pad, PadNote};
         Pad {
             note,
             asset_slot: None,
@@ -355,7 +358,7 @@ mod tests {
         }
     }
 
-    fn bank(pads: Vec<komponist_plugin_api::native_layout::Pad>) -> PadBank {
+    fn bank(pads: Vec<komponist_plugin_contract::native_layout::Pad>) -> PadBank {
         PadBank {
             pads,
             presentation: PadPresentation::Tabs,

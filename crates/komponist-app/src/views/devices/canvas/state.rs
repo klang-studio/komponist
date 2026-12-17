@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use egui::{Id, Ui};
-use komponist_plugin_api::device_canvas::PanelState;
-use komponist_plugin_api::native_layout::Canvas;
+use komponist_plugin_contract::device_canvas::PanelState;
+use komponist_plugin_contract::native_layout::Canvas;
 
 use crate::views::devices::cells;
 use crate::views::devices::model::Card;
@@ -199,7 +199,7 @@ impl PanelState for State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_plugin_api::device_canvas::Condition;
+    use komponist_plugin_contract::device_canvas::Condition;
 
     #[test]
     fn panel_state_answers_conditions() {

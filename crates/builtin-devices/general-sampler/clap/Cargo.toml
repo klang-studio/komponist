@@ -34,7 +34,7 @@ nice-plug.workspace = true
 clap-sys.workspace = true
 # The scaled test patience of the waits for the sample workers (#231).
 komponist-testkit.workspace = true
-komponist-plugin-api.workspace = true
+komponist-plugin-contract.workspace = true
 serde_json.workspace = true
 hound.workspace = true
 tempfile.workspace = true

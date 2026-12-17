@@ -14,8 +14,8 @@ use komponist_device_dsp::eq_curve::CURVE_RATE;
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_model::params::{ParamContext, ParamId, ParamKind, Scale, Unit, resolve};
-use komponist_plugin_api::device_assets::{AssetKind, AssetStatus};
-use komponist_plugin_api::native_layout::PadBank;
+use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus};
+use komponist_plugin_contract::native_layout::PadBank;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{TrackPalette, color, device, radius};
@@ -1023,7 +1023,7 @@ fn native_choices<'a>(
     card: &'a Card,
     cell: &Cell,
     wire: u32,
-) -> Option<&'a [komponist_plugin_api::native_layout::Choice]> {
+) -> Option<&'a [komponist_plugin_contract::native_layout::Choice]> {
     let native = card.native_cell(cell)?;
     native
         .variant_bindings()
@@ -1107,10 +1107,10 @@ fn segment(
 fn choice_wave(
     card: &Card,
     param: &Param,
-    authored: Option<&[komponist_plugin_api::native_layout::Choice]>,
+    authored: Option<&[komponist_plugin_contract::native_layout::Choice]>,
     index: usize,
 ) -> Option<Wave> {
-    use komponist_plugin_api::native_layout::ChoiceGlyph;
+    use komponist_plugin_contract::native_layout::ChoiceGlyph;
     if card.native_layout.is_some() || param.info.id.plugin_id().is_some() {
         return match authored?.get(index)?.glyph? {
             ChoiceGlyph::WaveSine => Some(Wave::Sine),
@@ -1246,7 +1246,7 @@ const CHOICE_SETTING_EPSILON: f64 = 1e-4;
 pub(super) fn action_menu_list<'c>(
     ctx: &egui::Context,
     card: &'c Card,
-    cell: &'c komponist_plugin_api::native_layout::Cell,
+    cell: &'c komponist_plugin_contract::native_layout::Cell,
 ) -> Option<(&'c str, Vec<(u32, &'c str)>)> {
     let layout = card.native_layout.as_ref()?;
     let locale = komponist_ui::lang(ctx).code();
@@ -1293,7 +1293,7 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
         out.push(edit_device_data(
             card,
             data.revision,
-            komponist_plugin_api::device_data::Edit::Action { id },
+            komponist_plugin_contract::device_data::Edit::Action { id },
             crate::undo_label::device_action(name, label),
         ));
     }
@@ -1305,12 +1305,12 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
 pub(super) fn edit_device_data(
     card: &Card,
     revision: u64,
-    edit: komponist_plugin_api::device_data::Edit,
+    edit: komponist_plugin_contract::device_data::Edit,
     label: String,
 ) -> Action {
     Action::Plugin(PluginAction::EditDeviceData {
         device: card.device,
-        request: komponist_plugin_api::device_data::Request { revision, edit },
+        request: komponist_plugin_contract::device_data::Request { revision, edit },
         label,
     })
 }
@@ -1472,7 +1472,7 @@ fn set_selection(cu: &egui::Context, card: &Card, key: &str, shared: bool, index
     let Some(layout) = &card.native_layout else {
         return;
     };
-    let declaring: Vec<&komponist_plugin_api::native_layout::Page> = if shared {
+    let declaring: Vec<&komponist_plugin_contract::native_layout::Page> = if shared {
         layout.pages.iter().collect()
     } else {
         card.native_page().into_iter().collect()
@@ -1717,8 +1717,9 @@ fn native_pads(
             .iter()
             .find(|(slot, _)| slot.id == id && slot.kind == AssetKind::AudioSample)
     };
-    let linked_name =
-        |pad: &komponist_plugin_api::native_layout::Pad| card.asset_names.get(&pad.asset_slot?);
+    let linked_name = |pad: &komponist_plugin_contract::native_layout::Pad| {
+        card.asset_names.get(&pad.asset_slot?)
+    };
     // The layout names a pad's page after the pad (or its page labels).
     let names: Vec<_> = bank
         .pads
@@ -1997,7 +1998,7 @@ fn graph(
     }
     let asset_slot = native_graph.and_then(|graph| graph.asset_slot);
     let fractional_trim = native_graph.is_some_and(|graph| {
-        graph.trim_unit == Some(komponist_plugin_api::native_layout::TrimUnit::SourceFraction)
+        graph.trim_unit == Some(komponist_plugin_contract::native_layout::TrimUnit::SourceFraction)
     });
     let asset = asset_slot.and_then(|id| card.asset_waveforms.get(&id));
     let length = asset.map(|source| source.duration);
@@ -2670,7 +2671,7 @@ mod tests {
                 ]}
             ]
         });
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             &serde_json::to_vec(&document).unwrap(),
         )
         .unwrap();
@@ -2727,8 +2728,8 @@ mod tests {
 
     #[test]
     fn an_authored_fm_diagram_selects_and_colors_using_the_same_routing() {
-        use komponist_plugin_api::device_canvas::DisplayList;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_canvas::DisplayList;
+        use komponist_plugin_contract::native_layout::NativeLayout;
 
         let layout = NativeLayout::parse(br#"{
           "default_locale":"en","locales":["en"],
@@ -2782,7 +2783,7 @@ mod tests {
 
     #[test]
     fn native_selectors_can_use_another_selectors_label_suffix() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["cell-selections"],
@@ -2826,7 +2827,7 @@ mod tests {
     #[test]
     fn a_native_control_edits_the_parameter_of_another_parameters_value() {
         // Hexa's pitch knob (#459): ratio or semitones by the pitch mode 7, nothing in mode 2.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -2884,7 +2885,7 @@ mod tests {
     /// parameter's full name is the control's accessible description.
     #[test]
     fn card_labels_name_the_control_and_the_full_name_describes_it() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -2926,7 +2927,7 @@ mod tests {
     #[test]
     fn value_bindings_start_at_the_minimum_of_their_parameter() {
         // An integer 1 … 3 picks the first binding at 1 and none at 3.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -2963,7 +2964,7 @@ mod tests {
     #[test]
     fn unused_switches_segments_and_faders_stay_named_and_dimmed() {
         // Under the mode 2, none of the three controls has a parameter.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -3047,8 +3048,8 @@ mod tests {
 
     #[test]
     fn authored_graph_and_canvas_use_the_layout_locale() {
-        use komponist_plugin_api::device_canvas::DisplayList;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_canvas::DisplayList;
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3108,8 +3109,8 @@ mod tests {
 
     /// The device-data example's page (#424) with the device's values.
     fn device_data_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
-        use komponist_plugin_api::device_data::{Array, Snapshot};
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_data::{Array, Snapshot};
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3154,7 +3155,7 @@ mod tests {
 
     #[test]
     fn an_action_menu_runs_the_chosen_action_of_the_selected_list() {
-        use komponist_plugin_api::device_data::Edit;
+        use komponist_plugin_contract::device_data::Edit;
 
         let mut results = egui_kittest::SnapshotResults::new();
         for (lang, name, choose, lane, entry, suffix) in [
@@ -3202,7 +3203,7 @@ mod tests {
     /// The device-data edits the harness sent: revision, edit and undo label.
     fn device_edits(
         h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>,
-    ) -> Vec<(u64, komponist_plugin_api::device_data::Edit, String)> {
+    ) -> Vec<(u64, komponist_plugin_contract::device_data::Edit, String)> {
         h.state()
             .1
             .iter()
@@ -3218,7 +3219,7 @@ mod tests {
     #[test]
     fn a_step_stroke_and_a_graph_template_become_device_edits() {
         use egui::{Event, Modifiers, PointerButton, Pos2};
-        use komponist_plugin_api::device_data::Edit;
+        use komponist_plugin_contract::device_data::Edit;
 
         let mut h = device_data_harness(Lang::De);
         let mut columns: Vec<egui::Rect> = h
@@ -3301,8 +3302,8 @@ mod tests {
 
     #[test]
     fn a_native_pad_bank_selects_and_auditions_its_authored_notes() {
-        use komponist_plugin_api::device_assets::Slot;
-        use komponist_plugin_api::native_layout::{CAP_PAD_BANK, NativeLayout};
+        use komponist_plugin_contract::device_assets::Slot;
+        use komponist_plugin_contract::native_layout::{CAP_PAD_BANK, NativeLayout};
         use serde_json::json;
         use std::path::{Path, PathBuf};
         use std::sync::Arc;
@@ -3410,7 +3411,7 @@ mod tests {
     #[test]
     fn authored_gain_reduction_meters_use_independent_accessible_holds() {
         use crate::meters::DeviceLevels;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3502,7 +3503,7 @@ mod tests {
 
     #[test]
     fn number_entry_uses_the_displayed_units() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
             "default_locale":"en","locales":["en"],
             "pages":[{"key":"main","labels":{"en":"Main"},"columns":4,"cells":[
@@ -3665,8 +3666,8 @@ mod tests {
 
     #[test]
     fn an_authored_xy_panel_keeps_physical_axes_and_normalized_actions() {
-        use komponist_plugin_api::native_layout::NativeLayout;
-        use komponist_plugin_api::params::ParamInfo as WireInfo;
+        use komponist_plugin_contract::native_layout::NativeLayout;
+        use komponist_plugin_contract::params::ParamInfo as WireInfo;
         use serde_json::json;
         use std::sync::Arc;
 
@@ -3707,7 +3708,7 @@ mod tests {
                     0.42 / 0.95
                 },
                 step_count: 0,
-                flags: komponist_plugin_api::params::param_flags::AUTOMATABLE,
+                flags: komponist_plugin_contract::params::param_flags::AUTOMATABLE,
             });
             native.validate_params(&wires).unwrap();
             authored.params = wires
@@ -4020,8 +4021,8 @@ mod tests {
     }
 
     fn authored_asset_waveform_card(fractional: bool) -> Card {
-        use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, Slot};
-        use komponist_plugin_api::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
+        use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus, Slot};
+        use komponist_plugin_contract::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
         use std::sync::Arc;
 
         let mut layout: serde_json::Value = serde_json::from_slice(
@@ -4064,8 +4065,8 @@ mod tests {
 
     #[test]
     fn authored_slice_controls_name_the_notes_and_request_transient_detection() {
-        use komponist_plugin_api::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
-        use komponist_plugin_api::waveform_markers::{Edit, Request, SliceOptions, Snapshot};
+        use komponist_plugin_contract::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
+        use komponist_plugin_contract::waveform_markers::{Edit, Request, SliceOptions, Snapshot};
         use serde_json::json;
         use std::sync::Arc;
 
@@ -4239,7 +4240,7 @@ mod tests {
         card.graph_signals.insert(
             (0, 0),
             model::GraphSignals {
-                markers: Some(komponist_plugin_api::waveform_markers::Snapshot {
+                markers: Some(komponist_plugin_contract::waveform_markers::Snapshot {
                     revision: 4,
                     editable: true,
                     positions: vec![0.125, 0.5],
@@ -4262,9 +4263,9 @@ mod tests {
             action,
             Action::Plugin(PluginAction::EditWaveformMarkers {
                 slot: 5,
-                request: komponist_plugin_api::waveform_markers::Request {
+                request: komponist_plugin_contract::waveform_markers::Request {
                     revision: 4,
-                    operation: komponist_plugin_api::waveform_markers::Edit::Move { index: 0, seconds },
+                    operation: komponist_plugin_contract::waveform_markers::Edit::Move { index: 0, seconds },
                 },
                 ..
             }) if *seconds > 0.0 && *seconds < 0.125
@@ -4276,7 +4277,7 @@ mod tests {
         use super::super::viewport::Viewport;
         use komponist_model::plugin_assets::AssetLink;
         use komponist_model::{Device, DeviceRole, PluginFormat, PluginRef};
-        use komponist_plugin_api::device_assets::AssetKind;
+        use komponist_plugin_contract::device_assets::AssetKind;
         use std::path::Path;
         use std::time::{Duration, Instant};
 
@@ -4402,10 +4403,10 @@ mod tests {
 
     #[test]
     fn fractional_waveform_trim_uses_the_wire_fraction_with_parameter_display() {
-        use komponist_plugin_api::native_layout::{
+        use komponist_plugin_contract::native_layout::{
             CAP_PARAMETER_DISPLAY, CAP_SOURCE_FRACTION_TRIM, NativeLayout,
         };
-        use komponist_plugin_api::params::ParamInfo as WireInfo;
+        use komponist_plugin_contract::params::ParamInfo as WireInfo;
         use serde_json::json;
         use std::sync::Arc;
 

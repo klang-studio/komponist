@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 clap-sys.workspace = true
-komponist-plugin-api.workspace = true
+komponist-plugin-contract.workspace = true
 libloading = "=0.8.9"
 serde_json.workspace = true
 sha2 = "=0.11.1"

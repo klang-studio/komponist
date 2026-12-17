@@ -85,7 +85,9 @@ use std::time::{Duration, Instant};
 use egui::{Event, Rect, ViewportCommand, vec2};
 use komponist_bridge_protocol::{BridgeChannel, BridgeMsg, ErrorContext};
 use komponist_i18n::Lang;
-use komponist_plugin_api::frame::{FrameKeyEvent, FrameRect, HeaderModel, KeyMods, keys::Typing};
+use komponist_plugin_contract::frame::{
+    FrameKeyEvent, FrameRect, HeaderModel, KeyMods, keys::Typing,
+};
 use komponist_plugin_host::GuiSize;
 use komponist_tokens::color;
 use komponist_tokens::egui_support::color32;

@@ -1045,7 +1045,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugin-api"
+name = "komponist-plugin-contract"
 version = "0.2.0"
 dependencies = [
  "komponist-model",
@@ -1077,7 +1077,7 @@ name = "kp-test-data"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
 ]
 
 [[package]]
@@ -1093,7 +1093,7 @@ name = "kp-test-pads"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
 ]
 
 [[package]]
@@ -1101,7 +1101,7 @@ name = "kp-test-parts"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
 ]
 
 [[package]]

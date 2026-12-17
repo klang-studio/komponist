@@ -1,7 +1,7 @@
 //! Access to the optional main-thread CLAP device-data callbacks (#424).
 
 use clap_sys::plugin::clap_plugin;
-use komponist_plugin_api::device_data::{
+use komponist_plugin_contract::device_data::{
     EXTENSION_ID, EditStatus, Extension, MAX_EDIT_BYTES, MAX_SNAPSHOT_BYTES, Request, Snapshot,
 };
 
@@ -53,7 +53,7 @@ mod tests {
     use std::ptr;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use komponist_plugin_api::device_data::{Array, Edit};
+    use komponist_plugin_contract::device_data::{Array, Edit};
 
     use super::*;
 

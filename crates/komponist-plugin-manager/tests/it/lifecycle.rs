@@ -1326,8 +1326,8 @@ fn fake_bridge_entry() {
     use komponist_bridge_protocol::{
         BridgeChannel, BridgeMsg, ControlMsg, LoadedInfo, PluginDescriptor,
     };
-    use komponist_plugin_api::params::ParamInfo;
-    use komponist_plugin_api::params::{ParamValue, param_flags};
+    use komponist_plugin_contract::params::ParamInfo;
+    use komponist_plugin_contract::params::{ParamValue, param_flags};
     use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 
     let args: Vec<String> = std::env::args().collect();

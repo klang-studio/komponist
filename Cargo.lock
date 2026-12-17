@@ -2650,8 +2650,8 @@ dependencies = [
  "komponist-engine",
  "komponist-i18n",
  "komponist-model",
- "komponist-plugin-api",
  "komponist-plugin-bridge",
+ "komponist-plugin-contract",
  "komponist-plugin-manager",
  "komponist-processor",
  "komponist-session",
@@ -2720,7 +2720,7 @@ name = "komponist-bridge-protocol"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-rt",
  "komponist-testkit",
  "postcard",
@@ -2803,7 +2803,7 @@ dependencies = [
  "komponist-general-sampler",
  "komponist-i18n",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-sampler-clap",
  "komponist-sampler-shared",
  "komponist-testkit",
@@ -3005,7 +3005,7 @@ dependencies = [
  "clap-sys",
  "komponist-device-core",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "nice-plug",
  "serde_json",
 ]
@@ -3126,18 +3126,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugin-api"
-version = "0.2.0"
-dependencies = [
- "komponist-model",
- "komponist-tokens",
- "postcard",
- "proptest",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "komponist-plugin-bridge"
 version = "0.2.0"
 dependencies = [
@@ -3147,7 +3135,7 @@ dependencies = [
  "egui",
  "komponist-bridge-protocol",
  "komponist-i18n",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-plugin-host",
  "komponist-rt",
  "komponist-testkit",
@@ -3168,6 +3156,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-plugin-contract"
+version = "0.2.0"
+dependencies = [
+ "komponist-model",
+ "komponist-tokens",
+ "postcard",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-plugin-host"
 version = "0.2.0"
 dependencies = [
@@ -3176,7 +3176,7 @@ dependencies = [
  "clack-host",
  "clap-sys",
  "komponist-bridge-protocol",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-testkit",
  "libc",
  "proptest",
@@ -3196,7 +3196,7 @@ dependencies = [
  "komponist-bridge-protocol",
  "komponist-engine",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-plugin-host",
  "komponist-processor",
  "komponist-rt",
@@ -3276,7 +3276,7 @@ dependencies = [
  "komponist-device-adapter",
  "komponist-device-core",
  "komponist-device-sdk",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-sampler-shared",
  "nice-plug",
  "serde_json",
@@ -3320,7 +3320,7 @@ dependencies = [
  "komponist-bridge-protocol",
  "komponist-engine",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-plugin-manager",
  "komponist-processor",
  "komponist-testkit",
@@ -3380,7 +3380,7 @@ dependencies = [
  "komponist-device-dsp",
  "komponist-i18n",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "komponist-tokens",
  "komponist-ui",
  "windows-sys 0.61.2",

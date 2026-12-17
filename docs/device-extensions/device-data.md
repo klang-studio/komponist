@@ -12,7 +12,7 @@ kilobytes keeps strokes fast, and a sampler-sized state would not.
 
 ## Snapshot
 
-`snapshot` writes a postcard-encoded `Snapshot` (see `komponist_plugin_api::device_data`): a
+`snapshot` writes a postcard-encoded `Snapshot` (see `komponist_plugin_contract::device_data`): a
 `u64` revision and one entry per declared array, in declaration order. Each entry holds an
 `editable` flag and exactly the declared number of 16-bit values, each inside the declared range.
 The device keeps every value, also those past a length parameter that currently shortens a

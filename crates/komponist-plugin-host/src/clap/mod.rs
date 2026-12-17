@@ -57,10 +57,10 @@ use komponist_bridge_protocol::{
     GuiSize, LogLevel, NoteName, PluginDescriptor, PluginFormat, RenderMode, WireEvent,
     WireEventKind,
 };
-use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetLocation, PresetReport};
-use komponist_plugin_api::native_layout::LocalizedPlugin;
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::params::param_flags;
+use komponist_plugin_contract::clap_presets::{ClapPreset, ClapPresetLocation, PresetReport};
+use komponist_plugin_contract::native_layout::LocalizedPlugin;
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::params::param_flags;
 
 use self::events::{InputEventList, WireSink};
 use self::host::{KpHost, MainThreadHost, SharedHost};
@@ -262,7 +262,10 @@ pub(crate) struct ClapPlugin {
     ext: Extensions,
     context: HostContext,
     has_gui: bool,
-    native_layout: Option<(Vec<u8>, komponist_plugin_api::native_layout::NativeLayout)>,
+    native_layout: Option<(
+        Vec<u8>,
+        komponist_plugin_contract::native_layout::NativeLayout,
+    )>,
     gui: Option<OpenGui>,
     render_mode: RenderMode,
 }
@@ -877,13 +880,18 @@ impl HostedPlugin for ClapPlugin {
 }
 
 impl KomponistExtensions for ClapPlugin {
-    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)> {
+    fn native_layout(
+        &self,
+    ) -> Option<(
+        &[u8],
+        &komponist_plugin_contract::native_layout::NativeLayout,
+    )> {
         self.native_layout
             .as_ref()
             .map(|(bytes, layout)| (bytes.as_slice(), layout))
     }
 
-    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor] {
+    fn signal_taps(&self) -> &[komponist_plugin_contract::signal_taps::Descriptor] {
         self.ext
             .signal_taps
             .as_ref()
@@ -894,13 +902,13 @@ impl KomponistExtensions for ClapPlugin {
         device_assets::supports_slots(self.instance.borrow_mut().plugin_handle().as_raw())
     }
 
-    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot> {
+    fn asset_slots(&self) -> Option<komponist_plugin_contract::device_assets::Snapshot> {
         device_assets::snapshot(self.instance.borrow_mut().plugin_handle().as_raw())
     }
 
     fn set_asset_bindings(
         &mut self,
-        bindings: &komponist_plugin_api::device_assets::Bindings,
+        bindings: &komponist_plugin_contract::device_assets::Bindings,
     ) -> bool {
         device_assets::set_bindings(
             self.instance.borrow_mut().plugin_handle().as_raw(),
@@ -914,9 +922,9 @@ impl KomponistExtensions for ClapPlugin {
 
     fn prepare_asset_edit_state(
         &self,
-        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
+        edits: &komponist_plugin_contract::device_assets::edit_state::Edits,
         state: Option<&[u8]>,
-    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange {
+    ) -> komponist_plugin_contract::device_assets::edit_state::PreparedChange {
         device_assets::prepare_edit_state(
             self.instance.borrow_mut().plugin_handle().as_raw(),
             edits,
@@ -932,23 +940,23 @@ impl KomponistExtensions for ClapPlugin {
 
     fn prepare_offline(
         &mut self,
-        request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
-    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus> {
+        request: Option<komponist_plugin_contract::device_assets::OfflineRequest>,
+    ) -> Option<komponist_plugin_contract::device_assets::OfflineStatus> {
         device_assets::prepare_offline(self.instance.borrow_mut().plugin_handle().as_raw(), request)
     }
 
     fn waveform_markers(
         &self,
         slot: u32,
-    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
+    ) -> Option<komponist_plugin_contract::waveform_markers::Snapshot> {
         waveform_markers::snapshot(self.instance.borrow_mut().plugin_handle().as_raw(), slot)
     }
 
     fn edit_waveform_markers(
         &mut self,
         slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus> {
+        request: komponist_plugin_contract::waveform_markers::Request,
+    ) -> Option<komponist_plugin_contract::waveform_markers::EditStatus> {
         waveform_markers::edit(
             self.instance.borrow_mut().plugin_handle().as_raw(),
             slot,
@@ -956,19 +964,19 @@ impl KomponistExtensions for ClapPlugin {
         )
     }
 
-    fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot> {
+    fn device_data(&self) -> Option<komponist_plugin_contract::device_data::Snapshot> {
         device_data::snapshot(self.instance.borrow_mut().plugin_handle().as_raw())
     }
 
     fn edit_device_data(
         &mut self,
-        request: &komponist_plugin_api::device_data::Request,
-    ) -> Option<komponist_plugin_api::device_data::EditStatus> {
+        request: &komponist_plugin_contract::device_data::Request,
+    ) -> Option<komponist_plugin_contract::device_data::EditStatus> {
         device_data::edit(self.instance.borrow_mut().plugin_handle().as_raw(), request)
     }
 
     fn preview_waveform(&self, slot: u32, time: Option<f64>) {
-        use komponist_plugin_api::waveform_preview::{EXTENSION_ID, Extension, encode_time};
+        use komponist_plugin_contract::waveform_preview::{EXTENSION_ID, Extension, encode_time};
 
         let Some(time) = encode_time(time) else {
             return;
@@ -996,7 +1004,7 @@ impl KomponistExtensions for ClapPlugin {
     fn device_display(
         &self,
         drawn: Option<u64>,
-    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll> {
+    ) -> Option<komponist_plugin_contract::device_canvas::DisplayPoll> {
         device_canvas::poll(self.instance.borrow_mut().plugin_handle().as_raw(), drawn)
     }
 }

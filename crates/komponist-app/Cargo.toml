@@ -27,7 +27,7 @@ komponist-plugin-manager.workspace = true
 komponist-plugin-bridge.workspace = true
 # Parameter, note-name, GUI-size and log types of the plugin manager's API (`device_host`).
 komponist-bridge-protocol.workspace = true
-komponist-plugin-api.workspace = true
+komponist-plugin-contract.workspace = true
 komponist-ui.workspace = true
 # `Lang` and the generated texts (`panels::dock` is the pilot; `docs/I18N.md`).
 komponist-i18n.workspace = true

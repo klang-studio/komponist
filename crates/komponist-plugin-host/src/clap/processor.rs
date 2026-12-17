@@ -491,7 +491,7 @@ impl SignalTapReader for ClapProcessor {
         }
     }
 
-    fn read(&mut self, mask: u32, out: &mut komponist_plugin_api::signal_taps::BlockTaps) {
+    fn read(&mut self, mask: u32, out: &mut komponist_plugin_contract::signal_taps::BlockTaps) {
         if let Some(taps) = &self.signal_taps {
             let _audio = AudioThreadScope::enter();
             taps.read(self.audio.plugin_handle().as_raw(), mask, out);

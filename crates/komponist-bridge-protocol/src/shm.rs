@@ -59,7 +59,7 @@ use rustix::fs::fstat;
 #[cfg(unix)]
 use rustix::mm::{MapFlags, ProtFlags, mlock, mmap, munmap};
 
-use komponist_plugin_api::signal_taps;
+use komponist_plugin_contract::signal_taps;
 use komponist_rt::os_sync::WaitOutcome;
 #[cfg(unix)]
 use komponist_rt::os_sync::{self, Scope};

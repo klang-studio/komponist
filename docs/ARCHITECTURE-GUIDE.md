@@ -382,7 +382,7 @@ Rules that follow from this picture:
 - **`komponist-audio` does not know the engine.** It drives anything that implements its
   `AudioProcess` trait; the app supplies the adapter (`EngineProcess`).
 - **`komponist-device-dsp` shares device math.** The device crates and UI graphs use the same curves.
-- **`komponist-plugin-api` defines shared extension and frame data.** The UI and SDK use these
+- **`komponist-plugin-contract` defines shared extension and frame data.** The UI and SDK use these
   contracts directly. The bridge protocol uses the same types as message payloads.
 - **`komponist-plugin-host` implements the plugin formats.** In the app process, `komponist-plugin-manager`
   uses it to host verified shipped CLAP bundles. The bridge uses it for third-party CLAP and VST3

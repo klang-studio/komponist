@@ -84,9 +84,11 @@ use std::num::NonZeroU32;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, HeaderEvent, HeaderModel};
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugin_api::{
+use komponist_plugin_contract::frame::{
+    FrameChord, FrameKeyEvent, FrameRect, HeaderEvent, HeaderModel,
+};
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::{
     clap_presets, device_assets, native_layout, signal_taps, waveform_markers,
 };
 
@@ -1891,8 +1893,8 @@ impl<Tx, Rx> AsHandle for Channel<Tx, Rx> {
 mod tests {
     use super::*;
     use crate::shm::ShmRegion;
-    use komponist_plugin_api::frame::{KeyMods, Mark, PluginView};
-    use komponist_plugin_api::params::param_flags;
+    use komponist_plugin_contract::frame::{KeyMods, Mark, PluginView};
+    use komponist_plugin_contract::params::param_flags;
 
     #[cfg(unix)]
     fn pair() -> (AppChannel, BridgeChannel) {

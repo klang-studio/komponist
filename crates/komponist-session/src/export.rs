@@ -15,7 +15,7 @@ use komponist_engine::export::{
 };
 use komponist_engine::{Command, Program, SlotId};
 use komponist_model::Project;
-use komponist_plugin_api::device_assets::OfflineRequest;
+use komponist_plugin_contract::device_assets::OfflineRequest;
 
 use crate::engine_sync::{DetachedEngine, EngineSync};
 

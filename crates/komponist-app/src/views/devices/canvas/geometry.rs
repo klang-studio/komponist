@@ -2,7 +2,7 @@
 //! outlines of shapes that egui cannot draw rotated or concave.
 
 use egui::{Color32, Mesh, Pos2, Rect};
-use komponist_plugin_api::device_canvas::Point;
+use komponist_plugin_contract::device_canvas::Point;
 
 /// An affine map `[a, b, c, d, e, f]`: `x' = a·x + c·y + e`, `y' = b·x + d·y + f`.
 #[derive(Clone, Copy, Debug, PartialEq)]

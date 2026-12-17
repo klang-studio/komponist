@@ -14,8 +14,8 @@ use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
-use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugin_api::waveform_markers::{Edit, Request, SliceOptions};
+use komponist_plugin_contract::device_assets::AssetStatus;
+use komponist_plugin_contract::waveform_markers::{Edit, Request, SliceOptions};
 use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginHost;
 
@@ -238,7 +238,7 @@ fn marker_edit_persisted(app: &App, device: DeviceId) -> bool {
 fn live_markers(
     app: &App,
     device: DeviceId,
-) -> Option<&komponist_plugin_api::waveform_markers::Snapshot> {
+) -> Option<&komponist_plugin_contract::waveform_markers::Snapshot> {
     app.engine().host().waveform_markers(device, 0)
 }
 
@@ -412,7 +412,7 @@ fn check_lfo_shapes(harness: &mut Harness<'_, App>, lang: Lang, suffix: &str) {
 
 fn wait_for_waveform_image(harness: &mut Harness<'_, App>, device: DeviceId) {
     use komponist_audiofile::{FilePool, PeakState};
-    use komponist_plugin_api::waveform_markers::Preparation;
+    use komponist_plugin_contract::waveform_markers::Preparation;
 
     let source = &harness
         .state()

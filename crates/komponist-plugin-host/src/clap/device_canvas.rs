@@ -1,5 +1,5 @@
 use clap_sys::plugin::clap_plugin;
-use komponist_plugin_api::device_canvas::{DisplayList, DisplayPoll, EXTENSION_ID, MAX_BYTES};
+use komponist_plugin_contract::device_canvas::{DisplayList, DisplayPoll, EXTENSION_ID, MAX_BYTES};
 
 #[repr(C)]
 struct Extension {

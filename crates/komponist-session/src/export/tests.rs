@@ -9,7 +9,7 @@ use komponist_engine::EngineEvent;
 use komponist_engine::export::BitDepth;
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef, Tick, TickRange};
-use komponist_plugin_api::device_assets::OfflineStatus;
+use komponist_plugin_contract::device_assets::OfflineStatus;
 use komponist_plugin_manager::{
     Catalog, DeviceStatus, PluginManagerConfig, PluginManagerEvent, ProcessorSetup,
 };

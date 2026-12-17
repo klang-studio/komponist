@@ -330,7 +330,7 @@ fn a_preset_star_is_persisted_and_a_drag_names_its_track_target() {
 fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
     use komponist_bridge_protocol::PluginKind;
     use komponist_model::Project;
-    use komponist_plugin_api::native_layout::LocalizedPlugin;
+    use komponist_plugin_contract::native_layout::LocalizedPlugin;
     use komponist_plugin_manager::Catalog;
 
     let mut descriptor = fake_host::descriptor(

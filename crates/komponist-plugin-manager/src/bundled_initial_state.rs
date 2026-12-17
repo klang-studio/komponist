@@ -10,9 +10,9 @@ use komponist_plugin_host::HostedPlugin;
 use komponist_bridge_protocol::{PluginKind, WireEvent, WireEventKind};
 use komponist_model::params::ParamId;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginFormat, PluginRef};
-use komponist_plugin_api::clap_presets::{ClapPresetLocation, DevicePreset};
-use komponist_plugin_api::device_assets::{AssetStatus, Binding, Bindings};
-use komponist_plugin_api::waveform_markers::{Edit, EditStatus, Request};
+use komponist_plugin_contract::clap_presets::{ClapPresetLocation, DevicePreset};
+use komponist_plugin_contract::device_assets::{AssetStatus, Binding, Bindings};
+use komponist_plugin_contract::waveform_markers::{Edit, EditStatus, Request};
 
 use crate::bundled_devices::BundledClap;
 use crate::catalog::bundled_module;

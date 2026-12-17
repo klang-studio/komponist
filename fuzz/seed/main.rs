@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 
 use komponist_audiofile::peaks::cache;
 use komponist_audiofile::{FileId, PeakData};
-use komponist_bridge_protocol::control::{BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair};
+use komponist_bridge_protocol::control::{
+    BridgeChannel, BridgeMsg, ControlMsg, LogLevel, socket_pair,
+};
 use komponist_bridge_protocol::shm::{WireEvent, WireEventKind};
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::{device_assets, sampler_ui, waveform_markers};
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::{device_assets, sampler_ui, waveform_markers};
 
 fn main() {
     let fuzz = Path::new(env!("CARGO_MANIFEST_DIR"));

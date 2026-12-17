@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES;
 use komponist_model::project::SavedPluginState;
-use komponist_plugin_api::native_layout::NativeLayout;
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::params::param_flags;
-use komponist_plugin_api::waveform_markers::{EditResult, EditStatus};
+use komponist_plugin_contract::native_layout::NativeLayout;
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::params::param_flags;
+use komponist_plugin_contract::waveform_markers::{EditResult, EditStatus};
 
 /// The result of one accepted captured edit request (waveform markers, device data).
 #[derive(Clone, Debug, PartialEq)]

@@ -1,4 +1,4 @@
-# komponist-plugin-api
+# komponist-plugin-contract
 
 Defines the CLAP extension contracts, parameter metadata and frame types shared by the plugin SDK,
 the app and plugin hosts.

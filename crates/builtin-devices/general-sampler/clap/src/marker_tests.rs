@@ -6,8 +6,8 @@ use std::ptr;
 use std::time::Duration;
 
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
-use komponist_plugin_api::device_assets::edit_state;
-use komponist_plugin_api::{device_assets, waveform_markers as wire};
+use komponist_plugin_contract::device_assets::edit_state;
+use komponist_plugin_contract::{device_assets, waveform_markers as wire};
 use serde_json::{Value, json};
 use wire::{Edit, EditStatus, Request, SliceOptions, Snapshot};
 

@@ -12,7 +12,7 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, Project};
-use komponist_plugin_api::device_data::{Edit, Request, Snapshot};
+use komponist_plugin_contract::device_data::{Edit, Request, Snapshot};
 use komponist_plugin_manager::{CapturedEditResult, PluginManagerEvent};
 
 use crate::common::ui::{click_at, harness};

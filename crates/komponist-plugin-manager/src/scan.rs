@@ -30,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use komponist_bridge_protocol::{
     PluginDescriptor, PluginFormat, PluginKind, ProcessExit, ProcessGroup, ProcessWatcher,
 };
-use komponist_plugin_api::clap_presets::ClapPreset;
+use komponist_plugin_contract::clap_presets::ClapPreset;
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 

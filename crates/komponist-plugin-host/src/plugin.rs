@@ -22,7 +22,7 @@
 
 use komponist_bridge_protocol::{GuiSize, NoteName, PluginDescriptor, RenderMode};
 use komponist_bridge_protocol::{WireEvent, WireTransport};
-use komponist_plugin_api::params::ParamInfo;
+use komponist_plugin_contract::params::ParamInfo;
 #[cfg(unix)]
 use std::os::fd::RawFd;
 
@@ -222,9 +222,9 @@ pub trait HostedPlugin {
     /// distinguishes a preserved previous state from an instance whose rollback failed.
     fn apply_clap_preset(
         &mut self,
-        preset: &komponist_plugin_api::clap_presets::PresetLoad,
+        preset: &komponist_plugin_contract::clap_presets::PresetLoad,
     ) -> Result<(Vec<u8>, Vec<u8>), ClapPresetApplyError> {
-        use komponist_plugin_api::clap_presets::PresetLoad;
+        use komponist_plugin_contract::clap_presets::PresetLoad;
         let before = self
             .save_state()
             .map_err(ClapPresetApplyError::StatePreserved)?;
@@ -302,7 +302,7 @@ pub trait HostedPlugin {
         None
     }
 
-    /// komponist's own CLAP extensions (`komponist-plugin-api`), for queries (`None` for other
+    /// komponist's own CLAP extensions (`komponist-plugin-contract`), for queries (`None` for other
     /// formats). On a CLAP plugin each method says whether the plugin offers that extension.
     fn komponist(&self) -> Option<&dyn KomponistExtensions> {
         None
@@ -330,39 +330,44 @@ pub trait ClapPresets {
     /// Loads a preset through the provider's opaque CLAP preset source.
     fn load(
         &mut self,
-        preset: &komponist_plugin_api::clap_presets::ClapPreset,
+        preset: &komponist_plugin_contract::clap_presets::ClapPreset,
     ) -> Result<(), HostingError>;
 
     /// Preset loads and failures the plugin reported on its own since the last call, in order
     /// ([`crate::HostNotification::PresetReported`]). Reports made while the host's own
     /// [`ClapPresets::load`] runs belong to that load and are not returned.
-    fn take_reports(&mut self) -> Vec<komponist_plugin_api::clap_presets::PresetReport>;
+    fn take_reports(&mut self) -> Vec<komponist_plugin_contract::clap_presets::PresetReport>;
 
     /// Advances when this instance reports a successful load on the CLAP host's main thread.
     fn load_epoch(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64>;
 }
 
-/// komponist's own CLAP extensions (`komponist-plugin-api`) that komponist's devices offer
+/// komponist's own CLAP extensions (`komponist-plugin-contract`) that komponist's devices offer
 /// ([`HostedPlugin::komponist`]). Main thread.
 pub trait KomponistExtensions {
     /// The immutable native layout descriptor (raw bytes and decoded), read once after plugin
     /// initialization. The bridge checks the parameter bindings again whenever it publishes a
     /// parameter inventory.
-    fn native_layout(&self) -> Option<(&[u8], &komponist_plugin_api::native_layout::NativeLayout)>;
+    fn native_layout(
+        &self,
+    ) -> Option<(
+        &[u8],
+        &komponist_plugin_contract::native_layout::NativeLayout,
+    )>;
 
     /// Immutable inventory of the plugin's named signal streams (empty without the extension).
-    fn signal_taps(&self) -> &[komponist_plugin_api::signal_taps::Descriptor];
+    fn signal_taps(&self) -> &[komponist_plugin_contract::signal_taps::Descriptor];
 
     /// Whether the plugin declares file slots.
     fn supports_asset_slots(&self) -> bool;
 
     /// Current inventory and loading status of the plugin's declared file slots.
-    fn asset_slots(&self) -> Option<komponist_plugin_api::device_assets::Snapshot>;
+    fn asset_slots(&self) -> Option<komponist_plugin_contract::device_assets::Snapshot>;
 
     /// Binds files to the slots; whether the plugin accepted them.
     fn set_asset_bindings(
         &mut self,
-        bindings: &komponist_plugin_api::device_assets::Bindings,
+        bindings: &komponist_plugin_contract::device_assets::Bindings,
     ) -> bool;
 
     /// Whether the plugin offers the pure state transformation for user file edits.
@@ -371,9 +376,9 @@ pub trait KomponistExtensions {
     /// The state transformation for a user file edit (rejected without the extension).
     fn prepare_asset_edit_state(
         &self,
-        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
+        edits: &komponist_plugin_contract::device_assets::edit_state::Edits,
         state: Option<&[u8]>,
-    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange;
+    ) -> komponist_plugin_contract::device_assets::edit_state::PreparedChange;
 
     /// Whether the plugin prepares its assets for offline rendering.
     fn supports_offline_preparation(&self) -> bool;
@@ -381,30 +386,30 @@ pub trait KomponistExtensions {
     /// Starts, polls (`None`) or cancels the offline preparation.
     fn prepare_offline(
         &mut self,
-        request: Option<komponist_plugin_api::device_assets::OfflineRequest>,
-    ) -> Option<komponist_plugin_api::device_assets::OfflineStatus>;
+        request: Option<komponist_plugin_contract::device_assets::OfflineRequest>,
+    ) -> Option<komponist_plugin_contract::device_assets::OfflineStatus>;
 
     /// Reads the current waveform markers for an asset slot.
     fn waveform_markers(
         &self,
         slot: u32,
-    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot>;
+    ) -> Option<komponist_plugin_contract::waveform_markers::Snapshot>;
 
     /// Sends a revision-checked marker edit.
     fn edit_waveform_markers(
         &mut self,
         slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Option<komponist_plugin_api::waveform_markers::EditStatus>;
+        request: komponist_plugin_contract::waveform_markers::Request,
+    ) -> Option<komponist_plugin_contract::waveform_markers::EditStatus>;
 
     /// Reads the device-data snapshot (#424).
-    fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot>;
+    fn device_data(&self) -> Option<komponist_plugin_contract::device_data::Snapshot>;
 
     /// Sends a revision-checked device-data edit.
     fn edit_device_data(
         &mut self,
-        request: &komponist_plugin_api::device_data::Request,
-    ) -> Option<komponist_plugin_api::device_data::EditStatus>;
+        request: &komponist_plugin_contract::device_data::Request,
+    ) -> Option<komponist_plugin_contract::device_data::EditStatus>;
 
     /// Auditions a source position in an audio asset slot, or releases the active preview.
     fn preview_waveform(&self, slot: u32, time: Option<f64>);
@@ -414,7 +419,7 @@ pub trait KomponistExtensions {
     fn device_display(
         &self,
         drawn: Option<u64>,
-    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll>;
+    ) -> Option<komponist_plugin_contract::device_canvas::DisplayPoll>;
 }
 
 /// Audio-thread half of an active plugin instance, created by [`HostedPlugin::activate`].
@@ -464,7 +469,7 @@ pub trait SignalTapReader {
     fn begin(&mut self, mask: u32);
 
     /// Reads the requested streams into preallocated block storage.
-    fn read(&mut self, mask: u32, out: &mut komponist_plugin_api::signal_taps::BlockTaps);
+    fn read(&mut self, mask: u32, out: &mut komponist_plugin_contract::signal_taps::BlockTaps);
 }
 
 /// Result of [`HostedProcessor::process`].

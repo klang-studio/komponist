@@ -240,7 +240,7 @@ mod tests {
     use std::ffi::c_void;
 
     use clap_sys::plugin::clap_plugin;
-    use komponist_plugin_api::device_canvas::{DisplayList, EXTENSION_ID, MAX_BYTES, Shape};
+    use komponist_plugin_contract::device_canvas::{DisplayList, EXTENSION_ID, MAX_BYTES, Shape};
     use serde_json::json;
 
     use super::*;

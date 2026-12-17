@@ -187,7 +187,7 @@ pub fn author_wire_value(app: &App, device: DeviceId, id: u32, plain: f64) -> f6
 
 /// [`author_wire_value`] from the bundle's layout itself.
 pub fn wire_value(
-    layout: &komponist_plugin_api::native_layout::NativeLayout,
+    layout: &komponist_plugin_contract::native_layout::NativeLayout,
     id: u32,
     plain: f64,
 ) -> f64 {
@@ -578,7 +578,7 @@ pub fn alive(pid: u32) -> bool {
 pub fn shown_display(
     app: &App,
     device: DeviceId,
-) -> Option<&std::sync::Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+) -> Option<&std::sync::Arc<komponist_plugin_contract::device_canvas::DisplayList>> {
     let host = app.engine().host();
     host.request_display(device);
     host.device_display(device)

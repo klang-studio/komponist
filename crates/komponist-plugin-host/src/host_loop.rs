@@ -1075,7 +1075,7 @@ mod tests {
     use komponist_bridge_protocol::{
         NoteName, PluginDescriptor, PluginFormat, PluginKind, RenderMode,
     };
-    use komponist_plugin_api::params::ParamInfo;
+    use komponist_plugin_contract::params::ParamInfo;
     #[cfg(unix)]
     use std::io::Write;
     #[cfg(unix)]
@@ -1213,7 +1213,7 @@ mod tests {
     #[test]
     fn preset_failure_distinguishes_restored_state_and_failed_rollback() {
         use crate::ClapPresetApplyError;
-        use komponist_plugin_api::clap_presets::PresetLoad;
+        use komponist_plugin_contract::clap_presets::PresetLoad;
 
         let mut plugin = FakePlugin::new();
         let preset = PresetLoad::UserState(vec![1]);

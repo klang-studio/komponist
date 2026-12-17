@@ -9,12 +9,12 @@ use komponist_bridge_protocol::control::MAX_STATE_PARAMETER_BASES;
 use komponist_bridge_protocol::{NoteName, RenderMode, WireEvent, WireEventKind};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DeviceRole};
-use komponist_plugin_api::clap_presets::{PresetLoad, PresetReport};
-use komponist_plugin_api::device_data;
-use komponist_plugin_api::native_layout::NativeLayout;
-use komponist_plugin_api::params::param_flags;
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, Request};
+use komponist_plugin_contract::clap_presets::{PresetLoad, PresetReport};
+use komponist_plugin_contract::device_data;
+use komponist_plugin_contract::native_layout::NativeLayout;
+use komponist_plugin_contract::params::param_flags;
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::waveform_markers::{EditResult, EditStatus, Request};
 use komponist_plugin_host::ClapPresetApplyError;
 use komponist_plugin_host::host_loop::notification_bits;
 use komponist_plugin_host::{HostedPlugin, HostingError};
@@ -86,7 +86,7 @@ pub(crate) struct DirectDevice {
     /// Edits made after the request must reach the replacement control epoch.
     after_preset_writes: BTreeMap<u32, (f64, NonZeroU32)>,
     capture_preset: bool,
-    pub(crate) display: Option<Arc<komponist_plugin_api::device_canvas::DisplayList>>,
+    pub(crate) display: Option<Arc<komponist_plugin_contract::device_canvas::DisplayList>>,
     /// The revision of `display`.
     display_revision: Option<u64>,
     /// A view asked for the display since the last poll (`request_display`): only shown
@@ -565,7 +565,7 @@ impl DirectDevice {
                 .as_ref()
                 .is_some_and(|layout| layout.has_canvas())
         {
-            use komponist_plugin_api::device_canvas::DisplayPoll;
+            use komponist_plugin_contract::device_canvas::DisplayPoll;
             match self.session.device_display(self.display_revision) {
                 Some(DisplayPoll::Unchanged) => {}
                 Some(DisplayPoll::Updated { revision, list }) => {
@@ -584,9 +584,9 @@ impl DirectDevice {
 
     pub(crate) fn prepare_asset_edit_state(
         &self,
-        edits: &komponist_plugin_api::device_assets::edit_state::Edits,
+        edits: &komponist_plugin_contract::device_assets::edit_state::Edits,
         state: Option<&[u8]>,
-    ) -> komponist_plugin_api::device_assets::edit_state::PreparedChange {
+    ) -> komponist_plugin_contract::device_assets::edit_state::PreparedChange {
         self.session.prepare_asset_edit_state(edits, state)
     }
 

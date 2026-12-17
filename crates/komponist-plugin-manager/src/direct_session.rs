@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use komponist_bridge_protocol::shm::{INPUT_EVENT_CAPACITY, MAX_BLOCK};
 use komponist_bridge_protocol::{RenderMode, WireEvent, WireEventKind};
 use komponist_model::DeviceRole;
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,
 };
 use komponist_plugin_host::host_loop::notification_bits;
@@ -271,7 +271,7 @@ impl DirectSession {
 
     pub(crate) fn take_preset_reports(
         &mut self,
-    ) -> Vec<komponist_plugin_api::clap_presets::PresetReport> {
+    ) -> Vec<komponist_plugin_contract::clap_presets::PresetReport> {
         self.host.take_preset_reports()
     }
 
@@ -311,7 +311,7 @@ impl DirectSession {
     pub(crate) fn device_display(
         &self,
         drawn: Option<u64>,
-    ) -> Option<komponist_plugin_api::device_canvas::DisplayPoll> {
+    ) -> Option<komponist_plugin_contract::device_canvas::DisplayPoll> {
         self.host.device_display(drawn)
     }
 
@@ -338,14 +338,14 @@ impl DirectSession {
         self.host.prepare_offline(request)
     }
 
-    pub(crate) fn device_data(&self) -> Option<komponist_plugin_api::device_data::Snapshot> {
+    pub(crate) fn device_data(&self) -> Option<komponist_plugin_contract::device_data::Snapshot> {
         self.host.device_data()
     }
 
     pub(crate) fn waveform_markers(
         &self,
         slot: u32,
-    ) -> Option<komponist_plugin_api::waveform_markers::Snapshot> {
+    ) -> Option<komponist_plugin_contract::waveform_markers::Snapshot> {
         self.host.waveform_markers(slot)
     }
 

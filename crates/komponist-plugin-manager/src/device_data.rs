@@ -4,8 +4,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use komponist_plugin_api::device_data::{Edit, EditStatus, MAX_EDIT_BYTES, Request, Snapshot};
-use komponist_plugin_api::native_layout::NativeLayout;
+use komponist_plugin_contract::device_data::{Edit, EditStatus, MAX_EDIT_BYTES, Request, Snapshot};
+use komponist_plugin_contract::native_layout::NativeLayout;
 
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
@@ -117,7 +117,7 @@ impl DataCache {
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::device_data::Array;
+    use komponist_plugin_contract::device_data::Array;
 
     use super::*;
 

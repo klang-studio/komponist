@@ -25,7 +25,7 @@ use common::*;
 use komponist_bridge_protocol::{
     BlockStatus, BridgeMsg, ControlMsg, ErrorContext, GuiSize, GuiTarget,
 };
-use komponist_plugin_api::frame::{FrameChord, FrameRect, HeaderModel, Mark, PluginView};
+use komponist_plugin_contract::frame::{FrameChord, FrameRect, HeaderModel, Mark, PluginView};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,

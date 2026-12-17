@@ -257,7 +257,7 @@ cargo install --locked --git https://github.com/rerun-io/egui_crates.git --rev c
     versions of external standards (CLAP, VST3). The rule ends with 1.0.
 
 17. **No device-specific code outside the device crates (owner, 2026-12-15):** `komponist-app`, `komponist-ui`,
-    `komponist-model`, `komponist-plugin-api`, the engine and the hosting crates implement only generic facilities
+    `komponist-model`, `komponist-plugin-contract`, the engine and the hosting crates implement only generic facilities
     that any device can use. Everything that belongs to one device stays in its crate under `crates/builtin-devices/`:
     its drawing and animation, its layout metrics, its parameter names and their meaning, its graph and signal-tap
     formats. No type, variant, constant, metric or code path in those crates may be named after a device or check for

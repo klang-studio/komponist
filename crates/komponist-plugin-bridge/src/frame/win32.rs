@@ -40,8 +40,8 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use egui::{Rect, ViewportCommand, vec2};
-use komponist_plugin_api::frame::FrameRect;
-use komponist_plugin_api::frame::keys::{PolicyKey, PolicyMods};
+use komponist_plugin_contract::frame::FrameRect;
+use komponist_plugin_contract::frame::keys::{PolicyKey, PolicyMods};
 use komponist_plugin_host::GuiParent;
 use komponist_tokens::color;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -693,8 +693,8 @@ fn swallow(msg: &MSG) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use komponist_plugin_api::frame::FrameChord;
-    use komponist_plugin_api::frame::keys::decide;
+    use komponist_plugin_contract::frame::FrameChord;
+    use komponist_plugin_contract::frame::keys::decide;
 
     #[test]
     fn keys_map_by_virtual_key_or_the_layouts_character() {

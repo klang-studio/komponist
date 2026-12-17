@@ -142,7 +142,7 @@ Their READMEs record provenance.
 | [`komponist-device-sdk`](../crates/plugin-sdk/author/) | Author-facing Rust SDK for CLAP devices and native layouts |
 | [`komponist-device-adapter`](../crates/plugin-sdk/bundled-adapter/) | Wraps device-core processors and specifications as CLAP plugins |
 | [Device crates](../crates/builtin-devices/README.md) | One directory per instrument, audio effect and MIDI effect, with a standalone CLAP package alongside its DSP |
-| [`komponist-plugin-api`](../crates/komponist-plugin-api/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
+| [`komponist-plugin-contract`](../crates/komponist-plugin-contract/README.md) | CLAP extensions, parameter metadata, and plugin frame data shared by the SDK, host, and UI |
 | [`komponist-bridge-protocol`](../crates/komponist-bridge-protocol/README.md) | Shared-memory layout, signalling, control protocol and process watching |
 | [`komponist-plugin-host`](../crates/komponist-plugin-host/README.md) | CLAP/VST3 loading, processing, state, parameters, GUI and host services |
 | [`komponist-plugin-bridge`](../crates/komponist-plugin-bridge/README.md) | Bridge library and utility executable; instance and scan modes |

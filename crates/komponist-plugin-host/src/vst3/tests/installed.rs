@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 use komponist_bridge_protocol::{PluginKind, WireEvent, WireEventKind};
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::params::param_flags;
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::params::param_flags;
 
 use super::*;
 

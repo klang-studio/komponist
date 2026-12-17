@@ -45,7 +45,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use komponist_plugin_api::clap_presets::PresetReport;
+use komponist_plugin_contract::clap_presets::PresetReport;
 #[cfg(unix)]
 use komponist_plugin_host::FdEvents;
 #[cfg(x11_embed)]
@@ -65,7 +65,7 @@ use komponist_bridge_protocol::{
     BridgeChannel, BridgeMsg, BridgeServer, BridgeState, ChannelError, ControlMsg, ErrorContext,
     GuiTarget, LoadedInfo, LogLevel, ShmRegion, WireEvent, WireEventKind,
 };
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
 #[cfg(target_os = "linux")]
 use rustix::event::{PollFd, PollFlags};
 
@@ -892,7 +892,7 @@ impl Bridge {
                 edits,
                 state,
             } => {
-                use komponist_plugin_api::device_assets::edit_state::{Rejected, State};
+                use komponist_plugin_contract::device_assets::edit_state::{Rejected, State};
                 let prepared = self
                     .plugin
                     .as_ref()
@@ -983,7 +983,7 @@ impl Bridge {
                 self.report_params();
             }
             ControlMsg::GetWaveformMarkers(request, slot) => {
-                use komponist_plugin_api::waveform_markers::MAX_SNAPSHOT_BYTES;
+                use komponist_plugin_contract::waveform_markers::MAX_SNAPSHOT_BYTES;
 
                 let snapshot = self
                     .plugin
@@ -1020,7 +1020,7 @@ impl Bridge {
                     .and_then(|plugin| plugin.komponist())
                     .and_then(|komponist| komponist.device_display(drawn));
                 use komponist_bridge_protocol::control::DisplayReply;
-                use komponist_plugin_api::device_canvas::DisplayPoll;
+                use komponist_plugin_contract::device_canvas::DisplayPoll;
                 let reply = match poll {
                     None => DisplayReply::Absent,
                     Some(DisplayPoll::Unchanged) => DisplayReply::Unchanged,
@@ -1430,9 +1430,9 @@ impl Bridge {
                 if load_result.is_ok() && !bases.is_empty() {
                     let values = infos.iter().filter_map(|info| {
                         let &value = bases.get(&info.id)?;
-                        let excluded = komponist_plugin_api::params::param_flags::HIDDEN
-                            | komponist_plugin_api::params::param_flags::READ_ONLY
-                            | komponist_plugin_api::params::param_flags::BYPASS;
+                        let excluded = komponist_plugin_contract::params::param_flags::HIDDEN
+                            | komponist_plugin_contract::params::param_flags::READ_ONLY
+                            | komponist_plugin_contract::params::param_flags::BYPASS;
                         (info.flags & excluded == 0
                             && info.min.is_finite()
                             && info.max.is_finite()
@@ -1516,7 +1516,7 @@ impl Bridge {
     fn load_clap_preset(
         &mut self,
         request: u32,
-        preset: &komponist_plugin_api::clap_presets::PresetLoad,
+        preset: &komponist_plugin_contract::clap_presets::PresetLoad,
     ) {
         let Some(plugin) = self.plugin.as_mut() else {
             self.send(BridgeMsg::ClapPresetApplied(
@@ -1600,7 +1600,7 @@ impl Bridge {
     }
 
     fn report_device_assets(&mut self, request: u32) {
-        use komponist_plugin_api::device_assets::MAX_SNAPSHOT_BYTES;
+        use komponist_plugin_contract::device_assets::MAX_SNAPSHOT_BYTES;
 
         let komponist = self.plugin.as_ref().and_then(|plugin| plugin.komponist());
         let assets = komponist.and_then(|komponist| komponist.asset_slots());
@@ -1623,7 +1623,7 @@ impl Bridge {
     }
 
     fn set_device_assets(&mut self, request: u32, bytes: &[u8]) {
-        let bindings = komponist_plugin_api::device_assets::Bindings::decode(bytes);
+        let bindings = komponist_plugin_contract::device_assets::Bindings::decode(bytes);
         let accepted = self
             .plugin
             .as_mut()
@@ -1636,9 +1636,9 @@ impl Bridge {
     fn prepare_device_offline(
         &mut self,
         request: u32,
-        work: Option<komponist_plugin_api::device_assets::OfflineRequest>,
+        work: Option<komponist_plugin_contract::device_assets::OfflineRequest>,
     ) {
-        use komponist_plugin_api::device_assets::OfflineStatus;
+        use komponist_plugin_contract::device_assets::OfflineStatus;
 
         let komponist = self
             .plugin
@@ -1664,7 +1664,7 @@ impl Bridge {
         encoded: &[u8],
         expected: &[(u32, f64)],
     ) {
-        use komponist_plugin_api::waveform_markers::{EditResult, EditStatus, Request};
+        use komponist_plugin_contract::waveform_markers::{EditResult, EditStatus, Request};
 
         let result = match Request::decode(encoded) {
             Some(edit) => self.captured_edit(|plugin| {
@@ -1676,7 +1676,7 @@ impl Bridge {
     }
 
     fn device_data_bytes(&self) -> Option<Vec<u8>> {
-        use komponist_plugin_api::device_data::MAX_SNAPSHOT_BYTES;
+        use komponist_plugin_contract::device_data::MAX_SNAPSHOT_BYTES;
 
         let snapshot = self.plugin.as_ref()?.komponist()?.device_data()?;
         let mut bytes = vec![0; MAX_SNAPSHOT_BYTES];
@@ -1686,7 +1686,7 @@ impl Bridge {
     }
 
     fn edit_device_data(&mut self, request: u32, encoded: &[u8], expected: &[(u32, f64)]) {
-        use komponist_plugin_api::device_data::{EditResult, EditStatus, Request};
+        use komponist_plugin_contract::device_data::{EditResult, EditStatus, Request};
 
         let declared = |edit: &Request| {
             self.plugin
@@ -1711,9 +1711,9 @@ impl Bridge {
         &mut self,
         edit: impl FnOnce(
             &mut dyn komponist_plugin_host::HostedPlugin,
-        ) -> komponist_plugin_api::waveform_markers::EditResult,
-    ) -> komponist_plugin_api::waveform_markers::EditResult {
-        use komponist_plugin_api::waveform_markers::{EditResult, EditStatus};
+        ) -> komponist_plugin_contract::waveform_markers::EditResult,
+    ) -> komponist_plugin_contract::waveform_markers::EditResult {
+        use komponist_plugin_contract::waveform_markers::{EditResult, EditStatus};
 
         let Some(plugin) = self.plugin.as_deref_mut() else {
             return EditResult::Rejected(EditStatus::Unavailable);

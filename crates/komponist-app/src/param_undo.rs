@@ -65,7 +65,7 @@ use komponist_model::edits;
 use komponist_model::macros::MAX_MAPPINGS;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, DevicePreset, Project, TrackId};
-use komponist_plugin_api::clap_presets::ClapPresetSource;
+use komponist_plugin_contract::clap_presets::ClapPresetSource;
 
 use crate::app::App;
 use crate::undo_label;

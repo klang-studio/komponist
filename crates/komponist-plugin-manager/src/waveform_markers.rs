@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use komponist_plugin_api::device_assets::MAX_SLOTS;
-use komponist_plugin_api::waveform_markers::{Edit, EditStatus, MAX_EDIT_BYTES, Request, Snapshot};
+use komponist_plugin_contract::device_assets::MAX_SLOTS;
+use komponist_plugin_contract::waveform_markers::{
+    Edit, EditStatus, MAX_EDIT_BYTES, Request, Snapshot,
+};
 
 const REFRESH: Duration = Duration::from_millis(80);
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
@@ -148,7 +150,7 @@ impl MarkerCache {
 
 #[cfg(test)]
 mod tests {
-    use komponist_plugin_api::waveform_markers::SliceOptions;
+    use komponist_plugin_contract::waveform_markers::SliceOptions;
 
     use super::*;
 

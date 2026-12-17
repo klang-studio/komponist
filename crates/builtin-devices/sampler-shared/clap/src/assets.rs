@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use komponist_device_sdk::assets::AssetProvider;
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::device_assets::{
     AssetKind, AssetStatus, Bindings, MAX_ERROR_BYTES, OfflineRequest, OfflineStatus, Slot,
     Snapshot,
 };

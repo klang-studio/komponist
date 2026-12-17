@@ -76,8 +76,8 @@ use komponist_bridge_protocol::shm::MAX_BLOCK;
 use komponist_bridge_protocol::{
     GuiSize, LogLevel, NoteName, PluginDescriptor, RenderMode, WireEvent, WireEventKind,
 };
-use komponist_plugin_api::params::ParamInfo;
-use komponist_plugin_api::params::param_flags;
+use komponist_plugin_contract::params::ParamInfo;
+use komponist_plugin_contract::params::param_flags;
 use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
 use vst3::Steinberg::Vst::BusInfo_::BusFlags_::kDefaultActive;
 use vst3::Steinberg::Vst::BusTypes_::{kAux, kMain};

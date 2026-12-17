@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-komponist-plugin-api.workspace = true
+komponist-plugin-contract.workspace = true
 # The shared-scope wait and wake of the block handshake (`os_sync`; #45, #243) and, on macOS, the
 # Mach clock and the time-constraint policy in a test.
 komponist-rt.workspace = true

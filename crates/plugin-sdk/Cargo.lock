@@ -234,7 +234,7 @@ name = "device-sdk-xtask"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "libloading",
  "serde_json",
  "sha2",
@@ -340,7 +340,7 @@ dependencies = [
  "clap-sys",
  "komponist-device-core",
  "komponist-model",
- "komponist-plugin-api",
+ "komponist-plugin-contract",
  "nice-plug",
  "serde_json",
 ]
@@ -362,7 +362,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "komponist-plugin-api"
+name = "komponist-plugin-contract"
 version = "0.2.0"
 dependencies = [
  "komponist-model",

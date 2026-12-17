@@ -15,12 +15,12 @@ use komponist_bridge_protocol::{GuiSize, GuiTarget, NoteName, PluginKind, Render
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::project::SavedPluginState;
 use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project};
-use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetSource};
-use komponist_plugin_api::device_assets::{
+use komponist_plugin_contract::clap_presets::{ClapPreset, ClapPresetSource};
+use komponist_plugin_contract::device_assets::{
     AssetKind, AssetStatus, Bindings, OfflineRequest, OfflineStatus, Snapshot,
 };
-use komponist_plugin_api::frame::HeaderModel;
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
+use komponist_plugin_contract::frame::HeaderModel;
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
 use komponist_plugin_manager::{
     AssetEdit, AssetEditPreparation, Catalog, DeviceSnapshots, DeviceStatus, MissingPlugin,
     PluginDirs, PluginError, PluginManager, PluginManagerConfig, PluginManagerEvent,
@@ -30,7 +30,7 @@ use komponist_processor::Processor;
 
 /// The index and modified flag of the preset recorded through CLAP preset-load.
 pub fn selected_preset(device: &Device, presets: &[ClapPreset]) -> Option<(usize, bool)> {
-    komponist_plugin_api::clap_presets::selected_preset(device.preset.as_ref(), presets)
+    komponist_plugin_contract::clap_presets::selected_preset(device.preset.as_ref(), presets)
 }
 
 /// Creates and retires running processors and provides their runtime metadata and events.
@@ -351,7 +351,7 @@ pub trait AssetHost {
         &self,
         _device: DeviceId,
         _slot: u32,
-    ) -> Option<&komponist_plugin_api::waveform_markers::Snapshot> {
+    ) -> Option<&komponist_plugin_contract::waveform_markers::Snapshot> {
         None
     }
 
@@ -360,9 +360,9 @@ pub trait AssetHost {
         &mut self,
         _device: DeviceId,
         _slot: u32,
-        _request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Result<(), komponist_plugin_api::waveform_markers::EditStatus> {
-        Err(komponist_plugin_api::waveform_markers::EditStatus::Unavailable)
+        _request: komponist_plugin_contract::waveform_markers::Request,
+    ) -> Result<(), komponist_plugin_contract::waveform_markers::EditStatus> {
+        Err(komponist_plugin_contract::waveform_markers::EditStatus::Unavailable)
     }
 
     /// A visible view wants the device data (#424); may be called every frame.
@@ -372,7 +372,7 @@ pub trait AssetHost {
     fn device_data(
         &self,
         _device: DeviceId,
-    ) -> Option<&komponist_plugin_api::device_data::Snapshot> {
+    ) -> Option<&komponist_plugin_contract::device_data::Snapshot> {
         None
     }
 
@@ -380,9 +380,9 @@ pub trait AssetHost {
     fn edit_device_data(
         &mut self,
         _device: DeviceId,
-        _request: komponist_plugin_api::device_data::Request,
-    ) -> Result<(), komponist_plugin_api::device_data::EditStatus> {
-        Err(komponist_plugin_api::device_data::EditStatus::Unavailable)
+        _request: komponist_plugin_contract::device_data::Request,
+    ) -> Result<(), komponist_plugin_contract::device_data::EditStatus> {
+        Err(komponist_plugin_contract::device_data::EditStatus::Unavailable)
     }
 
     /// Whether the file inventory or an asset is still being prepared for rendering.
@@ -521,14 +521,14 @@ pub trait DevicePresentationHost {
     fn native_layout(
         &self,
         _device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::native_layout::NativeLayout>> {
+    ) -> Option<&Arc<komponist_plugin_contract::native_layout::NativeLayout>> {
         None
     }
 
     fn device_display(
         &self,
         _device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+    ) -> Option<&Arc<komponist_plugin_contract::device_canvas::DisplayList>> {
         None
     }
 
@@ -1019,7 +1019,7 @@ impl AssetHost for PluginHost {
         &self,
         device: DeviceId,
         slot: u32,
-    ) -> Option<&komponist_plugin_api::waveform_markers::Snapshot> {
+    ) -> Option<&komponist_plugin_contract::waveform_markers::Snapshot> {
         self.manager.waveform_markers(device, slot)
     }
 
@@ -1027,8 +1027,8 @@ impl AssetHost for PluginHost {
         &mut self,
         device: DeviceId,
         slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
-    ) -> Result<(), komponist_plugin_api::waveform_markers::EditStatus> {
+        request: komponist_plugin_contract::waveform_markers::Request,
+    ) -> Result<(), komponist_plugin_contract::waveform_markers::EditStatus> {
         self.manager.edit_waveform_markers(device, slot, request)
     }
 
@@ -1039,15 +1039,15 @@ impl AssetHost for PluginHost {
     fn device_data(
         &self,
         device: DeviceId,
-    ) -> Option<&komponist_plugin_api::device_data::Snapshot> {
+    ) -> Option<&komponist_plugin_contract::device_data::Snapshot> {
         self.manager.device_data(device)
     }
 
     fn edit_device_data(
         &mut self,
         device: DeviceId,
-        request: komponist_plugin_api::device_data::Request,
-    ) -> Result<(), komponist_plugin_api::device_data::EditStatus> {
+        request: komponist_plugin_contract::device_data::Request,
+    ) -> Result<(), komponist_plugin_contract::device_data::EditStatus> {
         self.manager.edit_device_data(device, request)
     }
 
@@ -1158,14 +1158,14 @@ impl DevicePresentationHost for PluginHost {
     fn native_layout(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::native_layout::NativeLayout>> {
+    ) -> Option<&Arc<komponist_plugin_contract::native_layout::NativeLayout>> {
         self.manager.native_layout(device)
     }
 
     fn device_display(
         &self,
         device: DeviceId,
-    ) -> Option<&Arc<komponist_plugin_api::device_canvas::DisplayList>> {
+    ) -> Option<&Arc<komponist_plugin_contract::device_canvas::DisplayList>> {
         self.manager.device_display(device)
     }
 

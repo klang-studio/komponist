@@ -17,7 +17,7 @@ PROTECTED = {
     "komponist-engine",
     "komponist-model",
     "komponist-processor",
-    "komponist-plugin-api",
+    "komponist-plugin-contract",
     "komponist-device-dsp",
 }
 DEVICE_DIR = ROOT / "crates" / "builtin-devices"
