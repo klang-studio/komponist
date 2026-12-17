@@ -211,3 +211,36 @@ fn a_strike_during_a_panic_takes_no_old_sound_into_the_bus() {
         }
     }
 }
+
+/// A part whose sends a restarted bus switched off feeds the bus again once its stop has faded
+/// (F28): the snare, a panic after 2400 frames, a closed hi-hat 64 frames later (the bus restarts
+/// while the snare still fades) or 480 frames later (after the fade), then two seconds on a kick
+/// that excites the snare sympathetically. From the kick on, both render the same: the snare's
+/// resonance reaches the overheads either way.
+#[test]
+fn a_finished_stop_leaves_the_sends_on() {
+    let set = [
+        ("snare_model", 0.0),
+        ("kit_room", 0.0),
+        ("kit_overheads", 0.0),
+        ("kit_resonance", 1.0),
+    ];
+    let play = |restart: usize| {
+        let mut e = engine_with(RATE, &set);
+        e.strike(Art::Snare, 120);
+        render(&mut e, 2400);
+        e.stop_all();
+        render(&mut e, restart);
+        e.strike(Art::Closed, 100);
+        render(&mut e, 96_000 - restart);
+        strike(&mut e, Art::Kick, 127, 24_000)
+    };
+    let (early, late) = (play(64), play(480));
+    assert!(rms(&late) > 1e-3);
+    let diff = early
+        .iter()
+        .zip(&late)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert_eq!(diff, 0.0, "the early restart left the snare's sends off");
+}

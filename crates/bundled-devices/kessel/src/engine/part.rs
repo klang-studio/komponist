@@ -215,7 +215,7 @@ pub(super) struct Part<A, B> {
     /// Frames left of a stop's fade of both models (0: none runs).
     stop: usize,
     /// Whether it feeds the kit bus's overheads and room: not while it fades out of a stop after
-    /// the bus started afresh for a new strike.
+    /// the bus started afresh for a new strike; again from the block after that fade's end.
     sends: bool,
     pub(super) acoustic: A,
     pub(super) analog: B,
@@ -305,8 +305,10 @@ pub(super) trait AnyPart {
     fn end_stop(&mut self);
     /// Clears both models' tails and ends a fade.
     fn reset(&mut self);
-    /// Whether it feeds the kit bus's overheads and room.
-    fn sends(&self) -> bool;
+    /// Whether this block feeds the kit bus's overheads and room (asked once per block, after
+    /// the render). A part that a restarted bus left out feeds it again from the block after its
+    /// stop's fade ends, so the last faded block stays out too.
+    fn sends(&mut self) -> bool;
     /// While it fades out of a stop, it feeds the bus no more: the bus started afresh.
     fn release_sends(&mut self);
     /// Whether both models are silent.
@@ -336,8 +338,12 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
         Part::reset(self);
     }
 
-    fn sends(&self) -> bool {
-        self.sends
+    fn sends(&mut self) -> bool {
+        let sends = self.sends;
+        if self.stop == 0 {
+            self.sends = true;
+        }
+        sends
     }
 
     fn release_sends(&mut self) {
