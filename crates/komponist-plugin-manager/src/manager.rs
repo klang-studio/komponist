@@ -358,7 +358,7 @@ pub const BRIDGE_FLAG: &str = "--bridge";
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PluginManagerConfig {
     /// The bridge launcher: this executable runs the bridge (the app's own executable by default,
-    /// or the `komponist-plugin-bridge` binary) …
+    /// or the `komponist-bridge` binary) …
     pub bridge_exe: PathBuf,
     /// … with these leading arguments (`--bridge` for the app's executable). The bridge's own
     /// arguments (`--instance …`, `--scan <bundle>`) follow.

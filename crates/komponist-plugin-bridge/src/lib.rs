@@ -10,7 +10,7 @@
 //! Since WP-94 the bridge is a library: [`run`] is the whole process. The `komponist` binary calls
 //! it first thing in `main()` when its first argument is `--bridge` (the app starts bridges from
 //! its own executable, so a bridge can never be missing or stale next to it), and the small
-//! `komponist-plugin-bridge` binary calls it with all its arguments. Either way the process is separate
+//! `komponist-bridge` binary calls it with all its arguments. Either way the process is separate
 //! from the app and initialises no GUI, graphics or audio (on macOS: no Dock icon, no App Nap,
 //! `macos_app`, #100).
 //!
@@ -102,16 +102,16 @@ const COREDUMP_ENV: &str = "KOMPONIST_BRIDGE_COREDUMP";
 
 #[cfg(unix)]
 const USAGE: &str = "usage: komponist-bridge --instance --control-fd <fd> [--rt-priority <1..=99>]
-       komponist-plugin-bridge --scan <bundle>
-       komponist-plugin-bridge --scan-presets <clap-bundle>
-       komponist-plugin-bridge --preset-state <clap-bundle> <selection>
+       komponist-bridge --scan <bundle>
+       komponist-bridge --scan-presets <clap-bundle>
+       komponist-bridge --preset-state <clap-bundle> <selection>
        komponist --bridge <the same arguments>";
 #[cfg(windows)]
 const USAGE: &str =
     "usage: komponist-bridge --instance [--rt-priority <1..=99>]  (control pipe on stdin)
-       komponist-plugin-bridge --scan <bundle>
-       komponist-plugin-bridge --scan-presets <clap-bundle>
-       komponist-plugin-bridge --preset-state <clap-bundle> <selection>
+       komponist-bridge --scan <bundle>
+       komponist-bridge --scan-presets <clap-bundle>
+       komponist-bridge --preset-state <clap-bundle> <selection>
        komponist --bridge <the same arguments>";
 
 /// The main thread's name in bridge mode. On Linux it is the process name (`comm`, at most 15

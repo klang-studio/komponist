@@ -1,4 +1,4 @@
-//! Shared harness of the integration tests: spawns the real `komponist-plugin-bridge` binary the way the
+//! Shared harness of the integration tests: spawns the real `komponist-bridge` binary the way the
 //! plugin manager will (inherited control socket, memfd over SCM_RIGHTS, pidfd watcher) and plays
 //! the app's side of the protocol with komponist-bridge-protocol's `AppChannel` and `BridgeClient`.
 //!

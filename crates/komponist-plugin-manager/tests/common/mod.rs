@@ -1,11 +1,12 @@
-//! Shared harness of the integration tests: the real `komponist-plugin-bridge` binary, the WP-27 test
+//! Shared harness of the integration tests: the real `komponist-bridge` binary, the WP-27 test
 //! plugins, projects with external devices, and a rig that compiles a project, creates the
 //! processors through the `PluginManager` and drives the engine with every `Engine::process` /
 //! `Engine::render` call inside `assert_no_alloc`.
 //!
-//! The bridge binary: `$KOMPONIST_BRIDGE_EXE` if set, else `target/<profile>/komponist-plugin-bridge`
+//! The bridge binary: `$KOMPONIST_BRIDGE_EXE` if set, else `target/<profile>/komponist-bridge`
 //! (built by `cargo test --workspace` for the bridge's own tests). If that is missing or older than
-//! the sources of komponist-plugin-bridge, komponist-bridge-protocol or komponist-plugin-host, it is built with cargo first.
+//! the sources of komponist-plugin-bridge, komponist-bridge-protocol or komponist-plugin-host, it is
+//! built with cargo first.
 
 #![allow(dead_code)]
 
@@ -70,14 +71,14 @@ fn target_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
 }
 
-/// The `komponist-plugin-bridge` binary (see the module docs).
+/// The `komponist-bridge` binary (see the module docs).
 pub fn bridge_exe() -> PathBuf {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
     EXE.get_or_init(|| {
         if let Some(exe) = std::env::var_os("KOMPONIST_BRIDGE_EXE") {
             return PathBuf::from(exe);
         }
-        // target/<profile>/deps/<test> → target/<profile>/komponist-plugin-bridge; Cargo's newer layout
+        // target/<profile>/deps/<test> → target/<profile>/komponist-bridge; Cargo's newer layout
         // puts tests deeper (target/<profile>/build/<package>/<hash>/<test>), so the profile
         // folder is the nearest `debug` or `release` above the test.
         let test = std::env::current_exe().expect("test executable");

@@ -251,7 +251,7 @@ fn fake_bridge(dir: &Path) -> (PathBuf, Vec<std::ffi::OsString>) {
          case \"$2\" in\n\
          *Crash*) kill -TERM $$ ;;\n\
          *Hang*) exec sleep 60 ;;\n\
-         *Fail*) echo 'komponist-plugin-bridge: no clap_entry' >&2; exit 1 ;;\n\
+         *Fail*) echo 'komponist-bridge: no clap_entry' >&2; exit 1 ;;\n\
          *) echo '[]'; exit 0 ;;\n\
          esac\n",
     )
@@ -275,7 +275,7 @@ fn fake_bridge(dir: &Path) -> (PathBuf, Vec<std::ffi::OsString>) {
          if not \"%bundle:Crash=%\"==\"%bundle%\" exit /b -1073741819\r\n\
          if not \"%bundle:Hang=%\"==\"%bundle%\" goto hang\r\n\
          if not \"%bundle:Fail=%\"==\"%bundle%\" (\r\n\
-         \x20 echo komponist-plugin-bridge: no clap_entry 1>&2\r\n\
+         \x20 echo komponist-bridge: no clap_entry 1>&2\r\n\
          \x20 exit /b 1\r\n\
          )\r\n\
          echo []\r\n\
