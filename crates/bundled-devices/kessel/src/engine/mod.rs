@@ -112,7 +112,7 @@ const MIX: [(Obj, f32); 9] = [
 
 /// Output trims per object and model, so a reference strike (velocity 0.8, with its overheads)
 /// meets the spike's loudness targets before the output gain (kick −14, snare −15, toms −16,
-/// closed hat −23, ride −18, crash −18, clap −17 LUFS-like over the strike; `tests.rs` checks
+/// closed hat −23, ride −18, crash −18, clap −17 LUFS-like over the strike; `tests/acoustics.rs` checks
 /// them).
 mod trim {
     pub const KICK: [f32; 2] = [2.134, 0.834];
@@ -125,12 +125,12 @@ mod trim {
 }
 
 /// The kit's output gain: the loudness targets are relative (the spike set them before a global
-/// gain); this puts a full-force kick near −3 dBFS (`tests.rs` checks the headroom).
+/// gain); this puts a full-force kick near −3 dBFS (`tests/acoustics.rs` checks the headroom).
 pub(crate) const OUTPUT: f32 = 0.1;
 
 /// Sympathetic sends at full resonance: the kick's close signal into the toms' heads, kick and
 /// toms into the snare's head and wires (as force per sample; at the default resonance they add a
-/// few tenths of a dB, `tests.rs` checks it).
+/// few tenths of a dB, `tests/acoustics.rs` checks it).
 /// The kick drives the resynthesized toms through their strike weights (unit-area force), in the
 /// polarity at which their low partials add to the kick's instead of thinning it.
 const SYM_TOMS: f32 = -8.0e-4;

@@ -8,7 +8,7 @@
 //! with a switch ([`TOM_VIEW`]) above the per-tom cells; the model switch is shared.
 //!
 //! The drawings and the playing feedback come with #582; the pages are plain cells until then.
-//! `tests.rs` checks that every parameter is on the card exactly once.
+//! `tests/contract.rs` checks that every parameter is on the card exactly once.
 
 use komponist_i18n::Lang;
 use komponist_model::params::ParamId;
