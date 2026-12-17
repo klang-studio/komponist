@@ -1,5 +1,6 @@
-//! Kessel's tests (concept §7), by what they check: `contract`, `acoustics`, `transitions` and
-//! `performance`; the helpers they share are here.
+//! Kessel's tests (concept §7), by what they check: `contract`, `acoustics`, `transitions`
+//! (model switches and retriggers), `stop` (panic and chokes), `lifecycle` (activation, reset,
+//! sample rate, sleep), `resonance`, `room` and `performance`; the helpers they share are here.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +17,11 @@ use crate::{SPEC, dsp};
 
 mod acoustics;
 mod contract;
+mod lifecycle;
 mod performance;
+mod resonance;
+mod room;
+mod stop;
 mod transitions;
 
 /// An engine at `rate` with `set` applied (model id, plain value).
@@ -149,3 +154,79 @@ fn k_loudness(x: &[f32]) -> f32 {
         .sum();
     (-0.691 + 10.0 * (acc / x.len().max(1) as f64).max(1e-20).log10()) as f32
 }
+
+/// Every key of the note map.
+const EVERY_KEY: [u8; 14] = [36, 38, 40, 37, 39, 48, 45, 43, 42, 46, 44, 51, 53, 49];
+
+/// The model parameters of every part, all set to `model`.
+fn every_model(model: f64) -> Vec<(&'static str, f64)> {
+    [
+        "kick_model",
+        "snare_model",
+        "toms_model",
+        "hats_model",
+        "ride_model",
+        "crash_model",
+    ]
+    .map(|key| (key, model))
+    .to_vec()
+}
+
+/// A DSP activated at `RATE` with `set` applied (model id, plain value).
+fn dsp_with(set: &[(&str, f64)]) -> Box<dyn komponist_device_core::Dsp> {
+    let mut d = dsp();
+    for (key, value) in set {
+        let index = SPEC.wire(&ParamId::new(*key)).unwrap() as usize;
+        d.set_param(index, SPEC.params()[index].snap(*value));
+    }
+    d.activate(RATE);
+    d
+}
+
+/// `frames` of a DSP's output (mono), inside `assert_no_alloc`.
+fn run(d: &mut dyn komponist_device_core::Dsp, frames: usize) -> Vec<f32> {
+    let mut l = vec![0.0; frames];
+    let mut r = vec![0.0; frames];
+    assert_no_alloc::assert_no_alloc(|| {
+        for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+            d.process([&[], &[]], [l, r]);
+        }
+    });
+    mono(&[l, r])
+}
+
+/// The largest step between neighbouring samples.
+fn largest_step(y: &[f32]) -> f32 {
+    y.windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+/// A DSP with `set` applied before its activation at `rate` and a reset, as the host does.
+fn activated_at(rate: f32, set: &[(&str, f64)]) -> Box<dyn komponist_device_core::Dsp> {
+    let mut d = dsp();
+    for (key, value) in set {
+        let index = SPEC.wire(&ParamId::new(*key)).unwrap() as usize;
+        d.set_param(index, SPEC.params()[index].snap(*value));
+    }
+    d.activate(rate);
+    d.reset();
+    d
+}
+
+/// `frames` of a DSP's stereo output.
+fn run_stereo(d: &mut dyn komponist_device_core::Dsp, frames: usize) -> [Vec<f32>; 2] {
+    let mut l = vec![0.0; frames];
+    let mut r = vec![0.0; frames];
+    for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        d.process([&[], &[]], [l, r]);
+    }
+    [l, r]
+}
+
+/// The dry kit: no room, overheads or sympathetic resonance.
+const DRY: [(&str, f64); 3] = [
+    ("kit_room", 0.0),
+    ("kit_overheads", -24.0),
+    ("kit_resonance", 0.0),
+];
