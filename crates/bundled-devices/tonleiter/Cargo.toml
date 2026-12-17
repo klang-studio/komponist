@@ -1,6 +1,6 @@
 [package]
-name = "komponist-bundled-hall"
-version = "0.1.0"
+name = "komponist-tonleiter"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,18 +9,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
-komponist-device-adapter.workspace = true
 komponist-device-core.workspace = true
+komponist-processor.workspace = true
+komponist-i18n.workspace = true
 komponist-model.workspace = true
-komponist-reverb.workspace = true
-nice-plug.workspace = true
 
 [dev-dependencies]
 komponist-device-core = { workspace = true, features = ["testing"] }
-clap-sys.workspace = true
-komponist-device-sdk.workspace = true
-serde_json.workspace = true
+assert_no_alloc.workspace = true

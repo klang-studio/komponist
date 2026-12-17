@@ -247,7 +247,7 @@ fn preset_features_match_the_reference() {
     );
 }
 
-/// `cargo test --release -p komponist-reverb --lib cpu_ -- --ignored --nocapture`
+/// `cargo test --release -p komponist-hall --lib cpu_ -- --ignored --nocapture`
 /// (docs/PERFORMANCE.md).
 #[test]
 #[ignore = "timing; run in release"]

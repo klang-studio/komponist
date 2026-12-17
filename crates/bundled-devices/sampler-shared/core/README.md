@@ -23,4 +23,4 @@ The caller supplies decoded samples and configures pads and layers before playba
 selects its layers and starts voices in a fixed pool. Each voice reads sample data, applies
 interpolation, envelopes, filters and modulation, then contributes to an output. The rendering path
 uses preallocated state. The [shared loader](../src/load.rs) hands samples to
-[Klopfer](../../sampler/src/lib.rs) and the [general sampler](../../general-sampler/src/lib.rs).
+[Klopfer](../../klopfer/src/lib.rs) and the [general sampler](../../general-sampler/src/lib.rs).

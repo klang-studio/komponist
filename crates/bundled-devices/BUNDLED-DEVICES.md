@@ -18,10 +18,10 @@ host latency.
 | Surf | `komponist-bundled-surf` | `org.klang-studio.komponist.surf` |
 | Forte | `komponist-bundled-forte` | `org.klang-studio.komponist.forte` |
 | Pixel | `komponist-bundled-pixel` | `org.klang-studio.komponist.pixel` |
-| Klopfer | `komponist-bundled-sampler` | `org.klang-studio.komponist.sampler` |
+| Klopfer | `komponist-bundled-klopfer` | `org.klang-studio.komponist.sampler` |
 | General Sampler | `komponist-bundled-general-sampler` | `org.klang-studio.komponist.general-sampler` |
 | Arpeggiator | `komponist-bundled-arpeggiator` | `org.klang-studio.komponist.arpeggiator` |
-| Scale (Tonleiter) | `komponist-bundled-scale` | `org.klang-studio.komponist.scale` |
+| Scale (Tonleiter) | `komponist-bundled-tonleiter` | `org.klang-studio.komponist.scale` |
 
 The bundles publish their panels through the public device layout extension. The bundled DSP
 accepts the device core's 8–384 kHz sample-rate range. Release packages include all fourteen bundles,
@@ -44,7 +44,7 @@ check for an unpacked package is available with
 
 ## Sampler instrument state
 
-Klopfer (`komponist-bundled-sampler`, `org.klang-studio.komponist.sampler`) and Sampler
+Klopfer (`komponist-bundled-klopfer`, `org.klang-studio.komponist.sampler`) and Sampler
 (`komponist-bundled-general-sampler`, `org.klang-studio.komponist.general-sampler`)
 use the existing sampler DSP and the shared device file decoder. Their audio files are
 host-managed assets (see [device-assets.md](../../docs/device-extensions/device-assets.md)):

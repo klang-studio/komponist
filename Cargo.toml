@@ -17,10 +17,10 @@ members = [
     "crates/bundled-devices/forte/clap",
     "crates/bundled-devices/pixel/clap",
     "crates/bundled-devices/presse/clap",
-    "crates/bundled-devices/reverb/clap",
-    "crates/bundled-devices/sampler/clap",
+    "crates/bundled-devices/hall/clap",
+    "crates/bundled-devices/klopfer/clap",
     "crates/bundled-devices/sampler-shared/clap",
-    "crates/bundled-devices/scale/clap",
+    "crates/bundled-devices/tonleiter/clap",
     "crates/bundled-devices/surf/clap",
     "crates/bundled-devices/volt/clap",
 ]
@@ -65,11 +65,11 @@ komponist-device-sdk = { path = "crates/device-sdk/device-sdk" }
 komponist-forte = { path = "crates/bundled-devices/forte" }
 komponist-pixel = { path = "crates/bundled-devices/pixel" }
 komponist-presse = { path = "crates/bundled-devices/presse" }
-komponist-reverb = { path = "crates/bundled-devices/reverb" }
-komponist-sampler = { path = "crates/bundled-devices/sampler" }
+komponist-hall = { path = "crates/bundled-devices/hall" }
+komponist-klopfer = { path = "crates/bundled-devices/klopfer" }
 komponist-sampler-shared-clap = { path = "crates/bundled-devices/sampler-shared/clap" }
 komponist-sampler-shared = { path = "crates/bundled-devices/sampler-shared" }
-komponist-scale = { path = "crates/bundled-devices/scale" }
+komponist-tonleiter = { path = "crates/bundled-devices/tonleiter" }
 komponist-surf = { path = "crates/bundled-devices/surf" }
 komponist-volt = { path = "crates/bundled-devices/volt" }
 komponist-bridge-protocol = { path = "crates/komponist-bridge-protocol" }

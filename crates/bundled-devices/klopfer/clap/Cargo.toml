@@ -1,5 +1,5 @@
 [package]
-name = "komponist-bundled-sampler"
+name = "komponist-bundled-klopfer"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -23,7 +23,7 @@ komponist-i18n.workspace = true
 komponist-model.workspace = true
 komponist-device-sdk.workspace = true
 komponist-sampler-shared-clap.workspace = true
-komponist-sampler.workspace = true
+komponist-klopfer.workspace = true
 komponist-sampler-shared.workspace = true
 nice-plug.workspace = true
 

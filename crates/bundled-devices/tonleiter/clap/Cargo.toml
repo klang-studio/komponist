@@ -1,6 +1,6 @@
 [package]
-name = "komponist-scale"
-version.workspace = true
+name = "komponist-bundled-tonleiter"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,12 +9,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+crate-type = ["cdylib"]
+
 [dependencies]
+komponist-device-adapter.workspace = true
 komponist-device-core.workspace = true
 komponist-processor.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
+komponist-tonleiter.workspace = true
+nice-plug.workspace = true
 
 [dev-dependencies]
-komponist-device-core = { workspace = true, features = ["testing"] }
-assert_no_alloc.workspace = true
+clap-sys.workspace = true
+komponist-device-sdk.workspace = true
+serde_json.workspace = true

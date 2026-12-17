@@ -4,9 +4,9 @@ use komponist_device_adapter::{Binding, DeviceDefinition, panel_from_parts};
 use komponist_device_core::{Dsp, Spec};
 use komponist_device_sdk::{GraphLabels, Pad, PadBank, PadPresentation, Panel};
 use komponist_i18n::Lang;
+use komponist_klopfer::{PADS, PadField};
 use komponist_model::params::layout::{CellParam, DeviceLayout, SEL, WidgetKind};
 use komponist_model::params::{ParamContext, ParamId, ParamInfo, resolve};
-use komponist_sampler::{PADS, PadField};
 use komponist_sampler_shared::{ManagedLoader, SamplerHandle};
 use komponist_sampler_shared_clap::{AssetEditIntent, Sampled, SampledDefinition};
 use nice_plug::prelude::*;
@@ -23,8 +23,8 @@ enum Mode {
 }
 
 impl DeviceDefinition for DrumSampler {
-    const SPEC: &'static Spec = &komponist_sampler::SPEC;
-    const NAME: &'static str = komponist_sampler::NAME;
+    const SPEC: &'static Spec = &komponist_klopfer::SPEC;
+    const NAME: &'static str = komponist_klopfer::NAME;
     const ID: &'static str = "org.klang-studio.komponist.sampler";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
     const FEATURES: &'static [ClapFeature] = &[
@@ -113,7 +113,7 @@ impl SampledDefinition for DrumSampler {
             pad_bank: Some(PadBank {
                 pads: (0..PADS)
                     .map(|pad| Pad {
-                        note: komponist_sampler::note_of_pad(pad),
+                        note: komponist_klopfer::note_of_pad(pad),
                         asset_slot: Some(pad as u32),
                         name: None,
                         articulations: Vec::new(),
@@ -129,7 +129,7 @@ impl SampledDefinition for DrumSampler {
     }
 
     fn sampler() -> (Box<dyn Dsp>, SamplerHandle, ManagedLoader) {
-        komponist_sampler::dsp_with_managed_loader()
+        komponist_klopfer::dsp_with_managed_loader()
     }
 }
 
@@ -179,7 +179,7 @@ fn all_pads_have_stable_bilingual_bindings_and_restore_sample_links() {
         DrumSampler::SPEC.params().len(),
     );
     sampler_contract::sample_asset_roundtrip::<DrumSamplerPlugin>(
-        komponist_sampler::FIRST_NOTE,
+        komponist_klopfer::FIRST_NOTE,
         "pad1_mode",
         false,
     );
@@ -207,7 +207,7 @@ fn authored_pad_bank_preserves_every_pad_editor() {
         let number = index + 1;
         assert_eq!(page["columns"], 9);
         assert_eq!(page["dividers"], serde_json::json!([3, 7]));
-        assert_eq!(pad["note"], komponist_sampler::note_of_pad(index));
+        assert_eq!(pad["note"], komponist_klopfer::note_of_pad(index));
         assert_eq!(pad["asset_slot"], index);
         let cells = page["cells"].as_array().unwrap();
         assert_eq!(cells[0]["widget"], "pad_grid");

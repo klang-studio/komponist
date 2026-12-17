@@ -365,7 +365,7 @@ engine test `bundled_effects_are_bit_exact_with_workers` runs 8 tracks × 5 effe
 `Presse` on every track.
 
 ```bash
-cargo test --release -p komponist-eq -p komponist-delay -p komponist-reverb -p komponist-limiter \
+cargo test --release -p komponist-eq -p komponist-delay -p komponist-hall -p komponist-limiter \
   -p komponist-presse --lib cpu_ -- --ignored --nocapture
 ```
 

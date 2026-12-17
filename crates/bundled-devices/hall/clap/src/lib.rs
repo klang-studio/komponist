@@ -22,7 +22,7 @@ enum Room {
 
 impl DeviceDefinition for Hall {
     const PUBLISH_FACTORY_PRESETS: bool = true;
-    const SPEC: &'static Spec = &komponist_reverb::SPEC;
+    const SPEC: &'static Spec = &komponist_hall::SPEC;
     const NAME: &'static str = "Hall";
     const ID: &'static str = "org.klang-studio.komponist.hall";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -41,7 +41,7 @@ type HallPlugin = Effect<Hall>;
 
 impl komponist_device_adapter::AudioDefinition for Hall {
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {
-        komponist_reverb::dsp()
+        komponist_hall::dsp()
     }
 }
 
@@ -57,7 +57,7 @@ mod layout_contract;
 #[cfg(test)]
 #[test]
 fn audio_through_the_clap_callbacks_matches_the_built_in_dsp() {
-    effect_parity::assert_audio_parity::<HallPlugin>(Hall::SPEC, komponist_reverb::dsp);
+    effect_parity::assert_audio_parity::<HallPlugin>(Hall::SPEC, komponist_hall::dsp);
 }
 #[cfg(test)]
 mod tests;

@@ -75,7 +75,7 @@ INVENTORIES["effects"] = INVENTORIES["hall"] + tuple(
 ) + (LIMITER,)
 
 KLOPFER = Device(
-    "komponist-bundled-sampler",
+    "komponist-bundled-klopfer",
     "komponist_sampler",
     "org.klang-studio.komponist.sampler",
 )
@@ -94,7 +94,7 @@ INVENTORIES["all"] = INVENTORIES["effects"] + (
     KLOPFER,
     GENERAL_SAMPLER,
     Device("komponist-bundled-arpeggiator", "komponist_arpeggiator_clap", "org.klang-studio.komponist.arpeggiator"),
-    Device("komponist-bundled-scale", "komponist_scale_clap", "org.klang-studio.komponist.scale"),
+    Device("komponist-bundled-tonleiter", "komponist_scale_clap", "org.klang-studio.komponist.scale"),
 )
 INVENTORIES["native-fixtures"] = (KLOPFER, GENERAL_SAMPLER, LIMITER)
 

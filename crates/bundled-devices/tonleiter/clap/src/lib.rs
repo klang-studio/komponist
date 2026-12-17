@@ -11,7 +11,7 @@ struct Scale;
 
 impl DeviceDefinition for Scale {
     const PUBLISH_FACTORY_PRESETS: bool = true;
-    const SPEC: &'static Spec = &komponist_scale::SPEC;
+    const SPEC: &'static Spec = &komponist_tonleiter::SPEC;
     const NAME: &'static str = "Scale";
     const ID: &'static str = "org.klang-studio.komponist.scale";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -145,7 +145,7 @@ type ScalePlugin = MidiEffect<Scale>;
 
 impl komponist_device_adapter::MidiDefinition for Scale {
     fn event_stage() -> Box<dyn komponist_processor::EventProcessor + Send> {
-        komponist_scale::stage()
+        komponist_tonleiter::stage()
     }
 }
 
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn clap_note_ports_match_the_builtin_stage() {
-        midi_contract::assert_stage_parity::<ScalePlugin>(Scale::SPEC, komponist_scale::stage);
+        midi_contract::assert_stage_parity::<ScalePlugin>(Scale::SPEC, komponist_tonleiter::stage);
     }
     #[test]
     fn restores_the_same_parameter_id_and_value_in_another_instance() {
