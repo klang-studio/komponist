@@ -103,8 +103,10 @@ pub struct Panel {
     pub parameter_labels: BTreeMap<ParamId, Labels>,
     /// Shorter texts for the card only, keyed by author ID (#471): a cell shows them instead of
     /// the parameter's name where the cell's context names the rest („Resonanz“ under the filter
-    /// curve, „Attack“ under the envelope dropdown). Every parameter a cell binds needs the same
-    /// card labels, or none has any. Every entry must be bound by a control.
+    /// curve, „Attack“ under the envelope dropdown). Where the parameters of a cell with variants
+    /// have different card labels, each binding carries its own („Klick“ under an analog model,
+    /// „Größe“ under an acoustic one); band controls share theirs. Every entry must be bound by a
+    /// control.
     pub card_labels: BTreeMap<ParamId, Labels>,
     /// Labels for segments and dropdowns, keyed by author ID and ordered by the CLAP plain value.
     /// A selector uses its context key and option order. Each choice needs a label
@@ -818,6 +820,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     &mut wire_cell,
                     panel,
                     ids.iter().filter_map(|(_, id)| id.clone()),
+                    &mut resolve_id,
                     &mut carded,
                 )?;
                 if let Some(half) = cell.half {
@@ -889,7 +892,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
                     "value_variants": entries,
                 });
-                card_labels(&mut wire_cell, panel, bound, &mut carded)?;
+                card_labels(&mut wire_cell, panel, bound, &mut resolve_id, &mut carded)?;
                 if let Some((key, _)) = selector {
                     wire_cell["follows"] = json!(key);
                     cell_selections = true;
@@ -1041,7 +1044,7 @@ pub unsafe fn compile<P: ClapPlugin>(
                     .expect("cell object")
                     .extend(binding(id, None)?);
             }
-            card_labels(&mut wire_cell, panel, bound, &mut carded)?;
+            card_labels(&mut wire_cell, panel, bound, &mut resolve_id, &mut carded)?;
             cells.push(wire_cell);
         }
         let mut wire_page = json!({
@@ -1916,29 +1919,65 @@ fn compile_control_binding(
     Ok(binding)
 }
 
-/// Sets the `card_labels` of the control cell `wire_cell` from [`Panel::card_labels`] of the
-/// parameters `bound` it binds: they agree, or none has card labels.
+/// Sets the card labels of the control cell `wire_cell` from [`Panel::card_labels`] of the
+/// parameters `bound` it binds: on the cell where they all agree, else on each binding of its
+/// `variants` or `value_variants` that has its own (a binding without one shows its parameter's
+/// name). Band controls share their card labels or have none.
 fn card_labels(
     wire_cell: &mut Value,
     panel: &Panel,
     bound: impl IntoIterator<Item = ParamId>,
+    resolve_id: &mut impl FnMut(&ParamId) -> Result<u32, LayoutError>,
     carded: &mut BTreeSet<ParamId>,
 ) -> Result<(), LayoutError> {
-    let mut labels = None;
-    for (index, id) in bound.into_iter().enumerate() {
-        let own = panel.card_labels.get(&id);
-        if index > 0 && own != labels {
-            return Err(error(format!(
-                "the parameters of a cell need the same card labels ({id})"
-            )));
+    let bound: Vec<ParamId> = bound.into_iter().collect();
+    let own: Vec<Option<&Labels>> = bound.iter().map(|id| panel.card_labels.get(id)).collect();
+    carded.extend(
+        bound
+            .iter()
+            .zip(&own)
+            .filter(|(_, labels)| labels.is_some())
+            .map(|(id, _)| id.clone()),
+    );
+    if own.windows(2).all(|pair| pair[0] == pair[1]) {
+        if let Some(Some(labels)) = own.first() {
+            wire_cell["card_labels"] = json!(compact((*labels).clone(), panel));
         }
-        labels = own;
-        if own.is_some() {
-            carded.insert(id);
+        return Ok(());
+    }
+    if wire_cell.get("band_controls").is_some() {
+        return Err(error("band controls need the same card labels"));
+    }
+    let mut by_wire = BTreeMap::new();
+    for (id, labels) in bound.iter().zip(own) {
+        if let Some(labels) = labels {
+            by_wire.insert(resolve_id(id)?, labels);
         }
     }
-    if let Some(labels) = labels {
-        wire_cell["card_labels"] = json!(compact(labels.clone(), panel));
+    let bindings: Vec<&mut Value> = match wire_cell {
+        Value::Object(cell) => cell
+            .iter_mut()
+            .filter(|(key, _)| *key == "variants" || *key == "value_variants")
+            .flat_map(|(key, list)| match (key.as_str(), list) {
+                ("variants", Value::Array(list)) => list.iter_mut().collect::<Vec<_>>(),
+                ("value_variants", Value::Array(entries)) => entries
+                    .iter_mut()
+                    .filter_map(|entry| entry.get_mut("variants")?.as_array_mut())
+                    .flatten()
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    for binding in bindings {
+        let labels = binding
+            .get("param_id")
+            .and_then(Value::as_u64)
+            .and_then(|id| by_wire.get(&(id as u32)));
+        if let Some(labels) = labels {
+            binding["card_labels"] = json!(compact((*labels).clone(), panel));
+        }
     }
     Ok(())
 }

@@ -1604,6 +1604,7 @@
             "properties": {
               "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
               "labels": { "$ref": "#/$defs/labels" },
+              "card_labels": { "$ref": "#/$defs/labels" },
               "choices": {
                 "type": "array",
                 "minItems": 2,
@@ -1671,6 +1672,7 @@
                   "properties": {
                     "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
                     "labels": { "$ref": "#/$defs/labels" },
+                    "card_labels": { "$ref": "#/$defs/labels" },
                     "choices": {
                       "type": "array",
                       "minItems": 2,
