@@ -675,7 +675,8 @@ fn k_loudness(x: &[f32]) -> f32 {
     (-0.691 + 10.0 * (acc / x.len().max(1) as f64).max(1e-20).log10()) as f32
 }
 
-/// The reference strikes of the spike: part, articulation, window (s), target (dB).
+/// The reference strikes of the spike: part, articulation, window (s), target (dB, before the
+/// output gain).
 const REFERENCE: [(&str, Art, f32, f32); 7] = [
     ("kick", Art::Kick, 1.0, -14.0),
     ("snare", Art::Snare, 1.0, -15.0),
@@ -686,8 +687,8 @@ const REFERENCE: [(&str, Art, f32, f32); 7] = [
     ("crash", Art::Crash, 3.0, -18.0),
 ];
 
-/// The loudness of a reference strike (velocity 102, about 0.8) of the close signal, without the
-/// sympathetic resonance of the other drums.
+/// The loudness of a reference strike (velocity 102, about 0.8) with its overheads, without the
+/// room and the sympathetic resonance of the other drums, before the output gain.
 fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
     let key = format!("{part}_model");
     let mut e = engine_with(
@@ -695,7 +696,6 @@ fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
         &[
             (key.as_str(), model),
             ("kit_room", 0.0),
-            ("kit_overheads", -24.0),
             ("kit_resonance", 0.0),
         ],
     );
@@ -706,7 +706,7 @@ fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
         .zip(&y[1])
         .map(|(l, r)| (l + r) * std::f32::consts::FRAC_1_SQRT_2)
         .collect();
-    k_loudness(&x)
+    k_loudness(&x) - 20.0 * crate::engine::OUTPUT.log10()
 }
 
 #[test]
@@ -769,5 +769,94 @@ fn the_sympathetic_resonance_colours_without_taking_over() {
             full - dry < 3.0,
             "{art:?}: {dry:.1} → {full:.1} dB at full resonance"
         );
+    }
+}
+
+/// A groove over every articulation (the instrument phrase of the other devices plays notes
+/// Kessel ignores): kick, snare, hats, a tom fill, ride, crash and clap in one second.
+fn kit_phrase() -> Vec<(u32, komponist_processor::EventKind)> {
+    let at = |s: f64| komponist_device_core::testing::frames(s, RATE) as u32;
+    let on = |key, velocity| komponist_processor::EventKind::NoteOn {
+        key,
+        velocity,
+        channel: 0,
+        note_id: komponist_processor::NOTE_ID_NONE,
+    };
+    vec![
+        (0, on(36, 110)),
+        (0, on(42, 90)),
+        (0, on(49, 100)),
+        (at(0.125), on(42, 70)),
+        (at(0.25), on(38, 105)),
+        (at(0.25), on(46, 85)),
+        (at(0.375), on(44, 70)),
+        (at(0.375), on(51, 80)),
+        (at(0.5), on(48, 100)),
+        (at(0.5625), on(45, 100)),
+        (at(0.625), on(43, 100)),
+        (at(0.6875), on(39, 100)),
+        (at(0.75), on(36, 120)),
+        (at(0.75), on(53, 90)),
+        (at(0.875), on(40, 110)),
+    ]
+}
+
+#[test]
+fn preset_features_match_the_reference() {
+    use komponist_device_core::testing::{features, render_processor, window};
+    use komponist_processor::Processor;
+    let actual = SPEC
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(i, preset)| {
+            let values = SPEC.preset_values(i).unwrap();
+            let mut p = InternalProcessor::from_dsp(&SPEC, &values, dsp());
+            p.activate(RATE, 512).unwrap();
+            let out = render_processor(&mut p, RATE, RATE as usize * 2, 512, &kit_phrase());
+            let f = features::measure(
+                &out,
+                RATE,
+                &[
+                    ("groove", window(0.0, 1.0, RATE)),
+                    ("tail", window(1.0, 2.0, RATE)),
+                ],
+            );
+            assert!(f["groove.peak"] < -1.0, "{}: no headroom", preset.name);
+            (preset.name.to_owned(), f)
+        })
+        .collect();
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        actual,
+    );
+}
+
+#[test]
+fn every_articulation_leaves_headroom() {
+    let peak = |y: &[Vec<f32>; 2]| {
+        20.0 * y[0]
+            .iter()
+            .chain(&y[1])
+            .fold(0.0f32, |a, v| a.max(v.abs()))
+            .log10()
+    };
+    for model in [0.0, 1.0] {
+        let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
+        let set: Vec<String> = models.iter().map(|m| format!("{m}_model")).collect();
+        let set: Vec<(&str, f64)> = set.iter().map(|k| (k.as_str(), model)).collect();
+        for key in (0..128u8).filter(|k| crate::engine::art_of(*k).is_some()) {
+            let art = crate::engine::art_of(key).unwrap();
+            let mut e = engine_with(RATE, &set);
+            e.strike(art, 127);
+            let p = peak(&render(&mut e, RATE as usize));
+            assert!(p < -1.0, "model {model}: {art:?} peaks at {p:.1} dBFS");
+            // The acoustic kick's beater transient is the kit's highest peak (the analog one,
+            // nearly a sine, peaks some 12 dB lower at the same loudness).
+            if art == Art::Kick && model == 0.0 {
+                assert!(p > -9.0, "the kick peaks at {p:.1} dBFS");
+            }
+        }
     }
 }

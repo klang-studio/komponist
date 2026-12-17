@@ -83,18 +83,26 @@ const POS_RIDE: f32 = 0.6;
 const POS_CRASH: f32 = -0.45;
 const POS_CLAP: f32 = 0.0;
 
-/// Output trims per object and model, so a reference strike (velocity 0.8) meets the spike's
-/// loudness targets (kick −14, snare −15, toms −16, closed hat −23, ride −18, crash −18, clap −17
-/// LUFS-like over the strike; `tests.rs` checks them).
+/// Output trims per object and model, so a reference strike (velocity 0.8, with its overheads)
+/// meets the spike's loudness targets before the output gain (kick −14, snare −15, toms −16,
+/// closed hat −23, ride −18, crash −18, clap −17 LUFS-like over the strike; `tests.rs` checks
+/// them).
 mod trim {
-    pub const KICK: [f32; 2] = [3.63, 0.834];
-    pub const SNARE: [f32; 2] = [2.0, 1.082];
-    pub const TOM: [f32; 2] = [1.498, 0.436];
-    pub const HATS: [f32; 2] = [1.619, 2.602];
-    pub const RIDE: [f32; 2] = [23.507, 1.351];
-    pub const CRASH: [f32; 2] = [10.606, 0.915];
-    pub const CLAP: [f32; 2] = [21.798, 2.944];
+    pub const KICK: [f32; 2] = [2.134, 0.834];
+    pub const SNARE: [f32; 2] = [1.494, 1.082];
+    pub const TOM: [f32; 2] = [0.893, 0.436];
+    pub const HATS: [f32; 2] = [1.321, 2.602];
+    pub const RIDE: [f32; 2] = [18.288, 1.351];
+    pub const CRASH: [f32; 2] = [8.771, 0.915];
+    pub const CLAP: [f32; 2] = [16.436, 2.944];
 }
+
+/// The trimmed ride's smoothed level after a full-force bow strike, which drives the rivets at 1.
+const RIVET_REF: f32 = 0.15;
+
+/// The kit's output gain: the loudness targets are relative (the spike set them before a global
+/// gain); this puts a full-force kick near −3 dBFS (`tests.rs` checks the headroom).
+pub(crate) const OUTPUT: f32 = 0.1;
 
 /// Sympathetic sends at full resonance: the kick's close signal into the toms' heads, kick and
 /// toms into the snare's head and wires (as force per sample; at the default resonance they add a
@@ -325,6 +333,8 @@ pub struct Engine {
     hats: (Switch, Cymbal, Metal, Out),
     ride: (Switch, Cymbal, Metal, Out),
     rivets: Rattle,
+    rivet_env: f32,
+    rivet_c: f32,
     crash: (Switch, Cymbal, Metal, Out),
     bus: Bus,
     volume: Smooth,
@@ -379,6 +389,8 @@ impl Engine {
                 Out::new(),
             ),
             rivets: Rattle::new(64),
+            rivet_env: 0.0,
+            rivet_c: 1.0 - (-1.0 / (0.02 * fs)).exp(),
             crash: (
                 Switch::new(fs),
                 Cymbal::new(fs),
@@ -396,7 +408,7 @@ impl Engine {
             e.vals[obj as usize].v[slot] = info.default as f32;
         }
         e.routes = routes;
-        e.rivets.configure(&RIVET_BANDS, 0.3, 2.0, 120.0, fs);
+        e.rivets.configure(&RIVET_BANDS, 0.06, 0.02, 3.0, fs);
         e.follow_outputs(true);
         e
     }
@@ -444,7 +456,7 @@ impl Engine {
         } else {
             1.0
         };
-        let vol = level_gain(k[kit::VOLUME]);
+        let vol = level_gain(k[kit::VOLUME]) * OUTPUT;
         let set = |out: &mut Out, v: &[f32; BLOCK], pos: f32| {
             out.gain.target = level_gain(v[common::LEVEL]);
             out.pan.target = (pos * mirror * width + v[common::PAN]).clamp(-1.0, 1.0);
@@ -643,7 +655,7 @@ impl Engine {
                     } else {
                         ac.play(Set::Bow, f, 1.0, c);
                     }
-                    self.rivets.amount = v[ride::RIVETS];
+                    self.rivets.amount = 2.5 * v[ride::RIVETS];
                 }
                 an.spread = v[ride::A_SPREAD];
                 an.tune = v[common::TUNE] + kt;
@@ -714,6 +726,7 @@ impl Engine {
             c.2.reset();
         }
         self.rivets.reset();
+        self.rivet_env = 0.0;
         self.bus.reset();
         for sw in [
             &mut self.kick.0,
@@ -860,10 +873,13 @@ impl Engine {
             out.buf[0][..n].fill(0.0);
             out.buf[1][..n].fill(0.0);
             ac.render(&mut out.buf[0][..n]);
-            if k == 1 && self.rivets.amount > 0.0 {
-                // The rivets ride on the bow's motion.
+            if k == 1 && (self.rivets.amount > 0.0 || self.rivets.busy()) {
+                // The rivets ride on the plate's motion: its smoothed level, about 1 after a
+                // full-force strike (spike: driven by the low modes' energy).
+                let g = trim::RIDE[0] / RIVET_REF;
                 for v in &mut out.buf[0][..n] {
-                    *v += self.rivets.run(*v * 4.0 * trim::RIDE[0]) / trim::RIDE[0];
+                    self.rivet_env += (v.abs() * g - self.rivet_env) * self.rivet_c;
+                    *v += self.rivets.run(self.rivet_env) / trim::RIDE[0];
                 }
             }
             an.render(&mut out.buf[1][..n]);
