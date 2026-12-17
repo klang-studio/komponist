@@ -155,13 +155,19 @@ impl Voice {
             input: [0.0; MAX_BLOCK],
             tmp: [0.0; MAX_BLOCK],
         });
-        // Weights of the middle layer, so an input reaches the modes before the first strike
-        // (the sympathetic resonance of the toms).
-        let mid = v.model.vels[v.model.vels.len() / 2];
-        v.configure(mid, 1.0, Controls::default());
-        v.glide.1 = 0.0;
-        v.bank.commit_scaled(1.0);
+        // An input reaches the modes before the first strike (the sympathetic resonance of the
+        // toms).
+        v.prepare(1.0, Controls::default());
         v
+    }
+
+    /// Sets the modes for a sympathetic excitation without a strike (allocation-free): the
+    /// middle layer's weights at `gain`, tuned and shaped by `c`, without a pitch glide.
+    pub fn prepare(&mut self, gain: f32, c: Controls) {
+        let mid = self.model.vels[self.model.vels.len() / 2];
+        self.configure(mid, gain, c);
+        self.glide.1 = 0.0;
+        self.bank.commit_scaled(semis(c.tune));
     }
 
     /// A strike at velocity `vel` (0 … 1) with gain `gain`, latching `c`.

@@ -4,7 +4,7 @@
 use super::part::{Part, PartParameters};
 use crate::circuit::BridgedT;
 use crate::filter::{semis, undb};
-use crate::params::{ACOUSTIC, common, tom};
+use crate::params::{ACOUSTIC, BLOCK, common, tom};
 use crate::resynth;
 use crate::toms::Tom;
 
@@ -29,7 +29,32 @@ pub(super) fn new(index: usize, fs: f32) -> TomPart {
     )
 }
 
-/// A strike of tom `index` with force `force`, in `model` (tom 1's selection).
+/// The acoustic tom's controls for the values `v`.
+fn controls(v: &[f32; BLOCK]) -> resynth::Controls {
+    resynth::Controls {
+        tune: 0.0,
+        decay: v[tom::DECAY] * 0.3f32.powf(v[tom::DAMPING] - TOM_DAMPING),
+        bright: TOM_TILT * (v[tom::STRIKE] - TOM_STRIKE),
+        attack: undb((v[tom::ATTACK] - 0.5) * 12.0),
+        glide: v[tom::DROP] / TOM_DROP,
+    }
+}
+
+/// Configures tom `index`'s acoustic model for the sympathetic resonance with its changed
+/// parameters (allocation-free), before the resonance excites it: so it resonates with its own
+/// tuning and controls before its first hit and after a parameter change, a preset change or a
+/// reset (which marks the toms changed). An acoustic strike configures the tom itself.
+pub(super) fn configure(part: &mut TomPart, params: &mut PartParameters, kit_tuning: f32) {
+    let Some(v) = params.take_changed() else {
+        return;
+    };
+    part.acoustic
+        .configure(v[common::TUNE] + kit_tuning, controls(&v));
+}
+
+/// A strike of tom `index` with force `force`, in `model` (tom 1's selection). The analog model
+/// takes the parameters at every strike; an acoustic strike configures the acoustic tom for its
+/// velocity, which its sympathetic resonance follows until a parameter changes.
 pub(super) fn strike(
     part: &mut TomPart,
     index: usize,
@@ -41,26 +66,18 @@ pub(super) fn strike(
     let v = params.values;
     let tune = v[common::TUNE] + kit_tuning;
     part.switch.latch(model);
-    if params.take_changed().is_some() {
-        let an = &mut part.analog;
-        an.f0 = ANALOG_F0[index] * semis(tune);
-        an.decay = v[tom::A_DECAY];
-        an.depth = semis(v[tom::A_DEPTH]) - 1.0;
-        an.time = v[tom::A_TIME] * 1e-3;
-        an.noise = 0.48 * v[tom::A_NOISE];
-        an.click = 0.15;
-        an.drive = 1.2;
-        an.tone = 7000.0;
-    }
+    let an = &mut part.analog;
+    an.f0 = ANALOG_F0[index] * semis(tune);
+    an.decay = v[tom::A_DECAY];
+    an.depth = semis(v[tom::A_DEPTH]) - 1.0;
+    an.time = v[tom::A_TIME] * 1e-3;
+    an.noise = 0.48 * v[tom::A_NOISE];
+    an.click = 0.15;
+    an.drive = 1.2;
+    an.tone = 7000.0;
     if model == ACOUSTIC {
-        let c = resynth::Controls {
-            tune: 0.0,
-            decay: v[tom::DECAY] * 0.3f32.powf(v[tom::DAMPING] - TOM_DAMPING),
-            bright: TOM_TILT * (v[tom::STRIKE] - TOM_STRIKE),
-            attack: undb((v[tom::ATTACK] - 0.5) * 12.0),
-            glide: v[tom::DROP] / TOM_DROP,
-        };
-        part.acoustic.strike(force, tune, c);
+        params.changed = false;
+        part.acoustic.strike(force, tune, controls(&v));
     } else {
         part.analog.strike(force);
     }

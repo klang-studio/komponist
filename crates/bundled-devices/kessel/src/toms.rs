@@ -21,7 +21,8 @@ pub struct Tom {
     /// Which tom (0 … 2): its own size and pitch.
     index: usize,
     voices: Vec<Box<Voice>>,
-    /// The sizes' gains at the last strike, which the sympathetic input follows too.
+    /// The sizes' gains at the last strike or configuration, which the sympathetic input
+    /// follows too.
     weights: [f32; 3],
 }
 
@@ -40,17 +41,48 @@ impl Tom {
         }
     }
 
-    /// A strike at velocity `v` (0 … 1), tuned `tune` semitones from the tom's own pitch.
-    pub fn strike(&mut self, v: f32, tune: f32, c: Controls) {
-        let f = NOMINAL[self.index] * crate::filter::semis(tune);
-        self.weights = weights(f);
+    /// Tunes the tom `tune` semitones from its own pitch, with `c`, for the sympathetic
+    /// resonance before (or without) a strike: the sizes' weights, and the sounding sizes' modes at
+    /// their middle layer (allocation-free).
+    pub fn configure(&mut self, tune: f32, c: Controls) {
+        let f = self.tune(tune);
         for (k, voice) in self.voices.iter_mut().enumerate() {
             let w = self.weights[k];
             if w > 0.0 {
-                let tune = 12.0 * (f / NOMINAL[k]).log2();
-                voice.strike(v, w.sqrt(), Controls { tune, ..c });
+                voice.prepare(
+                    w.sqrt(),
+                    Controls {
+                        tune: size_tune(f, k),
+                        ..c
+                    },
+                );
             }
         }
+    }
+
+    /// A strike at velocity `v` (0 … 1), tuned `tune` semitones from the tom's own pitch.
+    pub fn strike(&mut self, v: f32, tune: f32, c: Controls) {
+        let f = self.tune(tune);
+        for (k, voice) in self.voices.iter_mut().enumerate() {
+            let w = self.weights[k];
+            if w > 0.0 {
+                voice.strike(
+                    v,
+                    w.sqrt(),
+                    Controls {
+                        tune: size_tune(f, k),
+                        ..c
+                    },
+                );
+            }
+        }
+    }
+
+    /// The pitch (Hz) `tune` semitones from the tom's own; sets the sizes' weights for it.
+    fn tune(&mut self, tune: f32) -> f32 {
+        let f = NOMINAL[self.index] * crate::filter::semis(tune);
+        self.weights = weights(f);
+        f
     }
 
     /// Adds the tom to `out`; `input` (as many frames, or none) excites the sounding sizes.
@@ -79,6 +111,11 @@ impl Tom {
     pub fn loaded(&self) -> bool {
         !self.voices.is_empty()
     }
+}
+
+/// The tuning (semitones) of size `k` that plays pitch `f` (Hz).
+fn size_tune(f: f32, k: usize) -> f32 {
+    12.0 * (f / NOMINAL[k]).log2()
 }
 
 /// The sizes' gains (summing to 1, equal power when rooted) for a pitch `f` (Hz).

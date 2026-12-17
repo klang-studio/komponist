@@ -17,7 +17,8 @@
 //! - **Routing:** acoustic outputs feed the close signal, the overheads, the room and the
 //!   sympathetic send; analog outputs feed the close signal and the room only (concept §4.9).
 //! - **Sympathetic resonance** (concept §4.7): the kick's acoustic output excites the toms'
-//!   partials (through the weights of their last strike), kick and toms together the snare head
+//!   partials (through the weights of their last strike, or of their current parameters before
+//!   their first strike and after a change or a reset), kick and toms together the snare head
 //!   and its wires, scaled by the kit's resonance; feed-forward only (the parts render in that
 //!   order, [`Engine::render_parts`]), so nothing can build up. At 0 the objects
 //!   are independent. Only receivers that play their acoustic model take it (latched and
@@ -399,6 +400,11 @@ impl Engine {
         self.parts.ride.reset();
         self.parts.crash.reset();
         self.bus.reset();
+        // The toms' strikes configured them for their velocity: they configure again for the
+        // sympathetic resonance.
+        for tom in [Obj::Tom1, Obj::Tom2, Obj::Tom3] {
+            self.parameters[tom as usize].changed = true;
+        }
         self.set_models();
         self.follow_outputs(true);
     }
@@ -487,6 +493,12 @@ impl Engine {
             self.snare_excitation[i] = kick[i];
         }
         let toms_take = self.resonates(n, resonance) && self.model(Obj::Tom1) == ACOUSTIC;
+        if toms_take {
+            for (i, tom) in self.parts.toms.iter_mut().enumerate() {
+                let params = &mut self.parameters[Obj::Tom1 as usize + i];
+                toms::configure(tom, params, kit_tuning);
+            }
+        }
         for tom in &mut self.parts.toms {
             let input: &[f32] = if toms_take && tom.switch.model == ACOUSTIC {
                 &self.resonance_input[..n]
