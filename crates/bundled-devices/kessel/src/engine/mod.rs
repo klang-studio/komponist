@@ -585,6 +585,7 @@ impl Engine {
             let out = part.output();
             let (g0, g1) = out.gain.cell(c, span);
             let (p0, p1) = out.pan.cell(c, span);
+            self.bus.place(k, heard[k], span);
             let silent = out.buffers[0][..n]
                 .iter()
                 .chain(&out.buffers[1][..n])
@@ -606,8 +607,7 @@ impl Engine {
                 out.buffers[0][i] *= g;
             }
             if sends {
-                self.bus
-                    .overheads(k, &out.buffers[0][..n], heard[k], overheads, span);
+                self.bus.overheads(k, &out.buffers[0][..n], overheads, span);
             }
         }
         self.bus.finish([l, r], span, room);

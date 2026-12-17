@@ -129,3 +129,52 @@ fn room_and_overhead_levels_do_not_jump() {
         );
     }
 }
+
+/// A change of the kit's width or perspective moves the overheads' placement (their delays and
+/// side gains) by a crossfade instead of jumping (F35), which left a gap or a doubled stretch of
+/// a few frames in the overheads: the floor tom ringing (a smooth, low signal) with the overheads
+/// at full level, the change at frame 4800. In the 20 ms after it no step between samples
+/// exceeds twice the largest of the same render without the change.
+#[test]
+fn width_and_perspective_move_the_overheads_smoothly() {
+    let at = 4800;
+    for (id, from, to) in [
+        ("kit_width", 0.7, 0.0),
+        ("kit_width", 0.0, 1.0),
+        ("kit_perspective", 0.0, 1.0),
+        ("kit_perspective", 1.0, 0.0),
+    ] {
+        let index = SPEC.wire(&ParamId::new(id)).unwrap() as usize;
+        let play = |switch: bool| {
+            let mut e = engine_with(
+                RATE,
+                &[
+                    ("kit_resonance", 0.0),
+                    ("kit_room", 0.0),
+                    ("kit_overheads", 0.0),
+                    (id, from),
+                ],
+            );
+            e.strike(Art::Tom(2), 127);
+            let mut y = render(&mut e, at);
+            if switch {
+                e.set_param(index, SPEC.params()[index].snap(to));
+            }
+            let rest = render(&mut e, 960);
+            for (y, rest) in y.iter_mut().zip(rest) {
+                y.extend(rest);
+            }
+            y
+        };
+        let (moved, steady) = (play(true), play(false));
+        assert_ne!(moved, steady, "{id} {from} → {to}: no change");
+        for (ch, (moved, steady)) in moved.iter().zip(&steady).enumerate() {
+            let a = largest_step(&steady[at..]);
+            let b = largest_step(&moved[at..]);
+            assert!(
+                b <= 2.0 * a,
+                "{id} {from} → {to}, channel {ch}: a step of {b} (without the change {a})"
+            );
+        }
+    }
+}

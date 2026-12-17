@@ -125,6 +125,15 @@ impl Fade {
     }
 }
 
+/// Where an overhead source is heard (−1 … 1), and the place it crossfades from after a move
+/// (a change of the kit's width or perspective).
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    pos: Option<f32>,
+    from: f32,
+    fade: Fade,
+}
+
 /// Frames of an overhead ring: two blocks and the longest delay.
 const OH_RING: usize = 2 * MAX_BLOCK + 64;
 
@@ -136,6 +145,8 @@ pub struct Bus {
     oh: Vec<[[f32; OH_RING]; 2]>,
     /// Frames until each source's ring holds nothing more.
     oh_left: Vec<usize>,
+    /// Every source's place.
+    oh_place: Vec<Place>,
     oh_pos: usize,
     oh_max: usize,
     shelf: [Biquad; 2],
@@ -176,6 +187,14 @@ impl Bus {
             fs,
             oh: vec![[[0.0; OH_RING]; 2]; sources],
             oh_left: vec![0; sources],
+            oh_place: vec![
+                Place {
+                    pos: None,
+                    from: 0.0,
+                    fade: Fade::new((SIZE_FADE * fs) as usize),
+                };
+                sources
+            ],
             oh_pos: 0,
             oh_max,
             shelf: [Biquad::high_shelf(6000.0, 3.0, fs); 2],
@@ -225,32 +244,70 @@ impl Bus {
         self.fb = (-2.0 * std::f32::consts::PI * (3500.0 + 4000.0 * (1.0 - size)) / self.fs).exp();
     }
 
-    /// Adds the signal of acoustic object `source` for the frames of `span` to the overheads, at
-    /// position `pos` (−1 … 1), with a gain that runs linearly from `gain.0` to `gain.1` across
-    /// the cell.
-    pub fn overheads(&mut self, source: usize, x: &[f32], pos: f32, gain: (f32, f32), span: Span) {
-        let (g0, g1) = gain;
-        if g0 <= 0.0 && g1 <= 0.0 {
-            return;
+    /// Places overhead source `source` at `pos` (−1 … 1), asked for every source in every
+    /// render call: at a cell's start a new place crossfades in over 10 ms (a move during the
+    /// crossfade waits for its end); the first place is taken at once.
+    pub fn place(&mut self, source: usize, pos: f32, span: Span) {
+        let place = &mut self.oh_place[source];
+        match place.pos {
+            None => place.pos = Some(pos),
+            Some(at) if span.first() && at != pos && !place.fade.running() => {
+                place.from = at;
+                place.pos = Some(pos);
+                place.fade.start();
+            }
+            Some(_) => {}
         }
-        let ring = OH_RING;
+    }
+
+    /// The overheads' delays (frames) and gains, by channel, at position `pos`.
+    fn geometry(&self, pos: f32) -> ([usize; 2], [f32; 2]) {
         let half = self.oh_max as f32 / 2.0;
         let d = [
             ((1.0 + pos) * half).round() as usize,
             ((1.0 - pos) * half).round() as usize,
         ];
-        let side = [1.0 - 0.3 * pos, 1.0 + 0.3 * pos];
+        (d, [1.0 - 0.3 * pos, 1.0 + 0.3 * pos])
+    }
+
+    /// Adds the signal of acoustic object `source` for the frames of `span` to the overheads, at
+    /// its place ([`Bus::place`]), with a gain that runs linearly from `gain.0` to `gain.1` across
+    /// the cell.
+    pub fn overheads(&mut self, source: usize, x: &[f32], gain: (f32, f32), span: Span) {
+        let (g0, g1) = gain;
+        if g0 <= 0.0 && g1 <= 0.0 {
+            return;
+        }
+        let ring = OH_RING;
+        let place = self.oh_place[source];
+        let (d, side) = self.geometry(place.pos.unwrap_or(0.0));
+        let (d_from, side_from) = self.geometry(place.from);
         let step = 1.0 / GRID as f32;
+        let oh_pos = self.oh_pos;
         let oh = &mut self.oh[source];
-        for ch in 0..2 {
-            for (i, &v) in x.iter().enumerate() {
-                let j = (self.oh_pos + i + d[ch]) % ring;
-                let g = g0 + (g1 - g0) * (span.phase + i) as f32 * step;
-                oh[ch][j] += v * (g * side[ch]);
+        let mut reach = d[0].max(d[1]);
+        if place.fade.running() {
+            // The new place rises as the old one falls.
+            for ch in 0..2 {
+                for (i, &v) in x.iter().enumerate() {
+                    let g = g0 + (g1 - g0) * (span.phase + i) as f32 * step;
+                    let w = place.fade.weight(i);
+                    oh[ch][(oh_pos + i + d[ch]) % ring] += v * (g * side[ch]) * (1.0 - w);
+                    oh[ch][(oh_pos + i + d_from[ch]) % ring] += v * (g * side_from[ch]) * w;
+                }
+            }
+            reach = reach.max(d_from[0].max(d_from[1]));
+        } else {
+            for ch in 0..2 {
+                for (i, &v) in x.iter().enumerate() {
+                    let j = (oh_pos + i + d[ch]) % ring;
+                    let g = g0 + (g1 - g0) * (span.phase + i) as f32 * step;
+                    oh[ch][j] += v * (g * side[ch]);
+                }
             }
         }
         let left = &mut self.oh_left[source];
-        *left = (*left).max(x.len() + d[0].max(d[1]));
+        *left = (*left).max(x.len() + reach);
     }
 
     /// Stops the overheads' and the room's tails: they fade out over `frames` and are cleared at
@@ -311,6 +368,9 @@ impl Bus {
         self.oh_pos = (self.oh_pos + n) % ring;
         for left in &mut self.oh_left {
             *left = left.saturating_sub(n);
+        }
+        for place in &mut self.oh_place {
+            place.fade.advance(n);
         }
         if span.last {
             for s in &mut self.shelf {
@@ -401,6 +461,9 @@ impl Bus {
     pub fn reset(&mut self) {
         self.oh.fill([[0.0; OH_RING]; 2]);
         self.oh_left.fill(0);
+        for place in &mut self.oh_place {
+            place.fade.end();
+        }
         for s in &mut self.shelf {
             s.reset();
         }
