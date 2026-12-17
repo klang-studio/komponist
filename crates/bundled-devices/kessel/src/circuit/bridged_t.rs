@@ -25,6 +25,8 @@ pub struct BridgedT {
     tone_lp: Biquad,
     dec: Decim2,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     awake: bool,
 }
 
@@ -52,6 +54,7 @@ impl BridgedT {
             tone_lp: Biquad::default(),
             dec: Decim2::default(),
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             awake: false,
         }
     }
@@ -125,6 +128,7 @@ impl BridgedT {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.awake = false;
         self.svf.reset();
         self.noise_env = 0.0;

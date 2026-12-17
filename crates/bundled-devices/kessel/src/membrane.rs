@@ -224,6 +224,8 @@ pub struct Membrane {
     stick_dec: f32,
     stick_bp: Biquad,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     force: [f32; MAX_BLOCK],
     head: [f32; MAX_BLOCK],
 }
@@ -257,6 +259,7 @@ impl Membrane {
             stick_dec: t60_coef(0.3, fs),
             stick_bp: Biquad::bandpass(1500.0, 0.8, fs),
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             force: [0.0; MAX_BLOCK],
             head: [0.0; MAX_BLOCK],
         };
@@ -542,6 +545,7 @@ impl Membrane {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.bank.reset();
         self.rim_metal.reset();
         self.rim_wood.reset();

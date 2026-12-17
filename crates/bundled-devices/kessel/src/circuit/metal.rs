@@ -91,6 +91,8 @@ pub struct Metal {
     n_dec: f32,
     nhp: Biquad,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     vel: f32,
 }
 
@@ -130,6 +132,7 @@ impl Metal {
             n_dec: t60_coef(1.6, fs),
             nhp: Biquad::highpass(4000.0, 0.7, fs),
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             vel: 0.0,
         };
         m.latch();
@@ -301,6 +304,7 @@ impl Metal {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.env_c = 0.0;
         self.env_o = 0.0;
         self.env_b = 0.0;

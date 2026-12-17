@@ -29,6 +29,8 @@ pub struct AnalogSnare {
     lp: Biquad,
     dec: Decim2,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     awake: bool,
 }
 
@@ -59,6 +61,7 @@ impl AnalogSnare {
             lp: Biquad::default(),
             dec: Decim2::default(),
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             awake: false,
         }
     }
@@ -170,6 +173,7 @@ impl AnalogSnare {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.awake = false;
         self.svf = [Svf::default(); 2];
         self.rim = [Svf::default(); 2];

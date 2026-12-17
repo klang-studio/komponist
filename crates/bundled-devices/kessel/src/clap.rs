@@ -105,6 +105,8 @@ pub struct ClapEnsemble {
     /// One solo-clap voice per clapper (none if the recordings are missing).
     voices: Vec<Box<Voice>>,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     room: ClapRoom,
     /// The brightness tilt of the last strike (dB per octave).
     bright: f32,
@@ -178,6 +180,7 @@ impl ClapEnsemble {
             active: 0,
             hs,
             voices,
+            rng_start: rng,
             rng,
             room: ClapRoom::new(fs),
             bright: 0.0,
@@ -300,6 +303,7 @@ impl ClapEnsemble {
 
     pub fn reset(&mut self) {
         self.clear();
+        self.rng = self.rng_start;
     }
 }
 

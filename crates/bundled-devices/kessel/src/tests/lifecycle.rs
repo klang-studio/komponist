@@ -182,5 +182,40 @@ fn a_reset_clears_the_clap() {
         .zip(&quiet)
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f32::max);
-    assert_eq!(diff, 0.0, "the loud clap before the reset changed the next one");
+    assert_eq!(
+        diff, 0.0,
+        "the loud clap before the reset changed the next one"
+    );
+}
+
+/// A reset removes every trace of what played before (F27 audit): each articulation struck at
+/// full force or at velocity 1, 1, 64 or 2400 frames, a reset and 100 ms of silence, then the
+/// articulation again renders bit-identically either way, for both models, with full resonance.
+#[test]
+fn a_reset_forgets_a_loud_history() {
+    let mut failures = Vec::new();
+    for model in [0.0, 1.0] {
+        let mut set = every_model(model);
+        set.push(("kit_resonance", 1.0));
+        for key in EVERY_KEY {
+            let art = crate::engine::art_of(key).unwrap();
+            for after in [1, 64, 2400] {
+                let play = |vel: u8| {
+                    let mut e = engine_with(RATE, &set);
+                    e.strike(art, vel);
+                    render(&mut e, after);
+                    e.reset();
+                    render(&mut e, 4800);
+                    strike(&mut e, art, 64, 24_000)
+                };
+                let (loud, quiet) = (play(127), play(1));
+                if let Some(f) = loud.iter().zip(&quiet).position(|(a, b)| a != b) {
+                    failures.push(format!(
+                        "model {model} {art:?} after {after}: from frame {f}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

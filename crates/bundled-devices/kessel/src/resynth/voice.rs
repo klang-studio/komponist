@@ -316,6 +316,8 @@ impl Voice {
             t.on = false;
         }
         self.choke_at = None;
+        self.now = 0;
+        self.glide = (0, 0.0, 0.1);
     }
 
     /// Adds `out.len() ≤ MAX_BLOCK` frames to `out`.

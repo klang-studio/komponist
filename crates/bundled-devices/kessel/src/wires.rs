@@ -32,6 +32,8 @@ pub struct Rattle {
     bp: [(Biquad, f32); MAX_BANDS],
     bands: usize,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     snd: f32,
     snd_dec: f32,
     thresh: f32,
@@ -46,6 +48,7 @@ impl Rattle {
             bp: [(Biquad::default(), 0.0); MAX_BANDS],
             bands: 0,
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             snd: 0.0,
             snd_dec: 0.0,
             thresh: 1.0,
@@ -101,6 +104,7 @@ impl Rattle {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.snd = 0.0;
         for (b, _) in &mut self.bp {
             b.reset();

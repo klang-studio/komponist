@@ -20,6 +20,8 @@ pub struct AnalogClap {
     vel: f32,
     active: bool,
     rng: Rng,
+    /// The generator's state at construction: a reset restarts it there.
+    rng_start: Rng,
     tail: f32,
     tail_c: f32,
 }
@@ -39,6 +41,7 @@ impl AnalogClap {
             vel: 0.0,
             active: false,
             rng: Rng::new(seed),
+            rng_start: Rng::new(seed),
             tail: 0.0,
             tail_c: 0.0,
         }
@@ -97,6 +100,7 @@ impl AnalogClap {
     }
 
     pub fn reset(&mut self) {
+        self.rng = self.rng_start;
         self.active = false;
         self.tail = 0.0;
         self.bp.reset();

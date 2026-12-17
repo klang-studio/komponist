@@ -15,6 +15,13 @@ pub(super) struct NoiseBank {
 }
 
 type Lane10 = [[f32; LANES]; 10];
+
+/// Every lane's generator state at construction.
+fn seeds() -> [[u32; LANES]; GROUPS] {
+    std::array::from_fn(|g| {
+        std::array::from_fn(|l| 2_654_435_761u32.wrapping_mul((g * LANES + l) as u32 + 17) | 1)
+    })
+}
 const GROUPS: usize = NB.div_ceil(LANES);
 
 impl NoiseBank {
@@ -23,11 +30,7 @@ impl NoiseBank {
             fs,
             c: [[[0.0; LANES]; 10]; GROUPS],
             z: [[[0.0; LANES]; 4]; GROUPS],
-            s: std::array::from_fn(|g| {
-                std::array::from_fn(|l| {
-                    2_654_435_761u32.wrapping_mul((g * LANES + l) as u32 + 17) | 1
-                })
-            }),
+            s: seeds(),
             var: [1.0; NB],
         };
         n.retune(1.0);
@@ -58,8 +61,10 @@ impl NoiseBank {
         }
     }
 
+    /// Clears the filters and restarts the generators where they started.
     pub(super) fn reset(&mut self) {
         self.z = [[[0.0; LANES]; 4]; GROUPS];
+        self.s = seeds();
     }
 
     pub(super) fn process(&mut self, gains: &[f32; NB], out: &mut [f32]) {

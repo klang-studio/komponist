@@ -238,6 +238,7 @@ impl Cymbal {
 
     pub fn reset(&mut self) {
         self.plays = [Play::OFF; PLAYS];
+        self.turn = [0; 10];
     }
 
     /// Whether the recordings are there.
