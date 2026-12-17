@@ -105,9 +105,9 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(host.state_warning(device.id).is_none());
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
-    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte 1, Reverb
-    // bus 1, master 1.
-    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 1 + 1 + 1);
+    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
+    // Upright 2, Reverb bus 1, master 1.
+    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1);
     // Packaging acceptance: the demo uses all fourteen shipped devices.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
         .filter_map(|device| device.plugin.id.strip_prefix(DEVICE_PREFIX))
