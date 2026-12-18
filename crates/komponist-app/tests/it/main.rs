@@ -64,6 +64,7 @@ mod pipe;
 mod pixel;
 mod plugin_frame;
 mod plugins;
+mod quartett;
 mod record;
 mod recovery;
 mod routing;

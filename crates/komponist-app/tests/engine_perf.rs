@@ -68,7 +68,8 @@ fn worker_counts() -> Vec<u32> {
 /// voices per track, 128 in all); loop over the 4 bars. With `bridges`, the first 8 tracks get a
 /// kp-test-fx.
 fn project(bridges: bool, host: &PluginHost) -> Project {
-    project_with_hexa(bridges, |name| {
+    project_with_instruments(bridges, |index| {
+        let name = HEXA_PRESETS[index % HEXA_PRESETS.len()];
         let hexa = host
             .manager()
             .prepare_bundled_device("org.klang-studio.komponist.hexa", Some(name), &[], &[])
@@ -79,13 +80,13 @@ fn project(bridges: bool, host: &PluginHost) -> Project {
 
 const HEXA_PRESETS: [&str; 4] = ["E-Piano", "Strings", "Supersaw", "Init"];
 
-fn project_with_hexa(
+fn project_with_instruments(
     bridges: bool,
-    instrument: impl Fn(&str) -> (PluginRef, Arc<[u8]>),
+    instrument: impl Fn(usize) -> (PluginRef, Arc<[u8]>),
 ) -> Project {
     let mut p = Project::new("Perf");
     for i in 0..TRACKS {
-        let (plugin, state) = instrument(HEXA_PRESETS[i % HEXA_PRESETS.len()]);
+        let (plugin, state) = instrument(i);
         let spec = NewTrack {
             name: Some(format!("Spur {}", i + 1)),
             hue: None,
@@ -333,7 +334,7 @@ fn engine_cpu_16_tracks_with_track_macros() {
     const RATE: f32 = 48_000.0;
     const BLOCKS: usize = 1_000;
     let measure = |mapped: bool| {
-        let mut project = project_with_hexa(false, |_| {
+        let mut project = project_with_instruments(false, |_| {
             (
                 common::clap_plugin("org.klang-studio.komponist.hexa"),
                 Arc::from(&[][..]),
