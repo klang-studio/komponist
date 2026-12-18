@@ -56,7 +56,10 @@ impl PulseBuf {
         let ring = self.buf.len();
         let n = ((contact.time(v) * fs).round() as usize).clamp(1, ring / 2);
         let delay = delay.min(ring / 2 - 1);
-        let a = v * gain * std::f32::consts::PI / (2.0 * n as f32);
+        // The sampled half sine sums to 1 / sin(π / 2n): scaled to the requested area at every
+        // length (π / 2n, the continuous half sine's, overshoots short pulses: π / 2 for one
+        // frame).
+        let a = v * gain * (std::f32::consts::PI / (2.0 * n as f32)).sin();
         let step = std::f32::consts::PI / n as f32;
         for i in 0..n {
             let j = (self.pos + delay + i) % ring;

@@ -176,3 +176,25 @@ fn the_longest_contact_fits_at_high_rates() {
         );
     }
 }
+
+/// A contact pulse has the area its strike asks for at every length, down to a single frame
+/// (the resynthesis contact at 8 kHz), as the resynthesis' calibration assumes.
+#[test]
+fn a_contact_pulse_has_the_requested_area() {
+    use crate::exciter::{Contact, PulseBuf};
+    for (contact, fs) in [
+        (Contact::new(1.5, 0.000_12), 8_000.0f32),
+        (Contact::new(1.5, 0.000_12), 48_000.0),
+        (Contact::new(2.5, 0.0028), 48_000.0),
+    ] {
+        let mut p = PulseBuf::new(fs);
+        p.strike(contact, 0.8, 1.5, fs, 0);
+        let mut y = vec![0.0; 4096];
+        p.read(&mut y);
+        let area: f32 = y.iter().sum();
+        assert!(
+            (area - 1.2).abs() < 1e-5,
+            "{contact:?} at {fs} Hz: area {area}, not 1.2"
+        );
+    }
+}
