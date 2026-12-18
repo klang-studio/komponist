@@ -27,7 +27,9 @@ use crate::common::ui::{
     button, click_at, click_with, double_click, drag, drag_with, harness, harness_at, right_click,
     run_until,
 };
-use crate::snapshot_region::{dialog_snapshot, popup_snapshot};
+use crate::snapshot_region::{
+    arrangement_area, arrangement_snapshot, dialog_snapshot, popup_snapshot,
+};
 use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
 
 /// The reference screens show external instruments as installed, even without those bundles.
@@ -164,12 +166,6 @@ fn s01() -> App {
     app
 }
 
-fn arrangement_area(h: &Harness<'_, App>) -> Rect {
-    komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout)
-        .arrangement
-        .expect("visible arrangement")
-}
-
 fn arrangement_geometry(
     h: &Harness<'_, App>,
 ) -> komponist_app::views::arrangement::geometry::Geometry {
@@ -178,11 +174,6 @@ fn arrangement_geometry(
         h.state().project(),
         &h.state().ui().arrangement,
     )
-}
-
-fn arrangement_snapshot(h: &mut Harness<'_, App>, name: &str) -> egui_kittest::SnapshotResult {
-    let area = arrangement_area(h);
-    crate::snapshot_region::Frame::capture(h).compare(name, area, 0.0)
 }
 
 #[test]

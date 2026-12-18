@@ -8,7 +8,9 @@ use crate::common::ui::{
     click_at, click_with, double_click, harness, press_and_move, release, right_click,
 };
 use crate::fake_host;
-use crate::snapshot_region::{dialog_snapshot, mixer_snapshot, popup_snapshot};
+use crate::snapshot_region::{
+    arrangement_snapshot, dialog_snapshot, inspector_snapshot, mixer_snapshot, popup_snapshot,
+};
 
 use egui::accesskit::Role;
 use egui::{Modifiers, Pos2, Rect, pos2};
@@ -24,14 +26,6 @@ use komponist_model::{Project, Tap, Tick, TrackId, TrackOutput, routing};
 use std::sync::Arc;
 
 use fake_host::FakeHost;
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let lang = h.state().lang();
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
 
 fn id_of(p: &Project, name: &str) -> TrackId {
     p.tracks
@@ -166,13 +160,12 @@ fn the_arrangement_with_folder_and_busse_section() {
         .get_by_role_and_label(Role::Group, lang.a11y_automation_master())
         .rect();
     let mut results = SnapshotResults::new();
-    mask_cpu(&mut h);
-    h.snapshot("routing-arrangement-1x");
-    results.extend_harness(&mut h);
+    results.add(arrangement_snapshot(&mut h, "routing-arrangement-1x"));
     let mut english = arrangement(Lang::En);
-    mask_cpu(&mut english);
-    english.snapshot("routing-arrangement-en-1x");
-    results.extend_harness(&mut english);
+    results.add(arrangement_snapshot(
+        &mut english,
+        "routing-arrangement-en-1x",
+    ));
     let fold = h.get_by_role_and_label(Role::Button, lang.routing_buses());
     assert_eq!(fold.accesskit_node().data().is_expanded(), Some(true));
     fold.click();
@@ -548,8 +541,7 @@ fn a_header_dragged_onto_a_group_sets_its_output_in_one_undo_step() {
     let onto = header_grip(&h, "Rhythmus");
     h.state_mut().clear_dispatched();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
-    mask_cpu(&mut h);
-    h.snapshot("routing-drop-on-group-1x");
+    arrangement_snapshot(&mut h, "routing-drop-on-group-1x").unwrap();
     release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
@@ -1247,8 +1239,7 @@ fn the_inspector_shows_the_routing_section() {
         Role::Slider,
         &Lang::De.routing_send_on("Hall", komponist_model::format::fmt_db(-6.0), "pre"),
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-inspector-1x");
+    inspector_snapshot(&mut h, "routing-inspector-1x").unwrap();
 }
 
 #[test]
@@ -1264,8 +1255,7 @@ fn the_inspector_of_a_bus_lists_its_inputs() {
     h.get_by_role_and_label(Role::Group, "Bus");
     h.get_by_role_and_label(Role::Label, "Eingänge (3 Sends)");
     h.get_by_role_and_label(Role::Button, "Eingang Lead, \u{2212}6.0 dB pre");
-    mask_cpu(&mut h);
-    h.snapshot("routing-inspector-bus-1x");
+    inspector_snapshot(&mut h, "routing-inspector-bus-1x").unwrap();
     // A click on an input selects its track.
     let input = h
         .get_by_role_and_label(Role::Button, "Eingang Drums, \u{2212}10.0 dB")
