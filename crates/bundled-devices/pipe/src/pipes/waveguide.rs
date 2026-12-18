@@ -16,7 +16,7 @@ impl Line {
     pub(super) fn new(max_delay: f32) -> Self {
         let size = Self::size(max_delay);
         Self {
-            data: vec![0.0; size].into_boxed_slice(),
+            data: vec![0.0; size + 3].into_boxed_slice(),
             mask: size - 1,
             write: 0,
         }
@@ -27,8 +27,8 @@ impl Line {
     }
 
     pub(super) fn reset(&mut self, max_delay: f32) {
-        let size = Self::size(max_delay).min(self.data.len());
-        self.data[..size].fill(0.0);
+        let size = Self::size(max_delay).min(self.data.len() - 3);
+        self.data[..size + 3].fill(0.0);
         self.mask = size - 1;
         self.write = 0;
     }
@@ -37,6 +37,9 @@ impl Line {
     pub(super) fn push(&mut self, x: f32) {
         self.write = (self.write + 1) & self.mask;
         self.data[self.write] = x;
+        if self.write < 3 {
+            self.data[self.mask + 1 + self.write] = x;
+        }
     }
 
     #[inline]
@@ -46,14 +49,17 @@ impl Line {
 
     #[inline]
     pub(super) fn read(&self, tap: Tap) -> f32 {
-        let [a, b, c, d] = tap.weights;
+        let [d, c, b, a] = tap.weights;
         let n = tap.offset;
         let start = self.write.wrapping_sub(n + 2) & self.mask;
-        // A contiguous tap uses one bounds check for the four points. Only
-        // the few frames crossing the ring boundary need wrapped reads.
-        if n != 0 && start + 3 <= self.mask {
-            let points = &self.data[start..start + 4];
-            points[3] * a + points[2] * b + points[1] * c + points[0] * d
+        // The three mirrored samples let the whole cubic tap cross the wrap
+        // point as an ordinary contiguous slice.
+        if n != 0 {
+            let points: &[f32; 4] = self.data[start..start + 4]
+                .try_into()
+                .expect("four tap points");
+            let product = std::array::from_fn::<_, 4, _>(|i| points[i] * tap.weights[i]);
+            product[3] + product[2] + product[1] + product[0]
         } else {
             self.at(n.saturating_sub(1)) * a
                 + self.at(n) * b
@@ -81,10 +87,10 @@ impl Tap {
         Self {
             offset,
             weights: [
-                (-1.0 / 6.0) * f * before * second,
-                0.5 * after * before * second,
-                -0.5 * after * f * second,
                 (1.0 / 6.0) * after * f * before,
+                -0.5 * after * f * second,
+                0.5 * after * before * second,
+                (-1.0 / 6.0) * f * before * second,
             ],
         }
     }

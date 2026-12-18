@@ -191,6 +191,50 @@ fn the_pool_steals_with_a_five_millisecond_fade() {
 }
 
 #[test]
+fn the_packed_path_preserves_the_scalar_voice_sound_and_realtime_contract() {
+    let tuning = tuning();
+    let mut packed = Organ::new(RATE);
+    let mut scalar = Organ::new(RATE);
+    let mut settings = Settings::default();
+    for stop in [0, 1, 4, 9] {
+        settings.stops[stop] = true;
+    }
+    let expressions = [1.0; CONTROL_FRAMES];
+    let (difference, peak) = assert_no_alloc(|| {
+        for organ in [&mut packed, &mut scalar] {
+            organ.configure(settings, &tuning);
+            for note in 54..64 {
+                organ.gate(Key::Manual(note), Some(0.5), &tuning);
+            }
+        }
+        let mut max_difference = 0.0_f32;
+        let mut peak = 0.0_f32;
+        for window in 0..192 {
+            if window == 64 {
+                settings.stops[3] = true;
+            } else if window == 128 {
+                settings.stops[0] = false;
+            }
+            packed.configure(settings, &tuning);
+            scalar.configure(settings, &tuning);
+            let mut output = [[0.0; 2]; CONTROL_FRAMES];
+            packed.render(&expressions, &mut output);
+            for pair in output {
+                let reference = scalar.tick(1.0);
+                for (value, wanted) in pair.into_iter().zip(reference) {
+                    max_difference = max_difference.max((value - wanted).abs());
+                    peak = peak.max(wanted.abs());
+                }
+            }
+        }
+        (max_difference, peak)
+    });
+    assert!(peak > 0.1);
+    // Packing changes the order in which the contributing pipes are added.
+    assert!(difference < 2e-6, "max sample delta {difference}");
+}
+
+#[test]
 #[ignore = "timing: run this single release test for the §4.7 organ workload"]
 fn full_organ_cpu_budget() {
     use std::{hint::black_box, time::Instant};
