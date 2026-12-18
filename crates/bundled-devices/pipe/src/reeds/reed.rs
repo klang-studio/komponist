@@ -87,7 +87,7 @@ impl Reed {
 
     /// The signed audio flow and the relative open area for air turbulence.
     #[inline]
-    pub(super) fn tick(&mut self, pressure: Pressure) -> (f32, f32) {
+    pub(super) fn tick(&mut self, pressure: &Pressure) -> (f32, f32) {
         if self.control_in == 0 || !self.awake {
             if !self.envelope(pressure) {
                 return (0.0, 0.0);
@@ -115,7 +115,7 @@ impl Reed {
         (output * self.normalisation, area)
     }
 
-    fn envelope(&mut self, pressure: Pressure) -> bool {
+    fn envelope(&mut self, pressure: &Pressure) -> bool {
         let excess = pressure.value - self.response;
         if excess < 0.0 && self.amplitude < 1e-6 && self.previous_output.abs() < 1e-6 {
             self.amplitude = 0.0;
@@ -193,12 +193,12 @@ mod tests {
         let mut reed = Reed::new(440.0, 0.3, RATE, 19);
         let pressure = Pressure::new(0.24);
         for _ in 0..4_800 {
-            assert_eq!(reed.tick(pressure), (0.0, 0.0));
+            assert_eq!(reed.tick(&pressure), (0.0, 0.0));
         }
         assert!(!reed.is_awake());
 
         let pressure = Pressure::new(1.0);
-        assert!(reed.tick(pressure).0.abs() > 0.0);
+        assert!(reed.tick(&pressure).0.abs() > 0.0);
         assert!(reed.is_awake());
     }
 
@@ -207,12 +207,12 @@ mod tests {
         let mut reed = Reed::new(440.0, 0.22, RATE, 19);
         let pressure = Pressure::new(1.0);
         for _ in 0..12_000 {
-            reed.tick(pressure);
+            reed.tick(&pressure);
         }
         let mut real = [0.0_f32; 2];
         let mut imag = [0.0_f32; 2];
         for i in 0..4_800 {
-            let sample = reed.tick(pressure).0;
+            let sample = reed.tick(&pressure).0;
             for harmonic in 0..2 {
                 let phase = TAU * 440.0 * (harmonic + 1) as f32 * i as f32 / RATE;
                 let (sine, cosine) = phase.sin_cos();

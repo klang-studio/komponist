@@ -76,18 +76,18 @@ impl Bank {
     }
 
     #[inline]
-    fn tick(&mut self, pressure: [Pressure; 2], dark_pole: f32) -> (f32, f32) {
+    fn tick(&mut self, pressure: &[Pressure; 2], dark_pole: f32) -> (f32, f32) {
         // Only the driven reed and, briefly after reversal, the other reed's
         // releasing tail need oscillator work.
         let (mut signal, mut area) = if pressure[0].flow_scale > 0.0 || self.push.is_awake() {
-            self.push.tick(pressure[0])
+            self.push.tick(&pressure[0])
         } else {
             (0.0, 0.0)
         };
         if let Some(pull) = &mut self.pull
             && (pressure[1].flow_scale > 0.0 || pull.is_awake())
         {
-            let (y, slot) = pull.tick(pressure[1]);
+            let (y, slot) = pull.tick(&pressure[1]);
             signal += y;
             area += slot;
         }
@@ -275,6 +275,7 @@ impl Voice {
         } else {
             [zero, driven]
         };
+        let idle = [zero; 2];
         let mut open = 0.0;
         let mut body = 0.0;
         let mut awake = false;
@@ -286,9 +287,9 @@ impl Voice {
             let bank = self.ranks[index].as_mut().expect("present bank");
             let selected = self.selected & bit != 0;
             let (target, coefficient, pressure) = if selected {
-                (1.0, self.pallet_open, press)
+                (1.0, self.pallet_open, &press)
             } else {
-                (0.0, self.pallet_close, [zero; 2])
+                (0.0, self.pallet_close, &idle)
             };
             bank.selection += (target - bank.selection) * coefficient;
             let (signal, area) = bank.tick(pressure, dark_pole);
