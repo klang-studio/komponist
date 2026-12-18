@@ -4,6 +4,7 @@
 //! device keep its source where it still fits (#7).
 
 use crate::common::ui::{click_at, harness};
+use crate::snapshot_region::popup_snapshot;
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -377,9 +378,7 @@ fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
     let rect = chip(&h, "Sidechain: Drums").rect();
     click_at(&mut h, rect.center());
     h.run_steps(4);
-    mask(&mut h);
-    h.snapshot("devices-sidechain-popover-1x");
-    results.extend_harness(&mut h);
+    results.add(popup_snapshot(&mut h, "devices-sidechain-popover-1x", rect));
 
     // The post-fader tap shows its hint: it follows fader and mute, not solo.
     let post = h
@@ -387,9 +386,11 @@ fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
         .rect();
     click_at(&mut h, post.center());
     h.run_steps(3);
-    mask(&mut h);
-    h.snapshot("devices-sidechain-popover-post-1x");
-    results.extend_harness(&mut h);
+    results.add(popup_snapshot(
+        &mut h,
+        "devices-sidechain-popover-post-1x",
+        rect,
+    ));
     results.unwrap();
 }
 

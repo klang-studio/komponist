@@ -20,6 +20,7 @@ use komponist_model::{ClipId, PluginRef};
 use crate::common::ui::{
     click_at, double_click, drag, harness, harness_at, harness_size, key, run_until_ui,
 };
+use crate::snapshot_region::dialog_snapshot;
 use fake_host::{FakeHost, plugin, screens_catalog};
 
 /// The demo with the S01/S05 catalog; Dragonfly Hall Reverb starred as in S01.
@@ -360,17 +361,15 @@ fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
             .with_device_host(Box::new(FakeHost::new().with_catalog(catalog.clone())));
         let mut h = harness(app);
         h.get_by_role_and_label(Role::ListItem, name);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
         h.state_mut()
             .dispatch(Action::Ui(UiAction::OpenNewTrackDialog));
         h.run_steps(3);
         h.get_by_role_and_label(Role::ListBoxOption, name);
         assert!(h.query_by_label("Catalog descriptor original").is_none());
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("scanned-device-picker-{}-1x", lang.code()));
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(
+            &mut h,
+            &format!("scanned-device-picker-{}-1x", lang.code()),
+        ));
     }
     results.unwrap();
 }

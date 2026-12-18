@@ -1,6 +1,7 @@
 //! Recording controls use null capture and synthetic inventory; never enumerate real hardware.
 
 use crate::common::ui::{run_until, run_until_ui};
+use crate::snapshot_region::{dialog_snapshot, popup_snapshot};
 use komponist_app::dialogs::new_track::first_unused_input;
 use komponist_app::meters::Meters;
 use komponist_app::ui_state::StatusKind;
@@ -299,15 +300,21 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
                     })
             })
             .expect("the arrangement input line exposes its armed state");
+        let input_rect = input.rect();
         input.click();
         h.run_steps(3);
+        let suffix = if lang == Lang::En { "-en" } else { "" };
         run_until_ui(&mut h, "the input in the list", |h| {
             h.query_by_role_and_label(Role::MenuItem, "Test Capture")
                 .is_some()
         });
         h.get_by_role_and_label(Role::MenuItem, "Test Capture");
         h.run_steps(4);
-        snapshot(&mut h, &mut results, lang, "input-channels");
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("audio-recording-input-channels{suffix}-1x"),
+            input_rect,
+        ));
         h.get_by_role_and_label(Role::MenuItem, lang.audio_input_section_bus())
             .click();
         h.run_steps(2);
@@ -317,7 +324,11 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
                 .accesskit_node()
                 .is_disabled()
         );
-        snapshot(&mut h, &mut results, lang, "input-loop");
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("audio-recording-input-loop{suffix}-1x"),
+            input_rect,
+        ));
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
         let monitor = h
@@ -362,12 +373,19 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
         snapshot(&mut h, &mut results, lang, "header");
         h.state_mut().dispatch(Action::Ui(UiAction::ToggleMixer));
         h.run_steps(3);
-        h.get_by_role_and_label(Role::Group, &lang.routing_bus_strip("Loop Bus"))
-            .get_by_role_and_label(Role::Button, "Loop Bus")
-            .click_secondary();
+        let strip = lang.routing_bus_strip("Loop Bus");
+        let button = h
+            .get_by_role_and_label(Role::Group, &strip)
+            .get_by_role_and_label(Role::Button, "Loop Bus");
+        let bus_trigger = button.rect();
+        button.click_secondary();
         h.run_steps(2);
         h.get_by_role_and_label(Role::MenuItem, lang.routing_record_bus());
-        snapshot(&mut h, &mut results, lang, "mixer");
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("audio-recording-mixer{suffix}-1x"),
+            bus_trigger,
+        ));
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
         h.state_mut().dispatch(Action::Ui(UiAction::OpenSettings(
@@ -376,7 +394,10 @@ fn input_chooser_monitoring_bus_record_and_capture_settings_in_both_languages() 
         h.run_steps(4);
         h.get_by_role_and_label(Role::ComboBox, lang.settings_input_device());
         h.get_by_role_and_label(Role::RadioButton, lang.settings_capture_pcm24());
-        snapshot(&mut h, &mut results, lang, "settings");
+        results.add(dialog_snapshot(
+            &mut h,
+            &format!("audio-recording-settings{suffix}-1x"),
+        ));
         assert!(h.state().project().track(bus).unwrap().is_bus());
     }
     results.unwrap();

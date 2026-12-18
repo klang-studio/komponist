@@ -19,6 +19,7 @@ use komponist_plugin_manager::DeviceStatus;
 
 use crate::common::ui::{click_at, drag, harness, press_and_move, release};
 use crate::common::{author_wire_value, instrument_project, set_authored_param, step_until};
+use crate::snapshot_region::popup_snapshot;
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
     app_with_hexa_edits(preset, &[])
@@ -1381,7 +1382,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         .get_by_role_and_label(Role::Slider, "Ratio 2")
         .rect();
     click_at(&mut h, second.center());
-    let mut shoot = |h: &mut Harness<'_, App>, name: &str| {
+    let shoot = |h: &mut Harness<'_, App>, name: &str, results: &mut SnapshotResults| {
         // Pointer away and settled: no hover or animation in the picture.
         h.hover_at(Pos2::new(900.0, 300.0));
         h.run_steps(30);
@@ -1389,9 +1390,9 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
         results.extend_harness(h);
     };
-    shoot(&mut h, "operators");
+    shoot(&mut h, "operators", results);
     page_to(&mut h, device, 1);
-    shoot(&mut h, "sound");
+    shoot(&mut h, "sound", results);
     // The controls show the type and slope while the graph keeps its title and description.
     // The Off setting draws a dimmed flat line.
     for (name, kind, slope) in [
@@ -1426,7 +1427,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         );
         let slope = card.get_by_role_and_label(Role::RadioButton, &slope);
         assert_eq!(slope.accesskit_node().is_selected(), Some(true));
-        shoot(&mut h, name);
+        shoot(&mut h, name, results);
     }
     page_to(&mut h, device, 2);
     assert_eq!(
@@ -1436,24 +1437,33 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
             .unwrap_or_default(),
         "80 ms"
     );
-    shoot(&mut h, "envelopes");
+    shoot(&mut h, "envelopes", results);
     let envelope = match lang {
         Lang::De => "Hüllkurve",
         _ => "Envelope",
     };
     open(&mut h, lang, envelope);
-    shoot(&mut h, "envelope-menu");
+    h.hover_at(Pos2::new(900.0, 300.0));
+    h.run_steps(30);
+    let trigger = card_in(&h, lang)
+        .get_by_role_and_label(Role::ComboBox, envelope)
+        .rect();
+    results.add(popup_snapshot(
+        &mut h,
+        &format!("devices-hexa-envelope-menu{suffix}-1x"),
+        trigger,
+    ));
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     page_to(&mut h, device, EFFECTS);
-    shoot(&mut h, "effects");
+    shoot(&mut h, "effects", results);
     drop(h);
 
     // The matrix with the mockup's routes, and route 3's target menu open on „Op 2“.
     let (app, _) = app_with_matrix(lang);
     let mut h = harness(app);
     h.run_steps(2);
-    shoot(&mut h, "matrix");
+    shoot(&mut h, "matrix", results);
     let target = format!("Route 3 · {}", lang.param_hexa_target());
     let rect = card_in(&h, lang)
         .get_by_role_and_label(Role::ComboBox, &target)
@@ -1464,13 +1474,12 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(2);
     h.get_by_role_and_label(Role::Menu, "Op 2");
-    let mut shoot_open = |h: &mut Harness<'_, App>, name: &str| {
-        h.run_steps(30);
-        mask_cpu(h);
-        h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
-        results.extend_harness(h);
-    };
-    shoot_open(&mut h, "matrix-target-menu");
+    h.run_steps(30);
+    results.add(popup_snapshot(
+        &mut h,
+        &format!("devices-hexa-matrix-target-menu{suffix}-1x"),
+        rect,
+    ));
 }
 
 #[test]

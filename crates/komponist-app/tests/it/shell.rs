@@ -4,6 +4,7 @@
 use crate::common::ui::{
     H, W, click_at, double_click, drag, harness, harness_at, harness_size, run_until,
 };
+use crate::snapshot_region::popup_snapshot;
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -943,9 +944,12 @@ fn the_menu_lists_the_open_plugin_windows_under_fenster() {
             Lang::De => "",
             Lang::En => "-en",
         };
-        mask_cpu(&mut h);
-        h.snapshot(format!("shell-menu-windows{suffix}-1x"));
-        results.extend_harness(&mut h);
+        let trigger = h.get_by_role_and_label(Role::Button, menu).rect();
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("shell-menu-windows{suffix}-1x"),
+            trigger,
+        ));
         // A pick brings that window forward.
         h.get_by_label(&pad).click();
         h.run_steps(3);
