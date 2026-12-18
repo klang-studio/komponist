@@ -1,0 +1,72 @@
+//! Pipe's provisional panel through the verified CLAP bundle.
+
+use std::path::PathBuf;
+
+use egui::accesskit::Role;
+use egui_kittest::kittest::Queryable as _;
+use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
+use komponist_app::ui_state::DockTab;
+use komponist_app::{Action, App, PluginAction, UiAction};
+use komponist_i18n::Lang;
+use komponist_model::Project;
+
+use crate::common::ui::{click_at, harness};
+use crate::common::{assert_authored_plain, shipped_plugin, wait_for_layout};
+
+const PLUGIN: &str = "org.klang-studio.komponist.pipe";
+
+#[test]
+fn the_provisional_pipe_panel_is_usable_in_both_languages() {
+    let screenshots = std::env::var_os("KOMPONIST_SYNTH_UI_PNG_DIR").map(PathBuf::from);
+    for lang in Lang::ALL {
+        let mut app = App::headless(Project::new("Pipe")).with_lang(lang);
+        let Some(plugin) = shipped_plugin(app.engine().host(), PLUGIN) else {
+            assert_ne!(
+                std::env::var("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
+                Ok("1"),
+                "required bundled fixture {PLUGIN} is missing"
+            );
+            eprintln!("skipping: build Pipe with scripts/build-test-plugins.sh");
+            return;
+        };
+        app.dispatch(Action::Plugin(PluginAction::Add {
+            plugin,
+            target: DropTarget::NewTrack { index: None },
+        }));
+        let track = app.project().tracks[0].id;
+        let device = app.project().tracks[0].channel.devices[0].id;
+        app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+            tracks: vec![track],
+            mode: SelectMode::Replace,
+        })));
+        app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+        wait_for_layout(&mut app, device);
+
+        let mut h = harness(app);
+        h.run_steps(8);
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_model());
+        let percussion = h
+            .get_by_role_and_label(Role::Button, lang.pipe_percussion())
+            .rect();
+        click_at(&mut h, percussion.center());
+        h.run_steps(5);
+        assert_authored_plain(h.state(), device, "percussion", 1.0);
+        for (page, name) in ["register", "works"].into_iter().enumerate() {
+            h.state_mut()
+                .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
+            h.run_steps(6);
+            if page == 1 {
+                h.get_by_role_and_label(Role::Slider, lang.pipe_card_volume());
+                h.get_by_role_and_label(Role::ComboBox, lang.pipe_rotor_speed());
+                h.get_by_role_and_label(Role::SpinButton, lang.pipe_split());
+            }
+            if let Some(dir) = &screenshots {
+                let suffix = if lang == Lang::En { "-en" } else { "" };
+                h.render()
+                    .unwrap()
+                    .save(dir.join(format!("pipe-{name}-1x{suffix}.png")))
+                    .unwrap();
+            }
+        }
+    }
+}

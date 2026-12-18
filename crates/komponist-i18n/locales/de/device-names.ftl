@@ -54,3 +54,6 @@ device-description-tonleiter = Passt eingehende Noten an eine Tonleiter an.
 
 device-name-forte = Forte
 device-description-forte = Modelliertes Klavier: E-Piano mit Klangstab oder Zunge oder akustisches Upright, dazu Stereo-Tremolo.
+
+device-name-pipe = Pipe
+device-description-pipe = Modellierte Tonrad- und Transistororgeln mit rotierendem Lautsprecher.

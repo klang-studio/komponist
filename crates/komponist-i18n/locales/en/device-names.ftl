@@ -54,3 +54,6 @@ device-description-tonleiter = Maps incoming notes to a scale.
 
 device-name-forte = Forte
 device-description-forte = Modelled piano: electric with tine or reed, or an acoustic upright, plus stereo tremolo.
+
+device-name-pipe = Pipe
+device-description-pipe = Modelled tonewheel and transistor organs with a rotating speaker.
