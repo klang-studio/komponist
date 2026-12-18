@@ -60,17 +60,17 @@ ada1bc77597071d2 room model 0
 225b033308a94fa8 kit tune model 1
 361e41eaf0a375c4 resonance model 1
 ca1dccf60195b70d room model 1
-7aabe3c910c64b54 kit Studio blocks 1
-79654ae169c6b338 kit Studio blocks 17
-215c348c66df679c kit Studio blocks 64
-41caa01b991fab44 kit Studio blocks 100
-98f9797f6bc2164d kit Club Jazz blocks 64
-0a50ea28ef2bdcb6 kit Funk blocks 64
-5dec340e9719ca4c kit Arena blocks 64
-62e8f44ad279c604 kit Seventies blocks 64
-9b3335d832414b06 kit Tight blocks 64
+75b642066105dc05 kit Studio blocks 1
+979fb45c2e369a21 kit Studio blocks 17
+30f00404a298e3fd kit Studio blocks 64
+9ee18b31289b3dd9 kit Studio blocks 100
+bac334e9a62dc610 kit Club Jazz blocks 64
+4746f5ca14fc1df2 kit Funk blocks 64
+337dcef6766b0090 kit Arena blocks 64
+e6908407092c81c3 kit Seventies blocks 64
+1d39babd713809ee kit Tight blocks 64
 2845d1bc7632c37f kit Circuit blocks 64
-c120eb9f4575492a kit Hybrid blocks 64
+00b22a2c228aa9b2 kit Hybrid blocks 64
 316d6f7fcb995e23 params De
 35814e55e2d4f874 layout De
 c12f53f7f5d476d0 params En

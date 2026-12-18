@@ -379,3 +379,25 @@ fn a_transient_keeps_its_playback_rate() {
         "the later hit's tuning moved the first attack"
     );
 }
+
+/// Every velocity layer of a recorded cymbal alternates its own round robins: ride bows
+/// alternating between the softest and the loudest layer play both takes of each.
+#[test]
+fn each_velocity_layer_keeps_its_round_robin() {
+    use crate::sampler::{Controls, Cymbal, Set};
+    let mut c = Cymbal::new(RATE);
+    assert!(c.loaded(), "the recordings are missing (git lfs pull)");
+    let mut takes = BTreeMap::new();
+    for v in [0.125, 1.0, 0.125, 1.0] {
+        c.play(Set::Bow, v, 1.0, Controls::default());
+        let started = c.started();
+        assert_eq!(started.len(), 1);
+        let (layer, take) = started[0];
+        takes.entry(layer).or_insert_with(Vec::new).push(take);
+        let mut y = vec![0.0; 64];
+        c.render(&mut y);
+    }
+    for (layer, t) in &takes {
+        assert_eq!(t, &vec![0, 1], "layer {layer} plays takes {t:?}");
+    }
+}

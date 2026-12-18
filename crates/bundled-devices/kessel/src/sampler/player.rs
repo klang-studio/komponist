@@ -6,6 +6,8 @@ use crate::filter::undb;
 
 /// At most this many recordings sound at once per cymbal; a further one replaces the quietest.
 const PLAYS: usize = 12;
+/// Velocity layers a set records at most ([`Set::files`]: four each).
+const LAYERS: usize = 4;
 /// The extra decay fade starts after this time (s).
 const FADE_START: f32 = 0.05;
 /// T60 of the closing hi-hat (s): 40 dB within 50 ms.
@@ -74,7 +76,8 @@ pub struct Cymbal {
     store: Option<&'static Store>,
     fs: f32,
     plays: [Play; PLAYS],
-    turn: [u8; 10],
+    /// The next round robin of every set's velocity layers.
+    turn: [[u8; LAYERS]; 10],
     lp_a: f32,
 }
 
@@ -85,7 +88,7 @@ impl Cymbal {
             store: store().ok(),
             fs,
             plays: [Play::OFF; PLAYS],
-            turn: [0; 10],
+            turn: [[0; LAYERS]; 10],
             lp_a: (-2.0 * std::f32::consts::PI * 2000.0 / fs).exp(),
         }
     }
@@ -101,7 +104,8 @@ impl Cymbal {
         let s = store.set(set);
         let (layer, g) = s.pick(v);
         let takes = s.layers[layer].takes.len() as u8;
-        let turn = &mut self.turn[set as usize];
+        debug_assert!(layer < LAYERS, "{set:?} has more than {LAYERS} layers");
+        let turn = &mut self.turn[set as usize][layer.min(LAYERS - 1)];
         let take = *turn % takes;
         *turn = turn.wrapping_add(1);
         let step = SOURCE_RATE / self.fs * 2f32.powf(c.tune / 12.0);
@@ -238,7 +242,17 @@ impl Cymbal {
 
     pub fn reset(&mut self) {
         self.plays = [Play::OFF; PLAYS];
-        self.turn = [0; 10];
+        self.turn = [[0; LAYERS]; 10];
+    }
+
+    /// The (layer, take) of the plays started since the last render.
+    #[cfg(test)]
+    pub fn started(&self) -> Vec<(u8, u8)> {
+        self.plays
+            .iter()
+            .filter(|p| p.on && p.age == 0)
+            .map(|p| (p.layer, p.take))
+            .collect()
     }
 
     /// Whether the recordings are there.
