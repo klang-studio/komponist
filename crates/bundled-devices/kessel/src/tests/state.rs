@@ -34,3 +34,36 @@ fn a_ringing_analog_bell_keeps_its_pitch() {
         "the bell follows a tune it was not struck with"
     );
 }
+
+/// A cross-stick strikes only the rim: it leaves the decay of a rimshot's noise and the tuning
+/// of the ringing body as the rimshot set them.
+#[test]
+fn a_cross_stick_leaves_a_rimshot_tail_alone() {
+    use crate::circuit::{AnalogSnare, Hit};
+    let play = |cross: bool| {
+        let mut s = AnalogSnare::new(RATE, 5);
+        s.strike(Hit::Rimshot, 1.0);
+        let mut y = cells_of(480, |sp, c| s.render(c, sp));
+        if cross {
+            s.strike(Hit::CrossStick, 0.3);
+        }
+        y.extend(cells_of(9600, |sp, c| s.render(c, sp)));
+        y
+    };
+    let (plain, crossed) = (play(false), play(true));
+    // The cross-stick adds its short rim click (0.6 ms resonators, gone after 100 ms); the
+    // rimshot's noise and body ring on unchanged.
+    let from = 480 + 4800;
+    let tail = |y: &[f32]| rms(&y[from..]);
+    let diff: Vec<f32> = plain[from..]
+        .iter()
+        .zip(&crossed[from..])
+        .map(|(a, b)| a - b)
+        .collect();
+    assert!(
+        rms(&diff) <= 1e-3 * tail(&plain),
+        "the rimshot's tail changed by {} (tail {})",
+        rms(&diff),
+        tail(&plain)
+    );
+}

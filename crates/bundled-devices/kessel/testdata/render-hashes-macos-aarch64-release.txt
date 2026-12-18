@@ -57,9 +57,9 @@ f53bae4d6ad15143 switch 12 Bell 1 → 0
 58705188c4b7246c kit tune model 0
 cac363102082fb4d resonance model 0
 88f61222feee1697 room model 0
-ccb3f8c866429a44 kit tune model 1
-9e75fba740e71229 resonance model 1
-85b3d7d8e657ccf0 room model 1
+225b033308a94fa8 kit tune model 1
+361e41eaf0a375c4 resonance model 1
+ca1dccf60195b70d room model 1
 dae422c11d0b381e kit Studio blocks 1
 2f3ee4e0cb974fe2 kit Studio blocks 17
 8eafb5334bbe2cca kit Studio blocks 64
@@ -69,7 +69,7 @@ dae422c11d0b381e kit Studio blocks 1
 243507ab39da72df kit Arena blocks 64
 8b17db3a15c1765c kit Seventies blocks 64
 d940794547424e06 kit Tight blocks 64
-1246f4dbfc1e4398 kit Circuit blocks 64
+2845d1bc7632c37f kit Circuit blocks 64
 28ec728af706f053 kit Hybrid blocks 64
 316d6f7fcb995e23 params De
 35814e55e2d4f874 layout De

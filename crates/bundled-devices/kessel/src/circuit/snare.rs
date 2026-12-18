@@ -74,11 +74,13 @@ impl AnalogSnare {
         let v = vel.clamp(0.01, 1.0);
         let fs2 = 2.0 * self.fs;
         self.awake = true;
-        let mut noise_t = self.noise_decay;
-        match hit {
+        // A cross-stick strikes only the rim: the body and the noise ring on as the last hit or
+        // rimshot tuned them.
+        let noise_t = match hit {
             Hit::CrossStick => {
                 self.rim_left = 0.0006 * fs2;
                 self.rim_amp = v;
+                None
             }
             Hit::Rimshot => {
                 self.trig_left = 0.0008 * fs2;
@@ -86,23 +88,26 @@ impl AnalogSnare {
                 self.rim_left = 0.0006 * fs2;
                 self.rim_amp = v * 0.6;
                 self.noise_env += v * 1.1 * self.noise / 0.8;
-                noise_t *= 0.65;
+                Some(self.noise_decay * 0.65)
             }
             _ => {
                 self.trig_left = 0.0008 * fs2;
                 self.trig_amp = [v, v * 0.7];
                 self.noise_env += v * self.noise;
+                Some(self.noise_decay)
             }
-        }
-        self.noise_c = t60_coef(noise_t, self.fs);
-        let f = [
-            self.f1 * (1.0 + 0.02 * v),
-            self.f1 * self.interval * (1.0 + 0.02 * v),
-        ];
-        let t = [self.decay, self.decay * 0.64];
-        for i in 0..2 {
-            self.g[i] = svf_g(f[i], fs2);
-            self.k[i] = 1.0 / (t[i] * std::f32::consts::PI * f[i] / 6.9).max(0.6);
+        };
+        if let Some(noise_t) = noise_t {
+            self.noise_c = t60_coef(noise_t, self.fs);
+            let f = [
+                self.f1 * (1.0 + 0.02 * v),
+                self.f1 * self.interval * (1.0 + 0.02 * v),
+            ];
+            let t = [self.decay, self.decay * 0.64];
+            for i in 0..2 {
+                self.g[i] = svf_g(f[i], fs2);
+                self.k[i] = 1.0 / (t[i] * std::f32::consts::PI * f[i] / 6.9).max(0.6);
+            }
         }
         let rf = [1720.0, 480.0];
         let rt = [0.03, 0.04];
