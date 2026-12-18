@@ -79,3 +79,50 @@ fn a_clap_without_recordings_stays_idle() {
     assert!(y.iter().all(|v| *v == 0.0));
     assert!(c.idle(), "a clap without recordings stays busy");
 }
+
+/// An engine that got `set` just before a reset in the middle of a cell, and one that got it long
+/// before: after the reset both render `then` the same.
+fn reset_after_a_late_write(set: &[(&str, f64)], then: impl Fn(&mut Engine) -> Vec<f32>) {
+    let play = |late: bool| {
+        let base = [("kit_resonance", 1.0), ("kit_overheads", 0.0)];
+        let mut e = engine_with(RATE, &base);
+        let write = |e: &mut Engine| {
+            for (id, v) in set {
+                let index = SPEC.wire(&ParamId::new(*id)).unwrap() as usize;
+                e.set_param(index, SPEC.params()[index].snap(*v));
+            }
+        };
+        if !late {
+            write(&mut e);
+        }
+        // Mid-cell: a reset keeps the grid's phase.
+        render(&mut e, 4800 + 16);
+        if late {
+            write(&mut e);
+        }
+        e.reset();
+        then(&mut e)
+    };
+    let (late, early) = (play(true), play(false));
+    assert_eq!(
+        late.iter().zip(&early).position(|(a, b)| a != b),
+        None,
+        "{set:?} written just before the reset does not hold at once"
+    );
+}
+
+/// A reset takes a pending snare tuning at once: the kick's sympathetic excitation right after
+/// it reaches the snare at its new tuning.
+#[test]
+fn a_reset_tunes_the_snare_at_once() {
+    reset_after_a_late_write(&[("snare_tune", 5.0)], |e| strike(e, Art::Kick, 120, 4800));
+}
+
+/// A reset places the overheads at once: a width or perspective written before it does not
+/// crossfade from the old placement at the next strike.
+#[test]
+fn a_reset_places_the_overheads_at_once() {
+    for set in [("kit_perspective", 1.0), ("kit_width", 0.0)] {
+        reset_after_a_late_write(&[set], |e| strike(e, Art::Tom(2), 120, 4800));
+    }
+}

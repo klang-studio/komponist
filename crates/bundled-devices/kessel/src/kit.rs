@@ -470,8 +470,10 @@ impl Bus {
     pub fn reset(&mut self) {
         self.oh.fill([[0.0; OH_RING]; 2]);
         self.oh_left.fill(0);
+        // The next render places every source at once, as on a fresh bus.
         for place in &mut self.oh_place {
             place.fade.end();
+            place.pos = None;
         }
         for s in &mut self.shelf {
             s.reset();

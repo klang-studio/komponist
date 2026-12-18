@@ -404,13 +404,18 @@ impl Engine {
         self.bus.reset();
         // The toms' strikes configured them for their velocity: they configure again for the
         // sympathetic resonance, at once (a strike right after the reset excites them before
-        // the next cell).
+        // the next cell), and so does the snare with a pending change.
         let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
         for (i, tom) in self.parts.toms.iter_mut().enumerate() {
             let params = &mut self.parameters[Obj::Tom1 as usize + i];
             params.acoustic_dirty = true;
             toms::configure(tom, params, kit_tuning);
         }
+        snare::configure_acoustic(
+            &mut self.parts.snare,
+            &mut self.parameters[Obj::Snare as usize],
+            kit_tuning,
+        );
         self.set_models();
         self.follow_outputs(true);
     }
