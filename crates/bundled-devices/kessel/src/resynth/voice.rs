@@ -330,6 +330,10 @@ impl Voice {
         }
         self.choke_at = None;
         self.now = 0;
+        // The glide ends with the strike it belonged to: back to the tuned base pitch.
+        if self.glide.1 != 0.0 {
+            self.bank.set_fscale(semis(self.c.tune));
+        }
         self.glide = (0, 0.0, 0.1);
         self.gains = None;
         self.stale = false;

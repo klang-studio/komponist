@@ -126,3 +126,33 @@ fn a_reset_places_the_overheads_at_once() {
         reset_after_a_late_write(&[set], |e| strike(e, Art::Tom(2), 120, 4800));
     }
 }
+
+/// A stop clears a tom's voice back to its base pitch: a sympathetic excitation after a reset
+/// in the middle of the strike's pitch glide rings at the pitch it rings at once the glide has
+/// ended.
+#[test]
+fn a_cleared_tom_voice_resonates_at_its_base_pitch() {
+    use crate::resynth::{Controls, Voice};
+    let store = crate::sampler::store().expect("the recordings");
+    let input: Vec<f32> = (0..64).map(|i| if i == 3 { 0.1 } else { 0.0 }).collect();
+    let play = |glide_over: bool| {
+        let mut v = Voice::new(&store.toms[2], RATE);
+        v.strike(1.0, 1.0, Controls::default());
+        let frames = if glide_over { 5 * RATE as usize } else { 480 };
+        cells_of(frames, |s, o| v.render(o, s));
+        v.reset();
+        let mut y = Vec::new();
+        for _ in 0..75 {
+            let mut o = [0.0f32; 64];
+            v.render_with(&input, &mut o, crate::grid::Span::cell(64));
+            y.extend(o);
+        }
+        y
+    };
+    let (early, late) = (play(false), play(true));
+    assert_eq!(
+        early.iter().zip(&late).position(|(a, b)| a != b),
+        None,
+        "the tom resonates at the pitch its last strike's glide had reached"
+    );
+}
