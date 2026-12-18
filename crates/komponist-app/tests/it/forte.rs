@@ -5,6 +5,7 @@ use crate::common::{
     assert_authored_plain, author_base, author_parameter, author_wire_value, shipped_plugin,
     step_until, wait_for_layout,
 };
+use crate::snapshot_region::device_snapshot;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
@@ -72,15 +73,11 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         };
         let mut h = harness(app);
         h.run_steps(8);
-        let shot = |h: &mut egui_kittest::Harness<'_, App>, name: &str| {
+        let mut shot = |h: &mut egui_kittest::Harness<'_, App>, name: &str| {
             h.hover_at(egui::pos2(900., 300.));
             h.run_steps(30);
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.));
             let suffix = if lang == Lang::En { "-en" } else { "" };
-            h.snapshot(format!("forte-{name}-1x{suffix}"));
+            results.add(device_snapshot(h, &format!("forte-{name}-1x{suffix}")));
         };
         shot(&mut h, "tine");
         h.get_by_role_and_label(Role::Slider, lang.forte_wood());
@@ -201,7 +198,6 @@ fn action_selection_and_amp_follow_the_live_instrument() {
             h.run_steps(4);
             assert_authored_plain(h.state(), device, key, f64::from((0.5f32 - 0.38) / 0.38));
         }
-        results.extend_harness(&mut h);
     }
     results.unwrap();
 }
@@ -232,12 +228,11 @@ fn upright_side_section_switches_its_parts_and_controls() {
         }
         h.hover_at(egui::pos2(900., 300.));
         h.run_steps(30);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.));
         let suffix = if lang == Lang::En { "-en" } else { "" };
-        h.snapshot(format!("forte-upright-1x{suffix}"));
+        results.add(device_snapshot(
+            &mut h,
+            &format!("forte-upright-1x{suffix}"),
+        ));
         if lang == Lang::De {
             // Soft hammer with much felt: a faint head with a long felt line.
             for (label, key, end, plain) in [
@@ -254,12 +249,7 @@ fn upright_side_section_switches_its_parts_and_controls() {
             }
             h.hover_at(egui::pos2(900., 300.));
             h.run_steps(30);
-            // The CPU readout changes from run to run; a snapshot uses the masks set before it.
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.));
-            h.snapshot("forte-upright-felt-1x");
+            results.add(device_snapshot(&mut h, "forte-upright-felt-1x"));
         }
         // The drawing's parts select the matching tab.
         for (part, sliders) in [
@@ -316,7 +306,6 @@ fn upright_side_section_switches_its_parts_and_controls() {
             "width",
             f64::from((0.5f32 - 0.38) / 0.38),
         );
-        results.extend_harness(&mut h);
     }
     results.unwrap();
 }

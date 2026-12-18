@@ -5,6 +5,7 @@
 
 use crate::common::ui::{click_at, click_with, double_click, drag, harness, harness_at};
 use crate::fake_host;
+use crate::snapshot_region::inspector_snapshot;
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, vec2};
@@ -41,13 +42,6 @@ fn s01() -> (App, ClipId, TrackId) {
     let track = app.project().tracks[2].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip, track)
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
 }
 
 fn section<'h>(h: &'h Harness<'_, App>, title: &'h str) -> Node<'h> {
@@ -557,16 +551,20 @@ fn a_track_beyond_the_limit_says_it_is_not_played() {
             _ => "1 track not played: more than 128 tracks",
         };
         assert_eq!(status.text, expected);
+        // The global warning is outside the inspector crop. Check its visible placement separately.
+        let layout = komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout);
+        assert!(layout.status.contains_rect(h.get_by_label(expected).rect()));
         let detail = match lang {
             Lang::De => "Spielt nicht: mehr als 128 Spuren",
             _ => "Not played: more than 128 tracks",
         };
         let state = komponist_ui::widgets::problem::marked(detail);
         h.get_by_role_and_label(Role::Status, &state);
-        mask_cpu(&mut h);
         let suffix = if lang == Lang::En { "-en" } else { "" };
-        h.snapshot(format!("inspector-not-played{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(inspector_snapshot(
+            &mut h,
+            &format!("inspector-not-played{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }
@@ -576,11 +574,7 @@ fn snapshot_of_the_s01_inspector_in_english() {
     let (app, ..) = s01();
     let mut h = harness_at(inspect(app.with_lang(komponist_i18n::Lang::En)), 1.0);
     h.run_steps(4);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("inspector-s01-en-1x");
+    inspector_snapshot(&mut h, "inspector-s01-en-1x").unwrap();
 }
 
 #[test]
@@ -590,9 +584,7 @@ fn snapshots_next_to_the_s01_inspector() {
         let (app, ..) = s01();
         let mut h = harness_at(inspect(app), ppp);
         h.run_steps(4);
-        mask_cpu(&mut h);
-        h.snapshot(format!("inspector-s01-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(inspector_snapshot(&mut h, &format!("inspector-s01-{ppp}x")));
     }
     // S03: the step clip Beat B.
     let mut app = App::headless(demo_project()).with_device_host(Box::new(FakeHost::new()));
@@ -600,9 +592,7 @@ fn snapshots_next_to_the_s01_inspector() {
     app.dispatch(Action::Ui(UiAction::OpenClip(beat_b)));
     let mut h = harness_at(inspect(app), 1.0);
     h.run_steps(4);
-    mask_cpu(&mut h);
-    h.snapshot("inspector-s03-1x");
-    results.extend_harness(&mut h);
+    results.add(inspector_snapshot(&mut h, "inspector-s03-1x"));
     results.unwrap();
 }
 
@@ -922,33 +912,10 @@ fn inspector_k4b_levels_in_both_languages() {
             app.ui_mut().inspector.level = Some(level);
             let mut h = crate::common::ui::harness_size(inspect(app), vec2(1600.0, 1000.0), 1.0);
             h.run_steps(3);
-            // The approved concept shows the level tabs and their content without the arrangement:
-            // only the right sidebar stays unmasked.
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 1000.0));
-            let left = komponist_app::layout::compute(screen, &h.state().ui().layout)
-                .levels
-                .left();
-            h.mask(egui::Rect::from_min_max(
-                egui::Pos2::ZERO,
-                egui::pos2(left, 1000.0),
+            results.add(inspector_snapshot(
+                &mut h,
+                &format!("inspector-k4b-{name}{suffix}-1x"),
             ));
-            h.mask(egui::Rect::from_min_max(
-                egui::pos2(left, 0.0),
-                egui::pos2(1600.0, komponist_tokens::size::TRANSPORT),
-            ));
-            h.mask(egui::Rect::from_min_max(
-                egui::pos2(left, 1000.0 - komponist_tokens::size::STATUSBAR),
-                egui::pos2(1600.0, 1000.0),
-            ));
-            let snapshot = format!("inspector-k4b-{name}{suffix}-1x");
-            if std::env::var_os("KOMPONIST_INSPECTOR_PREVIEW").is_some() {
-                h.render()
-                    .unwrap()
-                    .save(std::env::temp_dir().join(format!("{snapshot}.png")))
-                    .unwrap();
-            }
-            h.snapshot(snapshot);
-            results.extend_harness(&mut h);
         }
     }
     results.unwrap();

@@ -18,9 +18,11 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
             o => id.starts_with(&format!("{}_", o.prefix())),
         };
         assert!(prefix_ok, "{id} sits in the block of {obj:?}");
-        // Slots 0–3 are model, tuning, pan, level; 4–19 acoustic; 20–33 analog.
+        // Slots 0–3 are model, tuning, pan, level; 4–19 acoustic; 20–33 analog; 34–47 FM.
         if id.contains("analog") {
             assert!((20..34).contains(&slot), "{id}: analog slot {slot}");
+        } else if id.contains("_fm_") {
+            assert!((34..48).contains(&slot), "{id}: FM slot {slot}");
         } else if obj != Obj::Kit && slot >= 4 {
             assert!((4..20).contains(&slot), "{id}: acoustic slot {slot}");
         }
@@ -33,31 +35,38 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
 /// updates both lists here.
 #[test]
 fn sample_parameters_keep_their_core_index_and_concept_slot() {
-    const EXPECTED: [(&str, usize, Obj, usize, usize); 21] = [
+    const EXPECTED: [(&str, usize, Obj, usize, usize); 28] = [
         ("kick_model", 0, Obj::Kick, 0, 0),
         ("kick_size", 4, Obj::Kick, 4, 4),
         ("kick_analog_tone", 19, Obj::Kick, 25, 25),
-        ("snare_model", 20, Obj::Snare, 0, 48),
-        ("snare_wires", 31, Obj::Snare, 11, 59),
-        ("clap_hands", 35, Obj::Snare, 15, 63),
-        ("clap_analog_decay", 45, Obj::Snare, 27, 75),
-        ("toms_model", 46, Obj::Tom1, 0, 96),
-        ("tom1_tune", 47, Obj::Tom1, 1, 97),
-        ("tom3_analog_noise", 82, Obj::Tom3, 23, 215),
-        ("hats_model", 83, Obj::Hats, 0, 240),
-        ("hats_opening", 87, Obj::Hats, 4, 244),
-        ("hats_analog_open", 97, Obj::Hats, 24, 264),
-        ("ride_model", 98, Obj::Ride, 0, 288),
-        ("ride_bell", 102, Obj::Ride, 4, 292),
-        ("ride_analog_decay", 109, Obj::Ride, 23, 311),
-        ("crash_model", 110, Obj::Crash, 0, 336),
-        ("crash_attack", 116, Obj::Crash, 6, 342),
-        ("kit_tune", 121, Obj::Kit, 0, 384),
-        ("kit_resonance", 128, Obj::Kit, 7, 391),
-        ("kit_volume", 129, Obj::Kit, 8, 392),
+        ("kick_fm_ratio", 20, Obj::Kick, 34, 34),
+        ("kick_fm_time", 25, Obj::Kick, 39, 39),
+        ("snare_model", 26, Obj::Snare, 0, 48),
+        ("snare_wires", 37, Obj::Snare, 11, 59),
+        ("clap_hands", 41, Obj::Snare, 15, 63),
+        ("clap_analog_decay", 51, Obj::Snare, 27, 75),
+        ("snare_fm_ratio", 52, Obj::Snare, 34, 82),
+        ("toms_model", 57, Obj::Tom1, 0, 96),
+        ("tom1_tune", 58, Obj::Tom1, 1, 97),
+        ("tom3_analog_noise", 103, Obj::Tom3, 23, 215),
+        ("tom3_fm_ratio", 104, Obj::Tom3, 34, 226),
+        ("hats_model", 109, Obj::Hats, 0, 240),
+        ("hats_opening", 113, Obj::Hats, 4, 244),
+        ("hats_analog_open", 123, Obj::Hats, 24, 264),
+        ("hats_fm_ratio", 124, Obj::Hats, 34, 274),
+        ("ride_model", 130, Obj::Ride, 0, 288),
+        ("ride_bell", 134, Obj::Ride, 4, 292),
+        ("ride_analog_decay", 141, Obj::Ride, 23, 311),
+        ("ride_fm_ratio", 142, Obj::Ride, 34, 322),
+        ("crash_model", 147, Obj::Crash, 0, 336),
+        ("crash_attack", 153, Obj::Crash, 6, 342),
+        ("crash_fm_ratio", 158, Obj::Crash, 34, 370),
+        ("kit_tune", 163, Obj::Kit, 0, 384),
+        ("kit_resonance", 170, Obj::Kit, 7, 391),
+        ("kit_volume", 171, Obj::Kit, 8, 392),
     ];
     let routes = routes();
-    assert_eq!(SPEC.params().len(), 130, "parameter count");
+    assert_eq!(SPEC.params().len(), 172, "parameter count");
     for (id, index, obj, slot, concept) in EXPECTED {
         assert_eq!(
             SPEC.wire(&ParamId::new(id)).map(|i| i as usize),
@@ -166,7 +175,8 @@ fn every_parameter_is_on_the_card_once() {
                 CellParam::Id(id) => add(id.as_str().to_owned()),
                 CellParam::Template(t) => expand(t).into_iter().for_each(&mut add),
                 CellParam::PerValue { ids, .. } => {
-                    for id in ids.iter().flatten() {
+                    let ids: std::collections::BTreeSet<_> = ids.iter().flatten().collect();
+                    for id in ids {
                         expand(id).into_iter().for_each(&mut add);
                     }
                 }
@@ -181,9 +191,9 @@ fn every_parameter_is_on_the_card_once() {
 }
 
 #[test]
-fn every_note_of_the_map_sounds_in_both_models_and_others_do_not() {
+fn every_note_of_the_map_sounds_in_all_models_and_others_do_not() {
     let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
-    for model in [0.0, 1.0] {
+    for model in [0.0, 1.0, 2.0] {
         let set: Vec<(String, f64)> = std::iter::once(("kit_room".to_owned(), 0.0))
             .chain(models.iter().map(|m| (format!("{m}_model"), model)))
             .collect();

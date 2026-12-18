@@ -1,6 +1,6 @@
 //! The crash: slots and declarations.
 
-use super::{Obj, Table, common, id, model, pct, seconds, signed};
+use super::{Obj, Table, common, fm_index, fm_ratio, id, model, pct, seconds, signed};
 use komponist_model::params::{ParamInfo, ParamKind, Unit};
 
 pub const DECAY: usize = 4;
@@ -10,6 +10,12 @@ pub const A_SPREAD: usize = 20;
 pub const A_NOISE: usize = 21;
 pub const A_BRIGHT: usize = 22;
 pub const A_DECAY: usize = 23;
+
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_FEEDBACK: usize = 36;
+pub const F_NOISE: usize = 37;
+pub const F_DECAY: usize = 38;
 
 impl Table {
     /// Declares the crash, in table order.
@@ -60,6 +66,23 @@ impl Table {
             o,
             A_DECAY,
             seconds(id(o, "analog_decay"), t.param_kessel_decay(), 0.3, 6.0, 2.4),
+        );
+        self.push(o, F_RATIO, fm_ratio(t, o, false, 3.17));
+        self.push(o, F_INDEX, fm_index(t, o, 5.5));
+        self.push(
+            o,
+            F_FEEDBACK,
+            pct(id(o, "fm_feedback"), t.label_kessel_fm_feedback(), 0.9),
+        );
+        self.push(
+            o,
+            F_NOISE,
+            pct(id(o, "fm_noise"), t.param_kessel_noise(), 0.45),
+        );
+        self.push(
+            o,
+            F_DECAY,
+            seconds(id(o, "fm_decay"), t.param_kessel_decay(), 0.3, 6.0, 1.9),
         );
     }
 }

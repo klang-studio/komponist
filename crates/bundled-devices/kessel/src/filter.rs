@@ -279,6 +279,24 @@ impl Decim2 {
         s
     }
 
+    /// The same halfband response with symmetric taps paired. Apart from the centre,
+    /// odd taps are mathematically zero. Pairing changes the rounding of the sum.
+    #[inline]
+    pub(crate) fn push_symmetric(&mut self, a: f32, b: f32) -> f32 {
+        let taps = decim_taps();
+        self.buf[self.pos] = a;
+        self.buf[(self.pos + 1) & 31] = b;
+        self.pos = (self.pos + 2) & 31;
+        let newest = self.pos + 31;
+        let mut sum = taps[15] * self.buf[(newest - 15) & 31];
+        for k in (0..15).step_by(2) {
+            let outer = self.buf[(newest - k) & 31];
+            let inner = self.buf[(newest - (30 - k)) & 31];
+            sum += taps[k] * (outer + inner);
+        }
+        sum
+    }
+
     pub fn reset(&mut self) {
         self.buf = [0.0; 32];
     }

@@ -72,6 +72,7 @@ mod sampler;
 mod shell;
 mod showcase;
 mod sidechain;
+mod snapshot_region;
 mod state_sync;
 mod step_seq;
 mod surf;

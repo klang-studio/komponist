@@ -7,6 +7,7 @@ use crate::common;
 use crate::common::BAR;
 use crate::common::ui::{button, click_at, harness, run_until};
 use crate::export::wait_for_export;
+use crate::snapshot_region::device_snapshot;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,27 +39,11 @@ fn note_of_pad(pad: usize) -> u8 {
     FIRST_PAD_NOTE + pad as u8
 }
 
-/// The CPU read-out changes from run to run.
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, h.state().lang().transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 fn authored_snapshot_harness(mut app: App, lang: Lang) -> Harness<'static, App> {
     // Hold audio before the first frame so the live bridge cannot add late blocks during
     // the capture. The sampler control messages still reach the bridge.
     app.engine_mut().hold_engine().expect("engine held");
     harness(app.with_lang(lang))
-}
-
-fn snapshot_authored_pad(h: &mut Harness<'_, App>, name: &str) {
-    // Bridge scheduling warnings depend on the test machine's realtime permissions.
-    h.state_mut().ui_mut().status = None;
-    h.step();
-    mask_cpu(h);
-    h.snapshot(name);
 }
 
 fn authored_app(dir: &Path, kit: bool) -> Option<App> {
@@ -304,8 +289,8 @@ fn the_card_shows_the_pads_the_waveform_and_the_knobs_of_the_selected_pad() {
         });
         h.run_steps(3);
         // A pad's glow and playhead are timing-dependent, so capture before auditioning it.
-        snapshot_authored_pad(&mut h, snapshot);
-        results.extend_harness(&mut h);
+        h.step();
+        results.add(device_snapshot(&mut h, snapshot));
 
         select_snare(&mut h);
         assert!(h.state().dispatched().any(|action| matches!(
@@ -364,8 +349,8 @@ fn an_empty_sampler_names_its_pads_and_offers_the_load_menu() {
         };
         let mut h = authored_snapshot_harness(app, lang);
         assert_empty_pad_menu(&mut h, 3);
-        snapshot_authored_pad(&mut h, snapshot);
-        results.extend_harness(&mut h);
+        h.step();
+        results.add(device_snapshot(&mut h, snapshot));
     }
     results.unwrap();
 }

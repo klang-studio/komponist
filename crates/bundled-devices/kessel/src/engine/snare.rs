@@ -7,14 +7,20 @@ use crate::circuit::{AnalogClap, AnalogSnare, Hit};
 use crate::clap::{Clap, ClapEnsemble};
 use crate::exciter::Contact;
 use crate::filter::semis;
+use crate::fm;
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
-use crate::params::{ACOUSTIC, BLOCK, common, snare};
+use crate::params::{BLOCK, ModelKind, common, snare};
 
-pub(super) type Snare = Part<Membrane, AnalogSnare>;
+pub(super) type Snare = Part<Membrane, AnalogSnare, fm::Voice>;
 pub(super) type ClapPart = Part<ClapEnsemble, AnalogClap>;
 
 pub(super) fn new(fs: f32) -> Snare {
-    Part::new(fs, Membrane::new(32, fs, 23), AnalogSnare::new(fs, 51))
+    Part::with_fm(
+        fs,
+        Membrane::new(32, fs, 23),
+        AnalogSnare::new(fs, 51),
+        fm::Voice::new(fs),
+    )
 }
 
 pub(super) fn new_clap(fs: f32) -> ClapPart {
@@ -111,20 +117,56 @@ pub(super) fn strike(
         Art::CrossStick => (Stroke::CrossStick, Hit::CrossStick),
         _ => (Stroke::Hit, Hit::Plain),
     };
-    if model == ACOUSTIC {
-        part.acoustic.strike(stroke, force);
-    } else {
-        part.analog.strike(hit, force);
+    match model {
+        ModelKind::Acoustic => part.acoustic.strike(stroke, force),
+        ModelKind::Analog => part.analog.strike(hit, force),
+        ModelKind::Fm => {
+            let v = &params.values;
+            let tune = semis(v[common::TUNE] + kit_tuning);
+            let (pitch, index, decay, depth, time, noise) = match art {
+                Art::Rimshot => (190.0, 1.8, 0.56, 1.8, 0.008, 1.0),
+                Art::CrossStick => (520.0, 0.73, 0.22, 1.0, 0.008, 0.08),
+                _ => (185.0, 1.0, 1.0, 1.6, 0.01, 0.75),
+            };
+            part.fm.strike_colored(
+                fm::Patch {
+                    frequency: pitch * tune,
+                    ratio: v[snare::F_RATIO],
+                    index: (v[snare::F_INDEX] * index).min(6.0),
+                    mod_decay: 0.05 * decay,
+                    decay: v[snare::F_DECAY] * decay,
+                    pitch_factor: depth,
+                    pitch_time: time,
+                },
+                fm::Color {
+                    noise: (
+                        v[snare::F_NOISE] * noise,
+                        v[snare::F_NOISE_DECAY] * decay,
+                        1200.0,
+                    ),
+                    ..Default::default()
+                },
+                force,
+            );
+        }
+    }
+}
+
+/// The electronic clap uses one noise circuit in either electronic model.
+pub(super) fn clap_model(model: ModelKind) -> ModelKind {
+    match model {
+        ModelKind::Acoustic => ModelKind::Acoustic,
+        ModelKind::Analog | ModelKind::Fm => ModelKind::Analog,
     }
 }
 
 /// A clap with force `force`, from the snare block's clap parameters (latched at every clap).
 pub(super) fn clap(part: &mut ClapPart, params: &PartParameters, kit_tuning: f32, force: f32) {
-    let model = params.model();
+    let model = clap_model(params.model());
     let v = &params.values;
     let tune = v[common::TUNE] + kit_tuning;
     part.latch(model);
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         let c = &mut part.acoustic;
         c.hands = v[snare::CLAP_HANDS].round().clamp(1.0, 8.0) as usize;
         c.spread = v[snare::CLAP_SPREAD] * 1e-3;

@@ -951,7 +951,7 @@ fn snapshots_of_the_tempo_suggestion_in_both_languages() {
             }
             results.add(h.try_snapshot(format!("audio-warp-suggestion{slug}{suffix}-1x")));
         }
-        // The whole window: the dock and the inspector row.
+        // Exercise the matching inspector row in the app. The dock is covered above.
         let snapshots = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
         let mut h = komponist_ui::snapshot::builder::<App>(1.0)
             .with_size(vec2(1280.0, 800.0))
@@ -967,13 +967,13 @@ fn snapshots_of_the_tempo_suggestion_in_both_languages() {
             .map(|n| n.rect())
             .collect();
         assert_eq!(masks.len(), 1, "the inspector's file path is masked");
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, t.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
         for rect in masks {
             h.mask(rect);
         }
-        results.add(h.try_snapshot(format!("audio-tempo-suggestion{suffix}-1x")));
+        results.add(crate::snapshot_region::inspector_snapshot(
+            &mut h,
+            &format!("audio-tempo-suggestion{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }

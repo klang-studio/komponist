@@ -33,6 +33,7 @@ use komponist_session::project_io;
 use crate::common::ui::key_with;
 use crate::common::ui::{H, W, harness, snapshot_dir};
 use crate::common::{PATIENCE, scaled, wait_until};
+use crate::snapshot_region::dialog_snapshot;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -974,14 +975,15 @@ fn snapshots_of_the_prompt_variants_in_german_and_english() {
     for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
         for (name, model) in variants(lang) {
             let mut h = prompt_harness(lang, model, 1.0);
-            h.snapshot(format!("recovery-prompt-{name}{suffix}-1x"));
-            results.extend_harness(&mut h);
+            results.add(dialog_snapshot(
+                &mut h,
+                &format!("recovery-prompt-{name}{suffix}-1x"),
+            ));
         }
     }
     // The first case at 2×, too.
     let mut h = prompt_harness(Lang::De, model(Lang::De, Variant::Saved), 2.0);
-    h.snapshot("recovery-prompt-a-2x");
-    results.extend_harness(&mut h);
+    results.add(dialog_snapshot(&mut h, "recovery-prompt-a-2x"));
     results.unwrap();
 }
 

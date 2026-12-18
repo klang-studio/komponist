@@ -13,6 +13,7 @@ use komponist_model::{DeviceId, Project};
 
 use crate::common::ui::{click_at, harness};
 use crate::common::{shipped_plugin, wait_for_layout};
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.kessel";
 
@@ -87,13 +88,6 @@ fn click_tab(h: &mut Harness<'_, App>, name: &str) {
     h.run_steps(3);
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_of_the_seven_pages() {
     let mut results = SnapshotResults::new();
@@ -115,9 +109,16 @@ fn snapshot_of_the_seven_pages() {
             click_tab(&mut h, tab);
             h.hover_at(Pos2::new(900.0, 300.0));
             h.run_steps(30);
-            mask_cpu(&mut h, lang);
-            h.snapshot(format!("kessel-{name}{suffix}"));
-            results.extend_harness(&mut h);
+            results.add(device_snapshot(&mut h, &format!("kessel-{name}{suffix}")));
+            if name != "kit" {
+                click_option(&mut h, lang.choice_kessel_model_fm());
+                h.hover_at(Pos2::new(900.0, 300.0));
+                h.run_steps(30);
+                results.add(device_snapshot(
+                    &mut h,
+                    &format!("kessel-{name}-fm{suffix}"),
+                ));
+            }
         }
     }
     results.unwrap();
@@ -177,7 +178,7 @@ fn knob_names(h: &Harness<'_, App>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every knob of every page names its parameter in full, under both models and for each
+/// Every knob of every page names its parameter in full, under every available model and for each
 /// tom, in German and English: the card shows short labels per model (#580).
 #[test]
 fn every_knob_name_fits_its_cell() {
@@ -196,6 +197,7 @@ fn every_knob_name_fits_its_cell() {
         let models = [
             lang.choice_kessel_model_acoustic(),
             lang.choice_kessel_model_analog(),
+            lang.choice_kessel_model_fm(),
         ];
         for tab in tabs {
             click_tab(&mut h, tab);
