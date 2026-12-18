@@ -1,7 +1,7 @@
 //! The kick: slots and declarations.
 
 use super::{
-    Obj, Table, choice, common, hertz, id, inches, millis, model_names, pct, seconds, semitones,
+    Obj, Table, choice, common, hertz, id, inches, millis, model, pct, seconds, semitones,
 };
 use komponist_model::params::{ParamInfo, ParamKind, Scale, Unit};
 
@@ -33,13 +33,7 @@ impl Table {
     pub(super) fn kick(&mut self) {
         let t = self.t;
         let o = Obj::Kick;
-        let mut models = model_names(t);
-        models.push(t.choice_kessel_model_fm());
-        self.push(
-            o,
-            common::MODEL,
-            choice(id(o, "model"), t.param_kessel_model(), models, 0.0),
-        );
+        self.push(o, common::MODEL, model(t, id(o, "model")));
         self.shared(o);
         self.push(
             o,

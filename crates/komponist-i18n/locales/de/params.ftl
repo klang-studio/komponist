@@ -1516,6 +1516,8 @@ choice-kessel-model-fm = FM
 label-kessel-fm-ratio = Verhältnis
 label-kessel-fm-modulation = Modulation
 label-kessel-fm-mod-decay = Modulationsabklingen
+label-kessel-fm-feedback = Rückkopplung
+label-kessel-card-fm-feedback = Feedback
 label-kessel-card-fm-modulation = Mod.
 label-kessel-card-fm-mod-decay = Mod-Zeit
 

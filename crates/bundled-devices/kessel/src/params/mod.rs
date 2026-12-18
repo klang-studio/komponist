@@ -83,7 +83,7 @@ impl Obj {
 
 /// Slots every component shares.
 pub mod common {
-    /// The model switch (Akustisch · Analog); the toms' is in tom 1's block.
+    /// The model switch (Akustisch · Analog · FM); the toms' is in tom 1's block.
     pub const MODEL: usize = 0;
     pub const TUNE: usize = 1;
     pub const PAN: usize = 2;
@@ -212,6 +212,7 @@ pub fn model_names(t: Lang) -> Vec<&'static str> {
     vec![
         t.choice_kessel_model_acoustic(),
         t.choice_kessel_model_analog(),
+        t.choice_kessel_model_fm(),
     ]
 }
 
@@ -289,6 +290,29 @@ fn model(t: Lang, key: ParamId) -> ParamInfo {
     choice(key, t.param_kessel_model(), model_names(t), 0.0)
 }
 
+fn fm_ratio(t: Lang, o: Obj, stepped: bool, default: f64) -> ParamInfo {
+    let kind = if stepped {
+        ParamKind::Float {
+            min: 0.5,
+            max: 4.0,
+            scale: Scale::Lin,
+            steps: 7,
+        }
+    } else {
+        ParamKind::lin(0.5, 4.0)
+    };
+    ParamInfo::new(id(o, "fm_ratio"), t.label_kessel_fm_ratio(), kind, default)
+}
+
+fn fm_index(t: Lang, o: Obj, default: f64) -> ParamInfo {
+    ParamInfo::new(
+        id(o, "fm_index"),
+        t.label_kessel_fm_modulation(),
+        ParamKind::lin(0.0, 6.0),
+        default,
+    )
+}
+
 /// The parameters in language `t`, by core index.
 pub fn params(t: Lang) -> Vec<ParamInfo> {
     table(t).into_iter().map(|d| d.info).collect()
@@ -325,7 +349,9 @@ fn card_text(t: Lang, id: &str) -> Option<&'static str> {
         "kick_reso_head" => t.label_kessel_card_reso_head(),
         "kick_reso_tune" => t.label_kessel_card_reso_tuning(),
         "kick_shell" => t.label_kessel_card_shell_ring(),
-        "kick_fm_index" => t.label_kessel_card_fm_modulation(),
+        _ if id.ends_with("_fm_index") => t.label_kessel_card_fm_modulation(),
+        _ if id.ends_with("_fm_feedback") => t.label_kessel_card_fm_feedback(),
+        "snare_fm_noise_decay" => t.label_kessel_card_noise_decay(),
         "kick_fm_mod_decay" => t.label_kessel_card_fm_mod_decay(),
         "kick_mic" => t.label_kessel_card_mic(),
         "snare_wire_tension" => t.label_kessel_card_wire_tension(),

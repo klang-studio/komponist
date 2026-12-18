@@ -37,8 +37,7 @@ const TOTAL: usize = 14 * 1500 + 9600;
 
 /// The events rendered in blocks whose sizes `next` gives (each cut at the next event).
 fn play(model: f64, next: &mut dyn FnMut() -> usize) -> [Vec<f32>; 2] {
-    let mut set = every_model(model.min(1.0));
-    set.push(("kick_model", model));
+    let mut set = every_model(model);
     set.extend([("kit_resonance", 0.8), ("kit_room", 0.5)]);
     let mut e = engine_with(RATE, &set);
     let mut out = [vec![0.0; TOTAL], vec![0.0; TOTAL]];

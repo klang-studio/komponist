@@ -57,7 +57,12 @@ fn dense_pattern_stays_under_5_percent_of_a_core() {
         store.bytes() as f64 / 1048576.0,
         started.elapsed()
     );
-    for (name, preset) in [("Studio", 0), ("Circuit", 6)] {
+    for name in ["Studio", "Circuit", "Digital"] {
+        let preset = SPEC
+            .presets()
+            .iter()
+            .position(|preset| preset.name == name)
+            .unwrap();
         let values = SPEC.preset_values(preset).unwrap();
         let mut d = dsp();
         for (wire, v) in values.iter().enumerate() {

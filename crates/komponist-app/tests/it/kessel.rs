@@ -118,12 +118,12 @@ fn snapshot_of_the_seven_pages() {
             mask_cpu(&mut h, lang);
             h.snapshot(format!("kessel-{name}{suffix}"));
             results.extend_harness(&mut h);
-            if name == "kick" {
+            if name != "kit" {
                 click_option(&mut h, lang.choice_kessel_model_fm());
                 h.hover_at(Pos2::new(900.0, 300.0));
                 h.run_steps(30);
                 mask_cpu(&mut h, lang);
-                h.snapshot(format!("kessel-kick-fm{suffix}"));
+                h.snapshot(format!("kessel-{name}-fm{suffix}"));
                 results.extend_harness(&mut h);
             }
         }
@@ -208,12 +208,7 @@ fn every_knob_name_fits_its_cell() {
         ];
         for tab in tabs {
             click_tab(&mut h, tab);
-            let model_count = match tab {
-                "Kit" => 0,
-                "Kick" | "Bassdrum" => 3,
-                _ => 2,
-            };
-            for model in &models[..model_count] {
+            for model in models.iter().filter(|_| tab != "Kit") {
                 click_option(&mut h, model);
                 let toms: &[&str] = if tab == "Toms" {
                     &["Tom 1", "Tom 2", "Tom 3"]

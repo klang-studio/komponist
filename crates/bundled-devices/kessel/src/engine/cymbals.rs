@@ -6,15 +6,16 @@ use super::Art;
 use super::part::{Model, Part, PartParameters};
 use super::trim;
 use crate::circuit::{Hit, Metal, MetalKind};
-use crate::filter::undb;
+use crate::filter::{semis, undb};
+use crate::fm;
 use crate::params::{ModelKind, common, crash, hats, ride};
 use crate::resynth::{self, Voice};
 use crate::sampler::{Controls, Cymbal, Set, store};
 use crate::wires::{RIVET_BANDS, Rattle};
 
-pub(super) type Hats = Part<Cymbal, Metal>;
-pub(super) type Ride = Part<AcousticRide, Metal>;
-pub(super) type Crash = Part<Option<Box<Voice>>, Metal>;
+pub(super) type Hats = Part<Cymbal, Metal, fm::Voice>;
+pub(super) type Ride = Part<AcousticRide, Metal, fm::Voice>;
+pub(super) type Crash = Part<Option<Box<Voice>>, Metal, fm::Voice>;
 
 /// The hand on the crash's edge: T60 (s) of its partials, noise and attack (spike round 4).
 const CRASH_CHOKE_T60: f32 = 0.5;
@@ -26,7 +27,12 @@ const CRASH_TILT: f32 = 3.0;
 const RIVET_REF: f32 = 0.15;
 
 pub(super) fn new_hats(fs: f32) -> Hats {
-    Part::new(fs, Cymbal::new(fs), Metal::new(MetalKind::Hats, fs, 61))
+    Part::with_fm(
+        fs,
+        Cymbal::new(fs),
+        Metal::new(MetalKind::Hats, fs, 61),
+        fm::Voice::new(fs),
+    )
 }
 
 pub(super) fn new_ride(fs: f32) -> Ride {
@@ -34,14 +40,20 @@ pub(super) fn new_ride(fs: f32) -> Ride {
         cymbal: Cymbal::new(fs),
         rivets: Rivets::new(fs),
     };
-    Part::new(fs, acoustic, Metal::new(MetalKind::Ride, fs, 62))
+    Part::with_fm(
+        fs,
+        acoustic,
+        Metal::new(MetalKind::Ride, fs, 62),
+        fm::Voice::new(fs),
+    )
 }
 
 pub(super) fn new_crash(fs: f32) -> Crash {
-    Part::new(
+    Part::with_fm(
         fs,
         store().ok().map(|s| Voice::new(&s.crash, fs)),
         Metal::new(MetalKind::Crash, fs, 63),
+        fm::Voice::with_seed(fs, 0xC581),
     )
 }
 
@@ -166,6 +178,34 @@ pub(super) fn hats(
         0.0
     };
     let ac = &mut part.acoustic;
+    if hit != Hit::Open {
+        part.fm.choke(0.025);
+    }
+    if model == ModelKind::Fm {
+        let decay = match hit {
+            Hit::Open => v[hats::F_OPEN],
+            Hit::Pedal => 0.66 * v[hats::F_CLOSED],
+            _ => v[hats::F_CLOSED],
+        };
+        part.fm.strike_colored(
+            cymbal_patch(
+                2900.0 * semis(c.tune),
+                v[hats::F_RATIO],
+                v[hats::F_INDEX],
+                decay,
+            ),
+            fm::Color {
+                feedback: v[hats::F_FEEDBACK],
+                highpass: 3100.0 * semis(12.0 * v[hats::F_BRIGHT]),
+                ..Default::default()
+            },
+            if hit == Hit::Pedal {
+                0.4 * force
+            } else {
+                force
+            },
+        );
+    }
     match hit {
         Hit::Open => {
             if model == ModelKind::Acoustic {
@@ -219,6 +259,30 @@ pub(super) fn ride(
             force,
         );
     }
+    if model == ModelKind::Fm {
+        let tune = semis(v[common::TUNE] + kit_tuning);
+        let bell = art == Art::Bell;
+        let decay = v[ride::F_DECAY];
+        part.fm.strike_colored(
+            cymbal_patch(
+                560.0 * tune,
+                v[ride::F_RATIO],
+                v[ride::F_INDEX] * if bell { 0.625 } else { 1.0 },
+                decay,
+            ),
+            fm::Color {
+                feedback: v[ride::F_FEEDBACK],
+                highpass: 500.0,
+                bell: (
+                    v[ride::F_BELL] * if bell { 1.0 } else { 0.2 },
+                    1691.2 * tune,
+                    1.35 * decay,
+                ),
+                ..Default::default()
+            },
+            force,
+        );
+    }
 }
 
 /// A crash strike with force `force`.
@@ -249,11 +313,39 @@ pub(super) fn crash(part: &mut Crash, params: &PartParameters, kit_tuning: f32, 
     if model == ModelKind::Analog {
         an.strike(Hit::Plain, force);
     }
+    if model == ModelKind::Fm {
+        let tune = semis(v[common::TUNE] + kit_tuning);
+        let decay = v[crash::F_DECAY];
+        part.fm.strike_colored(
+            cymbal_patch(390.0 * tune, v[crash::F_RATIO], v[crash::F_INDEX], decay),
+            fm::Color {
+                feedback: v[crash::F_FEEDBACK],
+                highpass: 400.0,
+                noise: (v[crash::F_NOISE], 0.68 * decay, 3000.0),
+                ..Default::default()
+            },
+            force,
+        );
+    }
+}
+
+/// The cymbals keep their modulation for much of the carrier's ring.
+fn cymbal_patch(frequency: f32, ratio: f32, index: f32, decay: f32) -> fm::Patch {
+    fm::Patch {
+        frequency,
+        ratio,
+        index,
+        mod_decay: 0.55 * decay,
+        decay,
+        pitch_factor: 1.0,
+        pitch_time: 0.02,
+    }
 }
 
 /// The hand on the crash's edge.
 pub(super) fn choke_crash(part: &mut Crash) {
     part.analog.choke();
+    part.fm.choke(CRASH_CHOKE_T60);
     if let Some(c) = part.acoustic.as_mut() {
         c.choke(CRASH_CHOKE_T60);
     }

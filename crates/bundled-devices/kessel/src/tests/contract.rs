@@ -35,7 +35,7 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
 /// updates both lists here.
 #[test]
 fn sample_parameters_keep_their_core_index_and_concept_slot() {
-    const EXPECTED: [(&str, usize, Obj, usize, usize); 23] = [
+    const EXPECTED: [(&str, usize, Obj, usize, usize); 28] = [
         ("kick_model", 0, Obj::Kick, 0, 0),
         ("kick_size", 4, Obj::Kick, 4, 4),
         ("kick_analog_tone", 19, Obj::Kick, 25, 25),
@@ -45,23 +45,28 @@ fn sample_parameters_keep_their_core_index_and_concept_slot() {
         ("snare_wires", 37, Obj::Snare, 11, 59),
         ("clap_hands", 41, Obj::Snare, 15, 63),
         ("clap_analog_decay", 51, Obj::Snare, 27, 75),
-        ("toms_model", 52, Obj::Tom1, 0, 96),
-        ("tom1_tune", 53, Obj::Tom1, 1, 97),
-        ("tom3_analog_noise", 88, Obj::Tom3, 23, 215),
-        ("hats_model", 89, Obj::Hats, 0, 240),
-        ("hats_opening", 93, Obj::Hats, 4, 244),
-        ("hats_analog_open", 103, Obj::Hats, 24, 264),
-        ("ride_model", 104, Obj::Ride, 0, 288),
-        ("ride_bell", 108, Obj::Ride, 4, 292),
-        ("ride_analog_decay", 115, Obj::Ride, 23, 311),
-        ("crash_model", 116, Obj::Crash, 0, 336),
-        ("crash_attack", 122, Obj::Crash, 6, 342),
-        ("kit_tune", 127, Obj::Kit, 0, 384),
-        ("kit_resonance", 134, Obj::Kit, 7, 391),
-        ("kit_volume", 135, Obj::Kit, 8, 392),
+        ("snare_fm_ratio", 52, Obj::Snare, 34, 82),
+        ("toms_model", 57, Obj::Tom1, 0, 96),
+        ("tom1_tune", 58, Obj::Tom1, 1, 97),
+        ("tom3_analog_noise", 103, Obj::Tom3, 23, 215),
+        ("tom3_fm_ratio", 104, Obj::Tom3, 34, 226),
+        ("hats_model", 109, Obj::Hats, 0, 240),
+        ("hats_opening", 113, Obj::Hats, 4, 244),
+        ("hats_analog_open", 123, Obj::Hats, 24, 264),
+        ("hats_fm_ratio", 124, Obj::Hats, 34, 274),
+        ("ride_model", 130, Obj::Ride, 0, 288),
+        ("ride_bell", 134, Obj::Ride, 4, 292),
+        ("ride_analog_decay", 141, Obj::Ride, 23, 311),
+        ("ride_fm_ratio", 142, Obj::Ride, 34, 322),
+        ("crash_model", 147, Obj::Crash, 0, 336),
+        ("crash_attack", 153, Obj::Crash, 6, 342),
+        ("crash_fm_ratio", 158, Obj::Crash, 34, 370),
+        ("kit_tune", 163, Obj::Kit, 0, 384),
+        ("kit_resonance", 170, Obj::Kit, 7, 391),
+        ("kit_volume", 171, Obj::Kit, 8, 392),
     ];
     let routes = routes();
-    assert_eq!(SPEC.params().len(), 136, "parameter count");
+    assert_eq!(SPEC.params().len(), 172, "parameter count");
     for (id, index, obj, slot, concept) in EXPECTED {
         assert_eq!(
             SPEC.wire(&ParamId::new(id)).map(|i| i as usize),
@@ -170,7 +175,8 @@ fn every_parameter_is_on_the_card_once() {
                 CellParam::Id(id) => add(id.as_str().to_owned()),
                 CellParam::Template(t) => expand(t).into_iter().for_each(&mut add),
                 CellParam::PerValue { ids, .. } => {
-                    for id in ids.iter().flatten() {
+                    let ids: std::collections::BTreeSet<_> = ids.iter().flatten().collect();
+                    for id in ids {
                         expand(id).into_iter().for_each(&mut add);
                     }
                 }
@@ -185,9 +191,9 @@ fn every_parameter_is_on_the_card_once() {
 }
 
 #[test]
-fn every_note_of_the_map_sounds_in_both_models_and_others_do_not() {
+fn every_note_of_the_map_sounds_in_all_models_and_others_do_not() {
     let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
-    for model in [0.0, 1.0] {
+    for model in [0.0, 1.0, 2.0] {
         let set: Vec<(String, f64)> = std::iter::once(("kit_room".to_owned(), 0.0))
             .chain(models.iter().map(|m| (format!("{m}_model"), model)))
             .collect();

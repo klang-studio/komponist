@@ -189,7 +189,7 @@ macro_rules! model {
 model!(
     crate::membrane::Membrane,
     crate::circuit::BridgedT,
-    crate::fm::Kick,
+    crate::fm::Voice,
     crate::circuit::AnalogSnare,
     crate::circuit::Metal,
     crate::clap::ClapEnsemble,

@@ -232,7 +232,7 @@ fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
 #[test]
 fn every_part_meets_its_loudness_target_in_each_available_model() {
     for (part, art, window, target) in REFERENCE {
-        for &model in reference_models(art) {
+        for model in [0.0, 1.0, 2.0] {
             let l = reference_loudness(part, art, window, model);
             assert!(
                 (l - target).abs() < 1.5,
@@ -242,21 +242,13 @@ fn every_part_meets_its_loudness_target_in_each_available_model() {
     }
 }
 
-fn reference_models(art: Art) -> &'static [f64] {
-    if art == Art::Kick {
-        &[0.0, 1.0, 2.0]
-    } else {
-        &[0.0, 1.0]
-    }
-}
-
 /// Prints the trims that meet the targets (`cargo test -p komponist-kessel print_trims --
 /// --ignored --nocapture`), to copy into `engine::trim`.
 #[test]
 #[ignore]
 fn print_trims() {
     for (part, art, window, target) in REFERENCE {
-        let g: Vec<String> = reference_models(art)
+        let g: Vec<String> = [0.0, 1.0, 2.0]
             .iter()
             .map(|&m| {
                 let l = reference_loudness(part, art, window, m);
@@ -554,7 +546,7 @@ fn every_articulation_leaves_headroom() {
             .fold(0.0f32, |a, v| a.max(v.abs()))
             .log10()
     };
-    for model in [0.0, 1.0] {
+    for model in [0.0, 1.0, 2.0] {
         let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
         let set: Vec<String> = models.iter().map(|m| format!("{m}_model")).collect();
         let set: Vec<(&str, f64)> = set.iter().map(|k| (k.as_str(), model)).collect();

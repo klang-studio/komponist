@@ -8,14 +8,14 @@ use crate::fm;
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
 use crate::params::{BLOCK, ModelKind, common, kick};
 
-pub(super) type Kick = Part<Membrane, BridgedT, fm::Kick>;
+pub(super) type Kick = Part<Membrane, BridgedT, fm::Voice>;
 
 pub(super) fn new(fs: f32) -> Kick {
     Part::with_fm(
         fs,
         Membrane::new(24, fs, 11),
         BridgedT::new(fs, 41),
-        fm::Kick::new(fs),
+        fm::Voice::kick(fs),
     )
 }
 

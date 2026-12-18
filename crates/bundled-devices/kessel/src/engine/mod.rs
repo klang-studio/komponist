@@ -103,11 +103,11 @@ mod trim {
     use super::ModelKind;
 
     pub const KICK: [f32; ModelKind::COUNT] = [2.134, 0.834, 2.532];
-    pub const SNARE: [f32; ModelKind::COUNT] = [1.494, 1.082, 1.0];
-    pub const TOM: [f32; ModelKind::COUNT] = [2.841, 0.436, 1.0];
-    pub const HATS: [f32; ModelKind::COUNT] = [1.321, 2.602, 1.0];
-    pub const RIDE: [f32; ModelKind::COUNT] = [18.288, 1.351, 1.0];
-    pub const CRASH: [f32; ModelKind::COUNT] = [9.827, 0.915, 1.0];
+    pub const SNARE: [f32; ModelKind::COUNT] = [1.494, 1.082, 2.985];
+    pub const TOM: [f32; ModelKind::COUNT] = [2.841, 0.436, 1.737];
+    pub const HATS: [f32; ModelKind::COUNT] = [1.321, 2.602, 1.331];
+    pub const RIDE: [f32; ModelKind::COUNT] = [18.288, 1.351, 1.101];
+    pub const CRASH: [f32; ModelKind::COUNT] = [9.827, 0.915, 1.280];
     pub const CLAP: [f32; ModelKind::COUNT] = [7.708, 2.944, 1.0];
 }
 
@@ -425,7 +425,10 @@ impl Engine {
     /// strike and the sympathetic resonance follow the current selection.
     fn set_models(&mut self) {
         for id in PartId::ALL {
-            let model = self.model(id.model_block());
+            let mut model = self.model(id.model_block());
+            if id == PartId::Clap {
+                model = snare::clap_model(model);
+            }
             self.parts.get(id).switch().set(model);
         }
     }
@@ -526,11 +529,12 @@ impl Engine {
                 &[]
             };
             let sends = !tom.stopping();
-            tom.render(
+            tom.render_with_fm(
                 span,
                 trim::TOM,
                 |ac, out| ac.render(input, out, span),
                 |an, out| an.render(out, span),
+                |fm, out| fm.render(out, span),
             );
             if sends {
                 for i in 0..n {
@@ -558,11 +562,12 @@ impl Engine {
         } else {
             &[]
         };
-        self.parts.snare.render(
+        self.parts.snare.render_with_fm(
             span,
             trim::SNARE,
             |ac, out| ac.render(input, out, span),
             |an, out| an.render(out, span),
+            |fm, out| fm.render(out, span),
         );
 
         self.parts.clap.render(
@@ -571,7 +576,7 @@ impl Engine {
             |ac, out| ac.render(out, span),
             |an, out| an.render(out, span),
         );
-        self.parts.crash.render(
+        self.parts.crash.render_with_fm(
             span,
             trim::CRASH,
             |ac, out| {
@@ -580,18 +585,21 @@ impl Engine {
                 }
             },
             |an, out| an.render(out, span),
+            |fm, out| fm.render(out, span),
         );
-        self.parts.hats.render(
+        self.parts.hats.render_with_fm(
             span,
             trim::HATS,
             |ac, out| ac.render(out),
             |an, out| an.render(out, span),
+            |fm, out| fm.render(out, span),
         );
-        self.parts.ride.render(
+        self.parts.ride.render_with_fm(
             span,
             trim::RIDE,
             |ac, out| ac.render(out),
             |an, out| an.render(out, span),
+            |fm, out| fm.render(out, span),
         );
     }
 

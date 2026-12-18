@@ -28,10 +28,6 @@ macro_rules! stable_choice {
 stable_choice!(Model {
     Acoustic => "acoustic", "Acoustic";
     Analog => "analog", "Analog";
-});
-stable_choice!(KickModel {
-    Acoustic => "acoustic", "Acoustic";
-    Analog => "analog", "Analog";
     Fm => "fm", "FM";
 });
 stable_choice!(ResoHead {
@@ -69,7 +65,6 @@ impl DeviceDefinition for Kessel {
     fn choice(info: &'static ParamInfo) -> Option<Binding> {
         let id = info.id.as_str();
         Some(match id {
-            "kick_model" => Binding::choice::<KickModel>(info),
             _ if id.ends_with("_model") => Binding::choice::<Model>(info),
             "kick_reso_head" => Binding::choice::<ResoHead>(info),
             "kick_beater" => Binding::choice::<Beater>(info),

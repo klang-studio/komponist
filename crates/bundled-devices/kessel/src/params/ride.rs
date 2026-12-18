@@ -1,6 +1,6 @@
 //! The ride: slots and declarations.
 
-use super::{Obj, Table, common, id, model, pct, seconds, signed};
+use super::{Obj, Table, common, fm_index, fm_ratio, id, model, pct, seconds, signed};
 use komponist_model::params::{ParamInfo, ParamKind, Unit};
 
 pub const BELL: usize = 4;
@@ -11,6 +11,12 @@ pub const A_SPREAD: usize = 20;
 pub const A_BELL: usize = 21;
 pub const A_BRIGHT: usize = 22;
 pub const A_DECAY: usize = 23;
+
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_FEEDBACK: usize = 36;
+pub const F_BELL: usize = 37;
+pub const F_DECAY: usize = 38;
 
 impl Table {
     /// Declares the ride, in table order.
@@ -66,6 +72,19 @@ impl Table {
             o,
             A_DECAY,
             seconds(id(o, "analog_decay"), t.param_kessel_decay(), 0.3, 6.0, 2.8),
+        );
+        self.push(o, F_RATIO, fm_ratio(t, o, false, 2.71));
+        self.push(o, F_INDEX, fm_index(t, o, 4.0));
+        self.push(
+            o,
+            F_FEEDBACK,
+            pct(id(o, "fm_feedback"), t.label_kessel_fm_feedback(), 0.6),
+        );
+        self.push(o, F_BELL, pct(id(o, "fm_bell"), t.param_kessel_bell(), 0.5));
+        self.push(
+            o,
+            F_DECAY,
+            seconds(id(o, "fm_decay"), t.param_kessel_decay(), 0.3, 6.0, 2.6),
         );
     }
 }

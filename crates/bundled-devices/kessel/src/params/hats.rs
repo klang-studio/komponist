@@ -1,6 +1,6 @@
 //! The hi-hat: slots and declarations.
 
-use super::{Obj, Table, common, id, model, pct, seconds, signed};
+use super::{Obj, Table, common, fm_index, fm_ratio, id, model, pct, seconds, signed};
 use komponist_model::params::{ParamInfo, ParamKind, Unit};
 
 pub const OPENING: usize = 4;
@@ -14,6 +14,13 @@ pub const A_BRIGHT: usize = 21;
 pub const A_RESO: usize = 22;
 pub const A_CLOSED: usize = 23;
 pub const A_OPEN: usize = 24;
+
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_FEEDBACK: usize = 36;
+pub const F_BRIGHT: usize = 37;
+pub const F_CLOSED: usize = 38;
+pub const F_OPEN: usize = 39;
 
 impl Table {
     /// Declares the hi-hat, in table order.
@@ -86,6 +93,28 @@ impl Table {
             o,
             A_OPEN,
             seconds(id(o, "analog_open"), t.param_kessel_open(), 0.2, 3.0, 1.1),
+        );
+        self.push(o, F_RATIO, fm_ratio(t, o, false, 1.41));
+        self.push(o, F_INDEX, fm_index(t, o, 5.0));
+        self.push(
+            o,
+            F_FEEDBACK,
+            pct(id(o, "fm_feedback"), t.label_kessel_fm_feedback(), 0.9),
+        );
+        self.push(
+            o,
+            F_BRIGHT,
+            signed(id(o, "fm_bright"), t.param_kessel_brightness(), 0.0),
+        );
+        self.push(
+            o,
+            F_CLOSED,
+            seconds(id(o, "fm_closed"), t.param_kessel_closed(), 0.02, 0.4, 0.09),
+        );
+        self.push(
+            o,
+            F_OPEN,
+            seconds(id(o, "fm_open"), t.param_kessel_open(), 0.2, 3.0, 1.1),
         );
     }
 }
