@@ -297,6 +297,46 @@ fn bridges_case(dirs: &komponist_plugin_manager::PluginDirs, workers: u32) {
     app.shutdown();
 }
 
+/// Measures Kessel alone with the demo's actual Digital step clips and their two-bar patterns.
+#[test]
+#[ignore = "timing: run in release with --ignored --nocapture"]
+fn engine_cpu_kessel_digital_demo() {
+    use komponist_app::showcase::{bundled_demo, kessel};
+    use komponist_model::TrackOutput;
+
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("demo assets directory");
+    let mut project = bundled_demo(&host, dir.path()).expect("verified bundled demo");
+    project.tracks.retain(|track| track.name == kessel::TRACK);
+    Arc::make_mut(&mut project.tracks[0]).output = TrackOutput::Master;
+    Arc::make_mut(&mut project.master).devices.clear();
+    project.loop_on = true;
+    let start = project.loop_range.start;
+    let device = project.tracks[0].channel.devices[0].id;
+
+    for workers in worker_counts() {
+        let mut app = app(
+            project.clone(),
+            Box::new(PluginHost::headless_fixture()),
+            workers,
+        );
+        step_until(&mut app, "Kessel Digital ready", all_ok);
+        assert!(app.engine().host().state_warning(device).is_none());
+        app.dispatch(Action::Transport(TransportAction::Locate(start)));
+        measure(
+            &format!("Kessel Digital demo, {workers} workers"),
+            &mut app,
+            BUFFER,
+            &[device],
+        );
+        app.shutdown();
+    }
+}
+
 /// Measures worst-case block-rate fan-out with each of 16 × 8 inputs changing at once.
 /// Two precompiled programs alternate so the command budget does not limit the number
 /// of changed controls. The baseline exercises the same program swaps and processors.
