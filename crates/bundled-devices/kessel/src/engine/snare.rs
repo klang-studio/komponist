@@ -8,7 +8,7 @@ use crate::clap::{Clap, ClapEnsemble};
 use crate::exciter::Contact;
 use crate::filter::semis;
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
-use crate::params::{ACOUSTIC, BLOCK, common, snare};
+use crate::params::{BLOCK, ModelKind, common, snare};
 
 pub(super) type Snare = Part<Membrane, AnalogSnare>;
 pub(super) type ClapPart = Part<ClapEnsemble, AnalogClap>;
@@ -111,7 +111,7 @@ pub(super) fn strike(
         Art::CrossStick => (Stroke::CrossStick, Hit::CrossStick),
         _ => (Stroke::Hit, Hit::Plain),
     };
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         part.acoustic.strike(stroke, force);
     } else {
         part.analog.strike(hit, force);
@@ -124,7 +124,7 @@ pub(super) fn clap(part: &mut ClapPart, params: &PartParameters, kit_tuning: f32
     let v = &params.values;
     let tune = v[common::TUNE] + kit_tuning;
     part.latch(model);
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         let c = &mut part.acoustic;
         c.hands = v[snare::CLAP_HANDS].round().clamp(1.0, 8.0) as usize;
         c.spread = v[snare::CLAP_SPREAD] * 1e-3;

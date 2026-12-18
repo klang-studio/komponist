@@ -122,9 +122,28 @@ fn part_name(t: Lang, obj: Obj, id: &str) -> String {
     }
 }
 
-/// The model switch's choices, by index.
-pub const ACOUSTIC: usize = 0;
-pub const ANALOG: usize = 1;
+/// Models in the order of the plain values of a part's model parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModelKind {
+    Acoustic,
+    Analog,
+}
+
+impl ModelKind {
+    pub(crate) const ALL: [Self; 2] = [Self::Acoustic, Self::Analog];
+    pub(crate) const COUNT: usize = Self::ALL.len();
+
+    pub(crate) const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub(crate) fn from_plain(value: f32) -> Self {
+        Self::ALL
+            .get(value.round() as usize)
+            .copied()
+            .unwrap_or(Self::Acoustic)
+    }
+}
 
 fn pct(id: ParamId, name: &str, default: f64) -> ParamInfo {
     ParamInfo::new(id, name, ParamKind::lin(0.0, 1.0), default).unit(Unit::Percent)

@@ -4,7 +4,7 @@
 use super::part::{Part, PartParameters};
 use crate::circuit::BridgedT;
 use crate::filter::{semis, undb};
-use crate::params::{ACOUSTIC, BLOCK, common, tom};
+use crate::params::{BLOCK, ModelKind, common, tom};
 use crate::resynth;
 use crate::toms::Tom;
 
@@ -60,7 +60,7 @@ pub(super) fn strike(
     part: &mut TomPart,
     index: usize,
     params: &mut PartParameters,
-    model: usize,
+    model: ModelKind,
     kit_tuning: f32,
     force: f32,
 ) {
@@ -76,7 +76,7 @@ pub(super) fn strike(
     an.click = 0.15;
     an.drive = 1.2;
     an.tone = 7000.0;
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         params.acoustic_dirty = false;
         part.acoustic.strike(force, tune, controls(&v));
     } else {

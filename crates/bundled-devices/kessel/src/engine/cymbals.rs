@@ -7,7 +7,7 @@ use super::part::{Model, Part, PartParameters};
 use super::trim;
 use crate::circuit::{Hit, Metal, MetalKind};
 use crate::filter::undb;
-use crate::params::{ACOUSTIC, ANALOG, common, crash, hats, ride};
+use crate::params::{ModelKind, common, crash, hats, ride};
 use crate::resynth::{self, Voice};
 use crate::sampler::{Controls, Cymbal, Set, store};
 use crate::wires::{RIVET_BANDS, Rattle};
@@ -149,14 +149,25 @@ pub(super) fn hats(
         Art::Pedal => Hit::Pedal,
         _ => Hit::Closed,
     };
-    if model == ANALOG || hit != Hit::Open {
-        an.strike(hit, if model == ANALOG { force } else { 0.0 });
+    if model == ModelKind::Analog || hit != Hit::Open {
+        an.strike(
+            hit,
+            if model == ModelKind::Analog {
+                force
+            } else {
+                0.0
+            },
+        );
     }
-    let fa = if model == ACOUSTIC { force } else { 0.0 };
+    let fa = if model == ModelKind::Acoustic {
+        force
+    } else {
+        0.0
+    };
     let ac = &mut part.acoustic;
     match hit {
         Hit::Open => {
-            if model == ACOUSTIC {
+            if model == ModelKind::Acoustic {
                 ac.hat_open(fa, v[hats::OPENING], 1.0, c);
             }
         }
@@ -176,7 +187,7 @@ pub(super) fn ride(
     let model = params.model();
     let v = &params.values;
     part.latch(model);
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         let c = Controls {
             tune: v[common::TUNE] + kit_tuning,
             decay: v[ride::DECAY],
@@ -197,7 +208,7 @@ pub(super) fn ride(
     an.bright = v[ride::A_BRIGHT];
     an.bell = v[ride::A_BELL];
     an.open = v[ride::A_DECAY];
-    if model == ANALOG {
+    if model == ModelKind::Analog {
         an.strike(
             if art == Art::Bell {
                 Hit::Bell
@@ -214,7 +225,11 @@ pub(super) fn crash(part: &mut Crash, params: &PartParameters, kit_tuning: f32, 
     let model = params.model();
     let v = &params.values;
     part.latch(model);
-    if let Some(ac) = part.acoustic.as_mut().filter(|_| model == ACOUSTIC) {
+    if let Some(ac) = part
+        .acoustic
+        .as_mut()
+        .filter(|_| model == ModelKind::Acoustic)
+    {
         let c = resynth::Controls {
             tune: v[common::TUNE] + kit_tuning,
             decay: v[crash::DECAY],
@@ -230,7 +245,7 @@ pub(super) fn crash(part: &mut Crash, params: &PartParameters, kit_tuning: f32, 
     an.bright = v[crash::A_BRIGHT];
     an.noise = v[crash::A_NOISE];
     an.open = v[crash::A_DECAY];
-    if model == ANALOG {
+    if model == ModelKind::Analog {
         an.strike(Hit::Plain, force);
     }
 }

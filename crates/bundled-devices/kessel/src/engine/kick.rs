@@ -5,7 +5,7 @@ use crate::circuit::BridgedT;
 use crate::exciter::Contact;
 use crate::filter::semis;
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
-use crate::params::{ACOUSTIC, BLOCK, common, kick};
+use crate::params::{BLOCK, ModelKind, common, kick};
 
 pub(super) type Kick = Part<Membrane, BridgedT>;
 
@@ -74,7 +74,7 @@ pub(super) fn strike(part: &mut Kick, params: &mut PartParameters, kit_tuning: f
         an.noise = 0.0;
         an.tone = v[kick::A_TONE];
     }
-    if model == ACOUSTIC {
+    if model == ModelKind::Acoustic {
         part.acoustic.strike(Stroke::Hit, force);
     } else {
         part.analog.strike(force);

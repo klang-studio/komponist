@@ -42,17 +42,15 @@ mod toms;
 use crate::grid::{GRID, Span};
 use crate::kit::{Bus, Smooth, pan_gains, ramp_at};
 use crate::modal::MAX_BLOCK;
-use crate::params::{self, ACOUSTIC, BLOCK, Effect, Obj, common, kit};
+use crate::params::{self, BLOCK, Effect, ModelKind, Obj, common, kit};
 use part::PartParameters;
 use parts::{PartId, Parts};
 
 #[cfg(test)]
-use crate::params::ANALOG;
-#[cfg(test)]
 pub(crate) use kick::kick_spec;
 use part::MODEL_FADE;
 #[cfg(test)]
-use part::{MODELS, ModelTransition};
+use part::ModelTransition;
 #[cfg(test)]
 pub(crate) use snare::snare_spec;
 
@@ -102,13 +100,15 @@ pub const CRASH_KEY: u8 = 49;
 /// closed hat −23, ride −18, crash −18, clap −17 LUFS-like over the strike; `tests/acoustics.rs` checks
 /// them).
 mod trim {
-    pub const KICK: [f32; 2] = [2.134, 0.834];
-    pub const SNARE: [f32; 2] = [1.494, 1.082];
-    pub const TOM: [f32; 2] = [2.841, 0.436];
-    pub const HATS: [f32; 2] = [1.321, 2.602];
-    pub const RIDE: [f32; 2] = [18.288, 1.351];
-    pub const CRASH: [f32; 2] = [9.827, 0.915];
-    pub const CLAP: [f32; 2] = [7.708, 2.944];
+    use super::ModelKind;
+
+    pub const KICK: [f32; ModelKind::COUNT] = [2.134, 0.834];
+    pub const SNARE: [f32; ModelKind::COUNT] = [1.494, 1.082];
+    pub const TOM: [f32; ModelKind::COUNT] = [2.841, 0.436];
+    pub const HATS: [f32; ModelKind::COUNT] = [1.321, 2.602];
+    pub const RIDE: [f32; ModelKind::COUNT] = [18.288, 1.351];
+    pub const CRASH: [f32; ModelKind::COUNT] = [9.827, 0.915];
+    pub const CLAP: [f32; ModelKind::COUNT] = [7.708, 2.944];
 }
 
 /// The kit's output gain: the loudness targets are relative (the spike set them before a global
@@ -256,7 +256,7 @@ impl Engine {
     }
 
     /// The model the parameters of `obj` select.
-    fn model(&self, obj: Obj) -> usize {
+    fn model(&self, obj: Obj) -> ModelKind {
         self.parameters[obj as usize].model()
     }
 
@@ -500,7 +500,7 @@ impl Engine {
         // Kick → toms. Only an acoustic receiver takes new excitation: its latched model and its
         // parameter are acoustic. An acoustic tail that fades after a switch rings out without
         // input.
-        let kick = &self.parts.kick.output.buffers[ACOUSTIC];
+        let kick = &self.parts.kick.output.buffers[ModelKind::Acoustic.index()];
         if kick_sends {
             for i in 0..n {
                 self.resonance_input[i] = kick[i] * resonance * SYM_TOMS;
@@ -510,7 +510,7 @@ impl Engine {
             self.resonance_input[..n].fill(0.0);
             self.snare_excitation[..n].fill(0.0);
         }
-        let toms_acoustic = self.model(Obj::Tom1) == ACOUSTIC;
+        let toms_acoustic = self.model(Obj::Tom1) == ModelKind::Acoustic;
         let toms_take = self.resonates(n, resonance) && toms_acoustic;
         if span.first() && resonance > 0.0 && toms_acoustic {
             for (i, tom) in self.parts.toms.iter_mut().enumerate() {
@@ -519,7 +519,7 @@ impl Engine {
             }
         }
         for tom in &mut self.parts.toms {
-            let input: &[f32] = if toms_take && tom.switch.model == ACOUSTIC {
+            let input: &[f32] = if toms_take && tom.switch.model == ModelKind::Acoustic {
                 &self.resonance_input[..n]
             } else {
                 &[]
@@ -533,7 +533,7 @@ impl Engine {
             );
             if sends {
                 for i in 0..n {
-                    self.snare_excitation[i] += tom.output.buffers[ACOUSTIC][i];
+                    self.snare_excitation[i] += tom.output.buffers[ModelKind::Acoustic.index()][i];
                 }
             }
         }
@@ -542,8 +542,8 @@ impl Engine {
         for i in 0..n {
             self.resonance_input[i] = self.snare_excitation[i] * resonance * SYM_SNARE;
         }
-        let snare_acoustic =
-            self.model(Obj::Snare) == ACOUSTIC && self.parts.snare.switch.model == ACOUSTIC;
+        let snare_acoustic = self.model(Obj::Snare) == ModelKind::Acoustic
+            && self.parts.snare.switch.model == ModelKind::Acoustic;
         let snare_takes = self.resonates(n, resonance) && snare_acoustic;
         if span.first() && resonance > 0.0 && snare_acoustic {
             snare::configure_acoustic(
@@ -609,9 +609,10 @@ impl Engine {
             let (g0, g1) = out.gain.cell(c, span);
             let (p0, p1) = out.pan.cell(c, span);
             self.bus.place(k, heard[k], span);
-            let silent = out.buffers[0][..n]
+            let silent = out
+                .buffers
                 .iter()
-                .chain(&out.buffers[1][..n])
+                .flat_map(|buffer| &buffer[..n])
                 .all(|v| *v == 0.0);
             if silent {
                 continue;
@@ -621,16 +622,23 @@ impl Engine {
             for i in 0..n {
                 let t = ramp_at(span, i);
                 let g = g0 + (g1 - g0) * t;
-                let x = (out.buffers[0][i] + out.buffers[1][i]) * g;
+                let x = (out.buffers[ModelKind::Acoustic.index()][i]
+                    + out.buffers[ModelKind::Analog.index()][i])
+                    * g;
                 l[i] += x * (a0 + (a1 - a0) * t);
                 r[i] += x * (b0 + (b1 - b0) * t);
                 if sends {
                     self.bus.room_in[i] += x;
                 }
-                out.buffers[0][i] *= g;
+                out.buffers[ModelKind::Acoustic.index()][i] *= g;
             }
             if sends {
-                self.bus.overheads(k, &out.buffers[0][..n], overheads, span);
+                self.bus.overheads(
+                    k,
+                    &out.buffers[ModelKind::Acoustic.index()][..n],
+                    overheads,
+                    span,
+                );
             }
         }
         self.bus.finish([l, r], span, room);
