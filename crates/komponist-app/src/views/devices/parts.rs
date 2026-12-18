@@ -244,14 +244,14 @@ pub(super) fn button(row: &mut Ui, out: &mut Vec<Action>, card: &Card, part: &Pa
         komponist_ui::icons::Caret::Down,
         color32(color::TEXT_2),
     );
-    if r.clicked() {
-        ContextMenu::<Choice>::open_at(row.ctx(), r.id, rect.left_bottom() + vec2(0.0, 2.0));
-    }
     if !(open || r.clicked()) {
         return;
     }
     let entries = entries(t, part);
-    let Some(choice) = ContextMenu::new(&name, &entries).scrollable().show_on(&r) else {
+    let Some(choice) = ContextMenu::new(&name, &entries)
+        .scrollable()
+        .show_below(&r)
+    else {
         return;
     };
     let chosen = match choice {
