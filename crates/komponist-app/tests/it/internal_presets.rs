@@ -3,8 +3,8 @@
 //! changed values, and the loaded preset's name is saved with the device state.
 
 use egui::accesskit::Role;
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, TransportAction, UiAction};
@@ -16,6 +16,7 @@ use crate::common::{
     author_base, author_parameter, author_wire_value, set_authored_param as set_param,
     shipped_plugin, step_for, step_until, wait_for_layout,
 };
+use crate::snapshot_region::popup_snapshot;
 use komponist_plugin_contract::clap_presets::ClapPreset;
 
 fn app_with(id: &str) -> (App, TrackId, DeviceId) {
@@ -466,12 +467,6 @@ fn snapshot_of_the_eq_head_with_the_open_preset_dropdown() {
     );
     open_menu(&mut h, "EQ");
     h.run_steps(4);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    let mut results = SnapshotResults::new();
-    h.snapshot("devices-preset-dropdown-eq-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    let trigger = preset_button(&h, "EQ").rect();
+    popup_snapshot(&mut h, "devices-preset-dropdown-eq-1x", trigger).unwrap();
 }

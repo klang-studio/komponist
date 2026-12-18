@@ -13,6 +13,7 @@ use komponist_model::{DeviceId, Project};
 
 use crate::common::ui::{click_at, harness};
 use crate::common::{shipped_plugin, wait_for_layout};
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.kessel";
 
@@ -99,13 +100,6 @@ fn click_tab(h: &mut Harness<'_, App>, name: &str) {
     h.run_steps(3);
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_of_the_seven_pages() {
     let mut results = SnapshotResults::new();
@@ -127,17 +121,16 @@ fn snapshot_of_the_seven_pages() {
             click_tab(&mut h, tab);
             h.hover_at(Pos2::new(900.0, 300.0));
             h.run_steps(30);
-            mask_cpu(&mut h, lang);
-            h.snapshot(format!("kessel-{name}{suffix}"));
-            results.extend_harness(&mut h);
+            results.add(device_snapshot(&mut h, &format!("kessel-{name}{suffix}")));
             if name == "kit" {
                 let menu = part_menu(&h, lang, tab);
                 click_at(&mut h, menu.center());
                 h.hover_at(Pos2::new(900.0, 300.0));
                 h.run_steps(8);
-                mask_cpu(&mut h, lang);
-                h.snapshot(format!("kessel-part-menu{suffix}"));
-                results.extend_harness(&mut h);
+                results.add(device_snapshot(
+                    &mut h,
+                    &format!("kessel-part-menu{suffix}"),
+                ));
                 h.key_press(egui::Key::Escape);
                 h.run_steps(3);
             }
@@ -146,9 +139,7 @@ fn snapshot_of_the_seven_pages() {
                 click_detail(&mut h, lang.label_kessel_clap());
                 h.hover_at(Pos2::new(900.0, 300.0));
                 h.run_steps(8);
-                mask_cpu(&mut h, lang);
-                h.snapshot(format!("kessel-clap{suffix}"));
-                results.extend_harness(&mut h);
+                results.add(device_snapshot(&mut h, &format!("kessel-clap{suffix}")));
                 click_option(&mut h, lang.kessel_canvas_hit());
                 click_detail(&mut h, lang.label_kessel_card_stick());
             }
@@ -164,17 +155,19 @@ fn snapshot_of_the_seven_pages() {
 
                     h.hover_at(Pos2::new(900.0, 300.0));
                     h.run_steps(30);
-                    mask_cpu(&mut h, lang);
-                    h.snapshot(format!("kessel-{name}-{tag}{suffix}"));
-                    results.extend_harness(&mut h);
+                    results.add(device_snapshot(
+                        &mut h,
+                        &format!("kessel-{name}-{tag}{suffix}"),
+                    ));
                     if name == "snare" && tag == "analog" {
                         click_option(&mut h, lang.label_kessel_clap());
                         click_detail(&mut h, lang.label_kessel_clap());
                         h.hover_at(Pos2::new(900.0, 300.0));
                         h.run_steps(8);
-                        mask_cpu(&mut h, lang);
-                        h.snapshot(format!("kessel-clap-analog{suffix}"));
-                        results.extend_harness(&mut h);
+                        results.add(device_snapshot(
+                            &mut h,
+                            &format!("kessel-clap-analog{suffix}"),
+                        ));
                         click_option(&mut h, lang.kessel_canvas_hit());
                     }
                 }
