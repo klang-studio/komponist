@@ -619,7 +619,7 @@ sustained run.
 
 Select `KOMPONIST_PERF_WORKLOAD=pipe` for the packaged pipe organ workload (#600). It plays four
 successive ten-note chords at 48 kHz with the Prinzipal, Oktave, Superoktave, Mixtur IV, Gedackt
-and Trompete stops and flexible wind. The reference DSP budget is under 6% of one core. To
+and Trompete stops and flexible wind. The reference DSP budget is under 8% of one core. To
 separate DSP cost from the app callback, run the same registration and chord sequence offline:
 
 ```bash

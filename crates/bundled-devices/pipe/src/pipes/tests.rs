@@ -281,7 +281,7 @@ fn full_organ_cpu_budget() {
     }
     times.sort_by(f64::total_cmp);
     eprintln!(
-        "Pipe organ, 48 kHz, six stops with Mixture IV. Best {:.2}%, median {:.2}%, worst {:.2}% of one core. Target <6%.",
+        "Pipe organ, 48 kHz, six stops with Mixture IV. Best {:.2}%, median {:.2}%, worst {:.2}% of one core. Target <8%.",
         times[0], times[2], times[4],
     );
 }
