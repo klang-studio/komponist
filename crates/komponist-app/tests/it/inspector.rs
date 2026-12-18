@@ -5,6 +5,7 @@
 
 use crate::common::ui::{click_at, click_with, double_click, drag, harness, harness_at};
 use crate::fake_host;
+use crate::snapshot_region::inspector_snapshot;
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, vec2};
@@ -41,25 +42,6 @@ fn s01() -> (App, ClipId, TrackId) {
     let track = app.project().tracks[2].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip, track)
-}
-
-/// Keep the level tabs and fields together, anchored to the right of the app.
-fn inspector_snapshot(h: &mut Harness<'_, App>, name: &str) -> egui_kittest::SnapshotResult {
-    let screen = h.ctx.content_rect();
-    let layout = komponist_app::layout::compute(screen, &h.state().ui().layout);
-    let fields = layout.inspector.expect("open inspector");
-    assert_eq!(layout.levels.right(), fields.left());
-    assert_eq!(fields.right(), screen.right());
-    let area = layout.levels.union(fields);
-    assert!(area.top() >= layout.transport.bottom() && area.bottom() <= layout.status.top());
-    let frame = crate::snapshot_region::Frame::capture(h);
-    if std::env::var_os("KOMPONIST_INSPECTOR_PREVIEW").is_some() {
-        frame
-            .crop(name, area, 0.0)
-            .save(std::env::temp_dir().join(format!("{name}.png")))
-            .unwrap();
-    }
-    frame.compare(name, area, 0.0)
 }
 
 fn section<'h>(h: &'h Harness<'_, App>, title: &'h str) -> Node<'h> {
