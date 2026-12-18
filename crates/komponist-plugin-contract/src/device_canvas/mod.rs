@@ -196,7 +196,8 @@ impl Shape {
                 label,
                 action,
             } => {
-                canvas_key(id)
+                (!matches!(action, Action::PartMenu) || depth == 0)
+                    && canvas_key(id)
                     && targets.insert(id.clone())
                     && path(points, true)
                     && canvas_key(label)

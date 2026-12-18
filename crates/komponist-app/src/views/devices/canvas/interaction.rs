@@ -88,6 +88,9 @@ pub(super) fn interact(
         .filter(|drag| drag.canvas == id)
         .map(|drag| drag.target);
     for (index, target) in targets.iter().enumerate() {
+        if matches!(target.action, TargetAction::PartMenu) {
+            continue;
+        }
         // A target clipped out of sight takes no input and does not reach screen readers.
         let bounds = Rect::from_points(&target.outline).intersect(target.clip);
         if !bounds.is_positive() {
@@ -121,6 +124,24 @@ pub(super) fn interact(
                         || inside(response.interact_pointer_pos()))
                 {
                     cells::set_native_selection(ui.ctx(), card, selector, usize::from(*option));
+                }
+            }
+            TargetAction::PartMenu => unreachable!("the host widget handles the part menu"),
+            TargetAction::SelectPad { pad } => {
+                let Some(bank) = card.pad_bank() else {
+                    continue;
+                };
+                let pad = usize::from(*pad);
+                if pad >= bank.pads.len() {
+                    continue;
+                }
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                if response.clicked()
+                    && (response.interact_pointer_pos().is_none()
+                        || inside(response.interact_pointer_pos()))
+                {
+                    cells::choose_pad(ui.ctx(), card.device, pad);
+                    ui.ctx().request_repaint();
                 }
             }
             TargetAction::Set { param_id, value } => {
@@ -244,9 +265,11 @@ pub(super) fn interact(
 /// The topmost target (the last drawn) whose outline holds the pointer, if any does.
 fn pointed(ui: &Ui, targets: &[Target<'_>]) -> Option<usize> {
     let pos = ui.input(|input| input.pointer.latest_pos())?;
-    targets
-        .iter()
-        .rposition(|t| t.clip.contains(pos) && geometry::contains(&t.outline, pos))
+    targets.iter().rposition(|t| {
+        !matches!(t.action, TargetAction::PartMenu)
+            && t.clip.contains(pos)
+            && geometry::contains(&t.outline, pos)
+    })
 }
 
 /// Ends this canvas's drag whose target it no longer draws (`seen` names the dragged target this

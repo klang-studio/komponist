@@ -549,3 +549,22 @@ fn toggle_round_trips_and_requires_a_writable_boolean() {
         assert!(!list.valid_toggle_parameters(|| vec![invalid]));
     }
 }
+
+#[test]
+fn pad_navigation_and_the_native_part_menu_round_trip() {
+    let target = |key: &str, action| Shape::Target {
+        id: key.into(),
+        label: key.into(),
+        points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+        action,
+    };
+    let menu = target("part-menu", Action::PartMenu);
+    let pad = target("pad", Action::SelectPad { pad: 0 });
+    let display = list(vec![menu.clone(), pad]);
+    assert_eq!(
+        DisplayList::decode(&display.encode().unwrap()),
+        Some(display)
+    );
+    rejects(group(None, vec![menu]));
+    rejects(target("pad", Action::SelectPad { pad: u8::MAX }));
+}

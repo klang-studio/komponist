@@ -1,7 +1,9 @@
 use std::cell::Cell as Flag;
 
 use egui::{Id, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
-use komponist_plugin_contract::device_canvas::{FmFrame, Frame, REFRESH};
+use komponist_plugin_contract::device_canvas::{
+    Action as TargetAction, FmFrame, Frame, REFRESH, Shape,
+};
 use komponist_plugin_contract::native_layout::{Canvas, FmDiagram, NativeLayout};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
@@ -34,6 +36,33 @@ use self::traversal::{Place, Scene};
 fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|data| data.get_temp::<bool>(id.with("motion")))
         .unwrap_or(true)
+}
+
+/// A visible canvas can place the page's ordinary part-preset menu in its drawing.
+pub(super) fn has_part_menu(card: &Card) -> bool {
+    let (Some(page), Some(display)) = (card.native_page(), &card.display) else {
+        return false;
+    };
+    page.cells
+        .iter()
+        .filter_map(|cell| cell.canvas.as_ref())
+        .any(|canvas| {
+            display
+                .frames
+                .iter()
+                .find(|frame| frame.key == canvas.key)
+                .is_some_and(|frame| {
+                    frame.shapes.iter().any(|shape| {
+                        matches!(
+                            shape,
+                            Shape::Target {
+                                action: TargetAction::PartMenu,
+                                ..
+                            }
+                        )
+                    })
+                })
+        })
 }
 
 pub(super) fn draw(
@@ -232,6 +261,22 @@ fn draw_frame(
     let painter = scene.painter.clone();
     for shape in &frame.shapes {
         scene.paint(&painter, shape, place, 1.0);
+    }
+    if let Some(part) = &card.part
+        && let Some(target) = targets
+            .iter()
+            .find(|target| matches!(target.action, TargetAction::PartMenu))
+    {
+        let bounds = Rect::from_points(&target.outline).intersect(target.clip);
+        if bounds.is_positive() {
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt(id.with("part-menu"))
+                    .max_rect(bounds)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| super::parts::button(ui, out, card, part),
+            );
+        }
     }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();

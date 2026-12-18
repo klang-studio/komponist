@@ -96,6 +96,11 @@ accessible name. Its `action` is one of:
 
 - `{"select": {"selector": key, "option": n}}`: a click picks the option; the target reads as a
   radio button;
+- `{"select_pad": {"pad": n}}`: opens the zero-based pad's page in the declared tab bank. The
+  target reads as a button and uses the same local selection as the tab.
+- `"part_menu"`: a top-level target positions the native part-preset menu for the page's parameter
+  group. Its bounds anchor the menu in the canvas. The same menu stays in the card header on
+  pages without such a target.
 - `{"set": {"param_id": id, "value": v}}`: a click sets the parameter to the CLAP plain value, one
   undo step; the target reads as a radio button, selected while the parameter has the value;
 - `{"toggle": {"param_id": id}}`: a click or Space while focused flips a writable stepped

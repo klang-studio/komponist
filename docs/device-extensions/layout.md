@@ -520,6 +520,11 @@ not ask for them through CLAP preset discovery.
 ]
 ```
 
+A device canvas may place this same native menu in its display list with a top-level
+`part_menu` target. The target's rectangle anchors the existing menu for the page's
+parameter group. A canvas can also open a declared pad tab through `select_pad` with
+its zero-based pad index. Both placements reuse the ordinary host controls and navigation.
+
 The card header of a group's page shows the part menu next to the preset field: „aus Funk ▾“
 (“from Funk ▾”) names the part the group's values match, the factory parts first, then the
 user's own. A part changed since it matched is marked with ` *`. The menu lists the factory
