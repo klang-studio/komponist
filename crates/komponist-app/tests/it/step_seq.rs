@@ -238,7 +238,7 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
             }
         }
         app.ui_mut().layout.dock_maximized = false;
-        app.ui_mut().layout.sizes[0].dock = Some(290.0);
+        app.ui_mut().layout.sizes[0].dock_tabs = komponist_app::ui_state::DockHeights::all(290.0);
         let mut h = ui::harness_size(app, vec2(1024.0, 700.0), 1.0);
         run_until(&mut h, "playhead at 10.2.120", |app| {
             app.engine().playhead() == Tick(36_000)

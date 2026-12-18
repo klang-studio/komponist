@@ -2764,7 +2764,10 @@ impl App {
             UiAction::ResizePanel { panel, size } => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
                 match panel {
-                    Panel::Dock => sizes.dock = Some(size.max(komponist_tokens::size::dock::MIN)),
+                    Panel::Dock => {
+                        *sizes.dock_tabs.get_mut(layout.dock_tab) =
+                            Some(size.max(komponist_tokens::size::dock::MIN));
+                    }
                     Panel::Inspector => {
                         sizes.inspector = Some(crate::layout::clamp_inspector(size));
                     }
@@ -2776,7 +2779,7 @@ impl App {
             UiAction::ResetPanelSize(panel) => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
                 match panel {
-                    Panel::Dock => sizes.dock = None,
+                    Panel::Dock => *sizes.dock_tabs.get_mut(layout.dock_tab) = None,
                     Panel::Inspector => sizes.inspector = None,
                     Panel::Browser | Panel::Files => sizes.sidebar = None,
                 }
@@ -2874,7 +2877,8 @@ impl App {
             && self.ui.layout.dock_tab == DockTab::Editor
             && self.ui.layout.dock_open
             && self.ui.layout.sizes[self.shell.size_class.index()]
-                .dock
+                .dock_tabs
+                .editor
                 .is_none()
         {
             self.ui.layout.dock_maximized = true;

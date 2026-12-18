@@ -340,7 +340,54 @@ pub enum Overlay {
 pub struct PanelSizes {
     pub sidebar: Option<f32>,
     pub inspector: Option<f32>,
-    pub dock: Option<f32>,
+    /// The open dock's height, remembered per tab (owner, 2026-12-17, #593).
+    pub dock_tabs: DockHeights,
+}
+
+/// User-set heights of the open dock, one per tab: editors and the mixer want height, the device
+/// chain only its cards' height.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DockHeights {
+    pub editor: Option<f32>,
+    pub devices: Option<f32>,
+    pub mixer: Option<f32>,
+}
+
+impl DockHeights {
+    /// The same height for every tab.
+    pub fn all(height: f32) -> Self {
+        Self {
+            editor: Some(height),
+            devices: Some(height),
+            mixer: Some(height),
+        }
+    }
+
+    pub fn get(&self, tab: DockTab) -> Option<f32> {
+        match tab {
+            DockTab::Editor => self.editor,
+            DockTab::Devices => self.devices,
+            DockTab::Mixer => self.mixer,
+        }
+    }
+
+    pub fn get_mut(&mut self, tab: DockTab) -> &mut Option<f32> {
+        match tab {
+            DockTab::Editor => &mut self.editor,
+            DockTab::Devices => &mut self.devices,
+            DockTab::Mixer => &mut self.mixer,
+        }
+    }
+
+    /// Applies `f` to every height that is set.
+    pub fn map(self, f: impl Fn(f32) -> Option<f32>) -> Self {
+        Self {
+            editor: self.editor.and_then(&f),
+            devices: self.devices.and_then(&f),
+            mixer: self.mixer.and_then(&f),
+        }
+    }
 }
 
 /// Tabs of the dock ("Editor · Geräte · Mixer · +").

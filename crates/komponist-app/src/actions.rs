@@ -856,7 +856,7 @@ pub enum UiAction {
         /// New width (browser, inspector) or height (dock).
         size: f32,
     },
-    /// Double-click on a panel edge: back to the token default (dock: 320).
+    /// Double-click on a panel edge: back to the default size (dock: of the active tab only).
     ResetPanelSize(Panel),
     /// Double-click on a device head: collapse or expand it; with Alt every device of its chain.
     ToggleDeviceCollapsed {
