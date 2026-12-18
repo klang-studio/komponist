@@ -377,7 +377,11 @@ impl Membrane {
             .sum::<f32>()
             .max(1e-9);
         self.norm = 1.0 / self.bank.strike_rms().max(1e-9);
-        self.shell = s.shell.map(|(f, q, g)| (Biquad::bandpass(f, q, fs), g));
+        // Retuned in place: an unchanged shell keeps ringing.
+        for ((b, g), (f, q, gain)) in self.shell.iter_mut().zip(s.shell) {
+            b.retune(Biquad::bandpass(f, q, fs));
+            *g = gain;
+        }
         if k > 0 {
             self.drv_f = self.bank.freq(0);
             self.drv_t60 = data[order[0]].0 * 1.5;
@@ -386,6 +390,11 @@ impl Membrane {
         self.wires
             .configure(&SNARE_BANDS, 0.002 + 0.01 * t, 40.0, 30.0 - 15.0 * t, fs);
         self.wires.amount = s.wires;
+        // Off, the wires do not run: a rattle left would never decay.
+        if s.wires <= 0.0 {
+            self.wires.clear();
+            self.drv = [0.0; 2];
+        }
         if s.rim {
             let rt = 0.5 + s.rim_tone;
             let mut r2 = Rng::new(7);

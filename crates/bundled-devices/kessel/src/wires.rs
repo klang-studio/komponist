@@ -103,6 +103,14 @@ impl Rattle {
         self.snd > 1e-7
     }
 
+    /// Silences the rattle and its resonators (the generator runs on).
+    pub fn clear(&mut self) {
+        self.snd = 0.0;
+        for (b, _) in &mut self.bp {
+            b.reset();
+        }
+    }
+
     pub fn reset(&mut self) {
         self.rng = self.rng_start;
         self.snd = 0.0;

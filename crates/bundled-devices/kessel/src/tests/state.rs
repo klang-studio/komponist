@@ -198,3 +198,61 @@ fn a_contact_pulse_has_the_requested_area() {
         );
     }
 }
+
+/// Writes `id` = `v` into `e` (snapped).
+fn write(e: &mut Engine, id: &str, v: f64) {
+    let index = SPEC.wire(&ParamId::new(id)).unwrap() as usize;
+    e.set_param(index, SPEC.params()[index].snap(v));
+}
+
+/// A reconfiguration of a ringing snare keeps its shell's ringing: with the wires off, a new wire
+/// tension (which the resonance takes at the next cell) leaves the sound bit-identical.
+#[test]
+fn a_reconfigured_snare_keeps_its_shell_ringing() {
+    let play = |retension: bool| {
+        let mut e = engine_with(
+            RATE,
+            &[
+                ("kit_resonance", 1.0),
+                ("snare_wires", 0.0),
+                ("kit_room", 0.0),
+            ],
+        );
+        e.strike(Art::Snare, 120);
+        let mut y = mono(&render(&mut e, 2400));
+        if retension {
+            write(&mut e, "snare_wire_tension", 0.9);
+        }
+        y.extend(mono(&render(&mut e, 4800)));
+        y
+    };
+    let (kept, changed) = (play(false), play(true));
+    assert_eq!(
+        kept.iter().zip(&changed).position(|(a, b)| a != b),
+        None,
+        "an unchanged shell lost its ringing"
+    );
+}
+
+/// Turning the wires off during a snare's tail clears their rattle: the snare falls silent and
+/// idle instead of keeping a frozen rattle.
+#[test]
+fn wires_turned_off_let_the_snare_fall_asleep() {
+    let mut e = engine_with(
+        RATE,
+        &[
+            ("kit_resonance", 0.0),
+            ("snare_wires", 1.0),
+            ("kit_room", 0.0),
+        ],
+    );
+    e.strike(Art::Snare, 127);
+    render(&mut e, 2400);
+    write(&mut e, "snare_wires", 0.0);
+    e.strike(Art::Snare, 20);
+    render(&mut e, 10 * RATE as usize);
+    assert!(
+        e.idle(),
+        "the snare keeps its rattle after the wires were turned off"
+    );
+}
