@@ -453,7 +453,7 @@ notes, a tom fill, 8th ride with bells, a crash per bar and claps. Apple M1 Pro,
 The budget is 5 % of a core (spike: 3.5 %, scalar); the test asserts it in release builds. The recordings (Karoryfer
 Samples and VCSL, CC0) are 13.7 MiB in the binary (FLAC, the claps WAV). At the first activation of a process, off the
 audio thread, the hi-hat and ride recordings are decoded to 38.8 MiB of 16-bit samples and the crash, tom and clap
-recordings are analysed into resynthesis models of 111 KiB (crash 30, toms 3 × 17, clap 27); the analyses run one
+recordings are analysed into resynthesis models of 146 KiB (crash 35, toms 3 × 23, clap 42); the analyses run one
 thread per recording, the whole load takes about 0.3 s. Every instance shares the result. Not yet measured: the
 packaged `engine_perf` workloads (`scripts/measure-bundled-devices.py`) and Linux x86_64.
 

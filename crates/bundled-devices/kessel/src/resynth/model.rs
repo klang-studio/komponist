@@ -81,13 +81,14 @@ impl Model {
         }
     }
 
-    /// Stored size (f32 partials and envelopes, 16-bit transients).
+    /// Stored size (f32 partials, envelopes and transients).
     #[cfg(test)]
     pub fn bytes(&self) -> usize {
+        let f32s = size_of::<f32>();
         let nl = self.vels.len();
-        self.f.len() * (1 + 4 * nl) * 4
-            + nl * NB * NBP * 4
-            + self.trans.iter().map(|t| t.len() * 2).sum::<usize>()
+        self.f.len() * (1 + 4 * nl) * f32s
+            + nl * NB * NBP * f32s
+            + self.trans.iter().map(|t| t.len() * f32s).sum::<usize>()
     }
 
     /// The modelled energy over [`ENERGY_T`] of layers `i` and `j` mixed by `w` (partials and
