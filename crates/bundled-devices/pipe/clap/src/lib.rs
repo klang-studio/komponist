@@ -145,7 +145,7 @@ impl AudioDefinition for Pipe {
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
         // Keep full parameter names for automation and short captions on the card.
-        let card_labels: [(&str, Text); 13] = [
+        let card_labels: [(&str, Text); 15] = [
             ("volume", Lang::pipe_card_volume),
             ("expression", Lang::pipe_card_expression),
             ("leakage", Lang::pipe_card_leakage),
@@ -155,6 +155,8 @@ impl AudioDefinition for Pipe {
             ("bass_level", Lang::pipe_card_bass_level),
             ("rotor_acceleration", Lang::pipe_card_rotor_acceleration),
             ("rotor_balance", Lang::pipe_card_rotor_balance),
+            ("wind_pressure", Lang::pipe_card_wind_pressure),
+            ("pipe_chiff", Lang::pipe_card_pipe_chiff),
             ("wind_stability", Lang::pipe_card_wind_stability),
             ("tremulant_depth", Lang::pipe_card_tremulant_depth),
             ("tremulant_rate", Lang::pipe_card_tremulant_rate),
