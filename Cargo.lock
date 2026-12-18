@@ -2942,6 +2942,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-quartett"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-quartett",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-surf"
 version = "0.1.0"
 dependencies = [
@@ -3321,6 +3336,9 @@ name = "komponist-quartett"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
 ]
 
 [[package]]

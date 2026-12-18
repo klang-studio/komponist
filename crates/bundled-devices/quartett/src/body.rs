@@ -30,6 +30,7 @@ pub struct Body {
     x1: f32,
     x2: f32,
     mob: [f32; MAXM],
+    base_mob: [f32; MAXM],
     rl: [f32; MAXM],
     rr: [f32; MAXM],
     hill: Biquad,
@@ -185,6 +186,10 @@ pub fn dense_ir(m: &Model, fscale: f32, seed: u32, len: usize) -> [Vec<f32>; 2] 
 }
 
 impl Body {
+    #[cfg(test)]
+    pub fn force(&self) -> f32 {
+        self.x1
+    }
     pub fn reset(&mut self) {
         self.y1.fill(0.);
         self.y2.fill(0.);
@@ -250,22 +255,12 @@ impl Body {
         let mut mob = Vec::with_capacity(n);
         let mut rl = Vec::with_capacity(n);
         let mut rr = Vec::with_capacity(n);
-        for (i, (md, wl, wr)) in modes.iter().enumerate() {
+        for (md, wl, wr) in &modes {
             let (b, x1, x2) = bp_coefs(md.f, md.q);
             b0.push(b);
             a1.push(x1);
             a2.push(x2);
-            let mut mb =
-                md.mob * m.mob_scale * cfg.resonance.max(0.0) * if cfg.wood { 0.25 } else { 2.5 };
-            if i == m.wolf_mode {
-                // the wolf: the coupling mobility of the wolf mode grows with `wolf` (0.2 = nominal)
-                mb *= if cfg.wood {
-                    cfg.wolf * 0.75
-                } else {
-                    0.4 + 10.0 * cfg.wolf
-                };
-            }
-            mob.push(mb);
+            mob.push(md.mob * m.mob_scale * if cfg.wood { 0.25 } else { 2.5 });
             rl.push(md.rad * wl);
             rr.push(md.rad * wr);
         }
@@ -293,7 +288,8 @@ impl Body {
             a[..v.len().min(MAXM)].copy_from_slice(&v[..v.len().min(MAXM)]);
             a
         };
-        Body {
+        let mut body = Body {
+            base_mob: arr(&mob),
             b0: arr(&b0),
             a1: arr(&a1),
             a2: arr(&a2),
@@ -314,6 +310,26 @@ impl Body {
                 let f = m.sig_modes[0].f * cfg.fscale * 0.8;
                 [Biquad::new(Kind::Hp, f, 0.7), Biquad::new(Kind::Hp, f, 0.7)]
             },
+        };
+        body.configure(m, cfg.wood, cfg.mute, cfg.resonance, cfg.wolf);
+        body
+    }
+
+    pub fn configure(&mut self, m: &Model, wood: bool, mute: bool, resonance: f32, wolf: f32) {
+        for (dest, base) in self.mob.iter_mut().zip(self.base_mob) {
+            *dest = base * resonance;
+        }
+        if let Some(mode) = self.mob.get_mut(m.wolf_mode) {
+            *mode *= if wood { wolf * 0.75 } else { 0.4 + 10. * wolf };
+        }
+        if mute != self.mute_shelf.is_some() {
+            let (f, q, g) = m.hill;
+            self.hill.set(
+                Kind::Peak(if mute { g - 12. } else { g }),
+                if mute { f * 0.6 } else { f },
+                q,
+            );
+            self.mute_shelf = mute.then(|| Biquad::new(Kind::HighShelf(-6.), 1500., 0.7));
         }
     }
 

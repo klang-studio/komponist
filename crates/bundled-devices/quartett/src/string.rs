@@ -27,6 +27,7 @@ pub struct StringCtl {
     pub fingered: bool,
     /// Extra damping (released finger, bow resting): 0 = none, 1 = full.
     pub damp: f32,
+    pub surface: f32,
 }
 
 pub struct BowString {
@@ -88,6 +89,7 @@ pub struct BowString {
     kb: f32,
     cb: f32,
     pub noise_amp: f32,
+    pub snap: f32,
     rng: Rng,
     nz1: f32,
     phase: f32,
@@ -100,13 +102,6 @@ pub struct BowString {
     pl_amp: f32,
     quiet: u32,
     pub asleep: bool,
-    pub n: u64,
-    // regime monitor (always on, cheap): classifies the interval between major slips against the period
-    slip_t0: u64,
-    last_major: u64,
-    per: f32,
-    /// Intervals since the player last read them: shorter than 0.8 P (multiple slip), clean, longer than 1.2 P.
-    pub mon: [u32; 3],
 }
 
 struct Lines {
@@ -116,6 +111,10 @@ struct Lines {
     tb: WgDelay,
 }
 impl BowString {
+    #[cfg(test)]
+    pub fn bridge_wave(&self) -> f32 {
+        self.lb_y
+    }
     pub fn new(fs: f32, f_open: f32, z: f32, t60_open: f32, disp: f32, seed: u32) -> Self {
         // longest delay: lowest note of the string (open) at this rate, allow an octave down, A4 at 415 Hz and vibrato
         let maxd = (fs / (f_open * 0.45)) as usize + 16;
@@ -127,7 +126,16 @@ impl BowString {
         };
         Self::from_lines(fs, f_open, z, t60_open, disp, seed, lines)
     }
-    pub fn reset(&mut self, index: u32) {
+    pub fn tune(&mut self, hz: f32, initial: bool) {
+        self.f_open = hz;
+        if initial {
+            self.f0 = hz;
+            self.ctl.f0 = hz;
+            self.update_lengths();
+        }
+    }
+
+    pub fn reset(&mut self, seed: u32, index: u32) {
         let lines = Lines {
             neck: self.neck.cleared(),
             bridge: self.bridge.cleared(),
@@ -140,12 +148,12 @@ impl BowString {
             self.z,
             self.t60_open,
             self.disp,
-            31 + index,
+            seed.wrapping_mul(31).wrapping_add(index),
             lines,
         );
         fresh.contact = self.contact.take();
         if let Some(bow) = &mut fresh.contact {
-            bow.reset(1 ^ (index + 11));
+            bow.reset(seed ^ (index + 11));
         }
         fresh.friction = self.friction;
         fresh.tor_ratio = self.tor_ratio;
@@ -192,6 +200,7 @@ impl BowString {
                 b: 0.0,
                 fingered: false,
                 damp: 0.0,
+                surface: 0.,
             },
             f0: f_open,
             beta: 0.1,
@@ -225,6 +234,7 @@ impl BowString {
             cf: 0.0,
             kb: 0.0,
             cb: 0.0,
+            snap: 0.,
             noise_amp: 0.0,
             rng: Rng::new(seed),
             nz1: 0.0,
@@ -238,11 +248,6 @@ impl BowString {
             pl_amp: 0.0,
             quiet: 0,
             asleep: false,
-            n: 0,
-            slip_t0: 0,
-            last_major: 0,
-            per: 100.0,
-            mon: [0; 3],
         };
         s.set_thermal(0.1e-3, 5e-3, 6000.);
         s.update_lengths();
@@ -276,7 +281,6 @@ impl BowString {
     fn update_lengths(&mut self) {
         let f0 = self.f0.max(10.0);
         let p_total = self.fs / f0;
-        self.per = p_total;
         // Idle strings still resonate. Their bow point can move without
         // changing their damping or the phase delay of the loss filters.
         let key = [
@@ -336,27 +340,6 @@ impl BowString {
         let y = w - self.nz1;
         self.nz1 = w;
         y
-    }
-
-    #[inline]
-    fn slip_start(&mut self) {
-        self.slip_t0 = self.n;
-    }
-
-    #[inline]
-    fn slip_end(&mut self) {
-        if (self.n - self.slip_t0) as f32 >= 0.025 * self.per {
-            let iv = (self.slip_t0 - self.last_major) as f32;
-            let k = if iv < 0.8 * self.per {
-                0
-            } else if iv <= 1.2 * self.per {
-                1
-            } else {
-                2
-            };
-            self.mon[k] = self.mon[k].saturating_add(1);
-            self.last_major = self.slip_t0;
-        }
     }
 
     #[inline]
@@ -423,14 +406,8 @@ impl BowString {
                     true
                 };
                 if !slip {
-                    if !self.stuck {
-                        self.slip_end();
-                    }
                     self.stuck = true;
                     return u;
-                }
-                if self.stuck {
-                    self.slip_start();
                 }
                 self.stuck = false;
                 let x = x.max(0.0);
@@ -448,16 +425,10 @@ impl BowString {
                 let mu = self.mu_d + dmu / (1.0 + th * th);
                 let heat;
                 let d = if a <= b * mu {
-                    if !self.stuck {
-                        self.slip_end();
-                    }
                     self.stuck = true;
                     heat = 0.0;
                     u
                 } else {
-                    if self.stuck {
-                        self.slip_start();
-                    }
                     self.stuck = false;
                     let x = a - b * mu;
                     heat = b * mu * x;
@@ -475,7 +446,6 @@ impl BowString {
     // The specialised path is selected once for the 2x bowed bass.
     #[inline(always)]
     pub(crate) fn advance<const MEMORY: bool>(&mut self, v_br: f32) -> f32 {
-        self.n += 1;
         let c = self.ctl;
         let active = c.b > 0.0 || self.pl_n > 0;
         if self.asleep {
@@ -553,8 +523,19 @@ impl BowString {
         let beta = self.beta;
         let engaged = (self.b * beta / (1.3 * v.abs() + 0.005)).min(1.0);
         self.drive += self.a_v * (engaged - self.drive);
-        let ramp = (self.phase - 0.5) * v / beta;
+        // Below the stable pressure range a second slip travels half a
+        // period behind the first. Blend the two corners at the junction.
+        let mut ramp = (self.phase - 0.5) * v / beta;
+        if c.surface > 0. {
+            let second = ((2. * self.phase).fract() - 0.5) * v / beta;
+            ramp += c.surface * (second - ramp);
+        }
         self.corner += 0.39 * (ramp - self.corner);
+        // A fast pluck can strike the fingerboard. Limit only the positive
+        // excursion at the plucking point and return its impulse to the string.
+        if self.snap > 0. {
+            d_tr -= self.snap * (vh + d_tr - 0.65).max(0.);
+        }
         let free = vin_n + d_tr;
         let g = self.guide * self.drive;
         self.neck.push(vin_b + d_tr);

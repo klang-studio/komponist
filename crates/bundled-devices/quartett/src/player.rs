@@ -51,6 +51,9 @@ pub struct Params {
     pub trem_rate: f32,
     pub forced: Option<usize>,
     pub spiccato: f32,
+    pub attack: f32,
+    pub pluck_position: f32,
+    pub snap: f32,
     /// Ensemble: intonation offset in cents (fixed per player) and its slow drift amount.
     pub tune_cents: f32,
     pub a4: f32,
@@ -75,6 +78,9 @@ impl Default for Params {
             trem_rate: 7.0,
             forced: None,
             spiccato: 0.09,
+            attack: 1.,
+            pluck_position: 0.2,
+            snap: 0.,
             tune_cents: 0.0,
             a4: 440.0,
             seed: 1,
@@ -132,7 +138,7 @@ pub struct Player {
     d_vel: f32,
     d_s: f32,
     note_t0: f64,
-    cc: Option<f32>,
+    pub cc: Option<f32>,
     cc_s: f32,
     // vibrato
     vib_ph: f32,
@@ -334,7 +340,7 @@ impl Player {
         self.dir_t0 = t;
         self.bite_t0 = t;
         self.end_pending = None;
-        self.acc_time = 0.07 - 0.055 * self.accent;
+        self.acc_time = (0.07 - 0.055 * self.accent) * (2. - self.p.attack);
     }
 
     fn note_on_group(&mut self, t: f64, notes: &[(u8, u8)]) {
@@ -614,6 +620,18 @@ impl Player {
         }
     }
 
+    pub fn articulation(&mut self, art: Art) {
+        if art != self.p.art {
+            self.p.art = art;
+            self.nheld = 0;
+            self.end_pending = None;
+            self.on_string = false;
+            for string in &mut self.sx {
+                string.pluck = None;
+                string.w_t = 0.;
+            }
+        }
+    }
     pub fn chord(&mut self, t: f64, notes: &[(u8, u8)]) {
         for &(key, _) in notes {
             self.released[key as usize] = false;
@@ -631,6 +649,9 @@ impl Player {
         match number {
             1 | 11 => self.cc = Some(value as f32 / 127.),
             64 => {
+                if self.pedal == (value >= 64) {
+                    return;
+                }
                 self.pedal = value >= 64;
                 if !self.pedal {
                     for key in 0..128 {
@@ -811,6 +832,7 @@ impl Player {
             let c = &mut self.ctl[s];
             c.f0 = midi_hz(sx.note + cents / 100.0, self.p.a4);
             c.fingered = sx.fingered;
+            c.surface = ((-self.p.pressure - 0.75) * 4.).clamp(0., 1.);
             c.damp = if self.p.art == Art::ColLegno {
                 sx.damp.max(0.9)
             } else {
@@ -819,7 +841,8 @@ impl Player {
             if !self.p.art.bowed() {
                 c.v = 0.0;
                 c.b = 0.0;
-                c.beta = 0.28;
+                // Calibrate the position control to the reference pluck at its default.
+                c.beta = (0.28 + (self.p.pluck_position - 0.2)).clamp(0.02, 0.5);
             } else {
                 c.beta = if sx.harmonic { beta * 0.7 } else { beta };
                 c.v = dir * v * speed;
@@ -951,5 +974,30 @@ mod tests {
         assert!((p.ctl[0].f0 - 3. * midi_hz(55., 440.)).abs() < 0.001);
         p.chord(1., &[(61, 90)]);
         assert!(p.sx[0].fingered);
+    }
+
+    #[test]
+    fn vibrato_waits_for_onset_and_a_long_stroke_reverses_once() {
+        let mut p = violin();
+        p.chord(0., &[(60, 100)]);
+        let mut direction = p.dir;
+        let mut changes = 0;
+        let mut vibrato = false;
+        for i in 0..6000 {
+            let t = i as f64 * DT;
+            p.step(t);
+            if p.dir != direction {
+                changes += 1;
+                direction = p.dir;
+            }
+            let delta = (p.ctl[p.cur].f0 - midi_hz(60., 440.)).abs();
+            if t < 0.25 {
+                assert_eq!(delta, 0.);
+            } else if delta > 0.5 {
+                vibrato = true;
+            }
+        }
+        assert!(vibrato);
+        assert_eq!(changes, 1);
     }
 }

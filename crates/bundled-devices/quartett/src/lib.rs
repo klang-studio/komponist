@@ -2,14 +2,19 @@
 #![forbid(unsafe_code)]
 mod arco;
 mod body;
+mod device;
 mod dsp;
+pub use device::{NAME, SPEC, group_params};
 mod instrument;
 mod instruments;
+mod output;
 mod player;
+mod processor;
 mod string;
 use instrument::Instrument;
 pub use instruments::{Inst as Model, StringType};
 pub use player::{Art as Articulation, Release};
+pub use processor::dsp;
 /// The 31-tap halfband samples the odd phase, so its centre arrives at
 /// output frame (15 - 1) / 2 before the aligned convolution and modal delay.
 pub const LATENCY_FRAMES: usize = body::CONV_BLOCK + 7;
