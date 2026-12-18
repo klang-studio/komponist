@@ -69,6 +69,36 @@ fn popup_bounds(name: &str, trigger: Rect, panels: &[Rect]) -> Rect {
     regions.into_iter().fold(Rect::NOTHING, Rect::union)
 }
 
+pub fn arrangement_area(h: &Harness<'_, App>) -> Rect {
+    komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout)
+        .arrangement
+        .expect("visible arrangement")
+}
+
+pub fn arrangement_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
+    let area = arrangement_area(h);
+    Frame::capture(h).compare(name, area, 0.0)
+}
+
+/// Keep the level tabs and fields together, anchored to the right of the app.
+pub fn inspector_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
+    let screen = h.ctx.content_rect();
+    let layout = komponist_app::layout::compute(screen, &h.state().ui().layout);
+    let fields = layout.inspector.expect("open inspector");
+    assert_eq!(layout.levels.right(), fields.left());
+    assert_eq!(fields.right(), screen.right());
+    let area = layout.levels.union(fields);
+    assert!(area.top() >= layout.transport.bottom() && area.bottom() <= layout.status.top());
+    let frame = Frame::capture(h);
+    if std::env::var_os("KOMPONIST_INSPECTOR_PREVIEW").is_some() {
+        frame
+            .crop(name, area, 0.0)
+            .save(std::env::temp_dir().join(format!("{name}.png")))
+            .unwrap();
+    }
+    frame.compare(name, area, 0.0)
+}
+
 /// Keep the active rail button with the browser, including the file preview controls.
 pub fn browser_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
     let layout = komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout);
