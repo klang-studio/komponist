@@ -3317,6 +3317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-quartett"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+]
+
+[[package]]
 name = "komponist-rt"
 version = "0.2.0"
 dependencies = [
