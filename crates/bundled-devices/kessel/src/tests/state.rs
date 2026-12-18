@@ -256,3 +256,22 @@ fn wires_turned_off_let_the_snare_fall_asleep() {
         "the snare keeps its rattle after the wires were turned off"
     );
 }
+
+/// The 44.1 → 48 kHz resampling of the analysis keeps a unit cosine in the top bin at unit
+/// amplitude: for an odd length that bin is an ordinary one, for an even length the Nyquist bin
+/// (split between both signs).
+#[test]
+fn the_resampling_keeps_the_top_bin_of_odd_lengths() {
+    use crate::resynth::to_48k;
+    for (n, k) in [(147usize, 73usize), (294, 147)] {
+        let x: Vec<f32> = (0..n)
+            .map(|i| (2.0 * std::f64::consts::PI * k as f64 * i as f64 / n as f64).cos() as f32)
+            .collect();
+        let y = to_48k(&x);
+        assert!(
+            (y[0] - 1.0).abs() < 1e-4,
+            "{n} samples, bin {k}: {} instead of 1",
+            y[0]
+        );
+    }
+}

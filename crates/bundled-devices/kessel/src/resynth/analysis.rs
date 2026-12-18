@@ -138,8 +138,13 @@ pub fn to_48k(x: &[f32]) -> Vec<f32> {
     let mut wide = inv.make_input_vec();
     let top = spec.len() - 1;
     wide[..top].copy_from_slice(&spec[..top]);
-    // The old Nyquist bin is split between its positive and negative frequency.
-    wide[top] = spec[top] * 0.5;
+    // For an even length the top bin is the old Nyquist bin, split between its positive and
+    // negative frequency; for an odd length it is an ordinary bin.
+    wide[top] = if n % 2 == 0 {
+        spec[top] * 0.5
+    } else {
+        spec[top]
+    };
     let mut out = inv.make_output_vec();
     let _ = inv.process(&mut wide, &mut out);
     let scale = 1.0 / n as f64;
