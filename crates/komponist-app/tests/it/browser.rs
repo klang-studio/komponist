@@ -20,6 +20,7 @@ use komponist_model::{ClipId, PluginRef};
 use crate::common::ui::{
     click_at, double_click, drag, harness, harness_at, harness_size, key, run_until_ui,
 };
+use crate::snapshot_region::{browser_snapshot, dialog_snapshot};
 use fake_host::{FakeHost, plugin, screens_catalog};
 
 /// The demo with the S01/S05 catalog; Dragonfly Hall Reverb starred as in S01.
@@ -40,12 +41,6 @@ fn select_track(app: &mut App, index: usize) {
     })));
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let label = h.state().lang().transport_cpu();
-    let cpu = h.get_by_role_and_label(Role::Status, label).rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_next_to_s01() {
     let mut results = SnapshotResults::new();
@@ -57,9 +52,7 @@ fn snapshot_next_to_s01() {
         let surge = h.get_by_role_and_label(Role::ListItem, "Surge XT").rect();
         h.hover_at(surge.center());
         h.run_steps(2);
-        mask_cpu(&mut h);
-        h.snapshot(format!("browser-s01-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(browser_snapshot(&mut h, &format!("browser-s01-{ppp}x")));
     }
     results.unwrap();
 }
@@ -112,9 +105,10 @@ fn browser_p2_renders_its_main_views_in_both_languages() {
                 .as_str()
             ),
         );
-        mask_cpu(&mut h);
-        h.snapshot(format!("browser-p2-scan-1x-{}", lang.code()));
-        results.extend_harness(&mut h);
+        results.add(browser_snapshot(
+            &mut h,
+            &format!("browser-p2-scan-1x-{}", lang.code()),
+        ));
 
         h.state_mut()
             .dispatch(Action::Ui(UiAction::SetBrowserSegment(
@@ -132,9 +126,10 @@ fn browser_p2_renders_its_main_views_in_both_languages() {
                 .as_deref()
                 == Some("Init"))
         );
-        mask_cpu(&mut h);
-        h.snapshot(format!("browser-p2-presets-1x-{}", lang.code()));
-        results.extend_harness(&mut h);
+        results.add(browser_snapshot(
+            &mut h,
+            &format!("browser-p2-presets-1x-{}", lang.code()),
+        ));
 
         h.state_mut()
             .dispatch(Action::Ui(UiAction::SetBrowserQuery("bass".into())));
@@ -145,9 +140,10 @@ fn browser_p2_renders_its_main_views_in_both_languages() {
                 .description()
                 .is_some_and(|description| description.contains("Hexa · Bass"))
         }));
-        mask_cpu(&mut h);
-        h.snapshot(format!("browser-p2-search-1x-{}", lang.code()));
-        results.extend_harness(&mut h);
+        results.add(browser_snapshot(
+            &mut h,
+            &format!("browser-p2-search-1x-{}", lang.code()),
+        ));
     }
     results.unwrap();
 }
@@ -360,17 +356,15 @@ fn scanned_device_names_in_browser_and_instrument_picker_in_both_languages() {
             .with_device_host(Box::new(FakeHost::new().with_catalog(catalog.clone())));
         let mut h = harness(app);
         h.get_by_role_and_label(Role::ListItem, name);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
         h.state_mut()
             .dispatch(Action::Ui(UiAction::OpenNewTrackDialog));
         h.run_steps(3);
         h.get_by_role_and_label(Role::ListBoxOption, name);
         assert!(h.query_by_label("Catalog descriptor original").is_none());
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("scanned-device-picker-{}-1x", lang.code()));
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(
+            &mut h,
+            &format!("scanned-device-picker-{}-1x", lang.code()),
+        ));
     }
     results.unwrap();
 }
@@ -870,14 +864,12 @@ fn files_preview_defaults_on_and_space_only_controls_the_focused_file() {
         click_at(&mut h, button.center());
         h.hover_at(egui::pos2(0.0, 0.0));
         h.run_steps(2);
-        mask_cpu(&mut h);
         let name = if lang == Lang::En {
             "files-preview-en"
         } else {
             "files-preview"
         };
-        h.snapshot(name);
-        results.extend_harness(&mut h);
+        results.add(browser_snapshot(&mut h, name));
     }
     results.unwrap();
 }

@@ -38,6 +38,7 @@ use komponist_session::project_io;
 use crate::common::ui::key_with;
 use crate::common::ui::{H, W, harness, harness_at, run_until, snapshot_dir};
 use crate::common::{Deadline, PATIENCE, scaled};
+use crate::snapshot_region::dialog_snapshot;
 
 /// A fresh scratch folder for one test.
 fn scratch(name: &str) -> PathBuf {
@@ -1322,8 +1323,13 @@ fn snapshots_of_s06_and_s10() {
         app.set_status(notice, komponist_app::ui_state::StatusKind::Problem);
         let mut h = harness_at(app, ppp);
         h.run_steps(3);
-        mask_cpu(&mut h);
-        h.snapshot(name);
+        // Keep one full window for the scrim and the project status behind it.
+        if lang == Lang::De && ppp == 1.0 {
+            mask_cpu(&mut h);
+            h.snapshot(name);
+        } else {
+            results.add(dialog_snapshot(&mut h, name));
+        }
         results.extend_harness(&mut h);
     }
     let mut app = App::headless(demo_project());
@@ -1465,9 +1471,7 @@ fn snapshot_of_s07() {
                 app,
             );
         h.run_steps(4);
-        mask_cpu(&mut h);
-        h.snapshot(format!("dialogs-s07-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(&mut h, &format!("dialogs-s07-{ppp}x")));
     }
     results.unwrap();
 }
@@ -1504,11 +1508,7 @@ fn snapshot_of_s07_in_english() {
             app,
         );
     h.run_steps(4);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("dialogs-s07-en-1x");
+    dialog_snapshot(&mut h, "dialogs-s07-en-1x").unwrap();
 }
 
 /// S07 with WASAPI selected (Windows): the buffer size is the device period, so its segments are
@@ -1723,19 +1723,7 @@ fn snapshots_of_the_appearance_section() {
                 app,
             );
         h.run_steps(4);
-        let cpu = h
-            .get_by_role_and_label(
-                Role::Status,
-                if lang == Lang::De {
-                    de::TRANSPORT_CPU
-                } else {
-                    en::TRANSPORT_CPU
-                },
-            )
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(name);
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(&mut h, name));
     }
     results.unwrap();
 }
@@ -1988,8 +1976,7 @@ fn snapshots_of_the_file_browser_and_the_prompt() {
             browser,
         );
     h.run_steps(3);
-    h.snapshot("dialogs-file-1x");
-    results.extend_harness(&mut h);
+    results.add(dialog_snapshot(&mut h, "dialogs-file-1x"));
 
     let mut h = komponist_ui::snapshot::builder::<()>(1.0)
         .with_size(vec2(W, H))
@@ -2001,8 +1988,7 @@ fn snapshots_of_the_file_browser_and_the_prompt() {
             (),
         );
     h.run_steps(3);
-    h.snapshot("dialogs-unsaved-1x");
-    results.extend_harness(&mut h);
+    results.add(dialog_snapshot(&mut h, "dialogs-unsaved-1x"));
     results.unwrap();
 }
 

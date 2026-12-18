@@ -23,6 +23,7 @@ use crate::common::ui::{self, click_at, run_until_ui};
 use crate::common::{
     Deadline, FX, PATIENCE, app_with, clap_plugin, config, native_fixture, scratch, step_until,
 };
+use crate::snapshot_region::{device_snapshot, popup_snapshot};
 
 const CLAP_ID: &str = "org.klang-studio.komponist.general-sampler";
 const FIXTURE_BUNDLE: &str = "general-sampler.clap";
@@ -242,17 +243,6 @@ fn live_markers(
     app.engine().host().waveform_markers(device, 0)
 }
 
-fn snapshot(harness: &mut Harness<'_, App>, lang: Lang, name: String) {
-    // The bridge's scheduling notice depends on the test machine's realtime permissions.
-    harness.state_mut().ui_mut().status = None;
-    harness.step();
-    let cpu = harness
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    harness.mask(cpu.expand(2.0));
-    harness.snapshot(name);
-}
-
 fn wheel(harness: &mut Harness<'_, App>, at: Pos2, delta: f32, modifiers: Modifiers) {
     harness.hover_at(at);
     harness.step();
@@ -310,12 +300,11 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
             .center();
         click_at(&mut playback, earlier);
         playback.hover_at(Pos2::ZERO);
-        playback.run_steps(3);
-        snapshot(
+        playback.run_steps(4);
+        snapshots.add(device_snapshot(
             &mut playback,
-            lang,
-            format!("general-sampler-waveform-1x{suffix}"),
-        );
+            &format!("general-sampler-waveform-1x{suffix}"),
+        ));
         page(&mut playback, lang, 1);
         playback.get_by_role_and_label(Role::Label, lang.devices_sampler_lfo());
         playback.get_by_role_and_label(Role::Label, lang.devices_sampler_velocity());
@@ -332,24 +321,22 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
                 })
             },
         );
-        playback.run_steps(2);
-        snapshot(
+        playback.run_steps(3);
+        snapshots.add(device_snapshot(
             &mut playback,
-            lang,
-            format!("general-sampler-modulation-1x{suffix}"),
-        );
-        check_lfo_shapes(&mut playback, lang, suffix);
-        snapshots.extend_harness(&mut playback);
+            &format!("general-sampler-modulation-1x{suffix}"),
+        ));
+        check_lfo_shapes(&mut playback, lang, suffix, &mut snapshots);
 
         let (mut slices, device) =
             authored_harness(lang, "Glass Slices", "slices", Some([160.0, 90.0]))
                 .expect("the already checked General Sampler fixture");
         wait_for_waveform_image(&mut slices, device);
-        snapshot(
+        slices.step();
+        snapshots.add(device_snapshot(
             &mut slices,
-            lang,
-            format!("general-sampler-slices-1x{suffix}"),
-        );
+            &format!("general-sampler-slices-1x{suffix}"),
+        ));
         let add = slices
             .get_by_role_and_label(Role::Button, lang.devices_sampler_add_slice())
             .rect()
@@ -361,22 +348,26 @@ fn waveform_zoom_slice_editing_and_pages_are_accessible() {
                 && live_markers(harness.state(), device)
                     .is_some_and(|snapshot| snapshot.positions.len() == 6)
         });
-        snapshots.extend_harness(&mut slices);
     }
     snapshots.unwrap();
 }
 
 /// The demo's Glass Pluck plays Smooth Random, the last of the LFO shapes (#365): the field shows
 /// it, the open list names every shape.
-fn check_lfo_shapes(harness: &mut Harness<'_, App>, lang: Lang, suffix: &str) {
+fn check_lfo_shapes(
+    harness: &mut Harness<'_, App>,
+    lang: Lang,
+    suffix: &str,
+    snapshots: &mut egui_kittest::SnapshotResults,
+) {
     let field =
         harness.get_by_role_and_label(Role::ComboBox, lang.param_general_sampler_lfo_shape());
     assert_eq!(
         field.value().as_deref(),
         Some(lang.param_general_sampler_smooth_random())
     );
-    let at = field.rect().center();
-    click_at(harness, at);
+    let trigger = field.rect();
+    click_at(harness, trigger.center());
     let shapes = [
         lang.param_general_sampler_sine(),
         lang.param_general_sampler_triangle(),
@@ -396,11 +387,14 @@ fn check_lfo_shapes(harness: &mut Harness<'_, App>, lang: Lang, suffix: &str) {
     }
     harness.hover_at(Pos2::ZERO);
     harness.run_steps(3);
-    snapshot(
+    // The list reaches the status bar. Keep scheduling notices out of its shadow.
+    harness.state_mut().ui_mut().status = None;
+    harness.step();
+    snapshots.add(popup_snapshot(
         harness,
-        lang,
-        format!("general-sampler-lfo-shapes-1x{suffix}"),
-    );
+        &format!("general-sampler-lfo-shapes-1x{suffix}"),
+        trigger,
+    ));
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(

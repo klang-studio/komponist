@@ -16,6 +16,7 @@ use crate::common::{
     assert_authored_plain, author_base, author_parameter, author_wire_value,
     set_authored_param as set, shipped_plugin, step_until, wait_for_layout,
 };
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.volt";
 
@@ -44,13 +45,6 @@ fn page_to(h: &mut Harness<'_, App>, device: DeviceId, page: usize) {
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
     h.run_steps(3);
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
 }
 
 #[test]
@@ -88,9 +82,7 @@ fn snapshot_of_the_three_pages() {
             }
             h.hover_at(Pos2::new(900.0, 300.0));
             h.run_steps(30);
-            mask_cpu(&mut h, lang);
-            h.snapshot(format!("{name}{suffix}"));
-            results.extend_harness(&mut h);
+            results.add(device_snapshot(&mut h, &format!("{name}{suffix}")));
         }
     }
     results.unwrap();

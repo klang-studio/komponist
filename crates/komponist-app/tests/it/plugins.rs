@@ -10,6 +10,7 @@
 use crate::common;
 use crate::common::BAR;
 use crate::export::wait_for_export;
+use crate::snapshot_region::device_snapshot;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1408,14 +1409,11 @@ fn standalone_clap_layout_renders_three_graphs() {
         for graph in ["Equalizer", envelope, waveform] {
             h.get_by_role_and_label(Role::Group, graph);
         }
-        // These diagnostics depend on the test machine's audio scheduling.
-        h.state_mut().ui_mut().status = None;
         h.step();
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
-        h.snapshot(format!("standalone-clap-layout-{}", lang.code()));
-        snapshots.extend_harness(&mut h);
+        snapshots.add(device_snapshot(
+            &mut h,
+            &format!("standalone-clap-layout-{}", lang.code()),
+        ));
         h.state_mut().shutdown();
     }
     snapshots.unwrap();

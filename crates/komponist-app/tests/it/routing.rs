@@ -8,6 +8,7 @@ use crate::common::ui::{
     click_at, click_with, double_click, harness, press_and_move, release, right_click,
 };
 use crate::fake_host;
+use crate::snapshot_region::{dialog_snapshot, mixer_snapshot, popup_snapshot};
 
 use egui::accesskit::Role;
 use egui::{Modifiers, Pos2, Rect, pos2};
@@ -119,9 +120,7 @@ fn the_full_mixer_with_groups_buses_and_sends() {
         let lead = id_of(app.project(), "Lead");
         select(&mut app, lead);
         let mut h = harness(app);
-        mask_cpu(&mut h);
-        h.snapshot(name);
-        results.extend_harness(&mut h);
+        results.add(mixer_snapshot(&mut h, name));
     }
     results.unwrap();
 }
@@ -634,8 +633,7 @@ fn a_strip_dragged_onto_a_bus_strip_sets_its_output() {
     let onto = strip_rect(&h, &Lang::De.routing_bus_strip("Rhythmus")).center();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
     // The accent ring is up while the pointer is over the strip.
-    mask_cpu(&mut h);
-    h.snapshot("routing-drop-on-bus-strip-1x");
+    mixer_snapshot(&mut h, "routing-drop-on-bus-strip-1x").unwrap();
     release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
@@ -818,9 +816,10 @@ fn the_mixer_joins_group_tabs_to_their_strips_and_folds_members() {
             assert_eq!(strip_rect(&h, &lang.routing_bus_strip("Hall")), hall);
             let mode = if fullscreen { "fullscreen" } else { "compact" };
             let suffix = if lang == Lang::En { "-en" } else { "" };
-            mask_cpu(&mut h);
-            h.snapshot(format!("mixer-groups-{mode}{suffix}-1x"));
-            snapshots.extend_harness(&mut h);
+            snapshots.add(mixer_snapshot(
+                &mut h,
+                &format!("mixer-groups-{mode}{suffix}-1x"),
+            ));
             h.state_mut().dispatch(Action::Edit(EditAction::Undo));
             h.run_steps(2);
             assert!(!h.state().project().track(rhythm).unwrap().folded);
@@ -1163,8 +1162,7 @@ fn the_new_track_dialog_creates_a_bus() {
             .is_none(),
         "the instrument picker is hidden for a bus"
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-new-bus-dialog-1x");
+    dialog_snapshot(&mut h, "routing-new-bus-dialog-1x").unwrap();
     let create = h.get_by_role_and_label(Role::Button, "Anlegen").rect();
     click_at(&mut h, create.center());
     let p = h.state().project();
@@ -1202,8 +1200,7 @@ fn the_dock_mixer_shows_devices_and_leaves_routing_to_the_fullscreen_mixer() {
             .query_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"))
             .is_none()
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-dock-1x");
+    mixer_snapshot(&mut h, "routing-dock-1x").unwrap();
 }
 
 #[test]
@@ -1296,8 +1293,8 @@ fn the_track_context_menu() {
     ] {
         h.get_by_role_and_label(Role::MenuItem, label);
     }
-    mask_cpu(&mut h);
-    h.snapshot("routing-context-menu-1x");
+    let trigger = header_rect(&h, "Pad");
+    popup_snapshot(&mut h, "routing-context-menu-1x", trigger).unwrap();
 }
 
 #[test]

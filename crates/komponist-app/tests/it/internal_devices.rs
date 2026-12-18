@@ -18,6 +18,7 @@ use crate::common::{
     assert_authored_plain, author_base, author_parameter, project_with_snapshot,
     set_authored_param as set_param, shipped_plugin, step_until, wait_for_layout,
 };
+use crate::snapshot_region::{device_snapshot, device_snapshot_options};
 
 fn select_track(app: &mut App, track: TrackId) {
     app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
@@ -246,12 +247,10 @@ fn snapshot_of_the_four_effect_frames() {
         }));
         let mut h = harness(app.with_lang(lang));
         h.run_steps(2);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("devices-internal-1x{suffix}"));
-        results.extend_harness(&mut h);
+        results.add(device_snapshot(
+            &mut h,
+            &format!("devices-internal-1x{suffix}"),
+        ));
     }
     results.unwrap();
 }
@@ -496,12 +495,10 @@ fn snapshot_of_a_chain_with_midi_effects_left_of_the_instrument() {
             .map(|n| x(&h, n))
             .collect();
         assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("devices-midi-effects-1x{suffix}"));
-        results.extend_harness(&mut h);
+        results.add(device_snapshot(
+            &mut h,
+            &format!("devices-midi-effects-1x{suffix}"),
+        ));
     }
     results.unwrap();
 }
@@ -785,19 +782,17 @@ fn snapshot_of_the_presse_frame_while_playing() {
     let mut results = SnapshotResults::new();
     for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
         let (mut h, _) = playing_presse(lang);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
+        let mut options = h.options().clone();
         if cfg!(target_os = "linux") {
             // Live levels and the curve can differ by a few pixels between Linux runners.
             // Keep the normal color threshold and scope this budget to the live frame.
-            let options = h.options().clone().max_failed_pixels(80);
-            h.snapshot_options(format!("devices-presse-live-1x{suffix}"), &options);
-        } else {
-            h.snapshot(format!("devices-presse-live-1x{suffix}"));
+            options = options.max_failed_pixels(80);
         }
-        results.extend_harness(&mut h);
+        results.add(device_snapshot_options(
+            &mut h,
+            &format!("devices-presse-live-1x{suffix}"),
+            &options,
+        ));
     }
     results.unwrap();
 }
