@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>komponist — An open-source DAW for Linux, macOS and Windows</title>
+    <meta
+      name="description"
+      content="Record audio, edit MIDI and mix in one window. Explore the built-in instruments and effects, then download komponist for free."
+    />
+    <link
+      rel="canonical"
+      href="https://klang-studio.github.io/komponist-website/"
+    />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <meta name="theme-color" content="#0d1220" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:url"
+      content="https://klang-studio.github.io/komponist-website/"
+    />
+    <meta
+      property="og:title"
+      content="komponist — An open-source DAW for Linux, macOS and Windows"
+    />
+    <meta
+      property="og:description"
+      content="Record audio, edit MIDI and mix in one window. Explore the built-in instruments and effects, then download komponist for free."
+    />
+    <meta
+      property="og:image"
+      content="https://klang-studio.github.io/komponist-website/social.jpg"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="komponist with the Surf wavetable and Night Drive arrangement"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script defer src="site.js"></script>
+    <link rel="stylesheet" href="site.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a href="#"
+          ><img width="154" src="assets/logo.svg" alt="komponist"
+        /></a>
+        <nav>
+          <a href="#workspace">Workspace</a><a href="#devices">Devices</a
+          ><a href="#tour">Editing</a
+          ><a href="https://github.com/klang-studio/komponist">GitHub</a>
+        </nav>
+        <a href="#get" class="download">Download</a>
+      </div>
+    </header>
+    <main>
+      <section class="intro wrap">
+        <div>
+          <h1>An open-source DAW<br />for writing music.</h1>
+          <p>
+            Record audio, edit MIDI and mix in one window.<br />Free for Linux,
+            macOS and Windows.
+          </p>
+        </div>
+        <figure>
+          <svg
+            id="surf"
+            viewBox="0 0 640 260"
+            role="img"
+            aria-label="32 frames from the FM wavetable in Surf"
+          ></svg>
+        </figure>
+      </section>
+      <section
+        id="workspace"
+        class="window wrap"
+        aria-label="Workspace preview"
+      >
+        <div class="bar">
+          <span>Night Drive</span>
+          <div role="group" aria-label="View">
+            <button aria-pressed="true" data-view="0">Arrangement</button
+            ><button aria-pressed="false" data-view="1">Mixer</button>
+          </div>
+          <div class="tools">
+            <button
+              id="motion"
+              aria-label="Pause animations"
+              title="Pause animations"
+            >
+              Ⅱ</button
+            ><button
+              id="enlarge"
+              aria-label="Expand workspace"
+              title="Expand workspace"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              >
+                <path d="M2 8V2H8 M12 2H18V8 M18 12V18H12 M8 18H2V12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="shot">
+          <img
+            src="ui/night-drive-arrangement.png"
+            alt="Night Drive arrangement and piano roll"
+          /><video
+            muted
+            playsinline
+            loop
+            preload="none"
+            aria-hidden="true"
+            data-clip="arr"
+          ></video>
+        </div>
+        <div class="shot" hidden>
+          <img
+            src="ui/night-drive-mixer.png"
+            alt="Night Drive mixer and effects buses"
+          /><video
+            muted
+            playsinline
+            loop
+            preload="none"
+            aria-hidden="true"
+            data-clip="mix"
+          ></video>
+        </div>
+      </section>
+      <dialog aria-label="Expanded workspace">
+        <form method="dialog">
+          <button class="pause-link" type="button">Pause animations</button
+          ><button>Close ×</button>
+        </form>
+        <div class="wide">
+          <div class="shot"></div>
+        </div>
+      </dialog>
+      <section id="devices" class="wrap">
+        <h2>16 built-in instruments and effects</h2>
+        <p>Use the included devices alongside your CLAP and VST3 plugins.</p>
+        <div class="rack">
+          <div class="picker" role="group" aria-label="Device previews">
+            <strong>Instruments</strong
+            ><button aria-pressed="true" aria-controls="panel0">Forte</button
+            ><button aria-pressed="false" aria-controls="panel1">Hexa</button
+            ><button aria-pressed="false" aria-controls="panel2">Surf</button
+            ><strong>Effects</strong
+            ><button aria-pressed="false" aria-controls="panel3">EQ</button
+            ><button aria-pressed="false" aria-controls="panel4">Presse</button>
+          </div>
+          <div class="panels" aria-live="polite">
+            <div class="panel" id="panel0">
+              <div class="device">
+                <div>
+                  <img
+                    src="ui/forte-pickup.png"
+                    alt="Forte’s hammer, tine and adjustable pickup"
+                  /><video
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    aria-hidden="true"
+                    data-clip="forte-pickup"
+                  ></video>
+                </div>
+              </div>
+              <h3>Forte <span>Modelled piano</span></h3>
+              <p>
+                Move the pickup as the hammer strikes the tine. Its position
+                changes the tone of each note.
+              </p>
+            </div>
+            <div class="panel" id="panel1" hidden>
+              <div class="device">
+                <div>
+                  <img
+                    src="ui/hexa-operators.png"
+                    alt="Hexa’s six operator levels and routing diagram"
+                  /><video
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    aria-hidden="true"
+                    data-clip="hexa-operators"
+                  ></video>
+                </div>
+              </div>
+              <h3>Hexa <span>FM synthesizer</span></h3>
+              <p>
+                Mix six operators to shape the sound. Watch the levels of
+                operators 2 and 4 change in opposite directions.
+              </p>
+            </div>
+            <div class="panel" id="panel2" hidden>
+              <div class="device">
+                <div>
+                  <img
+                    src="ui/surf-wave.png"
+                    alt="Oscillator A scanning the Vowels wavetable in Surf"
+                  /><video
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    aria-hidden="true"
+                    data-clip="surf-wave"
+                  ></video>
+                </div>
+              </div>
+              <h3>Surf <span>Wavetable synthesizer</span></h3>
+              <p>
+                Scan through the Vowels wavetable to change the shape of the
+                oscillator while the filter stays fixed.
+              </p>
+            </div>
+            <div class="panel" id="panel3" hidden>
+              <div class="device">
+                <div>
+                  <img
+                    src="ui/eq-spectrum.png"
+                    alt="EQ frequency response and live spectrum"
+                  /><video
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    aria-hidden="true"
+                    data-clip="eq-spectrum"
+                  ></video>
+                </div>
+              </div>
+              <h3>EQ <span>Parametric equalizer</span></h3>
+              <p>
+                Watch the live spectrum as a band sweeps from the low mids to
+                the highs. Boost a frequency to find it, then cut it back.
+              </p>
+            </div>
+            <div class="panel" id="panel4" hidden>
+              <div class="device">
+                <div>
+                  <img
+                    src="ui/presse.png"
+                    alt="Presse compressor with gain reduction meter and transfer curve"
+                  /><video
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    aria-hidden="true"
+                    data-clip="presse"
+                  ></video>
+                </div>
+              </div>
+              <h3>Presse <span>Compressor</span></h3>
+              <p>
+                Follow the gain reduction as each chord crosses the threshold.
+                The compressor releases between chords.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="rack-bottom">
+          <details>
+            <summary>Instruments and audio effects</summary>
+            <div class="catalog">
+              <div>
+                <strong>Instruments</strong>Forte · Hexa · Kessel · Klopfer ·
+                Pipe · Pixel · Sampler · Surf · Volt
+              </div>
+
+              <div>
+                <strong>Audio effects</strong>Delay · EQ · Limiter · Presse ·
+                Reverb
+              </div>
+            </div>
+          </details>
+          <button class="pause-link">Pause animations</button>
+        </div>
+      </section>
+      <section id="tour" class="wrap">
+        <h2>Recording and editing</h2>
+        <article class="steps">
+          <div>
+            <h3>Step sequencer</h3>
+            <p>
+              Lay down a kick and snare, split a hi-hat step into three hits and
+              dial in the swing. Edit the pattern while it plays.
+            </p>
+          </div>
+          <div class="detail">
+            <img
+              src="ui/step-seq-running-en-1x.png"
+              alt="Step sequencer showing drum hits and their velocities"
+            /><video
+              muted
+              playsinline
+              loop
+              preload="none"
+              aria-hidden="true"
+              data-clip="steps"
+            ></video>
+          </div>
+        </article>
+        <article class="audio">
+          <div>
+            <h3>Audio editor</h3>
+            <p>
+              Watch the waveform grow as you record. Drag the right edge of the
+              clip to cut the last note. The original recording stays intact.
+            </p>
+          </div>
+          <div class="detail">
+            <img
+              src="ui/record-trim.png"
+              alt="Stereo take trimmed just before the last note"
+            /><video
+              muted
+              playsinline
+              loop
+              preload="none"
+              aria-hidden="true"
+              data-clip="record-trim"
+            ></video>
+          </div>
+        </article>
+      </section>
+
+      <section id="get" class="wrap">
+        <h2>Download komponist</h2>
+        <p>
+          komponist is in early development. Download a build for macOS or
+          Windows, or build from source on Linux.
+        </p>
+        <div class="links">
+          <a
+            class="download"
+            href="https://github.com/klang-studio/komponist/releases"
+            >View releases</a
+          ><a
+            href="https://github.com/klang-studio/komponist/blob/main/docs/INSTALL.md"
+            >Installation guide</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <img src="assets/logo.svg" width="128" alt="komponist" /><a
+        href="https://github.com/klang-studio/komponist/blob/main/LICENSE"
+        >GPL-3.0-or-later</a
+      ><a href="https://github.com/klang-studio/komponist">GitHub</a>
+    </footer>
+  </body>
+</html>
