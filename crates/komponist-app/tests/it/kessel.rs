@@ -118,6 +118,14 @@ fn snapshot_of_the_seven_pages() {
             mask_cpu(&mut h, lang);
             h.snapshot(format!("kessel-{name}{suffix}"));
             results.extend_harness(&mut h);
+            if name == "kick" {
+                click_option(&mut h, lang.choice_kessel_model_fm());
+                h.hover_at(Pos2::new(900.0, 300.0));
+                h.run_steps(30);
+                mask_cpu(&mut h, lang);
+                h.snapshot(format!("kessel-kick-fm{suffix}"));
+                results.extend_harness(&mut h);
+            }
         }
     }
     results.unwrap();
@@ -177,7 +185,7 @@ fn knob_names(h: &Harness<'_, App>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every knob of every page names its parameter in full, under both models and for each
+/// Every knob of every page names its parameter in full, under every available model and for each
 /// tom, in German and English: the card shows short labels per model (#580).
 #[test]
 fn every_knob_name_fits_its_cell() {
@@ -196,10 +204,16 @@ fn every_knob_name_fits_its_cell() {
         let models = [
             lang.choice_kessel_model_acoustic(),
             lang.choice_kessel_model_analog(),
+            lang.choice_kessel_model_fm(),
         ];
         for tab in tabs {
             click_tab(&mut h, tab);
-            for model in models.iter().filter(|_| tab != "Kit") {
+            let model_count = match tab {
+                "Kit" => 0,
+                "Kick" | "Bassdrum" => 3,
+                _ => 2,
+            };
+            for model in &models[..model_count] {
                 click_option(&mut h, model);
                 let toms: &[&str] = if tab == "Toms" {
                     &["Tom 1", "Tom 2", "Tom 3"]

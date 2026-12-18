@@ -230,9 +230,9 @@ fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
 }
 
 #[test]
-fn every_part_meets_its_loudness_target_in_both_models() {
+fn every_part_meets_its_loudness_target_in_each_available_model() {
     for (part, art, window, target) in REFERENCE {
-        for model in [0.0, 1.0] {
+        for &model in reference_models(art) {
             let l = reference_loudness(part, art, window, model);
             assert!(
                 (l - target).abs() < 1.5,
@@ -242,13 +242,21 @@ fn every_part_meets_its_loudness_target_in_both_models() {
     }
 }
 
+fn reference_models(art: Art) -> &'static [f64] {
+    if art == Art::Kick {
+        &[0.0, 1.0, 2.0]
+    } else {
+        &[0.0, 1.0]
+    }
+}
+
 /// Prints the trims that meet the targets (`cargo test -p komponist-kessel print_trims --
 /// --ignored --nocapture`), to copy into `engine::trim`.
 #[test]
 #[ignore]
 fn print_trims() {
     for (part, art, window, target) in REFERENCE {
-        let g: Vec<String> = [0.0, 1.0]
+        let g: Vec<String> = reference_models(art)
             .iter()
             .map(|&m| {
                 let l = reference_loudness(part, art, window, m);
@@ -293,6 +301,18 @@ fn analog_parts_send_nothing_to_overheads_or_resonance() {
         ("kit_resonance", 1.0),
     ];
     assert_eq!(differs(&base, ("snare_level", -24.0), Art::Kick), 0.0);
+}
+
+#[test]
+fn the_fm_kick_feeds_the_room_but_neither_overheads_nor_resonance() {
+    let base = [
+        ("kick_model", 2.0),
+        ("kit_room", 0.0),
+        ("kit_resonance", 0.0),
+    ];
+    assert_eq!(differs(&base, ("kit_overheads", -24.0), Art::Kick), 0.0);
+    assert_eq!(differs(&base, ("kit_resonance", 1.0), Art::Kick), 0.0);
+    assert!(differs(&base, ("kit_room", 1.0), Art::Kick) > 1e-4);
 }
 
 #[test]

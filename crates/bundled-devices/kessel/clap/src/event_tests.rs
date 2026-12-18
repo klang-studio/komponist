@@ -141,7 +141,8 @@ fn flush(instance: &Instance, values: &[(&str, f64)]) {
                 port_index: -1,
                 channel: -1,
                 key: -1,
-                value: info.to_normalized(plain),
+                // The CLAP wrapper's stepped values count steps from zero.
+                value: info.to_normalized(plain) * f64::from(info.steps().max(1)),
             })
         })
         .collect();
@@ -226,6 +227,45 @@ const DRY: [(&str, f64); 2] = [("kit_room", 0.0), ("kit_overheads", -24.0)];
 
 fn peak(y: &[f32]) -> f32 {
     y.iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+/// The CLAP adapter exposes the third kick model and forwards its FM controls and note 36.
+#[test]
+fn fm_kick_model_and_modulation_reach_the_clap_audio_output() {
+    let events = [Ev::On {
+        at: 41,
+        key: 36,
+        id: 2,
+        ch: 0,
+    }];
+    let fm = |index| {
+        play(
+            &[
+                DRY[0],
+                DRY[1],
+                ("kick_model", 2.0),
+                ("kick_fm_index", index),
+            ],
+            &events,
+            4 * BLOCK,
+        )
+    };
+    let unmodulated = fm(0.0);
+    let modulated = fm(6.0);
+    let analog = play(&[DRY[0], DRY[1], ("kick_model", 1.0)], &events, 4 * BLOCK);
+    assert!(modulated[..41].iter().all(|v| *v == 0.0));
+    assert!(modulated.iter().all(|v| v.is_finite()));
+    assert!(peak(&modulated) > 0.03);
+    assert!(peak(&modulated) < 1.0);
+    let difference = |other: &[f32]| {
+        modulated
+            .iter()
+            .zip(other)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max)
+    };
+    assert!(difference(&unmodulated) > 0.02);
+    assert!(difference(&analog) > 0.02);
 }
 
 /// A note-on with a voice id and a channel, inside a block, sounds from its frame on and exactly

@@ -1511,6 +1511,14 @@ choice-kessel-model-acoustic = Acoustic
 # kessel: model switch, the analog circuit.
 choice-kessel-model-analog = Analog
 
+# kessel: the kick's two-operator phase modulation model and its controls.
+choice-kessel-model-fm = FM
+label-kessel-fm-ratio = Ratio
+label-kessel-fm-modulation = Modulation
+label-kessel-fm-mod-decay = Modulation decay
+label-kessel-card-fm-modulation = Mod.
+label-kessel-card-fm-mod-decay = Mod time
+
 # kessel: resonant head without a port.
 choice-kessel-head-closed = Closed
 

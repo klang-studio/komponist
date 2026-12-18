@@ -168,6 +168,12 @@ fn scenarios() -> Vec<(String, u64)> {
             out.push((format!("part {i} {art:?} model {model}"), h.0));
         }
     }
+    let mut e = engine(&[("kick_model", 2.0)]);
+    let events = [(0, Some(Art::Kick), 111), (2317, Some(Art::Kick), 78)];
+    out.push((
+        "FM kick with retrigger".to_owned(),
+        play(&mut e, &events, 9600, 17),
+    ));
     // A model switch in the tail, both ways, in odd blocks.
     for (from, to) in [(0.0, 1.0), (1.0, 0.0)] {
         for (i, &art) in ARTS.iter().enumerate().take(14) {

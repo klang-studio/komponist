@@ -18,9 +18,11 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
             o => id.starts_with(&format!("{}_", o.prefix())),
         };
         assert!(prefix_ok, "{id} sits in the block of {obj:?}");
-        // Slots 0–3 are model, tuning, pan, level; 4–19 acoustic; 20–33 analog.
+        // Slots 0–3 are model, tuning, pan, level; 4–19 acoustic; 20–33 analog; 34–47 FM.
         if id.contains("analog") {
             assert!((20..34).contains(&slot), "{id}: analog slot {slot}");
+        } else if id.contains("_fm_") {
+            assert!((34..48).contains(&slot), "{id}: FM slot {slot}");
         } else if obj != Obj::Kit && slot >= 4 {
             assert!((4..20).contains(&slot), "{id}: acoustic slot {slot}");
         }
@@ -33,31 +35,33 @@ fn every_parameter_has_a_unique_slot_in_its_objects_block() {
 /// updates both lists here.
 #[test]
 fn sample_parameters_keep_their_core_index_and_concept_slot() {
-    const EXPECTED: [(&str, usize, Obj, usize, usize); 21] = [
+    const EXPECTED: [(&str, usize, Obj, usize, usize); 23] = [
         ("kick_model", 0, Obj::Kick, 0, 0),
         ("kick_size", 4, Obj::Kick, 4, 4),
         ("kick_analog_tone", 19, Obj::Kick, 25, 25),
-        ("snare_model", 20, Obj::Snare, 0, 48),
-        ("snare_wires", 31, Obj::Snare, 11, 59),
-        ("clap_hands", 35, Obj::Snare, 15, 63),
-        ("clap_analog_decay", 45, Obj::Snare, 27, 75),
-        ("toms_model", 46, Obj::Tom1, 0, 96),
-        ("tom1_tune", 47, Obj::Tom1, 1, 97),
-        ("tom3_analog_noise", 82, Obj::Tom3, 23, 215),
-        ("hats_model", 83, Obj::Hats, 0, 240),
-        ("hats_opening", 87, Obj::Hats, 4, 244),
-        ("hats_analog_open", 97, Obj::Hats, 24, 264),
-        ("ride_model", 98, Obj::Ride, 0, 288),
-        ("ride_bell", 102, Obj::Ride, 4, 292),
-        ("ride_analog_decay", 109, Obj::Ride, 23, 311),
-        ("crash_model", 110, Obj::Crash, 0, 336),
-        ("crash_attack", 116, Obj::Crash, 6, 342),
-        ("kit_tune", 121, Obj::Kit, 0, 384),
-        ("kit_resonance", 128, Obj::Kit, 7, 391),
-        ("kit_volume", 129, Obj::Kit, 8, 392),
+        ("kick_fm_ratio", 20, Obj::Kick, 34, 34),
+        ("kick_fm_time", 25, Obj::Kick, 39, 39),
+        ("snare_model", 26, Obj::Snare, 0, 48),
+        ("snare_wires", 37, Obj::Snare, 11, 59),
+        ("clap_hands", 41, Obj::Snare, 15, 63),
+        ("clap_analog_decay", 51, Obj::Snare, 27, 75),
+        ("toms_model", 52, Obj::Tom1, 0, 96),
+        ("tom1_tune", 53, Obj::Tom1, 1, 97),
+        ("tom3_analog_noise", 88, Obj::Tom3, 23, 215),
+        ("hats_model", 89, Obj::Hats, 0, 240),
+        ("hats_opening", 93, Obj::Hats, 4, 244),
+        ("hats_analog_open", 103, Obj::Hats, 24, 264),
+        ("ride_model", 104, Obj::Ride, 0, 288),
+        ("ride_bell", 108, Obj::Ride, 4, 292),
+        ("ride_analog_decay", 115, Obj::Ride, 23, 311),
+        ("crash_model", 116, Obj::Crash, 0, 336),
+        ("crash_attack", 122, Obj::Crash, 6, 342),
+        ("kit_tune", 127, Obj::Kit, 0, 384),
+        ("kit_resonance", 134, Obj::Kit, 7, 391),
+        ("kit_volume", 135, Obj::Kit, 8, 392),
     ];
     let routes = routes();
-    assert_eq!(SPEC.params().len(), 130, "parameter count");
+    assert_eq!(SPEC.params().len(), 136, "parameter count");
     for (id, index, obj, slot, concept) in EXPECTED {
         assert_eq!(
             SPEC.wire(&ParamId::new(id)).map(|i| i as usize),

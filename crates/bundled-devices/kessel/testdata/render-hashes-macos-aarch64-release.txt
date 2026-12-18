@@ -26,6 +26,7 @@ eb8a874d4f52865f part 8 Closed model 1
 373df771fab0143c part 11 Bow model 1
 91b17a2b3223ae45 part 12 Bell model 1
 c43c05ac23945e99 part 13 Crash model 1
+e35182c5ccb89d80 FM kick with retrigger
 6a01d2ee01de1f2d switch 0 Kick 0 → 1
 1abfa60031e2a88f switch 1 Snare 0 → 1
 fdd4c8082e1969bb switch 2 Rimshot 0 → 1
@@ -71,7 +72,7 @@ f2c0be40b66f1a5f kit Funk blocks 64
 c285fcfbe67b1c1b kit Tight blocks 64
 2845d1bc7632c37f kit Circuit blocks 64
 00b22a2c228aa9b2 kit Hybrid blocks 64
-316d6f7fcb995e23 params De
-35814e55e2d4f874 layout De
-c12f53f7f5d476d0 params En
-5f66b79afdcd4cef layout En
+ff16dfe415f4ba25 params De
+d4c1b4e5d0a0a893 layout De
+3c11ddec94e8d641 params En
+c2ca256a365c0cea layout En

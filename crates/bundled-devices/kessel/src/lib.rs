@@ -61,6 +61,7 @@ mod clap;
 mod engine;
 mod exciter;
 mod filter;
+mod fm;
 mod grid;
 mod kit;
 mod layout;

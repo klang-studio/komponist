@@ -1,9 +1,9 @@
 //! The kick: slots and declarations.
 
 use super::{
-    Obj, Table, choice, common, hertz, id, inches, millis, model, pct, seconds, semitones,
+    Obj, Table, choice, common, hertz, id, inches, millis, model_names, pct, seconds, semitones,
 };
-use komponist_model::params::{ParamInfo, ParamKind, Unit};
+use komponist_model::params::{ParamInfo, ParamKind, Scale, Unit};
 
 pub const SIZE: usize = 4;
 pub const DROP: usize = 5;
@@ -21,13 +21,25 @@ pub const A_DEPTH: usize = 22;
 pub const A_TIME: usize = 23;
 pub const A_DRIVE: usize = 24;
 pub const A_TONE: usize = 25;
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_MOD_DECAY: usize = 36;
+pub const F_DECAY: usize = 37;
+pub const F_DEPTH: usize = 38;
+pub const F_TIME: usize = 39;
 
 impl Table {
     /// Declares the kick, in table order.
     pub(super) fn kick(&mut self) {
         let t = self.t;
         let o = Obj::Kick;
-        self.push(o, common::MODEL, model(t, id(o, "model")));
+        let mut models = model_names(t);
+        models.push(t.choice_kessel_model_fm());
+        self.push(
+            o,
+            common::MODEL,
+            choice(id(o, "model"), t.param_kessel_model(), models, 0.0),
+        );
         self.shared(o);
         self.push(
             o,
@@ -136,6 +148,63 @@ impl Table {
                 16000.0,
                 5500.0,
             ),
+        );
+        self.push(
+            o,
+            F_RATIO,
+            ParamInfo::new(
+                id(o, "fm_ratio"),
+                t.label_kessel_fm_ratio(),
+                ParamKind::Float {
+                    min: 0.5,
+                    max: 4.0,
+                    scale: Scale::Lin,
+                    steps: 7,
+                },
+                1.0,
+            ),
+        );
+        self.push(
+            o,
+            F_INDEX,
+            ParamInfo::new(
+                id(o, "fm_index"),
+                t.label_kessel_fm_modulation(),
+                ParamKind::lin(0.0, 6.0),
+                2.4,
+            ),
+        );
+        self.push(
+            o,
+            F_MOD_DECAY,
+            millis(
+                id(o, "fm_mod_decay"),
+                t.label_kessel_fm_mod_decay(),
+                5.0,
+                300.0,
+                35.0,
+            ),
+        );
+        self.push(
+            o,
+            F_DECAY,
+            seconds(id(o, "fm_decay"), t.param_kessel_decay(), 0.05, 3.0, 0.55),
+        );
+        self.push(
+            o,
+            F_DEPTH,
+            ParamInfo::new(
+                id(o, "fm_depth"),
+                t.param_kessel_depth(),
+                ParamKind::lin(0.0, 36.0),
+                24.0,
+            )
+            .unit(Unit::Semitones),
+        );
+        self.push(
+            o,
+            F_TIME,
+            millis(id(o, "fm_time"), t.param_time(), 2.0, 200.0, 22.0),
         );
     }
 }

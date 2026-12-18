@@ -92,6 +92,8 @@ pub mod common {
     pub const ACOUSTIC: usize = 4;
     /// The first analog slot.
     pub const ANALOG: usize = 20;
+    /// The first FM slot.
+    pub const FM: usize = 34;
 }
 
 /// One row of the table.
@@ -127,10 +129,11 @@ fn part_name(t: Lang, obj: Obj, id: &str) -> String {
 pub(crate) enum ModelKind {
     Acoustic,
     Analog,
+    Fm,
 }
 
 impl ModelKind {
-    pub(crate) const ALL: [Self; 2] = [Self::Acoustic, Self::Analog];
+    pub(crate) const ALL: [Self; 3] = [Self::Acoustic, Self::Analog, Self::Fm];
     pub(crate) const COUNT: usize = Self::ALL.len();
 
     pub(crate) const fn index(self) -> usize {
@@ -322,6 +325,8 @@ fn card_text(t: Lang, id: &str) -> Option<&'static str> {
         "kick_reso_head" => t.label_kessel_card_reso_head(),
         "kick_reso_tune" => t.label_kessel_card_reso_tuning(),
         "kick_shell" => t.label_kessel_card_shell_ring(),
+        "kick_fm_index" => t.label_kessel_card_fm_modulation(),
+        "kick_fm_mod_decay" => t.label_kessel_card_fm_mod_decay(),
         "kick_mic" => t.label_kessel_card_mic(),
         "snare_wire_tension" => t.label_kessel_card_wire_tension(),
         "snare_rim_tone" => t.label_kessel_card_rim_tone(),
@@ -376,6 +381,7 @@ pub(crate) fn effects() -> Vec<Effect> {
                     common::PAN | common::LEVEL => Effect::Mix,
                     common::TUNE => Effect::Tune,
                     _ if id.starts_with("clap_") => Effect::Live,
+                    s if s >= common::FM => Effect::Live,
                     s if s >= common::ANALOG => Effect::Analog,
                     _ => Effect::Acoustic,
                 }

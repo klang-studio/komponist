@@ -1,4 +1,4 @@
-//! The engine: note map, the objects with their two models, the sympathetic send and the kit bus.
+//! The engine: note map, the objects and their models, the sympathetic send and the kit bus.
 //!
 //! - **Note map** (General MIDI, concept §3): kick 36; snare 38, rimshot 40, cross-stick 37,
 //!   clap 39; toms 48, 45, 43; hi-hat closed 42, open 46, pedal 44; ride bow 51, bell 53;
@@ -102,13 +102,13 @@ pub const CRASH_KEY: u8 = 49;
 mod trim {
     use super::ModelKind;
 
-    pub const KICK: [f32; ModelKind::COUNT] = [2.134, 0.834];
-    pub const SNARE: [f32; ModelKind::COUNT] = [1.494, 1.082];
-    pub const TOM: [f32; ModelKind::COUNT] = [2.841, 0.436];
-    pub const HATS: [f32; ModelKind::COUNT] = [1.321, 2.602];
-    pub const RIDE: [f32; ModelKind::COUNT] = [18.288, 1.351];
-    pub const CRASH: [f32; ModelKind::COUNT] = [9.827, 0.915];
-    pub const CLAP: [f32; ModelKind::COUNT] = [7.708, 2.944];
+    pub const KICK: [f32; ModelKind::COUNT] = [2.134, 0.834, 2.532];
+    pub const SNARE: [f32; ModelKind::COUNT] = [1.494, 1.082, 1.0];
+    pub const TOM: [f32; ModelKind::COUNT] = [2.841, 0.436, 1.0];
+    pub const HATS: [f32; ModelKind::COUNT] = [1.321, 2.602, 1.0];
+    pub const RIDE: [f32; ModelKind::COUNT] = [18.288, 1.351, 1.0];
+    pub const CRASH: [f32; ModelKind::COUNT] = [9.827, 0.915, 1.0];
+    pub const CLAP: [f32; ModelKind::COUNT] = [7.708, 2.944, 1.0];
 }
 
 /// The kit's output gain: the loudness targets are relative (the spike set them before a global
@@ -490,11 +490,12 @@ impl Engine {
         let kit_tuning = self.v(Obj::Kit)[kit::TUNE];
         // A part that stops sends no sympathetic excitation: what it would excite outlived it.
         let kick_sends = !self.parts.kick.stopping();
-        self.parts.kick.render(
+        self.parts.kick.render_with_fm(
             span,
             trim::KICK,
             |ac, out| ac.render(&[], out, span),
             |an, out| an.render(out, span),
+            |fm, out| fm.render(out, span),
         );
 
         // Kick → toms. Only an acoustic receiver takes new excitation: its latched model and its
@@ -594,7 +595,7 @@ impl Engine {
         );
     }
 
-    /// Mixes the parts' outputs: close signals, overheads (acoustic only), room (both), then the
+    /// Mixes the parts' outputs: close signals, overheads (acoustic only), room (all models), then the
     /// kit's volume.
     fn mix(&mut self, l: &mut [f32], r: &mut [f32], span: Span) {
         let n = span.len;
@@ -622,9 +623,7 @@ impl Engine {
             for i in 0..n {
                 let t = ramp_at(span, i);
                 let g = g0 + (g1 - g0) * t;
-                let x = (out.buffers[ModelKind::Acoustic.index()][i]
-                    + out.buffers[ModelKind::Analog.index()][i])
-                    * g;
+                let x = out.buffers.iter().map(|buffer| buffer[i]).sum::<f32>() * g;
                 l[i] += x * (a0 + (a1 - a0) * t);
                 r[i] += x * (b0 + (b1 - b0) * t);
                 if sends {

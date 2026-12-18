@@ -56,7 +56,8 @@ impl AcousticRide {
     /// Adds the plate and its rivets to `out` (untrimmed).
     pub(super) fn render(&mut self, out: &mut [f32]) {
         self.cymbal.render(out);
-        self.rivets.add(out, trim::RIDE[0]);
+        self.rivets
+            .add(out, trim::RIDE[ModelKind::Acoustic.index()]);
     }
 }
 
