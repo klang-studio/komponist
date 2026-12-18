@@ -439,6 +439,24 @@ budget of the proposal is at most 1.5 × Volt, without a measurement margin.
 cargo test --release -p komponist-surf --lib bench -- --ignored --nocapture
 ```
 
+### 8.2 Kessel (#580)
+
+`cargo test --release -p komponist-kessel dense_pattern -- --ignored --nocapture` plays a dense two-bar pattern for
+20 s through the device core (48 kHz, 256-frame blocks): 16th hats with open hats and pedal, kick and snare with ghost
+notes, a tom fill, 8th ride with bells, a crash per bar and claps. Apple M1 Pro, scalar code:
+
+| Kit | Load (one core) |
+|---|---|
+| Studio (acoustic models, resynthesized toms, crash and clap, recorded hi-hat and ride) | 3.7–3.9 % |
+| Circuit (analog models) | 1.1 % |
+
+The budget is 5 % of a core (spike: 3.5 %, scalar); the test asserts it in release builds. The recordings (Karoryfer
+Samples and VCSL, CC0) are 13.7 MiB in the binary (FLAC, the claps WAV). At the first activation of a process, off the
+audio thread, the hi-hat and ride recordings are decoded to 38.8 MiB of 16-bit samples and the crash, tom and clap
+recordings are analysed into resynthesis models of 146 KiB (crash 35, toms 3 × 23, clap 42); the analyses run one
+thread per recording, the whole load takes about 0.3 s. Every instance shares the result. Not yet measured: the
+packaged `engine_perf` workloads (`scripts/measure-bundled-devices.py`) and Linux x86_64.
+
 ## 9. Routing graph (WP-102)
 
 Measured 2026-11-15 on the branch `wp/WP-102`, same machine as §1, **not idle**: other agents built and tested in
@@ -568,7 +586,7 @@ block-rate fan-out. Timeline ramps may emit several values per block and are cov
 
 ## Bundled devices (#197, #295)
 
-The fourteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
+The fifteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
 third-party plugins only, so there is no bridge comparison for bundles. The measurements below run
 the packaged app's verified payload through the existing release test runners.
 

@@ -54,3 +54,6 @@ device-description-tonleiter = Passt eingehende Noten an eine Tonleiter an.
 
 device-name-forte = Forte
 device-description-forte = Modelliertes Klavier: E-Piano mit Klangstab oder Zunge oder akustisches Upright, dazu Stereo-Tremolo.
+# Name of the drum kit of physical models (brand).
+device-name-kessel = Kessel
+device-description-kessel = Schlagzeug aus physikalischen Modellen und analogen Schaltungen. Aufnahmen: Karoryfer Samples und VCSL (CC0).

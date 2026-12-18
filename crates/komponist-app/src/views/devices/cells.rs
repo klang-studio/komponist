@@ -321,7 +321,7 @@ pub(crate) fn draw_cell(
         let name = named
             .and_then(|binding| {
                 let layout = card.native_layout.as_ref()?;
-                let labels = native?.card_labels.as_ref().or(binding.labels.as_ref())?;
+                let labels = binding.card_text(native?.card_labels.as_ref())?;
                 layout.label(labels, komponist_ui::lang(cu.ctx()).code())
             })
             .or_else(|| {
@@ -359,13 +359,14 @@ pub(crate) fn draw_cell(
     if param.is_some_and(|p| waveform_slices::hides_control(card, p.wire)) {
         return;
     }
-    // The card shows the cell's card labels (#471), else the parameter's name.
+    // The card shows the binding's card labels, else the cell's (#471), else the parameter's
+    // name.
     let localized = param.and_then(|param| {
         let layout = card.native_layout.as_ref()?;
-        let labels = if let Some(labels) = native?.card_labels.as_ref() {
+        let labels = if let Some(binding) = variant_control {
+            binding.card_text(native?.card_labels.as_ref())?
+        } else if let Some(labels) = native?.card_labels.as_ref() {
             labels
-        } else if let Some(binding) = variant_control {
-            binding.labels.as_ref()?
         } else {
             native?.labels.as_ref()?
         };
@@ -2921,6 +2922,44 @@ mod tests {
         h.state_mut().0.params[0].value = 2.0;
         h.run_steps(3);
         assert_eq!(described(&h), (true, Some("Ratio 2".into())));
+        h.check_accessibility();
+    }
+
+    /// A binding's own card labels name the control while the binding is in use and switch
+    /// with the followed value; a binding without them falls back to the cell's.
+    #[test]
+    fn a_bindings_card_labels_follow_the_value() {
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,"card_labels":{"en":"Pitch"},
+                 "value_variants":[{"param_id":7,"variants":[
+                   {"param_id":40,"card_labels":{"en":"Ratio"}},{"param_id":41},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        let mode = ParamKind::Enum(vec!["Ratio".into(), "Semi".into(), "None".into()]);
+        card.params = vec![
+            param(7, "Mode", mode, 0.0, 0.0),
+            param(40, "Ratio 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(41, "Semi 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let description = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>, name| {
+            h.get_by_role_and_label(Role::Slider, name)
+                .accesskit_node()
+                .description()
+        };
+        assert_eq!(description(&h, "Ratio"), Some("Ratio 2".into()));
+        h.state_mut().0.params[0].value = 1.0;
+        h.run_steps(3);
+        assert_eq!(description(&h, "Pitch"), Some("Semi 2".into()));
         h.check_accessibility();
     }
 

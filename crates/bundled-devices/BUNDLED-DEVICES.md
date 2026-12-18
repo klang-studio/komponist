@@ -18,13 +18,14 @@ host latency.
 | Surf | `komponist-bundled-surf` | `org.klang-studio.komponist.surf` |
 | Forte | `komponist-bundled-forte` | `org.klang-studio.komponist.forte` |
 | Pixel | `komponist-bundled-pixel` | `org.klang-studio.komponist.pixel` |
+| Kessel | `komponist-bundled-kessel` | `org.klang-studio.komponist.kessel` |
 | Klopfer | `komponist-bundled-klopfer` | `org.klang-studio.komponist.sampler` |
 | General Sampler | `komponist-bundled-general-sampler` | `org.klang-studio.komponist.general-sampler` |
 | Arpeggiator | `komponist-bundled-arpeggiator` | `org.klang-studio.komponist.arpeggiator` |
 | Scale (Tonleiter) | `komponist-bundled-tonleiter` | `org.klang-studio.komponist.scale` |
 
 The bundles publish their panels through the public device layout extension. The bundled DSP
-accepts the device core's 8–384 kHz sample-rate range. Release packages include all fourteen bundles,
+accepts the device core's 8–384 kHz sample-rate range. Release packages include all fifteen bundles,
 including Hexa. The app reads the CLAP inventory at runtime and creates each device instance
 through its bundle.
 
@@ -37,7 +38,7 @@ the detector independently, including when the source is silent.
 From the repository root, run
 `cargo test --locked --workspace -p 'komponist-bundled-*'` to validate the
 layout metadata against the real CLAP parameter inventory. The bundled device package
-workflow tests the fourteen-device archive in-process (D11: bundled devices are hosted
+workflow tests the fifteen-device archive in-process (D11: bundled devices are hosted
 in-process; the bridge scans them and hosts third-party plugins). The current-format project
 check for an unpacked package is available with
 `python3 scripts/measure-bundled-devices.py --current-projects /path/to/unpacked/komponist`.
