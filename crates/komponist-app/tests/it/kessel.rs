@@ -75,6 +75,18 @@ fn kessel_is_an_instrument_and_a_new_step_clip_gets_the_kit() {
     }
 }
 
+fn part_menu(h: &Harness<'_, App>, lang: Lang, page: &str) -> egui::Rect {
+    let name = lang.devices_part_menu(page);
+    h.get_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with(&name))
+        })
+        .expect("the part menu")
+        .rect()
+}
+
 /// Pad tabs are local navigation in the card header (#577): click the one named `name`.
 fn click_tab(h: &mut Harness<'_, App>, name: &str) {
     let tab = h
@@ -118,17 +130,65 @@ fn snapshot_of_the_seven_pages() {
             mask_cpu(&mut h, lang);
             h.snapshot(format!("kessel-{name}{suffix}"));
             results.extend_harness(&mut h);
-            if name != "kit" {
-                click_option(&mut h, lang.choice_kessel_model_fm());
+            if name == "kit" {
+                let menu = part_menu(&h, lang, tab);
+                click_at(&mut h, menu.center());
                 h.hover_at(Pos2::new(900.0, 300.0));
-                h.run_steps(30);
+                h.run_steps(8);
                 mask_cpu(&mut h, lang);
-                h.snapshot(format!("kessel-{name}-fm{suffix}"));
+                h.snapshot(format!("kessel-part-menu{suffix}"));
                 results.extend_harness(&mut h);
+                h.key_press(egui::Key::Escape);
+                h.run_steps(3);
+            }
+            if name == "snare" {
+                click_option(&mut h, lang.label_kessel_clap());
+                click_detail(&mut h, lang.label_kessel_clap());
+                h.hover_at(Pos2::new(900.0, 300.0));
+                h.run_steps(8);
+                mask_cpu(&mut h, lang);
+                h.snapshot(format!("kessel-clap{suffix}"));
+                results.extend_harness(&mut h);
+                click_option(&mut h, lang.kessel_canvas_hit());
+                click_detail(&mut h, lang.label_kessel_card_stick());
+            }
+            if name != "kit" {
+                for (model, tag) in [
+                    (lang.choice_kessel_model_analog(), "analog"),
+                    (lang.choice_kessel_model_fm(), "fm"),
+                ] {
+                    click_option(&mut h, model);
+                    if name == "snare" && tag == "fm" {
+                        click_detail(&mut h, lang.kessel_canvas_modulator());
+                    }
+
+                    h.hover_at(Pos2::new(900.0, 300.0));
+                    h.run_steps(30);
+                    mask_cpu(&mut h, lang);
+                    h.snapshot(format!("kessel-{name}-{tag}{suffix}"));
+                    results.extend_harness(&mut h);
+                    if name == "snare" && tag == "analog" {
+                        click_option(&mut h, lang.label_kessel_clap());
+                        click_detail(&mut h, lang.label_kessel_clap());
+                        h.hover_at(Pos2::new(900.0, 300.0));
+                        h.run_steps(8);
+                        mask_cpu(&mut h, lang);
+                        h.snapshot(format!("kessel-clap-analog{suffix}"));
+                        results.extend_harness(&mut h);
+                        click_option(&mut h, lang.kessel_canvas_hit());
+                    }
+                }
             }
         }
     }
     results.unwrap();
+}
+
+/// Select the contextual controls beside the canvas.
+fn click_detail(h: &mut Harness<'_, App>, name: &str) {
+    let point = h.get_by_role_and_label(Role::Tab, name).rect().center();
+    click_at(h, point);
+    h.run_steps(3);
 }
 
 /// Click the option `option` of a segment or selector on the card („Modell: Analog“).
@@ -139,7 +199,7 @@ fn click_option(h: &mut Harness<'_, App>, option: &str) {
         .find(|node| {
             node.accesskit_node()
                 .label()
-                .is_some_and(|label| label.ends_with(&suffix))
+                .is_some_and(|label| label == option || label.ends_with(&suffix))
         })
         .unwrap_or_else(|| panic!("option {option}"))
         .rect()
@@ -159,7 +219,7 @@ fn knob_names(h: &Harness<'_, App>) -> Vec<(String, String)> {
     // whose name has more room.
     let knobs: Vec<_> = h
         .get_all_by_role(Role::Slider)
-        .filter(|node| node.rect().min.y > 640.0)
+        .filter(|node| node.rect().min.y > 640.0 && node.accesskit_node().description().is_some())
         .map(|node| {
             let label = node
                 .accesskit_node()
@@ -238,25 +298,66 @@ fn every_knob_name_fits_its_cell() {
     assert!(cut.is_empty(), "elided:\n{}", cut.join("\n"));
 }
 
-/// A model-dependent knob shows the short name of the parameter it edits under each model
-/// („Größe“, then „Klick“), and describes itself with the full name.
+/// Kit targets select the pad's page, and the part menu stays in the visible drawing.
 #[test]
-fn the_card_label_follows_the_model() {
-    let Some((app, _)) = app_with_kessel() else {
+fn the_kit_opens_a_part_and_the_canvas_auditions_it() {
+    let Some((app, device)) = app_with_kessel() else {
         return;
     };
-    let mut h = harness(app.with_lang(Lang::De));
-    click_tab(&mut h, "Bassdrum");
-    let description = |h: &Harness<'_, App>, name: &str| {
-        h.get_by_role_and_label(Role::Slider, name)
-            .accesskit_node()
-            .description()
-            .map(|d| d.to_string())
-    };
-    assert_eq!(description(&h, "Größe").as_deref(), Some("Bassdrum Größe"));
-    click_option(&mut h, "Analog");
-    assert_eq!(description(&h, "Klick").as_deref(), Some("Bassdrum Klick"));
-    assert!(h.query_by_role_and_label(Role::Slider, "Größe").is_none());
+    let lang = Lang::En;
+    let mut h = harness(app.with_lang(lang));
+    let kick = h
+        .get_by_role_and_label(Role::Button, lang.page_kessel_kick())
+        .rect()
+        .center();
+    click_at(&mut h, kick);
+    h.run_steps(8);
+    let at = h
+        .get_by_role_and_label(Role::Button, lang.kessel_canvas_strike())
+        .rect()
+        .center();
+    click_at(&mut h, at);
+    h.run_steps(3);
+    assert!(h.state().dispatched().any(|action| matches!(action, Action::Plugin(PluginAction::AuditionNote { device: id, key:36 }) if *id == device)));
+    crate::common::step_until(
+        h.state_mut(),
+        "Kessel's kick reaches the canvas tap",
+        |app| {
+            let Some(tap) = app.engine().host().signal_tap(device, "drum-activity") else {
+                return false;
+            };
+            let mut frame = [0.0; komponist_plugin_contract::signal_taps::LIVE_VALUES_FRAME];
+            tap.samples().read_latest(&mut frame).is_some() && frame[2] == 36.0 && frame[5] > 0.0
+        },
+    );
+    let menu = part_menu(&h, lang, lang.page_kessel_kick());
+    let drawing = h
+        .get_by_role_and_label(Role::Group, lang.page_kessel_kick())
+        .rect();
+    assert!(drawing.contains_rect(menu));
+    click_at(&mut h, menu.center());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::MenuItem, lang.devices_part_save());
+    let preset = h
+        .get_all_by_role(Role::MenuItemCheckBox)
+        .chain(h.get_all_by_role(Role::MenuItem))
+        .find(|entry| entry.accesskit_node().label().as_deref() == Some("Digital"))
+        .expect("the Digital part")
+        .rect()
+        .center();
+    click_at(&mut h, preset);
+    crate::common::step_until(h.state_mut(), "the Digital kick part", |app| {
+        let host = app.engine().host();
+        let ids = host.native_layout(device).unwrap().author_ids().unwrap();
+        host.param_value(device, ids["kick_model"])
+            .is_some_and(|v| v.value == 2.0)
+            && host
+                .param_value(device, ids["snare_model"])
+                .is_some_and(|v| v.value == 0.0)
+    });
+    h.run_steps(8);
+    click_option(&mut h, lang.choice_kessel_model_analog());
+    h.get_by_role_and_label(Role::RadioButton, lang.kessel_canvas_trigger());
 }
 
 /// The card header keeps the device name whole next to the seven pad tabs, in both languages.
