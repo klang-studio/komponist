@@ -241,7 +241,7 @@ impl Groups {
 
 /// The residual of layer `l` (index `li`) per band and breakpoint: before `LONG_T` the short-STFT
 /// band power minus the kept partials' modelled power; from `LONG_T` on the tracking-STFT band
-/// power minus their measured power.
+/// power minus their measured power, in the band of the layer's own fit.
 fn residual(
     l: &Layer,
     li: usize,
@@ -265,15 +265,66 @@ fn residual(
                     .sum();
                 nz[b][j] = (nz[b][j] - pp).max(0.0);
             } else {
+                // Measured bins: the band that holds this layer's own fit, not the group's.
                 let pm: f32 = kept
                     .iter()
-                    .zip(f)
-                    .filter(|(_, ff)| inb(**ff))
-                    .filter_map(|(&gi, _)| groups.index[gi][li].map(|k| l.meas[k][j]))
+                    .filter_map(|&gi| groups.index[gi][li])
+                    .filter(|&k| inb(l.fits[k].f))
+                    .map(|k| l.meas[k][j])
                     .sum();
                 nz[b][j] = (l.band_long[b][j] - pm).max(0.0).min(l.band_med[b][j]);
             }
         }
     }
     nz
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A layer whose bands all hold `band` from `LONG_T` on, with one fit at `f` measured at
+    /// `meas` there.
+    fn layer(f: f32, band: f32, meas: f32) -> Layer {
+        Layer {
+            vel: 1.0,
+            fits: vec![Fit {
+                f,
+                ..Fit::default()
+            }],
+            band_pow: vec![[band; NBP]; NB],
+            band_long: vec![[band; NBP]; NB],
+            band_med: vec![[band; NBP]; NB],
+            meas: vec![[meas; NBP]],
+            transient: Vec::new(),
+            energy: 0.0,
+            fs: 48_000.0,
+            fade: (0.0, 0.0),
+            ramp_partials: false,
+            merge_tol: 0.04,
+            glide: (0.0, 0.1),
+        }
+    }
+
+    /// A group at 885 Hz (the 800 Hz band) whose second layer measured its partial at 910 Hz
+    /// (the 1 kHz band): the late residual takes that power out of the 1 kHz band.
+    #[test]
+    fn the_late_residual_subtracts_a_partial_where_it_was_measured() {
+        let groups = Groups {
+            fits: vec![vec![None, None]],
+            f: vec![885.0],
+            index: vec![vec![Some(0), Some(0)]],
+        };
+        let l = layer(910.0, 1.0, 0.75);
+        let p = vec![vec![Fit::default(); 2]];
+        let nz = residual(&l, 1, &[885.0], &p, &[0], &groups);
+        let late = BP_MS.iter().position(|&ms| ms / 1000.0 >= LONG_T).unwrap();
+        let band = |fc: f32| BANDS.iter().position(|&b| b == fc).unwrap();
+        assert_eq!(nz[band(800.0)][late], 1.0, "the 800 Hz band lost power");
+        assert_eq!(
+            nz[band(1000.0)][late],
+            0.25,
+            "the 1 kHz band kept the partial"
+        );
+    }
 }
