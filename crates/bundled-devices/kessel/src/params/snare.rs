@@ -1,6 +1,9 @@
 //! The snare and the clap (whose parameters live in the snare's block): slots and declarations.
 
-use super::{Obj, Table, choice, common, hertz, id, inches, millis, model, pct, seconds, signed};
+use super::{
+    Obj, Table, choice, common, fm_index, fm_ratio, hertz, id, inches, millis, model, pct, seconds,
+    signed,
+};
 use komponist_model::params::{ParamInfo, ParamKind, Unit};
 
 pub const SIZE: usize = 4;
@@ -25,6 +28,12 @@ pub const A_BRIGHT: usize = 24;
 pub const A_CLAP_SPREAD: usize = 25;
 pub const A_CLAP_BRIGHT: usize = 26;
 pub const A_CLAP_DECAY: usize = 27;
+
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_DECAY: usize = 36;
+pub const F_NOISE: usize = 37;
+pub const F_NOISE_DECAY: usize = 38;
 
 impl Table {
     /// Declares the snare and the clap (whose parameters live in the snare's block), in table order.
@@ -185,6 +194,29 @@ impl Table {
                 0.05,
                 1.0,
                 0.18,
+            ),
+        );
+        self.push(o, F_RATIO, fm_ratio(t, o, true, 1.5));
+        self.push(o, F_INDEX, fm_index(t, o, 3.0));
+        self.push(
+            o,
+            F_DECAY,
+            seconds(id(o, "fm_decay"), t.param_kessel_decay(), 0.03, 1.5, 0.16),
+        );
+        self.push(
+            o,
+            F_NOISE,
+            pct(id(o, "fm_noise"), t.param_kessel_noise(), 0.55),
+        );
+        self.push(
+            o,
+            F_NOISE_DECAY,
+            seconds(
+                id(o, "fm_noise_decay"),
+                t.param_kessel_noise_decay(),
+                0.02,
+                1.5,
+                0.17,
             ),
         );
     }

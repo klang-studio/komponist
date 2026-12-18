@@ -230,9 +230,9 @@ fn reference_loudness(part: &str, art: Art, window: f32, model: f64) -> f32 {
 }
 
 #[test]
-fn every_part_meets_its_loudness_target_in_both_models() {
+fn every_part_meets_its_loudness_target_in_each_available_model() {
     for (part, art, window, target) in REFERENCE {
-        for model in [0.0, 1.0] {
+        for model in [0.0, 1.0, 2.0] {
             let l = reference_loudness(part, art, window, model);
             assert!(
                 (l - target).abs() < 1.5,
@@ -248,7 +248,7 @@ fn every_part_meets_its_loudness_target_in_both_models() {
 #[ignore]
 fn print_trims() {
     for (part, art, window, target) in REFERENCE {
-        let g: Vec<String> = [0.0, 1.0]
+        let g: Vec<String> = [0.0, 1.0, 2.0]
             .iter()
             .map(|&m| {
                 let l = reference_loudness(part, art, window, m);
@@ -293,6 +293,18 @@ fn analog_parts_send_nothing_to_overheads_or_resonance() {
         ("kit_resonance", 1.0),
     ];
     assert_eq!(differs(&base, ("snare_level", -24.0), Art::Kick), 0.0);
+}
+
+#[test]
+fn the_fm_kick_feeds_the_room_but_neither_overheads_nor_resonance() {
+    let base = [
+        ("kick_model", 2.0),
+        ("kit_room", 0.0),
+        ("kit_resonance", 0.0),
+    ];
+    assert_eq!(differs(&base, ("kit_overheads", -24.0), Art::Kick), 0.0);
+    assert_eq!(differs(&base, ("kit_resonance", 1.0), Art::Kick), 0.0);
+    assert!(differs(&base, ("kit_room", 1.0), Art::Kick) > 1e-4);
 }
 
 #[test]
@@ -534,7 +546,7 @@ fn every_articulation_leaves_headroom() {
             .fold(0.0f32, |a, v| a.max(v.abs()))
             .log10()
     };
-    for model in [0.0, 1.0] {
+    for model in [0.0, 1.0, 2.0] {
         let models = ["kick", "snare", "toms", "hats", "ride", "crash"];
         let set: Vec<String> = models.iter().map(|m| format!("{m}_model")).collect();
         let set: Vec<(&str, f64)> = set.iter().map(|k| (k.as_str(), model)).collect();

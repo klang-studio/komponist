@@ -41,6 +41,20 @@
     "tail.rms_l": -36.42,
     "tail.rms_r": -35.01
   },
+  "Digital": {
+    "groove.high": -46.11,
+    "groove.low": -29.31,
+    "groove.mid": -32.73,
+    "groove.peak": -9.49,
+    "groove.rms_l": -26.07,
+    "groove.rms_r": -25.59,
+    "tail.high": -63.8,
+    "tail.low": -53.53,
+    "tail.mid": -41.13,
+    "tail.peak": -22.48,
+    "tail.rms_l": -43.25,
+    "tail.rms_r": -36.2
+  },
   "Funk": {
     "groove.high": -45.29,
     "groove.low": -28.4,

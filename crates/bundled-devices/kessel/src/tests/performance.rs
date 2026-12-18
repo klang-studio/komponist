@@ -57,7 +57,12 @@ fn dense_pattern_stays_under_5_percent_of_a_core() {
         store.bytes() as f64 / 1048576.0,
         started.elapsed()
     );
-    for (name, preset) in [("Studio", 0), ("Circuit", 6)] {
+    for name in ["Studio", "Circuit", "Digital"] {
+        let preset = SPEC
+            .presets()
+            .iter()
+            .position(|preset| preset.name == name)
+            .unwrap();
         let values = SPEC.preset_values(preset).unwrap();
         let mut d = dsp();
         for (wire, v) in values.iter().enumerate() {
@@ -85,4 +90,39 @@ fn dense_pattern_stays_under_5_percent_of_a_core() {
             assert!(load < 5.0, "{name}: {load:.2} % of a core");
         }
     }
+}
+
+/// Compare steady repeated kicks in isolation using identical engine and output work.
+#[test]
+#[ignore = "timing: run in release with --ignored --nocapture"]
+fn fm_kick_costs_less_than_the_analog_kick() {
+    use std::{hint::black_box, time::Instant};
+
+    if cfg!(debug_assertions) {
+        eprintln!("run this timing test in release");
+        return;
+    }
+    let time = |model| {
+        (0..3)
+            .map(|_| {
+                let mut engine = engine_with(RATE, &[("kick_model", model), ("kit_room", 0.0)]);
+                let mut l = [0.0; 64];
+                let mut r = [0.0; 64];
+                let started = Instant::now();
+                for _ in 0..96 {
+                    engine.strike(Art::Kick, 110);
+                    for _ in 0..75 {
+                        engine.process([&mut l, &mut r]);
+                        black_box((&l, &r));
+                    }
+                }
+                started.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let analog = time(1.0);
+    let fm = time(2.0);
+    eprintln!("9.6 s of kick audio: analog {analog:?}, FM {fm:?}");
+    assert!(fm < analog);
 }

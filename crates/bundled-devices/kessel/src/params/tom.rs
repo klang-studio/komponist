@@ -1,6 +1,6 @@
 //! The toms: one shared model switch (slot 0 of tom 1's block), every other parameter per tom: slots and declarations.
 
-use super::{Obj, Table, common, id, millis, model, pct, seconds};
+use super::{Obj, Table, common, fm_index, fm_ratio, id, millis, model, pct, seconds};
 use komponist_model::params::{ParamInfo, ParamKind, Unit};
 
 pub const DROP: usize = 4;
@@ -12,6 +12,12 @@ pub const A_DECAY: usize = 20;
 pub const A_DEPTH: usize = 21;
 pub const A_TIME: usize = 22;
 pub const A_NOISE: usize = 23;
+
+pub const F_RATIO: usize = 34;
+pub const F_INDEX: usize = 35;
+pub const F_DECAY: usize = 36;
+pub const F_DEPTH: usize = 37;
+pub const F_TIME: usize = 38;
 
 impl Table {
     /// Declares the toms: one shared model switch (slot 0 of tom 1's block), every other parameter per tom, in table order.
@@ -78,6 +84,35 @@ impl Table {
                 o,
                 A_NOISE,
                 pct(id(o, "analog_noise"), t.param_kessel_noise(), 0.25),
+            );
+            self.push(o, F_RATIO, fm_ratio(t, o, true, 1.0));
+            self.push(o, F_INDEX, fm_index(t, o, 1.3));
+            self.push(
+                o,
+                F_DECAY,
+                seconds(
+                    id(o, "fm_decay"),
+                    t.param_kessel_decay(),
+                    0.05,
+                    3.0,
+                    [0.45, 0.55, 0.75][i],
+                ),
+            );
+            self.push(
+                o,
+                F_DEPTH,
+                ParamInfo::new(
+                    id(o, "fm_depth"),
+                    t.param_kessel_depth(),
+                    ParamKind::lin(0.0, 24.0),
+                    7.0,
+                )
+                .unit(Unit::Semitones),
+            );
+            self.push(
+                o,
+                F_TIME,
+                millis(id(o, "fm_time"), t.param_time(), 2.0, 300.0, 50.0),
             );
         }
     }

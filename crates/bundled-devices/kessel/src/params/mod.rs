@@ -83,7 +83,7 @@ impl Obj {
 
 /// Slots every component shares.
 pub mod common {
-    /// The model switch (Akustisch · Analog); the toms' is in tom 1's block.
+    /// The model switch (Akustisch · Analog · FM); the toms' is in tom 1's block.
     pub const MODEL: usize = 0;
     pub const TUNE: usize = 1;
     pub const PAN: usize = 2;
@@ -92,6 +92,8 @@ pub mod common {
     pub const ACOUSTIC: usize = 4;
     /// The first analog slot.
     pub const ANALOG: usize = 20;
+    /// The first FM slot.
+    pub const FM: usize = 34;
 }
 
 /// One row of the table.
@@ -122,9 +124,29 @@ fn part_name(t: Lang, obj: Obj, id: &str) -> String {
     }
 }
 
-/// The model switch's choices, by index.
-pub const ACOUSTIC: usize = 0;
-pub const ANALOG: usize = 1;
+/// Models in the order of the plain values of a part's model parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModelKind {
+    Acoustic,
+    Analog,
+    Fm,
+}
+
+impl ModelKind {
+    pub(crate) const ALL: [Self; 3] = [Self::Acoustic, Self::Analog, Self::Fm];
+    pub(crate) const COUNT: usize = Self::ALL.len();
+
+    pub(crate) const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub(crate) fn from_plain(value: f32) -> Self {
+        Self::ALL
+            .get(value.round() as usize)
+            .copied()
+            .unwrap_or(Self::Acoustic)
+    }
+}
 
 fn pct(id: ParamId, name: &str, default: f64) -> ParamInfo {
     ParamInfo::new(id, name, ParamKind::lin(0.0, 1.0), default).unit(Unit::Percent)
@@ -190,6 +212,7 @@ pub fn model_names(t: Lang) -> Vec<&'static str> {
     vec![
         t.choice_kessel_model_acoustic(),
         t.choice_kessel_model_analog(),
+        t.choice_kessel_model_fm(),
     ]
 }
 
@@ -267,6 +290,29 @@ fn model(t: Lang, key: ParamId) -> ParamInfo {
     choice(key, t.param_kessel_model(), model_names(t), 0.0)
 }
 
+fn fm_ratio(t: Lang, o: Obj, stepped: bool, default: f64) -> ParamInfo {
+    let kind = if stepped {
+        ParamKind::Float {
+            min: 0.5,
+            max: 4.0,
+            scale: Scale::Lin,
+            steps: 7,
+        }
+    } else {
+        ParamKind::lin(0.5, 4.0)
+    };
+    ParamInfo::new(id(o, "fm_ratio"), t.label_kessel_fm_ratio(), kind, default)
+}
+
+fn fm_index(t: Lang, o: Obj, default: f64) -> ParamInfo {
+    ParamInfo::new(
+        id(o, "fm_index"),
+        t.label_kessel_fm_modulation(),
+        ParamKind::lin(0.0, 6.0),
+        default,
+    )
+}
+
 /// The parameters in language `t`, by core index.
 pub fn params(t: Lang) -> Vec<ParamInfo> {
     table(t).into_iter().map(|d| d.info).collect()
@@ -303,6 +349,10 @@ fn card_text(t: Lang, id: &str) -> Option<&'static str> {
         "kick_reso_head" => t.label_kessel_card_reso_head(),
         "kick_reso_tune" => t.label_kessel_card_reso_tuning(),
         "kick_shell" => t.label_kessel_card_shell_ring(),
+        _ if id.ends_with("_fm_index") => t.label_kessel_card_fm_modulation(),
+        _ if id.ends_with("_fm_feedback") => t.label_kessel_card_fm_feedback(),
+        "snare_fm_noise_decay" => t.label_kessel_card_noise_decay(),
+        "kick_fm_mod_decay" => t.label_kessel_card_fm_mod_decay(),
         "kick_mic" => t.label_kessel_card_mic(),
         "snare_wire_tension" => t.label_kessel_card_wire_tension(),
         "snare_rim_tone" => t.label_kessel_card_rim_tone(),
@@ -357,6 +407,7 @@ pub(crate) fn effects() -> Vec<Effect> {
                     common::PAN | common::LEVEL => Effect::Mix,
                     common::TUNE => Effect::Tune,
                     _ if id.starts_with("clap_") => Effect::Live,
+                    s if s >= common::FM => Effect::Live,
                     s if s >= common::ANALOG => Effect::Analog,
                     _ => Effect::Acoustic,
                 }

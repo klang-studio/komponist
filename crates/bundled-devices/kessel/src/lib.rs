@@ -1,9 +1,8 @@
-//! **Kessel** (#580): an acoustic drum kit by physical modelling, with an analog model of every
-//! part (concept and spike in the internal notes, `proposals/devices/kessel`, `spikes/kessel`).
+//! **Kessel**: a drum kit with acoustic, analog and FM models (concept and spike in the internal notes, `proposals/devices/kessel`, `spikes/kessel`).
 //!
 //! Seven components (kick, snare with its clap, three toms, hi-hat, ride, crash) are objects
 //! that keep ringing: a strike adds energy, nothing is ever stolen. Every component plays its
-//! acoustic model or the analog circuit drum machines use for it ([`params::common::MODEL`]).
+//! acoustic, analog or FM model ([`params::common::MODEL`]).
 //!
 //! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
 //!   (`membrane`, `wires`, `modal`, `exciter`).
@@ -15,6 +14,8 @@
 //!   store shared by every instance (`sampler`).
 //! - Analog models: bridged-T resonators, the snare circuit, the six-square metallic cluster and
 //!   the clap circuit (`circuit`).
+//! - FM models: oversampled phase modulation with noise, feedback and a ride bell (`fm`).
+//!   The FM clap uses the analog noise circuit.
 //! - The kit bus: placement, overheads, room (`kit`), the note map and the objects
 //!   (`engine`).
 //! - The control grid (`grid`): control values (smoothers, glides, noise envelopes, sleep
@@ -61,6 +62,7 @@ mod clap;
 mod engine;
 mod exciter;
 mod filter;
+mod fm;
 mod grid;
 mod kit;
 mod layout;

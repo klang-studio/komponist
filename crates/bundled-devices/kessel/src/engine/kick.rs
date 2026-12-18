@@ -1,16 +1,22 @@
-//! The kick: a two-headed membrane (acoustic) or a bridged-T drum (analog).
+//! The kick: a two-headed membrane (acoustic) a bridged-T drum (analog), or a two-operator FM drum.
 
 use super::part::{Part, PartParameters};
 use crate::circuit::BridgedT;
 use crate::exciter::Contact;
 use crate::filter::semis;
+use crate::fm;
 use crate::membrane::{Membrane, MembraneSpec, Stroke};
-use crate::params::{ACOUSTIC, BLOCK, common, kick};
+use crate::params::{BLOCK, ModelKind, common, kick};
 
-pub(super) type Kick = Part<Membrane, BridgedT>;
+pub(super) type Kick = Part<Membrane, BridgedT, fm::Voice>;
 
 pub(super) fn new(fs: f32) -> Kick {
-    Part::new(fs, Membrane::new(24, fs, 11), BridgedT::new(fs, 41))
+    Part::with_fm(
+        fs,
+        Membrane::new(24, fs, 11),
+        BridgedT::new(fs, 41),
+        fm::Voice::kick(fs),
+    )
 }
 
 /// The acoustic kick's membrane for the values `v`, tuned `tune` semitones.
@@ -74,9 +80,23 @@ pub(super) fn strike(part: &mut Kick, params: &mut PartParameters, kit_tuning: f
         an.noise = 0.0;
         an.tone = v[kick::A_TONE];
     }
-    if model == ACOUSTIC {
-        part.acoustic.strike(Stroke::Hit, force);
-    } else {
-        part.analog.strike(force);
+    match model {
+        ModelKind::Acoustic => part.acoustic.strike(Stroke::Hit, force),
+        ModelKind::Analog => part.analog.strike(force),
+        ModelKind::Fm => {
+            let v = &params.values;
+            part.fm.strike(
+                fm::Patch {
+                    frequency: 47.0 * semis(v[common::TUNE] + kit_tuning),
+                    ratio: v[kick::F_RATIO],
+                    index: v[kick::F_INDEX],
+                    mod_decay: v[kick::F_MOD_DECAY] * 1e-3,
+                    decay: v[kick::F_DECAY],
+                    pitch_factor: semis(v[kick::F_DEPTH]),
+                    pitch_time: v[kick::F_TIME] * 1e-3,
+                },
+                force,
+            );
+        }
     }
 }

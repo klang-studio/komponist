@@ -41,14 +41,24 @@ fn play(model: f64, next: &mut dyn FnMut() -> usize) -> [Vec<f32>; 2] {
     set.extend([("kit_resonance", 0.8), ("kit_room", 0.5)]);
     let mut e = engine_with(RATE, &set);
     let mut out = [vec![0.0; TOTAL], vec![0.0; TOTAL]];
-    let events = events();
+    let mut events = events();
+    if model == 2.0 {
+        // With an FM kick ringing, switch to analog and back before the FM fade finishes.
+        events.extend([
+            (311, None, "kick_model", 1.0),
+            (313, Some(Art::Kick), "", 96.0),
+            (439, None, "kick_model", 2.0),
+            (441, Some(Art::Kick), "", 101.0),
+        ]);
+        events.sort_by_key(|event| event.0);
+    }
     let mut at = 0;
     let mut i = 0;
     while at < TOTAL {
         while i < events.len() && events[i].0 == at {
             let (_, art, id, value) = events[i];
             match art {
-                Some(art) => e.strike(art, value as u8),
+                Some(art) => assert_no_alloc::assert_no_alloc(|| e.strike(art, value as u8)),
                 None => {
                     let index = SPEC.wire(&ParamId::new(id)).unwrap() as usize;
                     e.set_param(index, SPEC.params()[index].snap(value));
@@ -79,7 +89,7 @@ fn first_difference(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2]) -> Option<(usize, f32,
 
 #[test]
 fn the_block_partition_does_not_change_the_sound() {
-    for model in [0.0, 1.0] {
+    for model in [0.0, 1.0, 2.0] {
         let reference = play(model, &mut || 64);
         let mut k = 0usize;
         let mut varying = move || {
