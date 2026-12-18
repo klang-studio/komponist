@@ -4,6 +4,17 @@
 use egui::Rect;
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResult, try_image_snapshot_options};
 use image::RgbaImage;
+use komponist_app::App;
+
+/// Include the shared toolbar and all lanes, even when the editor is maximized.
+pub fn dock_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
+    let layout = komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout);
+    assert!(layout.dock.bottom() <= layout.status.top());
+    if let Some(arrangement) = layout.arrangement {
+        assert!(arrangement.bottom() <= layout.dock.top());
+    }
+    Frame::capture(h).compare(name, layout.dock, 0.0)
+}
 
 /// Keep the pixels, scale and comparison settings together for all regions of the same pass.
 pub struct Frame {
