@@ -28,7 +28,7 @@ impl Frame {
         try_image_snapshot_options(&crop, name, &self.options)
     }
 
-    fn crop(&self, name: &str, target: Rect, padding: f32) -> RgbaImage {
+    pub(crate) fn crop(&self, name: &str, target: Rect, padding: f32) -> RgbaImage {
         let (w, h) = self.image.dimensions();
         let scale = self.scale;
         let bounds = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
