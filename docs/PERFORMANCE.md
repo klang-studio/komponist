@@ -617,6 +617,15 @@ worker counts to 0 and 4, and each measurement to 10 seconds after a one-second 
 `KOMPONIST_PERF_WORKLOAD` to a comma-separated subset of `instruments,effects,midi` to focus a
 sustained run.
 
+Select `KOMPONIST_PERF_WORKLOAD=pipe` for the packaged pipe organ workload (#600). It plays four
+successive ten-note chords at 48 kHz with the Prinzipal, Oktave, Superoktave, Mixtur IV, Gedackt
+and Trompete stops and flexible wind. The reference DSP budget is under 6% of one core. To
+separate DSP cost from the app callback, run the same registration and chord sequence offline:
+
+```bash
+cargo test --release -p komponist-pipe full_organ_cpu_budget -- --ignored --nocapture
+```
+
 - Setup time covers the scan and device attachment through readiness.
 - Callback p95 and p99 use unsmoothed per-callback loads in one-percentage-point bins.
   The last bin includes all loads of 400% and higher. The peak is the largest observed callback

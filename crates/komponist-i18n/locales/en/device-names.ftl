@@ -60,4 +60,4 @@ device-name-kessel = Kessel
 device-description-kessel = Drum kit from physical models and analog circuits. Recordings: Karoryfer Samples and VCSL (CC0).
 
 device-name-pipe = Pipe
-device-description-pipe = Modelled tonewheel and transistor organs with a rotating speaker.
+device-description-pipe = Modelled pipe, tonewheel and transistor organs. The electric organs have a rotating speaker.

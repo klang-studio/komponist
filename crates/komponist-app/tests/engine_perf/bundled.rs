@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use komponist_audio::HostKind;
-use komponist_model::{Device, DeviceId, DeviceRole, PluginRef, Project};
+use komponist_model::{
+    Device, DeviceId, DeviceRole, PluginRef, Project, Tick, TickRange,
+    edits::{self, NewClip, NewClipContent, NewNote, NewTrack},
+};
 use komponist_plugin_manager::{DeviceStatus, PluginDirs, PluginManagerEvent, ProcessorSetup};
 use komponist_session::device_host::{
     DeviceHost, PluginCatalogHost, PluginHost, PluginWindowHost, ProcessorHost,
@@ -25,6 +28,7 @@ enum Workload {
     ParallelInstruments,
     SerialEffects,
     MidiBeforeInstruments,
+    PipeOrgan,
 }
 
 impl Workload {
@@ -33,17 +37,89 @@ impl Workload {
             Ok("instruments") => vec![Self::ParallelInstruments],
             Ok("effects") => vec![Self::SerialEffects],
             Ok("midi") => vec![Self::MidiBeforeInstruments],
+            Ok("pipe") => vec![Self::PipeOrgan],
             Err(std::env::VarError::NotPresent) => vec![
                 Self::ParallelInstruments,
                 Self::SerialEffects,
                 Self::MidiBeforeInstruments,
             ],
-            _ => panic!("KOMPONIST_PERF_WORKLOAD must select instruments, effects or midi"),
+            _ => panic!("KOMPONIST_PERF_WORKLOAD must select instruments, effects, midi or pipe"),
         }
     }
 }
 
+/// The §4.7 organ load uses ten fingers and six manual stops, including
+/// the four-rank Mixture IV. Four 1.95 s chords at 120 BPM in a four-bar loop.
+fn pipe_organ_project(host: &PluginHost) -> Project {
+    const BAR: i64 = super::BAR;
+    let prepared = host
+        .manager()
+        .prepare_bundled_device(
+            "org.klang-studio.komponist.pipe",
+            Some("Plenum"),
+            &[
+                ("split", 0.0),
+                ("wind_stability", 0.0),
+                ("stop_stopped_8", 1.0),
+                ("stop_trumpet_8", 1.0),
+            ],
+            &[],
+        )
+        .expect("Pipe benchmark preset");
+    let (project, track) = edits::add_track(
+        &Project::new("Pipe organ performance"),
+        NewTrack {
+            name: Some("Pipe".into()),
+            hue: None,
+            instrument: Some(prepared.plugin),
+            index: None,
+            arm_exclusive: false,
+        },
+    )
+    .unwrap();
+    let chords = [
+        [48, 52, 55, 60, 64, 67, 72, 76, 79, 84],
+        [48, 53, 57, 60, 65, 69, 72, 77, 81, 84],
+        [47, 50, 55, 59, 62, 67, 71, 74, 79, 83],
+        [48, 52, 55, 60, 64, 67, 72, 76, 79, 84],
+    ];
+    let notes = chords
+        .into_iter()
+        .enumerate()
+        .flat_map(|(bar, chord)| {
+            chord.into_iter().map(move |pitch| NewNote {
+                start: Tick(bar as i64 * BAR),
+                length: Tick(BAR * 39 / 40),
+                pitch,
+                velocity: 64,
+            })
+        })
+        .collect();
+    let (mut project, _) = edits::add_clip(
+        &project,
+        track,
+        NewClip {
+            start: Tick::ZERO,
+            length: Tick(4 * BAR),
+            name: "Plenum".into(),
+            content: NewClipContent::Midi {
+                notes,
+                take_name: String::new(),
+            },
+        },
+    )
+    .unwrap();
+    Arc::make_mut(&mut Arc::make_mut(&mut project.tracks[0]).channel.devices[0]).state =
+        Some(prepared.state.expect("Pipe preset state"));
+    project.loop_range = TickRange::new(Tick::ZERO, Tick(4 * BAR));
+    project.loop_on = true;
+    project
+}
+
 fn build_project(workload: Workload, host: &PluginHost) -> Project {
+    if matches!(workload, Workload::PipeOrgan) {
+        return pipe_organ_project(host);
+    }
     let presets: BTreeMap<_, _> = HEXA_PRESETS
         .into_iter()
         .map(|name| {
@@ -84,7 +160,7 @@ fn build_project(workload: Workload, host: &PluginHost) -> Project {
         })
     };
     match workload {
-        Workload::ParallelInstruments => {}
+        Workload::PipeOrgan | Workload::ParallelInstruments => {}
         Workload::SerialEffects => {
             for index in 0..4 {
                 let effects = ["delay", "hall"]

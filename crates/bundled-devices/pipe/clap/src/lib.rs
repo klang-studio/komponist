@@ -26,6 +26,9 @@ enum Model {
     #[id = "transistor"]
     #[name = "Transistor"]
     Transistor,
+    #[id = "pipes"]
+    #[name = "Pipes"]
+    Pipes,
 }
 
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -76,6 +79,38 @@ enum Speed {
     Fast,
 }
 
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Temperament {
+    #[id = "equal"]
+    #[name = "Equal"]
+    Equal,
+    #[id = "werckmeister_iii"]
+    #[name = "Werckmeister III"]
+    Werckmeister,
+    #[id = "meantone"]
+    #[name = "Meantone"]
+    Meantone,
+    #[id = "kirnberger_iii"]
+    #[name = "Kirnberger III"]
+    Kirnberger,
+    #[id = "vallotti"]
+    #[name = "Vallotti"]
+    Vallotti,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Distance {
+    #[id = "case"]
+    #[name = "Case"]
+    Case,
+    #[id = "choir"]
+    #[name = "Choir"]
+    Choir,
+    #[id = "nave"]
+    #[name = "Nave"]
+    Nave,
+}
+
 impl DeviceDefinition for Pipe {
     const PUBLISH_FACTORY_PRESETS: bool = true;
     const SPEC: &'static Spec = &komponist_pipe::SPEC;
@@ -94,6 +129,8 @@ impl DeviceDefinition for Pipe {
             "perc_harmonic" => Binding::choice::<Harmonic>(info),
             "scanner" => Binding::choice::<Scanner>(info),
             "rotor_speed" => Binding::choice::<Speed>(info),
+            "temperament" => Binding::choice::<Temperament>(info),
+            "distance" => Binding::choice::<Distance>(info),
             _ => return None,
         };
         Some(binding)
@@ -108,7 +145,7 @@ impl AudioDefinition for Pipe {
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
         // Keep full parameter names for automation and short captions on the card.
-        let card_labels: [(&str, Text); 9] = [
+        let card_labels: [(&str, Text); 13] = [
             ("volume", Lang::pipe_card_volume),
             ("expression", Lang::pipe_card_expression),
             ("leakage", Lang::pipe_card_leakage),
@@ -118,6 +155,10 @@ impl AudioDefinition for Pipe {
             ("bass_level", Lang::pipe_card_bass_level),
             ("rotor_acceleration", Lang::pipe_card_rotor_acceleration),
             ("rotor_balance", Lang::pipe_card_rotor_balance),
+            ("wind_stability", Lang::pipe_card_wind_stability),
+            ("tremulant_depth", Lang::pipe_card_tremulant_depth),
+            ("tremulant_rate", Lang::pipe_card_tremulant_rate),
+            ("pipe_noise", Lang::pipe_card_pipe_noise),
         ];
         for (id, name) in card_labels {
             panel.card_labels.insert(ParamId::new(id), labels(name));
@@ -129,8 +170,30 @@ impl AudioDefinition for Pipe {
             .map(ParamId::new)
             .collect::<Vec<_>>();
         let groups = [
-            ("register", Lang::pipe_register as Text, register, 0),
-            ("rotor", Lang::pipe_rotor_speed as Text, rotor, 1),
+            ("register", Lang::pipe_register as Text, register, Some(0)),
+            ("rotor", Lang::pipe_rotor_speed as Text, rotor, Some(1)),
+            (
+                "pipe_register",
+                Lang::pipe_register as Text,
+                komponist_pipe::pipe_register_params()
+                    .map(ParamId::new)
+                    .collect(),
+                Some(2),
+            ),
+            (
+                "wind",
+                Lang::pipe_wind as Text,
+                komponist_pipe::wind_params().map(ParamId::new).collect(),
+                Some(3),
+            ),
+            (
+                "intonation",
+                Lang::pipe_voicing as Text,
+                komponist_pipe::intonation_params()
+                    .map(ParamId::new)
+                    .collect(),
+                None,
+            ),
         ];
         for (key, label, params, page) in groups {
             for preset in Self::SPEC.presets() {
@@ -152,7 +215,7 @@ impl AudioDefinition for Pipe {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: Some(page),
+                page,
             });
         }
         Some(panel)

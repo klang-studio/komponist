@@ -1,4 +1,4 @@
-//! Pipe's electric organs, with a manual and pedal division sharing the output stage.
+//! Pipe's organs, with shared manual and pedal routing and model-specific output stages.
 #![forbid(unsafe_code)]
 
 use komponist_device_core::{Dsp, INITIAL_RATE};
@@ -6,26 +6,32 @@ use komponist_device_core::{Dsp, INITIAL_RATE};
 mod device;
 mod dsp;
 mod keys;
+mod pipes;
 mod rotor;
+mod temperament;
 #[cfg(test)]
 mod tests;
 mod tonewheel;
 mod transistor;
 
-pub use device::{NAME, SPEC, register_params, rotor_params};
+pub use device::{
+    NAME, SPEC, intonation_params, pipe_register_params, register_params, rotor_params, wind_params,
+};
 
 use device::Wire;
 use dsp::{Amp, db_gain, smoothing};
 use keys::Key;
 use rotor::{Rotor, RotorSettings, Speed};
+use temperament::{Temperament as AcousticTemperament, Tuning as AcousticTuning};
 use tonewheel::{ToneSettings, Tonewheel};
 use transistor::{Transistor, TransistorSettings};
 
-/// The acoustic engines belong to #600 and #601. Their model slots
-/// (0 and 1) stay reserved; the CLAP adapter publishes only playable models.
+/// Internal model slots follow the Pipe concept. The CLAP adapter keeps
+/// the shipped electric choice indices first and appends the acoustic models.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 enum Model {
+    Pipes = 0,
     #[default]
     Tonewheel = 2,
     Transistor = 3,
@@ -36,6 +42,9 @@ struct Patch {
     volume: f32,
     expression: f32,
     a4: f32,
+    temperament: AcousticTemperament,
+    temperament_key: u8,
+    pipes: pipes::Settings,
     split: Option<u8>,
     tonewheel: ToneSettings,
     transistor: TransistorSettings,
@@ -51,6 +60,9 @@ impl Default for Patch {
             volume: 0.0,
             expression: 0.0,
             a4: 440.0,
+            temperament: AcousticTemperament::Equal,
+            temperament_key: 0,
+            pipes: pipes::Settings::default(),
             split: None,
             tonewheel: ToneSettings::default(),
             transistor: TransistorSettings::default(),
@@ -79,17 +91,50 @@ impl Patch {
         let on = value >= 0.5;
         match wire {
             Model => {
-                self.model = if on {
-                    crate::Model::Transistor
-                } else {
-                    crate::Model::Tonewheel
+                self.model = match value as u8 {
+                    1 => crate::Model::Transistor,
+                    2 => crate::Model::Pipes,
+                    _ => crate::Model::Tonewheel,
                 }
             }
             Volume => self.volume = db_gain(f),
             Expression => self.expression = f,
             Tuning => self.a4 = f,
             Split => self.split = on.then_some(value as u8 + 35),
-            Touch => self.tonewheel.touch = f,
+            Touch => {
+                self.tonewheel.touch = f;
+                self.pipes.touch = f;
+            }
+            StopPrincipal | StopOctave | StopFifteenth | StopMixture | StopStopped
+            | StopChimney | StopNazard | StopTierce | StopGamba | StopTrumpet | StopCromorne
+            | StopSubbass | StopOctaveBass | StopTrombone => {
+                self.pipes.stops[wire as usize - StopPrincipal as usize] = on;
+            }
+            PipeScale => self.pipes.scale = f,
+            PipeChiff => self.pipes.chiff = f,
+            PipeNoise => self.pipes.noise = f,
+            WindPressure => self.pipes.wind_pressure = f,
+            WindStability => self.pipes.wind_stability = f,
+            TremulantDepth => self.pipes.tremulant_depth = f,
+            TremulantRate => self.pipes.tremulant_rate = f,
+            Swell => self.pipes.swell = on,
+            Temperament => {
+                self.temperament = match value as u8 {
+                    1 => AcousticTemperament::WerckmeisterIII,
+                    2 => AcousticTemperament::Meantone,
+                    3 => AcousticTemperament::KirnbergerIII,
+                    4 => AcousticTemperament::Vallotti,
+                    _ => AcousticTemperament::Equal,
+                };
+            }
+            TemperamentKey => self.temperament_key = value as u8,
+            Distance => {
+                self.pipes.distance = match value as u8 {
+                    1 => pipes::Distance::Choir,
+                    2 => pipes::Distance::Nave,
+                    _ => pipes::Distance::Case,
+                };
+            }
             Drawbar16 | Drawbar513 | Drawbar8 | Drawbar4 | Drawbar223 | Drawbar2 | Drawbar135
             | Drawbar113 | Drawbar1 => {
                 self.tonewheel.drawbars[wire as usize - Drawbar16 as usize] = value as u8;
@@ -190,6 +235,9 @@ impl ModelFade {
 
 struct Pipe {
     patch: Patch,
+    pipes: pipes::Organ,
+    acoustic_tuning: AcousticTuning,
+    active_tuning: (f32, AcousticTemperament, u8),
     tonewheel: Tonewheel,
     transistor: Transistor,
     amp: Amp,
@@ -212,6 +260,13 @@ impl Pipe {
     fn new() -> Self {
         let patch = Patch::default();
         let mut organ = Self {
+            pipes: pipes::Organ::new(INITIAL_RATE),
+            acoustic_tuning: AcousticTuning::new(
+                patch.a4,
+                patch.temperament,
+                patch.temperament_key,
+            ),
+            active_tuning: (patch.a4, patch.temperament, patch.temperament_key),
             tonewheel: Tonewheel::new(INITIAL_RATE),
             transistor: Transistor::new(INITIAL_RATE),
             amp: Amp::new(INITIAL_RATE),
@@ -237,9 +292,28 @@ impl Pipe {
     fn gate(&mut self, key: Option<Key>, velocity: Option<f32>) {
         let Some(key) = key else { return };
         match (self.model, velocity) {
+            (Model::Pipes, _) => self.pipes.gate(key, velocity, &self.acoustic_tuning),
             (Model::Tonewheel, Some(v)) => self.tonewheel.note_on(key, v),
             (Model::Tonewheel, None) => self.tonewheel.note_off(key),
             (Model::Transistor, _) => self.transistor.gate(key, velocity.is_some()),
+        }
+    }
+
+    fn process_pipes(&mut self, left: &mut [f32], right: &mut [f32], expression: f32) {
+        const FRAMES: usize = 16;
+        for (left, right) in left.chunks_mut(FRAMES).zip(right.chunks_mut(FRAMES)) {
+            let size = left.len().min(right.len());
+            let mut control = [0.0; FRAMES];
+            for parameter in &mut control[..size] {
+                self.expression += self.slew * (expression - self.expression);
+                *parameter = self.expression;
+            }
+            let mut output = [[0.0; 2]; FRAMES];
+            self.pipes.render(&control[..size], &mut output[..size]);
+            for ((l, r), frame) in left.iter_mut().zip(right).zip(output) {
+                self.level += self.slew * (self.patch.volume - self.level);
+                [*l, *r] = self.fade.mix(frame.map(|sample| sample * self.level));
+            }
         }
     }
 
@@ -256,6 +330,19 @@ impl Pipe {
         }
         self.dirty = false;
         match self.patch.model {
+            Model::Pipes => {
+                let tuning = (
+                    self.patch.a4,
+                    self.patch.temperament,
+                    self.patch.temperament_key,
+                );
+                if tuning != self.active_tuning {
+                    self.acoustic_tuning = AcousticTuning::new(tuning.0, tuning.1, tuning.2);
+                    self.active_tuning = tuning;
+                }
+                self.pipes
+                    .configure(self.patch.pipes, &self.acoustic_tuning);
+            }
             Model::Tonewheel => self
                 .tonewheel
                 .configure(self.patch.tonewheel, self.patch.a4),
@@ -268,6 +355,7 @@ impl Pipe {
             self.fade.start();
             self.model = self.patch.model;
             self.split = self.patch.split;
+            self.pipes.reset();
             self.tonewheel.reset();
             self.transistor.reset();
             self.amp.reset();
@@ -295,6 +383,7 @@ impl Pipe {
 
 impl Dsp for Pipe {
     fn activate(&mut self, sample_rate: f32) {
+        self.pipes = pipes::Organ::new(sample_rate);
         self.tonewheel = Tonewheel::new(sample_rate);
         self.transistor = Transistor::new(sample_rate);
         self.amp = Amp::new(sample_rate);
@@ -326,14 +415,19 @@ impl Dsp for Pipe {
     fn process(&mut self, _input: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
         self.apply();
         let target_expr = self.patch.expression * self.expression_cc;
+        if self.model == Model::Pipes {
+            self.process_pipes(left, right, target_expr);
+            return;
+        }
         let target_wet = if self.patch.bypass { 0.0 } else { 1.0 };
         for (l, r) in left.iter_mut().zip(right) {
+            self.level += self.slew * (self.patch.volume - self.level);
+            self.expression += self.slew * (target_expr - self.expression);
             let raw = match self.model {
+                Model::Pipes => unreachable!(),
                 Model::Tonewheel => self.tonewheel.tick(),
                 Model::Transistor => self.transistor.tick(),
             };
-            self.level += self.slew * (self.patch.volume - self.level);
-            self.expression += self.slew * (target_expr - self.expression);
             self.drive += self.slew * (self.patch.drive - self.drive);
             self.wet += self.slew * (target_wet - self.wet);
             let dry = self.amp.tick(raw, self.expression, self.drive);
@@ -375,6 +469,7 @@ impl Dsp for Pipe {
 
     fn all_notes_off(&mut self) {
         self.held.fill(None);
+        self.pipes.reset();
         self.tonewheel.reset();
         self.transistor.reset();
         self.amp.reset();

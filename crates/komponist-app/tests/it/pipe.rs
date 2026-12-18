@@ -51,7 +51,10 @@ fn the_provisional_pipe_panel_is_usable_in_both_languages() {
         click_at(&mut h, percussion.center());
         h.run_steps(5);
         assert_authored_plain(h.state(), device, "percussion", 1.0);
-        for (page, name) in ["register", "works"].into_iter().enumerate() {
+        for (page, name) in ["register", "works", "pipes", "wind"]
+            .into_iter()
+            .enumerate()
+        {
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
             h.run_steps(6);
@@ -59,6 +62,18 @@ fn the_provisional_pipe_panel_is_usable_in_both_languages() {
                 h.get_by_role_and_label(Role::Slider, lang.pipe_card_volume());
                 h.get_by_role_and_label(Role::ComboBox, lang.pipe_rotor_speed());
                 h.get_by_role_and_label(Role::SpinButton, lang.pipe_split());
+            }
+            if page == 2 {
+                let principal = h
+                    .get_by_role_and_label(Role::Button, lang.pipe_stop_principal_8())
+                    .rect();
+                click_at(&mut h, principal.center());
+                h.run_steps(5);
+                assert_authored_plain(h.state(), device, "stop_principal_8", 0.0);
+            }
+            if page == 3 {
+                h.get_by_role_and_label(Role::ComboBox, lang.pipe_temperament());
+                h.get_by_role_and_label(Role::Button, lang.pipe_swell());
             }
             if let Some(dir) = &screenshots {
                 let suffix = if lang == Lang::En { "-en" } else { "" };

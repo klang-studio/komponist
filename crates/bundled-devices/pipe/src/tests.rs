@@ -1,4 +1,4 @@
-use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use assert_no_alloc::assert_no_alloc;
 use komponist_device_core::{
     InternalProcessor,
     testing::{assert_every_param_on_the_card, assert_spec_contract, features},
@@ -8,8 +8,9 @@ use komponist_processor::Processor;
 
 use crate::{Dsp, Pipe, SPEC, device, dsp};
 
+#[cfg(debug_assertions)]
 #[global_allocator]
-static ALLOCATOR: AllocDisabler = AllocDisabler;
+static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn set(organ: &mut dyn Dsp, id: &str, value: f64) {
     organ.set_param(SPEC.wire(&ParamId::new(id)).unwrap() as usize, value);
@@ -40,7 +41,17 @@ fn bilingual_spec_layout_and_presets_keep_their_contract() {
             .iter()
             .map(|preset| preset.name)
             .collect::<Vec<_>>(),
-        ["Gospel", "Jazz Trio", "Full Bars", "Sixties"]
+        [
+            "Gospel",
+            "Jazz Trio",
+            "Full Bars",
+            "Sixties",
+            "Plenum",
+            "Flute Choir",
+            "Cornet",
+            "Trumpet Solo",
+            "Chapel"
+        ]
     );
 }
 
@@ -49,6 +60,9 @@ fn private_parameter_ids_keep_reserved_blocks() {
     for (author_id, block) in [
         ("model", 0..=31),
         ("touch", 0..=31),
+        ("stop_principal_8", 32..=95),
+        ("stop_trombone_16", 32..=95),
+        ("temperament_key", 32..=95),
         ("drawbar_16", 160..=223),
         ("leakage", 160..=223),
         ("tab_16", 224..=287),
@@ -89,8 +103,8 @@ fn held_notes_follow_drawbars_and_the_split() {
 }
 
 #[test]
-fn both_models_use_only_the_lower_registration_below_the_split() {
-    for model in [0.0, 1.0] {
+fn all_models_use_only_the_lower_registration_below_the_split() {
+    for model in [0.0, 1.0, 2.0] {
         let mut organ = Pipe::new();
         for (id, value) in [
             ("model", model),
@@ -100,15 +114,21 @@ fn both_models_use_only_the_lower_registration_below_the_split() {
             ("pedal_8", 0.0),
             ("bass_16", 0.0),
             ("bass_8", 0.0),
+            ("stop_subbass_16", 0.0),
         ] {
             set(&mut organ, id, value);
         }
         organ.activate(48_000.0);
         organ.note_on(47, 100);
         assert_eq!(peak(render(&mut organ)), 0.0);
-        let id = if model == 0.0 { "pedal_8" } else { "bass_8" };
-        set(&mut organ, id, if model == 0.0 { 8.0 } else { 1.0 });
-        assert!(peak(render(&mut organ)) > 0.005);
+        let (id, value) = match model as u8 {
+            0 => ("pedal_8", 8.0),
+            1 => ("bass_8", 1.0),
+            _ => ("stop_octave_bass_8", 1.0),
+        };
+        set(&mut organ, id, value);
+        let max = (0..24).fold(0.0_f32, |max, _| max.max(peak(render(&mut organ))));
+        assert!(max > 0.005, "model {model}: {max}");
     }
 }
 

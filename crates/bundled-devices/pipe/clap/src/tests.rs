@@ -21,7 +21,7 @@ fn the_layout_uses_unique_stable_clap_ids_and_exposes_the_parts() {
         assert!(seen.insert(wire), "duplicate wire {wire}");
     }
     assert_eq!(ids.len(), seen.len());
-    assert_eq!(layout["param_groups"].as_array().unwrap().len(), 2);
+    assert_eq!(layout["param_groups"].as_array().unwrap().len(), 5);
     assert!(
         layout["group_presets"]
             .as_array()

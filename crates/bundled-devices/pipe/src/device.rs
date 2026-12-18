@@ -33,7 +33,7 @@ pub static SPEC: Spec = Spec {
 
 /// Section IDs inside Pipe. The adapter passes the dense index into TABLE and
 /// nice-plug hashes the stable author IDs for its external CLAP parameter IDs.
-/// The gaps (32–95 and 96–159) are reserved for pipes and free reeds.
+/// Block 32–95 holds the pipes. Block 96–159 is reserved for free reeds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub(crate) enum Wire {
@@ -43,6 +43,31 @@ pub(crate) enum Wire {
     Tuning = 3,
     Split = 4,
     Touch = 5,
+    StopPrincipal = 32,
+    StopOctave = 33,
+    StopFifteenth = 34,
+    StopMixture = 35,
+    StopStopped = 36,
+    StopChimney = 37,
+    StopNazard = 38,
+    StopTierce = 39,
+    StopGamba = 40,
+    StopTrumpet = 41,
+    StopCromorne = 42,
+    StopSubbass = 43,
+    StopOctaveBass = 44,
+    StopTrombone = 45,
+    PipeScale = 46,
+    PipeChiff = 47,
+    PipeNoise = 48,
+    WindPressure = 49,
+    WindStability = 50,
+    TremulantDepth = 51,
+    TremulantRate = 52,
+    Swell = 53,
+    Temperament = 54,
+    TemperamentKey = 55,
+    Distance = 56,
     Drawbar16 = 160,
     Drawbar513 = 161,
     Drawbar8 = 162,
@@ -83,7 +108,7 @@ use Wire::*;
 
 type AuthorParam = (Wire, &'static str, fn(Lang) -> &'static str);
 
-const TABLE: [AuthorParam; 41] = [
+const TABLE: [AuthorParam; 66] = [
     (Model, "model", Lang::pipe_model),
     (Volume, "volume", Lang::pipe_volume),
     (Expression, "expression", Lang::pipe_expression),
@@ -129,6 +154,63 @@ const TABLE: [AuthorParam; 41] = [
     (Balance, "rotor_balance", Lang::pipe_rotor_balance),
     (Mics, "rotor_mics", Lang::pipe_rotor_mics),
     (Bypass, "rotor_off", Lang::pipe_rotor_off),
+    (
+        StopPrincipal,
+        "stop_principal_8",
+        Lang::pipe_stop_principal_8,
+    ),
+    (StopOctave, "stop_octave_4", Lang::pipe_stop_octave_4),
+    (
+        StopFifteenth,
+        "stop_fifteenth_2",
+        Lang::pipe_stop_fifteenth_2,
+    ),
+    (StopMixture, "stop_mixture", Lang::pipe_stop_mixture),
+    (StopStopped, "stop_stopped_8", Lang::pipe_stop_stopped_8),
+    (StopChimney, "stop_chimney_4", Lang::pipe_stop_chimney_4),
+    (
+        StopNazard,
+        "stop_nazard_2_2_3",
+        Lang::pipe_stop_nazard_2_2_3,
+    ),
+    (
+        StopTierce,
+        "stop_tierce_1_3_5",
+        Lang::pipe_stop_tierce_1_3_5,
+    ),
+    (StopGamba, "stop_gamba_8", Lang::pipe_stop_gamba_8),
+    (StopTrumpet, "stop_trumpet_8", Lang::pipe_stop_trumpet_8),
+    (StopCromorne, "stop_cromorne_8", Lang::pipe_stop_cromorne_8),
+    (StopSubbass, "stop_subbass_16", Lang::pipe_stop_subbass_16),
+    (
+        StopOctaveBass,
+        "stop_octave_bass_8",
+        Lang::pipe_stop_octave_bass_8,
+    ),
+    (
+        StopTrombone,
+        "stop_trombone_16",
+        Lang::pipe_stop_trombone_16,
+    ),
+    (PipeScale, "pipe_scale", Lang::pipe_scale),
+    (PipeChiff, "pipe_chiff", Lang::pipe_chiff),
+    (PipeNoise, "pipe_noise", Lang::pipe_noise),
+    (WindPressure, "wind_pressure", Lang::pipe_wind_pressure),
+    (WindStability, "wind_stability", Lang::pipe_wind_stability),
+    (
+        TremulantDepth,
+        "tremulant_depth",
+        Lang::pipe_tremulant_depth,
+    ),
+    (TremulantRate, "tremulant_rate", Lang::pipe_tremulant_rate),
+    (Swell, "swell", Lang::pipe_swell),
+    (Temperament, "temperament", Lang::pipe_temperament),
+    (
+        TemperamentKey,
+        "temperament_key",
+        Lang::pipe_temperament_key,
+    ),
+    (Distance, "distance", Lang::pipe_distance),
 ];
 
 pub(crate) fn wire(index: usize) -> Option<Wire> {
@@ -158,12 +240,36 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         .into_iter()
         .map(|(wire, id, label)| {
             let (kind, default, unit) = match wire {
-                Model => choice(&[t.pipe_tonewheel(), t.pipe_transistor()], 0.0),
+                Model => choice(
+                    &[t.pipe_tonewheel(), t.pipe_transistor(), t.pipe_pipes()],
+                    0.0,
+                ),
                 Volume => (ParamKind::lin(-60.0, 6.0), -6.0, Unit::Db),
                 Expression => pct(1.0),
                 Tuning => (ParamKind::lin(415.0, 466.0), 440.0, Unit::Hz),
                 Split => (ParamKind::Int { min: 0, max: 37 }, 13.0, Unit::None),
                 Touch => pct(0.0),
+                StopPrincipal | StopSubbass => flag(1.0),
+                StopOctave | StopFifteenth | StopMixture | StopStopped | StopChimney
+                | StopNazard | StopTierce | StopGamba | StopTrumpet | StopCromorne
+                | StopOctaveBass | StopTrombone | Swell => flag(0.0),
+                PipeScale | PipeChiff | PipeNoise => pct(0.5),
+                WindPressure => (ParamKind::lin(0.7, 1.3), 1.0, Unit::Percent),
+                WindStability => pct(0.8),
+                TremulantDepth => pct(0.0),
+                TremulantRate => (ParamKind::lin(4.0, 8.0), 5.5, Unit::Hz),
+                Temperament => choice(
+                    &[
+                        t.pipe_equal(),
+                        t.pipe_werckmeister(),
+                        t.pipe_meantone(),
+                        t.pipe_kirnberger(),
+                        t.pipe_vallotti(),
+                    ],
+                    0.0,
+                ),
+                TemperamentKey => (ParamKind::Int { min: 0, max: 11 }, 0.0, Unit::None),
+                Distance => choice(&[t.pipe_case(), t.pipe_choir(), t.pipe_nave()], 0.0),
                 Drawbar16 => bar(8.0),
                 Drawbar513 => bar(8.0),
                 Drawbar8 => bar(8.0),
@@ -221,6 +327,12 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                         note_name(value as u8 + 35)
                     }
                 })
+            } else if wire == TemperamentKey {
+                info.formatted(|value| {
+                    let note = note_name(value as u8 + 60);
+                    note.trim_end_matches(|character: char| character.is_ascii_digit())
+                        .to_owned()
+                })
             } else {
                 info
             }
@@ -231,6 +343,37 @@ fn params(t: Lang) -> Vec<ParamInfo> {
 const DRAWBARS: [Wire; 11] = [
     Drawbar16, Drawbar513, Drawbar8, Drawbar4, Drawbar223, Drawbar2, Drawbar135, Drawbar113,
     Drawbar1, Pedal16, Pedal8,
+];
+const STOPS: [Wire; 14] = [
+    StopPrincipal,
+    StopOctave,
+    StopFifteenth,
+    StopMixture,
+    StopStopped,
+    StopChimney,
+    StopNazard,
+    StopTierce,
+    StopGamba,
+    StopTrumpet,
+    StopCromorne,
+    StopSubbass,
+    StopOctaveBass,
+    StopTrombone,
+];
+const WIND: [Wire; 5] = [
+    WindPressure,
+    WindStability,
+    TremulantDepth,
+    TremulantRate,
+    Swell,
+];
+const INTONATION: [Wire; 6] = [
+    PipeScale,
+    PipeChiff,
+    PipeNoise,
+    Temperament,
+    TemperamentKey,
+    Distance,
 ];
 const ROTOR: [Wire; 6] = [Drive, RotorSpeed, Acceleration, Balance, Mics, Bypass];
 
@@ -287,6 +430,45 @@ fn layout(t: Lang) -> DeviceLayout {
         half(4, 1, 2, Half::Bottom, WidgetKind::ToggleButton, Bypass),
         half(6, 1, 1, Half::Top, WidgetKind::Number, Split),
     ]);
+    let stop_cells = STOPS
+        .iter()
+        .enumerate()
+        .map(|(index, wire)| {
+            let row = index as u8 / 8;
+            let slot = if index % 8 < 4 {
+                Half::Top
+            } else {
+                Half::Bottom
+            };
+            half(
+                (index as u8 % 4) * 3,
+                row,
+                3,
+                slot,
+                WidgetKind::ToggleButton,
+                *wire,
+            )
+        })
+        .collect();
+    let mut pipe_works = knobs(
+        &[
+            WindPressure,
+            WindStability,
+            TremulantDepth,
+            TremulantRate,
+            PipeScale,
+            PipeChiff,
+            PipeNoise,
+        ],
+        0,
+    );
+    pipe_works.extend([
+        half(0, 1, 2, Half::Top, WidgetKind::Dropdown, Temperament),
+        half(3, 1, 2, Half::Top, WidgetKind::Number, TemperamentKey),
+        half(5, 1, 2, Half::Top, WidgetKind::Dropdown, Distance),
+        half(7, 1, 3, Half::Top, WidgetKind::ToggleButton, Swell),
+    ]);
+
     DeviceLayout::paged(vec![
         Page {
             name: t.pipe_register().into(),
@@ -298,6 +480,18 @@ fn layout(t: Lang) -> DeviceLayout {
             name: t.pipe_works().into(),
             cols: 12,
             cells: works,
+            dividers: vec![],
+        },
+        Page {
+            name: t.pipe_pipes().into(),
+            cols: 12,
+            cells: stop_cells,
+            dividers: vec![],
+        },
+        Page {
+            name: t.pipe_wind().into(),
+            cols: 12,
+            cells: pipe_works,
             dividers: vec![],
         },
     ])
@@ -319,8 +513,23 @@ pub fn rotor_params() -> impl Iterator<Item = &'static str> {
     ROTOR.into_iter().map(name)
 }
 
+/// Author IDs for the pipe organ's stop registration.
+pub fn pipe_register_params() -> impl Iterator<Item = &'static str> {
+    STOPS.into_iter().map(name)
+}
+
+/// Author IDs for the pipe organ's wind supply and swell box.
+pub fn wind_params() -> impl Iterator<Item = &'static str> {
+    WIND.into_iter().map(name)
+}
+
+/// Author IDs for the pipe organ's voicing and acoustic perspective.
+pub fn intonation_params() -> impl Iterator<Item = &'static str> {
+    INTONATION.into_iter().map(name)
+}
+
 fn presets() -> &'static [Preset] {
-    static PRESETS: [Preset; 4] = [
+    static PRESETS: [Preset; 9] = [
         Preset::new("Gospel", &[("scanner", 6.0), ("rotor_speed", 2.0)]),
         Preset::new("Jazz Trio", &[("percussion", 1.0), ("perc_soft", 1.0)]),
         Preset::new(
@@ -342,6 +551,111 @@ fn presets() -> &'static [Preset] {
                 ("tab_4", 1.0),
                 ("reed", 1.0),
                 ("vibrato_depth", 0.65),
+            ],
+        ),
+        Preset::new(
+            "Plenum",
+            &[
+                ("model", 2.0),
+                ("stop_principal_8", 1.0),
+                ("stop_octave_4", 1.0),
+                ("stop_fifteenth_2", 1.0),
+                ("stop_mixture", 1.0),
+                ("stop_stopped_8", 0.0),
+                ("stop_chimney_4", 0.0),
+                ("stop_nazard_2_2_3", 0.0),
+                ("stop_tierce_1_3_5", 0.0),
+                ("stop_gamba_8", 0.0),
+                ("stop_trumpet_8", 0.0),
+                ("stop_cromorne_8", 0.0),
+                ("stop_subbass_16", 1.0),
+                ("stop_octave_bass_8", 1.0),
+                ("stop_trombone_16", 0.0),
+                ("wind_stability", 0.6),
+            ],
+        ),
+        Preset::new(
+            "Flute Choir",
+            &[
+                ("model", 2.0),
+                ("stop_principal_8", 0.0),
+                ("stop_octave_4", 0.0),
+                ("stop_fifteenth_2", 0.0),
+                ("stop_mixture", 0.0),
+                ("stop_stopped_8", 1.0),
+                ("stop_chimney_4", 1.0),
+                ("stop_nazard_2_2_3", 1.0),
+                ("stop_tierce_1_3_5", 0.0),
+                ("stop_gamba_8", 0.0),
+                ("stop_trumpet_8", 0.0),
+                ("stop_cromorne_8", 0.0),
+                ("stop_subbass_16", 1.0),
+                ("stop_octave_bass_8", 0.0),
+                ("stop_trombone_16", 0.0),
+            ],
+        ),
+        Preset::new(
+            "Cornet",
+            &[
+                ("model", 2.0),
+                ("stop_principal_8", 0.0),
+                ("stop_octave_4", 0.0),
+                ("stop_fifteenth_2", 1.0),
+                ("stop_mixture", 0.0),
+                ("stop_stopped_8", 1.0),
+                ("stop_chimney_4", 1.0),
+                ("stop_nazard_2_2_3", 1.0),
+                ("stop_tierce_1_3_5", 1.0),
+                ("stop_gamba_8", 0.0),
+                ("stop_trumpet_8", 0.0),
+                ("stop_cromorne_8", 0.0),
+                ("stop_subbass_16", 0.0),
+                ("stop_octave_bass_8", 0.0),
+                ("stop_trombone_16", 0.0),
+            ],
+        ),
+        Preset::new(
+            "Trumpet Solo",
+            &[
+                ("model", 2.0),
+                ("stop_principal_8", 0.0),
+                ("stop_octave_4", 0.0),
+                ("stop_fifteenth_2", 0.0),
+                ("stop_mixture", 0.0),
+                ("stop_stopped_8", 0.0),
+                ("stop_chimney_4", 0.0),
+                ("stop_nazard_2_2_3", 0.0),
+                ("stop_tierce_1_3_5", 0.0),
+                ("stop_gamba_8", 0.0),
+                ("stop_trumpet_8", 1.0),
+                ("stop_cromorne_8", 0.0),
+                ("stop_subbass_16", 1.0),
+                ("stop_octave_bass_8", 0.0),
+                ("stop_trombone_16", 0.0),
+            ],
+        ),
+        Preset::new(
+            "Chapel",
+            &[
+                ("model", 2.0),
+                ("stop_principal_8", 0.0),
+                ("stop_octave_4", 0.0),
+                ("stop_fifteenth_2", 0.0),
+                ("stop_mixture", 0.0),
+                ("stop_stopped_8", 1.0),
+                ("stop_chimney_4", 0.0),
+                ("stop_nazard_2_2_3", 0.0),
+                ("stop_tierce_1_3_5", 0.0),
+                ("stop_gamba_8", 1.0),
+                ("stop_trumpet_8", 0.0),
+                ("stop_cromorne_8", 0.0),
+                ("stop_subbass_16", 1.0),
+                ("stop_octave_bass_8", 0.0),
+                ("stop_trombone_16", 0.0),
+                ("swell", 1.0),
+                ("expression", 0.5),
+                ("wind_stability", 0.15),
+                ("distance", 1.0),
             ],
         ),
     ];

@@ -1,4 +1,46 @@
 {
+  "Chapel": {
+    "body.high": -64.68,
+    "body.low": -41.55,
+    "body.mid": -44.53,
+    "body.peak": -27.32,
+    "body.rms_l": -36.98,
+    "body.rms_r": -37.67,
+    "tail.high": -75.58,
+    "tail.low": -53.55,
+    "tail.mid": -54.75,
+    "tail.peak": -28.07,
+    "tail.rms_l": -48.62,
+    "tail.rms_r": -49.46
+  },
+  "Cornet": {
+    "body.high": -48.75,
+    "body.low": -35.63,
+    "body.mid": -31.7,
+    "body.peak": -14.99,
+    "body.rms_l": -27.38,
+    "body.rms_r": -28.39,
+    "tail.high": -61.12,
+    "tail.low": -48.6,
+    "tail.mid": -44.36,
+    "tail.peak": -16.84,
+    "tail.rms_l": -39.97,
+    "tail.rms_r": -41.23
+  },
+  "Flute Choir": {
+    "body.high": -50.45,
+    "body.low": -35.72,
+    "body.mid": -34.46,
+    "body.peak": -17.63,
+    "body.rms_l": -28.91,
+    "body.rms_r": -30.12,
+    "tail.high": -69.83,
+    "tail.low": -49.47,
+    "tail.mid": -46.92,
+    "tail.peak": -21.32,
+    "tail.rms_l": -42.13,
+    "tail.rms_r": -43.31
+  },
   "Full Bars": {
     "body.high": -45.3,
     "body.low": -26.56,
@@ -41,6 +83,20 @@
     "tail.rms_l": -44.42,
     "tail.rms_r": -46.63
   },
+  "Plenum": {
+    "body.high": -48.76,
+    "body.low": -34.98,
+    "body.mid": -31.24,
+    "body.peak": -14.89,
+    "body.rms_l": -27.0,
+    "body.rms_r": -27.79,
+    "tail.high": -55.86,
+    "tail.low": -48.93,
+    "tail.mid": -44.56,
+    "tail.peak": -16.89,
+    "tail.rms_l": -39.92,
+    "tail.rms_r": -41.07
+  },
   "Sixties": {
     "body.high": -51.57,
     "body.low": -26.16,
@@ -54,5 +110,19 @@
     "tail.peak": -12.43,
     "tail.rms_l": -40.86,
     "tail.rms_r": -44.2
+  },
+  "Trumpet Solo": {
+    "body.high": -58.58,
+    "body.low": -39.89,
+    "body.mid": -35.09,
+    "body.peak": -19.79,
+    "body.rms_l": -30.87,
+    "body.rms_r": -32.07,
+    "tail.high": -72.3,
+    "tail.low": -53.52,
+    "tail.mid": -48.52,
+    "tail.peak": -21.79,
+    "tail.rms_l": -44.41,
+    "tail.rms_r": -45.96
   }
 }
