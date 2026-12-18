@@ -350,9 +350,13 @@ fn reed_registration_and_build_changes_while_held_are_realtime_safe() {
             f64::from(device::ACCORDION_MODEL_INDEX),
         );
         organ.activate(rate);
+        set(&mut organ, "acc_register", 7.0);
         assert_no_alloc(|| {
             for note in [43, 55, 60, 67, 69, 72, 96] {
                 organ.note_on(note, 100);
+            }
+            for _ in 0..12 {
+                assert!(render(&mut organ).into_iter().all(f32::is_finite));
             }
             for (index, value) in indexes
                 .into_iter()

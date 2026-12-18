@@ -102,11 +102,7 @@ impl Reed {
         let area = slot_area((position - SLOT_THRESHOLD).max(0.0) * self.corner);
         let target_flow = area * pressure.flow_scale;
         let previous_flow = self.flow;
-        self.flow = if target_flow > self.flow {
-            self.flow + self.flow_rise * (target_flow - self.flow)
-        } else {
-            target_flow
-        };
+        self.flow = rising_flow(previous_flow, target_flow, self.flow_rise);
 
         // Block DC below the fundamental so opening the pallet does not thump.
         let output = previous_flow - self.flow + self.dc_pole * self.previous_output;
@@ -163,6 +159,165 @@ impl Reed {
     }
 }
 
+/// Persistent hot state for a matched set of three fitted reeds.
+/// The fourth SIMD lane is silent. The cold envelope retains the same
+/// per-reed control phase as the scalar path.
+pub(super) struct ReedLanes {
+    phase: [u32; 4],
+    pitch_step: [u32; 4],
+    amplitude: [f32; 4],
+    amplitude_delta: [f32; 4],
+    corner: [f32; 4],
+    corner_delta: [f32; 4],
+    flow: [f32; 4],
+    flow_rise: [f32; 4],
+    previous_output: [f32; 4],
+    dc_pole: [f32; 4],
+    normalisation: [f32; 4],
+    awake: u8,
+}
+
+impl ReedLanes {
+    pub(super) fn new(reeds: [&Reed; 3]) -> Self {
+        let mut lanes = Self {
+            phase: [0; 4],
+            pitch_step: [0; 4],
+            amplitude: [0.0; 4],
+            amplitude_delta: [0.0; 4],
+            corner: [0.0; 4],
+            corner_delta: [0.0; 4],
+            flow: [0.0; 4],
+            flow_rise: [0.0; 4],
+            previous_output: [0.0; 4],
+            dc_pole: [0.0; 4],
+            normalisation: [0.0; 4],
+            awake: 0,
+        };
+        for (i, reed) in reeds.into_iter().enumerate() {
+            lanes.load(i, reed);
+            lanes.flow_rise[i] = reed.flow_rise;
+            lanes.dc_pole[i] = reed.dc_pole;
+            lanes.normalisation[i] = reed.normalisation;
+        }
+        lanes
+    }
+
+    fn load(&mut self, i: usize, reed: &Reed) {
+        self.phase[i] = reed.phase;
+        self.pitch_step[i] = reed.pitch_step;
+        self.amplitude[i] = reed.amplitude;
+        self.amplitude_delta[i] = reed.amplitude_delta;
+        self.corner[i] = reed.corner;
+        self.corner_delta[i] = reed.corner_delta;
+        self.flow[i] = reed.flow;
+        self.previous_output[i] = reed.previous_output;
+        self.awake = (self.awake & !(1 << i)) | (u8::from(reed.awake) << i);
+    }
+
+    pub(super) fn store(&self, i: usize, reed: &mut Reed) {
+        reed.phase = self.phase[i];
+        reed.pitch_step = self.pitch_step[i];
+        reed.amplitude = self.amplitude[i];
+        reed.amplitude_delta = self.amplitude_delta[i];
+        reed.corner = self.corner[i];
+        reed.corner_delta = self.corner_delta[i];
+        reed.flow = self.flow[i];
+        reed.previous_output = self.previous_output[i];
+    }
+
+    pub(super) fn is_awake(&self) -> bool {
+        self.awake != 0
+    }
+
+    #[inline(always)]
+    pub(super) fn tick(
+        &mut self,
+        reeds: [&mut Reed; 3],
+        pressure: &Pressure,
+    ) -> ([f32; 4], [f32; 4]) {
+        let driven = pressure.flow_scale > 0.0;
+        if !driven && !self.is_awake() {
+            return ([0.0; 4], [0.0; 4]);
+        }
+        for (i, reed) in reeds.into_iter().enumerate() {
+            if !driven && !reed.awake {
+                continue;
+            }
+            if reed.control_in == 0 || !reed.awake {
+                self.store(i, reed);
+                let awake = reed.envelope(pressure);
+                self.load(i, reed);
+                if !awake {
+                    continue;
+                }
+                reed.control_in = CONTROL_FRAMES;
+            }
+            reed.control_in -= 1;
+        }
+
+        if self.awake == 0 {
+            return ([0.0; 4], [0.0; 4]);
+        }
+        if self.awake != 0b111 {
+            let mut signal = [0.0; 4];
+            let mut area = [0.0; 4];
+            let mut active = self.awake;
+            while active != 0 {
+                let i = active.trailing_zeros() as usize;
+                active &= active - 1;
+                self.amplitude[i] += self.amplitude_delta[i];
+                self.corner[i] += self.corner_delta[i];
+                self.phase[i] = self.phase[i].wrapping_add(self.pitch_step[i]);
+                let position = self.amplitude[i] * sine(self.phase[i].wrapping_add(1 << 30));
+                area[i] = slot_area((position - SLOT_THRESHOLD).max(0.0) * self.corner[i]);
+                let next = area[i] * pressure.flow_scale;
+                let flow = self.flow[i];
+                self.flow[i] = rising_flow(flow, next, self.flow_rise[i]);
+                let output = flow - self.flow[i] + self.dc_pole[i] * self.previous_output[i];
+                self.previous_output[i] = output;
+                signal[i] = output * self.normalisation[i];
+            }
+            return (signal, area);
+        }
+
+        self.amplitude = std::array::from_fn(|i| self.amplitude[i] + self.amplitude_delta[i]);
+        self.corner = std::array::from_fn(|i| self.corner[i] + self.corner_delta[i]);
+        self.phase = std::array::from_fn(|i| self.phase[i].wrapping_add(self.pitch_step[i]));
+        let wave = [
+            sine(self.phase[0].wrapping_add(1 << 30)),
+            sine(self.phase[1].wrapping_add(1 << 30)),
+            sine(self.phase[2].wrapping_add(1 << 30)),
+            0.0,
+        ];
+        let displacement: [f32; 4] = std::array::from_fn(|i| {
+            (self.amplitude[i] * wave[i] - SLOT_THRESHOLD).max(0.0) * self.corner[i]
+        });
+        let area = displacement.map(slot_area);
+        let previous_flow = self.flow;
+        self.flow = std::array::from_fn(|i| {
+            rising_flow(
+                previous_flow[i],
+                area[i] * pressure.flow_scale,
+                self.flow_rise[i],
+            )
+        });
+        self.previous_output = std::array::from_fn(|i| {
+            previous_flow[i] - self.flow[i] + self.dc_pole[i] * self.previous_output[i]
+        });
+        let output = std::array::from_fn(|i| self.previous_output[i] * self.normalisation[i]);
+        (output, area)
+    }
+}
+
+#[inline]
+fn rising_flow(previous: f32, target: f32, rise: f32) -> f32 {
+    if target > previous {
+        previous + rise * (target - previous)
+    } else {
+        target
+    }
+}
+
 // Padé tanh on the useful part of the one-sided slot. Beyond that
 // range the physical slot is effectively fully open.
 #[inline]
@@ -176,9 +331,46 @@ fn slot_area(displacement: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pressure, Reed, TAU, slot_area};
+    use super::{Pressure, Reed, ReedLanes, TAU, slot_area};
 
     const RATE: f32 = 48_000.0;
+
+    #[test]
+    fn packed_reeds_match_scalar_when_lanes_enter_leave_and_unpack() {
+        let reeds = || {
+            [
+                Reed::new(220.0, 0.26, RATE, 19),
+                Reed::new(440.0, 0.35, RATE, 21),
+                Reed::new(880.0, 0.48, RATE, 24),
+            ]
+        };
+        let mut scalar = reeds();
+        let mut packed = reeds();
+        let mut lanes = ReedLanes::new(packed.each_ref());
+        for frame in 0..48_000 {
+            let time = (frame % 24_000) as f32 / RATE;
+            let pressure = Pressure::new(1.25 - 8.0 * (time - 0.25).abs());
+            let expected = scalar.each_mut().map(|reed| {
+                if pressure.flow_scale > 0.0 || reed.is_awake() {
+                    reed.tick(&pressure)
+                } else {
+                    (0.0, 0.0)
+                }
+            });
+            let actual = if frame == 13_250 {
+                for (i, reed) in packed.iter_mut().enumerate() {
+                    lanes.store(i, reed);
+                }
+                let output = packed.each_mut().map(|reed| reed.tick(&pressure));
+                lanes = ReedLanes::new(packed.each_ref());
+                output
+            } else {
+                let (signal, area) = lanes.tick(packed.each_mut(), &pressure);
+                std::array::from_fn(|i| (signal[i], area[i]))
+            };
+            assert_eq!(actual, expected, "frame {frame}");
+        }
+    }
 
     #[test]
     fn the_slot_curve_matches_the_fitted_tanh() {

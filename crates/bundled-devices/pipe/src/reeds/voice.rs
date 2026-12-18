@@ -11,7 +11,7 @@ use super::{
     Build, Settings,
     banks::{self, BANKS, Rank},
     bipolar, noise,
-    reed::{Pressure, Reed},
+    reed::{Pressure, Reed, ReedLanes},
 };
 
 const PALLET_OPEN_S: f32 = 0.04;
@@ -19,6 +19,8 @@ const PALLET_CLOSE_S: f32 = 0.08;
 const KEY_NOISE_SCALE: f32 = 0.10;
 const TURBULENCE_SCALE: f32 = 0.15;
 const SILENT: f32 = 1e-6;
+const ORGAN_BANKS: [usize; 3] = [0, 2, 4];
+const ORGAN_MASK: u8 = (1 << ORGAN_BANKS[0]) | (1 << ORGAN_BANKS[1]) | (1 << ORGAN_BANKS[2]);
 
 /// The per-note mixer feeds a shared bank body and a separate cabinet path.
 #[derive(Default)]
@@ -142,6 +144,9 @@ pub(super) struct Voice {
     pub held: bool,
     tuning: VoiceTuning,
     ranks: [Option<Bank>; BANKS],
+    // The fitted Orgel register has three selected treble banks for an
+    // entire held note. Register edits restore the state to the scalar banks.
+    fitted_organ: Option<[ReedLanes; 2]>,
     selected: u8,
     present: u8,
     pallet: f32,
@@ -187,6 +192,7 @@ impl Voice {
                 bass,
             },
             ranks: std::array::from_fn(|_| None),
+            fitted_organ: None,
             selected: 0,
             present: 0,
             pallet: 0.0,
@@ -222,6 +228,13 @@ impl Voice {
                 .register
                 .banks(settings.build, matches!(self.key, Key::Lower(_)))
         };
+        if let Some([push, pull]) = self.fitted_organ.take() {
+            for (lane, i) in ORGAN_BANKS.into_iter().enumerate() {
+                let bank = self.ranks[i].as_mut().expect("fitted bank");
+                push.store(lane, &mut bank.push);
+                pull.store(lane, bank.pull.as_mut().expect("pull reed"));
+            }
+        }
         self.selected = mask;
         let mut added = mask & !self.present;
         while added != 0 {
@@ -241,6 +254,22 @@ impl Voice {
             if self.ranks[bank].is_some() {
                 self.present |= bit;
             }
+        }
+        if !self.tuning.bass
+            && self.tuning.build == Build::Accordion
+            && mask == ORGAN_MASK
+            && self.present == mask
+            && ORGAN_BANKS.into_iter().all(|i| {
+                self.ranks[i]
+                    .as_ref()
+                    .is_some_and(|bank| bank.selection == 1.0)
+            })
+        {
+            let banks = ORGAN_BANKS.map(|i| self.ranks[i].as_ref().expect("fitted bank"));
+            self.fitted_organ = Some([
+                ReedLanes::new(banks.map(|bank| &bank.push)),
+                ReedLanes::new(banks.map(|bank| bank.pull.as_ref().expect("pull reed"))),
+            ]);
         }
     }
 
@@ -279,29 +308,53 @@ impl Voice {
         let mut open = 0.0;
         let mut body = 0.0;
         let mut awake = false;
-        let mut present = self.present;
-        while present != 0 {
-            let index = present.trailing_zeros() as usize;
-            let bit = 1 << index;
-            present &= !bit;
-            let bank = self.ranks[index].as_mut().expect("present bank");
-            let selected = self.selected & bit != 0;
-            let (target, coefficient, pressure) = if selected {
-                (1.0, self.pallet_open, &press)
-            } else {
-                (0.0, self.pallet_close, &idle)
+        if let Some([push, pull]) = &mut self.fitted_organ {
+            let [Some(lo), _, Some(mid), _, Some(hi)] = &mut self.ranks else {
+                unreachable!("fitted banks");
             };
-            bank.selection += (target - bank.selection) * coefficient;
-            let (signal, area) = bank.tick(pressure, dark_pole);
-            open += area;
-            match bank.rank.body_bank {
-                Some(index) => mix.fitted[index] += signal,
-                None => body += signal,
-            }
-            awake |= bank.awake();
-            if !selected && bank.selection < SILENT {
-                self.ranks[index] = None;
-                self.present &= !bit;
+            let (a, a_area) = push.tick([&mut lo.push, &mut mid.push, &mut hi.push], &press[0]);
+            let (b, b_area) = pull.tick(
+                [
+                    lo.pull.as_mut().expect("pull reed"),
+                    mid.pull.as_mut().expect("pull reed"),
+                    hi.pull.as_mut().expect("pull reed"),
+                ],
+                &press[1],
+            );
+            let lo_signal = lo.dark.lp(a[0] + b[0], dark_pole);
+            let mid_signal = mid.dark.lp(a[1] + b[1], dark_pole);
+            mix.fitted[0] += lo_signal * lo.rank.level * 0.25;
+            mix.fitted[1] += mid_signal * mid.rank.level * 0.25;
+            mix.fitted[2] += (a[2] + b[2]) * hi.rank.level * 0.25;
+            open += a_area[0] + b_area[0];
+            open += a_area[1] + b_area[1];
+            open += a_area[2] + b_area[2];
+            awake = push.is_awake() || pull.is_awake();
+        } else {
+            let mut present = self.present;
+            while present != 0 {
+                let index = present.trailing_zeros() as usize;
+                let bit = 1 << index;
+                present &= !bit;
+                let bank = self.ranks[index].as_mut().expect("present bank");
+                let selected = self.selected & bit != 0;
+                let (target, coefficient, pressure) = if selected {
+                    (1.0, self.pallet_open, &press)
+                } else {
+                    (0.0, self.pallet_close, &idle)
+                };
+                bank.selection += (target - bank.selection) * coefficient;
+                let (signal, area) = bank.tick(pressure, dark_pole);
+                open += area;
+                match bank.rank.body_bank {
+                    Some(index) => mix.fitted[index] += signal,
+                    None => body += signal,
+                }
+                awake |= bank.awake();
+                if !selected && bank.selection < SILENT {
+                    self.ranks[index] = None;
+                    self.present &= !bit;
+                }
             }
         }
 
