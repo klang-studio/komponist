@@ -1265,28 +1265,12 @@ mod add_menu {
 
     #[test]
     fn a_browser_drag_onto_the_slot_still_drops() {
-        let (app, track) = app_with_track();
+        let (mut app, track) = app_with_track();
+        app.dispatch(Action::Ui(UiAction::SetBrowserQuery("EQ".into())));
         let mut h = harness(app);
         let slot_rect = slot(&h).rect();
-        let eq = shipped(h.state(), "eq");
-        let from = pos2(100.0, 600.0);
-        h.hover_at(from);
-        h.step();
-        button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
-        h.step();
-        egui::DragAndDrop::set_payload(&h.ctx, eq);
-        for i in 1..=4 {
-            h.hover_at(from + (slot_rect.center() - from) * (i as f32 / 4.0));
-            h.step();
-        }
-        button(
-            &h,
-            slot_rect.center(),
-            PointerButton::Primary,
-            false,
-            Modifiers::NONE,
-        );
-        h.run_steps(3);
+        let eq = h.get_by_role_and_label(Role::ListItem, "EQ").rect();
+        drag(&mut h, eq.center(), slot_rect.center());
         assert!(search(&h).is_none(), "a drop is not a click");
         assert_eq!(names_of(h.state(), track), ["Hexa", "EQ"]);
     }
