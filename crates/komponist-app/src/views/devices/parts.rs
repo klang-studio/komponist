@@ -250,7 +250,7 @@ pub(super) fn button(row: &mut Ui, out: &mut Vec<Action>, card: &Card, part: &Pa
     let entries = entries(t, part);
     let Some(choice) = ContextMenu::new(&name, &entries)
         .scrollable()
-        .show_below(&r)
+        .show_below_with_gap(&r, metrics::PART_MENU_GAP)
     else {
         return;
     };
