@@ -1,0 +1,48 @@
+{
+  "default_locale": "en",
+  "locales": ["en", "de"],
+  "required_capabilities": ["cell-selections", "device-canvas", "slider-lists"],
+  "pages": [
+    {
+      "key": "controls",
+      "labels": {"en": "Controls", "de": "Bedienung"},
+      "columns": 6,
+      "cells": [
+        {
+          "widget": "slider_list", "col": 0, "row": 0, "cols": 3, "rows": 3,
+          "selector": {
+            "key": "part", "labels": {"en": "Part", "de": "Teil"},
+            "options": [{"en": "Input", "de": "Eingang"}, {"en": "Output", "de": "Ausgang"}]
+          },
+          "slider_list": {
+            "sections": [
+              [{
+                "rows": [
+                  {
+                    "param_id": 42, "labels": {"en": "Gain", "de": "Pegel"},
+                    "shown_when": {"param_id": 7, "min": 0, "max": 0}
+                  },
+                  {
+                    "param_id": 19, "labels": {"en": "Color", "de": "Farbe"},
+                    "shown_when": {"param_id": 7, "min": 1, "max": 2}
+                  }
+                ]
+              }],
+              [{"rows": [{"param_id": 42}]}]
+            ]
+          }
+        },
+        {
+          "widget": "canvas", "col": 3, "row": 0, "cols": 3, "rows": 3,
+          "canvas": {
+            "key": "switchboard",
+            "name": {"en": "Switchboard", "de": "Schaltfeld"},
+            "description": {"en": "Try the canvas switch.", "de": "Probiere den Schalter im Schaltfeld."},
+            "view_box": [180, 130],
+            "labels": {"engage": {"en": "Engage", "de": "Aktivieren"}}
+          }
+        }
+      ]
+    }
+  ]
+}

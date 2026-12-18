@@ -237,6 +237,7 @@ pub struct SliderRow {
     /// The parameter's name; without it the panel's `parameter_labels` name it.
     pub labels: Option<Labels>,
     /// The row shows only while this parameter (author ID) has a CLAP plain value in the range.
+    /// Use equal bounds to show a row for one value of a stepped model parameter.
     pub shown_when: Option<(ParamId, f64, f64)>,
 }
 

@@ -202,11 +202,11 @@ jobs:
             KOMPONIST_SDK_EXAMPLE_PLAIN="$plain/device_sdk_example.clap" \
             cargo test --locked -p komponist-app --test it sdk_example_uses_native_layout_and_falls_back
 
-      - name: Verify standalone CLAP layout graph snapshots
+      - name: Verify standalone CLAP layout graphs and canvas controls
         if: matrix.part == 'it-1of2'
         env:
           KOMPONIST_LAYOUT_FIXTURE: ${{ runner.temp }}/clap-preset-fixture/layout-fixture.clap
-        run: cargo test --locked -p komponist-app --test it standalone_clap_layout_renders_three_graphs
+        run: cargo test --locked -p komponist-app --test it standalone_clap_layout_
 
       # A hanging test (2026-11-15: dispatch::dialogs_take_the_focus_and_give_it_back) would otherwise
       # hold the job for its full budget. After TEST_WATCHDOG seconds the watchdog prints the backtraces

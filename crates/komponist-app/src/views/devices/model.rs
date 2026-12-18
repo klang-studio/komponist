@@ -568,12 +568,13 @@ pub(crate) fn card(
         } else {
             None
         };
+    let mut display = host.device_display(device.id).cloned();
     let params = if state == CardState::Ok {
         host.params(device.id)
             .map(|infos| {
                 let value = |id| host.param_value(device.id, id);
                 if let Some(native) = &native_layout {
-                    let ids: std::collections::BTreeSet<_> = native
+                    let mut ids: std::collections::BTreeSet<_> = native
                         .pages
                         .iter()
                         .flat_map(|page| page.cells.iter().flat_map(|cell| cell.parameter_ids()))
@@ -583,6 +584,19 @@ pub(crate) fn card(
                                 .flat_map(|alternate| [alternate.when, alternate.binding.param_id]),
                         )
                         .collect();
+                    if let Some(list) = &display {
+                        let toggle_ids = list.toggle_parameter_ids();
+                        if toggle_ids.iter().all(|id| {
+                            infos
+                                .iter()
+                                .any(|info| info.id == *id && info.is_writable_toggle())
+                        }) {
+                            ids.extend(toggle_ids);
+                        } else {
+                            // The parameter inventory can change before the device draws again.
+                            display = None;
+                        }
+                    }
                     infos
                         .iter()
                         .filter(|info| ids.contains(&info.id))
@@ -648,7 +662,7 @@ pub(crate) fn card(
         open: windows.iter().any(|w| w.device == device.id),
         layout,
         native_layout,
-        display: host.device_display(device.id).cloned(),
+        display,
         asset_slots: host.asset_slots(device.id).map_or_else(Vec::new, |assets| {
             assets
                 .slots

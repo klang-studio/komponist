@@ -488,3 +488,64 @@ fn fm_routing_round_trips_and_rejects_malformed_operator_masks() {
     });
     assert!(list.encode().is_none());
 }
+
+#[test]
+fn toggle_round_trips_and_requires_a_writable_boolean() {
+    let list = list(vec![Shape::Target {
+        id: "mute".into(),
+        points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+        label: "mute".into(),
+        action: Action::Toggle { param_id: 7 },
+    }]);
+    assert_eq!(list.toggle_parameter_ids(), BTreeSet::from([7]));
+    let bytes = list.encode().unwrap();
+    let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        wire["frames"][0]["shapes"][0]["action"],
+        serde_json::json!({"toggle": {"param_id": 7}})
+    );
+    assert_eq!(DisplayList::decode(&bytes), Some(list.clone()));
+
+    use crate::params::param_flags;
+
+    let boolean = ParamInfo {
+        id: 7,
+        name: "Mute".into(),
+        module: String::new(),
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        step_count: 1,
+        flags: param_flags::STEPPED,
+    };
+    assert!(list.valid_toggle_parameters(|| vec![boolean.clone()]));
+    assert!(!list.valid_toggle_parameters(Vec::new));
+    for invalid in [
+        ParamInfo {
+            id: 8,
+            ..boolean.clone()
+        },
+        ParamInfo {
+            min: -1.0,
+            ..boolean.clone()
+        },
+        ParamInfo {
+            max: 2.0,
+            ..boolean.clone()
+        },
+        ParamInfo {
+            step_count: 2,
+            ..boolean.clone()
+        },
+        ParamInfo {
+            flags: 0,
+            ..boolean.clone()
+        },
+        ParamInfo {
+            flags: boolean.flags | param_flags::READ_ONLY,
+            ..boolean.clone()
+        },
+    ] {
+        assert!(!list.valid_toggle_parameters(|| vec![invalid]));
+    }
+}
