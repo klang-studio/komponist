@@ -92,6 +92,8 @@ pub struct Metal {
     env_b: f32,
     b_dec: f32,
     bell_ph: [f32; 2],
+    /// The bell's partials (Hz), tuned at the last strike.
+    bell_f: [f32; 2],
     env_n: f32,
     n_dec: f32,
     nhp: Biquad,
@@ -135,6 +137,7 @@ impl Metal {
             env_b: 0.0,
             b_dec: t60_coef(3.5, fs),
             bell_ph: [0.0; 2],
+            bell_f: [0.0; 2],
             env_n: 0.0,
             n_dec: t60_coef(1.6, fs),
             nhp: Biquad::highpass(4000.0, 0.7, fs),
@@ -156,6 +159,7 @@ impl Metal {
             self.freqs[i] = fc * (CLUSTER[i] * k / fc).powf(self.spread);
             self.table[i] = table_for(self.freqs[i], fs);
         }
+        self.bell_f = [2180.0 * k, 3270.0 * k];
         let b = semis(12.0 * self.bright);
         let (bpf, bpq, bp2f, hpf) = match self.kind {
             MetalKind::Hats => (
@@ -270,7 +274,7 @@ impl Metal {
         if !self.awake {
             return;
         }
-        let bell_f = [2180.0 * semis(self.tune), 3270.0 * semis(self.tune)];
+        let bell_f = self.bell_f;
         for o in out.iter_mut() {
             let c = self.cluster();
             let y = self.hp.run(self.bp.run(c) + 0.5 * self.bp2.run(c));

@@ -23,6 +23,7 @@ mod performance;
 mod random;
 mod resonance;
 mod room;
+mod state;
 mod stop;
 mod transitions;
 
