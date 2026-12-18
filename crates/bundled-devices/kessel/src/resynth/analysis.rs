@@ -140,7 +140,7 @@ pub fn to_48k(x: &[f32]) -> Vec<f32> {
     wide[..top].copy_from_slice(&spec[..top]);
     // For an even length the top bin is the old Nyquist bin, split between its positive and
     // negative frequency; for an odd length it is an ordinary bin.
-    wide[top] = if n % 2 == 0 {
+    wide[top] = if n.is_multiple_of(2) {
         spec[top] * 0.5
     } else {
         spec[top]
