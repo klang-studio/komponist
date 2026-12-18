@@ -67,3 +67,15 @@ fn a_cross_stick_leaves_a_rimshot_tail_alone() {
         tail(&plain)
     );
 }
+
+/// An acoustic clap whose recordings did not load stays silent and idle after a strike, instead
+/// of waiting forever for clappers it cannot play.
+#[test]
+fn a_clap_without_recordings_stays_idle() {
+    use crate::clap::ClapEnsemble;
+    let mut c = ClapEnsemble::without_recordings(RATE, 9);
+    c.strike(1.0, 0.0);
+    let y = cells_of(RATE as usize, |s, o| c.render(o, s));
+    assert!(y.iter().all(|v| *v == 0.0));
+    assert!(c.idle(), "a clap without recordings stays busy");
+}

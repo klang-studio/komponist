@@ -198,8 +198,20 @@ impl ClapEnsemble {
         }
     }
 
+    /// An ensemble whose recordings did not load (the store failed).
+    #[cfg(test)]
+    pub fn without_recordings(fs: f32, seed: u32) -> Self {
+        let mut c = Self::new(fs, seed);
+        c.voices.clear();
+        c
+    }
+
     /// A clap at velocity `v`, the cavity shifted by `tune` semitones.
     pub fn strike(&mut self, v: f32, tune: f32) {
+        // Without recordings (the store failed) there is no clapper to schedule.
+        if self.voices.is_empty() {
+            return;
+        }
         let v = v.clamp(0.01, 1.0);
         let fs = self.fs;
         let n = self.hands.clamp(1, MAX_HANDS);
