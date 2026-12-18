@@ -1,0 +1,171 @@
+//! Pipe bundled CLAP instrument.
+
+use komponist_device_adapter::{AudioDefinition, Binding, DeviceDefinition, Instrument, panel_for};
+use komponist_device_core::Spec;
+use komponist_device_sdk::{GroupPreset, Labels, Panel, ParamGroup};
+use komponist_i18n::Lang;
+use komponist_model::params::{ParamId, ParamInfo};
+use nice_plug::prelude::*;
+
+struct Pipe;
+
+type Text = fn(Lang) -> &'static str;
+
+fn labels(text: impl Fn(Lang) -> &'static str) -> Labels {
+    Lang::ALL
+        .into_iter()
+        .map(|lang| (lang.code().into(), text(lang).into()))
+        .collect()
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Model {
+    #[id = "tonewheel"]
+    #[name = "Tonewheel"]
+    Tonewheel,
+    #[id = "transistor"]
+    #[name = "Transistor"]
+    Transistor,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Harmonic {
+    #[id = "second"]
+    #[name = "Second"]
+    Second,
+    #[id = "third"]
+    #[name = "Third"]
+    Third,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Scanner {
+    #[id = "off"]
+    #[name = "Off"]
+    Off,
+    #[id = "v1"]
+    #[name = "V1"]
+    V1,
+    #[id = "v2"]
+    #[name = "V2"]
+    V2,
+    #[id = "v3"]
+    #[name = "V3"]
+    V3,
+    #[id = "c1"]
+    #[name = "C1"]
+    C1,
+    #[id = "c2"]
+    #[name = "C2"]
+    C2,
+    #[id = "c3"]
+    #[name = "C3"]
+    C3,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Speed {
+    #[id = "stop"]
+    #[name = "Stop"]
+    Stop,
+    #[id = "slow"]
+    #[name = "Slow"]
+    Slow,
+    #[id = "fast"]
+    #[name = "Fast"]
+    Fast,
+}
+
+impl DeviceDefinition for Pipe {
+    const PUBLISH_FACTORY_PRESETS: bool = true;
+    const SPEC: &'static Spec = &komponist_pipe::SPEC;
+    const NAME: &'static str = komponist_pipe::NAME;
+    const ID: &'static str = "org.klang-studio.komponist.pipe";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    const FEATURES: &'static [ClapFeature] = &[
+        ClapFeature::Instrument,
+        ClapFeature::Custom("klang-studio:organ"),
+        ClapFeature::Stereo,
+    ];
+
+    fn choice(info: &'static ParamInfo) -> Option<Binding> {
+        let binding = match info.id.as_str() {
+            "model" => Binding::choice::<Model>(info),
+            "perc_harmonic" => Binding::choice::<Harmonic>(info),
+            "scanner" => Binding::choice::<Scanner>(info),
+            "rotor_speed" => Binding::choice::<Speed>(info),
+            _ => return None,
+        };
+        Some(binding)
+    }
+}
+
+impl AudioDefinition for Pipe {
+    fn dsp() -> Box<dyn komponist_device_core::Dsp> {
+        komponist_pipe::dsp()
+    }
+
+    fn authored_panel() -> Option<Panel> {
+        let mut panel = panel_for::<Self>();
+        // Keep full parameter names for automation and short captions on the card.
+        let card_labels: [(&str, Text); 9] = [
+            ("volume", Lang::pipe_card_volume),
+            ("expression", Lang::pipe_card_expression),
+            ("leakage", Lang::pipe_card_leakage),
+            ("brightness", Lang::pipe_card_brightness),
+            ("vibrato_depth", Lang::pipe_card_vibrato_depth),
+            ("vibrato_rate", Lang::pipe_card_vibrato_rate),
+            ("bass_level", Lang::pipe_card_bass_level),
+            ("rotor_acceleration", Lang::pipe_card_rotor_acceleration),
+            ("rotor_balance", Lang::pipe_card_rotor_balance),
+        ];
+        for (id, name) in card_labels {
+            panel.card_labels.insert(ParamId::new(id), labels(name));
+        }
+        let register = komponist_pipe::register_params()
+            .map(ParamId::new)
+            .collect::<Vec<_>>();
+        let rotor = komponist_pipe::rotor_params()
+            .map(ParamId::new)
+            .collect::<Vec<_>>();
+        let groups = [
+            ("register", Lang::pipe_register as Text, register, 0),
+            ("rotor", Lang::pipe_rotor_speed as Text, rotor, 1),
+        ];
+        for (key, label, params, page) in groups {
+            for preset in Self::SPEC.presets() {
+                let values = preset
+                    .changes
+                    .iter()
+                    .filter(|(id, _)| params.iter().any(|param| param.as_str() == *id))
+                    .map(|(id, value)| (ParamId::new(*id), *value))
+                    .collect::<Vec<_>>();
+                if !values.is_empty() {
+                    panel.group_presets.push(GroupPreset {
+                        group: key.into(),
+                        name: labels(|_| preset.name),
+                        values,
+                    });
+                }
+            }
+            panel.param_groups.push(ParamGroup {
+                key: key.into(),
+                name: labels(label),
+                params,
+                page: Some(page),
+            });
+        }
+        Some(panel)
+    }
+}
+
+type PipePlugin = Instrument<Pipe>;
+komponist_device_adapter::export_spec_with_presets!(Pipe, PipePlugin);
+
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../layout_contract.rs"]
+mod layout_contract;
+
+#[cfg(test)]
+mod tests;

@@ -16,6 +16,7 @@ members = [
     "crates/bundled-devices/kessel/clap",
     "crates/bundled-devices/limiter/clap",
     "crates/bundled-devices/forte/clap",
+    "crates/bundled-devices/pipe/clap",
     "crates/bundled-devices/pixel/clap",
     "crates/bundled-devices/presse/clap",
     "crates/bundled-devices/hall/clap",
@@ -65,6 +66,7 @@ komponist-kessel = { path = "crates/bundled-devices/kessel" }
 komponist-limiter = { path = "crates/bundled-devices/limiter" }
 komponist-device-sdk = { path = "crates/device-sdk/device-sdk" }
 komponist-forte = { path = "crates/bundled-devices/forte" }
+komponist-pipe = { path = "crates/bundled-devices/pipe" }
 komponist-pixel = { path = "crates/bundled-devices/pixel" }
 komponist-presse = { path = "crates/bundled-devices/presse" }
 komponist-hall = { path = "crates/bundled-devices/hall" }

@@ -1,4 +1,4 @@
-//! Current-format projects exercised against the fifteen verified release bundles.
+//! Current-format projects exercised against the sixteen verified release bundles.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -100,8 +100,9 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         ("pixel", 72),
         ("forte", 60),
         ("kessel", 38),
-        // Last, so the note starts of the other tracks (and the sampler's stretch window) stay.
+        // Keep the later instruments after the sampler to preserve its stretch window.
         ("surf", 62),
+        ("pipe", 65),
     ]
     .into_iter()
     .enumerate()
@@ -147,8 +148,19 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         tracks.push(track);
     }
 
-    let [hexa, volt, sampler, general, _pixel, _forte, _kessel, _surf] = tracks[..] else {
-        unreachable!("fixture always creates eight tracks");
+    let [
+        hexa,
+        volt,
+        sampler,
+        general,
+        _pixel,
+        _forte,
+        _kessel,
+        _surf,
+        _pipe,
+    ] = tracks[..]
+    else {
+        unreachable!("fixture always creates nine tracks");
     };
     let mut insert = |slug, track, index, preset| {
         let prepared = initial_device(host, slug, preset, &[]);
@@ -354,7 +366,7 @@ fn current_project_round_trip_and_offline_render() {
     let mut authored = fixture.project;
     let path = project_folder.join("bundled.komponist");
     let expected = devices(&authored);
-    assert_eq!(expected.len(), 15);
+    assert_eq!(expected.len(), 16);
     save_project(&path, &authored).unwrap();
     let mut app = app_with(Project::new("Empty"), host);
     open(&mut app, &path);

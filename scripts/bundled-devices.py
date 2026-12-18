@@ -90,6 +90,7 @@ INVENTORIES["all"] = INVENTORIES["effects"] + (
     Device("komponist-bundled-volt", "komponist_volt", "org.klang-studio.komponist.volt"),
     Device("komponist-bundled-surf", "komponist_surf_clap", "org.klang-studio.komponist.surf"),
     Device("komponist-bundled-forte", "komponist_forte_clap", "org.klang-studio.komponist.forte"),
+    Device("komponist-bundled-pipe", "komponist_pipe_clap", "org.klang-studio.komponist.pipe"),
     Device("komponist-bundled-pixel", "komponist_pixel_clap", "org.klang-studio.komponist.pixel"),
     Device("komponist-bundled-kessel", "komponist_kessel", "org.klang-studio.komponist.kessel"),
     KLOPFER,

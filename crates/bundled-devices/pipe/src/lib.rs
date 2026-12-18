@@ -1,0 +1,396 @@
+//! Pipe's electric organs, with a manual and pedal division sharing the output stage.
+#![forbid(unsafe_code)]
+
+use komponist_device_core::{Dsp, INITIAL_RATE};
+
+mod device;
+mod dsp;
+mod keys;
+mod rotor;
+#[cfg(test)]
+mod tests;
+mod tonewheel;
+mod transistor;
+
+pub use device::{NAME, SPEC, register_params, rotor_params};
+
+use device::Wire;
+use dsp::{Amp, db_gain, smoothing};
+use keys::Key;
+use rotor::{Rotor, RotorSettings, Speed};
+use tonewheel::{ToneSettings, Tonewheel};
+use transistor::{Transistor, TransistorSettings};
+
+/// The acoustic engines belong to #600 and #601. Their model slots
+/// (0 and 1) stay reserved; the CLAP adapter publishes only playable models.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+enum Model {
+    #[default]
+    Tonewheel = 2,
+    Transistor = 3,
+}
+
+struct Patch {
+    model: Model,
+    volume: f32,
+    expression: f32,
+    a4: f32,
+    split: Option<u8>,
+    tonewheel: ToneSettings,
+    transistor: TransistorSettings,
+    drive: f32,
+    rotor: RotorSettings,
+    bypass: bool,
+}
+
+impl Default for Patch {
+    fn default() -> Self {
+        let mut patch = Self {
+            model: Model::default(),
+            volume: 0.0,
+            expression: 0.0,
+            a4: 440.0,
+            split: None,
+            tonewheel: ToneSettings::default(),
+            transistor: TransistorSettings::default(),
+            drive: 0.0,
+            rotor: RotorSettings {
+                speed: Speed::Slow,
+                ramp_scale: 1.0,
+                balance: 0.5,
+                mics: 0.5,
+            },
+            bypass: false,
+        };
+        for (index, param) in SPEC.params().iter().enumerate() {
+            if let Some(wire) = device::wire(index) {
+                patch.set(wire, param.default);
+            }
+        }
+        patch
+    }
+}
+
+impl Patch {
+    fn set(&mut self, wire: Wire, value: f64) {
+        use Wire::*;
+        let f = value as f32;
+        let on = value >= 0.5;
+        match wire {
+            Model => {
+                self.model = if on {
+                    crate::Model::Transistor
+                } else {
+                    crate::Model::Tonewheel
+                }
+            }
+            Volume => self.volume = db_gain(f),
+            Expression => self.expression = f,
+            Tuning => self.a4 = f,
+            Split => self.split = on.then_some(value as u8 + 35),
+            Touch => self.tonewheel.touch = f,
+            Drawbar16 | Drawbar513 | Drawbar8 | Drawbar4 | Drawbar223 | Drawbar2 | Drawbar135
+            | Drawbar113 | Drawbar1 => {
+                self.tonewheel.drawbars[wire as usize - Drawbar16 as usize] = value as u8;
+            }
+            Pedal16 | Pedal8 => {
+                self.tonewheel.pedals[wire as usize - Pedal16 as usize] = value as u8;
+            }
+            Percussion => self.tonewheel.percussion = on,
+            Harmonic => self.tonewheel.third = on,
+            PercSoft => self.tonewheel.soft = on,
+            PercFast => self.tonewheel.fast = on,
+            Scanner => self.tonewheel.scanner = value as u8,
+            Click => self.tonewheel.click = f,
+            Leakage => self.tonewheel.leakage = f,
+            Tab16 | Tab8 | Tab4 | Tab2 => {
+                self.transistor.tabs[wire as usize - Tab16 as usize] = on;
+            }
+            Reed => self.transistor.reed = on,
+            Brightness => self.transistor.brightness = f,
+            Vibrato => self.transistor.vibrato = f,
+            VibratoRate => self.transistor.rate = f,
+            Bass16 | Bass8 => {
+                self.transistor.bass[wire as usize - Bass16 as usize] = on;
+            }
+            BassLevel => self.transistor.bass_level = f,
+            Drive => self.drive = f,
+            RotorSpeed => {
+                self.rotor.speed = match value as u8 {
+                    0 => Speed::Stop,
+                    1 => Speed::Slow,
+                    _ => Speed::Fast,
+                }
+            }
+            Acceleration => self.rotor.ramp_scale = 2.0_f32.powf(1.0 - 2.0 * f),
+            Balance => self.rotor.balance = f,
+            Mics => self.rotor.mics = f,
+            Bypass => self.bypass = on,
+        }
+    }
+}
+
+pub fn dsp() -> Box<dyn Dsp> {
+    Box::new(Pipe::new())
+}
+
+/// Mix outgoing PCM history backwards from the last rendered frame. The old
+/// model stops computing at the switch and the outgoing waveform stays continuous
+/// even if another switch interrupts the fade.
+struct ModelFade {
+    history: Vec<[f32; 2]>,
+    write: usize,
+    read: usize,
+    length: usize,
+    remaining: usize,
+}
+
+impl ModelFade {
+    fn new(rate: f32) -> Self {
+        let length = (rate * 0.020) as usize;
+        // The backward reader and forward writer must remain disjoint for the
+        // entire fade, including when both pointers cross the ring boundary.
+        Self {
+            history: vec![[0.0; 2]; (2 * length + 1).next_power_of_two()],
+            write: 0,
+            read: 0,
+            length,
+            remaining: 0,
+        }
+    }
+
+    fn start(&mut self) {
+        self.read = self.write.wrapping_sub(1) & (self.history.len() - 1);
+        self.remaining = self.length;
+    }
+
+    fn clear(&mut self) {
+        self.history.fill([0.0; 2]);
+        self.write = 0;
+        self.remaining = 0;
+    }
+
+    fn mix(&mut self, mut incoming: [f32; 2]) -> [f32; 2] {
+        let mask = self.history.len() - 1;
+        if self.remaining > 0 {
+            let t = self.remaining as f32 / self.length as f32;
+            let old = t * t * (3.0 - 2.0 * t);
+            for (value, outgoing) in incoming.iter_mut().zip(self.history[self.read]) {
+                *value = (1.0 - old) * *value + old * outgoing;
+            }
+            self.read = self.read.wrapping_sub(1) & mask;
+            self.remaining -= 1;
+        }
+        self.history[self.write] = incoming;
+        self.write = (self.write + 1) & mask;
+        incoming
+    }
+}
+
+struct Pipe {
+    patch: Patch,
+    tonewheel: Tonewheel,
+    transistor: Transistor,
+    amp: Amp,
+    rotor: Rotor,
+    held: [Option<f32>; 128],
+    model: Model,
+    split: Option<u8>,
+    dirty: bool,
+    expression_cc: f32,
+    rotor_cc: Option<Speed>,
+    fade: ModelFade,
+    slew: f32,
+    level: f32,
+    expression: f32,
+    drive: f32,
+    wet: f32,
+}
+
+impl Pipe {
+    fn new() -> Self {
+        let patch = Patch::default();
+        let mut organ = Self {
+            tonewheel: Tonewheel::new(INITIAL_RATE),
+            transistor: Transistor::new(INITIAL_RATE),
+            amp: Amp::new(INITIAL_RATE),
+            rotor: Rotor::new(INITIAL_RATE, patch.rotor),
+            held: [None; 128],
+            model: patch.model,
+            split: patch.split,
+            dirty: true,
+            expression_cc: 1.0,
+            rotor_cc: None,
+            fade: ModelFade::new(INITIAL_RATE),
+            slew: smoothing(0.005, INITIAL_RATE),
+            level: patch.volume,
+            expression: patch.expression,
+            drive: patch.drive,
+            wet: if patch.bypass { 0.0 } else { 1.0 },
+            patch,
+        };
+        organ.apply();
+        organ
+    }
+
+    fn gate(&mut self, key: Option<Key>, velocity: Option<f32>) {
+        let Some(key) = key else { return };
+        match (self.model, velocity) {
+            (Model::Tonewheel, Some(v)) => self.tonewheel.note_on(key, v),
+            (Model::Tonewheel, None) => self.tonewheel.note_off(key),
+            (Model::Transistor, _) => self.transistor.gate(key, velocity.is_some()),
+        }
+    }
+
+    fn rotor_settings(&self) -> RotorSettings {
+        RotorSettings {
+            speed: self.rotor_cc.unwrap_or(self.patch.rotor.speed),
+            ..self.patch.rotor
+        }
+    }
+
+    fn apply(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        self.dirty = false;
+        match self.patch.model {
+            Model::Tonewheel => self
+                .tonewheel
+                .configure(self.patch.tonewheel, self.patch.a4),
+            Model::Transistor => self
+                .transistor
+                .configure(self.patch.transistor, self.patch.a4),
+        }
+        self.rotor.set(self.rotor_settings());
+        if self.model != self.patch.model {
+            self.fade.start();
+            self.model = self.patch.model;
+            self.split = self.patch.split;
+            self.tonewheel.reset();
+            self.transistor.reset();
+            self.amp.reset();
+            self.rotor.reset();
+            for (note, velocity) in self.held.into_iter().enumerate() {
+                if velocity.is_some() {
+                    self.gate(keys::map(note as u8, self.split), velocity);
+                }
+            }
+        } else if self.split != self.patch.split {
+            for (note, velocity) in self.held.into_iter().enumerate() {
+                if velocity.is_some() {
+                    let before = keys::map(note as u8, self.split);
+                    let after = keys::map(note as u8, self.patch.split);
+                    if before != after {
+                        self.gate(before, None);
+                        self.gate(after, velocity);
+                    }
+                }
+            }
+            self.split = self.patch.split;
+        }
+    }
+}
+
+impl Dsp for Pipe {
+    fn activate(&mut self, sample_rate: f32) {
+        self.tonewheel = Tonewheel::new(sample_rate);
+        self.transistor = Transistor::new(sample_rate);
+        self.amp = Amp::new(sample_rate);
+        self.rotor = Rotor::new(sample_rate, self.patch.rotor);
+        self.fade = ModelFade::new(sample_rate);
+        self.slew = smoothing(0.005, sample_rate);
+        self.reset();
+        self.model = self.patch.model;
+        self.split = self.patch.split;
+        self.level = self.patch.volume;
+        self.expression = self.patch.expression;
+        self.drive = self.patch.drive;
+        self.wet = if self.patch.bypass { 0.0 } else { 1.0 };
+        self.dirty = true;
+        self.apply();
+    }
+
+    fn set_param(&mut self, index: usize, value: f64) {
+        if let Some(wire) = device::wire(index) {
+            let value = SPEC.params()[index].snap(value);
+            self.patch.set(wire, value);
+            if wire == Wire::RotorSpeed {
+                self.rotor_cc = None;
+            }
+            self.dirty = true;
+        }
+    }
+
+    fn process(&mut self, _input: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
+        self.apply();
+        let target_expr = self.patch.expression * self.expression_cc;
+        let target_wet = if self.patch.bypass { 0.0 } else { 1.0 };
+        for (l, r) in left.iter_mut().zip(right) {
+            let raw = match self.model {
+                Model::Tonewheel => self.tonewheel.tick(),
+                Model::Transistor => self.transistor.tick(),
+            };
+            self.level += self.slew * (self.patch.volume - self.level);
+            self.expression += self.slew * (target_expr - self.expression);
+            self.drive += self.slew * (self.patch.drive - self.drive);
+            self.wet += self.slew * (target_wet - self.wet);
+            let dry = self.amp.tick(raw, self.expression, self.drive);
+            let frame = self
+                .rotor
+                .tick(dry)
+                .map(|wet| (dry + self.wet * (wet - dry)) * self.level);
+            [*l, *r] = self.fade.mix(frame);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.all_notes_off();
+        self.expression_cc = 1.0;
+        self.rotor_cc = None;
+        self.dirty = true;
+    }
+
+    fn is_instrument(&self) -> bool {
+        true
+    }
+
+    fn note_on(&mut self, key: u8, velocity: u8) {
+        if key < 128 {
+            self.apply();
+            let velocity = Some(f32::from(velocity.min(127)) / 127.0);
+            self.held[usize::from(key)] = velocity;
+            self.gate(keys::map(key, self.split), velocity);
+        }
+    }
+
+    fn note_off(&mut self, key: u8) {
+        if key < 128 {
+            self.apply();
+            self.held[usize::from(key)] = None;
+            self.gate(keys::map(key, self.split), None);
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        self.held.fill(None);
+        self.tonewheel.reset();
+        self.transistor.reset();
+        self.amp.reset();
+        self.rotor.reset();
+        self.fade.clear();
+    }
+
+    fn controller(&mut self, _channel: u8, cc: u8, value: u8) {
+        match cc {
+            1 => {
+                self.rotor_cc = Some(if value > 64 { Speed::Fast } else { Speed::Slow });
+                self.dirty = true;
+            }
+            11 => self.expression_cc = f32::from(value.min(127)) / 127.0,
+            120 | 123 => self.all_notes_off(),
+            _ => {}
+        }
+    }
+}
