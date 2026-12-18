@@ -64,6 +64,8 @@ komponist-session = { workspace = true, features = ["test-support"] }
 # Snapshot and interaction tests of the shell (`tests/`).
 komponist-ui = { workspace = true, features = ["snapshot"] }
 egui_kittest.workspace = true
+# Crop the RGBA frames already returned by egui_kittest.
+image.workspace = true
 # Virtual MIDI output port for the hardware-input test (`tests/it/hardware_midi.rs`).
 midir.workspace = true
 # The scaled budgets of the perf suites (`KOMPONIST_TEST_TIME_SCALE` on the nightly runner, #229).

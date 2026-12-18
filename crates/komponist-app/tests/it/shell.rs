@@ -615,6 +615,28 @@ fn snapshots_of_the_shell() {
     results.unwrap();
 }
 
+/// Anchor the count-in to its siblings so a shifted button cannot follow its crop.
+fn count_in_snapshot(h: &mut Harness<'_, App>, name: &str) -> egui_kittest::SnapshotResult {
+    let [repeat, click, count] = [
+        de::TRANSPORT_LOOP,
+        de::TRANSPORT_METRONOME,
+        de::TRANSPORT_COUNT_IN,
+    ]
+    .map(|label| h.get_by_role_and_label(Role::Button, label).rect());
+    let stride = click.min - repeat.min;
+    assert!(repeat.right() <= click.left() && click.right() <= count.left());
+    assert_eq!(
+        count,
+        click.translate(stride),
+        "{name}: misaligned count-in"
+    );
+    crate::snapshot_region::Frame::capture(h).compare(
+        name,
+        repeat.union(count),
+        komponist_tokens::space::SPACE_2,
+    )
+}
+
 /// The count-in button keeps its width without the bar count (owner, 2026-11-15): the icon
 /// alone while it is off, the icon and "1" while it is on.
 #[test]
@@ -633,7 +655,6 @@ fn the_count_in_button_shows_no_digit_while_off() {
             }
             let mut h = harness_at(app, ppp);
             h.run_steps(3);
-            mask_cpu(&mut h);
             let width = h
                 .get_by_role_and_label(Role::Button, de::TRANSPORT_COUNT_IN)
                 .rect()
@@ -642,8 +663,10 @@ fn the_count_in_button_shows_no_digit_while_off() {
                 widths.push(width);
             }
             if off {
-                h.snapshot(format!("shell-count-in-off-{ppp}x"));
-                results.extend_harness(&mut h);
+                results.add(count_in_snapshot(
+                    &mut h,
+                    &format!("shell-count-in-off-{ppp}x"),
+                ));
             }
         }
     }
@@ -652,7 +675,7 @@ fn the_count_in_button_shows_no_digit_while_off() {
 }
 
 /// A project that carries a count-in of 12 bars (the edit limits new values, a loaded project may
-/// not): the badge shows both digits and the button grows for them, on or off alike.
+/// not): the badge shows both digits inside the same fixed button, on or off alike.
 #[test]
 fn the_count_in_button_keeps_its_size_with_two_digits() {
     use komponist_app::TransportAction;
@@ -674,13 +697,11 @@ fn the_count_in_button_keeps_its_size_with_two_digits() {
     }
     let mut h = harness_at(app, 2.0);
     h.run_steps(3);
-    mask_cpu(&mut h);
     // The bars stand superscript inside the fixed button (button reference design).
     let twelve = width_of(&h);
     assert_eq!(twelve, one, "two digits fit the same button");
-    h.snapshot("shell-count-in-12-bars-2x");
     let mut results = SnapshotResults::new();
-    results.extend_harness(&mut h);
+    results.add(count_in_snapshot(&mut h, "shell-count-in-12-bars-2x"));
     h.state_mut()
         .dispatch(Action::Transport(TransportAction::ToggleCountIn));
     h.run_steps(3);
