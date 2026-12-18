@@ -8,6 +8,7 @@ use crate::common::ui::{
     press_and_move, release, right_click,
 };
 use crate::fake_host;
+use crate::snapshot_region::popup_snapshot;
 
 use std::sync::Arc;
 
@@ -851,11 +852,8 @@ fn the_master_plus_offers_audio_effects_only_and_adds_to_the_master_chain() {
         assert!(!listed.iter().any(|n| n == name), "{name} in {listed:?}");
     }
     assert!(listed.iter().any(|n| n == "LSP Delay"), "{listed:?}");
-    mask_cpu(&mut h);
-    let mut results = SnapshotResults::new();
-    h.snapshot("mixer-master-add-menu-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    let trigger = in_strip(&h, "Master", Role::Button, de::MIXER_ADD_EFFECT);
+    popup_snapshot(&mut h, "mixer-master-add-menu-1x", trigger).unwrap();
     h.event(Event::Text("delay".into()));
     h.run_steps(2);
     h.key_press(egui::Key::Enter);

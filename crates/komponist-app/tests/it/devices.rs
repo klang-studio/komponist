@@ -5,6 +5,7 @@
 
 use crate::common::{self, Deadline};
 use crate::fake_host;
+use crate::snapshot_region::popup_snapshot;
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, Rect, pos2, vec2};
@@ -1297,11 +1298,8 @@ mod add_menu {
         let mut h = harness(app);
         open_by_click(&mut h);
         type_text(&mut h, "e");
-        mask_cpu(&mut h);
-        let mut results = SnapshotResults::new();
-        h.snapshot("devices-add-menu-1x");
-        results.extend_harness(&mut h);
-        results.unwrap();
+        let button = slot(&h).rect();
+        popup_snapshot(&mut h, "devices-add-menu-1x", button).unwrap();
     }
 
     #[test]
@@ -1362,10 +1360,7 @@ mod add_menu {
             .rect();
         click_at(&mut h, button.center());
         h.run_steps(3);
-        mask_cpu(&mut h);
-        let mut results = SnapshotResults::new();
-        h.snapshot("devices-add-menu-header-1x");
-        results.extend_harness(&mut h);
-        results.unwrap();
+
+        popup_snapshot(&mut h, "devices-add-menu-header-1x", button).unwrap();
     }
 }

@@ -27,6 +27,7 @@ use crate::common::ui::{
     button, click_at, click_with, double_click, drag, drag_with, harness, harness_at, right_click,
     run_until,
 };
+use crate::snapshot_region::{dialog_snapshot, popup_snapshot};
 use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
 
 /// The reference screens show external instruments as installed, even without those bundles.
@@ -1635,14 +1636,6 @@ mod new_track {
         assert!(none.accesskit_node().is_selected() == Some(true));
     }
 
-    fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-        // The CPU readout depends on the machine.
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-    }
-
     #[test]
     fn snapshots_of_the_add_menu_and_dialog() {
         let mut results = SnapshotResults::new();
@@ -1651,20 +1644,16 @@ mod new_track {
             (Lang::En, "arrangement-add-menu-en-1x"),
         ] {
             let mut h = harness(demo().with_lang(lang));
-            let at = rect_of(&h, Role::Button, lang.arrangement_new_track_button()).center();
-            click_at(&mut h, at);
+            let trigger = rect_of(&h, Role::Button, lang.arrangement_new_track_button());
+            click_at(&mut h, trigger.center());
             h.run_steps(3);
             h.get_by_role_and_label(Role::MenuItem, lang.arrangement_midi_track_menu());
-            mask_cpu(&mut h, lang);
-            h.snapshot(snapshot);
-            results.extend_harness(&mut h);
+            results.add(popup_snapshot(&mut h, snapshot, trigger));
         }
         let mut h = harness(demo());
         open_dialog(&mut h);
         h.run_steps(3);
-        mask_cpu(&mut h, Lang::De);
-        h.snapshot("new-track-dialog-1x");
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(&mut h, "new-track-dialog-1x"));
         results.unwrap();
     }
 }
@@ -2388,21 +2377,13 @@ fn snapshot_of_arrangement_automation_in_german_and_english() {
             app.dispatch(Action::Automation(Automation::Mode(owner, id, mode)));
         }
         let mut h = harness(app);
-        let snapshot = |h: &mut Harness<'_, App>, name| {
-            for rect in h
-                .query_all_by_role_and_label(Role::Status, lang.transport_cpu())
-                .map(|n| n.rect())
-                .collect::<Vec<_>>()
-            {
-                h.mask(rect.expand(2.0));
-            }
-            h.snapshot(name);
-        };
         results.add(arrangement_snapshot(&mut h, name));
         let pan_mode = lang.automation_mode_lane(lang.param_pan());
-        h.get_by_role_and_label(Role::ComboBox, &pan_mode).click();
+        let trigger = h.get_by_role_and_label(Role::ComboBox, &pan_mode);
+        trigger.click();
+        let trigger = trigger.rect();
         h.run_steps(2);
-        snapshot(&mut h, menu_name);
+        results.add(popup_snapshot(&mut h, menu_name, trigger));
         h.get_by_role_and_label(Role::ListBoxOption, lang.automation_mode_latch())
             .click();
         h.run_steps(2);
@@ -2414,7 +2395,6 @@ fn snapshot_of_arrangement_automation_in_german_and_english() {
                 .mode,
             AutomationMode::Latch,
         );
-        results.extend_harness(&mut h);
     }
     results.unwrap();
 }

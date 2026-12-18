@@ -14,6 +14,7 @@ use komponist_model::edits::{self, NewAudioTrack};
 use komponist_model::{ClipContent, Meter, Project, Tempo, Tick};
 
 use crate::common::ui::{press_and_move, release, run_until_ui};
+use crate::snapshot_region::dialog_snapshot;
 
 const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
@@ -333,12 +334,14 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
             h.query_by_role_and_label(Role::TextInput, lang.new_track_search())
                 .is_none()
         );
-        mask_cpu(&mut h, lang);
-        h.snapshot(if lang == Lang::De {
-            "audio-new-track-1x"
-        } else {
-            "audio-new-track-en-1x"
-        });
+        results.add(dialog_snapshot(
+            &mut h,
+            if lang == Lang::De {
+                "audio-new-track-1x"
+            } else {
+                "audio-new-track-en-1x"
+            },
+        ));
         h.get_by_role_and_label(Role::Button, lang.new_track_create())
             .click();
         h.run_steps(3);
@@ -490,13 +493,14 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
                 browser,
             );
         h.run_steps(3);
-        mask_cpu(&mut h, lang);
-        h.snapshot(if lang == Lang::De {
-            "audio-import-dialog-1x"
-        } else {
-            "audio-import-dialog-en-1x"
-        });
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(
+            &mut h,
+            if lang == Lang::De {
+                "audio-import-dialog-1x"
+            } else {
+                "audio-import-dialog-en-1x"
+            },
+        ));
     }
     results.unwrap();
 }

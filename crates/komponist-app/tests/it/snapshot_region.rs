@@ -6,6 +6,64 @@ use egui_kittest::{Harness, SnapshotOptions, SnapshotResult, try_image_snapshot_
 use image::RgbaImage;
 use komponist_app::App;
 
+/// Include the entire shadow, including its offset, on any side of the surface.
+fn margin(shadow: &komponist_tokens::BoxShadow) -> f32 {
+    shadow.blur + shadow.spread + shadow.offset[0].abs().max(shadow.offset[1].abs())
+}
+
+/// A moving crop would hide a misplaced dialog. Check centering to one physical pixel.
+pub fn dialog_snapshot<S>(h: &mut Harness<'_, S>, name: &str) -> SnapshotResult {
+    let dialog = h.ctx.memory(|m| {
+        let layer = m.top_modal_layer().expect("expected an open dialog");
+        assert!(m.areas().visible_last_frame(&layer));
+        m.area_rect(layer.id).expect("dialog bounds")
+    });
+    let offset = (dialog.center() - h.ctx.content_rect().center()) * h.output().pixels_per_point;
+    assert!(
+        offset.abs().max_elem() <= 1.0,
+        "{name}: dialog offset {offset:?}"
+    );
+    Frame::capture(h).compare(name, dialog, margin(&komponist_tokens::shadow::DIALOG))
+}
+
+/// Preserve the anchor and every open panel, including cascading submenus.
+pub fn popup_snapshot<S>(h: &mut Harness<'_, S>, name: &str, trigger: Rect) -> SnapshotResult {
+    let panels = h.ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|layer| {
+                layer.order == egui::Order::Foreground && m.areas().visible_last_frame(layer)
+            })
+            .map(|layer| m.area_rect(layer.id).expect("popup bounds"))
+            .collect::<Vec<_>>()
+    });
+    let bounds = popup_bounds(name, trigger, &panels);
+    Frame::capture(h).compare(name, bounds, margin(&komponist_tokens::shadow::FLOAT))
+}
+
+fn popup_bounds(name: &str, trigger: Rect, panels: &[Rect]) -> Rect {
+    assert!(
+        trigger.is_positive() && trigger.is_finite(),
+        "{name}: invalid trigger"
+    );
+    assert!(!panels.is_empty(), "{name}: expected an open popup");
+    // Layer order follows focus. A submenu can precede its parent.
+    let mut regions = Vec::from([trigger]);
+    regions.extend_from_slice(panels);
+    for i in 1..regions.len() {
+        let (attached, pending) = regions.split_at_mut(i);
+        let index = pending
+            .iter()
+            .position(|panel| {
+                let near = panel.expand(komponist_tokens::space::SPACE_2);
+                attached.iter().any(|parent| near.intersects(*parent))
+            })
+            .unwrap_or_else(|| panic!("{name}: detached panels {pending:?} from {attached:?}"));
+        pending.swap(0, index);
+        assert!(pending[0].is_finite() && pending[0].is_positive());
+    }
+    regions.into_iter().fold(Rect::NOTHING, Rect::union)
+}
+
 /// Include the shared toolbar and all lanes, even when the editor is maximized.
 pub fn dock_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
     let layout = komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout);
@@ -68,6 +126,24 @@ impl Frame {
 mod tests {
     use super::*;
     use egui::{pos2, vec2};
+
+    #[test]
+    fn popup_region_requires_an_attached_menu_and_includes_its_submenu() {
+        let trigger = Rect::from_min_size(pos2(10.0, 10.0), vec2(20.0, 10.0));
+        let menu = Rect::from_min_size(pos2(10.0, 22.0), vec2(30.0, 40.0));
+        let sub = menu.translate(vec2(32.0, 10.0));
+        assert_eq!(
+            popup_bounds("chain", trigger, &[menu, sub]),
+            trigger.union(menu).union(sub)
+        );
+        assert_eq!(
+            popup_bounds("focused", trigger, &[sub, menu]),
+            trigger.union(menu).union(sub)
+        );
+        for panels in [&[][..], &[sub][..]] {
+            assert!(std::panic::catch_unwind(|| popup_bounds("invalid", trigger, panels)).is_err());
+        }
+    }
 
     fn frame(scale: f32) -> Frame {
         Frame {

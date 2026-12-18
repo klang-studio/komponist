@@ -8,6 +8,7 @@ use crate::common::ui::{
     click_at, click_with, double_click, harness, press_and_move, release, right_click,
 };
 use crate::fake_host;
+use crate::snapshot_region::{dialog_snapshot, popup_snapshot};
 
 use egui::accesskit::Role;
 use egui::{Modifiers, Pos2, Rect, pos2};
@@ -1163,8 +1164,7 @@ fn the_new_track_dialog_creates_a_bus() {
             .is_none(),
         "the instrument picker is hidden for a bus"
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-new-bus-dialog-1x");
+    dialog_snapshot(&mut h, "routing-new-bus-dialog-1x").unwrap();
     let create = h.get_by_role_and_label(Role::Button, "Anlegen").rect();
     click_at(&mut h, create.center());
     let p = h.state().project();
@@ -1296,8 +1296,8 @@ fn the_track_context_menu() {
     ] {
         h.get_by_role_and_label(Role::MenuItem, label);
     }
-    mask_cpu(&mut h);
-    h.snapshot("routing-context-menu-1x");
+    let trigger = header_rect(&h, "Pad");
+    popup_snapshot(&mut h, "routing-context-menu-1x", trigger).unwrap();
 }
 
 #[test]

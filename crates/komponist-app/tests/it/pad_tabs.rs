@@ -7,6 +7,7 @@
 
 use crate::common::ui::{click_at, harness};
 use crate::common::*;
+use crate::snapshot_region::popup_snapshot;
 
 use std::path::Path;
 use std::time::Duration;
@@ -423,21 +424,10 @@ fn snapshots_of_the_row_menu() {
             h.query_by_label(&lang.step_seq_row_menu("Snare")).is_some(),
             "{lang:?}"
         );
-        h.state_mut().ui_mut().status = None;
-        h.step();
-        let screen = h.ctx.content_rect();
-        h.mask(egui::Rect::from_min_max(
-            egui::pos2(
-                screen.left(),
-                screen.bottom() - komponist_tokens::size::STATUSBAR,
-            ),
-            screen.max,
-        ));
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
-        h.snapshot(snapshot);
-        results.extend_harness(&mut h);
+        let trigger = h
+            .get_by_role_and_label(Role::Button, &lang.step_seq_row("Snare"))
+            .rect();
+        results.add(popup_snapshot(&mut h, snapshot, trigger));
     }
 }
 
