@@ -1106,8 +1106,22 @@ fn h2_centres_the_transport_and_leaves_clearance_at_the_minimum_width() {
                         .contains(lang.transport_cpu())
                 );
             }
-            h.snapshot(format!("header-h2-{width}{suffix}-1x"));
-            results.extend_harness(&mut h);
+            let header =
+                komponist_app::layout::compute(h.ctx.content_rect(), &h.state().ui().layout)
+                    .transport;
+            for control in [
+                mixer, start, record, readout, tempo, signature, count_in, master,
+            ] {
+                assert!(
+                    header.contains_rect(control),
+                    "{control:?} outside {header:?}"
+                );
+            }
+            results.add(crate::snapshot_region::Frame::capture(&mut h).compare(
+                &format!("header-h2-{width}{suffix}-1x"),
+                header,
+                0.0,
+            ));
         }
     }
     results.unwrap();
