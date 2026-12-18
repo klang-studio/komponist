@@ -6,6 +6,7 @@
 
 use crate::common::ui::{click_at, harness};
 use crate::common::*;
+use crate::snapshot_region::popup_snapshot;
 
 use std::path::{Path, PathBuf};
 
@@ -365,22 +366,7 @@ fn the_part_menu_in_both_languages() {
         show_page(&mut h, group);
         click_label(&mut h, Role::Button, studio);
         assert!(!menu(&h).is_empty(), "{lang:?}");
-        // The bridge's realtime notice depends on the machine: no status bar, no CPU meter.
-        h.state_mut().ui_mut().status = None;
-        h.step();
-        let screen = h.ctx.content_rect();
-        h.mask(egui::Rect::from_min_max(
-            egui::pos2(
-                screen.left(),
-                screen.bottom() - komponist_tokens::size::STATUSBAR,
-            ),
-            screen.max,
-        ));
-        let cpu = h
-            .get_by_role_and_label(Role::Status, h.state().lang().transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(snapshot);
-        results.extend_harness(&mut h);
+        let trigger = h.get_by_role_and_label(Role::Button, studio).rect();
+        results.add(popup_snapshot(&mut h, snapshot, trigger));
     }
 }

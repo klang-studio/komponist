@@ -39,6 +39,7 @@ use crate::common::{
     scan_fixture_host,
 };
 use crate::export::{read, wait_for_export};
+use crate::snapshot_region::dialog_snapshot;
 
 const FIRST: Tick = Tick(1920);
 const SECOND: Tick = Tick(4800);
@@ -1035,8 +1036,6 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
     for (lang, name) in [(Lang::De, "flatten-wait-de"), (Lang::En, "flatten-wait-en")] {
         let dir = tempfile::tempdir().unwrap();
         let (project, track, effect) = fixture(None);
-        // The reference screenshots list the in-binary devices in the browser (#294 regenerates
-        // them from the packaged catalogue).
         let app = app_on(
             Box::new(komponist_session::device_host::PluginHost::headless_fixture()),
             project.clone(),
@@ -1083,10 +1082,7 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
         );
         h.get_by_label(&lang.flatten_title("Lead"));
         h.get_by_label(lang.flatten_waiting());
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
-        h.snapshot(name);
+        results.add(dialog_snapshot(&mut h, name));
         let button = h
             .get_by_role_and_label(Role::Button, lang.dialog_cancel())
             .rect();
@@ -1101,8 +1097,8 @@ fn the_localized_track_menu_opens_a_cancellable_flatten_dialog() {
         assert_eq!(h.state().project().as_ref(), &project);
         assert!(h.state().project().track(track).unwrap().kind == TrackKind::Midi);
         assert!(dir.path().read_dir().unwrap().next().is_none());
-        results.extend_harness(&mut h);
     }
+    results.unwrap();
 }
 
 #[test]

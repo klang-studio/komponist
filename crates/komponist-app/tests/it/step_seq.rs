@@ -1,7 +1,8 @@
 //! The step sequencer (WP-42) through `egui_kittest`: one test per row of the S03 notes, the
 //! toolbar, the lane, the accessibility tree, and the snapshot next to the S03 reference.
 
-use crate::common::ui::{self, H, W, button, click_with, double_click, harness_at, run_until};
+use crate::common::ui::{self, button, click_with, double_click, harness_at, run_until};
+use crate::snapshot_region::dock_snapshot;
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -144,13 +145,6 @@ fn s03() -> App {
     s03_in(demo_project())
 }
 
-/// The CPU readout depends on the machine; masked in the snapshots.
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-        h.mask(cpu.rect().expand(2.0));
-    }
-}
-
 /// The same screen in English (#5).
 #[test]
 fn snapshot_next_to_s03_in_english() {
@@ -159,8 +153,7 @@ fn snapshot_next_to_s03_in_english() {
         a.engine().playhead() == Tick(36_000)
     });
     h.run_steps(2);
-    mask_cpu(&mut h, Lang::En);
-    h.snapshot("step-seq-s03-en-1x");
+    dock_snapshot(&mut h, "step-seq-s03-en-1x").unwrap();
 }
 
 #[test]
@@ -172,9 +165,7 @@ fn snapshots_next_to_s03() {
             a.engine().playhead() == Tick(36_000)
         });
         h.run_steps(2);
-        mask_cpu(&mut h, Lang::De);
-        h.snapshot(format!("step-seq-s03-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(&mut h, &format!("step-seq-s03-{ppp}x")));
     }
 
     results.unwrap();
@@ -201,10 +192,10 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
         h.run_steps(2);
         let p = h.state().engine().playhead();
         assert!(p >= step5 && p.0 < step5.0 + 240, "{p:?}");
-        let dock_top = H - komponist_tokens::size::STATUSBAR - S03_DOCK;
-        h.mask(Rect::from_min_size(Pos2::ZERO, vec2(W, dock_top)));
-        h.snapshot(format!("step-seq-running{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-running{suffix}-1x"),
+        ));
         drop(h);
 
         let mut app = s03().with_lang(lang);
@@ -249,9 +240,10 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
         let to_midi = in_dock(&h, Role::Button, lang.step_seq_to_midi()).rect();
         assert!(ratchet.right() < to_midi.left());
         assert!(ratchet.top() < to_midi.bottom() && to_midi.top() < ratchet.bottom());
-        mask_cpu(&mut h, lang);
-        h.snapshot(format!("step-seq-compact{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-compact{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }
@@ -1129,10 +1121,10 @@ fn snapshots_of_a_ten_row_clip() {
             .get_by_role_and_label(Role::Button, &lang.step_seq_row("Crash"))
             .rect();
         assert!(crash.bottom() <= lane.top() + 1.0, "{crash:?} {lane:?}");
-        let dock_top = H - komponist_tokens::size::STATUSBAR - S03_DOCK;
-        h.mask(Rect::from_min_size(Pos2::ZERO, vec2(W, dock_top)));
-        h.snapshot(format!("step-seq-ten-rows{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-ten-rows{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }

@@ -571,11 +571,7 @@ fn audio_editor_snapshots() {
                     .save(std::env::temp_dir().join(format!("komponist-{name}.png")))
                     .unwrap();
             }
-            // CPU telemetry and resolved scratch paths vary by run; retain their layout
-            // while masking data-dependent pixels with fixed-width rectangles.
-            if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-                h.mask(cpu.rect().expand(2.0));
-            }
+            // The missing-source banner contains a process-specific path.
             let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             let path_label = resolved.display().to_string();
             let waveform_name = lang.audio_waveform_title("Verse");
@@ -601,8 +597,7 @@ fn audio_editor_snapshots() {
             for rect in masks {
                 h.mask(rect);
             }
-            h.snapshot(name);
-            results.extend_harness(&mut h);
+            results.add(crate::snapshot_region::dock_snapshot(&mut h, &name));
         }
     }
     results.unwrap();

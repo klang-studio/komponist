@@ -1,4 +1,5 @@
 //! Shared-menu ownership, stale native commands and portable modal behaviour (#108).
+use crate::snapshot_region::{dialog_snapshot, popup_snapshot};
 use egui::accesskit::Role;
 use egui::vec2;
 use egui_kittest::kittest::Queryable as _;
@@ -307,7 +308,13 @@ fn about_and_fallback_menu_snapshots_in_both_languages() {
                     komponist_app::dialogs::about::show(ui.ctx(), lang);
                 });
             h.run_steps(3);
-            h.snapshot(format!("application-about{variant}{suffix}-{ppp}x"));
+            let name = format!("application-about{variant}{suffix}-{ppp}x");
+            if variant.is_empty() {
+                results.add(dialog_snapshot(&mut h, &name));
+            } else {
+                // Check the narrow window edges as well as the dialog.
+                h.snapshot(name);
+            }
             results.extend_harness(&mut h);
         }
         let app = App::headless(Project::new("Menu")).with_lang(lang);
@@ -318,11 +325,14 @@ fn about_and_fallback_menu_snapshots_in_both_languages() {
         let settings = h.get_by_role_and_label(Role::MenuItem, lang.app_menu_settings());
         let about = h.get_by_role_and_label(Role::MenuItem, lang.app_menu_about());
         assert!(settings.rect().bottom() <= about.rect().top());
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
-        h.snapshot(format!("application-fallback{suffix}-1x"));
-        results.extend_harness(&mut h);
+        let trigger = h
+            .get_by_role_and_label(Role::Button, lang.transport_menu())
+            .rect();
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("application-fallback{suffix}-1x"),
+            trigger,
+        ));
     }
     results.unwrap();
 }

@@ -4,6 +4,7 @@
 use crate::common::ui::{
     H, W, click_at, double_click, drag, harness, harness_at, harness_size, run_until,
 };
+use crate::snapshot_region::{dock_snapshot, popup_snapshot};
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -265,14 +266,7 @@ fn dock_t2_tabs_share_one_row_in_both_languages() {
                     .rect();
                 assert!((add.center().y - tab_rect.center().y).abs() <= 1.0);
             }
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 700.0));
-            let dock = komponist_app::layout::compute(screen, &h.state().ui().layout).dock;
-            h.mask(egui::Rect::from_min_max(
-                egui::Pos2::ZERO,
-                pos2(screen.right(), dock.top()),
-            ));
-            h.snapshot(format!("dock-t2-{mode}{suffix}-1x"));
-            results.extend_harness(&mut h);
+            results.add(dock_snapshot(&mut h, &format!("dock-t2-{mode}{suffix}-1x")));
         }
     }
     results.unwrap();
@@ -943,9 +937,12 @@ fn the_menu_lists_the_open_plugin_windows_under_fenster() {
             Lang::De => "",
             Lang::En => "-en",
         };
-        mask_cpu(&mut h);
-        h.snapshot(format!("shell-menu-windows{suffix}-1x"));
-        results.extend_harness(&mut h);
+        let trigger = h.get_by_role_and_label(Role::Button, menu).rect();
+        results.add(popup_snapshot(
+            &mut h,
+            &format!("shell-menu-windows{suffix}-1x"),
+            trigger,
+        ));
         // A pick brings that window forward.
         h.get_by_label(&pad).click();
         h.run_steps(3);
