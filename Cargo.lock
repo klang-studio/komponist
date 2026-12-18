@@ -2642,6 +2642,7 @@ dependencies = [
  "egui_kittest",
  "embed-resource",
  "hound",
+ "image",
  "klang-dsp",
  "komponist-audio",
  "komponist-audiofile",

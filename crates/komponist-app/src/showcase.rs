@@ -6,10 +6,11 @@
 //!
 //! | Track | Volume | Chain (preset) |
 //! |---|---|---|
-//! | Rhythm | 0 dB | group (folder) of Drums and Bass, outputs to the master |
+//! | Rhythm | 0 dB | group (folder) of Drums, Bass, Shaker and Kessel, outputs to the master |
 //! | Drums | see `VOLUMES_DB` | Klopfer (test kit), presse („Tight Drums“); Beat A keeps only its played rows, the second adds a rim row with two quiet hits (#578) |
 //! | Bass | see `VOLUMES_DB` | volt („Fat Saw“), EQ („Warm Bass“), presse („Ducking“, gentler: ratio 3, −20 dB, 120 ms; sidechain: Drums, pre-fader) |
 //! | Shaker | −12 dB | mono audio in Rhythm; Re-Pitch 120 → 124 BPM, clip gain and fades |
+//! | Kessel | see `kessel` | Kessel („Digital“), a second-half FM groove with a ratcheted tom fill |
 //! | Pulse 90 | −24 dB | synthesized stereo 90 BPM loop; Warp follows the 124 BPM project, bars 5–7; the same loop unfitted and muted in bars 13–15 (Fixed at the project tempo), so the audio editor suggests its detected tempo |
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
 //! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
@@ -53,6 +54,7 @@ mod sampler;
 #[doc(hidden)]
 pub use sampler::{GeneralSamplerFixture, general_sampler_fixture};
 pub mod forte;
+pub mod kessel;
 pub mod pixel;
 pub mod surf;
 
@@ -160,7 +162,7 @@ fn log_position(value: f64, min: f64, max: f64) -> f64 {
     (value / min).ln() / (max / min).ln()
 }
 
-/// Name of the group of Drums and Bass.
+/// Name of the demo rhythm group.
 pub const GROUP_NAME: &str = "Rhythm";
 /// Name of the effect bus that carries the reverb.
 pub const REVERB_BUS_NAME: &str = "Reverb";
@@ -335,6 +337,19 @@ fn build(
     project.next_id = d.next;
     add_routing(&mut project, &mut d)?;
     audio::add_tracks(&mut project);
+    let rhythm = project
+        .tracks
+        .iter()
+        .find(|t| t.name == GROUP_NAME)
+        .unwrap()
+        .id;
+    let kessel = kessel::add_track(&mut project, host)?;
+    project = edits::set_output(
+        &project,
+        &[kessel],
+        komponist_model::TrackOutput::Bus(rhythm),
+    )
+    .expect("Kessel joins the Rhythm group");
     sampler::add_tracks(&mut project, host, kit_dir)?;
     surf::add_track(&mut project, host)?;
     pixel::add_track(&mut project, host)?;
