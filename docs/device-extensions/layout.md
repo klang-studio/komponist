@@ -133,7 +133,9 @@ the sections, and canvas targets and conditions name it like any selector of the
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
 a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
-which the row hides and the rows below it move up. `min_rows` (1–12, default 1) divides a section
+which the row hides and the rows below it move up. To make a section follow a stepped model
+parameter as well as its part selector, put the model-specific rows in that section and set each
+row's `shown_when.min` and `shown_when.max` to the corresponding model value. `min_rows` (1–12, default 1) divides a section
 into at least that many rows, so a short section keeps the spacing of a long one. Every option
 must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
 with 2-point gutters) evenly among the option's sections, and each section needs its 24-point

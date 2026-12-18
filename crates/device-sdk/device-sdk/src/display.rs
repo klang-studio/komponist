@@ -121,6 +121,7 @@ impl Painter {
     }
 
     /// An area the user can point at, with the canvas label `label` as its accessible name.
+    /// Use [`Action::Toggle`] with the wire ID of a writable Boolean to expose a checkbox.
     pub fn target(
         &mut self,
         id: impl Into<String>,
@@ -465,6 +466,17 @@ mod tests {
                     }),
                     y: None,
                 },
+            );
+            painter.target(
+                "mute",
+                vec![
+                    [300.0, 110.0],
+                    [350.0, 110.0],
+                    [350.0, 124.0],
+                    [300.0, 124.0],
+                ],
+                "mute",
+                Action::Toggle { param_id: 7 },
             );
         });
         let list = display.finish();

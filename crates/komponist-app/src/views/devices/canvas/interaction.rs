@@ -1,4 +1,4 @@
-//! The input of a display list's targets: pointing, clicks that set, audition or select, drags
+//! The input of a display list's targets: pointing, clicks that set, toggle, audition or select, drags
 //! over one or two axes, and arrow-key steps while a target has the keyboard focus.
 
 use egui::{Id, Key, Modifiers, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
@@ -142,6 +142,47 @@ pub(super) fn interact(
                         // The target names a CLAP value; the card edits in its displayed range.
                         |out| cells::set(out, card, p, card.value_at_wire(p, *value)),
                     );
+                    out.push(cells::touch_action(card, p, false, None));
+                }
+            }
+            TargetAction::Toggle { param_id } => {
+                let (Some(p), Some(name)) = (
+                    card.params.iter().find(|p| p.wire == *param_id),
+                    (scene.label)(target.label),
+                ) else {
+                    continue;
+                };
+                let checked = card.wire_value(p, p.value) == 1.0;
+                response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, name));
+                let clicked = response.clicked()
+                    && (response.interact_pointer_pos().is_none()
+                        || inside(response.interact_pointer_pos()));
+                // A different target under the pointer takes the click sense. This checkbox
+                // still accepts keyboard and screen-reader activation.
+                let activated_off_pointer = !takes_pointer && response.enabled() && {
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.add_action(egui::accesskit::Action::Click);
+                    });
+                    let focused = response.has_focus();
+                    ui.input(|input| {
+                        input.has_accesskit_action_request(
+                            response.id,
+                            egui::accesskit::Action::Click,
+                        ) || (focused
+                            && (input.key_pressed(Key::Space) || input.key_pressed(Key::Enter)))
+                    })
+                };
+                if clicked || activated_off_pointer {
+                    // End this activation's gesture immediately so bridged device snapshots
+                    // cannot coalesce two toggles into one undo step.
+                    let token = gesture::hold(ui.ctx(), response.id, out);
+                    out.push(cells::begin_param(card, p.wire));
+                    out.push(Action::Edit(EditAction::TagGesture(token)));
+                    let value = if checked { 0.0 } else { 1.0 };
+                    cells::set(out, card, p, card.value_at_wire(p, value));
+                    if gesture::release(ui.ctx(), response.id) {
+                        out.push(Action::Edit(EditAction::EndTaggedGesture(token)));
+                    }
                     out.push(cells::touch_action(card, p, false, None));
                 }
             }

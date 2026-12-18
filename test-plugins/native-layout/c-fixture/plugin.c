@@ -35,11 +35,11 @@ enum variant {
     GRAPHS,
     INVALID_GRAPHS,
     PROGRAM,
+    CANVAS,
     VARIANT_COUNT
 };
 
-/* PROGRAM is only exposed by the program variant. */
-enum parameter_index { GAIN, MODE, PROGRAM_PARAM, PARAM_COUNT };
+enum parameter_index { GAIN, MODE, ENGAGED, COLOR, PROGRAM_PARAM, PARAM_COUNT };
 
 static const char *const features[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT,
                                        CLAP_PLUGIN_FEATURE_STEREO, NULL};
@@ -67,6 +67,7 @@ static const clap_plugin_descriptor_t descriptors[VARIANT_COUNT] = {
     [GRAPHS] = DESCRIPTOR("graphs"),
     [INVALID_GRAPHS] = DESCRIPTOR("invalid-graphs"),
     [PROGRAM] = DESCRIPTOR("program"),
+    [CANVAS] = DESCRIPTOR("canvas"),
 };
 
 static const clap_param_info_t parameter_info[PARAM_COUNT] = {
@@ -82,6 +83,18 @@ static const clap_param_info_t parameter_info[PARAM_COUNT] = {
               .min_value = 0,
               .max_value = 2,
               .default_value = 0},
+    [ENGAGED] = {.id = 18,
+                 .flags = CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_AUTOMATABLE,
+                 .name = "Engaged",
+                 .min_value = 0,
+                 .max_value = 1,
+                 .default_value = 0},
+    [COLOR] = {.id = 19,
+               .flags = CLAP_PARAM_IS_AUTOMATABLE,
+               .name = "Color",
+               .min_value = 0,
+               .max_value = 1,
+               .default_value = 0.5},
     [PROGRAM_PARAM] = {.id = 9,
                        .flags = CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM,
                        .name = "Program",
@@ -114,13 +127,25 @@ static struct instance *instance(const clap_plugin_t *plugin) {
 }
 
 static uint32_t CLAP_ABI param_count(const clap_plugin_t *plugin) {
-    return instance(plugin)->variant == PROGRAM ? PARAM_COUNT : PROGRAM_PARAM;
+    switch (instance(plugin)->variant) {
+    case PROGRAM:
+        return 3;
+    case CANVAS:
+        return 4;
+    default:
+        return 2;
+    }
+}
+
+static uint32_t parameter_slot(const clap_plugin_t *plugin, uint32_t index) {
+    return instance(plugin)->variant == PROGRAM && index == 2 ? PROGRAM_PARAM : index;
 }
 
 static int parameter_index(const clap_plugin_t *plugin, clap_id id) {
     for (uint32_t i = 0; i < param_count(plugin); ++i) {
-        if (parameter_info[i].id == id)
-            return (int)i;
+        const uint32_t slot = parameter_slot(plugin, i);
+        if (parameter_info[slot].id == id)
+            return (int)slot;
     }
     return -1;
 }
@@ -128,7 +153,7 @@ static int parameter_index(const clap_plugin_t *plugin, clap_id id) {
 static bool CLAP_ABI param_info(const clap_plugin_t *plugin, uint32_t index, clap_param_info_t *out) {
     if (index >= param_count(plugin) || !out)
         return false;
-    *out = parameter_info[index];
+    *out = parameter_info[parameter_slot(plugin, index)];
     if (index == MODE && instance(plugin)->hide_mode)
         out->flags |= CLAP_PARAM_IS_HIDDEN;
     return true;
@@ -216,7 +241,9 @@ static void CLAP_ABI flush_params(const clap_plugin_t *plugin, const clap_input_
             }
             continue;
         }
-        self->values[index] = index == MODE ? (int)change->value : change->value;
+        self->values[index] = (parameter_info[index].flags & CLAP_PARAM_IS_STEPPED)
+                                  ? (int)change->value
+                                  : change->value;
     }
 }
 
@@ -282,6 +309,10 @@ static uint32_t CLAP_ABI get_layout(const clap_plugin_t *plugin, uint8_t *buffer
         payload = graph_layout;
         size = sizeof(graph_layout);
         break;
+    case CANVAS:
+        payload = canvas_layout;
+        size = sizeof(canvas_layout);
+        break;
     case INVALID_GRAPHS:
         payload = invalid_graph_layout;
         size = sizeof(invalid_graph_layout);
@@ -312,13 +343,28 @@ static unsigned drawn_gain(const clap_plugin_t *plugin) {
 }
 
 static uint64_t CLAP_ABI revision(const clap_plugin_t *plugin) {
-    return drawn_gain(plugin);
+    return instance(plugin)->variant == CANVAS ? (uint64_t)instance(plugin)->values[ENGAGED]
+                                               : drawn_gain(plugin);
 }
 
 static uint32_t CLAP_ABI draw(const clap_plugin_t *plugin, uint8_t *buffer,
                              uint32_t capacity) {
     if (!buffer || !capacity)
         return 0;
+    if (instance(plugin)->variant == CANVAS) {
+        const char *role = instance(plugin)->values[ENGAGED] == 1.0 ? "ink" : "surface.4";
+        const int written = snprintf((char *)buffer, capacity,
+            "{\"frames\":[{\"key\":\"switchboard\",\"shapes\":["
+            "{\"kind\":\"rectangle\",\"min\":[20,36],\"max\":[160,94],"
+            "\"radius\":6,\"fill\":{\"role\":\"%s\"}},"
+            "{\"kind\":\"text\",\"at\":[90,65],\"text\":{\"label\":\"engage\"},"
+            "\"alignment\":\"center\",\"style\":\"label\",\"paint\":{\"role\":\"text.1\"}},"
+            "{\"kind\":\"target\",\"id\":\"engage\",\"label\":\"engage\","
+            "\"points\":[[20,36],[160,36],[160,94],[20,94]],"
+            "\"action\":{\"toggle\":{\"param_id\":18}}}]}]}",
+            role);
+        return written > 0 && (uint32_t)written < capacity ? (uint32_t)written : 0;
+    }
     const unsigned gain = drawn_gain(plugin);
     const int written = snprintf((char *)buffer, capacity,
         "{\"frames\":[{\"key\":\"scope\",\"shapes\":["
@@ -396,11 +442,13 @@ static clap_process_status CLAP_ABI process(const clap_plugin_t *plugin, const c
 /* The persisted inventory flag lets host tests exercise a rescan on state restore. */
 static bool CLAP_ABI save(const clap_plugin_t *plugin, const clap_ostream_t *stream) {
     const struct instance *self = instance(plugin);
-    const double values[] = {self->values[GAIN], self->values[MODE], self->hide_mode ? 1 : 0};
+    const double values[] = {self->values[GAIN], self->values[MODE], self->hide_mode ? 1 : 0,
+                             self->values[ENGAGED], self->values[COLOR]};
+    const size_t size = self->variant == CANVAS ? sizeof(values) : 3 * sizeof(double);
     const uint8_t *bytes = (const uint8_t *)values;
-    for (size_t offset = 0; offset < sizeof(values);) {
-        const int64_t count = stream->write(stream, bytes + offset, sizeof(values) - offset);
-        if (count <= 0 || (uint64_t)count > sizeof(values) - offset)
+    for (size_t offset = 0; offset < size;) {
+        const int64_t count = stream->write(stream, bytes + offset, size - offset);
+        if (count <= 0 || (uint64_t)count > size - offset)
             return false;
         offset += (size_t)count;
     }
@@ -409,12 +457,14 @@ static bool CLAP_ABI save(const clap_plugin_t *plugin, const clap_ostream_t *str
 
 static bool CLAP_ABI restore(const clap_plugin_t *plugin, const clap_istream_t *stream) {
     /* Gain, mode and the inventory flag: the program is not part of the state. */
-    enum { HIDE = PROGRAM_PARAM };
-    double values[HIDE + 1];
+    enum { HIDE = 2, SAVED_ENGAGED, SAVED_COLOR };
+    struct instance *self = instance(plugin);
+    double values[SAVED_COLOR + 1];
+    const size_t size = self->variant == CANVAS ? sizeof(values) : 3 * sizeof(double);
     uint8_t *bytes = (uint8_t *)values;
-    for (size_t offset = 0; offset < sizeof(values);) {
-        const int64_t count = stream->read(stream, bytes + offset, sizeof(values) - offset);
-        if (count <= 0 || (uint64_t)count > sizeof(values) - offset)
+    for (size_t offset = 0; offset < size;) {
+        const int64_t count = stream->read(stream, bytes + offset, size - offset);
+        if (count <= 0 || (uint64_t)count > size - offset)
             return false;
         offset += (size_t)count;
     }
@@ -422,7 +472,13 @@ static bool CLAP_ABI restore(const clap_plugin_t *plugin, const clap_istream_t *
         !isfinite(values[MODE]) || values[MODE] < 0 || values[MODE] > 2 ||
         (values[HIDE] != 0 && values[HIDE] != 1))
         return false;
-    struct instance *self = instance(plugin);
+    if (self->variant == CANVAS) {
+        if ((values[SAVED_ENGAGED] != 0 && values[SAVED_ENGAGED] != 1) ||
+            !isfinite(values[SAVED_COLOR]) || values[SAVED_COLOR] < 0 || values[SAVED_COLOR] > 1)
+            return false;
+        self->values[ENGAGED] = values[SAVED_ENGAGED];
+        self->values[COLOR] = values[SAVED_COLOR];
+    }
     self->values[GAIN] = values[GAIN];
     self->values[MODE] = (int)values[MODE];
     const bool hide = values[HIDE] != 0;
@@ -548,7 +604,8 @@ static const void *CLAP_ABI get_extension(const clap_plugin_t *plugin, const cha
     const enum variant variant = instance(plugin)->variant;
     if (variant == MISSING)
         return NULL;
-    if (variant == GRAPHS && strcmp(id, KOMPONIST_CLAP_EXT_DEVICE_DISPLAY) == 0)
+    if ((variant == GRAPHS || variant == CANVAS) &&
+        strcmp(id, KOMPONIST_CLAP_EXT_DEVICE_DISPLAY) == 0)
         return &display_extension;
     return strcmp(id, KOMPONIST_CLAP_EXT_DEVICE_LAYOUT) == 0 ? &layout_extension : NULL;
 }

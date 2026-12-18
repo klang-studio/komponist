@@ -3486,7 +3486,7 @@ impl NativeLayout {
                 .get(&binding.param_id)
                 .ok_or(LayoutError::Invalid("unknown alternate parameter"))?;
             check(
-                is_toggle(toggle)
+                toggle.is_toggle()
                     && toggle.flags
                         & (param_flags::ENUM | param_flags::HIDDEN | param_flags::BYPASS)
                         == 0
@@ -3608,7 +3608,7 @@ impl NativeLayout {
                 }
                 if Some(id) == spectrum_enabled {
                     check(
-                        is_toggle(p) && p.flags & param_flags::ENUM == 0,
+                        p.is_toggle() && p.flags & param_flags::ENUM == 0,
                         "spectrum switch requires a Boolean parameter",
                     )?;
                 }
@@ -3684,7 +3684,7 @@ impl NativeLayout {
                 for id in grid.parameter_ids() {
                     let p = ids[&id];
                     check(
-                        is_toggle(p) && p.flags & param_flags::ENUM == 0
+                        p.is_toggle() && p.flags & param_flags::ENUM == 0
                             || p.flags & param_flags::STEPPED == 0
                                 && self.parameter_display(id).is_none_or(|d| d.steps.is_none()),
                         "a grid cell needs a continuous or a Boolean parameter",
@@ -3741,7 +3741,7 @@ impl NativeLayout {
             for (id, choices) in bindings {
                 let p = ids[&id];
                 if cell.widget == Widget::ToggleButton {
-                    check(is_toggle(p), "toggle range")?;
+                    check(p.is_toggle(), "toggle range")?;
                 }
                 if let Some(choices) = choices {
                     check((2..=16).contains(&choices.len()), "choice count")?;
@@ -3853,10 +3853,6 @@ impl NativeLayout {
             })?;
         Some(Cow::Owned(name))
     }
-}
-
-fn is_toggle(p: &ParamInfo) -> bool {
-    (p.min, p.max, p.step_count) == (0.0, 1.0, 1) && p.flags & param_flags::STEPPED != 0
 }
 
 fn array_of(value: &Value, item: impl Fn(&Value) -> bool) -> bool {

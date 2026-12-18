@@ -1005,7 +1005,17 @@ impl KomponistExtensions for ClapPlugin {
         &self,
         drawn: Option<u64>,
     ) -> Option<komponist_plugin_contract::device_canvas::DisplayPoll> {
-        device_canvas::poll(self.instance.borrow_mut().plugin_handle().as_raw(), drawn)
+        use komponist_plugin_contract::device_canvas::DisplayPoll;
+
+        let poll = device_canvas::poll(self.instance.borrow_mut().plugin_handle().as_raw(), drawn)?;
+        match &poll {
+            DisplayPoll::Updated { list, .. }
+                if !list.valid_toggle_parameters(|| self.params()) =>
+            {
+                Some(DisplayPoll::Unavailable)
+            }
+            _ => Some(poll),
+        }
     }
 }
 

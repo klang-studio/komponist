@@ -1422,6 +1422,130 @@ fn standalone_clap_layout_renders_three_graphs() {
 }
 
 #[test]
+fn standalone_clap_layout_routes_canvas_controls_and_sliders() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use komponist_app::actions::{EditAction, UiAction};
+    use komponist_app::ui_state::Panel;
+    use komponist_i18n::Lang;
+    use komponist_model::ChannelRef;
+    use komponist_model::edits::{NewDevice, NewTrack, add_track, insert_device};
+    use std::path::PathBuf;
+
+    let Some(bundle) = std::env::var_os("KOMPONIST_LAYOUT_FIXTURE") else {
+        eprintln!("set KOMPONIST_LAYOUT_FIXTURE to the standalone C CLAP fixture");
+        return;
+    };
+    let bundle = PathBuf::from(bundle);
+    assert!(bundle.is_file());
+    let (project, track) = add_track(
+        &Project::new("Canvas controls"),
+        NewTrack {
+            name: None,
+            hue: None,
+            instrument: None,
+            index: None,
+            arm_exclusive: false,
+        },
+    )
+    .unwrap();
+    let (project, device) = insert_device(
+        &project,
+        ChannelRef::Track(track),
+        0,
+        NewDevice {
+            plugin: clap_plugin("org.klang-studio.komponist.layout-fixture.canvas"),
+            role: DeviceRole::Effect,
+            state: None,
+            sidechain: None,
+            preset: None,
+        },
+    )
+    .unwrap();
+
+    for (lang, name, gain, color, output) in [
+        (Lang::De, "Aktivieren", "Pegel", "Farbe", "Ausgang"),
+        (Lang::En, "Engage", "Gain", "Color", "Output"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = PluginHost::new(config(dir.path()));
+        host.start_scan(&PluginDirs {
+            clap: vec![bundle.parent().unwrap().to_owned()],
+            vst3: Vec::new(),
+        });
+        poll_until(&mut host, "standalone canvas fixture scan", |event| {
+            matches!(event, PluginManagerEvent::ScanFinished(_))
+        });
+        let mut app = app_with(project.clone(), host).with_lang(lang);
+        // Make the coalescing window longer than both activations, even on a busy runner.
+        app.set_snapshot_window(Duration::from_secs(30));
+        wait_for_layout(&mut app, device);
+        app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
+        app.dispatch(Action::Ui(UiAction::RevealDevice(device)));
+        let mut h = komponist_ui::snapshot::builder::<App>(1.0)
+            .with_size(egui::vec2(1260.0, 600.0))
+            .build_ui_state(|ui, app| app.show(ui), app);
+        h.run();
+        step_until(h.state_mut(), "standalone canvas display", |app| {
+            app.engine().host().device_display(device).is_some()
+        });
+        h.run();
+        let baseline = h.state().doc().top_step();
+        let toggle = h.get_by_role_and_label(Role::CheckBox, name);
+        assert_eq!(toggle.accesskit_node().toggled(), Some(Toggled::False));
+        h.get_by_role_and_label(Role::Slider, gain);
+        assert!(h.query_by_role_and_label(Role::Slider, color).is_none());
+        toggle.click();
+        h.run();
+        step_until(
+            h.state_mut(),
+            "canvas pointer toggle sets the parameter",
+            |app| {
+                app.doc().top_step() != baseline
+                    && app.engine().host().param_base(device, 18) == Some(1.0)
+            },
+        );
+        h.run();
+        let toggle = h.get_by_role_and_label(Role::CheckBox, name);
+        assert_eq!(toggle.accesskit_node().toggled(), Some(Toggled::True));
+        toggle.focus();
+        h.run();
+        let first = h.state().doc().top_step();
+        h.key_press(egui::Key::Space);
+        h.run();
+        step_until(h.state_mut(), "Space flips the canvas toggle", |app| {
+            app.doc().top_step() != first && app.engine().host().param_base(device, 18) == Some(0.0)
+        });
+
+        for (expected, step) in [(1.0, first), (0.0, baseline)] {
+            h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+            step_until(h.state_mut(), "one undo restores one toggle", |app| {
+                app.doc().top_step() == step
+                    && app.engine().host().param_base(device, 18) == Some(expected)
+            });
+        }
+
+        h.state_mut()
+            .dispatch(Action::Plugin(PluginAction::SetParam {
+                device,
+                id: 7,
+                value: 1.0,
+            }));
+        step_until(h.state_mut(), "the model parameter changes", |app| {
+            app.engine().host().param_base(device, 7) == Some(1.0)
+        });
+        h.run();
+        h.get_by_role_and_label(Role::Slider, color);
+        assert!(h.query_by_role_and_label(Role::Slider, gain).is_none());
+        h.get_by_role_and_label(Role::Tab, output).click();
+        h.run();
+        h.get_by_role_and_label(Role::Slider, gain);
+        assert!(h.query_by_role_and_label(Role::Slider, color).is_none());
+        h.state_mut().shutdown();
+    }
+}
+
+#[test]
 fn sdk_example_uses_native_layout_and_falls_back() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable as _;

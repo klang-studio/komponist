@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::params::ParamInfo;
+
 /// Plugin extension ID. The table holds `revision(plugin) -> u64` and
 /// `draw(plugin, buffer, capacity) -> written`, both called on the main thread. The host calls
 /// `draw` only after `revision` returned a value it has not drawn yet.
@@ -203,6 +205,23 @@ impl Shape {
         }
     }
 
+    fn collect_toggle_parameter_ids(&self, ids: &mut BTreeSet<u32>) {
+        match self {
+            Self::Group { children, .. } => {
+                for child in children {
+                    child.collect_toggle_parameter_ids(ids);
+                }
+            }
+            Self::Target {
+                action: Action::Toggle { param_id },
+                ..
+            } => {
+                ids.insert(*param_id);
+            }
+            _ => {}
+        }
+    }
+
     /// This shape and every shape inside it, depth first.
     pub fn walk(&self) -> Box<dyn Iterator<Item = &Shape> + '_> {
         match self {
@@ -294,6 +313,30 @@ impl DisplayList {
         }
         let list: Self = serde_json::from_slice(bytes).ok()?;
         list.valid().then_some(list)
+    }
+
+    /// The Boolean parameters edited by targets, including those without a native layout cell.
+    pub fn toggle_parameter_ids(&self) -> BTreeSet<u32> {
+        let mut ids = BTreeSet::new();
+        for shape in self.frames.iter().flat_map(|frame| &frame.shapes) {
+            shape.collect_toggle_parameter_ids(&mut ids);
+        }
+        ids
+    }
+
+    /// Every toggle must edit an existing, writable Boolean parameter. The host reads the
+    /// parameter inventory only when a display list contains a toggle.
+    pub fn valid_toggle_parameters(&self, inventory: impl FnOnce() -> Vec<ParamInfo>) -> bool {
+        let ids = self.toggle_parameter_ids();
+        if ids.is_empty() {
+            return true;
+        }
+        let params = inventory();
+        ids.into_iter().all(|id| {
+            params
+                .iter()
+                .any(|param| param.id == id && param.is_writable_toggle())
+        })
     }
 
     /// Serialize a valid list using the public wire format.
