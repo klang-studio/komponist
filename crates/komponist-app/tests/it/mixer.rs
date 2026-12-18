@@ -8,7 +8,7 @@ use crate::common::ui::{
     press_and_move, release, right_click,
 };
 use crate::fake_host;
-use crate::snapshot_region::popup_snapshot;
+use crate::snapshot_region::{mixer_snapshot, popup_snapshot};
 
 use std::sync::Arc;
 
@@ -64,16 +64,6 @@ fn s04() -> App {
     select(&mut app, lead);
     app.dispatch(Action::Ui(UiAction::ToggleMixer));
     app
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let label = h.state().lang().transport_cpu();
-    let cpu = h
-        .query_by_role_and_label(Role::Status, label)
-        .map(|node| node.rect());
-    if let Some(cpu) = cpu {
-        h.mask(cpu.expand(2.0));
-    }
 }
 
 fn strip<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Node<'h> {
@@ -1205,11 +1195,7 @@ fn s04_playing_in(mut app: App, ppp: f32) -> Harness<'static, App> {
 #[test]
 fn snapshot_next_to_s04_in_english() {
     let mut h = s04_playing_in(s04().with_lang(komponist_i18n::Lang::En), 1.0);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("mixer-s04-en-1x");
+    mixer_snapshot(&mut h, "mixer-s04-en-1x").unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1343,11 +1329,7 @@ fn snapshot_of_the_rename_field_in_a_strip() {
     let at = lead_name_button(&h);
     double_click(&mut h, at);
     in_strip(&h, "Lead", Role::TextInput, de::ARRANGEMENT_RENAME);
-    mask_cpu(&mut h);
-    let mut results = SnapshotResults::new();
-    h.snapshot("mixer-rename-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    mixer_snapshot(&mut h, "mixer-rename-1x").unwrap();
 }
 
 #[test]
@@ -1369,9 +1351,10 @@ fn mixer_views_at_wide_and_compact_window_sizes() {
                 columns.push((strip.left(), strip.right()));
                 assert_eq!(strip.width(), 112.0);
                 let name = if fullscreen { "fullscreen" } else { "compact" };
-                mask_cpu(&mut h);
-                h.snapshot(format!("mixer-{name}-{width}-{suffix}"));
-                results.extend_harness(&mut h);
+                results.add(mixer_snapshot(
+                    &mut h,
+                    &format!("mixer-{name}-{width}-{suffix}"),
+                ));
             }
             assert_eq!(columns[0], columns[1]);
         }
@@ -1384,9 +1367,7 @@ fn snapshots_next_to_s04() {
     let mut results = SnapshotResults::new();
     for ppp in [1.0, 2.0] {
         let mut h = s04_playing(ppp);
-        mask_cpu(&mut h);
-        h.snapshot(format!("mixer-s04-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(mixer_snapshot(&mut h, &format!("mixer-s04-{ppp}x")));
     }
     // The mixer tab in the normal dock.
     let mut app = App::headless(s04_project()).with_device_host(Box::new(FakeHost::new()));
@@ -1395,9 +1376,7 @@ fn snapshots_next_to_s04() {
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Mixer)));
     let mut h = harness_at(app, 1.0);
     h.run_steps(4);
-    mask_cpu(&mut h);
-    h.snapshot("mixer-dock-1x");
-    results.extend_harness(&mut h);
+    results.add(mixer_snapshot(&mut h, "mixer-dock-1x"));
     results.unwrap();
 }
 

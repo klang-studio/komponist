@@ -19,7 +19,7 @@ use komponist_plugin_manager::DeviceStatus;
 
 use crate::common::ui::{click_at, drag, harness, press_and_move, release};
 use crate::common::{author_wire_value, instrument_project, set_authored_param, step_until};
-use crate::snapshot_region::popup_snapshot;
+use crate::snapshot_region::{device_snapshot, popup_snapshot};
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
     app_with_hexa_edits(preset, &[])
@@ -1321,14 +1321,6 @@ fn the_arrows_walk_the_grid_plus_and_minus_step_and_a_row_selects_its_operator()
     assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    // The same text in both languages.
-    let cpu = h
-        .get_by_role_and_label(Role::Status, Lang::De.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_of_every_page_and_the_envelope_dropdown() {
     // One set of results for the whole test, as kittest requires.
@@ -1386,9 +1378,10 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         // Pointer away and settled: no hover or animation in the picture.
         h.hover_at(Pos2::new(900.0, 300.0));
         h.run_steps(30);
-        mask_cpu(h);
-        h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
-        results.extend_harness(h);
+        results.add(device_snapshot(
+            h,
+            &format!("devices-hexa-{name}{suffix}-1x"),
+        ));
     };
     shoot(&mut h, "operators", results);
     page_to(&mut h, device, 1);

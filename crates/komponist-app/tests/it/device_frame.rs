@@ -3,8 +3,8 @@
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{DockTab, FocusArea};
 use komponist_app::{Action, App, EditAction, UiAction};
@@ -15,6 +15,7 @@ use komponist_tokens::{device, size};
 
 use crate::common::ui::{button, clicks, harness};
 use crate::fake_host::FakeHost;
+use crate::snapshot_region::device_snapshot;
 
 /// The demo's Lead track (hexa, EQ, TAL, Dragonfly) selected, the dock on „Geräte“.
 fn lead() -> (App, TrackId, Vec<DeviceId>) {
@@ -460,12 +461,5 @@ fn snapshot_of_every_frame_state() {
     }));
     let mut h = harness(app);
     h.run_steps(2);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    let mut results = SnapshotResults::new();
-    h.snapshot("device-frame-states-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    device_snapshot(&mut h, "device-frame-states-1x").unwrap();
 }
