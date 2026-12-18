@@ -455,14 +455,26 @@ impl Dsp for Pipe {
             return;
         }
         if self.model == Model::Accordion {
-            for (l, r) in left.iter_mut().zip(right) {
-                self.level += self.slew * (self.patch.volume - self.level);
-                self.expression += self.slew * (target_expr - self.expression);
-                let frame = self
-                    .accordion
-                    .tick(self.expression)
-                    .map(|sample| sample * self.level);
-                [*l, *r] = self.fade.mix(frame);
+            use reeds::ACOUSTIC_CHUNK;
+            for (left, right) in left
+                .chunks_mut(ACOUSTIC_CHUNK)
+                .zip(right.chunks_mut(ACOUSTIC_CHUNK))
+            {
+                let count = left.len().min(right.len());
+                let mut expressions = [0.0; ACOUSTIC_CHUNK];
+                let mut levels = [0.0; ACOUSTIC_CHUNK];
+                let mut stereo = [[0.0; 2]; ACOUSTIC_CHUNK];
+                for (expression, level) in expressions.iter_mut().zip(&mut levels).take(count) {
+                    self.level += self.slew * (self.patch.volume - self.level);
+                    self.expression += self.slew * (target_expr - self.expression);
+                    *expression = self.expression;
+                    *level = self.level;
+                }
+                self.accordion
+                    .render(&expressions[..count], &mut stereo[..count]);
+                for (((l, r), frame), level) in left.iter_mut().zip(right).zip(stereo).zip(levels) {
+                    [*l, *r] = self.fade.mix(frame.map(|sample| sample * level));
+                }
             }
             return;
         }

@@ -330,6 +330,43 @@ fn reed_split_routes_to_bass_or_the_lower_harmonium_stops() {
 }
 
 #[test]
+fn reed_output_is_independent_of_host_block_boundaries() {
+    const FRAMES: usize = 3_073;
+    let case = || {
+        let mut pipe = reed_organ();
+        set(&mut pipe, "acc_register", 7.0);
+        set(&mut pipe, "acc_reversal", 1.0);
+        pipe.activate(48_000.0);
+        for note in [36, 48, 55, 60, 64, 69, 72] {
+            pipe.note_on(note, 100);
+        }
+        pipe
+    };
+    let mut whole = case();
+    let mut split = case();
+
+    for held in [true, false] {
+        if !held {
+            for note in [36, 48, 55, 60, 64, 69, 72] {
+                whole.note_off(note);
+                split.note_off(note);
+            }
+        }
+        let mut expected = [[0.0; FRAMES]; 2];
+        let mut actual = [[0.0; FRAMES]; 2];
+        let [left, right] = &mut expected;
+        whole.process([&[]; 2], [left, right]);
+        let [left, right] = &mut actual;
+        for (left, right) in left.chunks_mut(37).zip(right.chunks_mut(37)) {
+            split.process([&[]; 2], [left, right]);
+        }
+        for (expected, actual) in expected.iter().flatten().zip(actual.iter().flatten()) {
+            assert_eq!(expected.to_bits(), actual.to_bits());
+        }
+    }
+}
+
+#[test]
 fn reed_registration_and_build_changes_while_held_are_realtime_safe() {
     let ids = [
         "acc_register",

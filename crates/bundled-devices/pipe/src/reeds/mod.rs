@@ -1,5 +1,6 @@
 //! Free-reed source, bellows and body from the accepted round-three Pipe spike.
 
+mod air;
 mod banks;
 mod bellows;
 mod body;
@@ -12,7 +13,7 @@ use komponist_device_core::dsp::{OnePole, pole};
 pub(crate) use banks::{BassRegister, Register};
 use bellows::Bellows;
 use body::{Cabinet, TrebleBody};
-use voice::{Mix, Voice};
+use voice::{KeyPressure, Mix, Voice};
 
 use crate::{
     dsp::{Noise, smoothing},
@@ -60,8 +61,12 @@ impl Default for Settings {
     }
 }
 
+fn bipolar_sample(value: u32) -> f32 {
+    value as f32 * (1.0 / 2_147_483_648.0) - 1.0
+}
+
 pub(super) fn bipolar(rng: &mut Noise) -> f32 {
-    2.0 * rng.unit() - 1.0
+    bipolar_sample(rng.next())
 }
 
 pub(super) fn noise(rng: &mut Noise) -> f32 {
@@ -72,6 +77,7 @@ pub(super) fn noise(rng: &mut Noise) -> f32 {
 // when a held note crosses an automated split. Allocate this storage once.
 const MAX_VOICES: usize = 2 * 128;
 const VOICING_TRIM: f32 = 0.40;
+pub(crate) const ACOUSTIC_CHUNK: usize = 16;
 
 pub(crate) struct Accordion {
     settings: Settings,
@@ -173,29 +179,49 @@ impl Accordion {
         }
     }
 
-    #[inline]
-    pub(crate) fn tick(&mut self, expression: f32) -> [f32; 2] {
+    pub(crate) fn render(&mut self, expressions: &[f32], stereo: &mut [[f32; 2]]) {
         let settings = self.settings;
         let drawing = self.held_count as f32 * 0.15;
-        let pressure = self.bellows.tick(
-            settings.build,
-            expression,
-            settings.breathing,
-            settings.reversal,
-            drawing,
-        );
-        self.bass_level += (settings.bass_level - self.bass_level) * self.bass_slew;
-        let mut mix = Mix::default();
+        let mut pressures = [0.0; ACOUSTIC_CHUNK];
+        let mut bass_levels = [0.0; ACOUSTIC_CHUNK];
+        for (frame, &expression) in expressions.iter().enumerate() {
+            pressures[frame] = self.bellows.tick(
+                settings.build,
+                expression,
+                settings.breathing,
+                settings.reversal,
+                drawing,
+            );
+            self.bass_level += (settings.bass_level - self.bass_level) * self.bass_slew;
+            bass_levels[frame] = self.bass_level;
+        }
+        let mut wind = pressures.map(KeyPressure::new);
+        let air = [settings.air * (0.3 * 0.15), settings.air * 0.02];
+        let mut mixes = [Mix::default(); ACOUSTIC_CHUNK];
+        // Keep one voice's reed and filter state hot while preserving its
+        // position in the sum of each frame.
         self.voices.retain_mut(|voice| {
-            voice.tick(
-                pressure,
-                settings.air,
-                self.dark_pole,
-                self.bass_level,
-                &mut mix,
-            )
+            for frame in 0..expressions.len() {
+                if !voice.tick(
+                    pressures[frame] >= 0.0,
+                    &mut wind[frame],
+                    air,
+                    self.dark_pole,
+                    bass_levels[frame],
+                    &mut mixes[frame],
+                ) {
+                    return false;
+                }
+            }
+            true
         });
+        for ((output, mix), pressure) in stereo.iter_mut().zip(mixes).zip(pressures) {
+            *output = self.finish(mix, pressure);
+        }
+    }
 
+    fn finish(&mut self, mix: Mix, pressure: f32) -> [f32; 2] {
+        let settings = self.settings;
         if self.shelf_in == 0 {
             self.shelf_in = 15;
             let absolute = pressure.abs();

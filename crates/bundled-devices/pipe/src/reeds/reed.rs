@@ -318,14 +318,22 @@ fn rising_flow(previous: f32, target: f32, rise: f32) -> f32 {
     }
 }
 
-// Padé tanh on the useful part of the one-sided slot. Beyond that
-// range the physical slot is effectively fully open.
+// A rational approximation of tanh on [0, 5], constrained to unit slope
+// at zero. Its maximum deviation from the one-sided slot is below 0.00006.
 #[inline]
 fn slot_area(displacement: f32) -> f32 {
     let x = displacement.min(5.0);
     let s = x * x;
-    let numerator = 135_135.0 + s * (17_325.0 + s * (378.0 + s));
-    let denominator = 135_135.0 + s * (62_370.0 + s * (3_150.0 + 28.0 * s));
+    #[cfg(any(target_arch = "aarch64", target_feature = "fma"))]
+    let (numerator, denominator) = (
+        s.mul_add(s.mul_add(0.000_671_936_46, 0.102_494_76), 1.0),
+        s.mul_add(s.mul_add(0.012_837_363, 0.435_562_22), 1.0),
+    );
+    #[cfg(not(any(target_arch = "aarch64", target_feature = "fma")))]
+    let (numerator, denominator) = (
+        1.0 + s * (0.102_494_76 + s * 0.000_671_936_46),
+        1.0 + s * (0.435_562_22 + s * 0.012_837_363),
+    );
     (x * numerator / denominator).min(1.0)
 }
 
