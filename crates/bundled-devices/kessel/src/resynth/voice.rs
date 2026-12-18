@@ -45,6 +45,8 @@ struct Event {
     /// Breakpoint time (ms, before the decay control) after which every band stays below the
     /// noise floor: the strike's residual ends there.
     end: f32,
+    /// The strike's decay factor.
+    dec: f32,
 }
 
 /// A recorded transient playing: layers `i` and `j` mixed by `w`, scaled by `s`.
@@ -57,6 +59,8 @@ struct Trans {
     w: f32,
     s: f32,
     pos: f32,
+    /// Source frames per output frame, latched at the strike.
+    rate: f32,
 }
 
 /// Plays a [`Model`]: modal bank, noise bands, transients. Allocates only in [`Voice::new`].
@@ -144,6 +148,7 @@ impl Voice {
                 g: 0.0,
                 env: [[0.0; NBP]; NB],
                 end: 0.0,
+                dec: 1.0,
             }; EVENTS],
             trans: [Trans {
                 on: false,
@@ -153,6 +158,7 @@ impl Voice {
                 w: 0.0,
                 s: 0.0,
                 pos: 0.0,
+                rate: 0.0,
             }; EVENTS],
             now: 0,
             choke_at: None,
@@ -188,6 +194,17 @@ impl Voice {
         let (i, j, w, g) = self.configure(vel, gain, c);
         self.stale = true;
         self.asleep = false;
+        // The hand leaves the cymbal: what the choke left of the earlier hits rings on from
+        // there instead of coming back.
+        if self.choke_at.is_some() {
+            let cg = choke_gain(self.choke_at, self.fs, self.now);
+            for e in self.events.iter_mut().filter(|e| e.on) {
+                e.g *= cg * cg;
+            }
+            for t in self.trans.iter_mut().filter(|t| t.on) {
+                t.s *= cg;
+            }
+        }
         self.choke_at = None;
         self.pulses.strike(CONTACT, vel, 1.0 / vel, self.fs, 0);
         self.start_residual(i, j, w, g);
@@ -256,6 +273,7 @@ impl Voice {
         e.on = true;
         e.t = self.now;
         e.g = g * g;
+        e.dec = self.c.decay;
         for (b, env) in e.env.iter_mut().enumerate() {
             for (k, v) in env.iter_mut().enumerate() {
                 let (x, y) = (m.noise[i][b][k].max(1e-20), m.noise[j][b][k].max(1e-20));
@@ -294,6 +312,7 @@ impl Voice {
             w,
             s: target / mix * attack,
             pos: 0.0,
+            rate: m.src_fs / self.fs * semis(self.c.tune),
         };
     }
 
@@ -309,6 +328,20 @@ impl Voice {
         self.bank.commit_scaled(s);
         self.choke_at = Some((self.now, t60));
         self.stale = true;
+    }
+
+    /// The noise bands' gains for the rest of the current cell.
+    #[cfg(test)]
+    pub fn noise_gains_now(&self) -> Option<[f32; NB]> {
+        self.gains
+    }
+
+    /// The read positions (source frames) of the transients playing, oldest first.
+    #[cfg(test)]
+    pub fn transient_positions(&self) -> Vec<f32> {
+        let mut t: Vec<_> = self.trans.iter().filter(|t| t.on).collect();
+        t.sort_by_key(|t| t.t);
+        t.iter().map(|t| t.pos).collect()
     }
 
     pub fn idle(&self) -> bool {
@@ -359,13 +392,12 @@ impl Voice {
             return;
         }
         self.asleep = false;
-        let ft = semis(self.c.tune);
         let fade = Fade::new(self.model, self.fs);
         self.render_partials(input, n, fade, span);
         if let Some(gains) = self.gains {
             self.noise.process(&gains, &mut self.tmp[..n], span.last);
         }
-        self.render_transients(n, ft);
+        self.render_transients(n);
         for (o, v) in out[..n].iter_mut().zip(&self.tmp[..n]) {
             *o += v;
         }
@@ -425,10 +457,10 @@ impl Voice {
     /// strikes whose residual is over.
     fn noise_gains(&mut self, t_mid: u64, choke: f32, fade: Fade) -> Option<[f32; NB]> {
         let fs = self.fs;
-        let dec = self.c.decay;
-        let last = BP_MS[NBP - 1] / 1000.0 * dec;
         let mut pows = [0.0f32; NB];
         for e in self.events.iter_mut().filter(|e| e.on) {
+            let dec = e.dec;
+            let last = BP_MS[NBP - 1] / 1000.0 * dec;
             let age = t_mid.saturating_sub(e.t);
             if age as f32 / fs >= last.min(e.end / 1000.0 * dec) || choke < 1e-4 {
                 e.on = false;
@@ -457,10 +489,9 @@ impl Voice {
 
     /// Adds the recorded transients of `n` frames to `tmp` (resampled and tuned by `ft`), faded
     /// out into the synthesis.
-    fn render_transients(&mut self, n: usize, ft: f32) {
+    fn render_transients(&mut self, n: usize) {
         let m = self.model;
         let (fs, now, choke_at) = (self.fs, self.now, self.choke_at);
-        let rate = m.src_fs / fs * ft;
         let (sa, sb) = (
             m.fade.0 * m.src_fs,
             (m.fade.1 * m.src_fs).max(m.fade.0 * m.src_fs + 1.0),
@@ -480,7 +511,7 @@ impl Voice {
                 let v = a + (b - a) * t.w;
                 let x = 1.0 - ((t.pos - sa) / (sb - sa)).clamp(0.0, 1.0);
                 *o += v * t.s * x * x * choke_gain(choke_at, fs, now + k as u64);
-                t.pos += rate;
+                t.pos += t.rate;
             }
         }
     }

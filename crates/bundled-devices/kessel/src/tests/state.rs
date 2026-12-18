@@ -275,3 +275,107 @@ fn the_resampling_keeps_the_top_bin_of_odd_lengths() {
         );
     }
 }
+
+/// Per-hit state of a resynthesized voice (the crash), against a later hit: `first` latches
+/// the first hit, 4800 frames (a whole number of cells) ring, then `second` strikes a second
+/// time at a negligible gain or not at all; `after` frames follow. Returns the voice.
+fn crash_hits(
+    first: crate::resynth::Controls,
+    between: impl Fn(&mut crate::resynth::Voice),
+    second: Option<crate::resynth::Controls>,
+    after: usize,
+) -> Box<crate::resynth::Voice> {
+    use crate::resynth::Voice;
+    let store = crate::sampler::store().expect("the recordings");
+    let mut v = Voice::new(&store.crash, RATE);
+    v.strike(1.0, 1.0, first);
+    cells_of(4800, |s, o| v.render(o, s));
+    between(&mut v);
+    if let Some(c) = second {
+        v.strike(0.5, 1e-9, c);
+    }
+    cells_of(after, |s, o| v.render(o, s));
+    v
+}
+
+/// The largest ratio between two sets of band gains (both present).
+fn gain_ratio(a: Option<[f32; crate::resynth::NB]>, b: Option<[f32; crate::resynth::NB]>) -> f32 {
+    let (a, b) = (a.expect("gains"), b.expect("gains"));
+    a.iter()
+        .zip(&b)
+        .filter(|(x, y)| **x > 0.0 || **y > 0.0)
+        .map(|(x, y)| (x / y).max(y / x))
+        .fold(1.0, f32::max)
+}
+
+/// A crash's residual keeps the decay of its own hit: a later hit at another decay leaves the
+/// earlier residual's band gains where they are.
+#[test]
+fn a_residual_keeps_its_hit_decay() {
+    use crate::resynth::Controls;
+    let long = Controls {
+        decay: 1.5,
+        ..Controls::default()
+    };
+    let short = Controls {
+        decay: 0.25,
+        ..Controls::default()
+    };
+    let alone = crash_hits(long, |_| {}, None, 9600);
+    let followed = crash_hits(long, |_| {}, Some(short), 9600);
+    let r = gain_ratio(alone.noise_gains_now(), followed.noise_gains_now());
+    assert!(r < 1.001, "the later hit's decay moved the residual by {r}");
+}
+
+/// A crash struck again after a choke does not revive the choked residual: its gains right after
+/// the new hit stay at most where the choke had brought them.
+#[test]
+fn a_new_hit_does_not_revive_a_choked_residual() {
+    use crate::resynth::Controls;
+    let choke = |v: &mut crate::resynth::Voice| {
+        v.choke(0.1);
+        cells_of(2368, |s, o| v.render(o, s));
+    };
+    let choked = crash_hits(Controls::default(), choke, None, 0);
+    let struck = crash_hits(Controls::default(), choke, Some(Controls::default()), 64);
+    let before = choked.noise_gains_now().expect("gains");
+    let after = struck.noise_gains_now().expect("gains");
+    let worst = after
+        .iter()
+        .zip(&before)
+        .filter(|(_, b)| **b > 0.0)
+        .map(|(a, b)| a / b)
+        .fold(0.0, f32::max);
+    assert!(
+        worst < 1.1,
+        "the new hit revived the choked residual by {worst}"
+    );
+}
+
+/// A recorded attack keeps its playback rate: a later hit at another tuning leaves the earlier
+/// transient's read position where it would be alone.
+#[test]
+fn a_transient_keeps_its_playback_rate() {
+    use crate::resynth::Controls;
+    let up = Controls {
+        tune: 12.0,
+        ..Controls::default()
+    };
+    let store = crate::sampler::store().expect("the recordings");
+    let play = |second: bool| {
+        let mut v = crate::resynth::Voice::new(&store.crash, RATE);
+        v.strike(1.0, 1.0, Controls::default());
+        cells_of(64, |s, o| v.render(o, s));
+        if second {
+            v.strike(0.5, 1e-9, up);
+        }
+        cells_of(64, |s, o| v.render(o, s));
+        v.transient_positions()
+    };
+    let (alone, followed) = (play(false), play(true));
+    assert_eq!(
+        alone.first(),
+        followed.first(),
+        "the later hit's tuning moved the first attack"
+    );
+}
