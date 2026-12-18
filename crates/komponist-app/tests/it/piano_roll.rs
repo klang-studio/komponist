@@ -1111,14 +1111,18 @@ fn every_raster_draws_its_own_grid_and_thins_at_low_zoom() {
 fn snapshots_of_the_piano_roll_grid() {
     let mut results = SnapshotResults::new();
     for px_per_bar in [160.0, 640.0] {
-        let (mut app, _) = reference_lead_a();
+        let (mut app, clip) = reference_lead_a();
         app.ui_mut().piano_roll.px_per_bar = px_per_bar;
         app.ui_mut().piano_roll.grid = Grid::ThirtySecond;
         let mut h = harness(app);
         h.run_steps(2);
-        mask_cpu(&mut h);
-        h.snapshot(format!("piano-roll-grid-32-{px_per_bar}px-1x"));
-        results.extend_harness(&mut h);
+        let g = geometry(&h, clip);
+        let area = g.keys.union(g.ruler).union(g.grid);
+        results.add(crate::snapshot_region::Frame::capture(&mut h).compare(
+            &format!("piano-roll-grid-32-{px_per_bar}px-1x"),
+            area,
+            0.0,
+        ));
     }
     results.unwrap();
 }
