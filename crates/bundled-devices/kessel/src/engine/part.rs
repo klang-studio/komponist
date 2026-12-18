@@ -1,11 +1,11 @@
-//! What every part of the kit shares: its parameters, its model switch, its two models and its
+//! What every part of the kit shares: its parameters, its model switch, its models and its
 //! output, and the render step around the models (clear, render, fade the old model, release it,
 //! fade a stop, trim).
 
 use crate::grid::Span;
 use crate::kit::Smooth;
 use crate::modal::MAX_BLOCK;
-use crate::params::{ACOUSTIC, ANALOG, BLOCK, common};
+use crate::params::{BLOCK, ModelKind, common};
 
 /// Fade of the other model's tail after a model change (s), and of every tail after a stop.
 pub(super) const MODEL_FADE: f32 = 0.010;
@@ -39,19 +39,15 @@ impl PartParameters {
         }
     }
 
-    /// Marks both models' configurations stale.
+    /// Marks all models' configurations stale.
     pub(super) fn invalidate(&mut self) {
         self.acoustic_dirty = true;
         self.analog_dirty = true;
     }
 
     /// The model the parameters select.
-    pub(super) fn model(&self) -> usize {
-        if self.values[common::MODEL].round() as usize == ANALOG {
-            ANALOG
-        } else {
-            ACOUSTIC
-        }
+    pub(super) fn model(&self) -> ModelKind {
+        ModelKind::from_plain(self.values[common::MODEL])
     }
 
     /// The values, if the acoustic model's configuration is stale (which clears the mark).
@@ -65,9 +61,6 @@ impl PartParameters {
     }
 }
 
-/// How many models a part has: acoustic and analog.
-pub(super) const MODELS: usize = 2;
-
 /// The model transition of one part: the model that plays, latched at a strike, and the gain
 /// of every model in frames of the fade (`levels[m] / len`).
 ///
@@ -79,9 +72,9 @@ pub(super) const MODELS: usize = 2;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ModelTransition {
     /// The model that plays.
-    pub(super) model: usize,
+    pub(super) model: ModelKind,
     /// Every model's gain in frames of the fade (0 … `len`).
-    levels: [usize; MODELS],
+    levels: [usize; ModelKind::COUNT],
     /// Frames of a whole fade.
     pub(super) len: usize,
 }
@@ -89,10 +82,10 @@ pub(super) struct ModelTransition {
 impl ModelTransition {
     pub(super) fn new(fs: f32) -> Self {
         let len = ((MODEL_FADE * fs) as usize).max(1);
-        let mut levels = [0; MODELS];
-        levels[ACOUSTIC] = len;
+        let mut levels = [0; ModelKind::COUNT];
+        levels[ModelKind::Acoustic.index()] = len;
         ModelTransition {
-            model: ACOUSTIC,
+            model: ModelKind::Acoustic,
             levels,
             len,
         }
@@ -101,31 +94,36 @@ impl ModelTransition {
     /// Latches `wanted`, which is `silent` when nothing of it rings: a silent model starts at
     /// full level (a fade it is still in has nothing left to fade), a ringing one continues its
     /// fade from where it is.
-    pub(super) fn latch(&mut self, wanted: usize, silent: bool) {
+    pub(super) fn latch(&mut self, wanted: ModelKind, silent: bool) {
         if wanted == self.model {
             return;
         }
         self.model = wanted;
         if silent {
-            self.levels[wanted] = self.len;
+            self.levels[wanted.index()] = self.len;
         }
     }
 
     /// Plays `model` from now on, without a fade (after a reset, when nothing rings).
-    pub(super) fn set(&mut self, model: usize) {
+    pub(super) fn set(&mut self, model: ModelKind) {
         self.model = model;
-        self.levels = [0; MODELS];
-        self.levels[model] = self.len;
+        self.levels = [0; ModelKind::COUNT];
+        self.levels[model.index()] = self.len;
     }
 
     /// Applies every model's gain for `n` frames to its buffer; returns the models whose gain
     /// reached 0 in these frames, which the part resets. A falling ramp reaches 0 at the fade's
     /// end, so the frames after it in the last block are already silent.
-    pub(super) fn apply(&mut self, bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize) -> [bool; MODELS] {
-        let mut ended = [false; MODELS];
-        for (m, buf) in bufs.iter_mut().enumerate() {
+    pub(super) fn apply(
+        &mut self,
+        bufs: &mut [[f32; MAX_BLOCK]; ModelKind::COUNT],
+        n: usize,
+    ) -> [bool; ModelKind::COUNT] {
+        let mut ended = [false; ModelKind::COUNT];
+        for (kind, buf) in ModelKind::ALL.into_iter().zip(bufs) {
+            let m = kind.index();
             let level = self.levels[m];
-            if m == self.model {
+            if kind == self.model {
                 if level < self.len {
                     // Continues from the gain of the falling ramp's last frame, (level + 1) / len.
                     for (i, v) in buf[..n].iter_mut().enumerate() {
@@ -143,7 +141,7 @@ impl ModelTransition {
 
     /// Every model's gain, 0 … 1.
     #[cfg(test)]
-    pub(super) fn gains(&self) -> [f32; MODELS] {
+    pub(super) fn gains(&self) -> [f32; ModelKind::COUNT] {
         self.levels.map(|l| l as f32 / self.len as f32)
     }
 }
@@ -152,8 +150,8 @@ impl ModelTransition {
 pub(super) struct PartOutput {
     pub(super) gain: Smooth,
     pub(super) pan: Smooth,
-    /// Acoustic and analog output of the current block.
-    pub(super) buffers: [[f32; MAX_BLOCK]; 2],
+    /// Per-model output of the current block.
+    pub(super) buffers: [[f32; MAX_BLOCK]; ModelKind::COUNT],
 }
 
 impl PartOutput {
@@ -161,7 +159,7 @@ impl PartOutput {
         PartOutput {
             gain: Smooth::new(1.0),
             pan: Smooth::new(0.0),
-            buffers: [[0.0; MAX_BLOCK]; 2],
+            buffers: [[0.0; MAX_BLOCK]; ModelKind::COUNT],
         }
     }
 }
@@ -191,6 +189,7 @@ macro_rules! model {
 model!(
     crate::membrane::Membrane,
     crate::circuit::BridgedT,
+    crate::fm::Voice,
     crate::circuit::AnalogSnare,
     crate::circuit::Metal,
     crate::clap::ClapEnsemble,
@@ -211,57 +210,85 @@ impl Model for Option<Box<crate::resynth::Voice>> {
     }
 }
 
-/// One part: its model switch, its acoustic and its analog model, and its output.
-pub(super) struct Part<A, B> {
+/// The empty source for parts that currently offer acoustic and analog models only.
+impl Model for () {
+    fn idle(&self) -> bool {
+        true
+    }
+
+    fn reset(&mut self) {}
+}
+
+/// One part: its sound sources, model switch and output.
+pub(super) struct Part<A, B, F = ()> {
     pub(super) switch: ModelTransition,
-    /// Frames left of a stop's fade of both models (0: none runs).
+    /// Frames left of a stop's fade of all models (0: none runs).
     stop_frames_left: usize,
     /// A stop's fade ended in the current cell ([`crate::grid`]): the part is silent and is
     /// cleared at the cell's end.
     stop_ended: bool,
     /// The models whose fade after a switch ended in the current cell: they are released at the
     /// cell's end (or at the next strike, if that comes first).
-    released: [bool; MODELS],
+    released: [bool; ModelKind::COUNT],
     /// Whether it feeds the kit bus's overheads and room: not while it fades out of a stop after
     /// the bus started afresh for a new strike; again from the cell after the one its fade ends
     /// in.
     bus_sends_enabled: bool,
     pub(super) acoustic: A,
     pub(super) analog: B,
+    pub(super) fm: F,
     pub(super) output: PartOutput,
 }
 
 impl<A: Model, B: Model> Part<A, B> {
     pub(super) fn new(fs: f32, acoustic: A, analog: B) -> Self {
+        Self::with_fm(fs, acoustic, analog, ())
+    }
+
+    pub(super) fn render(
+        &mut self,
+        span: Span,
+        trim: [f32; ModelKind::COUNT],
+        acoustic: impl FnOnce(&mut A, &mut [f32]),
+        analog: impl FnOnce(&mut B, &mut [f32]),
+    ) {
+        self.render_with_fm(span, trim, acoustic, analog, |(), _| {});
+    }
+}
+
+impl<A: Model, B: Model, F: Model> Part<A, B, F> {
+    pub(super) fn with_fm(fs: f32, acoustic: A, analog: B, fm: F) -> Self {
         Part {
             switch: ModelTransition::new(fs),
             stop_frames_left: 0,
             stop_ended: false,
-            released: [false; MODELS],
+            released: [false; ModelKind::COUNT],
             bus_sends_enabled: true,
             acoustic,
             analog,
+            fm,
             output: PartOutput::new(),
         }
     }
 
-    /// The frames of `span`: clears both buffers, lets each model render into its own, fades
-    /// the old model after a switch (and releases it at the end of the cell in which the fade
-    /// ends), fades both after a stop (silent from the fade's end, cleared at the end of that
-    /// cell) and applies `trim`.
-    pub(super) fn render(
+    /// Renders each model, applies model and stop fades, releases tails at the end of the
+    /// cell and applies per-model trim.
+    pub(super) fn render_with_fm(
         &mut self,
         span: Span,
-        trim: [f32; 2],
+        trim: [f32; ModelKind::COUNT],
         acoustic: impl FnOnce(&mut A, &mut [f32]),
         analog: impl FnOnce(&mut B, &mut [f32]),
+        fm: impl FnOnce(&mut F, &mut [f32]),
     ) {
         let n = span.len;
-        let [a, b] = &mut self.output.buffers;
+        let [a, b, f] = &mut self.output.buffers;
         a[..n].fill(0.0);
         b[..n].fill(0.0);
+        f[..n].fill(0.0);
         acoustic(&mut self.acoustic, &mut a[..n]);
         analog(&mut self.analog, &mut b[..n]);
+        fm(&mut self.fm, &mut f[..n]);
         // A model whose fade ended earlier in the cell stays silent until its release.
         for (buf, released) in self.output.buffers.iter_mut().zip(self.released) {
             if released {
@@ -272,15 +299,18 @@ impl<A: Model, B: Model> Part<A, B> {
         for (released, ended) in self.released.iter_mut().zip(ended) {
             *released |= ended;
         }
-        let [a, b] = &mut self.output.buffers;
         if self.stop_frames_left > 0 {
             let len = self.switch.len;
-            fade_out(&mut a[..n], self.stop_frames_left, len);
-            self.stop_frames_left = fade_out(&mut b[..n], self.stop_frames_left, len);
+            let left = self.stop_frames_left;
+            for buffer in &mut self.output.buffers {
+                fade_out(&mut buffer[..n], left, len);
+            }
+            self.stop_frames_left = left.saturating_sub(n);
             self.stop_ended = self.stop_frames_left == 0;
         } else if self.stop_ended {
-            a[..n].fill(0.0);
-            b[..n].fill(0.0);
+            for buffer in &mut self.output.buffers {
+                buffer[..n].fill(0.0);
+            }
         }
         if span.last {
             if self.stop_ended {
@@ -296,40 +326,44 @@ impl<A: Model, B: Model> Part<A, B> {
 
     /// Resets the models whose fade after a switch ended.
     fn release(&mut self) {
-        if std::mem::take(&mut self.released[ACOUSTIC]) {
-            self.acoustic.reset();
-        }
-        if std::mem::take(&mut self.released[ANALOG]) {
-            self.analog.reset();
+        for model in ModelKind::ALL {
+            if std::mem::take(&mut self.released[model.index()]) {
+                self.source(model).reset();
+            }
         }
     }
 
-    /// Clears both models' tails and ends a fade; it feeds the bus again.
+    /// Clears all models' tails and ends a fade; it feeds the bus again.
     pub(super) fn reset(&mut self) {
         self.clear();
         self.bus_sends_enabled = true;
     }
 
-    /// Clears both models' tails and ends a fade.
+    /// Clears all models' tails and ends a fade.
     fn clear(&mut self) {
-        self.acoustic.reset();
-        self.analog.reset();
+        for model in ModelKind::ALL {
+            self.source(model).reset();
+        }
         self.switch.set(self.switch.model);
         self.stop_frames_left = 0;
         self.stop_ended = false;
-        self.released = [false; MODELS];
+        self.released = [false; ModelKind::COUNT];
     }
 
     /// Latches `model` for a strike (see [`ModelTransition::latch`]); a model whose fade ended
     /// earlier in the cell is released first.
-    pub(super) fn latch(&mut self, model: usize) {
+    pub(super) fn latch(&mut self, model: ModelKind) {
         self.release();
-        let silent = if model == ACOUSTIC {
-            self.acoustic.idle()
-        } else {
-            self.analog.idle()
-        };
+        let silent = self.source(model).idle();
         self.switch.latch(model, silent);
+    }
+
+    fn source(&mut self, model: ModelKind) -> &mut dyn Model {
+        match model {
+            ModelKind::Acoustic => &mut self.acoustic,
+            ModelKind::Analog => &mut self.analog,
+            ModelKind::Fm => &mut self.fm,
+        }
     }
 
     /// Whether a stop fades it out (or its fade ended in the current cell).
@@ -337,21 +371,21 @@ impl<A: Model, B: Model> Part<A, B> {
         self.stop_frames_left > 0 || self.stop_ended
     }
 
-    /// Whether both models are silent.
+    /// Whether all models are silent.
     pub(super) fn idle(&self) -> bool {
-        self.acoustic.idle() && self.analog.idle()
+        self.acoustic.idle() && self.analog.idle() && self.fm.idle()
     }
 }
 
 /// A part, whatever its models: what the engine does with every part alike.
 pub(super) trait AnyPart {
-    /// Stops both models: their tails fade out over the model fade and are cleared at its end
+    /// Stops all models: their tails fade out over the model fade and are cleared at its end
     /// (a silent part is cleared at once).
     fn stop(&mut self);
     /// Before a strike: a stop that still fades ends now, so the new strike is not faded out
     /// with the old tail (which is cleared, already lowered by the fade).
     fn end_stop(&mut self);
-    /// Clears both models' tails and ends a fade.
+    /// Clears all models' tails and ends a fade.
     fn reset(&mut self);
     /// Whether this block feeds the kit bus's overheads and room (asked once per block, after
     /// the render). A part that a restarted bus left out feeds it again from the cell after the
@@ -359,7 +393,7 @@ pub(super) trait AnyPart {
     fn sends(&mut self) -> bool;
     /// While it fades out of a stop, it feeds the bus no more: the bus started afresh.
     fn release_sends(&mut self);
-    /// Whether both models are silent.
+    /// Whether all models are silent.
     #[cfg(test)]
     fn idle(&self) -> bool;
     /// Whether it feeds the kit bus or fades out of a stop.
@@ -369,7 +403,7 @@ pub(super) trait AnyPart {
     fn output(&mut self) -> &mut PartOutput;
 }
 
-impl<A: Model, B: Model> AnyPart for Part<A, B> {
+impl<A: Model, B: Model, F: Model> AnyPart for Part<A, B, F> {
     fn stop(&mut self) {
         if Part::idle(self) {
             Part::reset(self);
@@ -422,7 +456,7 @@ impl<A: Model, B: Model> AnyPart for Part<A, B> {
     }
 }
 
-fn scale(bufs: &mut [[f32; MAX_BLOCK]; 2], n: usize, t: [f32; 2]) {
+fn scale(bufs: &mut [[f32; MAX_BLOCK]; ModelKind::COUNT], n: usize, t: [f32; ModelKind::COUNT]) {
     for (b, g) in bufs.iter_mut().zip(t) {
         if g != 1.0 {
             for v in &mut b[..n] {

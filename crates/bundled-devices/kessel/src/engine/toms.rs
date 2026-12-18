@@ -4,11 +4,12 @@
 use super::part::{Part, PartParameters};
 use crate::circuit::BridgedT;
 use crate::filter::{semis, undb};
-use crate::params::{ACOUSTIC, BLOCK, common, tom};
+use crate::fm;
+use crate::params::{BLOCK, ModelKind, common, tom};
 use crate::resynth;
 use crate::toms::Tom;
 
-pub(super) type TomPart = Part<Tom, BridgedT>;
+pub(super) type TomPart = Part<Tom, BridgedT, fm::Voice>;
 
 /// The toms' defaults of damping, strike position and pitch drop, at which they play their
 /// recordings unchanged; damping 1 shortens the decay by 0.3^0.7, strike position 1 (the edge)
@@ -22,10 +23,11 @@ const TOM_TILT: f32 = 4.0;
 const ANALOG_F0: [f32; 3] = [196.0, 147.0, 98.0];
 
 pub(super) fn new(index: usize, fs: f32) -> TomPart {
-    Part::new(
+    Part::with_fm(
         fs,
         Tom::new(index, fs),
         BridgedT::new(fs, 43 + index as u32),
+        fm::Voice::new(fs),
     )
 }
 
@@ -60,7 +62,7 @@ pub(super) fn strike(
     part: &mut TomPart,
     index: usize,
     params: &mut PartParameters,
-    model: usize,
+    model: ModelKind,
     kit_tuning: f32,
     force: f32,
 ) {
@@ -76,10 +78,23 @@ pub(super) fn strike(
     an.click = 0.15;
     an.drive = 1.2;
     an.tone = 7000.0;
-    if model == ACOUSTIC {
-        params.acoustic_dirty = false;
-        part.acoustic.strike(force, tune, controls(&v));
-    } else {
-        part.analog.strike(force);
+    match model {
+        ModelKind::Acoustic => {
+            params.acoustic_dirty = false;
+            part.acoustic.strike(force, tune, controls(&v));
+        }
+        ModelKind::Analog => part.analog.strike(force),
+        ModelKind::Fm => part.fm.strike(
+            fm::Patch {
+                frequency: [150.0, 112.0, 80.0][index] * semis(tune),
+                ratio: v[tom::F_RATIO],
+                index: v[tom::F_INDEX],
+                mod_decay: 0.06,
+                decay: v[tom::F_DECAY],
+                pitch_factor: semis(v[tom::F_DEPTH]),
+                pitch_time: v[tom::F_TIME] * 1e-3,
+            },
+            force,
+        ),
     }
 }

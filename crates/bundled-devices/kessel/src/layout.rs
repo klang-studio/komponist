@@ -7,7 +7,7 @@
 //! dimmed cell where the analog circuit has fewer controls. The toms page picks tom 1, 2 or 3
 //! with a switch ([`TOM_VIEW`]) above the per-tom cells; the model switch is shared.
 //!
-//! The drawings and the playing feedback come with #582; the pages are plain cells until then.
+//! The drawings and playing feedback come with #582.
 //! `tests/contract.rs` checks that every parameter is on the card exactly once.
 
 use komponist_i18n::Lang;
@@ -22,95 +22,118 @@ pub const TOM_VIEW: &str = "tom";
 /// The toms the switch chooses between: context value and label (the same in every language).
 pub const TOMS: &[(&str, &str)] = &[("1", "Tom 1"), ("2", "Tom 2"), ("3", "Tom 3")];
 
-/// `(acoustic, analog)` parameter ids (suffixes after the object prefix, or `None` for an empty
-/// cell) of a component page, in cell order.
-type Pairs = &'static [(Option<&'static str>, Option<&'static str>)];
+/// Parameter suffixes in cell order, with one entry per available model in each cell.
+type ModelCells<const N: usize> = &'static [[Option<&'static str>; N]];
 
-const KICK: Pairs = &[
-    (Some("size"), Some("analog_click")),
-    (Some("pitch_drop"), Some("analog_decay")),
-    (Some("head"), Some("analog_depth")),
-    (Some("reso_head"), Some("analog_time")),
-    (Some("reso_tune"), Some("analog_drive")),
-    (Some("damping"), Some("analog_tone")),
-    (Some("shell"), None),
-    (Some("beater"), None),
-    (Some("strike"), None),
-    (Some("mic"), None),
+const KICK: ModelCells<3> = &[
+    [Some("size"), Some("analog_click"), Some("fm_ratio")],
+    [Some("pitch_drop"), Some("analog_decay"), Some("fm_index")],
+    [Some("head"), Some("analog_depth"), Some("fm_mod_decay")],
+    [Some("reso_head"), Some("analog_time"), Some("fm_decay")],
+    [Some("reso_tune"), Some("analog_drive"), Some("fm_depth")],
+    [Some("damping"), Some("analog_tone"), Some("fm_time")],
+    [Some("shell"), None, None],
+    [Some("beater"), None, None],
+    [Some("strike"), None, None],
+    [Some("mic"), None, None],
 ];
 
-const SNARE: Pairs = &[
-    (Some("size"), Some("analog_interval")),
-    (Some("depth"), Some("analog_decay")),
-    (Some("head"), Some("analog_noise")),
-    (Some("overtones"), Some("analog_noise_decay")),
-    (Some("damping"), Some("analog_bright")),
-    (Some("shell"), None),
-    (Some("wire_tension"), None),
-    (Some("wires"), None),
-    (Some("rim_tone"), None),
-    (Some("stick"), None),
-    (Some("strike"), None),
+const SNARE: ModelCells<3> = &[
+    [Some("size"), Some("analog_interval"), Some("fm_ratio")],
+    [Some("depth"), Some("analog_decay"), Some("fm_index")],
+    [Some("head"), Some("analog_noise"), Some("fm_decay")],
+    [
+        Some("overtones"),
+        Some("analog_noise_decay"),
+        Some("fm_noise"),
+    ],
+    [
+        Some("damping"),
+        Some("analog_bright"),
+        Some("fm_noise_decay"),
+    ],
+    [Some("shell"), None, None],
+    [Some("wire_tension"), None, None],
+    [Some("wires"), None, None],
+    [Some("rim_tone"), None, None],
+    [Some("stick"), None, None],
+    [Some("strike"), None, None],
 ];
 
 /// The clap's cells (full ids, not prefixed by `snare_`).
-const CLAP: Pairs = &[
-    (Some("clap_hands"), Some("clap_analog_spread")),
-    (Some("clap_spread"), Some("clap_analog_bright")),
-    (Some("clap_cavity"), Some("clap_analog_decay")),
+const CLAP: ModelCells<3> = &[
+    [
+        Some("clap_hands"),
+        Some("clap_analog_spread"),
+        Some("clap_analog_spread"),
+    ],
+    [
+        Some("clap_spread"),
+        Some("clap_analog_bright"),
+        Some("clap_analog_bright"),
+    ],
+    [
+        Some("clap_cavity"),
+        Some("clap_analog_decay"),
+        Some("clap_analog_decay"),
+    ],
 ];
 
-const TOM: Pairs = &[
-    (Some("pitch_drop"), Some("analog_decay")),
-    (Some("damping"), Some("analog_depth")),
-    (Some("decay"), Some("analog_time")),
-    (Some("strike"), Some("analog_noise")),
-    (Some("attack"), None),
+const TOM: ModelCells<3> = &[
+    [Some("pitch_drop"), Some("analog_decay"), Some("fm_ratio")],
+    [Some("damping"), Some("analog_depth"), Some("fm_index")],
+    [Some("decay"), Some("analog_time"), Some("fm_decay")],
+    [Some("strike"), Some("analog_noise"), Some("fm_depth")],
+    [Some("attack"), None, Some("fm_time")],
 ];
 
-const HATS: Pairs = &[
-    (Some("opening"), Some("analog_spread")),
-    (Some("pressure"), Some("analog_bright")),
-    (Some("pedal"), Some("analog_reso")),
-    (Some("tip"), Some("analog_closed")),
-    (Some("decay"), Some("analog_open")),
-    (Some("bright"), None),
+const HATS: ModelCells<3> = &[
+    [Some("opening"), Some("analog_spread"), Some("fm_ratio")],
+    [Some("pressure"), Some("analog_bright"), Some("fm_index")],
+    [Some("pedal"), Some("analog_reso"), Some("fm_feedback")],
+    [Some("tip"), Some("analog_closed"), Some("fm_bright")],
+    [Some("decay"), Some("analog_open"), Some("fm_closed")],
+    [Some("bright"), None, Some("fm_open")],
 ];
 
-const RIDE: Pairs = &[
-    (Some("bell"), Some("analog_spread")),
-    (Some("rivets"), Some("analog_bell")),
-    (Some("decay"), Some("analog_bright")),
-    (Some("bright"), Some("analog_decay")),
+const RIDE: ModelCells<3> = &[
+    [Some("bell"), Some("analog_spread"), Some("fm_ratio")],
+    [Some("rivets"), Some("analog_bell"), Some("fm_index")],
+    [Some("decay"), Some("analog_bright"), Some("fm_feedback")],
+    [Some("bright"), Some("analog_decay"), Some("fm_bell")],
+    [None, None, Some("fm_decay")],
 ];
 
-const CRASH: Pairs = &[
-    (Some("decay"), Some("analog_spread")),
-    (Some("bright"), Some("analog_noise")),
-    (Some("attack"), Some("analog_bright")),
-    (None, Some("analog_decay")),
+const CRASH: ModelCells<3> = &[
+    [Some("decay"), Some("analog_spread"), Some("fm_ratio")],
+    [Some("bright"), Some("analog_noise"), Some("fm_index")],
+    [Some("attack"), Some("analog_bright"), Some("fm_feedback")],
+    [None, Some("analog_decay"), Some("fm_noise")],
+    [None, None, Some("fm_decay")],
 ];
 
 fn id(key: &str) -> CellParam {
     CellParam::Id(ParamId::new(key))
 }
 
-/// The cell positions after the fixed cells: column 1 row 2 (rows 0–1 hold the model switch and
-/// the level), then the further columns top to bottom.
-fn positions(cols: u8) -> impl Iterator<Item = (u8, u8)> {
-    std::iter::once((1, 2)).chain((2..cols).flat_map(|c| (0..3).map(move |r| (c, r))))
+/// The first available cell is below the level, followed by the remaining columns.
+fn positions(cols: u8, model_cols: u8) -> impl Iterator<Item = (u8, u8)> {
+    std::iter::once((1, 2)).chain((2..cols).flat_map(move |col| {
+        let first_row = u8::from(col < model_cols);
+        (first_row..3).map(move |row| (col, row))
+    }))
 }
 
-/// `pairs` as cells following `model`; `prefix` makes the full ids (`kick_size`, or
+/// Model-dependent cells following `model`; `prefix` makes the full ids (`kick_size`, or
 /// `tom{tom}_decay` for the toms' templates).
-fn following(
+fn following<const N: usize>(
     model: &str,
     prefix: &str,
-    pairs: Pairs,
+    parameters: ModelCells<N>,
     at: &mut dyn Iterator<Item = (u8, u8)>,
     cells: &mut Vec<Cell>,
 ) {
-    for (acoustic, analog) in pairs {
+    for models in parameters {
         let (col, row) = at.next().expect("a free cell");
         let full = |p: &Option<&str>| {
             p.map(|p| {
@@ -129,24 +152,24 @@ fn following(
             WidgetKind::Knob,
             CellParam::PerValue {
                 follows: model.to_owned(),
-                ids: vec![full(acoustic), full(analog)],
+                ids: models.iter().map(full).collect(),
             },
         ));
     }
 }
 
-/// A component page: the model switch over columns 0–1, tuning and pan in column 0, level in
-/// column 1, the rest following the model.
-fn component(name: &str, obj: Obj, cols: u8, groups: &[Pairs]) -> Page {
+/// A component page with one column per model option in the switch, so its labels fit.
+fn component<const N: usize>(name: &str, obj: Obj, cols: u8, groups: &[ModelCells<N>]) -> Page {
     let p = obj.prefix();
     let model = format!("{p}_model");
+    let model_cols = N as u8;
     let mut cells = vec![
-        Cell::half(0, 0, 2, Half::Top, WidgetKind::Segment, id(&model)),
+        Cell::half(0, 0, model_cols, Half::Top, WidgetKind::Segment, id(&model)),
         Cell::knob(0, 1, ParamId::new(format!("{p}_tune"))),
         Cell::knob(0, 2, ParamId::new(format!("{p}_pan"))),
         Cell::knob(1, 1, ParamId::new(format!("{p}_level"))),
     ];
-    let mut at = positions(cols);
+    let mut at = positions(cols, model_cols);
     for pairs in groups {
         following(&model, p, pairs, &mut at, &mut cells);
     }
@@ -162,9 +185,9 @@ fn component(name: &str, obj: Obj, cols: u8, groups: &[Pairs]) -> Page {
 fn toms(t: Lang) -> Page {
     let tpl = |what: &str| CellParam::Template(format!("tom{{{TOM_VIEW}}}_{what}"));
     let mut cells = vec![
-        Cell::half(0, 0, 2, Half::Top, WidgetKind::Segment, id("toms_model")),
+        Cell::half(0, 0, 3, Half::Top, WidgetKind::Segment, id("toms_model")),
         Cell::half(
-            2,
+            3,
             0,
             3,
             Half::Top,
@@ -175,7 +198,7 @@ fn toms(t: Lang) -> Page {
         Cell::span(0, 2, 1, 1, WidgetKind::Knob, tpl("pan")),
         Cell::span(1, 1, 1, 1, WidgetKind::Knob, tpl("level")),
     ];
-    let mut at = std::iter::once((1, 2)).chain((2..5).flat_map(|c| (1..3).map(move |r| (c, r))));
+    let mut at = std::iter::once((1, 2)).chain((2..6).flat_map(|c| (1..3).map(move |r| (c, r))));
     following(
         "toms_model",
         &format!("tom{{{TOM_VIEW}}}"),
@@ -185,7 +208,7 @@ fn toms(t: Lang) -> Page {
     );
     Page {
         name: t.page_kessel_toms().to_owned(),
-        cols: 5,
+        cols: 6,
         cells,
         dividers: vec![1],
     }
@@ -223,11 +246,11 @@ fn kit(t: Lang) -> Page {
 pub fn layout(t: Lang) -> DeviceLayout {
     DeviceLayout::paged(vec![
         kit(t),
-        component(t.page_kessel_kick(), Obj::Kick, 5, &[KICK]),
+        component(t.page_kessel_kick(), Obj::Kick, 6, &[KICK]),
         component(t.page_kessel_snare(), Obj::Snare, 7, &[SNARE, CLAP]),
         component(t.page_kessel_hats(), Obj::Hats, 4, &[HATS]),
         toms(t),
-        component(t.page_kessel_ride(), Obj::Ride, 3, &[RIDE]),
-        component(t.page_kessel_crash(), Obj::Crash, 3, &[CRASH]),
+        component(t.page_kessel_ride(), Obj::Ride, 4, &[RIDE]),
+        component(t.page_kessel_crash(), Obj::Crash, 4, &[CRASH]),
     ])
 }

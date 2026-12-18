@@ -8,22 +8,25 @@ use super::*;
 /// samples and how often the old model was released.
 fn fade_over(blocks: impl Iterator<Item = usize>, total: usize) -> (Vec<f32>, usize) {
     let mut sw = ModelTransition::new(48_000.0);
-    sw.latch(ANALOG, true);
+    sw.latch(ModelKind::Analog, true);
     let mut out = Vec::new();
     let mut released = 0;
-    let mut bufs = [[0.0; MAX_BLOCK]; 2];
+    let mut bufs = [[0.0; MAX_BLOCK]; ModelKind::COUNT];
     for n in blocks {
         if out.len() >= total {
             break;
         }
-        bufs[ACOUSTIC][..n].fill(if released == 0 { 1.0 } else { 0.0 });
-        bufs[ANALOG][..n].fill(0.0);
+        bufs[ModelKind::Acoustic.index()][..n].fill(if released == 0 { 1.0 } else { 0.0 });
+        bufs[ModelKind::Analog.index()][..n].fill(0.0);
         let ended = sw.apply(&mut bufs, n);
-        assert!(!ended[ANALOG], "the new model was released");
-        if ended[ACOUSTIC] {
+        assert!(
+            !ended[ModelKind::Analog.index()],
+            "the new model was released"
+        );
+        if ended[ModelKind::Acoustic.index()] {
             released += 1;
         }
-        out.extend_from_slice(&bufs[ACOUSTIC][..n]);
+        out.extend_from_slice(&bufs[ModelKind::Acoustic.index()][..n]);
     }
     (out, released)
 }
@@ -79,15 +82,16 @@ fn model_gains_follow_the_fade_law_and_release_once() {
         let len = sw.len as f32;
         let step = 1.0 / len + 1e-6;
         let mut gains = sw.gains();
-        let mut released = [false; MODELS];
-        released[ANALOG] = true;
+        let mut released = [false; ModelKind::COUNT];
+        released.fill(true);
+        released[ModelKind::Acoustic.index()] = false;
         for _ in 0..60 {
             if rng.uni() < 0.5 {
-                let wanted = if rng.uni() < 0.5 { ACOUSTIC } else { ANALOG };
-                sw.latch(wanted, released[wanted]);
-                for m in 0..MODELS {
+                let wanted = ModelKind::ALL[(rng.uni() * ModelKind::COUNT as f32) as usize];
+                sw.latch(wanted, released[wanted.index()]);
+                for m in 0..ModelKind::COUNT {
                     if sw.gains()[m] != gains[m] {
-                        assert!(m == sw.model && released[m] && sw.gains()[m] == 1.0);
+                        assert!(m == sw.model.index() && released[m] && sw.gains()[m] == 1.0);
                         released[m] = false;
                     }
                 }
@@ -95,18 +99,18 @@ fn model_gains_follow_the_fade_law_and_release_once() {
             }
             let n = 1 + (rng.uni() * 63.0) as usize;
             // A released model is silent.
-            let mut bufs = [[1.0; MAX_BLOCK]; 2];
-            for m in 0..MODELS {
+            let mut bufs = [[1.0; MAX_BLOCK]; ModelKind::COUNT];
+            for m in 0..ModelKind::COUNT {
                 if released[m] {
                     bufs[m] = [0.0; MAX_BLOCK];
                 }
             }
             let ended = sw.apply(&mut bufs, n);
-            for m in 0..MODELS {
+            for m in 0..ModelKind::COUNT {
                 let mut g = gains[m];
                 for &v in &bufs[m][..n] {
                     assert!((0.0..=1.0).contains(&v));
-                    if m == sw.model {
+                    if m == sw.model.index() {
                         assert!(v >= g - 1e-6 && v <= g + step, "{v} after {g}");
                     } else {
                         assert!(v <= g + 1e-6 && v >= g - step, "{v} after {g}");

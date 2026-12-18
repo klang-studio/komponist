@@ -28,6 +28,7 @@ macro_rules! stable_choice {
 stable_choice!(Model {
     Acoustic => "acoustic", "Acoustic";
     Analog => "analog", "Analog";
+    Fm => "fm", "FM";
 });
 stable_choice!(ResoHead {
     Closed => "closed", "Closed";

@@ -5,7 +5,7 @@ use komponist_device_core::Preset;
 
 /// The kits, in menu order.
 pub fn presets() -> &'static [Preset] {
-    static LIST: [Preset; 8] = [
+    static LIST: [Preset; 9] = [
         Preset::new(
             "Studio",
             &[
@@ -206,6 +206,26 @@ pub fn presets() -> &'static [Preset] {
                 ("snare_tune", 2.0),
                 ("snare_damping", 0.45),
                 ("kit_room", 0.25),
+            ],
+        ),
+        Preset::new(
+            "Digital",
+            &[
+                ("kick_model", 2.0),
+                ("snare_model", 2.0),
+                ("toms_model", 2.0),
+                ("hats_model", 2.0),
+                ("ride_model", 2.0),
+                ("crash_model", 2.0),
+                ("kick_fm_index", 3.2),
+                ("kick_fm_decay", 0.62),
+                ("snare_fm_index", 3.8),
+                ("snare_fm_noise", 0.65),
+                ("hats_fm_feedback", 0.75),
+                ("ride_fm_bell", 0.65),
+                ("kit_width", 0.85),
+                ("kit_room", 0.18),
+                ("kit_room_size", 0.35),
             ],
         ),
     ];
