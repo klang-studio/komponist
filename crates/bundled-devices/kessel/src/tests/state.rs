@@ -156,3 +156,23 @@ fn a_cleared_tom_voice_resonates_at_its_base_pitch() {
         "the tom resonates at the pitch its last strike's glide had reached"
     );
 }
+
+/// The felt beater's longest contact (velocity 0.01, about 20 ms) keeps its length at every
+/// supported rate up to 384 kHz.
+#[test]
+fn the_longest_contact_fits_at_high_rates() {
+    use crate::exciter::{Contact, PulseBuf};
+    let felt = Contact::new(2.5, 0.0028);
+    for fs in [48_000.0f32, 192_000.0, 384_000.0] {
+        let mut p = PulseBuf::new(fs);
+        p.strike(felt, 0.01, 1.0, fs, 0);
+        let mut y = vec![0.0; (0.05 * fs) as usize];
+        p.read(&mut y);
+        let len = y.iter().rposition(|v| *v != 0.0).map_or(0, |i| i + 1);
+        let want = (felt.time(0.01) * fs).round() as usize;
+        assert_eq!(
+            len, want,
+            "{fs} Hz: the contact is {len} frames, not {want}"
+        );
+    }
+}

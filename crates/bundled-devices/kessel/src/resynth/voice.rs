@@ -136,7 +136,7 @@ impl Voice {
             freq,
             sign,
             open,
-            pulses: PulseBuf::new(),
+            pulses: PulseBuf::new(fs),
             noise: NoiseBank::new(fs),
             events: [Event {
                 on: false,

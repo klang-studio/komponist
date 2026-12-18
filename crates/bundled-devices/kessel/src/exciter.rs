@@ -4,8 +4,9 @@
 //! per strike, which allocates): the area is the strike velocity, so the momentum is right, and the
 //! length gives the brightness. Overlapping strikes (flams, rolls) add in a [`PulseBuf`].
 
-/// Samples a pending pulse can reach ahead (4096 frames: 21 ms at 192 kHz, beyond any contact).
-const PULSE_LEN: usize = 4096;
+/// The longest contact a strike asks for (s): the felt beater at velocity 0.01 (2.8 ms ×
+/// 0.01^−3/7, 20.2 ms), with a margin.
+const MAX_CONTACT: f32 = 0.025;
 
 /// A contact: Hertz exponent and contact time at full velocity.
 #[derive(Clone, Copy, Debug)]
@@ -30,22 +31,20 @@ impl Contact {
 
 /// Pending force samples; strikes add, `read` consumes.
 pub struct PulseBuf {
+    /// A ring of at least twice the longest contact at the rate it was made for.
     buf: Vec<f32>,
     pos: usize,
     pending: usize,
 }
 
-impl Default for PulseBuf {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PulseBuf {
-    /// Non-RT: allocates the ring.
-    pub fn new() -> Self {
+    /// Non-RT: allocates the ring for rate `fs` (at least 4096 frames).
+    pub fn new(fs: f32) -> Self {
+        let len = (2 * (MAX_CONTACT * fs).ceil() as usize)
+            .next_power_of_two()
+            .max(4096);
         PulseBuf {
-            buf: vec![0.0; PULSE_LEN],
+            buf: vec![0.0; len],
             pos: 0,
             pending: 0,
         }
@@ -54,12 +53,13 @@ impl PulseBuf {
     /// Adds the half-sine pulse of `contact` at velocity `v` (area `v × gain`) at rate `fs`,
     /// starting `delay` frames from now.
     pub fn strike(&mut self, contact: Contact, v: f32, gain: f32, fs: f32, delay: usize) {
-        let n = ((contact.time(v) * fs).round() as usize).clamp(1, PULSE_LEN / 2);
-        let delay = delay.min(PULSE_LEN / 2 - 1);
+        let ring = self.buf.len();
+        let n = ((contact.time(v) * fs).round() as usize).clamp(1, ring / 2);
+        let delay = delay.min(ring / 2 - 1);
         let a = v * gain * std::f32::consts::PI / (2.0 * n as f32);
         let step = std::f32::consts::PI / n as f32;
         for i in 0..n {
-            let j = (self.pos + delay + i) % PULSE_LEN;
+            let j = (self.pos + delay + i) % ring;
             self.buf[j] += a * ((i as f32 + 0.5) * step).sin();
         }
         self.pending = self.pending.max(delay + n);
@@ -74,7 +74,7 @@ impl PulseBuf {
         for o in out.iter_mut() {
             *o = self.buf[self.pos];
             self.buf[self.pos] = 0.0;
-            self.pos = (self.pos + 1) % PULSE_LEN;
+            self.pos = (self.pos + 1) % self.buf.len();
         }
         self.pending = self.pending.saturating_sub(out.len());
     }
