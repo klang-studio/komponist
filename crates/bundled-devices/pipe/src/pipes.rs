@@ -16,7 +16,7 @@ use crate::{
     temperament::Tuning,
 };
 
-use flue::Flue;
+use flue::{Flue, LANES, OpenLane};
 use reed::Reed;
 use stops::{Family, MANUAL_COUNT, STOP_COUNT, STOPS};
 use waveguide::Line;
@@ -565,15 +565,52 @@ impl Organ {
                 };
             }
             let mut cursor = 0;
+            let mut group = [0; LANES];
+            let mut group_len = 0;
             while cursor < self.active.len() {
                 let index = self.active[cursor];
                 let slot = &mut self.slots[index];
+                let open_flue = size >= LANES
+                    && slot.fade == 0
+                    && slot.voice.as_ref().is_some_and(|voice| {
+                        voice.open
+                            && matches!(&voice.source, Source::Flue(pipe) if pipe.no_chimney())
+                    });
+                if open_flue {
+                    group[group_len] = index;
+                    group_len += 1;
+                    cursor += 1;
+                    if group_len == LANES {
+                        let slots = self
+                            .slots
+                            .get_disjoint_mut(group)
+                            .expect("active slots are unique");
+                        let lanes = slots.map(|slot| {
+                            let voice = slot.voice.as_mut().expect("grouped pipe is active");
+                            let Source::Flue(pipe) = &mut voice.source else {
+                                unreachable!()
+                            };
+                            OpenLane {
+                                pipe,
+                                lines: &mut slot.lines,
+                                meter: &mut voice.meter,
+                                mix: voice.request.mix,
+                            }
+                        });
+                        flue::render_open(lanes, &pressure[..size], output);
+                        group_len = 0;
+                    }
+                    continue;
+                }
                 slot.render(&pressure[..size], output, self.rate, self.fade_scale);
                 if slot.voice.is_some() {
                     cursor += 1;
                 } else {
                     self.active.swap_remove(cursor);
                 }
+            }
+            for &index in &group[..group_len] {
+                self.slots[index].render(&pressure[..size], output, self.rate, self.fade_scale);
             }
 
             for frame in output {

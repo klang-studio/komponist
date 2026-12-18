@@ -5,7 +5,7 @@
 use core::f32::consts::TAU;
 
 use klang_dsp::biquad::{Biquad, BiquadCoefs};
-use komponist_device_core::dsp::{OnePole, pole};
+use komponist_device_core::dsp::{flush, pole};
 
 use super::waveguide::{DcBlock, Line, Tap, dc_phase_delay, low_pass_phase_delay};
 use crate::dsp::{Noise, saturate, smoothing};
@@ -51,11 +51,11 @@ pub(super) struct Flue {
     body_tap: Tap,
     body_sign: f32,
     closed_reflection: f32,
-    body_low: OnePole,
+    body_low: f32,
     body_pole: f32,
     body_dc: DcBlock,
     chimney_delay: usize,
-    jet_low: [OnePole; 2],
+    jet_low: [f32; 2],
     jet_poles: [f32; 2],
     jet_dc: DcBlock,
     jet_delay: f32,
@@ -124,11 +124,11 @@ impl Flue {
             body_tap: Tap::new(body_delay),
             body_sign: if open { -0.99 } else { 0.99 },
             closed_reflection: (-body_period / (0.035 * rate)).exp(),
-            body_low: OnePole::default(),
+            body_low: 0.0,
             body_pole,
             body_dc: DcBlock::new(body_dc, rate),
             chimney_delay,
-            jet_low: [OnePole::default(); 2],
+            jet_low: [0.0; 2],
             jet_poles,
             jet_dc: DcBlock::new(jet_dc, rate),
             jet_delay,
@@ -183,7 +183,8 @@ impl Flue {
             let speed = sqrt_pressure * self.foot;
             (speed, speed.max(0.3).recip())
         };
-        let mut reflected = self.body_low.lp(body.read(self.body_tap), self.body_pole);
+        self.body_low = low_pass(body.read(self.body_tap), self.body_low, self.body_pole);
+        let mut reflected = self.body_low;
         if self.chimney_delay != 0 {
             chimney.push(reflected);
             reflected = 0.82 * reflected - 0.18 * chimney.at(self.chimney_delay);
@@ -197,16 +198,10 @@ impl Flue {
         };
         let reflected = reflected * reflection;
 
-        let convection = (self.jet_delay * inv_speed - 1.0).max(0.0);
-        // Keep the tap accurate to 1/256 of a sample as the wind and pallet
-        // move. A settled jet reuses the coefficients instead of rebuilding
-        // the cubic interpolation every frame.
-        if (convection - self.jet_tap_delay).abs() >= 1.0 / 256.0 {
-            self.jet_tap = Tap::new(convection);
-            self.jet_tap_delay = convection;
-        }
-        let first = self.jet_low[0].lp(jet.read(self.jet_tap), self.jet_poles[0]);
-        let eta = self.jet_low[1].lp(first, self.jet_poles[1]);
+        let jet_back = self.jet_back(jet, inv_speed);
+        self.jet_low[0] = low_pass(jet_back, self.jet_low[0], self.jet_poles[0]);
+        self.jet_low[1] = low_pass(self.jet_low[0], self.jet_low[1], self.jet_poles[1]);
+        let eta = self.jet_low[1];
         self.chiff *= self.chiff_decay;
         let gain = self.scale_gain * (1.0 + 0.6 * self.chiff) * inv_speed;
         let flow = speed * saturate(gain * eta + self.offset);
@@ -216,6 +211,34 @@ impl Flue {
         // subtracting nearly equal numbers while the pipe falls silent.
         let c = drive - 2.0 * reflected;
         let velocity = 2.0 * c / (1.0 + (1.0 + self.vortex_weight * c.abs()).sqrt());
+        self.radiate(velocity, reflected, speed, body, jet)
+    }
+
+    #[inline]
+    fn jet_back(&mut self, jet: &Line, inverse_speed: f32) -> f32 {
+        let convection = (self.jet_delay * inverse_speed - 1.0).max(0.0);
+        // Keep the tap accurate to 1/256 of a sample as the wind and pallet
+        // move. A settled jet reuses its cubic coefficients.
+        if (convection - self.jet_tap_delay).abs() >= 1.0 / 256.0 {
+            self.jet_tap = Tap::new(convection);
+            self.jet_tap_delay = convection;
+        }
+        jet.read(self.jet_tap)
+    }
+
+    pub(super) fn no_chimney(&self) -> bool {
+        self.chimney_delay == 0
+    }
+
+    #[inline]
+    fn radiate(
+        &mut self,
+        velocity: f32,
+        reflected: f32,
+        speed: f32,
+        body: &mut Line,
+        jet: &mut Line,
+    ) -> f32 {
         body.push(self.body_dc.tick(velocity + reflected));
 
         // Four independent parts of the random word approximate the spike's
@@ -235,5 +258,120 @@ impl Flue {
             + self.radiation.tick(radiation_noise, &self.radiation_coefs);
         self.previous_velocity = velocity;
         0.5 * sound
+    }
+}
+
+#[inline]
+fn low_pass(x: f32, state: f32, pole: f32) -> f32 {
+    flush(x + (state - x) * pole)
+}
+
+pub(super) const LANES: usize = 8;
+type Lane = [f32; LANES];
+
+pub(super) struct OpenLane<'a> {
+    pub(super) pipe: &'a mut Flue,
+    pub(super) lines: &'a mut [Line; 3],
+    pub(super) meter: &'a mut f32,
+    pub(super) mix: [f32; 2],
+}
+
+/// Keep lane state packed in contiguous arrays for a complete wind window.
+/// The long histories are still separate per pipe because their taps follow
+/// each rank's pitch. All coefficients and feedback other than the history
+/// reads run lane-wise with the same equations as a scalar open pipe.
+pub(super) fn render_open(
+    mut lanes: [OpenLane<'_>; LANES],
+    pressure: &[super::Pressure],
+    output: &mut [[f32; 2]],
+) {
+    let get =
+        |extract: fn(&Flue) -> f32| std::array::from_fn::<_, LANES, _>(|i| extract(lanes[i].pipe));
+    let attack = get(|pipe| pipe.attack);
+    let chiff_decay = get(|pipe| pipe.chiff_decay);
+    let offset = get(|pipe| pipe.offset);
+    let scale_gain = get(|pipe| pipe.scale_gain);
+    let derivative = get(|pipe| 0.4 * pipe.derivative_gain);
+    let vortex = get(|pipe| pipe.vortex_weight);
+    let body_pole = get(|pipe| pipe.body_pole);
+    let body_sign = get(|pipe| pipe.body_sign);
+    let jet_pole_0 = get(|pipe| pipe.jet_poles[0]);
+    let jet_pole_1 = get(|pipe| pipe.jet_poles[1]);
+    let mut valve = get(|pipe| pipe.valve);
+    let mut foot = get(|pipe| pipe.foot);
+    let mut chiff = get(|pipe| pipe.chiff);
+    let mut body_low = get(|pipe| pipe.body_low);
+    let mut jet_low_0 = get(|pipe| pipe.jet_low[0]);
+    let mut jet_low_1 = get(|pipe| pipe.jet_low[1]);
+    let mut flow = get(|pipe| pipe.previous_jet_flow);
+    let mix_l: Lane = std::array::from_fn(|i| lanes[i].mix[0]);
+    let mix_r: Lane = std::array::from_fn(|i| lanes[i].mix[1]);
+    let mut peak = [0.0_f32; LANES];
+    let settled = foot.iter().all(|&value| value >= 0.999_99);
+
+    for (wind, frame) in pressure.iter().zip(output) {
+        valve = std::array::from_fn(|i| valve[i] + attack[i] * (1.0 - valve[i]));
+        foot = std::array::from_fn(|i| foot[i] + attack[i] * (valve[i] - foot[i]));
+        chiff = std::array::from_fn(|i| chiff[i] * chiff_decay[i]);
+        let (speed, inverse): (Lane, Lane) = if settled {
+            ([wind.sqrt; LANES], [wind.inverse; LANES])
+        } else {
+            let speed: Lane = std::array::from_fn(|i| {
+                if foot[i] >= 0.999_99 {
+                    wind.sqrt
+                } else {
+                    wind.sqrt * foot[i]
+                }
+            });
+            let inverse = std::array::from_fn(|i| {
+                if foot[i] >= 0.999_99 {
+                    wind.inverse
+                } else {
+                    speed[i].max(0.3).recip()
+                }
+            });
+            (speed, inverse)
+        };
+        let body: Lane = std::array::from_fn(|i| lanes[i].lines[0].read(lanes[i].pipe.body_tap));
+        let jet: Lane = std::array::from_fn(|i| {
+            let lane = &mut lanes[i];
+            lane.pipe.jet_back(&lane.lines[1], inverse[i])
+        });
+        body_low = std::array::from_fn(|i| low_pass(body[i], body_low[i], body_pole[i]));
+        jet_low_0 = std::array::from_fn(|i| low_pass(jet[i], jet_low_0[i], jet_pole_0[i]));
+        jet_low_1 = std::array::from_fn(|i| low_pass(jet_low_0[i], jet_low_1[i], jet_pole_1[i]));
+        let reflected: Lane = std::array::from_fn(|i| body_low[i] * body_sign[i]);
+        let previous_flow = flow;
+        flow = std::array::from_fn(|i| {
+            let gain = scale_gain[i] * (1.0 + 0.6 * chiff[i]) * inverse[i];
+            speed[i] * saturate(gain * jet_low_1[i] + offset[i])
+        });
+        let velocity: Lane = std::array::from_fn(|i| {
+            let c = derivative[i] * (flow[i] - previous_flow[i]) - 2.0 * reflected[i];
+            2.0 * c / (1.0 + (1.0 + vortex[i] * c.abs()).sqrt())
+        });
+        let radiated: Lane = std::array::from_fn(|i| {
+            let lane = &mut lanes[i];
+            lane.pipe.chiff = chiff[i];
+            let [body, jet, _] = lane.lines;
+            lane.pipe
+                .radiate(velocity[i], reflected[i], speed[i], body, jet)
+        });
+        for i in 0..LANES {
+            frame[0] += radiated[i] * mix_l[i];
+            frame[1] += radiated[i] * mix_r[i];
+            peak[i] = peak[i].max(radiated[i].abs());
+        }
+    }
+
+    let decay = 1.0 - 0.001 * pressure.len() as f32;
+    for (i, lane) in lanes.into_iter().enumerate() {
+        lane.pipe.valve = valve[i];
+        lane.pipe.foot = foot[i];
+        lane.pipe.chiff = chiff[i];
+        lane.pipe.body_low = body_low[i];
+        lane.pipe.jet_low = [jet_low_0[i], jet_low_1[i]];
+        lane.pipe.previous_jet_flow = flow[i];
+        *lane.meter = (peak[i] * mix_l[i].max(mix_r[i])).max(*lane.meter * decay);
     }
 }
