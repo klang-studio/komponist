@@ -71,6 +71,83 @@ fn calibrated_footages_hold_the_reference_pitch() {
 }
 
 #[test]
+fn fixed_footages_keep_their_pitch_up_to_the_waveguide_limit() {
+    let tuning = tuning();
+    let mut organ = Organ::new(RATE);
+    let mut settings = Settings::default();
+    let tierce = 7;
+    settings.stops[tierce] = true;
+    organ.configure(settings, &tuning);
+    for note in [89, 90] {
+        organ.gate(Key::Manual(note), Some(0.5), &tuning);
+    }
+    let [lower, higher]: [usize; 2] = organ.active[..].try_into().unwrap();
+    let frequency = |index: usize| organ.slots[index].voice.as_ref().unwrap().request.frequency;
+    assert!(frequency(lower) < 7000.0 && frequency(higher) > 7000.0);
+    let semitone = (1.0_f32 / 12.0).exp2();
+    assert!((frequency(higher) / frequency(lower) - semitone).abs() < 1e-6);
+
+    let mut low_rate = Organ::new(8_000.0);
+    settings.stops[tierce] = false;
+    settings.stops[0] = true;
+    low_rate.configure(settings, &tuning);
+    for note in [88, 89] {
+        low_rate.gate(Key::Manual(note), Some(0.5), &tuning);
+    }
+    let [index]: [usize; 1] = low_rate.active[..].try_into().unwrap();
+    let request = low_rate.slots[index].voice.as_ref().unwrap().request;
+    assert!(matches!(request.key, Key::Manual(88)));
+    assert!(request.frequency > 1300.0 && request.frequency < 8_000.0 / 6.0);
+}
+
+#[test]
+fn high_flues_at_the_minimum_sample_rate_speak_and_release_finitely() {
+    let tuning = tuning();
+    for frames in [1, CONTROL_FRAMES] {
+        let mut organ = Organ::new(8_000.0);
+        let mut settings = Settings::default();
+        settings.stops[0] = true;
+        let (voices, peak, tail, finite) = assert_no_alloc(|| {
+            organ.configure(settings, &tuning);
+            for note in 80..88 {
+                organ.gate(Key::Manual(note), Some(0.5), &tuning);
+            }
+            let voices = organ.active.len();
+            let mut finite = true;
+            let mut render = |organ: &mut Organ, samples| {
+                let mut peak = 0.0_f32;
+                let expressions = [1.0; CONTROL_FRAMES];
+                let mut output = [[0.0; 2]; CONTROL_FRAMES];
+                for _ in 0..samples / frames {
+                    organ.render(&expressions[..frames], &mut output[..frames]);
+                    for sample in output[..frames].iter().flatten().copied() {
+                        finite &= sample.is_finite();
+                        peak = peak.max(sample.abs());
+                    }
+                }
+                peak
+            };
+            let peak = render(&mut organ, 2_048);
+            for note in 80..88 {
+                organ.gate(Key::Manual(note), None, &tuning);
+            }
+            render(&mut organ, 8_192);
+            let tail = render(&mut organ, 2_048);
+            (voices, peak, tail, finite)
+        });
+        assert_eq!(voices, 8);
+        assert!(
+            peak > 0.01 && peak < 1.0 && finite,
+            "{frames} frames: peak {peak}"
+        );
+        assert!(
+            tail < peak,
+            "{frames} frames: peak {peak}, release tail {tail}"
+        );
+    }
+}
+
+#[test]
 fn stopped_pipes_have_a_weaker_second_harmonic() {
     let fundamental = 261.625_565;
     let h2_ratio =
@@ -188,6 +265,89 @@ fn the_pool_steals_with_a_five_millisecond_fade() {
     assert_eq!(before_fade, previous);
     assert_eq!(after_fade, next);
     assert_eq!(organ.active.len(), POLYPHONY);
+}
+
+#[test]
+fn changing_registration_reuses_retiring_voices_in_a_full_pool() {
+    let tuning = tuning();
+    let mut organ = Organ::new(RATE);
+    let mut settings = Settings {
+        stops: [true; STOP_COUNT],
+        ..Settings::default()
+    };
+    let principal = 0;
+    let mixture = 3;
+    settings.stops[principal] = false;
+    let (active, unchanged, pending, reused, after_fade) = assert_no_alloc(|| {
+        organ.configure(settings, &tuning);
+        for note in 24..27 {
+            organ.gate(Key::Lower(note), Some(0.5), &tuning);
+        }
+        for note in 48..67 {
+            organ.gate(Key::Manual(note), Some(0.5), &tuning);
+        }
+        let active = organ.active.len();
+        let held: [_; POLYPHONY] = std::array::from_fn(|index| {
+            organ.slots[index]
+                .voice
+                .as_ref()
+                .filter(|voice| voice.request.stop != mixture)
+                .map(|voice| voice.request.seed)
+        });
+        let unchanged = |organ: &Organ| {
+            held.into_iter().enumerate().all(|(index, seed)| {
+                seed.is_none_or(|seed| {
+                    let slot = &organ.slots[index];
+                    slot.pending.is_none()
+                        && slot.fade == 0
+                        && slot
+                            .voice
+                            .as_ref()
+                            .is_some_and(|voice| voice.open && voice.request.seed == seed)
+                })
+            })
+        };
+        settings.stops[principal] = true;
+        settings.stops[mixture] = false;
+        organ.configure(settings, &tuning);
+        let mut pending = 0;
+        let mut reused = true;
+        for slot in &organ.slots {
+            if let Some(next) = slot.pending {
+                pending += 1;
+                reused &= next.stop == principal
+                    && slot
+                        .voice
+                        .as_ref()
+                        .is_some_and(|voice| !voice.open && voice.request.stop == mixture);
+            }
+        }
+        let held_at_switch = unchanged(&organ);
+        for _ in 0..organ.fade_length.div_ceil(CONTROL_FRAMES as u32) {
+            organ.render(&[1.0; CONTROL_FRAMES], &mut [[0.0; 2]; CONTROL_FRAMES]);
+        }
+        let principal_count = organ
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.voice
+                    .as_ref()
+                    .is_some_and(|voice| voice.open && voice.request.stop == principal)
+            })
+            .count();
+        (
+            active,
+            held_at_switch && unchanged(&organ),
+            pending,
+            reused,
+            principal_count,
+        )
+    });
+    assert_eq!(active, POLYPHONY);
+    assert!(unchanged, "an unchanged held voice was retired or replaced");
+    assert_eq!(pending, 19);
+    assert!(reused);
+    assert_eq!(after_fade, 19);
 }
 
 #[test]

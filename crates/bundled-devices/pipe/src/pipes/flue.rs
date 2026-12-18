@@ -120,6 +120,8 @@ impl Flue {
         body.reset(body_delay);
         jet.reset(jet_delay / 0.3);
         chimney.reset(chimney_delay as f32);
+        // The biquad must stay below Nyquist even on the lowest host rate.
+        let radiation_center = (f0 * 6.0).clamp(1500.0, 9000.0).min(rate * 0.45);
         Self {
             body_tap: Tap::new(body_delay),
             body_sign: if open { -0.99 } else { 0.99 },
@@ -142,7 +144,7 @@ impl Flue {
             previous_velocity: 0.0,
             noise: Noise::new(seed.wrapping_mul(2_654_435_761)),
             radiation: Biquad::default(),
-            radiation_coefs: BiquadCoefs::band_pass((f0 * 6.0).clamp(1500.0, 9000.0), 0.9, rate),
+            radiation_coefs: BiquadCoefs::band_pass(radiation_center, 0.9, rate),
             wind_noise: spec.noise,
             attack: smoothing(spec.attack / 5.0, rate),
             release: smoothing(0.010, rate),

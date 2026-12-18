@@ -390,19 +390,20 @@ impl Organ {
     pub(crate) fn configure(&mut self, settings: Settings, tuning: &Tuning) {
         let before = self.settings.stops;
         self.settings = settings;
+        // Make every retiring voice available for reuse before starting the
+        // new stops, so a full pool can keep its unchanged voices sounding.
         for (stop, was_on) in before.into_iter().enumerate() {
-            match (was_on, settings.stops[stop]) {
-                (true, false) => {
-                    for &index in &self.active {
-                        self.slots[index].release(|request| request.stop == stop);
-                    }
+            if was_on && !settings.stops[stop] {
+                for &index in &self.active {
+                    self.slots[index].release(|request| request.stop == stop);
                 }
-                (false, true) => {
-                    for (key, velocity) in self.held.into_iter().flatten() {
-                        self.start_stop(key, velocity, stop, tuning);
-                    }
+            }
+        }
+        for (stop, was_on) in before.into_iter().enumerate() {
+            if !was_on && settings.stops[stop] {
+                for (key, velocity) in self.held.into_iter().flatten() {
+                    self.start_stop(key, velocity, stop, tuning);
                 }
-                _ => {}
             }
         }
     }
@@ -458,14 +459,22 @@ impl Organ {
             }
             reed => reed,
         };
-        for rank in 0..definition.ranks() {
+        let ranks = definition.ranks();
+        let waveguide_limit = self.rate / 6.0;
+        for rank in 0..ranks {
             let ratio = definition.ratio(rank, note);
             let mut frequency = fundamental * ratio * (definition.tuning_cents / 1200.0).exp2();
-            // The body needs a few samples per cycle at low host sample
-            // rates, even after the physical mixture breaks.
-            let ceiling = 7000.0_f32.min(self.rate / 6.0);
-            while frequency > ceiling {
-                frequency *= 0.5;
+            if ranks > 1 {
+                // Preserve the mixture's extra high-rank fallback after the
+                // physical rank breaks specified in the stop table.
+                let ceiling = 7000.0_f32.min(waveguide_limit);
+                while frequency > ceiling {
+                    frequency *= 0.5;
+                }
+            } else if frequency > waveguide_limit {
+                // A fixed footage has one pitch. Omit pipes above the model's
+                // six-samples-per-period limit to keep its scale intact.
+                continue;
             }
             self.seed = self.seed.wrapping_add(7919);
             let pan = 0.5 + 0.25 * side * (0.6 + 0.1 * rank as f32);
