@@ -125,7 +125,8 @@ The `grid` uses the device core's `DeviceLayout` with fixed parameter bindings. 
 for the English and German labels, and set the fallback in `default_locale`. Bind each cell
 to its nice-plug author ID, such as `layout::knob(0, 0, "gain")`. `Panel::parameter_labels`
 names a parameter in every view of the host; put a shorter text for the card alone into
-`Panel::card_labels`, the same for every parameter a cell binds.
+`Panel::card_labels`. Where the parameters of a cell with variants have different card
+labels, each binding carries its own.
 
 In `ClapPlugin::clap_custom_extension`, return `extension::<Self>(id)` and export the CLAP
 entry with `nice_export_clap!`. The SDK resolves the author strings through the live

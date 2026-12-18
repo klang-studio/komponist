@@ -13,6 +13,7 @@ members = [
     "crates/bundled-devices/eq/clap",
     "crates/bundled-devices/general-sampler/clap",
     "crates/bundled-devices/hexa/clap",
+    "crates/bundled-devices/kessel/clap",
     "crates/bundled-devices/limiter/clap",
     "crates/bundled-devices/forte/clap",
     "crates/bundled-devices/pipe/clap",
@@ -61,6 +62,7 @@ komponist-device-core = { path = "crates/bundled-devices/core" }
 komponist-eq = { path = "crates/bundled-devices/eq" }
 komponist-general-sampler = { path = "crates/bundled-devices/general-sampler" }
 komponist-hexa = { path = "crates/bundled-devices/hexa" }
+komponist-kessel = { path = "crates/bundled-devices/kessel" }
 komponist-limiter = { path = "crates/bundled-devices/limiter" }
 komponist-device-sdk = { path = "crates/device-sdk/device-sdk" }
 komponist-forte = { path = "crates/bundled-devices/forte" }
@@ -207,6 +209,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.komponist-forte]
+opt-level = 2
+
+[profile.dev.package.komponist-kessel]
 opt-level = 2
 
 [profile.dev.package.klang-dsp]

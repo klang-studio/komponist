@@ -846,7 +846,23 @@ impl EnabledWhen {
 pub struct ControlBinding {
     pub param_id: u32,
     pub labels: Option<Labels>,
+    /// A shorter text the card shows for the control while this binding is in use, instead of
+    /// the cell's `card_labels` and the parameter's name: one per model of a model-dependent
+    /// control („Klick“ for an analog kick, „Größe“ for an acoustic one). Only in `variants` and
+    /// `value_variants`.
+    pub card_labels: Option<Labels>,
     pub choices: Option<Vec<Choice>>,
+}
+
+impl ControlBinding {
+    /// The labels the card shows for the control while this binding is in use: its own card
+    /// labels, else the cell's (`cell_card`), else the parameter's name.
+    pub fn card_text<'a>(&'a self, cell_card: Option<&'a Labels>) -> Option<&'a Labels> {
+        self.card_labels
+            .as_ref()
+            .or(cell_card)
+            .or(self.labels.as_ref())
+    }
 }
 
 /// A control's bindings by the value of a separate stepped parameter (#459): the control edits the
@@ -1201,7 +1217,8 @@ pub struct Cell {
     /// The parameter's name, also in every view outside the card (inspector, automation, undo).
     pub labels: Option<Labels>,
     /// A shorter text the card shows for the control instead of the parameter's name, under
-    /// every selection (#471: „Resonanz“ under the filter curve for „Filter Resonanz“).
+    /// every selection whose binding has no card labels of its own (#471: „Resonanz“ under the
+    /// filter curve for „Filter Resonanz“).
     pub card_labels: Option<Labels>,
     pub choices: Option<Vec<Choice>>,
     #[serde(default)]
@@ -2262,6 +2279,10 @@ impl NativeLayout {
                     }),
                 "alternate requires a distinct knob or number binding",
             )?;
+            check(
+                binding.card_labels.is_none(),
+                "card labels of a parameter alternate",
+            )?;
             if let Some(labels) = &binding.labels {
                 self.validate_labels(labels, &locales, true)?;
             }
@@ -3167,7 +3188,10 @@ impl NativeLayout {
                 "control variants",
             )?;
             for binding in cell.variants.iter().flatten() {
-                if let Some(labels) = &binding.labels {
+                for labels in [&binding.labels, &binding.card_labels]
+                    .into_iter()
+                    .flatten()
+                {
                     self.validate_labels(labels, locales, false)?;
                 }
                 self.validate_control_choices(cell.widget, binding.choices.as_deref(), locales)?;
@@ -3225,7 +3249,10 @@ impl NativeLayout {
             .iter()
             .flat_map(|entry| entry.variants.iter().flatten())
         {
-            if let Some(labels) = &binding.labels {
+            for labels in [&binding.labels, &binding.card_labels]
+                .into_iter()
+                .flatten()
+            {
                 self.validate_labels(labels, locales, false)?;
             }
             self.validate_control_choices(cell.widget, binding.choices.as_deref(), locales)?;
@@ -3296,6 +3323,10 @@ impl NativeLayout {
             "invalid EQ band control binding",
         )?;
         for binding in &cell.band_controls {
+            check(
+                binding.card_labels.is_none(),
+                "card labels of a band control",
+            )?;
             if let Some(labels) = &binding.labels {
                 self.validate_labels(labels, locales, false)?;
             }
@@ -3486,7 +3517,7 @@ impl NativeLayout {
                 .get(&binding.param_id)
                 .ok_or(LayoutError::Invalid("unknown alternate parameter"))?;
             check(
-                is_toggle(toggle)
+                toggle.is_toggle()
                     && toggle.flags
                         & (param_flags::ENUM | param_flags::HIDDEN | param_flags::BYPASS)
                         == 0
@@ -3608,7 +3639,7 @@ impl NativeLayout {
                 }
                 if Some(id) == spectrum_enabled {
                     check(
-                        is_toggle(p) && p.flags & param_flags::ENUM == 0,
+                        p.is_toggle() && p.flags & param_flags::ENUM == 0,
                         "spectrum switch requires a Boolean parameter",
                     )?;
                 }
@@ -3684,7 +3715,7 @@ impl NativeLayout {
                 for id in grid.parameter_ids() {
                     let p = ids[&id];
                     check(
-                        is_toggle(p) && p.flags & param_flags::ENUM == 0
+                        p.is_toggle() && p.flags & param_flags::ENUM == 0
                             || p.flags & param_flags::STEPPED == 0
                                 && self.parameter_display(id).is_none_or(|d| d.steps.is_none()),
                         "a grid cell needs a continuous or a Boolean parameter",
@@ -3741,7 +3772,7 @@ impl NativeLayout {
             for (id, choices) in bindings {
                 let p = ids[&id];
                 if cell.widget == Widget::ToggleButton {
-                    check(is_toggle(p), "toggle range")?;
+                    check(p.is_toggle(), "toggle range")?;
                 }
                 if let Some(choices) = choices {
                     check((2..=16).contains(&choices.len()), "choice count")?;
@@ -3855,10 +3886,6 @@ impl NativeLayout {
     }
 }
 
-fn is_toggle(p: &ParamInfo) -> bool {
-    (p.min, p.max, p.step_count) == (0.0, 1.0, 1) && p.flags & param_flags::STEPPED != 0
-}
-
 fn array_of(value: &Value, item: impl Fn(&Value) -> bool) -> bool {
     value.as_array().is_some_and(|items| items.iter().all(item))
 }
@@ -3882,6 +3909,7 @@ fn control_binding_object(value: &Value) -> bool {
     value.is_object()
         && value["param_id"].is_u64()
         && value.get("labels").is_none_or(Value::is_object)
+        && value.get("card_labels").is_none_or(Value::is_object)
         && value.get("choices").is_none_or(choice_objects)
 }
 
@@ -4083,6 +4111,49 @@ mod tests {
             NativeLayout::parse(&serde_json::to_vec(&text).unwrap()).unwrap_err(),
             LayoutError::Invalid("cell labels")
         );
+    }
+
+    /// A binding of `variants` or `value_variants` can carry its own card labels, which the card
+    /// shows while the binding is in use, before the cell's; band controls and parameter
+    /// alternates have none.
+    #[test]
+    fn a_binding_carries_its_own_card_labels() {
+        use serde_json::json;
+
+        let mut value: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        value["required_capabilities"] = json!(["conditional-controls"]);
+        value["pages"][0]["cells"] = json!([
+            {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,
+             "card_labels":{"en":"Value"},
+             "value_variants":[{"param_id":7,"variants":[
+                 {"param_id":40,"labels":{"en":"Kick size"},
+                  "card_labels":{"en":"Size","de":"Größe"}},
+                 {"param_id":41,"labels":{"en":"Kick click"}},
+                 null]}]}
+        ]);
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&value).unwrap();
+        let cell = &layout.pages[0].cells[0];
+        let card = |index: usize| {
+            let binding = cell.value_variants[0].variants[index].as_ref().unwrap();
+            let labels = binding.card_text(cell.card_labels.as_ref()).unwrap();
+            layout.label(labels, "de").map(str::to_owned)
+        };
+        assert_eq!(card(0).as_deref(), Some("Größe"));
+        assert_eq!(card(1).as_deref(), Some("Value"), "the cell's card labels");
+        // The parameter keeps its name in every other view.
+        assert_eq!(
+            layout.parameter_name(40, "en").as_deref(),
+            Some("Kick size")
+        );
+
+        let mut bad = value.clone();
+        bad["pages"][0]["cells"][0]["value_variants"][0]["variants"][0]["card_labels"] =
+            json!({"fr": "Taille"});
+        assert_eq!(parse(&bad).unwrap_err(), LayoutError::Invalid("labels"));
+        bad["pages"][0]["cells"][0]["value_variants"][0]["variants"][0]["card_labels"] =
+            json!("Size");
+        assert!(parse(&bad).is_err(), "card labels are an object");
     }
 
     /// A matrix of two routes (source, target, depth) over shared tables: the sources 0 none,

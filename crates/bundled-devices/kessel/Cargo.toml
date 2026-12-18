@@ -1,0 +1,28 @@
+[package]
+name = "komponist-kessel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+komponist-device-core.workspace = true
+komponist-i18n.workspace = true
+komponist-model.workspace = true
+# The resynthesis analysis at the store's first load (crash, toms, clap).
+realfft.workspace = true
+symphonia.workspace = true
+# The VCSL solo claps are WAV files (symphonia decodes the FLAC recordings).
+hound.workspace = true
+
+[dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
+assert_no_alloc.workspace = true
+komponist-processor.workspace = true
+serde_json.workspace = true
+# Scratch folders for the check of the embedded recordings.
+tempfile.workspace = true

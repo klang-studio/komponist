@@ -466,8 +466,9 @@ fn a_per_value_control_follows_a_parameter_also_under_a_selection() {
     assert!(unsafe { compile::<P>(instance.0, &panel) }.is_err());
 }
 
-/// #471: card labels go to the cell whose parameters share them; the bindings keep the
-/// parameters' names, compacted to the default locale where the languages agree.
+/// #471: card labels go to the cell whose parameters share them, else to each binding; the
+/// bindings keep the parameters' names, compacted to the default locale where the languages
+/// agree.
 #[test]
 fn card_labels_shorten_a_cell_and_leave_the_parameter_names_to_its_bindings() {
     type P = TestPlugin<ChoiceParams>;
@@ -516,13 +517,22 @@ fn card_labels_shorten_a_cell_and_leave_the_parameter_names_to_its_bindings() {
     );
     assert_eq!(knob["variants"][1]["labels"], json!({"en": "Count"}));
 
-    // The parameters of a cell share their card labels or have none.
+    // Parameters with different card labels carry them on their bindings; one without shows
+    // its name.
     let mut partial = Panel {
-        card_labels: [(ParamId::new("plain"), bilingual("Value", "Wert"))].into(),
+        card_labels: [(ParamId::new("plain"), bilingual("Level", "Pegel"))].into(),
         ..panel
     };
     // SAFETY: As above.
-    assert!(unsafe { compile::<P>(instance.0, &partial) }.is_err());
+    let bytes = unsafe { compile::<P>(instance.0, &partial) }.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let knob = &value["pages"][0]["cells"][1];
+    assert_eq!(knob.get("card_labels"), None);
+    assert_eq!(
+        knob["variants"][0]["card_labels"],
+        json!({"en": "Level", "de": "Pegel"})
+    );
+    assert_eq!(knob["variants"][1].get("card_labels"), None);
     // Every card label belongs to a control.
     partial.card_labels = [(ParamId::new("mode"), bilingual("Mode", "Modus"))].into();
     // SAFETY: As above.

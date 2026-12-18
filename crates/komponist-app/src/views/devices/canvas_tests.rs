@@ -121,14 +121,7 @@ fn mechanism() -> komponist_plugin_contract::device_canvas::DisplayList {
             style: TextStyle::Small,
             paint: Paint::role("text.1"),
         },
-        button(
-            "upright",
-            [8.0, 8.0],
-            Target::Set {
-                param_id: 1,
-                value: 1.0,
-            },
-        ),
+        button("upright", [8.0, 8.0], Target::Toggle { param_id: 1 }),
         Shape::Text {
             at: [406.0, 18.0],
             text: Text::Label("strike".into()),
@@ -374,12 +367,17 @@ fn a_device_canvas_draws_its_shapes_and_edits_through_its_targets() {
             &egui_kittest::SnapshotOptions::new(),
         );
 
-        // The model button sets the model; the strike button plays a note.
+        // The checkbox flips the model; the strike button plays a note.
         let (upright, strike) = match lang {
             Lang::De => ("Klavier", "Anschlagen"),
             _ => ("Upright", "Strike"),
         };
-        h.get_by_role_and_label(Role::RadioButton, upright).click();
+        let toggle = h.get_by_role_and_label(Role::CheckBox, upright);
+        assert_eq!(
+            toggle.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::False)
+        );
+        toggle.click();
         h.get_by_role_and_label(Role::Button, strike).click();
         h.run();
         assert_eq!(set_params(&h), vec![(1, 1.0)]);
@@ -446,6 +444,28 @@ fn a_device_canvas_draws_its_shapes_and_edits_through_its_targets() {
         h.run();
         h.get_by_role_and_label(Role::RadioButton, strings);
         h.get_by_role_and_label(Role::Slider, "Felt");
+        let toggle = h.get_by_role_and_label(Role::CheckBox, upright);
+        assert_eq!(
+            toggle.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        toggle.focus();
+        h.get_by_role_and_label(Role::Button, strike).hover();
+        h.run();
+        h.state_mut().1.clear();
+        h.key_press(egui::Key::Space);
+        h.run();
+        assert_eq!(set_params(&h), [(1, 0.0)]);
+        assert!(matches!(
+            h.state().1.as_slice(),
+            [
+                Action::Plugin(PluginAction::BeginParamGesture { id: 1, .. }),
+                Action::Edit(EditAction::TagGesture(start)),
+                Action::Plugin(PluginAction::SetParam { id: 1, value: 0.0, .. }),
+                Action::Edit(EditAction::EndTaggedGesture(end)),
+                Action::Ui(UiAction::TouchParam { .. }),
+            ] if start == end
+        ));
 
         // A click on the bar selects its part: the slider list shows the pickup section.
         h.state_mut().1.clear();

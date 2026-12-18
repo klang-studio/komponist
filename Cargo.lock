@@ -2846,6 +2846,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-kessel"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-kessel",
+ "komponist-model",
+ "komponist-processor",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-klopfer"
 version = "0.1.0"
 dependencies = [
@@ -3113,6 +3129,22 @@ name = "komponist-i18n"
 version = "0.2.0"
 dependencies = [
  "fluent-syntax",
+]
+
+[[package]]
+name = "komponist-kessel"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "hound",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "realfft",
+ "serde_json",
+ "symphonia",
+ "tempfile",
 ]
 
 [[package]]

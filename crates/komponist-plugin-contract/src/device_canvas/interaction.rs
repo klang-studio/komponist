@@ -85,6 +85,9 @@ pub enum Action {
     /// A click sets a parameter to this CLAP plain value, one undo step; the target reads as
     /// selected while the parameter has it.
     Set { param_id: u32, value: f64 },
+    /// A click or Space flips a Boolean parameter between 0 and 1, one undo step; the
+    /// target reads as a checkbox, checked while the parameter is on.
+    Toggle { param_id: u32 },
     /// A click plays this MIDI key on the device, as the browser's audition does.
     Audition { key: u8 },
     /// A drag edits one or two parameters as one gesture and one undo step; the arrow keys
@@ -108,6 +111,7 @@ impl Action {
         match self {
             Self::Select { selector, .. } => canvas_key(selector),
             Self::Set { value, .. } => value.is_finite(),
+            Self::Toggle { .. } => true,
             Self::Audition { key } => *key <= 127,
             // One parameter on both axes would take two values in one move.
             Self::Drag { x, y } => {
@@ -123,7 +127,7 @@ impl Action {
     pub fn parameter_ids(&self) -> impl Iterator<Item = u32> {
         let ids = match self {
             Self::Select { .. } | Self::Audition { .. } => [None, None],
-            Self::Set { param_id, .. } => [Some(*param_id), None],
+            Self::Set { param_id, .. } | Self::Toggle { param_id } => [Some(*param_id), None],
             Self::Drag { x, y } => [x.map(|axis| axis.param_id), y.map(|axis| axis.param_id)],
         };
         ids.into_iter().flatten()

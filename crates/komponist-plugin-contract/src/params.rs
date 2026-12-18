@@ -44,6 +44,19 @@ pub struct ParamInfo {
     pub flags: u32,
 }
 
+impl ParamInfo {
+    /// A CLAP Boolean has exactly one step between the plain values 0 and 1.
+    pub(crate) fn is_toggle(&self) -> bool {
+        (self.min, self.max, self.step_count) == (0.0, 1.0, 1)
+            && self.flags & param_flags::STEPPED != 0
+    }
+
+    /// Can be edited by a device-canvas toggle target.
+    pub fn is_writable_toggle(&self) -> bool {
+        self.is_toggle() && self.flags & param_flags::READ_ONLY == 0
+    }
+}
+
 /// A parameter value with the plugin's own text for it ("80 Hz", "−1.5 dB").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamValue {

@@ -110,7 +110,8 @@ non-whitespace character and excludes C0 and C1 controls. Labels are displayed a
 For a localized label, look up the requested locale, then its primary language subtag, then
 `default_locale`. A cell with no matching label uses the CLAP parameter name. A control's
 labels name its parameter in every view of the host; a shorter text for the card alone goes
-into the cell's `card_labels` (see
+into the cell's `card_labels`, or into a binding's own where it differs by the selection or a
+parameter's value (see
 [parameter names and card labels](layout.md#parameter-names-and-card-labels)).
 
 ## Layout validation

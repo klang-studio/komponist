@@ -74,8 +74,12 @@ card shows instead of the name, where the card names the rest around the
 control: „Resonanz“ under a filter curve for „Filter Resonanz“, „Attack“ under
 an envelope dropdown that shows „Mod 3“ for „Attack Mod 3“. The text applies
 under every option of the followed selection and every value of
-`value_variants`. A parameter alternate that replaces the control shows its
-own name. A cell without a parameter binding cannot have card labels.
+`value_variants`. A binding in `variants` or `value_variants` may add its own
+`card_labels`, which the card shows while that binding is in use, before the
+cell's: „Größe“ for „Bassdrum Größe“ while the kick is acoustic, „Klick“ for
+„Bassdrum Klick“ while it is analog. Band controls and parameter alternates
+have no card labels of their own; an alternate that replaces the control shows
+its own name. A cell without a parameter binding cannot have card labels.
 
 The control's accessible name is the text the card shows, so speech output,
 voice control and the visible label agree. When it differs from the parameter's
@@ -133,7 +137,9 @@ the sections, and canvas targets and conditions name it like any selector of the
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
 a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
-which the row hides and the rows below it move up. `min_rows` (1–12, default 1) divides a section
+which the row hides and the rows below it move up. To make a section follow a stepped model
+parameter as well as its part selector, put the model-specific rows in that section and set each
+row's `shown_when.min` and `shown_when.max` to the corresponding model value. `min_rows` (1–12, default 1) divides a section
 into at least that many rows, so a short section keeps the spacing of a long one. Every option
 must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
 with 2-point gutters) evenly among the option's sections, and each section needs its 24-point
