@@ -1,4 +1,4 @@
-//! Pipe's organs, with shared manual and pedal routing and model-specific output stages.
+//! Pipe models organs and free reeds with shared keyboard routing.
 #![forbid(unsafe_code)]
 
 use komponist_device_core::{Dsp, INITIAL_RATE};
@@ -7,6 +7,7 @@ mod device;
 mod dsp;
 mod keys;
 mod pipes;
+mod reeds;
 mod rotor;
 mod temperament;
 #[cfg(test)]
@@ -15,12 +16,14 @@ mod tonewheel;
 mod transistor;
 
 pub use device::{
-    NAME, SPEC, intonation_params, pipe_register_params, register_params, rotor_params, wind_params,
+    NAME, SPEC, accordion_register_params, accordion_wind_params, intonation_params,
+    pipe_register_params, register_params, rotor_params, wind_params,
 };
 
 use device::Wire;
 use dsp::{Amp, db_gain, smoothing};
 use keys::Key;
+use reeds::{Accordion, BassRegister, Build, Register, Settings as ReedSettings};
 use rotor::{Rotor, RotorSettings, Speed};
 use temperament::{Temperament as AcousticTemperament, Tuning as AcousticTuning};
 use tonewheel::{ToneSettings, Tonewheel};
@@ -32,6 +35,7 @@ use transistor::{Transistor, TransistorSettings};
 #[repr(u8)]
 enum Model {
     Pipes = 0,
+    Accordion = 1,
     #[default]
     Tonewheel = 2,
     Transistor = 3,
@@ -45,6 +49,7 @@ struct Patch {
     temperament: AcousticTemperament,
     temperament_key: u8,
     pipes: pipes::Settings,
+    reeds: ReedSettings,
     split: Option<u8>,
     tonewheel: ToneSettings,
     transistor: TransistorSettings,
@@ -63,6 +68,7 @@ impl Default for Patch {
             temperament: AcousticTemperament::Equal,
             temperament_key: 0,
             pipes: pipes::Settings::default(),
+            reeds: ReedSettings::default(),
             split: None,
             tonewheel: ToneSettings::default(),
             transistor: TransistorSettings::default(),
@@ -94,6 +100,7 @@ impl Patch {
                 self.model = match value as u8 {
                     1 => crate::Model::Transistor,
                     2 => crate::Model::Pipes,
+                    device::ACCORDION_MODEL_INDEX => crate::Model::Accordion,
                     _ => crate::Model::Tonewheel,
                 }
             }
@@ -134,6 +141,23 @@ impl Patch {
                     2 => pipes::Distance::Nave,
                     _ => pipes::Distance::Case,
                 };
+            }
+            AccRegister => self.reeds.register = Register::ALL[value as usize],
+            AccBassRegister => self.reeds.bass_register = BassRegister::ALL[value as usize],
+            AccBassLevel => self.reeds.bass_level = f,
+            AccMusette => self.reeds.musette = f,
+            AccCassotto => self.reeds.cassotto = f,
+            AccResponse => self.reeds.response = f,
+            AccKeyNoise => self.reeds.key_noise = f,
+            AccAir => self.reeds.air = f,
+            AccBreathing => self.reeds.breathing = f,
+            AccReversal => self.reeds.reversal = on,
+            AccBuild => {
+                self.reeds.build = if on {
+                    Build::Harmonium
+                } else {
+                    Build::Accordion
+                }
             }
             Drawbar16 | Drawbar513 | Drawbar8 | Drawbar4 | Drawbar223 | Drawbar2 | Drawbar135
             | Drawbar113 | Drawbar1 => {
@@ -236,6 +260,7 @@ impl ModelFade {
 struct Pipe {
     patch: Patch,
     pipes: pipes::Organ,
+    accordion: Accordion,
     acoustic_tuning: AcousticTuning,
     active_tuning: (f32, AcousticTemperament, u8),
     tonewheel: Tonewheel,
@@ -261,6 +286,7 @@ impl Pipe {
         let patch = Patch::default();
         let mut organ = Self {
             pipes: pipes::Organ::new(INITIAL_RATE),
+            accordion: Accordion::new(INITIAL_RATE),
             acoustic_tuning: AcousticTuning::new(
                 patch.a4,
                 patch.temperament,
@@ -293,6 +319,10 @@ impl Pipe {
         let Some(key) = key else { return };
         match (self.model, velocity) {
             (Model::Pipes, _) => self.pipes.gate(key, velocity, &self.acoustic_tuning),
+            (Model::Accordion, _) => {
+                self.accordion
+                    .gate(key, velocity.is_some(), &self.acoustic_tuning)
+            }
             (Model::Tonewheel, Some(v)) => self.tonewheel.note_on(key, v),
             (Model::Tonewheel, None) => self.tonewheel.note_off(key),
             (Model::Transistor, _) => self.transistor.gate(key, velocity.is_some()),
@@ -329,20 +359,23 @@ impl Pipe {
             return;
         }
         self.dirty = false;
-        match self.patch.model {
-            Model::Pipes => {
-                let tuning = (
-                    self.patch.a4,
-                    self.patch.temperament,
-                    self.patch.temperament_key,
-                );
-                if tuning != self.active_tuning {
-                    self.acoustic_tuning = AcousticTuning::new(tuning.0, tuning.1, tuning.2);
-                    self.active_tuning = tuning;
-                }
-                self.pipes
-                    .configure(self.patch.pipes, &self.acoustic_tuning);
+        let build_changed = self.accordion.build() != self.patch.reeds.build;
+        if matches!(self.patch.model, Model::Pipes | Model::Accordion) {
+            let tuning = (
+                self.patch.a4,
+                self.patch.temperament,
+                self.patch.temperament_key,
+            );
+            if tuning != self.active_tuning {
+                self.acoustic_tuning = AcousticTuning::new(tuning.0, tuning.1, tuning.2);
+                self.active_tuning = tuning;
             }
+        }
+        match self.patch.model {
+            Model::Pipes => self
+                .pipes
+                .configure(self.patch.pipes, &self.acoustic_tuning),
+            Model::Accordion => self.accordion.configure(self.patch.reeds),
             Model::Tonewheel => self
                 .tonewheel
                 .configure(self.patch.tonewheel, self.patch.a4),
@@ -351,11 +384,12 @@ impl Pipe {
                 .configure(self.patch.transistor, self.patch.a4),
         }
         self.rotor.set(self.rotor_settings());
-        if self.model != self.patch.model {
+        if self.model != self.patch.model || (self.model == Model::Accordion && build_changed) {
             self.fade.start();
             self.model = self.patch.model;
             self.split = self.patch.split;
             self.pipes.reset();
+            self.accordion.reset();
             self.tonewheel.reset();
             self.transistor.reset();
             self.amp.reset();
@@ -384,6 +418,7 @@ impl Pipe {
 impl Dsp for Pipe {
     fn activate(&mut self, sample_rate: f32) {
         self.pipes = pipes::Organ::new(sample_rate);
+        self.accordion = Accordion::new(sample_rate);
         self.tonewheel = Tonewheel::new(sample_rate);
         self.transistor = Transistor::new(sample_rate);
         self.amp = Amp::new(sample_rate);
@@ -419,12 +454,26 @@ impl Dsp for Pipe {
             self.process_pipes(left, right, target_expr);
             return;
         }
+        if self.model == Model::Accordion {
+            for (l, r) in left.iter_mut().zip(right) {
+                self.level += self.slew * (self.patch.volume - self.level);
+                self.expression += self.slew * (target_expr - self.expression);
+                let frame = self
+                    .accordion
+                    .tick(self.expression)
+                    .map(|sample| sample * self.level);
+                [*l, *r] = self.fade.mix(frame);
+            }
+            return;
+        }
         let target_wet = if self.patch.bypass { 0.0 } else { 1.0 };
         for (l, r) in left.iter_mut().zip(right) {
             self.level += self.slew * (self.patch.volume - self.level);
             self.expression += self.slew * (target_expr - self.expression);
             let raw = match self.model {
-                Model::Pipes => unreachable!(),
+                Model::Pipes | Model::Accordion => {
+                    unreachable!("acoustic output is handled before the amp")
+                }
                 Model::Tonewheel => self.tonewheel.tick(),
                 Model::Transistor => self.transistor.tick(),
             };
@@ -470,6 +519,7 @@ impl Dsp for Pipe {
     fn all_notes_off(&mut self) {
         self.held.fill(None);
         self.pipes.reset();
+        self.accordion.reset();
         self.tonewheel.reset();
         self.transistor.reset();
         self.amp.reset();

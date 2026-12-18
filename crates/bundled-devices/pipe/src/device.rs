@@ -13,6 +13,7 @@ use komponist_model::{
 };
 
 pub const NAME: &str = "Pipe";
+pub(crate) const ACCORDION_MODEL_INDEX: u8 = 3;
 
 pub static SPEC: Spec = Spec {
     catalog: CatalogSpec {
@@ -33,7 +34,7 @@ pub static SPEC: Spec = Spec {
 
 /// Section IDs inside Pipe. The adapter passes the dense index into TABLE and
 /// nice-plug hashes the stable author IDs for its external CLAP parameter IDs.
-/// Block 32–95 holds the pipes. Block 96–159 is reserved for free reeds.
+/// Block 32–95 holds the pipes. Block 96–159 holds the free reeds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub(crate) enum Wire {
@@ -68,6 +69,17 @@ pub(crate) enum Wire {
     Temperament = 54,
     TemperamentKey = 55,
     Distance = 56,
+    AccRegister = 96,
+    AccBassRegister = 97,
+    AccBassLevel = 98,
+    AccMusette = 99,
+    AccCassotto = 100,
+    AccResponse = 101,
+    AccAir = 102,
+    AccKeyNoise = 103,
+    AccBreathing = 104,
+    AccReversal = 105,
+    AccBuild = 106,
     Drawbar16 = 160,
     Drawbar513 = 161,
     Drawbar8 = 162,
@@ -108,7 +120,7 @@ use Wire::*;
 
 type AuthorParam = (Wire, &'static str, fn(Lang) -> &'static str);
 
-const TABLE: [AuthorParam; 66] = [
+const TABLE: [AuthorParam; 77] = [
     (Model, "model", Lang::pipe_model),
     (Volume, "volume", Lang::pipe_volume),
     (Expression, "expression", Lang::pipe_expression),
@@ -211,6 +223,21 @@ const TABLE: [AuthorParam; 66] = [
         Lang::pipe_temperament_key,
     ),
     (Distance, "distance", Lang::pipe_distance),
+    (AccRegister, "acc_register", Lang::pipe_acc_register),
+    (
+        AccBassRegister,
+        "acc_bass_register",
+        Lang::pipe_acc_bass_register,
+    ),
+    (AccBassLevel, "acc_bass_level", Lang::pipe_bass_level),
+    (AccMusette, "acc_musette", Lang::pipe_acc_musette),
+    (AccCassotto, "acc_cassotto", Lang::pipe_acc_cassotto),
+    (AccResponse, "acc_response", Lang::pipe_acc_response),
+    (AccAir, "acc_air", Lang::pipe_acc_air),
+    (AccKeyNoise, "acc_key_noise", Lang::pipe_acc_key_noise),
+    (AccBreathing, "acc_breathing", Lang::pipe_acc_breathing),
+    (AccReversal, "acc_reversal", Lang::pipe_acc_reversal),
+    (AccBuild, "acc_build", Lang::pipe_acc_build),
 ];
 
 pub(crate) fn wire(index: usize) -> Option<Wire> {
@@ -241,7 +268,12 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         .map(|(wire, id, label)| {
             let (kind, default, unit) = match wire {
                 Model => choice(
-                    &[t.pipe_tonewheel(), t.pipe_transistor(), t.pipe_pipes()],
+                    &[
+                        t.pipe_tonewheel(),
+                        t.pipe_transistor(),
+                        t.pipe_pipes(),
+                        t.pipe_accordion(),
+                    ],
                     0.0,
                 ),
                 Volume => (ParamKind::lin(-60.0, 6.0), -6.0, Unit::Db),
@@ -270,6 +302,37 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                 ),
                 TemperamentKey => (ParamKind::Int { min: 0, max: 11 }, 0.0, Unit::None),
                 Distance => choice(&[t.pipe_case(), t.pipe_choir(), t.pipe_nave()], 0.0),
+                AccRegister => choice(
+                    &[
+                        t.pipe_acc_bassoon(),
+                        t.pipe_acc_clarinet(),
+                        t.pipe_acc_piccolo(),
+                        t.pipe_acc_oboe(),
+                        t.pipe_acc_bandoneon(),
+                        t.pipe_acc_violin(),
+                        t.pipe_acc_musette(),
+                        t.pipe_acc_organ(),
+                        t.pipe_acc_master(),
+                    ],
+                    1.0,
+                ),
+                AccBassRegister => choice(
+                    &[
+                        t.pipe_acc_bass(),
+                        t.pipe_acc_contrabass(),
+                        t.pipe_acc_bright(),
+                    ],
+                    0.0,
+                ),
+                AccBassLevel => pct(0.8),
+                AccMusette => (ParamKind::lin(0.0, 30.0), 14.0, Unit::Cents),
+                AccCassotto => pct(0.0),
+                AccResponse => (ParamKind::lin(0.10, 0.50), 0.24, Unit::Percent),
+                AccAir => pct(0.25),
+                AccKeyNoise => pct(0.35),
+                AccBreathing => pct(0.2),
+                AccReversal => choice(&[t.pipe_off(), t.pipe_acc_automatic()], 0.0),
+                AccBuild => choice(&[t.pipe_accordion(), t.pipe_harmonium()], 0.0),
                 Drawbar16 => bar(8.0),
                 Drawbar513 => bar(8.0),
                 Drawbar8 => bar(8.0),
@@ -469,6 +532,48 @@ fn layout(t: Lang) -> DeviceLayout {
         half(7, 1, 3, Half::Top, WidgetKind::ToggleButton, Swell),
     ]);
 
+    let accordion_only = |cell: Cell| {
+        cell.enabled_when(
+            komponist_model::params::ParamId::new(name(AccBuild)),
+            0.0,
+            0.0,
+        )
+    };
+    let mut reeds = [
+        AccBassLevel,
+        AccMusette,
+        AccCassotto,
+        AccResponse,
+        AccAir,
+        AccKeyNoise,
+        AccBreathing,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, wire)| {
+        let control = knob(index as u8, 0, name(wire));
+        if matches!(wire, AccBassLevel | AccMusette | AccBreathing) {
+            accordion_only(control)
+        } else {
+            control
+        }
+    })
+    .collect::<Vec<_>>();
+    reeds.extend([
+        half(0, 1, 2, Half::Top, WidgetKind::Dropdown, AccBuild),
+        half(2, 1, 2, Half::Top, WidgetKind::Dropdown, AccRegister),
+        accordion_only(half(
+            4,
+            1,
+            2,
+            Half::Top,
+            WidgetKind::Dropdown,
+            AccBassRegister,
+        )),
+        accordion_only(half(0, 2, 2, Half::Top, WidgetKind::Dropdown, AccReversal)),
+        half(2, 2, 2, Half::Top, WidgetKind::Dropdown, Temperament),
+        half(4, 2, 1, Half::Top, WidgetKind::Number, TemperamentKey),
+    ]);
     DeviceLayout::paged(vec![
         Page {
             name: t.pipe_register().into(),
@@ -492,6 +597,12 @@ fn layout(t: Lang) -> DeviceLayout {
             name: t.pipe_wind().into(),
             cols: 12,
             cells: pipe_works,
+            dividers: vec![],
+        },
+        Page {
+            name: t.pipe_acc_reeds().into(),
+            cols: 12,
+            cells: reeds,
             dividers: vec![],
         },
     ])
@@ -528,8 +639,23 @@ pub fn intonation_params() -> impl Iterator<Item = &'static str> {
     INTONATION.into_iter().map(name)
 }
 
+/// Registration controls for the free-reed instrument.
+pub fn accordion_register_params() -> impl Iterator<Item = &'static str> {
+    [AccBuild, AccRegister, AccBassRegister, AccBassLevel]
+        .into_iter()
+        .map(name)
+}
+
+/// Bellows controls for the free-reed instrument.
+pub fn accordion_wind_params() -> impl Iterator<Item = &'static str> {
+    [AccResponse, AccAir, AccBreathing, AccReversal]
+        .into_iter()
+        .map(name)
+}
+
 fn presets() -> &'static [Preset] {
-    static PRESETS: [Preset; 9] = [
+    const ACCORDION: f64 = ACCORDION_MODEL_INDEX as f64;
+    static PRESETS: [Preset; 12] = [
         Preset::new("Gospel", &[("scanner", 6.0), ("rotor_speed", 2.0)]),
         Preset::new("Jazz Trio", &[("percussion", 1.0), ("perc_soft", 1.0)]),
         Preset::new(
@@ -656,6 +782,33 @@ fn presets() -> &'static [Preset] {
                 ("expression", 0.5),
                 ("wind_stability", 0.15),
                 ("distance", 1.0),
+            ],
+        ),
+        Preset::new(
+            "Musette",
+            &[
+                ("model", ACCORDION),
+                ("expression", 0.625),
+                ("acc_register", 6.0),
+                ("acc_musette", 22.0),
+            ],
+        ),
+        Preset::new(
+            "Tango",
+            &[
+                ("model", ACCORDION),
+                ("expression", 0.625),
+                ("acc_register", 4.0),
+                ("acc_musette", 0.0),
+            ],
+        ),
+        Preset::new(
+            "Harmonium",
+            &[
+                ("model", ACCORDION),
+                ("expression", 0.625),
+                ("acc_build", 1.0),
+                ("acc_register", 3.0),
             ],
         ),
     ];
