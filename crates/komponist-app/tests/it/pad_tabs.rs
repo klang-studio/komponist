@@ -7,7 +7,7 @@
 
 use crate::common::ui::{click_at, harness};
 use crate::common::*;
-use crate::snapshot_region::popup_snapshot;
+use crate::snapshot_region::{device_snapshot, popup_snapshot};
 
 use std::path::Path;
 use std::time::Duration;
@@ -190,26 +190,10 @@ fn the_header_names_the_pads_as_tabs_behind_the_overview_in_both_languages() {
             h.query_by_role_and_label(Role::Slider, volume).is_some(),
             "{lang:?}"
         );
-        // The fixture's bridge reports its realtime scheduling whenever it gets there, and the
-        // notice depends on the test machine's permissions: the status bar is not part of the
-        // snapshot.
-        h.state_mut().ui_mut().status = None;
         h.step();
-        let screen = h.ctx.content_rect();
-        h.mask(egui::Rect::from_min_max(
-            egui::pos2(
-                screen.left(),
-                screen.bottom() - komponist_tokens::size::STATUSBAR,
-            ),
-            screen.max,
-        ));
-        let cpu = h
-            .get_by_role_and_label(Role::Status, h.state().lang().transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(snapshot);
-        results.extend_harness(&mut h);
+        results.add(device_snapshot(&mut h, snapshot));
     }
+    results.unwrap();
 }
 
 #[test]

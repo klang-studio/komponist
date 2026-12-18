@@ -14,7 +14,7 @@ use komponist_model::edits::{self, NewAudioTrack};
 use komponist_model::{ClipContent, Meter, Project, Tempo, Tick};
 
 use crate::common::ui::{press_and_move, release, run_until_ui};
-use crate::snapshot_region::dialog_snapshot;
+use crate::snapshot_region::{browser_snapshot, dialog_snapshot};
 
 const BAR: i64 = Meter::FOUR_FOUR.ticks_per_bar();
 
@@ -378,12 +378,14 @@ fn audio_track_dialog_and_file_browser_render_in_both_languages() {
         let path_label = komponist_app::dialogs::format::tilde(&dir);
         let path_rect = h.get_by_role_and_label(Role::Label, &path_label).rect();
         h.mask(path_rect);
-        mask_cpu(&mut h, lang);
-        h.snapshot(if lang == Lang::De {
-            "audio-browser-files-1x"
-        } else {
-            "audio-browser-files-en-1x"
-        });
+        results.add(browser_snapshot(
+            &mut h,
+            if lang == Lang::De {
+                "audio-browser-files-1x"
+            } else {
+                "audio-browser-files-en-1x"
+            },
+        ));
         let from = h
             .get_by_role_and_label(Role::ListItem, "Shaker Loop.wav")
             .rect()
