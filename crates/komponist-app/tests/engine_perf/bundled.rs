@@ -16,13 +16,14 @@ use komponist_session::device_host::{
 };
 
 use super::{
-    HEXA_PRESETS, PATIENCE, app_at_buffer, config, measure, project_with_hexa,
+    HEXA_PRESETS, PATIENCE, app_at_buffer, config, measure, project_with_instruments,
     require_audio_config, step_until, worker_counts,
 };
 
 #[derive(Clone, Copy, Debug)]
 enum Workload {
     ParallelInstruments,
+    Quartett,
     SerialEffects,
     MidiBeforeInstruments,
 }
@@ -30,6 +31,7 @@ enum Workload {
 impl Workload {
     fn selected() -> Vec<Self> {
         match std::env::var("KOMPONIST_PERF_WORKLOAD").as_deref() {
+            Ok("quartett") => vec![Self::Quartett],
             Ok("instruments") => vec![Self::ParallelInstruments],
             Ok("effects") => vec![Self::SerialEffects],
             Ok("midi") => vec![Self::MidiBeforeInstruments],
@@ -38,27 +40,34 @@ impl Workload {
                 Self::SerialEffects,
                 Self::MidiBeforeInstruments,
             ],
-            _ => panic!("KOMPONIST_PERF_WORKLOAD must select instruments, effects or midi"),
+            _ => {
+                panic!("KOMPONIST_PERF_WORKLOAD must select instruments, quartett, effects or midi")
+            }
         }
     }
 }
 
 fn build_project(workload: Workload, host: &PluginHost) -> Project {
-    let presets: BTreeMap<_, _> = HEXA_PRESETS
-        .into_iter()
-        .map(|name| {
-            let hexa = host
-                .manager()
-                .prepare_bundled_device("org.klang-studio.komponist.hexa", Some(name), &[], &[])
-                .unwrap_or_else(|error| panic!("benchmark preset {name}: {error}"));
-            assert_eq!(hexa.role, DeviceRole::Instrument);
-            (
-                name,
-                (hexa.plugin, hexa.state.expect("factory preset state")),
-            )
-        })
-        .collect();
-    let mut workload_project = project_with_hexa(false, |name| presets[name].clone());
+    let (id, names) = match workload {
+        Workload::Quartett => (
+            "org.klang-studio.komponist.quartett",
+            ["Violin Solo", "Viola Warm", "Cello Solo", "Bass Arco"],
+        ),
+        _ => ("org.klang-studio.komponist.hexa", HEXA_PRESETS),
+    };
+    let presets = names.map(|name| {
+        let prepared = host
+            .manager()
+            .prepare_bundled_device(id, Some(name), &[], &[])
+            .unwrap_or_else(|error| panic!("benchmark preset {name}: {error}"));
+        assert_eq!(prepared.role, DeviceRole::Instrument);
+        (
+            prepared.plugin,
+            prepared.state.expect("factory preset state"),
+        )
+    });
+    let mut workload_project =
+        project_with_instruments(false, |index| presets[index % presets.len()].clone());
 
     let mut references = BTreeMap::<_, PluginRef>::new();
     let mut install = |project: &mut Project, slug, role| {
@@ -84,7 +93,7 @@ fn build_project(workload: Workload, host: &PluginHost) -> Project {
         })
     };
     match workload {
-        Workload::ParallelInstruments => {}
+        Workload::ParallelInstruments | Workload::Quartett => {}
         Workload::SerialEffects => {
             for index in 0..4 {
                 let effects = ["delay", "hall"]
@@ -291,7 +300,7 @@ fn bundled_devices_startup_and_memory() {
     scan_inventory(&mut host);
     let scan_warm = started.elapsed();
 
-    const SLUGS: [&str; 12] = [
+    const SLUGS: [&str; 13] = [
         "hall",
         "delay",
         "eq",
@@ -300,6 +309,7 @@ fn bundled_devices_startup_and_memory() {
         "hexa",
         "volt",
         "surf",
+        "quartett",
         "sampler",
         "general-sampler",
         "arpeggiator",

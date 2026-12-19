@@ -61,3 +61,6 @@ device-description-kessel = Schlagzeug aus physikalischen Modellen und analogen 
 
 device-name-pipe = Pipe
 device-description-pipe = Modellierte Tonrad- und Transistororgeln mit rotierendem Lautsprecher.
+
+device-name-quartett = Quartett
+device-description-quartett = Ein Streicher der Violinfamilie; ein Quartett sind vier Spuren

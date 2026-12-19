@@ -61,3 +61,6 @@ device-description-kessel = Drum kit from physical models and analog circuits. R
 
 device-name-pipe = Pipe
 device-description-pipe = Modelled tonewheel and transistor organs with a rotating speaker.
+
+device-name-quartett = Quartett
+device-description-quartett = One member of the violin family. Use four tracks for a quartet.
