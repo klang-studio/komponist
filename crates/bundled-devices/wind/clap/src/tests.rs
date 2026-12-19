@@ -27,6 +27,18 @@ fn the_layout_uses_unique_stable_clap_ids_and_exposes_the_parts() {
     }
     assert_eq!(ids.len(), seen.len());
     assert_eq!(layout["param_groups"].as_array().unwrap().len(), 3);
+    for (page, key) in ["player", "instrument", "room"].into_iter().enumerate() {
+        let group = &layout["param_groups"][page];
+        assert_eq!(group["key"], key);
+        assert_eq!(group["page"], page);
+        assert!(
+            layout["group_presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|preset| preset["group"] == key)
+        );
+    }
     assert!(
         layout["group_presets"]
             .as_array()

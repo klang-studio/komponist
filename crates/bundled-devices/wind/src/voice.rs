@@ -14,6 +14,7 @@ fn random(seed: &mut u32) -> f32 {
 }
 pub struct Voice {
     pub key: u8,
+    pub address: crate::Address,
     pub finger: Fingering,
     pub serial: u64,
     pub release: Option<usize>,
@@ -23,6 +24,7 @@ pub struct Voice {
     pub age: usize,
     plan: Plan,
     prior: Plan,
+    frozen: Option<Spectrum>,
     blend: usize,
     transition: usize,
     old_valves: [f32; 4],
@@ -69,6 +71,7 @@ impl Voice {
         let plan = spectrum::plan(p, bank, n);
         Self {
             key,
+            address: crate::Address::default(),
             finger,
             serial,
             release: None,
@@ -78,6 +81,7 @@ impl Voice {
             age: 0,
             plan,
             prior: plan,
+            frozen: None,
             blend: 0,
             old_valves: [0.; 4],
             old_slide: 0.,
@@ -118,8 +122,24 @@ impl Voice {
         self.old_slide = self.slide();
         self.finger = f;
     }
-    pub fn reshape(&mut self, bank: &Bank, p: &Controls, duration: usize) {
-        self.prior = self.plan;
+    pub fn reshape(&mut self, bank: &Bank, p: &Controls, duration: usize, sr: f32) {
+        // A second edit at the same sample replaces only the destination.
+        // For an interrupted morph freeze its current spectrum in fixed storage.
+        if self.blend == 0 {
+            self.prior = self.plan;
+            self.frozen = None;
+        } else if self.blend < self.transition {
+            self.frozen = Some(self.spectrum_at(
+                bank,
+                self.age as f32 / sr,
+                if p[Model] > 0. {
+                    ((self.air - 0.18) / 0.76).clamp(0., 1.)
+                } else {
+                    self.air
+                },
+                self.blend,
+            ));
+        }
         self.plan = spectrum::plan(p, bank, self.finger.note as f32);
         self.transition = duration.max(1);
         self.blend = self.transition;
@@ -127,6 +147,7 @@ impl Voice {
         self.left = 0;
     }
     pub fn slur(&mut self, bank: &Bank, p: &Controls, key: u8, v: u8, f: Fingering, sr: f32) {
+        self.rebase();
         let ms = if p[Model] > 0. && p[GlideMode] == 0. {
             if p[Valves] == 2. && (f.slide - self.finger.slide).abs() > 0.05 {
                 p[Glide]
@@ -157,7 +178,7 @@ impl Voice {
             self.noise *= gain;
         }
         self.release = None;
-        self.reshape(bank, p, (ms * 0.001 * sr) as usize);
+        self.reshape(bank, p, (ms * 0.001 * sr) as usize, sr);
     }
     pub fn off(&mut self, p: &Controls, sr: f32, steal: bool) {
         let ms = if steal {
@@ -182,6 +203,19 @@ impl Voice {
     }
     pub fn last(&self) -> f32 {
         self.last
+    }
+    fn spectrum_at(&self, bank: &Bank, t: f32, pressure: f32, remaining: usize) -> Spectrum {
+        let mut amps = self.plan.get(bank, t, pressure);
+        if remaining > 0 {
+            let prior = self
+                .frozen
+                .unwrap_or_else(|| self.prior.get(bank, t, pressure));
+            let mix = remaining as f32 / self.transition as f32;
+            for (a, b) in amps.iter_mut().zip(prior) {
+                *a += mix * (b - *a);
+            }
+        }
+        amps
     }
     fn update(&mut self, bank: &Bank, p: &Controls, input: &Input, sr: f32) {
         // Control clocks belong to each voice, independent of host slicing.
@@ -208,9 +242,9 @@ impl Voice {
         let lip_bias = if p[Model] > 0. { p[Tension] } else { p[WwLip] };
         let drift = p[Intonation] * (4. * (12. * t).sin() + 6. * (lip_bias - 0.5));
         let cents = 8. * self.spread + drift + if p[VibType] == 0. { 0. } else { vibrato };
-        let before = self.pitch.current;
-        self.pitch.advance(step);
-        let midi = 0.5 * (before + self.pitch.current) + p[Bend] * input.bend + cents * 0.01;
+        let mut end = self.pitch;
+        end.advance(step);
+        let midi = 0.5 * (self.pitch.current + end.current) + p[Bend] * input.bend + cents * 0.01;
         self.freq = tuning::hz(midi) * p[Tuning] / 440.;
         let pressure = (self.air
             + if p[VibType] == 0. {
@@ -225,15 +259,7 @@ impl Voice {
         } else {
             pressure
         };
-        let mut amps = self.plan.get(bank, t, layer);
-        if self.blend > 0 {
-            self.blend = self.blend.saturating_sub(step);
-            let prior = self.prior.get(bank, t, layer);
-            let mix = self.blend as f32 / self.transition as f32;
-            for (a, b) in amps.iter_mut().zip(prior) {
-                *a += mix * (b - *a);
-            }
-        }
+        let mut amps = self.spectrum_at(bank, t, layer, self.blend.saturating_sub(step));
         let cutoff = 10400_f32.min(sr * 0.44);
         let limit = ((cutoff / self.freq) as usize).min(H);
         let edge = if brass {
@@ -244,21 +270,20 @@ impl Voice {
         let mut energy = 0.;
         for (i, a) in amps.iter_mut().enumerate() {
             let freq = (i + 1) as f32 * self.freq;
-            *a *= ((cutoff - freq) / (0.1 * cutoff)).clamp(0., 1.);
             if p[VibType] == 2. {
                 *a *= 1. + vibrato * 0.004 * freq / (freq + 1800.);
             }
             *a *= 1. + edge * freq / (freq + 1800.);
+            // The final partial must also fade when it is the only one left.
             energy += *a * *a;
+            *a *= ((cutoff - freq) / (0.1 * cutoff)).clamp(0., 1.);
         }
-        // The lowest brass samples can have an almost missing fundamental.
-        // Keep a quiet pitch cue even as geometry interpolates across them.
-        if brass && self.freq < 0.9 * cutoff {
-            let floor = 0.025 * energy.sqrt();
-            if amps[0] < floor {
-                energy += floor * floor - amps[0] * amps[0];
-                amps[0] = floor;
-            }
+        // Some low notes have nearly all their power in upper partials.
+        // Keep a quiet pitch cue below the fade band.
+        let floor = if brass { 0.025 } else { 0.006 } * energy.sqrt();
+        if self.freq < 0.9 * cutoff && amps[0] < floor {
+            energy += floor * floor - amps[0] * amps[0];
+            amps[0] = floor;
         }
         let attack_time = if brass {
             t * (1. + p[Tension] * 0.55 + 0.3 * (1. - p[Lips]))
@@ -312,6 +337,7 @@ impl Voice {
                 self.lanes(samples, p[Growl], sr);
             }
             self.left -= n;
+            self.blend = self.blend.saturating_sub(n);
             // Keep the original amplitude across arbitrary host slices. Rebase
             // only when a control update or a note event needs a new ramp.
             if self.left == 0 {
@@ -320,6 +346,7 @@ impl Voice {
         }
     }
     fn rebase(&mut self) {
+        self.pitch.advance(self.elapsed);
         for i in 0..self.count {
             self.amplitude[i] += self.delta[i] * self.elapsed as f32;
             if self.amplitude[i].abs() < 1e-9 {

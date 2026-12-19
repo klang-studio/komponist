@@ -67,7 +67,8 @@ fn reed_controls_and_demo_phrase() {
         for (page, label) in [
             (0, lang.wind_tongue()),
             (1, lang.wind_ww_taper()),
-            (2, lang.wind_bell()),
+            (2, lang.wind_room()),
+            (3, lang.wind_bell()),
         ] {
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
@@ -82,6 +83,15 @@ fn reed_controls_and_demo_phrase() {
                     .unwrap();
             }
             h.get_by_role_and_label(Role::Slider, label);
+            if page == 3 {
+                continue;
+            }
+            let (part, source) = match page {
+                0 => (lang.wind_player(), lang.devices_part_none()),
+                1 => (lang.wind_instrument(), "Clarinet"),
+                _ => (lang.wind_space(), lang.devices_part_none()),
+            };
+            h.get_by_role_and_label(Role::Button, &lang.devices_part_menu_source(part, source));
         }
     }
 }

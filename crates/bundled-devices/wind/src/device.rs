@@ -384,10 +384,15 @@ fn layout(t: Lang) -> DeviceLayout {
                 knob(4, 1, "ww_damping"),
                 knob(7, 1, "tuning"),
                 knob_large(9, 0, "model"),
-                knob(0, 2, "distance"),
-                knob(1, 2, "axis"),
-                knob(2, 2, "room"),
-                knob(3, 2, "width"),
+            ],
+        ),
+        page(
+            t.wind_space(),
+            vec![
+                knob(0, 0, "distance"),
+                knob(1, 0, "axis"),
+                knob(2, 0, "room"),
+                knob(3, 0, "width"),
             ],
         ),
         page(
