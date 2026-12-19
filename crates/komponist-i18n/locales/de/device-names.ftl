@@ -64,3 +64,6 @@ device-description-pipe = Modellierte Pfeifen-, Tonrad- und Transistororgeln sow
 
 device-name-quartett = Quartett
 device-description-quartett = Ein Streicher der Violinfamilie; ein Quartett sind vier Spuren
+
+device-name-wind = Wind
+device-description-wind = Holzbläser mit frei formbarer Bohrung und Atemsteuerung
