@@ -18,6 +18,8 @@ host latency.
 | Surf | `komponist-bundled-surf` | `org.klang-studio.komponist.surf` |
 | Forte | `komponist-bundled-forte` | `org.klang-studio.komponist.forte` |
 | Pipe | `komponist-bundled-pipe` | `org.klang-studio.komponist.pipe` |
+| Quartett | `komponist-bundled-quartett` | `org.klang-studio.komponist.quartett` |
+| Wind | `komponist-bundled-wind` | `org.klang-studio.komponist.wind` |
 | Pixel | `komponist-bundled-pixel` | `org.klang-studio.komponist.pixel` |
 | Kessel | `komponist-bundled-kessel` | `org.klang-studio.komponist.kessel` |
 | Klopfer | `komponist-bundled-klopfer` | `org.klang-studio.komponist.sampler` |
@@ -26,7 +28,7 @@ host latency.
 | Scale (Tonleiter) | `komponist-bundled-tonleiter` | `org.klang-studio.komponist.scale` |
 
 The bundles publish their panels through the public device layout extension. The bundled DSP
-accepts the device core's 8–384 kHz sample-rate range. Release packages include all sixteen bundles,
+accepts the device core's 8–384 kHz sample-rate range. Release packages include all eighteen bundles,
 including Hexa. The app reads the CLAP inventory at runtime and creates each device instance
 through its bundle.
 

@@ -64,3 +64,6 @@ device-description-pipe = Modeled pipe, tonewheel and transistor organs, plus ac
 
 device-name-quartett = Quartett
 device-description-quartett = One member of the violin family. Use four tracks for a quartet.
+
+device-name-wind = Wind
+device-description-wind = Woodwinds with adjustable bore geometry and breath control
