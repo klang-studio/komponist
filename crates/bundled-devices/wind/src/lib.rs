@@ -27,7 +27,7 @@ impl std::ops::Index<Wire> for Controls {
         &self.0[w as usize]
     }
 }
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 struct Address {
     id: Option<u32>,
     channel: Option<u8>,
@@ -130,6 +130,56 @@ impl Wind {
             }
         }
     }
+    fn key_held(&self, key: u8) -> bool {
+        self.keys[..self.held].iter().any(|k| k.0 == key)
+            || self
+                .slots
+                .iter()
+                .flatten()
+                .any(|v| v.key == key && v.release.is_none())
+    }
+    fn end_notes(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>, choke: bool) {
+        let matches =
+            |k: u8, a: Address| key.is_none_or(|target| target == k) && a.matches(id, channel);
+        // Remove all matching mono keys before selecting a single fallback.
+        let old = self.top();
+        let mut kept = 0;
+        for i in 0..self.held {
+            let k = self.keys[i].0;
+            if matches(k, self.addresses[k as usize]) {
+                self.input.keys[k as usize] = None;
+            } else {
+                self.keys[kept] = self.keys[i];
+                kept += 1;
+            }
+        }
+        self.held = kept;
+        let fallback = self.top();
+        let mut ended = [false; 128];
+        for slot in self.slots.iter_mut() {
+            if let Some(v) = slot
+                && matches(v.key, v.address)
+            {
+                ended[v.key as usize] = true;
+                if choke {
+                    *slot = None;
+                } else if fallback.is_none() {
+                    v.off(&self.p, self.sr, false);
+                }
+            }
+        }
+        // Pressure belongs to the key, shared across its remaining gates.
+        for (k, ended) in ended.into_iter().enumerate() {
+            if ended && !self.key_held(k as u8) {
+                self.input.keys[k] = None;
+            }
+        }
+        if old != fallback
+            && let Some((k, v)) = fallback
+        {
+            self.start(k, v, !choke);
+        }
+    }
     fn start(&mut self, key: u8, v: u8, overlap: bool) {
         let mono = self.p[Voices] == 0.;
         let finger = self.map[key as usize];
@@ -149,14 +199,25 @@ impl Wind {
             }
             self.release(None, false);
         } else {
-            self.release(Some(key), false);
+            for voice in self.slots.iter_mut().flatten() {
+                if voice.key == key && voice.address == self.addresses[key as usize] {
+                    voice.off(&self.p, self.sr, false);
+                }
+            }
             self.limit(self.p[Polyphony] as usize - 1);
         }
+        let preceding = self.serial;
         self.serial += 1;
         let mut next = Voice::start(&self.p, &self.bank, key, v, finger, self.serial, self.sr);
         next.address = self.addresses[key as usize];
         if (self.p[GlideMode] == 2. || self.p[GlideMode] == 1. && overlap)
-            && let Some(n) = self.previous
+            && let Some(n) = self
+                .slots
+                .iter()
+                .flatten()
+                .find(|v| v.serial == preceding)
+                .map(Voice::current_pitch)
+                .or(self.previous)
         {
             next.pitch
                 .start(n, finger.note as f32, self.p[Glide], self.sr);
@@ -238,6 +299,7 @@ impl Dsp for Wind {
             Voices => {
                 self.release(None, true);
                 self.held = 0;
+                self.input.keys.fill(None);
                 self.previous = None;
             }
             Polyphony => self.limit(value as usize),
@@ -284,6 +346,9 @@ impl Dsp for Wind {
         if v == 0 {
             return self.note_off_with_id(key, id, channel);
         }
+        if !self.key_held(key) {
+            self.input.keys[key as usize] = None;
+        }
         self.addresses[key as usize] = Address { id, channel };
         if self.p[Voices] > 0. {
             self.start(key, v, self.motion().voices > 0);
@@ -298,62 +363,20 @@ impl Dsp for Wind {
             self.start(key, v, old.is_some_and(|x| x.0 != key));
         }
     }
+    fn note_off(&mut self, key: u8) {
+        self.release_note_gates(Some(key), None, None);
+    }
     fn note_off_with_id(&mut self, key: u8, id: Option<u32>, channel: Option<u8>) {
-        if key < 128 && self.addresses[key as usize].matches(id, channel) {
-            self.note_off(key);
-        }
+        self.release_note_gates(Some(key), id, channel);
+    }
+    fn release_note_gates(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        self.end_notes(key, id, channel, false);
     }
     fn choke_note(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
         if key.is_none() && id.is_none() && channel.is_none() {
             self.reset();
-            return;
-        }
-        let matches =
-            |k: u8, a: Address| key.is_none_or(|target| target == k) && a.matches(id, channel);
-        // Choke includes tails. Never reuse a killed voice for mono fallback.
-        for slot in self.slots.iter_mut() {
-            if slot.as_ref().is_some_and(|v| matches(v.key, v.address)) {
-                *slot = None;
-            }
-        }
-        let old = self.top();
-        let mut kept = 0;
-        for i in 0..self.held {
-            let k = self.keys[i].0;
-            if !matches(k, self.addresses[k as usize]) {
-                self.keys[kept] = self.keys[i];
-                kept += 1;
-            }
-        }
-        self.held = kept;
-        for (k, a) in self.addresses.iter().enumerate() {
-            if matches(k as u8, *a) {
-                self.input.keys[k] = None;
-            }
-        }
-        if old != self.top()
-            && let Some((k, v)) = self.top()
-        {
-            self.start(k, v, false);
-        }
-    }
-    fn note_off(&mut self, key: u8) {
-        if key > 127 {
-            return;
-        }
-        self.input.keys[key as usize] = None;
-        if self.p[Voices] > 0. {
-            self.release(Some(key), false);
-            return;
-        }
-        let old = self.top();
-        self.remove(key);
-        if old.is_some_and(|x| x.0 == key) {
-            if let Some((k, v)) = self.top() {
-                self.start(k, v, true);
-            } else {
-                self.release(Some(key), false);
-            }
+        } else {
+            self.end_notes(key, id, channel, true);
         }
     }
     fn all_notes_off(&mut self) {
@@ -367,8 +390,8 @@ impl Dsp for Wind {
         self.received(3);
     }
     fn key_pressure(&mut self, key: u8, value: f32) {
-        if let Some(k) = self.input.keys.get_mut(key as usize) {
-            *k = Some(value.clamp(0., 1.));
+        if self.key_held(key) {
+            self.input.keys[key as usize] = Some(value.clamp(0., 1.));
         }
     }
     fn mod_wheel(&mut self, value: f32) {

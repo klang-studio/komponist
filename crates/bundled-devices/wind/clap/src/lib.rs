@@ -217,6 +217,9 @@ fn clap_plain(info: &ParamInfo, plain: f64) -> f64 {
     }
 }
 impl AudioDefinition for Wind {
+    // Wind matches individual gates and release tails, including same-key notes.
+    const ADDRESSED_NOTES: bool = true;
+
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {
         komponist_wind::dsp()
     }

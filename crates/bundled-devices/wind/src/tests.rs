@@ -905,3 +905,82 @@ fn the_last_partial_fades_at_the_cutoff() {
     let (a, b, c) = (at(-0.5), at(0.25), at(0.5));
     assert!(a > b && b > 0.001 && c < 1e-6, "{a} {b} {c}");
 }
+
+#[test]
+fn same_pitch_gates_match_identity_and_wildcards() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "polyphony", 2.);
+    assert_no_alloc(|| {
+        w.note_on_with_id(60, 80, Some(12), Some(2));
+        w.note_on_with_id(60, 80, Some(14), Some(3));
+        assert_eq!(w.motion().voices, 2);
+        w.key_pressure(60, 0.);
+        w.note_off_with_id(60, Some(12), Some(2));
+        assert_eq!(w.motion().voices, 1);
+        assert_eq!(w.input.keys[60], Some(0.));
+        w.note_on_with_id(60, 80, Some(15), Some(3));
+        w.note_on_with_id(60, 80, Some(16), Some(3));
+        assert_eq!(w.motion().voices, 2);
+        w.release_note_gates(None, None, Some(3));
+        assert_eq!(w.motion().voices, 0);
+        assert_eq!(w.input.keys[60], None);
+        w.note_on(60, 80);
+        w.note_on(60, 90);
+        assert_eq!(w.motion().voices, 1);
+    });
+}
+
+#[test]
+fn mono_fallback_keeps_pressure_but_late_pressure_cannot_mute_a_new_note() {
+    let mut w = Wind::default();
+    set(&mut w, "controller", 4.);
+    w.note_on(60, 80);
+    w.key_pressure(60, 0.);
+    for k in [63, 67] {
+        w.note_on_with_id(k, 80, None, Some(2));
+    }
+    w.release_note_gates(None, None, Some(2));
+    assert_eq!(w.motion().key, 60);
+    assert_eq!(w.input.keys[60], Some(0.));
+    w.note_off(60);
+    w.key_pressure(60, 0.);
+    w.note_on(60, 80);
+    render(&mut w, 5000);
+    assert!(w.motion().breath > 0.4);
+}
+
+#[test]
+fn retrigger_glides_from_the_rendered_pitch() {
+    for n in [37, 64, 4800] {
+        let mut w = Wind::default();
+        set(&mut w, "legato", 2.);
+        set(&mut w, "glide_mode", 2.);
+        set(&mut w, "glide", 100.);
+        w.note_on(60, 80);
+        w.note_on(72, 80);
+        render(&mut w, n);
+        w.note_on(67, 80);
+        let voice = w.slots.iter().flatten().find(|v| v.key == 67).unwrap();
+        assert!((voice.pitch.current - (60. + 12. * n as f32 / 4800.)).abs() < 0.001);
+    }
+}
+
+#[test]
+fn one_sample_edits_preserve_breath_and_velocity_time_constants() {
+    let mut w = Wind::default();
+    set(&mut w, "source", 2.);
+    set(&mut w, "breath", 0.);
+    w.note_on(60, 20);
+    render(&mut w, 64);
+    set(&mut w, "breath", 1.);
+    w.note_on(62, 127);
+    for i in 1..=144 {
+        render(&mut w, 1);
+        set(&mut w, "ww_width", if i % 2 == 0 { 0.51 } else { 0.49 });
+        let v = w.slots[0].as_ref().unwrap();
+        let t = i as f32 / 48000.;
+        assert!((v.air - (1. - (-t / 0.003).exp())).abs() < 1e-5);
+        assert!((v.velocity - (1. - 107. / 127. * (-t / 0.04).exp())).abs() < 1e-5);
+    }
+}
