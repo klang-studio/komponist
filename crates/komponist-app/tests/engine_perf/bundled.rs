@@ -27,6 +27,9 @@ use super::{
 enum Workload {
     ParallelInstruments,
     Quartett,
+    CelloSolo,
+    CelloDuo,
+    TwoCelloDuos,
     SerialEffects,
     MidiBeforeInstruments,
     PipeOrgan,
@@ -35,6 +38,7 @@ enum Workload {
 impl Workload {
     fn selected() -> Vec<Self> {
         match std::env::var("KOMPONIST_PERF_WORKLOAD").as_deref() {
+            Ok("quartett-desks") => vec![Self::CelloSolo, Self::CelloDuo, Self::TwoCelloDuos],
             Ok("quartett") => vec![Self::Quartett],
             Ok("instruments") => vec![Self::ParallelInstruments],
             Ok("effects") => vec![Self::SerialEffects],
@@ -46,7 +50,7 @@ impl Workload {
                 Self::MidiBeforeInstruments,
             ],
             _ => panic!(
-                "KOMPONIST_PERF_WORKLOAD must select instruments, quartett, effects, midi or pipe"
+                "KOMPONIST_PERF_WORKLOAD must select instruments, quartett, quartett-desks, effects, midi or pipe"
             ),
         }
     }
@@ -124,6 +128,37 @@ fn build_project(workload: Workload, host: &PluginHost) -> Project {
     if matches!(workload, Workload::PipeOrgan) {
         return pipe_organ_project(host);
     }
+    // Keep the first track identical and measure four players as two independent desks.
+    if matches!(
+        workload,
+        Workload::CelloSolo | Workload::CelloDuo | Workload::TwoCelloDuos
+    ) {
+        let preset = if matches!(workload, Workload::CelloSolo) {
+            "Cello Solo"
+        } else {
+            "Quartet Desk"
+        };
+        let prepared = host
+            .manager()
+            .prepare_bundled_device(
+                "org.klang-studio.komponist.quartett",
+                Some(preset),
+                &[],
+                &[],
+            )
+            .expect("cello benchmark preset");
+        let state = prepared.state.expect("cello preset state");
+        let mut project =
+            project_with_instruments(false, |_| (prepared.plugin.clone(), state.clone()));
+        project
+            .tracks
+            .truncate(if matches!(workload, Workload::TwoCelloDuos) {
+                2
+            } else {
+                1
+            });
+        return project;
+    }
     let (id, names) = match workload {
         Workload::Quartett => (
             "org.klang-studio.komponist.quartett",
@@ -169,7 +204,12 @@ fn build_project(workload: Workload, host: &PluginHost) -> Project {
         })
     };
     match workload {
-        Workload::ParallelInstruments | Workload::Quartett | Workload::PipeOrgan => {}
+        Workload::ParallelInstruments
+        | Workload::Quartett
+        | Workload::PipeOrgan
+        | Workload::CelloSolo
+        | Workload::CelloDuo
+        | Workload::TwoCelloDuos => {}
         Workload::SerialEffects => {
             for index in 0..4 {
                 let effects = ["delay", "hall"]

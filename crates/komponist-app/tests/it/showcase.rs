@@ -157,7 +157,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Vowel Pad", &[(0, "Vowel Pad")]),
         ("Tines", &[(0, "Velvet")]),
         ("Upright", &[(0, "Parlour")]),
-        ("Cello", &[(0, "Cello Solo")]),
+        ("Cello", &[(0, "Quartet Desk")]),
         ("Chip", &[(0, "Chip Chord")]),
         (kessel::TRACK, &[(0, kessel::PRESET)]),
     ] {
@@ -174,13 +174,13 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .state
                 .expect("factory preset state");
             // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
-            // mod-wheel wobble and the Keys a mod-wheel vibrato.
+            // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello enables key switches.
             let edited = matches!(
                 (track, expected),
                 ("Bass", "Ducking")
                     | ("Lead", "Saw Lead")
                     | ("Keys", "E-Piano")
-                    | ("Cello", "Cello Solo")
+                    | ("Cello", "Quartet Desk")
             );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
@@ -700,6 +700,8 @@ fn the_demo_cello_switches_from_pizzicato_to_arco() {
         host.native_layout(device.id).is_some() && host.note_names(device.id).len() == 6
     });
     let host = app.engine().host();
+    let players = authored_control(host, device.id, "players");
+    assert_eq!(host.param_value(device.id, players).unwrap().value, 1.);
     let key = authored_control(host, device.id, "key_switches");
     assert_eq!(host.param_value(device.id, key).unwrap().value, 1.0);
     for entry in host.note_names(device.id) {

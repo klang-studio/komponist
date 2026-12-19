@@ -115,6 +115,7 @@ struct Sx {
 }
 
 pub struct Player {
+    last_velocity: u8,
     pub m: Model,
     pub p: Params,
     pub ctl: [StringCtl; 4],
@@ -161,6 +162,8 @@ pub struct Player {
 
 const DT: f64 = 16.0 / 48000.0;
 
+pub(crate) mod ensemble;
+
 impl Player {
     pub fn new(m: Model, p: Params) -> Self {
         let mut ctl = [StringCtl::default(); 4];
@@ -174,6 +177,7 @@ impl Player {
         }
         let seed = p.seed;
         Player {
+            last_velocity: 0,
             m,
             p,
             ctl,
@@ -389,6 +393,7 @@ impl Player {
 
     fn note_on_group(&mut self, t: f64, notes: &[(u8, u8)]) {
         let vel = notes.iter().map(|n| n.1).max().unwrap_or(64);
+        self.last_velocity = vel;
         let mut ns: [u8; 4] = [0; 4];
         let k = notes.len().min(4);
         for i in 0..k {
