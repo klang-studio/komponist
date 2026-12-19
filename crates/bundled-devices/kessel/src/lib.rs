@@ -128,6 +128,16 @@ pub fn dsp() -> Box<dyn Dsp> {
     Box::new(Kessel::new())
 }
 
+/// Technical recording diagnostics for the host after activation (non-RT).
+pub fn recording_warnings() -> Vec<String> {
+    match sampler::store() {
+        Ok(store) => store.warnings.clone(),
+        Err(error) => vec![format!(
+            "Acoustic recordings could not be loaded ({error})."
+        )],
+    }
+}
+
 /// Kessel as a device-core [`Dsp`].
 struct Kessel {
     engine: Engine,

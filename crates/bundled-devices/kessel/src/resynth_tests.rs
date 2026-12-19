@@ -247,7 +247,7 @@ fn the_crash_hold_out_lies_between_its_recordings() {
 #[test]
 fn a_choked_crash_falls_40_db_within_a_second() {
     let store = sampler::store().expect("recordings");
-    let mut v = Voice::new(&store.crash, FS);
+    let mut v = Voice::new(store.crash.as_ref().unwrap(), FS);
     v.strike(0.8, 1.0, Controls::default());
     let block = |v: &mut Voice, secs: f32| {
         let mut x = vec![0.0f32; (secs * FS) as usize];

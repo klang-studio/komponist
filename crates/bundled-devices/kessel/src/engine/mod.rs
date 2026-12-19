@@ -170,6 +170,10 @@ impl Default for Engine {
 impl Engine {
     /// An engine at rate `fs` with every parameter at its default (non-RT).
     pub fn new(fs: f32) -> Self {
+        Self::with_store(fs, crate::sampler::store().ok())
+    }
+
+    pub(crate) fn with_store(fs: f32, store: Option<&'static crate::sampler::Store>) -> Self {
         let routes = params::routes();
         let mut e = Engine {
             fs,
@@ -177,11 +181,11 @@ impl Engine {
             parts: Parts {
                 kick: kick::new(fs),
                 snare: snare::new(fs),
-                clap: snare::new_clap(fs),
-                toms: std::array::from_fn(|i| toms::new(i, fs)),
-                hats: cymbals::new_hats(fs),
-                ride: cymbals::new_ride(fs),
-                crash: cymbals::new_crash(fs),
+                clap: snare::new_clap(fs, store.and_then(|s| s.clap.as_ref())),
+                toms: std::array::from_fn(|i| toms::new(i, fs, store)),
+                hats: cymbals::new_hats(fs, store),
+                ride: cymbals::new_ride(fs, store),
+                crash: cymbals::new_crash(fs, store),
             },
             bus: Bus::new(fs, PartId::ALL.len()),
             volume: Smooth::new(1.0),
