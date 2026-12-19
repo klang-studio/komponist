@@ -1,6 +1,6 @@
 //! The player of the acoustic hi-hat and ride (RT, never allocating).
 
-use super::store::{SHORT_TAPS, Store, TAP_GROUP, Take, store};
+use super::store::{SHORT_TAPS, Store, TAP_GROUP, Take};
 use super::{SOURCE_RATE, Set};
 use crate::filter::undb;
 
@@ -56,7 +56,11 @@ impl Play {
     };
 
     fn recording<'a>(&self, store: &'a Store) -> &'a Take {
-        &store.set(self.set).layers[self.layer as usize].takes[self.take as usize]
+        &store
+            .set(self.set)
+            .expect("a playing recording has a set")
+            .layers[self.layer as usize]
+            .takes[self.take as usize]
     }
 }
 
@@ -95,9 +99,14 @@ pub struct Cymbal {
 
 impl Cymbal {
     /// A cymbal at rate `fs`; loads the store on first use (non-RT). Silent if it is missing.
+    #[cfg(test)]
     pub fn new(fs: f32) -> Self {
+        Self::with_store(fs, super::store::store().ok())
+    }
+
+    pub fn with_store(fs: f32, store: Option<&'static Store>) -> Self {
         Cymbal {
-            store: store().ok(),
+            store,
             fs,
             plays: [Play::OFF; PLAYS],
             releases: [Play::OFF; RELEASES],
@@ -122,6 +131,9 @@ impl Cymbal {
         let mut started = [false; PLAYS];
         for &(set, gain) in layers {
             if gain > 0.0 {
+                if store.set(set).is_none() {
+                    continue;
+                }
                 let Some(slot) = self.next_slot(store, &started) else {
                     break;
                 };
@@ -132,7 +144,9 @@ impl Cymbal {
     }
 
     fn start(&mut self, slot: usize, store: &Store, set: Set, v: f32, gain: f32, c: Controls) {
-        let s = store.set(set);
+        let s = store
+            .set(set)
+            .expect("only available sets can start playing");
         let (layer, g) = s.pick(v);
         let takes = s.layers[layer].takes.len() as u8;
         debug_assert!(layer < LAYERS, "{set:?} has more than {LAYERS} layers");
@@ -328,10 +342,10 @@ impl Cymbal {
             .collect()
     }
 
-    /// Whether the recordings are there.
+    /// Whether the recordings for this articulation are playable.
     #[cfg(test)]
-    pub fn loaded(&self) -> bool {
-        self.store.is_some()
+    pub fn loaded(&self, set: Set) -> bool {
+        self.store.and_then(|store| store.set(set)).is_some()
     }
 }
 
@@ -390,7 +404,7 @@ mod tests {
     fn the_sampler_rejects_aliases_at_minimum_rate_and_maximum_tuning() {
         let rate = *SAMPLE_RATES.start();
         let mut ride = Cymbal::new(rate);
-        assert!(ride.loaded());
+        assert!(ride.loaded(Set::Bow));
         ride.play(
             Set::Bow,
             1.0,
@@ -463,7 +477,7 @@ mod tests {
             time::{Duration, Instant},
         };
 
-        let store = store().unwrap();
+        let store = super::super::store::store().unwrap();
         let bytes: usize = store.tables.iter().map(|t| t.bytes()).sum();
         eprintln!("Sampler coefficient tables: {bytes} bytes");
         let controls = Controls {
@@ -506,7 +520,7 @@ mod tests {
         let mut full = Cymbal::new(RATE);
         let mut tail = Cymbal::new(RATE);
         let mut attack = Cymbal::new(RATE);
-        assert!(full.loaded());
+        assert!(full.loaded(Set::Bow));
         let mut lead_in = vec![0.0; (RATE * 0.5) as usize];
         for cymbal in [&mut full, &mut tail] {
             cymbal.play(Set::Bow, 1.0, 1.0, controls);

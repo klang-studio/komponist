@@ -10,7 +10,7 @@
 
 use crate::grid::Span;
 use crate::resynth::{Controls, Voice};
-use crate::sampler::store;
+use crate::sampler::Store;
 
 /// The fundamentals of the recorded 14″, 18″ and 22″ toms (Hz, spike round 5).
 pub const NOMINAL: [f32; 3] = [95.5, 63.5, 44.5];
@@ -21,7 +21,7 @@ const OWN: f32 = 3.0;
 pub struct Tom {
     /// Which tom (0 … 2): its own size and pitch.
     index: usize,
-    voices: Vec<Box<Voice>>,
+    voices: [Option<Box<Voice>>; 3],
     /// The sizes' gains at the last strike or configuration, which the sympathetic input
     /// follows too.
     weights: [f32; 3],
@@ -29,10 +29,17 @@ pub struct Tom {
 
 impl Tom {
     /// Tom `index` at rate `fs` (non-RT); silent if the recordings are missing.
+    #[cfg(test)]
     pub fn new(index: usize, fs: f32) -> Self {
-        let voices = store()
-            .map(|s| s.toms.iter().map(|m| Voice::new(m, fs)).collect())
-            .unwrap_or_default();
+        Self::with_store(index, fs, crate::sampler::store().ok())
+    }
+
+    pub fn with_store(index: usize, fs: f32, store: Option<&'static Store>) -> Self {
+        let voices = std::array::from_fn(|size| {
+            store
+                .and_then(|s| s.toms[size].as_ref())
+                .map(|m| Voice::new(m, fs))
+        });
         let mut weights = [0.0; 3];
         weights[index] = 1.0;
         Tom {
@@ -49,7 +56,9 @@ impl Tom {
         let f = self.tune(tune);
         for (k, voice) in self.voices.iter_mut().enumerate() {
             let w = self.weights[k];
-            if w > 0.0 {
+            if w > 0.0
+                && let Some(voice) = voice
+            {
                 voice.prepare(
                     w.sqrt(),
                     Controls {
@@ -66,7 +75,9 @@ impl Tom {
         let f = self.tune(tune);
         for (k, voice) in self.voices.iter_mut().enumerate() {
             let w = self.weights[k];
-            if w > 0.0 {
+            if w > 0.0
+                && let Some(voice) = voice
+            {
                 voice.strike(
                     v,
                     w.sqrt(),
@@ -83,6 +94,18 @@ impl Tom {
     fn tune(&mut self, tune: f32) -> f32 {
         let f = NOMINAL[self.index] * crate::filter::semis(tune);
         self.weights = weights(f);
+        if self.voices[self.index].is_none() {
+            self.weights.fill(0.0);
+        } else {
+            // A surviving tom falls back to its own model when tuning selects a missing size.
+            let mut fallback = 0.0;
+            for (voice, weight) in self.voices.iter().zip(&mut self.weights) {
+                if voice.is_none() {
+                    fallback += std::mem::take(weight);
+                }
+            }
+            self.weights[self.index] += fallback;
+        }
         f
     }
 
@@ -90,6 +113,9 @@ impl Tom {
     /// sounding sizes.
     pub fn render(&mut self, input: &[f32], out: &mut [f32], span: Span) {
         for (voice, &w) in self.voices.iter_mut().zip(&self.weights) {
+            let Some(voice) = voice else {
+                continue;
+            };
             if w > 0.0 {
                 voice.render_with(input, out, span);
             } else {
@@ -99,11 +125,11 @@ impl Tom {
     }
 
     pub fn idle(&self) -> bool {
-        self.voices.iter().all(|v| v.idle())
+        self.voices.iter().flatten().all(|v| v.idle())
     }
 
     pub fn reset(&mut self) {
-        for v in &mut self.voices {
+        for v in self.voices.iter_mut().flatten() {
             v.reset();
         }
     }
@@ -111,7 +137,7 @@ impl Tom {
     /// Whether the recordings are there.
     #[cfg(test)]
     pub fn loaded(&self) -> bool {
-        !self.voices.is_empty()
+        self.voices[self.index].is_some()
     }
 }
 

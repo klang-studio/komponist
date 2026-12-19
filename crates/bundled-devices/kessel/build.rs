@@ -1,7 +1,7 @@
 //! Embeds the CC0 recordings in `samples/` (Karoryfer Samples as FLAC, VCSL as WAV) into the
 //! crate: writes `files.rs` with one `include_bytes!` per file `samples/SOURCES.tsv` lists, keyed
 //! by its stem, sorted by name. Fails when a recording is missing, a Git LFS pointer or no
-//! FLAC or WAV file (`src/recordings.rs`).
+//! FLAC or WAV file, or when its SHA-256 differs from the manifest (`src/recordings.rs`).
 
 use std::fmt::Write as _;
 use std::path::Path;

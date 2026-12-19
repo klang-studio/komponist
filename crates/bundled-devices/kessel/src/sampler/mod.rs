@@ -7,7 +7,9 @@
 //!   every instance. The hi-hat and ride recordings are trimmed (onset, tail below −70 dB) and
 //!   kept as 16-bit mono at their recorded 44.1 kHz. The crash, tom and clap recordings are only
 //!   analysed for their resynthesis ([`crate::resynth`]); the store keeps the models, not the
-//!   audio.
+//!   audio. The build verifies each embedded recording against its manifest's SHA-256 digest.
+//!   A runtime decode failure disables only the affected acoustic part and is reported to the
+//!   host on first activation.
 //! - Velocity: the nearest recorded layer, with a gain that follows the layers' loudness
 //!   (interpolated in dB between neighbouring layers, extrapolated below the softest); the round
 //!   robins of a layer take turns.
