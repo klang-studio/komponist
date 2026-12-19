@@ -48,6 +48,11 @@ pub trait DeviceDefinition: Send + 'static {
     const VERSION: &'static str;
     const FEATURES: &'static [ClapFeature];
 
+    /// Technical warnings for the host's log after the first successful activation.
+    fn startup_warnings() -> Vec<String> {
+        Vec::new()
+    }
+
     /// Explicit enum types set stable choice IDs. Continuous, integer, and boolean parameters
     /// are derived from the device spec.
     fn choice(_info: &'static ParamInfo) -> Option<Binding> {

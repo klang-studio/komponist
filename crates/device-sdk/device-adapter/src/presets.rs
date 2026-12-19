@@ -8,7 +8,11 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use komponist_device_core::pinned_clap_state;
 use komponist_device_sdk::clap_abi::{
-    ext::{preset_load::*, state::*},
+    ext::{
+        log::{CLAP_EXT_LOG, CLAP_LOG_WARNING, clap_host_log},
+        preset_load::*,
+        state::*,
+    },
     factory::{plugin_factory::*, preset_discovery::*},
     host::clap_host,
     plugin::{clap_plugin, clap_plugin_descriptor},
@@ -39,6 +43,10 @@ pub trait FactoryPresets {
     }
 
     fn state(key: &str) -> Option<Vec<u8>>;
+
+    fn startup_warnings() -> Vec<String> {
+        Vec::new()
+    }
 }
 
 impl<T: DeviceDefinition> FactoryPresets for T {
@@ -48,6 +56,10 @@ impl<T: DeviceDefinition> FactoryPresets for T {
             key: preset.name.into(),
             category: preset.category,
         })
+    }
+
+    fn startup_warnings() -> Vec<String> {
+        T::startup_warnings()
     }
 
     fn state(key: &str) -> Option<Vec<u8>> {
@@ -542,6 +554,11 @@ mod start_report {
             {
                 instance.reported = true;
             }
+            let warnings = T::startup_warnings();
+            if !warnings.is_empty() {
+                // SAFETY: The live host is calling activation on the main thread.
+                unsafe { report_warnings(host as *const clap_host, &warnings) };
+            }
             // SAFETY: The instance and its host are live on the main thread.
             if let Some(key) = unsafe { held_preset::<T>(plugin) } {
                 // SAFETY: As above; the host outlives its instances.
@@ -636,6 +653,25 @@ mod start_report {
         }
     }
 
+    /// # Safety
+    /// The host is live, and this runs on the main thread.
+    unsafe fn report_warnings(host: *const clap_host, warnings: &[String]) {
+        // SAFETY: The caller guarantees a live host; the extension ID specifies this table.
+        unsafe {
+            let Some(query) = (*host).get_extension else {
+                return;
+            };
+            let table = query(host, CLAP_EXT_LOG.as_ptr()).cast::<clap_host_log>();
+            if let Some(log) = table.as_ref().and_then(|table| table.log) {
+                for warning in warnings {
+                    if let Ok(message) = CString::new(warning.as_str()) {
+                        log(host, CLAP_LOG_WARNING, message.as_ptr());
+                    }
+                }
+            }
+        }
+    }
+
     /// `clap_host_preset_load.loaded` for an embedded preset.
     ///
     /// # Safety
@@ -669,5 +705,107 @@ mod start_report {
         // SAFETY: The plugin passes `count` readable bytes.
         bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(input.cast::<u8>(), count) });
         count as i64
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        struct WarnsOnActivation;
+
+        impl FactoryPresets for WarnsOnActivation {
+            fn metadata() -> impl Iterator<Item = FactoryPreset> {
+                std::iter::empty()
+            }
+
+            fn state(_: &str) -> Option<Vec<u8>> {
+                None
+            }
+
+            fn startup_warnings() -> Vec<String> {
+                vec!["A recording is unavailable".into()]
+            }
+        }
+
+        #[test]
+        fn first_successful_activation_reports_a_standard_host_warning() {
+            type Logs = Vec<(i32, String)>;
+
+            unsafe extern "C" fn log(host: *const clap_host, level: i32, text: *const c_char) {
+                // SAFETY: The test host's log vector and the synchronous message are live.
+                unsafe {
+                    let logs = &mut *(*host).host_data.cast::<Logs>();
+                    logs.push((level, CStr::from_ptr(text).to_string_lossy().into_owned()));
+                }
+            }
+
+            unsafe extern "C" fn extension(
+                _: *const clap_host,
+                id: *const c_char,
+            ) -> *const c_void {
+                static LOG: clap_host_log = clap_host_log { log: Some(log) };
+                // SAFETY: The adapter provides one of the standard static extension IDs.
+                if unsafe { CStr::from_ptr(id) } == CLAP_EXT_LOG {
+                    ptr::from_ref(&LOG).cast()
+                } else {
+                    ptr::null()
+                }
+            }
+
+            unsafe extern "C" fn activate(
+                _: *const clap_plugin,
+                rate: f64,
+                _: u32,
+                _: u32,
+            ) -> bool {
+                rate > 0.0
+            }
+
+            unsafe extern "C" fn destroy(_: *const clap_plugin) {}
+
+            let mut logs = Logs::new();
+            let host = clap_host {
+                clap_version: CLAP_VERSION,
+                host_data: ptr::from_mut(&mut logs).cast(),
+                name: c"Test host".as_ptr(),
+                vendor: c"Test".as_ptr(),
+                url: c"".as_ptr(),
+                version: c"1".as_ptr(),
+                get_extension: Some(extension),
+                request_restart: None,
+                request_process: None,
+                request_callback: None,
+            };
+            let mut plugin = clap_plugin {
+                desc: ptr::null(),
+                plugin_data: ptr::null_mut(),
+                init: None,
+                destroy: Some(destroy),
+                activate: Some(activate),
+                deactivate: None,
+                start_processing: None,
+                stop_processing: None,
+                reset: None,
+                process: None,
+                get_extension: None,
+                on_main_thread: None,
+            };
+            // SAFETY: Both tables stay live on this thread until the test calls destroy.
+            unsafe { install::<WarnsOnActivation>(&mut plugin, &host) };
+            let activate = plugin.activate.unwrap();
+            let plugin = ptr::from_ref(&plugin);
+            // SAFETY: This test still owns the live host and the wrapped plugin.
+            unsafe {
+                assert!(!activate(plugin, 0.0, 1, 64));
+                assert!(logs.is_empty());
+                assert!(activate(plugin, 48_000.0, 1, 64));
+                assert!(activate(plugin, 48_000.0, 1, 64));
+                ((*plugin).destroy.unwrap())(plugin);
+            }
+            assert_eq!(
+                logs,
+                [(CLAP_LOG_WARNING, "A recording is unavailable".into())]
+            );
+        }
     }
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use komponist_bridge_protocol::shm::{INPUT_EVENT_CAPACITY, MAX_BLOCK};
-use komponist_bridge_protocol::{RenderMode, WireEvent, WireEventKind};
+use komponist_bridge_protocol::{LogLevel, RenderMode, WireEvent, WireEventKind};
 use komponist_model::DeviceRole;
 use komponist_plugin_contract::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,
@@ -363,6 +363,10 @@ impl DirectSession {
             self.render_mode = mode;
             self.requested.restart();
         }
+    }
+
+    pub(crate) fn take_activation_logs(&mut self) -> Vec<(LogLevel, String)> {
+        self.host.take_activation_logs()
     }
 
     pub(crate) fn poll(
