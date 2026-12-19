@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 RATE = 24000
 
 
-def profile(path, note):
+def profile(path, note, smoothing):
     rate, x = wavfile.read(path)
     x = x.astype(float)
     if x.ndim == 2:
@@ -37,14 +37,15 @@ def profile(path, note):
             hi = int((freq+margin)*8192/RATE)+1
             partials[i] = fft[:, lo:hi].max(axis=1)
     partials /= np.linalg.norm(partials[:, 25:100], axis=0).mean()
-    smooth = gaussian_filter1d(partials, .6, axis=1)
+    smooth = gaussian_filter1d(partials, smoothing, axis=1)
     assert np.isfinite(smooth).all() and smooth.min() >= 0 and smooth.max() < 4
     return np.rint(smooth[:, list(range(11))+list(range(15, 161, 5))].T*16384).astype('<u2').tobytes()
 
 
-def generate(directory, download):
+def generate(directory, download, brass):
+    smoothing = .75 if brass else .6
     bank = bytearray()
-    with (ROOT/'sources.csv').open() as manifest:
+    with (ROOT/('brass.csv' if brass else 'sources.csv')).open() as manifest:
         records = list(csv.DictReader(manifest))
     for _, layer in itertools.groupby(records, lambda r: (r['instrument'], r['layer'])):
         files = list(layer)
@@ -59,7 +60,7 @@ def generate(directory, download):
                 raise ValueError(path)
             note = int(row['note'])
             bank.append(note)
-            bank.extend(profile(path, note))
+            bank.extend(profile(path, note, smoothing))
     return bank
 
 
@@ -68,9 +69,10 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--download', action='store_true')
     parser.add_argument('--write', action='store_true')
+    parser.add_argument("--brass", action="store_true")
     args = parser.parse_args()
-    data = generate(args.directory, args.download)
-    target = ROOT/'reeds.bin'
+    data = generate(args.directory, args.download, args.brass)
+    target = ROOT/('brass.bin' if args.brass else 'reeds.bin')
     if args.write:
         target.write_bytes(data)
     if target.read_bytes() != data:
