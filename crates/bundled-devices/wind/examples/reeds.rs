@@ -27,14 +27,13 @@ fn main() -> std::io::Result<()> {
             (3, 72, 37, true),
             (0, 64, 160, false),
         ] {
-            for &offset in voices {
-                wind.note_on(base + key + offset, velocity);
-            }
-            if let Some(old) = last {
-                for &offset in voices {
-                    wind.note_off(base + old + offset);
-                }
-            }
+            change(
+                &mut wind,
+                voices,
+                last.map(|old| base + old),
+                base + key,
+                velocity,
+            );
             last = connect.then_some(key);
             for block in 0..blocks + if connect { 0 } else { 40 } {
                 if block == blocks {
@@ -68,4 +67,36 @@ fn main() -> std::io::Result<()> {
         out.flush()?;
     }
     Ok(())
+}
+
+fn change(wind: &mut Wind, voices: &[u8], previous: Option<u8>, next: u8, velocity: u8) {
+    let contains = |root: u8, key: u8| voices.iter().any(|offset| root + offset == key);
+    // Keep common tones and preserve note-on before note-off for mono legato.
+    for &offset in voices {
+        if previous.is_none_or(|old| !contains(old, next + offset)) {
+            wind.note_on(next + offset, velocity);
+        }
+    }
+    if let Some(old) = previous {
+        for &offset in voices {
+            if !contains(next, old + offset) {
+                wind.note_off(old + offset);
+            }
+        }
+    }
+}
+#[test]
+fn shared_keys_survive_section_changes() {
+    let mut wind = Wind::default();
+    for (j, v) in SPEC.preset_values(11).unwrap().into_iter().enumerate() {
+        wind.set_param(j, v);
+    }
+    let chord = &[0, 4, 7, 10];
+    change(&mut wind, chord, None, 57, 80);
+    change(&mut wind, chord, Some(57), 60, 90);
+    assert_eq!(wind.motion().voices, 4);
+    for key in [64, 67, 60, 70] {
+        wind.note_off(key);
+    }
+    assert_eq!(wind.motion().voices, 0);
 }
