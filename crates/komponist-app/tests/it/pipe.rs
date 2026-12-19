@@ -1,146 +1,221 @@
-//! Pipe's provisional panel through the verified CLAP bundle.
+//! Pipe's two native canvases through the verified CLAP bundle.
 
-use std::path::PathBuf;
-
-use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable as _;
+use egui::{Pos2, Vec2, accesskit::Role};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
-use komponist_app::{Action, App, PluginAction, UiAction};
+use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
-use komponist_model::Project;
+use komponist_model::{DeviceId, Project};
 
-use crate::common::ui::{click_at, harness};
-use crate::common::{assert_authored_plain, shipped_plugin, wait_for_layout};
+use crate::common::ui::{click_at, drag, harness, right_click, run_until_ui};
+use crate::common::{
+    assert_authored_plain, author_base, set_authored_param, shipped_plugin, wait_for_layout,
+};
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.pipe";
 
+fn with_pipe(lang: Lang) -> Option<(Harness<'static, App>, DeviceId)> {
+    let mut app = App::headless(Project::new("Pipe")).with_lang(lang);
+    let Some(plugin) = shipped_plugin(app.engine().host(), PLUGIN) else {
+        assert_ne!(
+            std::env::var("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
+            Ok("1"),
+            "required bundled fixture {PLUGIN} is missing"
+        );
+        eprintln!("skipping: build Pipe with scripts/build-test-plugins.sh");
+        return None;
+    };
+    app.dispatch(Action::Plugin(PluginAction::Add {
+        plugin,
+        target: DropTarget::NewTrack { index: None },
+    }));
+    let track = app.project().tracks[0].id;
+    let device = app.project().tracks[0].channel.devices[0].id;
+    app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+        tracks: vec![track],
+        mode: SelectMode::Replace,
+    })));
+    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    wait_for_layout(&mut app, device);
+    let mut h = harness(app);
+    h.run_steps(8);
+    Some((h, device))
+}
+
+fn click_control(h: &mut Harness<'_, App>, role: Role, name: &str) {
+    let center = h.get_by_role_and_label(role, name).rect().center();
+    click_at(h, center);
+    h.run_steps(5);
+}
+
+fn page(h: &mut Harness<'_, App>, device: DeviceId, page: usize) {
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
+    h.run_steps(6);
+}
+
 #[test]
-fn the_provisional_pipe_panel_is_usable_in_both_languages() {
-    let screenshots = std::env::var_os("KOMPONIST_SYNTH_UI_PNG_DIR").map(PathBuf::from);
+fn stops_and_drawbar_gestures_are_accessible_and_undoable_in_both_languages() {
     for lang in Lang::ALL {
-        let mut app = App::headless(Project::new("Pipe")).with_lang(lang);
-        let Some(plugin) = shipped_plugin(app.engine().host(), PLUGIN) else {
-            assert_ne!(
-                std::env::var("KOMPONIST_REQUIRE_FIXTURES").as_deref(),
-                Ok("1"),
-                "required bundled fixture {PLUGIN} is missing"
-            );
-            eprintln!("skipping: build Pipe with scripts/build-test-plugins.sh");
+        let Some((mut h, device)) = with_pipe(lang) else {
             return;
         };
-        app.dispatch(Action::Plugin(PluginAction::Add {
-            plugin,
-            target: DropTarget::NewTrack { index: None },
-        }));
-        let track = app.project().tracks[0].id;
-        let device = app.project().tracks[0].channel.devices[0].id;
-        app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
-            tracks: vec![track],
-            mode: SelectMode::Replace,
-        })));
-        app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
-        wait_for_layout(&mut app, device);
+        click_control(&mut h, Role::RadioButton, lang.pipe_pipes());
+        assert_authored_plain(h.state(), device, "model", 2.0);
+        let id = "stop_principal_8";
+        assert_authored_plain(h.state(), device, id, 1.0);
+        click_control(&mut h, Role::CheckBox, lang.pipe_stop_principal_8());
+        assert_authored_plain(h.state(), device, id, 0.0);
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        h.run_steps(5);
+        assert_authored_plain(h.state(), device, id, 1.0);
 
-        let mut h = harness(app);
-        h.run_steps(8);
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_model());
-        let percussion = h
-            .get_by_role_and_label(Role::Button, lang.pipe_percussion())
-            .rect();
-        click_at(&mut h, percussion.center());
+        set_authored_param(h.state_mut(), device, "model", 0.0);
+        let label = lang.pipe_drawbar_16();
+        // The model parameter changes before the device publishes its new canvas frame.
+        run_until_ui(&mut h, "the Tonewheel 16′ drawbar", |h| {
+            h.query_by_role_and_label(Role::Slider, label).is_some()
+        });
+        let id = "drawbar_16";
+        let center = h.get_by_role_and_label(Role::Slider, label).rect().center();
+        let initial = author_base(h.state(), device, id);
+        drag(&mut h, center, center - Vec2::new(0.0, 30.0));
         h.run_steps(5);
-        assert_authored_plain(h.state(), device, "percussion", 1.0);
-        for (page, name) in ["register", "works", "pipes", "wind"]
-            .into_iter()
-            .enumerate()
-        {
-            if page == 2 {
-                h.state_mut()
-                    .dispatch(Action::Ui(UiAction::SetDevicePage { device, page: 0 }));
-                h.run_steps(3);
-                h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
-                    .click();
-                h.run();
-                h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_pipes())
-                    .click();
-                h.run_steps(5);
-                assert_eq!(
-                    h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
-                        .value()
-                        .as_deref(),
-                    Some(lang.pipe_pipes())
-                );
-            }
-            h.state_mut()
-                .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
-            h.run_steps(6);
-            if page == 1 {
-                h.get_by_role_and_label(Role::Slider, lang.pipe_card_volume());
-                h.get_by_role_and_label(Role::ComboBox, lang.pipe_rotor_speed());
-                h.get_by_role_and_label(Role::SpinButton, lang.pipe_split());
-            }
-            if page == 2 {
-                let principal = h
-                    .get_by_role_and_label(Role::Button, lang.pipe_stop_principal_8())
-                    .rect();
-                click_at(&mut h, principal.center());
-                h.run_steps(5);
-                assert_authored_plain(h.state(), device, "stop_principal_8", 0.0);
-            }
-            if page == 3 {
-                h.get_by_role_and_label(Role::ComboBox, lang.pipe_temperament());
-                h.get_by_role_and_label(Role::Button, lang.pipe_swell());
-            }
-            if let Some(dir) = &screenshots {
-                let suffix = if lang == Lang::En { "-en" } else { "" };
-                h.render()
-                    .unwrap()
-                    .save(dir.join(format!("pipe-{name}-1x{suffix}.png")))
-                    .unwrap();
-            }
-        }
-
-        h.state_mut()
-            .dispatch(Action::Ui(UiAction::SetDevicePage { device, page: 0 }));
-        h.run_steps(3);
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
-            .click();
-        h.run();
-        h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_accordion())
-            .click();
+        assert!(author_base(h.state(), device, id) < initial);
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
         h.run_steps(5);
-        assert_eq!(
-            h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
-                .value()
-                .as_deref(),
-            Some(lang.pipe_accordion())
-        );
-        h.get_by_role_and_label(Role::RadioButton, lang.pipe_acc_reeds())
-            .click();
-        h.run_steps(5);
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_register());
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_bass_register());
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_reversal());
-        h.get_by_role_and_label(Role::Slider, lang.pipe_acc_card_response());
-        h.get_by_role_and_label(Role::Slider, lang.pipe_acc_card_key_noise());
-        let save = |h: &mut egui_kittest::Harness<'_, App>, name: &str| {
-            if let Some(dir) = &screenshots {
-                let suffix = if lang == Lang::En { "-en" } else { "" };
-                h.render()
-                    .unwrap()
-                    .save(dir.join(format!("pipe-{name}-1x{suffix}.png")))
-                    .unwrap();
-            }
-        };
-        save(&mut h, "accordion");
-        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_build())
-            .click();
-        h.run();
-        h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_harmonium())
-            .click();
-        h.run_steps(5);
-        assert_authored_plain(h.state(), device, "acc_build", 1.0);
-        save(&mut h, "harmonium");
+        assert_eq!(author_base(h.state(), device, id), initial);
     }
+}
+
+#[test]
+fn the_works_tabs_follow_the_model_and_gospel_part_undoes_in_one_step() {
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = with_pipe(lang) else {
+            return;
+        };
+        page(&mut h, device, 0);
+        set_authored_param(h.state_mut(), device, "scanner", 0.0);
+        h.run_steps(6);
+        let menu_name = lang.devices_part_menu(lang.pipe_register());
+        let menu = h
+            .get_all_by_role(Role::Button)
+            .find(|node| {
+                node.accesskit_node()
+                    .label()
+                    .is_some_and(|label| label.starts_with(&menu_name))
+            })
+            .expect("Stops registration menu")
+            .rect()
+            .center();
+        click_at(&mut h, menu);
+        h.run_steps(5);
+        let gospel = h
+            .get_all_by_role(Role::MenuItemCheckBox)
+            .chain(h.get_all_by_role(Role::MenuItem))
+            .find(|node| node.accesskit_node().label().as_deref() == Some("Gospel"))
+            .expect("Gospel registration")
+            .rect()
+            .center();
+        click_at(&mut h, gospel);
+        h.run_steps(8);
+        assert_authored_plain(h.state(), device, "scanner", 6.0);
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        h.run_steps(6);
+        assert_authored_plain(h.state(), device, "scanner", 0.0);
+
+        page(&mut h, device, 1);
+        click_control(&mut h, Role::RadioButton, lang.pipe_pipes());
+        let wind = h
+            .get_all_by_role_and_label(Role::RadioButton, lang.pipe_wind())
+            .next()
+            .expect("Wind control context")
+            .rect()
+            .center();
+        click_at(&mut h, wind);
+        h.run_steps(7);
+        h.get_by_role_and_label(Role::Slider, lang.pipe_wind_pressure());
+        click_control(&mut h, Role::RadioButton, lang.pipe_tonewheel());
+        assert!(
+            h.query_by_role_and_label(Role::Slider, lang.pipe_wind_pressure())
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn the_harmonium_canvas_activates_the_build_and_hides_bass_registration() {
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = with_pipe(lang) else {
+            return;
+        };
+        click_control(&mut h, Role::RadioButton, lang.pipe_accordion());
+        click_control(&mut h, Role::RadioButton, lang.pipe_harmonium());
+        assert_authored_plain(h.state(), device, "acc_build", 1.0);
+        let harmonium = h.get_by_role_and_label(Role::RadioButton, lang.pipe_harmonium());
+        assert_eq!(
+            harmonium.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        assert!(
+            h.query_by_role_and_label(Role::RadioButton, lang.pipe_acc_bass())
+                .is_none()
+        );
+        page(&mut h, device, 1);
+        assert!(
+            h.query_by_role_and_label(Role::Slider, lang.pipe_bass_level())
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn snapshots_of_stops_and_works_for_every_model() {
+    let mut snapshots = SnapshotResults::new();
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let Some((mut h, device)) = with_pipe(lang) else {
+            return;
+        };
+        for (tag, name) in [
+            ("pipes", lang.pipe_pipes()),
+            ("accordion", lang.pipe_accordion()),
+            ("harmonium", lang.pipe_accordion()),
+            ("tonewheel", lang.pipe_tonewheel()),
+            ("transistor", lang.pipe_transistor()),
+        ] {
+            page(&mut h, device, 0);
+            click_control(&mut h, Role::RadioButton, name);
+            if tag == "harmonium" {
+                click_control(&mut h, Role::RadioButton, lang.pipe_harmonium());
+                assert_authored_plain(h.state(), device, "acc_build", 1.0);
+            }
+            h.hover_at(Pos2::new(900.0, 300.0));
+            h.run_steps(12);
+            snapshots.add(device_snapshot(
+                &mut h,
+                &format!("pipe-stops-{tag}{suffix}"),
+            ));
+            page(&mut h, device, 1);
+            if tag == "pipes" {
+                // The electrical models move even while idle. Keep the same resting pose
+                // across captures by using the Works canvas's animation toggle once.
+                let works = h
+                    .get_by_role_and_label(Role::Group, lang.pipe_works())
+                    .rect();
+                right_click(&mut h, works.min + Vec2::splat(12.0));
+                h.get_by_label(lang.devices_canvas_animation()).click();
+                h.run_steps(3);
+            }
+            h.hover_at(Pos2::new(900.0, 300.0));
+            h.run_steps(12);
+            snapshots.add(device_snapshot(
+                &mut h,
+                &format!("pipe-works-{tag}{suffix}"),
+            ));
+        }
+    }
+    snapshots.unwrap();
 }
