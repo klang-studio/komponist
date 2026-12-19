@@ -4,7 +4,8 @@
 //!   down by air loading and the second head ((1,1) × 0.94, (2,1) × 0.95, (0,2) × 0.97,
 //!   (3,1) × 0.97). Input weights are the mode shapes at the strike radius, output weights at the
 //!   microphone's radius and angle. The table of zeros and shapes is computed once per process
-//!   ([`prepare`]).
+//!   ([`prepare`]). Head, rimshot and cross-stick pulses have separate modal inputs, so they
+//!   keep their spatial weights when their contacts overlap.
 //! - **Two heads:** the four lowest modes couple with the resonant head (a 2 × 2 eigenproblem per
 //!   pair: an in-phase and an out-of-phase mode).
 //! - **Pitch drop:** tension modulation, `f = f0 (1 + γ E)` with `E` the smoothed energy of the six
@@ -21,7 +22,7 @@ use std::sync::OnceLock;
 use crate::exciter::{Contact, PulseBuf};
 use crate::filter::{Biquad, Rng, t60_coef};
 use crate::grid::Span;
-use crate::modal::{MAX_BLOCK, ModalBank};
+use crate::modal::{LANES, Lane, MAX_BLOCK, ModalBank, WeightedInput, mode_in_band};
 use crate::wires::{Rattle, SNARE_BANDS};
 
 /// Modes kept in the table.
@@ -130,6 +131,18 @@ pub enum Stroke {
     CrossStick,
 }
 
+const STROKES: [Stroke; 3] = [Stroke::Hit, Stroke::Rimshot, Stroke::CrossStick];
+
+impl Stroke {
+    fn radius(self, hit_radius: f32) -> f32 {
+        match self {
+            Stroke::Hit => hit_radius,
+            Stroke::Rimshot => 0.5,
+            Stroke::CrossStick => 0.88,
+        }
+    }
+}
+
 /// The physical description of one head, computed from the parameters.
 #[derive(Clone, Copy, Debug)]
 pub struct MembraneSpec {
@@ -204,9 +217,11 @@ pub struct Membrane {
     spec: MembraneSpec,
     fs: f32,
     bank: ModalBank,
-    origin: Vec<Origin>,
+    weights: [Vec<Lane>; STROKES.len()],
     used: usize,
-    pulses: PulseBuf,
+    /// The most recent stroke's weights also apply to sympathetic force.
+    stroke: Stroke,
+    pulses: [PulseBuf; STROKES.len()],
     rim_pulses: PulseBuf,
     wood_pulses: PulseBuf,
     e_ref: f32,
@@ -228,6 +243,7 @@ pub struct Membrane {
     /// The generator's state at construction: a reset restarts it there.
     rng_start: Rng,
     force: [f32; MAX_BLOCK],
+    other_forces: [[f32; MAX_BLOCK]; STROKES.len()],
     head: [f32; MAX_BLOCK],
     /// Silent since the end of a cell ([`crate::grid`]): its filters are clear and a render
     /// without input skips it.
@@ -242,9 +258,10 @@ impl Membrane {
             spec: MembraneSpec::default(),
             fs,
             bank: ModalBank::new(capacity, fs),
-            origin: vec![Origin::default(); capacity.div_ceil(8) * 8],
+            weights: std::array::from_fn(|_| vec![[0.0; LANES]; capacity.div_ceil(LANES).max(1)]),
             used: 0,
-            pulses: PulseBuf::new(fs),
+            stroke: Stroke::Hit,
+            pulses: std::array::from_fn(|_| PulseBuf::new(fs)),
             rim_pulses: PulseBuf::new(fs),
             wood_pulses: PulseBuf::new(fs),
             e_ref: 1.0,
@@ -265,6 +282,7 @@ impl Membrane {
             rng: Rng::new(seed),
             rng_start: Rng::new(seed),
             force: [0.0; MAX_BLOCK],
+            other_forces: [[0.0; MAX_BLOCK]; STROKES.len()],
             head: [0.0; MAX_BLOCK],
             asleep: true,
         };
@@ -360,16 +378,26 @@ impl Membrane {
                 j -= 1;
             }
         }
-        for slot in 0..cap {
-            if slot < k {
-                let i = order[slot];
-                let (t60, inw, outw, origin) = data[i];
-                self.bank.set_mode(slot, freqs[i], t60, inw, outw);
-                self.origin[slot] = origin;
-            } else {
-                self.bank.set_mode(slot, 100.0, 0.1, 0.0, 0.0);
+        for (slot, &i) in order[..k].iter().enumerate() {
+            let (t60, inw, outw, origin) = data[i];
+            let f = freqs[i];
+            self.bank.set_mode(slot, f, t60, inw, outw);
+            let audible = mode_in_band(f, fs);
+            for stroke in STROKES {
+                self.weights[stroke as usize][slot / LANES][slot % LANES] = if audible {
+                    shape_at(&table[origin.table], stroke.radius(s.strike_r)) * origin.factor
+                } else {
+                    0.0
+                };
             }
         }
+        for slot in k..cap {
+            self.bank.set_mode(slot, 100.0, 0.1, 0.0, 0.0);
+            for weights in &mut self.weights {
+                weights[slot / LANES][slot % LANES] = 0.0;
+            }
+        }
+        self.stroke = Stroke::Hit;
         self.used = k;
         self.bank.commit();
         self.e_ref = (0..6.min(k))
@@ -436,14 +464,11 @@ impl Membrane {
         self.drv_c = [r * w.cos(), r * w.sin()];
     }
 
-    fn weights_at(&mut self, r: f32) {
-        let table = table();
-        for slot in 0..self.used {
-            let o = self.origin[slot];
-            let w = shape_at(&table[o.table], r) * o.factor;
-            self.bank.set_inw(slot, w);
+    fn select_stroke(&mut self, stroke: Stroke) {
+        if self.stroke != stroke {
+            self.stroke = stroke;
+            self.bank.set_input_weights(&self.weights[stroke as usize]);
         }
-        self.bank.commit();
     }
 
     /// A strike at velocity `v` (0 … 1).
@@ -453,29 +478,25 @@ impl Membrane {
         let stroke = if self.spec.rim { stroke } else { Stroke::Hit };
         let fs = self.fs;
         let c = self.spec.contact;
+        self.select_stroke(stroke);
+        let pulse = &mut self.pulses[stroke as usize];
         match stroke {
             Stroke::Rimshot => {
-                self.weights_at(0.5);
-                self.pulses
-                    .strike(Contact::new(c.p, c.tau * 0.7), v, 1.0, fs, 0);
+                pulse.strike(Contact::new(c.p, c.tau * 0.7), v, 1.0, fs, 0);
                 let metal = Contact::new(1.5, 0.000_25);
                 self.rim_pulses.strike(metal, v, 1.0, fs, 0);
                 self.wood_pulses.strike(metal, v, 0.3, fs, 0);
             }
             Stroke::CrossStick => {
-                self.weights_at(0.88);
                 // Enough head motion to set the wires buzzing (reference cross-sticks keep
                 // 24–33 % of their energy above 2 kHz at 150 ms).
-                self.pulses
-                    .strike(Contact::new(1.8, 0.003), v * 0.6, 1.0, fs, 0);
+                pulse.strike(Contact::new(1.8, 0.003), v * 0.6, 1.0, fs, 0);
                 let metal = Contact::new(1.5, 0.000_25);
                 self.rim_pulses.strike(metal, v * 0.8, 0.35, fs, 0);
                 self.wood_pulses.strike(metal, v * 0.8, 1.0, fs, 0);
             }
             Stroke::Hit => {
-                let r = self.spec.strike_r;
-                self.weights_at(r);
-                self.pulses.strike(c, v, 1.0, fs, 0);
+                pulse.strike(c, v, 1.0, fs, 0);
                 self.stick_env = self.spec.stick * v * v;
             }
         }
@@ -489,7 +510,8 @@ impl Membrane {
             self.follow_energy();
         }
         let force = &mut self.force[..n];
-        self.pulses.read(force);
+        let primary = self.stroke as usize;
+        self.pulses[primary].read(force);
         let mut sym = false;
         for (f, e) in force.iter_mut().zip(extra) {
             if e.abs() > 1e-7 {
@@ -503,7 +525,33 @@ impl Membrane {
         self.asleep = false;
         let head = &mut self.head[..n];
         head.fill(0.0);
-        self.bank.process(force, head, span);
+        let mut others = self
+            .pulses
+            .iter_mut()
+            .zip(self.other_forces.iter_mut().zip(&self.weights))
+            .enumerate()
+            .filter_map(|(i, (pulse, (samples, weights)))| {
+                if i == primary || !pulse.busy() {
+                    return None;
+                }
+                pulse.read(&mut samples[..n]);
+                Some(WeightedInput {
+                    samples: &samples[..n],
+                    weights,
+                })
+            });
+        let (first, second) = (others.next(), others.next());
+        match (first, second) {
+            (Some(a), Some(b)) => self.bank.process_inputs(force, [a, b], head, span),
+            (Some(a), None) => self.bank.process_inputs(force, [a], head, span),
+            _ => self.bank.process(force, head, span),
+        }
+        // Click and wires still receive the combined, unweighted force.
+        for input in [first, second].into_iter().flatten() {
+            for (sample, other) in force.iter_mut().zip(input.samples) {
+                *sample += *other;
+            }
+        }
         let wires_on = self.spec.wires > 0.0;
         let click = self.spec.click / self.norm * 4.0;
         for i in 0..n {
@@ -576,7 +624,7 @@ impl Membrane {
     pub fn idle(&self) -> bool {
         self.bank.idle()
             && self.stick_env <= 1e-6
-            && !self.pulses.busy()
+            && !self.pulses.iter().any(PulseBuf::busy)
             && !self.rim_pulses.busy()
             && !self.wood_pulses.busy()
             && !self.wires.busy()
@@ -589,7 +637,7 @@ impl Membrane {
         self.bank.reset();
         self.rim_metal.reset();
         self.rim_wood.reset();
-        self.pulses.reset();
+        self.pulses.iter_mut().for_each(PulseBuf::reset);
         self.rim_pulses.reset();
         self.wood_pulses.reset();
         self.wires.reset();
@@ -611,7 +659,7 @@ impl Membrane {
         // A rimshot or cross-stick moved the head's input to its place; sympathetic input
         // enters at the stick's place again.
         if self.used > 0 {
-            self.weights_at(self.spec.strike_r);
+            self.select_stroke(Stroke::Hit);
         }
     }
 
