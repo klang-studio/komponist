@@ -58,6 +58,23 @@ let reduceMotion = reduced.matches;
 let paused = reduceMotion;
 const motion = document.querySelector("#motion");
 const visible = new Set();
+// Rendered width can change when opening the workspace or switching displays.
+function loadPreview(video) {
+  const width = video.previousElementSibling.naturalWidth;
+  const pixels = video.clientWidth * window.devicePixelRatio;
+  const high =
+    !video.dataset.standardOnly &&
+    window.devicePixelRatio > 1 &&
+    (!width || pixels > width);
+  const base = "previews/" + video.dataset.clip;
+  const src = base + (high ? "@2x.mp4" : ".mp4");
+  if (video.getAttribute("src") === src) return;
+  const time = video.currentTime;
+  video.classList.remove("playing");
+  video.src = src;
+  if (time) video.currentTime = time;
+}
+
 function update(video) {
   const active =
     visible.has(video) &&
@@ -69,9 +86,7 @@ function update(video) {
     video.pause();
     return;
   }
-  if (!video.hasAttribute("src")) {
-    video.src = "previews/" + video.dataset.clip + ".mp4";
-  }
+  loadPreview(video);
   if (video.paused) video.play().catch(() => video.classList.remove("playing"));
 }
 function sync() {
@@ -110,7 +125,13 @@ function observe(video, start = 0) {
       { once: true },
     );
   video.addEventListener("playing", () => video.classList.add("playing"));
-  video.addEventListener("error", () => video.classList.remove("playing"));
+  video.addEventListener("error", () => {
+    video.classList.remove("playing");
+    if (video.getAttribute("src")?.endsWith("@2x.mp4")) {
+      video.dataset.standardOnly = "true";
+      update(video);
+    }
+  });
   observer.observe(video);
 }
 document.querySelectorAll("video").forEach((video) => observe(video));
@@ -126,6 +147,7 @@ reduced.onchange = (e) => {
   sync();
   start();
 };
+window.addEventListener("resize", () => visible.forEach(update));
 document.addEventListener("visibilitychange", sync);
 dialog.addEventListener("toggle", sync);
 sync();
