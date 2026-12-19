@@ -60,7 +60,7 @@ device-name-kessel = Kessel
 device-description-kessel = Drum kit from physical models and analog circuits. Recordings: Karoryfer Samples and VCSL (CC0).
 
 device-name-pipe = Pipe
-device-description-pipe = Modelled tonewheel and transistor organs with a rotating speaker.
+device-description-pipe = Modeled pipe, tonewheel and transistor organs, plus accordion and harmonium.
 
 device-name-quartett = Quartett
 device-description-quartett = One member of the violin family. Use four tracks for a quartet.
