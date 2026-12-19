@@ -318,6 +318,45 @@ pub fn to_device_note(event: NoteEvent<()>) -> Option<DeviceNote> {
     })
 }
 
+use komponist_device_sdk::clap_abi::{
+    ext::note_name::{clap_note_name, clap_plugin_note_name},
+    plugin::clap_plugin,
+    string_sizes::CLAP_NAME_SIZE,
+};
+
+struct Names<T>(std::marker::PhantomData<T>);
+impl<T: AudioDefinition> Names<T> {
+    const EXTENSION: clap_plugin_note_name = clap_plugin_note_name {
+        count: Some(Self::count),
+        get: Some(Self::get),
+    };
+    unsafe extern "C" fn count(_: *const clap_plugin) -> u32 {
+        T::note_names().len() as u32
+    }
+    unsafe extern "C" fn get(_: *const clap_plugin, index: u32, out: *mut clap_note_name) -> bool {
+        let Some(&(key, label)) = T::note_names().get(index as usize) else {
+            return false;
+        };
+        if out.is_null() || key > 127 || label.len() >= CLAP_NAME_SIZE {
+            return false;
+        }
+        let mut name = [0; CLAP_NAME_SIZE];
+        for (dest, byte) in name.iter_mut().zip(label.bytes()) {
+            *dest = byte as _;
+        }
+        // SAFETY: CLAP supplies writable storage for one note name on get.
+        unsafe {
+            out.write(clap_note_name {
+                name,
+                key: key.into(),
+                channel: -1,
+                port: 0,
+            });
+        }
+        true
+    }
+}
+
 impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
     const CLAP_ID: &'static str = T::ID;
     const CLAP_DESCRIPTION: Option<&'static str> = None;
@@ -329,6 +368,11 @@ impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
         Some(self.data.clone() as Arc<_>)
     }
     unsafe fn clap_custom_extension(id: &CStr) -> *const c_void {
+        if id == komponist_device_sdk::clap_abi::ext::note_name::CLAP_EXT_NOTE_NAME
+            && !T::note_names().is_empty()
+        {
+            return std::ptr::from_ref(&Names::<T>::EXTENSION).cast();
+        }
         let taps = crate::meter::instrument_extension::<T>(id);
         if !taps.is_null() {
             return taps;

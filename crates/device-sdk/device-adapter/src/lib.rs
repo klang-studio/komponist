@@ -62,6 +62,12 @@ pub trait DeviceDefinition: Send + 'static {
 
 /// Builds the DSP for an effect or instrument.
 pub trait AudioDefinition: DeviceDefinition {
+    /// Static CLAP names on the first input port, shared by all channels.
+    /// Empty by default so other instruments expose no note-name extension.
+    fn note_names() -> &'static [(u8, &'static str)] {
+        &[]
+    }
+
     /// The DSP owns per-channel note addresses and resolves CLAP wildcards.
     const ADDRESSED_NOTES: bool = false;
     /// Named streams backed by the DSP's audio tap or gain-reduction reporting.
