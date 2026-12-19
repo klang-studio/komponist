@@ -278,7 +278,7 @@ fn layout(t: Lang) -> DeviceLayout {
             ],
         ),
         page(
-            t.quartett_corpus(),
+            t.quartett_instrument(),
             vec![
                 canvas(),
                 knob(8, 0, "mute"),

@@ -92,7 +92,7 @@ fn both_drawings_in_every_model_and_language() {
                 &mut h,
                 &format!("quartett-{model}-playing-1x{suffix}"),
             ));
-            page(&mut h, device, 1);
+            click(&mut h, Role::RadioButton, lang.quartett_instrument());
             h.get_by_value(lang.quartett_view_response());
             assert!(h.get_all_by_role(Role::Label).any(|n| {
                 n.accesskit_node()
