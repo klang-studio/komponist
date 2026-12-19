@@ -25,15 +25,20 @@ impl Noise {
     }
 
     pub(crate) fn next(&mut self) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
+        self.0 = noise_step(self.0);
         self.0
     }
 
     pub(crate) fn unit(&mut self) -> f32 {
         self.next() as f32 * (1.0 / 4_294_967_296.0)
     }
+}
+
+#[inline]
+pub(crate) fn noise_step(mut state: u32) -> u32 {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^ (state << 5)
 }
 
 /// Fractional line as in the Pipe spike, with storage allocated at activation.

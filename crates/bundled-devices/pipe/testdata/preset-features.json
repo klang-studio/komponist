@@ -69,6 +69,20 @@
     "tail.rms_l": -46.56,
     "tail.rms_r": -44.56
   },
+  "Harmonium": {
+    "body.high": -41.36,
+    "body.low": -20.85,
+    "body.mid": -17.62,
+    "body.peak": -0.61,
+    "body.rms_l": -13.98,
+    "body.rms_r": -13.71,
+    "tail.high": -47.65,
+    "tail.low": -28.11,
+    "tail.mid": -24.03,
+    "tail.peak": -4.03,
+    "tail.rms_l": -20.69,
+    "tail.rms_r": -20.43
+  },
   "Jazz Trio": {
     "body.high": -70.94,
     "body.low": -24.68,
@@ -82,6 +96,20 @@
     "tail.peak": -16.28,
     "tail.rms_l": -44.42,
     "tail.rms_r": -46.63
+  },
+  "Musette": {
+    "body.high": -40.0,
+    "body.low": -33.96,
+    "body.mid": -23.39,
+    "body.peak": -5.91,
+    "body.rms_l": -21.0,
+    "body.rms_r": -20.73,
+    "tail.high": -46.67,
+    "tail.low": -39.36,
+    "tail.mid": -30.15,
+    "tail.peak": -8.31,
+    "tail.rms_l": -27.63,
+    "tail.rms_r": -27.37
   },
   "Plenum": {
     "body.high": -48.76,
@@ -110,6 +138,20 @@
     "tail.peak": -12.43,
     "tail.rms_l": -40.86,
     "tail.rms_r": -44.2
+  },
+  "Tango": {
+    "body.high": -43.76,
+    "body.low": -32.26,
+    "body.mid": -25.46,
+    "body.peak": -9.21,
+    "body.rms_l": -22.64,
+    "body.rms_r": -22.38,
+    "tail.high": -50.94,
+    "tail.low": -39.67,
+    "tail.mid": -32.59,
+    "tail.peak": -10.12,
+    "tail.rms_l": -29.88,
+    "tail.rms_r": -29.61
   },
   "Trumpet Solo": {
     "body.high": -58.58,
