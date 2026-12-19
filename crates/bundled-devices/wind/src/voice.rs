@@ -28,7 +28,10 @@ pub struct Voice {
     blend: usize,
     transition: usize,
     target_velocity: f32,
-    velocity: f32,
+    pub(super) velocity: f32,
+    start_velocity: f32,
+    start_air: f32,
+    target_air: f32,
     seed: u32,
     spread: f32,
     delay: usize,
@@ -84,6 +87,9 @@ impl Voice {
             transition: 1,
             target_velocity: v as f32 / 127.,
             velocity: v as f32 / 127.,
+            start_velocity: v as f32 / 127.,
+            start_air: 0.,
+            target_air: 0.,
             spread: detune,
             delay,
             phase: 0.,
@@ -175,6 +181,19 @@ impl Voice {
         }
         amps
     }
+    pub fn current_pitch(&self) -> f32 {
+        let mut pitch = self.pitch;
+        pitch.advance(self.elapsed);
+        pitch.current
+    }
+    fn velocity_at(&self, dt: f32) -> f32 {
+        self.start_velocity
+            + (self.target_velocity - self.start_velocity) * (1. - (-dt / 0.04).exp())
+    }
+    fn air_at(&self, dt: f32) -> f32 {
+        let air = self.start_air + (self.target_air - self.start_air) * (1. - (-dt / 0.003).exp());
+        if air < 1e-12 { 0. } else { air }
+    }
     fn update(&mut self, bank: &Bank, p: &Controls, input: &Input, sr: f32) {
         // Control clocks belong to each voice, independent of host slicing.
         let step = ((sr / 750.).round() as usize)
@@ -184,15 +203,17 @@ impl Voice {
         self.elapsed = 0;
         let dt = step as f32 / sr;
         let t = (self.age + step) as f32 / sr;
-        self.velocity += (self.target_velocity - self.velocity) * (1. - (-dt / 0.04).exp());
-        let auto = breath::automatic(p, self.velocity, t, self.spread);
-        let target = input.read(p, self.key, auto);
-        if self.release.is_none() {
-            self.air += (target - self.air) * (1. - (-dt / 0.003).exp());
-            if self.air < 1e-12 {
-                self.air = 0.;
-            }
-        }
+        // Preview the endpoint for synthesis. An event may interrupt this ramp.
+        self.start_velocity = self.velocity;
+        self.start_air = self.air;
+        let velocity = self.velocity_at(dt);
+        let auto = breath::automatic(p, velocity, t, self.spread);
+        self.target_air = if self.release.is_none() {
+            input.read(p, self.key, auto)
+        } else {
+            self.air
+        };
+        let air = self.air_at(dt);
         let depth = p[Vibrato] * if p[Wheel] > 0. { input.cc[2] } else { 1. };
         let wave = (TAU * p[Rate] * (1. + 0.03 * self.spread) * t + 3. * self.spread).sin()
             * ((t - p[Delay] * 0.001) * 6.).clamp(0., 1.);
@@ -203,9 +224,9 @@ impl Voice {
         end.advance(step);
         let midi = 0.5 * (self.pitch.current + end.current) + p[Bend] * input.bend + cents * 0.01;
         self.freq = tuning::hz(midi) * p[Tuning] / 440.;
-        let pressure = (self.air
+        let pressure = (air
             + if p[VibType] == 0. {
-                self.air * vibrato * 0.004
+                air * vibrato * 0.004
             } else {
                 0.
             })
@@ -231,7 +252,7 @@ impl Voice {
             energy += floor * floor - amps[0] * amps[0];
             amps[0] = floor;
         }
-        let envelope = tongue::attack(p, t, self.velocity) * tongue::flutter(p, t);
+        let envelope = tongue::attack(p, t, velocity) * tongue::flutter(p, t);
         let gain = 0.135 * pressure * envelope * (1. + 0.17 * self.spread);
         let gate = ((pressure - reed::threshold(p)) * 32.).clamp(0., 1.);
         let scale = gain * gate / energy.sqrt().max(1e-6);
@@ -264,6 +285,10 @@ impl Voice {
             for samples in block.chunks_mut(16) {
                 self.lanes(samples, p[Growl], sr);
             }
+            // Measure from the same origin even across arbitrary host splits.
+            let dt = self.elapsed as f32 / sr;
+            self.air = self.air_at(dt);
+            self.velocity = self.velocity_at(dt);
             self.left -= n;
             self.blend = self.blend.saturating_sub(n);
             // Keep the original amplitude across arbitrary host slices. Rebase
