@@ -111,7 +111,6 @@ struct Lines {
     tb: WgDelay,
 }
 impl BowString {
-    #[cfg(test)]
     pub fn bridge_wave(&self) -> f32 {
         self.lb_y
     }

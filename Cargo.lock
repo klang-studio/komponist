@@ -2954,6 +2954,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-quartett",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
 ]
@@ -3342,6 +3343,7 @@ dependencies = [
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
+ "komponist-processor",
 ]
 
 [[package]]

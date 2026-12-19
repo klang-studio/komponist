@@ -153,6 +153,8 @@ impl Bank {
 }
 
 struct Processor {
+    motion: crate::motion::Motion,
+    rate: f32,
     bank: Option<Bank>,
     converter: Converter,
     patch: Patch,
@@ -170,6 +172,8 @@ struct Processor {
 impl Processor {
     fn new() -> Self {
         let mut p = Self {
+            motion: crate::motion::Motion::default(),
+            rate: INITIAL_RATE,
             bank: None,
             converter: Converter::new(INITIAL_RATE),
             patch: Patch::default(),
@@ -251,12 +255,16 @@ impl Processor {
     }
 }
 impl Dsp for Processor {
+    fn tap(&self) -> Option<std::sync::Arc<komponist_processor::SampleTap>> {
+        Some(self.motion.tap.clone())
+    }
     fn activate(&mut self, rate: f32) {
-        self.converter = Converter::new(if SAMPLE_RATES.contains(&rate) {
+        self.rate = if SAMPLE_RATES.contains(&rate) {
             rate
         } else {
             INITIAL_RATE
-        });
+        };
+        self.converter = Converter::new(self.rate);
         if self.bank.is_none() {
             self.bank = Some(Bank::new());
         }
@@ -344,6 +352,7 @@ impl Dsp for Processor {
         }
     }
     fn reset(&mut self) {
+        self.motion.reset();
         self.switch = None;
         self.pressure = 0;
         self.bend = 0.;
@@ -458,6 +467,8 @@ impl Dsp for Processor {
         for (left, right) in l.iter_mut().zip(r) {
             [*left, *right] = self.converter.next(|| bank.tick(&self.patch));
         }
+        self.motion
+            .publish(&bank.desks[bank.active].players[0], l.len(), self.rate);
     }
 }
 
@@ -477,6 +488,37 @@ mod tests {
         let mut out = [0.; N];
         p.process([&[]; 2], [&mut out, &mut [0.; N]]);
         out
+    }
+    #[test]
+    fn the_live_tap_distinguishes_stops_harmonics_and_plucks_without_allocating() {
+        let mut p = Processor::new();
+        p.activate(48000.);
+        let tap = p.tap().unwrap();
+        let mut frame = [0.; 16];
+        tap.want_frames(1 << 20);
+        for (art, key) in [(0., 71), (3., 71), (5., 81)] {
+            p.reset();
+            set(&mut p, "articulation", art);
+            set(&mut p, "string_auto", 3.);
+            assert_no_alloc(|| {
+                p.note_on(key, 98);
+                render::<4096>(&mut p);
+            });
+            tap.read_latest(&mut frame).unwrap();
+            assert!(frame.iter().all(|v| v.is_finite()));
+            assert!(frame[6] > 0., "{frame:?}");
+            assert_eq!(frame[13], art as f32 + 1.);
+            assert_eq!(frame[2] < 0., art == 5.);
+            assert_eq!(frame[12] == 0., art == 3.);
+            p.note_off(key);
+            render::<4096>(&mut p);
+            tap.read_latest(&mut frame).unwrap();
+            assert!(frame[6] <= 0.);
+        }
+        p.reset();
+        render::<256>(&mut p);
+        tap.read_latest(&mut frame).unwrap();
+        assert_eq!(frame, [0.; 16]);
     }
     #[test]
     fn silent_switches_apply_at_the_next_attack_and_model_tails_last_twenty_ms() {

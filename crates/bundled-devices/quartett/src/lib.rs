@@ -7,6 +7,8 @@ mod dsp;
 pub use device::{NAME, SPEC, group_params};
 mod instrument;
 mod instruments;
+pub mod motion;
+pub use instruments::{Model as InstrumentModel, model};
 mod output;
 mod player;
 mod processor;
