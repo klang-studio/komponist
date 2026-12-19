@@ -294,6 +294,50 @@ impl Player {
         let _ = t;
     }
 
+    /// A frame of the gesture already computed for the strings. Harmonics
+    /// use negative intervals so the drawing can place the touch at 1/n.
+    pub(crate) fn pose(&self, t: f64, frame: &mut [f32; 16]) {
+        for (i, s) in self.sx.iter().enumerate() {
+            let interval =
+                12. * (self.ctl[i].f0 / midi_hz(self.m.open[i] as f32, self.p.a4)).log2();
+            frame[i] = if s.harmonic {
+                -interval
+            } else if s.fingered {
+                interval.max(0.01)
+            } else {
+                0.
+            };
+            let held = self.held[..self.nheld]
+                .iter()
+                .any(|&(_, string)| string == i);
+            let breaking = self.bowed() && s.w_t > 0. && s.off_at.is_finite() && t < s.off_at;
+            if t >= s.on_at && (held || breaking) {
+                frame[4 + i] = 1.;
+            }
+        }
+        let c = &self.ctl[self.cur];
+        frame[8] = self.hand as f32;
+        frame[9] = match self.p.art {
+            Art::Tremolo => 0.5 - 0.045 * (TAU * t as f32 * self.p.trem_rate).cos(),
+            Art::Spiccato => {
+                0.45 + self.dir
+                    * 0.1
+                    * ((t - self.stroke_t0) as f32 / self.p.spiccato).clamp(0., 1.)
+            }
+            _ => self.pos / self.m.hair_m,
+        };
+        frame[10] = c.beta;
+        frame[11] = c.b;
+        frame[12] = if self.on_string && self.p.art.bowed() {
+            c.v
+        } else {
+            0.
+        };
+        frame[13] = self.p.art as u8 as f32 + 1.;
+        frame[14] = (t as f32 * TAU * 7.).sin();
+        frame[15] = if c.v < 0. { -1. } else { 1. };
+    }
+
     fn bow_point(&self, d: f32) -> (f32, f32, f32) {
         let kind_v = match self.m.kind {
             Inst::Violin | Inst::Viola => 1.0,

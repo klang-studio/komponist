@@ -26,6 +26,12 @@ pub enum Condition {
     Editing {
         param_id: u32,
     },
+    /// A live value in a half-open interval. A hidden group has no targets.
+    Range {
+        value: Value,
+        min: f32,
+        max: f32,
+    },
     Not(Box<Condition>),
     All(Vec<Condition>),
     Any(Vec<Condition>),
@@ -38,6 +44,9 @@ impl Condition {
                 Self::Selected { selector, .. } => canvas_key(selector),
                 Self::Hovered { target } | Self::Dragged { target } => canvas_key(target),
                 Self::Editing { .. } => true,
+                Self::Range { value, min, max } => {
+                    value.valid(coordinate) && coordinate(*min) && coordinate(*max) && min < max
+                }
                 Self::Not(inner) => inner.valid(depth + 1),
                 Self::All(all) | Self::Any(all) => {
                     (1..=8).contains(&all.len()) && all.iter().all(|c| c.valid(depth + 1))
@@ -46,15 +55,16 @@ impl Condition {
     }
 
     /// Whether the condition holds for the state `state` answers.
-    pub fn holds(&self, state: &impl PanelState) -> bool {
+    pub fn holds(&self, state: &impl PanelState, resolve: &impl Fn(&Value) -> f32) -> bool {
         match self {
             Self::Selected { selector, option } => state.selected(selector) == Some(*option),
             Self::Hovered { target } => state.hovered(target),
             Self::Dragged { target } => state.dragged(target),
             Self::Editing { param_id } => state.editing(*param_id),
-            Self::Not(inner) => !inner.holds(state),
-            Self::All(all) => all.iter().all(|c| c.holds(state)),
-            Self::Any(any) => any.iter().any(|c| c.holds(state)),
+            Self::Range { value, min, max } => (*min..*max).contains(&resolve(value)),
+            Self::Not(inner) => !inner.holds(state, resolve),
+            Self::All(all) => all.iter().all(|c| c.holds(state, resolve)),
+            Self::Any(any) => any.iter().any(|c| c.holds(state, resolve)),
         }
     }
 }
@@ -97,6 +107,9 @@ pub enum Action {
     },
     /// A top-level target reserves a rectangle for the current page's part-preset menu.
     PartMenu,
+    /// Non-interactive accessible label. An optional rounded reading
+    /// replaces the {0} placeholder in the localized label.
+    Describe { reading: Option<Value> },
     /// A click sets a parameter to this CLAP plain value, one undo step; the target reads as
     /// selected while the parameter has it.
     Set { param_id: u32, value: f64 },
@@ -124,6 +137,7 @@ impl Action {
             })
         };
         match self {
+            Self::Describe { reading } => reading.as_ref().is_none_or(|v| v.valid(coordinate)),
             Self::Select { selector, .. } => canvas_key(selector),
             Self::Set { value, .. } => value.is_finite(),
             Self::Toggle { .. } | Self::PartMenu => true,
@@ -152,6 +166,7 @@ impl Action {
             Self::Select { .. }
             | Self::Audition { .. }
             | Self::SelectPad { .. }
+            | Self::Describe { .. }
             | Self::PartMenu => [None, None],
             Self::Set { param_id, .. } | Self::Toggle { param_id } => [Some(*param_id), None],
             Self::Drag { x, y } => [x.map(|axis| axis.param_id), y.map(|axis| axis.param_id)],

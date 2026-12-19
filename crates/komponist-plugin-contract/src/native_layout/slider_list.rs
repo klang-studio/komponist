@@ -74,7 +74,7 @@ fn fits(list: &super::SliderList, tabs: usize, rows: u8) -> bool {
         tallest * sections.len() as f32 <= room
     })
 }
-use crate::params::{ParamInfo, param_flags};
+use crate::params::ParamInfo;
 
 /// Whether a cell's `slider_list` object has the documented shape; it needs the slider-lists
 /// capability (`supported`).
@@ -86,6 +86,7 @@ pub(super) fn slider_list_object(list: &Value, supported: bool) -> bool {
             array_of(options, |sections| {
                 array_of(sections, |section| {
                     section.is_object()
+                        && section.get("part").is_none_or(Value::is_string)
                         && section.get("labels").is_none_or(Value::is_object)
                         && section.get("rows").is_some_and(|rows| {
                             array_of(rows, |row| row.is_object() && row["param_id"].is_u64())
@@ -151,6 +152,12 @@ impl NativeLayout {
             "slider list does not fit its cell",
         )?;
         for section in list.sections.iter().flatten() {
+            if let Some(key) = &section.part {
+                check(
+                    self.param_group(key).is_some(),
+                    "unknown slider section part",
+                )?;
+            }
             if let Some(labels) = &section.labels {
                 self.validate_labels(labels, locales, true)?;
             }
@@ -168,7 +175,7 @@ impl NativeLayout {
 }
 
 /// A slider list's rows against the plugin's parameters (`ids`, which holds every ID the cell
-/// names): continuous parameters, and conditions inside their parameter's range.
+/// names): continuous or stepped parameters, with conditions inside their parameter's range.
 pub(super) fn validate_slider_rows(
     cell: &Cell,
     ids: &BTreeMap<u32, &ParamInfo>,
@@ -179,10 +186,6 @@ pub(super) fn validate_slider_rows(
         .flat_map(|list| list.sections.iter().flatten())
         .flat_map(|section| &section.rows)
     {
-        check(
-            ids[&row.param_id].flags & param_flags::STEPPED == 0,
-            "slider list rows are continuous parameters",
-        )?;
         if let Some(condition) = row.shown_when {
             let p = ids[&condition.param_id];
             check(
@@ -211,6 +214,7 @@ mod tests {
     fn list(rows: Vec<SliderRow>, labels: bool, min_rows: u8) -> SliderList {
         SliderList {
             sections: vec![vec![SliderSection {
+                part: None,
                 labels: labels.then(Default::default),
                 rows,
             }]],

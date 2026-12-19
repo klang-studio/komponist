@@ -13,6 +13,7 @@ use crate::views::devices::model::Card;
 /// One live channel in this frame: its value, and how long ago (ms) it last changed.
 pub(super) struct Channel {
     pub(super) value: f32,
+    pub(super) previous: [f32; 3],
     pub(super) elapsed: Option<f32>,
     pub(super) changed: bool,
 }
@@ -46,6 +47,7 @@ pub(super) fn channels(ui: &Ui, card: &Card, canvas: &Canvas, id: Id) -> BTreeMa
 struct ChannelHistory {
     /// The last value the device sent.
     last: f32,
+    previous: [f32; 3],
     /// When it last changed while the animation ran (`None`: not since the animation came on).
     changed_at: Option<f64>,
     /// The device sent no value last frame (bypassed): its next value starts no envelope.
@@ -67,11 +69,13 @@ fn update_channel_state(
         let last = previous.map_or(0.0, |h| h.last);
         let channel = Channel {
             value: if moving { last } else { 0.0 },
+            previous: [if moving { last } else { 0. }; 3],
             elapsed: None,
             changed: false,
         };
         let history = ChannelHistory {
             last,
+            previous: [last; 3],
             changed_at: None,
             paused: true,
         };
@@ -80,11 +84,13 @@ fn update_channel_state(
     if !moving {
         let channel = Channel {
             value: 0.0,
+            previous: [0.; 3],
             elapsed: None,
             changed: false,
         };
         let history = ChannelHistory {
             last: raw,
+            previous: [raw; 3],
             changed_at: None,
             paused: false,
         };
@@ -97,12 +103,17 @@ fn update_channel_state(
         None => None,
     };
     let elapsed = changed_at.map(|at| ((now - at) * 1000.0) as f32);
+    let trail = previous
+        .filter(|h| !h.paused)
+        .map_or([raw; 3], |h| [h.last, h.previous[0], h.previous[1]]);
     let channel = Channel {
+        previous: trail,
         value: raw,
         elapsed,
         changed,
     };
     let history = ChannelHistory {
+        previous: trail,
         last: raw,
         changed_at,
         paused: false,
@@ -115,10 +126,25 @@ mod channel_state_tests {
     use super::{ChannelHistory, update_channel_state};
 
     #[test]
+    fn history_is_newest_first_and_does_not_cross_a_pause() {
+        let (first, _) = update_channel_state(None, Some(1.), true, 0.);
+        let (second, _) = update_channel_state(Some(first), Some(2.), true, 1.);
+        let (third, _) = update_channel_state(Some(second), Some(3.), true, 2.);
+        let (last, channel) = update_channel_state(Some(third), Some(4.), true, 3.);
+        assert_eq!(channel.previous, [3., 2., 1.]);
+        let (paused, _) = update_channel_state(Some(last), None, true, 4.);
+        let (back, channel) = update_channel_state(Some(paused), Some(6.), true, 5.);
+        assert_eq!(channel.previous, [6.; 3]);
+        let (_, off) = update_channel_state(Some(back), Some(7.), false, 6.);
+        assert_eq!(off.previous, [0.; 3]);
+    }
+
+    #[test]
     fn switching_the_animation_off_and_on_starts_no_envelope() {
         // A counter at 42 whose last change was a second ago.
         let history = ChannelHistory {
             last: 42.0,
+            previous: [42.; 3],
             changed_at: Some(1.0),
             paused: false,
         };
@@ -140,6 +166,7 @@ mod channel_state_tests {
     fn a_bypass_pauses_the_motion_and_starts_no_envelope() {
         let history = ChannelHistory {
             last: 42.0,
+            previous: [42.; 3],
             changed_at: Some(1.0),
             paused: false,
         };
@@ -222,13 +249,13 @@ mod tests {
                 target: "pickup".into(),
             })),
         ]);
-        assert!(shown.holds(&state));
+        assert!(shown.holds(&state, &|_| 0.));
         assert!(
             !Condition::Selected {
                 selector: "model".into(),
                 option: 0
             }
-            .holds(&state)
+            .holds(&state, &|_| 0.)
         );
     }
 }

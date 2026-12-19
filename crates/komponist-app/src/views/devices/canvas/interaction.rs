@@ -97,6 +97,16 @@ pub(super) fn interact(
             continue;
         }
         let target_id = id.with(("target", target.id));
+        if let TargetAction::Describe { reading } = target.action {
+            let name = (scene.label)(target.label).unwrap_or(target.label);
+            let name = reading.as_ref().map_or_else(
+                || name.to_owned(),
+                |v| name.replace("{0}", &format!("{:.0}", scene.value(v))),
+            );
+            ui.interact(bounds, target_id, Sense::hover())
+                .widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+            continue;
+        }
         // egui hits rectangles: where another target's outline holds the pointer, this one's
         // bounding box gives way to it (the later one would win, also outside its outline). It
         // still takes the keyboard focus and reaches screen readers.
@@ -142,7 +152,9 @@ pub(super) fn interact(
                     cells::set_native_selection(ui.ctx(), card, selector, usize::from(*option));
                 }
             }
-            TargetAction::PartMenu => unreachable!("the host widget handles the part menu"),
+            TargetAction::Describe { .. } | TargetAction::PartMenu => {
+                unreachable!("the host widget handles the part menu")
+            }
             TargetAction::SelectPad { pad, selection } => {
                 let Some(bank) = card.pad_bank() else {
                     continue;
@@ -258,8 +270,10 @@ pub(super) fn interact(
 fn pointed(ui: &Ui, targets: &[Target<'_>]) -> Option<usize> {
     let pos = ui.input(|input| input.pointer.latest_pos())?;
     targets.iter().rposition(|t| {
-        !matches!(t.action, TargetAction::PartMenu)
-            && t.clip.contains(pos)
+        !matches!(
+            t.action,
+            TargetAction::PartMenu | TargetAction::Describe { .. }
+        ) && t.clip.contains(pos)
             && geometry::contains(&t.outline, pos)
     })
 }

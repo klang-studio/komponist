@@ -76,10 +76,19 @@ pub(super) struct Scene<'a> {
 
 impl Scene<'_> {
     pub(super) fn value(&self, value: &Value) -> f32 {
-        match value {
-            Value::Fixed(value) => *value,
-            Value::Live(live) => self.live(live),
-        }
+        value.resolve(
+            |v| self.live(v),
+            |name, age| {
+                self.channels.get(name).map_or(0., |c| match age {
+                    0 => c.value,
+                    _ => c
+                        .previous
+                        .get(usize::from(age) - 1)
+                        .copied()
+                        .unwrap_or_default(),
+                })
+            },
+        )
     }
 
     fn live(&self, live: &Live) -> f32 {
@@ -102,7 +111,10 @@ impl Scene<'_> {
         else {
             return Some(place);
         };
-        if when.as_ref().is_some_and(|when| !when.holds(self.state)) {
+        if when
+            .as_ref()
+            .is_some_and(|when| !when.holds(self.state, &|v| self.value(v)))
+        {
             return None;
         }
         let mut inner = Affine::IDENTITY;

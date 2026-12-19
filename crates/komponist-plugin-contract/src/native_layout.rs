@@ -1271,6 +1271,8 @@ fn one_row() -> u8 {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderSection {
+    /// Optional part menu for this selector option.
+    pub part: Option<String>,
     pub labels: Option<Labels>,
     pub rows: Vec<SliderRow>,
 }
@@ -1305,12 +1307,17 @@ pub mod slider_metrics {
     pub const TAB_HEIGHT: f32 = 19.0;
     pub const TAB_GAP: f32 = 2.0;
 
+    /// Three columns keep six choices in the same two-row well as four.
+    pub fn tab_columns(options: usize) -> usize {
+        if options == 6 { 3 } else { 2 }
+    }
+
     /// The height the tabs of `options` take, with the gap below them; 0 without tabs.
     pub fn tabs_height(options: usize) -> f32 {
         if options == 0 {
             return 0.0;
         }
-        let rows = options.div_ceil(2) as f32;
+        let rows = options.div_ceil(tab_columns(options)) as f32;
         // Inset above the well, the well (rows and their gutters), the gap below it.
         2.0 * TAB_GAP + rows * (TAB_HEIGHT + TAB_GAP) + TAB_GAP + TAB_GAP
     }

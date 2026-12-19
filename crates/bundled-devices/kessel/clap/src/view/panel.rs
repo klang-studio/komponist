@@ -421,7 +421,11 @@ fn controls(panel: &mut Panel, drum: Drum, page: usize, index: usize) {
                         })
                 })
                 .collect();
-            vec![SliderSection { labels: None, rows }]
+            vec![SliderSection {
+                part: None,
+                labels: None,
+                rows,
+            }]
         })
         .collect();
     // Slider tab labels follow the model enum, as on Forte.

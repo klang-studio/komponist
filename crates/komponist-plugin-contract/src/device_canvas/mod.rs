@@ -206,19 +206,14 @@ impl Shape {
         }
     }
 
-    fn collect_toggle_parameter_ids(&self, ids: &mut BTreeSet<u32>) {
+    fn visit_actions(&self, visit: &mut impl FnMut(&Action)) {
         match self {
             Self::Group { children, .. } => {
                 for child in children {
-                    child.collect_toggle_parameter_ids(ids);
+                    child.visit_actions(visit);
                 }
             }
-            Self::Target {
-                action: Action::Toggle { param_id },
-                ..
-            } => {
-                ids.insert(*param_id);
-            }
+            Self::Target { action, .. } => visit(action),
             _ => {}
         }
     }
@@ -317,12 +312,21 @@ impl DisplayList {
         list.valid().then_some(list)
     }
 
+    /// Visit every target without allocating a boxed iterator per shape.
+    pub fn visit_actions(&self, mut visit: impl FnMut(&Action)) {
+        for shape in self.frames.iter().flat_map(|frame| &frame.shapes) {
+            shape.visit_actions(&mut visit);
+        }
+    }
+
     /// The Boolean parameters edited by targets, including those without a native layout cell.
     pub fn toggle_parameter_ids(&self) -> BTreeSet<u32> {
         let mut ids = BTreeSet::new();
-        for shape in self.frames.iter().flat_map(|frame| &frame.shapes) {
-            shape.collect_toggle_parameter_ids(&mut ids);
-        }
+        self.visit_actions(|action| {
+            if let Action::Toggle { param_id } = action {
+                ids.insert(*param_id);
+            }
+        });
         ids
     }
 

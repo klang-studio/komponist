@@ -13,6 +13,7 @@ workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+komponist-tokens.workspace = true
 komponist-device-adapter.workspace = true
 komponist-device-core.workspace = true
 komponist-device-sdk.workspace = true

@@ -8,7 +8,7 @@ use crate::string::*;
 
 pub struct Instrument {
     pub player: Player,
-    strings: [BowString; 4],
+    pub(crate) strings: [BowString; 4],
     pub body: Body,
     radiation: Option<crate::arco::Radiation>,
     memory: bool,
