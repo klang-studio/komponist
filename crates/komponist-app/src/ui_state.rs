@@ -13,7 +13,7 @@ use std::time::Instant;
 use komponist_model::automation::{Lane, LaneId};
 use komponist_model::params::ParamId;
 use komponist_model::{
-    ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, TrackId,
+    ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, Track, TrackId,
 };
 use komponist_plugin_manager::MissingPlugin;
 use komponist_tokens::size;
@@ -200,8 +200,8 @@ pub struct TrackMacrosView {
     pub mapping: Option<TrackId>,
     /// Bumped when Escape cancels the current drag, before the pointer is released.
     pub(crate) range_drag_epoch: u64,
-    /// Tracks with a collapsed macro card.
-    pub collapsed: BTreeSet<TrackId>,
+    /// Explicit card state per track. Unassigned cards start collapsed.
+    pub collapsed: BTreeMap<TrackId, bool>,
     /// The macro knob currently hovered or dragged, and whether it is in the inspector.
     pub hovered: Option<(TrackId, u8, bool)>,
     /// A mapping-list target to highlight when the device chain is revealed.
@@ -209,6 +209,14 @@ pub struct TrackMacrosView {
 }
 
 impl TrackMacrosView {
+    /// A manual choice takes precedence over the current assignments.
+    pub fn is_collapsed(&self, track: &Track) -> bool {
+        self.collapsed
+            .get(&track.id)
+            .copied()
+            .unwrap_or_else(|| track.macros.0.iter().all(|slot| slot.mappings.is_empty()))
+    }
+
     /// The zero-based selected slot of the track.
     pub fn selected(&self, track: TrackId) -> u8 {
         self.selected.get(&track).copied().unwrap_or_default()

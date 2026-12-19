@@ -43,6 +43,7 @@ fn authored_snapshot_harness(mut app: App, lang: Lang) -> Harness<'static, App> 
     // Hold audio before the first frame so the live bridge cannot add late blocks during
     // the capture. The sampler control messages still reach the bridge.
     app.engine_mut().hold_engine().expect("engine held");
+    let app = crate::snapshot_region::with_open_macros(app);
     harness(app.with_lang(lang))
 }
 

@@ -1364,6 +1364,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     drop(defaults);
     let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &edits);
     page(&mut app, device, 0);
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     h.run_steps(2);
     let suffix = match lang {

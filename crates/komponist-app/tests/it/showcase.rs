@@ -1110,6 +1110,7 @@ fn the_demo_matches_the_new_look_overview() {
                     app.dispatch(Action::Ui(UiAction::OpenInspector));
                 }
                 Window::Devices => {
+                    app.ui_mut().track_macros.collapsed.insert(lead.id, false);
                     app.dispatch(Action::Ui(UiAction::OpenClip(lead_a.id)));
                     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
                     if app.ui().layout.dock_maximized {
