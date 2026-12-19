@@ -241,9 +241,10 @@ pub enum DisplayPoll {
     Unchanged,
     /// A new revision and its list.
     Updated { revision: u64, list: DisplayList },
-    /// The device gave no valid list now (`draw` may fail for a while): the host keeps what it
-    /// drew and asks again on its next poll.
+    /// The device has no list available yet; the host keeps what it drew and tries again.
     Unavailable,
+    /// This revision uses an invalid or incompatible display list. Wait for a new revision.
+    Rejected { revision: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

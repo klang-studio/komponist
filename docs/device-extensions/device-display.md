@@ -24,7 +24,9 @@ of at most 262,144 bytes. Return zero when no list is available. Motion that fol
 The payload is a UTF-8 JSON object with a `frames` array. Each frame has a distinct `key` from
 the layout and a `shapes` array in painter order. The host discards frames for keys outside the
 visible layout and rejects invalid payloads before drawing, also on the receiving end of the
-bridge. A payload has at most 16 frames and 4,096 shapes, every shape inside a group counting, and
+bridge. Use a host and plugin built against the same display contract. A nonempty rejected list
+is reported in the host diagnostic log, and that revision is not drawn or retried. Return zero
+when the list is temporarily unavailable. A payload has at most 16 frames and 4,096 shapes, every shape inside a group counting, and
 at most 1,024 points in a path. Groups and conditions nest at most 8 deep.
 
 Coordinates are `[x, y]` in the canvas's units with the origin at the top left. With a
@@ -97,10 +99,12 @@ accessible name. Its `action` is one of:
 - `{"select": {"selector": key, "option": n}}`: a click picks the option; the target reads as a
   radio button;
 - `{"select_pad": {"pad": n}}`: opens the zero-based pad's page in the declared tab bank. The
-  target reads as a button and uses the same local selection as the tab.
+  target reads as a button and uses the same local selection as the tab. An optional
+  `"selection": {"selector": key, "option": n}` picks a zero-based option of a selector on the
+  destination page when it exists.
 - `"part_menu"`: a top-level target positions the native part-preset menu for the page's parameter
   group. Its bounds anchor the menu in the canvas. The same menu stays in the card header on
-  pages without such a target.
+  pages where the canvas has no usable anchor.
 - `{"set": {"param_id": id, "value": v}}`: a click sets the parameter to the CLAP plain value, one
   undo step; the target reads as a radio button, selected while the parameter has the value;
 - `{"toggle": {"param_id": id}}`: a click or Space while focused flips a writable stepped

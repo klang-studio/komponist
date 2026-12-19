@@ -572,6 +572,11 @@ impl DirectDevice {
                     self.display_revision = Some(revision);
                     self.display = Some(Arc::new(list));
                 }
+                Some(DisplayPoll::Rejected { revision }) => {
+                    eprintln!("{}", crate::DISPLAY_REJECTED);
+                    self.display_revision = Some(revision);
+                    self.display = None;
+                }
                 // Keep what is drawn and ask again on the next poll.
                 Some(DisplayPoll::Unavailable) => self.display_revision = None,
                 None => {

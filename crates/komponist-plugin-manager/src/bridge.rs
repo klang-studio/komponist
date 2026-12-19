@@ -986,6 +986,12 @@ impl Bridge {
         }
     }
 
+    fn reject_display(&mut self, revision: u64) {
+        eprintln!("{}", crate::DISPLAY_REJECTED);
+        self.display_revision = Some(revision);
+        self.display = None;
+    }
+
     /// Switches realtime/offline processing. The bridge deactivates and re-activates the plugin
     /// for it, so a running device is `Loading` (fallback audio) until the bridge confirms, like a
     /// re-activation for another rate.
@@ -1890,10 +1896,10 @@ impl Bridge {
                                     self.display_revision = Some(revision);
                                     self.display = Some(Arc::new(list));
                                 }
-                                // Keep what is drawn; the next poll asks again.
-                                None => self.display_revision = None,
+                                None => self.reject_display(revision),
                             }
                         }
+                        DisplayReply::Rejected { revision } => self.reject_display(revision),
                         DisplayReply::Unavailable => self.display_revision = None,
                     }
                 }
