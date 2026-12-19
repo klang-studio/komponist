@@ -1009,10 +1009,12 @@ impl KomponistExtensions for ClapPlugin {
 
         let poll = device_canvas::poll(self.instance.borrow_mut().plugin_handle().as_raw(), drawn)?;
         match &poll {
-            DisplayPoll::Updated { list, .. }
+            DisplayPoll::Updated { revision, list }
                 if !list.valid_toggle_parameters(|| self.params()) =>
             {
-                Some(DisplayPoll::Unavailable)
+                Some(DisplayPoll::Rejected {
+                    revision: *revision,
+                })
             }
             _ => Some(poll),
         }

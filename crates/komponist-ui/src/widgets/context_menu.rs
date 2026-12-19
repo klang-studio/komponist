@@ -527,6 +527,11 @@ impl<'a, A: Clone> ContextMenu<'a, A> {
 
     /// Toggles a menu below `button` on a primary click, including keyboard activation.
     pub fn show_below(self, button: &Response) -> Option<A> {
+        self.show_below_with_gap(button, 0.0)
+    }
+
+    /// Like [`Self::show_below`], with extra space between the button and the menu.
+    pub fn show_below_with_gap(self, button: &Response, gap: f32) -> Option<A> {
         let ctx = &button.ctx;
         let opening = button.clicked();
         if opening {
@@ -536,7 +541,7 @@ impl<'a, A: Clone> ContextMenu<'a, A> {
                 ctx.data_mut(|d| d.remove::<MenuState>(id));
                 return None;
             }
-            Self::open_at(ctx, button.id, button.rect.left_bottom());
+            Self::open_at(ctx, button.id, button.rect.left_bottom() + vec2(0.0, gap));
         }
         self.show(button, opening, Some(button.rect))
     }

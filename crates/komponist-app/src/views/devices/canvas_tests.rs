@@ -999,6 +999,65 @@ fn of_two_targets_with_one_bounding_box_the_one_under_the_pointer_takes_it() {
         h.run();
         assert_eq!(auditioned(&h), [key], "a click at {at} of the square");
     }
+
+    // The pointer is over the upper triangle while the lower one has keyboard focus.
+    h.get_by_role_and_label(Role::Button, "lower").focus();
+    h.run();
+    h.state_mut().1.clear();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(auditioned(&h), [62]);
+}
+
+#[test]
+fn a_part_menu_anchor_needs_room_for_the_button() {
+    use komponist_plugin_contract::device_canvas::{Action as TargetAction, Shape};
+    use std::sync::Arc;
+
+    let mut h = instrument_harness(Lang::En);
+    let mut card = h.state_mut().0.clone();
+    card.part = Some(super::parts::PartHead {
+        group: "part".into(),
+        name: "Part".into(),
+        factory: vec![],
+        saved: vec![],
+        current: Default::default(),
+        matched: None,
+        source: "Studio".into(),
+        naming: false,
+    });
+    let display = Arc::make_mut(card.display.as_mut().unwrap());
+    display.frames[0].shapes.push(Shape::Target {
+        id: "part-menu".into(),
+        points: vec![[20.0, 20.0], [205.0, 20.0], [205.0, 60.0], [20.0, 60.0]],
+        label: "part-menu".into(),
+        action: TargetAction::PartMenu,
+    });
+    let mut h = komponist_ui::snapshot::builder(1.0)
+        .with_size(egui::vec2(520.0, 260.0))
+        .build_ui_state(
+            |ui, card| {
+                let canvas = card
+                    .current_page()
+                    .unwrap()
+                    .cells
+                    .iter()
+                    .find(|cell| {
+                        card.native_cell(cell)
+                            .is_some_and(|native| native.canvas.is_some())
+                    })
+                    .unwrap();
+                let rect = cell_rect(canvas).translate(ui.min_rect().min.to_vec2());
+                assert!(super::canvas::part_menu_anchor(ui, card, canvas, rect).is_some());
+                ui.set_clip_rect(egui::Rect::from_min_max(
+                    egui::pos2(rect.right() - 15.0, rect.top()),
+                    rect.max,
+                ));
+                assert!(super::canvas::part_menu_anchor(ui, card, canvas, rect).is_none());
+            },
+            card,
+        );
+    h.run();
 }
 
 /// Sixth review: a canvas without a view box maps one unit onto the whole panel, so a group that

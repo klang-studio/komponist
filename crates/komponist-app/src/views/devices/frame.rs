@@ -147,34 +147,60 @@ fn expanded(
     let id = cu.scope_id().with("head");
     let head_response = cu.interact(head, id, Sense::click_and_drag());
     let palette = TrackPalette::new(at.track.hue.0);
-    let menu_button = head_controls(cu, ctx, card, &palette, head);
+    let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
+    let mut cells = body;
+    if matches!(card.state, CardState::Ok)
+        && let Some(reason) = &card.warning
+    {
+        let y = message(
+            cu,
+            card,
+            body,
+            t.devices_state_warning(),
+            None,
+            color::STATE_WARNING,
+        );
+        let tip_rect = Rect::from_min_max(body.min, pos2(body.right(), y));
+        let r = cu.interact(tip_rect, cu.scope_id().with("warning"), Sense::hover());
+        Tip::new(t.devices_state_warning())
+            .detail(reason)
+            .attach(&r);
+        cells.min.y = y.max(body.top());
+    }
+    let anchor = if matches!(card.state, CardState::Ok) && card.part.is_some() {
+        card.current_page().and_then(|page| {
+            page.cells.iter().find_map(|cell| {
+                let rect = cell_rect(cell).translate(cells.min.to_vec2());
+                (rect.bottom() <= body.bottom())
+                    .then(|| super::canvas::part_menu_anchor(cu, card, cell, rect))
+                    .flatten()
+            })
+        })
+    } else {
+        None
+    };
+    let menu_button = head_controls(cu, ctx, card, &palette, head, anchor.is_some());
     menu(ctx, card, &head_response, Some(menu_button), at);
     asset_drop(cu, ctx, card, head);
 
-    let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
     match &card.state {
         CardState::Ok => {
-            let mut y = body.top();
-            if let Some(reason) = &card.warning {
-                y = message(
-                    cu,
-                    card,
-                    body,
-                    t.devices_state_warning(),
-                    None,
-                    color::STATE_WARNING,
-                );
-                let tip_rect = Rect::from_min_max(body.min, pos2(body.right(), y));
-                let r = cu.interact(tip_rect, cu.scope_id().with("warning"), Sense::hover());
-                Tip::new(t.devices_state_warning())
-                    .detail(reason)
-                    .attach(&r);
-            }
-            let cells = Rect::from_min_max(pos2(body.left(), y.max(body.top())), body.max);
-            if card.bypass {
-                bypassed(cu, |cu| cells_body(cu, ctx, card, at, body, cells));
-            } else {
+            let mut draw = |cu: &mut Ui| {
                 cells_body(cu, ctx, card, at, body, cells);
+                if let (Some(bounds), Some(part)) = (anchor, &card.part) {
+                    cu.scope_builder(
+                        UiBuilder::new()
+                            .id_salt("canvas-part-menu")
+                            .max_rect(bounds)
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| super::parts::button(ui, ctx.actions, card, part),
+                    );
+                }
+            };
+            if card.bypass {
+                bypassed(cu, draw);
+            } else {
+                draw(cu);
             }
         }
         CardState::Loading => {
@@ -452,6 +478,7 @@ fn head_controls(
     card: &Card,
     palette: &TrackPalette,
     head: Rect,
+    canvas_part_menu: bool,
 ) -> Response {
     let t = ctx.lang;
     let ppp = cu.pixels_per_point();
@@ -489,8 +516,10 @@ fn head_controls(
     if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
     }
-    if let Some(part) = &card.part {
-        super::parts::button(&mut row, ctx, card, part);
+    if let Some(part) = &card.part
+        && !canvas_part_menu
+    {
+        super::parts::button(&mut row, ctx.actions, card, part);
     }
 
     let rest = row.available_rect_before_wrap();

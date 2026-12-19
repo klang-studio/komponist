@@ -1026,9 +1026,10 @@ impl Bridge {
                     Some(DisplayPoll::Unchanged) => DisplayReply::Unchanged,
                     Some(DisplayPoll::Updated { revision, list }) => match list.encode() {
                         Some(list) => DisplayReply::Updated { revision, list },
-                        None => DisplayReply::Unavailable,
+                        None => DisplayReply::Rejected { revision },
                     },
                     Some(DisplayPoll::Unavailable) => DisplayReply::Unavailable,
+                    Some(DisplayPoll::Rejected { revision }) => DisplayReply::Rejected { revision },
                 };
                 self.send(BridgeMsg::DeviceDisplay { request, reply });
             }

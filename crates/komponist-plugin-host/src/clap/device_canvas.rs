@@ -25,12 +25,13 @@ pub(super) fn poll(plugin: &clap_plugin, drawn: Option<u64>) -> Option<DisplayPo
     let mut bytes = vec![0; MAX_BYTES];
     // SAFETY: The buffer has the advertised capacity, is writable, and is dropped after the call.
     let written = unsafe { draw(plugin, bytes.as_mut_ptr(), MAX_BYTES as u32) };
-    Some(
-        match bytes.get(..written as usize).and_then(DisplayList::decode) {
+    Some(match written {
+        0 => DisplayPoll::Unavailable,
+        _ => match bytes.get(..written as usize).and_then(DisplayList::decode) {
             Some(list) => DisplayPoll::Updated { revision, list },
-            None => DisplayPoll::Unavailable,
+            None => DisplayPoll::Rejected { revision },
         },
-    )
+    })
 }
 
 #[cfg(test)]
@@ -47,11 +48,11 @@ mod tests {
 
     /// Fails once, as a device whose snapshot is not ready yet, then draws.
     unsafe extern "C" fn draw(_: *const clap_plugin, out: *mut u8, capacity: u32) -> u32 {
-        if DRAWS.fetch_add(1, Ordering::SeqCst) == 0 {
-            return 0;
-        }
-        let list =
-            br#"{"frames":[{"key":"scope","shapes":[{"kind":"path","points":[[0,0],[1,1]],"stroke":{"role":"ink"}}]}]}"#;
+        let list: &[u8] = match DRAWS.fetch_add(1, Ordering::SeqCst) {
+            0 => return 0,
+            1 => br#"{"frames":[{"key":"scope","shapes":[{"kind":"path","points":[[0,0],[1,1]],"stroke":{"role":"ink"}}]}]}"#,
+            _ => br#"{"frames":[{"key":"scope","shapes":[{"kind":"target","action":"unknown_action"}]}]}"#,
+        };
         assert!(list.len() <= capacity as usize);
         // SAFETY: The host's buffer holds `capacity` bytes.
         unsafe { std::ptr::copy_nonoverlapping(list.as_ptr(), out, list.len()) };
@@ -97,5 +98,11 @@ mod tests {
         assert_eq!(list.frames[0].key, "scope");
         assert_eq!(poll(&plugin, Some(42)), Some(DisplayPoll::Unchanged));
         assert_eq!(DRAWS.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            poll(&plugin, None),
+            Some(DisplayPoll::Rejected { revision })
+        );
+        assert_eq!(poll(&plugin, Some(revision)), Some(DisplayPoll::Unchanged));
+        assert_eq!(DRAWS.load(Ordering::SeqCst), 3);
     }
 }
