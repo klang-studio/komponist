@@ -10,6 +10,7 @@
 
 mod board;
 mod options;
+mod room;
 mod strings;
 mod tuning;
 mod voice;
@@ -17,6 +18,7 @@ mod voice;
 use crate::upright_table::PARTIALS;
 use board::Board;
 pub use options::UprightOptions;
+use room::Room;
 use strings::{FIRST_STRING, STRINGS, Strings};
 use voice::Voice;
 
@@ -89,20 +91,18 @@ pub struct Upright {
     options: UprightOptions,
     voices: Box<[Voice]>,
     board: Board,
+    room: Room,
     strings: Strings,
     send: Box<[f32]>,
     resonance: Box<[f32]>,
     out: [Box<[f32]>; 2],
-    /// The strings' and the board's share of `out`, before [`Self::body_fade`] scales it.
+    /// Stereo body response before folding it into the centred source.
     body: [Box<[f32]>; 2],
     pedals: [bool; 16],
     order: u64,
     last_key: u8,
-    /// Frames left of the body's fade after a choke of everything (0: none runs). The body and
-    /// the sympathetic strings fade with the choked voices over [`Self::choke_frames`] and are
-    /// cleared when it ends; [`Self::render`] ends a chunk there, so the cut lands on the same
-    /// sample at any block size. A strike during the fade sounds as usual, only what it feeds
-    /// into the body until the fade ends is lost.
+    /// Frames left in a global choke. End the chunk at the fade boundary
+    /// so all shared tails clear on the same sample at any block size.
     body_fade: u32,
     /// Chunks rendered, so tests can see a silent engine skip its work.
     #[cfg(test)]
@@ -129,6 +129,7 @@ impl Upright {
             options,
             voices: (0..SLOTS).map(|_| Voice::new()).collect(),
             board: Board::new(rate),
+            room: Room::new(rate),
             strings: Strings::new(rate, options.pedal_resonance),
             send: vec![0.; CHUNK].into_boxed_slice(),
             resonance: vec![0.; CHUNK].into_boxed_slice(),
@@ -160,13 +161,18 @@ impl Upright {
         self.options
     }
 
+    fn clear_tails(&mut self) {
+        self.body_fade = 0;
+        self.room.reset();
+        self.board.reset();
+        self.strings.reset();
+    }
+
     pub fn reset(&mut self) {
         for v in self.voices.iter_mut() {
             v.gate = Gate::Free;
         }
-        self.body_fade = 0;
-        self.board.reset();
-        self.strings.reset();
+        self.clear_tails();
         self.strings.set_pedal(false);
         self.pedals = [false; 16];
         // The strike count seeds each voice's noise: a reset plays the same notes the same way.
@@ -182,11 +188,12 @@ impl Upright {
             .count()
     }
 
-    /// Whether any voice, the sympathetic strings or the soundboard's tail still sounds.
+    /// True once all voices and shared resonances have died away.
     pub fn is_silent(&self) -> bool {
         self.voices.iter().all(|v| v.gate == Gate::Free)
             && !self.strings.active.contains(&true)
             && self.board.is_silent()
+            && self.room.is_silent()
     }
 
     pub fn state(&self) -> UprightState {
@@ -295,8 +302,7 @@ impl Upright {
         // keeps its course.
         if key.is_none() && id.is_none() && channel.is_none() && self.body_fade == 0 {
             if self.is_silent() {
-                self.board.reset();
-                self.strings.reset();
+                self.clear_tails();
             } else {
                 self.body_fade = frames;
             }
@@ -340,9 +346,7 @@ impl Upright {
             self.board_gain = self.options.board;
             self.width = self.options.width;
             if self.body_fade > 0 {
-                self.body_fade = 0;
-                self.board.reset();
-                self.strings.reset();
+                self.clear_tails();
             }
             return;
         }
@@ -376,8 +380,6 @@ impl Upright {
         send.fill(0.);
         let [l, r] = &mut self.out;
         let (l, r) = (&mut l[..frames], &mut r[..frames]);
-        l.fill(0.);
-        r.fill(0.);
         let [body_l, body_r] = &mut self.body;
         let (body_l, body_r) = (&mut body_l[..frames], &mut body_r[..frames]);
         body_l.fill(0.);
@@ -386,11 +388,13 @@ impl Upright {
             if v.gate == Gate::Free {
                 continue;
             }
-            v.render(send, l, r);
+            v.render(send);
             if v.finished() {
                 v.gate = Gate::Free;
             }
         }
+        // Keep the dry sum before adding sympathetic strings to the body send.
+        l.copy_from_slice(send);
         if self.options.pedal_resonance > 0. || self.strings.active.contains(&true) {
             self.strings.voiced = [false; STRINGS];
             for v in self.voices.iter() {
@@ -416,35 +420,24 @@ impl Upright {
             *x *= self.board_gain;
         }
         self.board.render(send, 1., body_l, body_r);
-        if self.body_fade > 0 {
-            // `render` never lets a chunk run past the fade's end.
-            for (bl, br) in body_l.iter_mut().zip(body_r.iter_mut()) {
-                let gain = self.body_fade as f32 / fade_frames;
-                *bl *= gain;
-                *br *= gain;
+        let fading = self.body_fade > 0;
+        let target = self.options.width;
+        for ((l, r), (bl, br)) in l.iter_mut().zip(r).zip(body_l.iter().zip(body_r.iter())) {
+            let [left, right] = self.room.tick(*l + 0.5 * (bl + br));
+            self.width += self.smooth * (target - self.width);
+            let mid = 0.5 * (left + right);
+            let side = 0.5 * (left - right) * self.width;
+            let mut gain = OUTPUT_GAIN * self.options.gain;
+            // Fade the complete output, including energy still in the room.
+            if self.body_fade > 0 {
+                gain *= self.body_fade as f32 / fade_frames;
                 self.body_fade -= 1;
             }
-            if self.body_fade == 0 {
-                self.board.reset();
-                self.strings.reset();
-            }
-        }
-        for ((l, r), (bl, br)) in l
-            .iter_mut()
-            .zip(r.iter_mut())
-            .zip(body_l.iter().zip(body_r.iter()))
-        {
-            *l += bl;
-            *r += br;
-        }
-        let target = self.options.width;
-        for (l, r) in l.iter_mut().zip(r.iter_mut()) {
-            self.width += self.smooth * (target - self.width);
-            let mid = 0.5 * (*l + *r);
-            let side = 0.5 * (*l - *r) * self.width;
-            let gain = OUTPUT_GAIN * self.options.gain;
             *l = ((mid + side) * gain).clamp(-1., 1.);
             *r = ((mid - side) * gain).clamp(-1., 1.);
+        }
+        if fading && self.body_fade == 0 {
+            self.clear_tails();
         }
     }
 }
@@ -461,6 +454,43 @@ mod tests {
             id: NO_ID,
             velocity: 100,
         }
+    }
+
+    #[test]
+    fn bass_and_treble_are_centred_but_spacious() {
+        let mut piano = Upright::new(48_000., UprightOptions::default());
+        let (mut l, mut r) = (vec![0.; 48_000], vec![0.; 48_000]);
+        for key in [24, 36, 48, 60, 72, 84] {
+            l.fill(0.);
+            r.fill(0.);
+            assert_no_alloc::assert_no_alloc(|| {
+                piano.reset();
+                piano.note_on(note(key));
+                piano.render(&mut l, &mut r);
+            });
+            let power = |x: &[f32]| x.iter().map(|&v| v * v).sum::<f32>();
+            let (left, right) = (power(&l), power(&r));
+            let balance = 10. * (left / right).log10();
+            assert!(balance.abs() < 0.3, "key {key}: {balance} dB");
+            let side = l.iter().zip(&r).map(|(a, b)| (a - b).powi(2)).sum::<f32>();
+            assert!(side > 0.01 * (left + right), "key {key} collapsed to mono");
+        }
+    }
+
+    #[test]
+    fn zero_width_folds_the_room_to_mono() {
+        let mut piano = Upright::new(
+            48_000.,
+            UprightOptions {
+                width: 0.,
+                ..Default::default()
+            },
+        );
+        let (mut l, mut r) = ([0.; 4096], [0.; 4096]);
+        piano.note_on(note(36));
+        piano.render(&mut l, &mut r);
+        assert!(l.iter().any(|x| x.abs() > 0.001));
+        assert_eq!(l, r);
     }
 
     /// How key `key` sounds: held if any of its voices is, else its first sounding voice.

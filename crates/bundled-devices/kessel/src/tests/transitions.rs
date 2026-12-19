@@ -235,3 +235,30 @@ fn a_model_that_never_sounded_starts_at_full_level() {
         );
     }
 }
+
+#[test]
+fn saturated_acoustic_ride_processes_without_allocations() {
+    let ride = |blocks: &[usize]| {
+        let mut e = engine_with(
+            RATE,
+            &[
+                ("ride_model", 0.0),
+                ("kit_room", 0.0),
+                ("kit_resonance", 0.0),
+            ],
+        );
+        let mut output = Vec::new();
+        // Keep the attacks closer than the 5 ms release, also filling the fade reserve.
+        for note in 0..24 {
+            let art = if note % 2 == 0 { Art::Bow } else { Art::Bell };
+            assert_no_alloc::assert_no_alloc(|| e.strike(art, 110));
+            output.extend(render_blocks(&mut e, 64, blocks));
+        }
+        output.extend(render_blocks(&mut e, 512, blocks));
+        output
+    };
+    let whole = ride(&[64]);
+    let split = ride(&[7, 17, 3, 32]);
+    assert!(rms(&whole[12 * 64..]) > 1e-4);
+    assert_eq!(whole, split);
+}
