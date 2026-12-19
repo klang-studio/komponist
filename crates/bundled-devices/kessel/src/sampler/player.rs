@@ -1,11 +1,15 @@
 //! The player of the acoustic hi-hat and ride (RT, never allocating).
 
-use super::store::{Store, store};
+use super::store::{Store, Take, store};
 use super::{PHASES, SOURCE_RATE, Set, TABLES, TAPS};
 use crate::filter::undb;
 
-/// At most this many recordings sound at once per cymbal; a further one replaces the quietest.
+/// Playback slots per cymbal, excluding tails already fading out.
 const PLAYS: usize = 12;
+/// Enough extra tails to move all three recordings in one closed hi-hat strike.
+const RELEASES: usize = 3;
+/// Fade time of a displaced recording (s).
+const RELEASE_TIME: f32 = 0.005;
 /// Velocity layers a set records at most ([`Set::files`]: four each).
 const LAYERS: usize = 4;
 /// The extra decay fade starts after this time (s).
@@ -29,6 +33,7 @@ struct Play {
     age: u32,
     lp: f32,
     bright: f32,
+    release_left: u32,
 }
 
 impl Play {
@@ -47,7 +52,12 @@ impl Play {
         age: 0,
         lp: 0.0,
         bright: 0.0,
+        release_left: 0,
     };
+
+    fn recording<'a>(&self, store: &'a Store) -> &'a Take {
+        &store.set(self.set).layers[self.layer as usize].takes[self.take as usize]
+    }
 }
 
 /// The settings a strike latches.
@@ -76,6 +86,8 @@ pub struct Cymbal {
     store: Option<&'static Store>,
     fs: f32,
     plays: [Play; PLAYS],
+    releases: [Play; RELEASES],
+    release_frames: u32,
     /// The next round robin of every set's velocity layers.
     turn: [[u8; LAYERS]; 10],
     lp_a: f32,
@@ -88,6 +100,8 @@ impl Cymbal {
             store: store().ok(),
             fs,
             plays: [Play::OFF; PLAYS],
+            releases: [Play::OFF; RELEASES],
+            release_frames: (RELEASE_TIME * fs).round().max(2.0) as u32,
             turn: [[0; LAYERS]; 10],
             lp_a: (-2.0 * std::f32::consts::PI * 2000.0 / fs).exp(),
         }
@@ -95,12 +109,29 @@ impl Cymbal {
 
     /// Starts recording `set` at velocity `v` (0 … 1) with an extra `gain`.
     pub fn play(&mut self, set: Set, v: f32, gain: f32, c: Controls) {
+        self.play_layers(&[(set, gain)], v, c);
+    }
+
+    fn play_layers(&mut self, layers: &[(Set, f32)], v: f32, c: Controls) {
         let Some(store) = self.store else {
             return;
         };
-        if v <= 0.0 || gain <= 0.0 {
+        if v <= 0.0 {
             return;
         }
+        let mut started = [false; PLAYS];
+        for &(set, gain) in layers {
+            if gain > 0.0 {
+                let Some(slot) = self.next_slot(store, &started) else {
+                    break;
+                };
+                self.start(slot, store, set, v, gain, c);
+                started[slot] = true;
+            }
+        }
+    }
+
+    fn start(&mut self, slot: usize, store: &Store, set: Set, v: f32, gain: f32, c: Controls) {
         let s = store.set(set);
         let (layer, g) = s.pick(v);
         let takes = s.layers[layer].takes.len() as u8;
@@ -115,19 +146,6 @@ impl Cymbal {
             rate * (1.0 / c.decay.max(0.05) - 1.0)
         } else {
             0.0
-        };
-        let slot = match self.plays.iter().position(|p| !p.on) {
-            Some(i) => i,
-            None => {
-                let mut q = 0;
-                for i in 1..PLAYS {
-                    let (a, b) = (&self.plays[i], &self.plays[q]);
-                    if a.gain * a.fade < b.gain * b.fade {
-                        q = i;
-                    }
-                }
-                q
-            }
         };
         self.plays[slot] = Play {
             on: true,
@@ -144,13 +162,39 @@ impl Cymbal {
             age: 0,
             lp: 0.0,
             bright: c.bright,
+            release_left: 0,
         };
+    }
+
+    fn next_slot(&mut self, store: &Store, started: &[bool; PLAYS]) -> Option<usize> {
+        if let Some(slot) = self.plays.iter().position(|p| !p.on) {
+            return Some(slot);
+        }
+        // Keep all ringing tails intact when the fade reserve is itself full.
+        let release = self.releases.iter_mut().find(|p| !p.on)?;
+        let level = |p: &Play| p.recording(store).level_at(p.pos as usize) * p.gain * p.fade;
+        let (slot, _) = self
+            .plays
+            .iter()
+            .enumerate()
+            // The component recordings of one strike must not displace one another.
+            .filter(|(i, _)| !started[*i])
+            .map(|(i, p)| (i, level(p)))
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))?;
+        *release = self.plays[slot];
+        release.release_left = self.release_frames;
+        Some(slot)
     }
 
     /// Chokes the sounding recordings that `which` selects with a ramp of `t60` seconds.
     pub fn choke(&mut self, which: fn(Set) -> bool, t60: f32) {
         let mul = undb(-60.0 / (t60 * self.fs));
-        for p in self.plays.iter_mut().filter(|p| p.on && which(p.set)) {
+        for p in self
+            .plays
+            .iter_mut()
+            .chain(&mut self.releases)
+            .filter(|p| p.on && which(p.set))
+        {
             p.choke_mul = p.choke_mul.min(mul);
         }
     }
@@ -160,11 +204,31 @@ impl Cymbal {
         let Some(store) = self.store else {
             return;
         };
-        let half = TAPS / 2 - 1;
         let fade_start = (FADE_START * self.fs) as u32;
         let lp_a = self.lp_a;
-        for p in self.plays.iter_mut().filter(|p| p.on) {
-            let x = &store.set(p.set).layers[p.layer as usize].takes[p.take as usize];
+        let release_steps = (self.release_frames - 1) as f32;
+        Self::render_plays::<false>(&mut self.plays, out, store, fade_start, lp_a, release_steps);
+        Self::render_plays::<true>(
+            &mut self.releases,
+            out,
+            store,
+            fade_start,
+            lp_a,
+            release_steps,
+        );
+    }
+
+    fn render_plays<const RELEASING: bool>(
+        plays: &mut [Play],
+        out: &mut [f32],
+        store: &Store,
+        fade_start: u32,
+        lp_a: f32,
+        release_steps: f32,
+    ) {
+        let half = TAPS / 2 - 1;
+        for p in plays.iter_mut().filter(|p| p.on) {
+            let x = &p.recording(store).samples;
             let table = &store.tables[p.table as usize];
             for o in out.iter_mut() {
                 let i = p.pos as usize;
@@ -191,7 +255,17 @@ impl Cymbal {
                 s *= 1.0 / 32768.0;
                 p.lp = s + lp_a * (p.lp - s);
                 let y = s + p.bright * (s - p.lp);
-                *o += y * p.gain * p.fade;
+                let sample = y * p.gain * p.fade;
+                if RELEASING {
+                    p.release_left -= 1;
+                    *o += sample * (p.release_left as f32 / release_steps);
+                    if p.release_left == 0 {
+                        p.on = false;
+                        break;
+                    }
+                } else {
+                    *o += sample;
+                }
                 if p.age > fade_start {
                     p.fade *= p.fade_mul;
                 }
@@ -214,9 +288,15 @@ impl Cymbal {
         };
         let closed = (1.0 - w).sqrt();
         let s = shoulder.clamp(0.0, 1.0);
-        self.play(Set::ClosedTip, v, gain * closed * (1.0 - s).sqrt(), c);
-        self.play(Set::ClosedShank, v, gain * closed * s.sqrt(), c);
-        self.play(other, v, gain * w.sqrt(), c);
+        self.play_layers(
+            &[
+                (Set::ClosedTip, gain * closed * (1.0 - s).sqrt()),
+                (Set::ClosedShank, gain * closed * s.sqrt()),
+                (other, gain * w.sqrt()),
+            ],
+            v,
+            c,
+        );
     }
 
     /// An open hi-hat: `opening` 0 loose … 1 fully open, an equal-power crossfade between the
@@ -226,8 +306,14 @@ impl Cymbal {
         let x = opening.clamp(0.0, 1.0) * 3.0;
         let i = (x as usize).min(2);
         let w = x - i as f32;
-        self.play(STEPS[i], v, gain * (1.0 - w).sqrt(), c);
-        self.play(STEPS[i + 1], v, gain * w.sqrt(), c);
+        self.play_layers(
+            &[
+                (STEPS[i], gain * (1.0 - w).sqrt()),
+                (STEPS[i + 1], gain * w.sqrt()),
+            ],
+            v,
+            c,
+        );
     }
 
     /// The pedal's chick. Chokes the open recordings.
@@ -237,11 +323,12 @@ impl Cymbal {
     }
 
     pub fn idle(&self) -> bool {
-        self.plays.iter().all(|p| !p.on)
+        self.plays.iter().chain(&self.releases).all(|p| !p.on)
     }
 
     pub fn reset(&mut self) {
         self.plays = [Play::OFF; PLAYS];
+        self.releases = [Play::OFF; RELEASES];
         self.turn = [[0; LAYERS]; 10];
     }
 
@@ -259,5 +346,103 @@ impl Cymbal {
     #[cfg(test)]
     pub fn loaded(&self) -> bool {
         self.store.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assert_no_alloc::assert_no_alloc;
+    use komponist_device_core::testing::RATE;
+
+    #[test]
+    fn full_ride_fades_the_quiet_recording_while_the_new_attack_plays() {
+        let controls = Controls {
+            bright: 0.6,
+            ..Controls::default()
+        };
+        let mut full = Cymbal::new(RATE);
+        let mut tail = Cymbal::new(RATE);
+        let mut attack = Cymbal::new(RATE);
+        assert!(full.loaded());
+        let mut lead_in = vec![0.0; (RATE * 0.5) as usize];
+        for cymbal in [&mut full, &mut tail] {
+            cymbal.play(Set::Bow, 1.0, 1.0, controls);
+            cymbal.render(&mut lead_in);
+        }
+        for _ in 1..PLAYS {
+            full.play(Set::Bow, 1.0, 1.0, controls);
+        }
+        // Put the naturally quiet tail after a fresh hit with the same gain and fade.
+        full.plays.swap(0, 1);
+        assert!(full.plays.iter().all(|p| p.on));
+        assert_eq!(full.plays[0].gain, full.plays[1].gain);
+        assert_eq!(full.plays[0].fade, full.plays[1].fade);
+        let mut baseline = Cymbal::new(RATE);
+        baseline.plays = full.plays;
+        let release_frames = full.release_frames as usize;
+        let frames = release_frames + 32;
+        let mut actual = vec![0.0; frames];
+        let mut unchanged = vec![0.0; frames];
+        let mut old_tail = vec![0.0; frames];
+        let mut new_hit = vec![0.0; frames];
+
+        assert_no_alloc(|| {
+            full.play(Set::Bell, 1.0, 1.0, controls);
+            full.render(&mut actual);
+            baseline.render(&mut unchanged);
+            tail.render(&mut old_tail);
+            attack.play(Set::Bell, 1.0, 1.0, controls);
+            attack.render(&mut new_hit);
+        });
+
+        assert_eq!(full.plays[1].set, Set::Bell);
+        assert!(full.releases.iter().all(|p| !p.on));
+        assert!(new_hit.iter().any(|sample| sample.abs() > 0.01));
+        assert!(old_tail.iter().any(|sample| sample.abs() > 0.001));
+        for i in 0..frames {
+            let removed = i.min(release_frames - 1) as f32 / (release_frames - 1) as f32;
+            let expected = unchanged[i] + new_hit[i] - old_tail[i] * removed;
+            assert!(
+                (actual[i] - expected).abs() < 5e-6,
+                "frame {i}: expected {expected}, got {}",
+                actual[i]
+            );
+        }
+    }
+
+    #[test]
+    fn full_hat_can_fade_three_tails_and_reuses_the_reserve() {
+        let mut hat = Cymbal::new(RATE);
+        let controls = Controls::default();
+        for _ in 0..PLAYS {
+            hat.play(Set::Open, 1.0, 1.0, controls);
+        }
+        assert!(hat.plays.iter().all(|p| p.on));
+        assert_no_alloc(|| hat.hat_closed(1.0, 0.25, 0.5, 1.0, controls));
+        for set in [Set::ClosedTip, Set::ClosedShank, Set::Loose] {
+            assert!(hat.plays.iter().any(|p| p.on && p.set == set));
+        }
+        assert!(hat.releases.iter().all(|p| p.on && p.set == Set::Open));
+        let remaining = hat.release_frames;
+        assert_no_alloc(|| hat.hat_pedal(1.0, 1.0, controls));
+        assert!(hat.plays.iter().all(|p| p.set != Set::Pedal));
+        assert!(
+            hat.releases
+                .iter()
+                .all(|p| p.on && p.release_left == remaining)
+        );
+
+        let mut out = vec![0.0; remaining as usize];
+        assert_no_alloc(|| {
+            hat.render(&mut out);
+            hat.hat_pedal(1.0, 1.0, controls);
+        });
+        assert!(hat.plays.iter().any(|p| p.on && p.set == Set::Pedal));
+        assert_eq!(hat.releases.iter().filter(|p| p.on).count(), 1);
+        hat.plays.fill(Play::OFF);
+        assert!(!hat.idle(), "the fading tail keeps the sampler awake");
+        hat.reset();
+        assert!(hat.idle());
     }
 }

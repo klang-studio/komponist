@@ -1,8 +1,9 @@
 //! **Kessel**: a drum kit with acoustic, analog and FM models (concept and spike in the internal notes, `proposals/devices/kessel`, `spikes/kessel`).
 //!
 //! Seven components (kick, snare with its clap, three toms, hi-hat, ride, crash) are objects
-//! that keep ringing: a strike adds energy, nothing is ever stolen. Every component plays its
-//! acoustic, analog or FM model ([`params::common::MODEL`]).
+//! that keep ringing as strikes add energy. Recorded hi-hat and ride tails are faded out when
+//! their playback slots are full (see the sampler). Every component plays its acoustic, analog
+//! or FM model ([`params::common::MODEL`]).
 //!
 //! - Acoustic kick and snare: modal membranes with two heads, pitch drop, shell, wires and rim
 //!   (`membrane`, `wires`, `modal`, `exciter`).
