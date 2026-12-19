@@ -71,6 +71,12 @@ first change the last breakpoint holds. `map` scales the result from 0–1 onto 
 evaluates live values on every frame and repaints while an envelope runs, without calling the
 device.
 
+Use a curve for nonlinear movement. For example, `{"channel":"position","points":[[0,0],[1,30],[2,50]]}`
+maps 1.5 to 40. Supply 2–64 pairs with strictly increasing inputs. Values outside the input
+range use the nearest endpoint. Optional `relative_to` subtracts another channel before mapping.
+Optional `history` selects the current sample (0) or one of the last three UI frames (1–3).
+Motion disabled clears the trail.
+
 ### Groups and conditions
 
 A group moves, fades and shows its children together. Its `transform` first stretches them by
@@ -88,6 +94,7 @@ A group with `when` shows only while its condition holds:
 | `{"hovered": {"target": id}}` | the pointer is over the target, or it has the keyboard focus |
 | `{"dragged": {"target": id}}` | the target is being dragged |
 | `{"editing": {"param_id": id}}` | a control or target of the card edits the parameter |
+| `{"range":{"value":number,"min":low,"max":high}}` | the fixed or animated number is at least low and below high |
 | `{"not": condition}`, `{"all": […]}`, `{"any": […]}` | the combination holds (`all` and `any` take 1–8) |
 
 ### Targets
@@ -96,6 +103,8 @@ A target is an invisible area the user points at; groups with `hovered` and `dra
 feedback. Its `id` is unique in the frame and its `label` is a key of the canvas's `labels`, its
 accessible name. Its `action` is one of:
 
+- `{"describe":{"reading":number}}` exposes a non-interactive AccessKit label. The optional
+  fixed or animated reading replaces `{0}` with the rounded value.
 - `{"select": {"selector": key, "option": n}}`: a click picks the option; the target reads as a
   radio button;
 - `{"select_pad": {"pad": n}}`: opens the zero-based pad's page in the declared tab bank. The
@@ -106,7 +115,8 @@ accessible name. Its `action` is one of:
   group. Its bounds anchor the menu in the canvas. The same menu stays in the card header on
   pages where the canvas has no usable anchor.
 - `{"set": {"param_id": id, "value": v}}`: a click sets the parameter to the CLAP plain value, one
-  undo step; the target reads as a radio button, selected while the parameter has the value;
+  undo step. The target reads as a radio button, selected while the parameter has the value.
+  A writable listed parameter can use these targets as its only control on the card.
 - `{"toggle": {"param_id": id}}`: a click or Space while focused flips a writable stepped
   parameter with CLAP plain range 0–1, one undo step. The target reads as a checkbox whose
   checked state follows the current value. The host rejects a display list whose toggle names

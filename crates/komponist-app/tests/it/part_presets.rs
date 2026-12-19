@@ -34,7 +34,7 @@ const SNARE: [u32; 2] = [4, 5];
 
 /// The fixture in `project` (a new track), its card in the dock, the user's settings (and parts)
 /// at `settings`: `None` without the fixture.
-fn parts_app(
+pub(super) fn parts_app(
     dir: &Path,
     lang: Lang,
     settings: Option<PathBuf>,

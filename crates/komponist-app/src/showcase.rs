@@ -23,6 +23,7 @@
 //! | Chip | see `pixel` | Pixel („Chip Chord“, chip arpeggio): an octave countermelody to the Lead from bar 9 |
 //! | Tines | see `forte` | Forte („Velvet“), syncopated voicings in the first eight bars |
 //! | Upright | see `forte` | Forte („Parlour“, the Upright model): broken piano chords in bars 9–16 |
+//! | Cello | see `quartett` | Quartett, plucked answers and a bowed ending in bars 5–8 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |
 //!
@@ -56,6 +57,7 @@ pub use sampler::{GeneralSamplerFixture, general_sampler_fixture};
 pub mod forte;
 pub mod kessel;
 pub mod pixel;
+pub mod quartett;
 pub mod surf;
 
 /// Builds the demo from the authenticated installed plugins and generates its audio assets.
@@ -354,6 +356,7 @@ fn build(
     surf::add_track(&mut project, host)?;
     pixel::add_track(&mut project, host)?;
     forte::add_tracks(&mut project, host)?;
+    quartett::add_track(&mut project, host)?;
     add_automation(&mut project, &d);
     add_track_macros(&mut project, &d);
     Ok(project)

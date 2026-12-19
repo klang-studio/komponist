@@ -1364,6 +1364,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     drop(defaults);
     let (mut app, device) = app_with_hexa_in(lang, "E-Piano", &edits);
     page(&mut app, device, 0);
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     h.run_steps(2);
     let suffix = match lang {
@@ -1454,7 +1455,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
 
     // The matrix with the mockup's routes, and route 3's target menu open on „Op 2“.
     let (app, _) = app_with_matrix(lang);
-    let mut h = harness(app);
+    let mut h = harness(crate::snapshot_region::with_open_macros(app));
     h.run_steps(2);
     shoot(&mut h, "matrix", results);
     let target = format!("Route 3 · {}", lang.param_hexa_target());

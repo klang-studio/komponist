@@ -529,47 +529,110 @@ pub(crate) fn chooser_button(ui: &mut Ui, rect: Rect, id: Id, lang: Lang, label:
     r
 }
 
-/// The automation button of a header (button reference design, owner, 2026-12-10): a plastic
-/// [`widgets::metrics::HEADER_TOGGLE`] button like M S R I, `surface.4` (`surface.5` while the
-/// lanes are shown), the spline icon in `tint`.
+/// How an automation toggle looks: whether its owner has lanes, shows them or writes them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ToggleLook {
+    /// The owner has at least one lane (otherwise a click opens the target chooser).
+    pub lanes: bool,
+    /// The lanes are shown.
+    pub shown: bool,
+    /// A write pass records into one of the owner's lanes.
+    pub writing: bool,
+    /// The icon colour of hidden lanes: the owner's colour.
+    pub ink: Color32,
+    /// Paint the toggle of an owner without lanes at rest. Where it is not revealed it appears
+    /// with the hover of its header (second line of a track header).
+    pub reveal: bool,
+}
+
+/// The width of a header's automation toggle: [`m::TOGGLE_WIDTH`], or for an owner without
+/// lanes [`m::TOGGLE_WIDTH_EMPTY`], which has room for the plus shown on hover.
+pub(crate) fn toggle_width(lanes: bool) -> f32 {
+    if lanes {
+        m::TOGGLE_WIDTH
+    } else {
+        m::TOGGLE_WIDTH_EMPTY
+    }
+}
+
+/// The automation toggle of a header (automation-toggle proposal, variant B, owner 2026-12-11,
+/// internal notes): a flat spline icon without a button surface, so it does not read as a fifth
+/// track state beside M S R I. Right-aligned at `right`, centred on `center_y`. The icon is in the
+/// owner's colour while lanes are hidden, `text.1` while they are shown and `state.record` on a
+/// `state.record-surface` while a pass writes; hover gives it a `surface.3` ground. An owner
+/// without lanes shows a plus before the icon on hover; a click then opens the target chooser.
 pub(crate) fn toggle(
     ui: &mut Ui,
     right: f32,
     center_y: f32,
     id: Id,
     lang: Lang,
-    shown: bool,
-    tint: Color32,
+    look: ToggleLook,
 ) -> Response {
-    let [w, h] = widgets::metrics::HEADER_TOGGLE;
-    let rect = Rect::from_min_size(pos2(right - w, center_y - h / 2.0), vec2(w, h));
-    let label = if shown {
+    let h = m::TOGGLE_HEIGHT;
+    let hit = Rect::from_min_max(
+        pos2(right - toggle_width(look.lanes), center_y - h / 2.0),
+        pos2(right, center_y + h / 2.0),
+    );
+    let label = if look.shown {
         lang.automation_hide()
     } else {
         lang.automation_show()
     };
-    let r = ui.interact(rect, id, Sense::click());
-    r.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, label));
-    widgets::accesskit(&r, |node| {
-        node.set_toggled(if shown {
-            egui::accesskit::Toggled::True
-        } else {
-            egui::accesskit::Toggled::False
-        })
-    });
+    let r = ui.interact(hit, id, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if look.lanes {
+        widgets::accesskit(&r, |node| node.set_expanded(look.shown));
+    }
     let st = komponist_ui::state::State::of(ui, &r);
-    let fill = komponist_ui::state::surface_for(if shown { 5 } else { 4 }, st);
-    widgets::surface::plastic(ui.painter(), rect, radius::S, fill);
+    let active = st.hovered || st.pressed;
+    let plus = !look.lanes && active;
+    let rect = if plus {
+        hit
+    } else {
+        Rect::from_min_max(pos2(right - m::TOGGLE_WIDTH, hit.top()), hit.max)
+    };
+    if !(look.lanes || look.reveal || active || st.focused) {
+        return r;
+    }
+    let ground = if look.writing {
+        Some(color::STATE_RECORD_SURFACE)
+    } else if st.pressed {
+        Some(color::SURFACE_4)
+    } else if active {
+        Some(color::SURFACE_3)
+    } else {
+        None
+    };
+    if let Some(ground) = ground {
+        ui.painter().rect_filled(rect, radius::S, color32(ground));
+    }
+    let ink = if look.writing {
+        color32(color::STATE_RECORD)
+    } else if !look.lanes {
+        color32(if active { color::TEXT_1 } else { color::TEXT_3 })
+    } else if look.shown {
+        color32(color::TEXT_1)
+    } else {
+        look.ink
+    };
+    let icon_x = right - m::TOGGLE_PAD - m::TOGGLE_ICON / 2.0;
     icons::paint_in(
         ui,
-        Rect::from_center_size(
-            widgets::surface::ink_rect(rect).center(),
-            vec2(m::TOGGLE_ICON, m::TOGGLE_ICON),
-        ),
+        Rect::from_center_size(pos2(icon_x, center_y), vec2(m::TOGGLE_ICON, m::TOGGLE_ICON)),
         Icon::Spline,
-        tint,
+        ink,
     );
-    if focus::ring_visible(&r) {
+    if plus {
+        let x = icon_x - m::TOGGLE_ICON / 2.0 - m::TOGGLE_PLUS_GAP - m::TOGGLE_PLUS / 2.0;
+        icons::paint_in(
+            ui,
+            Rect::from_center_size(pos2(x, center_y), vec2(m::TOGGLE_PLUS, m::TOGGLE_PLUS)),
+            Icon::Plus,
+            ink,
+        );
+    }
+    if st.focused {
         focus::paint_ring(ui.painter(), rect, radius::S);
     }
     Tip::new(label).attach(&r);
@@ -648,6 +711,11 @@ impl Highlight {
 }
 
 impl Chooser {
+    /// The chooser anchored at `id` is open.
+    pub(crate) fn is_open(&self, id: Id) -> bool {
+        self.active == Some(id)
+    }
+
     pub fn open(&mut self, id: Id) {
         if self.active != Some(id) {
             self.active = Some(id);
@@ -834,6 +902,70 @@ fn chooser_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The header automation toggle in each state on a blue and a red track header, where the
+    /// red track's hidden lanes and a write pass must stay apart (record ground).
+    #[test]
+    fn header_toggle_states_snapshot() {
+        use komponist_tokens::track::TrackPalette;
+        use komponist_ui::state::{State, force};
+
+        const CELL: egui::Vec2 = egui::vec2(56.0, 28.0);
+        let states: [(bool, bool, bool, State); 6] = [
+            (false, false, false, State::default()),
+            (
+                false,
+                false,
+                false,
+                State {
+                    hovered: true,
+                    ..State::default()
+                },
+            ),
+            (true, false, false, State::default()),
+            (true, true, false, State::default()),
+            (true, false, true, State::default()),
+            (
+                true,
+                false,
+                false,
+                State {
+                    focused: true,
+                    ..State::default()
+                },
+            ),
+        ];
+        let mut h = komponist_ui::snapshot::harness(None, 1.0, |ui| {
+            let origin = ui.cursor().min;
+            for (row, hue) in [250u16, 25].into_iter().enumerate() {
+                let palette = TrackPalette::new(hue);
+                let ground = color32(palette.header_tint(0x1f));
+                for (col, &(lanes, shown, writing, state)) in states.iter().enumerate() {
+                    let cell = Rect::from_min_size(
+                        origin + egui::vec2(col as f32 * CELL.x, row as f32 * CELL.y),
+                        CELL,
+                    );
+                    ui.painter().rect_filled(cell, 0.0, ground);
+                    let look = ToggleLook {
+                        lanes,
+                        shown,
+                        writing,
+                        ink: color32(palette.base),
+                        reveal: true,
+                    };
+                    let right = cell.center().x + m::TOGGLE_WIDTH / 2.0;
+                    let id = Id::unique(("toggle-state", row, col));
+                    force(ui, state, |ui| {
+                        toggle(ui, right, cell.center().y, id, Lang::De, look)
+                    });
+                }
+            }
+            ui.allocate_space(egui::vec2(CELL.x * 6.0, CELL.y * 2.0));
+        });
+        let options = egui_kittest::SnapshotOptions::new()
+            .output_path(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots"));
+        h.snapshot_options("automation-header-toggle-states-1x", &options);
+    }
 
     #[test]
     fn hosted_targets_keep_wire_bases_and_use_authored_display_units() {

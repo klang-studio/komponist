@@ -71,6 +71,7 @@ fn action_selection_and_amp_follow_the_live_instrument() {
         let Some((app, device)) = app_with_forte(lang) else {
             return;
         };
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         h.run_steps(8);
         let mut shot = |h: &mut egui_kittest::Harness<'_, App>, name: &str| {
@@ -209,6 +210,7 @@ fn upright_side_section_switches_its_parts_and_controls() {
         let Some((app, device)) = app_with_forte(lang) else {
             return;
         };
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         h.run_steps(8);
         let upright = h

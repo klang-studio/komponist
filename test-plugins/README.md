@@ -54,27 +54,7 @@ The bundles are release builds. Debug builds (`cargo xtask bundle`) abort on all
 
 ## CLAP note-name
 
-nice-plug 0.4.2 does not implement `clap.note-name` (the CLAP wrapper's `get_extension` does not know
-it, and the VST3 wrapper's `hasProgramPitchNames` says "TODO: Support note names once someone
-requests it"). So `kp-test-synth` has no note names. Adding it to nice-plug (on the klang-studio fork,
-offered upstream) would take:
-
-1. **API.** Note names must be readable on the main thread while the audio thread owns the plugin,
-   and klopfer's names change when a kit loads. So like `params()`, a plugin hands out a shared
-   object once at creation, e.g. `ClapPlugin::note_names(&self) -> Option<Arc<dyn NoteNames>>`, with
-   `trait NoteNames: Send + Sync { fn note_names(&self) -> Vec<NoteName> }` and
-   `NoteName { key: u8, channel: Option<u8>, name: String }`.
-2. **Change signal.** A `note_names_changed()` on the GUI, activate and process contexts that queues
-   a new `Task::NoteNamesChanged`; the main-thread task executor then calls the host's
-   `clap_host_note_name.changed()`.
-3. **CLAP wrapper** (`src/wrapper/clap/wrapper.rs`): a `clap_plugin_note_name { count, get }` field,
-   returned from `get_extension` for `CLAP_EXT_NOTE_NAME` when the plugin has note names; `count`
-   snapshots the names into a cached `Vec<clap_note_name>` (port 0, channel −1 for all channels), `get`
-   reads from that snapshot; query `clap_host_note_name` in `init()` next to `clap_host_latency`.
-   clap-sys 0.5 already has the types. Roughly 150 lines plus tests.
-4. **VST3** (optional): pitch names hang off a program list in `IUnitInfo`, so the wrapper would need
-   one program list with one program, `hasProgramPitchNames` / `getProgramPitchName`, and
-   `IUnitHandler::notifyProgramListChange` on changes. About 100 more lines; some hosts show program
-   lists as presets.
-
-Once that exists, `kp-test-synth` gets names for keys 36–43 to test the host side (WP-54).
+The plain CLAP instrument `kp-test-parts` exposes two key switches (D0, D♯0) and
+one named note (G0). It implements both standard note-name and the optional
+note-metadata table documented in the device SDK. The piano roll integration
+test reads these through the bridge. `kp-test-synth` has no note names.

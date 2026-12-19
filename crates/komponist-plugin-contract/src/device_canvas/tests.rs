@@ -430,8 +430,15 @@ fn conditions_combine() {
         selector: "part".to_owned(),
         option,
     };
-    assert!(selected(2).holds(&State));
-    assert!(!selected(1).holds(&State));
+    let interval = Condition::Range {
+        value: Value::Fixed(0.),
+        min: -1.,
+        max: 1.,
+    };
+    assert!(interval.holds(&State, &|_| -1.));
+    assert!(!interval.holds(&State, &|_| 1.));
+    assert!(selected(2).holds(&State, &|_| 0.));
+    assert!(!selected(1).holds(&State, &|_| 0.));
     let hovered = Condition::Hovered {
         target: "pickup".to_owned(),
     };
@@ -440,12 +447,12 @@ fn conditions_combine() {
         hovered,
         Condition::Editing { param_id: 9 },
     ]);
-    assert!(all.holds(&State));
+    assert!(all.holds(&State, &|_| 0.));
     let dragged = Condition::Dragged {
         target: "pickup".to_owned(),
     };
     let any = Condition::Any(vec![dragged, Condition::Not(Box::new(selected(2)))]);
-    assert!(!any.holds(&State));
+    assert!(!any.holds(&State, &|_| 0.));
 }
 
 #[test]
@@ -582,4 +589,29 @@ fn pad_navigation_and_the_native_part_menu_round_trip() {
             selection: None,
         },
     ));
+}
+
+#[test]
+fn live_curves_are_bounded_and_interpolate_relative_samples() {
+    let curve = |history, points| Value::Curve {
+        channel: "moving".into(),
+        relative_to: Some("base".into()),
+        history,
+        points,
+    };
+    let v = curve(2, vec![[0., 0.], [1., 0.8], [3., 1.]]);
+    assert!(v.valid(unit));
+    for (input, expected) in [(-2., 0.), (1.5, 0.4), (3., 0.9), (5., 1.)] {
+        let result = v.resolve(
+            |_| unreachable!(),
+            |key, age| {
+                assert_eq!(age, 2);
+                if key == "moving" { input } else { 1. }
+            },
+        );
+        assert!((result - expected).abs() < 1e-6);
+    }
+    assert!(!curve(4, vec![[0., 0.], [1., 1.]]).valid(unit));
+    assert!(!curve(0, vec![[0., 0.], [0., 1.]]).valid(unit));
+    assert!(!curve(0, vec![[0., 0.], [1., 2.]]).valid(unit));
 }

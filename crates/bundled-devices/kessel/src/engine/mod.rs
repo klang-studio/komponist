@@ -9,8 +9,8 @@
 //!   fades the tails out over 10 ms and clears them; a strike during the fade clears its part's
 //!   tail (and the bus's) at once, and the parts still fading feed the fresh bus no more.
 //! - **Objects** ([`crate::params::Obj`]): one per component, strikes add energy to the running
-//!   state, there is no voice stealing. Each holds its acoustic and its analog model, allocated at
-//!   activation. A model change is latched at the object's next strike (or at a reset); the
+//!   state. The recorded hi-hat and ride have a bounded playback pool and fade displaced tails.
+//!   The models are allocated at activation. A model change is latched at the object's next strike (or at a reset); the
 //!   other model's tail fades out over 10 ms, and a switch back during the fade continues from
 //!   the faded level ([`part::ModelTransition`]).
 //! - **Parameters** of an object are latched at its next strike as well, except level and pan,

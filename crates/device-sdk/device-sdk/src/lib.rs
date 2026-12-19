@@ -58,6 +58,20 @@ pub use komponist_plugin_contract::native_layout::{
     FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
     ParameterDisplay, TrimUnit,
 };
+pub use komponist_plugin_contract::note_names::{self, NoteKind};
+
+/// A static note on input port zero, for every MIDI channel.
+pub struct NamedNote {
+    /// MIDI key in 0..=127.
+    pub key: u8,
+    /// Sounding note or silent key switch.
+    pub kind: NoteKind,
+    /// Standard CLAP note name.
+    pub name: &'static str,
+    /// Optional German translation for komponist.
+    pub german: Option<&'static str>,
+}
+
 pub use komponist_plugin_contract::sampler_ui;
 pub use komponist_plugin_contract::signal_taps;
 
@@ -225,6 +239,8 @@ pub struct SliderTabs {
 /// A section of a [`SliderList`]: an optional header and its rows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SliderSection {
+    /// Override the page's part menu while this section is selected.
+    pub part: Option<&'static str>,
     /// The header above the rows; none for a section without one.
     pub labels: Option<Labels>,
     /// The sliders, top to bottom.
@@ -234,7 +250,7 @@ pub struct SliderSection {
 /// A slider of a [`SliderSection`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct SliderRow {
-    /// The continuous parameter the slider edits, by author ID.
+    /// The continuous or stepped parameter the slider edits, by author ID.
     pub param: ParamId,
     /// The parameter's name; without it the panel's `parameter_labels` name it.
     pub labels: Option<Labels>,
@@ -597,6 +613,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                             rows.push(value);
                         }
                         let mut value = json!({"rows": rows});
+                        if let Some(key) = section.part {
+                            value["part"] = json!(key);
+                        }
                         if let Some(labels) = &section.labels {
                             value["labels"] = json!(labels);
                         }

@@ -1,13 +1,13 @@
 use komponist_device_core::{
     CatalogSpec, Preset, Spec, SpecCache,
-    layout::{knob, param},
+    layout::{knob, knob_large},
 };
 use komponist_i18n::Lang;
 use komponist_model::{
     DeviceRole,
     params::{
         ParamInfo, ParamKind, Unit,
-        layout::{Cell, DeviceLayout, Half, Page, WidgetKind},
+        layout::{Cell, CellParam, DeviceLayout, Page, WidgetKind},
     },
 };
 
@@ -252,96 +252,41 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         .collect()
 }
 fn layout(t: Lang) -> DeviceLayout {
-    let mut play = Vec::new();
-    let mut body = Vec::new();
-    for (wire, id, _) in TABLE {
-        let (cells, col, row) = match wire {
-            Model => (&mut play, 0, 0),
-            Articulation => (&mut play, 2, 0),
-            Players => (&mut play, 4, 0),
-            StringAuto => (&mut play, 0, 1),
-            OpenStrings => (&mut play, 2, 1),
-            Release => (&mut play, 4, 1),
-            TremoloSync => (&mut play, 6, 0),
-            AutoDynamics => (&mut play, 6, 1),
-            Strings => (&mut body, 0, 0),
-            Perspective => (&mut body, 2, 0),
-            Mute => (&mut body, 4, 0),
-            KeySwitches => (&mut body, 6, 0),
-            _ => continue,
-        };
-        let kind = if matches!(wire, AutoDynamics | Mute | KeySwitches) {
-            WidgetKind::ToggleButton
-        } else {
-            WidgetKind::Dropdown
-        };
-        cells.push(Cell::half(
-            col,
-            0,
-            2,
-            if row == 0 { Half::Top } else { Half::Bottom },
-            kind,
-            param(id),
-        ));
-    }
-    let knobs = |cells: &mut Vec<Cell>, row, wires: &[Wire]| {
-        for (col, wire) in wires.iter().enumerate() {
-            let id = TABLE.iter().find(|p| p.0 == *wire).unwrap().1;
-            cells.push(knob(col as u8, row, id));
-        }
+    let canvas = || Cell::span(0, 0, 8, 3, WidgetKind::Canvas, CellParam::None);
+    let page = |name: &str, cells| Page {
+        name: name.into(),
+        cols: 12,
+        cells,
+        dividers: vec![],
     };
-    knobs(
-        &mut play,
-        1,
-        &[
-            Volume,
-            Dynamics,
-            Vibrato,
-            VibratoRate,
-            VibratoOnset,
-            PortamentoThreshold,
-            PortamentoTime,
-        ],
-    );
-    knobs(
-        &mut play,
-        2,
-        &[
-            Pressure,
-            ContactPoint,
-            BowNoise,
-            Attack,
-            TremoloRate,
-            SpiccatoLength,
-        ],
-    );
-    knobs(
-        &mut body,
-        1,
-        &[
-            Tuning,
-            BendRange,
-            Width,
-            Resonance,
-            Wolf,
-            Body,
-            PluckPosition,
-            Snap,
-        ],
-    );
     DeviceLayout::paged(vec![
-        Page {
-            name: t.quartett_play().into(),
-            cols: 8,
-            cells: play,
-            dividers: vec![],
-        },
-        Page {
-            name: t.quartett_corpus().into(),
-            cols: 8,
-            cells: body,
-            dividers: vec![],
-        },
+        page(
+            t.quartett_play(),
+            vec![
+                canvas(),
+                knob(8, 0, "articulation"),
+                knob(9, 0, "auto_dynamics"),
+                knob_large(10, 0, "dynamics"),
+                knob(8, 1, "pressure"),
+                knob(9, 1, "contact_point"),
+                knob(10, 1, "vibrato"),
+                knob(11, 1, "vibrato_rate"),
+                knob(8, 2, "portamento_threshold"),
+                knob(9, 2, "portamento_time"),
+                knob(10, 2, "string_auto"),
+                knob(11, 2, "release"),
+            ],
+        ),
+        page(
+            t.quartett_corpus(),
+            vec![
+                canvas(),
+                knob(8, 0, "mute"),
+                knob(9, 0, "perspective"),
+                knob_large(10, 0, "volume"),
+                Cell::span(8, 1, 4, 2, WidgetKind::SliderList, CellParam::None),
+            ],
+        ),
     ])
 }
 fn presets() -> &'static [Preset] {

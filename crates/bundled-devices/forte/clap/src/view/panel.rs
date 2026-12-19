@@ -124,7 +124,13 @@ fn row(id: &str, models: Option<(f64, f64)>) -> SliderRow {
 pub(crate) fn slider_lists() -> BTreeMap<(usize, usize), SliderList> {
     const ELECTRIC: Option<(f64, f64)> = Some((0.0, 1.0));
     const UPRIGHT: Option<(f64, f64)> = Some((2.0, 2.0));
-    let section = |rows: Vec<SliderRow>| vec![SliderSection { labels: None, rows }];
+    let section = |rows: Vec<SliderRow>| {
+        vec![SliderSection {
+            part: None,
+            labels: None,
+            rows,
+        }]
+    };
     let mechanism = SliderList {
         follows: None,
         tabs: Some(SliderTabs {
@@ -170,10 +176,12 @@ pub(crate) fn slider_lists() -> BTreeMap<(usize, usize), SliderList> {
         tabs: None,
         sections: vec![vec![
             SliderSection {
+                part: None,
                 labels: Some(labels(Lang::forte_amp)),
                 rows: ["tone", "drive", "volume"].map(|id| row(id, None)).to_vec(),
             },
             SliderSection {
+                part: None,
                 labels: Some(labels(Lang::forte_tremolo)),
                 rows: ["rate", "depth", "stereo"].map(|id| row(id, None)).to_vec(),
             },

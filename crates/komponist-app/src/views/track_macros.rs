@@ -491,7 +491,7 @@ pub(super) fn parse_percent(text: &str) -> Option<f64> {
 
 /// Width occupied by the macro card before the scrolling chain.
 pub(super) fn card_width(ctx: &ViewCtx<'_>, track: &Track) -> f32 {
-    if ctx.ui.track_macros.collapsed.contains(&track.id) {
+    if ctx.ui.track_macros.is_collapsed(track) {
         return device::frame::COLLAPSED_W;
     }
     let count = track
@@ -513,7 +513,7 @@ pub(super) fn card(
     height: f32,
     scroll: f32,
 ) {
-    let is_collapsed = ctx.ui.track_macros.collapsed.contains(&track.id);
+    let is_collapsed = ctx.ui.track_macros.is_collapsed(track);
     let width = card_width(ctx, track);
     let pad = device::chain::PADDING;
     let r = Rect::from_min_size(

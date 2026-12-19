@@ -1099,6 +1099,12 @@ editors require platform window/input tooling because their contents are outside
    General MIDI rows. The row header's menu adds rows (the instrument's unused pad notes first,
    then any note) and removes them. Choosing a row or step selects the instrument's pad that owns
    its note; playback never moves the step selection.
+
+   The piano roll reads the same pad-bank or CLAP note names. A companion CLAP extension
+   (`org.klang-studio.komponist.note-metadata`, see the device SDK README) distinguishes silent
+   key switches from sounding keys and supplies optional translations. The bridge transmits
+   this metadata with each name. The editor labels the keyboard and notes without changing
+   their MIDI events. Only the instrument interprets a key switch.
 4. **Track colours:** vermilion (45°) is available for manual assignment and excluded from the
    automatic hue order.
 5. **Export:** rate, format, range, normalization and tail come from the export settings; processor

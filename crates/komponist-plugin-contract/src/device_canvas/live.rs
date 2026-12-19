@@ -10,13 +10,54 @@ use super::*;
 pub enum Value {
     Fixed(f32),
     Live(Live),
+    /// Map a channel through a bounded piecewise linear curve. Optionally
+    /// subtract another channel first or draw an earlier frame of a trail.
+    Curve {
+        channel: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relative_to: Option<String>,
+        #[serde(default)]
+        history: u8,
+        points: Vec<Point>,
+    },
 }
 
 impl Value {
+    /// Resolve a validated display value from the live input and its recent samples.
+    pub fn resolve(&self, live: impl Fn(&Live) -> f32, sample: impl Fn(&str, u8) -> f32) -> f32 {
+        match self {
+            Self::Fixed(n) => *n,
+            Self::Live(channel) => live(channel),
+            Self::Curve {
+                channel,
+                relative_to,
+                history,
+                points,
+            } => {
+                let x = sample(channel, *history)
+                    - relative_to.as_ref().map_or(0., |key| sample(key, *history));
+                envelope(points, x)
+            }
+        }
+    }
+
     pub(super) fn valid(&self, check: impl Fn(f32) -> bool) -> bool {
         match self {
             Self::Fixed(value) => check(*value),
             Self::Live(live) => live.valid(),
+            Self::Curve {
+                channel,
+                relative_to,
+                history,
+                points,
+            } => {
+                canvas_key(channel)
+                    && relative_to.as_deref().is_none_or(canvas_key)
+                    && *history <= 3
+                    && (2..=64).contains(&points.len())
+                    && points.iter().all(|p| point(*p) && check(p[1]))
+                    && points.windows(2).all(|p| p[0][0] < p[1][0])
+            }
         }
     }
 }

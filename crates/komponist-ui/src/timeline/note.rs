@@ -231,6 +231,11 @@ impl NoteBatch {
 
     /// Paints everything.
     pub fn paint(self, painter: &Painter) {
+        self.paint_with_labels(painter, note_name);
+    }
+
+    /// Resolve labels only for notes large enough to display one.
+    pub fn paint_with_labels(self, painter: &Painter, label: impl Fn(u8) -> String) {
         let Self {
             mut fills,
             rings,
@@ -240,7 +245,7 @@ impl NoteBatch {
         fills.append(rings);
         fills.paint(painter);
         for (rect, pitch) in labels {
-            paint_label(painter, rect, pitch);
+            paint_label(painter, rect, &label(pitch));
         }
     }
 }
@@ -249,14 +254,10 @@ impl NoteBatch {
 /// centred vertically, clipped to the note.
 ///
 /// The design sets it in Mono 9; there is no 9 px type token, so it uses `value.s` (Mono 10).
-fn paint_label(painter: &Painter, rect: Rect, pitch: u8) {
+fn paint_label(painter: &Painter, rect: Rect, label: &str) {
     let ppp = painter.pixels_per_point();
     let style = typography::VALUE_S;
-    let galley = painter.layout_job(fonts::layout_job(
-        &note_name(pitch),
-        &style,
-        color32(color::SURFACE_0),
-    ));
+    let galley = painter.layout_job(fonts::layout_job(label, &style, color32(color::SURFACE_0)));
     let y = rect.center().y - galley.size().y / 2.0;
     let pos = pos2(
         px::snap(rect.min.x + metrics::NOTE_LABEL_PAD, ppp),
@@ -270,7 +271,18 @@ fn paint_label(painter: &Painter, rect: Rect, pitch: u8) {
 /// Accessible name and role of a note: `Note C4, 9.1.000` (pitch name, absolute position in
 /// `Takt.Schlag.Tick`), role grid cell, selectable.
 pub fn note_access(t: Lang, pitch: u8, start: Tick, meter: Meter, state: NoteState) -> Access {
-    let (pitch, pos) = (note_name(pitch), fmt_pos(start, meter));
+    named_note_access(t, note_name(pitch), start, meter, state)
+}
+
+/// Same semantics as [`note_access`] for an instrument-defined pitch label.
+pub fn named_note_access(
+    t: Lang,
+    pitch: String,
+    start: Tick,
+    meter: Meter,
+    state: NoteState,
+) -> Access {
+    let pos = fmt_pos(start, meter);
     let name = if state.muted {
         t.a11y_note_muted(pitch, pos)
     } else {

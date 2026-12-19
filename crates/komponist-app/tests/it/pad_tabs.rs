@@ -166,6 +166,7 @@ fn the_header_names_the_pads_as_tabs_behind_the_overview_in_both_languages() {
         };
         // Hold audio before the first frame so late blocks cannot reach the status bar.
         app.engine_mut().hold_engine().expect("engine held");
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         // The overview page shows first; no pad grid.
         assert_eq!(

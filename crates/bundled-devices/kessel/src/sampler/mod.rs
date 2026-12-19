@@ -16,6 +16,10 @@
 //! - Decay: an extra exponential fade after 50 ms (only shortening; lengthening a recording
 //!   raises its noise floor). Brightness: a gentle shelf around 2 kHz. Choke: a short
 //!   exponential ramp.
+//! - Slot limit: each cymbal has 12 playback slots. When all are busy, a new recording takes
+//!   the slot with the lowest measured 10 ms RMS at its playback position, scaled by gain and
+//!   the current fade. The displaced recording continues through a 5 ms fade in one of three
+//!   reserved slots. If these too are busy, incoming recordings that need a slot are dropped.
 //! - Hi-hat: the opening crossfades between loose, quarter, half and open recordings; the
 //!   pressure of a closed hit between loose, closed and tight, tip and shoulder blend; a closed
 //!   or pedal hit chokes the ringing open recordings.

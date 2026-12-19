@@ -2,11 +2,12 @@
 
 use komponist_device_adapter::{AudioDefinition, Binding, DeviceDefinition, Instrument, panel_for};
 use komponist_device_core::Spec;
-use komponist_device_sdk::{GroupPreset, Labels, Panel, ParamGroup};
+use komponist_device_sdk::{GroupPreset, Labels, NamedNote, NoteKind, Panel, ParamGroup};
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo};
 use nice_plug::prelude::*;
 
+mod view;
 struct Quartett;
 
 type Text = fn(Lang) -> &'static str;
@@ -191,22 +192,32 @@ fn clap_plain(info: &ParamInfo, plain: f64) -> f64 {
     }
 }
 impl AudioDefinition for Quartett {
-    fn note_names() -> &'static [(u8, &'static str)] {
-        static NAMES: std::sync::OnceLock<[(u8, &str); 6]> = std::sync::OnceLock::new();
+    const SIGNAL_TAPS: &'static [komponist_device_sdk::signal_taps::Descriptor] =
+        &[komponist_device_sdk::signal_taps::Descriptor::new(
+            "performance",
+            komponist_device_sdk::signal_taps::LIVE_VALUES,
+            1,
+            64,
+        )];
+    const DISPLAY: Option<
+        fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
+    > = Some(view::paint);
+    fn note_names() -> &'static [NamedNote] {
+        static NAMES: std::sync::OnceLock<[NamedNote; 6]> = std::sync::OnceLock::new();
         NAMES.get_or_init(|| {
-            let t = Lang::En;
-            std::array::from_fn(|i| {
-                (
-                    12 + i as u8,
-                    [
-                        t.quartett_articulation_choice_0(),
-                        t.quartett_articulation_choice_1(),
-                        t.quartett_articulation_choice_2(),
-                        t.quartett_articulation_choice_3(),
-                        t.quartett_articulation_choice_4(),
-                        t.quartett_articulation_choice_5(),
-                    ][i],
-                )
+            let labels: [Text; 6] = [
+                Lang::quartett_articulation_choice_0,
+                Lang::quartett_articulation_choice_1,
+                Lang::quartett_articulation_choice_2,
+                Lang::quartett_articulation_choice_3,
+                Lang::quartett_articulation_choice_4,
+                Lang::quartett_articulation_choice_5,
+            ];
+            std::array::from_fn(|i| NamedNote {
+                key: 12 + i as u8,
+                kind: NoteKind::KeySwitch,
+                name: labels[i](Lang::En),
+                german: Some(labels[i](Lang::De)),
             })
         })
     }
@@ -218,11 +229,8 @@ impl AudioDefinition for Quartett {
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
         // Preserve the full automation names in the catalog.
-        let captions: [(&str, Text); 12] = [
-            (
-                "portamento_threshold",
-                Lang::quartett_card_portamento_threshold,
-            ),
+        let captions: [(&str, Text); 15] = [
+            ("portamento_threshold", Lang::quartett_view_card_threshold),
             ("portamento_time", Lang::quartett_card_portamento_time),
             ("vibrato_rate", Lang::quartett_card_vibrato_rate),
             ("vibrato_onset", Lang::quartett_card_vibrato_onset),
@@ -234,9 +242,35 @@ impl AudioDefinition for Quartett {
             ("pluck_position", Lang::quartett_card_pluck_position),
             ("body", Lang::quartett_card_body),
             ("key_switches", Lang::quartett_card_key_switches),
+            ("articulation", Lang::quartett_view_card_art),
+            ("auto_dynamics", Lang::quartett_view_card_auto),
+            ("perspective", Lang::quartett_view_card_perspective),
         ];
         for (id, caption) in captions {
             panel.card_labels.insert(ParamId::new(id), labels(caption));
+        }
+        // Knobs and slider rows have no dropdown binding. Give their stepped
+        // CLAP values the same localized names as the instrument's choices.
+        use komponist_device_sdk::{DisplayScale, DisplayUnit, ParameterDisplay};
+        for param in Self::SPEC.params() {
+            if !matches!(param.kind, komponist_model::params::ParamKind::Enum(_))
+                || param.id.as_str() == "model"
+            {
+                continue;
+            }
+            let choices = &panel.choice_labels[&param.id];
+            let steps = (choices.len() - 1) as u32;
+            let mut display = ParameterDisplay::new(
+                0.,
+                f64::from(steps),
+                param.default,
+                DisplayScale::Linear,
+                DisplayUnit::None,
+            )
+            .and_then(|d| d.stepped(steps, true))
+            .expect("enum with consecutive step indices");
+            display.step_labels = (0..).zip(choices.iter().cloned()).collect();
+            panel.parameter_display.insert(param.id.clone(), display);
         }
         let groups = [
             ("play", Lang::quartett_play as Text, 1, 0),
@@ -272,6 +306,7 @@ impl AudioDefinition for Quartett {
                 page: (block != 2).then_some(page),
             });
         }
+        view::configure(&mut panel);
         Some(panel)
     }
 }

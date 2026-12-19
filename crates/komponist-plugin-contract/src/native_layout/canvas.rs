@@ -164,6 +164,10 @@ mod tests {
         let layout_tabs = parse(&tabs).unwrap();
         let list_cell = &layout_tabs.pages[0].cells[1];
         assert_eq!(list_cell.selector.as_ref().unwrap().key, "part");
+        let mut undeclared = tabs.clone();
+        undeclared["pages"][0]["cells"][1]["slider_list"]["sections"][0][0]["part"] =
+            serde_json::json!("unknown");
+        assert!(parse(&undeclared).is_err());
         let mut both = tabs.clone();
         both["pages"][0]["cells"][1]["follows"] = serde_json::json!("part");
         assert!(parse(&both).is_err());
@@ -195,10 +199,7 @@ mod tests {
         assert_eq!(layout.validate_params(&params), Ok(()));
         let mut stepped = params.clone();
         stepped[3] = parameter(4, 2.0, 2, param_flags::STEPPED);
-        assert_eq!(
-            layout.validate_params(&stepped).unwrap_err(),
-            LayoutError::Invalid("slider list rows are continuous parameters")
-        );
+        assert_eq!(layout.validate_params(&stepped), Ok(()));
         let mut model = params.clone();
         model[0] = parameter(1, 2.0, 2, param_flags::STEPPED | param_flags::ENUM);
         assert!(layout.validate_params(&model).is_err());

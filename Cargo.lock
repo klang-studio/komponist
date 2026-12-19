@@ -2954,6 +2954,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-quartett",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
 ]
@@ -3094,6 +3095,7 @@ name = "komponist-forte"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3341,6 +3343,7 @@ dependencies = [
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
+ "komponist-processor",
 ]
 
 [[package]]

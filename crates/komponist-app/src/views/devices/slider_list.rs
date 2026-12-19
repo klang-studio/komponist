@@ -99,7 +99,7 @@ pub(super) fn draw(
     true
 }
 
-/// The list's own selector as a grid of tabs, two to a row, in a well at the top of `rect`;
+/// The list's own selector as a grid of tabs, in a well at the top of `rect`;
 /// returns the well. The arrow keys move between the tabs.
 fn tabs(
     ui: &mut Ui,
@@ -111,8 +111,12 @@ fn tabs(
     rect: Rect,
 ) -> Rect {
     let gap = m::TAB_GAP;
-    let rows = names.len().div_ceil(2);
-    let size = vec2((rect.width() - 4.0 * gap - 3.0 * gap) * 0.5, m::TAB_HEIGHT);
+    let cols = komponist_plugin_contract::native_layout::slider_metrics::tab_columns(names.len());
+    let rows = names.len().div_ceil(cols);
+    let size = vec2(
+        (rect.width() - (5 + cols) as f32 * gap) / cols as f32,
+        m::TAB_HEIGHT,
+    );
     let well = Rect::from_min_size(
         rect.min + vec2(2.0 * gap, 2.0 * gap),
         vec2(rect.width() - 4.0 * gap, rows as f32 * (size.y + gap) + gap),
@@ -126,8 +130,8 @@ fn tabs(
             well.min
                 + vec2(gap, gap)
                 + vec2(
-                    (i % 2) as f32 * (size.x + gap),
-                    (i / 2) as f32 * (size.y + gap),
+                    (i % cols) as f32 * (size.x + gap),
+                    (i / cols) as f32 * (size.y + gap),
                 ),
             size,
         );
@@ -153,8 +157,8 @@ fn tabs(
                 [
                     (Key::ArrowLeft, -1),
                     (Key::ArrowRight, 1),
-                    (Key::ArrowUp, -2),
-                    (Key::ArrowDown, 2),
+                    (Key::ArrowUp, -(cols as isize)),
+                    (Key::ArrowDown, cols as isize),
                 ]
                 .into_iter()
                 .find_map(|(key, step)| {
@@ -401,9 +405,13 @@ fn slider(
     } = frame;
     let area = Rect::from_center_size(pos2(body.center().x, cy), vec2(body.width(), m::ROW));
     let r = ui.interact(area, id, Sense::click_and_drag());
-    let n = p.info.to_normalized(p.value);
+    let n = card.slider_position(p);
     r.widget_info(|| WidgetInfo::slider(true, n, name));
-    let change = slider_change(ui, &r, n, rail);
+    let step = match p.info.steps() {
+        0 => m::KEY_STEP,
+        count => 1.0 / f64::from(count),
+    };
+    let change = slider_change(ui, &r, n, rail, step);
     let text = p.text_at(p.value);
     // A double click puts the parameter back to its default, as on a knob.
     let plain = if r.double_clicked() {
@@ -467,7 +475,13 @@ fn slider(
 
 /// The normalized value a click or drag on the rail, or an arrow key, asks for; `n` is the
 /// current one.
-fn slider_change(ui: &Ui, r: &egui::Response, n: f64, rail: &RangeInclusive<f32>) -> Option<f64> {
+fn slider_change(
+    ui: &Ui,
+    r: &egui::Response,
+    n: f64,
+    rail: &RangeInclusive<f32>,
+    step: f64,
+) -> Option<f64> {
     if (r.clicked() || r.dragged()) && !r.double_clicked() {
         r.interact_pointer_pos()
             .filter(|pos| r.dragged() || rail.contains(&pos.x))
@@ -485,9 +499,9 @@ fn slider_change(ui: &Ui, r: &egui::Response, n: f64, rail: &RangeInclusive<f32>
         });
         ui.input_mut(|input| {
             if input.consume_key(egui::Modifiers::NONE, Key::ArrowRight) {
-                Some(n + m::KEY_STEP)
+                Some(n + step)
             } else if input.consume_key(egui::Modifiers::NONE, Key::ArrowLeft) {
-                Some(n - m::KEY_STEP)
+                Some(n - step)
             } else {
                 None
             }
