@@ -259,3 +259,24 @@ CLAP extension entry point. The provider can advertise file slots, offline prepa
 or both. The host resolves and persists the paths, and the plugin manages the runtime
 files. The [asset contract](../../docs/device-extensions/device-assets.md) describes
 the request lifecycle and payload limits.
+
+## Named MIDI keys
+
+Implement `AudioDefinition::note_names()` with a static slice of
+`komponist_device_sdk::NamedNote` for the first input port, all channels.
+Set `key` to a MIDI key (0–127), `name` to its standard CLAP label, and
+`german` to an optional translation. Names are UTF-8, NUL-free, at most
+255 bytes. Set `kind` to `NoteKind::Note` for a sounding key or
+`NoteKind::KeySwitch` for a silent selector. This describes the mapping.
+The instrument still receives the MIDI events and implements the switch.
+
+The adapter publishes `clap.note-name` and the optional companion
+`org.klang-studio.komponist.note-metadata`. Plain CLAP names are notes.
+For each valid CLAP index, the host calls the companion table's only member
+`uint32_t (*get)(const clap_plugin_t *, uint32_t index, uint8_t german[256])`
+on the main thread. The zeroed output accepts a NUL-terminated translation.
+Return 1 for a key switch, 0 for a note. Other values mean a note.
+The index refers to the same snapshot as the standard name, including its
+channel and port. Notify the host through CLAP note-name changed when either
+part changes. MIDI clips use channel zero and prefer its specific name over
+an all-channel name. Both are shown in the current UI language when available.

@@ -61,6 +61,8 @@ pub(crate) fn device_note_names<'a>(
     };
     let named = |key: u8, name: Option<String>| {
         name.map(|name| NoteName {
+            kind: Default::default(),
+            german: None,
             key,
             channel: None,
             name,
@@ -291,6 +293,8 @@ mod tests {
 
     fn name(key: u8, name: &str) -> NoteName {
         NoteName {
+            kind: Default::default(),
+            german: None,
             key,
             channel: None,
             name: name.into(),

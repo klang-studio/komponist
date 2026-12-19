@@ -14,6 +14,7 @@ use clap_sys::ext::audio_ports::{
     CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS, CLAP_PORT_STEREO, clap_audio_port_info,
     clap_plugin_audio_ports,
 };
+use clap_sys::ext::note_name::{CLAP_EXT_NOTE_NAME, clap_note_name, clap_plugin_note_name};
 use clap_sys::ext::note_ports::{
     CLAP_EXT_NOTE_PORTS, CLAP_NOTE_DIALECT_CLAP, clap_note_port_info, clap_plugin_note_ports,
 };
@@ -28,6 +29,7 @@ use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{CLAP_PROCESS_CONTINUE, clap_process, clap_process_status};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
+use komponist_plugin_contract::note_names::{self, NoteKind, NoteMetadata, Translation};
 
 /// The plugin's CLAP ID.
 pub const ID: &CStr = c"org.klang-studio.komponist.test-parts";
@@ -464,6 +466,47 @@ unsafe extern "C" fn get_layout(
 
 static LAYOUT_EXT: LayoutExtension = LayoutExtension { get_layout };
 
+// CLAP names on port zero. Two silent switches and a regular named note.
+const NAMES: [(i16, &CStr); 3] = [(14, c"Palm mute"), (15, c"Pizzicato"), (19, c"Bell")];
+
+unsafe extern "C" fn name_count(_: *const clap_plugin) -> u32 {
+    NAMES.len() as u32
+}
+unsafe extern "C" fn get_name(_: *const clap_plugin, index: u32, out: *mut clap_note_name) -> bool {
+    let Some(&(key, name)) = NAMES.get(index as usize) else {
+        return false;
+    };
+    let mut entry = clap_note_name {
+        name: [0; clap_sys::string_sizes::CLAP_NAME_SIZE],
+        key,
+        port: 0,
+        channel: -1,
+    };
+    write_cstr(&mut entry.name, name);
+    // SAFETY: CLAP supplies storage for one entry.
+    unsafe { out.write(entry) };
+    true
+}
+unsafe extern "C" fn metadata(_: *const c_void, index: u32, out: *mut Translation) -> u32 {
+    if index == 0 {
+        let text = "Abgedämpft".as_bytes();
+        let mut bytes = [0; 256];
+        bytes[..text.len()].copy_from_slice(text);
+        // SAFETY: the extension caller supplies storage for one translation.
+        unsafe { out.write(bytes) };
+    }
+    if index < 2 {
+        NoteKind::KeySwitch as u32
+    } else {
+        NoteKind::Note as u32
+    }
+}
+static NAMES_EXT: clap_plugin_note_name = clap_plugin_note_name {
+    count: Some(name_count),
+    get: Some(get_name),
+};
+static METADATA: NoteMetadata = NoteMetadata { get: metadata };
+
 unsafe extern "C" fn get_extension(
     _plugin: *const clap_plugin,
     id: *const c_char,
@@ -474,6 +517,10 @@ unsafe extern "C" fn get_extension(
         ptr::from_ref(&PARAMS_EXT).cast()
     } else if id == CLAP_EXT_STATE {
         ptr::from_ref(&STATE_EXT).cast()
+    } else if id == CLAP_EXT_NOTE_NAME {
+        ptr::from_ref(&NAMES_EXT).cast()
+    } else if id == note_names::EXTENSION_ID {
+        ptr::from_ref(&METADATA).cast()
     } else if id == CLAP_EXT_NOTE_PORTS {
         ptr::from_ref(&NOTE_PORTS_EXT).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {

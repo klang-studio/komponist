@@ -1488,6 +1488,8 @@ mod tests {
             follow_param: None,
         };
         let names = [komponist_bridge_protocol::NoteName {
+            kind: Default::default(),
+            german: None,
             key: 36,
             channel: None,
             name: "Clap".into(),

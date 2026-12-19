@@ -684,6 +684,15 @@ impl HostedPlugin for ClapPlugin {
         };
         let mut instance = self.instance.borrow_mut();
         let handle = instance.plugin_handle();
+        use komponist_plugin_contract::note_names::{EXTENSION_ID, NoteKind, NoteMetadata};
+        let plugin = handle.as_raw();
+        // SAFETY: query the initialized plugin on its main thread. The table
+        // belongs to this instance and is used only for this CLAP snapshot.
+        let metadata = plugin.get_extension.and_then(|get| unsafe {
+            get(plugin, EXTENSION_ID.as_ptr())
+                .cast::<NoteMetadata>()
+                .as_ref()
+        });
         let mut buffer = NoteNameBuffer::new();
         let count = ext.count(&handle) as u32;
         (0..count)
@@ -701,7 +710,30 @@ impl HostedPlugin for ClapPlugin {
                     Match::Specific(_) => return None,
                     Match::All => None,
                 };
+                let mut german = [0; 256];
+                let kind = match metadata {
+                    Some(table) => {
+                        // SAFETY: the plugin, current index and buffer are valid for get.
+                        let raw = unsafe {
+                            (table.get)(std::ptr::from_ref(plugin).cast(), index, &mut german)
+                        };
+                        if raw == NoteKind::KeySwitch as u32 {
+                            NoteKind::KeySwitch
+                        } else {
+                            NoteKind::Note
+                        }
+                    }
+                    None => NoteKind::Note,
+                };
+                let german = std::ffi::CStr::from_bytes_until_nul(&german)
+                    .ok()
+                    .and_then(|s| s.to_str().ok())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
                 Some(NoteName {
+                    kind,
+                    german,
                     key,
                     channel,
                     name: c_bytes(name.name),

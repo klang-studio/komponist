@@ -118,7 +118,8 @@ use komponist_plugin_contract::{
 /// 27 (#344) forwards the plug-in's own preset loads reported through CLAP preset-load.
 /// 30 (#344) distinguishes overlapping writes settled by the final preset values.
 /// 31 (#240) carries audio work-interval failures in `RtPriority`.
-pub const PROTOCOL_VERSION: u32 = 32;
+/// 33 (#607) includes key-switch semantics and an optional localized note name.
+pub const PROTOCOL_VERSION: u32 = 33;
 
 /// Maximum number of parameter bases that can follow an active state restore.
 pub const MAX_STATE_PARAMETER_BASES: usize = crate::shm::INPUT_EVENT_CAPACITY;
@@ -221,9 +222,13 @@ pub struct StateRestoreError {
     pub changed_values: Vec<ParamValue>,
 }
 
-/// A note name the instrument provides (CLAP note-name), used for step sequencer rows.
+/// A note name the instrument provides (CLAP note-name), shared by MIDI editors.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NoteName {
+    /// Sounding note or silent key switch.
+    pub kind: komponist_plugin_contract::note_names::NoteKind,
+    /// Optional translation of the standard CLAP name.
+    pub german: Option<String>,
     /// MIDI key.
     pub key: u8,
     /// MIDI channel it applies to, `None` = all.
@@ -2143,6 +2148,8 @@ mod tests {
             text: "80 Hz".into(),
         };
         let note = NoteName {
+            kind: komponist_plugin_contract::note_names::NoteKind::KeySwitch,
+            german: Some("Wechsel".into()),
             key: 36,
             channel: None,
             name: "Kick".into(),
