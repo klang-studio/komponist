@@ -9,7 +9,7 @@ use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, Project};
 
-use crate::common::ui::{click_at, drag, harness};
+use crate::common::ui::{click_at, drag, harness, run_until_ui};
 use crate::common::{
     assert_authored_plain, author_base, set_authored_param, shipped_plugin, wait_for_layout,
 };
@@ -74,11 +74,14 @@ fn stops_and_drawbar_gestures_are_accessible_and_undoable_in_both_languages() {
         assert_authored_plain(h.state(), device, id, 1.0);
 
         click_control(&mut h, Role::RadioButton, lang.pipe_tonewheel());
+        assert_authored_plain(h.state(), device, "model", 0.0);
+        let label = lang.pipe_drawbar_16();
+        // The model parameter changes before the device publishes its new canvas frame.
+        run_until_ui(&mut h, "the Tonewheel 16′ drawbar", |h| {
+            h.query_by_role_and_label(Role::Slider, label).is_some()
+        });
         let id = "drawbar_16";
-        let center = h
-            .get_by_role_and_label(Role::Slider, lang.pipe_drawbar_16())
-            .rect()
-            .center();
+        let center = h.get_by_role_and_label(Role::Slider, label).rect().center();
         let initial = author_base(h.state(), device, id);
         drag(&mut h, center, center - Vec2::new(0.0, 30.0));
         h.run_steps(5);
