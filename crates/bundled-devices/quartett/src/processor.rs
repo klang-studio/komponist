@@ -1,10 +1,10 @@
 //! Host-facing event collection, parameter ownership and model transitions.
 use crate::{
-    Articulation as Art, Instrument, Model as Kind, Release as Ending, SPEC, StringType,
+    Articulation as Art, Model as Kind, Release as Ending, SPEC, StringType,
     device::{self, Wire},
     dsp::{Biquad, Kind as Filter},
     output::{Converter, Room},
-    player::Params,
+    player::{Params, ensemble::Desk},
 };
 use komponist_device_core::{Dsp, INITIAL_RATE, SAMPLE_RATES};
 const FADE: usize = crate::SAMPLE_RATE as usize / 50; // 20 ms at the instrument rate
@@ -50,51 +50,6 @@ impl Default for Patch {
             tilt: 0.,
             room: 1.,
         }
-    }
-}
-
-struct Desk {
-    players: [Instrument; 2],
-    duo: bool,
-    pan: [f32; 2],
-    // The dry reference is unnormalised physical pressure. Scale once at
-    // the host boundary, including the outgoing model during a transition.
-    trim: f32,
-}
-impl Desk {
-    fn new(model: Kind, art: Art) -> Self {
-        Self {
-            players: [
-                Instrument::new(model, art, StringType::Synthetic, false),
-                Instrument::prepared(model, art, StringType::Synthetic, false, 117, 1.015),
-            ],
-            duo: false,
-            pan: [0.; 2],
-            // Leave headroom for accents and adjacent strings. The low
-            // instruments have substantially greater bridge impedance.
-            trim: match model {
-                Kind::Violin | Kind::Viola => 0.25,
-                Kind::Cello => 0.0625,
-                Kind::Bass => 0.03125,
-            },
-        }
-    }
-    fn reset(&mut self) {
-        for voice in &mut self.players {
-            voice.reset();
-        }
-    }
-    fn tick(&mut self) -> [f32; 2] {
-        let a = self.players[0].tick().map(|x| x * self.trim);
-        if !self.duo {
-            return a;
-        }
-        let b = self.players[1].tick().map(|x| x * self.trim);
-        let [l, r] = self.pan;
-        let narrow = |[x, y]: [f32; 2]| [0.75 * x + 0.25 * y, 0.25 * x + 0.75 * y];
-        let a = narrow(a);
-        let b = narrow(b);
-        [l * a[0] + r * b[0], r * a[1] + l * b[1]]
     }
 }
 
@@ -215,20 +170,11 @@ impl Processor {
         }
         bank.select(index);
         let desk = &mut bank.desks[index];
-        if p.duo != desk.duo {
-            desk.players[1].reset();
-            desk.duo = p.duo;
-        }
-        desk.pan = [(0.5 + 0.25 * p.width).sqrt(), (0.5 - 0.25 * p.width).sqrt()];
+        let joining = desk.seat(p.duo, p.width);
         for filter in &mut bank.tilt {
             filter.set(Filter::HighShelf(6. * p.tilt), 1400., 0.7);
         }
-        for (i, voice) in desk
-            .players
-            .iter_mut()
-            .enumerate()
-            .take(if p.duo { 2 } else { 1 })
-        {
+        for (i, voice) in desk.active_players().iter_mut().enumerate() {
             let t = voice.n as f64 / 48000.;
             let player = &mut voice.player;
             player.articulation(art);
@@ -241,9 +187,7 @@ impl Processor {
                 player.p.trem_rate = self.tempo / 60. * if p.sync == 1 { 2. } else { 4. };
             }
             if i == 1 {
-                player.p.tune_cents = 3.;
-                player.p.vib_rate += 0.23;
-                player.p.vibrato *= 0.92;
+                Desk::shape_partner(&mut player.p);
             }
             player.cc = self.cc;
             player.controller(t, 64, if self.pedal { 127 } else { 0 });
@@ -252,6 +196,9 @@ impl Processor {
                 player.chord(t, &self.notes[..self.count]);
             }
             voice.configure(p.strings, p.noise, p.mute, p.resonance, p.wolf);
+        }
+        if joining && self.count == 0 {
+            desk.join_held_notes();
         }
         self.count = 0;
         self.dirty = false;
@@ -412,7 +359,7 @@ impl Dsp for Processor {
         }
         self.flush();
         if let Some(bank) = &mut self.bank {
-            for voice in &mut bank.desks[bank.active].players {
+            for voice in bank.desks[bank.active].active_players() {
                 voice.player.release(voice.n as f64 / 48000., key);
             }
         }
@@ -436,7 +383,7 @@ impl Dsp for Processor {
                 self.count = 0;
                 self.pedal = false;
                 if let Some(bank) = &mut self.bank {
-                    for voice in &mut bank.desks[bank.active].players {
+                    for voice in bank.desks[bank.active].active_players() {
                         voice.player.controller(voice.n as f64 / 48000., 123, 0);
                     }
                 }
@@ -492,6 +439,36 @@ mod tests {
         p.process([&[]; 2], [&mut out, &mut [0.; N]]);
         out
     }
+    #[test]
+    fn changes_of_seating_are_allocation_free_and_pick_up_held_notes() {
+        let mut p = Processor::new();
+        p.activate(48000.);
+        let latency = p.latency();
+        assert_no_alloc(|| {
+            p.note_on(71, 96);
+            render::<2048>(&mut p);
+            for _ in 0..3 {
+                set(&mut p, "players", 1.);
+                let duo = render::<2048>(&mut p);
+                assert!(duo.iter().all(|v| v.is_finite()));
+                let partner = &p.bank.as_ref().unwrap().desks[0].players[1];
+                let mut pose = [0.; 16];
+                partner.player.pose(partner.n as f64 / 48000., &mut pose);
+                assert!(pose[4..8].iter().any(|&v| v > 0.));
+                set(&mut p, "players", 0.);
+                render::<512>(&mut p);
+                let stopped = p.bank.as_ref().unwrap().desks[0].players[1].n;
+                render::<512>(&mut p);
+                assert_eq!(p.bank.as_ref().unwrap().desks[0].players[1].n, stopped);
+            }
+            p.note_off(71);
+            set(&mut p, "players", 1.);
+            p.reset();
+            assert_eq!(render::<1024>(&mut p), [0.; 1024]);
+        });
+        assert_eq!(p.latency(), latency);
+    }
+
     #[test]
     fn switching_instruments_drops_the_previous_bridge_levels() {
         let mut p = Processor::new();
