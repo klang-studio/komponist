@@ -49,6 +49,10 @@ fn silent_switches_publish_standard_clap_names() {
         assert!(!ptr.is_null());
         let ext = &*ptr.cast::<clap_plugin_note_name>();
         assert_eq!(ext.count.unwrap()(plugin), 6);
+        use komponist_device_sdk::note_names::{EXTENSION_ID, NoteKind, NoteMetadata};
+        let table = ((*plugin).get_extension.unwrap())(plugin, EXTENSION_ID.as_ptr());
+        let meta = table.cast::<NoteMetadata>().as_ref().unwrap();
+        let mut translation = [0; 256];
         let mut name = std::mem::MaybeUninit::uninit();
         for i in 0..6 {
             assert!(ext.get.unwrap()(plugin, i, name.as_mut_ptr()));
@@ -56,7 +60,16 @@ fn silent_switches_publish_standard_clap_names() {
             assert_eq!(entry.key, 12 + i as i16);
             assert_eq!(entry.channel, -1);
             assert_ne!(entry.name[0], 0);
+            assert_eq!(
+                (meta.get)(plugin.cast(), i, &mut translation),
+                NoteKind::KeySwitch as u32
+            );
+            assert_ne!(translation[0], 0);
         }
+        assert_eq!(
+            std::ffi::CStr::from_bytes_until_nul(&translation).unwrap(),
+            c"Flageolett"
+        );
         assert!(!ext.get.unwrap()(plugin, 6, name.as_mut_ptr()));
     }
 }

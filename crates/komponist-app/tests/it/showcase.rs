@@ -107,15 +107,15 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1.
-    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1);
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1.
+    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1);
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
         .filter_map(|device| device.plugin.id.strip_prefix(DEVICE_PREFIX))
         .collect();
     assert_eq!(
         slugs.len(),
-        15,
+        16,
         "the demo must use every bundled device: {slugs:?}"
     );
     // The Arp's MIDI effects come first, the Limiter is on the master.
@@ -157,6 +157,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Vowel Pad", &[(0, "Vowel Pad")]),
         ("Tines", &[(0, "Velvet")]),
         ("Upright", &[(0, "Parlour")]),
+        ("Cello", &[(0, "Cello Solo")]),
         ("Chip", &[(0, "Chip Chord")]),
         (kessel::TRACK, &[(0, kessel::PRESET)]),
     ] {
@@ -176,7 +177,10 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
             // mod-wheel wobble and the Keys a mod-wheel vibrato.
             let edited = matches!(
                 (track, expected),
-                ("Bass", "Ducking") | ("Lead", "Saw Lead") | ("Keys", "E-Piano")
+                ("Bass", "Ducking")
+                    | ("Lead", "Saw Lead")
+                    | ("Keys", "E-Piano")
+                    | ("Cello", "Cello Solo")
             );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
@@ -266,12 +270,13 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::pixel::TRACK
                         | komponist_app::showcase::forte::TRACK
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
+                        | komponist_app::showcase::quartett::TRACK
                         | kessel::TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 12);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 13);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -665,6 +670,44 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     }
     let project = bundled_demo(&host, &scratch("chip-demo").join("kit")).unwrap();
     check_pixel(&project);
+}
+
+#[test]
+fn the_demo_cello_switches_from_pizzicato_to_arco() {
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        assert!(std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"));
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("cello-demo")).unwrap();
+    let track = track_named(&project, "Cello");
+    let device = &track.channel.devices[0];
+    assert!(device_id_is(device, "quartett"));
+    let ClipContent::Midi(midi) = &track.clips[0].content else {
+        unreachable!()
+    };
+    let switches = midi
+        .active()
+        .notes
+        .iter()
+        .filter(|n| n.pitch < 18)
+        .map(|n| n.pitch)
+        .collect::<Vec<_>>();
+    assert_eq!(switches, [15, 12]);
+    let mut app = App::headless(project.clone());
+    step_until(&mut app, "cello switches", |app| {
+        let host = app.engine().host();
+        host.native_layout(device.id).is_some() && host.note_names(device.id).len() == 6
+    });
+    let host = app.engine().host();
+    let key = authored_control(host, device.id, "key_switches");
+    assert_eq!(host.param_value(device.id, key).unwrap().value, 1.0);
+    for entry in host.note_names(device.id) {
+        assert_eq!(
+            entry.kind,
+            komponist_plugin_contract::note_names::NoteKind::KeySwitch
+        );
+    }
 }
 
 #[test]

@@ -64,7 +64,7 @@ pub trait DeviceDefinition: Send + 'static {
 pub trait AudioDefinition: DeviceDefinition {
     /// Static CLAP names on the first input port, shared by all channels.
     /// Empty by default so other instruments expose no note-name extension.
-    fn note_names() -> &'static [(u8, &'static str)] {
+    fn note_names() -> &'static [komponist_device_sdk::NamedNote] {
         &[]
     }
 

@@ -60,8 +60,20 @@ impl Geometry {
         meter: Meter,
         toolbar_height: f32,
     ) -> Geometry {
+        Self::with_names(body, view, clip_start, meter, toolbar_height, false)
+    }
+
+    /// The name column is part of the keyboard. Keep ruler, grid and lanes aligned.
+    pub(super) fn with_names(
+        body: Rect,
+        view: &PianoRollView,
+        clip_start: Tick,
+        meter: Meter,
+        toolbar_height: f32,
+        named: bool,
+    ) -> Geometry {
         let (left, right) = (body.left(), body.right());
-        let split = left + size::KEYBOARD;
+        let split = left + size::KEYBOARD + if named { m::NAME_WIDTH } else { 0.0 };
         let toolbar = Rect::from_min_max(
             body.min,
             pos2(right, (body.top() + toolbar_height).min(body.bottom())),
@@ -169,13 +181,16 @@ impl Geometry {
     }
 
     pub(super) fn black_key_right(&self) -> f32 {
-        self.keys.left() + self.keys.width() * m::BLACK_KEY_WIDTH
+        self.keys.left() + size::KEYBOARD * m::BLACK_KEY_WIDTH
     }
 
     /// Hit the exposed white key behind a black row, or the key covering the row.
     pub(super) fn key_at(&self, at: Pos2) -> u8 {
         let pitch = self.pitch_at_clamped(at.y);
-        if is_black(pitch) && at.x >= self.black_key_right() {
+        if is_black(pitch)
+            && at.x >= self.black_key_right()
+            && at.x < self.keys.left() + size::KEYBOARD
+        {
             let midpoint = self.row_top(pitch) + self.key_height / 2.0;
             if at.y < midpoint {
                 pitch + 1
@@ -271,6 +286,24 @@ mod tests {
             geometry.key_at(pos2(right, top + geometry.key_height - 1.0)),
             60
         );
+    }
+
+    #[test]
+    fn named_rows_audition_the_black_key_and_keep_the_lane_aligned() {
+        let g = Geometry::with_names(
+            body(),
+            &view(),
+            Tick::ZERO,
+            Meter::FOUR_FOUR,
+            m::TOOLBAR_HEIGHT,
+            true,
+        );
+        let y = g.row_top(61) + 1.0;
+        assert_eq!(g.key_at(pos2(g.keys.right() - 1.0, y)), 61);
+        assert_eq!(g.key_at(pos2(g.keys.left() + size::KEYBOARD - 1.0, y)), 62);
+        assert_eq!(g.ruler.left(), g.grid.left());
+        assert_eq!(g.lane.unwrap().left(), g.grid.left());
+        assert_eq!(g.local_tick_at(g.grid.left()), 0.0);
     }
 
     #[test]
