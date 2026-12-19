@@ -147,7 +147,18 @@ fn track_layout(
             }
         } else {
             let right = l.toggles[0].left() - am::TOGGLE_LINE_GAP;
-            l.text.max.x = l.text.max.x.min(right - width - space::SPACE_1);
+            let end = right - width - space::SPACE_1;
+            // Deep indentation can leave less than one line-height for the name. Keep the
+            // name up to M and use the status line before M instead, even in a minimum row.
+            if end - l.text.left() < typography::TRACK.line_height {
+                let right = l.toggles[0].left() - space::SPACE_1;
+                status = (right - width - space::SPACE_1).max(l.status.left());
+                return TogglePlace {
+                    right,
+                    center_y: below,
+                };
+            }
+            l.text.max.x = l.text.max.x.min(end);
             if moved {
                 status = l.text.right();
             }
@@ -401,7 +412,7 @@ impl Arrangement {
                 place.right,
                 place.center_y,
                 ink,
-                track.is_bus() || state.hovered,
+                state.hovered,
             )
         });
         // A secondary click on the automation toggle still opens the track's menu.
@@ -728,6 +739,26 @@ mod tests {
                 "{toggle:?} leaves {:?}",
                 l.body
             );
+        }
+    }
+
+    #[test]
+    fn short_rows_four_groups_deep_keep_the_name_clear_of_the_toggle() {
+        for height in [f32::from(komponist_model::project::TRACK_HEIGHT_MIN), 40.0] {
+            let r =
+                Rect::from_min_max(pos2(4.0 * metrics::MEMBER_INDENT, 0.0), pos2(224.0, height));
+            for width in [am::TOGGLE_WIDTH, am::TOGGLE_WIDTH_EMPTY] {
+                let (l, place) = track_layout(r, false, 1.0, Some(width));
+                let place = place.unwrap();
+                let name = name_rect(&l, 1.0);
+                assert_eq!(name.right(), l.toggles[0].left() - space::SPACE_1);
+                assert!(name.width() >= typography::TRACK.line_height);
+                assert!(place.center_y - am::TOGGLE_ICON / 2.0 >= name.bottom());
+                assert!(place.center_y + am::TOGGLE_HEIGHT / 2.0 <= l.body.bottom());
+                assert!(place.right <= l.toggles[0].left());
+                assert!(l.status.right() <= place.right - width);
+                assert!(l.status.width() >= 0.0);
+            }
         }
     }
 

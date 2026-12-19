@@ -240,6 +240,7 @@ impl State {
                 value,
             ))));
         }
+        let hovered = child.rect_contains_pointer(header);
         let _ = self.owner_toggle(
             &mut child,
             ctx,
@@ -247,7 +248,7 @@ impl State {
             mute.left() - crate::views::automation::metrics::TOGGLE_LINE_GAP,
             header.center().y,
             color32(color::ACCENT),
-            true,
+            hovered,
         );
 
         let mut meter_ui = child.new_child(
