@@ -68,8 +68,23 @@ fn response(p: &mut Painter, a: &Patch) {
         dashed(p, curve(false), edge());
     }
     p.path(curve(a.mute), ink(), 1.5);
+    p.target(
+        "response",
+        box_at(LEFT, 50., RIGHT - LEFT, FLOOR - 50.),
+        "response",
+        Action::Describe { reading: None },
+    );
     for (i, n, dx) in [(0, "A0", 0.), (3, "B1−", -9.), (4, "B1+", 10.)] {
         let f = a.model.sig_modes[i].f;
+        let key = format!("mode{i}");
+        p.target(
+            &key,
+            box_at(hz_x(f) - 5., FLOOR - height(a, f, a.mute) - 5., 10., 10.),
+            &key,
+            Action::Describe {
+                reading: Some(f.into()),
+            },
+        );
         p.value(
             [hz_x(f) + dx, (FLOOR - height(a, f, a.mute) - 10.).max(60.)],
             n,
@@ -79,6 +94,14 @@ fn response(p: &mut Painter, a: &Patch) {
         );
     }
     let h = a.model.hill.0 * if a.mute { 0.78 } else { 1. };
+    p.target(
+        "bridge-hill",
+        box_at(hz_x(h) - 5., FLOOR - height(a, h, a.mute) - 5., 10., 10.),
+        "hill-hz",
+        Action::Describe {
+            reading: Some(h.into()),
+        },
+    );
     label(
         p,
         [hz_x(h), FLOOR - height(a, h, a.mute) - 12.],
@@ -90,6 +113,12 @@ fn response(p: &mut Painter, a: &Patch) {
         let f = a.model.sig_modes[a.model.wolf_mode].f;
         let x = hz_x(f);
         let y = FLOOR - height(a, f, a.mute);
+        p.target(
+            "wolf",
+            box_at(x - 5., y - 5., 10., 10.),
+            format!("wolf{}", a.index),
+            Action::Describe { reading: None },
+        );
         p.polygon(
             vec![[x - 5., y], [x, y - 5.], [x + 5., y], [x, y + 5.]],
             Style::stroke(ink(), 1.),
@@ -107,13 +136,37 @@ fn partials(p: &mut Painter, a: &Patch, i: usize) {
     let base = a.tuning * 2f32.powf((a.model.open[i] as f32 - 69.) / 12.);
     let pitch = format!("pitch{i}");
     let step = hz_x(80.) - hz_x(40.);
-    let shift = curve(&pitch, vec![[-36., step * 3.], [0., 0.], [36., step * 3.]]);
+    let shift = curve(
+        &pitch,
+        vec![[-54., step * 4.5], [0., 0.], [54., step * 4.5]],
+    );
+    // Signed levels distinguish directly excited and ringing strings.
+    let level = format!("level{i}");
     let group = Group::default()
         .clip([LEFT, 50.], [RIGHT, FLOOR])
         .translate(shift, 0.)
         .opacity(brightness(i))
-        .when(range(&format!("level{i}"), 0.01, 2.));
+        .when(Condition::Any(vec![
+            range(&level, -2., 0.),
+            range(&level, 0.005, 2.),
+        ]));
     p.group(group, |p| {
+        // One reading per harmonic series keeps the tree small during vibrato.
+        let hz = curve(
+            &pitch,
+            (-27..=27)
+                .map(|n| {
+                    let interval = n as f32 * 2.;
+                    [interval, base * 2f32.powf(interval.abs() / 12.)]
+                })
+                .collect(),
+        );
+        p.target(
+            format!("partials{i}"),
+            box_at(hz_x(base) - 2., 50., RIGHT - hz_x(base) + 2., FLOOR - 50.),
+            format!("partials-{}", playing::NOTES[a.index][i].to_lowercase()),
+            Action::Describe { reading: Some(hz) },
+        );
         for k in 1..=28 {
             let f = base * k as f32;
             if f > 8000. {
@@ -122,7 +175,7 @@ fn partials(p: &mut Painter, a: &Patch, i: usize) {
             let x = hz_x(f);
             let scale = curve(
                 &pitch,
-                (-6..=6)
+                (-9..=9)
                     .map(|n| {
                         let interval = n as f32 * 6.;
                         [

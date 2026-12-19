@@ -93,6 +93,12 @@ fn both_drawings_in_every_model_and_language() {
                 &format!("quartett-{model}-playing-1x{suffix}"),
             ));
             page(&mut h, device, 1);
+            h.get_by_value(lang.quartett_view_response());
+            assert!(h.get_all_by_role(Role::Label).any(|n| {
+                n.accesskit_node()
+                    .value()
+                    .is_some_and(|s| s.starts_with("A0 ") && s.ends_with(" Hz"))
+            }));
             // The body target surrounds the strings, so click its lower bout.
             let body = h
                 .get_all_by_role_and_label(Role::RadioButton, lang.quartett_corpus())
@@ -176,6 +182,19 @@ fn playing_reaches_the_visible_string_and_finger() {
     let mut pose = [0.; 16];
     tap.samples().read_latest(&mut pose).unwrap();
     assert!(pose[4..8].iter().any(|&v| v > 0.));
+    page(&mut h, device, 1);
+    h.state_mut()
+        .dispatch(Action::Plugin(PluginAction::AuditionNote {
+            device,
+            key: 69,
+        }));
+    crate::common::ui::run_until_ui(&mut h, "sounding partials", |h| {
+        h.get_all_by_role(Role::Label).any(|n| {
+            n.accesskit_node()
+                .value()
+                .is_some_and(|s| s.starts_with("Partials of string ") && s.ends_with(" Hz"))
+        })
+    });
 }
 
 #[test]

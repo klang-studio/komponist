@@ -89,7 +89,8 @@ fn canvas(key: &str, name: Text) -> Canvas {
         }
     } else {
         for (key, t) in [
-            ("modes", Lang::quartett_view_modes as Text),
+            ("response", Lang::quartett_view_response as Text),
+            ("modes", Lang::quartett_view_modes),
             ("hill", Lang::quartett_view_hill),
             ("mute", Lang::quartett_mute),
             ("mic0", Lang::quartett_perspective_choice_0),
@@ -97,6 +98,36 @@ fn canvas(key: &str, name: Text) -> Canvas {
             ("mic2", Lang::quartett_perspective_choice_2),
         ] {
             texts.insert(key.into(), labels(t));
+        }
+        for (key, name) in [
+            ("mode0", "A0"),
+            ("mode3", "B1−"),
+            ("mode4", "B1+"),
+            ("hill-hz", ""),
+        ] {
+            texts.insert(
+                key.into(),
+                Lang::ALL
+                    .into_iter()
+                    .map(|t| {
+                        let mode = if name.is_empty() {
+                            t.quartett_view_hill()
+                        } else {
+                            name
+                        };
+                        (t.code().into(), t.quartett_view_peak(mode, "{0}"))
+                    })
+                    .collect(),
+            );
+        }
+        for note in ["C", "D", "E", "G", "A"] {
+            texts.insert(
+                format!("partials-{}", note.to_lowercase()),
+                Lang::ALL
+                    .into_iter()
+                    .map(|t| (t.code().into(), t.quartett_view_partials(note, "{0}")))
+                    .collect(),
+            );
         }
         for (i, t) in PARTS[..3].iter().enumerate() {
             texts.insert(format!("part{i}"), labels(t));

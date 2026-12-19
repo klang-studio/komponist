@@ -1954,3 +1954,6 @@ quartett-view-card-art = Artic.
 quartett-view-card-auto = Auto dyn.
 quartett-view-card-perspective = Persp.
 quartett-view-card-threshold = Thresh.
+quartett-view-response = Body response from 40 Hz to 8 kHz
+quartett-view-peak = { $mode } at { $frequency } Hz
+quartett-view-partials = Partials of string { $name }, fundamental { $frequency } Hz

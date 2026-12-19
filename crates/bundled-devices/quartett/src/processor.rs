@@ -210,6 +210,9 @@ impl Processor {
         } else {
             p.model as usize
         };
+        if bank.active != index {
+            self.motion.reset();
+        }
         bank.select(index);
         let desk = &mut bank.desks[index];
         if p.duo != desk.duo {
@@ -489,6 +492,27 @@ mod tests {
         p.process([&[]; 2], [&mut out, &mut [0.; N]]);
         out
     }
+    #[test]
+    fn switching_instruments_drops_the_previous_bridge_levels() {
+        let mut p = Processor::new();
+        p.activate(48000.);
+        let tap = p.tap().unwrap();
+        tap.want_frames(16384);
+        p.note_on(71, 98);
+        render::<4096>(&mut p);
+        p.note_off(71);
+        let mut before = [0.; 16];
+        tap.read_latest(&mut before).unwrap();
+        assert!(before[4..8].iter().any(|v| *v > 0.));
+        set(&mut p, "model", 2.);
+        assert_no_alloc(|| {
+            render::<256>(&mut p);
+        });
+        let mut frame = [0.; 16];
+        tap.read_latest(&mut frame).unwrap();
+        assert_eq!(frame, [0.; 16]);
+    }
+
     #[test]
     fn the_live_tap_distinguishes_stops_harmonics_and_plucks_without_allocating() {
         let mut p = Processor::new();

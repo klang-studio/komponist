@@ -1,7 +1,7 @@
 //! Plan view. The open length runs from the nut to the bridge. Shorten it
 //! by 2^(-n/12) for a stop, or touch it at 1/n for the nth partial.
 use super::*;
-const NOTES: [[&str; 4]; 4] = [
+pub(super) const NOTES: [[&str; 4]; 4] = [
     ["G", "D", "A", "E"],
     ["C", "G", "D", "A"],
     ["C", "G", "D", "A"],
@@ -95,7 +95,12 @@ fn stop(n: f32) -> f32 {
 fn position(channel: &str, f: impl Fn(f32) -> f32) -> Value {
     curve(
         channel,
-        (-36..=24).map(|n| [n as f32, f(stop(n as f32))]).collect(),
+        // Include the eighth harmonic, a full octave of bend and vibrato.
+        // Two-semitone sampling stays within the 64-point contract.
+        (-54..=54)
+            .step_by(2)
+            .map(|n| [n as f32, f(stop(n as f32))])
+            .collect(),
     )
 }
 fn hand(p: &mut Painter) {
@@ -192,7 +197,7 @@ fn finger(p: &mut Painter, i: usize, y: f32) {
                 Action::Describe { reading: None },
             )
         };
-        visible(p, range(&pitch, -48., -0.01), |p| {
+        visible(p, range(&pitch, -54., -0.01), |p| {
             p.polygon(
                 vec![[NUT - 6., y], [NUT, y - 5.], [NUT + 6., y], [NUT, y + 5.]],
                 Style {
@@ -213,7 +218,7 @@ fn finger(p: &mut Painter, i: usize, y: f32) {
             );
             describe(p, "open");
         });
-        visible(p, range(&pitch, 0.005, 48.), |p| {
+        visible(p, range(&pitch, 0.005, 54.), |p| {
             p.circle(
                 [NUT, y],
                 5.3,
@@ -222,7 +227,7 @@ fn finger(p: &mut Painter, i: usize, y: f32) {
                     ..Style::stroke(well(), 1.)
                 },
             );
-            for (j, [min, max]) in [[-48., 1.5], [1.5, 3.5], [3.5, 5.5], [5.5, 48.]]
+            for (j, [min, max]) in [[-90., 1.5], [1.5, 3.5], [3.5, 5.5], [5.5, 54.]]
                 .into_iter()
                 .enumerate()
             {
@@ -230,7 +235,7 @@ fn finger(p: &mut Painter, i: usize, y: f32) {
                     channel: pitch.clone(),
                     relative_to: Some("hand".into()),
                     history: 0,
-                    points: vec![[-48., -48.], [48., 48.]],
+                    points: vec![[-90., -90.], [54., 54.]],
                 };
                 visible(p, Condition::Range { value, min, max }, |p| {
                     p.value(
@@ -433,5 +438,17 @@ fn inset(p: &mut Painter, a: &Patch) {
                 Style::fill(ink().opacity(1. - 0.27 * history as f32)),
             )
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bends_move_high_stops_and_harmonic_nodes() {
+        let map = position("pitch", |x| x);
+        for n in [26., 36., -38., -48.] {
+            assert!((map.resolve(|_| unreachable!(), |_, _| n) - stop(n)).abs() < 1e-6);
+        }
     }
 }

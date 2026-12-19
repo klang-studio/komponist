@@ -1954,3 +1954,6 @@ quartett-view-card-art = Spielart
 quartett-view-card-auto = Auto-Dyn.
 quartett-view-card-perspective = Perspekt.
 quartett-view-card-threshold = Schwelle
+quartett-view-response = Korpusfrequenzgang von 40 Hz bis 8 kHz
+quartett-view-peak = { $mode } bei { $frequency } Hz
+quartett-view-partials = Teiltöne der Saite { $name }, Grundton { $frequency } Hz
