@@ -1726,6 +1726,7 @@ pipe-works-generator = Generator
 pipe-works-amplifier = Amplifier
 pipe-works-tremulant = Tremulant
 pipe-works-noise = Noise
+pipe-works-lower-reeds = Lower reeds
 pipe-tonewheel = Tonewheel
 pipe-transistor = Transistor
 pipe-off = Off

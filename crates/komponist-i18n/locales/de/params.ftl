@@ -1726,6 +1726,7 @@ pipe-works-generator = Generator
 pipe-works-amplifier = Verstärker
 pipe-works-tremulant = Tremulant
 pipe-works-noise = Geräusch
+pipe-works-lower-reeds = Untere Zungen
 pipe-tonewheel = Tonrad
 pipe-transistor = Transistor
 pipe-off = Aus

@@ -2,7 +2,7 @@
 
 use komponist_device_adapter::Parameters;
 use komponist_device_sdk::display::{
-    Action, Condition, Group, INK, Paint, Painter, Style, Value, live,
+    Action, Axis, Condition, Group, INK, Paint, Painter, Style, Value, live,
 };
 use komponist_device_sdk::{LiveSource, Panel, SliderList, SliderRow, SliderSection, SliderTabs};
 use komponist_i18n::Lang;
@@ -10,7 +10,7 @@ use komponist_model::params::ParamId;
 use komponist_model::params::layout::{Cell, CellParam, WidgetKind};
 use komponist_pipe::activity;
 
-use super::{CORNER, Text, canvas, label, model_switch, plain};
+use super::{CORNER, Text, canvas, label, model_switch, plain, wire};
 
 const SIZE: [u16; 2] = [476, 200];
 const COLUMNS: u8 = 8;
@@ -94,7 +94,7 @@ const PARTS: [[Part; 5]; 4] = [
             Lang::pipe_acc_bellows,
             &["acc_breathing", "expression"],
         ),
-        ("bass", Lang::pipe_acc_bass, &["acc_bass_level"]),
+        ("lower-reeds", Lang::pipe_works_lower_reeds, &[]),
         (
             "noise",
             Lang::pipe_works_noise,
@@ -105,7 +105,9 @@ const PARTS: [[Part; 5]; 4] = [
 
 pub(super) fn install(panel: &mut Panel) {
     let extra = PARTS.iter().flatten().map(|(key, name, _)| (*key, *name));
-    let mut definition = canvas("works", Lang::pipe_works, SIZE, extra, |_| false);
+    let mut definition = canvas("works", Lang::pipe_works, SIZE, extra, |id| {
+        id == "acc_bass_level"
+    });
     definition.live = Some(LiveSource {
         tap: activity::TAP.into(),
         channels: activity::CHANNELS.iter().map(|&name| name.into()).collect(),
@@ -190,7 +192,7 @@ pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
     match model {
         0 | 1 => electric(p, model),
         2 => pipes(p, params),
-        _ => reeds(p),
+        _ => reeds(p, params),
     }
     model_switch(p, params, model, 181.0);
 }
@@ -280,7 +282,7 @@ fn pipes(p: &mut Painter, params: &Parameters) {
     );
 }
 
-fn reeds(p: &mut Painter) {
+fn reeds(p: &mut Painter, params: &Parameters) {
     part(p, 3, 0, [11.0, 40.0], [188.0, 173.0]);
     for (bank, channel) in [
         "reed-high",
@@ -327,8 +329,38 @@ fn reeds(p: &mut Painter) {
         },
     );
     part(p, 3, 3, [325.0, 90.0], [462.0, 173.0]);
-    for y in [104.0, 122.0, 140.0, 158.0] {
-        connection(p, [339.0, y], [450.0, y]);
+    if plain(params, "acc_build") == 0.0 {
+        for y in [104.0, 122.0, 140.0] {
+            connection(p, [339.0, y], [450.0, y]);
+        }
+        let min = [339.0, 148.0];
+        let max = [450.0, 167.0];
+        p.rectangle(min, max, CORNER, Style::stroke(Paint::role("text.3"), LINE));
+        let level = plain(params, "acc_bass_level") as f32;
+        p.rectangle(
+            min,
+            [min[0] + (max[0] - min[0]) * level, max[1]],
+            CORNER,
+            Style::fill(Paint::role(INK).opacity(0.35)),
+        );
+        label(p, [395.0, 157.0], "acc_bass_level", false);
+        super::target(
+            p,
+            "acc_bass_level",
+            min,
+            max,
+            Action::Drag {
+                x: Some(Axis {
+                    param_id: wire(params, "acc_bass_level"),
+                    per_unit: 1.0 / (max[0] - min[0]),
+                }),
+                y: None,
+            },
+        );
+    } else {
+        for y in [113.0, 147.0] {
+            connection(p, [339.0, y], [450.0, y]);
+        }
     }
     part(p, 3, 4, [13.0, 14.0], [99.0, 30.0]);
 }

@@ -145,6 +145,32 @@ fn the_works_tabs_follow_the_model_and_gospel_part_undoes_in_one_step() {
 }
 
 #[test]
+fn the_harmonium_canvas_activates_the_build_and_hides_bass_registration() {
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = with_pipe(lang) else {
+            return;
+        };
+        click_control(&mut h, Role::RadioButton, lang.pipe_accordion());
+        click_control(&mut h, Role::RadioButton, lang.pipe_harmonium());
+        assert_authored_plain(h.state(), device, "acc_build", 1.0);
+        let harmonium = h.get_by_role_and_label(Role::RadioButton, lang.pipe_harmonium());
+        assert_eq!(
+            harmonium.accesskit_node().toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        assert!(
+            h.query_by_role_and_label(Role::RadioButton, lang.pipe_acc_bass())
+                .is_none()
+        );
+        page(&mut h, device, 1);
+        assert!(
+            h.query_by_role_and_label(Role::Slider, lang.pipe_bass_level())
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn snapshots_of_stops_and_works_for_every_model() {
     let mut snapshots = SnapshotResults::new();
     for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
@@ -162,6 +188,7 @@ fn snapshots_of_stops_and_works_for_every_model() {
             click_control(&mut h, Role::RadioButton, name);
             if tag == "harmonium" {
                 click_control(&mut h, Role::RadioButton, lang.pipe_harmonium());
+                assert_authored_plain(h.state(), device, "acc_build", 1.0);
             }
             h.hover_at(Pos2::new(900.0, 300.0));
             h.run_steps(12);

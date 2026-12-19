@@ -199,7 +199,21 @@ fn tonewheel(p: &mut Painter, params: &Parameters) {
             CORNER,
             Style::fill(Paint::role("text.2")),
         );
-        label(p, [x, DRAWBAR_TOP - DRAWBAR_HANDLE * 2.0], id, false);
+        let caption = [x, DRAWBAR_TOP - DRAWBAR_HANDLE * 2.0];
+        if let Some(footage) = ["16′", "8′"]
+            .get(column.saturating_sub(9))
+            .filter(|_| column >= 9)
+        {
+            p.value(
+                caption,
+                *footage,
+                Alignment::Center,
+                TextStyle::Ui,
+                Paint::role("text.2"),
+            );
+        } else {
+            label(p, caption, id, false);
+        }
         target(
             p,
             id,
@@ -354,7 +368,17 @@ fn toggle(p: &mut Painter, params: &Parameters, id: &str, min: [f32; 2], size: [
 fn button(p: &mut Painter, id: &str, min: [f32; 2], size: [f32; 2], on: bool, action: Action) {
     let max = [min[0] + size[0], min[1] + size[1]];
     p.rectangle(min, max, CORNER, outline(on));
-    label(p, [min[0] + size[0] * 0.5, min[1] + size[1] * 0.5], id, on);
+    let caption = if id == "accordion-build" {
+        "accordion"
+    } else {
+        id
+    };
+    label(
+        p,
+        [min[0] + size[0] * 0.5, min[1] + size[1] * 0.5],
+        caption,
+        on,
+    );
     target(p, id, min, max, action);
 }
 
