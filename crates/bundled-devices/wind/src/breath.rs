@@ -4,7 +4,7 @@ pub struct Input {
     pub cc: [f32; 3],
     pub pressure: f32,
     pub coarse: [u8; 2],
-    pub keys: [f32; 128],
+    pub keys: [Option<f32>; 128],
     pub timeout: usize,
     pub bend: f32,
 }
@@ -14,7 +14,7 @@ impl Default for Input {
             cc: [0.; 3],
             pressure: 0.,
             coarse: [0; 2],
-            keys: [0.; 128],
+            keys: [None; 128],
             timeout: 0,
             bend: 0.,
         }
@@ -23,10 +23,11 @@ impl Default for Input {
 impl Input {
     pub fn read(&self, p: &Controls, key: u8, auto: f32) -> f32 {
         let air = match p[Source] as usize {
+            0 if p[Controller] == 4. => self.keys[key as usize].unwrap_or(auto),
             0 if self.timeout == 0 => auto,
             0 | 1 => match p[Controller] as usize {
                 3 => self.pressure,
-                4 => self.keys[key as usize],
+                4 => self.keys[key as usize].unwrap_or(0.),
                 i => self.cc[i],
             },
             _ => p[Breath],

@@ -26,12 +26,23 @@ impl std::ops::Index<Wire> for Controls {
         &self.0[w as usize]
     }
 }
+#[derive(Default, Clone, Copy)]
+struct Address {
+    id: Option<u32>,
+    channel: Option<u8>,
+}
+impl Address {
+    fn matches(self, id: Option<u32>, channel: Option<u8>) -> bool {
+        (id.is_none() || self.id == id) && (channel.is_none() || self.channel == channel)
+    }
+}
 pub struct Wind {
     p: Controls,
     bank: spectrum::Bank,
     input: breath::Input,
     slots: Box<[Option<Voice>]>,
-    keys: [(u8, u8); 16],
+    keys: [(u8, u8); 128],
+    addresses: [Address; 128],
     held: usize,
     serial: u64,
     sr: f32,
@@ -58,7 +69,8 @@ impl Default for Wind {
             bank: spectrum::Bank::load(),
             input: breath::Input::default(),
             slots: std::iter::repeat_with(|| None).take(12).collect(),
-            keys: [(0, 0); 16],
+            keys: [(0, 0); 128],
+            addresses: [Address::default(); 128],
             held: 0,
             serial: 0,
             sr: 48000.,
@@ -124,6 +136,7 @@ impl Wind {
                 && ((overlap && legato == 0.) || (legato == 1. && old.air > 0.04))
             {
                 self.previous = Some(finger.note as f32);
+                old.address = self.addresses[key as usize];
                 old.slur(&self.bank, &self.p, key, v, finger, self.sr);
                 return;
             }
@@ -134,6 +147,7 @@ impl Wind {
         }
         self.serial += 1;
         let mut next = Voice::start(&self.p, &self.bank, key, v, finger, self.serial, self.sr);
+        next.address = self.addresses[key as usize];
         if (self.p[GlideMode] == 2. || self.p[GlideMode] == 1. && overlap)
             && let Some(n) = self.previous
         {
@@ -231,40 +245,80 @@ impl Dsp for Wind {
                 self.map = Self::table(&self.p);
                 for voice in self.slots.iter_mut().flatten() {
                     let duration = if w == WwExciter { 0.020 } else { 0.030 };
-                    voice.reshape(&self.bank, &self.p, (duration * self.sr) as usize);
+                    voice.reshape(&self.bank, &self.p, (duration * self.sr) as usize, self.sr);
                 }
             }
             _ => {}
         }
     }
     fn note_on(&mut self, key: u8, v: u8) {
+        self.note_on_with_id(key, v, None, None);
+    }
+    fn note_on_with_id(&mut self, key: u8, v: u8, id: Option<u32>, channel: Option<u8>) {
         if key > 127 {
             return;
         }
         if v == 0 {
-            return self.note_off(key);
+            return self.note_off_with_id(key, id, channel);
         }
+        self.addresses[key as usize] = Address { id, channel };
         if self.p[Voices] > 0. {
             self.start(key, v, self.motion().voices > 0);
             return;
         }
         let old = self.top();
         self.remove(key);
-        if self.held == 16 {
-            self.keys.copy_within(1..16, 0);
-            self.held -= 1;
-        }
+        // Each key occurs at most once, so removing it above guarantees space.
         self.keys[self.held] = (key, v);
         self.held += 1;
         if self.top().is_some_and(|x| x.0 == key) {
             self.start(key, v, old.is_some_and(|x| x.0 != key));
         }
     }
+    fn note_off_with_id(&mut self, key: u8, id: Option<u32>, channel: Option<u8>) {
+        if key < 128 && self.addresses[key as usize].matches(id, channel) {
+            self.note_off(key);
+        }
+    }
+    fn choke_note(&mut self, key: Option<u8>, id: Option<u32>, channel: Option<u8>) {
+        if key.is_none() && id.is_none() && channel.is_none() {
+            self.reset();
+            return;
+        }
+        let matches =
+            |k: u8, a: Address| key.is_none_or(|target| target == k) && a.matches(id, channel);
+        // Choke includes tails. Never reuse a killed voice for mono fallback.
+        for slot in self.slots.iter_mut() {
+            if slot.as_ref().is_some_and(|v| matches(v.key, v.address)) {
+                *slot = None;
+            }
+        }
+        let old = self.top();
+        let mut kept = 0;
+        for i in 0..self.held {
+            let k = self.keys[i].0;
+            if !matches(k, self.addresses[k as usize]) {
+                self.keys[kept] = self.keys[i];
+                kept += 1;
+            }
+        }
+        self.held = kept;
+        for (k, a) in self.addresses.iter().enumerate() {
+            if matches(k as u8, *a) {
+                self.input.keys[k] = None;
+            }
+        }
+        if old != self.top()
+            && let Some((k, v)) = self.top()
+        {
+            self.start(k, v, false);
+        }
+    }
     fn note_off(&mut self, key: u8) {
         if key > 127 {
             return;
         }
-        self.input.keys[key as usize] = 0.;
+        self.input.keys[key as usize] = None;
         if self.p[Voices] > 0. {
             self.release(Some(key), false);
             return;
@@ -291,8 +345,7 @@ impl Dsp for Wind {
     }
     fn key_pressure(&mut self, key: u8, value: f32) {
         if let Some(k) = self.input.keys.get_mut(key as usize) {
-            *k = value.clamp(0., 1.);
-            self.received(4);
+            *k = Some(value.clamp(0., 1.));
         }
     }
     fn mod_wheel(&mut self, value: f32) {

@@ -319,6 +319,35 @@ fn preset_features_and_block_independence() {
     );
 }
 
+// A Hann window suppresses leakage from the octave into the fundamental
+// even when the observation does not contain a whole number of periods.
+fn fundamental_fraction(samples: &[f32], period: f64) -> f64 {
+    let mut projection = [0.; 2];
+    let mut power = 0.;
+    let mut weight = 0.;
+    for (i, &sample) in samples.iter().enumerate() {
+        let phase = std::f64::consts::TAU * i as f64;
+        let window = 1. - (phase / samples.len() as f64).cos();
+        let (sin, cos) = (phase / period).sin_cos();
+        let x = f64::from(sample);
+        projection[0] += window * x * sin;
+        projection[1] += window * x * cos;
+        weight += window;
+        power += window * x * x;
+    }
+    2. * (projection[0].powi(2) + projection[1].powi(2)) / (weight * power)
+}
+#[test]
+fn pitch_measurement_rejects_an_isolated_octave() {
+    let period = 48000. / f64::from(tuning::hz(50.));
+    let sine = |harmonic: f64| {
+        (0..5800)
+            .map(|i| (std::f64::consts::TAU * harmonic * i as f64 / period).sin() as f32)
+            .collect::<Vec<_>>()
+    };
+    assert_pitch(&sine(1.), 50, 5.);
+    assert!(fundamental_fraction(&sine(2.), period) < 1e-5);
+}
 // Estimate pitch from the waveform near its expected period. Check that
 // the fundamental is present so a pure octave cannot pass on correlation alone.
 fn assert_pitch(samples: &[f32], note: u8, tolerance: f32) {
@@ -333,23 +362,13 @@ fn assert_pitch(samples: &[f32], note: u8, tolerance: f32) {
         }
         sum / energy
     };
-    let mut fundamental = [0_f64; 2];
-    let mut power = 0.;
-    for (i, &sample) in samples.iter().enumerate() {
-        let angle = std::f64::consts::TAU * i as f64 / expected as f64;
-        let (sin, cos) = angle.sin_cos();
-        fundamental[0] += sin * sample as f64;
-        fundamental[1] += cos * sample as f64;
-        power += f64::from(sample).powi(2);
-    }
-    let fraction =
-        2. * (fundamental[0].powi(2) + fundamental[1].powi(2)) / (samples.len() as f64 * power);
+    let (a, b, c) = (correlation(n - 1), correlation(n), correlation(n + 1));
+    let period = n as f64 + 0.5 * (a - c) / (a - 2. * b + c);
+    let fraction = fundamental_fraction(samples, period);
     assert!(
         fraction > 1e-5,
         "note {note} has insufficient fundamental power {fraction}"
     );
-    let (a, b, c) = (correlation(n - 1), correlation(n), correlation(n + 1));
-    let period = n as f64 + 0.5 * (a - c) / (a - 2. * b + c);
     let cents = 1200. * (period / expected as f64).log2();
     assert!(
         b > 0.88 && cents.abs() < tolerance as f64,
@@ -428,6 +447,7 @@ fn key_bend_and_poly_pressure_have_independent_destinations() {
     set(&mut w, "controller", 4.);
     w.note_on(55, 100);
     w.note_on(67, 100);
+    w.key_pressure(55, 0.);
     w.key_pressure(67, 0.75);
     w.pitch_bend(1.);
     let x = render(&mut w, 12000);
@@ -570,4 +590,127 @@ fn poly_spread_is_reproducible_and_changes_the_attack() {
     let a = chord(1.);
     assert_eq!(a, chord(1.));
     assert_ne!(a, chord(0.));
+}
+
+#[test]
+fn automatic_key_pressure_only_overrides_the_addressed_key() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "controller", 4.);
+    set(&mut w, "spread", 0.);
+    w.note_on(60, 80);
+    w.note_on(64, 80);
+    w.key_pressure(60, 0.);
+    render(&mut w, 5000);
+    assert_eq!(w.slots[0].as_ref().unwrap().air, 0.);
+    assert!(w.slots[1].as_ref().unwrap().air > 0.4);
+    w.note_off(60);
+    render(&mut w, 97000);
+    assert!(w.motion().breath > 0.4);
+    w.note_on(60, 80);
+    render(&mut w, 5000);
+    assert!(w.motion().breath > 0.4);
+}
+#[test]
+fn mono_priority_keeps_all_keys_until_release() {
+    let mut w = Wind::default();
+    set(&mut w, "priority", 2.);
+    assert_no_alloc(|| {
+        for k in 0..=127 {
+            w.note_on(k, 82);
+        }
+        assert_eq!(w.motion().key, 0);
+        w.note_off(0);
+        assert_eq!(w.motion().key, 1);
+        for k in (1..=127).rev() {
+            w.note_off(k);
+        }
+    });
+    assert_eq!(w.motion().voices, 0);
+    assert_eq!(rms(&render(&mut w, 18000)[15000..]), 0.);
+}
+#[test]
+fn targeted_choke_cuts_only_matching_active_and_released_voices() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    w.note_on_with_id(60, 80, Some(12), Some(2));
+    w.note_on_with_id(64, 80, Some(13), Some(2));
+    render(&mut w, 7000);
+    w.note_off_with_id(60, Some(12), Some(2));
+    w.note_on_with_id(60, 80, Some(14), Some(3));
+    assert_no_alloc(|| {
+        w.choke_note(Some(60), Some(12), Some(3));
+        assert_eq!(w.slots.iter().flatten().count(), 3);
+        w.choke_note(Some(60), Some(12), Some(2));
+        assert_eq!(w.slots.iter().flatten().count(), 2);
+        w.choke_note(None, None, Some(3));
+        assert_eq!(w.motion().key, 64);
+        assert_eq!(w.motion().voices, 1);
+        w.choke_note(Some(64), None, None);
+        assert!(w.slots.iter().all(Option::is_none));
+    });
+}
+#[test]
+fn interrupted_geometry_changes_start_from_the_rendered_mix() {
+    let run = |elapsed, intermediate| {
+        let mut w = Wind::default();
+        w.note_on(65, 92);
+        render(&mut w, 8400);
+        set(&mut w, "ww_taper", 1.);
+        render(&mut w, elapsed);
+        if intermediate {
+            set(&mut w, "ww_taper", 0.1);
+        }
+        set(&mut w, "ww_taper", 0.4);
+        render(&mut w, 2400)
+    };
+    for elapsed in [0, 1, 640, 1439] {
+        assert_eq!(run(elapsed, true), run(elapsed, false));
+    }
+    let mut w = Wind::default();
+    w.note_on(65, 92);
+    render(&mut w, 8400);
+    set(&mut w, "ww_taper", 0.4);
+    assert_eq!(run(0, false), render(&mut w, 2400));
+}
+#[test]
+fn one_sample_automation_does_not_accelerate_glide() {
+    let mut w = Wind::default();
+    set(&mut w, "glide_mode", 1.);
+    set(&mut w, "glide", 100.);
+    w.note_on(60, 80);
+    render(&mut w, 2400);
+    w.note_on(72, 80);
+    for i in 1..=4800 {
+        render(&mut w, 1);
+        set(&mut w, "ww_width", if i % 2 == 0 { 0.51 } else { 0.49 });
+        let current = w.slots[0].as_ref().unwrap().pitch.current;
+        assert!(
+            (current - (60. + 12. * i as f32 / 4800.)).abs() < 0.01,
+            "{i} {current}"
+        );
+    }
+}
+#[test]
+fn the_last_partial_fades_at_the_cutoff() {
+    let mut w = Wind::default();
+    w.activate(8000.);
+    for (id, value) in [
+        ("ww_size", 64.),
+        ("vibrato", 0.),
+        ("intonation", 0.),
+        ("noise", 0.),
+        ("room", 0.),
+        ("axis", 0.),
+    ] {
+        set(&mut w, id, value);
+    }
+    let mut at = |bend| {
+        w.reset();
+        w.pitch_bend(bend);
+        w.note_on(104, 95);
+        rms(&render(&mut w, 3200)[1600..])
+    };
+    let (a, b, c) = (at(-0.5), at(0.25), at(0.5));
+    assert!(a > b && b > 0.001 && c < 1e-6, "{a} {b} {c}");
 }
