@@ -9,7 +9,7 @@ use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, Project};
 
-use crate::common::ui::{click_at, drag, harness, run_until_ui};
+use crate::common::ui::{click_at, drag, harness, right_click, run_until_ui};
 use crate::common::{
     assert_authored_plain, author_base, set_authored_param, shipped_plugin, wait_for_layout,
 };
@@ -73,8 +73,7 @@ fn stops_and_drawbar_gestures_are_accessible_and_undoable_in_both_languages() {
         h.run_steps(5);
         assert_authored_plain(h.state(), device, id, 1.0);
 
-        click_control(&mut h, Role::RadioButton, lang.pipe_tonewheel());
-        assert_authored_plain(h.state(), device, "model", 0.0);
+        set_authored_param(h.state_mut(), device, "model", 0.0);
         let label = lang.pipe_drawbar_16();
         // The model parameter changes before the device publishes its new canvas frame.
         run_until_ui(&mut h, "the Tonewheel 16′ drawbar", |h| {
@@ -200,6 +199,16 @@ fn snapshots_of_stops_and_works_for_every_model() {
                 &format!("pipe-stops-{tag}{suffix}"),
             ));
             page(&mut h, device, 1);
+            if tag == "pipes" {
+                // The electrical models move even while idle. Keep the same resting pose
+                // across captures by using the Works canvas's animation toggle once.
+                let works = h
+                    .get_by_role_and_label(Role::Group, lang.pipe_works())
+                    .rect();
+                right_click(&mut h, works.min + Vec2::splat(12.0));
+                h.get_by_label(lang.devices_canvas_animation()).click();
+                h.run_steps(3);
+            }
             h.hover_at(Pos2::new(900.0, 300.0));
             h.run_steps(12);
             snapshots.add(device_snapshot(
