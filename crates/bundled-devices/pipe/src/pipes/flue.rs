@@ -308,7 +308,7 @@ pub(super) fn render_open(
     let mut flow = get(|pipe| pipe.previous_jet_flow);
     let mix_l: Lane = std::array::from_fn(|i| lanes[i].mix[0]);
     let mix_r: Lane = std::array::from_fn(|i| lanes[i].mix[1]);
-    let mut peak = [0.0_f32; LANES];
+    let mut meter: Lane = std::array::from_fn(|i| *lanes[i].meter);
     let settled = foot.iter().all(|&value| value >= 0.999_99);
 
     for (wind, frame) in pressure.iter().zip(output) {
@@ -362,11 +362,10 @@ pub(super) fn render_open(
         for i in 0..LANES {
             frame[0] += radiated[i] * mix_l[i];
             frame[1] += radiated[i] * mix_r[i];
-            peak[i] = peak[i].max(radiated[i].abs());
+            meter[i] = radiated[i].abs().max(meter[i] * super::METER_DECAY);
         }
     }
 
-    let decay = 1.0 - 0.001 * pressure.len() as f32;
     for (i, lane) in lanes.into_iter().enumerate() {
         lane.pipe.valve = valve[i];
         lane.pipe.foot = foot[i];
@@ -374,6 +373,6 @@ pub(super) fn render_open(
         lane.pipe.body_low = body_low[i];
         lane.pipe.jet_low = [jet_low_0[i], jet_low_1[i]];
         lane.pipe.previous_jet_flow = flow[i];
-        *lane.meter = (peak[i] * mix_l[i].max(mix_r[i])).max(*lane.meter * decay);
+        *lane.meter = meter[i];
     }
 }

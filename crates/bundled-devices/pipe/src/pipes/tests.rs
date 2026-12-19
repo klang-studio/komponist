@@ -18,7 +18,7 @@ fn held_stop(key: Key, stop: usize) -> Vec<f32> {
     let mut settings = Settings::default();
     settings.stops[stop] = true;
     let tuning = tuning();
-    organ.configure(settings, &tuning);
+    organ.configure(settings);
     organ.gate(key, Some(0.5), &tuning);
     for _ in 0..24_000 {
         organ.tick(1.0);
@@ -77,7 +77,7 @@ fn fixed_footages_keep_their_pitch_up_to_the_waveguide_limit() {
     let mut settings = Settings::default();
     let tierce = 7;
     settings.stops[tierce] = true;
-    organ.configure(settings, &tuning);
+    organ.configure(settings);
     for note in [89, 90] {
         organ.gate(Key::Manual(note), Some(0.5), &tuning);
     }
@@ -90,7 +90,7 @@ fn fixed_footages_keep_their_pitch_up_to_the_waveguide_limit() {
     let mut low_rate = Organ::new(8_000.0);
     settings.stops[tierce] = false;
     settings.stops[0] = true;
-    low_rate.configure(settings, &tuning);
+    low_rate.configure(settings);
     for note in [88, 89] {
         low_rate.gate(Key::Manual(note), Some(0.5), &tuning);
     }
@@ -108,7 +108,7 @@ fn high_flues_at_the_minimum_sample_rate_speak_and_release_finitely() {
         let mut settings = Settings::default();
         settings.stops[0] = true;
         let (voices, peak, tail, finite) = assert_no_alloc(|| {
-            organ.configure(settings, &tuning);
+            organ.configure(settings);
             for note in 80..88 {
                 organ.gate(Key::Manual(note), Some(0.5), &tuning);
             }
@@ -186,14 +186,14 @@ fn activating_or_releasing_stops_on_held_notes_is_realtime_safe() {
             let silent = organ.active.is_empty();
             settings.stops[0] = true;
             settings.stops[11] = true;
-            organ.configure(settings, &tuning);
+            organ.configure(settings);
             let started = organ.active.len();
             let peak = (0..rate as usize / 5)
                 .map(|_| organ.tick(1.0)[0].abs())
                 .fold(0.0, f32::max);
             settings.stops[0] = false;
             settings.stops[11] = false;
-            organ.configure(settings, &tuning);
+            organ.configure(settings);
             let released = organ
                 .active
                 .iter()
@@ -214,13 +214,10 @@ fn activating_or_releasing_stops_on_held_notes_is_realtime_safe() {
 fn the_pool_steals_with_a_five_millisecond_fade() {
     let mut organ = Organ::new(RATE);
     let tuning = tuning();
-    organ.configure(
-        Settings {
-            stops: [true; STOP_COUNT],
-            ..Settings::default()
-        },
-        &tuning,
-    );
+    organ.configure(Settings {
+        stops: [true; STOP_COUNT],
+        ..Settings::default()
+    });
     let (ten_notes, full, before_fade, previous, after_fade, next, finite) =
         assert_no_alloc(|| {
             for note in 48..58 {
@@ -268,6 +265,28 @@ fn the_pool_steals_with_a_five_millisecond_fade() {
 }
 
 #[test]
+fn same_rate_activation_reuses_the_waveguide_pool() {
+    let tuning = tuning();
+    let mut organ = Organ::new(RATE);
+    let pool = organ.slots.as_ptr();
+    let mut settings = Settings::default();
+    settings.stops[0] = true;
+    organ.configure(settings);
+    organ.gate(Key::Manual(60), Some(0.5), &tuning);
+    organ.tick(1.0);
+
+    assert_no_alloc(|| organ.prepare(RATE));
+
+    assert_eq!(organ.slots.as_ptr(), pool);
+    assert!(organ.held.iter().all(Option::is_none));
+    assert!(organ.active.is_empty());
+    assert_eq!(organ.seed, 1);
+    organ.prepare(96_000.0);
+    assert_eq!(organ.rate, 96_000.0);
+    assert_eq!(organ.slots.len(), POLYPHONY);
+}
+
+#[test]
 fn changing_registration_reuses_retiring_voices_in_a_full_pool() {
     let tuning = tuning();
     let mut organ = Organ::new(RATE);
@@ -279,7 +298,7 @@ fn changing_registration_reuses_retiring_voices_in_a_full_pool() {
     let mixture = 3;
     settings.stops[principal] = false;
     let (active, unchanged, pending, reused, after_fade) = assert_no_alloc(|| {
-        organ.configure(settings, &tuning);
+        organ.configure(settings);
         for note in 24..27 {
             organ.gate(Key::Lower(note), Some(0.5), &tuning);
         }
@@ -309,7 +328,7 @@ fn changing_registration_reuses_retiring_voices_in_a_full_pool() {
         };
         settings.stops[principal] = true;
         settings.stops[mixture] = false;
-        organ.configure(settings, &tuning);
+        organ.configure(settings);
         let mut pending = 0;
         let mut reused = true;
         for slot in &organ.slots {
@@ -351,6 +370,120 @@ fn changing_registration_reuses_retiring_voices_in_a_full_pool() {
 }
 
 #[test]
+fn canceling_a_pending_steal_recovers_only_a_still_held_pipe() {
+    let tuning = tuning();
+    for close_victim in [false, true] {
+        let mut organ = Organ::new(RATE);
+        let mut settings = Settings {
+            stops: [true; STOP_COUNT],
+            ..Settings::default()
+        };
+        settings.stops[0] = false;
+        let (unchanged, at_cancel, after_sample, survived) = assert_no_alloc(|| {
+            organ.configure(settings);
+            for note in 24..27 {
+                organ.gate(Key::Lower(note), Some(0.5), &tuning);
+            }
+            for note in 48..67 {
+                organ.gate(Key::Manual(note), Some(0.5), &tuning);
+            }
+            let overflow = Key::Manual(67);
+            organ.gate(overflow, Some(0.5), &tuning);
+            let slot = organ
+                .slots
+                .iter()
+                .position(|slot| slot.pending.is_some())
+                .unwrap();
+            let wanted = organ.slots[slot].voice.as_ref().unwrap().request;
+            for _ in 0..80 {
+                organ.tick(1.0);
+            }
+            if close_victim {
+                organ.gate(wanted.key, None, &tuning);
+            }
+            let before_cancel = organ.slots[slot].fade;
+            organ.gate(overflow, None, &tuning);
+            let at_cancel = organ.slots[slot].fade;
+            let unchanged = before_cancel == at_cancel
+                && organ.slots[slot].pending.is_none()
+                && organ.slots[slot].voice.as_ref().is_some_and(|voice| {
+                    voice.open != close_victim && voice.request.seed == wanted.seed
+                });
+            organ.tick(1.0);
+            let after_sample = organ.slots[slot].fade;
+            for _ in 0..organ.fade_length {
+                organ.tick(1.0);
+            }
+            let survived = organ.slots[slot]
+                .voice
+                .as_ref()
+                .is_some_and(|voice| voice.open && voice.request.seed == wanted.seed);
+            (unchanged, at_cancel, after_sample, survived)
+        });
+        assert!(unchanged);
+        assert_eq!(at_cancel, 160);
+        assert_eq!(after_sample, if close_victim { 159 } else { 161 });
+        assert_eq!(survived, !close_victim);
+    }
+}
+
+#[test]
+fn held_ranks_share_latched_temperament_and_follow_reference_a() {
+    let mut device = crate::Pipe::new();
+    let key = Key::Manual(60);
+    let pitch = |device: &crate::Pipe, stop| {
+        device
+            .pipes
+            .slots
+            .iter()
+            .find_map(|slot| {
+                let voice = slot.voice.as_ref()?;
+                (voice.open && voice.request.key == key && voice.request.stop == stop)
+                    .then_some((voice.request.seed, voice.request.frequency))
+            })
+            .unwrap()
+    };
+    let (before, held, octave, after, after_octave, new_key, crossfade) = assert_no_alloc(|| {
+        device.patch.model = crate::Model::Pipes;
+        device.patch.pipes.stops[0] = true;
+        device.dirty = true;
+        device.apply();
+        device.gate(Some(key), Some(0.5));
+        let before = pitch(&device, 0);
+        device.patch.temperament = Temperament::Meantone;
+        device.patch.pipes.stops[1] = true;
+        device.dirty = true;
+        device.apply();
+        let held = pitch(&device, 0);
+        let octave = pitch(&device, 1).1;
+        device.fade.clear();
+        device.patch.a4 = 466.0;
+        device.dirty = true;
+        device.apply();
+        let crossfade = device.fade.remaining == device.fade.length;
+        let after = pitch(&device, 0).1;
+        let after_octave = pitch(&device, 1).1;
+        device.gate(Some(key), None);
+        device.gate(Some(key), Some(0.5));
+        (
+            before,
+            held,
+            octave,
+            after,
+            after_octave,
+            pitch(&device, 0).1,
+            crossfade,
+        )
+    });
+    assert_eq!(before, held);
+    assert_eq!(octave, 2.0 * held.1);
+    assert!((after / held.1 - 466.0 / 440.0).abs() < 1e-6);
+    assert_eq!(after_octave, 2.0 * after);
+    assert!((new_key - after).abs() > 0.05);
+    assert!(crossfade);
+}
+
+#[test]
 fn the_packed_path_preserves_the_scalar_voice_sound_and_realtime_contract() {
     let tuning = tuning();
     let mut packed = Organ::new(RATE);
@@ -360,36 +493,45 @@ fn the_packed_path_preserves_the_scalar_voice_sound_and_realtime_contract() {
         settings.stops[stop] = true;
     }
     let expressions = [1.0; CONTROL_FRAMES];
-    let (difference, peak) = assert_no_alloc(|| {
+    let (difference, peak, finite, meter_delta) = assert_no_alloc(|| {
         for organ in [&mut packed, &mut scalar] {
-            organ.configure(settings, &tuning);
+            organ.configure(settings);
             for note in 54..64 {
                 organ.gate(Key::Manual(note), Some(0.5), &tuning);
             }
         }
         let mut max_difference = 0.0_f32;
         let mut peak = 0.0_f32;
+        let mut finite = true;
+        let mut meter_delta = 0.0_f32;
         for window in 0..192 {
             if window == 64 {
                 settings.stops[3] = true;
             } else if window == 128 {
                 settings.stops[0] = false;
             }
-            packed.configure(settings, &tuning);
-            scalar.configure(settings, &tuning);
+            packed.configure(settings);
+            scalar.configure(settings);
             let mut output = [[0.0; 2]; CONTROL_FRAMES];
             packed.render(&expressions, &mut output);
             for pair in output {
                 let reference = scalar.tick(1.0);
                 for (value, wanted) in pair.into_iter().zip(reference) {
+                    finite &= value.is_finite() && wanted.is_finite();
                     max_difference = max_difference.max((value - wanted).abs());
                     peak = peak.max(wanted.abs());
                 }
             }
+            for (packed, scalar) in packed.slots.iter().zip(&scalar.slots) {
+                if let (Some(packed), Some(scalar)) = (&packed.voice, &scalar.voice) {
+                    meter_delta = meter_delta.max((packed.meter - scalar.meter).abs());
+                }
+            }
         }
-        (max_difference, peak)
+        (max_difference, peak, finite, meter_delta)
     });
-    assert!(peak > 0.1);
+    assert!(finite && peak > 0.1);
+    assert!(meter_delta < 2e-6, "max meter delta {meter_delta}");
     // Packing changes the order in which the contributing pipes are added.
     assert!(difference < 2e-6, "max sample delta {difference}");
 }
@@ -424,7 +566,7 @@ fn full_organ_cpu_budget() {
         for index in [0, 1, 2, 3, 4, 9] {
             settings.stops[index] = true;
         }
-        organ.configure(settings, &tuning);
+        organ.configure(settings);
         let start = Instant::now();
         for chord in chords {
             for note in chord {

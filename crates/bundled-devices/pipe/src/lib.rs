@@ -360,6 +360,7 @@ impl Pipe {
         }
         self.dirty = false;
         let build_changed = self.accordion.build() != self.patch.reeds.build;
+        let previous_reference = self.active_tuning.0;
         if matches!(self.patch.model, Model::Pipes | Model::Accordion) {
             let tuning = (
                 self.patch.a4,
@@ -372,9 +373,12 @@ impl Pipe {
             }
         }
         match self.patch.model {
-            Model::Pipes => self
-                .pipes
-                .configure(self.patch.pipes, &self.acoustic_tuning),
+            Model::Pipes if self.model == Model::Pipes && previous_reference != self.patch.a4 => {
+                self.fade.start();
+                self.pipes
+                    .retune_reference(self.patch.a4 / previous_reference, self.patch.pipes);
+            }
+            Model::Pipes => self.pipes.configure(self.patch.pipes),
             Model::Accordion => self.accordion.configure(self.patch.reeds),
             Model::Tonewheel => self
                 .tonewheel
@@ -417,7 +421,7 @@ impl Pipe {
 
 impl Dsp for Pipe {
     fn activate(&mut self, sample_rate: f32) {
-        self.pipes = pipes::Organ::new(sample_rate);
+        self.pipes.prepare(sample_rate);
         self.accordion = Accordion::new(sample_rate);
         self.tonewheel = Tonewheel::new(sample_rate);
         self.transistor = Transistor::new(sample_rate);

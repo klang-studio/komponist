@@ -23,6 +23,7 @@ use waveguide::Line;
 use wind::{CONTROL_FRAMES, Wind, WindSettings};
 
 const POLYPHONY: usize = 256;
+const METER_DECAY: f32 = 0.999;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) enum Distance {
@@ -85,6 +86,13 @@ struct Request {
     length_class: usize,
 }
 
+#[derive(Clone, Copy)]
+struct Held {
+    key: Key,
+    velocity: f32,
+    fundamental: f32,
+}
+
 enum Source {
     Flue(Flue),
     Reed(Reed),
@@ -104,6 +112,11 @@ impl Voice {
             Source::Flue(pipe) => pipe.flow(),
             Source::Reed(pipe) => pipe.flow(),
         }
+    }
+
+    fn audible_peak(&self) -> f32 {
+        let [left, right] = self.request.mix;
+        self.meter * left.max(right)
     }
 
     fn finished(&mut self, sample: f32) -> bool {
@@ -191,18 +204,28 @@ impl Slot {
         pressure: &[Pressure],
         output: &mut [[f32; 2]],
         rate: f32,
+        fade_length: u32,
         fade_scale: f32,
     ) {
         let mut start = 0;
         while start < pressure.len() {
             let Some(voice) = &mut self.voice else { return };
             let remaining = pressure.len() - start;
+            // The pallet follows the key/stop unless a steal is actually
+            // fading it out. A canceled steal reverses its gain from here.
+            let recover = self.pending.is_none() && voice.open;
+            if recover && self.fade == fade_length {
+                self.fade = 0;
+            }
             let fading = self.fade != 0;
-            let size = if fading {
-                remaining.min(self.fade as usize)
-            } else {
+            let size = if !fading {
                 remaining
+            } else if recover {
+                remaining.min((fade_length - self.fade) as usize)
+            } else {
+                remaining.min(self.fade as usize)
             };
+            let open = voice.open && (!fading || recover);
             let end = start + size;
             let wind = &pressure[start..end];
             let mut mono = [0.0; CONTROL_FRAMES];
@@ -210,24 +233,28 @@ impl Slot {
             match &mut voice.source {
                 Source::Flue(pipe) => {
                     for (sample, wind) in mono.iter_mut().zip(wind) {
-                        *sample = pipe.tick(voice.open, wind.sqrt, wind.inverse, &mut self.lines);
+                        *sample = pipe.tick(open, wind.sqrt, wind.inverse, &mut self.lines);
                     }
                 }
                 Source::Reed(pipe) => {
                     for (sample, wind) in mono.iter_mut().zip(wind) {
-                        *sample = pipe.tick(voice.open, wind.wind, &mut self.lines[0]);
+                        *sample = pipe.tick(open, wind.wind, &mut self.lines[0]);
                     }
                 }
             }
 
             let [left, right] = voice.request.mix;
             let mix_peak = left.max(right);
-            let mut peak = 0.0_f32;
+            let mut meter = voice.meter;
             let mut finished = false;
             for (output, &sample) in output[start..end].iter_mut().zip(mono.iter()) {
                 let sample = if fading {
                     let scaled = sample * self.fade as f32 * fade_scale;
-                    self.fade -= 1;
+                    if recover {
+                        self.fade += 1;
+                    } else {
+                        self.fade -= 1;
+                    }
                     scaled
                 } else {
                     if !finished {
@@ -235,12 +262,15 @@ impl Slot {
                     }
                     sample
                 };
-                peak = peak.max(sample.abs());
+                meter = sample.abs().max(meter * METER_DECAY);
                 output[0] += sample * left;
                 output[1] += sample * right;
             }
-            voice.meter = (peak * mix_peak).max(voice.meter * (1.0 - 0.001 * size as f32));
-            if finished || (fading && self.fade == 0) {
+            voice.meter = meter;
+            if recover && self.fade == fade_length {
+                self.fade = 0;
+            }
+            if finished || (fading && !recover && self.fade == 0) {
                 if let Some(next) = self.pending {
                     self.start(next, rate);
                 } else {
@@ -344,7 +374,7 @@ impl AcousticOutput {
 pub(crate) struct Organ {
     rate: f32,
     settings: Settings,
-    held: [Option<(Key, f32)>; 128],
+    held: [Option<Held>; 128],
     slots: Box<[Slot]>,
     active: Vec<usize>,
     seed: u32,
@@ -374,20 +404,53 @@ impl Organ {
         }
     }
 
+    pub(crate) fn prepare(&mut self, rate: f32) {
+        if rate == self.rate {
+            // Reuse the preallocated voice lines on reactivation at the
+            // same rate, with the state of a fresh organ.
+            self.settings = Settings::default();
+            self.seed = 1;
+            self.output.distance = [1.0, 0.0, 0.0];
+            self.output.shutter_gain = 1.0;
+            self.output.dry_mix = 1.0;
+            self.reset();
+        } else {
+            // Activation runs outside realtime. Drop the old capacity before
+            // allocating the rate-dependent waveguides.
+            drop(std::mem::take(&mut self.slots));
+            *self = Self::new(rate);
+        }
+    }
+
     pub(crate) fn reset(&mut self) {
         self.held.fill(None);
+        self.clear_voices();
+        self.wind = Wind::new(self.rate, self.settings.wind_pressure);
+        self.wind_frame = 0;
+        self.output.reset();
+    }
+
+    fn clear_voices(&mut self) {
         for index in self.active.drain(..) {
             let slot = &mut self.slots[index];
             slot.voice = None;
             slot.pending = None;
             slot.fade = 0;
         }
-        self.wind = Wind::new(self.rate, self.settings.wind_pressure);
-        self.wind_frame = 0;
-        self.output.reset();
     }
 
-    pub(crate) fn configure(&mut self, settings: Settings, tuning: &Tuning) {
+    pub(crate) fn retune_reference(&mut self, ratio: f32, settings: Settings) {
+        self.clear_voices();
+        self.settings = settings;
+        for held in self.held.iter_mut().flatten() {
+            held.fundamental *= ratio;
+        }
+        for held in self.held.into_iter().flatten() {
+            self.start_held(held);
+        }
+    }
+
+    pub(crate) fn configure(&mut self, settings: Settings) {
         let before = self.settings.stops;
         self.settings = settings;
         // Make every retiring voice available for reuse before starting the
@@ -401,8 +464,8 @@ impl Organ {
         }
         for (stop, was_on) in before.into_iter().enumerate() {
             if !was_on && settings.stops[stop] {
-                for (key, velocity) in self.held.into_iter().flatten() {
-                    self.start_stop(key, velocity, stop, tuning);
+                for held in self.held.into_iter().flatten() {
+                    self.start_stop(held, stop);
                 }
             }
         }
@@ -417,22 +480,39 @@ impl Organ {
 
     pub(crate) fn gate(&mut self, key: Key, velocity: Option<f32>, tuning: &Tuning) {
         let index = Self::held_index(key);
-        if let Some((before, _)) = self.held[index].take() {
+        if let Some(before) = self.held[index].take() {
             for &slot in &self.active {
-                self.slots[slot].release(|request| request.key == before);
+                self.slots[slot].release(|request| request.key == before.key);
             }
         }
         if let Some(velocity) = velocity {
-            self.held[index] = Some((key, velocity));
-            for (stop, on) in self.settings.stops.into_iter().enumerate() {
-                if on {
-                    self.start_stop(key, velocity, stop, tuning);
-                }
+            let (Key::Manual(note) | Key::Lower(note)) = key;
+            // Stops enabled while this key is down share its latched
+            // temperament. A reference A change scales all latched pitches.
+            let held = Held {
+                key,
+                velocity,
+                fundamental: tuning.frequency(note),
+            };
+            self.held[index] = Some(held);
+            self.start_held(held);
+        }
+    }
+
+    fn start_held(&mut self, held: Held) {
+        for (stop, on) in self.settings.stops.into_iter().enumerate() {
+            if on {
+                self.start_stop(held, stop);
             }
         }
     }
 
-    fn start_stop(&mut self, key: Key, velocity: f32, stop: usize, tuning: &Tuning) {
+    fn start_stop(&mut self, held: Held, stop: usize) {
+        let Held {
+            key,
+            velocity,
+            fundamental,
+        } = held;
         let (note, pedal) = match key {
             Key::Manual(note) => (note, false),
             Key::Lower(note) => (note, true),
@@ -441,7 +521,6 @@ impl Organ {
             return;
         }
         let definition = &STOPS[stop];
-        let fundamental = tuning.frequency(note);
         let slot_class = if pedal {
             3 - usize::from(note / 12).min(3)
         } else {
@@ -518,12 +597,11 @@ impl Organ {
                     .is_some()
                     .cmp(&b.pending.is_some())
                     .then(va.open.cmp(&vb.open))
-                    .then(va.meter.total_cmp(&vb.meter))
-                    .then(va.request.seed.cmp(&vb.request.seed))
+                    .then_with(|| va.audible_peak().total_cmp(&vb.audible_peak()))
+                    .then_with(|| va.request.seed.cmp(&vb.request.seed))
             });
         if let Some(index) = candidate {
             let slot = &mut self.slots[index];
-            slot.voice.as_mut().unwrap().open = false;
             slot.pending = Some(request);
             if slot.fade == 0 {
                 slot.fade = self.fade_length;
@@ -611,7 +689,13 @@ impl Organ {
                     }
                     continue;
                 }
-                slot.render(&pressure[..size], output, self.rate, self.fade_scale);
+                slot.render(
+                    &pressure[..size],
+                    output,
+                    self.rate,
+                    self.fade_length,
+                    self.fade_scale,
+                );
                 if slot.voice.is_some() {
                     cursor += 1;
                 } else {
@@ -619,7 +703,13 @@ impl Organ {
                 }
             }
             for &index in &group[..group_len] {
-                self.slots[index].render(&pressure[..size], output, self.rate, self.fade_scale);
+                self.slots[index].render(
+                    &pressure[..size],
+                    output,
+                    self.rate,
+                    self.fade_length,
+                    self.fade_scale,
+                );
             }
 
             for frame in output {
