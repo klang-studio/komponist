@@ -10,19 +10,25 @@ pub enum Art {
     Pizz,
     ColLegno,
     Harmonics,
+    Endless,
 }
 
 impl Art {
     pub fn bowed(self) -> bool {
         !matches!(self, Self::Pizz | Self::ColLegno)
     }
-    pub const SWITCHES: [Self; 6] = [
+    pub(crate) fn uses_arco_bass(self) -> bool {
+        matches!(self, Self::Arco | Self::Endless)
+    }
+    pub const SWITCH_KEYS: std::ops::Range<u8> = 12..12 + Self::SWITCHES.len() as u8;
+    pub const SWITCHES: [Self; 7] = [
         Self::Arco,
         Self::Spiccato,
         Self::Tremolo,
         Self::Pizz,
         Self::ColLegno,
         Self::Harmonics,
+        Self::Endless,
     ];
 }
 
@@ -322,6 +328,8 @@ impl Player {
         let c = &self.ctl[self.cur];
         frame[8] = self.hand as f32;
         frame[9] = match self.p.art {
+            // An unbounded stroke has no frog or tip to approach.
+            Art::Endless => 0.5,
             Art::Tremolo => 0.5 - 0.045 * (TAU * t as f32 * self.p.trem_rate).cos(),
             Art::Spiccato => {
                 0.45 + self.dir
@@ -366,6 +374,12 @@ impl Player {
             let acc = 0.12 * self.accent * (-tau / 0.15).exp();
             0.04 + 0.92 * self.cc_s + acc
         } else if self.p.auto_dyn {
+            // Keep the initial swell but omit the long-note diminuendo.
+            let tau = if self.p.art == Art::Endless {
+                tau.min(1.2)
+            } else {
+                tau
+            };
             let shape = 0.88 + 0.22 * (1.0 - (-tau / 0.5).exp()) - 0.06 * (tau - 1.2).max(0.0);
             (self.d_vel * shape.max(0.5)).clamp(0.02, 1.0)
         } else {
@@ -558,7 +572,7 @@ impl Player {
                     self.pluck_width(),
                 ));
             }
-            Art::Arco | Art::Harmonics | Art::Spiccato | Art::Tremolo => {
+            Art::Arco | Art::Endless | Art::Harmonics | Art::Spiccato | Art::Tremolo => {
                 if legato {
                     // vibrato continues at about half its onset
                     self.sx[s].vib_t0 = if s == old {
@@ -588,7 +602,10 @@ impl Player {
                     } else {
                         self.pos
                     };
-                    if remaining < 0.4 * self.m.hair_m && self.change.is_none() {
+                    if self.p.art != Art::Endless
+                        && remaining < 0.4 * self.m.hair_m
+                        && self.change.is_none()
+                    {
                         self.change = Some(t);
                         self.change_flipped = false;
                         self.change_half = self.change_half_for_cur();
@@ -776,34 +793,35 @@ impl Player {
                         self.on_string = false;
                     }
                 }
-                Art::Arco | Art::Harmonics => {
+                Art::Arco | Art::Endless | Art::Harmonics => {
                     // transients last at least a number of periods of the sounding note (long strings need longer)
                     let per = 1.0 / midi_hz(self.sx[self.cur].note, self.p.a4);
                     let acc = self.acc_time.max(3.0 * per);
-                    let sp = (tau / acc).min(1.0);
-                    // bow distribution: within one bow direction the bow slows down (to 60 % after about 2 s), so
-                    // that it lasts. Counted from the start of the stroke or the last bow change, not from the note:
-                    // legato notes continue the same bow (round 3: resetting it per note made the bow jump by 50 %
-                    // at every finger change, a new attack under full force). Smoothed (150 ms), so it never jumps.
-                    let tb = (t - self.stroke_t0.max(self.dir_t0)) as f32;
-                    let slow_t = 1.0 - 0.4 * ((tb - 0.6) / 1.5).clamp(0.0, 1.0);
-                    self.slow_s += (1.0 - (-dt / 0.15).exp()) * (slow_t - self.slow_s);
-                    let slow = self.slow_s;
-                    speed = sp * slow;
-                    // a bow change in the middle of a note: decelerate, reverse, accelerate (CHG_T each way)
-                    let half = self.change_half;
-                    if let Some(c0) = self.change {
-                        let tc = (t - c0) as f32;
-                        if tc < 2.0 * half {
-                            speed *= (1.0 - tc / half).abs();
-                            if tc >= half && !self.change_flipped {
-                                self.dir = -self.dir;
-                                self.change_flipped = true;
-                                self.dir_t0 = t;
+                    speed = (tau / acc).min(1.0);
+                    if self.p.art != Art::Endless {
+                        // bow distribution: within one bow direction the bow slows down (to 60 % after about 2 s), so
+                        // that it lasts. Counted from the start of the stroke or the last bow change, not from the note:
+                        // legato notes continue the same bow (round 3: resetting it per note made the bow jump by 50 %
+                        // at every finger change, a new attack under full force). Smoothed (150 ms), so it never jumps.
+                        let tb = (t - self.stroke_t0.max(self.dir_t0)) as f32;
+                        let slow_t = 1.0 - 0.4 * ((tb - 0.6) / 1.5).clamp(0.0, 1.0);
+                        self.slow_s += (1.0 - (-dt / 0.15).exp()) * (slow_t - self.slow_s);
+                        speed *= self.slow_s;
+                        // a bow change in the middle of a note: decelerate, reverse, accelerate (CHG_T each way)
+                        let half = self.change_half;
+                        if let Some(c0) = self.change {
+                            let tc = (t - c0) as f32;
+                            if tc < 2.0 * half {
+                                speed *= (1.0 - tc / half).abs();
+                                if tc >= half && !self.change_flipped {
+                                    self.dir = -self.dir;
+                                    self.change_flipped = true;
+                                    self.dir_t0 = t;
+                                }
+                                dir = self.dir;
+                            } else {
+                                self.change = None;
                             }
-                            dir = self.dir;
-                        } else {
-                            self.change = None;
                         }
                     }
                     // The force follows the instantaneous bow speed in every transient (attack, bow change, slowing):
@@ -944,6 +962,39 @@ mod tests {
     use super::*;
     fn violin() -> Player {
         Player::new(model(Inst::Violin), Params::default())
+    }
+
+    #[test]
+    fn endless_keeps_one_stroke_until_release_even_across_legato() {
+        let mut p = violin();
+        p.articulation(Art::Endless);
+        p.chord(0., &[(71, 96)]);
+        let direction = p.dir;
+        let mut sustained = 0.;
+        for i in 1..=90_000 {
+            let t = i as f64 * DT;
+            if i == 45_000 {
+                p.chord(t, &[(72, 30)]);
+                p.release(t, 71);
+            }
+            p.step(t);
+            assert!(p.on_string && p.change.is_none());
+            assert_eq!(p.dir, direction);
+            let speed = p.ctl[p.cur].v.abs();
+            if i == 9_000 {
+                sustained = speed;
+                assert!(sustained > 0.);
+            }
+            if i > 9_000 && i < 45_000 {
+                assert!((speed - sustained).abs() < 1e-4);
+            }
+        }
+        p.release(30., 72);
+        for i in 1..=900 {
+            p.step(30. + i as f64 * DT);
+        }
+        assert!(!p.on_string);
+        assert!(p.ctl.iter().all(|s| s.b == 0.));
     }
 
     #[test]

@@ -168,6 +168,7 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                         t.quartett_articulation_choice_3(),
                         t.quartett_articulation_choice_4(),
                         t.quartett_articulation_choice_5(),
+                        t.quartett_articulation_choice_6(),
                     ]),
                     0.0,
                     Unit::None,
