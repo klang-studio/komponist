@@ -234,6 +234,28 @@ fn random_automation_stays_bounded() {
     }
 }
 #[test]
+fn clarinet_vibrato_starts_after_the_attack_and_short_notes() {
+    // The feature fixtures release after 250 ms, before the vibrato starts.
+    let mut preset = Wind::default();
+    let mut straight = Wind::default();
+    for voice in [&mut preset, &mut straight] {
+        apply(voice, 0);
+    }
+    set(&mut straight, "vibrato", 0.);
+    preset.note_on(55, 68);
+    straight.note_on(55, 68);
+    assert_eq!(render(&mut preset, 24_000), render(&mut straight, 24_000));
+    assert_ne!(render(&mut preset, 12_000), render(&mut straight, 12_000));
+    let values = SPEC.preset_values(0).unwrap();
+    for (id, value) in [("vibrato", 6.), ("delay", 530.)] {
+        assert_eq!(
+            values[SPEC.wire(&ParamId::new(id)).unwrap() as usize],
+            value
+        );
+    }
+}
+
+#[test]
 fn preset_features_and_block_independence() {
     use komponist_device_core::testing::features;
     let mut synth = dsp();

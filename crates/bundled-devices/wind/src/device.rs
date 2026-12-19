@@ -320,7 +320,13 @@ fn presets() -> &'static [Preset] {
     static PRESETS: [Preset; 12] = [
         Preset::new(
             "Clarinet",
-            &[("ww_size", 50.0), ("ww_taper", 0.0), ("ww_exciter", 0.0)],
+            &[
+                ("ww_size", 50.0),
+                ("ww_taper", 0.0),
+                ("ww_exciter", 0.0),
+                ("vibrato", 6.0),
+                ("delay", 530.0),
+            ],
         ),
         Preset::new(
             "Soprano Sax",
