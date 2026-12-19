@@ -38,6 +38,13 @@ fn reed_controls_and_demo_phrase() {
             .windows(2)
             .any(|p| p[0].start + p[0].length > p[1].start)
     );
+    let brass = demo
+        .tracks
+        .iter()
+        .find(|t| t.name == komponist_app::showcase::wind::BRASS)
+        .unwrap();
+    assert_eq!(brass.channel.devices[0].plugin.id, PLUGIN);
+    assert!(brass.clips[0].start > track.clips[0].start);
     for lang in Lang::ALL {
         let mut app = App::headless(Project::new("Wind")).with_lang(lang);
         let plugin = shipped_plugin(app.engine().host(), PLUGIN).unwrap();
@@ -57,7 +64,11 @@ fn reed_controls_and_demo_phrase() {
         let mut h = harness(crate::snapshot_region::with_open_macros(app));
         h.run_steps(8);
 
-        for (page, label) in [(0, lang.wind_tongue()), (1, lang.wind_ww_taper())] {
+        for (page, label) in [
+            (0, lang.wind_tongue()),
+            (1, lang.wind_ww_taper()),
+            (2, lang.wind_bell()),
+        ] {
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
             h.run_steps(8);
