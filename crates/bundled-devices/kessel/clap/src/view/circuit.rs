@@ -98,7 +98,7 @@ pub(super) fn part(p: &mut Painter, v: &Values<'_>, voice: Voice, fm: bool) {
                 adjustable("trigger", Impulse, "analog_click", 0),
                 adjustable("resonator", Wave, "analog_decay", 1),
                 adjustable("saturation", Wave, "analog_drive", 2),
-                adjustable("pitch", Envelope, "analog_depth", 2),
+                adjustable("pitch", Envelope, "analog_depth", 1),
                 "analog_decay",
             ),
             Drum::Snare => (

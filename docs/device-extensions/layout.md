@@ -135,7 +135,8 @@ Instead of following, the cell may carry its own `selector` (`key`, `labels`, `o
 `option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
 the sections, and canvas targets and conditions name it like any selector of the page.
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
-a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
+a continuous parameter by `param_id`, optional localized `labels` for its full name, optional
+`card_labels` for the text shown on the card, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
 which the row hides and the rows below it move up. To make a section follow a stepped model
 parameter as well as its part selector, put the model-specific rows in that section and set each

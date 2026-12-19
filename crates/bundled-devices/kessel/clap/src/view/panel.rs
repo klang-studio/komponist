@@ -416,7 +416,7 @@ fn controls(panel: &mut Panel, drum: Drum, page: usize, index: usize) {
                                 model_index as f64,
                                 model_index as f64,
                             )),
-                            labels: panel_label(&param),
+                            card_labels: panel_label(&param),
                             ..SliderRow::new(param.as_str())
                         })
                 })

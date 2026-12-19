@@ -11,7 +11,8 @@ use nice_plug::wrapper::clap::Wrapper;
 
 pub use komponist_plugin_contract::device_canvas::{
     Action, Alignment, Axis, Condition, DisplayList, EXTENSION_ID, FmFrame, Frame, INK, Live,
-    MAX_FM_OPERATORS, Paint, Point, Rotate, Scale, Shape, Style, Text, TextStyle, Transform, Value,
+    MAX_FM_OPERATORS, PadSelection, Paint, Point, Rotate, Scale, Shape, Style, Text, TextStyle,
+    Transform, Value,
 };
 
 /// Collects a canvas's shapes in painter order.

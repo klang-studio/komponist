@@ -50,15 +50,11 @@ impl Activity {
 
     pub(crate) fn frame(&self, opening: f32) -> [f32; 16] {
         let mut frame = [0.0; 16];
-        // An idle frame sleeps the host's repaint loop.
-        if self.energy.iter().all(|&value| value == 0.0) {
-            return frame;
-        }
         frame[0] = f32::from(self.serial);
         frame[1] = self.object as f32;
         frame[2] = f32::from(self.key);
         frame[3] = f32::from(self.velocity) / 127.0;
-        frame[4] = if self.hat_open {
+        frame[4] = if self.hat_open && self.energy.iter().any(|&value| value != 0.0) {
             opening.clamp(0.0, 1.0)
         } else {
             0.0
@@ -70,6 +66,18 @@ impl Activity {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn strike_metadata_survives_silence_and_decay() {
+        let mut activity = super::Activity::default();
+        activity.strike(0, 36, 127);
+        assert_eq!(&activity.frame(0.0)[..4], &[1.0, 0.0, 36.0, 1.0]);
+        activity.peak(0, 0.75);
+        activity.advance(1.0, true);
+        let frame = activity.frame(0.0);
+        assert_eq!(&frame[..4], &[1.0, 0.0, 36.0, 1.0]);
+        assert_eq!(&frame[5..14], &[0.0; 9]);
+    }
+
     #[test]
     fn drum_activity_tracks_hits_and_returns_to_rest_without_allocating() {
         let mut dsp = crate::dsp();

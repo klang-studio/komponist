@@ -114,20 +114,36 @@ pub(super) fn interact(
                 target.clip.contains(pos) && geometry::contains(&target.outline, pos)
             })
         };
+        let activated = || {
+            // Hit testing gives only the pointed target click sense. Other targets still
+            // receive keyboard focus and the screen reader's Click action.
+            if !takes_pointer && response.enabled() {
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.add_action(egui::accesskit::Action::Click);
+                });
+                let focused = response.has_focus();
+                ui.input(|input| {
+                    input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click)
+                        || (focused
+                            && (input.key_pressed(Key::Space) || input.key_pressed(Key::Enter)))
+                })
+            } else {
+                response.clicked()
+                    && (response.interact_pointer_pos().is_none()
+                        || inside(response.interact_pointer_pos()))
+            }
+        };
         match target.action {
             TargetAction::Select { selector, option } => {
                 let selected = scene.state.selected(selector) == Some(*option);
                 response
                     .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, name));
-                if response.clicked()
-                    && (response.interact_pointer_pos().is_none()
-                        || inside(response.interact_pointer_pos()))
-                {
+                if activated() {
                     cells::set_native_selection(ui.ctx(), card, selector, usize::from(*option));
                 }
             }
             TargetAction::PartMenu => unreachable!("the host widget handles the part menu"),
-            TargetAction::SelectPad { pad } => {
+            TargetAction::SelectPad { pad, selection } => {
                 let Some(bank) = card.pad_bank() else {
                     continue;
                 };
@@ -136,10 +152,10 @@ pub(super) fn interact(
                     continue;
                 }
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-                if response.clicked()
-                    && (response.interact_pointer_pos().is_none()
-                        || inside(response.interact_pointer_pos()))
-                {
+                if activated() {
+                    if let Some(selection) = selection {
+                        cells::set_pad_selection(ui.ctx(), card, pad, selection);
+                    }
                     cells::choose_pad(ui.ctx(), card.device, pad);
                     ui.ctx().request_repaint();
                 }
@@ -151,10 +167,7 @@ pub(super) fn interact(
                 let selected = card.wire_value(p, p.value) == *value;
                 response
                     .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, name));
-                let clicked = response.clicked()
-                    && (response.interact_pointer_pos().is_none()
-                        || inside(response.interact_pointer_pos()));
-                if clicked && !selected {
+                if activated() && !selected {
                     gesture_actions(
                         &response,
                         true,
@@ -175,25 +188,7 @@ pub(super) fn interact(
                 };
                 let checked = card.wire_value(p, p.value) == 1.0;
                 response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, name));
-                let clicked = response.clicked()
-                    && (response.interact_pointer_pos().is_none()
-                        || inside(response.interact_pointer_pos()));
-                // A different target under the pointer takes the click sense. This checkbox
-                // still accepts keyboard and screen-reader activation.
-                let activated_off_pointer = !takes_pointer && response.enabled() && {
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.add_action(egui::accesskit::Action::Click);
-                    });
-                    let focused = response.has_focus();
-                    ui.input(|input| {
-                        input.has_accesskit_action_request(
-                            response.id,
-                            egui::accesskit::Action::Click,
-                        ) || (focused
-                            && (input.key_pressed(Key::Space) || input.key_pressed(Key::Enter)))
-                    })
-                };
-                if clicked || activated_off_pointer {
+                if activated() {
                     // End this activation's gesture immediately so bridged device snapshots
                     // cannot coalesce two toggles into one undo step.
                     let token = gesture::hold(ui.ctx(), response.id, out);
@@ -209,10 +204,7 @@ pub(super) fn interact(
             }
             TargetAction::Audition { key } => {
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-                if response.clicked()
-                    && (response.interact_pointer_pos().is_none()
-                        || inside(response.interact_pointer_pos()))
-                {
+                if activated() {
                     out.push(Action::Plugin(PluginAction::AuditionNote {
                         device: card.device,
                         key: *key,

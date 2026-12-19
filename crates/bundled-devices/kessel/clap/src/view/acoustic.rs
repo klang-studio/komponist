@@ -63,7 +63,15 @@ pub(super) fn kit(p: &mut Painter, values: &Values<'_>) {
             label_key,
             corners(rect),
             label_key,
-            Action::SelectPad { pad },
+            Action::SelectPad {
+                pad,
+                selection: (drum == Drum::Toms).then(|| {
+                    komponist_device_sdk::display::PadSelection {
+                        selector: "tom".into(),
+                        option: variation as u8,
+                    }
+                }),
+            },
         );
     }
 }

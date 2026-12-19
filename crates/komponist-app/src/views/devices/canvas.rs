@@ -38,31 +38,65 @@ fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
         .unwrap_or(true)
 }
 
-/// A visible canvas can place the page's ordinary part-preset menu in its drawing.
-pub(super) fn has_part_menu(card: &Card) -> bool {
-    let (Some(page), Some(display)) = (card.native_page(), &card.display) else {
-        return false;
-    };
-    page.cells
+/// The visible rectangle that can contain the native part button, if this cell draws it.
+pub(super) fn part_menu_anchor(ui: &Ui, card: &Card, cell: &Cell, rect: Rect) -> Option<Rect> {
+    let part = card.part.as_ref()?;
+    let canvas = card.native_cell(cell)?.canvas.as_ref()?;
+    if canvas.fm_topology.is_some() {
+        return None;
+    }
+    let frame = card
+        .display
+        .as_ref()?
+        .frames
         .iter()
-        .filter_map(|cell| cell.canvas.as_ref())
-        .any(|canvas| {
-            display
-                .frames
-                .iter()
-                .find(|frame| frame.key == canvas.key)
-                .is_some_and(|frame| {
-                    frame.shapes.iter().any(|shape| {
-                        matches!(
-                            shape,
-                            Shape::Target {
-                                action: TargetAction::PartMenu,
-                                ..
-                            }
-                        )
-                    })
-                })
-        })
+        .find(|frame| frame.key == canvas.key)?;
+    let content = if canvas.horizontal_viewport {
+        viewport_rect(rect, &current_viewport(ui, viewport_id(card, canvas)))
+    } else {
+        rect
+    };
+    let map = Affine::fit(content, canvas.view_box);
+    let clip = rect.intersect(ui.clip_rect());
+    let width = super::parts::width(ui, komponist_ui::lang(ui.ctx()), part);
+    frame.shapes.iter().find_map(|shape| {
+        let Shape::Target {
+            points,
+            action: TargetAction::PartMenu,
+            ..
+        } = shape
+        else {
+            return None;
+        };
+        let bounds = points
+            .iter()
+            .fold(Rect::NOTHING, |mut bounds, &point| {
+                bounds.extend_with(map.apply(point));
+                bounds
+            })
+            .intersect(clip);
+        (bounds.width() >= width
+            && bounds.height() >= komponist_tokens::device::frame::preset_dropdown::H)
+            .then_some(bounds)
+    })
+}
+
+fn viewport_id(card: &Card, canvas: &Canvas) -> Id {
+    Id::unique(("device-canvas-viewport", card.device, &canvas.key))
+}
+
+fn current_viewport(ui: &Ui, id: Id) -> Viewport {
+    ui.data(|data| data.get_temp::<Viewport>(id))
+        .unwrap_or_else(|| Viewport::fit(1.0))
+}
+
+fn viewport_rect(rect: Rect, view: &Viewport) -> Rect {
+    let width = rect.width() / view.width() as f32;
+    let left = rect.left() - width * view.start as f32;
+    Rect::from_min_max(
+        Pos2::new(left, rect.top()),
+        Pos2::new(left + width, rect.bottom()),
+    )
 }
 
 pub(super) fn draw(
@@ -150,10 +184,8 @@ pub(super) fn draw(
             .and_then(|display| display.frames.iter().find(|frame| frame.key == canvas.key))
     {
         let content = if canvas.horizontal_viewport {
-            let memory = id.with("viewport");
-            let mut view = ui
-                .data(|data| data.get_temp::<Viewport>(memory))
-                .unwrap_or_else(|| Viewport::fit(1.0));
+            let memory = viewport_id(card, canvas);
+            let mut view = current_viewport(ui, memory);
             if response.double_clicked() {
                 view = Viewport::fit(1.0);
             } else if response.hovered()
@@ -163,13 +195,9 @@ pub(super) fn draw(
                 view = next;
                 input.consume(ui);
             }
-            let width = rect.width() / view.width() as f32;
-            let left = rect.left() - width * view.start as f32;
+            let content = viewport_rect(rect, &view);
             ui.data_mut(|data| data.insert_temp(memory, view));
-            Rect::from_min_max(
-                Pos2::new(left, rect.top()),
-                Pos2::new(left + width, rect.bottom()),
-            )
+            content
         } else {
             rect
         };
@@ -261,22 +289,6 @@ fn draw_frame(
     let painter = scene.painter.clone();
     for shape in &frame.shapes {
         scene.paint(&painter, shape, place, 1.0);
-    }
-    if let Some(part) = &card.part
-        && let Some(target) = targets
-            .iter()
-            .find(|target| matches!(target.action, TargetAction::PartMenu))
-    {
-        let bounds = Rect::from_points(&target.outline).intersect(target.clip);
-        if bounds.is_positive() {
-            ui.scope_builder(
-                egui::UiBuilder::new()
-                    .id_salt(id.with("part-menu"))
-                    .max_rect(bounds)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                |ui| super::parts::button(ui, out, card, part),
-            );
-        }
     }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();

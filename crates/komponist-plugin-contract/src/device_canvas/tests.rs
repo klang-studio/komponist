@@ -559,12 +559,27 @@ fn pad_navigation_and_the_native_part_menu_round_trip() {
         action,
     };
     let menu = target("part-menu", Action::PartMenu);
-    let pad = target("pad", Action::SelectPad { pad: 0 });
+    let pad = target(
+        "pad",
+        Action::SelectPad {
+            pad: 0,
+            selection: Some(PadSelection {
+                selector: "voice".into(),
+                option: 1,
+            }),
+        },
+    );
     let display = list(vec![menu.clone(), pad]);
     assert_eq!(
         DisplayList::decode(&display.encode().unwrap()),
         Some(display)
     );
     rejects(group(None, vec![menu]));
-    rejects(target("pad", Action::SelectPad { pad: u8::MAX }));
+    rejects(target(
+        "pad",
+        Action::SelectPad {
+            pad: u8::MAX,
+            selection: None,
+        },
+    ));
 }

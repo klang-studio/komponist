@@ -353,6 +353,60 @@ fn the_kit_opens_a_part_and_the_canvas_auditions_it() {
     h.get_by_role_and_label(Role::RadioButton, lang.kessel_canvas_trigger());
 }
 
+/// Each tom in the overview opens its own controls on the shared tom page.
+#[test]
+fn the_kit_opens_the_selected_tom() {
+    let Some((app, _)) = app_with_kessel() else {
+        return;
+    };
+    let mut h = harness(app.with_lang(Lang::En));
+    for name in ["Tom 2", "Tom 3", "Tom 1"] {
+        click_tab(&mut h, "Kit");
+        let target = h.get_by_role_and_label(Role::Button, name).rect().center();
+        click_at(&mut h, target);
+        h.run_steps(3);
+        assert!(
+            h.get_all_by_role_and_label(Role::RadioButton, name)
+                .any(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_kick_pitch_block_opens_the_resonator_and_slider_names_keep_their_part() {
+    let Some((app, device)) = app_with_kessel() else {
+        return;
+    };
+    let layout = app.engine().host().native_layout(device).unwrap();
+    let ids = layout.author_ids().unwrap();
+    for lang in [Lang::De, Lang::En] {
+        for (author_id, part) in [
+            ("kick_fm_index", lang.page_kessel_kick()),
+            ("snare_fm_index", "Snare"),
+        ] {
+            let full = lang.param_kessel_qualified(part, lang.label_kessel_fm_modulation());
+            assert_eq!(
+                layout
+                    .parameter_name(ids[author_id], lang.code())
+                    .as_deref(),
+                Some(full.as_str())
+            );
+        }
+    }
+
+    let mut h = harness(app.with_lang(Lang::En));
+    click_tab(&mut h, "Kick");
+    click_option(&mut h, "Analog");
+    click_option(&mut h, "Pitch");
+    assert_eq!(
+        h.get_by_role_and_label(Role::Tab, "Resonator")
+            .accesskit_node()
+            .is_selected(),
+        Some(true)
+    );
+}
+
 /// The card header keeps the device name whole next to the seven pad tabs, in both languages.
 #[test]
 fn the_header_shows_the_whole_name_next_to_the_tabs() {
