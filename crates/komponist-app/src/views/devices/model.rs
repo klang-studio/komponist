@@ -585,14 +585,28 @@ pub(crate) fn card(
                         )
                         .collect();
                     if let Some(list) = &display {
-                        let toggle_ids = list.toggle_parameter_ids();
-                        if toggle_ids.iter().all(|id| {
-                            infos
-                                .iter()
-                                .any(|info| info.id == *id && info.is_writable_toggle())
-                        }) {
-                            ids.extend(toggle_ids);
-                        } else {
+                        use komponist_plugin_contract::device_canvas::Action as CanvasAction;
+                        let mut valid = true;
+                        list.visit_actions(|action| match action {
+                            CanvasAction::Toggle { param_id } => {
+                                valid &= infos
+                                    .iter()
+                                    .any(|info| info.id == *param_id && info.is_writable_toggle());
+                                ids.insert(*param_id);
+                            }
+                            // A segment can be the only editor of a parameter.
+                            CanvasAction::Set { param_id, value }
+                                if infos.iter().any(|info| {
+                                    info.id == *param_id
+                                        && is_listed(info)
+                                        && (info.min..=info.max).contains(value)
+                                }) =>
+                            {
+                                ids.insert(*param_id);
+                            }
+                            _ => {}
+                        });
+                        if !valid {
                             // The parameter inventory can change before the device draws again.
                             display = None;
                         }
