@@ -223,6 +223,18 @@ impl Shape {
         }
     }
 
+    fn visit_actions(&self, visit: &mut impl FnMut(&Action)) {
+        match self {
+            Self::Group { children, .. } => {
+                for child in children {
+                    child.visit_actions(visit);
+                }
+            }
+            Self::Target { action, .. } => visit(action),
+            _ => {}
+        }
+    }
+
     /// This shape and every shape inside it, depth first.
     pub fn walk(&self) -> Box<dyn Iterator<Item = &Shape> + '_> {
         match self {
@@ -339,6 +351,15 @@ impl DisplayList {
                 .iter()
                 .any(|param| param.id == id && param.is_writable_toggle())
         })
+    }
+
+    /// Visit each interactive action without allocating during traversal.
+    pub fn visit_actions(&self, mut visit: impl FnMut(&Action)) {
+        for frame in &self.frames {
+            for shape in &frame.shapes {
+                shape.visit_actions(&mut visit);
+            }
+        }
     }
 
     /// Serialize a valid list using the public wire format.

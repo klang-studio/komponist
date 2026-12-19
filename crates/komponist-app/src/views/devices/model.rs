@@ -591,7 +591,9 @@ pub(crate) fn card(
                                 .iter()
                                 .any(|info| info.id == *id && info.is_writable_toggle())
                         }) {
-                            ids.extend(toggle_ids);
+                            // A canvas can own the only controls for a parameter. Drawbar
+                            // drags and register choices need the same inventory as toggles.
+                            list.visit_actions(|action| ids.extend(action.parameter_ids()));
                         } else {
                             // The parameter inventory can change before the device draws again.
                             display = None;
