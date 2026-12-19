@@ -13,7 +13,7 @@ use komponist_model::edits::{ChannelProp, ExclusiveFlag, TrackProp};
 use komponist_model::{Project, Track, TrackId, routing};
 use komponist_plugin_manager::{DeviceStatus, FailReason};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{space, typography};
+use komponist_tokens::{line, size, space, typography};
 use komponist_ui::State;
 use komponist_ui::timeline::{
     HeaderLayout, HeaderModel, header_access, header_layout, header_layout_with_reserve,
@@ -151,8 +151,16 @@ fn track_layout(
             // Deep indentation can leave less than one line-height for the name. Keep the
             // name up to M and use the status line before M instead, even in a minimum row.
             if end - l.text.left() < typography::TRACK.line_height {
-                let right = l.toggles[0].left() - space::SPACE_1;
-                status = (right - width - space::SPACE_1).max(l.status.left());
+                // Keep one separator between controls and reclaim only as much padding
+                // as needed to fit the audio input icon beside the hover plus.
+                let right = l.toggles[0].left() - line::WIDTH;
+                status = right - width - line::WIDTH;
+                l.status.min.x = l
+                    .status
+                    .left()
+                    .min(status - size::ICON)
+                    .max(l.color_bar.right() + line::WIDTH);
+                status = status.max(l.status.left());
                 return TogglePlace {
                     right,
                     center_y: below,
@@ -757,7 +765,8 @@ mod tests {
                 assert!(place.center_y + am::TOGGLE_HEIGHT / 2.0 <= l.body.bottom());
                 assert!(place.right <= l.toggles[0].left());
                 assert!(l.status.right() <= place.right - width);
-                assert!(l.status.width() >= 0.0);
+                assert!(l.status.width() >= size::ICON);
+                assert!(l.status.left() > l.color_bar.right());
             }
         }
     }
