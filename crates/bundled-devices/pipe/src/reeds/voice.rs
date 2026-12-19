@@ -86,7 +86,8 @@ impl Bank {
         let mut rng = Noise::new(seed);
         let push = f * ((cents + 1.5 * bipolar(&mut rng)) / 1_200.0).exp2();
         let pull = f * ((cents + 1.2 + 1.5 * bipolar(&mut rng)) / 1_200.0).exp2();
-        if push.max(pull) >= 0.44 * tuning.rate {
+        let cutoff = 0.44 * tuning.rate;
+        if push >= cutoff || (tuning.build == Build::Accordion && pull >= cutoff) {
             return None;
         }
         let response = tuning.response * (1.0 + 0.15 * (f / 261.6).log2().max(-2.0));
@@ -387,6 +388,14 @@ impl Voice {
         }
     }
 
+    pub(super) fn draws_wind(&self) -> bool {
+        self.held
+            && match &self.banks {
+                ReedBanks::Scalar(banks) => banks.selected & banks.present != 0,
+                ReedBanks::Fitted(_) => true,
+            }
+    }
+
     pub(super) fn release(&mut self, key_noise: f32) {
         self.held = false;
         self.thud = 35.0 * key_noise;
@@ -412,7 +421,6 @@ impl Voice {
         } else {
             [zero, driven]
         };
-        let idle = [zero; 2];
         let mut open = 0.0;
         let mut body = 0.0;
         let mut awake = false;
@@ -426,13 +434,19 @@ impl Voice {
                 present &= !bit;
                 let bank = banks.ranks[index].as_mut().expect("present bank");
                 let selected = banks.selected & bit != 0;
-                let (target, coefficient, pressure) = if selected {
-                    (1.0, self.pallet_open, &press)
+                let (signal, area) = if selected {
+                    bank.selection += (1.0 - bank.selection) * self.pallet_open;
+                    bank.tick(&press, dark_pole)
                 } else {
-                    (0.0, self.pallet_close, &idle)
+                    bank.selection -= bank.selection * self.pallet_close;
+                    let fading = Pressure::new(wind.bellows * self.pallet * bank.selection);
+                    let pressure = if pushing {
+                        [fading, zero]
+                    } else {
+                        [zero, fading]
+                    };
+                    bank.tick(&pressure, dark_pole)
                 };
-                bank.selection += (target - bank.selection) * coefficient;
-                let (signal, area) = bank.tick(pressure, dark_pole);
                 open += area;
                 match bank.rank.body_bank {
                     Some(index) => mix.fitted[index] += signal,
@@ -474,5 +488,84 @@ impl Voice {
             mix.direct += direct * 0.25;
         }
         self.held || awake || self.pallet > 0.0 || self.thud > 1e-4 || self.clack > 1e-4
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{reeds::Register, temperament::Temperament};
+
+    #[test]
+    fn harmonium_checks_only_the_push_reed_at_the_cutoff() {
+        let tuning = Tuning::new(440.0, Temperament::Equal, 0);
+        let settings = Settings {
+            build: Build::Harmonium,
+            register: Register::Piccolo,
+            ..Settings::default()
+        };
+        // This note and onset seed place push just below the cutoff and pull just above it.
+        let seed = 3 + 3 * 104_729;
+        assert!(Voice::new(Key::Manual(93), settings, 8_000.0, &tuning, seed).draws_wind());
+        let accordion = Settings {
+            build: Build::Accordion,
+            ..settings
+        };
+        assert!(!Voice::new(Key::Manual(93), accordion, 8_000.0, &tuning, seed).draws_wind());
+    }
+
+    #[test]
+    fn a_register_change_preserves_pressure_on_the_first_outgoing_frame() {
+        let settings = Settings {
+            key_noise: 0.0,
+            ..Settings::default()
+        };
+        let tuning = Tuning::new(440.0, Temperament::Equal, 0);
+        for pushing in [true, false] {
+            let start = || Voice::new(Key::Manual(69), settings, 48_000.0, &tuning, 3);
+            let mut reference = start();
+            let mut switched = start();
+            let tick = |voice: &mut Voice| {
+                let mut mix = Mix::default();
+                voice.tick(
+                    pushing,
+                    &mut KeyPressure::new(1.0),
+                    [0.0; 2],
+                    0.0,
+                    0.0,
+                    &mut mix,
+                );
+                mix.fitted[1]
+            };
+            for _ in 0..12_000 {
+                tick(&mut reference);
+                tick(&mut switched);
+            }
+            // Compare a nonzero sample at the same oscillator phase, before the
+            // incoming bassoon rank can contribute to the middle-rank output.
+            let baseline = (0..256)
+                .find_map(|_| {
+                    let sample = tick(&mut reference);
+                    if sample.abs() > 0.005 {
+                        Some(sample)
+                    } else {
+                        tick(&mut switched);
+                        None
+                    }
+                })
+                .expect("a nonzero middle-rank sample");
+            switched.set_register(
+                Settings {
+                    register: Register::Bassoon,
+                    ..settings
+                },
+                0.0,
+            );
+            let actual = tick(&mut switched);
+            assert!(
+                (actual - baseline).abs() < baseline.abs() * 0.02,
+                "{actual} vs {baseline}"
+            );
+        }
     }
 }

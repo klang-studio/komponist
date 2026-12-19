@@ -62,6 +62,12 @@ impl Bellows {
         } else {
             0.0
         };
+        if !automatic && self.dip > 0.5 {
+            // Cancel a reversal that has not changed direction yet. The
+            // signed-pressure smoother recovers in the current direction.
+            self.dip = 0.0;
+            self.travel = 0.0;
+        }
         if automatic && drawing > 0.0 && nominal > 0.0 && self.dip == 0.0 {
             self.travel += (0.4 + 0.6 * nominal) * (0.5 + drawing.min(2.0)) * self.inverse_rate;
             if self.travel >= TRAVEL_AT_NOMINAL_FLOW {
@@ -105,6 +111,39 @@ mod tests {
             previous = pressure;
         }
         assert!((3.0..6.0).contains(&crossing.unwrap()));
+    }
+
+    #[test]
+    fn switching_reversal_off_cancels_only_a_pending_flip() {
+        let mut bellows = Bellows::new(8_000.0);
+        let advance = |bellows: &mut Bellows, automatic| {
+            bellows.tick(Build::Accordion, 0.625, 0.0, automatic, 0.75)
+        };
+        for _ in 0..800 {
+            advance(&mut bellows, false);
+        }
+        bellows.travel = TRAVEL_AT_NOMINAL_FLOW;
+        for _ in 0..350 {
+            advance(&mut bellows, true);
+        }
+        assert!(bellows.dip > 0.5 && bellows.sign > 0.0);
+        let before = bellows.pressure;
+        let after = advance(&mut bellows, false);
+        assert!(after > before && after - before < 0.02);
+        for _ in 0..800 {
+            assert!(advance(&mut bellows, false) > 0.0);
+        }
+        assert!(bellows.pressure > 0.99);
+
+        bellows.travel = TRAVEL_AT_NOMINAL_FLOW;
+        for _ in 0..550 {
+            advance(&mut bellows, true);
+        }
+        assert!(bellows.dip <= 0.5 && bellows.sign < 0.0);
+        for _ in 0..800 {
+            advance(&mut bellows, false);
+        }
+        assert!(bellows.pressure < -0.99);
     }
 
     #[test]

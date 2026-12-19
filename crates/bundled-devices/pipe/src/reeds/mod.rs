@@ -84,7 +84,7 @@ pub(crate) struct Accordion {
     rate: f32,
     voices: Vec<Voice>,
     seed: u32,
-    held_count: usize,
+    drawing_keys: usize,
     bellows: Bellows,
     fitted: TrebleBody,
     bass_box: Cabinet,
@@ -108,7 +108,7 @@ impl Accordion {
             rate,
             voices: Vec::with_capacity(MAX_VOICES),
             seed: 3,
-            held_count: 0,
+            drawing_keys: 0,
             bellows: Bellows::new(rate),
             fitted: TrebleBody::new(rate),
             bass_box: Cabinet::new(rate, true),
@@ -139,15 +139,17 @@ impl Accordion {
             && (previous.register != settings.register
                 || previous.bass_register != settings.bass_register)
         {
+            self.drawing_keys = 0;
             for voice in &mut self.voices {
                 voice.set_register(settings, 0.0);
+                self.drawing_keys += usize::from(voice.draws_wind());
             }
         }
     }
 
     pub(crate) fn reset(&mut self) {
         self.voices.clear();
-        self.held_count = 0;
+        self.drawing_keys = 0;
         self.bellows = Bellows::new(self.rate);
         self.fitted.reset();
         self.bass_box.reset();
@@ -165,23 +167,24 @@ impl Accordion {
             self.seed = self.seed.wrapping_add(104_729);
             let fresh = Voice::new(key, self.settings, self.rate, tuning, self.seed);
             if let Some(index) = existing {
-                self.held_count += usize::from(!self.voices[index].held);
+                self.drawing_keys -= usize::from(self.voices[index].draws_wind());
+                self.drawing_keys += usize::from(fresh.draws_wind());
                 self.voices[index] = fresh;
             } else if self.voices.len() < MAX_VOICES {
-                self.held_count += 1;
+                self.drawing_keys += usize::from(fresh.draws_wind());
                 self.voices.push(fresh);
             }
         } else if let Some(index) = existing
             && self.voices[index].held
         {
+            self.drawing_keys -= usize::from(self.voices[index].draws_wind());
             self.voices[index].release(self.settings.key_noise);
-            self.held_count -= 1;
         }
     }
 
     pub(crate) fn render(&mut self, expressions: &[f32], stereo: &mut [[f32; 2]]) {
         let settings = self.settings;
-        let drawing = self.held_count as f32 * 0.15;
+        let drawing = self.drawing_keys as f32 * 0.15;
         let mut pressures = [0.0; ACOUSTIC_CHUNK];
         let mut bass_levels = [0.0; ACOUSTIC_CHUNK];
         for (frame, &expression) in expressions.iter().enumerate() {
@@ -250,5 +253,51 @@ impl Accordion {
         let left = self.out[0].lp(treble * 0.97 + bass, self.out_pole);
         let right = self.out[1].lp(treble + bass * 0.97, self.out_pole);
         [left * VOICING_TRIM, right * VOICING_TRIM]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::temperament::Temperament;
+
+    #[test]
+    fn silent_harmonium_keys_keep_their_intent_without_drawing_wind() {
+        let settings = Settings {
+            build: Build::Harmonium,
+            register: Register::Piccolo,
+            key_noise: 0.0,
+            air: 0.0,
+            ..Settings::default()
+        };
+        let tuning = Tuning::new(440.0, Temperament::Equal, 0);
+        let mut upper = Accordion::new(48_000.0);
+        let mut split = Accordion::new(48_000.0);
+        for reeds in [&mut upper, &mut split] {
+            reeds.configure(settings);
+            reeds.gate(Key::Manual(69), true, &tuning);
+        }
+        for note in 24..38 {
+            split.gate(Key::Lower(note), true, &tuning);
+        }
+        assert_eq!(split.drawing_keys, 1);
+        let mut expected = [[0.0; 2]; ACOUSTIC_CHUNK];
+        let mut actual = expected;
+        for _ in 0..1_500 {
+            upper.render(&[0.205; ACOUSTIC_CHUNK], &mut expected);
+            split.render(&[0.205; ACOUSTIC_CHUNK], &mut actual);
+            assert_eq!(actual, expected);
+        }
+        split.configure(Settings {
+            register: Register::Clarinet,
+            ..settings
+        });
+        assert_eq!(split.drawing_keys, 15);
+        split.gate(Key::Lower(24), false, &tuning);
+        assert_eq!(split.drawing_keys, 14);
+        split.gate(Key::Lower(24), true, &tuning);
+        assert_eq!(split.drawing_keys, 15);
+        split.configure(settings);
+        assert_eq!(split.drawing_keys, 1);
     }
 }
