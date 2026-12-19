@@ -30,17 +30,20 @@ use egui::{
     Color32, CursorIcon, Event, Id, Key, Mesh, Modifiers, PointerButton, Pos2, Rect, Response,
     Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
+use komponist_bridge_protocol::NoteName;
 use komponist_i18n::Lang;
 use komponist_model::edits::{NewNote, VelocityChange};
 use komponist_model::format::note_name;
 use komponist_model::{Clip, Grid, Meter, Note, NoteId, Tick, TrackId};
+use komponist_plugin_contract::note_names::NoteKind;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, typography};
 use komponist_ui::timeline::{
-    GridSpec, NoteBatch, NoteState, RulerKind, RulerModel, grid_lines, note_access, paint_grid,
-    paint_playhead, paint_ruler, ruler_access,
+    GridSpec, NoteBatch, NoteState, RulerKind, RulerModel, grid_lines, note::named_note_access,
+    paint_grid, paint_playhead, paint_ruler, ruler_access,
 };
 use komponist_ui::tooltip::{self, Placement};
+use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::{fonts, px};
 
 use super::edit::{self, Snap};
@@ -51,8 +54,105 @@ use crate::actions::{Action, EditAction, SelectMode, SelectionChange, TransportA
 use crate::ui_state::Tool;
 use crate::views::ViewCtx;
 
+struct KeyName {
+    name: String,
+    label: String,
+    access: String,
+    note_access: String,
+    silent: bool,
+}
+
+/// MIDI clips play on channel zero. Prefer that channel over a wildcard,
+/// regardless of the order in which the instrument enumerates its names.
+#[derive(Default)]
+pub(super) struct KeyNames(std::collections::BTreeMap<u8, KeyName>);
+
+impl KeyNames {
+    pub(super) fn new(entries: &[NoteName], t: Lang) -> Self {
+        let mut names = Self::default();
+        for channel in [Some(0), None] {
+            for entry in entries
+                .iter()
+                .filter(|n| n.channel == channel && n.key < 128)
+            {
+                let name = match t {
+                    Lang::De => entry.german.as_deref().unwrap_or(&entry.name),
+                    Lang::En => &entry.name,
+                }
+                .trim();
+                if name.is_empty() {
+                    continue;
+                }
+                names.0.entry(entry.key).or_insert_with(|| {
+                    // Keep the piano roll's ASCII sharp for paint (the embedded
+                    // face lacks U+266F), but use the musical symbol in AccessKit.
+                    let pitch = note_name(entry.key);
+                    KeyName {
+                        name: name.into(),
+                        label: t.piano_roll_named_pitch(name, &pitch),
+                        access: t.piano_roll_named_key(pitch.replace('#', "♯"), name),
+                        note_access: t.piano_roll_named_pitch(name, pitch.replace('#', "♯")),
+                        silent: entry.kind == NoteKind::KeySwitch,
+                    }
+                });
+            }
+        }
+        names
+    }
+
+    /// External CLAP labels and sample filenames can contain characters
+    /// absent from the bundled fonts. Preserve the full text in AccessKit.
+    pub(super) fn prepare_for_paint(&mut self, ui: &Ui) {
+        if self.0.is_empty() {
+            return;
+        }
+        let faces = [
+            typography::PIANO_KEY,
+            typography::VALUE_S,
+            typography::SMALL,
+        ]
+        .map(|style| fonts::font_id(&style));
+        ui.fonts_mut(|fonts| {
+            for n in self.0.values_mut() {
+                for text in [&mut n.name, &mut n.label] {
+                    if text.is_ascii() && !text.contains(char::is_control) {
+                        continue;
+                    }
+                    *text = text
+                        .chars()
+                        .map(|ch| {
+                            if ch.is_control() {
+                                ' '
+                            } else if ch.is_ascii()
+                                || faces.iter().all(|face| fonts.has_glyph(face, ch))
+                            {
+                                ch
+                            } else if ch == '♯' {
+                                '#'
+                            } else {
+                                '?'
+                            }
+                        })
+                        .collect();
+                }
+            }
+        });
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn label(&self, pitch: u8) -> String {
+        self.0
+            .get(&pitch)
+            .map_or_else(|| note_name(pitch), |n| n.label.clone())
+    }
+}
+
 /// What one frame of the canvas works with.
 pub struct Frame<'a> {
+    pub(super) names: &'a KeyNames,
     /// Rects and mappings.
     pub geo: Geometry,
     /// The open clip.
@@ -300,9 +400,29 @@ impl PianoRoll {
         let painter = ui.painter().clone();
         self.paint_ruler(&painter, f);
         self.paint_keys(&painter, f);
+        if !f.names.is_empty() {
+            self.paint_names(&painter, f, ctx.lang);
+            if let Some(at) = keys.hover_pos()
+                && let Some(n) = f.names.0.get(&f.geo.key_at(at))
+            {
+                let hint = Tip::new(&n.label);
+                if n.silent {
+                    hint.detail(ctx.lang.piano_roll_key_switch())
+                } else {
+                    hint
+                }
+                .attach(&keys);
+            }
+        }
         let hovered = self.hovered_note(f, &grid, p);
         let t = ctx.lang;
         let visible = self.paint_grid(&painter, f, hovered);
+        if hovered.is_some()
+            && let Some(at) = grid.hover_pos()
+            && let Some(n) = f.names.0.get(&f.geo.pitch_at_clamped(at.y))
+        {
+            Tip::new(&n.label).attach(&grid);
+        }
         self.paint_lane(t, &painter, f);
         self.tooltips(ui, f);
 
@@ -824,13 +944,69 @@ impl PianoRoll {
         );
     }
 
+    fn paint_names(&self, painter: &egui::Painter, frame: &Frame<'_>, t: Lang) {
+        let g = &frame.geo;
+        let left = g.keys.left() + komponist_tokens::size::KEYBOARD;
+        let column = Rect::from_min_max(pos2(left, g.keys.top()), g.keys.max);
+        let painter = painter.with_clip_rect(column.intersect(painter.clip_rect()));
+        px::fill(&painter, column, 0.0, color32(color::SURFACE_1));
+        for (&pitch, n) in frame.names.0.range(g.bottom_key()..=g.top_key) {
+            let row = Rect::from_min_max(
+                pos2(left, g.row_top(pitch)),
+                pos2(column.right(), g.row_top(pitch) + g.key_height),
+            );
+            let ink = if n.silent {
+                color::ACCENT
+            } else {
+                color::TEXT_1
+            };
+            if n.silent {
+                px::fill(&painter, row, 0.0, color32(color::ACCENT_SURFACE));
+            }
+            if g.key_height < m::KEY_LABEL_MIN_HEIGHT {
+                continue;
+            }
+            let mut width = row.width() - 2.0 * m::KEY_LABEL_PAD;
+            let row_painter = painter.with_clip_rect(painter.clip_rect().intersect(row));
+            if n.silent {
+                let badge = painter.layout_job(fonts::layout_job(
+                    t.piano_roll_silent(),
+                    &typography::PIANO_KEY,
+                    color32(ink),
+                ));
+                width -= badge.size().x + m::KEY_LABEL_PAD;
+                row_painter.galley(
+                    pos2(
+                        row.right() - m::KEY_LABEL_PAD - badge.size().x,
+                        row.center().y - badge.size().y / 2.0,
+                    ),
+                    badge,
+                    Color32::PLACEHOLDER,
+                );
+            }
+            let mut job = fonts::layout_job(&n.name, &typography::PIANO_KEY, color32(ink));
+            job.wrap.max_rows = 1;
+            job.wrap.max_width = width;
+            job.wrap.break_anywhere = true;
+            let text = painter.layout_job(job);
+            row_painter.galley(
+                pos2(
+                    left + m::KEY_LABEL_PAD,
+                    row.center().y - text.size().y / 2.0,
+                ),
+                text,
+                Color32::PLACEHOLDER,
+            );
+        }
+    }
+
     fn paint_keys(&self, painter: &egui::Painter, frame: &Frame<'_>) {
         let ppp = painter.pixels_per_point();
         let w = px::line_width(ppp);
         let geometry = &frame.geo;
         let painter = painter.with_clip_rect(geometry.keys.intersect(painter.clip_rect()));
         let playing = self.playing_keys(frame);
-        let right = geometry.keys.right() - w;
+        let right = geometry.keys.left() + komponist_tokens::size::KEYBOARD - w;
         let left = geometry.keys.left();
         px::fill(
             &painter,
@@ -955,7 +1131,9 @@ impl PianoRoll {
         let mut mesh = Mesh::default();
         for pitch in geometry.bottom_key()..=geometry.top_key {
             let row = px::snap_rect(geometry.row(pitch), ppp);
-            let fill = if is_black(pitch) {
+            let fill = if frame.names.0.get(&pitch).is_some_and(|n| n.silent) {
+                color::ACCENT_SURFACE
+            } else if is_black(pitch) {
                 color::CANVAS_BLACK_KEY_ROW
             } else {
                 color::SURFACE_2
@@ -1032,7 +1210,7 @@ impl PianoRoll {
                 state,
             );
         }
-        batch.paint(&painter);
+        batch.paint_with_labels(&painter, |pitch| frame.names.label(pitch));
 
         if let Some(Gesture::Box(d)) = &self.gesture {
             let r = Rect::from_two_pos(d.origin, d.current).intersect(geometry.grid);
@@ -1183,7 +1361,8 @@ impl PianoRoll {
         group_bounds(&keys, geometry.keys);
         for pitch in geometry.bottom_key()..=geometry.top_key {
             let top = geometry.row_top(pitch);
-            let right = if is_black(pitch) {
+            let named = frame.names.0.get(&pitch);
+            let right = if named.is_none() && is_black(pitch) {
                 geometry.black_key_right()
             } else {
                 geometry.keys.right()
@@ -1198,9 +1377,16 @@ impl PianoRoll {
                 base_id("key").with(pitch),
                 r,
                 Role::Button,
-                &t.piano_roll_key(note_name(pitch)),
+                &named.map_or_else(|| t.piano_roll_key(note_name(pitch)), |n| n.access.clone()),
                 None,
             );
+            if named.is_some_and(|n| n.silent) {
+                let description = t.piano_roll_key_switch();
+                ui.ctx()
+                    .accesskit_node_builder(base_id("key").with(pitch), |node| {
+                        node.set_description(description)
+                    });
+            }
         }
 
         let mut notes = ui.new_child(
@@ -1213,9 +1399,13 @@ impl PianoRoll {
         group_bounds(&notes, geometry.grid);
         for (i, rect, state) in visible.iter().take(m::MAX_NOTE_NODES) {
             let n = &frame.notes[*i];
-            let access = note_access(
-                komponist_ui::lang(ui.ctx()),
-                n.pitch,
+            let access = named_note_access(
+                t,
+                frame
+                    .names
+                    .0
+                    .get(&n.pitch)
+                    .map_or_else(|| note_name(n.pitch), |entry| entry.note_access.clone()),
                 frame.clip.start + n.start,
                 frame.meter,
                 *state,
@@ -1321,5 +1511,32 @@ fn begin(ctx: &mut ViewCtx<'_>, begun: &mut bool, label: &str) {
         ctx.send(Action::Edit(EditAction::BeginGesture {
             label: label.to_owned(),
         }));
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn clip_channel_wins_over_the_wildcard_and_blank_entries_are_ignored() {
+        let entry = |channel, name: &str| NoteName {
+            key: 15,
+            channel,
+            name: name.into(),
+            kind: NoteKind::Note,
+            german: None,
+        };
+        let mut entries = vec![
+            entry(Some(1), "Other"),
+            entry(None, "All"),
+            entry(Some(0), "  "),
+        ];
+        assert_eq!(KeyNames::new(&entries, Lang::En).label(15), "All · D#0");
+        entries.push(entry(Some(0), "Bell"));
+        let names = KeyNames::new(&entries, Lang::En);
+        assert_eq!(names.label(15), "Bell · D#0");
+        assert_eq!(names.label(60), "C4");
+        assert!(!names.0[&15].silent);
     }
 }

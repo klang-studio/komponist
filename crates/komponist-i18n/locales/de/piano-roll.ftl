@@ -41,3 +41,9 @@ piano-roll-key = Taste { $note }
 
 # Status text while the velocity is dragged.
 piano-roll-velocity-status = Velocity { $velocity }
+
+# Instrument names in the keyboard and on MIDI notes.
+piano-roll-named-key = Taste { $note }, { $name }
+piano-roll-named-pitch = { $name } · { $note }
+piano-roll-silent = stumm
+piano-roll-key-switch = Umschalttaste ohne eigenen Klang
