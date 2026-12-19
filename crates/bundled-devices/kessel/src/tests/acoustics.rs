@@ -33,6 +33,109 @@ fn a_membrane_sounds_its_tuning_within_10_cents() {
 }
 
 #[test]
+fn overlapping_snare_pulses_keep_their_strike_positions() {
+    use crate::grid::GRID;
+    use crate::membrane::{Membrane, MembraneSpec, Stroke};
+
+    let render = |strikes: &[(usize, Stroke, f32)]| {
+        let mut membrane = Membrane::new(32, RATE, 7);
+        // Keep the membrane linear so its response is the sum of the isolated strikes.
+        membrane.configure(MembraneSpec {
+            f0: 205.0,
+            modes: 32,
+            rim: true,
+            pitch_drop: 0.0,
+            wires: 0.0,
+            stick: 0.0,
+            ..MembraneSpec::default()
+        });
+        let mut out = [0.0; 1024];
+        assert_no_alloc::assert_no_alloc(|| {
+            let mut at = 0;
+            let mut events = strikes.iter().peekable();
+            while at < out.len() {
+                while let Some(&&(frame, stroke, velocity)) = events.peek() {
+                    if frame != at {
+                        break;
+                    }
+                    membrane.strike(stroke, velocity);
+                    events.next();
+                }
+                let phase = at % GRID;
+                let next_cell = at + GRID - phase;
+                let end = events.peek().map_or(next_cell, |s| s.0.min(next_cell));
+                membrane.render(&[], &mut out[at..end], Span::within(phase, end - at));
+                at = end;
+            }
+        });
+        out
+    };
+
+    for (first, second, delay) in [
+        (Stroke::CrossStick, Stroke::Hit, 73),
+        (Stroke::Hit, Stroke::CrossStick, 25),
+        (Stroke::CrossStick, Stroke::Rimshot, 45),
+        (Stroke::CrossStick, Stroke::Hit, 0),
+    ] {
+        let a = (0, first, 0.7);
+        let b = (delay, second, 0.9);
+        let combined = render(&[a, b]);
+        let isolated_a = render(&[a]);
+        let isolated_b = render(&[b]);
+        let error = combined
+            .iter()
+            .zip(isolated_a.iter().zip(isolated_b))
+            .map(|(mixed, (a, b))| (mixed - (a + b)).abs())
+            .fold(0.0, f32::max);
+        assert!(rms(&combined) > 0.01);
+        assert!(
+            error < 2e-5,
+            "{first:?} then {second:?} at frame {delay}: peak error {error}"
+        );
+    }
+}
+
+#[test]
+fn the_acoustic_snare_processes_overlaps_without_allocations() {
+    let events = [
+        (0, Art::CrossStick),
+        (37, Art::Snare),
+        (49, Art::Rimshot),
+        (105, Art::CrossStick),
+    ];
+    let run = |block: usize| {
+        let mut e = engine_with(
+            RATE,
+            &[
+                ("snare_model", 0.0),
+                ("kit_resonance", 0.0),
+                ("kit_room", 0.0),
+            ],
+        );
+        let mut left = [0.0; 512];
+        let mut right = [0.0; 512];
+        assert_no_alloc::assert_no_alloc(|| {
+            let mut at = 0;
+            let strikes = events.into_iter().map(|(frame, art)| (frame, Some(art)));
+            for (end, art) in strikes.chain([(left.len(), None)]) {
+                while at < end {
+                    let next = (at + block).min(end);
+                    e.process([&mut left[at..next], &mut right[at..next]]);
+                    at = next;
+                }
+                if let Some(art) = art {
+                    e.strike(art, 110);
+                }
+            }
+        });
+        [left, right]
+    };
+    let whole = run(64);
+    assert!(rms(&whole[0][105..]) > 1e-4);
+    assert_eq!(whole, run(17));
+}
+
+#[test]
 fn velocity_raises_the_spectral_centroid() {
     use crate::membrane::{Membrane, Stroke};
     // The snare's membrane, as the spike measured it: 0.5 s after strikes of rising force.

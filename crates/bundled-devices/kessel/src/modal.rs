@@ -20,8 +20,24 @@ pub type Lane = [f32; LANES];
 pub const MAX_BLOCK: usize = 64;
 
 const ZERO: Lane = [0.0; LANES];
+
 /// −120 dB.
 const FLOOR: f32 = 1e-6;
+
+pub fn mode_in_band(freq: f32, fs: f32) -> bool {
+    freq > 10.0 && freq < 0.45 * fs
+}
+
+fn peak_lane(frame: &Lane) -> f32 {
+    frame.iter().map(|sample| sample.abs()).fold(0.0, f32::max)
+}
+
+/// An additional input whose strike position supplies a weight for each mode.
+#[derive(Clone, Copy)]
+pub struct WeightedInput<'a> {
+    pub samples: &'a [f32],
+    pub weights: &'a [Lane],
+}
 
 /// A bank of up to `capacity` modes.
 pub struct ModalBank {
@@ -39,8 +55,8 @@ pub struct ModalBank {
     fs: f32,
     fscale: f32,
     acc: Vec<Lane>,
-    /// The input's peak in the current cell so far.
-    cell_in: f32,
+    /// The weighted input peak in the current cell so far, per group.
+    cell_in: Vec<f32>,
 }
 
 impl ModalBank {
@@ -62,7 +78,7 @@ impl ModalBank {
             fs,
             fscale: 1.0,
             acc: vec![ZERO; MAX_BLOCK],
-            cell_in: 0.0,
+            cell_in: vec![0.0; groups],
         }
     }
 
@@ -81,9 +97,16 @@ impl ModalBank {
         self.outw[g][l] = outw;
     }
 
-    /// Sets the input weight of mode `k` (strike position) without touching the rest.
-    pub fn set_inw(&mut self, k: usize, w: f32) {
-        self.inw[k / LANES][k % LANES] = w;
+    /// Sets the culled input weights for a different strike position, keeping coefficients and state.
+    pub fn set_input_weights(&mut self, weights: &[Lane]) {
+        self.inw.copy_from_slice(weights);
+        self.update_input_peaks();
+    }
+
+    fn update_input_peaks(&mut self) {
+        for (peak, weights) in self.inmax.iter_mut().zip(&self.inw) {
+            *peak = weights.iter().fold(0.0f32, |a, &x| a.max(x.abs()));
+        }
     }
 
     pub fn inw(&self, k: usize) -> f32 {
@@ -107,16 +130,15 @@ impl ModalBank {
 
     /// Recomputes the coefficients from the modes, culls those at or above 0.45 fs.
     pub fn commit(&mut self) {
-        let limit = 0.45 * self.fs;
         for g in 0..self.groups {
             for l in 0..LANES {
-                if self.freq[g][l] >= limit || self.freq[g][l] <= 10.0 {
+                if !mode_in_band(self.freq[g][l], self.fs) {
                     self.inw[g][l] = 0.0;
                     self.outw[g][l] = 0.0;
                 }
             }
-            self.inmax[g] = self.inw[g].iter().fold(0.0f32, |a, &x| a.max(x.abs()));
         }
+        self.update_input_peaks();
         let s = self.fscale;
         self.set_fscale(s);
     }
@@ -160,39 +182,77 @@ impl ModalBank {
         self.re.fill(ZERO);
         self.im.fill(ZERO);
         self.active.fill(false);
-        self.cell_in = 0.0;
+        self.cell_in.fill(0.0);
     }
 
     /// Adds the bank's output for the frames of `span` (`input.len()`, at most [`MAX_BLOCK`]) to
     /// `out`. A sleeping group wakes at the first input frame that reaches it.
     pub fn process(&mut self, input: &[f32], out: &mut [f32], span: Span) {
+        self.process_inputs(input, [], out, span);
+    }
+
+    /// Sums the drives of the primary and additional inputs into each resonator.
+    pub fn process_inputs<const N: usize>(
+        &mut self,
+        input: &[f32],
+        extra: [WeightedInput<'_>; N],
+        out: &mut [f32],
+        span: Span,
+    ) {
         let len = input.len().min(MAX_BLOCK);
-        let inpk = input[..len].iter().fold(0.0f32, |a, &x| a.max(x.abs()));
-        self.cell_in = self.cell_in.max(inpk);
+        let input = &input[..len];
+        let inpk = input.iter().fold(0.0f32, |a, &x| a.max(x.abs()));
+        let mut mixed = [ZERO; MAX_BLOCK];
         let acc = &mut self.acc[..len];
         acc.fill(ZERO);
         let mut any = false;
         for g in 0..self.groups {
+            let (cr, ci, w, o) = (self.cr[g], self.ci[g], self.inw[g], self.outw[g]);
+            let peak = if N == 0 {
+                inpk * self.inmax[g]
+            } else {
+                for (frame, &sample) in mixed.iter_mut().zip(input) {
+                    for l in 0..LANES {
+                        frame[l] = w[l] * sample;
+                    }
+                }
+                for source in extra {
+                    let weights = source.weights[g];
+                    for (frame, &sample) in mixed[..len].iter_mut().zip(source.samples) {
+                        for l in 0..LANES {
+                            frame[l] += weights[l] * sample;
+                        }
+                    }
+                }
+                mixed[..len].iter().map(peak_lane).fold(0.0, f32::max)
+            };
+            self.cell_in[g] = self.cell_in[g].max(peak);
             let from = if self.active[g] {
                 0
             } else {
-                if inpk * self.inmax[g] < FLOOR {
+                if peak < FLOOR {
                     continue;
                 }
-                let reaches = |x: &f32| x.abs() * self.inmax[g] >= FLOOR;
-                match input[..len].iter().position(reaches) {
+                let first = if N == 0 {
+                    input.iter().position(|x| x.abs() * self.inmax[g] >= FLOOR)
+                } else {
+                    mixed[..len]
+                        .iter()
+                        .position(|frame| peak_lane(frame) >= FLOOR)
+                };
+                match first {
                     Some(i) => i,
                     None => continue,
                 }
             };
             self.active[g] = true;
             any = true;
-            let (cr, ci, w, o) = (self.cr[g], self.ci[g], self.inw[g], self.outw[g]);
             let mut re = self.re[g];
             let mut im = self.im[g];
-            for (a, &x) in acc[from..].iter_mut().zip(&input[from..len]) {
+            for (i, a) in acc.iter_mut().enumerate().skip(from) {
                 for l in 0..LANES {
-                    let r = cr[l] * re[l] - ci[l] * im[l] + w[l] * x;
+                    let drive = if N == 0 { w[l] * input[i] } else { mixed[i][l] };
+                    let r = cr[l] * re[l] - ci[l] * im[l] + drive;
                     let m = ci[l] * re[l] + cr[l] * im[l];
                     re[l] = r;
                     im[l] = m;
@@ -205,7 +265,7 @@ impl ModalBank {
                     let m2 = (re[l] * re[l] + im[l] * im[l]) * o[l].abs().max(1e-3).powi(2);
                     e = e.max(m2);
                 }
-                if e < FLOOR * FLOOR && self.cell_in * self.inmax[g] < FLOOR {
+                if e < FLOOR * FLOOR && self.cell_in[g] < FLOOR {
                     re = ZERO;
                     im = ZERO;
                     self.active[g] = false;
@@ -215,7 +275,7 @@ impl ModalBank {
             self.im[g] = im;
         }
         if span.last {
-            self.cell_in = 0.0;
+            self.cell_in.fill(0.0);
         }
         if any {
             for (o, a) in out.iter_mut().zip(acc.iter()) {
