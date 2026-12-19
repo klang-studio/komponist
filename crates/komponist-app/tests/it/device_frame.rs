@@ -3,8 +3,8 @@
 
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::ui_state::{DockTab, FocusArea};
 use komponist_app::{Action, App, EditAction, UiAction};
@@ -15,6 +15,7 @@ use komponist_tokens::{device, size};
 
 use crate::common::ui::{button, clicks, harness};
 use crate::fake_host::FakeHost;
+use crate::snapshot_region::device_snapshot;
 
 /// The demo's Lead track (hexa, EQ, TAL, Dragonfly) selected, the dock on „Geräte“.
 fn lead() -> (App, TrackId, Vec<DeviceId>) {
@@ -58,7 +59,9 @@ fn collapsed(app: &App) -> Vec<DeviceId> {
 
 #[test]
 fn cards_fill_the_dock_and_the_bundled_grid_stays_fixed() {
-    let (app, ..) = lead();
+    let (mut app, ..) = lead();
+    // Taller than the device tab's default, which fits the cards exactly.
+    app.ui_mut().layout.sizes[2].dock_tabs.devices = Some(400.0);
     let h = harness(app);
     let hexa = frame(&h, "Hexa");
     let eq = frame(&h, "LSP Para EQ x8");
@@ -318,11 +321,15 @@ fn the_wheel_scrolls_a_tall_chain_horizontally() {
 }
 
 #[test]
-fn a_short_dock_scrolls_to_keep_the_full_device_grid() {
+fn a_dragged_down_device_dock_still_shows_the_full_grid() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.sizes[2].dock = Some(size::dock::MIN);
+    // The device tab never gets shorter than its cards (#593), so dragging it down to the
+    // dock's minimum neither cuts nor scrolls the grid.
+    app.ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(size::dock::MIN);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
+    assert_eq!(before.height(), device::frame::TOTAL_H);
     // Over the frame's left edge: no knob, fader or field takes the wheel there.
     h.hover_at(before.left_center() + vec2(1.0, 0.0));
     h.step();
@@ -334,15 +341,20 @@ fn a_short_dock_scrolls_to_keep_the_full_device_grid() {
         source: egui::MouseWheelSource::Unknown,
     });
     h.run_steps(3);
-    assert!(h.state().ui().devices.scroll_y > 0.0);
-    assert!(frame(&h, "Hexa").top() < before.top());
-    h.get_by_role_and_label(Role::ScrollBar, de::DEVICES_SCROLL_V);
+    // The wheel has nothing to scroll vertically (it moves the chain sideways instead).
+    assert_eq!(h.state().ui().devices.scroll_y, 0.0);
+    assert_eq!(frame(&h, "Hexa").y_range(), before.y_range());
+    assert!(
+        h.query_by_role_and_label(Role::ScrollBar, de::DEVICES_SCROLL_V)
+            .is_none()
+    );
 }
 
 #[test]
 fn at_320_px_nothing_scrolls() {
     let (mut app, ..) = lead();
-    app.ui_mut().layout.sizes[2].dock = Some(size::dock::DEFAULT);
+    app.ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(size::dock::DEFAULT);
     let mut h = harness(app);
     let before = frame(&h, "Hexa");
     h.hover_at(before.center());
@@ -449,12 +461,5 @@ fn snapshot_of_every_frame_state() {
     }));
     let mut h = harness(app);
     h.run_steps(2);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    let mut results = SnapshotResults::new();
-    h.snapshot("device-frame-states-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    device_snapshot(&mut h, "device-frame-states-1x").unwrap();
 }

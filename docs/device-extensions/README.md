@@ -54,7 +54,7 @@ length delimits the bytes for validation.
 
 The payload is a single UTF-8 JSON object with unique member names. Integer fields use JSON
 number tokens without a fraction or exponent. It declares 1–8 locales, a default locale and
-1–5 pages, or one page per pad for a pad-selected panel. Page keys are unique within the
+1–5 pages, or one page per pad (plus an optional overview page) for a pad-selected panel. Page keys are unique within the
 document, stable across updates and match `[a-z][a-z0-9_-]{0,31}`. Pages and cells appear in
 array order. Each page has 1–14 columns, exactly 3 available rows and 1–84 cells.
 
@@ -73,7 +73,9 @@ share a grid position when they occupy opposite halves. Any shared occupied half
 | `segment` | 1–14 | Top or bottom | Stepped enum with 2–16 choices |
 | `dropdown` | 2 | Top or bottom | Stepped enum with 2–16 choices |
 
-The [layout reference](layout.md) describes graphs, canvases and additional controls. A
+The [layout reference](layout.md) describes graphs, canvases and additional controls, and
+[parameter groups](layout.md#parameter-groups-and-part-presets): parts of a device, such as the
+snare of a drum kit, that users load from factory or saved part presets on their own. A
 binding supplies its numeric CLAP ID in `param_id`. The valid ID range is 0–4,294,967,294.
 `CLAP_INVALID_ID` is reserved. A parameter can appear in multiple cells or pages. The host maps
 the ID with `ParamId::plugin`. The same ID identifies the control in UI edits, automation, undo
@@ -108,7 +110,8 @@ non-whitespace character and excludes C0 and C1 controls. Labels are displayed a
 For a localized label, look up the requested locale, then its primary language subtag, then
 `default_locale`. A cell with no matching label uses the CLAP parameter name. A control's
 labels name its parameter in every view of the host; a shorter text for the card alone goes
-into the cell's `card_labels` (see
+into the cell's `card_labels`, or into a binding's own where it differs by the selection or a
+parameter's value (see
 [parameter names and card labels](layout.md#parameter-names-and-card-labels)).
 
 ## Layout validation
@@ -118,7 +121,7 @@ CLAP IDs. It must be a bijection with the live parameter inventory. Keys are non
 UTF-8 strings of at most 128 bytes without control characters.
 
 The host ignores unknown optional fields and rejects unknown required capabilities. A
-plugin declares required capabilities as up to eight unique strings matching
+plugin declares required capabilities as up to sixteen unique strings matching
 `[a-z][a-z0-9._-]{0,31}`. The [layout reference](layout.md) describes the supported
 capabilities. The host validates geometry, labels and bindings against the live CLAP
 inventory before drawing the panel and revalidates it after inventory changes.
@@ -134,7 +137,7 @@ examples of discovery, buffer transfer, validation and stable CLAP parameter IDs
 
 ## Rust author SDK
 
-The [author guide](../../crates/plugin-sdk/README.md) covers writing a Rust device with the SDK,
+The [author guide](../../crates/device-sdk/README.md) covers writing a Rust device with the SDK,
 building and validating its CLAP bundle, and installing it in komponist.
 
 See [CLAP preset interoperability](presets.md) for factory discovery and localized preset names.

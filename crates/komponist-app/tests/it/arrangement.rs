@@ -27,7 +27,10 @@ use crate::common::ui::{
     button, click_at, click_with, double_click, drag, drag_with, harness, harness_at, right_click,
     run_until,
 };
-use komponist_plugins::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use crate::snapshot_region::{
+    arrangement_area, arrangement_snapshot, dialog_snapshot, popup_snapshot,
+};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
 
 /// The reference screens show external instruments as installed, even without those bundles.
 struct AllInstalled(PluginHost);
@@ -67,11 +70,11 @@ impl PluginCatalogHost for AllInstalled {
         self.0.role(plugin)
     }
 
-    fn catalog(&self) -> &komponist_plugins::Catalog {
+    fn catalog(&self) -> &komponist_plugin_manager::Catalog {
         self.0.catalog()
     }
 
-    fn missing_plugins(&self, _project: &Project) -> Vec<komponist_plugins::MissingPlugin> {
+    fn missing_plugins(&self, _project: &Project) -> Vec<komponist_plugin_manager::MissingPlugin> {
         Vec::new()
     }
 }
@@ -163,6 +166,16 @@ fn s01() -> App {
     app
 }
 
+fn arrangement_geometry(
+    h: &Harness<'_, App>,
+) -> komponist_app::views::arrangement::geometry::Geometry {
+    komponist_app::views::arrangement::geometry::Geometry::new(
+        arrangement_area(h),
+        h.state().project(),
+        &h.state().ui().arrangement,
+    )
+}
+
 #[test]
 fn snapshot_of_the_demo_next_to_s01() {
     let mut results = SnapshotResults::new();
@@ -172,13 +185,10 @@ fn snapshot_of_the_demo_next_to_s01() {
             a.engine().playhead() == Tick(36_000)
         });
         h.run_steps(2);
-        // The CPU readout depends on the machine.
-        let cpu = h
-            .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("arrangement-s01-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(arrangement_snapshot(
+            &mut h,
+            &format!("arrangement-s01-{ppp}x"),
+        ));
     }
     results.unwrap();
 }
@@ -191,11 +201,7 @@ fn snapshot_of_the_demo_next_to_s01_in_english() {
         a.engine().playhead() == Tick(36_000)
     });
     h.run_steps(2);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("arrangement-s01-en-1x");
+    arrangement_snapshot(&mut h, "arrangement-s01-en-1x").unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1057,13 +1063,17 @@ fn ruler_loop_snapshots_on_and_off_in_both_languages() {
         let span = lang.a11y_loop_range(lang.a11y_bars(9, 13));
         h.get_by_role_and_label(Role::Slider, &span);
         for state in ["on", "off"] {
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.0));
             let suffix = if lang == Lang::En { "-en" } else { "" };
-            h.snapshot(format!("arrangement-loop-{state}-1x{suffix}"));
-            results.extend_harness(&mut h);
+            let g = arrangement_geometry(&h);
+            assert!(
+                g.ruler
+                    .contains_rect(h.get_by_role_and_label(Role::Slider, &span).rect())
+            );
+            results.add(crate::snapshot_region::Frame::capture(&mut h).compare(
+                &format!("arrangement-loop-{state}-1x{suffix}"),
+                g.corner.union(g.ruler),
+                0.0,
+            ));
             h.state_mut()
                 .dispatch(Action::Transport(TransportAction::ToggleLoop));
             h.run_steps(2);
@@ -1203,28 +1213,10 @@ fn ctrl_brackets_step_the_grid_and_the_header_shows_it() {
     assert!(!h.state().ui().arrangement.snap);
 }
 
-/// The rendered frame (1x) without the "Raster" dropdowns, whose label names the grid, and
-/// without the CPU readout.
-fn render_without_grid_labels(h: &mut Harness<'_, App>, label: &str) -> Vec<u8> {
-    let mut rects: Vec<Rect> = h
-        .get_all_by_role_and_label(Role::ComboBox, label)
-        .map(|n| n.rect())
-        .collect();
-    rects.push(
-        h.get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-            .rect(),
-    );
-    let img = h.render().expect("render");
-    let (w, ht) = (img.width() as usize, img.height() as usize);
-    let mut raw = img.into_raw();
-    for r in rects {
-        for y in r.top().max(0.0) as usize..(r.bottom().ceil() as usize).min(ht) {
-            for x in r.left().max(0.0) as usize..(r.right().ceil() as usize).min(w) {
-                raw[(y * w + x) * 4..(y * w + x) * 4 + 4].fill(0);
-            }
-        }
-    }
-    raw
+/// Compare only the lanes so a changed dropdown label cannot pass the grid test.
+fn render_lanes(h: &mut Harness<'_, App>) -> image::RgbaImage {
+    let area = arrangement_geometry(h).lanes();
+    crate::snapshot_region::Frame::capture(h).crop("arrangement lanes", area, 0.0)
 }
 
 /// The "Raster" dropdown changes the drawn grid lines of the lanes (every value, at a zoom where
@@ -1249,7 +1241,7 @@ fn the_grid_dropdown_changes_the_lane_grid_lines() {
         app.ui_mut().arrangement.px_per_bar = 288.0;
         app.ui_mut().arrangement.grid = grid;
         let mut h = harness(app);
-        images.push((grid, render_without_grid_labels(&mut h, de::VIEW_GRID)));
+        images.push((grid, render_lanes(&mut h)));
     }
     for (i, (a, ia)) in images.iter().enumerate() {
         for (b, ib) in &images[i + 1..] {
@@ -1260,7 +1252,7 @@ fn the_grid_dropdown_changes_the_lane_grid_lines() {
     let render = |grid: Grid| {
         let mut app = demo();
         app.ui_mut().arrangement.grid = grid;
-        render_without_grid_labels(&mut harness(app), de::VIEW_GRID)
+        render_lanes(&mut harness(app))
     };
     assert!(
         render(Grid::ThirtySecond) == render(Grid::Eighth),
@@ -1285,12 +1277,10 @@ fn snapshots_of_the_arrangement_grid() {
         app.ui_mut().arrangement.px_per_bar = px_per_bar;
         app.ui_mut().arrangement.grid = komponist_model::Grid::Sixteenth;
         let mut h = harness(app);
-        let cpu = h
-            .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-            .rect();
-        h.mask(cpu.expand(2.0));
-        h.snapshot(format!("arrangement-grid-16-{px_per_bar}px-1x"));
-        results.extend_harness(&mut h);
+        results.add(arrangement_snapshot(
+            &mut h,
+            &format!("arrangement-grid-16-{px_per_bar}px-1x"),
+        ));
     }
     results.unwrap();
 }
@@ -1401,11 +1391,7 @@ fn snapshot_of_an_empty_project_next_to_s10() {
         1.0,
     );
     h.run_steps(3);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("arrangement-s10-1x");
+    arrangement_snapshot(&mut h, "arrangement-s10-1x").unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1633,16 +1619,12 @@ mod new_track {
         open_dialog(&mut h);
         h.key_press(egui::Key::ArrowUp);
         h.run_steps(2);
+        let forte = h.get_by_role_and_label(Role::ListBoxOption, "Forte");
+        assert_eq!(forte.accesskit_node().is_selected(), Some(true));
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
         let none = h.get_by_role_and_label(Role::ListBoxOption, de::NEW_TRACK_NO_INSTRUMENT);
         assert!(none.accesskit_node().is_selected() == Some(true));
-    }
-
-    fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-        // The CPU readout depends on the machine.
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
     }
 
     #[test]
@@ -1653,20 +1635,16 @@ mod new_track {
             (Lang::En, "arrangement-add-menu-en-1x"),
         ] {
             let mut h = harness(demo().with_lang(lang));
-            let at = rect_of(&h, Role::Button, lang.arrangement_new_track_button()).center();
-            click_at(&mut h, at);
+            let trigger = rect_of(&h, Role::Button, lang.arrangement_new_track_button());
+            click_at(&mut h, trigger.center());
             h.run_steps(3);
             h.get_by_role_and_label(Role::MenuItem, lang.arrangement_midi_track_menu());
-            mask_cpu(&mut h, lang);
-            h.snapshot(snapshot);
-            results.extend_harness(&mut h);
+            results.add(popup_snapshot(&mut h, snapshot, trigger));
         }
         let mut h = harness(demo());
         open_dialog(&mut h);
         h.run_steps(3);
-        mask_cpu(&mut h, Lang::De);
-        h.snapshot("new-track-dialog-1x");
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(&mut h, "new-track-dialog-1x"));
         results.unwrap();
     }
 }
@@ -2451,21 +2429,13 @@ fn snapshot_of_arrangement_automation_in_german_and_english() {
             app.dispatch(Action::Automation(Automation::Mode(owner, id, mode)));
         }
         let mut h = harness(app);
-        let snapshot = |h: &mut Harness<'_, App>, name| {
-            for rect in h
-                .query_all_by_role_and_label(Role::Status, lang.transport_cpu())
-                .map(|n| n.rect())
-                .collect::<Vec<_>>()
-            {
-                h.mask(rect.expand(2.0));
-            }
-            h.snapshot(name);
-        };
-        snapshot(&mut h, name);
+        results.add(arrangement_snapshot(&mut h, name));
         let pan_mode = lang.automation_mode_lane(lang.param_pan());
-        h.get_by_role_and_label(Role::ComboBox, &pan_mode).click();
+        let trigger = h.get_by_role_and_label(Role::ComboBox, &pan_mode);
+        trigger.click();
+        let trigger = trigger.rect();
         h.run_steps(2);
-        snapshot(&mut h, menu_name);
+        results.add(popup_snapshot(&mut h, menu_name, trigger));
         h.get_by_role_and_label(Role::ListBoxOption, lang.automation_mode_latch())
             .click();
         h.run_steps(2);
@@ -2477,7 +2447,6 @@ fn snapshot_of_arrangement_automation_in_german_and_english() {
                 .mode,
             AutomationMode::Latch,
         );
-        results.extend_harness(&mut h);
     }
     results.unwrap();
 }

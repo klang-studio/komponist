@@ -253,6 +253,8 @@ devices-widget-param-list = Parameter List
 
 # Placeholder: widget kind.
 devices-widget-param-grid = Parameter Grid
+devices-widget-slider-list = Slider List
+devices-canvas-animation = Animate while playing
 
 # Placeholder: widget kind.
 devices-widget-column-select = Column Select
@@ -340,3 +342,35 @@ devices-param-grid-cell = { $cell }, { $value }
 
 # Device card, parameter grid (#460): what a switched-on Boolean cell shows.
 devices-param-grid-on = on
+
+## Part menu (parameter groups, #579): the card header of a group's page loads and saves parts.
+
+# The word before the part the group's values come from: „aus Studio ▾“ (Kessel anatomie proposal, part menu).
+devices-part-from = from
+
+# Tooltip and name of the part menu, `$part` the group („Snare“).
+devices-part-menu = Load part: { $part }
+
+# Accessible name of the part menu with the part its values come from, `$source` („Funk“, „Funk *“ once changed).
+devices-part-menu-source = Load part: { $part }, { $source }
+
+# The part menu when the group's values match no part and none was chosen.
+devices-part-none = —
+
+# Heading of the device's own parts in the part menu.
+devices-part-factory = Factory
+
+# Heading of the user's saved parts in the part menu.
+devices-part-saved = Saved
+
+# The part menu's last entry: save the group's values as a part of one's own.
+devices-part-save = Save Part…
+
+# Accessible name of the field that names the part being saved.
+devices-part-name = Part name
+
+# Status after a part was saved.
+devices-part-saved-status = Part saved.
+
+# Status when a part could not be saved.
+devices-part-save-failed = Could not save the part.

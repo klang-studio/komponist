@@ -10,6 +10,8 @@ use egui::{
 };
 use komponist_i18n::Lang;
 use komponist_model::Track;
+use komponist_plugin_contract::native_layout::PadBank;
+use komponist_plugin_contract::signal_taps::PadActivity;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{Icon, Srgba, TrackPalette, color, device, radius, size};
@@ -20,7 +22,6 @@ use komponist_ui::widgets::tooltip::Tip;
 use komponist_ui::widgets::{self as w, metrics as wm};
 use komponist_ui::{focus, fonts, px, state};
 
-use super::layout::Page;
 use super::metrics;
 use super::model::{self, Card, CardState, failure_texts};
 use super::sidechain;
@@ -145,7 +146,8 @@ fn expanded(
     );
     let id = cu.scope_id().with("head");
     let head_response = cu.interact(head, id, Sense::click_and_drag());
-    let menu_button = head_controls(cu, ctx, card, head);
+    let palette = TrackPalette::new(at.track.hue.0);
+    let menu_button = head_controls(cu, ctx, card, &palette, head);
     menu(ctx, card, &head_response, Some(menu_button), at);
     asset_drop(cu, ctx, card, head);
 
@@ -315,12 +317,11 @@ fn desaturate(shape: &mut Shape, amount: f32) {
     }
 }
 
-/// The width the head needs so the name keeps at least [`metrics::NAME_MIN_WIDTH`] (or all of
-/// it, if shorter) next to its other parts; a narrower frame widens by what it lacks.
-pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
-    let t = komponist_ui::lang(ui.ctx());
+/// The room the device name keeps in the head before the page switch, the tag and the buttons:
+/// all of it, or [`metrics::NAME_MIN_WIDTH`] of a longer one.
+fn name_min_width(ui: &Ui, card: &Card) -> f32 {
     let style = typography::UI;
-    let name = w::galley(
+    w::galley(
         ui,
         &card.name,
         w::font_at(&style, wm::SEMIBOLD),
@@ -328,17 +329,27 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     )
     .size()
     .x
-    .ceil();
+    .ceil()
+    .min(metrics::NAME_MIN_WIDTH)
+}
+
+/// The width the head needs so the name keeps [`name_min_width`] next to its other parts; a
+/// narrower frame widens by what it lacks, so a pad bank's tabs never take the name's room.
+pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
+    let t = komponist_ui::lang(ui.ctx());
     let gap = metrics::HEAD_GAP;
     let mut width = metrics::HEAD_PAD_LEFT
         + device::frame::POWER[0]
         + gap
-        + name.min(metrics::NAME_MIN_WIDTH)
+        + name_min_width(ui, card)
         + gap
         + device::frame::MENU_BUTTON[0]
         + metrics::HEAD_PAD_RIGHT;
     if card.bundled && card.presets {
         width += gap + preset_width(ui, &current_preset(t, card));
+    }
+    if let Some(part) = &card.part {
+        width += gap + super::parts::width(ui, t, part);
     }
     if let Some(tag) = tag_text(t, card) {
         width += gap
@@ -353,17 +364,16 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     if card.has_sidechain {
         width += gap + sidechain::chip_width(ui);
     }
-    if let Some(pages) = card
-        .has_page_switch()
-        .then(|| page_switch_width(ui, &card.layout.pages))
-    {
+    if let Some(pages) = card.has_page_switch().then(|| page_switch_width(ui, card)) {
         width += gap + pages;
     }
     width
 }
 
-/// The page switch's width: padding, the segments (text and `padding:0 7px`), gaps.
-fn page_switch_width(ui: &Ui, pages: &[Page]) -> f32 {
+/// The page switch's width: padding, the segments (any lamp, text and `padding:0 7px`), gaps.
+fn page_switch_width(ui: &Ui, card: &Card) -> f32 {
+    let pages = &card.layout.pages;
+    let lamp = lamp_room(card);
     let style = typography::SMALL;
     let segments: f32 = pages
         .iter()
@@ -372,10 +382,36 @@ fn page_switch_width(ui: &Ui, pages: &[Page]) -> f32 {
                 .size()
                 .x
                 .ceil()
+                + lamp
                 + 2.0 * komponist_tokens::widget::pages::SEG_PADDING_X
         })
         .sum();
     2.0 * metrics::PAGES_PAD + segments + (pages.len() - 1) as f32 * metrics::PAGES_GAP
+}
+
+/// The room a pad tab's lamp takes in front of its name: none outside a tab bank.
+fn lamp_room(card: &Card) -> f32 {
+    if card.pad_bank().is_some() {
+        metrics::PAD_LAMP + metrics::PAD_LAMP_GAP
+    } else {
+        0.0
+    }
+}
+
+/// How brightly each page's lamp of pad bank `bank` glows, 0 to 1: a sounding pad from its
+/// strike (1) to its end (0, the activity tap's position), the overview page as its brightest pad.
+fn tab_lamps(bank: &PadBank, activity: Option<&PadActivity>) -> Vec<f32> {
+    let pads: Vec<f32> = (0..bank.pads.len())
+        .map(|pad| {
+            activity
+                .and_then(|activity| activity.playheads.get(pad).copied().flatten())
+                .map_or(0.0, |position| 1.0 - position.clamp(0.0, 1.0))
+        })
+        .collect();
+    let overview = bank
+        .overview
+        .then(|| pads.iter().copied().fold(0.0, f32::max));
+    overview.into_iter().chain(pads).collect()
 }
 
 /// The on/off square: `state.play` on, `surface.4` with a 1 px `text.3` edge off. A switch for
@@ -410,7 +446,13 @@ fn power_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, square: Rect) {
 }
 
 /// Power, name, any page segments, and the controls on the right. Returns the menu button.
-fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) -> Response {
+fn head_controls(
+    cu: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    card: &Card,
+    palette: &TrackPalette,
+    head: Rect,
+) -> Response {
     let t = ctx.lang;
     let ppp = cu.pixels_per_point();
     let inner = Rect::from_min_max(
@@ -447,6 +489,9 @@ fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) ->
     if card.bundled && card.presets {
         preset_button(&mut row, ctx, card);
     }
+    if let Some(part) = &card.part {
+        super::parts::button(&mut row, ctx, card, part);
+    }
 
     let rest = row.available_rect_before_wrap();
     let [pw, ph] = device::frame::POWER;
@@ -456,9 +501,7 @@ fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) ->
     );
     power_switch(cu, ctx, card, power);
     let x = power.right() + metrics::HEAD_GAP;
-    let pages = card
-        .has_page_switch()
-        .then(|| page_switch_width(cu, &card.layout.pages));
+    let pages = card.has_page_switch().then(|| page_switch_width(cu, card));
     let pages_room = pages.map_or(0.0, |p| p + metrics::HEAD_GAP);
     let style = typography::UI;
     let tag =
@@ -466,7 +509,9 @@ fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) ->
     let tag_room = tag
         .as_ref()
         .map_or(0.0, |(_, galley)| galley.size().x + metrics::HEAD_GAP);
-    let room = (rest.right() - x - pages_room - tag_room - metrics::HEAD_GAP).max(0.0);
+    // `rest` ends one gap before the buttons; the page switch and the tag bring their own gap.
+    // The name keeps its minimum room, which `head_width` widened the frame for.
+    let room = (rest.right() - x - pages_room - tag_room).max(name_min_width(cu, card));
     let name = elided_galley(
         cu,
         &card.name,
@@ -494,7 +539,7 @@ fn head_controls(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, head: Rect) ->
             pos2(left, head.center().y - device::frame::PAGES_SEGMENT_H / 2.0),
             vec2(width, device::frame::PAGES_SEGMENT_H),
         );
-        page_switch(cu, ctx, card, switch);
+        page_switch(cu, ctx, card, palette, switch);
         left = switch.right() + metrics::HEAD_GAP;
     }
     if let Some((label, galley)) = tag {
@@ -660,7 +705,7 @@ fn preset_button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card) {
 fn preset_menu(
     t: Lang,
     response: &Response,
-    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    presets: &[komponist_plugin_contract::clap_presets::ClapPreset],
 ) -> Option<usize> {
     with_preset_entries(
         t,
@@ -677,11 +722,11 @@ fn preset_menu(
 /// The same category and label rules for the bundled dropdown and external plugin menu.
 fn with_preset_entries<A: Clone, R>(
     t: Lang,
-    presets: &[komponist_plugin_api::clap_presets::ClapPreset],
+    presets: &[komponist_plugin_contract::clap_presets::ClapPreset],
     action: impl Fn(usize) -> A,
     show: impl FnOnce(&[Entry<'_, A>]) -> R,
 ) -> R {
-    let categories = komponist_plugin_api::clap_presets::categories(presets);
+    let categories = komponist_plugin_contract::clap_presets::categories(presets);
     let entries_for = |category| {
         let action = &action;
         presets
@@ -708,8 +753,16 @@ fn with_preset_entries<A: Clone, R>(
 }
 
 /// The page switch (`h 20`, padding 1, `surface.1`, segments `h 18`, `padding:0 7px`, the page
-/// shown `surface.4` / `text.1`, the others `text.2`).
-fn page_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, rect: Rect) {
+/// shown `surface.4` / `text.1`, the others `text.2`). A tab bank's pages are its pads (behind
+/// any overview page): each segment leads with a lamp (`surface.5`, lit in the track's playing
+/// colour while the pad sounds) and selects its pad locally, without writing a parameter.
+fn page_switch(
+    cu: &mut Ui,
+    ctx: &mut ViewCtx<'_>,
+    card: &Card,
+    palette: &TrackPalette,
+    rect: Rect,
+) {
     let t = ctx.lang;
     let group = cu.new_child(
         UiBuilder::new()
@@ -728,6 +781,11 @@ fn page_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, rect: Rect) {
     let style = typography::SMALL;
     let mut x = rect.left() + metrics::PAGES_PAD;
     let shown = card.page.min(card.layout.pages.len().saturating_sub(1));
+    let lamp = lamp_room(card);
+    let lamps = card
+        .pad_bank()
+        .map(|bank| tab_lamps(bank, card.pad_activity.as_ref()))
+        .unwrap_or_default();
     for (i, page) in card.layout.pages.iter().enumerate() {
         let g = w::galley(
             &group,
@@ -735,7 +793,7 @@ fn page_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, rect: Rect) {
             fonts::font_id(&style),
             style.line_height,
         );
-        let seg_w = g.size().x.ceil() + 2.0 * komponist_tokens::widget::pages::SEG_PADDING_X;
+        let seg_w = g.size().x.ceil() + lamp + 2.0 * komponist_tokens::widget::pages::SEG_PADDING_X;
         let seg = Rect::from_min_size(
             pos2(x, rect.top() + metrics::PAGES_PAD),
             vec2(seg_w, komponist_tokens::widget::pages::SEG_H),
@@ -763,13 +821,33 @@ fn page_switch(cu: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, rect: Rect) {
             focus::paint_ring(group.painter(), seg, metrics::PAGE_SEGMENT_RADIUS);
         }
         let ink = if on { color::TEXT_1 } else { color::TEXT_2 };
-        let pos = w::text_pos_centered(seg, &g, group.pixels_per_point());
+        let text = Rect::from_min_max(pos2(seg.left() + lamp, seg.top()), seg.max);
+        let pos = w::text_pos_centered(text, &g, group.pixels_per_point());
+        if lamp > 0.0 {
+            let glow = lamps.get(i).copied().unwrap_or_default();
+            let fill = color32(color::SURFACE_5).lerp_to_gamma(color32(palette.play), glow);
+            let center = pos2(
+                pos.x - metrics::PAD_LAMP_GAP - metrics::PAD_LAMP / 2.0,
+                seg.center().y,
+            );
+            group
+                .painter()
+                .circle_filled(center, metrics::PAD_LAMP / 2.0, fill);
+        }
         group.painter().galley(pos, g, color32(ink));
-        if r.clicked() && !on {
-            ctx.send(Action::Ui(UiAction::SetDevicePage {
-                device: card.device,
-                page: i,
-            }));
+        // A pad's tab counts also when it is already open: after a hit chose the pad, the click
+        // brings the step cursor to its row.
+        let pad = card.pad_bank().and_then(|bank| bank.pad_of_page(i));
+        if r.clicked() && (!on || pad.is_some()) {
+            match (card.pad_bank(), pad) {
+                (Some(_), Some(pad)) => super::choose_pad(group.ctx(), card.device, pad),
+                (Some(_), None) => super::show_pad_overview(group.ctx(), card.device),
+                (None, _) => ctx.send(Action::Ui(UiAction::SetDevicePage {
+                    device: card.device,
+                    page: i,
+                })),
+            }
+            group.ctx().request_repaint();
         }
         x = seg.right() + metrics::PAGES_GAP;
     }
@@ -825,7 +903,7 @@ fn menu(
         .asset_slots
         .iter()
         .map(|(slot, _)| {
-            use komponist_plugin_api::device_assets::AssetStatus;
+            use komponist_plugin_contract::device_assets::AssetStatus;
             let status = match &slot.status {
                 AssetStatus::Empty => t.plugin_file_empty(),
                 AssetStatus::Loading => t.plugin_file_loading(),
@@ -1086,4 +1164,46 @@ fn place(cu: &mut Ui, g: Arc<Galley>, text: &str, x: f32, y: f32, color: Srgba) 
     let bottom = pos.y + g.size().y;
     cu.painter().galley(pos, g, color32(color));
     bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use komponist_plugin_contract::native_layout::{MAX_PADS, Pad, PadPresentation};
+
+    use super::*;
+
+    fn bank(overview: bool) -> PadBank {
+        let pad = |note| Pad {
+            note,
+            asset_slot: None,
+            name: Some([("en".to_owned(), format!("Pad {note}"))].into()),
+            articulations: Vec::new(),
+        };
+        PadBank {
+            pads: vec![pad(36), pad(38), pad(42)],
+            presentation: PadPresentation::Tabs,
+            overview,
+            activity_tap: Some("pads".into()),
+            follow_param: None,
+        }
+    }
+
+    #[test]
+    fn a_lamp_glows_from_the_strike_to_the_end_of_its_pad_and_the_overview_with_the_brightest() {
+        let mut playheads = [None; MAX_PADS];
+        playheads[1] = Some(0.25);
+        playheads[2] = Some(0.75);
+        let activity = PadActivity {
+            hit: 2,
+            last_pad: 2,
+            playheads,
+        };
+        assert_eq!(tab_lamps(&bank(false), Some(&activity)), [0.0, 0.75, 0.25]);
+        assert_eq!(
+            tab_lamps(&bank(true), Some(&activity)),
+            [0.75, 0.0, 0.75, 0.25]
+        );
+        // Without a fresh frame every lamp is dark.
+        assert_eq!(tab_lamps(&bank(true), None), [0.0; 4]);
+    }
 }

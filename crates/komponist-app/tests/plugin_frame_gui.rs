@@ -29,7 +29,7 @@ use komponist_app::ui_state::PluginView;
 use komponist_app::windows::plugin_frame::FrameInfo;
 use komponist_model::PluginFormat;
 use komponist_model::fixtures::empty_project;
-use komponist_plugins::{DeviceStatus, PluginDirs};
+use komponist_plugin_manager::{DeviceStatus, PluginDirs};
 use komponist_session::device_host::PluginHost;
 
 fn fixture_dirs() -> Option<PluginDirs> {
@@ -149,6 +149,7 @@ fn test_plugins_in_real_frames() {
         let f = before
             .lock()
             .unwrap()
+            .clone()
             .expect("frame before the new project");
         if !w.app.ui().plugin_windows.is_empty() || !w.app.project().tracks.is_empty() {
             return Err("the new project still has windows or tracks".into());

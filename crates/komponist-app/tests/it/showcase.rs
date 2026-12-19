@@ -8,15 +8,15 @@ use std::sync::Arc;
 
 use komponist_app::App;
 use komponist_app::actions::{BitDepth, ExportRange};
-use komponist_app::showcase::bundled_demo;
+use komponist_app::showcase::{bundled_demo, kessel};
 use komponist_model::automation::AutomationTarget;
 use komponist_model::fixtures::demo_song;
 use komponist_model::params::ParamId;
 use komponist_model::{
     ClipContent, Device, DeviceId, DeviceRole, Project, Tap, Track, TrackOutput,
 };
-use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugins::{DeviceStatus, requires_bundled};
+use komponist_plugin_contract::device_assets::AssetStatus;
+use komponist_plugin_manager::{DeviceStatus, requires_bundled};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost};
 
 use crate::common::step_until;
@@ -39,6 +39,7 @@ pub(super) fn assert_packaged_showcase(
     check_lead_wobble(project, host);
     check_keys_vibrato(project, host);
     check_song(project);
+    check_kessel(project);
     check_routing(project);
     check_audio_tracks(project);
     check_generated_audio(project, repeat);
@@ -105,16 +106,16 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(host.state_warning(device.id).is_none());
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
-    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Reverb
-    // bus 1, master 1.
-    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 1 + 1);
-    // Packaging acceptance: the demo uses all thirteen shipped devices.
+    // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
+    // Upright 2, Reverb bus 1, master 1, Kessel 1.
+    assert_eq!(count, 2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1);
+    // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
         .filter_map(|device| device.plugin.id.strip_prefix(DEVICE_PREFIX))
         .collect();
     assert_eq!(
         slugs.len(),
-        13,
+        15,
         "the demo must use every bundled device: {slugs:?}"
     );
     // The Arp's MIDI effects come first, the Limiter is on the master.
@@ -154,7 +155,10 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ),
         ("Reverb", &[(0, "Large Hall")]),
         ("Vowel Pad", &[(0, "Vowel Pad")]),
+        ("Tines", &[(0, "Velvet")]),
+        ("Upright", &[(0, "Parlour")]),
         ("Chip", &[(0, "Chip Chord")]),
+        (kessel::TRACK, &[(0, kessel::PRESET)]),
     ] {
         for &(index, expected) in presets {
             let device = &track_named(project, track).channel.devices[index];
@@ -260,11 +264,14 @@ fn check_song(showcase: &Project) {
                         | "Glass Slices"
                         | komponist_app::showcase::surf::TRACK
                         | komponist_app::showcase::pixel::TRACK
+                        | komponist_app::showcase::forte::TRACK
+                        | komponist_app::showcase::forte::UPRIGHT_TRACK
+                        | kessel::TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 9);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 12);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -297,6 +304,33 @@ fn check_song(showcase: &Project) {
     let hats = &beat_b.rows[3].steps;
     assert!(hats[2].on && hats[10].on);
     assert_eq!((hats[2].probability, hats[10].probability), (75, 50));
+    // Beat A keeps its played rows; the second adds a rim row with two quiet hits (#578).
+    let rows = |clip: usize| {
+        let ClipContent::Step(beat) = &drums.clips[clip].content else {
+            panic!("Beat A must use the step sequencer");
+        };
+        beat.rows
+            .iter()
+            .map(|row| {
+                let hits = row.steps.iter().filter(|step| step.on).count();
+                (row.name.clone(), row.note, hits)
+            })
+            .collect::<Vec<_>>()
+    };
+    let played = [("Kick", 36, 4), ("Snare", 37, 2), ("Closed Hat", 39, 8)]
+        .map(|(name, note, hits)| (name.to_owned(), note, hits));
+    assert_eq!(rows(0), played);
+    let mut fill = played.to_vec();
+    fill.push(("Rim".to_owned(), 42, 2));
+    assert_eq!(rows(1), fill);
+    let ClipContent::Step(second) = &drums.clips[1].content else {
+        unreachable!()
+    };
+    let rim = &second.rows[3].steps;
+    assert_eq!(
+        (rim[7].on, rim[7].velocity, rim[15].on, rim[15].velocity),
+        (true, 52, true, 64)
+    );
     // Unique ids across the project.
     let mut ids = Vec::new();
     for t in &showcase.tracks {
@@ -328,6 +362,50 @@ fn check_song(showcase: &Project) {
     assert!(ids.iter().all(|&i| i < showcase.next_id));
 }
 
+fn check_kessel(project: &Project) {
+    use komponist_model::Tick;
+
+    let kessel = track_named(project, kessel::TRACK);
+    assert_eq!(
+        kessel.output,
+        TrackOutput::Bus(track_named(project, "Rhythm").id)
+    );
+    assert_eq!(kessel.channel.devices.len(), 1);
+    assert!(device_id_is(&kessel.channel.devices[0], "kessel"));
+    assert_eq!(kessel.clips.len(), 3);
+    for (clip, (bar, bars)) in kessel.clips.iter().zip([(8, 2), (10, 2), (12, 4)]) {
+        assert_eq!(
+            (clip.start, clip.length),
+            (Tick(bar * BAR), Tick(bars * BAR))
+        );
+        let ClipContent::Step(pattern) = &clip.content else {
+            panic!("Kessel must play a step clip");
+        };
+        let row = |note| pattern.rows.iter().find(|row| row.note == note).unwrap();
+        assert_eq!(pattern.length_steps, 32);
+        assert!(row(49).steps[0].on, "crash on the downbeat");
+        assert_eq!(
+            row(39)
+                .steps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, step)| step.on.then_some(i))
+                .collect::<Vec<_>>(),
+            [4, 12, 20, 28],
+            "clap on the backbeat",
+        );
+        let hits = pattern.hits(clip.length);
+        for (note, step, ratchet) in [(48, 29, 2), (45, 30, 3), (43, 31, 2)] {
+            let from = Tick::from_steps(step);
+            let until = Tick::from_steps(step + 1);
+            let toms = hits
+                .iter()
+                .filter(|hit| hit.note == note && (from..until).contains(&hit.start));
+            assert_eq!(toms.count(), if bar == 10 { ratchet } else { 0 });
+        }
+    }
+}
+
 fn check_routing(project: &Project) {
     let rhythm = track_named(project, "Rhythm");
     assert!(rhythm.is_bus() && rhythm.folder);
@@ -338,7 +416,12 @@ fn check_routing(project: &Project) {
     let members = komponist_model::routing::group_members(project, rhythm.id);
     assert_eq!(
         members,
-        [drums.id, bass.id, track_named(project, "Shaker").id]
+        [
+            drums.id,
+            bass.id,
+            track_named(project, "Shaker").id,
+            track_named(project, kessel::TRACK).id
+        ]
     );
 
     let hall = track_named(project, "Reverb");
@@ -582,6 +665,50 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     }
     let project = bundled_demo(&host, &scratch("chip-demo").join("kit")).unwrap();
     check_pixel(&project);
+}
+
+#[test]
+fn the_fixture_demo_opens_kessel_digital_on_track_selection() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable as _;
+    use komponist_app::actions::{SelectMode, SelectionChange};
+    use komponist_app::ui_state::DockTab;
+    use komponist_app::{Action, UiAction};
+    use komponist_i18n::Lang;
+    use komponist_session::device_host::selected_preset;
+
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        assert!(std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"));
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("kessel-demo")).unwrap();
+    check_kessel(&project);
+    check_routing(&project);
+    check_song(&project);
+    let kessel = track_named(&project, kessel::TRACK);
+    let track = kessel.id;
+    let device = &kessel.channel.devices[0];
+
+    for lang in [Lang::De, Lang::En] {
+        let mut app = App::headless(project.clone()).with_lang(lang);
+        step_until(&mut app, "Kessel's verified native layout", |app| {
+            let host = app.engine().host();
+            host.status(device.id) == DeviceStatus::Ok && host.native_layout(device.id).is_some()
+        });
+        let presets = app.engine().host().clap_presets(device);
+        let (index, _) = selected_preset(device, presets).expect("Digital preset selected");
+        assert!(presets[index].factory && presets[index].name == kessel::PRESET);
+
+        app.dispatch(Action::Ui(UiAction::Select(SelectionChange::Tracks {
+            tracks: vec![track],
+            mode: SelectMode::Replace,
+        })));
+        app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+        let harness = crate::common::ui::harness(app);
+        harness.get_by_role_and_label(Role::RadioGroup, lang.devices_pages());
+        harness.get_by_role_and_label(Role::RadioButton, lang.page_kessel_kick());
+    }
 }
 
 /// The Lead of the demo built from the verified development fixtures has the mod-wheel wobble and

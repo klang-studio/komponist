@@ -47,18 +47,18 @@ use std::time::Duration;
 
 use egui::{Context, Event, FocusDirection, Ui};
 use komponist_audio::{AudioState, AudioSystemError, InputConfig};
+use komponist_bridge_protocol::LogLevel;
 #[cfg(test)]
 use komponist_engine::EngineEvent;
 use komponist_engine::{Command, TransportState};
 use komponist_i18n::Lang;
-use komponist_ipc::LogLevel;
 use komponist_model::edits::{self, EditResult, NewDevice, NewTrack, ProjectProp, TrackProp};
 use komponist_model::project::SavedPluginState;
 use komponist_model::{
     AudioInput, ChannelRef, ClipContent, DeviceId, DeviceRole, Document, EditError, PluginRef,
     Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::{DeviceStatus, FailReason, PluginManagerEvent, SaveSnapshots};
+use komponist_plugin_manager::{DeviceStatus, FailReason, PluginManagerEvent, SaveSnapshots};
 
 use crate::actions::{
     Action, DropTarget, EditAction, GridTarget, PluginAction, ProjectAction, SelectMode,
@@ -213,6 +213,9 @@ impl App {
     ) -> App {
         let mut ui = UiState::new();
         ui.screen = Screen::Project;
+        if let Some(settings) = &settings_path {
+            ui.user_parts = crate::parts::Library::load(&crate::parts::folder(settings));
+        }
         settings.panels.apply_to(&mut ui.layout);
         ui.browser.favorites = settings.favorites.clone();
         let saved_panels = Some(settings.panels);
@@ -627,6 +630,9 @@ impl App {
         self.shell.panel_drag = false;
         self.ui.waveform.readout = None;
         self.draw_shell(&mut root);
+        // A gesture whose control went away mid-drag (its card folded, another track, a model
+        // change hid it, its plugin window closed) ends here.
+        crate::views::gesture::end_orphaned_gestures(&ctx, &mut self.queue);
         self.shell.requests = Requests::default();
         self.flush_queue();
         if komponist_ui::lang(&ctx) != self.lang {
@@ -762,6 +768,7 @@ impl App {
         }
         self.poll_preset_preparations();
         self.poll_user_presets();
+        self.poll_user_parts();
         self.retry_waiting_asset_edits();
         self.recording.update_midi(playhead);
         self.update_audio_take();
@@ -975,8 +982,8 @@ impl App {
                 self.finish_plugin_asset_edit(*device, *request, result);
             }
             PluginManagerEvent::WaveformMarkersEdited { device, result, .. } => {
-                use komponist_plugin_api::waveform_markers::EditStatus;
-                use komponist_plugins::CapturedEditResult;
+                use komponist_plugin_contract::waveform_markers::EditStatus;
+                use komponist_plugin_manager::CapturedEditResult;
 
                 match result {
                     CapturedEditResult::Applied {
@@ -1003,8 +1010,8 @@ impl App {
                 }
             }
             PluginManagerEvent::DeviceDataEdited { device, result } => {
-                use komponist_plugin_api::device_data::EditStatus;
-                use komponist_plugins::CapturedEditResult;
+                use komponist_plugin_contract::device_data::EditStatus;
+                use komponist_plugin_manager::CapturedEditResult;
 
                 match result {
                     CapturedEditResult::Applied {
@@ -2319,7 +2326,7 @@ impl App {
             Some(None) => None,
             Some(Some(last)) => catalog
                 .resolve(last)
-                .filter(|entry| entry.kind == komponist_ipc::PluginKind::Instrument)
+                .filter(|entry| entry.kind == komponist_bridge_protocol::PluginKind::Instrument)
                 .map(|entry| entry.plugin.clone())
                 .or_else(|| self.default_instrument()),
             None => self.default_instrument(),
@@ -2757,7 +2764,10 @@ impl App {
             UiAction::ResizePanel { panel, size } => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
                 match panel {
-                    Panel::Dock => sizes.dock = Some(size.max(komponist_tokens::size::dock::MIN)),
+                    Panel::Dock => {
+                        *sizes.dock_tabs.get_mut(layout.dock_tab) =
+                            Some(size.max(komponist_tokens::size::dock::MIN));
+                    }
                     Panel::Inspector => {
                         sizes.inspector = Some(crate::layout::clamp_inspector(size));
                     }
@@ -2769,7 +2779,7 @@ impl App {
             UiAction::ResetPanelSize(panel) => {
                 let sizes = &mut layout.sizes[self.shell.size_class.index()];
                 match panel {
-                    Panel::Dock => sizes.dock = None,
+                    Panel::Dock => *sizes.dock_tabs.get_mut(layout.dock_tab) = None,
                     Panel::Inspector => sizes.inspector = None,
                     Panel::Browser | Panel::Files => sizes.sidebar = None,
                 }
@@ -2787,7 +2797,9 @@ impl App {
                 device,
                 param,
                 dragging,
-            } => self.touch_param(device, param, dragging),
+                gesture,
+            } => self.touch_param(device, param, dragging, gesture),
+            UiAction::EndParamTouch(token) => self.end_param_touch(token),
         }
     }
 
@@ -2865,7 +2877,8 @@ impl App {
             && self.ui.layout.dock_tab == DockTab::Editor
             && self.ui.layout.dock_open
             && self.ui.layout.sizes[self.shell.size_class.index()]
-                .dock
+                .dock_tabs
+                .editor
                 .is_none()
         {
             self.ui.layout.dock_maximized = true;
@@ -3119,6 +3132,8 @@ impl App {
             }
             SelectionChange::Step { clip, row, step } => {
                 self.ui.selection.step = Some(crate::ui_state::StepCursor { clip, row, step });
+                // The row's pad opens in the device card even if the row stays (CR 5).
+                self.dialogs.samples.pick_step_row();
             }
             SelectionChange::Devices { devices, mode } => {
                 let sel = &mut self.ui.selection.devices;
@@ -3282,6 +3297,17 @@ impl App {
             } => {
                 self.set_param_text(device, id, text, fallback);
             }
+            PluginAction::LoadPart {
+                device,
+                part,
+                name,
+                values,
+            } => self.load_part(device, &part, &name, &values),
+            PluginAction::SavePart {
+                device,
+                group,
+                name,
+            } => self.save_part(device, &group, name),
             PluginAction::SetParam { device, id, value } => {
                 self.param_undo.cancel_text_edit(device, id);
                 let handled = self
@@ -3885,8 +3911,8 @@ mod tests {
     };
 
     struct StartupCatalogHost {
-        catalog: komponist_plugins::Catalog,
-        published: komponist_plugins::Catalog,
+        catalog: komponist_plugin_manager::Catalog,
+        published: komponist_plugin_manager::Catalog,
         scanning: Arc<AtomicBool>,
     }
 
@@ -3894,7 +3920,7 @@ mod tests {
         fn create_processor(
             &mut self,
             _: &komponist_model::Device,
-            _: komponist_plugins::ProcessorSetup,
+            _: komponist_plugin_manager::ProcessorSetup,
         ) -> Option<Box<dyn komponist_processor::Processor>> {
             None
         }
@@ -3926,7 +3952,7 @@ mod tests {
             self.catalog.resolve(plugin).map(|_| DeviceRole::Instrument)
         }
 
-        fn catalog(&self) -> &komponist_plugins::Catalog {
+        fn catalog(&self) -> &komponist_plugin_manager::Catalog {
             &self.catalog
         }
 
@@ -3945,7 +3971,7 @@ mod tests {
 
     impl DevicePresentationHost for StartupCatalogHost {}
 
-    fn cold_catalog_app(published: komponist_plugins::Catalog) -> (App, Arc<AtomicBool>) {
+    fn cold_catalog_app(published: komponist_plugin_manager::Catalog) -> (App, Arc<AtomicBool>) {
         let scanning = Arc::new(AtomicBool::new(true));
         let host = StartupCatalogHost {
             catalog: Default::default(),
@@ -3965,7 +3991,9 @@ mod tests {
             return;
         };
         let (mut app, scanning) =
-            cold_catalog_app(komponist_plugins::Catalog::from_entries(vec![hexa.clone()]));
+            cold_catalog_app(komponist_plugin_manager::Catalog::from_entries(vec![
+                hexa.clone(),
+            ]));
         app.dispatch(Action::Edit(EditAction::NewMidiTrack));
         app.dispatch(Action::Ui(UiAction::OpenNewTrackDialog));
         assert!(app.project().tracks.is_empty());
@@ -4012,7 +4040,7 @@ mod tests {
             .catalog()
             .entries()
             .iter()
-            .find(|entry| komponist_plugins::requires_bundled(&entry.plugin))
+            .find(|entry| komponist_plugin_manager::requires_bundled(&entry.plugin))
             .map(|entry| entry.plugin.clone())
         else {
             eprintln!(
@@ -4022,7 +4050,7 @@ mod tests {
         };
         app.ui.dialog = Some(Dialog::Flatten);
         app.dialogs.queued = Some(Dialog::MissingPlugins(vec![
-            komponist_plugins::MissingPlugin {
+            komponist_plugin_manager::MissingPlugin {
                 track: None,
                 device: DeviceId(1),
                 role: DeviceRole::Instrument,

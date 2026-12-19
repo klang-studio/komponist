@@ -120,12 +120,29 @@ fn panels_toggle_and_resize_within_their_ranges() {
     let l = a.ui().layout;
     assert_eq!(l.sizes[2].sidebar, Some(size::browser::MAX));
     assert_eq!(l.sizes[2].inspector, Some(size::inspector::MIN));
-    assert_eq!(l.sizes[2].dock, Some(450.0));
+    let tab = l.dock_tab;
+    assert_eq!(l.sizes[2].dock_tabs.get(tab), Some(450.0));
+    // Each tab keeps its own height (#593).
+    let other = if tab == DockTab::Mixer {
+        DockTab::Devices
+    } else {
+        DockTab::Mixer
+    };
+    a.dispatch(ui(UiAction::SetDockTab(other)));
+    assert_eq!(a.ui().layout.sizes[2].dock_tabs.get(other), None);
+    a.dispatch(ui(UiAction::ResizePanel {
+        panel: Panel::Dock,
+        size: 380.0,
+    }));
+    a.dispatch(ui(UiAction::ResetPanelSize(Panel::Dock)));
+    assert_eq!(a.ui().layout.sizes[2].dock_tabs.get(other), None);
+    assert_eq!(a.ui().layout.sizes[2].dock_tabs.get(tab), Some(450.0));
+    a.dispatch(ui(UiAction::SetDockTab(tab)));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Dock)));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Browser)));
     a.dispatch(ui(UiAction::ResetPanelSize(Panel::Inspector)));
     let l = a.ui().layout;
-    assert_eq!(l.sizes[2].dock, None);
+    assert_eq!(l.sizes[2].dock_tabs, Default::default());
     assert_eq!(l.sizes[2].sidebar, None);
     assert_eq!(l.sizes[2].inspector, None);
 }

@@ -1,9 +1,12 @@
-use egui::{Align2, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo};
-use komponist_plugin_api::device_canvas::{Alignment, FmFrame, Point, Primitive, REFRESH, Tone};
-use komponist_plugin_api::native_layout::{Canvas, FmDiagram};
+use std::cell::Cell as Flag;
+
+use egui::{Id, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
+use komponist_plugin_contract::device_canvas::{FmFrame, Frame, REFRESH};
+use komponist_plugin_contract::native_layout::{Canvas, FmDiagram, NativeLayout};
 use komponist_tokens::egui_support::color32;
-use komponist_tokens::{TrackPalette, color, radius, typography, widget};
+use komponist_tokens::{TrackPalette, color, radius, typography};
 use komponist_ui::timeline::wheel;
+use komponist_ui::widgets::context_menu::{ContextMenu, Entry};
 use komponist_ui::widgets::device::fm_algorithm::{FmAlgorithm, Topology};
 use komponist_ui::{fonts, px};
 
@@ -11,12 +14,31 @@ use super::cells::{native_selection, native_selection_id, set_native_selection};
 use super::layout::Cell;
 use super::model::Card;
 use super::viewport::Viewport;
+use crate::actions::Action;
 
 // Keep at least one half-percent of the display's source range visible.
 const MIN_CANVAS_WIDTH: f64 = 1.0 / 200.0;
 
+mod geometry;
+mod interaction;
+
+mod render;
+mod state;
+mod traversal;
+
+use self::geometry::Affine;
+use self::state::State;
+use self::traversal::{Place, Scene};
+
+/// Whether the canvas `id` animates its live channels (the user can switch it off).
+fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(id.with("motion")))
+        .unwrap_or(true)
+}
+
 pub(super) fn draw(
     ui: &mut Ui,
+    out: &mut Vec<Action>,
     card: &Card,
     cell: &Cell,
     palette: &TrackPalette,
@@ -67,13 +89,26 @@ pub(super) fn draw(
         return true;
     }
     let id = ui.scope_id().with((&canvas.key, card.device));
-    let sense = if canvas.horizontal_viewport {
+    // The context menu of a canvas with live channels switches its animation.
+    let sense = if canvas.horizontal_viewport || canvas.live.is_some() {
         Sense::click()
     } else {
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+    if canvas.live.is_some() {
+        let moving = motion(ui.ctx(), id);
+        let t = komponist_ui::lang(ui.ctx());
+        let entries = [Entry::action(t.devices_canvas_animation(), ()).checked(moving)];
+        if ContextMenu::new(name, &entries)
+            .show_on(&response)
+            .is_some()
+        {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(id.with("motion"), !moving));
+        }
+    }
     if let Some(description) = description {
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_description(description));
@@ -85,7 +120,6 @@ pub(super) fn draw(
             .as_ref()
             .and_then(|display| display.frames.iter().find(|frame| frame.key == canvas.key))
     {
-        let painter = ui.painter().with_clip_rect(rect);
         let content = if canvas.horizontal_viewport {
             let memory = id.with("viewport");
             let mut view = ui
@@ -110,9 +144,12 @@ pub(super) fn draw(
         } else {
             rect
         };
-        for primitive in &frame.primitives {
-            paint(&painter, content, palette, primitive);
-        }
+        draw_frame(
+            ui, out, card, layout, canvas, frame, palette, id, rect, content,
+        );
+    } else {
+        // No list to draw: a drag in progress has lost its target.
+        interaction::end_vanished_drag(ui, out, id, None);
     }
     if canvas.show_title {
         let [x, y] = komponist_ui::widgets::metrics::device::graph::TITLE_POS;
@@ -130,6 +167,75 @@ pub(super) fn draw(
         );
     }
     true
+}
+
+/// Draws a device's display list `frame` (#585) into `content`, clipped to `rect`: the shapes
+/// under the panel's state and live channels, and the targets the user clicks, drags or steps
+/// with the keyboard.
+#[allow(clippy::too_many_arguments)]
+fn draw_frame(
+    ui: &mut Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    layout: &NativeLayout,
+    canvas: &Canvas,
+    frame: &Frame,
+    palette: &TrackPalette,
+    id: Id,
+    rect: Rect,
+    content: Rect,
+) {
+    let lang = komponist_ui::lang(ui.ctx()).code();
+    let map = Affine::fit(content, canvas.view_box);
+    let channels = state::channels(ui, card, canvas, id);
+    let pointer = id.with("pointer");
+    let (hovered, dragged) = ui
+        .data(|data| data.get_temp::<(Option<String>, Option<String>)>(pointer))
+        .unwrap_or_default();
+    let state = State {
+        selected: state::selections(ui.ctx(), card),
+        hovered,
+        dragged,
+        editing: super::cells::editing(ui.ctx(), card),
+    };
+    let mut scene = Scene {
+        painter: ui.painter().with_clip_rect(rect),
+        palette,
+        channels: &channels,
+        moving: Flag::new(false),
+        state: &state,
+        pixel: 1.0 / ui.pixels_per_point(),
+        label: &|key: &str| {
+            canvas
+                .labels
+                .get(key)
+                .and_then(|labels| layout.label(labels, lang))
+        },
+    };
+    let place = Place::canvas(map, rect, canvas.view_box);
+    let mut targets = Vec::new();
+    for shape in &frame.shapes {
+        scene.collect(shape, place, &mut targets);
+    }
+    let (hovered, dragged) = interaction::interact(ui, out, card, &scene, &targets, map, id);
+    if (hovered.clone(), dragged.clone()) != (state.hovered.clone(), state.dragged.clone()) {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| data.insert_temp(pointer, (hovered.clone(), dragged.clone())));
+    let painted = State {
+        selected: state.selected.clone(),
+        hovered,
+        dragged,
+        editing: state.editing.clone(),
+    };
+    scene.state = &painted;
+    let painter = scene.painter.clone();
+    for shape in &frame.shapes {
+        scene.paint(&painter, shape, place, 1.0);
+    }
+    if scene.moving.get() || channels.values().any(|channel| channel.changed) {
+        ui.ctx().request_repaint();
+    }
 }
 
 fn fm_frame<'a>(card: &'a Card, canvas: &Canvas, diagram: &FmDiagram) -> Option<&'a FmFrame> {
@@ -164,111 +270,4 @@ pub(super) fn fm_carrier(card: &Card, cell: &Cell) -> Option<bool> {
                     .is_some_and(|frame| frame.is_carrier(usize::from(binding.operator))),
             )
         })
-}
-
-fn paint(painter: &Painter, rect: Rect, palette: &TrackPalette, primitive: &Primitive) {
-    let pos = |[x, y]: Point| {
-        Pos2::new(
-            rect.left() + rect.width() * x,
-            rect.top() + rect.height() * y,
-        )
-    };
-    let color = |tone| {
-        color32(match tone {
-            Tone::Text => color::TEXT_1,
-            Tone::Muted => color::TEXT_3,
-            Tone::Accent => palette.base,
-            Tone::Grid => color::LINE_2,
-        })
-    };
-    let stroke = |tone| Stroke::new(widget::graph::curve::STROKE, color(tone));
-    match primitive {
-        Primitive::Line { from, to, tone } => {
-            painter.line_segment([pos(*from), pos(*to)], stroke(*tone));
-        }
-        Primitive::Polyline { points, tone } => {
-            painter.add(Shape::line(
-                points.iter().copied().map(pos).collect(),
-                stroke(*tone),
-            ));
-        }
-        Primitive::Rectangle {
-            from,
-            to,
-            tone,
-            filled,
-        } => {
-            let shape = Rect::from_two_pos(pos(*from), pos(*to));
-            if *filled {
-                painter.rect_filled(shape, 0, color(*tone));
-            } else {
-                painter.rect_stroke(shape, 0, stroke(*tone), StrokeKind::Inside);
-            }
-        }
-        Primitive::Circle {
-            center,
-            radius,
-            tone,
-            filled,
-        } => {
-            let radius = radius * rect.width().min(rect.height());
-            if *filled {
-                painter.circle_filled(pos(*center), radius, color(*tone));
-            } else {
-                painter.circle_stroke(pos(*center), radius, stroke(*tone));
-            }
-        }
-        Primitive::Area {
-            points,
-            baseline,
-            tone,
-        } => {
-            let baseline = pos([0.0, *baseline]).y;
-            let fill = color(*tone).gamma_multiply(widget::graph::curve::FILL_OPACITY);
-            for pair in points.windows(2) {
-                let (a, b) = (pos(pair[0]), pos(pair[1]));
-                let (ay, by) = (a.y - baseline, b.y - baseline);
-                let bottom_a = Pos2::new(a.x, baseline);
-                let bottom_b = Pos2::new(b.x, baseline);
-                if ay * by < 0.0 {
-                    let cross = Pos2::new(a.x + (b.x - a.x) * ay / (ay - by), baseline);
-                    painter.add(Shape::convex_polygon(
-                        vec![a, cross, bottom_a],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                    painter.add(Shape::convex_polygon(
-                        vec![cross, b, bottom_b],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                } else {
-                    painter.add(Shape::convex_polygon(
-                        vec![a, b, bottom_b, bottom_a],
-                        fill,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-        }
-        Primitive::Text {
-            at,
-            text,
-            alignment,
-            tone,
-        } => {
-            let anchor = match alignment {
-                Alignment::Left => Align2::LEFT_CENTER,
-                Alignment::Center => Align2::CENTER_CENTER,
-                Alignment::Right => Align2::RIGHT_CENTER,
-            };
-            painter.text(
-                pos(*at),
-                anchor,
-                text,
-                fonts::font_id(&typography::LABEL),
-                color(*tone),
-            );
-        }
-    }
 }

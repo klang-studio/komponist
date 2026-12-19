@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use egui::Context;
-use komponist_model::{ClipContent, DeviceId, DeviceRole, TrackId};
+use komponist_model::{ClipContent, ClipId, DeviceId, DeviceRole, TrackId};
 
 use crate::app::App;
 use crate::ui_state::StepCursor;
@@ -28,25 +28,41 @@ pub(crate) struct State {
     /// Per pad bank: the pad of the step row, the selected pad and the hit counter of the last
     /// frame.
     pads: HashMap<DeviceId, PadSync>,
+    /// A step row or step was chosen since the last [`App::sync_pads`]: its pad is selected even
+    /// when the row did not change (the pad changed in the device frame meanwhile).
+    row_picked: bool,
 }
 
 impl State {
     pub(crate) fn forget_device_state(&mut self) {
         self.pads.clear();
     }
+
+    /// A step row or step was chosen (a press in the step sequencer, a new row): the next
+    /// [`App::sync_pads`] selects its pad.
+    pub(crate) fn pick_step_row(&mut self) {
+        self.row_picked = true;
+    }
 }
 
 #[derive(Clone, Copy)]
 struct PadSync {
-    cursor: Option<usize>,
+    /// The step cursor's clip and row: a row change selects its pad, also between two rows
+    /// (notes) of the same pad.
+    cursor: Option<(ClipId, usize)>,
     sel: usize,
     hit: Option<u32>,
+    /// The device's explicit pad choices ([`crate::views::devices::pad_choices`]).
+    choices: u32,
 }
 
 struct PadInput {
     device: DeviceId,
     track: Option<TrackId>,
-    notes: Vec<u8>,
+    /// Every note of the bank with its pad: per pad the primary note, then its articulations.
+    notes: Vec<(u8, usize)>,
+    /// The bank has an overview page in front of the pads' pages.
+    overview: bool,
     follow: bool,
     hit: Option<(u32, usize)>,
 }
@@ -67,22 +83,29 @@ impl App {
     /// Once a frame: the pad selected in the device frame (`{sel}`), the pad of the step
     /// sequencer's selected row and the pad the last note hit follow each other.
     ///
-    /// A change of the step row selects its pad; a hit selects its pad while "Pad folgt Eingang"
-    /// is on; a pad selected in the device frame (a click, or one of the two above) selects its
-    /// row in the open step clip of the track.
+    /// Choosing a step row or a step, and any change of the step row, selects its pad (an
+    /// articulation's row the pad it belongs to); a hit selects its pad while "Pad folgt Eingang"
+    /// is on; either leaves an overview page for the pad's page. A pad selected in the device
+    /// frame selects its row in the open step clip of the track (the primary note's row first).
+    /// Hits never move the step row, so playback leaves the step sequencer's selection alone
+    /// (#578).
     pub(crate) fn sync_pads(&mut self, ctx: &Context) {
         let open = self.ui.editor.clip;
         let cursor = self.ui.selection.step;
+        let picked = std::mem::take(&mut self.dialogs.samples.row_picked);
         for PadInput {
             device,
             track,
             notes,
+            overview,
             follow,
             hit,
         } in self.pad_inputs()
         {
             let hit_counter = hit.map(|(counter, _)| counter);
             let sel = crate::views::devices::selected_pad(ctx, device);
+            let choices = crate::views::devices::pad_choices(ctx, device);
+            let on_overview = overview && crate::views::devices::pad_overview_page(ctx, device);
             // The pattern of the open step clip, if it is this sampler's track's.
             let pattern = open
                 .zip(track)
@@ -94,9 +117,16 @@ impl App {
                     })
                 })
                 .flatten();
-            let cursor_pad = pattern.as_ref().and_then(|(clip, p)| {
-                let row = p.rows.get(cursor.filter(|c| c.clip == *clip)?.row)?;
-                notes.iter().position(|&note| note == row.note)
+            let cursor_row = pattern.as_ref().and_then(|(clip, p)| {
+                let index = cursor.filter(|c| c.clip == *clip)?.row;
+                p.rows.get(index).map(|_| (*clip, index))
+            });
+            let cursor_pad = cursor_row.and_then(|(_, index)| {
+                let (_, p) = pattern.as_ref()?;
+                notes
+                    .iter()
+                    .find(|&&(note, _)| note == p.rows[index].note)
+                    .map(|&(_, pad)| pad)
             });
             let last = self
                 .dialogs
@@ -105,46 +135,56 @@ impl App {
                 .get(&device)
                 .copied()
                 .unwrap_or(PadSync {
-                    cursor: cursor_pad,
+                    cursor: cursor_row,
                     sel,
                     hit: hit_counter,
+                    choices,
                 });
-            let mut now = sel;
-            if cursor_pad != last.cursor
+            let mut chosen = None;
+            let mut hit_chose = false;
+            if (picked || cursor_row != last.cursor)
                 && let Some(pad) = cursor_pad
             {
-                now = pad;
+                chosen = Some(pad);
             } else if follow
                 && let Some((counter, pad)) = hit
                 && counter != 0
                 && last.hit.is_some_and(|previous| previous != counter)
             {
-                now = pad;
+                chosen = Some(pad);
+                hit_chose = true;
             }
-            if now != sel {
+            let now = chosen.unwrap_or(sel);
+            if chosen.is_some_and(|pad| pad != sel || on_overview) {
                 crate::views::devices::select_pad(ctx, device, now);
                 ctx.request_repaint();
             }
-            let mut cursor_pad = cursor_pad;
-            if now != last.sel
+            let mut cursor_row = cursor_row;
+            // A pad change moves the cursor to the pad's row, and so does an explicit choice of
+            // the pad already selected (a hit may have chosen it without moving the cursor).
+            if (now != last.sel || choices != last.choices)
+                && !hit_chose
                 && cursor_pad != Some(now)
                 && let Some((clip, p)) = &pattern
-                && let Some(&note) = notes.get(now)
-                && let Some(row) = p.rows.iter().position(|row| row.note == note)
+                && let Some(row) = notes
+                    .iter()
+                    .filter(|&&(_, pad)| pad == now)
+                    .find_map(|&(note, _)| p.rows.iter().position(|row| row.note == note))
             {
                 self.ui.selection.step = Some(StepCursor {
                     clip: *clip,
                     row,
                     step: None,
                 });
-                cursor_pad = Some(now);
+                cursor_row = Some((*clip, row));
             }
             self.dialogs.samples.pads.insert(
                 device,
                 PadSync {
-                    cursor: cursor_pad,
+                    cursor: cursor_row,
                     sel: now,
                     hit: hit_counter,
+                    choices,
                 },
             );
         }
@@ -179,7 +219,13 @@ impl App {
                     track,
                     follow,
                     hit,
-                    notes: bank.pads.iter().map(|pad| pad.note).collect(),
+                    notes: bank
+                        .pads
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(index, pad)| pad.notes().map(move |note| (note, index)))
+                        .collect(),
+                    overview: bank.overview,
                 })
             })
             .collect()

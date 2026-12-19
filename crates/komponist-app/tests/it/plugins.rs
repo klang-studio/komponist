@@ -10,6 +10,7 @@
 use crate::common;
 use crate::common::BAR;
 use crate::export::wait_for_export;
+use crate::snapshot_region::device_snapshot;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,7 +23,9 @@ use komponist_app::{Action, App};
 use komponist_engine::compile::{self, CompileEnv};
 use komponist_engine::{Command, Engine, EngineConfig, MAX_BLOCK, MidiPort, Program};
 use komponist_model::{DeviceId, DeviceRole, Project, Tick, TrackId, persist};
-use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{
+    DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
 
 const RATE: f32 = 48_000.0;
@@ -280,7 +283,7 @@ fn the_app_loads_scanned_plugins_plays_them_and_survives_a_crash() {
         id: crash_param,
         value: 1.0,
     }));
-    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-ipc reports as the
+    // SIGSEGV; on Windows the access violation `0xC000_0005`, which komponist-bridge-protocol reports as the
     // signal (an NTSTATUS crash).
     let segv = if cfg!(windows) {
         0xC000_0005_u32 as i32
@@ -991,7 +994,7 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     };
     use komponist_model::params::ParamId;
     use komponist_model::{ChannelRef, PPQ};
-    use komponist_plugin_api::device_canvas::Primitive;
+    use komponist_plugin_contract::device_canvas::Shape as CanvasShape;
     use std::path::PathBuf;
 
     let Some(bundle) = std::env::var_os("KOMPONIST_LAYOUT_FIXTURE") else {
@@ -1109,6 +1112,32 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
             .into_iter()
             .all(|id| app.engine().host().status(id) == DeviceStatus::Ok)
     });
+    // No card has read the canvas yet, so it is not polled: frames pass without a display.
+    let mut frames = 0;
+    step_until(&mut app, "frames without a reader", |_| {
+        frames += 1;
+        frames > 30
+    });
+    assert!(
+        app.engine().host().device_display(graphs).is_none(),
+        "a canvas nobody showed was polled"
+    );
+    // Building the cards (as for a folded card or one out of view) does not ask for it either.
+    let _ = cards(
+        Lang::De,
+        app.project().track(track).unwrap(),
+        app.engine().host(),
+        &[],
+    );
+    let mut frames = 0;
+    step_until(&mut app, "frames with built cards", |_| {
+        frames += 1;
+        frames > 30
+    });
+    assert!(
+        app.engine().host().device_display(graphs).is_none(),
+        "building a card polled its canvas"
+    );
     let host = app.engine().host();
     assert!(host.native_layout(valid).is_some());
     assert!(host.native_layout(missing).is_none());
@@ -1138,10 +1167,10 @@ fn native_layout_is_discovered_edited_saved_and_revalidated() {
     assert_eq!(cards[3].param(&ParamId::plugin(42)).unwrap().wire, 42);
 
     let rendered_gain = |app: &App| {
-        let display = app.engine().host().device_display(graphs)?;
+        let display = crate::common::shown_display(app, graphs)?;
         let frame = display.frames.iter().find(|frame| frame.key == "scope")?;
-        match frame.primitives.as_slice() {
-            [Primitive::Line { to, .. }] => Some(to[1]),
+        match frame.shapes.as_slice() {
+            [CanvasShape::Path { points, .. }] => points.last().map(|point| point[1]),
             _ => None,
         }
     };
@@ -1380,17 +1409,138 @@ fn standalone_clap_layout_renders_three_graphs() {
         for graph in ["Equalizer", envelope, waveform] {
             h.get_by_role_and_label(Role::Group, graph);
         }
-        // These diagnostics depend on the test machine's audio scheduling.
-        h.state_mut().ui_mut().status = None;
         h.step();
-        if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-            h.mask(cpu.rect().expand(2.0));
-        }
-        h.snapshot(format!("standalone-clap-layout-{}", lang.code()));
-        snapshots.extend_harness(&mut h);
+        snapshots.add(device_snapshot(
+            &mut h,
+            &format!("standalone-clap-layout-{}", lang.code()),
+        ));
         h.state_mut().shutdown();
     }
     snapshots.unwrap();
+}
+
+#[test]
+fn standalone_clap_layout_routes_canvas_controls_and_sliders() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use komponist_app::actions::{EditAction, UiAction};
+    use komponist_app::ui_state::Panel;
+    use komponist_i18n::Lang;
+    use komponist_model::ChannelRef;
+    use komponist_model::edits::{NewDevice, NewTrack, add_track, insert_device};
+    use std::path::PathBuf;
+
+    let Some(bundle) = std::env::var_os("KOMPONIST_LAYOUT_FIXTURE") else {
+        eprintln!("set KOMPONIST_LAYOUT_FIXTURE to the standalone C CLAP fixture");
+        return;
+    };
+    let bundle = PathBuf::from(bundle);
+    assert!(bundle.is_file());
+    let (project, track) = add_track(
+        &Project::new("Canvas controls"),
+        NewTrack {
+            name: None,
+            hue: None,
+            instrument: None,
+            index: None,
+            arm_exclusive: false,
+        },
+    )
+    .unwrap();
+    let (project, device) = insert_device(
+        &project,
+        ChannelRef::Track(track),
+        0,
+        NewDevice {
+            plugin: clap_plugin("org.klang-studio.komponist.layout-fixture.canvas"),
+            role: DeviceRole::Effect,
+            state: None,
+            sidechain: None,
+            preset: None,
+        },
+    )
+    .unwrap();
+
+    for (lang, name, gain, color, output) in [
+        (Lang::De, "Aktivieren", "Pegel", "Farbe", "Ausgang"),
+        (Lang::En, "Engage", "Gain", "Color", "Output"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = PluginHost::new(config(dir.path()));
+        host.start_scan(&PluginDirs {
+            clap: vec![bundle.parent().unwrap().to_owned()],
+            vst3: Vec::new(),
+        });
+        poll_until(&mut host, "standalone canvas fixture scan", |event| {
+            matches!(event, PluginManagerEvent::ScanFinished(_))
+        });
+        let mut app = app_with(project.clone(), host).with_lang(lang);
+        // Make the coalescing window longer than both activations, even on a busy runner.
+        app.set_snapshot_window(Duration::from_secs(30));
+        wait_for_layout(&mut app, device);
+        app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
+        app.dispatch(Action::Ui(UiAction::RevealDevice(device)));
+        let mut h = komponist_ui::snapshot::builder::<App>(1.0)
+            .with_size(egui::vec2(1260.0, 600.0))
+            .build_ui_state(|ui, app| app.show(ui), app);
+        h.run();
+        step_until(h.state_mut(), "standalone canvas display", |app| {
+            app.engine().host().device_display(device).is_some()
+        });
+        h.run();
+        let baseline = h.state().doc().top_step();
+        let toggle = h.get_by_role_and_label(Role::CheckBox, name);
+        assert_eq!(toggle.accesskit_node().toggled(), Some(Toggled::False));
+        h.get_by_role_and_label(Role::Slider, gain);
+        assert!(h.query_by_role_and_label(Role::Slider, color).is_none());
+        toggle.click();
+        h.run();
+        step_until(
+            h.state_mut(),
+            "canvas pointer toggle sets the parameter",
+            |app| {
+                app.doc().top_step() != baseline
+                    && app.engine().host().param_base(device, 18) == Some(1.0)
+            },
+        );
+        h.run();
+        let toggle = h.get_by_role_and_label(Role::CheckBox, name);
+        assert_eq!(toggle.accesskit_node().toggled(), Some(Toggled::True));
+        toggle.focus();
+        h.run();
+        let first = h.state().doc().top_step();
+        h.key_press(egui::Key::Space);
+        h.run();
+        step_until(h.state_mut(), "Space flips the canvas toggle", |app| {
+            app.doc().top_step() != first && app.engine().host().param_base(device, 18) == Some(0.0)
+        });
+
+        for (expected, step) in [(1.0, first), (0.0, baseline)] {
+            h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+            step_until(h.state_mut(), "one undo restores one toggle", |app| {
+                app.doc().top_step() == step
+                    && app.engine().host().param_base(device, 18) == Some(expected)
+            });
+        }
+
+        h.state_mut()
+            .dispatch(Action::Plugin(PluginAction::SetParam {
+                device,
+                id: 7,
+                value: 1.0,
+            }));
+        step_until(h.state_mut(), "the model parameter changes", |app| {
+            app.engine().host().param_base(device, 7) == Some(1.0)
+        });
+        h.run();
+        h.get_by_role_and_label(Role::Slider, color);
+        assert!(h.query_by_role_and_label(Role::Slider, gain).is_none());
+        h.get_by_role_and_label(Role::Tab, output).click();
+        h.run();
+        h.get_by_role_and_label(Role::Slider, gain);
+        assert!(h.query_by_role_and_label(Role::Slider, color).is_none());
+        h.state_mut().shutdown();
+    }
 }
 
 #[test]
@@ -1403,7 +1553,7 @@ fn sdk_example_uses_native_layout_and_falls_back() {
     use komponist_model::ChannelRef;
     use komponist_model::edits::{NewDevice, NewTrack, add_track, insert_device};
     use komponist_model::params::ParamId;
-    use komponist_plugin_api::device_assets::{AssetStatus, OfflineRequest, OfflineStatus};
+    use komponist_plugin_contract::device_assets::{AssetStatus, OfflineRequest, OfflineStatus};
     use std::path::{Path, PathBuf};
 
     const PLUGIN_ID: &str = "org.klang-studio.komponist.device-sdk-example";
@@ -1481,7 +1631,8 @@ fn sdk_example_uses_native_layout_and_falls_back() {
             .catalog()
             .resolve(&plugin)
             .expect("scanned SDK example");
-        let komponist_plugins::catalog::PluginLocation::Bundle { path, .. } = &descriptor.location;
+        let komponist_plugin_manager::catalog::PluginLocation::Bundle { path, .. } =
+            &descriptor.location;
         assert_eq!(
             std::fs::canonicalize(path).unwrap(),
             std::fs::canonicalize(bundle).unwrap(),
@@ -1742,7 +1893,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
             .iter()
             .find(|info| info.name == "Gain")
             .unwrap();
-        assert!(komponist_plugins::params::is_automatable(info));
+        assert!(komponist_plugin_manager::params::is_automatable(info));
         info.id
     };
     let synth_gain = gain_id(synth);
@@ -1750,7 +1901,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
     let synth_base = app.engine().host().param_base(synth, synth_gain).unwrap();
     let fx_default = app.engine().host().param_base(fx, fx_gain).unwrap();
     let note_level = |app: &mut App, phase: &str| {
-        use komponist_ipc::control::RenderMode;
+        use komponist_bridge_protocol::control::RenderMode;
         app.engine_mut()
             .hold_engine()
             .expect("hold the null backend for the tone probe");
@@ -1901,7 +2052,7 @@ fn third_party_clap_macros_and_automation_restore_their_bases() {
 /// (`run_held_capture`), which would give up after about 3 ms and play the fallback.
 #[test]
 fn held_offline_render_waits_for_a_slow_bridge() {
-    use komponist_ipc::control::RenderMode;
+    use komponist_bridge_protocol::control::RenderMode;
     use komponist_model::edits::{self, NewTrack};
 
     const SLOW: &str = "de.klang-studio.kp-test-slow";

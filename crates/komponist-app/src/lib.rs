@@ -69,6 +69,7 @@ pub mod meters;
 pub mod metrics;
 pub mod panels;
 pub mod param_undo;
+pub mod parts;
 pub mod platform;
 mod plugin_assets;
 mod project_assets;
@@ -86,7 +87,8 @@ pub mod views;
 pub mod windows;
 
 pub use actions::{
-    Action, EditAction, PluginAction, ProjectAction, SettingsAction, TransportAction, UiAction,
+    Action, EditAction, GestureToken, PluginAction, ProjectAction, SettingsAction, TransportAction,
+    UiAction,
 };
 pub use app::App;
 pub use keymap::{Key, KeyChord, Keymap, Modifiers};

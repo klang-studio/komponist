@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use komponist_model::{DeviceId, TrackId};
-use komponist_plugin_api::signal_taps::PadActivity;
-use komponist_plugins::signal_taps::SignalTap;
+use komponist_plugin_contract::signal_taps::PadActivity;
+use komponist_plugin_manager::signal_taps::SignalTap;
 use komponist_processor::{DeviceMeter, SampleTap};
 use komponist_session::engine_sync::EngineSync;
 use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
@@ -28,6 +28,9 @@ pub const GR_RANGE_DB: f32 = DeviceMeter::DEFAULT_GR_RANGE_DB;
 pub const GR_FALL_DB_PER_S: f32 = 40.0;
 const PLAYHEAD_FRESH_SECONDS: f64 = 0.5;
 const REDUCTION_VISIBILITY_SECONDS: f64 = 0.5;
+/// How long the live values of a canvas no view asks for are kept (a folded card, a removed
+/// device): a canvas drawn again restarts its tap, which writes its values anew.
+const LIVE_VALUES_KEPT_SECONDS: f64 = 2.0;
 
 /// What a device's level meter (`meter_gr`) shows: the bars In · GR · Out as 0–1 and the
 /// reduction in dB for the read-out.
@@ -190,8 +193,18 @@ pub struct Meters {
     named_histories: HashMap<(DeviceId, String), SignalHistory>,
     signal_samples: Vec<f32>,
     named_playheads: HashMap<(DeviceId, String), PlayheadReading>,
+    named_live_values: HashMap<(DeviceId, String), LiveReading>,
+    /// The time of the last [`Meters::update`].
+    now: f64,
     /// The transport bar's oscilloscope and spectrum of the master (#34).
     pub master_scope: MasterScope,
+}
+
+/// The latest live values of a canvas's tap and when a view last asked for them.
+#[derive(Debug, Clone, Copy)]
+struct LiveReading {
+    values: komponist_plugin_contract::signal_taps::LiveValues,
+    visible_at: f64,
 }
 
 impl Meters {
@@ -217,6 +230,7 @@ impl Meters {
             .retain(|_, reading| now - reading.visible_at <= gain_trace::STALE);
         self.named_playheads
             .retain(|_, reading| now - reading.visible_at < 2.0 * PLAYHEAD_FRESH_SECONDS);
+        self.forget_unseen_live_values(now);
         let Some(program) = engine.program() else {
             self.tracks.clear();
             self.inputs.clear();
@@ -240,7 +254,7 @@ impl Meters {
         source: &SignalTap,
         now: f64,
     ) -> Option<DeviceLevels> {
-        use komponist_plugin_api::signal_taps::REDUCTION;
+        use komponist_plugin_contract::signal_taps::REDUCTION;
         if source.descriptor().kind != REDUCTION {
             return None;
         }
@@ -278,7 +292,7 @@ impl Meters {
         source: &SignalTap,
         now: f64,
     ) -> Option<f32> {
-        if source.descriptor().kind != komponist_plugin_api::signal_taps::PLAYHEAD_POSITION {
+        if source.descriptor().kind != komponist_plugin_contract::signal_taps::PLAYHEAD_POSITION {
             return None;
         }
         let reading = self.playhead_reading(device, source, now)?;
@@ -307,10 +321,49 @@ impl Meters {
         source: &SignalTap,
         lengths: &[u16],
         now: f64,
-    ) -> Option<komponist_plugin_api::signal_taps::StepPositions> {
+    ) -> Option<komponist_plugin_contract::signal_taps::StepPositions> {
         let reading = self.playhead_reading(device, source, now)?;
         let (cursor, frame) = source.step_positions(lengths)?;
         reading.fresh(cursor, now).then_some(frame)
+    }
+
+    /// The latest live values of a canvas's tap (#585). Unlike a playhead they hold while the
+    /// device writes none: a resting value stays drawn.
+    pub(crate) fn named_live_values(
+        &mut self,
+        device: DeviceId,
+        source: &SignalTap,
+    ) -> Option<komponist_plugin_contract::signal_taps::LiveValues> {
+        let key = (device, source.descriptor().key()?.to_owned());
+        self.remember_live_values(key, source.live_values().map(|(_, values)| values))
+    }
+
+    /// The live values of `key`: `fresh` ones if its tap wrote any, else the ones kept.
+    fn remember_live_values(
+        &mut self,
+        key: (DeviceId, String),
+        fresh: Option<komponist_plugin_contract::signal_taps::LiveValues>,
+    ) -> Option<komponist_plugin_contract::signal_taps::LiveValues> {
+        let now = self.now;
+        if let Some(values) = fresh {
+            self.named_live_values.insert(
+                key.clone(),
+                LiveReading {
+                    values,
+                    visible_at: now,
+                },
+            );
+        }
+        let reading = self.named_live_values.get_mut(&key)?;
+        reading.visible_at = now;
+        Some(reading.values)
+    }
+
+    /// Advances to `now`, dropping the live values no view asked for lately.
+    fn forget_unseen_live_values(&mut self, now: f64) {
+        self.named_live_values
+            .retain(|_, reading| now - reading.visible_at < LIVE_VALUES_KEPT_SECONDS);
+        self.now = now;
     }
 
     fn playhead_reading(
@@ -335,7 +388,7 @@ impl Meters {
         visible: bool,
         now: f64,
     ) -> Option<Analysis> {
-        use komponist_plugin_api::signal_taps::SPECTRUM_SOURCE;
+        use komponist_plugin_contract::signal_taps::SPECTRUM_SOURCE;
         if source.descriptor().kind != SPECTRUM_SOURCE {
             return None;
         }
@@ -365,7 +418,7 @@ impl Meters {
         now: f64,
     ) -> Dynamics {
         use crate::gain_trace::{LEVEL_FLOOR_DB, LEVEL_HEIGHT, POINTS};
-        use komponist_plugin_api::signal_taps::{LEVEL_HISTORY, REDUCTION};
+        use komponist_plugin_contract::signal_taps::{LEVEL_HISTORY, REDUCTION};
         let (level_db, input) = detector
             .filter(|tap| tap.descriptor().kind == LEVEL_HISTORY)
             .and_then(|tap| {
@@ -516,6 +569,31 @@ mod tests {
         new.push(&wave);
         reading.update(&new, 0.15);
         assert!(reading.analyzer.is_active());
+    }
+
+    #[test]
+    fn live_values_are_kept_while_asked_for_and_forgotten_after() {
+        use komponist_plugin_contract::signal_taps::LiveValues;
+        let mut meters = Meters::new();
+        let values = LiveValues::default();
+        // Devices come and go, each with a canvas that was drawn for a while.
+        for device in 0..100 {
+            let key = (DeviceId(device), "mechanism".to_owned());
+            assert!(meters.remember_live_values(key, Some(values)).is_some());
+        }
+        let kept = (DeviceId(7), "mechanism".to_owned());
+        for step in 1..=30 {
+            meters.forget_unseen_live_values(f64::from(step) * 0.1);
+            // The device writes nothing new: a resting canvas keeps its values.
+            assert!(meters.remember_live_values(kept.clone(), None).is_some());
+        }
+        assert_eq!(
+            meters.named_live_values.len(),
+            1,
+            "only the drawn canvas is kept"
+        );
+        meters.forget_unseen_live_values(3.0 + LIVE_VALUES_KEPT_SECONDS);
+        assert!(meters.named_live_values.is_empty());
     }
 
     #[test]

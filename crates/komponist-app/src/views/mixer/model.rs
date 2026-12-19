@@ -8,7 +8,7 @@ use egui::Rangef;
 use komponist_i18n::Lang;
 use komponist_model::routing as model_routing;
 use komponist_model::{Channel, ChannelRef, Device, DeviceId, DeviceRole, Project, TrackId};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 
 use crate::platform::Platform;
 use crate::views::routing::{self, SendInfo};
@@ -380,7 +380,7 @@ mod tests {
             .iter()
             .find(|entry| {
                 entry.plugin.id == "org.klang-studio.komponist.hexa"
-                    && komponist_plugins::requires_bundled(&entry.plugin)
+                    && komponist_plugin_manager::requires_bundled(&entry.plugin)
             })
             .expect("build the bundles with scripts/build-test-plugins.sh")
             .plugin
@@ -404,7 +404,7 @@ mod tests {
         for d in &devices {
             let _ = host.create_processor(
                 d,
-                komponist_plugins::ProcessorSetup {
+                komponist_plugin_manager::ProcessorSetup {
                     sample_rate: 48_000.0,
                     max_block: 256,
                 },
@@ -413,7 +413,7 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while devices
             .iter()
-            .any(|d| host.status(d.id) == komponist_plugins::DeviceStatus::Loading)
+            .any(|d| host.status(d.id) == komponist_plugin_manager::DeviceStatus::Loading)
         {
             host.poll();
             assert!(

@@ -12,7 +12,7 @@ use komponist_engine::export::{
 use komponist_engine::{SlotId, TransportState};
 use komponist_model::format::fmt_bar_pos;
 use komponist_model::{ClipId, Tick, TickRange};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 
 use crate::actions::{Action, BitDepth, ExportRange, ExportSettings, ProjectAction, UiAction};
 use crate::app::App;
@@ -329,7 +329,7 @@ impl App {
             .and_then(|bank| {
                 bank.pads
                     .iter()
-                    .position(|pad| pad.asset_slot == issue.slot)
+                    .position(|pad| pad.asset_slot == Some(issue.slot))
             });
         if let Some(pad) = pad {
             self.lang.flatten_pad_failed(name, pad + 1, issue.file)

@@ -38,7 +38,7 @@ scripts/worktree.sh remove kp-wt-WP-60            # after the merge
 Each worktree builds into its own `target/`, which `scripts/worktree.sh` makes a symlink into
 `$KOMPONIST_TARGET_ROOT/<name>/` when that variable is set (on the owner's machine an NVMe folder, set in the
 untracked `scripts/local.env` of the main checkout), so build I/O stays off the encrypted system disk. The same goes
-for the target folders of the separate cargo workspaces (`crates/plugin-sdk/target`, `test-plugins/target`,
+for the target folders of the separate cargo workspaces (`crates/device-sdk/target`, `test-plugins/target`,
 `fuzz/target`; the list is `BUILD_DIRS` in the script). The first build of egui/wgpu takes a few minutes.
 
 `scripts/worktree.sh link` sets up the same symlinks in the checkout it runs from (in `komponist/`: under
@@ -49,10 +49,9 @@ exits with status 1. Without `KOMPONIST_TARGET_ROOT`, and where symlinks are una
 Mode), the folders stay normal ones.
 
 **Build load (owner, 2026-11-14):** builds froze the owner's desktop. Therefore: at most **2 agents
-build at the same time**; `.cargo/config.toml` caps cargo at 6 jobs; while working, iterate narrowly
-(`cargo check -p <crate>`, `cargo test -p <crate> --test it <module>::`) and run `scripts/check.sh` **once**
-before reporting. `check.sh`, `check-gui.sh` and `run.sh` take a shared build lock and run at low CPU/IO
-priority, so the gate may wait for another worktree: start it with `run_in_background`.
+build at the same time**; `.cargo/config.toml` caps cargo at 6 jobs; keep local checks focused through PR preparation
+(see rule 6). `check.sh`, `check-gui.sh` and `run.sh` share a build lock and run at low CPU/IO priority.
+Start long checks with `run_in_background` because they may wait for another worktree.
 
 **Never run `cargo clean` in a worktree or in `komponist/`:** it deletes the `target` symlink and the next build lands on
 the system disk again (`scripts/worktree.sh link` restores the symlinks before the next build). Remove build output with `scripts/worktree.sh remove` (worktrees) or by deleting the NVMe folder.
@@ -90,7 +89,7 @@ komponist runs on macOS 14.4+ (Apple Silicon only) as well as on Linux. Agents o
 
 - **macOS gate:** `scripts/check.sh` as on Linux (the lock uses `mkdir` where `flock` is missing; scripts run with the
   stock bash 3.2, so no bash-4 features in them). `scripts/check-gui.sh` is Linux only and exits cleanly with a note.
-  Run `scripts/build-test-plugins.sh` once before it when you touch catalog, plugins, devices, browser or engine.
+  See rule 6 for test plugin setup.
 - **Linux gate:** the Linux side is checked in Docker (aarch64), with the Linux gate (internal notes), which mounts the
   worktree and runs the commands you give it. Linux and macOS test plugins coexist in one worktree: bundles live in
   `target/test-plugins/<os>/{clap,vst3}` (`<os>` = `std::env::consts::OS`, i.e. `linux` or `macos`) and the plugin
@@ -137,7 +136,7 @@ not for any check starting with "Linux x86_64". A failure is in the part job's l
 
 ## Bundled devices in a worktree
 
-The thirteen devices are separate CLAP bundles in `bundled-devices/` next to the executable (`Contents/Resources/bundled-devices`
+The fifteen devices are separate CLAP bundles in `bundled-devices/` next to the executable (`Contents/Resources/bundled-devices`
 in the macOS app), verified against a manifest hash that is compiled into the binary. A worktree needs no setup:
 `scripts/run.sh` builds and stages them for the app, `scripts/build-test-plugins.sh` (run by `scripts/check.sh`) stages
 them under `target/test-plugins/<os>/headless-bundles` for the tests. Release packages are built from the same stage
@@ -147,10 +146,10 @@ them under `target/test-plugins/<os>/headless-bundles` for the tests. Release pa
 
 | Command | What it does |
 |---|---|
-| `scripts/run.sh [args]` | Builds the thirteen bundled device CLAPs, stages them with their manifest, builds `komponist` (release) with the manifest hash and starts it with the arguments (`--demo`, `--null-audio`, `--open-plugin NAME`, `--scale F`); `--build-only` prints the staged executable instead of starting it. The devices are only found next to an executable built this way, so a plain `cargo run -p komponist-app` starts with an empty device catalog and a warning. The plugin bridge is part of the executable (`komponist --bridge`, WP-94), used for third-party plugins only: bundled devices run in-process (D11). |
+| `scripts/run.sh [args]` | Builds the fifteen bundled device CLAPs, stages them with their manifest, builds `komponist` (release) with the manifest hash and starts it with the arguments (`--demo`, `--null-audio`, `--open-plugin NAME`, `--scale F`); `--build-only` prints the staged executable instead of starting it. The devices are only found next to an executable built this way, so a plain `cargo run -p komponist-app` starts with an empty device catalog and a warning. The plugin bridge is part of the executable (`komponist --bridge`, WP-94), used for third-party plugins only: bundled devices run in-process (D11). |
 | `scripts/worktree.sh add\|remove <name> [branch]` | Creates an agent worktree in `../.claude/worktrees/` with its build folders on the NVMe, or removes it with them. |
 | `scripts/worktree.sh link [<name>]` | Makes the target folders of this checkout (or of worktree `<name>`) symlinks into the NVMe build folder; prints how to move a real one instead of touching it. |
-| `scripts/check.sh` | The gate before every report: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. |
+| `scripts/check.sh` | Optional full local gate including `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. |
 | `../.claude/komponist/scripts/render-reference.sh` | (internal, historical) Renders the handoff `.dc.html` files with headless Chromium into `../.claude/komponist/design/reference/*.png` (needs network for the Google fonts). |
 | `scripts/build-klopfer.sh` | Optional, not needed to build komponist: bundles a klopfer checkout (`$KLOPFER_DIR`, default `../klopfer`) with `cargo xtask bundle klopfer --release` for the plugin tests that use an installed Klopfer (they skip without it), and prints the bundle paths. |
 
@@ -197,13 +196,14 @@ cargo install --locked --git https://github.com/rerun-io/egui_crates.git --rev c
    25 µs before the deadline, #101). Tests wrap `process` in `assert_no_alloc`.
 5. **Scope:** change only the paths your WP owns. Never touch the sibling projects (`../pisynth`,
    `../klopfer`, `../klang-dsp`) unless your WP says so.
-6. **Tests first-class:** every WP ships tests. Before reporting, `scripts/check.sh` must pass
-   (fmt, clippy `-D warnings`, tests). Run it once at the end, in the background (it waits for the
-   shared build lock); iterate with crate-level `cargo check`/`cargo test` before that.
-   Ad-hoc tests with real plugins skip with a note when their bundles are missing. The gate and CI set
-   `KOMPONIST_REQUIRE_FIXTURES=1` so missing test bundles fail: if
-   you touch the catalog, plugins, devices, browser or engine, run `scripts/build-test-plugins.sh` once
-   before the final `check.sh` (a fresh worktree has none; WP-85 missed a broken test that way).
+6. **Tests first-class:** every WP ships tests. During development and before opening a PR, run targeted
+   tests for the affected code, e.g. `cargo test -p <crate> --test it <module>::`. **Targeted tests are sufficient
+   for PRs.** CI runs the full gate, so no local `scripts/check.sh`, Linux gate or `cargo test --workspace` is required.
+   The local Linux GUI checks for installed plugins still apply when changing editor hosting or notifications
+   (see **Tests with installed plugins run only locally**).
+   Ad-hoc tests with real plugins skip with a note when their bundles are missing. For tests that need fixture
+   bundles (catalog, plugins, devices, browser or engine), run `scripts/build-test-plugins.sh` first and set
+   `KOMPONIST_REQUIRE_FIXTURES=1` as in CI so missing fixtures fail the test.
 7. **UI work:** render your component/view to PNG with `egui_kittest`, **look at the PNG** (Read
    tool) and compare it with the existing app (its snapshots) or the approved proposal before you report. Look at the
    English rendering too (`Lang::En`, snapshot name with `-en`): nothing may be cut off or overlap; where English does not fit,
@@ -253,3 +253,14 @@ cargo install --locked --git https://github.com/rerun-io/egui_crates.git --rev c
     `/1`, `-legacy`, `_old` in extension IDs, types, files, snapshots or doc titles. Not affected: version checks
     that only detect a mismatch and reject it (project file marker, bridge protocol, cache invalidation), and the
     versions of external standards (CLAP, VST3). The rule ends with 1.0.
+
+17. **No device-specific code outside the device crates (owner, 2026-12-15):** `komponist-app`, `komponist-ui`,
+    `komponist-model`, `komponist-plugin-contract`, the engine and the hosting crates implement only generic facilities
+    that any device can use. Everything that belongs to one device stays in its crate under `crates/bundled-devices/`:
+    its drawing and animation, its layout metrics, its parameter names and their meaning, its graph and signal-tap
+    formats. No type, variant, constant, metric or code path in those crates may be named after a device or check for
+    one (no `PianoMechanism`, no `if model == "forte"`). A device that needs something the generic facilities lack
+    gets it as a generic extension (native layout, device canvas, device data, signal taps) with a proposal, and
+    draws through it from its own crate. Exceptions: the demo project (`showcase`, rule 15) and integration tests
+    that load a shipped device by its ID. Strictly forbidden otherwise; a review that finds such code moves it before
+    the merge.

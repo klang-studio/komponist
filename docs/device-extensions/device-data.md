@@ -12,7 +12,7 @@ kilobytes keeps strokes fast, and a sampler-sized state would not.
 
 ## Snapshot
 
-`snapshot` writes a postcard-encoded `Snapshot` (see `komponist_plugin_api::device_data`): a
+`snapshot` writes a postcard-encoded `Snapshot` (see `komponist_plugin_contract::device_data`): a
 `u64` revision and one entry per declared array, in declaration order. Each entry holds an
 `editable` flag and exactly the declared number of 16-bit values, each inside the declared range.
 The device keeps every value, also those past a length parameter that currently shortens a
@@ -65,9 +65,9 @@ A `steps` graph can bind the `playheads` role of its `signal_taps` to a
 
 ## Rust
 
-Devices written with the [plugin SDK](../../crates/plugin-sdk/README.md) implement
+Devices written with the [device SDK](../../crates/device-sdk/README.md) implement
 `komponist_device_sdk::device_data::DataSource` and register
 `device_data::extension::<Plugin, Data>`. An action that sets the device's own parameters changes
 them in the state object of the `OwnState` the edit receives and hands it back: the wrapper
-applies it as a state load and the host rescans the values. Pixel (`builtin-devices/pixel`) is an
+applies it as a state load and the host rescans the values. Pixel (`bundled-devices/pixel`) is an
 example; the test instrument `test-plugins/kp-test-data` is one in plain `clap-sys`.

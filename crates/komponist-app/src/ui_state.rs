@@ -15,7 +15,7 @@ use komponist_model::params::ParamId;
 use komponist_model::{
     ClipContent, ClipId, Device, DeviceId, Grid, NoteId, Project, Tick, TickRange, TrackId,
 };
-use komponist_plugins::MissingPlugin;
+use komponist_plugin_manager::MissingPlugin;
 use komponist_tokens::size;
 
 use crate::actions::{Action, ExportSettings};
@@ -92,6 +92,8 @@ pub struct UiState {
     pub mixer: MixerView,
     /// Device chain view.
     pub devices: DevicesView,
+    /// The user's saved parts of parameter groups (#579), read from the parts folder at start.
+    pub user_parts: crate::parts::Library,
     /// Track macro selection and mapping mode.
     pub track_macros: TrackMacrosView,
     /// Browser panel.
@@ -127,6 +129,7 @@ impl UiState {
             step_seq: StepSeqView::default(),
             mixer: MixerView::default(),
             devices: DevicesView::default(),
+            user_parts: Default::default(),
             track_macros: TrackMacrosView::default(),
             browser: BrowserView::default(),
             inactive_browser: BrowserView {
@@ -337,7 +340,54 @@ pub enum Overlay {
 pub struct PanelSizes {
     pub sidebar: Option<f32>,
     pub inspector: Option<f32>,
-    pub dock: Option<f32>,
+    /// The open dock's height, remembered per tab (owner, 2026-12-17, #593).
+    pub dock_tabs: DockHeights,
+}
+
+/// User-set heights of the open dock, one per tab: editors and the mixer want height, the device
+/// chain only its cards' height.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DockHeights {
+    pub editor: Option<f32>,
+    pub devices: Option<f32>,
+    pub mixer: Option<f32>,
+}
+
+impl DockHeights {
+    /// The same height for every tab.
+    pub fn all(height: f32) -> Self {
+        Self {
+            editor: Some(height),
+            devices: Some(height),
+            mixer: Some(height),
+        }
+    }
+
+    pub fn get(&self, tab: DockTab) -> Option<f32> {
+        match tab {
+            DockTab::Editor => self.editor,
+            DockTab::Devices => self.devices,
+            DockTab::Mixer => self.mixer,
+        }
+    }
+
+    pub fn get_mut(&mut self, tab: DockTab) -> &mut Option<f32> {
+        match tab {
+            DockTab::Editor => &mut self.editor,
+            DockTab::Devices => &mut self.devices,
+            DockTab::Mixer => &mut self.mixer,
+        }
+    }
+
+    /// Applies `f` to every height that is set.
+    pub fn map(self, f: impl Fn(f32) -> Option<f32>) -> Self {
+        Self {
+            editor: self.editor.and_then(&f),
+            devices: self.devices.and_then(&f),
+            mixer: self.mixer.and_then(&f),
+        }
+    }
 }
 
 /// Tabs of the dock ("Editor · Geräte · Mixer · +").
@@ -562,6 +612,8 @@ pub struct ParamTouch {
     pub param: ParamId,
     /// The pointer holds the control and moves it: the status line shows name and value.
     pub dragging: bool,
+    /// The gesture of the control that holds it while `dragging`.
+    pub gesture: Option<crate::actions::GestureToken>,
 }
 
 /// How a requested scroll places a device.
@@ -735,7 +787,7 @@ pub struct ExportProgress {
 }
 
 /// What a plugin frame window shows (shared with the bridge, which draws the frame on macOS).
-pub use komponist_plugin_api::frame::PluginView;
+pub use komponist_plugin_contract::frame::PluginView;
 
 /// An open plugin frame window (S05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

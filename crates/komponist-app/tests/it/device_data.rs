@@ -20,8 +20,8 @@ use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_model::clap_preset::{ClapPresetLocation, ClapPresetSource, DevicePreset};
 use komponist_model::edits::{self, NewTrack};
 use komponist_model::{DeviceId, PluginFormat, Project};
-use komponist_plugin_api::device_data::{Edit, Request, Snapshot};
-use komponist_plugins::{CapturedEditResult, DeviceStatus, PluginManagerEvent};
+use komponist_plugin_contract::device_data::{Edit, Request, Snapshot};
+use komponist_plugin_manager::{CapturedEditResult, DeviceStatus, PluginManagerEvent};
 use komponist_session::device_host::PluginCatalogHost as _;
 
 const DATA: &str = "org.klang-studio.komponist.test-data";

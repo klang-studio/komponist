@@ -12,14 +12,15 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, Project};
-use komponist_plugin_api::device_data::{Edit, Request, Snapshot};
-use komponist_plugins::{CapturedEditResult, PluginManagerEvent};
+use komponist_plugin_contract::device_data::{Edit, Request, Snapshot};
+use komponist_plugin_manager::{CapturedEditResult, PluginManagerEvent};
 
 use crate::common::ui::{click_at, harness};
 use crate::common::{
     PATIENCE, assert_authored_plain, author_base, author_parameter, author_wire_value,
     set_authored_param as set, shipped_plugin, step_until, wait_for_layout,
 };
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.pixel";
 const CARD: &str = "Pixel";
@@ -134,21 +135,10 @@ fn page_to(h: &mut Harness<'_, App>, device: DeviceId, page: usize) {
     h.run_steps(3);
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = match lang {
-        Lang::En => komponist_i18n::en::TRANSPORT_CPU,
-        _ => komponist_i18n::de::TRANSPORT_CPU,
-    };
-    let cpu = h.get_by_role_and_label(Role::Status, cpu).rect();
-    h.mask(cpu.expand(2.0));
-}
-
-fn shot(h: &mut Harness<'_, App>, lang: Lang, name: &str, results: &mut SnapshotResults) {
+fn shot(h: &mut Harness<'_, App>, name: &str, results: &mut SnapshotResults) {
     h.hover_at(Pos2::new(900.0, 300.0));
     h.run_steps(30);
-    mask_cpu(h, lang);
-    h.snapshot(name);
-    results.extend_harness(h);
+    results.add(device_snapshot(h, name));
 }
 
 fn card<'h>(h: &'h Harness<'_, App>, lang: Lang) -> egui_kittest::Node<'h> {
@@ -166,26 +156,11 @@ fn snapshot_of_the_pages_in_both_languages() {
         };
         sheet_patch(&mut app, device);
         let mut h = harness(app);
-        shot(
-            &mut h,
-            lang,
-            &format!("pixel-klang-1x{suffix}"),
-            &mut results,
-        );
+        shot(&mut h, &format!("pixel-klang-1x{suffix}"), &mut results);
         page_to(&mut h, device, 1);
-        shot(
-            &mut h,
-            lang,
-            &format!("pixel-sequenzen-1x{suffix}"),
-            &mut results,
-        );
+        shot(&mut h, &format!("pixel-sequenzen-1x{suffix}"), &mut results);
         page_to(&mut h, device, 2);
-        shot(
-            &mut h,
-            lang,
-            &format!("pixel-spiel-1x{suffix}"),
-            &mut results,
-        );
+        shot(&mut h, &format!("pixel-spiel-1x{suffix}"), &mut results);
     }
 }
 

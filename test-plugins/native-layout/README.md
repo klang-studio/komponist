@@ -32,7 +32,7 @@ cross-checks IDs, flags, ranges, slot occupancy, localized labels and unsupporte
 
 ```sh
 export KOMPONIST_LAYOUT_FIXTURE="$scratch/c/layout-fixture.clap"
-cargo test -p komponist-app -p komponist-bridge --test it native_layout
+cargo test -p komponist-app -p komponist-plugin-bridge --test it native_layout
 cargo test -p komponist-app --test it standalone_clap_layout_renders_three_graphs
 ```
 

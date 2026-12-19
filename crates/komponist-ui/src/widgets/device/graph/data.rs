@@ -25,7 +25,7 @@ use komponist_model::format::{MINUS, note_name};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, space};
 
-pub use komponist_plugin_api::native_layout::{DataFormat, DataStyle};
+pub use komponist_plugin_contract::native_layout::{DataFormat, DataStyle};
 
 use crate::platform::Platform;
 use crate::widgets::context_menu::{ContextMenu, Entry};

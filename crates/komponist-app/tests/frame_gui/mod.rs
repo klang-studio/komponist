@@ -24,7 +24,7 @@ use komponist_app::App;
 use komponist_app::actions::{DropTarget, PluginAction};
 use komponist_app::windows::plugin_frame::FrameInfo;
 use komponist_model::{DeviceId, PluginRef};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent};
 use x11rb::connection::Connection;
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
@@ -893,7 +893,7 @@ pub fn closed(name: &str) -> Vec<Step> {
         step(format!("{name}: frame gone, GUI closed, device runs"), {
             let n = name.to_owned();
             move |w| {
-                let f = r2.lock().unwrap().expect("frame before closing");
+                let f = r2.lock().unwrap().clone().expect("frame before closing");
                 if w.frame(&n).is_some() {
                     return Err("frame still listed".into());
                 }

@@ -16,6 +16,7 @@ use crate::common::{
     assert_authored_plain, author_base, author_parameter, author_wire_value,
     set_authored_param as set, shipped_plugin, step_until, wait_for_layout,
 };
+use crate::snapshot_region::device_snapshot;
 
 const PLUGIN: &str = "org.klang-studio.komponist.surf";
 
@@ -40,15 +41,6 @@ fn page_to(h: &mut Harness<'_, App>, device: DeviceId, page: usize) {
     h.state_mut()
         .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
     h.run_steps(3);
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    let cpu = match lang {
-        Lang::En => komponist_i18n::en::TRANSPORT_CPU,
-        _ => komponist_i18n::de::TRANSPORT_CPU,
-    };
-    let cpu = h.get_by_role_and_label(Role::Status, cpu).rect();
-    h.mask(cpu.expand(2.0));
 }
 
 /// The demo’s vowel and choir patch with LFOs on both oscillator positions.
@@ -83,12 +75,10 @@ fn vowel_pad(app: &mut App, device: DeviceId) {
     }
 }
 
-fn shot(h: &mut Harness<'_, App>, lang: Lang, name: &str, results: &mut SnapshotResults) {
+fn shot(h: &mut Harness<'_, App>, name: &str, results: &mut SnapshotResults) {
     h.hover_at(Pos2::new(900.0, 300.0));
     h.run_steps(30);
-    mask_cpu(h, lang);
-    h.snapshot(name);
-    results.extend_harness(h);
+    results.add(device_snapshot(h, name));
 }
 
 #[test]
@@ -98,26 +88,15 @@ fn snapshot_of_the_pages_in_both_languages() {
         let (mut app, device) = app_with_surf(lang);
         vowel_pad(&mut app, device);
         let mut h = harness(app);
-        shot(
-            &mut h,
-            lang,
-            &format!("surf-klang-1x{suffix}"),
-            &mut results,
-        );
+        shot(&mut h, &format!("surf-klang-1x{suffix}"), &mut results);
         page_to(&mut h, device, 1);
         shot(
             &mut h,
-            lang,
             &format!("surf-huellkurven-1x{suffix}"),
             &mut results,
         );
         page_to(&mut h, device, 2);
-        shot(
-            &mut h,
-            lang,
-            &format!("surf-matrix-1x{suffix}"),
-            &mut results,
-        );
+        shot(&mut h, &format!("surf-matrix-1x{suffix}"), &mut results);
     }
 }
 
@@ -147,9 +126,12 @@ fn surf_is_an_instrument_in_the_catalog_and_adding_it_makes_a_track() {
         .find(|e| e.plugin.name == "Surf")
         .expect("in the catalog")
         .clone();
-    assert_eq!(entry.kind, komponist_ipc::PluginKind::Instrument);
+    assert_eq!(
+        entry.kind,
+        komponist_bridge_protocol::PluginKind::Instrument
+    );
     assert_eq!(entry.plugin.id, PLUGIN);
-    assert!(komponist_plugins::requires_bundled(&entry.plugin));
+    assert!(komponist_plugin_manager::requires_bundled(&entry.plugin));
     app.dispatch(Action::Plugin(PluginAction::Add {
         plugin: entry.plugin,
         target: DropTarget::NewTrack { index: None },

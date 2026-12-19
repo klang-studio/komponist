@@ -197,12 +197,7 @@ impl Arrangement {
                     } else if let Some(i) = g.row_at(pos.y) {
                         let track = &project.tracks[i];
                         let at = Tick(g.tick_at(pos.x).max(0.0) as i64);
-                        let host = ctx.engine.host();
-                        let instrument = step_rows::instrument(track);
-                        let rows = step_rows::pad_bank(instrument, host).map(|bank| {
-                            let names = step_rows::device_note_names(instrument, host);
-                            step_rows::pad_rows(ctx.lang, bank, &names)
-                        });
+                        let rows = step_rows::new_clip_rows(ctx.lang, track, ctx.engine.host());
                         let clip =
                             clip_for_rows(ctx.lang, project, track, at, &ctx.ui.arrangement, rows);
                         ctx.send(Action::Edit(EditAction::AddClip {
@@ -1468,7 +1463,7 @@ mod tests {
 
     #[test]
     fn new_step_clips_keep_the_plugin_pad_order_and_use_the_project_grid() {
-        use komponist_plugin_api::native_layout::{Pad, PadBank};
+        use komponist_plugin_contract::native_layout::{Pad, PadBank};
 
         let p = demo_project();
         let v = ArrangementView::default();
@@ -1476,17 +1471,23 @@ mod tests {
             pads: vec![
                 Pad {
                     note: 42,
-                    asset_slot: 1,
+                    asset_slot: Some(1),
+                    name: None,
+                    articulations: Vec::new(),
                 },
                 Pad {
                     note: 36,
-                    asset_slot: 0,
+                    asset_slot: Some(0),
+                    name: None,
+                    articulations: Vec::new(),
                 },
             ],
+            presentation: Default::default(),
+            overview: false,
             activity_tap: None,
             follow_param: None,
         };
-        let names = [komponist_ipc::NoteName {
+        let names = [komponist_bridge_protocol::NoteName {
             key: 36,
             channel: None,
             name: "Clap".into(),

@@ -1,9 +1,9 @@
 # Nightly: the slow checks that no pull request waits for (#229), on Linux x86_64 only. Report-only: not a
 # required check for main; a red job here is a finding to look at, not a blocked merge.
 #
-# - Sanitizers: AddressSanitizer (with LeakSanitizer) and ThreadSanitizer over komponist-rt, komponist-ipc and
+# - Sanitizers: AddressSanitizer (with LeakSanitizer) and ThreadSanitizer over komponist-rt, komponist-bridge-protocol and
 #   komponist-engine (unit tests plus the ipc bridge-process tests). Both build std instrumented (-Zbuild-std).
-# - Miri: the pure lock-free code: the shared-memory ring (komponist-ipc `ring`), the engine hand-off slot
+# - Miri: the pure lock-free code: the shared-memory ring (komponist-bridge-protocol `ring`), the engine hand-off slot
 #   (komponist-audio `slot`: `EngineSlot`, `Mailbox`) and `os_sync` (komponist-rt; Miri emulates the futex).
 # - Coverage: `cargo llvm-cov` over the workspace tests (the `cargo test --workspace` of ci.yml; the Xvfb GUI
 #   tests of scripts/check-gui.sh are not part of it), HTML and lcov as an artifact. No threshold.
@@ -96,9 +96,9 @@ jobs:
         run: |
           build=(-Zbuild-std --target x86_64-unknown-linux-gnu --locked --no-fail-fast)
           status=0
-          cargo +"$NIGHTLY" test "${build[@]}" -p komponist-rt -p komponist-ipc -p komponist-engine --lib \
+          cargo +"$NIGHTLY" test "${build[@]}" -p komponist-rt -p komponist-bridge-protocol -p komponist-engine --lib \
             || status=$?
-          cargo +"$NIGHTLY" test "${build[@]}" -p komponist-ipc --test bridge_process || status=$?
+          cargo +"$NIGHTLY" test "${build[@]}" -p komponist-bridge-protocol --test bridge_process || status=$?
           exit "$status"
 
   miri:
@@ -139,7 +139,7 @@ jobs:
       - name: Test
         run: |
           status=0
-          cargo +"$NIGHTLY" miri test --locked -p komponist-ipc --lib ring:: || status=$?
+          cargo +"$NIGHTLY" miri test --locked -p komponist-bridge-protocol --lib ring:: || status=$?
           cargo +"$NIGHTLY" miri test --locked -p komponist-audio --lib slot:: || status=$?
           cargo +"$NIGHTLY" miri test --locked -p komponist-rt --lib os_sync:: || status=$?
           exit "$status"
@@ -179,7 +179,7 @@ jobs:
           rustup component add llvm-tools-preview
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -228,6 +228,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true
 
       - name: Install system packages
         run: |

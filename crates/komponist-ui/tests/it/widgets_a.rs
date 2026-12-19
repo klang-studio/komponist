@@ -1,4 +1,4 @@
-//! WP-20 widgets (controls and navigation): a snapshot per component × state at 1×
+//! WP-20 widgets (controls and navigation): a snapshot per distinct look at 1×
 //! (`tests/snapshots/<component>-<variant>-<state>-1x.png`), the gallery cards, and the
 //! interaction tests (keyboard, pointer, AccessKit).
 
@@ -20,15 +20,41 @@ use komponist_ui::{State, focus, state};
 // ---------------------------------------------------------------------------------------------
 // Snapshots
 
+// Keep one reference for intentionally identical states. Compare the other renders
+// directly so updating snapshots cannot hide a difference between the states.
+fn shared_look(name: &str, reference: State, others: &[State], widget: impl Fn(&mut Ui)) {
+    let render = |st| {
+        let mut h = snapshot::harness(None, 1.0, |ui| state::force(ui, st, &widget));
+        h.check_accessibility();
+        h.render().expect("widget render")
+    };
+    let expected = render(reference);
+    for &st in others {
+        assert!(
+            render(st) == expected,
+            "{name}: {st:?} differs from {reference:?}"
+        );
+    }
+    let stem = snapshot::file_stem(&format!("{name}-{}", reference.slug()), 1.0);
+    egui_kittest::image_snapshot_options(&expected, stem, &snapshot::options());
+}
+
+fn control_with_shared_hover(s: &mut Snapshots, name: &str, widget: impl Fn(&mut Ui)) {
+    for st in [State::REST, State::FOCUSED, State::DISABLED] {
+        s.add_state(name, st, None, &widget);
+    }
+    shared_look(name, State::HOVERED, &[State::PRESSED], widget);
+}
+
 #[test]
 fn button_snapshots() {
     let mut s = Snapshots::new();
+    control_with_shared_hover(&mut s, "button-primary", |ui| {
+        ui.add(Button::primary("Exportieren"));
+    });
     for (_, st) in State::CONTROL_STATES {
         s.add_state("button-secondary", st, None, |ui| {
             ui.add(Button::new("Quantisieren"));
-        });
-        s.add_state("button-primary", st, None, |ui| {
-            ui.add(Button::primary("Exportieren"));
         });
         s.add_state("button-icon", st, None, |ui| {
             ui.add(Button::icon(Icon::Plus, "Hinzufügen"));
@@ -62,9 +88,13 @@ fn toggle_snapshots() {
     for st in [State::REST, State::HOVERED, State::DISABLED] {
         s.add_state("toggle-off", st, None, |ui| toggles(ui, false, false));
     }
-    for st in [State::REST, State::HOVERED, State::DISABLED] {
-        s.add_state("toggle-on", st, None, |ui| toggles(ui, true, false));
-    }
+    // On colours stay visible even when the toggle is disabled.
+    shared_look(
+        "toggle-on",
+        State::REST,
+        &[State::HOVERED, State::DISABLED],
+        |ui| toggles(ui, true, false),
+    );
     s.add_state("toggle-implied", State::REST, None, |ui| {
         let _ = TrackToggle::new(ToggleKind::Mute, false)
             .implied(true)
@@ -82,11 +112,9 @@ fn toggle_snapshots() {
 #[test]
 fn switch_snapshots() {
     let mut s = Snapshots::new();
-    for (_, st) in State::CONTROL_STATES {
-        s.add_state("switch-off", st, None, |ui| {
-            ui.add(Switch::new(&mut false, "Schalter"));
-        });
-    }
+    control_with_shared_hover(&mut s, "switch-off", |ui| {
+        ui.add(Switch::new(&mut false, "Schalter"));
+    });
     for st in [State::REST, State::FOCUSED, State::DISABLED] {
         s.add_state("switch-on", st, None, |ui| {
             ui.add(Switch::new(&mut true, "Schalter"));
@@ -98,11 +126,9 @@ fn switch_snapshots() {
 #[test]
 fn dropdown_snapshots() {
     let mut s = Snapshots::new();
-    for (_, st) in State::CONTROL_STATES {
-        s.add_state("dropdown", st, None, |ui| {
-            ui.add(Dropdown::new("Raster", &mut 2, &GRID_ITEMS));
-        });
-    }
+    control_with_shared_hover(&mut s, "dropdown", |ui| {
+        ui.add(Dropdown::new("Raster", &mut 2, &GRID_ITEMS));
+    });
     s.add_state("dropdown-open", State::REST, None, |ui| {
         ui.add(Dropdown::new("Raster", &mut 2, &GRID_ITEMS).open_still(Some(3)));
     });
@@ -112,25 +138,26 @@ fn dropdown_snapshots() {
 #[test]
 fn tab_snapshots() {
     let mut s = Snapshots::new();
-    for st in [State::REST, State::HOVERED, State::FOCUSED] {
-        s.add_state("tab-active", st, None, |ui| {
-            tabs::tab(ui, "Piano Roll", true, true);
-        });
-    }
+    let active_tab = |ui: &mut Ui| {
+        tabs::tab(ui, "Piano Roll", true, true);
+    };
+    shared_look("tab-active", State::REST, &[State::HOVERED], active_tab);
+    s.add_state("tab-active", State::FOCUSED, None, active_tab);
     for (_, st) in State::CONTROL_STATES {
         s.add_state("tab-inactive", st, None, |ui| {
             tabs::tab(ui, "Step Sequencer", false, true);
         });
     }
-    for st in [State::REST, State::HOVERED] {
-        s.add_state("segment-active", st, None, |ui| {
-            tabs::segment(ui, "Arrangement", true, true);
-        });
-    }
-    for (_, st) in State::CONTROL_STATES {
-        s.add_state("segment-inactive", st, None, |ui| {
-            tabs::segment(ui, "Mixer", false, true);
-        });
+    shared_look("segment-active", State::REST, &[State::HOVERED], |ui| {
+        tabs::segment(ui, "Arrangement", true, true);
+    });
+    // Keyboard focus belongs to the whole segmented control.
+    let inactive = |ui: &mut Ui| {
+        tabs::segment(ui, "Mixer", false, true);
+    };
+    shared_look("segment-inactive", State::REST, &[State::FOCUSED], inactive);
+    for st in [State::HOVERED, State::PRESSED, State::DISABLED] {
+        s.add_state("segment-inactive", st, None, inactive);
     }
     // `Segmented::equal_width`: the browser's segments, four equal columns over 244 px
     // (S01: browser 260 − 2 × 8 padding).

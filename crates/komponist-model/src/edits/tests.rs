@@ -1444,6 +1444,66 @@ fn replace_step_rows_by_index() {
 }
 
 #[test]
+fn step_rows_are_added_and_removed_with_their_steps() {
+    let f = fixture();
+    let p = ok(set_step(&f.p, f.step, 2, 4, StepProp::On(true)));
+    let clap = |name: &str| StepRowSpec {
+        name: name.into(),
+        note: 39,
+    };
+    // Inserted behind row 1: the rows below move down with their steps.
+    let q = ok(add_step_row(&p, f.step, 2, clap(" Clap ")));
+    let rows = &pattern(&q, f.step).rows;
+    assert_eq!(rows.len(), 9);
+    assert_eq!((rows[2].name.as_str(), rows[2].note), ("Clap", 39));
+    assert!(rows[2].steps.iter().all(|s| *s == Step::default()));
+    assert!(rows[3].steps[4].on, "the old row 2 is row 3 now");
+    check_invariants(&q);
+    // An index past the end appends; the note is clamped.
+    let q = ok(add_step_row(
+        &q,
+        f.step,
+        99,
+        StepRowSpec {
+            name: "High".into(),
+            note: 200,
+        },
+    ));
+    assert_eq!(pattern(&q, f.step).rows.last().unwrap().note, 127);
+    assert_eq!(
+        add_step_row(&q, f.step, 0, clap(" ")).unwrap_err(),
+        EditError::Invalid("empty name")
+    );
+
+    // Removing row 3 takes its steps; the rows below move up.
+    let r = ok(remove_step_row(&q, f.step, 3));
+    let rows = &pattern(&r, f.step).rows;
+    assert_eq!(rows.len(), 9);
+    assert!(rows.iter().all(|row| !row.steps[4].on));
+    assert_eq!(rows[2].note, 39);
+    assert_eq!(
+        remove_step_row(&r, f.step, 9).unwrap_err(),
+        EditError::IndexOutOfRange {
+            what: "step row",
+            index: 9
+        }
+    );
+    // The last row stays.
+    let mut last = r;
+    while pattern(&last, f.step).rows.len() > 1 {
+        last = ok(remove_step_row(&last, f.step, 0));
+    }
+    assert!(matches!(
+        remove_step_row(&last, f.step, 0),
+        Err(EditError::Invalid(_))
+    ));
+    assert!(matches!(
+        add_step_row(&f.p, f.midi, 0, clap("Clap")),
+        Err(EditError::WrongClipKind { .. })
+    ));
+}
+
+#[test]
 fn step_clip_becomes_a_midi_clip() {
     let p = demo_project();
     let beat_b = p.tracks[0].clips[2].id;

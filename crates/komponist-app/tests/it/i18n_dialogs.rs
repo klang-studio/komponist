@@ -21,7 +21,7 @@ use komponist_app::windows::plugin_frame::header::{self, HeaderModel, Mark};
 use komponist_app::{App, ui_state::PluginView};
 use komponist_i18n::{Lang, de, en};
 use komponist_model::fixtures::demo_project;
-use komponist_plugins::MissingPlugin;
+use komponist_plugin_manager::MissingPlugin;
 use komponist_session::device_host::PluginCatalogHost;
 
 fn app_harness(app: App) -> Harness<'static, App> {

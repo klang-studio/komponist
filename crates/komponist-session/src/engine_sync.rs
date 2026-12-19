@@ -23,7 +23,7 @@ use komponist_engine::{
 };
 use komponist_model::project::SavedPluginState;
 use komponist_model::{DeviceId, Document, Project, Tick, TrackId};
-use komponist_plugins::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::processor::ParameterEditKind;
 
 use crate::device_host::DeviceHost;

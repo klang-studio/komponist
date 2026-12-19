@@ -1,7 +1,8 @@
 //! The step sequencer (WP-42) through `egui_kittest`: one test per row of the S03 notes, the
 //! toolbar, the lane, the accessibility tree, and the snapshot next to the S03 reference.
 
-use crate::common::ui::{self, H, W, button, click_with, double_click, harness_at, run_until};
+use crate::common::ui::{self, button, click_with, double_click, harness_at, run_until};
+use crate::snapshot_region::dock_snapshot;
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -144,13 +145,6 @@ fn s03() -> App {
     s03_in(demo_project())
 }
 
-/// The CPU readout depends on the machine; masked in the snapshots.
-fn mask_cpu(h: &mut Harness<'_, App>, lang: Lang) {
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-        h.mask(cpu.rect().expand(2.0));
-    }
-}
-
 /// The same screen in English (#5).
 #[test]
 fn snapshot_next_to_s03_in_english() {
@@ -159,8 +153,7 @@ fn snapshot_next_to_s03_in_english() {
         a.engine().playhead() == Tick(36_000)
     });
     h.run_steps(2);
-    mask_cpu(&mut h, Lang::En);
-    h.snapshot("step-seq-s03-en-1x");
+    dock_snapshot(&mut h, "step-seq-s03-en-1x").unwrap();
 }
 
 #[test]
@@ -172,9 +165,7 @@ fn snapshots_next_to_s03() {
             a.engine().playhead() == Tick(36_000)
         });
         h.run_steps(2);
-        mask_cpu(&mut h, Lang::De);
-        h.snapshot(format!("step-seq-s03-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(&mut h, &format!("step-seq-s03-{ppp}x")));
     }
 
     results.unwrap();
@@ -201,10 +192,10 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
         h.run_steps(2);
         let p = h.state().engine().playhead();
         assert!(p >= step5 && p.0 < step5.0 + 240, "{p:?}");
-        let dock_top = H - komponist_tokens::size::STATUSBAR - S03_DOCK;
-        h.mask(Rect::from_min_size(Pos2::ZERO, vec2(W, dock_top)));
-        h.snapshot(format!("step-seq-running{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-running{suffix}-1x"),
+        ));
         drop(h);
 
         let mut app = s03().with_lang(lang);
@@ -238,7 +229,7 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
             }
         }
         app.ui_mut().layout.dock_maximized = false;
-        app.ui_mut().layout.sizes[0].dock = Some(290.0);
+        app.ui_mut().layout.sizes[0].dock_tabs = komponist_app::ui_state::DockHeights::all(290.0);
         let mut h = ui::harness_size(app, vec2(1024.0, 700.0), 1.0);
         run_until(&mut h, "playhead at 10.2.120", |app| {
             app.engine().playhead() == Tick(36_000)
@@ -249,9 +240,10 @@ fn snapshots_of_the_running_light_and_compact_32_step_pattern() {
         let to_midi = in_dock(&h, Role::Button, lang.step_seq_to_midi()).rect();
         assert!(ratchet.right() < to_midi.left());
         assert!(ratchet.top() < to_midi.bottom() && to_midi.top() < ratchet.bottom());
-        mask_cpu(&mut h, lang);
-        h.snapshot(format!("step-seq-compact{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-compact{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }
@@ -857,6 +849,49 @@ fn visible_steps_are_accesskit_check_boxes() {
     assert!(h.query_by_label_contains(&step_label("Perc", 0)).is_some());
 }
 
+/// A row menu whose row scrolls out of view closes instead of staying open undrawn (it would
+/// keep the arrow keys from the value fields), and scrolling back does not bring it back.
+#[test]
+fn a_row_menu_closes_when_its_row_scrolls_out_of_view() {
+    let mut h = step_harness(opened());
+    h.state_mut().dispatch(ui(UiAction::ResizePanel {
+        panel: Panel::Dock,
+        size: komponist_tokens::size::dock::MIN,
+    }));
+    h.run_steps(3);
+    open_row_menu(&mut h, Lang::De, "Kick");
+    assert!(!menu_items(&h).is_empty(), "the menu opened");
+    let wheel = |h: &mut Harness<'_, App>, dy: f32| {
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        h.run_steps(10);
+    };
+    let at = h
+        .get_by_label_contains(&step_label("Kick", 12))
+        .rect()
+        .center();
+    h.event(Event::PointerMoved(at));
+    wheel(&mut h, -400.0);
+    assert!(
+        h.query_by_role_and_label(Role::Button, &Lang::De.step_seq_row("Kick"))
+            .is_none(),
+        "the kick's row scrolled out of view"
+    );
+    assert!(menu_items(&h).is_empty(), "the menu closed with its row");
+    assert!(komponist_ui::widgets::floating::current(&h.ctx).is_none());
+    wheel(&mut h, 400.0);
+    assert!(
+        h.query_by_role_and_label(Role::Button, &Lang::De.step_seq_row("Kick"))
+            .is_some()
+    );
+    assert!(menu_items(&h).is_empty(), "scrolling back leaves it closed");
+}
+
 #[test]
 fn step_clip_automation_uses_the_pattern_grid_and_preserves_the_pattern() {
     use komponist_app::views::automation::Action as Automation;
@@ -882,4 +917,214 @@ fn step_clip_automation_uses_the_pattern_grid_and_preserves_the_pattern() {
     assert_eq!(points.as_slice().len(), 1);
     assert_eq!(points.as_slice()[0].tick.0 % before.resolution.ticks().0, 0);
     assert_eq!(pattern(h.state(), clip), before);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Rows from the instrument, the row menu (#578)
+
+/// Opens the menu of the row header `row` with a secondary click.
+fn open_row_menu(h: &mut Harness<'_, App>, lang: Lang, row: &str) {
+    let at = h
+        .get_by_role_and_label(Role::Button, &lang.step_seq_row(row))
+        .rect()
+        .center();
+    ui::right_click(h, at);
+    h.run_steps(2);
+}
+
+/// Clicks the entry `label` of an open menu.
+fn pick(h: &mut Harness<'_, App>, label: &str) {
+    let at = h
+        .get_by_role_and_label(Role::MenuItem, label)
+        .rect()
+        .center();
+    ui::click_at(h, at);
+    h.run_steps(2);
+}
+
+fn menu_items(h: &Harness<'_, App>) -> Vec<String> {
+    h.query_all_by_role(Role::MenuItem)
+        .filter_map(|n| n.accesskit_node().label())
+        .collect()
+}
+
+/// „Zeile entfernen“ removes a row with its steps, „Andere Note hinzufügen“ adds an empty row
+/// below the clicked one and selects it; one undo step each. Without a pad bank the menu offers
+/// only the other notes and the removal.
+#[test]
+fn the_row_menu_removes_rows_and_adds_any_note_below_the_row() {
+    let mut h = step_harness(opened());
+    let (_, clip) = beat_b(h.state());
+    let before = pattern(h.state(), clip);
+
+    open_row_menu(&mut h, Lang::De, "Snare");
+    assert!(
+        h.query_by_label(&Lang::De.step_seq_row_menu("Snare"))
+            .is_some(),
+        "the menu is named after its row"
+    );
+    assert_eq!(
+        h.get_by_role_and_label(Role::Button, "Zeile Snare")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    assert_eq!(
+        menu_items(&h),
+        [de::STEP_SEQ_ADD_NOTE, de::STEP_SEQ_REMOVE_ROW]
+    );
+    let cursor = h.state().ui().selection.step.unwrap();
+    assert_eq!(
+        (cursor.clip, cursor.row),
+        (clip, 1),
+        "the click selects the row"
+    );
+
+    // Remove the snare: the clap (with its steps) moves up, the selection stays on row 1.
+    pick(&mut h, de::STEP_SEQ_REMOVE_ROW);
+    let removed = pattern(h.state(), clip);
+    assert_eq!(removed.rows.len(), 7);
+    assert_eq!(removed.rows[1], before.rows[2]);
+    assert_eq!(h.state().undo_text().as_deref(), Some("Zeile entfernen"));
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Zeile Snare")
+            .is_none()
+    );
+    h.state_mut().dispatch(edit(EditAction::Undo));
+    assert_eq!(pattern(h.state(), clip), before);
+    h.state_mut().dispatch(edit(EditAction::Redo));
+    assert_eq!(pattern(h.state(), clip), removed);
+    h.state_mut().dispatch(edit(EditAction::Undo));
+    h.run_steps(2);
+
+    // Add the first other note below the kick: an empty row 1, selected.
+    open_row_menu(&mut h, Lang::De, "Kick");
+    let submenu = h
+        .get_by_role_and_label(Role::MenuItem, de::STEP_SEQ_ADD_NOTE)
+        .rect()
+        .center();
+    ui::click_at(&mut h, submenu);
+    h.run_steps(2);
+    let notes = menu_items(&h);
+    assert_eq!(notes.len(), 2 + 128 - 8, "every note without a row");
+    assert!(
+        !notes.iter().any(|n| n == "C2"),
+        "the kick's note has a row"
+    );
+    pick(&mut h, "C-1");
+    let added = pattern(h.state(), clip);
+    assert_eq!(added.rows.len(), 9);
+    assert_eq!(
+        (added.rows[1].name.as_str(), added.rows[1].note),
+        ("C-1", 0)
+    );
+    assert!(added.rows[1].steps.iter().all(|s| !s.on));
+    assert_eq!(added.rows[2], before.rows[1]);
+    assert_eq!(h.state().ui().selection.step.map(|c| c.row), Some(1));
+    assert_eq!(h.state().undo_text().as_deref(), Some("Zeile hinzufügen"));
+    h.state_mut().dispatch(edit(EditAction::Undo));
+    assert_eq!(pattern(h.state(), clip), before);
+    h.state_mut().dispatch(edit(EditAction::Redo));
+    assert_eq!(pattern(h.state(), clip), added);
+}
+
+/// The menu in English, and the removal is unavailable for the last row.
+#[test]
+fn the_row_menu_in_english_keeps_the_last_row() {
+    let mut app = opened().with_lang(Lang::En);
+    let (_, clip) = beat_b(&app);
+    for _ in 0..7 {
+        app.dispatch(edit(EditAction::RemoveStepRow { clip, row: 1 }));
+    }
+    assert_eq!(pattern(&app, clip).rows.len(), 1);
+    let mut h = step_harness(app);
+    open_row_menu(&mut h, Lang::En, "Kick");
+    assert!(
+        h.query_by_label(&Lang::En.step_seq_row_menu("Kick"))
+            .is_some()
+    );
+    let items = menu_items(&h);
+    let (pads, rest) = items.split_at(items.len().saturating_sub(2));
+    assert_eq!(rest, ["Add Other Note", "Remove Row"]);
+    // Once the bundled sampler has loaded, its pads without a row come first, unnamed pads under
+    // the S03 names of their positions.
+    let s03 = [
+        "Add Snare",
+        "Add Clap",
+        "Add Closed Hat",
+        "Add Open Hat",
+        "Add Tom",
+        "Add Rim",
+        "Add Perc",
+    ];
+    assert!(pads.is_empty() || pads == s03, "{pads:?}");
+    pick(&mut h, "Remove Row");
+    assert_eq!(pattern(h.state(), clip).rows.len(), 1, "disabled");
+}
+
+/// A clip with ten rows (Kessel's default rows): the rows that do not fit scroll, the lane keeps
+/// its height; next to `step-seq-s03`.
+#[test]
+fn snapshots_of_a_ten_row_clip() {
+    let mut results = SnapshotResults::new();
+    for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
+        let mut app = s03().with_lang(lang);
+        let (_, clip) = beat_b(&app);
+        for (index, name, note) in [(8, "Ride", 51), (9, "Crash", 49)] {
+            app.dispatch(edit(EditAction::AddStepRow {
+                clip,
+                index,
+                row: komponist_model::edits::StepRowSpec {
+                    name: name.into(),
+                    note,
+                },
+            }));
+        }
+        for (row, step, velocity) in [
+            (8, 2, 70),
+            (8, 6, 64),
+            (8, 10, 72),
+            (8, 14, 60),
+            (9, 0, 110),
+        ] {
+            for prop in [StepProp::On(true), StepProp::Velocity(velocity)] {
+                app.dispatch(edit(EditAction::SetStep {
+                    clip,
+                    row,
+                    step,
+                    prop,
+                }));
+            }
+        }
+        // The cursor where S03 has it: the new rows do not take the selection.
+        app.dispatch(ui(UiAction::Select(SelectionChange::Step {
+            clip,
+            row: 3,
+            step: Some(10),
+        })));
+        let mut h = harness_at(app, 1.0);
+        run_until(&mut h, "playhead at 10.2.120", |a| {
+            a.engine().playhead() == Tick(36_000)
+        });
+        h.run_steps(2);
+        assert_eq!(pattern(h.state(), clip).rows.len(), 10);
+        for row in ["Ride", "Crash"] {
+            assert!(
+                h.query_by_role_and_label(Role::Button, &lang.step_seq_row(row))
+                    .is_some(),
+                "{row}"
+            );
+        }
+        let lane = in_dock(&h, Role::RadioButton, lang.step_seq_velocity()).rect();
+        let crash = h
+            .get_by_role_and_label(Role::Button, &lang.step_seq_row("Crash"))
+            .rect();
+        assert!(crash.bottom() <= lane.top() + 1.0, "{crash:?} {lane:?}");
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("step-seq-ten-rows{suffix}-1x"),
+        ));
+    }
+    results.unwrap();
 }

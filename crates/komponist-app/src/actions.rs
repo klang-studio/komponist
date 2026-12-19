@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use komponist_audio::StreamConfig;
 use komponist_model::edits::{
     ChannelProp, ClipProp, ExclusiveFlag, NewBus, NewClip, NewNote, NewTrack, ProjectProp,
-    SendProp, StepClipProp, StepProp, StepRowProp, TrackProp, VelocityChange,
+    SendProp, StepClipProp, StepProp, StepRowProp, StepRowSpec, TrackProp, VelocityChange,
 };
 use komponist_model::{
     ChannelRef, ClipId, DeviceId, Grid, NoteId, PluginRef, SendId, Tick, TickRange, TrackId,
@@ -109,6 +109,12 @@ pub enum EditAction {
     },
     /// End of a drag: push the undo step.
     EndGesture,
+    /// Names the gesture just begun (right after its `BeginGesture` or `BeginParamGesture`), so
+    /// an end that comes late can tell it from one that began since.
+    TagGesture(GestureToken),
+    /// End of the gesture tagged `token`, if that one is still open: a control that stopped being
+    /// drawn mid-drag ends its own gesture and no other.
+    EndTaggedGesture(GestureToken),
     /// Esc during a drag: restore the state from `BeginGesture`.
     CancelGesture,
     /// Set the arrangement loop range without changing whether playback loops.
@@ -357,6 +363,22 @@ pub enum EditAction {
         /// Property.
         prop: StepRowProp,
     },
+    /// `edits::add_step_row` (row menu): the new row becomes the selected one.
+    AddStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Position of the new row.
+        index: usize,
+        /// Its name and note.
+        row: StepRowSpec,
+    },
+    /// `edits::remove_step_row` (row menu, „Zeile entfernen“).
+    RemoveStepRow {
+        /// The step clip.
+        clip: ClipId,
+        /// Row.
+        row: usize,
+    },
     /// `edits::step_clip_to_midi` ("Als MIDI-Clip").
     StepClipToMidi(ClipId),
     /// `edits::remove_device`.
@@ -485,7 +507,7 @@ pub enum PluginAction {
     EditWaveformMarkers {
         device: DeviceId,
         slot: u32,
-        request: komponist_plugin_api::waveform_markers::Request,
+        request: komponist_plugin_contract::waveform_markers::Request,
     },
     /// A visible graph or action menu wants the device's data (#424).
     RequestDeviceData { device: DeviceId },
@@ -493,13 +515,13 @@ pub enum PluginAction {
     /// showed. It becomes one undo step named `label` (an [`crate::undo_label`] label).
     EditDeviceData {
         device: DeviceId,
-        request: komponist_plugin_api::device_data::Request,
+        request: komponist_plugin_contract::device_data::Request,
         label: String,
     },
     /// Load a discovered preset into the live CLAP instance.
     ApplyClapPreset {
         device: DeviceId,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
     },
     /// Choose a file in which to save the current CLAP preset.
     SaveUserPreset(DeviceId),
@@ -508,13 +530,13 @@ pub enum PluginAction {
     /// Insert a device with a preset already loaded.
     AddFromPreset {
         plugin: PluginRef,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
         track: Option<TrackId>,
     },
     /// Insert a preset at an arrangement drop target.
     DropPreset {
         plugin: PluginRef,
-        source: komponist_plugin_api::clap_presets::ClapPresetSource,
+        source: komponist_plugin_contract::clap_presets::ClapPresetSource,
         target: DropTarget,
     },
     /// "Öffnen" on a device card or insert click: open the plugin window (own GUI, or the generic
@@ -547,6 +569,24 @@ pub enum PluginAction {
         id: u32,
         /// Plain value.
         value: f64,
+    },
+    /// The part menu (#579): load a part of parameter group `part` named `name`. `values` are
+    /// the CLAP plain values of the group's parameters that change; they become one undo step
+    /// named after the part („Teil laden: Snare, Funk“), the other parameters stay.
+    LoadPart {
+        device: DeviceId,
+        /// The group's name in the UI language.
+        part: String,
+        /// The part's name.
+        name: String,
+        values: Vec<(u32, f64)>,
+    },
+    /// „Teil sichern …“: save the current values of group `group` (its key) as the user part
+    /// `name`, a file next to the settings that every instance of the plugin lists.
+    SavePart {
+        device: DeviceId,
+        group: String,
+        name: String,
     },
     /// Commit a user-entered value through CLAP text conversion, with a numeric fallback.
     SetParamText {
@@ -816,7 +856,7 @@ pub enum UiAction {
         /// New width (browser, inspector) or height (dock).
         size: f32,
     },
-    /// Double-click on a panel edge: back to the token default (dock: 320).
+    /// Double-click on a panel edge: back to the default size (dock: of the active tab only).
     ResetPanelSize(Panel),
     /// Double-click on a device head: collapse or expand it; with Alt every device of its chain.
     ToggleDeviceCollapsed {
@@ -848,7 +888,26 @@ pub enum UiAction {
         param: komponist_model::params::ParamId,
         /// The pointer holds the control and moves it.
         dragging: bool,
+        /// The gesture the control holds while `dragging`, so [`UiAction::EndParamTouch`] ends
+        /// this touch and no later one.
+        gesture: Option<GestureToken>,
     },
+    /// The control holding gesture `token` stopped being drawn: its touch stops dragging, if it
+    /// is still the parameter touched.
+    EndParamTouch(GestureToken),
+}
+
+/// One gesture of one control: a drag or a wheel burst from its begin to its end. Ends that come
+/// late (the control stopped being drawn) name it, so they close nothing that began since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GestureToken(u64);
+
+impl GestureToken {
+    /// A token no gesture had before.
+    pub fn next() -> GestureToken {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        GestureToken(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// Which editor a grid or snap action is for (the toolbars name theirs, instead of the action

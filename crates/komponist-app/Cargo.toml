@@ -22,12 +22,12 @@ komponist-session.workspace = true
 komponist-engine.workspace = true
 komponist-processor.workspace = true
 komponist-audio.workspace = true
-komponist-plugins.workspace = true
+komponist-plugin-manager.workspace = true
 # `komponist --bridge`: the plugin bridge runs inside this executable, in its own process (WP-94).
-komponist-bridge.workspace = true
+komponist-plugin-bridge.workspace = true
 # Parameter, note-name, GUI-size and log types of the plugin manager's API (`device_host`).
-komponist-ipc.workspace = true
-komponist-plugin-api.workspace = true
+komponist-bridge-protocol.workspace = true
+komponist-plugin-contract.workspace = true
 komponist-ui.workspace = true
 # `Lang` and the generated texts (`panels::dock` is the pilot; `docs/I18N.md`).
 komponist-i18n.workspace = true
@@ -64,6 +64,8 @@ komponist-session = { workspace = true, features = ["test-support"] }
 # Snapshot and interaction tests of the shell (`tests/`).
 komponist-ui = { workspace = true, features = ["snapshot"] }
 egui_kittest.workspace = true
+# Crop the RGBA frames already returned by egui_kittest.
+image.workspace = true
 # Virtual MIDI output port for the hardware-input test (`tests/it/hardware_midi.rs`).
 midir.workspace = true
 # The scaled budgets of the perf suites (`KOMPONIST_TEST_TIME_SCALE` on the nightly runner, #229).

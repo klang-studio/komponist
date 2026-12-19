@@ -1,4 +1,4 @@
-//! Current-format projects exercised against the thirteen verified release bundles.
+//! Current-format projects exercised against the seventeen verified release bundles.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -18,8 +18,10 @@ use komponist_model::{
     AudioFile, ChannelRef, DeviceId, DeviceRole, PPQ, PluginFormat, PluginRef, Project, Sidechain,
     Tick, TickRange, TrackId,
 };
-use komponist_plugin_api::device_assets::{OfflineRequest, OfflineStatus};
-use komponist_plugins::{DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_contract::device_assets::{OfflineRequest, OfflineStatus};
+use komponist_plugin_manager::{
+    DeviceStatus, FailReason, PluginDirs, PluginManagerEvent, ProcessorSetup,
+};
 use komponist_processor::{EventKind, Processor};
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost};
 use komponist_session::project_io::{load_project, save_project};
@@ -80,7 +82,7 @@ fn initial_device(
     slug: &str,
     preset: Option<&str>,
     edits: &[(&str, f64)],
-) -> komponist_plugins::bundled_initial_state::InitialDevice {
+) -> komponist_plugin_manager::bundled_initial_state::InitialDevice {
     host.manager()
         .prepare_bundled_device(&format!("{DEVICE_PREFIX}{slug}"), preset, edits, &[])
         .unwrap_or_else(|error| panic!("fixture {slug}: {error}"))
@@ -96,8 +98,12 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         ("sampler", sampler_key),
         ("general-sampler", 67),
         ("pixel", 72),
-        // Last, so the note starts of the other tracks (and the sampler's stretch window) stay.
+        ("forte", 60),
+        ("kessel", 38),
+        // Keep the later instruments after the sampler to preserve its stretch window.
         ("surf", 62),
+        ("pipe", 65),
+        ("quartett", 69),
     ]
     .into_iter()
     .enumerate()
@@ -143,8 +149,20 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         tracks.push(track);
     }
 
-    let [hexa, volt, sampler, general, _pixel, _surf] = tracks[..] else {
-        unreachable!("fixture always creates six tracks");
+    let [
+        hexa,
+        volt,
+        sampler,
+        general,
+        _pixel,
+        _forte,
+        _kessel,
+        _surf,
+        _pipe,
+        _quartett,
+    ] = tracks[..]
+    else {
+        unreachable!("fixture always creates ten tracks");
     };
     let mut insert = |slug, track, index, preset| {
         let prepared = initial_device(host, slug, preset, &[]);
@@ -350,7 +368,7 @@ fn current_project_round_trip_and_offline_render() {
     let mut authored = fixture.project;
     let path = project_folder.join("bundled.komponist");
     let expected = devices(&authored);
-    assert_eq!(expected.len(), 13);
+    assert_eq!(expected.len(), 17);
     save_project(&path, &authored).unwrap();
     let mut app = app_with(Project::new("Empty"), host);
     open(&mut app, &path);

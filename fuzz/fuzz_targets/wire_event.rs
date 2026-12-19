@@ -1,7 +1,7 @@
 //! One event slot of a shared-memory ring, as a hostile bridge can fill it.
 #![no_main]
 
-use komponist_ipc::shm::{WireEvent, check_wire_event};
+use komponist_bridge_protocol::shm::{WireEvent, check_wire_event};
 
 libfuzzer_sys::fuzz_target!(|bytes: [u8; 32]| {
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());

@@ -3,5 +3,5 @@
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|wire: &[u8]| {
-    komponist_ipc::control::receive_hostile_stream(wire).expect("socket pair");
+    komponist_bridge_protocol::control::receive_hostile_stream(wire).expect("socket pair");
 });

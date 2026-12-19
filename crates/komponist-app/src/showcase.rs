@@ -6,10 +6,11 @@
 //!
 //! | Track | Volume | Chain (preset) |
 //! |---|---|---|
-//! | Rhythm | 0 dB | group (folder) of Drums and Bass, outputs to the master |
-//! | Drums | see `VOLUMES_DB` | Klopfer (test kit), presse („Tight Drums“) |
+//! | Rhythm | 0 dB | group (folder) of Drums, Bass, Shaker and Kessel, outputs to the master |
+//! | Drums | see `VOLUMES_DB` | Klopfer (test kit), presse („Tight Drums“); Beat A keeps only its played rows, the second adds a rim row with two quiet hits (#578) |
 //! | Bass | see `VOLUMES_DB` | volt („Fat Saw“), EQ („Warm Bass“), presse („Ducking“, gentler: ratio 3, −20 dB, 120 ms; sidechain: Drums, pre-fader) |
 //! | Shaker | −12 dB | mono audio in Rhythm; Re-Pitch 120 → 124 BPM, clip gain and fades |
+//! | Kessel | see `kessel` | Kessel („Digital“), a second-half FM groove with a ratcheted tom fill |
 //! | Pulse 90 | −24 dB | synthesized stereo 90 BPM loop; Warp follows the 124 BPM project, bars 5–7; the same loop unfitted and muted in bars 13–15 (Fixed at the project tempo), so the audio editor suggests its detected tempo |
 //! | Sweep | −12 dB | stereo audio riser into bar 9, clip gain and fade-in |
 //! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
@@ -20,6 +21,8 @@
 //! | Glass Slices | −24 dB | Sampler, MIDI-triggered slices of the same recording, the same LFO |
 //! | Vowel Pad | −10 dB | surf („Vowel Pad“): a voice over the Pad from bar 9, LFOs on both table positions, automation of Position A (through the whole table) and Position B |
 //! | Chip | see `pixel` | Pixel („Chip Chord“, chip arpeggio): an octave countermelody to the Lead from bar 9 |
+//! | Tines | see `forte` | Forte („Velvet“), syncopated voicings in the first eight bars |
+//! | Upright | see `forte` | Forte („Parlour“, the Upright model): broken piano chords in bars 9–16 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |
 //!
@@ -36,7 +39,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use komponist_model::edits::{self, NewBus, SendProp, StepProp};
+use komponist_model::edits::{self, NewBus, SendProp, StepProp, StepRowSpec};
 use komponist_model::fixtures::demo_song;
 use komponist_model::params::ParamId;
 use komponist_model::plugin_assets::AssetLink;
@@ -44,12 +47,14 @@ use komponist_model::{
     ClipContent, Device, DeviceId, MidiClip, Note, NoteId, Project, Sidechain, Take, Tap, Tick,
     TickRange,
 };
-use komponist_plugins::bundled_initial_state::InitialDevice;
+use komponist_plugin_manager::bundled_initial_state::InitialDevice;
 
 pub(crate) mod audio;
 mod sampler;
 #[doc(hidden)]
 pub use sampler::{GeneralSamplerFixture, general_sampler_fixture};
+pub mod forte;
+pub mod kessel;
 pub mod pixel;
 pub mod surf;
 
@@ -157,7 +162,7 @@ fn log_position(value: f64, min: f64, max: f64) -> f64 {
     (value / min).ln() / (max / min).ln()
 }
 
-/// Name of the group of Drums and Bass.
+/// Name of the demo rhythm group.
 pub const GROUP_NAME: &str = "Rhythm";
 /// Name of the effect bus that carries the reverb.
 pub const REVERB_BUS_NAME: &str = "Reverb";
@@ -252,6 +257,7 @@ fn build(
         )
         .map_err(|error| error.to_string())?;
     }
+    project = trim_beat_a(project).map_err(|error| error.to_string())?;
     let mut d = Devices {
         host,
         next: project.next_id,
@@ -331,11 +337,56 @@ fn build(
     project.next_id = d.next;
     add_routing(&mut project, &mut d)?;
     audio::add_tracks(&mut project);
+    let rhythm = project
+        .tracks
+        .iter()
+        .find(|t| t.name == GROUP_NAME)
+        .unwrap()
+        .id;
+    let kessel = kessel::add_track(&mut project, host)?;
+    project = edits::set_output(
+        &project,
+        &[kessel],
+        komponist_model::TrackOutput::Bus(rhythm),
+    )
+    .expect("Kessel joins the Rhythm group");
     sampler::add_tracks(&mut project, host, kit_dir)?;
     surf::add_track(&mut project, host)?;
     pixel::add_track(&mut project, host)?;
+    forte::add_tracks(&mut project, host)?;
     add_automation(&mut project, &d);
     add_track_macros(&mut project, &d);
+    Ok(project)
+}
+
+/// "Beat A" plays kick, snare and closed hat only, so both clips keep just those rows (the row
+/// menu's „Zeile entfernen“, #578). The second adds a rim row below the hats („Andere Note
+/// hinzufügen“) with two quiet hits that lead into Beat B.
+fn trim_beat_a(mut project: Project) -> Result<Project, edits::EditError> {
+    /// Rows of the fixture's Beat A without a hit: Perc, Rim, Tom, Open Hat, Clap.
+    const EMPTY_ROWS: [usize; 5] = [7, 6, 5, 4, 2];
+    /// The sampler's Rim pad.
+    const RIM: u8 = 42;
+    let clips = [0, 1].map(|clip| project.tracks[0].clips[clip].id);
+    for clip in clips {
+        for row in EMPTY_ROWS {
+            project = edits::remove_step_row(&project, clip, row)?;
+        }
+    }
+    let fill = clips[1];
+    project = edits::add_step_row(
+        &project,
+        fill,
+        3,
+        StepRowSpec {
+            name: "Rim".into(),
+            note: RIM,
+        },
+    )?;
+    for (step, velocity) in [(7, 52), (15, 64)] {
+        project = edits::set_step(&project, fill, 3, step, StepProp::On(true))?;
+        project = edits::set_step(&project, fill, 3, step, StepProp::Velocity(velocity))?;
+    }
     Ok(project)
 }
 

@@ -103,6 +103,12 @@ it:
 
 ![Volt, a subtractive synth, with an EQ and Presse](docs/media/device-volt.png)
 
+**Kessel** is a drum kit from physical models, resynthesis and analog circuits: modal membranes with snare wires
+for kick and snare, toms and crash resynthesized from recordings, recorded hi-hat and ride, a clapping ensemble whose
+clappers play a resynthesized solo clap, and an analog model for every part, on one kit bus with overheads and a
+room. Its drum and cymbal recordings come from Karoryfer Samples (Unruly Drums, Big Rusty Drums, CC0), its claps
+from VCSL (CC0).
+
 **Klopfer** is the built-in drum sampler. The demo kit is synthesized, so it needs
 no sample files. Next to it, the Presse compressor:
 
@@ -232,7 +238,7 @@ A Rust workspace: model and undo, a realtime engine, built-in devices, plugin ho
 komponist is licensed under the **GNU General Public License, version 3 or (at your option) any later version**, see
 [LICENSE](LICENSE).
 
-- `crates/builtin-devices/hexa/core` (Hexa's FM engine) is a copy of the `hexa-core` crate of pisynth, and `crates/builtin-devices/sampler-shared/core`
+- `crates/bundled-devices/hexa/core` (Hexa's FM engine) is a copy of the `hexa-core` crate of pisynth, and `crates/bundled-devices/sampler-shared/core`
   (the Sampler engine) is a copy of the `dsp` crate of klopfer. Both authors license the copies under
   GPL-3.0-or-later; the crates' READMEs record the provenance. The projects continue separately.
 - The DSP library [klang-dsp](https://github.com/klang-studio/klang-dsp) is a git dependency.

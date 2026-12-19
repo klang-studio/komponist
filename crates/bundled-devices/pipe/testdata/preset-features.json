@@ -1,0 +1,58 @@
+{
+  "Full Bars": {
+    "body.high": -45.3,
+    "body.low": -26.56,
+    "body.mid": -24.68,
+    "body.peak": -7.14,
+    "body.rms_l": -20.47,
+    "body.rms_r": -17.13,
+    "tail.high": -65.06,
+    "tail.low": -50.11,
+    "tail.mid": -45.14,
+    "tail.peak": -12.16,
+    "tail.rms_l": -38.85,
+    "tail.rms_r": -41.67
+  },
+  "Gospel": {
+    "body.high": -73.1,
+    "body.low": -23.82,
+    "body.mid": -30.37,
+    "body.peak": -11.45,
+    "body.rms_l": -20.37,
+    "body.rms_r": -20.72,
+    "tail.high": -80.0,
+    "tail.low": -48.06,
+    "tail.mid": -54.78,
+    "tail.peak": -19.1,
+    "tail.rms_l": -46.56,
+    "tail.rms_r": -44.56
+  },
+  "Jazz Trio": {
+    "body.high": -70.94,
+    "body.low": -24.68,
+    "body.mid": -30.29,
+    "body.peak": -11.25,
+    "body.rms_l": -22.16,
+    "body.rms_r": -20.34,
+    "tail.high": -80.0,
+    "tail.low": -50.2,
+    "tail.mid": -51.91,
+    "tail.peak": -16.28,
+    "tail.rms_l": -44.42,
+    "tail.rms_r": -46.63
+  },
+  "Sixties": {
+    "body.high": -51.57,
+    "body.low": -26.16,
+    "body.mid": -27.34,
+    "body.peak": -9.99,
+    "body.rms_l": -21.75,
+    "body.rms_r": -19.38,
+    "tail.high": -73.26,
+    "tail.low": -47.78,
+    "tail.mid": -48.33,
+    "tail.peak": -12.43,
+    "tail.rms_l": -40.86,
+    "tail.rms_r": -44.2
+  }
+}

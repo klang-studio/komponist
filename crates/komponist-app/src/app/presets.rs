@@ -3,8 +3,8 @@
 use super::*;
 
 use crate::dialogs::file::Purpose;
-use komponist_plugin_api::clap_presets::{ClapPresetSource, DevicePreset};
-use komponist_plugins::PresetPreparation;
+use komponist_plugin_contract::clap_presets::{ClapPresetSource, DevicePreset};
+use komponist_plugin_manager::PresetPreparation;
 use serde::{Deserialize, Serialize};
 use std::io::Read as _;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -24,6 +24,8 @@ pub(super) struct UserPresets {
     capture: Option<(DeviceId, String, PathBuf)>,
     read: Option<(DeviceId, Receiver<Result<UserPreset, String>>)>,
     write: Option<Receiver<Result<(), String>>>,
+    /// Part files being written (#579), each with the part for the library.
+    part_writes: Vec<Receiver<Result<(PathBuf, crate::parts::PartFile), String>>>,
 }
 
 impl UserPresets {
@@ -361,6 +363,76 @@ impl App {
             Ok(_) => self.user_preset_save_failed("plugin preset state is too large"),
             Err(error) => self.user_preset_save_failed(error),
         }
+    }
+
+    /// `PluginAction::SavePart`: writes the current values of `device`'s group `group` as the
+    /// user part `name` to the parts folder next to the settings.
+    pub(super) fn save_part(&mut self, device: DeviceId, group: &str, name: String) {
+        let Some(dir) = self.settings_path.as_deref().map(crate::parts::folder) else {
+            return self.part_save_failed("no settings folder");
+        };
+        let host = self.session.engine().host();
+        let part = (|| {
+            let (_, _, target) = self.project().find_device(device)?;
+            let layout = host.native_layout(device)?;
+            let infos = host.params(device)?;
+            let values = crate::parts::group_file_values(layout, group, |id| {
+                host.param_value(device, id)
+                    .map(|value| value.value)
+                    .or_else(|| {
+                        infos
+                            .iter()
+                            .find(|info| info.id == id)
+                            .map(|info| info.default)
+                    })
+            })?;
+            Some(crate::parts::PartFile {
+                plugin_id: target.plugin.id.clone(),
+                group: group.to_owned(),
+                name,
+                values,
+            })
+        })();
+        let Some(part) = part else {
+            return self.part_save_failed("the device or its group is unavailable");
+        };
+        let path = self.ui.user_parts.path_for(&dir, &part);
+        self.user_presets.part_writes.push(file_job(move || {
+            crate::parts::write(&path, &part).map(|()| (path, part))
+        }));
+    }
+
+    fn part_save_failed(&mut self, error: &str) {
+        eprintln!("komponist: saving a part: {error}");
+        self.set_status(self.lang.devices_part_save_failed(), StatusKind::Problem);
+    }
+
+    /// Adds the parts whose files were written to the library.
+    pub(super) fn poll_user_parts(&mut self) {
+        let mut results = Vec::new();
+        self.user_presets
+            .part_writes
+            .retain(|writer| match file_result(writer) {
+                Some(result) => {
+                    results.push(result);
+                    false
+                }
+                None => true,
+            });
+        for result in results {
+            match result {
+                Ok((path, part)) => {
+                    self.ui.user_parts.insert(path, part);
+                    self.set_status(self.lang.devices_part_saved_status(), StatusKind::Success);
+                }
+                Err(error) => self.part_save_failed(&error),
+            }
+        }
+    }
+
+    /// Whether part files are still being written.
+    pub fn saving_parts(&self) -> bool {
+        !self.user_presets.part_writes.is_empty()
     }
 
     fn user_preset_save_failed(&mut self, error: &str) {

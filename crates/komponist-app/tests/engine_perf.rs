@@ -32,7 +32,7 @@ use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::{
     Device, DeviceId, DeviceRole, Document, PluginRef, Project, Tick, TickRange,
 };
-use komponist_plugins::PluginManagerEvent;
+use komponist_plugin_manager::PluginManagerEvent;
 use komponist_session::device_host::{DeviceHost, PluginCatalogHost, PluginHost, ProcessorHost};
 use komponist_session::engine_sync::{EngineSync, MidiSetup};
 
@@ -68,7 +68,8 @@ fn worker_counts() -> Vec<u32> {
 /// voices per track, 128 in all); loop over the 4 bars. With `bridges`, the first 8 tracks get a
 /// kp-test-fx.
 fn project(bridges: bool, host: &PluginHost) -> Project {
-    project_with_hexa(bridges, |name| {
+    project_with_instruments(bridges, |index| {
+        let name = HEXA_PRESETS[index % HEXA_PRESETS.len()];
         let hexa = host
             .manager()
             .prepare_bundled_device("org.klang-studio.komponist.hexa", Some(name), &[], &[])
@@ -79,13 +80,13 @@ fn project(bridges: bool, host: &PluginHost) -> Project {
 
 const HEXA_PRESETS: [&str; 4] = ["E-Piano", "Strings", "Supersaw", "Init"];
 
-fn project_with_hexa(
+fn project_with_instruments(
     bridges: bool,
-    instrument: impl Fn(&str) -> (PluginRef, Arc<[u8]>),
+    instrument: impl Fn(usize) -> (PluginRef, Arc<[u8]>),
 ) -> Project {
     let mut p = Project::new("Perf");
     for i in 0..TRACKS {
-        let (plugin, state) = instrument(HEXA_PRESETS[i % HEXA_PRESETS.len()]);
+        let (plugin, state) = instrument(i);
         let spec = NewTrack {
             name: Some(format!("Spur {}", i + 1)),
             hue: None,
@@ -272,7 +273,7 @@ fn engine_cpu_16_hexa_tracks_and_8_bridges() {
     }
 }
 
-fn bridges_case(dirs: &komponist_plugins::PluginDirs, workers: u32) {
+fn bridges_case(dirs: &komponist_plugin_manager::PluginDirs, workers: u32) {
     let mut host = komponist_session::device_host::PluginHost::headless_fixture();
     host.start_scan(dirs);
     let deadline = Instant::now() + PATIENCE;
@@ -295,6 +296,46 @@ fn bridges_case(dirs: &komponist_plugins::PluginDirs, workers: u32) {
         &ids,
     );
     app.shutdown();
+}
+
+/// Measures Kessel alone with the demo's actual Digital step clips and their two-bar patterns.
+#[test]
+#[ignore = "timing: run in release with --ignored --nocapture"]
+fn engine_cpu_kessel_digital_demo() {
+    use komponist_app::showcase::{bundled_demo, kessel};
+    use komponist_model::TrackOutput;
+
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("demo assets directory");
+    let mut project = bundled_demo(&host, dir.path()).expect("verified bundled demo");
+    project.tracks.retain(|track| track.name == kessel::TRACK);
+    Arc::make_mut(&mut project.tracks[0]).output = TrackOutput::Master;
+    Arc::make_mut(&mut project.master).devices.clear();
+    project.loop_on = true;
+    let start = project.loop_range.start;
+    let device = project.tracks[0].channel.devices[0].id;
+
+    for workers in worker_counts() {
+        let mut app = app(
+            project.clone(),
+            Box::new(PluginHost::headless_fixture()),
+            workers,
+        );
+        step_until(&mut app, "Kessel Digital ready", all_ok);
+        assert!(app.engine().host().state_warning(device).is_none());
+        app.dispatch(Action::Transport(TransportAction::Locate(start)));
+        measure(
+            &format!("Kessel Digital demo, {workers} workers"),
+            &mut app,
+            BUFFER,
+            &[device],
+        );
+        app.shutdown();
+    }
 }
 
 /// Measures worst-case block-rate fan-out with each of 16 × 8 inputs changing at once.
@@ -333,7 +374,7 @@ fn engine_cpu_16_tracks_with_track_macros() {
     const RATE: f32 = 48_000.0;
     const BLOCKS: usize = 1_000;
     let measure = |mapped: bool| {
-        let mut project = project_with_hexa(false, |_| {
+        let mut project = project_with_instruments(false, |_| {
             (
                 common::clap_plugin("org.klang-studio.komponist.hexa"),
                 Arc::from(&[][..]),

@@ -8,6 +8,9 @@ use crate::common::ui::{
     click_at, click_with, double_click, harness, press_and_move, release, right_click,
 };
 use crate::fake_host;
+use crate::snapshot_region::{
+    arrangement_snapshot, dialog_snapshot, inspector_snapshot, mixer_snapshot, popup_snapshot,
+};
 
 use egui::accesskit::Role;
 use egui::{Modifiers, Pos2, Rect, pos2};
@@ -23,14 +26,6 @@ use komponist_model::{Project, Tap, Tick, TrackId, TrackOutput, routing};
 use std::sync::Arc;
 
 use fake_host::FakeHost;
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let lang = h.state().lang();
-    let cpu = h
-        .get_by_role_and_label(Role::Status, lang.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
 
 fn id_of(p: &Project, name: &str) -> TrackId {
     p.tracks
@@ -119,9 +114,7 @@ fn the_full_mixer_with_groups_buses_and_sends() {
         let lead = id_of(app.project(), "Lead");
         select(&mut app, lead);
         let mut h = harness(app);
-        mask_cpu(&mut h);
-        h.snapshot(name);
-        results.extend_harness(&mut h);
+        results.add(mixer_snapshot(&mut h, name));
     }
     results.unwrap();
 }
@@ -167,13 +160,12 @@ fn the_arrangement_with_folder_and_busse_section() {
         .get_by_role_and_label(Role::Group, lang.a11y_automation_master())
         .rect();
     let mut results = SnapshotResults::new();
-    mask_cpu(&mut h);
-    h.snapshot("routing-arrangement-1x");
-    results.extend_harness(&mut h);
+    results.add(arrangement_snapshot(&mut h, "routing-arrangement-1x"));
     let mut english = arrangement(Lang::En);
-    mask_cpu(&mut english);
-    english.snapshot("routing-arrangement-en-1x");
-    results.extend_harness(&mut english);
+    results.add(arrangement_snapshot(
+        &mut english,
+        "routing-arrangement-en-1x",
+    ));
     let fold = h.get_by_role_and_label(Role::Button, lang.routing_buses());
     assert_eq!(fold.accesskit_node().data().is_expanded(), Some(true));
     fold.click();
@@ -549,8 +541,7 @@ fn a_header_dragged_onto_a_group_sets_its_output_in_one_undo_step() {
     let onto = header_grip(&h, "Rhythmus");
     h.state_mut().clear_dispatched();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
-    mask_cpu(&mut h);
-    h.snapshot("routing-drop-on-group-1x");
+    arrangement_snapshot(&mut h, "routing-drop-on-group-1x").unwrap();
     release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
@@ -634,8 +625,7 @@ fn a_strip_dragged_onto_a_bus_strip_sets_its_output() {
     let onto = strip_rect(&h, &Lang::De.routing_bus_strip("Rhythmus")).center();
     press_and_move(&mut h, from, onto, Modifiers::NONE);
     // The accent ring is up while the pointer is over the strip.
-    mask_cpu(&mut h);
-    h.snapshot("routing-drop-on-bus-strip-1x");
+    mixer_snapshot(&mut h, "routing-drop-on-bus-strip-1x").unwrap();
     release(&mut h, onto, Modifiers::NONE);
     assert_eq!(
         h.state().project().track(pad).unwrap().output,
@@ -818,9 +808,10 @@ fn the_mixer_joins_group_tabs_to_their_strips_and_folds_members() {
             assert_eq!(strip_rect(&h, &lang.routing_bus_strip("Hall")), hall);
             let mode = if fullscreen { "fullscreen" } else { "compact" };
             let suffix = if lang == Lang::En { "-en" } else { "" };
-            mask_cpu(&mut h);
-            h.snapshot(format!("mixer-groups-{mode}{suffix}-1x"));
-            snapshots.extend_harness(&mut h);
+            snapshots.add(mixer_snapshot(
+                &mut h,
+                &format!("mixer-groups-{mode}{suffix}-1x"),
+            ));
             h.state_mut().dispatch(Action::Edit(EditAction::Undo));
             h.run_steps(2);
             assert!(!h.state().project().track(rhythm).unwrap().folded);
@@ -1163,8 +1154,7 @@ fn the_new_track_dialog_creates_a_bus() {
             .is_none(),
         "the instrument picker is hidden for a bus"
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-new-bus-dialog-1x");
+    dialog_snapshot(&mut h, "routing-new-bus-dialog-1x").unwrap();
     let create = h.get_by_role_and_label(Role::Button, "Anlegen").rect();
     click_at(&mut h, create.center());
     let p = h.state().project();
@@ -1202,8 +1192,7 @@ fn the_dock_mixer_shows_devices_and_leaves_routing_to_the_fullscreen_mixer() {
             .query_by_role_and_label(Role::Button, &Lang::De.routing_output_name("Melodie"))
             .is_none()
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-dock-1x");
+    mixer_snapshot(&mut h, "routing-dock-1x").unwrap();
 }
 
 #[test]
@@ -1250,8 +1239,7 @@ fn the_inspector_shows_the_routing_section() {
         Role::Slider,
         &Lang::De.routing_send_on("Hall", komponist_model::format::fmt_db(-6.0), "pre"),
     );
-    mask_cpu(&mut h);
-    h.snapshot("routing-inspector-1x");
+    inspector_snapshot(&mut h, "routing-inspector-1x").unwrap();
 }
 
 #[test]
@@ -1267,8 +1255,7 @@ fn the_inspector_of_a_bus_lists_its_inputs() {
     h.get_by_role_and_label(Role::Group, "Bus");
     h.get_by_role_and_label(Role::Label, "Eingänge (3 Sends)");
     h.get_by_role_and_label(Role::Button, "Eingang Lead, \u{2212}6.0 dB pre");
-    mask_cpu(&mut h);
-    h.snapshot("routing-inspector-bus-1x");
+    inspector_snapshot(&mut h, "routing-inspector-bus-1x").unwrap();
     // A click on an input selects its track.
     let input = h
         .get_by_role_and_label(Role::Button, "Eingang Drums, \u{2212}10.0 dB")
@@ -1296,8 +1283,8 @@ fn the_track_context_menu() {
     ] {
         h.get_by_role_and_label(Role::MenuItem, label);
     }
-    mask_cpu(&mut h);
-    h.snapshot("routing-context-menu-1x");
+    let trigger = header_rect(&h, "Pad");
+    popup_snapshot(&mut h, "routing-context-menu-1x", trigger).unwrap();
 }
 
 #[test]

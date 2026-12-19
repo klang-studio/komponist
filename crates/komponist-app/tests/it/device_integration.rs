@@ -25,6 +25,7 @@ use crate::common::{
     author_base, author_parameter, set_authored_param, shipped_plugin, step_until, wait_for_layout,
 };
 use crate::fake_host::FakeHost;
+use crate::snapshot_region::device_snapshot;
 
 fn with_inspector(mut app: App) -> App {
     // The inspector with the browser folded, as this view was laid out.
@@ -678,9 +679,7 @@ fn the_fm_display_draws_the_real_routing_for_algorithm_zero() {
     select_track(&mut app, track);
     wait_for_layout(&mut app, device);
     step_until(&mut app, "the edited free routing", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| routing.algorithm.is_none() && routing.outputs == 0b000100)
     });
@@ -694,13 +693,6 @@ fn the_fm_display_draws_the_real_routing_for_algorithm_zero() {
 // ------------------------------------------------------------------------------------------------
 // Snapshots
 
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     let (app, _, _) = app_with_hall();
@@ -709,11 +701,7 @@ fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     let decay = knob(&h, "Decay");
     click_at(&mut h, decay.center());
     right_click(&mut h, decay.center());
-    mask_cpu(&mut h);
-    let mut results = SnapshotResults::new();
-    h.snapshot("devices-parameter-touched-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    device_snapshot(&mut h, "devices-parameter-touched-1x").unwrap();
 }
 
 /// The exact topology is part of the real bundle state: seed it in the initial state exported by
@@ -770,9 +758,7 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
     select_track(&mut app, track);
     wait_for_layout(&mut app, device);
     step_until(&mut app, "the restored free FM graph", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| {
                 routing.algorithm.is_none()
@@ -785,8 +771,7 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
     h.run_steps(30);
     h.get_by_role_and_label(Role::Group, &Lang::De.devices_card("Hexa"))
         .get_by_role_and_label(Role::Group, de::DEVICES_FM_FREE);
-    mask_cpu(&mut h);
-    h.try_snapshot(name).unwrap();
+    device_snapshot(&mut h, name).unwrap();
 }
 
 #[test]
@@ -902,12 +887,11 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
     for lang in Lang::ALL {
         let (app, track, hall) = app_with_hall();
         let mut h = harness(app.with_lang(lang));
-        let snapshot = |h: &mut Harness<'_, App>, name: &str| {
-            let cpu = h
-                .get_by_role_and_label(Role::Status, lang.transport_cpu())
-                .rect();
-            h.mask(cpu.expand(2.0));
-            h.snapshot(format!("track-macro-{name}-{}-1x", lang.code()));
+        let mut snapshot = |h: &mut Harness<'_, App>, name: &str| {
+            results.add(device_snapshot(
+                h,
+                &format!("track-macro-{name}-{}-1x", lang.code()),
+            ));
         };
         snapshot(&mut h, "card");
         let target = |id| AutomationTarget::Param {
@@ -977,7 +961,6 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
             .center();
         right_click(&mut h, decay);
         snapshot(&mut h, "driven");
-        results.extend_harness(&mut h);
 
         let missing = Mapping {
             target: target(u32::MAX),
@@ -995,7 +978,6 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         assert_mapping_count(missing.state(), 3);
         open_macro_mappings(&mut missing, lang, "Open");
         snapshot(&mut missing, "missing");
-        results.extend_harness(&mut missing);
     }
     results.unwrap();
 }

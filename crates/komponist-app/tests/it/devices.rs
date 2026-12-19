@@ -5,6 +5,7 @@
 
 use crate::common::{self, Deadline};
 use crate::fake_host;
+use crate::snapshot_region::{device_snapshot, popup_snapshot};
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, PointerButton, Rect, pos2, vec2};
@@ -18,7 +19,7 @@ use komponist_i18n::{Lang, de};
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{ChannelRef, DeviceId, DeviceRole, Project, TrackId};
-use komponist_plugins::{DeviceStatus, FailReason};
+use komponist_plugin_manager::{DeviceStatus, FailReason};
 
 use common::PATIENCE;
 use common::ui::{button, click_at, drag, harness, harness_at, right_click};
@@ -172,13 +173,6 @@ fn s05() -> (App, Chain, fake_host::Statuses, fake_host::SetLog) {
 /// The card group named `label` (`devices_card`).
 fn card<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Node<'h> {
     h.get_by_role_and_label(Role::Group, label)
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -476,8 +470,7 @@ fn the_insert_line_shows_while_dragging() {
         h.hover_at(start + (to - start) * (i as f32 / 8.0));
         h.step();
     }
-    mask_cpu(&mut h);
-    h.snapshot("devices-drag-1x");
+    device_snapshot(&mut h, "devices-drag-1x").unwrap();
     button(&h, to, PointerButton::Primary, false, Modifiers::NONE);
     h.run_steps(2);
 }
@@ -692,13 +685,11 @@ fn snapshot_of_the_missing_effect_card() {
         if lang == Lang::De {
             assert_missing_effect(&h);
         }
-        let cpu = h
-            .get_by_role_and_label(Role::Status, lang.transport_cpu())
-            .rect();
-        h.mask(cpu.expand(2.0));
         let suffix = if lang == Lang::En { "-en" } else { "" };
-        h.snapshot(format!("devices-missing{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(device_snapshot(
+            &mut h,
+            &format!("devices-missing{suffix}-1x"),
+        ));
     }
     results.unwrap();
 }
@@ -720,11 +711,7 @@ fn a_state_that_did_not_load_is_shown_on_the_card() {
     // The knobs stay.
     eq.get_by_role_and_label(Role::Slider, "Low Cut");
     h.run_steps(1);
-    let mut results = SnapshotResults::new();
-    mask_cpu(&mut h);
-    h.snapshot("devices-state-warning-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    device_snapshot(&mut h, "devices-state-warning-1x").unwrap();
 }
 
 /// The auto-layout keeps the same twelve parameters when the dock changes height.
@@ -765,18 +752,15 @@ fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
         Some("35 %")
     );
     h.run_steps(1);
-    let mut results = SnapshotResults::new();
-    mask_cpu(&mut h);
-    h.snapshot("devices-auto-layout-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    device_snapshot(&mut h, "devices-auto-layout-1x").unwrap();
 
-    h.state_mut().ui_mut().layout.sizes[2].dock = Some(komponist_tokens::size::dock::DEFAULT);
+    // The device tab opens at its cards' height (#593); a taller dock gives the knobs more rows.
+    h.state_mut().ui_mut().layout.sizes[2].dock_tabs.devices = Some(480.0);
     h.run_steps(3);
-    let short = card(&h, &label);
-    assert_eq!(short.get_all_by_role(Role::Slider).count(), knobs.len());
-    assert!(short.rect().width() > initial.width());
-    assert!(short.rect().height() < initial.height());
+    let tall = card(&h, &label);
+    assert_eq!(tall.get_all_by_role(Role::Slider).count(), knobs.len());
+    assert!(tall.rect().width() < initial.width());
+    assert!(tall.rect().height() > initial.height());
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -921,11 +905,7 @@ fn snapshot_next_to_s05_in_english() {
     let (app, ..) = s05();
     let mut h = harness_at(app.with_lang(komponist_i18n::Lang::En), 1.0);
     h.run_steps(4);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    h.snapshot("devices-s05-en-1x");
+    device_snapshot(&mut h, "devices-s05-en-1x").unwrap();
 }
 
 #[test]
@@ -935,9 +915,7 @@ fn snapshots_next_to_s05() {
         let (app, ..) = s05();
         let mut h = harness_at(app, ppp);
         h.run_steps(4);
-        mask_cpu(&mut h);
-        h.snapshot(format!("devices-s05-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(device_snapshot(&mut h, &format!("devices-s05-{ppp}x")));
     }
     results.unwrap();
 }
@@ -1059,7 +1037,7 @@ mod add_menu {
         let field = search(&h).expect("the search field");
         assert!(field.accesskit_node().is_focused(), "focused right away");
         let listed = option_names(&h);
-        for name in ["Hexa", "EQ", "Arpeggiator"] {
+        for name in ["Forte", "Hexa", "EQ", "Arpeggiator"] {
             assert!(listed.iter().any(|n| n == name), "{name} in {listed:?}");
         }
     }
@@ -1139,6 +1117,8 @@ mod add_menu {
         let (app, track) = app_with_track();
         let mut h = harness(app);
         open_by_click(&mut h);
+        // A growing inventory can move the row below the visible menu.
+        type_text(&mut h, "Limiter");
         let at = h
             .get_by_role_and_label(Role::ListBoxOption, "Limiter")
             .rect()
@@ -1262,28 +1242,12 @@ mod add_menu {
 
     #[test]
     fn a_browser_drag_onto_the_slot_still_drops() {
-        let (app, track) = app_with_track();
+        let (mut app, track) = app_with_track();
+        app.dispatch(Action::Ui(UiAction::SetBrowserQuery("EQ".into())));
         let mut h = harness(app);
         let slot_rect = slot(&h).rect();
-        let eq = shipped(h.state(), "eq");
-        let from = pos2(100.0, 600.0);
-        h.hover_at(from);
-        h.step();
-        button(&h, from, PointerButton::Primary, true, Modifiers::NONE);
-        h.step();
-        egui::DragAndDrop::set_payload(&h.ctx, eq);
-        for i in 1..=4 {
-            h.hover_at(from + (slot_rect.center() - from) * (i as f32 / 4.0));
-            h.step();
-        }
-        button(
-            &h,
-            slot_rect.center(),
-            PointerButton::Primary,
-            false,
-            Modifiers::NONE,
-        );
-        h.run_steps(3);
+        let eq = h.get_by_role_and_label(Role::ListItem, "EQ").rect();
+        drag(&mut h, eq.center(), slot_rect.center());
         assert!(search(&h).is_none(), "a drop is not a click");
         assert_eq!(names_of(h.state(), track), ["Hexa", "EQ"]);
     }
@@ -1294,11 +1258,8 @@ mod add_menu {
         let mut h = harness(app);
         open_by_click(&mut h);
         type_text(&mut h, "e");
-        mask_cpu(&mut h);
-        let mut results = SnapshotResults::new();
-        h.snapshot("devices-add-menu-1x");
-        results.extend_harness(&mut h);
-        results.unwrap();
+        let button = slot(&h).rect();
+        popup_snapshot(&mut h, "devices-add-menu-1x", button).unwrap();
     }
 
     #[test]
@@ -1308,11 +1269,7 @@ mod add_menu {
         let at = slot(&h).rect().center();
         h.hover_at(at);
         h.run_steps(3);
-        mask_cpu(&mut h);
-        let mut results = SnapshotResults::new();
-        h.snapshot("devices-add-slot-hover-1x");
-        results.extend_harness(&mut h);
-        results.unwrap();
+        device_snapshot(&mut h, "devices-add-slot-hover-1x").unwrap();
     }
 
     /// „+ Gerät“ in the dock header opens the menu below the button, for the selected track.
@@ -1359,10 +1316,7 @@ mod add_menu {
             .rect();
         click_at(&mut h, button.center());
         h.run_steps(3);
-        mask_cpu(&mut h);
-        let mut results = SnapshotResults::new();
-        h.snapshot("devices-add-menu-header-1x");
-        results.extend_harness(&mut h);
-        results.unwrap();
+
+        popup_snapshot(&mut h, "devices-add-menu-header-1x", button).unwrap();
     }
 }

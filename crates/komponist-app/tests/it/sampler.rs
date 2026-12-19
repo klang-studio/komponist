@@ -7,6 +7,7 @@ use crate::common;
 use crate::common::BAR;
 use crate::common::ui::{button, click_at, harness, run_until};
 use crate::export::wait_for_export;
+use crate::snapshot_region::device_snapshot;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,8 +27,8 @@ use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewClip, NewClipContent, NewTrack, StepRowSpec};
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{DeviceId, Project, Tick, TickRange, TrackId, persist};
-use komponist_plugin_api::device_assets::AssetStatus;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_contract::device_assets::AssetStatus;
+use komponist_plugin_manager::DeviceStatus;
 use komponist_session::device_host::PluginHost;
 
 /// The first of the sampler bundle's eight pad notes. `show_authored_pads` checks it against the
@@ -38,27 +39,11 @@ fn note_of_pad(pad: usize) -> u8 {
     FIRST_PAD_NOTE + pad as u8
 }
 
-/// The CPU read-out changes from run to run.
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    let cpu = h
-        .get_by_role_and_label(Role::Status, h.state().lang().transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 fn authored_snapshot_harness(mut app: App, lang: Lang) -> Harness<'static, App> {
     // Hold audio before the first frame so the live bridge cannot add late blocks during
     // the capture. The sampler control messages still reach the bridge.
     app.engine_mut().hold_engine().expect("engine held");
     harness(app.with_lang(lang))
-}
-
-fn snapshot_authored_pad(h: &mut Harness<'_, App>, name: &str) {
-    // Bridge scheduling warnings depend on the test machine's realtime permissions.
-    h.state_mut().ui_mut().status = None;
-    h.step();
-    mask_cpu(h);
-    h.snapshot(name);
 }
 
 fn authored_app(dir: &Path, kit: bool) -> Option<App> {
@@ -304,8 +289,8 @@ fn the_card_shows_the_pads_the_waveform_and_the_knobs_of_the_selected_pad() {
         });
         h.run_steps(3);
         // A pad's glow and playhead are timing-dependent, so capture before auditioning it.
-        snapshot_authored_pad(&mut h, snapshot);
-        results.extend_harness(&mut h);
+        h.step();
+        results.add(device_snapshot(&mut h, snapshot));
 
         select_snare(&mut h);
         assert!(h.state().dispatched().any(|action| matches!(
@@ -364,8 +349,8 @@ fn an_empty_sampler_names_its_pads_and_offers_the_load_menu() {
         };
         let mut h = authored_snapshot_harness(app, lang);
         assert_empty_pad_menu(&mut h, 3);
-        snapshot_authored_pad(&mut h, snapshot);
-        results.extend_harness(&mut h);
+        h.step();
+        results.add(device_snapshot(&mut h, snapshot));
     }
     results.unwrap();
 }
@@ -692,57 +677,55 @@ fn selected_pad(h: &Harness<'_, App>) -> String {
         .unwrap_or_default()
 }
 
-#[test]
-fn pad_folgt_eingang_selects_the_pad_a_note_hit() {
-    let dir = scratch("sampler-follow");
-    let Some(app) = authored_app(&dir, true) else {
-        return;
-    };
-    let (track, device) = drums(&app);
-    let host = app.engine().host();
-    let layout = host.native_layout(device).unwrap();
-    let bank = layout.pad_bank.as_ref().unwrap();
-    let id = bank.follow_param.unwrap();
+/// Plays pad `pad` live on `track` and waits until `device` reports the hit on its activity tap.
+fn play_pad(h: &mut Harness<'_, App>, track: TrackId, device: DeviceId, pad: usize) {
+    let host = h.state().engine().host();
+    let bank = host
+        .native_layout(device)
+        .unwrap()
+        .pad_bank
+        .clone()
+        .unwrap();
     let signal = bank.activity_tap.clone().unwrap();
     let count = bank.pads.len();
-    let mut h = harness(app);
-    let play = |h: &mut Harness<'_, App>, pad: usize| {
-        let key = note_of_pad(pad);
-        h.state_mut()
-            .dispatch(Action::Transport(TransportAction::LiveNote {
-                track: Some(track),
-                key,
-                velocity: 100,
-            }));
-        let deadline = Deadline::after(PATIENCE);
-        loop {
-            h.step();
-            let seen = h
-                .state()
-                .engine()
-                .host()
-                .signal_tap(device, &signal)
-                .and_then(|tap| tap.pad_activity(count))
-                .is_some_and(|(_, activity)| activity.hit != 0 && activity.last_pad == pad);
-            if seen {
-                break;
-            }
-            assert!(!deadline.passed(), "Klopfer did not report the pad hit");
-            std::thread::sleep(Duration::from_millis(5));
+    let key = note_of_pad(pad);
+    h.state_mut()
+        .dispatch(Action::Transport(TransportAction::LiveNote {
+            track: Some(track),
+            key,
+            velocity: 100,
+        }));
+    let deadline = Deadline::after(PATIENCE);
+    loop {
+        h.step();
+        let seen = h
+            .state()
+            .engine()
+            .host()
+            .signal_tap(device, &signal)
+            .and_then(|tap| tap.pad_activity(count))
+            .is_some_and(|(_, activity)| activity.hit != 0 && activity.last_pad == pad);
+        if seen {
+            break;
         }
-        h.run_steps(3);
-        h.state_mut()
-            .dispatch(Action::Transport(TransportAction::LiveNote {
-                track: Some(track),
-                key,
-                velocity: 0,
-            }));
-    };
-    // Off: a hit on pad 6 leaves the selection alone.
-    assert_eq!(h.state().engine().host().param_base(device, id), Some(0.0));
-    play(&mut h, 5);
-    assert_eq!(selected_pad(&h), "Pad Kick");
-    // On: the next hit (pad 7) selects its pad.
+        assert!(!deadline.passed(), "Klopfer did not report the pad hit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.run_steps(3);
+    h.state_mut()
+        .dispatch(Action::Transport(TransportAction::LiveNote {
+            track: Some(track),
+            key,
+            velocity: 0,
+        }));
+}
+
+/// Turns „Pad folgt Eingang“ on.
+fn follow_input(h: &mut Harness<'_, App>, device: DeviceId) {
+    let host = h.state().engine().host();
+    let layout = host.native_layout(device).unwrap();
+    let id = layout.pad_bank.as_ref().unwrap().follow_param.unwrap();
+    assert_eq!(host.param_base(device, id), Some(0.0));
     h.state_mut()
         .dispatch(Action::Plugin(PluginAction::SetParam {
             device,
@@ -753,8 +736,87 @@ fn pad_folgt_eingang_selects_the_pad_a_note_hit() {
         app.engine().host().param_base(device, id) == Some(1.0)
     });
     h.run_steps(3);
-    play(&mut h, 6);
+}
+
+#[test]
+fn pad_folgt_eingang_selects_the_pad_a_note_hit() {
+    let dir = scratch("sampler-follow");
+    let Some(app) = authored_app(&dir, true) else {
+        return;
+    };
+    let (track, device) = drums(&app);
+    let mut h = harness(app);
+    // Off: a hit on pad 6 leaves the selection alone.
+    play_pad(&mut h, track, device, 5);
+    assert_eq!(selected_pad(&h), "Pad Kick");
+    // On: the next hit (pad 7) selects its pad.
+    follow_input(&mut h, device);
+    play_pad(&mut h, track, device, 6);
     assert_eq!(selected_pad(&h), "Pad Rim");
+}
+
+/// A new step clip on the sampler takes one row per pad, named after the pad's sample, in both
+/// languages (#578).
+#[test]
+fn a_new_step_clip_on_klopfer_takes_its_pads() {
+    let dir = scratch("sampler-new-step-rows");
+    let Some(app) = authored_app(&dir, true) else {
+        return;
+    };
+    let track = &app.project().tracks[0];
+    let want: Vec<(String, u8)> = testkit::NAMES
+        .iter()
+        .enumerate()
+        .map(|(pad, &name)| (name.to_owned(), note_of_pad(pad)))
+        .collect();
+    for lang in [Lang::De, Lang::En] {
+        let rows = komponist_app::step_rows::new_clip_rows(lang, track, app.engine().host())
+            .expect("the sampler's pad bank gives step rows");
+        let rows: Vec<(String, u8)> = rows.into_iter().map(|r| (r.name, r.note)).collect();
+        assert_eq!(rows, want, "{lang:?}");
+    }
+}
+
+/// „Pad folgt Eingang“ chooses another pad without moving the step row; choosing that row again
+/// selects its pad again (#578), and the hit never moved the row.
+#[test]
+fn choosing_the_same_step_row_again_selects_its_pad() {
+    let dir = scratch("sampler-same-step-row");
+    let Some((project, host, clip)) = step_clip_project(&dir) else {
+        return;
+    };
+    let mut app = app_with(project, host);
+    show_authored_pads(&mut app, true);
+    let (track, device) = drums(&app);
+    app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
+    app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    let mut h = harness(app);
+    h.run_steps(4);
+    let select_hat_row = |h: &mut Harness<'_, App>| {
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::Select(SelectionChange::Step {
+                clip,
+                row: 3,
+                step: None,
+            })));
+        h.run_steps(4);
+    };
+    select_hat_row(&mut h);
+    assert_eq!(selected_pad(&h), "Pad Closed Hat");
+    follow_input(&mut h, device);
+    play_pad(&mut h, track, device, 6);
+    assert_eq!(selected_pad(&h), "Pad Rim");
+    assert_eq!(
+        h.state().ui().selection.step,
+        Some(StepCursor {
+            clip,
+            row: 3,
+            step: None
+        }),
+        "a hit never moves the step row"
+    );
+    select_hat_row(&mut h);
+    assert_eq!(selected_pad(&h), "Pad Closed Hat");
 }
 
 // ------------------------------------------------------------------------------------------------

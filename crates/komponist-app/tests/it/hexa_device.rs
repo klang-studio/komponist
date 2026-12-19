@@ -15,10 +15,11 @@ use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
-use komponist_plugins::DeviceStatus;
+use komponist_plugin_manager::DeviceStatus;
 
 use crate::common::ui::{click_at, drag, harness, press_and_move, release};
 use crate::common::{author_wire_value, instrument_project, set_authored_param, step_until};
+use crate::snapshot_region::{device_snapshot, popup_snapshot};
 
 fn app_with_hexa(preset: &str) -> (App, DeviceId) {
     app_with_hexa_edits(preset, &[])
@@ -496,9 +497,7 @@ fn carriers_fill_in_the_track_colour_and_modulators_in_text_2() {
         value: 1.0,
     }));
     step_until(&mut app, "Hexa's authored carrier routing", |app| {
-        app.engine()
-            .host()
-            .device_display(device)
+        crate::common::shown_display(app, device)
             .and_then(|display| display.fm_topologies.first())
             .is_some_and(|routing| routing.algorithm == Some(1) && routing.outputs == 0b000101)
     });
@@ -1322,14 +1321,6 @@ fn the_arrows_walk_the_grid_plus_and_minus_step_and_a_row_selects_its_operator()
     assert_eq!(dropdown_value(&h, "Hüllkurve"), "Op 3");
 }
 
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    // The same text in both languages.
-    let cpu = h
-        .get_by_role_and_label(Role::Status, Lang::De.transport_cpu())
-        .rect();
-    h.mask(cpu.expand(2.0));
-}
-
 #[test]
 fn snapshot_of_every_page_and_the_envelope_dropdown() {
     // One set of results for the whole test, as kittest requires.
@@ -1383,17 +1374,18 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         .get_by_role_and_label(Role::Slider, "Ratio 2")
         .rect();
     click_at(&mut h, second.center());
-    let mut shoot = |h: &mut Harness<'_, App>, name: &str| {
+    let shoot = |h: &mut Harness<'_, App>, name: &str, results: &mut SnapshotResults| {
         // Pointer away and settled: no hover or animation in the picture.
         h.hover_at(Pos2::new(900.0, 300.0));
         h.run_steps(30);
-        mask_cpu(h);
-        h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
-        results.extend_harness(h);
+        results.add(device_snapshot(
+            h,
+            &format!("devices-hexa-{name}{suffix}-1x"),
+        ));
     };
-    shoot(&mut h, "operators");
+    shoot(&mut h, "operators", results);
     page_to(&mut h, device, 1);
-    shoot(&mut h, "sound");
+    shoot(&mut h, "sound", results);
     // The controls show the type and slope while the graph keeps its title and description.
     // The Off setting draws a dimmed flat line.
     for (name, kind, slope) in [
@@ -1428,7 +1420,7 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
         );
         let slope = card.get_by_role_and_label(Role::RadioButton, &slope);
         assert_eq!(slope.accesskit_node().is_selected(), Some(true));
-        shoot(&mut h, name);
+        shoot(&mut h, name, results);
     }
     page_to(&mut h, device, 2);
     assert_eq!(
@@ -1438,24 +1430,33 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
             .unwrap_or_default(),
         "80 ms"
     );
-    shoot(&mut h, "envelopes");
+    shoot(&mut h, "envelopes", results);
     let envelope = match lang {
         Lang::De => "Hüllkurve",
         _ => "Envelope",
     };
     open(&mut h, lang, envelope);
-    shoot(&mut h, "envelope-menu");
+    h.hover_at(Pos2::new(900.0, 300.0));
+    h.run_steps(30);
+    let trigger = card_in(&h, lang)
+        .get_by_role_and_label(Role::ComboBox, envelope)
+        .rect();
+    results.add(popup_snapshot(
+        &mut h,
+        &format!("devices-hexa-envelope-menu{suffix}-1x"),
+        trigger,
+    ));
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     page_to(&mut h, device, EFFECTS);
-    shoot(&mut h, "effects");
+    shoot(&mut h, "effects", results);
     drop(h);
 
     // The matrix with the mockup's routes, and route 3's target menu open on „Op 2“.
     let (app, _) = app_with_matrix(lang);
     let mut h = harness(app);
     h.run_steps(2);
-    shoot(&mut h, "matrix");
+    shoot(&mut h, "matrix", results);
     let target = format!("Route 3 · {}", lang.param_hexa_target());
     let rect = card_in(&h, lang)
         .get_by_role_and_label(Role::ComboBox, &target)
@@ -1466,13 +1467,12 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(2);
     h.get_by_role_and_label(Role::Menu, "Op 2");
-    let mut shoot_open = |h: &mut Harness<'_, App>, name: &str| {
-        h.run_steps(30);
-        mask_cpu(h);
-        h.snapshot(format!("devices-hexa-{name}{suffix}-1x"));
-        results.extend_harness(h);
-    };
-    shoot_open(&mut h, "matrix-target-menu");
+    h.run_steps(30);
+    results.add(popup_snapshot(
+        &mut h,
+        &format!("devices-hexa-matrix-target-menu{suffix}-1x"),
+        rect,
+    ));
 }
 
 #[test]

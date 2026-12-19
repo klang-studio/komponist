@@ -12,10 +12,10 @@ on:
         default: all
   pull_request:
     paths:
-      - "crates/plugin-sdk/**"
-      - "crates/builtin-devices/**"
+      - "crates/device-sdk/**"
+      - "crates/bundled-devices/**"
       - "crates/komponist-processor/**"
-      - "crates/komponist-plugin-api/**"
+      - "crates/komponist-plugin-contract/**"
       - "crates/komponist-device-dsp/**"
       - "crates/komponist-engine/**"
       - "Cargo.toml"
@@ -35,11 +35,11 @@ on:
       - "crates/komponist-app/tests/it/param_undo.rs"
       - "crates/komponist-app/tests/it/showcase.rs"
       - "crates/komponist-app/src/views/devices/**"
-      - "crates/komponist-bridge/**"
-      - "crates/komponist-hosting/**"
-      - "crates/komponist-ipc/**"
+      - "crates/komponist-plugin-bridge/**"
+      - "crates/komponist-plugin-host/**"
+      - "crates/komponist-bridge-protocol/**"
       - "crates/komponist-model/src/fixtures.rs"
-      - "crates/komponist-plugins/**"
+      - "crates/komponist-plugin-manager/**"
       - "scripts/bundled-devices.py"
       - "scripts/sign-windows.sh"
       - "scripts/bundled-devices-build.sh"
@@ -85,6 +85,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -102,7 +103,7 @@ jobs:
         with:
           workspaces: |
             . -> target
-            crates/plugin-sdk -> target
+            crates/device-sdk -> target
           key: bundled-devices-release
       - name: Build and stage final CLAP payloads
         run: |
@@ -152,7 +153,7 @@ jobs:
           if ! "$python" -c 'import sys' >/dev/null 2>&1; then python=python; fi
           "$python" scripts/bundled-devices.py --target "$TARGET" --inventory "$INVENTORY" \
             check-archive "$APP" --manifest-sha256 "$KOMPONIST_BUNDLED_DEVICES_MANIFEST_SHA256"
-      # The demo project uses every device, so a start from the unpacked package loads all thirteen bundles in-process.
+      # Start the demo from the unpacked package to exercise its bundled devices in-process.
       # Killed by the timeout (124) after 20 s = still running = fine; any other exit = crash. macOS and Windows
       # run the same demo from the unpacked package in the next step (headless test harness, no window needed).
       - name: Start the demo from the unpacked Linux package

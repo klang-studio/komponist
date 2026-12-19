@@ -1115,6 +1115,19 @@ pub fn open_value_entry(ctx: &Context, id: Id, text: String) {
     entry::open(ctx, id, text);
 }
 
+/// Shows the open text entry of the value control `id` in `rect`, for a control drawn outside
+/// this crate (a slider list row); `Some(text)` once the user commits it with Enter or by
+/// leaving it, `None` while typing, after Esc or when no entry is open.
+pub fn show_value_entry(ui: &mut Ui, id: Id, rect: Rect, name: &str) -> Option<String> {
+    if !entry::is_open(ui.ctx(), id) {
+        return None;
+    }
+    match entry::show(ui, id, rect, name) {
+        entry::Outcome::Commit(text) => Some(text),
+        entry::Outcome::Editing | entry::Outcome::Cancel => None,
+    }
+}
+
 /// Discard the current text entry of a value control.
 pub fn close_value_entry(ctx: &Context, id: Id) {
     entry::discard(ctx, id);

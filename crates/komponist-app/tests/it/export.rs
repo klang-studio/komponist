@@ -9,6 +9,7 @@
 use crate::common::ui::{H, W, harness, harness_at, run_until_within, snapshot_dir};
 use crate::common::{step_until, step_until_within};
 use crate::fake_host;
+use crate::snapshot_region::dialog_snapshot;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,18 +24,18 @@ use komponist_app::dialogs::export::{self as view};
 use komponist_app::settings::{self, Settings};
 use komponist_app::ui_state::{Dialog, FocusArea, StatusKind};
 use komponist_app::{Action, App, ProjectAction, TransportAction, UiAction};
+use komponist_bridge_protocol::RenderMode;
 use komponist_engine::TransportState;
 use komponist_engine::export::{ExportJob, NORMALIZE_TARGET_DB};
 use komponist_engine::testing::TestPanic;
 use komponist_i18n::{Lang, de};
-use komponist_ipc::RenderMode;
 use komponist_model::edits::{self, NewDevice};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{
     ChannelRef, Device, DeviceId, DeviceRole, Document, Meter, PluginFormat, PluginRef, Project,
     Tick, TickRange,
 };
-use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{
     Event, ProcessContext, ProcessStatus, Processor, ProcessorError, StereoIo,
 };
@@ -180,7 +181,7 @@ pub(crate) fn wait_for_export(app: &mut App, what: &str) {
 #[test]
 fn an_unreadable_clap_pad_blocks_wav_export() {
     use komponist_model::plugin_assets::AssetLink;
-    use komponist_plugin_api::device_assets::AssetStatus;
+    use komponist_plugin_contract::device_assets::AssetStatus;
 
     let dir = scratch("unreadable-clap-pad");
     let Some((host, plugin)) =
@@ -1454,14 +1455,6 @@ fn esc_and_the_cancel_button_end_a_running_export() {
 // Snapshots next to S08
 // ------------------------------------------------------------------------------------------------
 
-/// The CPU readout depends on the machine; masked in the snapshots.
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, de::TRANSPORT_CPU) {
-        let rect = cpu.rect();
-        h.mask(rect.expand(2.0));
-    }
-}
-
 /// S08's settings: the defaults into "~/Musik/Exporte".
 fn s08_settings() -> ExportSettings {
     let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/home"), PathBuf::from);
@@ -1483,11 +1476,7 @@ fn snapshot_next_to_s08_in_english() {
     app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
     let mut h = harness_at(app, 1.0);
     h.run_steps(5);
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, komponist_i18n::en::TRANSPORT_CPU) {
-        let rect = cpu.rect();
-        h.mask(rect.expand(2.0));
-    }
-    h.snapshot("export-s08-en-1x");
+    dialog_snapshot(&mut h, "export-s08-en-1x").unwrap();
 }
 
 #[test]
@@ -1506,9 +1495,7 @@ fn snapshots_next_to_s08() {
         app.dispatch(Action::Project(ProjectAction::OpenExportDialog));
         let mut h = harness_at(app, ppp);
         h.run_steps(5);
-        mask_cpu(&mut h);
-        h.snapshot(format!("export-s08-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(dialog_snapshot(&mut h, &format!("export-s08-{ppp}x")));
     }
     // "danach · Fortschritt": 62 % of 00:33.0 at 6.2 × real time, peak −2.4 dBFS.
     let model = view::Model {
@@ -1535,9 +1522,7 @@ fn snapshots_next_to_s08() {
             App::headless(demo_project()),
         );
     h.run_steps(4);
-    mask_cpu(&mut h);
-    h.snapshot("export-progress-1x");
-    results.extend_harness(&mut h);
+    results.add(dialog_snapshot(&mut h, "export-progress-1x"));
     // The demo references external devices that the packaged fixture catalog cannot resolve.
     let dir = scratch("snapshot");
     let mut app = App::headless(demo_project());
@@ -1547,8 +1532,6 @@ fn snapshots_next_to_s08() {
         if dialog.stage == komponist_app::ui_state::ExportStage::Devices));
     let mut h = harness(app);
     h.run_steps(3);
-    mask_cpu(&mut h);
-    h.snapshot("export-devices-1x");
-    results.extend_harness(&mut h);
+    results.add(dialog_snapshot(&mut h, "export-devices-1x"));
     results.unwrap();
 }

@@ -23,7 +23,7 @@ use komponist_audio::StreamConfig;
 use komponist_i18n::Lang;
 use komponist_model::project::DRUM_SAMPLER_CLAP_ID;
 use komponist_model::{PluginFormat, PluginRef};
-use komponist_plugins::PluginDirs;
+use komponist_plugin_manager::PluginDirs;
 use komponist_tokens::size;
 
 use crate::actions::{BitDepth, ExportRange, ExportSettings};
@@ -209,7 +209,7 @@ impl Favorite {
         Favorite {
             format: plugin.format,
             id: plugin.id.clone(),
-            bundled: komponist_plugins::requires_bundled(plugin),
+            bundled: komponist_plugin_manager::requires_bundled(plugin),
             preset: None,
         }
     }
@@ -222,7 +222,7 @@ impl Favorite {
     fn matches_plugin(&self, plugin: &PluginRef) -> bool {
         self.format == plugin.format
             && self.id == plugin.id
-            && self.bundled == komponist_plugins::requires_bundled(plugin)
+            && self.bundled == komponist_plugin_manager::requires_bundled(plugin)
     }
 }
 
@@ -339,10 +339,9 @@ impl PanelSettings {
                 .inspector
                 .filter(|v| v.is_finite())
                 .map(crate::layout::clamp_inspector),
-            dock: sizes
-                .dock
-                .filter(|v| v.is_finite())
-                .map(|v| v.max(size::dock::MIN)),
+            dock_tabs: sizes
+                .dock_tabs
+                .map(|v| v.is_finite().then(|| v.max(size::dock::MIN))),
         });
         layout.dock_open = self.show_dock;
     }
@@ -684,7 +683,12 @@ mod tests {
         let s = Settings::load(&dir.join(FILE_NAME)).unwrap();
         assert_eq!(s, Settings::default());
         assert_eq!(s.panels.left, Some(crate::ui_state::SidebarArea::Browser));
-        assert!(s.panels.sizes.iter().all(|sizes| sizes.dock.is_none()));
+        assert!(
+            s.panels
+                .sizes
+                .iter()
+                .all(|sizes| sizes.dock_tabs == crate::ui_state::DockHeights::default())
+        );
     }
 
     #[test]
@@ -700,7 +704,8 @@ mod tests {
         s.panels.left = None;
         s.panels.inspector = false;
         s.panels.sizes[2].inspector = Some(320.0);
-        s.panels.sizes[2].dock = Some(400.0);
+        s.panels.sizes[2].dock_tabs.mixer = Some(400.0);
+        s.panels.sizes[2].dock_tabs.devices = Some(320.0);
         s.export = Some(default_export("Night Drive", dir.clone()));
         s.favorites.toggle(&PluginRef {
             format: PluginFormat::Clap,
@@ -770,7 +775,8 @@ mod tests {
         let mut settings = PanelSettings::default();
         settings.sizes[0].sidebar = Some(9000.0);
         settings.sizes[1].sidebar = Some(10.0);
-        settings.sizes[2].dock = Some(f32::NAN);
+        settings.sizes[2].dock_tabs.editor = Some(f32::NAN);
+        settings.sizes[2].dock_tabs.mixer = Some(10.0);
         settings.sizes[2].inspector = Some(9000.0);
         settings.sizes[1].inspector = Some(10.0);
         settings.apply_to(&mut layout);
@@ -778,7 +784,8 @@ mod tests {
         assert_eq!(layout.sizes[1].sidebar, Some(size::browser::MIN));
         assert_eq!(layout.sizes[2].inspector, Some(size::inspector::MAX));
         assert_eq!(layout.sizes[1].inspector, Some(size::inspector::MIN));
-        assert_eq!(layout.sizes[2].dock, None);
+        assert_eq!(layout.sizes[2].dock_tabs.editor, None);
+        assert_eq!(layout.sizes[2].dock_tabs.mixer, Some(size::dock::MIN));
     }
 
     #[test]

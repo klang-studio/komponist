@@ -987,7 +987,7 @@ param-general-sampler-velocity-target = Velocity target
 param-general-sampler-velocity-depth = Velocity depth
 param-general-sampler-pitch = Pitch
 
-## surf (`builtin-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
+## surf (`bundled-devices/surf/`), the wavetable instrument (#107). Oscillator B's octave and fine tune are volt's.
 
 # surf: the wavetable of oscillator A.
 param-surf-table-a = Table A
@@ -1058,7 +1058,7 @@ choice-surf-table-resonance = Resonance
 # surf: factory wavetable.
 choice-surf-table-random = Random
 
-## pixel (`builtin-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
+## pixel (`bundled-devices/pixel/`), the chiptune instrument (#419). The note values (1/16, 1/8T …) are notation and stay in code.
 
 # pixel: the oscillator's shape (also the vibrato's shape).
 param-pixel-shape = Shape
@@ -1364,3 +1364,465 @@ label-pixel-sequence-description = Step values of the selected sequence
 
 # pixel: accessible description of the vibrato graph.
 label-pixel-vibrato-description = Vibrato shape with delay and fade
+
+## kessel (`crates/bundled-devices/kessel/`).
+
+# kessel: a parameter's full name for automation and the parameter list, $part is the part („Bassdrum“, „Tom 2“), $name the parameter's name on the card.
+param-kessel-qualified = { $part } { $name }
+
+# kessel: model switch of a part (acoustic or analog).
+param-kessel-model = Model
+
+# kessel: tuning of a part in semitones.
+param-kessel-tuning = Tuning
+
+# kessel: level of a part.
+param-kessel-level = Level
+
+# kessel: diameter of a drum in inches.
+param-kessel-size = Size
+
+# kessel: how far the pitch falls after a hard hit.
+param-kessel-pitch-drop = Pitch Drop
+
+# kessel: thickness of the batter head.
+param-kessel-head = Head
+
+# kessel: the kick's resonant head (closed, ported, none).
+param-kessel-reso-head = Reso Head
+
+# kessel: tuning of the kick's resonant head against the batter head.
+param-kessel-reso-tuning = Reso Tuning
+
+# kessel: damping of a drum head.
+param-kessel-damping = Damping
+
+# kessel: level of the kick's shell resonances.
+param-kessel-shell-resonance = Shell Ring
+
+# kessel: material of the snare shell.
+param-kessel-shell = Shell
+
+# kessel: the kick's beater (felt, wood, plastic).
+param-kessel-beater = Beater
+
+# kessel: where the stick or beater hits, from the center to the edge.
+param-kessel-strike = Strike Point
+
+# kessel: distance of the close microphone.
+param-kessel-mic = Mic Distance
+
+# kessel: snare depth in inches; also the depth of an analog pitch envelope.
+param-kessel-depth = Depth
+
+# kessel: level of the snare head's upper modes.
+param-kessel-overtones = Overtones
+
+# kessel: tension of the snare wires.
+param-kessel-wire-tension = Wire Tension
+
+# kessel: amount of the snare wires' buzz.
+param-kessel-wires = Wires
+
+# kessel: ring of the snare rim on rimshots and cross-sticks.
+param-kessel-rim-tone = Rim Tone
+
+# kessel: weight of the stick.
+param-kessel-stick = Stick Weight
+
+# kessel: number of clappers.
+param-kessel-hands = Hands
+
+# kessel: timing spread of the clappers or bursts; also the frequency spread of an analog cymbal.
+param-kessel-spread = Spread
+
+# kessel: the cavity between the palms, from darker to brighter.
+param-kessel-cavity = Cavity
+
+# kessel: click of the analog kick.
+param-kessel-click = Click
+
+# kessel: decay of a part.
+param-kessel-decay = Decay
+
+# kessel: saturation of the analog kick.
+param-kessel-drive = Drive
+
+# kessel: tone filter of the analog kick.
+param-kessel-tone = Tone
+
+# kessel: frequency ratio of the analog snare's two resonators.
+param-kessel-interval = Interval
+
+# kessel: noise level of an analog part.
+param-kessel-noise = Noise
+
+# kessel: decay of the analog snare's noise.
+param-kessel-noise-decay = Noise Decay
+
+# kessel: brightness of a part.
+param-kessel-brightness = Brightness
+
+# kessel: how far the hi-hat opens on an open hit.
+param-kessel-opening = Opening
+
+# kessel: foot pressure on the closed hi-hat.
+param-kessel-pressure = Pressure
+
+# kessel: level of the hi-hat pedal chick.
+param-kessel-pedal = Pedal
+
+# kessel: closed hi-hat played with the stick tip or its shoulder.
+param-kessel-tip = Tip–Shoulder
+
+# kessel: decay of the analog hi-hat's closed sound.
+param-kessel-closed = Closed
+
+# kessel: decay of the analog hi-hat's open sound.
+param-kessel-open = Open
+
+# kessel: level of the ride bell.
+param-kessel-bell = Bell
+
+# kessel: sizzle of the ride's rivets.
+param-kessel-rivets = Rivets
+
+# kessel: tuning of the whole kit.
+param-kessel-kit-tuning = Kit Tuning
+
+# kessel: how strongly velocity changes the strike force.
+param-kessel-dynamics = Dynamics
+
+# kessel: stereo image from the drummer's or the audience's side.
+param-kessel-perspective = Perspective
+
+# kessel: level of the overhead microphones.
+param-kessel-overheads = Overheads
+
+# kessel: level of the kit room.
+param-kessel-room = Room
+
+# kessel: size of the kit room.
+param-kessel-room-size = Room Size
+
+# kessel: model switch, the acoustic model.
+choice-kessel-model-acoustic = Acoustic
+
+# kessel: model switch, the analog circuit.
+choice-kessel-model-analog = Analog
+
+# kessel: the kick's two-operator phase modulation model and its controls.
+choice-kessel-model-fm = FM
+label-kessel-fm-ratio = Ratio
+label-kessel-fm-modulation = Modulation
+label-kessel-fm-mod-decay = Modulation decay
+label-kessel-fm-feedback = Feedback
+label-kessel-card-fm-feedback = Feedback
+label-kessel-card-fm-modulation = Mod.
+label-kessel-card-fm-mod-decay = Mod time
+
+# kessel: resonant head without a port.
+choice-kessel-head-closed = Closed
+
+# kessel: resonant head with a port.
+choice-kessel-head-ported = Ported
+
+# kessel: no resonant head.
+choice-kessel-head-none = None
+
+# kessel: felt beater.
+choice-kessel-beater-felt = Felt
+
+# kessel: wooden beater.
+choice-kessel-beater-wood = Wood
+
+# kessel: plastic beater.
+choice-kessel-beater-plastic = Plastic
+
+# kessel: wooden snare shell.
+choice-kessel-shell-wood = Wood
+
+# kessel: brass snare shell.
+choice-kessel-shell-brass = Brass
+
+# kessel: steel snare shell.
+choice-kessel-shell-steel = Steel
+
+# kessel: stereo image from the drummer's seat (hi-hat left).
+choice-kessel-perspective-drummer = Drummer
+
+# kessel: stereo image from the audience (hi-hat right).
+choice-kessel-perspective-audience = Audience
+
+# kessel: page and tab of the kit bus.
+page-kessel-kit = Kit
+
+# kessel: page, tab and pad of the kick.
+page-kessel-kick = Kick
+
+# kessel: page, tab and pad of the snare.
+page-kessel-snare = Snare
+
+# kessel: page, tab and pad of the hi-hat.
+page-kessel-hats = Hi-hat
+
+# kessel: page, tab and pad of the three toms.
+page-kessel-toms = Toms
+
+# kessel: page, tab and pad of the ride.
+page-kessel-ride = Ride
+
+# kessel: page, tab and pad of the crash.
+page-kessel-crash = Crash
+
+# kessel: the switch above the toms page that picks tom 1, 2 or 3.
+label-kessel-tom = Tom
+
+# kessel: snare articulation and step row, the rimshot.
+label-kessel-rimshot = Rimshot
+
+# kessel: snare articulation and step row, the cross-stick.
+label-kessel-cross-stick = Cross-stick
+
+# kessel: snare articulation and step row, the hand clap.
+label-kessel-clap = Clap
+
+# kessel: hi-hat articulation and step row, the pedal chick.
+label-kessel-pedal = Pedal
+
+# kessel: ride articulation and step row, the bell.
+label-kessel-bell = Bell
+
+# kessel: the card's texts where a part's parameter name does not fit one cell (52 points of
+# `type.device-label`); the full name stays in every other view (#580).
+# kessel card: the overhead level on the kit page.
+label-kessel-card-overheads = Overhead
+# kessel card: the kit's sympathetic resonance and the analog hi-hat's resonance.
+label-kessel-card-resonance = Reso
+# kessel card: the kick's resonant head.
+label-kessel-card-reso-head = Reso
+# kessel card: the kick's resonant head tuning.
+label-kessel-card-reso-tuning = Reso Tn.
+# kessel card: the kick's shell ring.
+label-kessel-card-shell-ring = Shell Ring
+# kessel card: the kick's microphone distance.
+label-kessel-card-mic = Mic Dist.
+# kessel card: the strike point of kick, snare and toms.
+label-kessel-card-strike = Strike
+# kessel card: the snare wires' tension.
+label-kessel-card-wire-tension = Tension
+# kessel card: the snare's rim tone.
+label-kessel-card-rim-tone = Rim Tone
+# kessel card: the stick weight on the snare.
+label-kessel-card-stick = Stick
+# kessel card: the analog snare's noise decay.
+label-kessel-card-noise-decay = Tail
+# kessel card: the brightness of a part.
+label-kessel-card-brightness = Bright
+# kessel card: the analog clap's brightness.
+label-kessel-card-clap-tone = Clap Tone
+# kessel card: the analog clap's decay.
+label-kessel-card-clap-decay = Clap Time
+# kessel card: the hi-hat's stick part, tip to shoulder.
+label-kessel-card-tip = Stick Part
+
+## Forte
+forte-model = Model
+forte-hardness = Hardness
+forte-wood = Wood
+forte-distance = Distance
+forte-position = Position
+forte-character = Character
+forte-age = Wear
+forte-dynamics = Dynamics
+forte-curve = Curve
+forte-decay = Decay
+forte-brightness = Brightness
+forte-resonance = Resonance
+forte-damper = Damping
+forte-noise = Noise
+forte-release = Release
+forte-drive = Drive
+forte-tone = Tone
+forte-depth = Depth
+forte-stereo = Stereo
+forte-rate = Rate
+forte-volume = Volume
+forte-mechanism = Mechanism
+forte-amp = Amplifier
+forte-tremolo = Tremolo
+forte-hammer = Hammer
+forte-bar = Tine
+forte-reed = Reed
+forte-mute = Damper
+forte-pickup = Pickup
+forte-strike = Strike
+forte-tine-model = Tine
+forte-reed-model = Reed
+forte-combo = Stereo combo
+
+forte-left = L
+forte-right = R
+forte-upper-handle = Move upper pickup
+forte-lower-handle = Move lower pickup
+forte-handle = Move pickup
+forte-upright-model = Upright
+forte-felt = Felt
+forte-spread = Spread
+forte-stiffness = Stiffness
+forte-coupling = Coupling
+forte-body = Body
+forte-warmth = Warmth
+forte-width = Width
+forte-tail = Tail
+forte-strings = Strings
+forte-soundboard = Soundboard
+
+## Pipe
+pipe-model = Model
+pipe-volume = Volume
+pipe-expression = Expression
+pipe-tuning = Tuning
+pipe-split = Split
+pipe-touch = Touch
+pipe-drawbar-16 = 16′
+pipe-drawbar-5-1-3 = 5⅓′
+pipe-drawbar-8 = 8′
+pipe-drawbar-4 = 4′
+pipe-drawbar-2-2-3 = 2⅔′
+pipe-drawbar-2 = 2′
+pipe-drawbar-1-3-5 = 1⅗′
+pipe-drawbar-1-1-3 = 1⅓′
+pipe-drawbar-1 = 1′
+pipe-pedal-16 = Pedal 16′
+pipe-pedal-8 = Pedal 8′
+pipe-percussion = Percussion
+pipe-perc-harmonic = Harmonic
+pipe-perc-soft = Perc. soft
+pipe-perc-fast = Perc. fast
+pipe-scanner = Vibrato
+pipe-click = Key click
+pipe-leakage = Leakage
+pipe-tab-16 = 16′
+pipe-tab-8 = 8′
+pipe-tab-4 = 4′
+pipe-tab-2 = 2′
+pipe-reed = Reed
+pipe-brightness = Brightness
+pipe-vibrato-depth = Vibrato depth
+pipe-vibrato-rate = Vibrato rate
+pipe-bass-16 = Bass 16′
+pipe-bass-8 = Bass 8′
+pipe-bass-level = Bass level
+pipe-drive = Drive
+pipe-rotor-speed = Rotor
+pipe-rotor-acceleration = Acceleration
+pipe-rotor-balance = Horn/drum
+pipe-rotor-mics = Mics
+pipe-rotor-off = Rotor off
+pipe-register = Stops
+pipe-works = Works
+pipe-tonewheel = Tonewheel
+pipe-transistor = Transistor
+pipe-off = Off
+pipe-second = Second
+pipe-third = Third
+pipe-scanner-v1 = V1
+pipe-scanner-v2 = V2
+pipe-scanner-v3 = V3
+pipe-scanner-c1 = C1
+pipe-scanner-c2 = C2
+pipe-scanner-c3 = C3
+pipe-stop = Stop
+pipe-slow = Slow
+pipe-fast = Fast
+pipe-card-volume = Volume
+pipe-card-expression = Expr.
+pipe-card-leakage = Leakage
+pipe-card-brightness = Bright
+pipe-card-vibrato-depth = Vib. depth
+pipe-card-vibrato-rate = Vib. rate
+pipe-card-bass-level = Bass
+pipe-card-rotor-acceleration = Ramp
+pipe-card-rotor-balance = Balance
+
+quartett-model = Model
+quartett-model-choice-0 = Violin
+quartett-model-choice-1 = Viola
+quartett-model-choice-2 = Cello
+quartett-model-choice-3 = Double bass
+quartett-volume = Volume
+quartett-dynamics = Dynamics
+quartett-auto-dynamics = Auto dynamics
+quartett-tuning = Tuning
+quartett-players = Players
+quartett-players-choice-0 = Solo
+quartett-players-choice-1 = Duo
+quartett-width = Width
+quartett-articulation = Articulation
+quartett-articulation-choice-0 = Arco
+quartett-articulation-choice-1 = Spiccato
+quartett-articulation-choice-2 = Tremolo
+quartett-articulation-choice-3 = Pizzicato
+quartett-articulation-choice-4 = Col legno
+quartett-articulation-choice-5 = Harmonics
+quartett-key-switches = Key switches
+quartett-string-auto = String
+quartett-string-auto-choice-0 = Auto
+quartett-string-auto-choice-1 = IV
+quartett-string-auto-choice-2 = III
+quartett-string-auto-choice-3 = II
+quartett-string-auto-choice-4 = I
+quartett-open-strings = Open strings
+quartett-open-strings-choice-0 = Avoid
+quartett-open-strings-choice-1 = Allow
+quartett-portamento-threshold = Portamento threshold
+quartett-portamento-time = Portamento time
+quartett-bend-range = Bend range
+quartett-vibrato = Vibrato
+quartett-vibrato-rate = Vibrato rate
+quartett-vibrato-onset = Vibrato onset
+quartett-tremolo-rate = Tremolo rate
+quartett-tremolo-sync = Tremolo sync
+quartett-tremolo-sync-choice-0 = Free
+quartett-tremolo-sync-choice-1 = 1/16
+quartett-tremolo-sync-choice-2 = 1/32
+quartett-spiccato-length = Spiccato length
+quartett-release = Release
+quartett-release-choice-0 = Short
+quartett-release-choice-1 = Natural
+quartett-release-choice-2 = Long
+quartett-pressure = Pressure
+quartett-contact-point = Contact point
+quartett-bow-noise = Bow noise
+quartett-attack = Attack
+quartett-strings = Strings
+quartett-strings-choice-0 = Gut
+quartett-strings-choice-1 = Synthetic
+quartett-strings-choice-2 = Steel
+quartett-pluck-position = Pluck position
+quartett-snap = Snap
+quartett-mute = Mute
+quartett-resonance = Coupling
+quartett-wolf = Wolf
+quartett-body = Tone
+quartett-perspective = Perspective
+quartett-perspective-choice-0 = Close
+quartett-perspective-choice-1 = Room
+quartett-perspective-choice-2 = Hall
+quartett-play = Play
+quartett-bow = Bow
+quartett-instrument = Instrument
+quartett-corpus = Body
+quartett-card-portamento-threshold = Threshold
+quartett-card-portamento-time = Glide
+quartett-card-vibrato-rate = Vib rate
+quartett-card-vibrato-onset = Onset
+quartett-card-tremolo-rate = Tremolo
+quartett-card-spiccato-length = Spiccato
+quartett-card-contact-point = Contact
+quartett-card-bow-noise = Noise
+quartett-card-bend-range = Bend
+quartett-card-pluck-position = Pluck
+quartett-card-body = Tone
+quartett-card-key-switches = Key switches

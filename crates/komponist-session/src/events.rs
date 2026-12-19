@@ -4,7 +4,7 @@ use komponist_audio::{AudioState, HostKind};
 use komponist_engine::automation::PluginParamBatch;
 use komponist_engine::{EngineEvent, SlotId};
 use komponist_model::{DeviceId, Tick, TrackId};
-use komponist_plugins::PluginManagerEvent;
+use komponist_plugin_manager::PluginManagerEvent;
 
 use crate::Session;
 
@@ -175,7 +175,7 @@ mod tests {
     use komponist_model::automation::{AutomationMode, AutomationOwner, AutomationTarget};
     use komponist_model::edits::automation as edits;
     use komponist_model::{Device, DeviceRole, Document, PluginRef, Project};
-    use komponist_plugins::{Catalog, DeviceStatus, ProcessorSetup};
+    use komponist_plugin_manager::{Catalog, DeviceStatus, ProcessorSetup};
     use komponist_processor::Processor;
 
     use crate::device_host::{

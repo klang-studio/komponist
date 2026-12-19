@@ -1288,6 +1288,34 @@ pub fn set_step_rows(project: &Project, clip: ClipId, rows: &[StepRowSpec]) -> E
     })
 }
 
+/// Inserts a step row named `row.name` on `row.note` at `index` (clamped to the row count), with
+/// every step off (the step sequencer's row menu).
+pub fn add_step_row(project: &Project, clip: ClipId, index: usize, row: StepRowSpec) -> EditResult {
+    let name = valid_name(&row.name)?;
+    with_step_clip(project, clip, |s| {
+        let index = index.min(s.rows.len());
+        s.rows.insert(index, new_step_row(&name, row.note));
+        Ok(())
+    })
+}
+
+/// Removes step row `row` with its steps. A step clip keeps at least one row.
+pub fn remove_step_row(project: &Project, clip: ClipId, row: usize) -> EditResult {
+    with_step_clip(project, clip, |s| {
+        if row >= s.rows.len() {
+            return Err(EditError::IndexOutOfRange {
+                what: "step row",
+                index: row,
+            });
+        }
+        if s.rows.len() == 1 {
+            return Err(EditError::Invalid("a step clip keeps at least one row"));
+        }
+        s.rows.remove(row);
+        Ok(())
+    })
+}
+
 /// "Als MIDI-Clip": turns a step clip into a MIDI clip with the same id, name, start and length.
 /// The notes are what the step clip plays (pattern repeated over the clip length, swing and
 /// ratchets applied, muted and non-soloed rows left out). Steps with probability 0 are left out;

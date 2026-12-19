@@ -39,17 +39,79 @@
           "maxItems": 16,
           "items": {
             "type": "object",
-            "required": ["note", "asset_slot"],
+            "required": ["note"],
+            "anyOf": [{ "required": ["asset_slot"] }, { "required": ["name"] }],
             "properties": {
               "note": { "type": "integer", "minimum": 0, "maximum": 127 },
-              "asset_slot": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+              "asset_slot": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+              "name": { "$ref": "#/$defs/labels" },
+              "articulations": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "required": ["note", "name"],
+                  "properties": {
+                    "note": { "type": "integer", "minimum": 0, "maximum": 127 },
+                    "name": { "$ref": "#/$defs/labels" },
+                    "default_row": { "type": "boolean" }
+                  }
+                }
+              }
             }
           }
         },
+        "presentation": { "enum": ["grid", "tabs"] },
+        "overview": { "type": "boolean" },
         "activity_tap": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
         "follow_param": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
       },
       "dependentRequired": { "follow_param": ["activity_tap"] }
+    },
+    "param_groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["key", "name", "params"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+          "name": { "$ref": "#/$defs/labels" },
+          "params": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+          },
+          "page": { "type": "integer", "minimum": 0, "maximum": 15 }
+        }
+      }
+    },
+    "group_presets": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": ["group", "name"],
+        "properties": {
+          "group": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+          "name": { "$ref": "#/$defs/labels" },
+          "values": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "required": ["param_id", "value"],
+              "properties": {
+                "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+                "value": { "type": "number" }
+              }
+            }
+          }
+        }
+      }
     },
     "author_ids": {
       "type": "object",
@@ -249,6 +311,16 @@
     {
       "if": {
         "required": ["required_capabilities"],
+        "properties": { "required_capabilities": { "contains": { "const": "param-groups" } } }
+      },
+      "then": { "required": ["param_groups"] },
+      "else": {
+        "not": { "anyOf": [{ "required": ["param_groups"] }, { "required": ["group_presets"] }] }
+      }
+    },
+    {
+      "if": {
+        "required": ["required_capabilities"],
         "properties": { "required_capabilities": { "contains": { "const": "value-tables" } } }
       },
       "then": { "required": ["value_tables", "parameter_value_tables"] },
@@ -317,6 +389,57 @@
             "cells": { "items": { "properties": {
               "canvas": { "not": { "required": ["fm_topology"] } }
             } } }
+          } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": ["required_capabilities"],
+          "properties": { "required_capabilities": { "contains": { "const": "device-canvas" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": {
+              "canvas": { "not": { "anyOf": [
+                { "required": ["view_box"] }, { "required": ["labels"] }, { "required": ["live"] }
+              ] } }
+            } } }
+          } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": ["required_capabilities"],
+          "properties": { "required_capabilities": { "contains": { "const": "option-variants" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": {
+              "selector": { "not": { "required": ["option_variants"] } }
+            } } }
+          } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": ["required_capabilities"],
+          "properties": { "required_capabilities": { "contains": { "const": "slider-lists" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "pages": { "items": { "properties": {
+            "cells": { "items": { "properties": { "widget": { "not": { "const": "slider_list" } } } } }
           } } }
         }
       }
@@ -1096,6 +1219,86 @@
         }
       }
     },
+    "slider_row": {
+      "type": "object",
+      "required": ["param_id"],
+      "properties": {
+        "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+        "labels": { "$ref": "#/$defs/labels" },
+        "shown_when": {
+          "type": "object",
+          "required": ["param_id", "min", "max"],
+          "properties": {
+            "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+          }
+        }
+      }
+    },
+    "slider_list_cell": {
+      "type": "object",
+      "required": ["widget", "col", "row", "cols", "rows", "slider_list"],
+      "properties": {
+        "widget": { "const": "slider_list" },
+        "col": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "row": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "cols": { "type": "integer", "minimum": 2, "maximum": 14 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "follows": { "$ref": "#/$defs/selection_key" },
+        "selector": {
+          "allOf": [
+            { "$ref": "#/$defs/selector_payload" },
+            { "not": { "anyOf": [{ "required": ["option_headings"] }, { "required": ["linked"] }] } }
+          ]
+        },
+        "slider_list": {
+          "type": "object",
+          "required": ["sections"],
+          "properties": {
+            "min_rows": { "type": "integer", "minimum": 1, "maximum": 12, "default": 1 },
+            "sections": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "required": ["rows"],
+                  "properties": {
+                    "labels": { "$ref": "#/$defs/labels" },
+                    "rows": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 12,
+                      "items": { "$ref": "#/$defs/slider_row" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["half"] },
+          { "required": ["param_id"] },
+          { "required": ["labels"] },
+          { "required": ["choices"] },
+          { "required": ["variants"] },
+          { "required": ["value_variants"] },
+          { "required": ["selector", "follows"] },
+          { "required": ["graph"] },
+          { "required": ["canvas"] },
+          { "required": ["enabled_when"] },
+          { "required": ["disabled_by"] }
+        ]
+      }
+    },
     "param_list_column": {
       "type": "object",
       "required": ["kind", "labels", "weight"],
@@ -1281,6 +1484,24 @@
           "items": { "$ref": "#/$defs/labels" }
         },
         "linked": { "$ref": "#/$defs/selection_key" },
+        "option_variants": {
+          "type": "object",
+          "required": ["param_id", "variants"],
+          "properties": {
+            "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
+            "variants": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": { "$ref": "#/$defs/labels" }
+              }
+            }
+          }
+        },
         "option_headings": {
           "type": "array",
           "maxItems": 16,
@@ -1383,6 +1604,7 @@
             "properties": {
               "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
               "labels": { "$ref": "#/$defs/labels" },
+              "card_labels": { "$ref": "#/$defs/labels" },
               "choices": {
                 "type": "array",
                 "minItems": 2,
@@ -1450,6 +1672,7 @@
                   "properties": {
                     "param_id": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
                     "labels": { "$ref": "#/$defs/labels" },
+                    "card_labels": { "$ref": "#/$defs/labels" },
                     "choices": {
                       "type": "array",
                       "minItems": 2,
@@ -1535,7 +1758,8 @@
         },
         { "$ref": "#/$defs/action_menu_cell" },
         { "$ref": "#/$defs/param_list_cell" },
-        { "$ref": "#/$defs/param_grid_cell" }
+        { "$ref": "#/$defs/param_grid_cell" },
+        { "$ref": "#/$defs/slider_list_cell" }
       ]
     },
     "pad_grid_cell": {
@@ -1586,6 +1810,32 @@
           "type": "boolean",
           "default": false
         },
+        "view_box": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        },
+        "labels": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+          "additionalProperties": { "$ref": "#/$defs/labels" }
+        },
+        "live": {
+          "type": "object",
+          "required": ["tap", "channels"],
+          "properties": {
+            "tap": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" },
+            "channels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])" }
+            }
+          }
+        },
         "fm_topology": {
           "type": "object",
           "required": ["selector"],
@@ -1610,13 +1860,24 @@
           }
         }
       },
-      "if": { "required": ["fm_topology"] },
-      "then": {
-        "properties": {
-          "show_title": { "const": false },
-          "horizontal_viewport": { "const": false }
+      "allOf": [
+        {
+          "if": { "required": ["fm_topology"] },
+          "then": {
+            "properties": {
+              "show_title": { "const": false },
+              "horizontal_viewport": { "const": false }
+            },
+            "not": { "anyOf": [
+              { "required": ["view_box"] }, { "required": ["labels"] }, { "required": ["live"] }
+            ] }
+          }
+        },
+        {
+          "if": { "required": ["view_box"] },
+          "then": { "properties": { "horizontal_viewport": { "const": false } } }
         }
-      }
+      ]
     },
     "canvas_cell": {
       "type": "object",

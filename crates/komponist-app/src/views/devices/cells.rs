@@ -14,7 +14,8 @@ use komponist_device_dsp::eq_curve::CURVE_RATE;
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
 use komponist_model::params::{ParamContext, ParamId, ParamKind, Scale, Unit, resolve};
-use komponist_plugin_api::device_assets::{AssetKind, AssetStatus};
+use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus};
+use komponist_plugin_contract::native_layout::PadBank;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::typography;
 use komponist_tokens::{TrackPalette, color, device, radius};
@@ -97,9 +98,54 @@ pub(crate) fn selected_pad(ctx: &egui::Context, device: DeviceId) -> usize {
     selected_entry(&context(ctx, device), SEL, 255).saturating_sub(1)
 }
 
-/// Selects pad `pad` (0-based) of the sampler `device`.
+/// Selects pad `pad` (0-based) of the sampler `device` and shows its page.
 pub(crate) fn select_pad(ctx: &egui::Context, device: DeviceId, pad: usize) {
     set_context(ctx, device, SEL, pad + 1);
+    set_context(ctx, device, PAD_OVERVIEW, 0);
+}
+
+/// Selects pad `pad` (0-based) of `device` as the user's explicit choice (a click on its tab or
+/// cell). Unlike [`select_pad`] it counts also when the pad is already selected, so the next
+/// `App::sync_pads` moves the step cursor to the pad's row after a hit chose the pad.
+pub(crate) fn choose_pad(ctx: &egui::Context, device: DeviceId, pad: usize) {
+    select_pad(ctx, device, pad);
+    ctx.data_mut(|d| {
+        let count = d.get_temp_mut_or_default::<u32>(choices_id(device));
+        *count = count.wrapping_add(1);
+    });
+}
+
+/// How many explicit pad choices ([`choose_pad`]) `device` has seen; only changes matter.
+pub(crate) fn pad_choices(ctx: &egui::Context, device: DeviceId) -> u32 {
+    ctx.data(|d| d.get_temp(choices_id(device)).unwrap_or(0))
+}
+
+fn choices_id(device: DeviceId) -> Id {
+    Id::NULL.with(("komponist_pad_choices", device.0))
+}
+
+/// The context placeholder that is `0` while a pad bank with an overview page shows a pad's page;
+/// unset (the start) or `1`, the overview page shows.
+const PAD_OVERVIEW: &str = "pad_overview";
+
+/// Shows the overview page of `device`'s pad bank; the selected pad stays selected.
+pub(crate) fn show_pad_overview(ctx: &egui::Context, device: DeviceId) {
+    set_context(ctx, device, PAD_OVERVIEW, 1);
+}
+
+/// Whether `device` shows the overview page if its pad bank has one.
+pub(crate) fn pad_overview_page(ctx: &egui::Context, device: DeviceId) -> bool {
+    context(ctx, device).get(PAD_OVERVIEW) != Some("0")
+}
+
+/// The page `device`'s pad bank `bank` shows: the overview page, or the selected pad's page.
+/// Local navigation: it never writes a parameter.
+pub(crate) fn pad_bank_page(ctx: &egui::Context, device: DeviceId, bank: &PadBank) -> usize {
+    if bank.overview && pad_overview_page(ctx, device) {
+        0
+    } else {
+        bank.first_pad_page() + selected_pad(ctx, device).min(bank.pads.len().saturating_sub(1))
+    }
 }
 
 /// Sets placeholder `key` of `device`'s context (the selected EQ band, the operator whose envelope
@@ -134,20 +180,25 @@ pub(crate) fn draw_cell(
     let mut ctx = context(cu.ctx(), card.device);
     ctx.fill_missing(defaults);
     let native = card.native_cell(cell);
-    if let Some(selector) = native.and_then(|cell| cell.selector.as_ref()) {
+    // A slider list draws its own selector as tabs.
+    if let Some(selector) = native
+        .filter(|_| cell.widget != WidgetKind::SliderList)
+        .and_then(|cell| cell.selector.as_ref())
+    {
         let layout = card.native_layout.as_ref().expect("native selector");
         let locale = komponist_ui::lang(cu.ctx()).code();
         let text = |labels| layout.label(labels, locale).unwrap_or_default();
         let label = text(&selector.labels);
+        let options = card.selector_options(selector);
         let id = native_selection_id(card, &selector.key);
-        let count = selector.options.len();
+        let count = options.len();
         let mut selected = native_selection(cu.ctx(), id, count);
         let changed = if cell.widget == WidgetKind::ColumnSelect {
             draw_column_selector(cu, cell, rect, count, selected, |index| {
-                format!("{label} {}", text(&selector.options[index]))
+                format!("{label} {}", text(&options[index]))
             })
         } else if cell.widget == WidgetKind::Dropdown {
-            let names: Vec<_> = selector.options.iter().map(text).collect();
+            let names: Vec<_> = options.iter().map(text).collect();
             let items: Vec<Item<'_>> = names.iter().map(|name| Item::new(name)).collect();
             let mut details = vec![RowDetails::default(); count];
             for heading in &selector.option_headings {
@@ -164,8 +215,7 @@ pub(crate) fn draw_cell(
             .changed()
             .then_some(selected)
         } else {
-            let entries: Vec<_> = selector
-                .options
+            let entries: Vec<_> = options
                 .iter()
                 .map(|labels| SegmentOption::text(text(labels)))
                 .collect();
@@ -271,7 +321,7 @@ pub(crate) fn draw_cell(
         let name = named
             .and_then(|binding| {
                 let layout = card.native_layout.as_ref()?;
-                let labels = native?.card_labels.as_ref().or(binding.labels.as_ref())?;
+                let labels = binding.card_text(native?.card_labels.as_ref())?;
                 layout.label(labels, komponist_ui::lang(cu.ctx()).code())
             })
             .or_else(|| {
@@ -309,13 +359,14 @@ pub(crate) fn draw_cell(
     if param.is_some_and(|p| waveform_slices::hides_control(card, p.wire)) {
         return;
     }
-    // The card shows the cell's card labels (#471), else the parameter's name.
+    // The card shows the binding's card labels, else the cell's (#471), else the parameter's
+    // name.
     let localized = param.and_then(|param| {
         let layout = card.native_layout.as_ref()?;
-        let labels = if let Some(labels) = native?.card_labels.as_ref() {
+        let labels = if let Some(binding) = variant_control {
+            binding.card_text(native?.card_labels.as_ref())?
+        } else if let Some(labels) = native?.card_labels.as_ref() {
             labels
-        } else if let Some(binding) = variant_control {
-            binding.labels.as_ref()?
         } else {
             native?.labels.as_ref()?
         };
@@ -352,7 +403,8 @@ pub(crate) fn draw_cell(
         }),
         (WidgetKind::Graph, _) => graph(cu, out, card, palette, cell, &ctx, rect),
         (WidgetKind::ActionMenu, _) => action_menu(cu, out, card, cell, rect),
-        (WidgetKind::Canvas, _) => super::canvas::draw(cu, card, cell, palette, rect),
+        (WidgetKind::Canvas, _) => super::canvas::draw(cu, out, card, cell, palette, rect),
+        (WidgetKind::SliderList, _) => super::slider_list::draw(cu, out, card, cell, palette, rect),
         _ => false,
     };
     if !drawn {
@@ -533,7 +585,11 @@ pub(super) fn touch(
         );
     }
     if r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked() {
-        out.push(touch_action(card, p, r.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), r.id);
+        out.push(touch_action(card, p, r.dragged(), gesture));
+    }
+    if r.is_pointer_button_down_on() || r.dragged() {
+        mark_editing(cu.ctx(), card, &[p.wire]);
     }
     let mut enter = Entry::action(t.devices_enter_value(), ParamMenu::Enter);
     if entry.is_none() {
@@ -571,13 +627,13 @@ pub(super) fn touch(
     match pick {
         Some(ParamMenu::Default) => {
             set(out, card, p, p.info.default);
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Enter) => {
             if let Some(text) = entry {
                 open_value_entry(cu.ctx(), r.id, text);
             }
-            out.push(touch_action(card, p, false));
+            out.push(touch_action(card, p, false, None));
         }
         Some(ParamMenu::Automation) => {
             if let Some(owner) = owner {
@@ -609,6 +665,40 @@ fn described<'c>(card: &'c Card, p: &'c Param) -> Option<&'c str> {
     Some(full_name(card, p)).filter(|full| *full != p.name())
 }
 
+/// Records that a gesture on the parameters `wires` of the card's device is in progress in this
+/// frame, for canvases that show it ([`editing`]); a two-axis drag edits two at once.
+pub(super) fn mark_editing(ctx: &egui::Context, card: &Card, wires: &[u32]) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let slot = editing_slot(card);
+        let mut edited = data
+            .get_temp::<(Vec<u32>, u64)>(slot)
+            .filter(|(_, at)| *at == frame)
+            .map(|(edited, _)| edited)
+            .unwrap_or_default();
+        for wire in wires {
+            if !edited.contains(wire) {
+                edited.push(*wire);
+            }
+        }
+        data.insert_temp(slot, (edited, frame));
+    });
+}
+
+/// The parameters a gesture on the card's device edits, if one was in progress in this frame or
+/// the last one (a canvas may draw before the control that is held).
+pub(super) fn editing(ctx: &egui::Context, card: &Card) -> Vec<u32> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<(Vec<u32>, u64)>(editing_slot(card)))
+        .filter(|(_, at)| at + 1 >= frame)
+        .map(|(edited, _)| edited)
+        .unwrap_or_default()
+}
+
+fn editing_slot(card: &Card) -> Id {
+    Id::unique(("komponist_editing", card.device))
+}
+
 /// Opens the undo gesture of parameter `id` of the card's device.
 pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     Action::Plugin(PluginAction::BeginParamGesture {
@@ -617,11 +707,18 @@ pub(super) fn begin_param(card: &Card, id: u32) -> Action {
     })
 }
 
-pub(super) fn touch_action(card: &Card, p: &Param, dragging: bool) -> Action {
+/// The touch of parameter `p`; `gesture` is the gesture of the control while it drags.
+pub(super) fn touch_action(
+    card: &Card,
+    p: &Param,
+    dragging: bool,
+    gesture: Option<crate::actions::GestureToken>,
+) -> Action {
     Action::Ui(UiAction::TouchParam {
         device: card.device,
         param: p.info.id.clone(),
         dragging,
+        gesture,
     })
 }
 
@@ -663,7 +760,7 @@ fn put_param_editor(
     .inner
 }
 
-fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
+pub(super) fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<f64> {
     let percent =
         unit == Unit::Percent && (displayed_unit == "%" || text.trim_end().ends_with('%'));
     if unit == Unit::Hz {
@@ -685,7 +782,7 @@ fn parse_display_number(text: &str, displayed_unit: &str, unit: Unit) -> Option<
 }
 
 /// Keep a typed edit out of the frame's numeric gesture until CLAP parses it.
-fn commit_param_text(
+pub(super) fn commit_param_text(
     out: &mut Vec<Action>,
     card: &Card,
     p: &Param,
@@ -927,7 +1024,7 @@ fn native_choices<'a>(
     card: &'a Card,
     cell: &Cell,
     wire: u32,
-) -> Option<&'a [komponist_plugin_api::native_layout::Choice]> {
+) -> Option<&'a [komponist_plugin_contract::native_layout::Choice]> {
     let native = card.native_cell(cell)?;
     native
         .variant_bindings()
@@ -1011,10 +1108,10 @@ fn segment(
 fn choice_wave(
     card: &Card,
     param: &Param,
-    authored: Option<&[komponist_plugin_api::native_layout::Choice]>,
+    authored: Option<&[komponist_plugin_contract::native_layout::Choice]>,
     index: usize,
 ) -> Option<Wave> {
-    use komponist_plugin_api::native_layout::ChoiceGlyph;
+    use komponist_plugin_contract::native_layout::ChoiceGlyph;
     if card.native_layout.is_some() || param.info.id.plugin_id().is_some() {
         return match authored?.get(index)?.glyph? {
             ChoiceGlyph::WaveSine => Some(Wave::Sine),
@@ -1150,7 +1247,7 @@ const CHOICE_SETTING_EPSILON: f64 = 1e-4;
 pub(super) fn action_menu_list<'c>(
     ctx: &egui::Context,
     card: &'c Card,
-    cell: &'c komponist_plugin_api::native_layout::Cell,
+    cell: &'c komponist_plugin_contract::native_layout::Cell,
 ) -> Option<(&'c str, Vec<(u32, &'c str)>)> {
     let layout = card.native_layout.as_ref()?;
     let locale = komponist_ui::lang(ctx).code();
@@ -1197,7 +1294,7 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
         out.push(edit_device_data(
             card,
             data.revision,
-            komponist_plugin_api::device_data::Edit::Action { id },
+            komponist_plugin_contract::device_data::Edit::Action { id },
             crate::undo_label::device_action(name, label),
         ));
     }
@@ -1209,12 +1306,12 @@ fn action_menu(cu: &mut Ui, out: &mut Vec<Action>, card: &Card, cell: &Cell, rec
 pub(super) fn edit_device_data(
     card: &Card,
     revision: u64,
-    edit: komponist_plugin_api::device_data::Edit,
+    edit: komponist_plugin_contract::device_data::Edit,
     label: String,
 ) -> Action {
     Action::Plugin(PluginAction::EditDeviceData {
         device: card.device,
-        request: komponist_plugin_api::device_data::Request { revision, edit },
+        request: komponist_plugin_contract::device_data::Request { revision, edit },
         label,
     })
 }
@@ -1376,7 +1473,7 @@ fn set_selection(cu: &egui::Context, card: &Card, key: &str, shared: bool, index
     let Some(layout) = &card.native_layout else {
         return;
     };
-    let declaring: Vec<&komponist_plugin_api::native_layout::Page> = if shared {
+    let declaring: Vec<&komponist_plugin_contract::native_layout::Page> = if shared {
         layout.pages.iter().collect()
     } else {
         card.native_page().into_iter().collect()
@@ -1612,23 +1709,29 @@ fn native_pads(
     cell: &Cell,
     palette: &TrackPalette,
     rect: Rect,
-    bank: &komponist_plugin_api::native_layout::PadBank,
+    bank: &PadBank,
 ) {
     let lang = komponist_ui::lang(cu.ctx());
-    let slot = |id| {
+    let slot = |id: Option<u32>| {
+        let id = id?;
         card.asset_slots
             .iter()
             .find(|(slot, _)| slot.id == id && slot.kind == AssetKind::AudioSample)
     };
+    let linked_name = |pad: &komponist_plugin_contract::native_layout::Pad| {
+        card.asset_names.get(&pad.asset_slot?)
+    };
+    // The layout names a pad's page after the pad (or its page labels).
     let names: Vec<_> = bank
         .pads
         .iter()
         .enumerate()
         .map(|(index, pad)| {
-            card.asset_names
-                .get(&pad.asset_slot)
-                .cloned()
-                .unwrap_or_else(|| card.layout.pages[index].name.clone())
+            linked_name(pad).cloned().unwrap_or_else(|| {
+                card.layout.pages[bank.first_pad_page() + index]
+                    .name
+                    .clone()
+            })
         })
         .collect();
     let notes: Vec<_> = bank
@@ -1639,9 +1742,7 @@ fn native_pads(
                 Some(AssetStatus::Missing) => lang.devices_pad_missing().into(),
                 Some(AssetStatus::Loading) => lang.devices_pad_loading().into(),
                 Some(AssetStatus::Failed(_)) => lang.devices_pad_failed().into(),
-                Some(AssetStatus::Empty) | None
-                    if card.asset_names.contains_key(&pad.asset_slot) =>
-                {
+                Some(AssetStatus::Empty) | None if linked_name(pad).is_some() => {
                     lang.devices_pad_loading().into()
                 }
                 _ => note_name(pad.note),
@@ -1667,13 +1768,13 @@ fn native_pads(
     let shown = cu
         .scope_builder(egui::UiBuilder::new().max_rect(rect), |cu| {
             PadGrid::new(&pads, cell.cols, palette)
-                .selected(Some(card.page))
+                .selected(bank.pad_of_page(card.page))
                 .playing(&playing)
                 .show(cu)
         })
         .inner;
     if let Some(index) = shown.clicked {
-        select_pad(cu.ctx(), card.device, index);
+        choose_pad(cu.ctx(), card.device, index);
         out.push(Action::Plugin(PluginAction::AuditionNote {
             device: card.device,
             key: bank.pads[index].note,
@@ -1684,10 +1785,10 @@ fn native_pads(
         return;
     }
     for (index, response) in shown.pads.iter().enumerate() {
-        let id = bank.pads[index].asset_slot;
-        let Some((asset, linked)) = slot(id) else {
+        let Some((asset, linked)) = slot(bank.pads[index].asset_slot) else {
             continue;
         };
+        let id = asset.id;
         if let Some(path) = asset_waveform::dropped_file(cu, card, response.rect, id) {
             select_pad(cu.ctx(), card.device, index);
             out.push(Action::Plugin(PluginAction::SetPluginAsset {
@@ -1886,7 +1987,7 @@ fn graph(
                         .iter()
                         .filter_map(|cell| cell.selector.as_ref())
                         .find(|selector| selector.key == key)?;
-                    let labels = selector.options.get(selected?)?;
+                    let labels = card.selector_options(selector).get(selected?)?;
                     card.native_layout.as_ref()?.label(labels, t.code())
                 })
                 .or_else(|| ctx.get(&format!("{OSC_VIEW}_label")));
@@ -1898,7 +1999,7 @@ fn graph(
     }
     let asset_slot = native_graph.and_then(|graph| graph.asset_slot);
     let fractional_trim = native_graph.is_some_and(|graph| {
-        graph.trim_unit == Some(komponist_plugin_api::native_layout::TrimUnit::SourceFraction)
+        graph.trim_unit == Some(komponist_plugin_contract::native_layout::TrimUnit::SourceFraction)
     });
     let asset = asset_slot.and_then(|id| card.asset_waveforms.get(&id));
     let length = asset.map(|source| source.duration);
@@ -1942,7 +2043,8 @@ fn graph(
         let name = asset_slot
             .and_then(|slot| card.asset_names.get(&slot))
             .map_or_else(|| t.devices_no_sample(), String::as_str);
-        format!("{} · {name}", card.layout.pages[pad].name)
+        let page = card.pad_bank().map_or(0, PadBank::first_pad_page) + pad;
+        format!("{} · {name}", card.layout.pages[page].name)
     });
     let title = pad_title.as_deref().unwrap_or(title);
     if matches!(binding.config, GraphConfig::Steps | GraphConfig::SampleGrid) {
@@ -2357,7 +2459,8 @@ fn graph(
         && let Some(slot) = shown.selected_slot.or(shown.changed.first().map(|c| c.0))
         && let Some(p) = spec.slots.get(slot).and_then(|s| lookup(s))
     {
-        out.push(touch_action(card, p, shown.response.dragged()));
+        let gesture = crate::views::gesture::holding(cu.ctx(), shown.response.id);
+        out.push(touch_action(card, p, shown.response.dragged(), gesture));
     }
     if let (Some(key), Some(handle)) = (binding.select, shown.selected) {
         set_context(cu.ctx(), card.device, key, handle + 1);
@@ -2436,7 +2539,7 @@ fn placeholder(cu: &mut Ui, cell: &Cell, param: Option<&Param>, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::devices::layout::{DeviceLayout, Half, Page};
+    use crate::views::devices::layout::{DeviceLayout, Page};
     use egui::accesskit::Role;
     use egui_kittest::kittest::NodeT as _;
     use egui_kittest::kittest::Queryable as _;
@@ -2445,24 +2548,7 @@ mod tests {
     use komponist_session::spectrum::{Analysis, SpectrumAnalyzer};
     use komponist_ui::widgets::device::cell_rect;
 
-    fn draw_test_cell(
-        ui: &mut Ui,
-        out: &mut Vec<Action>,
-        card: &Card,
-        palette: &TrackPalette,
-        cell: &Cell,
-        rect: Rect,
-    ) {
-        draw_cell(
-            ui,
-            out,
-            card,
-            palette,
-            cell,
-            rect,
-            &choice_defaults(&card.layout),
-        );
-    }
+    use super::super::test_support::{card, draw_test_cell, param, set_params};
 
     #[test]
     fn quantize_and_lfo_delay_take_their_parameters_ranges() {
@@ -2545,117 +2631,6 @@ mod tests {
         assert_eq!(parse_display_number("x", "kHz", Unit::Hz), None);
     }
 
-    fn param(wire: u32, name: &str, kind: ParamKind, default: f64, value: f64) -> Param {
-        let info = ParamInfo::new(ParamId::new(format!("p{wire}")), name, kind, default);
-        let text = info.format(value);
-        Param {
-            wire,
-            info,
-            value,
-            text,
-        }
-    }
-
-    /// A card with one cell of every kind that edits a parameter.
-    fn card() -> Card {
-        let id = |w: u32| ParamId::new(format!("p{w}"));
-        let cells = vec![
-            Cell::half(0, 0, 1, Half::Top, WidgetKind::Number, CellParam::Id(id(1))),
-            Cell::half(
-                1,
-                0,
-                2,
-                Half::Top,
-                WidgetKind::Segment,
-                CellParam::Id(id(2)),
-            ),
-            Cell::half(
-                0,
-                1,
-                1,
-                Half::Top,
-                WidgetKind::ToggleButton,
-                CellParam::Id(id(3)),
-            ),
-            Cell::half(
-                1,
-                1,
-                2,
-                Half::Top,
-                WidgetKind::Dropdown,
-                CellParam::Id(id(4)),
-            ),
-            Cell::span(3, 0, 1, 2, WidgetKind::MiniFader, CellParam::Id(id(5))),
-            Cell::span(0, 2, 2, 1, WidgetKind::KnobLarge, CellParam::Id(id(5))),
-        ];
-        Card {
-            native_layout: None,
-            display: None,
-            asset_slots: Vec::new(),
-            asset_waveforms: Default::default(),
-            asset_names: Default::default(),
-            pad_activity: None,
-            data: None,
-            step_positions: None,
-            device: DeviceId(7),
-            automation_owner: None,
-            automation: Default::default(),
-            macros: Default::default(),
-            macro_mapping: false,
-            macro_mappings: 0,
-            name: "Test".into(),
-            tag: "CLAP",
-            instrument: false,
-            midi_effect: false,
-            bypass: false,
-            state: super::super::model::CardState::Ok,
-            warning: None,
-            params: vec![
-                param(1, "Stimmen", ParamKind::Int { min: 1, max: 16 }, 8.0, 8.0),
-                param(
-                    2,
-                    "Typ",
-                    ParamKind::Enum(vec!["LC".into(), "LS".into(), "Gl.".into()]),
-                    0.0,
-                    0.0,
-                ),
-                param(3, "Loop", ParamKind::Bool, 0.0, 0.0),
-                param(
-                    4,
-                    "Kit",
-                    ParamKind::Enum(vec!["808".into(), "909".into()]),
-                    0.0,
-                    0.0,
-                ),
-                param(5, "Level", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
-            ],
-            bundled: false,
-            open: false,
-            layout: DeviceLayout::single(Page {
-                name: String::new(),
-                cols: 4,
-                cells,
-                dividers: Vec::new(),
-            }),
-            page: 0,
-            collapsed: false,
-            presets: false,
-            user_presets: false,
-            preset: None,
-            preset_name: None,
-            preset_changed: false,
-            has_sidechain: false,
-            sidechain: None,
-            width: 244.0,
-            late: None,
-            levels: None,
-            native_meter_levels: Default::default(),
-            analysis: None,
-            dynamics: None,
-            graph_signals: Default::default(),
-        }
-    }
-
     fn harness() -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
         let mut h = komponist_ui::snapshot::builder(1.0)
             .with_size(egui::vec2(260.0, 240.0))
@@ -2673,17 +2648,6 @@ mod tests {
             );
         h.run();
         h
-    }
-
-    fn set_params(h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>) -> Vec<(u32, f64)> {
-        h.state()
-            .1
-            .iter()
-            .filter_map(|a| match a {
-                Action::Plugin(PluginAction::SetParam { id, value, .. }) => Some((*id, *value)),
-                _ => None,
-            })
-            .collect()
     }
 
     #[test]
@@ -2708,7 +2672,7 @@ mod tests {
                 ]}
             ]
         });
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             &serde_json::to_vec(&document).unwrap(),
         )
         .unwrap();
@@ -2765,8 +2729,8 @@ mod tests {
 
     #[test]
     fn an_authored_fm_diagram_selects_and_colors_using_the_same_routing() {
-        use komponist_plugin_api::device_canvas::DisplayList;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_canvas::DisplayList;
+        use komponist_plugin_contract::native_layout::NativeLayout;
 
         let layout = NativeLayout::parse(br#"{
           "default_locale":"en","locales":["en"],
@@ -2820,7 +2784,7 @@ mod tests {
 
     #[test]
     fn native_selectors_can_use_another_selectors_label_suffix() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["cell-selections"],
@@ -2864,7 +2828,7 @@ mod tests {
     #[test]
     fn a_native_control_edits_the_parameter_of_another_parameters_value() {
         // Hexa's pitch knob (#459): ratio or semitones by the pitch mode 7, nothing in mode 2.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -2922,7 +2886,7 @@ mod tests {
     /// parameter's full name is the control's accessible description.
     #[test]
     fn card_labels_name_the_control_and_the_full_name_describes_it() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -2961,10 +2925,48 @@ mod tests {
         h.check_accessibility();
     }
 
+    /// A binding's own card labels name the control while the binding is in use and switch
+    /// with the followed value; a binding without them falls back to the cell's.
+    #[test]
+    fn a_bindings_card_labels_follow_the_value() {
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
+            br#"{
+              "default_locale":"en","locales":["en"],
+              "required_capabilities":["conditional-controls"],
+              "pages":[{"key":"main","labels":{"en":"Main"},"columns":3,"cells":[
+                {"widget":"knob","col":0,"row":1,"cols":1,"rows":1,"card_labels":{"en":"Pitch"},
+                 "value_variants":[{"param_id":7,"variants":[
+                   {"param_id":40,"card_labels":{"en":"Ratio"}},{"param_id":41},null]}]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let mut card = card();
+        card.layout = model::native_card_layout(&layout, Lang::En);
+        card.native_layout = Some(std::sync::Arc::new(layout));
+        let mode = ParamKind::Enum(vec!["Ratio".into(), "Semi".into(), "None".into()]);
+        card.params = vec![
+            param(7, "Mode", mode, 0.0, 0.0),
+            param(40, "Ratio 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+            param(41, "Semi 2", ParamKind::lin(0.0, 1.0), 0.5, 0.5),
+        ];
+        let mut h = localized_graph_harness(card, egui::vec2(300.0, 240.0), Lang::En);
+        let description = |h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>, name| {
+            h.get_by_role_and_label(Role::Slider, name)
+                .accesskit_node()
+                .description()
+        };
+        assert_eq!(description(&h, "Ratio"), Some("Ratio 2".into()));
+        h.state_mut().0.params[0].value = 1.0;
+        h.run_steps(3);
+        assert_eq!(description(&h, "Pitch"), Some("Semi 2".into()));
+        h.check_accessibility();
+    }
+
     #[test]
     fn value_bindings_start_at_the_minimum_of_their_parameter() {
         // An integer 1 … 3 picks the first binding at 1 and none at 3.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -3001,7 +3003,7 @@ mod tests {
     #[test]
     fn unused_switches_segments_and_faders_stay_named_and_dimmed() {
         // Under the mode 2, none of the three controls has a parameter.
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
               "default_locale":"en","locales":["en"],
               "required_capabilities":["conditional-controls"],
@@ -3085,8 +3087,8 @@ mod tests {
 
     #[test]
     fn authored_graph_and_canvas_use_the_layout_locale() {
-        use komponist_plugin_api::device_canvas::DisplayList;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_canvas::DisplayList;
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3098,8 +3100,8 @@ mod tests {
         let display = Arc::new(
             DisplayList::decode(
                 br#"{
-            "frames":[{"key":"scope","primitives":[
-                {"kind":"line","from":[0,1],"to":[1,0],"tone":"accent"}
+            "frames":[{"key":"scope","shapes":[
+                {"kind":"path","points":[[0,1],[1,0]],"stroke":{"role":"ink"}}
             ]}]
         }"#,
             )
@@ -3146,8 +3148,8 @@ mod tests {
 
     /// The device-data example's page (#424) with the device's values.
     fn device_data_harness(lang: Lang) -> egui_kittest::Harness<'static, (Card, Vec<Action>)> {
-        use komponist_plugin_api::device_data::{Array, Snapshot};
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::device_data::{Array, Snapshot};
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3192,7 +3194,7 @@ mod tests {
 
     #[test]
     fn an_action_menu_runs_the_chosen_action_of_the_selected_list() {
-        use komponist_plugin_api::device_data::Edit;
+        use komponist_plugin_contract::device_data::Edit;
 
         let mut results = egui_kittest::SnapshotResults::new();
         for (lang, name, choose, lane, entry, suffix) in [
@@ -3240,7 +3242,7 @@ mod tests {
     /// The device-data edits the harness sent: revision, edit and undo label.
     fn device_edits(
         h: &egui_kittest::Harness<'_, (Card, Vec<Action>)>,
-    ) -> Vec<(u64, komponist_plugin_api::device_data::Edit, String)> {
+    ) -> Vec<(u64, komponist_plugin_contract::device_data::Edit, String)> {
         h.state()
             .1
             .iter()
@@ -3256,7 +3258,7 @@ mod tests {
     #[test]
     fn a_step_stroke_and_a_graph_template_become_device_edits() {
         use egui::{Event, Modifiers, PointerButton, Pos2};
-        use komponist_plugin_api::device_data::Edit;
+        use komponist_plugin_contract::device_data::Edit;
 
         let mut h = device_data_harness(Lang::De);
         let mut columns: Vec<egui::Rect> = h
@@ -3339,8 +3341,8 @@ mod tests {
 
     #[test]
     fn a_native_pad_bank_selects_and_auditions_its_authored_notes() {
-        use komponist_plugin_api::device_assets::Slot;
-        use komponist_plugin_api::native_layout::{CAP_PAD_BANK, NativeLayout};
+        use komponist_plugin_contract::device_assets::Slot;
+        use komponist_plugin_contract::native_layout::{CAP_PAD_BANK, NativeLayout};
         use serde_json::json;
         use std::path::{Path, PathBuf};
         use std::sync::Arc;
@@ -3402,7 +3404,7 @@ mod tests {
                 .build_ui_state(
                     move |ui, (card, out): &mut (Card, Vec<Action>)| {
                         komponist_ui::set_lang(ui.ctx(), lang);
-                        card.page = selected_pad(ui.ctx(), card.device);
+                        card.page = pad_bank_page(ui.ctx(), card.device, card.pad_bank().unwrap());
                         let palette = TrackPalette::new(150);
                         let origin = ui.min_rect().min;
                         for cell in &card.current_page().unwrap().cells {
@@ -3448,7 +3450,7 @@ mod tests {
     #[test]
     fn authored_gain_reduction_meters_use_independent_accessible_holds() {
         use crate::meters::DeviceLevels;
-        use komponist_plugin_api::native_layout::NativeLayout;
+        use komponist_plugin_contract::native_layout::NativeLayout;
         use std::sync::Arc;
 
         let layout = Arc::new(
@@ -3540,7 +3542,7 @@ mod tests {
 
     #[test]
     fn number_entry_uses_the_displayed_units() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{
             "default_locale":"en","locales":["en"],
             "pages":[{"key":"main","labels":{"en":"Main"},"columns":4,"cells":[
@@ -3703,8 +3705,8 @@ mod tests {
 
     #[test]
     fn an_authored_xy_panel_keeps_physical_axes_and_normalized_actions() {
-        use komponist_plugin_api::native_layout::NativeLayout;
-        use komponist_plugin_api::params::ParamInfo as WireInfo;
+        use komponist_plugin_contract::native_layout::NativeLayout;
+        use komponist_plugin_contract::params::ParamInfo as WireInfo;
         use serde_json::json;
         use std::sync::Arc;
 
@@ -3745,7 +3747,7 @@ mod tests {
                     0.42 / 0.95
                 },
                 step_count: 0,
-                flags: komponist_plugin_api::params::param_flags::AUTOMATABLE,
+                flags: komponist_plugin_contract::params::param_flags::AUTOMATABLE,
             });
             native.validate_params(&wires).unwrap();
             authored.params = wires
@@ -4058,8 +4060,8 @@ mod tests {
     }
 
     fn authored_asset_waveform_card(fractional: bool) -> Card {
-        use komponist_plugin_api::device_assets::{AssetKind, AssetStatus, Slot};
-        use komponist_plugin_api::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
+        use komponist_plugin_contract::device_assets::{AssetKind, AssetStatus, Slot};
+        use komponist_plugin_contract::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
         use std::sync::Arc;
 
         let mut layout: serde_json::Value = serde_json::from_slice(
@@ -4102,8 +4104,8 @@ mod tests {
 
     #[test]
     fn authored_slice_controls_name_the_notes_and_request_transient_detection() {
-        use komponist_plugin_api::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
-        use komponist_plugin_api::waveform_markers::{Edit, Request, SliceOptions, Snapshot};
+        use komponist_plugin_contract::native_layout::{CAP_SOURCE_FRACTION_TRIM, NativeLayout};
+        use komponist_plugin_contract::waveform_markers::{Edit, Request, SliceOptions, Snapshot};
         use serde_json::json;
         use std::sync::Arc;
 
@@ -4277,7 +4279,7 @@ mod tests {
         card.graph_signals.insert(
             (0, 0),
             model::GraphSignals {
-                markers: Some(komponist_plugin_api::waveform_markers::Snapshot {
+                markers: Some(komponist_plugin_contract::waveform_markers::Snapshot {
                     revision: 4,
                     editable: true,
                     positions: vec![0.125, 0.5],
@@ -4300,9 +4302,9 @@ mod tests {
             action,
             Action::Plugin(PluginAction::EditWaveformMarkers {
                 slot: 5,
-                request: komponist_plugin_api::waveform_markers::Request {
+                request: komponist_plugin_contract::waveform_markers::Request {
                     revision: 4,
-                    operation: komponist_plugin_api::waveform_markers::Edit::Move { index: 0, seconds },
+                    operation: komponist_plugin_contract::waveform_markers::Edit::Move { index: 0, seconds },
                 },
                 ..
             }) if *seconds > 0.0 && *seconds < 0.125
@@ -4314,7 +4316,7 @@ mod tests {
         use super::super::viewport::Viewport;
         use komponist_model::plugin_assets::AssetLink;
         use komponist_model::{Device, DeviceRole, PluginFormat, PluginRef};
-        use komponist_plugin_api::device_assets::AssetKind;
+        use komponist_plugin_contract::device_assets::AssetKind;
         use std::path::Path;
         use std::time::{Duration, Instant};
 
@@ -4440,10 +4442,10 @@ mod tests {
 
     #[test]
     fn fractional_waveform_trim_uses_the_wire_fraction_with_parameter_display() {
-        use komponist_plugin_api::native_layout::{
+        use komponist_plugin_contract::native_layout::{
             CAP_PARAMETER_DISPLAY, CAP_SOURCE_FRACTION_TRIM, NativeLayout,
         };
-        use komponist_plugin_api::params::ParamInfo as WireInfo;
+        use komponist_plugin_contract::params::ParamInfo as WireInfo;
         use serde_json::json;
         use std::sync::Arc;
 
@@ -4731,7 +4733,7 @@ mod tests {
             .iter()
             .find(|entry| {
                 entry.plugin.id == "org.klang-studio.komponist.presse"
-                    && komponist_plugins::requires_bundled(&entry.plugin)
+                    && komponist_plugin_manager::requires_bundled(&entry.plugin)
             })
             .expect("build the bundles with scripts/build-test-plugins.sh")
             .plugin
@@ -4749,7 +4751,7 @@ mod tests {
         };
         let _ = host.create_processor(
             &device,
-            komponist_plugins::ProcessorSetup {
+            komponist_plugin_manager::ProcessorSetup {
                 sample_rate: 48_000.0,
                 max_block: 256,
             },
@@ -4770,7 +4772,7 @@ mod tests {
             &mut host,
             "native layout of the Presse",
             Box::new(|host| {
-                host.status(device.id) == komponist_plugins::DeviceStatus::Ok
+                host.status(device.id) == komponist_plugin_manager::DeviceStatus::Ok
                     && host.native_layout(device.id).is_some()
                     && host.params(device.id).is_some()
             }),

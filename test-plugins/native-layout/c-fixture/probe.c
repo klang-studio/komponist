@@ -202,16 +202,27 @@ static bool print_probe(const clap_plugin_t *plugin) {
     return ok && puts("}") != EOF;
 }
 
-/* Every variant has Gain and Mode; the program variant adds its Program parameter. */
+/* Every variant has Gain and Mode; some variants expose extra parameters. */
 static bool check_params(const clap_plugin_t *plugin) {
     const clap_plugin_params_t *params = plugin->get_extension(plugin, CLAP_EXT_PARAMS);
     const bool program = strcmp(plugin->desc->id, FIXTURE_ID "program") == 0;
-    if (!params || params->count(plugin) != (program ? 3u : 2u))
+    const bool canvas = strcmp(plugin->desc->id, FIXTURE_ID "canvas") == 0;
+    if (!params || params->count(plugin) != (canvas ? 4u : program ? 3u : 2u))
         return false;
     if (program) {
         clap_param_info_t info;
         if (!params->get_info(plugin, 2, &info) || info.id != 9 ||
             strcmp(info.name, "Program") != 0)
+            return false;
+    }
+    if (canvas) {
+        clap_param_info_t toggle;
+        clap_param_info_t color;
+        if (!params->get_info(plugin, 2, &toggle) || toggle.id != 18 ||
+            toggle.min_value != 0 || toggle.max_value != 1 ||
+            !(toggle.flags & CLAP_PARAM_IS_STEPPED) ||
+            !params->get_info(plugin, 3, &color) || color.id != 19 ||
+            (color.flags & CLAP_PARAM_IS_STEPPED))
             return false;
     }
     clap_param_info_t gain;
@@ -285,6 +296,7 @@ static bool self_test(const struct module *module) {
         {FIXTURE_ID "graphs", KOMPONIST_CLAP_LAYOUT_OK},
         {FIXTURE_ID "invalid-graphs", KOMPONIST_CLAP_LAYOUT_OK},
         {FIXTURE_ID "program", KOMPONIST_CLAP_LAYOUT_OK},
+        {FIXTURE_ID "canvas", KOMPONIST_CLAP_LAYOUT_OK},
     };
     const clap_plugin_factory_t *factory = module->factory;
     if (factory->get_plugin_count(factory) != sizeof(cases) / sizeof(*cases)) {

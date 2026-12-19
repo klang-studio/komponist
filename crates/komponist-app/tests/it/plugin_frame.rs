@@ -22,16 +22,16 @@ use komponist_app::windows::plugin_frame::body::{self, BodyEvent, BodyModel, Par
 use komponist_app::windows::plugin_frame::header::{self, HeaderEvent, HeaderModel, Mark};
 use komponist_app::windows::plugin_frame::metrics;
 use komponist_app::{Action, App};
-use komponist_i18n::{Lang, de};
-use komponist_ipc::{
+use komponist_bridge_protocol::{
     GuiSize, GuiTarget, PluginDescriptor, PluginFormat as BundleFormat, PluginKind,
 };
+use komponist_i18n::{Lang, de};
 use komponist_model::fixtures::demo_project;
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef};
-use komponist_plugin_api::clap_presets::{ClapPreset, ClapPresetLocation, ClapPresetSource};
-use komponist_plugin_api::frame::{FrameChord, FrameKeyEvent, FrameRect, KeyMods};
-use komponist_plugin_api::params::{ParamInfo, ParamValue};
-use komponist_plugins::{
+use komponist_plugin_contract::clap_presets::{ClapPreset, ClapPresetLocation, ClapPresetSource};
+use komponist_plugin_contract::frame::{FrameChord, FrameKeyEvent, FrameRect, KeyMods};
+use komponist_plugin_contract::params::{ParamInfo, ParamValue};
+use komponist_plugin_manager::{
     Catalog, DeviceStatus, FailReason, PluginError, PluginManagerEvent, ProcessorSetup,
 };
 use komponist_processor::Processor;
@@ -357,6 +357,8 @@ fn knobs_report_plain_values_on_the_step_grid() {
             // The drag is one undo gesture around the values.
             BodyEvent::BeginGesture { id } => assert_eq!(id, algorithm),
             BodyEvent::EndGesture => {}
+            // The gesture's tag, for a late end if the window closes mid-drag.
+            BodyEvent::ControlAction(Action::Edit(EditAction::TagGesture(_))) => {}
             BodyEvent::ControlAction(ref action) => panic!("unexpected macro action {action:?}"),
             BodyEvent::SetParam { id, value } => {
                 assert_eq!(id, algorithm);
@@ -448,7 +450,7 @@ struct Script {
 struct FakeHost {
     script: Rc<RefCell<Script>>,
     catalog: Catalog,
-    native_layout: Option<std::sync::Arc<komponist_plugin_api::native_layout::NativeLayout>>,
+    native_layout: Option<std::sync::Arc<komponist_plugin_contract::native_layout::NativeLayout>>,
     presets: Vec<ClapPreset>,
     params: Vec<ParamInfo>,
     values: HashMap<u32, ParamValue>,
@@ -469,7 +471,7 @@ impl ProcessorHost for FakeHost {
         let mut s = self.script.borrow_mut();
         s.created.push(device.id);
         let status = if self.catalog.resolve(&device.plugin).is_some() {
-            if !komponist_plugins::requires_bundled(&device.plugin) {
+            if !komponist_plugin_manager::requires_bundled(&device.plugin) {
                 s.known.push(device.id);
             }
             DeviceStatus::Ok
@@ -544,7 +546,7 @@ impl PresetHost for FakeHost {
         } else {
             self.catalog
                 .resolve(&device.plugin)
-                .filter(|entry| komponist_plugins::requires_bundled(&entry.plugin))
+                .filter(|entry| komponist_plugin_manager::requires_bundled(&entry.plugin))
                 .map_or(&[], |entry| entry.clap_presets.as_slice())
         }
     }
@@ -602,7 +604,7 @@ impl DevicePresentationHost for FakeHost {
     fn native_layout(
         &self,
         device: DeviceId,
-    ) -> Option<&std::sync::Arc<komponist_plugin_api::native_layout::NativeLayout>> {
+    ) -> Option<&std::sync::Arc<komponist_plugin_contract::native_layout::NativeLayout>> {
         self.known(device).then_some(())?;
         self.native_layout.as_ref()
     }
@@ -657,7 +659,7 @@ fn scripted_app(layout: Option<&[u8]>) -> (App, Rc<RefCell<Script>>, DeviceId) {
             max: 1.0,
             default: 0.5,
             step_count: 0,
-            flags: komponist_plugin_api::params::param_flags::HIDDEN,
+            flags: komponist_plugin_contract::params::param_flags::HIDDEN,
         },
     ];
     let values = HashMap::from([(
@@ -673,7 +675,7 @@ fn scripted_app(layout: Option<&[u8]>) -> (App, Rc<RefCell<Script>>, DeviceId) {
         catalog,
         native_layout: layout.map(|bytes| {
             std::sync::Arc::new(
-                komponist_plugin_api::native_layout::NativeLayout::parse(bytes).unwrap(),
+                komponist_plugin_contract::native_layout::NativeLayout::parse(bytes).unwrap(),
             )
         }),
         presets: Vec::new(),

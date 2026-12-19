@@ -3,5 +3,5 @@
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
-    komponist_plugin_api::fuzzing::plugin_messages(bytes);
+    komponist_plugin_contract::fuzzing::plugin_messages(bytes);
 });

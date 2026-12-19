@@ -45,7 +45,7 @@ fn headless_draft_sync_tracks_completed_passes_without_editing_the_document() {
     }
 
     let cache = tempfile::tempdir().unwrap();
-    let config = komponist_plugins::PluginManagerConfig::defaults(cache.path());
+    let config = komponist_plugin_manager::PluginManagerConfig::defaults(cache.path());
     let host = PluginHost::without_bundled_devices(config);
     let mut sync = EngineSync::null(Box::new(host));
     let doc = Document::new(Project::new("Headless session"));
@@ -508,7 +508,7 @@ fn sync_reuses_full_processor_slots_after_retiring_the_old_device() {
             .unwrap_or_else(|error| panic!("{error}; build the bundles for the tests"))
     };
     let new_device =
-        |prepared: komponist_plugins::bundled_initial_state::InitialDevice| NewDevice {
+        |prepared: komponist_plugin_manager::bundled_initial_state::InitialDevice| NewDevice {
             role: DeviceRole::Effect,
             plugin: prepared.plugin,
             state: prepared.state,

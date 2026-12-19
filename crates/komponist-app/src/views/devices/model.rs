@@ -6,11 +6,13 @@ use komponist_i18n::Lang;
 use komponist_model::automation::AutomationOwner;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Unit, auto_layout};
 use komponist_model::{Device, DeviceId, DeviceRole, Track};
-use komponist_plugin_api::native_layout::{DisplayUnit, NativeLayout, ParameterDisplay, Widget};
-use komponist_plugin_api::params::ParamInfo as WireInfo;
-use komponist_plugin_api::params::ParamValue;
-use komponist_plugins::params::{is_listed, param_info};
-use komponist_plugins::{DeviceStatus, FailReason, requires_bundled};
+use komponist_plugin_contract::native_layout::{
+    DisplayUnit, NativeLayout, PadPresentation, ParameterDisplay, Widget,
+};
+use komponist_plugin_contract::params::ParamInfo as WireInfo;
+use komponist_plugin_contract::params::ParamValue;
+use komponist_plugin_manager::params::{is_listed, param_info};
+use komponist_plugin_manager::{DeviceStatus, FailReason, requires_bundled};
 use komponist_session::device_host::DeviceHost;
 use komponist_session::spectrum::Analysis;
 use komponist_tokens::{device, typography};
@@ -46,6 +48,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
         K::ActionMenu => lang.devices_widget_action_menu(),
         K::ParamList => lang.devices_widget_param_list(),
         K::ParamGrid => lang.devices_widget_param_grid(),
+        K::SliderList => lang.devices_widget_slider_list(),
     }
 }
 
@@ -54,7 +57,7 @@ pub fn widget_name(lang: Lang, kind: super::layout::WidgetKind) -> &'static str 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataArrayView<'a> {
     /// Key, length, domain, style, display modes and row labels.
-    pub array: &'a komponist_plugin_api::native_layout::DataArray,
+    pub array: &'a komponist_plugin_contract::native_layout::DataArray,
     /// Exactly `array.len` values inside the domain.
     pub values: &'a [i16],
     /// The device accepts writes to this array now (the wave only while its shape is custom).
@@ -198,21 +201,28 @@ pub struct Card {
     /// Its plugin window is open.
     pub open: bool,
     pub(crate) native_layout:
-        Option<std::sync::Arc<komponist_plugin_api::native_layout::NativeLayout>>,
-    pub(super) display: Option<std::sync::Arc<komponist_plugin_api::device_canvas::DisplayList>>,
+        Option<std::sync::Arc<komponist_plugin_contract::native_layout::NativeLayout>>,
+    pub(super) display:
+        Option<std::sync::Arc<komponist_plugin_contract::device_canvas::DisplayList>>,
     /// Live file slots with their host-owned link status.
-    pub(super) asset_slots: Vec<(komponist_plugin_api::device_assets::Slot, bool)>,
+    pub(super) asset_slots: Vec<(komponist_plugin_contract::device_assets::Slot, bool)>,
     pub(super) asset_waveforms: std::collections::BTreeMap<u32, super::asset_waveform::Waveform>,
     pub(super) asset_names: std::collections::BTreeMap<u32, String>,
-    pub(super) pad_activity: Option<komponist_plugin_api::signal_taps::PadActivity>,
+    pub(super) pad_activity: Option<komponist_plugin_contract::signal_taps::PadActivity>,
     /// The device data the device reported last (#424), for layouts that declare it.
-    pub(super) data: Option<komponist_plugin_api::device_data::Snapshot>,
+    pub(super) data: Option<komponist_plugin_contract::device_data::Snapshot>,
     /// The latest step each sounding voice plays per array (set by the view from the tap).
-    pub(super) step_positions: Option<komponist_plugin_api::signal_taps::StepPositions>,
+    pub(super) step_positions: Option<komponist_plugin_contract::signal_taps::StepPositions>,
+    /// The latest live values of each canvas on the shown page with a live source, by canvas key
+    /// (set by the view from the canvas's tap, #585).
+    pub(super) canvas_live:
+        std::collections::BTreeMap<String, komponist_plugin_contract::signal_taps::LiveValues>,
     /// The declarative layout of the body, with an automatic layout for generic plugins.
     pub layout: DeviceLayout,
     /// The page shown (set by the view from the view state).
     pub page: usize,
+    /// The part menu of the page shown, when it offers a parameter group (set by the view).
+    pub(crate) part: Option<super::parts::PartHead>,
     /// Shown as the 28 px strip (set by the view).
     pub collapsed: bool,
     /// Whether this device has a catalog preset inventory.
@@ -251,11 +261,11 @@ pub(super) struct GraphSignals {
     pub(super) analysis: Option<Analysis>,
     pub(super) dynamics: Option<Dynamics>,
     pub(super) playhead: Option<f32>,
-    pub(super) markers: Option<komponist_plugin_api::waveform_markers::Snapshot>,
+    pub(super) markers: Option<komponist_plugin_contract::waveform_markers::Snapshot>,
 }
 
 impl Card {
-    pub(super) fn pad_bank(&self) -> Option<&komponist_plugin_api::native_layout::PadBank> {
+    pub(super) fn pad_bank(&self) -> Option<&komponist_plugin_contract::native_layout::PadBank> {
         self.native_layout.as_ref()?.pad_bank.as_ref()
     }
 
@@ -283,8 +293,13 @@ impl Card {
         u8::try_from(index).ok()
     }
 
+    /// The head shows a page switch: for more than one page without a pad grid (a tab bank's
+    /// pads are its pages).
     pub(super) fn has_page_switch(&self) -> bool {
-        self.layout.pages.len() > 1 && self.pad_bank().is_none()
+        self.layout.pages.len() > 1
+            && self
+                .pad_bank()
+                .is_none_or(|bank| bank.presentation == PadPresentation::Tabs)
     }
 
     pub(super) fn pad_for_asset(&self, slot: Option<u32>) -> Option<usize> {
@@ -292,7 +307,7 @@ impl Card {
         self.pad_bank()?
             .pads
             .iter()
-            .position(|pad| pad.asset_slot == slot)
+            .position(|pad| pad.asset_slot == Some(slot))
     }
 
     /// The parameter `id` of the body's cells.
@@ -312,6 +327,35 @@ impl Card {
         }
     }
 
+    /// The option labels `selector` shows now: those of the value its `option_variants`
+    /// parameter has (#585), else its own.
+    pub(super) fn selector_options<'s>(
+        &self,
+        selector: &'s komponist_plugin_contract::native_layout::Selector,
+    ) -> &'s [komponist_plugin_contract::native_layout::Labels] {
+        let driver = selector.option_variants.as_ref().and_then(|variants| {
+            self.params
+                .iter()
+                .find(|param| param.wire == variants.param_id)
+        });
+        match driver {
+            Some(driver) => selector.options_at(
+                Some(self.wire_value(driver, driver.value)),
+                self.wire_value(driver, driver.info.range().0),
+            ),
+            None => &selector.options,
+        }
+    }
+
+    /// The value the card shows for the CLAP plain value `wire`: the inverse of
+    /// [`wire_value`](Self::wire_value), for controls and canvas targets that name CLAP values.
+    pub(super) fn value_at_wire(&self, param: &Param, wire: f64) -> f64 {
+        match self.parameter_display(param) {
+            Some(display) => display_value(display, &param.info, wire),
+            None => wire,
+        }
+    }
+
     pub(super) fn parameter_display(&self, param: &Param) -> Option<&ParameterDisplay> {
         self.native_layout.as_ref()?.parameter_display(param.wire)
     }
@@ -325,7 +369,16 @@ impl Card {
         param.display_at_position(self.parameter_display(param), position)
     }
 
-    pub(super) fn native_page(&self) -> Option<&komponist_plugin_api::native_layout::Page> {
+    /// The canvases whose live channels are not all at rest.
+    pub(crate) fn moving_canvases(&self) -> Vec<String> {
+        self.canvas_live
+            .iter()
+            .filter(|(_, values)| values.0.iter().any(|value| *value != 0.0))
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    pub(super) fn native_page(&self) -> Option<&komponist_plugin_contract::native_layout::Page> {
         let pages = &self.native_layout.as_ref()?.pages;
         pages.get(self.page).or_else(|| pages.last())
     }
@@ -333,11 +386,11 @@ impl Card {
     pub(super) fn native_cell(
         &self,
         cell: &layout::Cell,
-    ) -> Option<&komponist_plugin_api::native_layout::Cell> {
+    ) -> Option<&komponist_plugin_contract::native_layout::Cell> {
         let page = self.native_page()?;
         let half = cell.half.map(|half| match half {
-            layout::Half::Top => komponist_plugin_api::native_layout::Half::Top,
-            layout::Half::Bottom => komponist_plugin_api::native_layout::Half::Bottom,
+            layout::Half::Top => komponist_plugin_contract::native_layout::Half::Top,
+            layout::Half::Bottom => komponist_plugin_contract::native_layout::Half::Bottom,
         });
         page.cells.iter().find(|native| {
             native.row == cell.row
@@ -515,12 +568,13 @@ pub(crate) fn card(
         } else {
             None
         };
+    let mut display = host.device_display(device.id).cloned();
     let params = if state == CardState::Ok {
         host.params(device.id)
             .map(|infos| {
                 let value = |id| host.param_value(device.id, id);
                 if let Some(native) = &native_layout {
-                    let ids: std::collections::BTreeSet<_> = native
+                    let mut ids: std::collections::BTreeSet<_> = native
                         .pages
                         .iter()
                         .flat_map(|page| page.cells.iter().flat_map(|cell| cell.parameter_ids()))
@@ -530,6 +584,19 @@ pub(crate) fn card(
                                 .flat_map(|alternate| [alternate.when, alternate.binding.param_id]),
                         )
                         .collect();
+                    if let Some(list) = &display {
+                        let toggle_ids = list.toggle_parameter_ids();
+                        if toggle_ids.iter().all(|id| {
+                            infos
+                                .iter()
+                                .any(|info| info.id == *id && info.is_writable_toggle())
+                        }) {
+                            ids.extend(toggle_ids);
+                        } else {
+                            // The parameter inventory can change before the device draws again.
+                            display = None;
+                        }
+                    }
                     infos
                         .iter()
                         .filter(|info| ids.contains(&info.id))
@@ -595,7 +662,7 @@ pub(crate) fn card(
         open: windows.iter().any(|w| w.device == device.id),
         layout,
         native_layout,
-        display: host.device_display(device.id).cloned(),
+        display,
         asset_slots: host.asset_slots(device.id).map_or_else(Vec::new, |assets| {
             assets
                 .slots
@@ -612,7 +679,9 @@ pub(crate) fn card(
         pad_activity: None,
         data,
         step_positions: None,
+        canvas_live: Default::default(),
         page: 0,
+        part: None,
         collapsed: false,
         presets: !preset_entries.is_empty(),
         user_presets: host.supports_user_presets(device.id),
@@ -635,7 +704,7 @@ pub(crate) fn card(
 }
 
 /// The range of another parameter in which a native control is used.
-fn condition(cell: &komponist_plugin_api::native_layout::Cell) -> Option<layout::Condition> {
+fn condition(cell: &komponist_plugin_contract::native_layout::Cell) -> Option<layout::Condition> {
     cell.enabled_when.map(|condition| layout::Condition {
         param: ParamId::plugin(condition.param_id),
         min: condition.min,
@@ -644,18 +713,25 @@ fn condition(cell: &komponist_plugin_api::native_layout::Cell) -> Option<layout:
 }
 
 pub(super) fn native_card_layout(
-    native: &komponist_plugin_api::native_layout::NativeLayout,
+    native: &komponist_plugin_contract::native_layout::NativeLayout,
     lang: Lang,
 ) -> DeviceLayout {
-    use komponist_plugin_api::native_layout::{GraphKind, Half, Widget};
+    use komponist_plugin_contract::native_layout::{GraphKind, Half, Widget};
     use layout::{Cell, CellParam, GraphBinding, GraphConfig, Page, WidgetKind};
+    // A named pad names its page (its tab, and its pad until a sample is linked).
+    let pad_name = |page: usize| {
+        let bank = native.pad_bank.as_ref()?;
+        let name = bank.pads[bank.pad_of_page(page)?].name.as_ref()?;
+        native.label(name, lang.code())
+    };
     DeviceLayout {
         pages: native
             .pages
             .iter()
-            .map(|page| Page {
-                name: native
-                    .label(&page.labels, lang.code())
+            .enumerate()
+            .map(|(index, page)| Page {
+                name: pad_name(index)
+                    .or_else(|| native.label(&page.labels, lang.code()))
                     .unwrap_or_default()
                     .to_owned(),
                 cols: page.columns,
@@ -747,6 +823,7 @@ pub(super) fn native_card_layout(
                             Widget::ParamList => unreachable!("validated parameter list"),
                             Widget::ParamGrid => unreachable!("validated parameter grid"),
                             Widget::Canvas
+                            | Widget::SliderList
                             | Widget::MeterGr
                             | Widget::PadGrid
                             | Widget::Selector
@@ -755,6 +832,7 @@ pub(super) fn native_card_layout(
                             | Widget::ActionMenu => {
                                 let widget = match cell.widget {
                                     Widget::Canvas => WidgetKind::Canvas,
+                                    Widget::SliderList => WidgetKind::SliderList,
                                     Widget::MeterGr => WidgetKind::MeterGr,
                                     Widget::Selector => WidgetKind::Segment,
                                     Widget::DropdownSelector => WidgetKind::Dropdown,
@@ -831,10 +909,10 @@ pub(super) fn native_card_layout(
 /// A parameter list of a native layout (#462) in `lang`.
 fn native_list(
     native: &NativeLayout,
-    list: &komponist_plugin_api::native_layout::ParamList,
+    list: &komponist_plugin_contract::native_layout::ParamList,
     lang: Lang,
 ) -> layout::ListBinding {
-    use komponist_plugin_api::native_layout::ListColumnKind;
+    use komponist_plugin_contract::native_layout::ListColumnKind;
     let text = |labels| {
         native
             .label(labels, lang.code())
@@ -871,10 +949,10 @@ fn native_list(
 /// A parameter grid of a native layout (#460) in `lang`.
 fn native_grid(
     native: &NativeLayout,
-    grid: &komponist_plugin_api::native_layout::ParamGrid,
+    grid: &komponist_plugin_contract::native_layout::ParamGrid,
     lang: Lang,
 ) -> layout::GridBinding {
-    use komponist_plugin_api::native_layout::GridTone;
+    use komponist_plugin_contract::native_layout::GridTone;
     let text = |labels| {
         native
             .label(labels, lang.code())
@@ -924,7 +1002,7 @@ fn native_grid(
 fn native_table(
     native: &NativeLayout,
     key: &str,
-    table: &komponist_plugin_api::native_layout::ValueTable,
+    table: &komponist_plugin_contract::native_layout::ValueTable,
     lang: Lang,
 ) -> layout::ValueTable {
     let text = |labels| {
@@ -1135,7 +1213,7 @@ pub(crate) fn native_param(
                 Some((index, layout.label(labels, lang.code())?.to_owned()))
             })
             .collect();
-        let localize = |labels: &komponist_plugin_api::native_layout::Labels| {
+        let localize = |labels: &komponist_plugin_contract::native_layout::Labels| {
             layout.label(labels, lang.code()).map(str::to_owned)
         };
         let minimum_label = display.minimum_label.as_ref().and_then(localize);
@@ -1405,9 +1483,9 @@ pub fn move_target_in(from: usize, slot: usize, lo: usize, hi: usize) -> Option<
 mod tests {
     use super::*;
     use komponist_model::fixtures::demo_project;
-    use komponist_plugin_api::params::ParamValue;
+    use komponist_plugin_contract::params::ParamValue;
 
-    use komponist_plugin_api::params::param_flags;
+    use komponist_plugin_contract::params::param_flags;
 
     fn info(id: u32, name: &str, flags: u32) -> WireInfo {
         WireInfo {
@@ -1490,7 +1568,7 @@ mod tests {
 
     #[test]
     fn a_value_table_names_its_parameter_over_inline_choices() {
-        let layout = komponist_plugin_api::native_layout::NativeLayout::parse(
+        let layout = komponist_plugin_contract::native_layout::NativeLayout::parse(
             br#"{"default_locale":"en","locales":["en"],
             "required_capabilities":["value-tables"],
             "value_tables":{"t":{"entries":[{"labels":{"en":"Table A"}},{"labels":{"en":"Table B"}}]}},
@@ -1516,7 +1594,7 @@ mod tests {
         let project = demo_project();
         let host = komponist_session::device_host::PluginHost::headless_fixture();
         let mut card = cards(Lang::En, &project.tracks[2], &host, &[]).remove(0);
-        let native = komponist_plugin_api::native_layout::NativeLayout::parse(include_bytes!(
+        let native = komponist_plugin_contract::native_layout::NativeLayout::parse(include_bytes!(
             "../../../../../docs/device-extensions/example.json"
         ))
         .unwrap();
@@ -1546,7 +1624,7 @@ mod tests {
         let project = demo_project();
         let host = komponist_session::device_host::PluginHost::headless_fixture();
         let mut card = cards(Lang::En, &project.tracks[2], &host, &[]).remove(0);
-        let native = komponist_plugin_api::native_layout::NativeLayout::parse(include_bytes!(
+        let native = komponist_plugin_contract::native_layout::NativeLayout::parse(include_bytes!(
             "../../../../../docs/device-extensions/device-data-example.json"
         ))
         .unwrap();

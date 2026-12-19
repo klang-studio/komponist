@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::snapshot_region::dock_snapshot;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -51,7 +52,7 @@ const TEST_DOCK: f32 = 500.0;
 /// The demo with Lead A (bars 9–10) open in the piano roll, the dock [`TEST_DOCK`] high.
 fn reference_lead_a() -> (App, ClipId) {
     let mut app = App::headless(demo_project());
-    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip)
@@ -59,7 +60,7 @@ fn reference_lead_a() -> (App, ClipId) {
 
 fn lead_a() -> (App, ClipId) {
     let mut app = App::headless(demo_project());
-    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip)
@@ -653,7 +654,7 @@ fn dragging_clip_section_edges_resizes_without_editing_the_clip() {
     )
     .unwrap();
     let mut app = App::headless(project);
-    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(TEST_DOCK);
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     // A splitter drag must stay separate from note and envelope editing even in pencil mode.
     app.ui_mut().piano_roll.tool = Tool::Pencil;
@@ -928,21 +929,12 @@ fn notes_and_keys_light_up_while_playing() {
 /// playhead at 10.2.120, stopped.
 fn s01() -> App {
     let (mut app, clip) = reference_lead_a();
-    app.ui_mut().layout.sizes[2].dock = Some(size::dock::DEFAULT);
+    app.ui_mut().layout.sizes[2].dock_tabs =
+        komponist_app::ui_state::DockHeights::all(size::dock::DEFAULT);
     let notes = notes_of(&app, clip);
     select(&mut app, vec![notes[6].id, notes[7].id]);
     app.dispatch(Action::Transport(TransportAction::Locate(Tick(36_000))));
     app
-}
-
-fn mask_cpu(h: &mut Harness<'_, App>) {
-    mask_cpu_for(h, Lang::De);
-}
-
-fn mask_cpu_for(h: &mut Harness<'_, App>, lang: Lang) {
-    if let Some(cpu) = h.query_by_role_and_label(Role::Status, lang.transport_cpu()) {
-        h.mask(cpu.rect().expand(2.0));
-    }
 }
 
 /// The same screen in English (#5).
@@ -954,8 +946,7 @@ fn snapshot_of_the_piano_roll_in_english() {
     });
     h.state_mut().ui_mut().piano_roll.top_key = 74;
     h.run_steps(3);
-    mask_cpu_for(&mut h, Lang::En);
-    h.snapshot("piano-roll-s01-en-1x");
+    dock_snapshot(&mut h, "piano-roll-s01-en-1x").unwrap();
 }
 
 #[test]
@@ -969,21 +960,18 @@ fn snapshots_of_the_piano_roll() {
         // The screen's key range (`pianoRoll`: `TOP=74`); opening the clip fitted it to the top.
         h.state_mut().ui_mut().piano_roll.top_key = 74;
         h.run_steps(3);
-        mask_cpu(&mut h);
-        h.snapshot(format!("piano-roll-s01-{ppp}x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(&mut h, &format!("piano-roll-s01-{ppp}x")));
     }
     let (app, _) = reference_empty_clip_app();
     let mut h = harness_at(app, 1.0);
     h.run_steps(3);
-    mask_cpu(&mut h);
-    h.snapshot("piano-roll-empty-1x");
-    results.extend_harness(&mut h);
+    results.add(dock_snapshot(&mut h, "piano-roll-empty-1x"));
 
     // At 24 px note names fit. At 4 px a white selection outline is still visible.
     for (name, key_height, px_per_bar) in [("keys-24", 24.0, 640.0), ("keys-4", 4.0, 160.0)] {
         let mut app = s01();
-        app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+        app.ui_mut().layout.sizes[2].dock_tabs =
+            komponist_app::ui_state::DockHeights::all(TEST_DOCK);
         app.ui_mut().piano_roll.key_height = key_height;
         app.ui_mut().piano_roll.px_per_bar = px_per_bar;
         let mut h = harness_at(app, 1.0);
@@ -991,9 +979,7 @@ fn snapshots_of_the_piano_roll() {
         let top = if key_height > 12.0 { 74 } else { 90 };
         h.state_mut().ui_mut().piano_roll.top_key = top;
         h.run_steps(2);
-        mask_cpu(&mut h);
-        h.snapshot(format!("piano-roll-{name}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(&mut h, &format!("piano-roll-{name}-1x")));
     }
     results.unwrap();
 }
@@ -1005,7 +991,7 @@ fn snapshots_of_the_compact_and_empty_piano_roll() {
     for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
         let mut app = s01().with_lang(lang);
         app.ui_mut().layout.dock_maximized = false;
-        app.ui_mut().layout.sizes[0].dock = Some(290.0);
+        app.ui_mut().layout.sizes[0].dock_tabs = komponist_app::ui_state::DockHeights::all(290.0);
         let mut h = harness_size(app, viewport, 1.0);
         run_until(&mut h, "the playhead at 10.2.120", |a| {
             a.engine().playhead() == Tick(36_000)
@@ -1021,42 +1007,17 @@ fn snapshots_of_the_compact_and_empty_piano_roll() {
             length.rect().top() < zoom.rect().bottom()
                 && zoom.rect().top() < length.rect().bottom()
         );
-        mask_cpu_for(&mut h, lang);
-        h.snapshot(format!("piano-roll-compact{suffix}-1x"));
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("piano-roll-compact{suffix}-1x"),
+        ));
     }
 
     let (app, _) = reference_empty_clip_app();
     let mut h = harness_at(app.with_lang(Lang::En), 1.0);
     h.run_steps(3);
-    mask_cpu_for(&mut h, Lang::En);
-    h.snapshot("piano-roll-empty-en-1x");
-    results.extend_harness(&mut h);
+    results.add(dock_snapshot(&mut h, "piano-roll-empty-en-1x"));
     results.unwrap();
-}
-
-/// The rendered frame (1x) without the "Raster" dropdowns, whose label names the grid, and
-/// without the CPU readout.
-fn render_without_grid_labels(h: &mut Harness<'_, App>, label: &str) -> Vec<u8> {
-    let mut rects: Vec<Rect> = h
-        .get_all_by_role_and_label(Role::ComboBox, label)
-        .map(|n| n.rect())
-        .collect();
-    rects.push(
-        h.get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-            .rect(),
-    );
-    let img = h.render().expect("render");
-    let (w, ht) = (img.width() as usize, img.height() as usize);
-    let mut raw = img.into_raw();
-    for r in rects {
-        for y in r.top().max(0.0) as usize..(r.bottom().ceil() as usize).min(ht) {
-            for x in r.left().max(0.0) as usize..(r.right().ceil() as usize).min(w) {
-                raw[(y * w + x) * 4..(y * w + x) * 4 + 4].fill(0);
-            }
-        }
-    }
-    raw
 }
 
 /// Every "Raster" value changes the drawn grid lines at a zoom where it fits; at low zoom the
@@ -1075,13 +1036,13 @@ fn every_raster_draws_its_own_grid_and_thins_at_low_zoom() {
         Grid::SixteenthTriplet,
     ];
     let render = |grid: Grid, px_per_bar: f32| {
-        let (mut app, _) = lead_a();
+        let (mut app, clip) = lead_a();
         app.ui_mut().piano_roll.px_per_bar = px_per_bar;
         app.ui_mut().piano_roll.grid = grid;
         let mut h = harness(app);
         h.run_steps(2);
-        mask_cpu(&mut h);
-        render_without_grid_labels(&mut h, de::VIEW_GRID)
+        let grid = geometry(&h, clip).grid;
+        crate::snapshot_region::Frame::capture(&mut h).crop("piano roll grid", grid, 0.0)
     };
     let images: Vec<_> = grids.iter().map(|g| render(*g, 960.0)).collect();
     for i in 0..grids.len() {
@@ -1109,14 +1070,18 @@ fn every_raster_draws_its_own_grid_and_thins_at_low_zoom() {
 fn snapshots_of_the_piano_roll_grid() {
     let mut results = SnapshotResults::new();
     for px_per_bar in [160.0, 640.0] {
-        let (mut app, _) = reference_lead_a();
+        let (mut app, clip) = reference_lead_a();
         app.ui_mut().piano_roll.px_per_bar = px_per_bar;
         app.ui_mut().piano_roll.grid = Grid::ThirtySecond;
         let mut h = harness(app);
         h.run_steps(2);
-        mask_cpu(&mut h);
-        h.snapshot(format!("piano-roll-grid-32-{px_per_bar}px-1x"));
-        results.extend_harness(&mut h);
+        let g = geometry(&h, clip);
+        let area = g.keys.union(g.ruler).union(g.grid);
+        results.add(crate::snapshot_region::Frame::capture(&mut h).compare(
+            &format!("piano-roll-grid-32-{px_per_bar}px-1x"),
+            area,
+            0.0,
+        ));
     }
     results.unwrap();
 }
@@ -1342,7 +1307,7 @@ fn held_keyboard_notes_light_their_keys() {
 fn held_midi_input_notes_light_their_keys() {
     let (source, receiver) = komponist_audio::TestMidiSource::new();
     let mut app = App::headless_with_midi(demo_project(), receiver);
-    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(TEST_DOCK);
     let clip = app.project().tracks[2].clips[0].id;
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     let mut h = harness(app);
@@ -1543,16 +1508,7 @@ fn snapshot_of_clip_automation_in_german_and_english() {
             "undo-automation-add-point",
         )));
         let mut h = harness(app);
-        let cpu_label = lang.transport_cpu();
-        for node in h
-            .query_all_by_role_and_label(Role::Status, cpu_label)
-            .map(|n| n.rect())
-            .collect::<Vec<_>>()
-        {
-            h.mask(node.expand(2.0));
-        }
-        h.snapshot(name);
-        results.extend_harness(&mut h);
+        results.add(dock_snapshot(&mut h, name));
     }
     results.unwrap();
 }
@@ -1572,7 +1528,7 @@ fn lead_a_with_clip_automation() -> (App, ClipId, komponist_model::automation::P
         add_clip_automation(&project, clip, target.clone(), de::PARAM_PAN.into()).unwrap();
     let project = set_clip_points(&project, clip, &target, points.clone()).unwrap();
     let mut app = App::headless(project);
-    app.ui_mut().layout.sizes[2].dock = Some(TEST_DOCK);
+    app.ui_mut().layout.sizes[2].dock_tabs = komponist_app::ui_state::DockHeights::all(TEST_DOCK);
     app.dispatch(Action::Ui(UiAction::OpenClip(clip)));
     (app, clip, points)
 }

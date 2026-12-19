@@ -3,8 +3,8 @@
 //! changed values, and the loaded preset's name is saved with the device state.
 
 use egui::accesskit::Role;
+use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_kittest::{Harness, SnapshotResults};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, EditAction, PluginAction, TransportAction, UiAction};
@@ -16,7 +16,8 @@ use crate::common::{
     author_base, author_parameter, author_wire_value, set_authored_param as set_param,
     shipped_plugin, step_for, step_until, wait_for_layout,
 };
-use komponist_plugin_api::clap_presets::ClapPreset;
+use crate::snapshot_region::popup_snapshot;
+use komponist_plugin_contract::clap_presets::ClapPreset;
 
 fn app_with(id: &str) -> (App, TrackId, DeviceId) {
     let mut app = App::headless(Project::new("Presets"));
@@ -245,7 +246,7 @@ fn the_dropdown_shows_the_loaded_preset_and_a_star_after_an_edit_until_undo() {
 
 #[test]
 fn a_fresh_direct_device_reports_its_baseline_before_the_start_preset() {
-    use komponist_plugins::PluginManagerEvent;
+    use komponist_plugin_manager::PluginManagerEvent;
 
     let mut app = App::headless(Project::new("Preset baseline"));
     let plugin = plugin(&app, "hexa");
@@ -333,13 +334,13 @@ fn a_saved_modified_preset_reopens_with_its_mark_not_the_start_preset() {
 
     let mut app = App::headless(komponist_model::persist::from_json(&serialized).unwrap());
     let mut seen = step_until(&mut app, "the reopened Hexa", |app| {
-        app.engine().host().status(device) == komponist_plugins::DeviceStatus::Ok
+        app.engine().host().status(device) == komponist_plugin_manager::DeviceStatus::Ok
     });
     seen.extend(step_for(&mut app, std::time::Duration::from_millis(300)));
     assert!(
         seen.iter().any(|event| matches!(
             event,
-            komponist_plugins::PluginManagerEvent::ClapPresetReported { startup: true, .. }
+            komponist_plugin_manager::PluginManagerEvent::ClapPresetReported { startup: true, .. }
         )),
         "Hexa reports Init at startup: {seen:?}"
     );
@@ -466,12 +467,6 @@ fn snapshot_of_the_eq_head_with_the_open_preset_dropdown() {
     );
     open_menu(&mut h, "EQ");
     h.run_steps(4);
-    let cpu = h
-        .get_by_role_and_label(Role::Status, komponist_i18n::de::TRANSPORT_CPU)
-        .rect();
-    h.mask(cpu.expand(2.0));
-    let mut results = SnapshotResults::new();
-    h.snapshot("devices-preset-dropdown-eq-1x");
-    results.extend_harness(&mut h);
-    results.unwrap();
+    let trigger = preset_button(&h, "EQ").rect();
+    popup_snapshot(&mut h, "devices-preset-dropdown-eq-1x", trigger).unwrap();
 }

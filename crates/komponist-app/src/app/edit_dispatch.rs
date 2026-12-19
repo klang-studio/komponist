@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use komponist_model::{Document, edits};
+use komponist_model::{ClipContent, ClipId, Document, edits};
 
 use super::App;
 use crate::actions::EditAction;
-use crate::ui_state::FocusArea;
+use crate::ui_state::{FocusArea, StepCursor};
 
 impl App {
     pub(super) fn edit_action(&mut self, action: EditAction) {
@@ -19,6 +19,8 @@ impl App {
                 self.session.document_mut().begin_gesture(label);
             }
             EditAction::EndGesture => self.end_gesture(),
+            EditAction::TagGesture(token) => self.tag_gesture(token),
+            EditAction::EndTaggedGesture(token) => self.end_tagged_gesture(token),
             EditAction::CancelGesture => self.cancel_gesture(),
             EditAction::SetArrangementLoopRange { range, edge } => {
                 let label = if edge {
@@ -164,6 +166,8 @@ impl App {
                     edits::set_step_row(p, clip, row, prop)
                 });
             }
+            EditAction::AddStepRow { clip, index, row } => self.add_step_row(clip, index, row),
+            EditAction::RemoveStepRow { clip, row } => self.remove_step_row(clip, row),
             EditAction::StepClipToMidi(clip) => {
                 self.apply("undo-as-midi-clip", |p| edits::step_clip_to_midi(p, clip));
             }
@@ -263,6 +267,59 @@ impl App {
         } else if !self.ui.selection.tracks.is_empty() {
             let tracks: Vec<_> = self.ui.selection.tracks.iter().copied().collect();
             self.remove_tracks(tracks);
+        }
+    }
+}
+
+impl App {
+    /// Adds a row at `index` and selects it (the step column stays), so its pad's tab opens.
+    fn add_step_row(&mut self, clip: ClipId, index: usize, row: edits::StepRowSpec) {
+        let rows = |app: &App| {
+            app.project()
+                .find_clip(clip)
+                .and_then(|(_, c)| match &c.content {
+                    ClipContent::Step(s) => Some(s.rows.len()),
+                    ClipContent::Midi(_) | ClipContent::Audio(_) => None,
+                })
+        };
+        let index = index.min(rows(self).unwrap_or(0));
+        if !self.apply("undo-add-row", |p| edits::add_step_row(p, clip, index, row)) {
+            return;
+        }
+        let step = self
+            .ui
+            .selection
+            .step
+            .filter(|c| c.clip == clip)
+            .and_then(|c| c.step);
+        self.ui.selection.step = Some(StepCursor {
+            clip,
+            row: index,
+            step,
+        });
+        self.dialogs.samples.pick_step_row();
+    }
+
+    /// Removes row `row`; the selection moves with the rows below it, a selected removed row
+    /// passes it to the row above (the first row to the new first row).
+    fn remove_step_row(&mut self, clip: ClipId, row: usize) {
+        if !self.apply("undo-remove-row", |p| edits::remove_step_row(p, clip, row)) {
+            return;
+        }
+        let Some(cursor) = self.ui.selection.step.as_mut() else {
+            return;
+        };
+        if cursor.clip != clip {
+            return;
+        }
+        let removed_selected = cursor.row == row;
+        if cursor.row > row || (removed_selected && row > 0) {
+            cursor.row -= 1;
+        }
+        if removed_selected {
+            // The cursor now names another row (at row 0 even the same index), so its pad's tab
+            // opens as if that row had been picked.
+            self.dialogs.samples.pick_step_row();
         }
     }
 }

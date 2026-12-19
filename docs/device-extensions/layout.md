@@ -17,7 +17,12 @@ full rows.
 
 The layout also supports [canvas cells](device-display.md) for imperative drawing. Each
 canvas declares `key`, `name`, and `description` in its `canvas` object. Set
-`show_title` to draw the localized `name` inside the canvas.
+`show_title` to draw the localized `name` inside the canvas. With `device-canvas` in
+`required_capabilities` a canvas can also declare a `view_box` (`[width, height]`, the units its
+display list draws in), `labels` (an object of up to 64 keys, each with localized labels, for the
+texts and target names of its display list) and `live` (a `tap` of kind 7 and the names of its
+one to sixteen `channels`, in frame order). A canvas with an FM diagram or a horizontal viewport
+has none of these. [canvas-example.json](canvas-example.json) shows a full instrument page.
 
 Graph slots bind directly to numeric CLAP parameter IDs. Omit a slot to draw it
 with the host configuration's default value and without editing. The host
@@ -69,8 +74,12 @@ card shows instead of the name, where the card names the rest around the
 control: „Resonanz“ under a filter curve for „Filter Resonanz“, „Attack“ under
 an envelope dropdown that shows „Mod 3“ for „Attack Mod 3“. The text applies
 under every option of the followed selection and every value of
-`value_variants`. A parameter alternate that replaces the control shows its
-own name. A cell without a parameter binding cannot have card labels.
+`value_variants`. A binding in `variants` or `value_variants` may add its own
+`card_labels`, which the card shows while that binding is in use, before the
+cell's: „Größe“ for „Bassdrum Größe“ while the kick is acoustic, „Klick“ for
+„Bassdrum Klick“ while it is analog. Band controls and parameter alternates
+have no card labels of their own; an alternate that replaces the control shows
+its own name. A cell without a parameter binding cannot have card labels.
 
 The control's accessible name is the text the card shows, so speech output,
 voice control and the visible label agree. When it differs from the parameter's
@@ -111,6 +120,33 @@ columns wide in a half cell. Its `selector.option_headings` can list
 headings in the open list, each an object with `before`, the zero-based
 option the heading stands above, and localized `labels`, in ascending
 order. Only a dropdown selector has headings.
+
+With `option-variants` in `required_capabilities`, `selector.option_variants` lets a selector's
+option texts follow a stepped parameter, such as the parts of a model („Hammer, Stab“ for one,
+„Hammer, Saiten“ for the other). It names the parameter's `param_id` and lists `variants`: one
+list of option labels per CLAP plain value from the parameter's minimum, each as long as
+`options`. Values past the list show `options`. The selection itself keeps its index.
+
+A `slider_list` cell, with `slider-lists` in `required_capabilities`, shows labelled horizontal
+sliders in sections, two or more columns wide and one to three full rows high. Its
+`slider_list.sections` holds one list of one to four sections per option of the selector the cell
+`follows` (the cell needs `cell-selections` for that), or exactly one list without `follows`.
+Instead of following, the cell may carry its own `selector` (`key`, `labels`, `options` and
+`option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
+the sections, and canvas targets and conditions name it like any selector of the page.
+Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
+a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
+`shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
+which the row hides and the rows below it move up. To make a section follow a stepped model
+parameter as well as its part selector, put the model-specific rows in that section and set each
+row's `shown_when.min` and `shown_when.max` to the corresponding model value. `min_rows` (1–12, default 1) divides a section
+into at least that many rows, so a short section keeps the spacing of a long one. Every option
+must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
+with 2-point gutters) evenly among the option's sections, and each section needs its 24-point
+header, if it has labels, and 20 points per row for the rows that can show at once (rows whose
+`shown_when` ranges on one parameter do not overlap count once). The host rejects a layout whose
+list does not fit. Each slider
+edits its parameter like a knob: a drag or click is one undo step, the arrow keys step it.
 
 With `panel-selections`, `selector.linked` can name the key of another
 selector of the panel, on any page, with no more options than this one.
@@ -404,22 +440,109 @@ ephemeral and does not enter project state or undo.
 ## Pad-selected pages
 
 List `pad-bank` in `required_capabilities` and declare a top-level `pad_bank`
-object to replace the page switch with a pad grid. Declare one to sixteen
-`pads`, in the same order as `pages`. Each entry contains its distinct MIDI
-`note` (0–127) and distinct `asset_slot` (an audio sample slot ID).
+object to select pages from pads. Declare one to sixteen `pads`, one page per
+pad in the same order. With `"overview": true` one leading page belongs to no
+pad (a kit overview), so `pages` holds the pads plus that page, at most sixteen.
+An overview needs `"presentation": "tabs"`: its tab is the way back to it.
 
-Place one full-cell `pad_grid` at the same location and with the same span on
-each page. It lays out the pads in row order, filling the declared number of
-rows. Each page's localized label identifies its pad until a sample is linked.
-Clicking a pad selects its page and auditions its note. Users can drop a file
-on a pad or choose, locate or remove its file from the pad's menu. A waveform
-that references a pad's slot shows the pad label and asset name.
+Each pad contains its MIDI `note` (0–127). A sample pad names its distinct
+`asset_slot` (an audio sample slot ID); a synthesized pad omits it. The
+localized `name` names the pad's page and, while no sample is linked, its pad,
+its step row and its accessible name. A pad without an `asset_slot` requires a
+`name`; without a `name` the page's label identifies the pad. A pad can list
+up to eight `articulations`, further notes that play it, each with its `note`,
+a localized `name` and an optional `default_row`. A new step clip gets one row
+per pad in bank order: the pad's note, then its articulations with
+`default_row: true` in declared order; as many rows as that gives. The other
+articulations appear first in the step sequencer's row menu, which adds rows.
+Every note, primary or articulation, is unique across the bank.
+An articulation note selects its pad like the primary note, and the host names
+the note after the articulation in the step sequencer.
+
+```json
+"pad_bank": {
+  "presentation": "tabs", "overview": true, "activity_tap": "pads",
+  "pads": [
+    {"note": 36, "name": {"en": "Kick", "de": "Bassdrum"}},
+    {"note": 38, "name": {"en": "Snare", "de": "Snare"},
+     "articulations": [
+       {"note": 40, "name": {"en": "Rimshot", "de": "Rimshot"}, "default_row": true}]}
+  ]
+}
+```
+
+`presentation` chooses how the pads appear. With `grid`, the default, place one
+full-cell `pad_grid` at the same location and with the same span on each page.
+It lays out the pads in row order, filling the
+declared number of rows. Clicking a pad selects its page and auditions its
+note. Users can drop a file on a sample pad or choose, locate or remove its
+file from the pad's menu. A waveform that references a pad's slot shows the
+pad label and asset name. With `tabs`, no page has a `pad_grid`: the card
+header's page switch shows the overview page and the pads by name, each pad
+tab with a small lamp that the activity tap lights while the pad sounds (the
+overview tab with the brightest pad). Selecting a tab or a pad is local
+navigation: it never changes a parameter or writes automation.
 
 The bank can name an `activity_tap` of kind
-[pad activity](signal-taps.md). This supplies the playing pads and their
-waveform playheads. An optional numeric `follow_param` identifies a
-`toggle_button` present on each page. When that toggle is on, the host uses
-the activity tap's most recent pad hit to follow incoming notes.
+[pad activity](signal-taps.md). This supplies the playing pads, their
+waveform playheads and the tab lamps. An optional numeric `follow_param`
+identifies a `toggle_button` present on each page. When that toggle is on, the
+host uses the activity tap's most recent pad hit to follow incoming notes; a
+hit leaves the overview page for its pad's page. Selecting a step row in the
+step sequencer selects the pad that owns its note.
+
+## Parameter groups and part presets
+
+List `param-groups` in `required_capabilities` and declare `param_groups` to let users load and
+save parts of the device on their own, such as the snare of a drum kit, independently of the
+device preset. Declare one to sixteen groups. Each has a stable `key`
+(`[a-z][a-z0-9_-]{0,31}`, unique), a localized `name` and the CLAP IDs of its `params`. Groups
+are disjoint: a parameter belongs to at most one group. Every parameter must exist, be visible
+and writable and have an increasing range. The optional zero-based `page` names the page that
+offers the group's part menu; a page offers at most one group, and a group without a `page` has
+no menu.
+
+`group_presets` lists up to 256 factory parts in menu order. Each names its `group`, a localized
+`name` and the CLAP plain `values` of parameters of that group, each at most once and within the
+parameter's range. A parameter the preset does not list takes its default, so a preset can list
+only what differs. A device derives its factory parts from its factory presets; the host does
+not ask for them through CLAP preset discovery.
+
+```json
+"param_groups": [
+  {"key": "kick", "name": {"en": "Kick", "de": "Bassdrum"}, "params": [2, 3], "page": 1},
+  {"key": "snare", "name": {"en": "Snare"}, "params": [4, 5], "page": 2}
+],
+"group_presets": [
+  {"group": "kick", "name": {"en": "Studio"}},
+  {"group": "snare", "name": {"en": "Funk"},
+   "values": [{"param_id": 4, "value": 0.75}, {"param_id": 5, "value": 1.0}]}
+]
+```
+
+The card header of a group's page shows the part menu next to the preset field: „aus Funk ▾“
+(“from Funk ▾”) names the part the group's values match, the factory parts first, then the
+user's own. A part changed since it matched is marked with ` *`. The menu lists the factory
+parts, the user's saved parts of the group and „Teil sichern …“ (“Save Part…”).
+
+Loading a part writes every parameter of its group as one parameter gesture and one undo step;
+the other parameters stay as they are, and automation behaves as after any edit. The project
+stores only the parameter values: the host finds a part's name by comparing values, so a
+project never depends on a part file. Loading a device preset sets every group with it, and a
+part loaded after a device preset marks the preset as modified like any other edit.
+
+Saving writes a JSON file to the `parts` folder next to the user's settings, one per part:
+
+```json
+{"plugin_id": "org.example.kit", "group": "snare", "name": "Rehearsal Room",
+ "values": {"snare_tune": 0.4, "snare_wires": 0.7}}
+```
+
+`values` maps each parameter of the group to its CLAP plain value, keyed by the parameter's
+author ID from `author_ids`, or by its decimal CLAP ID without that map. The part appears in the
+menu of every instance of the plug-in, in every project. Loading one ignores values whose
+parameter is not in the group and sets the group's parameters the file does not list to their
+defaults, as factory parts do.
 
 ## Live data layers
 

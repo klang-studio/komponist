@@ -51,3 +51,16 @@ device-description-arpeggiator = Plays held notes in a rhythmic sequence.
 # Name of the scale MIDI effect.
 device-name-tonleiter = Scale
 device-description-tonleiter = Maps incoming notes to a scale.
+
+device-name-forte = Forte
+device-description-forte = Modelled piano: electric with tine or reed, or an acoustic upright, plus stereo tremolo.
+
+# Name of the drum kit of physical models (brand).
+device-name-kessel = Kessel
+device-description-kessel = Drum kit from physical models and analog circuits. Recordings: Karoryfer Samples and VCSL (CC0).
+
+device-name-pipe = Pipe
+device-description-pipe = Modelled tonewheel and transistor organs with a rotating speaker.
+
+device-name-quartett = Quartett
+device-description-quartett = One member of the violin family. Use four tracks for a quartet.

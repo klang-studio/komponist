@@ -9,7 +9,7 @@ use komponist_app::{Action, App, EditAction, ProjectAction, TransportAction, UiA
 use komponist_engine::testing::{EventLog, Logged, TestSine};
 use komponist_model::edits::{self, ExclusiveFlag, NewTrack};
 use komponist_model::{Device, DeviceId, DeviceRole, Document, PluginRef, Project, TrackId};
-use komponist_plugins::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
+use komponist_plugin_manager::{Catalog, DeviceStatus, PluginManagerEvent, ProcessorSetup};
 use komponist_processor::{EventKind, Processor};
 use komponist_session::device_host::{
     AssetHost, DevicePresentationHost, DeviceStateHost, OfflineRenderHost, ParameterHost,
