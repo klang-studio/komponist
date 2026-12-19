@@ -11,8 +11,9 @@
 //! - Velocity: the nearest recorded layer, with a gain that follows the layers' loudness
 //!   (interpolated in dB between neighbouring layers, extrapolated below the softest); the round
 //!   robins of a layer take turns.
-//! - Tuning and rate: resampling with a 16-tap windowed-sinc interpolator (Blackman); its
-//!   cut-off drops when playing faster than recorded, so tuning up does not alias.
+//! - Tuning and rate: Blackman-windowed sinc interpolation. The usual range uses 16 taps.
+//!   Above a 4:1 playback ratio, longer kernels with lower cut-offs suppress aliasing down to
+//!   8 kHz output at +24 semitones (22.05 source frames per output frame).
 //! - Decay: an extra exponential fade after 50 ms (only shortening; lengthening a recording
 //!   raises its noise floor). Brightness: a gentle shelf around 2 kHz. Choke: a short
 //!   exponential ramp.
@@ -91,9 +92,3 @@ impl Set {
         matches!(self, Set::Loose | Set::Quarter | Set::Half | Set::Open)
     }
 }
-
-/// The interpolator: taps, phases per sample.
-pub(super) const TAPS: usize = 16;
-pub(super) const PHASES: usize = 256;
-/// Sinc tables, a quarter octave of cut-off apart: table k cuts at 0.97 · 2^(−k/4) of Nyquist.
-pub(super) const TABLES: usize = 12;

@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::decoding::{decode_file, decode_wav, embedded};
-use super::{PHASES, SOURCE_RATE, Set, TABLES, TAPS};
+use super::{SOURCE_RATE, Set};
 use crate::filter::undb;
 use crate::resynth::{self, Model};
 
@@ -193,7 +193,40 @@ fn load() -> Result<Store, String> {
 }
 
 /// The interpolation tables, one per cut-off.
-type Tables = Vec<Box<[f32]>>;
+type Tables = Vec<SincTable>;
+
+/// The short interpolator covers steps up to 4, with one table per quarter octave.
+const SHORT_TABLES: usize = 9;
+pub(super) const SHORT_TAPS: usize = 16;
+/// Independent accumulators in the long-kernel inner loop.
+pub(super) const TAP_GROUP: usize = 8;
+const SHORT_PHASES: usize = 256;
+/// Table 18 covers steps up to 2^(18/4) ≈ 22.63. The maximum supported step is 22.05
+/// (44.1 kHz recordings, 8 kHz output, +24 semitones).
+const TABLES: usize = 19;
+
+/// One polyphase interpolation table, shared across every sampler.
+pub(super) struct SincTable {
+    weights: Box<[f32]>,
+    taps: usize,
+    phases: usize,
+}
+
+impl SincTable {
+    pub(super) fn half_width(&self) -> usize {
+        self.taps / 2 - 1
+    }
+
+    pub(super) fn row(&self, fraction: f64) -> &[f32] {
+        let start = (fraction * self.phases as f64) as usize * self.taps;
+        &self.weights[start..start + self.taps]
+    }
+
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        size_of_val(&*self.weights)
+    }
+}
 
 /// The hi-hat and ride recordings and the interpolation tables.
 fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
@@ -229,7 +262,22 @@ fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
         sets.push(SampleSet { layers: out });
     }
     let tables = (0..TABLES)
-        .map(|k| sinc_table(0.97 * 2f32.powf(-(k as f32) / 4.0)))
+        .map(|k| {
+            if k < SHORT_TABLES {
+                sinc_table(
+                    0.97 * 2f32.powf(-(k as f32) / 4.0),
+                    SHORT_TAPS,
+                    SHORT_PHASES,
+                )
+            } else {
+                let step = 2f32.powf(k as f32 / 4.0);
+                // Keep the Blackman transition below output Nyquist. Quality is set in
+                // output-frame units: scale the tap count up and the phase count down.
+                let taps = ((26.0 * step).ceil() as usize).next_multiple_of(TAP_GROUP);
+                let phases = ((SHORT_PHASES as f32 / step).ceil() as usize).next_power_of_two();
+                sinc_table(0.78 / step, taps, phases)
+            }
+        })
         .collect();
     Ok((sets, tables))
 }
@@ -329,25 +377,29 @@ fn analyse(x: &[i16], env: &[f32]) -> (f32, f32) {
 }
 
 /// Windowed-sinc table for a cut-off (fraction of Nyquist), rows normalized to unity gain.
-fn sinc_table(cut: f32) -> Box<[f32]> {
+fn sinc_table(cut: f32, taps: usize, phases: usize) -> SincTable {
     use std::f64::consts::PI;
-    let mut t = vec![0.0f32; (PHASES + 1) * TAPS];
-    for p in 0..=PHASES {
-        let fr = p as f64 / PHASES as f64;
+    let mut t = vec![0.0f32; (phases + 1) * taps];
+    for p in 0..=phases {
+        let fr = p as f64 / phases as f64;
         let mut s = 0.0;
-        for k in 0..TAPS {
-            let x = k as f64 - (TAPS / 2 - 1) as f64 - fr;
+        for k in 0..taps {
+            let x = k as f64 - (taps / 2 - 1) as f64 - fr;
             let a = PI * x * f64::from(cut);
             let sinc = if a.abs() < 1e-9 { 1.0 } else { a.sin() / a };
-            let wn = (x + TAPS as f64 / 2.0) / TAPS as f64;
+            let wn = (x + taps as f64 / 2.0) / taps as f64;
             let win = 0.42 - 0.5 * (2.0 * PI * wn).cos() + 0.08 * (4.0 * PI * wn).cos();
             let v = sinc * win.max(0.0);
-            t[p * TAPS + k] = v as f32;
+            t[p * taps + k] = v as f32;
             s += v;
         }
-        for k in 0..TAPS {
-            t[p * TAPS + k] /= s as f32;
+        for k in 0..taps {
+            t[p * taps + k] /= s as f32;
         }
     }
-    t.into_boxed_slice()
+    SincTable {
+        weights: t.into_boxed_slice(),
+        taps,
+        phases,
+    }
 }
