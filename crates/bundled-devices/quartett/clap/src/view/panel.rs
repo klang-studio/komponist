@@ -171,6 +171,9 @@ pub(crate) fn configure(panel: &mut Panel) {
                 .iter()
                 .map(|&id| {
                     let mut row = SliderRow::new(id);
+                    if id == "width" {
+                        row.shown_when = Some(("players".into(), 1., 1.));
+                    }
                     row.card_labels = panel.card_labels.remove(&row.param);
                     row
                 })
@@ -189,7 +192,7 @@ pub(crate) fn configure(panel: &mut Panel) {
             sections: vec![
                 rows(None, &["strings", "open_strings", "pluck_position", "snap"]),
                 rows(None, &["body", "resonance", "wolf"]),
-                rows(None, &["width", "players"]),
+                rows(None, &["players", "width"]),
                 rows(Some("bow"), &["bow_noise", "attack", "spiccato_length"]),
                 rows(
                     Some("play"),

@@ -239,3 +239,59 @@ fn one_drag_one_undo_and_stepped_rows_from_the_drawing() {
     h.run_steps(5);
     assert_authored_plain(h.state(), device, "strings", 2.);
 }
+
+#[test]
+fn the_room_offers_width_only_for_a_duo() {
+    use crate::common::ui::key;
+    let mut shots = egui_kittest::SnapshotResults::new();
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = setup(lang) else {
+            return;
+        };
+        click(&mut h, Role::RadioButton, lang.quartett_model_choice_2());
+        page(&mut h, device, 1);
+        click(
+            &mut h,
+            Role::RadioButton,
+            lang.quartett_perspective_choice_1(),
+        );
+        assert_authored_plain(h.state(), device, "players", 0.);
+        assert!(
+            h.query_by_role_and_label(Role::Slider, lang.quartett_width())
+                .is_none()
+        );
+        capture_document_state(h.state_mut(), device, "solo cello");
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        for name in ["solo", "duo"] {
+            if name == "duo" {
+                h.get_by_role_and_label(Role::Slider, lang.quartett_players())
+                    .focus();
+                h.run_steps(2);
+                key(&mut h, egui::Key::ArrowRight);
+                h.run_steps(5);
+                assert_authored_plain(h.state(), device, "players", 1.);
+                h.get_by_role_and_label(Role::Slider, lang.quartett_width());
+                click(&mut h, Role::Tab, lang.quartett_perspective_choice_1());
+            }
+            h.hover_at(egui::pos2(900., 300.));
+            h.run_steps(30);
+            shots.add(device_snapshot(
+                &mut h,
+                &format!("quartett-room-{name}-1x{suffix}"),
+            ));
+        }
+        capture_document_state(h.state_mut(), device, "duo cello");
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        step_until(h.state_mut(), "undo duo", |a| {
+            author_base(a, device, "players") == 0.
+        });
+        h.run_steps(6);
+        assert_authored_plain(h.state(), device, "players", 0.);
+        h.get_by_role_and_label(Role::Slider, lang.quartett_players());
+        assert!(
+            h.query_by_role_and_label(Role::Slider, lang.quartett_width())
+                .is_none()
+        );
+    }
+    shots.unwrap();
+}
