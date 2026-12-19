@@ -309,6 +309,11 @@ fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
     };
 
     app.dispatch(Action::Transport(TransportAction::TogglePlay));
+    // The bridge can deliver the coupled values before the engine starts the
+    // automation pass. Send the edit only once playback has actually advanced.
+    step_until(&mut app, "playback before the coupled edit", |app| {
+        app.engine().playhead() > komponist_model::Tick::ZERO
+    });
     app.dispatch(Action::Plugin(PluginAction::SetParam {
         device,
         id: COUPLE,
