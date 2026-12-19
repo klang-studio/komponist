@@ -288,7 +288,13 @@ fn layout_rows<'a>(
         .iter()
         .map(|(row, p)| {
             layout
-                .and_then(|layout| layout.parameter_name(row.param_id, lang))
+                .and_then(|layout| {
+                    row.card_labels
+                        .as_ref()
+                        .and_then(|labels| layout.label(labels, lang))
+                        .map(Cow::Borrowed)
+                        .or_else(|| layout.parameter_name(row.param_id, lang))
+                })
                 .unwrap_or(Cow::Borrowed(p.name()))
         })
         .collect();

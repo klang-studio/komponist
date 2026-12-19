@@ -135,7 +135,8 @@ Instead of following, the cell may carry its own `selector` (`key`, `labels`, `o
 `option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
 the sections, and canvas targets and conditions name it like any selector of the page.
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
-a continuous parameter by `param_id`, optional shorter localized `labels`, and an optional
+a continuous parameter by `param_id`, optional localized `labels` for its full name, optional
+`card_labels` for the text shown on the card, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
 which the row hides and the rows below it move up. To make a section follow a stepped model
 parameter as well as its part selector, put the model-specific rows in that section and set each
@@ -519,6 +520,11 @@ not ask for them through CLAP preset discovery.
    "values": [{"param_id": 4, "value": 0.75}, {"param_id": 5, "value": 1.0}]}
 ]
 ```
+
+A device canvas may place this same native menu in its display list with a top-level
+`part_menu` target. The target's rectangle anchors the existing menu for the page's
+parameter group. A canvas can also open a declared pad tab through `select_pad` with
+its zero-based pad index. Both placements reuse the ordinary host controls and navigation.
 
 The card header of a group's page shows the part menu next to the preset field: „aus Funk ▾“
 (“from Funk ▾”) names the part the group's values match, the factory parts first, then the

@@ -1818,6 +1818,36 @@ pipe-acc-automatic = Automatisch
 pipe-acc-card-key-noise = Klappe
 pipe-acc-card-response = Anspr.
 
+# Kessel anatomy canvas and its controls.
+kessel-canvas-acoustic = Akustisch
+kessel-canvas-analog = Analog
+kessel-canvas-fm = FM
+kessel-canvas-part = Teil laden
+kessel-canvas-strike = Anschlagen
+kessel-canvas-hit = Schlag
+kessel-canvas-closed = Zu
+kessel-canvas-open = Offen
+kessel-canvas-plate = Becken
+kessel-canvas-head = Schlagfell
+kessel-canvas-shell = Kessel
+kessel-canvas-cavity = Luftpolster
+kessel-canvas-trigger = Auslöser
+kessel-canvas-resonator = Resonator
+kessel-canvas-saturation = Sättigung
+kessel-canvas-pitch = Tonhöhe
+kessel-canvas-filter = Filter
+kessel-canvas-noise = Rauschen
+kessel-canvas-vca = VCA
+kessel-canvas-envelope = Hüllkurve
+kessel-canvas-modulator = Modulator
+kessel-canvas-carrier = Träger
+kessel-canvas-mixer = Mischer
+kessel-canvas-output = Ausgang
+kessel-canvas-oscillators = Oszillatoren
+kessel-canvas-articulation = Artikulation
+kessel-canvas-short-rim = Rand
+kessel-canvas-short-crossstick = Rimclick
+
 quartett-model = Modell
 quartett-model-choice-0 = Violine
 quartett-model-choice-1 = Bratsche

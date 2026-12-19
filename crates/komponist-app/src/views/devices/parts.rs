@@ -183,15 +183,15 @@ pub(super) fn width(ui: &Ui, lang: Lang, part: &PartHead) -> f32 {
 
 /// The recessed part button in the card header, its menu and the name field of
 /// „Teil sichern …“; `row` lays out right to left.
-pub(super) fn button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead) {
-    let t = ctx.lang;
+pub(super) fn button(row: &mut Ui, out: &mut Vec<Action>, card: &Card, part: &PartHead) {
+    let t = komponist_ui::lang(row.ctx());
     let width = width(row, t, part);
     let (rect, r) = row.allocate_exact_size(
         vec2(width, device::frame::preset_dropdown::H),
         Sense::click(),
     );
     if part.naming {
-        name_field(row, ctx, card, part, rect);
+        name_field(row, out, card, part, rect);
         return;
     }
     let name = t.devices_part_menu_source(&part.name, &part.source);
@@ -244,14 +244,14 @@ pub(super) fn button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, part: &Pa
         komponist_ui::icons::Caret::Down,
         color32(color::TEXT_2),
     );
-    if r.clicked() {
-        ContextMenu::<Choice>::open_at(row.ctx(), r.id, rect.left_bottom() + vec2(0.0, 2.0));
-    }
     if !(open || r.clicked()) {
         return;
     }
     let entries = entries(t, part);
-    let Some(choice) = ContextMenu::new(&name, &entries).scrollable().show_on(&r) else {
+    let Some(choice) = ContextMenu::new(&name, &entries)
+        .scrollable()
+        .show_below_with_gap(&r, metrics::PART_MENU_GAP)
+    else {
         return;
     };
     let chosen = match choice {
@@ -265,7 +265,7 @@ pub(super) fn button(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, part: &Pa
         }
     };
     if let Some(chosen) = chosen {
-        load(row.ctx(), ctx, card, part, chosen);
+        load(row.ctx(), out, card, part, chosen);
     }
 }
 
@@ -312,7 +312,7 @@ fn entries<'a>(t: Lang, part: &'a PartHead) -> Vec<Entry<'a, Choice>> {
 }
 
 /// Loads `chosen`: one gesture over the parameters of the group whose values change.
-fn load(ui: &Context, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead, chosen: &Part) {
+fn load(ui: &Context, out: &mut Vec<Action>, card: &Card, part: &PartHead, chosen: &Part) {
     ui.data_mut(|d| d.insert_temp(source_id(card.device, &part.group), chosen.name.clone()));
     let values: Vec<(u32, f64)> = chosen
         .values
@@ -323,7 +323,7 @@ fn load(ui: &Context, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead, chose
     if values.is_empty() {
         return;
     }
-    ctx.send(Action::Plugin(PluginAction::LoadPart {
+    out.push(Action::Plugin(PluginAction::LoadPart {
         device: card.device,
         part: part.name.clone(),
         name: chosen.name.clone(),
@@ -332,13 +332,13 @@ fn load(ui: &Context, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead, chose
 }
 
 /// The name field over the button: Enter saves the part under the typed name.
-fn name_field(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead, rect: Rect) {
+fn name_field(row: &mut Ui, out: &mut Vec<Action>, card: &Card, part: &PartHead, rect: Rect) {
     let id = naming_id(card.device, &part.group);
     let Some(mut state) = row.ctx().data(|d| d.get_temp::<RenameState>(id)) else {
         return;
     };
     let font = fonts::font_id(&typography::SMALL);
-    let label = ctx.lang.devices_part_name();
+    let label = komponist_ui::lang(row.ctx()).devices_part_name();
     let field = rect.shrink2(vec2(metrics::PRESET_PAD_X, 0.0));
     match RenameField::new(&mut state, id.with("field"), label, "", font).show(row, field) {
         RenameOutcome::Editing => row.ctx().data_mut(|d| {
@@ -350,7 +350,7 @@ fn name_field(row: &mut Ui, ctx: &mut ViewCtx<'_>, card: &Card, part: &PartHead,
                 d.remove::<RenameState>(id);
                 d.insert_temp(source_id(card.device, &part.group), name.clone());
             });
-            ctx.send(Action::Plugin(PluginAction::SavePart {
+            out.push(Action::Plugin(PluginAction::SavePart {
                 device: card.device,
                 group: part.group.clone(),
                 name,

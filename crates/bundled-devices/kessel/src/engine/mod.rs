@@ -158,6 +158,7 @@ pub struct Engine {
     snare_excitation: [f32; MAX_BLOCK],
     /// Frames rendered since the start of the current cell of the control grid.
     phase: usize,
+    activity: crate::activity::Activity,
 }
 
 impl Default for Engine {
@@ -189,6 +190,7 @@ impl Engine {
             resonance_input: [0.0; MAX_BLOCK],
             snare_excitation: [0.0; MAX_BLOCK],
             phase: 0,
+            activity: crate::activity::Activity::default(),
             routes: Vec::new(),
             effects: params::effects(),
         };
@@ -305,6 +307,20 @@ impl Engine {
         pos * mirror * k[kit::WIDTH]
     }
 
+    pub fn record_strike(&mut self, art: Art, key: u8, velocity: u8) {
+        self.activity
+            .strike(PartId::of(art) as usize, key, velocity);
+    }
+
+    pub fn prepare_activity(&mut self, frames: usize, observed: bool) {
+        self.activity.advance(frames as f32 / self.fs, observed);
+    }
+
+    pub fn activity_frame(&self) -> [f32; 16] {
+        self.activity
+            .frame(self.v(Obj::Hats)[params::hats::OPENING])
+    }
+
     /// A strike of `art` with MIDI velocity `velocity`.
     pub fn strike(&mut self, art: Art, velocity: u8) {
         let kit_values = *self.v(Obj::Kit);
@@ -398,6 +414,7 @@ impl Engine {
     /// Clears every tail; levels and pans jump to their targets (an activation or a host reset
     /// starts from the current mix, not from a ramp).
     pub fn reset(&mut self) {
+        self.activity = crate::activity::Activity::default();
         for id in PartId::ALL {
             self.parts.get(id).reset();
         }
@@ -628,16 +645,23 @@ impl Engine {
             }
             let [a0, b0] = pan_gains(p0);
             let [a1, b1] = pan_gains(p1);
+            let mut peak = 0.0_f32;
             for i in 0..n {
                 let t = ramp_at(span, i);
                 let g = g0 + (g1 - g0) * t;
                 let x = out.buffers.iter().map(|buffer| buffer[i]).sum::<f32>() * g;
+                if self.activity.observed {
+                    peak = peak.max(x.abs());
+                }
                 l[i] += x * (a0 + (a1 - a0) * t);
                 r[i] += x * (b0 + (b1 - b0) * t);
                 if sends {
                     self.bus.room_in[i] += x;
                 }
                 out.buffers[ModelKind::Acoustic.index()][i] *= g;
+            }
+            if self.activity.observed {
+                self.activity.peak(k, peak);
             }
             if sends {
                 self.bus.overheads(

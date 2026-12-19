@@ -111,7 +111,8 @@ pub const MAX_SELECTION_OPTIONS: usize = 16;
 
 /// The maximum JSON document size, in bytes: Hexa's three pages with fourteen envelopes and
 /// eight LFOs behind dropdowns need about 85 KB (#461), with room to grow.
-pub const MAX_BYTES: u32 = 131_072;
+// Kessel's bilingual slider text and stable author IDs both fit in this bound.
+pub const MAX_BYTES: u32 = 147_456;
 /// The maximum number of optional author IDs in a layout (and of parameter display entries):
 /// one per parameter of the largest bundled device (Hexa: 506, #458) with room to grow.
 pub const MAX_AUTHOR_IDS: usize = 1024;
@@ -1279,6 +1280,8 @@ pub struct SliderRow {
     pub param_id: u32,
     /// The parameter's name, as a control cell's `labels`: it names the parameter in every view.
     pub labels: Option<Labels>,
+    /// The card-only label, as for a regular control cell.
+    pub card_labels: Option<Labels>,
     /// The row shows only while another parameter has a value in this range; the rows after
     /// it move up.
     pub shown_when: Option<EnabledWhen>,

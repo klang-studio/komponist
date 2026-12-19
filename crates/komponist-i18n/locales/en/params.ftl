@@ -1818,6 +1818,36 @@ pipe-acc-automatic = Automatic
 pipe-acc-card-key-noise = Key noise
 pipe-acc-card-response = Response
 
+# Kessel anatomy canvas and its controls.
+kessel-canvas-acoustic = Acoustic
+kessel-canvas-analog = Analog
+kessel-canvas-fm = FM
+kessel-canvas-part = Load part
+kessel-canvas-strike = Strike
+kessel-canvas-hit = Hit
+kessel-canvas-closed = Closed
+kessel-canvas-open = Open
+kessel-canvas-plate = Cymbal
+kessel-canvas-head = Batter head
+kessel-canvas-shell = Shell
+kessel-canvas-cavity = Air cavity
+kessel-canvas-trigger = Trigger
+kessel-canvas-resonator = Resonator
+kessel-canvas-saturation = Saturation
+kessel-canvas-pitch = Pitch
+kessel-canvas-filter = Filter
+kessel-canvas-noise = Noise
+kessel-canvas-vca = VCA
+kessel-canvas-envelope = Envelope
+kessel-canvas-modulator = Modulator
+kessel-canvas-carrier = Carrier
+kessel-canvas-mixer = Mixer
+kessel-canvas-output = Output
+kessel-canvas-oscillators = Oscillators
+kessel-canvas-articulation = Articulation
+kessel-canvas-short-rim = Rim
+kessel-canvas-short-crossstick = Cross
+
 quartett-model = Model
 quartett-model-choice-0 = Violin
 quartett-model-choice-1 = Viola

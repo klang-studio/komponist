@@ -76,12 +76,27 @@ pub struct Axis {
     pub per_unit: f32,
 }
 
+/// A selector option to apply on the destination pad's page.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct PadSelection {
+    pub selector: String,
+    pub option: u8,
+}
+
 /// What a target does.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     /// A click picks this option of a selector of the page.
     Select { selector: String, option: u8 },
+    /// A click opens the page of this zero-based pad in the device's tab bank.
+    SelectPad {
+        pad: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<PadSelection>,
+    },
+    /// A top-level target reserves a rectangle for the current page's part-preset menu.
+    PartMenu,
     /// A click sets a parameter to this CLAP plain value, one undo step; the target reads as
     /// selected while the parameter has it.
     Set { param_id: u32, value: f64 },
@@ -111,7 +126,15 @@ impl Action {
         match self {
             Self::Select { selector, .. } => canvas_key(selector),
             Self::Set { value, .. } => value.is_finite(),
-            Self::Toggle { .. } => true,
+            Self::Toggle { .. } | Self::PartMenu => true,
+            Self::SelectPad { pad, selection } => {
+                usize::from(*pad) < crate::native_layout::MAX_PADS
+                    && selection.as_ref().is_none_or(|selection| {
+                        canvas_key(&selection.selector)
+                            && usize::from(selection.option)
+                                < crate::native_layout::MAX_SELECTION_OPTIONS
+                    })
+            }
             Self::Audition { key } => *key <= 127,
             // One parameter on both axes would take two values in one move.
             Self::Drag { x, y } => {
@@ -126,7 +149,10 @@ impl Action {
     /// The parameters the action edits.
     pub fn parameter_ids(&self) -> impl Iterator<Item = u32> {
         let ids = match self {
-            Self::Select { .. } | Self::Audition { .. } => [None, None],
+            Self::Select { .. }
+            | Self::Audition { .. }
+            | Self::SelectPad { .. }
+            | Self::PartMenu => [None, None],
             Self::Set { param_id, .. } | Self::Toggle { param_id } => [Some(*param_id), None],
             Self::Drag { x, y } => [x.map(|axis| axis.param_id), y.map(|axis| axis.param_id)],
         };
