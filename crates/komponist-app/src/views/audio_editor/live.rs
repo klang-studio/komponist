@@ -291,17 +291,22 @@ fn live_toolbar(
                 };
                 let ms = progress.map_or(0, |p| p.frames * 1000 / u64::from(rate.max(1)));
                 let duration = format!("{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000);
-                for text in [
-                    t.audio_live_input(input),
-                    t.audio_live_peak(db),
-                    t.audio_live_duration(duration),
-                ] {
-                    ui.label(
-                        egui::RichText::new(text)
-                            .font(fonts::font_id(&typography::VALUE_XS))
-                            .color(color32(color::TEXT_2)),
-                    );
-                }
+                let font = fonts::font_id(&typography::VALUE_XS);
+                let ink = color32(color::TEXT_2);
+                let value = |text| egui::RichText::new(text).font(font.clone()).color(ink);
+                ui.label(value(t.audio_live_input(input)));
+                // Even the smallest positive f32 is above −900 dBFS. Reserve three
+                // tabular digits plus the sign and decimal in the active locale.
+                let peak_width = ui
+                    .painter()
+                    .layout_no_wrap(t.audio_live_peak("−999.9"), font.clone(), ink)
+                    .size()
+                    .x;
+                ui.scope(|ui| {
+                    ui.set_min_width(peak_width);
+                    ui.label(value(t.audio_live_peak(db)));
+                });
+                ui.label(value(t.audio_live_duration(duration)));
                 ui.label(t.audio_monitoring());
                 let (_, monitor_rect) = ui.allocate_space(vec2(size::CONTROL, size::CONTROL));
                 crate::views::audio_inputs::monitor_button(ui, ctx, track, monitor_rect, false);
@@ -536,6 +541,40 @@ mod tests {
             &mut ui.new_child(UiBuilder::new().max_rect(bottom)),
             &mut ctx,
         );
+    }
+
+    #[test]
+    fn peak_changes_keep_recording_controls_in_place() {
+        for lang in [Lang::De, Lang::En] {
+            let (app, rec, _, track) = fixture(lang, true);
+            let mut progress = rec.progress(track).unwrap().clone();
+            let clip = rec.clip(track).unwrap().clone();
+            let mut h = komponist_ui::snapshot::builder(1.0)
+                .with_size(vec2(1600.0, 700.0))
+                .build_ui_state(
+                    |ui, state: &mut (App, AudioRecording)| show(ui, &mut state.0, &state.1),
+                    (app, rec),
+                );
+            h.run_steps(3);
+            let monitoring = lang.audio_monitoring();
+            let initial = h.get_by_role_and_label(Role::Label, monitoring).rect();
+            for peak in [0.0, 0.01, 0.000001, 1.0] {
+                progress.peak = peak;
+                let rec = &mut h.state_mut().1;
+                *rec = AudioRecording::preview(
+                    rec.start,
+                    rec.head,
+                    vec![progress.clone()],
+                    vec![(track, clip.clone())],
+                );
+                h.run_steps(2);
+                assert_eq!(
+                    h.get_by_role_and_label(Role::Label, monitoring).rect(),
+                    initial,
+                    "peak {peak}"
+                );
+            }
+        }
     }
 
     #[test]
