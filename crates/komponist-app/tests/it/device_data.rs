@@ -257,6 +257,7 @@ fn a_stale_edit_changes_nothing_and_says_so() {
 fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
     use komponist_app::TransportAction;
     use komponist_app::views::automation::Action as Automation;
+    use komponist_engine::TransportState;
     use komponist_model::ChannelRef;
     use komponist_model::automation::{AutomationMode, AutomationOwner, AutomationTarget};
     use komponist_model::params::ParamId;
@@ -297,7 +298,6 @@ fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
             AutomationMode::Touch,
         )));
     }
-    app.step();
     let points = |app: &App, id| {
         let automation = &app.project().track(track).unwrap().automation;
         automation
@@ -309,6 +309,16 @@ fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
     };
 
     app.dispatch(Action::Transport(TransportAction::TogglePlay));
+    // The bridge receives this fixture's edit on its control socket. Wait for the engine to
+    // start playback with both Touch lanes before the bridge can produce the coupled events.
+    step_until(&mut app, "playback with both Touch lanes", |app| {
+        app.transport() == TransportState::Playing
+            && app.engine().program().is_some_and(|program| {
+                [COUPLED, COUPLED_RECORDED].into_iter().all(|id| {
+                    program.automation_mode(owner, &target(id)) == Some(AutomationMode::Touch)
+                })
+            })
+    });
     app.dispatch(Action::Plugin(PluginAction::SetParam {
         device,
         id: COUPLE,
@@ -323,10 +333,11 @@ fn a_bridged_value_flagged_dont_record_reaches_the_host_but_not_its_lane() {
     // The unrecorded value is a plain change of the base; the recorded one is the lane's while
     // it writes.
     assert_eq!(app.engine().host().param_base(device, COUPLED), Some(7.0));
-    // Long enough for the recorded value's implicit touch to end.
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(700);
-    step_until(&mut app, "more playback", |_| {
-        std::time::Instant::now() >= until
+    // Half a bar at the fixture project's default tempo gives the implicit touch one second
+    // of processed playback, independent of how fast the null audio thread is scheduled.
+    let touch_end = app.engine().playhead().0 + BAR / 2;
+    step_until(&mut app, "the end of the implicit touch", |app| {
+        app.engine().playhead().0 >= touch_end
     });
     app.dispatch(Action::Transport(TransportAction::Stop));
     // The stop reaches the engine thread and ends the pass; then the recorded value is in.

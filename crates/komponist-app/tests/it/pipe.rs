@@ -51,7 +51,27 @@ fn the_provisional_pipe_panel_is_usable_in_both_languages() {
         click_at(&mut h, percussion.center());
         h.run_steps(5);
         assert_authored_plain(h.state(), device, "percussion", 1.0);
-        for (page, name) in ["register", "works"].into_iter().enumerate() {
+        for (page, name) in ["register", "works", "pipes", "wind"]
+            .into_iter()
+            .enumerate()
+        {
+            if page == 2 {
+                h.state_mut()
+                    .dispatch(Action::Ui(UiAction::SetDevicePage { device, page: 0 }));
+                h.run_steps(3);
+                h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
+                    .click();
+                h.run();
+                h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_pipes())
+                    .click();
+                h.run_steps(5);
+                assert_eq!(
+                    h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
+                        .value()
+                        .as_deref(),
+                    Some(lang.pipe_pipes())
+                );
+            }
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
             h.run_steps(6);
@@ -59,6 +79,18 @@ fn the_provisional_pipe_panel_is_usable_in_both_languages() {
                 h.get_by_role_and_label(Role::Slider, lang.pipe_card_volume());
                 h.get_by_role_and_label(Role::ComboBox, lang.pipe_rotor_speed());
                 h.get_by_role_and_label(Role::SpinButton, lang.pipe_split());
+            }
+            if page == 2 {
+                let principal = h
+                    .get_by_role_and_label(Role::Button, lang.pipe_stop_principal_8())
+                    .rect();
+                click_at(&mut h, principal.center());
+                h.run_steps(5);
+                assert_authored_plain(h.state(), device, "stop_principal_8", 0.0);
+            }
+            if page == 3 {
+                h.get_by_role_and_label(Role::ComboBox, lang.pipe_temperament());
+                h.get_by_role_and_label(Role::Button, lang.pipe_swell());
             }
             if let Some(dir) = &screenshots {
                 let suffix = if lang == Lang::En { "-en" } else { "" };
@@ -68,5 +100,47 @@ fn the_provisional_pipe_panel_is_usable_in_both_languages() {
                     .unwrap();
             }
         }
+
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::SetDevicePage { device, page: 0 }));
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
+            .click();
+        h.run();
+        h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_accordion())
+            .click();
+        h.run_steps(5);
+        assert_eq!(
+            h.get_by_role_and_label(Role::ComboBox, lang.pipe_model())
+                .value()
+                .as_deref(),
+            Some(lang.pipe_accordion())
+        );
+        h.get_by_role_and_label(Role::RadioButton, lang.pipe_acc_reeds())
+            .click();
+        h.run_steps(5);
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_register());
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_bass_register());
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_reversal());
+        h.get_by_role_and_label(Role::Slider, lang.pipe_acc_card_response());
+        h.get_by_role_and_label(Role::Slider, lang.pipe_acc_card_key_noise());
+        let save = |h: &mut egui_kittest::Harness<'_, App>, name: &str| {
+            if let Some(dir) = &screenshots {
+                let suffix = if lang == Lang::En { "-en" } else { "" };
+                h.render()
+                    .unwrap()
+                    .save(dir.join(format!("pipe-{name}-1x{suffix}.png")))
+                    .unwrap();
+            }
+        };
+        save(&mut h, "accordion");
+        h.get_by_role_and_label(Role::ComboBox, lang.pipe_acc_build())
+            .click();
+        h.run();
+        h.get_by_role_and_label(Role::ListBoxOption, lang.pipe_harmonium())
+            .click();
+        h.run_steps(5);
+        assert_authored_plain(h.state(), device, "acc_build", 1.0);
+        save(&mut h, "harmonium");
     }
 }

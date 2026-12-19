@@ -60,7 +60,7 @@ device-name-kessel = Kessel
 device-description-kessel = Schlagzeug aus physikalischen Modellen und analogen Schaltungen. Aufnahmen: Karoryfer Samples und VCSL (CC0).
 
 device-name-pipe = Pipe
-device-description-pipe = Modellierte Tonrad- und Transistororgeln mit rotierendem Lautsprecher.
+device-description-pipe = Modellierte Pfeifen-, Tonrad- und Transistororgeln sowie Akkordeon und Harmonium.
 
 device-name-quartett = Quartett
 device-description-quartett = Ein Streicher der Violinfamilie; ein Quartett sind vier Spuren
