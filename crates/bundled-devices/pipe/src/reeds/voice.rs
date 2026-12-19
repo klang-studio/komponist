@@ -286,6 +286,26 @@ pub(super) struct Voice {
 }
 
 impl Voice {
+    pub(super) fn measure_activity(&self, peaks: &mut [f32; 5]) {
+        if self.tuning.bass {
+            return;
+        }
+        match &self.banks {
+            ReedBanks::Scalar(banks) => {
+                for (peak, bank) in peaks.iter_mut().zip(&banks.ranks) {
+                    if let Some(bank) = bank {
+                        *peak = peak.max((self.pallet * bank.selection).clamp(0.0, 1.0));
+                    }
+                }
+            }
+            ReedBanks::Fitted(_) => {
+                for bank in ORGAN_BANKS {
+                    peaks[bank] = peaks[bank].max(self.pallet.clamp(0.0, 1.0));
+                }
+            }
+        }
+    }
+
     pub(super) fn new(key: Key, settings: Settings, rate: f32, tuning: &Tuning, seed: u32) -> Self {
         let (note, lower) = match key {
             Key::Manual(note) => (note, false),

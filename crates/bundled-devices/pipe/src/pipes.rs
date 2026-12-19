@@ -386,6 +386,10 @@ pub(crate) struct Organ {
 }
 
 impl Organ {
+    pub(crate) fn wind_motion(&self) -> [f32; 2] {
+        self.wind.motion()
+    }
+
     pub(crate) fn new(rate: f32) -> Self {
         let settings = Settings::default();
         let fade_length = (rate * 0.005).round() as u32;

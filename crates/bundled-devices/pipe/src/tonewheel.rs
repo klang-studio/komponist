@@ -172,6 +172,13 @@ pub(crate) struct Tonewheel {
 }
 
 impl Tonewheel {
+    pub(crate) fn motion(&self) -> [f32; 2] {
+        [
+            self.sine[0].atan2(self.cosine[0]).to_degrees(),
+            360.0 * self.scanner_phase,
+        ]
+    }
+
     pub(crate) fn new(rate: f32) -> Self {
         let mut noise = Noise::new(0x7069_7065);
         let phase: [f32; WHEEL_COUNT] = std::array::from_fn(|_| noise.unit() * TAU);
