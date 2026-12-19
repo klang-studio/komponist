@@ -72,6 +72,10 @@ pub(crate) struct Rotor {
 }
 
 impl Rotor {
+    pub(crate) fn motion(&self) -> [f32; 2] {
+        [self.horn.angle.to_degrees(), self.drum.angle.to_degrees()]
+    }
+
     pub(crate) fn new(rate: f32, settings: RotorSettings) -> Self {
         let mut rotor = Self {
             rate,
