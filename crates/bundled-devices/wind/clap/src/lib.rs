@@ -214,11 +214,14 @@ impl AudioDefinition for Wind {
             display.step_labels = (0..).zip(choices.iter().cloned()).collect();
             panel.parameter_display.insert(param.id.clone(), display);
         }
-        for (key, label) in [
+        for (page, (key, label)) in [
             ("player", Lang::wind_player as Text),
             ("instrument", Lang::wind_instrument),
             ("room", Lang::wind_space),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let params = komponist_wind::group_params(key)
                 .map(ParamId::new)
                 .collect::<Vec<_>>();
@@ -270,7 +273,7 @@ impl AudioDefinition for Wind {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: None,
+                page: Some(page),
             });
         }
         Some(panel)

@@ -57,7 +57,11 @@ fn reed_controls_and_demo_phrase() {
         let mut h = harness(crate::snapshot_region::with_open_macros(app));
         h.run_steps(8);
 
-        for (page, label) in [(0, lang.wind_tongue()), (1, lang.wind_ww_taper())] {
+        for (page, label) in [
+            (0, lang.wind_tongue()),
+            (1, lang.wind_ww_taper()),
+            (2, lang.wind_room()),
+        ] {
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
             h.run_steps(8);
@@ -71,6 +75,12 @@ fn reed_controls_and_demo_phrase() {
                     .unwrap();
             }
             h.get_by_role_and_label(Role::Slider, label);
+            let (part, source) = match page {
+                0 => (lang.wind_player(), lang.devices_part_none()),
+                1 => (lang.wind_instrument(), "Clarinet"),
+                _ => (lang.wind_space(), lang.devices_part_none()),
+            };
+            h.get_by_role_and_label(Role::Button, &lang.devices_part_menu_source(part, source));
         }
     }
 }
