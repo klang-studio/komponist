@@ -159,6 +159,7 @@ pub(super) fn install(panel: &mut Panel) {
                 .map(|part| {
                     vec![SliderSection {
                         labels: None,
+                        part: None,
                         rows: PARTS
                             .iter()
                             .enumerate()
