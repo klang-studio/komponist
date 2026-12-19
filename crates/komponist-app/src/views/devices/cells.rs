@@ -1445,7 +1445,7 @@ pub(super) fn selected_index(
 /// of its layout and the ones mirrored with it.
 pub(super) fn select_index(cu: &egui::Context, card: &Card, key: &str, index: usize) {
     if card.native_layout.is_some() {
-        set_selection(cu, card, key, true, index);
+        set_selection(cu, card, card.page, key, true, index);
     } else {
         select_in_context(cu, card, key, index);
     }
@@ -1461,13 +1461,46 @@ fn selection_slot(card: &Card, page: Option<usize>, key: &str) -> Id {
 /// (hexa's envelope dropdown after a click on operator column 3), and the one this selector
 /// names in `linked` while `index` is one of its options.
 pub(super) fn set_native_selection(cu: &egui::Context, card: &Card, key: &str, index: usize) {
-    set_selection(cu, card, key, shares(card, key), index);
+    set_selection(cu, card, card.page, key, shares(card, key), index);
+}
+
+/// Apply an authored destination option only if that pad's page exposes it.
+pub(super) fn set_pad_selection(
+    ctx: &egui::Context,
+    card: &Card,
+    pad: usize,
+    selection: &komponist_plugin_contract::device_canvas::PadSelection,
+) {
+    let Some(bank) = card.pad_bank() else { return };
+    let page = pad + bank.first_pad_page();
+    let Some(selector) = card
+        .native_layout
+        .as_ref()
+        .and_then(|layout| layout.pages.get(page))
+        .into_iter()
+        .flat_map(|page| &page.cells)
+        .filter_map(|cell| cell.selector.as_ref())
+        .find(|selector| selector.key == selection.selector)
+    else {
+        return;
+    };
+    let index = usize::from(selection.option);
+    if index < selector.options.len() {
+        set_selection(ctx, card, page, &selector.key, selector.shared, index);
+    }
 }
 
 /// Selects option `index` of the native selector `key`, the shared one or the shown page's own,
 /// and the selectors linked with it. A shared selector's link counts from any page that shares it.
-fn set_selection(cu: &egui::Context, card: &Card, key: &str, shared: bool, index: usize) {
-    let own = selection_slot(card, (!shared).then_some(card.page), key);
+fn set_selection(
+    cu: &egui::Context,
+    card: &Card,
+    page: usize,
+    key: &str,
+    shared: bool,
+    index: usize,
+) {
+    let own = selection_slot(card, (!shared).then_some(page), key);
     cu.data_mut(|data| data.insert_temp(own, index));
     cu.request_repaint();
     let Some(layout) = &card.native_layout else {
@@ -1476,7 +1509,12 @@ fn set_selection(cu: &egui::Context, card: &Card, key: &str, shared: bool, index
     let declaring: Vec<&komponist_plugin_contract::native_layout::Page> = if shared {
         layout.pages.iter().collect()
     } else {
-        card.native_page().into_iter().collect()
+        layout
+            .pages
+            .get(page)
+            .or_else(|| layout.pages.last())
+            .into_iter()
+            .collect()
     };
     let linked: Vec<&str> = declaring
         .into_iter()

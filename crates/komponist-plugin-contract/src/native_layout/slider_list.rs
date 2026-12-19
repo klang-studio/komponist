@@ -154,7 +154,12 @@ impl NativeLayout {
             if let Some(labels) = &section.labels {
                 self.validate_labels(labels, locales, true)?;
             }
-            for labels in section.rows.iter().filter_map(|row| row.labels.as_ref()) {
+            for labels in section
+                .rows
+                .iter()
+                .flat_map(|row| [&row.labels, &row.card_labels])
+                .flatten()
+            {
                 self.validate_labels(labels, locales, true)?;
             }
         }
@@ -198,6 +203,7 @@ mod tests {
         SliderRow {
             param_id,
             labels: None,
+            card_labels: None,
             shown_when: shown_when.map(|(param_id, min, max)| EnabledWhen { param_id, min, max }),
         }
     }

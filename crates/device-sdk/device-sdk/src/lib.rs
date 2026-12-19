@@ -252,6 +252,8 @@ pub struct SliderRow {
     pub param: ParamId,
     /// The parameter's name; without it the panel's `parameter_labels` name it.
     pub labels: Option<Labels>,
+    /// Short text for the card, independent of the full parameter name.
+    pub card_labels: Option<Labels>,
     /// The row shows only while this parameter (author ID) has a CLAP plain value in the range.
     /// Use equal bounds to show a row for one value of a stepped model parameter.
     pub shown_when: Option<(ParamId, f64, f64)>,
@@ -263,6 +265,7 @@ impl SliderRow {
         Self {
             param: ParamId::new(param.into()),
             labels: None,
+            card_labels: None,
             shown_when: None,
         }
     }
@@ -596,6 +599,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                                 .or_else(|| panel.parameter_labels.get(&row.param))
                             {
                                 value["labels"] = json!(compact(labels.clone(), panel));
+                            }
+                            if let Some(labels) = &row.card_labels {
+                                value["card_labels"] = json!(compact(labels.clone(), panel));
                             }
                             if let Some((driver, min, max)) = &row.shown_when {
                                 value["shown_when"] = json!({

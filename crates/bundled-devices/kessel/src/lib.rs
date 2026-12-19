@@ -49,14 +49,18 @@
 //! let kessel = komponist_kessel::Kessel::new();
 //! ```
 
+use std::sync::Arc;
+
 use komponist_i18n::Lang;
 use komponist_model::params::ParamInfo;
 use komponist_model::params::layout::DeviceLayout;
+use komponist_processor::SampleTap;
 
 use komponist_device_core::{CatalogSpec, Dsp, Spec, SpecCache};
 
 use engine::Engine;
 
+pub mod activity;
 mod circuit;
 mod clap;
 mod engine;
@@ -126,17 +130,23 @@ pub fn dsp() -> Box<dyn Dsp> {
 /// Kessel as a device-core [`Dsp`].
 struct Kessel {
     engine: Engine,
+    tap: Arc<SampleTap>,
 }
 
 impl Kessel {
     fn new() -> Self {
         Kessel {
             engine: Engine::new(komponist_device_core::INITIAL_RATE),
+            tap: Arc::new(SampleTap::new(32)),
         }
     }
 }
 
 impl Dsp for Kessel {
+    fn tap(&self) -> Option<Arc<SampleTap>> {
+        Some(self.tap.clone())
+    }
+
     fn activate(&mut self, sample_rate: f32) {
         if (sample_rate - self.engine.sample_rate()).abs() > 0.5 {
             let mut fresh = Engine::new(sample_rate);
@@ -152,7 +162,13 @@ impl Dsp for Kessel {
     }
 
     fn process(&mut self, _input: [&[f32]; 2], output: [&mut [f32]; 2]) {
+        let frames = output[0].len().min(output[1].len());
+        let observed = self.tap.begin(frames);
+        self.engine.prepare_activity(frames, observed);
         self.engine.process(output);
+        if observed {
+            self.tap.push(&self.engine.activity_frame());
+        }
     }
 
     fn reset(&mut self) {
@@ -165,6 +181,7 @@ impl Dsp for Kessel {
 
     fn note_on(&mut self, key: u8, velocity: u8) {
         if let Some(art) = engine::art_of(key) {
+            self.engine.record_strike(art, key, velocity);
             self.engine.strike(art, velocity);
         }
     }

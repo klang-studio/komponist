@@ -7,7 +7,7 @@
 //! dimmed cell where the analog circuit has fewer controls. The toms page picks tom 1, 2 or 3
 //! with a switch ([`TOM_VIEW`]) above the per-tom cells; the model switch is shared.
 //!
-//! The drawings and playing feedback come with #582.
+//! The CLAP bundle adds canvas and contextual controls to this core layout.
 //! `tests/contract.rs` checks that every parameter is on the card exactly once.
 
 use komponist_i18n::Lang;

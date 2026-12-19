@@ -19,6 +19,7 @@ komponist-i18n.workspace = true
 komponist-model.workspace = true
 komponist-device-sdk.workspace = true
 komponist-kessel.workspace = true
+komponist-tokens.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]

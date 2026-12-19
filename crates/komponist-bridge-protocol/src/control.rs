@@ -118,8 +118,9 @@ use komponist_plugin_contract::{
 /// 27 (#344) forwards the plug-in's own preset loads reported through CLAP preset-load.
 /// 30 (#344) distinguishes overlapping writes settled by the final preset values.
 /// 31 (#240) carries audio work-interval failures in `RtPriority`.
-/// 33 (#607) includes key-switch semantics and an optional localized note name.
-pub const PROTOCOL_VERSION: u32 = 33;
+/// 33 (#582) reports rejected device canvas revisions.
+/// 34 (#607) includes key-switch semantics and an optional localized note name.
+pub const PROTOCOL_VERSION: u32 = 34;
 
 /// Maximum number of parameter bases that can follow an active state restore.
 pub const MAX_STATE_PARAMETER_BASES: usize = crate::shm::INPUT_EVENT_CAPACITY;
@@ -460,8 +461,10 @@ pub enum DisplayReply {
     Unchanged,
     /// A new revision and its bounded display list in the public display schema.
     Updated { revision: u64, list: Vec<u8> },
-    /// The plugin gave no valid list now; the host asks again.
+    /// The plugin has no list available yet; the host asks again.
     Unavailable,
+    /// The plugin supplied an invalid or incompatible display list at this revision.
+    Rejected { revision: u64 },
 }
 
 /// Bridge → app.

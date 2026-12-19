@@ -15,6 +15,8 @@
 //! Internals: `bridge` (one bridge process: spawn, writer thread, messages, watchdog) and `scan`
 //! (bundle discovery and scan processes).
 
+const DISPLAY_REJECTED: &str = "komponist: rejected an invalid or incompatible device canvas display list; use matching host and plugin builds";
+
 mod bridge;
 pub mod bundled_devices;
 pub mod bundled_initial_state;
