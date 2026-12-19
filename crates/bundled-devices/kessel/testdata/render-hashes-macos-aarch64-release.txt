@@ -1,17 +1,17 @@
-b30b385ad2ab487f part 0 Kick model 0
+94b5e3fd2fc91fcb part 0 Kick model 0
 0a00c51df77d0ebf part 1 Snare model 0
 76ee121912c4b875 part 2 Rimshot model 0
 53a37106d7f2917c part 3 CrossStick model 0
-faddb5b7899297e5 part 4 Clap model 0
-5776caaeec83469e part 5 Tom(0) model 0
-2357148d22b60745 part 6 Tom(1) model 0
-bc676c9d0bbd9db7 part 7 Tom(2) model 0
+7bf007ae08efa282 part 4 Clap model 0
+2522f7ffdd509c25 part 5 Tom(0) model 0
+39bd0fb887c804f8 part 6 Tom(1) model 0
+efdd6b088ef01a19 part 7 Tom(2) model 0
 c35180d9c4f093d7 part 8 Closed model 0
 c1772b397c8d4277 part 9 Open model 0
 792f86f1362e7f70 part 10 Pedal model 0
 d7714a0226a67aab part 11 Bow model 0
 3082e5289120e82b part 12 Bell model 0
-445b7096617b463c part 13 Crash model 0
+9463f78df8e95e32 part 13 Crash model 0
 d3ef16a8d43697cd part 0 Kick model 1
 cbdb2c2404284195 part 1 Snare model 1
 53abd70f16a4da7e part 2 Rimshot model 1
@@ -41,48 +41,48 @@ da0ff84c14d723e7 part 9 Open model 2
 dc675ba49e5d20b6 part 12 Bell model 2
 64955698b1c4b4d1 part 13 Crash model 2
 e35182c5ccb89d80 FM kick with retrigger
-6a01d2ee01de1f2d switch 0 Kick 0 → 1
+5299c6021c4206ca switch 0 Kick 0 → 1
 1abfa60031e2a88f switch 1 Snare 0 → 1
 fdd4c8082e1969bb switch 2 Rimshot 0 → 1
 6a930fe252faab19 switch 3 CrossStick 0 → 1
-6b690ed2dc9b902d switch 4 Clap 0 → 1
-417d097ef0fb21c4 switch 5 Tom(0) 0 → 1
-aa1a3b5e971af9d8 switch 6 Tom(1) 0 → 1
-609655e846cc3d0e switch 7 Tom(2) 0 → 1
+d4698fd44180a95a switch 4 Clap 0 → 1
+ec80cee8d83d23df switch 5 Tom(0) 0 → 1
+7e00bfe3331bdee0 switch 6 Tom(1) 0 → 1
+a30e446bd768b2ac switch 7 Tom(2) 0 → 1
 e7965e3d93e3a1d6 switch 8 Closed 0 → 1
 b726470f0b220a33 switch 9 Open 0 → 1
 777e76547f70a7b7 switch 10 Pedal 0 → 1
 9d26e009a773fe70 switch 11 Bow 0 → 1
 f5fcd0e22b641bc5 switch 12 Bell 0 → 1
-b7c9c363ce119648 switch 13 Crash 0 → 1
-3c93b482fc740ddd switch 0 Kick 1 → 0
+44dc0454d4ac5cc2 switch 13 Crash 0 → 1
+5033a426f7faaae8 switch 0 Kick 1 → 0
 8335119e587ab62e switch 1 Snare 1 → 0
 d6e7ab5d589ba2ad switch 2 Rimshot 1 → 0
 bb875b3200755b92 switch 3 CrossStick 1 → 0
-bc9f927203aacf55 switch 4 Clap 1 → 0
-a381900ea036d31a switch 5 Tom(0) 1 → 0
-4be7b1621c509044 switch 6 Tom(1) 1 → 0
-185a246f2c92782e switch 7 Tom(2) 1 → 0
+6643f68478967265 switch 4 Clap 1 → 0
+bf7c947f6989ffa6 switch 5 Tom(0) 1 → 0
+1b20a026714a4a88 switch 6 Tom(1) 1 → 0
+9427120aaf7c940e switch 7 Tom(2) 1 → 0
 9ac4af34000f9c24 switch 8 Closed 1 → 0
 2b20e5c28cabf29b switch 9 Open 1 → 0
 cd830967533ecd95 switch 10 Pedal 1 → 0
 b22bd3e1bf5b7043 switch 11 Bow 1 → 0
 f53bae4d6ad15143 switch 12 Bell 1 → 0
-271a9c0c9eef0a18 switch 13 Crash 1 → 0
-5d6511358edf7abd switch 0 Kick 0 → 2
+37deeb6b0c366fd0 switch 13 Crash 1 → 0
+d0294d9846616a72 switch 0 Kick 0 → 2
 2c03a8a24a3c8e88 switch 1 Snare 0 → 2
 9166f169251703d2 switch 2 Rimshot 0 → 2
 c89d579c955375b9 switch 3 CrossStick 0 → 2
-6b690ed2dc9b902d switch 4 Clap 0 → 2
-ac2d22481a16b4e4 switch 5 Tom(0) 0 → 2
-b9cd03f12f085bc2 switch 6 Tom(1) 0 → 2
-ef18d8106502ea25 switch 7 Tom(2) 0 → 2
+d4698fd44180a95a switch 4 Clap 0 → 2
+de982151ac6b2a79 switch 5 Tom(0) 0 → 2
+04fc6e713c0907b4 switch 6 Tom(1) 0 → 2
+7214f0b1faa0d5f1 switch 7 Tom(2) 0 → 2
 de04792ec07c7ff0 switch 8 Closed 0 → 2
 7bb70fb7ad3fdc8c switch 9 Open 0 → 2
 0c1f077ad7064d16 switch 10 Pedal 0 → 2
 ab5bdfd96f229792 switch 11 Bow 0 → 2
 30d06daa8adb735e switch 12 Bell 0 → 2
-915bceba72486121 switch 13 Crash 0 → 2
+e01a9b492049d671 switch 13 Crash 0 → 2
 f574941b9785b216 switch 0 Kick 2 → 1
 43186dcbb202add5 switch 1 Snare 2 → 1
 52895ff92c0b4480 switch 2 Rimshot 2 → 1
@@ -111,37 +111,37 @@ cf189acc1e53a60e switch 5 Tom(0) 1 → 2
 775e3d9b3090b87a switch 11 Bow 1 → 2
 5a55ae8680072ed6 switch 12 Bell 1 → 2
 d92844cf26ff98aa switch 13 Crash 1 → 2
-7fee89aa807dfb63 switch 0 Kick 2 → 0
+99a8e7200d251a2b switch 0 Kick 2 → 0
 f8b4b7ff1bddfdda switch 1 Snare 2 → 0
 2d81946047f220fa switch 2 Rimshot 2 → 0
 7443b6663f3a9dd0 switch 3 CrossStick 2 → 0
-bc9f927203aacf55 switch 4 Clap 2 → 0
-4385aaf5a810a870 switch 5 Tom(0) 2 → 0
-8a4d4b6526a7f177 switch 6 Tom(1) 2 → 0
-2adfec38b2657f26 switch 7 Tom(2) 2 → 0
+6643f68478967265 switch 4 Clap 2 → 0
+d30b4794ec41cfeb switch 5 Tom(0) 2 → 0
+a071153fb19f43f2 switch 6 Tom(1) 2 → 0
+773a15dbbc9d2c9f switch 7 Tom(2) 2 → 0
 9cb478d3f25f2782 switch 8 Closed 2 → 0
 ee6cd46b2ee61b50 switch 9 Open 2 → 0
 2d359d4c6b376856 switch 10 Pedal 2 → 0
 4780bc2bdc0f7ec7 switch 11 Bow 2 → 0
 9c279571d9701e39 switch 12 Bell 2 → 0
-6cf7672e291cccb5 switch 13 Crash 2 → 0
-0098c0ea337e2b60 kit tune model 0
-af133ede9d2cc672 resonance model 0
-f549021c7d7fee59 room model 0
+750fae560feffa13 switch 13 Crash 2 → 0
+7260e435255c0733 kit tune model 0
+f93b8fdde770b5d0 resonance model 0
+1ddcca9ca7800f67 room model 0
 225b033308a94fa8 kit tune model 1
 361e41eaf0a375c4 resonance model 1
 ca1dccf60195b70d room model 1
-2ac08199d8e35da0 kit Studio blocks 1
-12d344ecbd514834 kit Studio blocks 17
-a1d5dd563e58cbe4 kit Studio blocks 64
-b85554f1194d3830 kit Studio blocks 100
-919317ebff36391e kit Club Jazz blocks 64
-430d1887c169e95b kit Funk blocks 64
-507e93a498d6aae2 kit Arena blocks 64
-70e9274234baebe4 kit Seventies blocks 64
-b473e7193426ae2c kit Tight blocks 64
+4d5b827a546f16ce kit Studio blocks 1
+57e9fcfadf9b2d6a kit Studio blocks 17
+09410793d5e2802e kit Studio blocks 64
+22a77ba94ba4bb62 kit Studio blocks 100
+0483025a39100007 kit Club Jazz blocks 64
+ae3585ada38e4465 kit Funk blocks 64
+9b7c8f4dd057991c kit Arena blocks 64
+2aa5accfb94f7a55 kit Seventies blocks 64
+4113f85c73e50b99 kit Tight blocks 64
 2845d1bc7632c37f kit Circuit blocks 64
-b1ce09be6c17dc85 kit Hybrid blocks 64
+ada2d2527364d770 kit Hybrid blocks 64
 9b27a379ed4978d7 kit Digital blocks 64
 ed33439eee13acfe params De
 35903a9e56b406ad layout De
