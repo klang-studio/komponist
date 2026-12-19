@@ -85,7 +85,6 @@ pub(super) struct Voice {
     strike_frames: u32,
     strike_pole: f32,
     strike_lp: [f32; 2],
-    pan: [f32; 2],
     // Knock: lowpassed noise burst plus two body resonances.
     noise: u32,
     burst: f32,
@@ -125,7 +124,6 @@ impl Voice {
             strike_frames: 0,
             strike_pole: 0.,
             strike_lp: [0.; 2],
-            pan: [0.7; 2],
             noise: 1,
             burst: 0.,
             burst_decay: 0.,
@@ -159,10 +157,6 @@ impl Voice {
         };
         let strongest = self.initialize_partials(rate, &blow, &layers, options);
         self.initialize_attack(rate, &blow, options);
-        let p = ((k - 64.) / 44.).clamp(-1., 1.) * 0.5;
-        let angle = (p + 1.) * std::f32::consts::FRAC_PI_4;
-        // Table levels are the mean power of both channels: keep l² + r² = 2.
-        self.pan = [angle.cos(), angle.sin()].map(|g| g * std::f32::consts::SQRT_2);
         self.initialize_mechanical_noise(rate, &blow, order, strongest, options);
         self.gate = Gate::Held;
         self.channel = note.channel;
@@ -207,6 +201,11 @@ impl Voice {
         self.phantom =
             options.phantom * 2. * 10f32.powf(phantom_db / 20.) * ((76. - k) / 16.).clamp(0., 1.);
         let phantom_ceiling = (0.2 * rate).min(5000.);
+        // Give the bass more body and sustain through C3, tapering to the
+        // recorded voicing at C4. Both decay stages slow by the same factor.
+        let bass = ((60. - k) / 12.).clamp(0., 1.);
+        let decay = (1. + 0.25 * bass) * blow.tuning.decay;
+        let coupling_db = options.coupling_db + 2. * bass;
         let mut strongest = 0f32;
         for n in 0..PARTIALS {
             let m = (n + 1) as f32;
@@ -218,13 +217,18 @@ impl Voice {
             if freq >= ceiling || level <= ABSENT + 1. {
                 continue;
             }
-            let amp = 10f32.powf(level / 20.);
+            // Keep the low fundamentals and upper attack below the extra
+            // 2.5 dB presence boost on the middle partials.
+            let presence =
+                ((freq - 180.) / 550.).clamp(0., 1.) * ((4500. - freq) / 2000.).clamp(0., 1.);
+            let boost = bass * (1.5 + 2.5 * presence);
+            let amp = 10f32.powf((level + boost) / 20.);
             strongest = strongest.max(amp);
             let slow_share = 10f32
-                .powf((layers.mix(|t, n| t.slow[n], n) + options.coupling_db) / 10.)
+                .powf((layers.mix(|t, n| t.slow[n], n) + coupling_db) / 10.)
                 .min(0.98);
-            let sigma_fast = 6.91 / (blow.tuning.decay * tuning.t60(&FAST_T60, n));
-            let sigma_slow = 6.91 / (blow.tuning.decay * tuning.t60(&SLOW_T60, n));
+            let sigma_fast = 6.91 / (decay * tuning.t60(&FAST_T60, n));
+            let sigma_slow = 6.91 / (decay * tuning.t60(&SLOW_T60, n));
             if n < PHANTOM_GROUPS * LANES && freq < phantom_ceiling {
                 self.phantom_weight[n / LANES][n % LANES] = 1.;
             }
@@ -352,9 +356,9 @@ impl Voice {
         self.live_len == 0 && self.knock_frames == 0
     }
 
-    /// Adds this voice to the mono body send and the stereo dry mix.
-    pub(super) fn render(&mut self, send: &mut [f32], left: &mut [f32], right: &mut [f32]) {
-        for ((s, l), r) in send.iter_mut().zip(left.iter_mut()).zip(right.iter_mut()) {
+    /// All strings radiate from the same centred source.
+    pub(super) fn render(&mut self, send: &mut [f32]) {
+        for s in send.iter_mut() {
             let mut acc = [0f32; LANES];
             for &g in &self.live[..self.live_len] {
                 let g = g as usize;
@@ -417,8 +421,6 @@ impl Voice {
                 }
             }
             *s += y;
-            *l += y * self.pan[0];
-            *r += y * self.pan[1];
         }
         self.since_cull += send.len() as u32;
         if self.since_cull >= CULL_INTERVAL {
