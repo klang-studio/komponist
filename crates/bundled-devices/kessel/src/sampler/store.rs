@@ -13,6 +13,23 @@ use crate::resynth::{self, Model};
 #[cfg(test)]
 pub use super::decoding::embedded_bytes;
 
+const ENVELOPE_WINDOW: usize = (0.01 * SOURCE_RATE) as usize;
+
+/// One recording and its measured 10 ms RMS levels, computed off the audio thread.
+pub struct Take {
+    pub(super) samples: Box<[i16]>,
+    envelope: Box<[f32]>,
+}
+
+impl Take {
+    pub(super) fn level_at(&self, frame: usize) -> f32 {
+        self.envelope
+            .get(frame / ENVELOPE_WINDOW)
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
 /// One velocity layer: its round robins and the analysis of the first.
 pub struct Layer {
     pub vel: f32,
@@ -20,7 +37,7 @@ pub struct Layer {
     pub loud: f32,
     /// Late decay rate (dB/s, positive), from the −20 and −40 dB times.
     pub rate: f32,
-    pub takes: Vec<Box<[i16]>>,
+    pub takes: Vec<Take>,
 }
 
 pub struct SampleSet {
@@ -105,7 +122,7 @@ impl Store {
             .iter()
             .flat_map(|s| &s.layers)
             .flat_map(|l| &l.takes)
-            .map(|x| x.len() * 2)
+            .map(|take| size_of_val(&*take.samples) + size_of_val(&*take.envelope))
             .sum();
         audio
             + self.crash.bytes()
@@ -197,10 +214,11 @@ fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
         for (vel, takes) in names {
             let mut xs = Vec::new();
             for name in takes {
-                let x = trim(decode_file(&name)?);
-                xs.push(x);
+                let samples = trim(decode_file(&name)?);
+                let envelope = envelope(&samples).into_boxed_slice();
+                xs.push(Take { samples, envelope });
             }
-            let (loud, rate) = analyse(&xs[0]);
+            let (loud, rate) = analyse(&xs[0].samples, &xs[0].envelope);
             out.push(Layer {
                 vel,
                 loud,
@@ -271,12 +289,11 @@ fn trim(x: Vec<i16>) -> Box<[i16]> {
         .unwrap_or(0)
         .saturating_sub((0.001 * SOURCE_RATE) as usize);
     let env = envelope(&x[on..]);
-    let w = (0.01 * SOURCE_RATE) as usize;
     let floor = peak * undb(-70.0);
     let end = env
         .iter()
         .rposition(|e| *e > floor)
-        .map_or(x.len(), |i| (on + (i + 1) * w).min(x.len()));
+        .map_or(x.len(), |i| (on + (i + 1) * ENVELOPE_WINDOW).min(x.len()));
     let mut y: Vec<i16> = x[on..end].to_vec();
     let fade = ((0.005 * SOURCE_RATE) as usize).min(y.len());
     let n = y.len();
@@ -288,14 +305,13 @@ fn trim(x: Vec<i16>) -> Box<[i16]> {
 
 /// 10 ms RMS windows.
 fn envelope(x: &[i16]) -> Vec<f32> {
-    let w = (0.01 * SOURCE_RATE) as usize;
-    x.chunks(w)
+    x.chunks(ENVELOPE_WINDOW)
         .map(|c| (c.iter().map(|v| f32::from(*v).powi(2)).sum::<f32>() / c.len() as f32).sqrt())
         .collect()
 }
 
 /// Level of the first 300 ms (dB re full scale) and the late decay rate (dB/s).
-fn analyse(x: &[i16]) -> (f32, f32) {
+fn analyse(x: &[i16], env: &[f32]) -> (f32, f32) {
     let n = x.len().min((0.3 * SOURCE_RATE) as usize);
     let rms = (x[..n]
         .iter()
@@ -303,7 +319,6 @@ fn analyse(x: &[i16]) -> (f32, f32) {
         .sum::<f32>()
         / n as f32)
         .sqrt();
-    let env = envelope(x);
     let top = env.iter().copied().fold(0.0, f32::max).max(1e-9);
     let after = |d: f32| {
         let at = env.iter().rposition(|e| *e > top * undb(-d)).unwrap_or(0);
