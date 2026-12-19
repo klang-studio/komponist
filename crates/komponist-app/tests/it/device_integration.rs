@@ -696,6 +696,7 @@ fn the_fm_display_draws_the_real_routing_for_algorithm_zero() {
 #[test]
 fn snapshot_of_a_touched_parameter_with_its_context_menu() {
     let (app, _, _) = app_with_hall();
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     h.run_steps(30);
     let decay = knob(&h, "Decay");
@@ -767,6 +768,7 @@ fn snapshot_free_routing(name: &str, expected: [u8; 6]) {
             })
     });
 
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(with_inspector(app));
     h.run_steps(30);
     h.get_by_role_and_label(Role::Group, &Lang::De.devices_card("Hexa"))
@@ -798,6 +800,12 @@ fn track_macro_ui_maps_a_clap_control_without_moving_it() {
         param: decay_parameter(&app, hall),
     };
     let mut h = harness(app);
+    let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
+    let expand = Lang::De.devices_expand_name(Lang::De.macros_title());
+    let button = macro_group
+        .get_by_role_and_label(Role::Button, &expand)
+        .rect();
+    click_at(&mut h, button.center());
     let macro_group = h.get_by_role_and_label(Role::Group, Lang::De.macros_title());
     macro_group.get_by_role_and_label(Role::Label, Lang::De.macros_no_assignments());
     assert!(macro_group.query_by_role(Role::Slider).is_none());
@@ -893,6 +901,11 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
                 &format!("track-macro-{name}-{}-1x", lang.code()),
             ));
         };
+        let expand = lang.devices_expand_name(lang.macros_title());
+        h.get_by_role_and_label(Role::Button, &expand);
+        h.state_mut()
+            .dispatch(Action::Macro(Macro::ToggleCollapsed { track }));
+        h.run_steps(3);
         snapshot(&mut h, "card");
         let target = |id| AutomationTarget::Param {
             device: hall,
@@ -976,6 +989,11 @@ fn track_macro_snapshots_cover_card_mapping_list_and_missing_targets() {
         app.dispatch(Action::Macro(Macro::Select { track, index: 0 }));
         let mut missing = harness(with_inspector(app));
         assert_mapping_count(missing.state(), 3);
+        assert!(
+            missing
+                .query_by_role_and_label(Role::Button, &expand)
+                .is_none()
+        );
         open_macro_mappings(&mut missing, lang, "Open");
         snapshot(&mut missing, "missing");
     }

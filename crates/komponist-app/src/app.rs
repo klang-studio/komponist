@@ -2367,7 +2367,7 @@ impl App {
         self.ui
             .track_macros
             .collapsed
-            .retain(|id| p.track(*id).is_some());
+            .retain(|id, _| p.track(*id).is_some());
         self.update_time_range();
     }
 

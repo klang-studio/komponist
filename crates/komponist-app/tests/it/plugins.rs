@@ -1397,6 +1397,7 @@ fn standalone_clap_layout_renders_three_graphs() {
         app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Browser)));
         app.dispatch(Action::Ui(UiAction::RevealDevice(device)));
 
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = komponist_ui::snapshot::builder::<App>(1.0)
             .with_size(egui::vec2(1260.0, 600.0))
             .with_options(

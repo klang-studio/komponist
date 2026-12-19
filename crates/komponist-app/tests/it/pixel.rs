@@ -155,6 +155,7 @@ fn snapshot_of_the_pages_in_both_languages() {
             return;
         };
         sheet_patch(&mut app, device);
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         shot(&mut h, &format!("pixel-klang-1x{suffix}"), &mut results);
         page_to(&mut h, device, 1);

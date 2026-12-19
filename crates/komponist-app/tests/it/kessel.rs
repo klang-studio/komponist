@@ -107,6 +107,7 @@ fn snapshot_of_the_seven_pages() {
         let Some((app, _)) = app_with_kessel() else {
             return;
         };
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app.with_lang(lang));
         let tabs = match lang {
             Lang::En => ["Kit", "Kick", "Snare", "Hi-hat", "Toms", "Ride", "Crash"],

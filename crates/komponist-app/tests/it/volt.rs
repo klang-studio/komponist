@@ -72,6 +72,7 @@ fn snapshot_of_the_three_pages() {
         ] {
             set(&mut app, device, key, v);
         }
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app.with_lang(lang));
         for (index, name) in ["volt-klang-1x", "volt-huellkurven-1x", "volt-matrix-1x"]
             .into_iter()

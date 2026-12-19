@@ -87,6 +87,7 @@ fn snapshot_of_the_pages_in_both_languages() {
     for (lang, suffix) in [(Lang::De, ""), (Lang::En, "-en")] {
         let (mut app, device) = app_with_surf(lang);
         vowel_pad(&mut app, device);
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         shot(&mut h, &format!("surf-klang-1x{suffix}"), &mut results);
         page_to(&mut h, device, 1);

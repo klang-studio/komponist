@@ -153,7 +153,7 @@ fn s05() -> (App, Chain, fake_host::Statuses, fake_host::SetLog) {
         mode: SelectMode::Replace,
     })));
     // These fixtures show all five device cards at once; collapse the pinned macro card.
-    app.ui_mut().track_macros.collapsed.insert(c.pad);
+    app.ui_mut().track_macros.collapsed.insert(c.pad, true);
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     app.ui_mut()
         .plugin_windows
@@ -662,6 +662,7 @@ fn lead_devices(mut app: App) -> Harness<'static, App> {
         mode: SelectMode::Replace,
     })));
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    let app = crate::snapshot_region::with_open_macros(app);
     harness(app)
 }
 
@@ -704,6 +705,7 @@ fn a_state_that_did_not_load_is_shown_on_the_card() {
         mode: SelectMode::Replace,
     })));
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     let label = Lang::De.devices_card("LSP Para EQ x8");
     let eq = card(&h, &label);
@@ -732,6 +734,7 @@ fn a_plugin_with_many_parameters_shows_the_rows_that_fit() {
         mode: SelectMode::Replace,
     })));
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     let label = Lang::De.devices_card("LSP Para EQ x8");
     let eq = card(&h, &label);
@@ -1255,6 +1258,7 @@ mod add_menu {
     #[test]
     fn snapshot_of_the_open_menu() {
         let (app, _) = app_with_track();
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         open_by_click(&mut h);
         type_text(&mut h, "e");
@@ -1265,6 +1269,7 @@ mod add_menu {
     #[test]
     fn snapshot_of_the_hovered_slot() {
         let (app, _) = app_with_track();
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app);
         let at = slot(&h).rect().center();
         h.hover_at(at);

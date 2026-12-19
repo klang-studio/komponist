@@ -140,6 +140,7 @@ fn authored_harness(
     app.clear_dispatched();
     assert!(!app.doc().is_dirty());
 
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut harness = komponist_ui::snapshot::builder::<App>(1.0)
         .with_size(vec2(1920.0, 1080.0))
         .with_options(

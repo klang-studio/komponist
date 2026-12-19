@@ -26,6 +26,9 @@ W, H = 1920, 1080
 PORT = 57311
 # The dock is dragged up to this y (px) for the dock scenarios; the arrangement keeps 5 track rows above it.
 DOCK_Y = 380
+# Device cards fill the dock's height; with the dock's top edge here they are 262 px tall, just above their content
+# (about 250 px), and the arrangement above still shows the Lead row.
+DEVICE_DOCK_Y = 740
 
 
 class Session:
@@ -238,7 +241,49 @@ def stop(s):
     s.click(role="Button", label="Stop")
 
 
-DOCK_X = 261  # left edge of the dock (right of the browser at its default width)
+# The arrangement panel ends this far right of the ruler (its zoom buttons) and starts this far above it (the loop
+# strip). Measured in the app at 1x; the dock below the arrangement has the same left and right edge.
+RULER_TO_RIGHT_EDGE = 66
+RULER_TO_TOP_EDGE = 12
+
+
+def panel_x(s):
+    """Left edge and width of the arrangement panel and the dock, excluding the browser and the inspector."""
+    head = s.bounds(role="Row", contains="Group Rhythm")
+    ruler = s.bounds(role="Slider", label="Ruler")
+    x = int(head["x"])
+    return x, int(ruler["x"] + ruler["w"]) + RULER_TO_RIGHT_EDGE - x
+
+
+def arrangement_top(s):
+    """y of the arrangement panel's top edge."""
+    return int(s.bounds(role="Slider", label="Ruler")["y"]) - RULER_TO_TOP_EDGE
+
+
+def click_ruler(s, x):
+    """Moves the playhead by clicking the ruler at `x` (snapped to the grid)."""
+    ruler = s.bounds(role="Slider", label="Ruler")
+    s.click_pos({"x": x, "y": ruler["y"] + ruler["h"] / 2})
+
+
+def goto_bar(s, bar):
+    """Moves the playhead to the start of `bar`, read from the first clip that starts there.
+
+    Checks the ruler's position and clicks again if needed: the first click into a fresh app can get lost.
+    """
+    clip = s.bounds(role="GridCell", contains=f", bars {bar}–")
+    for _ in range(3):
+        click_ruler(s, clip["x"] + 2)
+        s.pause(0.3)
+        if (s.find(role="Slider", label="Ruler").get("value") or "").startswith(f"{bar}."):
+            return
+    raise ToolError(f"playhead did not move to bar {bar}")
+
+
+def fold_inspector(s):
+    """Folds the inspector sidebar (its rail stays): the dock gets the width."""
+    s.click(role="Button", label="Inspector · Project")
+    s.pause(0.3)
 
 
 def dock_top(s):
@@ -249,7 +294,8 @@ def dock_top(s):
 def dock_crop(s):
     """Bounds of the dock and its tabs, excluding the browser, inspector and status bar."""
     top = dock_top(s) + 4  # exclude the splitter and the last pixels of the arrangement above it
-    return DOCK_X, top, 1379, H - 22 - top
+    x, w = panel_x(s)
+    return x, top, w, H - 22 - top
 
 
 def device_crop(s, name):
@@ -288,7 +334,9 @@ def automation(s):
     s.click(role="MenuItem", label="Show Automation")
     lane = s.bounds(role="Group", label="Automation Track macro 1 · Open, Pad")
     bottom = int(lane["y"] + lane["h"])
-    s.shot("automation", crop=(DOCK_X, 72, 1379, bottom - 72))
+    x, w = panel_x(s)
+    top0 = arrangement_top(s)
+    s.shot("automation", crop=(x, top0, w, bottom - top0))
 
     point = s.center(role="Slider", label="Point 5.1.000, 35%")
     pad = s.bounds(role="Row", contains="Track Pad,")
@@ -298,7 +346,7 @@ def automation(s):
     s.drag(point, {"x": point["x"] + 72, "y": point["y"] - 12}, steps=18)
     s.wait_for(role="Slider", contains="Point 6.1.000,")
     s.pause(1.1)
-    s.gif("track-macro-automation", (DOCK_X, top, 1100, bottom - top), 1100, trim=(0.4, None))
+    s.gif("track-macro-automation", (x, top, 1100, bottom - top), 1100, trim=(0.4, None))
 
 
 def audio_editor(s):
@@ -308,7 +356,7 @@ def audio_editor(s):
     # An audio clip's centre is its gain line: double-clicking there resets gain instead of opening it.
     b = s.bounds(role="GridCell", contains="Clip Pulse 90,")
     s.click_pos({"x": b["x"] + b["w"] / 2, "y": b["y"] + 8}, count=2)
-    s.click(role="Tab", label="Pulse 90 · Waveform")
+    s.wait_for(role="Tab", label="Pulse 90 · Audio")
     open_dock(s, 450)
     s.pause(2.0)  # let the background waveform cache finish
     s.shot("audio-editor", crop=dock_crop(s))
@@ -316,7 +364,9 @@ def audio_editor(s):
 
 def audio_recording(s):
     """Record the Rhythm bus into an audio track, with a live waveform (PNG)."""
-    s.click(role="Button", label="Record bus, Rhythm")
+    group = s.bounds(role="Row", contains="Group Rhythm")
+    s.click_pos({"x": group["x"] + 36, "y": group["y"] + group["h"] / 2}, button="secondary")
+    s.click(role="MenuItem", label="Record Bus")
     open_dock(s, 450)
     s.click(role="Button", label="Count-in 1")
     s.click(role="Button", label="Record")
@@ -325,6 +375,7 @@ def audio_recording(s):
     s.find(role="Group", label="Waveform · live")
     track = s.bounds(role="Row", label="Track Rhythm Recording")
     s.click_pos({"x": track["x"] + 36, "y": track["y"] + track["h"] / 2})
+    s.click(role="Button", label="Inspector · Track")  # the inspector stays on its level until switched
     s.wait_for(label="Input gain")
     s.find(role="Group", label="Waveform · live")
     s.shot("audio-recording")
@@ -366,7 +417,7 @@ def piano_roll(s):
     s.key("Delete")
     s.pause(1.0)
     top = dock_top(s)
-    s.gif("piano-roll", (DOCK_X, top, 1040, 300), 1040, fps=12, trim=(0.3, None))
+    s.gif("piano-roll", (panel_x(s)[0], top, 1040, 300), 1040, fps=12, trim=(0.3, None))
 
 
 def step_sequencer(s):
@@ -384,14 +435,15 @@ def step_sequencer(s):
             s.pause(0.3)
     s.pause(1.5)
     stop(s)
-    s.gif("step-sequencer", (DOCK_X, top, 1379, 320), 1040, fps=12, trim=(0.3, None))
+    x, w = panel_x(s)
+    s.gif("step-sequencer", (x, top, w, 320), 1040, fps=12, trim=(0.3, None))
 
 
 def devices(s):
     """Device chains: Hexa, Volt and Klopfer with Presse (PNGs)."""
     s.click(role="Button", label="Browser")  # fold the browser: the dock gets its full width
-    s.click(role="Button", label="Inspector")
-    open_dock(s, 380)
+    fold_inspector(s)
+    open_dock(s, DEVICE_DOCK_Y)
     for track, first, last, name in (
         ("Lead", "Hexa", "Delay", "device-hexa"),
         ("Bass", "Volt", "Presse", "device-volt"),
@@ -412,17 +464,17 @@ def sampler(s):
     select_track(s, "Glass Pluck")
     s.click(role="Button", label="Expand dock")
     s.click(role="Tab", label="Devices")
-    open_dock(s, 680)
+    open_dock(s, DEVICE_DOCK_Y)
     s.wait_for(role="Group", label="Waveform")
     s.shot("device-sampler", crop=device_crop(s, "Sampler"))
 
     s.click(role="Button", label="Collapse dock")
     fill = s.bounds(role="GridCell", contains="Clip Glass Fill,")
-    s.click_pos({"x": fill["x"], "y": 83})  # ruler, at the start of the demo's slice fill
+    click_ruler(s, fill["x"])  # at the start of the demo's slice fill
     select_track(s, "Glass Slices")
     s.click(role="Button", label="Expand dock")
     s.click(role="Tab", label="Devices")
-    open_dock(s, 520)
+    open_dock(s, DEVICE_DOCK_Y)
     crop = device_crop(s, "Sampler")
     s.rec_start()
     s.pause(0.6)
@@ -447,17 +499,18 @@ def flatten_to_audio(s):
     s.key("Z", ctrl=True, command=True)
     s.wait_for(role="Row", contains="Track Bass, Volt")
     s.pause(1.1)
-    s.gif("flatten-to-audio", (DOCK_X, 72, 1379, 520), 1120, trim=(0.4, None))
+    x, w = panel_x(s)
+    s.gif("flatten-to-audio", (x, arrangement_top(s), w, 530), 1120, trim=(0.4, None))
 
 
 def sidechain(s):
     """Show Presse on Bass responding to the Drums sidechain (GIF)."""
     s.click(role="Button", label="Browser")  # fold the browser: the whole presse fits in the dock
-    s.click(role="Button", label="Inspector")
-    open_dock(s, 380)
+    fold_inspector(s)
+    open_dock(s, DEVICE_DOCK_Y)
     open_devices(s, "Bass")
     crop = device_crop(s, "Presse")
-    s.click_pos({"x": 553, "y": 83})  # ruler, bar 5 (browser folded): drums and bass play
+    goto_bar(s, 5)  # drums and bass play
     s.pause(0.3)
     s.rec_start()
     s.pause(0.4)
@@ -470,8 +523,9 @@ def sidechain(s):
 
 def eq_spectrum(s):
     """EQ with the live spectrum while the lead plays (GIF)."""
-    s.click_pos({"x": 1068, "y": 83})  # ruler, bar 9: the lead starts there
-    open_dock(s, 380)
+    fold_inspector(s)  # otherwise the EQ card lies right of the visible dock
+    goto_bar(s, 9)  # the lead starts there
+    open_dock(s, DEVICE_DOCK_Y)
     open_devices(s, "Lead")
     crop = device_crop(s, "EQ")
     s.rec_start()
@@ -485,7 +539,7 @@ def mixer(s):
     """Show the mixer meters during playback (GIF)."""
     open_dock(s, 380)
     s.click(role="Tab", label="Mixer")
-    s.click_pos({"x": 1068, "y": 83})  # ruler, bar 9: several tracks play together
+    goto_bar(s, 9)  # several tracks play together
     crop = dock_crop(s)
     play(s)
     s.rec_start()
@@ -509,7 +563,8 @@ def add_device(s):
     s.pause(0.9)
     s.click(role="ListBoxOption", label="Limiter")
     s.pause(1.6)
-    s.gif("add-device", (DOCK_X + 300, top, 1340, 330), 1040, fps=12, trim=(0.4, None))
+    x, w = panel_x(s)
+    s.gif("add-device", (x + 300, top, w - 300, 330), w - 300, fps=12, trim=(0.4, None))
 
 
 SCENARIOS = [hero, arrangement, automation, audio_editor, audio_recording, piano_roll, step_sequencer,

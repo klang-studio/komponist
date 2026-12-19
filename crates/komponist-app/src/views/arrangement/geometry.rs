@@ -441,7 +441,7 @@ impl Geometry {
 
     /// The header of row `i`, indented for the members of a group.
     pub fn header(&self, i: usize) -> Rect {
-        let indent = f32::from(self.rows[i].depth) * metrics::MEMBER_INDENT;
+        let indent = metrics::member_indent(self.rows[i].depth);
         Rect::from_x_y_ranges(
             Rangef::new(self.header_x.min + indent, self.header_x.max),
             self.rows[i].y,

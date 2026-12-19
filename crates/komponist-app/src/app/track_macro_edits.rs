@@ -27,8 +27,9 @@ impl App {
                 }
             }
             Action::ToggleCollapsed { track } => {
-                if !self.ui.track_macros.collapsed.remove(&track) {
-                    self.ui.track_macros.collapsed.insert(track);
+                if let Some(t) = self.project().track(track) {
+                    let collapsed = self.ui.track_macros.is_collapsed(t);
+                    self.ui.track_macros.collapsed.insert(track, !collapsed);
                 }
             }
             Action::ToggleMapping { track } => {
@@ -37,7 +38,7 @@ impl App {
                 } else if self.project().track(track).is_some() {
                     self.end_gesture();
                     self.ui.track_macros.mapping = Some(track);
-                    self.ui.track_macros.collapsed.remove(&track);
+                    self.ui.track_macros.collapsed.insert(track, false);
                 }
             }
             Action::ExitMapping => {
@@ -254,7 +255,7 @@ impl App {
         };
         self.select_tracks(vec![track], SelectMode::Replace);
         self.ui.track_macros.selected.insert(track, index);
-        self.ui.track_macros.collapsed.remove(&track);
+        self.ui.track_macros.collapsed.insert(track, false);
         self.open_inspector();
         self.set_status(
             self.lang.status_macros_locked(&descriptor.info.name, name),
