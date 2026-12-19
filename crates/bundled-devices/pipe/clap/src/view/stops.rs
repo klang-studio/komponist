@@ -1,7 +1,9 @@
 //! Interactive registration controls for the Stops canvas.
 
 use komponist_device_adapter::Parameters;
-use komponist_device_sdk::display::{Action, Axis, INK, Paint, Painter, Style};
+use komponist_device_sdk::display::{
+    Action, Alignment, Axis, INK, Paint, Painter, Style, TextStyle,
+};
 use komponist_i18n::Lang;
 
 use super::{CORNER, Text, label, plain, target, wire};
@@ -9,7 +11,8 @@ use super::{CORNER, Text, label, plain, target, wire};
 // Individual control positions and shapes follow the four approved Stops mockups.
 const PIPE_RADIUS: f32 = 16.0;
 const PIPE_INNER: f32 = 10.0;
-const PIPE_LABEL_OFFSET: f32 = 27.0;
+const PIPE_LABEL_OFFSET: f32 = 26.0;
+const FOOTAGE_OFFSET: f32 = 11.0;
 const PIPE_ROWS: [f32; 2] = [58.0, 142.0];
 const PIPE_X: [f32; 7] = [51.0, 132.0, 213.0, 294.0, 375.0, 456.0, 537.0];
 const PIPE_IDS: [[&str; 7]; 2] = [
@@ -58,6 +61,27 @@ const TRANSISTOR_TABS: [&str; 7] = [
     "tab_16", "tab_8", "tab_4", "tab_2", "reed", "bass_16", "bass_8",
 ];
 
+const PIPE_CAPTIONS: [[(&str, &str); 7]; 2] = [
+    [
+        ("", ""),
+        ("", ""),
+        ("caption-fifteenth", "2′"),
+        ("", ""),
+        ("caption-stopped", "8′"),
+        ("caption-chimney", "4′"),
+        ("", ""),
+    ],
+    [
+        ("", ""),
+        ("", ""),
+        ("", ""),
+        ("caption-cromorne", "8′"),
+        ("caption-subbass", "16′"),
+        ("caption-octave-bass", "8′"),
+        ("caption-trombone", "16′"),
+    ],
+];
+
 pub(super) const OPTION_LABELS: &[(&str, Text)] = &[
     ("bassoon", Lang::pipe_acc_bassoon),
     ("clarinet", Lang::pipe_acc_clarinet),
@@ -72,8 +96,15 @@ pub(super) const OPTION_LABELS: &[(&str, Text)] = &[
     ("contrabass", Lang::pipe_acc_contrabass),
     ("bright", Lang::pipe_acc_bright),
     ("harmonium", Lang::pipe_harmonium),
-    ("accordion-build", Lang::pipe_accordion),
+    ("accordion-build", Lang::pipe_build_accordion),
     ("third", Lang::pipe_third),
+    ("caption-fifteenth", Lang::pipe_caption_fifteenth),
+    ("caption-stopped", Lang::pipe_caption_stopped),
+    ("caption-chimney", Lang::pipe_caption_chimney),
+    ("caption-cromorne", Lang::pipe_caption_cromorne),
+    ("caption-subbass", Lang::pipe_caption_subbass),
+    ("caption-octave-bass", Lang::pipe_caption_octave_bass),
+    ("caption-trombone", Lang::pipe_caption_trombone),
 ];
 
 const REGISTER_IDS: [&str; 9] = [
@@ -121,12 +152,26 @@ pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
 
 fn pipes(p: &mut Painter, params: &Parameters) {
     for (row, ids) in PIPE_IDS.into_iter().enumerate() {
-        for (x, id) in PIPE_X.into_iter().zip(ids) {
+        for ((x, id), (caption, footage)) in PIPE_X.into_iter().zip(ids).zip(PIPE_CAPTIONS[row]) {
             let y = PIPE_ROWS[row];
             let on = plain(params, id) != 0.0;
             p.circle([x, y], PIPE_RADIUS, outline(on));
             p.circle([x, y], PIPE_INNER, outline(on));
-            label(p, [x, y + PIPE_LABEL_OFFSET], id, on);
+            label(
+                p,
+                [x, y + PIPE_LABEL_OFFSET],
+                if caption.is_empty() { id } else { caption },
+                on,
+            );
+            if !footage.is_empty() {
+                p.value(
+                    [x, y + PIPE_LABEL_OFFSET + FOOTAGE_OFFSET],
+                    footage,
+                    Alignment::Center,
+                    TextStyle::Small,
+                    Paint::role(if on { INK } else { "text.2" }),
+                );
+            }
             target(
                 p,
                 id,

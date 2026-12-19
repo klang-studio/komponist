@@ -27,8 +27,9 @@ const STOPS_SIZE: [u16; 2] = [596, 200];
 const STOPS_COLUMNS: u8 = 10;
 const CONTROL_COLUMNS: u8 = 2;
 const MODEL_ORDER: [usize; 4] = [2, 3, 0, 1];
-const MODEL_LEFT: f32 = 349.0;
-const MODEL_WIDTH: f32 = 60.0;
+const MODEL_LEFT: f32 = 300.0;
+const MODEL_WIDTH: f32 = 72.0;
+const MODEL_GAP: f32 = 2.0;
 const MODEL_TOP: f32 = 7.0;
 const MODEL_HEIGHT: f32 = 22.0;
 const CORNER: f32 = 3.0;
@@ -190,8 +191,8 @@ fn model_switch(p: &mut Painter, params: &Parameters, model: usize, left_edge: f
     for (column, model_index) in MODEL_ORDER.into_iter().enumerate() {
         let (key, _) = MODELS[model_index];
         let left = left_edge + column as f32 * MODEL_WIDTH;
-        let min = [left, MODEL_TOP];
-        let max = [left + MODEL_WIDTH, MODEL_TOP + MODEL_HEIGHT];
+        let min = [left + MODEL_GAP, MODEL_TOP];
+        let max = [left + MODEL_WIDTH - MODEL_GAP, MODEL_TOP + MODEL_HEIGHT];
         if model == model_index {
             p.rectangle(min, max, CORNER, Style::fill(Paint::role("surface.3")));
         }

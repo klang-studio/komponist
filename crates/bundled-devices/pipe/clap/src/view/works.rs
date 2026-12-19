@@ -192,7 +192,7 @@ pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
         2 => pipes(p, params),
         _ => reeds(p),
     }
-    model_switch(p, params, model, 230.0);
+    model_switch(p, params, model, 181.0);
 }
 
 fn part(p: &mut Painter, model: usize, slot: usize, min: [f32; 2], max: [f32; 2]) {
