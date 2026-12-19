@@ -44,7 +44,7 @@ fn setup(lang: Lang) -> Option<(Harness<'static, App>, DeviceId)> {
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     wait_for_layout(&mut app, device);
 
-    let mut h = harness(app);
+    let mut h = harness(crate::snapshot_region::with_open_macros(app));
     h.run_steps(8);
     crate::common::ui::run_until_ui(&mut h, "the drawing", |h| {
         h.query_by_role_and_label(Role::RadioButton, lang.quartett_model_choice_0())

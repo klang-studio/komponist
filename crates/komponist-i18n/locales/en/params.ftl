@@ -1916,7 +1916,6 @@ quartett-play = Playing
 quartett-bow = Bow
 quartett-instrument = Instrument
 quartett-corpus = Body
-quartett-card-portamento-threshold = Threshold
 quartett-card-portamento-time = Glide
 quartett-card-vibrato-rate = Vib rate
 quartett-card-vibrato-onset = Onset

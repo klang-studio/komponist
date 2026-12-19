@@ -1916,7 +1916,6 @@ quartett-play = Spiel
 quartett-bow = Bogen
 quartett-instrument = Instrument
 quartett-corpus = Korpus
-quartett-card-portamento-threshold = Schwelle
 quartett-card-portamento-time = Portzeit
 quartett-card-vibrato-rate = Vib.-Hz
 quartett-card-vibrato-onset = Einsatz
