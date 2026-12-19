@@ -377,7 +377,7 @@ impl State {
             pos2(header.right() - space::SPACE_1 - mode_width, top),
             vec2(mode_width, CHIP_HEIGHT),
         );
-        let left = header.left() + f32::from(row.depth) * metrics::MEMBER_INDENT + space::SPACE_1;
+        let left = header.left() + metrics::member_indent(row.depth) + space::SPACE_1;
         let chooser = Rect::from_min_max(
             pos2(left.min(chip.left()), top),
             pos2(chip.left() - space::SPACE_1, top + CHIP_HEIGHT),

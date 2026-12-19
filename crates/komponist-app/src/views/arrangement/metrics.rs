@@ -77,6 +77,14 @@ pub const BUS_METER_GAP: f32 = space::SPACE_1;
 pub const BRACKET: f32 = 3.0;
 /// Indent of a group's members in the arrangement (`05-arrangement`: 14 px).
 pub const MEMBER_INDENT: f32 = space::SPACE_3 + space::SPACE_0_5;
+/// Four brackets leave 168 points in a wide header, the minimum for the audio input
+/// and the empty automation toggle side by side in a short row.
+pub const MAX_HEADER_BRACKETS: u8 = 4;
+
+/// Keep the nearest groups visible without pushing controls into each other.
+pub fn member_indent(depth: u8) -> f32 {
+    f32::from(depth.min(MAX_HEADER_BRACKETS)) * MEMBER_INDENT
+}
 
 /// Clip automation proposal mockup 04: a spline badge before the loop editing corner.
 pub const CLIP_AUTOMATION_ICON: f32 = 10.0;

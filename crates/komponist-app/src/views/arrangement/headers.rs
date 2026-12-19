@@ -751,22 +751,25 @@ mod tests {
     }
 
     #[test]
-    fn short_rows_four_groups_deep_keep_the_name_clear_of_the_toggle() {
-        for height in [f32::from(komponist_model::project::TRACK_HEIGHT_MIN), 40.0] {
-            let r =
-                Rect::from_min_max(pos2(4.0 * metrics::MEMBER_INDENT, 0.0), pos2(224.0, height));
-            for width in [am::TOGGLE_WIDTH, am::TOGGLE_WIDTH_EMPTY] {
-                let (l, place) = track_layout(r, false, 1.0, Some(width));
-                let place = place.unwrap();
-                let name = name_rect(&l, 1.0);
-                assert_eq!(name.right(), l.toggles[0].left() - space::SPACE_1);
-                assert!(name.width() >= typography::TRACK.line_height);
-                assert!(place.center_y - am::TOGGLE_ICON / 2.0 >= name.bottom());
-                assert!(place.center_y + am::TOGGLE_HEIGHT / 2.0 <= l.body.bottom());
-                assert!(place.right <= l.toggles[0].left());
-                assert!(l.status.right() <= place.right - width);
-                assert!(l.status.width() >= size::ICON);
-                assert!(l.status.left() > l.color_bar.right());
+    fn short_nested_rows_keep_the_name_and_audio_input_clear_of_the_toggle() {
+        for depth in [4, 5, u8::MAX] {
+            let indent = metrics::member_indent(depth);
+            assert_eq!(indent, 4.0 * metrics::MEMBER_INDENT);
+            for height in [f32::from(komponist_model::project::TRACK_HEIGHT_MIN), 40.0] {
+                let r = Rect::from_min_max(pos2(indent, 0.0), pos2(224.0, height));
+                for width in [am::TOGGLE_WIDTH, am::TOGGLE_WIDTH_EMPTY] {
+                    let (l, place) = track_layout(r, false, 1.0, Some(width));
+                    let place = place.unwrap();
+                    let name = name_rect(&l, 1.0);
+                    assert_eq!(name.right(), l.toggles[0].left() - space::SPACE_1);
+                    assert!(name.width() >= typography::TRACK.line_height);
+                    assert!(place.center_y - am::TOGGLE_ICON / 2.0 >= name.bottom());
+                    assert!(place.center_y + am::TOGGLE_HEIGHT / 2.0 <= l.body.bottom());
+                    assert!(place.right <= l.toggles[0].left());
+                    assert!(l.status.right() <= place.right - width);
+                    assert!(l.status.width() >= size::ICON);
+                    assert!(l.status.left() > l.color_bar.right());
+                }
             }
         }
     }

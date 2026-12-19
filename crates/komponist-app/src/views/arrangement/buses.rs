@@ -79,8 +79,13 @@ pub(super) fn paint_brackets(
 ) {
     let row = g.rows[i];
     let groups = routing::group_ancestors(project, row.track);
-    // Outermost first: its bracket stands leftmost.
-    for (level, id) in groups.iter().rev().enumerate() {
+    // Keep the nearest ancestors, then paint the outermost visible one on the left.
+    for (level, id) in groups
+        .iter()
+        .take(usize::from(metrics::MAX_HEADER_BRACKETS))
+        .rev()
+        .enumerate()
+    {
         let Some(group) = project.track(*id) else {
             continue;
         };
