@@ -1,9 +1,11 @@
 //! The process-wide store: the hi-hat and ride recordings, trimmed and analysed, the
 //! interpolation tables and the resynthesis models (loaded once, non-RT).
 
-use std::sync::OnceLock;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
 
 use super::decoding::{decode_file, decode_wav, embedded};
 use super::{SOURCE_RATE, Set};
@@ -166,30 +168,110 @@ pub fn loads() -> usize {
 }
 
 fn load() -> Result<Store, String> {
-    // The resynthesis analyses (one thread per recording) run while this thread decodes the
-    // hi-hat and ride recordings.
-    std::thread::scope(|scope| {
-        let crash =
-            scope.spawn(|| model(&CRASH_FILES, &CRASH_VELS, &resynth::CYMBAL, CRASH_PARTIALS));
-        let toms = TOM_FILES
-            .map(|f| scope.spawn(move || model(&f, &TOM_VELS, &resynth::DRUM, TOM_PARTIALS)));
-        let clap = scope.spawn(|| model(&CLAP_FILES, &CLAP_VELS, &resynth::CLAP, CLAP_PARTIALS));
-        let (sets, tables) = load_sets()?;
-        let join = |h: std::thread::ScopedJoinHandle<'_, Result<Model, String>>| {
-            h.join().map_err(|_| "the analysis panicked".to_string())?
-        };
-        let crash = join(crash)?;
-        let [t0, t1, t2] = toms.map(join);
-        let toms = [t0?, t1?, t2?];
-        let clap = join(clap)?;
-        Ok(Store {
-            sets,
-            tables,
-            crash,
-            toms,
-            clap,
+    let [t0, t1, t2] = TOM_FILES
+        .each_ref()
+        .map(|files| (&files[..], &TOM_VELS[..], &resynth::DRUM, TOM_PARTIALS));
+    let groups = [
+        (
+            &CRASH_FILES[..],
+            &CRASH_VELS[..],
+            &resynth::CYMBAL,
+            CRASH_PARTIALS,
+        ),
+        t0,
+        t1,
+        t2,
+        (
+            &CLAP_FILES[..],
+            &CLAP_VELS[..],
+            &resynth::CLAP,
+            CLAP_PARTIALS,
+        ),
+    ];
+    let jobs: Vec<_> = groups
+        .iter()
+        .flat_map(|&(files, velocities, cfg, _)| {
+            files
+                .iter()
+                .zip(velocities)
+                .map(move |(&name, &vel)| (name, vel, cfg))
         })
+        .collect();
+    let available = thread::available_parallelism().map_or(1, |n| n.get());
+    let ((sets, tables), layers) = load_in_parallel(
+        &jobs,
+        available,
+        |&(name, vel, cfg)| {
+            Ok(resynth::analyse(
+                &recording(name)?,
+                resynth::ANALYSIS_RATE,
+                vel,
+                cfg,
+            ))
+        },
+        load_sets,
+    )?;
+
+    let mut layers = layers.iter();
+    let [crash, t0, t1, t2, clap] = groups.map(|(files, _, _, partials)| {
+        Model::new(
+            &layers.by_ref().take(files.len()).collect::<Vec<_>>(),
+            partials,
+        )
+    });
+    Ok(Store {
+        sets,
+        tables,
+        crash,
+        toms: [t0, t1, t2],
+        clap,
     })
+}
+
+/// Limit concurrent analysis scratch space even on machines with many logical CPUs.
+const MAX_LOAD_THREADS: usize = 6;
+
+/// One scoped group shared by all recordings. The loading thread decodes the playback sets
+/// while the other threads analyse layers, then helps finish the queue. Results stay in input
+/// order so every kit receives the same layers regardless of which analysis finishes first.
+fn load_in_parallel<J: Sync, T: Send, S>(
+    jobs: &[J],
+    available: usize,
+    analyse: impl Fn(&J) -> Result<T, String> + Sync,
+    load_sets: impl FnOnce() -> Result<S, String>,
+) -> Result<(S, Vec<T>), String> {
+    let lanes = available.min(MAX_LOAD_THREADS).min(jobs.len()).max(1);
+    let mut results: Vec<_> = (0..jobs.len()).map(|_| None).collect();
+    let sets = {
+        let pending = Mutex::new(jobs.iter().zip(&mut results));
+        let work = || {
+            loop {
+                // Claim exactly one slot under the lock and release it before the analysis.
+                let next = pending.lock().unwrap().next();
+                let Some((job, result)) = next else {
+                    break;
+                };
+                *result = Some(analyse(job));
+            }
+        };
+        thread::scope(|scope| {
+            let workers: Vec<_> = (1..lanes).map(|_| scope.spawn(work)).collect();
+            let sets = load_sets();
+            let mut panicked = catch_unwind(AssertUnwindSafe(work)).is_err();
+            for worker in workers {
+                panicked |= worker.join().is_err();
+            }
+            if panicked {
+                return Err("the analysis panicked".into());
+            }
+            sets
+        })?
+    };
+    let layers = results
+        .into_iter()
+        .map(|result| result.expect("each analysis completed"))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((sets, layers))
 }
 
 /// The interpolation tables, one per cut-off.
@@ -282,36 +364,6 @@ fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
     Ok((sets, tables))
 }
 
-/// The resynthesis model of the recordings `names` played at `vels`.
-fn model(
-    names: &[&str],
-    vels: &[f32],
-    cfg: &resynth::Cfg,
-    partials: usize,
-) -> Result<Model, String> {
-    let layers = std::thread::scope(|scope| {
-        let handles: Vec<_> = names
-            .iter()
-            .zip(vels)
-            .map(|(name, &vel)| {
-                scope.spawn(move || {
-                    Ok(resynth::analyse(
-                        &recording(name)?,
-                        resynth::ANALYSIS_RATE,
-                        vel,
-                        cfg,
-                    ))
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().map_err(|_| "the analysis panicked".to_string())?)
-            .collect::<Result<Vec<_>, String>>()
-    })?;
-    Ok(Model::new(&layers.iter().collect::<Vec<_>>(), partials))
-}
-
 /// Recording `name` (a file stem in `samples/`) at [`resynth::ANALYSIS_RATE`], mono, cut to its
 /// onset (non-RT: decodes and resamples).
 pub fn recording(name: &str) -> Result<Vec<f32>, String> {
@@ -401,5 +453,83 @@ fn sinc_table(cut: f32, taps: usize, phases: usize) -> SincTable {
         weights: t.into_boxed_slice(),
         taps,
         phases,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workers_share_the_queue_within_the_limit_and_keep_input_order() {
+        use std::sync::Condvar;
+        use std::time::Duration;
+
+        let jobs = std::array::from_fn::<_, 16, _>(|i| i);
+        for (available, expected) in [(1, 1), (2, 2), (32, MAX_LOAD_THREADS)] {
+            let running = AtomicUsize::new(0);
+            let peak = AtomicUsize::new(0);
+            let arrived = Mutex::new(0);
+            let first_batch = Condvar::new();
+            let analyse = |&job: &usize| {
+                let active = running.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(active, Ordering::SeqCst);
+                if job < expected {
+                    // Hold the first jobs until every lane has picked one up.
+                    let mut arrived = arrived.lock().unwrap();
+                    *arrived += 1;
+                    first_batch.notify_all();
+                    let (_arrived, timeout) = first_batch
+                        .wait_timeout_while(arrived, Duration::from_secs(5), |count| {
+                            *count < expected
+                        })
+                        .unwrap();
+                    assert!(
+                        !timeout.timed_out(),
+                        "expected {expected} concurrent analyses"
+                    );
+                }
+                running.fetch_sub(1, Ordering::SeqCst);
+                Ok(job * 2)
+            };
+            let (sets, layers) =
+                load_in_parallel(&jobs, available, analyse, || Ok("sets")).unwrap();
+            assert_eq!(peak.load(Ordering::SeqCst), expected);
+            assert_eq!(layers, jobs.map(|i| i * 2));
+            assert_eq!(sets, "sets");
+        }
+    }
+
+    #[test]
+    fn a_failed_analysis_is_returned_after_workers_finish() {
+        let finished = AtomicUsize::new(0);
+        let result = load_in_parallel(
+            &[0, 1, 2],
+            2,
+            |&job| {
+                finished.fetch_add(1, Ordering::Relaxed);
+                match job {
+                    1 => Err("first failing recording".into()),
+                    2 => Err("second failing recording".into()),
+                    _ => Ok(job),
+                }
+            },
+            || Ok(()),
+        );
+        assert_eq!(result.unwrap_err(), "first failing recording");
+        assert_eq!(finished.load(Ordering::Relaxed), 3);
+    }
+
+    /// Run this test by itself in a fresh process for each sample of the cold-load benchmark.
+    #[test]
+    #[ignore = "cold-load benchmark: run by itself in release mode"]
+    fn measure_cold_store_load() {
+        assert_eq!(loads(), 0, "use a fresh test process");
+        let parallelism = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let start = std::time::Instant::now();
+        let _ = store().expect("the recordings load");
+        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(loads(), 1);
+        eprintln!("Kessel cold store: {elapsed_ms:.3} ms, available parallelism: {parallelism}");
     }
 }

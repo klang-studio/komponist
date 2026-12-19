@@ -621,6 +621,12 @@ pub(crate) fn card(
                             {
                                 ids.insert(*param_id);
                             }
+                            // Drawbars can also be edited exclusively on a canvas.
+                            CanvasAction::Drag { .. } => {
+                                ids.extend(action.parameter_ids().filter(|id| {
+                                    infos.iter().any(|info| info.id == *id && is_listed(info))
+                                }));
+                            }
                             _ => {}
                         });
                         if !valid {

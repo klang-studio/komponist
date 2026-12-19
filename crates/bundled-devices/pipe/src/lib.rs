@@ -1,8 +1,12 @@
 //! Pipe models organs and free reeds with shared keyboard routing.
 #![forbid(unsafe_code)]
 
-use komponist_device_core::{Dsp, INITIAL_RATE};
+use std::sync::Arc;
 
+use komponist_device_core::{Dsp, INITIAL_RATE};
+use komponist_processor::SampleTap;
+
+pub mod activity;
 mod device;
 mod dsp;
 mod keys;
@@ -259,6 +263,7 @@ impl ModelFade {
 
 struct Pipe {
     patch: Patch,
+    tap: Arc<SampleTap>,
     pipes: pipes::Organ,
     accordion: Accordion,
     acoustic_tuning: AcousticTuning,
@@ -285,6 +290,7 @@ impl Pipe {
     fn new() -> Self {
         let patch = Patch::default();
         let mut organ = Self {
+            tap: Arc::new(SampleTap::new(32)),
             pipes: pipes::Organ::new(INITIAL_RATE),
             accordion: Accordion::new(INITIAL_RATE),
             acoustic_tuning: AcousticTuning::new(
@@ -419,39 +425,8 @@ impl Pipe {
     }
 }
 
-impl Dsp for Pipe {
-    fn activate(&mut self, sample_rate: f32) {
-        self.pipes.prepare(sample_rate);
-        self.accordion = Accordion::new(sample_rate);
-        self.tonewheel = Tonewheel::new(sample_rate);
-        self.transistor = Transistor::new(sample_rate);
-        self.amp = Amp::new(sample_rate);
-        self.rotor = Rotor::new(sample_rate, self.patch.rotor);
-        self.fade = ModelFade::new(sample_rate);
-        self.slew = smoothing(0.005, sample_rate);
-        self.reset();
-        self.model = self.patch.model;
-        self.split = self.patch.split;
-        self.level = self.patch.volume;
-        self.expression = self.patch.expression;
-        self.drive = self.patch.drive;
-        self.wet = if self.patch.bypass { 0.0 } else { 1.0 };
-        self.dirty = true;
-        self.apply();
-    }
-
-    fn set_param(&mut self, index: usize, value: f64) {
-        if let Some(wire) = device::wire(index) {
-            let value = SPEC.params()[index].snap(value);
-            self.patch.set(wire, value);
-            if wire == Wire::RotorSpeed {
-                self.rotor_cc = None;
-            }
-            self.dirty = true;
-        }
-    }
-
-    fn process(&mut self, _input: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
+impl Pipe {
+    fn render(&mut self, [left, right]: [&mut [f32]; 2]) {
         self.apply();
         let target_expr = self.patch.expression * self.expression_cc;
         if self.model == Model::Pipes {
@@ -501,6 +476,80 @@ impl Dsp for Pipe {
                 .tick(dry)
                 .map(|wet| (dry + self.wet * (wet - dry)) * self.level);
             [*l, *r] = self.fade.mix(frame);
+        }
+    }
+
+    fn activity_frame(&self, energy: f32) -> [f32; 16] {
+        let mut frame = [0.0; 16];
+        match self.model {
+            Model::Pipes => {
+                let [wind, tremulant] = self.pipes.wind_motion();
+                frame[0] = -12.0 * wind.clamp(0.0, 1.0);
+                frame[1] = tremulant;
+            }
+            Model::Accordion => {
+                let [pressure, direction] = self.accordion.bellows_motion();
+                frame[6] = pressure * 7.0;
+                frame[7..12].copy_from_slice(&self.accordion.reed_activity());
+                frame[12] = direction;
+            }
+            Model::Tonewheel | Model::Transistor => {
+                [frame[2], frame[3]] = self.rotor.motion();
+                if self.model == Model::Tonewheel {
+                    [frame[4], frame[5]] = self.tonewheel.motion();
+                }
+            }
+        }
+        frame[13] = energy.min(1.0);
+        frame
+    }
+}
+
+impl Dsp for Pipe {
+    fn activate(&mut self, sample_rate: f32) {
+        self.pipes.prepare(sample_rate);
+        self.accordion = Accordion::new(sample_rate);
+        self.tonewheel = Tonewheel::new(sample_rate);
+        self.transistor = Transistor::new(sample_rate);
+        self.amp = Amp::new(sample_rate);
+        self.rotor = Rotor::new(sample_rate, self.patch.rotor);
+        self.fade = ModelFade::new(sample_rate);
+        self.slew = smoothing(0.005, sample_rate);
+        self.reset();
+        self.model = self.patch.model;
+        self.split = self.patch.split;
+        self.level = self.patch.volume;
+        self.expression = self.patch.expression;
+        self.drive = self.patch.drive;
+        self.wet = if self.patch.bypass { 0.0 } else { 1.0 };
+        self.dirty = true;
+        self.apply();
+    }
+
+    fn set_param(&mut self, index: usize, value: f64) {
+        if let Some(wire) = device::wire(index) {
+            let value = SPEC.params()[index].snap(value);
+            self.patch.set(wire, value);
+            if wire == Wire::RotorSpeed {
+                self.rotor_cc = None;
+            }
+            self.dirty = true;
+        }
+    }
+
+    fn tap(&self) -> Option<Arc<SampleTap>> {
+        Some(Arc::clone(&self.tap))
+    }
+
+    fn process(&mut self, _input: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) {
+        let observed = self.tap.begin(left.len().min(right.len()));
+        self.render([left, right]);
+        if observed {
+            let energy = left
+                .iter()
+                .chain(right.iter())
+                .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+            self.tap.push(&self.activity_frame(energy));
         }
     }
 

@@ -453,9 +453,29 @@ notes, a tom fill, 8th ride with bells, a crash per bar and claps. Apple M1 Pro,
 The budget is 5 % of a core (spike: 3.5 %, scalar); the test asserts it in release builds. The recordings (Karoryfer
 Samples and VCSL, CC0) are 13.7 MiB in the binary (FLAC, the claps WAV). At the first activation of a process, off the
 audio thread, the hi-hat and ride recordings are decoded to 38.8 MiB of 16-bit samples and the crash, tom and clap
-recordings are analysed into resynthesis models of 146 KiB (crash 35, toms 3 × 23, clap 42); the analyses run one
-thread per recording, the whole load takes about 0.3 s. Every instance shares the result. Not yet measured: the
-packaged `engine_perf` workloads (`scripts/measure-bundled-devices.py`) and Linux x86_64.
+recordings are analysed into resynthesis models of 146 KiB (crash 35, toms 3 × 23, clap 42). Every instance shares
+the result. Measurements for the packaged `engine_perf` workloads (`scripts/measure-bundled-devices.py`) and
+Linux x86_64 are pending.
+
+**Cold store load (#633).** The loader uses one worker group sized to the available parallelism, with up to six
+threads including the loading thread. That thread decodes the playback sets and then helps analyse the remaining
+layers. The table shows seven release-mode runs per version, alternating fresh processes after warm-up runs on
+the same macOS arm64 machine (10 available logical CPUs). Cold means that the process-wide store starts empty.
+Latency measures the first `store()` call. Peak RSS is the process high-water mark from `wait4`. Thread counts are
+the highest sampled process counts, including the test harness, from `proc_pidinfo` at roughly 1 ms intervals.
+
+| Loader | Load time, median (range) | Peak RSS, median (range) | Peak process threads |
+|---|---:|---:|---:|
+| Nested analysis threads (main at `6292d48d4`) | 547 ms (495–690) | 389.0 MiB (318.2–421.9) | 23 |
+| One bounded worker group | 686 ms (594–738) | 385.4 MiB (373.3–423.6) | 7 |
+
+An earlier seven-run batch with the same six-thread design gave medians of 477 → 502 ms and 444.7 → 401.7 MiB,
+also with 23 → 7 peak process threads. Timing and RSS varied between batches even for the same baseline binary.
+
+To repeat the timed load, run
+`cargo test --release --locked -p komponist-kessel --lib measure_cold_store_load -- --ignored --nocapture --test-threads=1`.
+For process-level measurements, build with `cargo test --release --locked -p komponist-kessel --lib --no-run` and
+run the printed test executable with the same filter and test arguments in a new process for each sample.
 
 ## 9. Routing graph (WP-102)
 
