@@ -132,17 +132,20 @@ sliders in sections, two or more columns wide and one to three full rows high. I
 `slider_list.sections` holds one list of one to four sections per option of the selector the cell
 `follows` (the cell needs `cell-selections` for that), or exactly one list without `follows`.
 Instead of following, the cell may carry its own `selector` (`key`, `labels`, `options` and
-`option_variants`, no headings and no link); the host draws its options as tabs, two to a row, above
+`option_variants`, no headings and no link); the host draws its options as tabs above
 the sections, and canvas targets and conditions name it like any selector of the page.
+Six options form two rows of three tabs. Other counts use two columns.
+A section can specify a `part` key from `param_groups`. The first visible section with a key
+sets the header menu for that page. Otherwise the page's ordinary part menu applies.
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
-a continuous parameter by `param_id`, optional localized `labels` for its full name, optional
+a continuous or stepped parameter by `param_id`, optional localized `labels` for its full name, optional
 `card_labels` for the text shown on the card, and an optional
 `shown_when` range of another parameter (`param_id`, `min`, `max` as CLAP plain values) outside
 which the row hides and the rows below it move up. To make a section follow a stepped model
 parameter as well as its part selector, put the model-specific rows in that section and set each
 row's `shown_when.min` and `shown_when.max` to the corresponding model value. `min_rows` (1–12, default 1) divides a section
 into at least that many rows, so a short section keeps the spacing of a long one. Every option
-must fit the cell: the host divides the height left under the tabs (19-point tabs, two to a row,
+must fit the cell: the host divides the height left under the tabs (19-point tabs
 with 2-point gutters) evenly among the option's sections, and each section needs its 24-point
 header, if it has labels, and 20 points per row for the rows that can show at once (rows whose
 `shown_when` ranges on one parameter do not overlap count once). The host rejects a layout whose

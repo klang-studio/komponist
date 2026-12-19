@@ -239,6 +239,8 @@ pub struct SliderTabs {
 /// A section of a [`SliderList`]: an optional header and its rows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SliderSection {
+    /// Override the page's part menu while this section is selected.
+    pub part: Option<&'static str>,
     /// The header above the rows; none for a section without one.
     pub labels: Option<Labels>,
     /// The sliders, top to bottom.
@@ -248,7 +250,7 @@ pub struct SliderSection {
 /// A slider of a [`SliderSection`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct SliderRow {
-    /// The continuous parameter the slider edits, by author ID.
+    /// The continuous or stepped parameter the slider edits, by author ID.
     pub param: ParamId,
     /// The parameter's name; without it the panel's `parameter_labels` name it.
     pub labels: Option<Labels>,
@@ -611,6 +613,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                             rows.push(value);
                         }
                         let mut value = json!({"rows": rows});
+                        if let Some(key) = section.part {
+                            value["part"] = json!(key);
+                        }
                         if let Some(labels) = &section.labels {
                             value["labels"] = json!(labels);
                         }

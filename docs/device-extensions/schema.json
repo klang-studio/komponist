@@ -1269,6 +1269,7 @@
                   "type": "object",
                   "required": ["rows"],
                   "properties": {
+                    "part": { "type": "string" },
                     "labels": { "$ref": "#/$defs/labels" },
                     "rows": {
                       "type": "array",

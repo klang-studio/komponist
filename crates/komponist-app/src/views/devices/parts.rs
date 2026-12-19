@@ -69,7 +69,30 @@ fn naming_id(device: komponist_model::DeviceId, group: &str) -> Id {
 pub(super) fn head(ui: &Context, ctx: &ViewCtx<'_>, card: &Card) -> Option<PartHead> {
     let layout = card.native_layout.as_ref()?;
     let page = card.page.min(layout.pages.len().checked_sub(1)?);
-    let group = layout.param_group_on_page(page)?;
+    // A selected section can offer a more specific part than the page.
+    let group = layout.pages[page]
+        .cells
+        .iter()
+        .find_map(|cell| {
+            let list = cell.slider_list.as_ref()?;
+            let key = cell
+                .selector
+                .as_ref()
+                .map(|s| s.key.as_str())
+                .or(cell.follows.as_deref());
+            let index = key.map_or(0, |key| {
+                super::cells::native_selection(
+                    ui,
+                    super::cells::native_selection_id(card, key),
+                    list.sections.len(),
+                )
+            });
+            list.sections
+                .get(index)?
+                .iter()
+                .find_map(|s| layout.param_group(s.part.as_deref()?))
+        })
+        .or_else(|| layout.param_group_on_page(page))?;
     let host = ctx.engine.host();
     let infos = host.params(card.device)?;
     let (_, _, device) = ctx.project.find_device(card.device)?;
