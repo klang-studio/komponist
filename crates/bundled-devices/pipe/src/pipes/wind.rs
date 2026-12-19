@@ -24,6 +24,10 @@ pub(super) struct Wind {
 }
 
 impl Wind {
+    pub(super) fn motion(&self) -> [f32; 2] {
+        [self.pressure, 360.0 * self.phase]
+    }
+
     pub(super) fn new(rate: f32, pressure: f32) -> Self {
         Self {
             block_seconds: CONTROL_FRAMES as f32 / rate,

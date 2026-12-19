@@ -24,6 +24,10 @@ pub(super) struct Bellows {
 }
 
 impl Bellows {
+    pub(super) fn motion(&self) -> [f32; 2] {
+        [self.pressure.clamp(-1.0, 1.0), self.sign]
+    }
+
     pub(super) fn new(rate: f32) -> Self {
         Self {
             inverse_rate: rate.recip(),

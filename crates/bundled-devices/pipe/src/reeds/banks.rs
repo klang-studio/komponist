@@ -38,7 +38,7 @@ impl Register {
         Self::Master,
     ];
 
-    pub(super) fn banks(self, build: Build, lower: bool) -> u8 {
+    pub(crate) fn banks(self, build: Build, lower: bool) -> u8 {
         if build == Build::Accordion {
             return match self {
                 Self::Bassoon => L,

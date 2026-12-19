@@ -101,6 +101,19 @@ pub(crate) struct Accordion {
 }
 
 impl Accordion {
+    pub(crate) fn bellows_motion(&self) -> [f32; 2] {
+        self.bellows.motion()
+    }
+
+    pub(crate) fn reed_activity(&self) -> [f32; 5] {
+        let mut peaks = [0.0; 5];
+        for voice in &self.voices {
+            voice.measure_activity(&mut peaks);
+        }
+        peaks.reverse();
+        peaks
+    }
+
     pub(crate) fn new(rate: f32) -> Self {
         let settings = Settings::default();
         Self {
