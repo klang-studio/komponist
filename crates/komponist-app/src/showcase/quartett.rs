@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// Track and factory preset in Night Drive.
 pub const TRACK: &str = "Cello";
 /// The switch option is enabled only on this demo instance.
-pub const PRESET: &str = "Cello Solo";
+pub const PRESET: &str = "Quartet Desk";
 
 pub(super) fn add_track(
     project: &mut Project,

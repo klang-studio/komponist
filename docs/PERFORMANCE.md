@@ -617,6 +617,11 @@ worker counts to 0 and 4, and each measurement to 10 seconds after a one-second 
 `KOMPONIST_PERF_WORKLOAD` to a comma-separated subset of `instruments,effects,midi` to focus a
 sustained run.
 
+Select `KOMPONIST_PERF_WORKLOAD=quartett-desks` to compare Cello Solo, Quartet Desk (two players)
+and two Quartet Desk tracks (four players total). Each case uses the same first track of the
+instrument workload. The four-player target is below 5% of one core. Use zero workers to measure
+the full callback on one thread. The existing `quartett` workload exercises all four models.
+
 Select `KOMPONIST_PERF_WORKLOAD=pipe` for the packaged pipe organ workload (#600). It plays four
 successive ten-note chords at 48 kHz with the Prinzipal, Oktave, Superoktave, Mixtur IV, Gedackt
 and Trompete stops and flexible wind. The reference DSP budget is under 8% of one core. To

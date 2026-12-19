@@ -1,7 +1,7 @@
 //! The player of the acoustic hi-hat and ride (RT, never allocating).
 
-use super::store::{Store, Take, store};
-use super::{PHASES, SOURCE_RATE, Set, TABLES, TAPS};
+use super::store::{SHORT_TAPS, Store, TAP_GROUP, Take, store};
+use super::{SOURCE_RATE, Set};
 use crate::filter::undb;
 
 /// Playback slots per cymbal, excluding tails already fading out.
@@ -140,7 +140,8 @@ impl Cymbal {
         let take = *turn % takes;
         *turn = turn.wrapping_add(1);
         let step = SOURCE_RATE / self.fs * 2f32.powf(c.tune / 12.0);
-        let table = ((step.max(1.0).log2() * 4.0).ceil() as usize).min(TABLES - 1) as u8;
+        let table =
+            ((step.max(1.0).log2() * 4.0).ceil() as usize).min(store.tables.len() - 1) as u8;
         let rate = s.layers[layer].rate;
         let extra = if c.decay < 1.0 {
             rate * (1.0 / c.decay.max(0.05) - 1.0)
@@ -226,33 +227,18 @@ impl Cymbal {
         lp_a: f32,
         release_steps: f32,
     ) {
-        let half = TAPS / 2 - 1;
         for p in plays.iter_mut().filter(|p| p.on) {
             let x = &p.recording(store).samples;
             let table = &store.tables[p.table as usize];
+            let half = table.half_width();
             for o in out.iter_mut() {
                 let i = p.pos as usize;
                 if i >= x.len() + half || p.fade < 1e-5 {
                     p.on = false;
                     break;
                 }
-                let ph = ((p.pos - i as f64) * PHASES as f64) as usize;
-                let tb = &table[ph * TAPS..ph * TAPS + TAPS];
-                let mut s = 0.0f32;
-                if i >= half && i + TAPS - half <= x.len() {
-                    let w = &x[i - half..i - half + TAPS];
-                    for (a, b) in w.iter().zip(tb) {
-                        s += f32::from(*a) * b;
-                    }
-                } else {
-                    for (k, b) in tb.iter().enumerate() {
-                        let j = (i + k).wrapping_sub(half);
-                        if let Some(a) = x.get(j) {
-                            s += f32::from(*a) * b;
-                        }
-                    }
-                }
-                s *= 1.0 / 32768.0;
+                let tb = table.row(p.pos - i as f64);
+                let s = interpolate(x, tb, i);
                 p.lp = s + lp_a * (p.lp - s);
                 let y = s + p.bright * (s - p.lp);
                 let sample = y * p.gain * p.fade;
@@ -349,11 +335,167 @@ impl Cymbal {
     }
 }
 
+fn interpolate(samples: &[i16], row: &[f32], index: usize) -> f32 {
+    let half = row.len() / 2 - 1;
+    let mut sum = 0.0;
+    if index >= half && index + row.len() - half <= samples.len() {
+        let window = &samples[index - half..index - half + row.len()];
+        if row.len() <= SHORT_TAPS {
+            for (sample, weight) in window.iter().zip(row) {
+                sum += f32::from(*sample) * weight;
+            }
+        } else {
+            // Sum in independent lanes so long kernels can vectorize. Their tap count
+            // is rounded up to a whole group when the tables are built.
+            let (windows, _) = window.as_chunks::<TAP_GROUP>();
+            let (rows, _) = row.as_chunks::<TAP_GROUP>();
+            let mut sums = [0.0; TAP_GROUP];
+            for (samples, weights) in windows.iter().zip(rows) {
+                for lane in 0..TAP_GROUP {
+                    sums[lane] += f32::from(samples[lane]) * weights[lane];
+                }
+            }
+            sum = sums.into_iter().sum();
+        }
+    } else {
+        for (tap, weight) in row.iter().enumerate() {
+            if let Some(sample) = samples.get((index + tap).wrapping_sub(half)) {
+                sum += f32::from(*sample) * weight;
+            }
+        }
+    }
+    sum * (1.0 / 32768.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use assert_no_alloc::assert_no_alloc;
     use komponist_device_core::testing::RATE;
+
+    use komponist_device_core::SAMPLE_RATES;
+    use komponist_model::params::ParamId;
+
+    fn max_tune() -> f32 {
+        ["ride_tune", "kit_tune"]
+            .map(|key| {
+                let wire = crate::SPEC.wire(&ParamId::new(key)).unwrap() as usize;
+                crate::SPEC.params()[wire].snap(f64::MAX) as f32
+            })
+            .into_iter()
+            .sum()
+    }
+
+    #[test]
+    fn the_sampler_rejects_aliases_at_minimum_rate_and_maximum_tuning() {
+        let rate = *SAMPLE_RATES.start();
+        let mut ride = Cymbal::new(rate);
+        assert!(ride.loaded());
+        ride.play(
+            Set::Bow,
+            1.0,
+            1.0,
+            Controls {
+                tune: max_tune(),
+                ..Controls::default()
+            },
+        );
+        let play = ride.plays[0];
+        let table = &ride.store.unwrap().tables[play.table as usize];
+        let step = play.step;
+        const FRAMES: usize = 2048;
+        let start = 1024.0;
+        let response = |relative_frequency: f64| {
+            let cycles = relative_frequency / (2.0 * step);
+            let len = (start + FRAMES as f64 * step) as usize + 1024;
+            let source: Vec<i16> = (0..len)
+                .map(|i| {
+                    (16_384.0 * (std::f64::consts::TAU * cycles * i as f64).sin()).round() as i16
+                })
+                .collect();
+            let power = assert_no_alloc(|| {
+                (0..FRAMES)
+                    .map(|i| {
+                        let pos = start + i as f64 * step;
+                        let index = pos as usize;
+                        let sample = interpolate(&source, table.row(pos - index as f64), index);
+                        f64::from(sample).powi(2)
+                    })
+                    .sum::<f64>()
+                    / FRAMES as f64
+            });
+            // The input is a sinusoid with a peak of 0.5 full scale.
+            10.0 * (power / 0.125).log10()
+        };
+        let mut worst = f64::NEG_INFINITY;
+        for frequency in [1.01, 1.12, 1.4, 2.1, 4.1, 8.3, 17.4] {
+            let db = response(frequency);
+            worst = worst.max(db);
+            assert!(
+                db < -68.0,
+                "{frequency} × output Nyquist: alias at {db:.1} dB"
+            );
+        }
+        eprintln!(
+            "Worst alias at {rate:.0} Hz and +{:.0} st: {worst:.1} dB",
+            max_tune()
+        );
+        for frequency in [0.1, 0.4, 0.65] {
+            let db = response(frequency);
+            assert!(
+                db.abs() < 1.0,
+                "{frequency} × output Nyquist: gain {db:.1} dB"
+            );
+        }
+
+        // A real ride at this extreme tuning retains only the low end of the source.
+        let mut output = [0.0; 256];
+        assert_no_alloc(|| ride.render(&mut output));
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        assert!(output.iter().any(|sample| sample.abs() > 1e-4));
+    }
+
+    #[test]
+    #[ignore = "timing: run in release with --ignored --nocapture"]
+    fn measure_high_ratio_sampler_cost() {
+        use std::{
+            hint::black_box,
+            time::{Duration, Instant},
+        };
+
+        let store = store().unwrap();
+        let bytes: usize = store.tables.iter().map(|t| t.bytes()).sum();
+        eprintln!("Sampler coefficient tables: {bytes} bytes");
+        let controls = Controls {
+            tune: max_tune(),
+            ..Controls::default()
+        };
+        for rate in [*SAMPLE_RATES.start(), 16_000.0, RATE] {
+            let mut hat = Cymbal::new(rate);
+            let mut ride = Cymbal::new(rate);
+            let mut output = [0.0; 128];
+            let mut elapsed = Duration::ZERO;
+            let blocks = 1024;
+            for _ in 0..blocks {
+                hat.reset();
+                ride.reset();
+                for _ in 0..PLAYS {
+                    hat.play(Set::Open, 1.0, 1.0, controls);
+                    ride.play(Set::Bow, 1.0, 1.0, controls);
+                }
+                output.fill(0.0);
+                let start = Instant::now();
+                hat.render(&mut output);
+                ride.render(&mut output);
+                elapsed += start.elapsed();
+                black_box(&output);
+            }
+            assert!(hat.plays.iter().chain(&ride.plays).all(|p| p.on));
+            let cpu =
+                100.0 * elapsed.as_secs_f64() / (blocks * output.len()) as f64 * f64::from(rate);
+            eprintln!("{rate:.0} Hz, 24 concurrent recordings: {cpu:.2}% of one core");
+        }
+    }
 
     #[test]
     fn full_ride_fades_the_quiet_recording_while_the_new_attack_plays() {
