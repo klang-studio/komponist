@@ -327,6 +327,23 @@ impl Card {
         }
     }
 
+    /// Only expose targets that can set their advertised CLAP value.
+    pub(super) fn accepts_set(&self, id: u32, value: f64) -> bool {
+        self.params.iter().find(|p| p.wire == id).is_some_and(|p| {
+            let (lo, hi) = p.info.range();
+            (self.wire_value(p, lo)..=self.wire_value(p, hi)).contains(&value)
+                && (!p.info.is_stepped() || value.fract() == 0.)
+        })
+    }
+
+    /// Inverse of value_at_normalized for the slider thumb and keyboard.
+    pub(super) fn slider_position(&self, p: &Param) -> f64 {
+        match self.parameter_display(p).and_then(|d| d.steps) {
+            Some(steps) => self.wire_value(p, p.value) / f64::from(steps),
+            None => p.info.to_normalized(p.value),
+        }
+    }
+
     /// The option labels `selector` shows now: those of the value its `option_variants`
     /// parameter has (#585), else its own.
     pub(super) fn selector_options<'s>(

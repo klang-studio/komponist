@@ -405,7 +405,7 @@ fn slider(
     } = frame;
     let area = Rect::from_center_size(pos2(body.center().x, cy), vec2(body.width(), m::ROW));
     let r = ui.interact(area, id, Sense::click_and_drag());
-    let n = p.info.to_normalized(p.value);
+    let n = card.slider_position(p);
     r.widget_info(|| WidgetInfo::slider(true, n, name));
     let step = match p.info.steps() {
         0 => m::KEY_STEP,

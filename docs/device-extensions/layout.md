@@ -503,8 +503,8 @@ device preset. Declare one to sixteen groups. Each has a stable `key`
 (`[a-z][a-z0-9_-]{0,31}`, unique), a localized `name` and the CLAP IDs of its `params`. Groups
 are disjoint: a parameter belongs to at most one group. Every parameter must exist, be visible
 and writable and have an increasing range. The optional zero-based `page` names the page that
-offers the group's part menu; a page offers at most one group, and a group without a `page` has
-no menu.
+offers the group's ordinary part menu. Two groups cannot claim the same page. A group without
+a `page` can still supply a section menu through a slider section's `part` key.
 
 `group_presets` lists up to 256 factory parts in menu order. Each names its `group`, a localized
 `name` and the CLAP plain `values` of parameters of that group, each at most once and within the

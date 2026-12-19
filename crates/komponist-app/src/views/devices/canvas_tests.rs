@@ -806,7 +806,7 @@ fn clap_values_and_displayed_values_convert_both_ways() {
             "1": {"min": -60, "max": 6, "default": 0, "scale": "linear", "unit": "decibels"},
             "2": {"min": 20, "max": 20000, "default": 1000, "scale": "logarithmic",
                   "unit": "hertz"},
-            "3": {"min": 1, "max": 9, "default": 1, "scale": "linear", "unit": "none",
+            "3": {"min": 1, "max": 9, "default": 1, "scale": "logarithmic", "unit": "none",
                   "steps": 4}
         },
         "pages": [{"key": "main", "labels": {"de": "Main"}, "columns": 4, "cells": [
@@ -857,6 +857,15 @@ fn clap_values_and_displayed_values_convert_both_ways() {
             );
         }
     }
+    assert!(card.accepts_set(1, 0.));
+    assert!(!card.accepts_set(1, 2.));
+    assert!(card.accepts_set(3, 4.));
+    assert!(!card.accepts_set(3, 5.));
+    card.params[2].value = 5.;
+    let stepped = &card.params[2];
+    let position = card.slider_position(stepped);
+    assert_eq!(position, 0.5);
+    assert_eq!(card.value_at_normalized(stepped, position + 0.25), 7.);
     // The canvas's CLAP value 0.5 is −27 dB on the card, not 0.5 dB.
     assert!((card.value_at_wire(&card.params[0], 0.5) + 27.0).abs() < 1e-9);
     assert_eq!(card.value_at_wire(&card.params[2], 2.0), 5.0);

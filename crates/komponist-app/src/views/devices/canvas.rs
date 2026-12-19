@@ -274,6 +274,11 @@ fn draw_frame(
     for shape in &frame.shapes {
         scene.collect(shape, place, &mut targets);
     }
+    // Validate individual values before hit testing, including overlapping targets.
+    targets.retain(|target| match target.action {
+        TargetAction::Set { param_id, value } => card.accepts_set(*param_id, *value),
+        _ => true,
+    });
     let (hovered, dragged) = interaction::interact(ui, out, card, &scene, &targets, map, id);
     if (hovered.clone(), dragged.clone()) != (state.hovered.clone(), state.dragged.clone()) {
         ui.ctx().request_repaint();
