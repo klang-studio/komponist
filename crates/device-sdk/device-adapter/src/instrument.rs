@@ -324,8 +324,30 @@ use komponist_device_sdk::clap_abi::{
     string_sizes::CLAP_NAME_SIZE,
 };
 
+use komponist_device_sdk::note_names::{self, NoteKind, NoteMetadata, Translation};
+
 struct Names<T>(std::marker::PhantomData<T>);
 impl<T: AudioDefinition> Names<T> {
+    const METADATA: NoteMetadata = NoteMetadata {
+        get: Self::metadata,
+    };
+
+    unsafe extern "C" fn metadata(_: *const c_void, index: u32, out: *mut Translation) -> u32 {
+        let Some(note) = T::note_names().get(index as usize) else {
+            return NoteKind::Note as u32;
+        };
+        if let Some(text) = note.german
+            && !out.is_null()
+            && text.len() < CLAP_NAME_SIZE
+        {
+            let mut bytes = [0; CLAP_NAME_SIZE];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            // SAFETY: the extension caller provides writable translation storage.
+            unsafe { out.write(bytes) };
+        }
+        note.kind as u32
+    }
+
     const EXTENSION: clap_plugin_note_name = clap_plugin_note_name {
         count: Some(Self::count),
         get: Some(Self::get),
@@ -334,9 +356,10 @@ impl<T: AudioDefinition> Names<T> {
         T::note_names().len() as u32
     }
     unsafe extern "C" fn get(_: *const clap_plugin, index: u32, out: *mut clap_note_name) -> bool {
-        let Some(&(key, label)) = T::note_names().get(index as usize) else {
+        let Some(note) = T::note_names().get(index as usize) else {
             return false;
         };
+        let (key, label) = (note.key, note.name);
         if out.is_null() || key > 127 || label.len() >= CLAP_NAME_SIZE {
             return false;
         }
@@ -368,6 +391,9 @@ impl<T: AudioDefinition> ClapPlugin for Instrument<T> {
         Some(self.data.clone() as Arc<_>)
     }
     unsafe fn clap_custom_extension(id: &CStr) -> *const c_void {
+        if id == note_names::EXTENSION_ID && !T::note_names().is_empty() {
+            return std::ptr::from_ref(&Names::<T>::METADATA).cast();
+        }
         if id == komponist_device_sdk::clap_abi::ext::note_name::CLAP_EXT_NOTE_NAME
             && !T::note_names().is_empty()
         {

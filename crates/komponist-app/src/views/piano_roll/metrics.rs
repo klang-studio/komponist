@@ -35,6 +35,9 @@ pub const KEY_LABEL_MIN_HEIGHT: f32 = 8.0;
 /// Right padding of the key names on the C keys (`paddingRight:5`).
 pub const KEY_LABEL_PAD: f32 = 5.0;
 
+/// Named rows reserve two keyboard widths for the label and silent indicator (#607).
+pub const NAME_WIDTH: f32 = 2.0 * size::KEYBOARD;
+
 /// Shortest velocity lane that leaves room for its labels and stems.
 pub const VELOCITY_MIN_HEIGHT: f32 = 36.0;
 /// Headroom above the tallest velocity stem. A default 64 px lane has a 52 px scale.

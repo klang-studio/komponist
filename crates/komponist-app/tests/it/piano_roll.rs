@@ -1654,3 +1654,77 @@ fn the_clip_automation_chooser_adds_a_macro_envelope() {
             .is_some()
     );
 }
+
+#[test]
+fn named_keys_and_silent_switches_from_a_bridged_instrument() {
+    let mut results = SnapshotResults::new();
+    for (lang, key, note, switch, ordinary, suffix) in [
+        (
+            Lang::De,
+            "Taste D♯0, Pizzicato",
+            "Note Abgedämpft · D0, 1.1.000",
+            "Taste D0, Abgedämpft",
+            "Taste G0, Bell",
+            "",
+        ),
+        (
+            Lang::En,
+            "Key D♯0, Pizzicato",
+            "Note Palm mute · D0, 1.1.000",
+            "Key D0, Palm mute",
+            "Key G0, Bell",
+            "-en",
+        ),
+    ] {
+        let dir = crate::common::scratch("named-keys");
+        let Some((mut app, device)) = super::part_presets::parts_app(&dir, lang, None, "Keys")
+        else {
+            eprintln!("skipping: build kp-test-parts with scripts/build-test-plugins.sh");
+            return;
+        };
+        assert_eq!(app.engine().host().note_names(device).len(), 3);
+        let track = app.project().tracks[0].id;
+        let notes = [14, 19, 15, 19]
+            .into_iter()
+            .enumerate()
+            .map(|(i, pitch)| NewNote {
+                start: Tick(i as i64 * BAR / 2),
+                length: Tick(BAR / 2),
+                pitch,
+                velocity: 90,
+            })
+            .collect();
+        app.dispatch(Action::Edit(EditAction::AddClip {
+            track,
+            clip: NewClip {
+                start: Tick::ZERO,
+                length: Tick(2 * BAR),
+                name: "Articulations".into(),
+                content: NewClipContent::Midi {
+                    notes,
+                    take_name: String::new(),
+                },
+            },
+        }));
+        app.ui_mut().piano_roll.key_height = 18.0;
+        app.ui_mut().piano_roll.px_per_bar = 320.0;
+        app.ui_mut().piano_roll.velocity_lane = false;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.get_by_role_and_label(Role::Button, key);
+        let silent = h.get_by_role_and_label(Role::Button, switch);
+        assert_eq!(
+            silent.accesskit_node().description().as_deref(),
+            Some(lang.piano_roll_key_switch())
+        );
+        let sounding = h.get_by_role_and_label(Role::Button, ordinary);
+        assert!(sounding.accesskit_node().description().is_none());
+        h.get_by_role_and_label(Role::GridCell, note);
+        h.get_by_role_and_label(Role::GridCell, "Note Pizzicato · D♯0, 2.1.000");
+        results.add(dock_snapshot(
+            &mut h,
+            &format!("piano-roll-named-keys-1x{suffix}"),
+        ));
+    }
+    results.unwrap();
+}

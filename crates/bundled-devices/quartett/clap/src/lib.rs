@@ -2,7 +2,7 @@
 
 use komponist_device_adapter::{AudioDefinition, Binding, DeviceDefinition, Instrument, panel_for};
 use komponist_device_core::Spec;
-use komponist_device_sdk::{GroupPreset, Labels, Panel, ParamGroup};
+use komponist_device_sdk::{GroupPreset, Labels, NamedNote, NoteKind, Panel, ParamGroup};
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo};
 use nice_plug::prelude::*;
@@ -191,22 +191,22 @@ fn clap_plain(info: &ParamInfo, plain: f64) -> f64 {
     }
 }
 impl AudioDefinition for Quartett {
-    fn note_names() -> &'static [(u8, &'static str)] {
-        static NAMES: std::sync::OnceLock<[(u8, &str); 6]> = std::sync::OnceLock::new();
+    fn note_names() -> &'static [NamedNote] {
+        static NAMES: std::sync::OnceLock<[NamedNote; 6]> = std::sync::OnceLock::new();
         NAMES.get_or_init(|| {
-            let t = Lang::En;
-            std::array::from_fn(|i| {
-                (
-                    12 + i as u8,
-                    [
-                        t.quartett_articulation_choice_0(),
-                        t.quartett_articulation_choice_1(),
-                        t.quartett_articulation_choice_2(),
-                        t.quartett_articulation_choice_3(),
-                        t.quartett_articulation_choice_4(),
-                        t.quartett_articulation_choice_5(),
-                    ][i],
-                )
+            let labels: [Text; 6] = [
+                Lang::quartett_articulation_choice_0,
+                Lang::quartett_articulation_choice_1,
+                Lang::quartett_articulation_choice_2,
+                Lang::quartett_articulation_choice_3,
+                Lang::quartett_articulation_choice_4,
+                Lang::quartett_articulation_choice_5,
+            ];
+            std::array::from_fn(|i| NamedNote {
+                key: 12 + i as u8,
+                kind: NoteKind::KeySwitch,
+                name: labels[i](Lang::En),
+                german: Some(labels[i](Lang::De)),
             })
         })
     }

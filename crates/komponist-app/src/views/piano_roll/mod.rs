@@ -7,7 +7,7 @@
 //! - toolbar ([`toolbar`]): tools Zeiger / Stift / Radierer, Raster, Snap, Quantisieren, Note,
 //!   Länge and Velocity for the selection, Automation and zoom;
 //! - the editor ruler (18 high; bar numbers, the clip range in the track colour);
-//! - keyboard (`size.keyboard` 52) and note grid (rows of `size.key`, 4 … 24, black-key rows
+//! - keyboard (`size.keyboard` 52), optional instrument names and note grid (rows of `size.key`, 4 … 24, black-key rows
 //!   darker, a `line.2` line under every C, bar / beat / grid lines, the veil after the clip end,
 //!   notes, box, playhead);
 //! - the velocity lane (`size.velocity-lane` 64).
@@ -230,12 +230,28 @@ impl View for PianoRoll {
             0.0
         };
         let velocity_max = (lane_budget - automation_min).max(velocity_min);
+        let mut names = canvas::KeyNames::new(
+            &crate::step_rows::device_note_names(
+                crate::step_rows::instrument(track),
+                ctx.engine.host(),
+                ctx.lang,
+            ),
+            ctx.lang,
+        );
+        names.prepare_for_paint(ui);
         let geometry = |view: crate::ui_state::PianoRollView| {
             let view = crate::ui_state::PianoRollView {
                 velocity_height: view.velocity_height.min(velocity_max),
                 ..view
             };
-            Geometry::with_toolbar_height(body, &view, clip.start, meter, toolbar_height)
+            Geometry::with_names(
+                body,
+                &view,
+                clip.start,
+                meter,
+                toolbar_height,
+                !names.is_empty(),
+            )
         };
 
         let geo = geometry(ctx.ui.piano_roll);
@@ -337,6 +353,7 @@ impl View for PianoRoll {
         let (t0, t1) = geo.visible_local_ticks();
         let held = ctx.held_notes.clone();
         let frame = Frame {
+            names: &names,
             held: &held,
             geo,
             clip,

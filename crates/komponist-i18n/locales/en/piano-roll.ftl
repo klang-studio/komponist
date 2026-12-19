@@ -41,3 +41,9 @@ piano-roll-key = Key { $note }
 
 # Status text while the velocity is dragged.
 piano-roll-velocity-status = Velocity { $velocity }
+
+# Instrument names in the keyboard and on MIDI notes.
+piano-roll-named-key = Key { $note }, { $name }
+piano-roll-named-pitch = { $name } · { $note }
+piano-roll-silent = silent
+piano-roll-key-switch = Key switch, produces no sound

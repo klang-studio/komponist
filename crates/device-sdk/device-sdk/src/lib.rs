@@ -58,6 +58,20 @@ pub use komponist_plugin_contract::native_layout::{
     FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
     ParameterDisplay, TrimUnit,
 };
+pub use komponist_plugin_contract::note_names::{self, NoteKind};
+
+/// A static note on input port zero, for every MIDI channel.
+pub struct NamedNote {
+    /// MIDI key in 0..=127.
+    pub key: u8,
+    /// Sounding note or silent key switch.
+    pub kind: NoteKind,
+    /// Standard CLAP note name.
+    pub name: &'static str,
+    /// Optional German translation for komponist.
+    pub german: Option<&'static str>,
+}
+
 pub use komponist_plugin_contract::sampler_ui;
 pub use komponist_plugin_contract::signal_taps;
 

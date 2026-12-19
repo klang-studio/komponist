@@ -9,6 +9,7 @@ pub mod frame;
 #[doc(hidden)]
 pub mod fuzzing;
 pub mod native_layout;
+pub mod note_names;
 pub mod params;
 pub mod sampler_ui;
 pub mod sidechain_fallback;
