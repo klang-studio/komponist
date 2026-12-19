@@ -14,6 +14,8 @@ use komponist_model::params::layout::CellParam;
 use komponist_model::params::{ParamId, ParamInfo};
 use nice_plug::prelude::*;
 
+mod view;
+
 struct Kessel;
 
 macro_rules! stable_choice {
@@ -208,6 +210,18 @@ fn param_groups() -> (Vec<ParamGroup>, Vec<GroupPreset>) {
 }
 
 impl komponist_device_adapter::AudioDefinition for Kessel {
+    const SIGNAL_TAPS: &'static [komponist_device_sdk::signal_taps::Descriptor] =
+        &[komponist_device_sdk::signal_taps::Descriptor::new(
+            komponist_kessel::activity::TAP,
+            komponist_device_sdk::signal_taps::LIVE_VALUES,
+            1,
+            64,
+        )];
+
+    const DISPLAY: Option<
+        fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
+    > = Some(view::paint);
+
     fn authored_panel() -> Option<Panel> {
         let english = Self::SPEC.layout_in(Lang::En);
         let german = Self::SPEC.layout_in(Lang::De);
@@ -263,13 +277,15 @@ impl komponist_device_adapter::AudioDefinition for Kessel {
             );
         }
         let (param_groups, group_presets) = param_groups();
-        Some(Panel {
+        let mut panel = Panel {
             card_labels,
             pad_bank: Some(pad_bank()),
             param_groups,
             group_presets,
             ..panel
-        })
+        };
+        view::install(&mut panel);
+        Some(panel)
     }
 
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {

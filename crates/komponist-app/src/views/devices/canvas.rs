@@ -1,7 +1,9 @@
 use std::cell::Cell as Flag;
 
 use egui::{Id, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
-use komponist_plugin_contract::device_canvas::{FmFrame, Frame, REFRESH};
+use komponist_plugin_contract::device_canvas::{
+    Action as TargetAction, FmFrame, Frame, REFRESH, Shape,
+};
 use komponist_plugin_contract::native_layout::{Canvas, FmDiagram, NativeLayout};
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color, radius, typography};
@@ -34,6 +36,67 @@ use self::traversal::{Place, Scene};
 fn motion(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|data| data.get_temp::<bool>(id.with("motion")))
         .unwrap_or(true)
+}
+
+/// The visible rectangle that can contain the native part button, if this cell draws it.
+pub(super) fn part_menu_anchor(ui: &Ui, card: &Card, cell: &Cell, rect: Rect) -> Option<Rect> {
+    let part = card.part.as_ref()?;
+    let canvas = card.native_cell(cell)?.canvas.as_ref()?;
+    if canvas.fm_topology.is_some() {
+        return None;
+    }
+    let frame = card
+        .display
+        .as_ref()?
+        .frames
+        .iter()
+        .find(|frame| frame.key == canvas.key)?;
+    let content = if canvas.horizontal_viewport {
+        viewport_rect(rect, &current_viewport(ui, viewport_id(card, canvas)))
+    } else {
+        rect
+    };
+    let map = Affine::fit(content, canvas.view_box);
+    let clip = rect.intersect(ui.clip_rect());
+    let width = super::parts::width(ui, komponist_ui::lang(ui.ctx()), part);
+    frame.shapes.iter().find_map(|shape| {
+        let Shape::Target {
+            points,
+            action: TargetAction::PartMenu,
+            ..
+        } = shape
+        else {
+            return None;
+        };
+        let bounds = points
+            .iter()
+            .fold(Rect::NOTHING, |mut bounds, &point| {
+                bounds.extend_with(map.apply(point));
+                bounds
+            })
+            .intersect(clip);
+        (bounds.width() >= width
+            && bounds.height() >= komponist_tokens::device::frame::preset_dropdown::H)
+            .then_some(bounds)
+    })
+}
+
+fn viewport_id(card: &Card, canvas: &Canvas) -> Id {
+    Id::unique(("device-canvas-viewport", card.device, &canvas.key))
+}
+
+fn current_viewport(ui: &Ui, id: Id) -> Viewport {
+    ui.data(|data| data.get_temp::<Viewport>(id))
+        .unwrap_or_else(|| Viewport::fit(1.0))
+}
+
+fn viewport_rect(rect: Rect, view: &Viewport) -> Rect {
+    let width = rect.width() / view.width() as f32;
+    let left = rect.left() - width * view.start as f32;
+    Rect::from_min_max(
+        Pos2::new(left, rect.top()),
+        Pos2::new(left + width, rect.bottom()),
+    )
 }
 
 pub(super) fn draw(
@@ -121,10 +184,8 @@ pub(super) fn draw(
             .and_then(|display| display.frames.iter().find(|frame| frame.key == canvas.key))
     {
         let content = if canvas.horizontal_viewport {
-            let memory = id.with("viewport");
-            let mut view = ui
-                .data(|data| data.get_temp::<Viewport>(memory))
-                .unwrap_or_else(|| Viewport::fit(1.0));
+            let memory = viewport_id(card, canvas);
+            let mut view = current_viewport(ui, memory);
             if response.double_clicked() {
                 view = Viewport::fit(1.0);
             } else if response.hovered()
@@ -134,13 +195,9 @@ pub(super) fn draw(
                 view = next;
                 input.consume(ui);
             }
-            let width = rect.width() / view.width() as f32;
-            let left = rect.left() - width * view.start as f32;
+            let content = viewport_rect(rect, &view);
             ui.data_mut(|data| data.insert_temp(memory, view));
-            Rect::from_min_max(
-                Pos2::new(left, rect.top()),
-                Pos2::new(left + width, rect.bottom()),
-            )
+            content
         } else {
             rect
         };
