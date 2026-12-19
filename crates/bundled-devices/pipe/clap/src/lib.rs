@@ -7,6 +7,8 @@ use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo};
 use nice_plug::prelude::*;
 
+mod view;
+
 struct Pipe;
 
 type Text = fn(Lang) -> &'static str;
@@ -209,6 +211,17 @@ impl DeviceDefinition for Pipe {
 }
 
 impl AudioDefinition for Pipe {
+    const SIGNAL_TAPS: &'static [komponist_device_sdk::signal_taps::Descriptor] =
+        &[komponist_device_sdk::signal_taps::Descriptor::new(
+            komponist_pipe::activity::TAP,
+            komponist_device_sdk::signal_taps::LIVE_VALUES,
+            1,
+            64,
+        )];
+    const DISPLAY: Option<
+        fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
+    > = Some(view::paint);
+
     fn dsp() -> Box<dyn komponist_device_core::Dsp> {
         komponist_pipe::dsp()
     }
@@ -260,13 +273,13 @@ impl AudioDefinition for Pipe {
                 komponist_pipe::pipe_register_params()
                     .map(ParamId::new)
                     .collect(),
-                Some(2),
+                None,
             ),
             (
                 "wind",
                 Lang::pipe_wind as Text,
                 komponist_pipe::wind_params().map(ParamId::new).collect(),
-                Some(3),
+                None,
             ),
             (
                 "intonation",
@@ -280,7 +293,7 @@ impl AudioDefinition for Pipe {
                 "accordion_register",
                 Lang::pipe_acc_register as Text,
                 acc_register,
-                Some(4),
+                None,
             ),
             (
                 "accordion_wind",
@@ -312,6 +325,7 @@ impl AudioDefinition for Pipe {
                 page,
             });
         }
+        view::install(&mut panel);
         Some(panel)
     }
 }
