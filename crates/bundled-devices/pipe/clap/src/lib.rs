@@ -26,6 +26,12 @@ enum Model {
     #[id = "transistor"]
     #[name = "Transistor"]
     Transistor,
+    #[id = "pipes"]
+    #[name = "Pipes"]
+    Pipes,
+    #[id = "accordion"]
+    #[name = "Accordion"]
+    Accordion,
 }
 
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -76,6 +82,102 @@ enum Speed {
     Fast,
 }
 
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Temperament {
+    #[id = "equal"]
+    #[name = "Equal"]
+    Equal,
+    #[id = "werckmeister_iii"]
+    #[name = "Werckmeister III"]
+    Werckmeister,
+    #[id = "meantone"]
+    #[name = "Meantone"]
+    Meantone,
+    #[id = "kirnberger_iii"]
+    #[name = "Kirnberger III"]
+    Kirnberger,
+    #[id = "vallotti"]
+    #[name = "Vallotti"]
+    Vallotti,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Distance {
+    #[id = "case"]
+    #[name = "Case"]
+    Case,
+    #[id = "choir"]
+    #[name = "Choir"]
+    Choir,
+    #[id = "nave"]
+    #[name = "Nave"]
+    Nave,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum AccRegister {
+    #[id = "bassoon"]
+    #[name = "Bassoon"]
+    Bassoon,
+    #[id = "clarinet"]
+    #[name = "Clarinet"]
+    Clarinet,
+    #[id = "piccolo"]
+    #[name = "Piccolo"]
+    Piccolo,
+    #[id = "oboe"]
+    #[name = "Oboe"]
+    Oboe,
+    #[id = "bandoneon"]
+    #[name = "Bandoneon"]
+    Bandoneon,
+    #[id = "violin"]
+    #[name = "Violin"]
+    Violin,
+    #[id = "musette"]
+    #[name = "Musette"]
+    Musette,
+    #[id = "organ"]
+    #[name = "Organ"]
+    Organ,
+    #[id = "master"]
+    #[name = "Master"]
+    Master,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum AccBass {
+    #[id = "bass"]
+    #[name = "Bass"]
+    Bass,
+    #[id = "contrabass"]
+    #[name = "Contrabass"]
+    Contrabass,
+    #[id = "bright"]
+    #[name = "Bright"]
+    Bright,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum AccReversal {
+    #[id = "off"]
+    #[name = "Off"]
+    Off,
+    #[id = "automatic"]
+    #[name = "Automatic"]
+    Automatic,
+}
+
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum AccBuild {
+    #[id = "accordion"]
+    #[name = "Accordion"]
+    Accordion,
+    #[id = "harmonium"]
+    #[name = "Harmonium"]
+    Harmonium,
+}
+
 impl DeviceDefinition for Pipe {
     const PUBLISH_FACTORY_PRESETS: bool = true;
     const SPEC: &'static Spec = &komponist_pipe::SPEC;
@@ -94,6 +196,12 @@ impl DeviceDefinition for Pipe {
             "perc_harmonic" => Binding::choice::<Harmonic>(info),
             "scanner" => Binding::choice::<Scanner>(info),
             "rotor_speed" => Binding::choice::<Speed>(info),
+            "temperament" => Binding::choice::<Temperament>(info),
+            "distance" => Binding::choice::<Distance>(info),
+            "acc_register" => Binding::choice::<AccRegister>(info),
+            "acc_bass_register" => Binding::choice::<AccBass>(info),
+            "acc_reversal" => Binding::choice::<AccReversal>(info),
+            "acc_build" => Binding::choice::<AccBuild>(info),
             _ => return None,
         };
         Some(binding)
@@ -108,7 +216,7 @@ impl AudioDefinition for Pipe {
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
         // Keep full parameter names for automation and short captions on the card.
-        let card_labels: [(&str, Text); 9] = [
+        let card_labels: [(&str, Text); 18] = [
             ("volume", Lang::pipe_card_volume),
             ("expression", Lang::pipe_card_expression),
             ("leakage", Lang::pipe_card_leakage),
@@ -116,8 +224,17 @@ impl AudioDefinition for Pipe {
             ("vibrato_depth", Lang::pipe_card_vibrato_depth),
             ("vibrato_rate", Lang::pipe_card_vibrato_rate),
             ("bass_level", Lang::pipe_card_bass_level),
+            ("acc_bass_level", Lang::pipe_card_bass_level),
+            ("acc_key_noise", Lang::pipe_acc_card_key_noise),
+            ("acc_response", Lang::pipe_acc_card_response),
             ("rotor_acceleration", Lang::pipe_card_rotor_acceleration),
             ("rotor_balance", Lang::pipe_card_rotor_balance),
+            ("wind_pressure", Lang::pipe_card_wind_pressure),
+            ("pipe_chiff", Lang::pipe_card_pipe_chiff),
+            ("wind_stability", Lang::pipe_card_wind_stability),
+            ("tremulant_depth", Lang::pipe_card_tremulant_depth),
+            ("tremulant_rate", Lang::pipe_card_tremulant_rate),
+            ("pipe_noise", Lang::pipe_card_pipe_noise),
         ];
         for (id, name) in card_labels {
             panel.card_labels.insert(ParamId::new(id), labels(name));
@@ -128,9 +245,49 @@ impl AudioDefinition for Pipe {
         let rotor = komponist_pipe::rotor_params()
             .map(ParamId::new)
             .collect::<Vec<_>>();
+        let acc_register = komponist_pipe::accordion_register_params()
+            .map(ParamId::new)
+            .collect();
+        let acc_wind = komponist_pipe::accordion_wind_params()
+            .map(ParamId::new)
+            .collect();
         let groups = [
-            ("register", Lang::pipe_register as Text, register, 0),
-            ("rotor", Lang::pipe_rotor_speed as Text, rotor, 1),
+            ("register", Lang::pipe_register as Text, register, Some(0)),
+            ("rotor", Lang::pipe_rotor_speed as Text, rotor, Some(1)),
+            (
+                "pipe_register",
+                Lang::pipe_register as Text,
+                komponist_pipe::pipe_register_params()
+                    .map(ParamId::new)
+                    .collect(),
+                Some(2),
+            ),
+            (
+                "wind",
+                Lang::pipe_wind as Text,
+                komponist_pipe::wind_params().map(ParamId::new).collect(),
+                Some(3),
+            ),
+            (
+                "intonation",
+                Lang::pipe_voicing as Text,
+                komponist_pipe::intonation_params()
+                    .map(ParamId::new)
+                    .collect(),
+                None,
+            ),
+            (
+                "accordion_register",
+                Lang::pipe_acc_register as Text,
+                acc_register,
+                Some(4),
+            ),
+            (
+                "accordion_wind",
+                Lang::pipe_acc_bellows as Text,
+                acc_wind,
+                None,
+            ),
         ];
         for (key, label, params, page) in groups {
             for preset in Self::SPEC.presets() {
@@ -152,7 +309,7 @@ impl AudioDefinition for Pipe {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: Some(page),
+                page,
             });
         }
         Some(panel)
