@@ -245,6 +245,7 @@ fn snapshot_of_the_four_effect_frames() {
             device: ids[0].0,
             all: false,
         }));
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app.with_lang(lang));
         h.run_steps(2);
         results.add(device_snapshot(
@@ -424,7 +425,7 @@ fn a_turned_knob_of_a_midi_effect_is_saved_and_reaches_the_engine() {
 #[test]
 fn midi_effects_reorder_inside_their_part_and_never_behind_the_instrument() {
     let (mut app, track) = app_with_midi_effects();
-    app.ui_mut().track_macros.collapsed.insert(track);
+    app.ui_mut().track_macros.collapsed.insert(track, true);
     // The whole chain must be on screen for the drags.
     app.ui_mut().layout.inspector = false;
     let mut h = harness(app);
@@ -482,6 +483,7 @@ fn snapshot_of_a_chain_with_midi_effects_left_of_the_instrument() {
         set_param(&mut app, ids[0].0, "octaves", 2.0);
         set_param(&mut app, ids[1].0, "scale", 1.0);
         set_param(&mut app, ids[1].0, "root", 9.0);
+        let app = crate::snapshot_region::with_open_macros(app);
         let mut h = harness(app.with_lang(lang));
         h.run_steps(4);
         // The order the signal runs in, left to right.
@@ -723,6 +725,7 @@ fn playing_presse(lang: Lang) -> (Harness<'static, App>, DeviceId) {
         prop: komponist_model::edits::TrackProp::Arm(true),
     }));
     app.engine_mut().hold_engine().expect("engine held");
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app.with_lang(lang));
     let note = MidiInEvent {
         frame: 0,

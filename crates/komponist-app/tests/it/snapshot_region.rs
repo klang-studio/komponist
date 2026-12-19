@@ -121,6 +121,15 @@ pub fn mixer_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {
     Frame::capture(h).compare(name, mixer, 0.0)
 }
 
+/// Keep the macro card visible in device snapshots that exercise the narrower chain.
+pub fn with_open_macros(mut app: App) -> App {
+    for index in 0..app.project().tracks.len() {
+        let id = app.project().tracks[index].id;
+        app.ui_mut().track_macros.collapsed.insert(id, false);
+    }
+    app
+}
+
 /// Compare the device chain together with any open menus or mapping panels.
 /// A floating surface can extend above the dock or over the status bar.
 pub fn device_snapshot(h: &mut Harness<'_, App>, name: &str) -> SnapshotResult {

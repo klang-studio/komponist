@@ -262,7 +262,7 @@ fn selection_and_the_keys_on_the_chain() {
 #[test]
 fn alt_drag_on_a_head_copies_instead_of_moving() {
     let (mut app, track, ids) = lead();
-    app.ui_mut().track_macros.collapsed.insert(track);
+    app.ui_mut().track_macros.collapsed.insert(track, true);
     let mut h = harness(app);
     let from = head_point(&h, "LSP Para EQ x8");
     let tal = frame(&h, "TAL-Chorus-LX");
@@ -459,6 +459,7 @@ fn snapshot_of_every_frame_state() {
         device: ids[3],
         all: false,
     }));
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     h.run_steps(2);
     device_snapshot(&mut h, "device-frame-states-1x").unwrap();

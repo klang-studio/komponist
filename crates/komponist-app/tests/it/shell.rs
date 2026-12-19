@@ -234,6 +234,7 @@ fn dock_t2_tabs_share_one_row_in_both_languages() {
             if mode == "collapsed" {
                 app.dispatch(Action::Ui(UiAction::TogglePanel(Panel::Dock)));
             }
+            let app = crate::snapshot_region::with_open_macros(app);
             let mut h = harness_size(app, egui::vec2(1024.0, 700.0), 1.0);
             h.run_steps(3);
             let step = lang.dock_tab_title("Beat A", lang.dock_step_sequencer());

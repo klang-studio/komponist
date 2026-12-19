@@ -352,7 +352,7 @@ fn the_context_menu_of_the_chip_removes_the_source() {
 fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
     let s = scene();
     let mut results = SnapshotResults::new();
-    let mut h = harness(app(&s));
+    let mut h = harness(crate::snapshot_region::with_open_macros(app(&s)));
     h.run_steps(2);
     results.add(device_snapshot(&mut h, "devices-sidechain-off-1x"));
 
@@ -361,6 +361,7 @@ fn snapshots_of_the_head_with_the_chip_off_on_and_the_popover_open() {
         device: s.presse,
         sidechain: Some(Sidechain::new(s.drums)),
     }));
+    let app = crate::snapshot_region::with_open_macros(app);
     let mut h = harness(app);
     h.run_steps(2);
     results.add(device_snapshot(&mut h, "devices-sidechain-on-1x"));

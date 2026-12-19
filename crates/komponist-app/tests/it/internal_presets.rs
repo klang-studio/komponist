@@ -456,7 +456,7 @@ fn snapshot_of_the_eq_head_with_the_open_preset_dropdown() {
     })));
     app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
     wait_for_layout(&mut app, device);
-    let mut h = harness(app);
+    let mut h = harness(crate::snapshot_region::with_open_macros(app));
     h.run_steps(2);
     assert_eq!(
         card(&h, "EQ")
