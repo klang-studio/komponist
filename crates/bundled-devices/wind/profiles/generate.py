@@ -42,10 +42,10 @@ def profile(path, note, smoothing):
     return np.rint(smooth[:, list(range(11))+list(range(15, 161, 5))].T*16384).astype('<u2').tobytes()
 
 
-def generate(directory, download, brass):
-    smoothing = .75 if brass else .6
+def generate(directory, download, name):
+    smoothing = .75 if name == 'brass' else .6
     bank = bytearray()
-    with (ROOT/('brass.csv' if brass else 'sources.csv')).open() as manifest:
+    with (ROOT/('sources.csv' if name == 'reeds' else name+'.csv')).open() as manifest:
         records = list(csv.DictReader(manifest))
     for _, layer in itertools.groupby(records, lambda r: (r['instrument'], r['layer'])):
         files = list(layer)
@@ -69,10 +69,13 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--download', action='store_true')
     parser.add_argument('--write', action='store_true')
-    parser.add_argument("--brass", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    for bank in ('brass', 'flute'):
+        group.add_argument('--'+bank, dest='bank', action='store_const', const=bank)
+    parser.set_defaults(bank='reeds')
     args = parser.parse_args()
-    data = generate(args.directory, args.download, args.brass)
-    target = ROOT/('brass.bin' if args.brass else 'reeds.bin')
+    data = generate(args.directory, args.download, args.bank)
+    target = ROOT/(args.bank+'.bin')
     if args.write:
         target.write_bytes(data)
     if target.read_bytes() != data:

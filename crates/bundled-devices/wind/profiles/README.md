@@ -16,3 +16,7 @@ Run `cargo run -p komponist-wind --example audition -- /tmp/wind-audition` from 
 ## Brass
 
 Run the same generator with `--brass` and a cache of the 75 CC0 VSCO 2 CE recordings in `brass.csv`. The layers in `brass.bin` are trumpet, trombone, horn and tuba at two pressures each, with 0.75-frame Gaussian smoothing. Flugelhorn uses the trumpet bank with more conical bore, darker bell and deeper cup. It has no separate recording. Brass and reed banks share the same record format.
+
+## Flute
+
+Use `--flute` with the same generator to reproduce the two flute layers from 17 CC0 VSCO 2 CE sustained notes in `flute.csv` (velocity layers 1 and 3). The bass flute transposes the flute spectra with a wider bore and a longer jet. Woodwind Choir blends the flute and clarinet banks. Neither uses additional recordings.
