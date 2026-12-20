@@ -47,6 +47,7 @@ struct Event {
     end: f32,
     /// The strike's decay factor.
     dec: f32,
+    fade: Fade,
 }
 
 /// A recorded transient playing: layers `i` and `j` mixed by `w`, scaled by `s`.
@@ -61,6 +62,7 @@ struct Trans {
     pos: f32,
     /// Source frames per output frame, latched at the strike.
     rate: f32,
+    fade: Fade,
 }
 
 /// Plays a [`Model`]: modal bank, noise bands, transients. Allocates only in [`Voice::new`].
@@ -84,6 +86,8 @@ pub struct Voice {
     tilt: [f32; NB],
     /// Pitch glide of the last strike: (strike time, g, tau).
     glide: (u64, f32, f32),
+    /// Crossfade of the shared partial bank, latched with the last strike.
+    partial_fade: Fade,
     input: [f32; MAX_BLOCK],
     tmp: [f32; MAX_BLOCK],
     /// The noise bands' gains for the rest of the current cell ([`crate::grid`]).
@@ -132,6 +136,7 @@ impl Voice {
             bank.set_mode(k, f, t, 0.0, sign[k]);
         }
         bank.commit();
+        let fade = Fade::new(model, fs, 1.0);
         let mut v = Box::new(Voice {
             model,
             fs,
@@ -149,6 +154,7 @@ impl Voice {
                 env: [[0.0; NBP]; NB],
                 end: 0.0,
                 dec: 1.0,
+                fade,
             }; EVENTS],
             trans: [Trans {
                 on: false,
@@ -159,12 +165,14 @@ impl Voice {
                 s: 0.0,
                 pos: 0.0,
                 rate: 0.0,
+                fade,
             }; EVENTS],
             now: 0,
             choke_at: None,
             c: Controls::default(),
             tilt: [1.0; NB],
             glide: (0, 0.0, 0.1),
+            partial_fade: fade,
             input: [0.0; MAX_BLOCK],
             tmp: [0.0; MAX_BLOCK],
             gains: None,
@@ -207,9 +215,17 @@ impl Voice {
         }
         self.choke_at = None;
         self.pulses.strike(CONTACT, vel, 1.0 / vel, self.fs, 0);
-        self.start_residual(i, j, w, g);
+        // The clap's partials and residual fade in as the tuned recording fades out.
+        let speed = if self.model.ramp_partials {
+            semis(c.tune)
+        } else {
+            1.0
+        };
+        let fade = Fade::new(self.model, self.fs, speed);
+        self.partial_fade = fade;
+        self.start_residual(i, j, w, g, fade);
         if c.attack > 0.0 {
-            self.start_transient(i, j, w, g, c.attack);
+            self.start_transient(i, j, w, g, c.attack, fade);
         }
     }
 
@@ -266,7 +282,7 @@ impl Voice {
     }
 
     /// Starts the residual envelope of a strike: layers `i` and `j` mixed by `w` (in dB), gain `g`.
-    fn start_residual(&mut self, i: usize, j: usize, w: f32, g: f32) {
+    fn start_residual(&mut self, i: usize, j: usize, w: f32, g: f32, fade: Fade) {
         let m = self.model;
         let k = slot(self.events.iter().map(|e| (e.on, e.t)));
         let e = &mut self.events[k];
@@ -274,6 +290,7 @@ impl Voice {
         e.t = self.now;
         e.g = g * g;
         e.dec = self.c.decay;
+        e.fade = fade;
         for (b, env) in e.env.iter_mut().enumerate() {
             for (k, v) in env.iter_mut().enumerate() {
                 let (x, y) = (m.noise[i][b][k].max(1e-20), m.noise[j][b][k].max(1e-20));
@@ -290,7 +307,7 @@ impl Voice {
 
     /// Starts the recorded transient of a strike at the layers' interpolated level, times
     /// `attack`.
-    fn start_transient(&mut self, i: usize, j: usize, w: f32, g: f32, attack: f32) {
+    fn start_transient(&mut self, i: usize, j: usize, w: f32, g: f32, attack: f32, fade: Fade) {
         let m = self.model;
         let (ta, tb) = (&m.trans[i], &m.trans[j]);
         let n = ta.len().min(tb.len());
@@ -313,6 +330,7 @@ impl Voice {
             s: target / mix * attack,
             pos: 0.0,
             rate: m.src_fs / self.fs * semis(self.c.tune),
+            fade,
         };
     }
 
@@ -368,6 +386,7 @@ impl Voice {
             self.bank.set_fscale(semis(self.c.tune));
         }
         self.glide = (0, 0.0, 0.1);
+        self.partial_fade = Fade::new(self.model, self.fs, 1.0);
         self.gains = None;
         self.stale = false;
         self.asleep = true;
@@ -392,8 +411,7 @@ impl Voice {
             return;
         }
         self.asleep = false;
-        let fade = Fade::new(self.model, self.fs);
-        self.render_partials(input, n, fade, span);
+        self.render_partials(input, n, span);
         if let Some(gains) = self.gains {
             self.noise.process(&gains, &mut self.tmp[..n], span.last);
         }
@@ -413,10 +431,9 @@ impl Voice {
     fn follow_controls(&mut self, span: Span) {
         self.stale = false;
         self.follow_glide(semis(self.c.tune));
-        let fade = Fade::new(self.model, self.fs);
         let t_mid = self.now + span.rest() as u64 / 2;
         let choke_mid = choke_gain(self.choke_at, self.fs, t_mid);
-        self.gains = self.noise_gains(t_mid, choke_mid, fade);
+        self.gains = self.noise_gains(t_mid, choke_mid);
     }
 
     /// Moves the bank's frequencies along the pitch glide of the last strike (tuned by `ft`).
@@ -435,7 +452,7 @@ impl Voice {
 
     /// The partials of `n` frames into `tmp`: the contact pulses plus `input` through the bank,
     /// faded in behind the transient where the model asks for it.
-    fn render_partials(&mut self, input: &[f32], n: usize, fade: Fade, span: Span) {
+    fn render_partials(&mut self, input: &[f32], n: usize, span: Span) {
         self.pulses.read(&mut self.input[..n]);
         for (a, b) in self.input[..n].iter_mut().zip(input) {
             if b.abs() > 1e-7 {
@@ -447,7 +464,9 @@ impl Voice {
             .process(&self.input[..n], &mut self.tmp[..n], span);
         if self.model.ramp_partials {
             for (k, v) in self.tmp[..n].iter_mut().enumerate() {
-                *v *= fade.ramp((self.now + k as u64).saturating_sub(self.glide.0));
+                *v *= self
+                    .partial_fade
+                    .ramp((self.now + k as u64).saturating_sub(self.glide.0));
             }
         }
     }
@@ -455,7 +474,7 @@ impl Voice {
     /// The noise bands' gains at frame `t_mid`: the band power summed over the sounding strikes,
     /// under the choke's gain `choke`; `None` when every band is below the noise floor. Ends the
     /// strikes whose residual is over.
-    fn noise_gains(&mut self, t_mid: u64, choke: f32, fade: Fade) -> Option<[f32; NB]> {
+    fn noise_gains(&mut self, t_mid: u64, choke: f32) -> Option<[f32; NB]> {
         let fs = self.fs;
         let mut pows = [0.0f32; NB];
         for e in self.events.iter_mut().filter(|e| e.on) {
@@ -469,7 +488,7 @@ impl Voice {
             let ts = age as f32 / fs * 1000.0 / dec;
             let k = BP_MS.iter().position(|&b| b > ts).unwrap_or(NBP - 1).max(1);
             let u = ((ts - BP_MS[k - 1]) / (BP_MS[k] - BP_MS[k - 1])).clamp(0.0, 1.0);
-            let r = fade.ramp(age);
+            let r = e.fade.ramp(age);
             for (p, env) in pows.iter_mut().zip(&e.env) {
                 let (x, y) = (env[k - 1].max(1e-20), env[k].max(1e-20));
                 *p += e.g * (x.ln() * (1.0 - u) + y.ln() * u).exp() * r;
@@ -509,7 +528,12 @@ impl Voice {
                 let a = ta[i] + (ta[i + 1] - ta[i]) * fr;
                 let b = tb[i] + (tb[i + 1] - tb[i]) * fr;
                 let v = a + (b - a) * t.w;
-                let x = 1.0 - ((t.pos - sa) / (sb - sa)).clamp(0.0, 1.0);
+                let progress = if m.ramp_partials {
+                    t.fade.progress(now + k as u64 - t.t)
+                } else {
+                    ((t.pos - sa) / (sb - sa)).clamp(0.0, 1.0)
+                };
+                let x = 1.0 - progress;
                 *o += v * t.s * x * x * choke_gain(choke_at, fs, now + k as u64);
                 t.pos += t.rate;
             }
@@ -519,23 +543,28 @@ impl Voice {
 
 /// The model's crossfade from the recorded transient into the synthesis, in frames at the
 /// voice's rate.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fade {
     from: u64,
     to: u64,
 }
 
 impl Fade {
-    fn new(m: &Model, fs: f32) -> Self {
+    fn new(m: &Model, fs: f32, speed: f32) -> Self {
+        let from = m.fade.0 * fs / speed;
         Fade {
-            from: (m.fade.0 * fs) as u64,
-            to: (m.fade.1 * fs).max(m.fade.0 * fs + 1.0) as u64,
+            from: from as u64,
+            to: (m.fade.1 * fs / speed).max(from + 1.0) as u64,
         }
+    }
+
+    fn progress(self, age: u64) -> f32 {
+        (age.saturating_sub(self.from) as f32 / (self.to - self.from) as f32).min(1.0)
     }
 
     /// The synthesis' gain `age` frames after a strike (0 … 1, squared).
     fn ramp(self, age: u64) -> f32 {
-        let r = (age.saturating_sub(self.from) as f32 / (self.to - self.from) as f32).min(1.0);
+        let r = self.progress(age);
         r * r
     }
 }
@@ -560,4 +589,50 @@ fn slot(items: impl Iterator<Item = (bool, u64)>) -> usize {
         }
     }
     best.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assert_no_alloc::assert_no_alloc;
+
+    #[test]
+    fn the_clap_crossfade_shares_one_clock() {
+        let fs = 48_000.0;
+        let model = crate::sampler::store().unwrap().clap.as_ref().unwrap();
+        let mut voice = Voice::new(model, fs);
+        for (tune, from, to) in [(-12.0, 1920, 3840), (0.0, 960, 1920), (12.0, 480, 960)] {
+            let previous = voice.events[0];
+            assert_no_alloc(|| {
+                voice.strike(
+                    0.8,
+                    1.0,
+                    Controls {
+                        tune,
+                        ..Controls::default()
+                    },
+                )
+            });
+            let fade = Fade { from, to };
+            let (event, transient) = voice
+                .events
+                .iter()
+                .zip(&voice.trans)
+                .find(|(event, _)| event.on && event.t == voice.now)
+                .unwrap();
+            assert_eq!(voice.partial_fade, fade);
+            assert_eq!(event.fade, fade);
+            assert_eq!(transient.fade, fade);
+            assert_eq!(transient.rate * to as f32, model.fade.1 * model.src_fs);
+            assert_eq!(fade.progress(from), 0.0);
+            assert_eq!(fade.progress((from + to) / 2), 0.5);
+            assert_eq!(fade.progress(to), 1.0);
+            if previous.on {
+                assert_eq!(voice.events[0].fade, previous.fade);
+                assert_eq!(voice.trans[0].fade, previous.fade);
+            }
+            let mut out = [0.0; MAX_BLOCK];
+            assert_no_alloc(|| voice.render(&mut out, Span::cell(MAX_BLOCK)));
+        }
+    }
 }

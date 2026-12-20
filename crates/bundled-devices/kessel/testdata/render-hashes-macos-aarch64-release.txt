@@ -2,7 +2,7 @@
 0a00c51df77d0ebf part 1 Snare model 0
 76ee121912c4b875 part 2 Rimshot model 0
 53a37106d7f2917c part 3 CrossStick model 0
-7bf007ae08efa282 part 4 Clap model 0
+4ceee8b991feef5f part 4 Clap model 0
 2522f7ffdd509c25 part 5 Tom(0) model 0
 39bd0fb887c804f8 part 6 Tom(1) model 0
 efdd6b088ef01a19 part 7 Tom(2) model 0
@@ -45,7 +45,7 @@ e35182c5ccb89d80 FM kick with retrigger
 1abfa60031e2a88f switch 1 Snare 0 → 1
 fdd4c8082e1969bb switch 2 Rimshot 0 → 1
 6a930fe252faab19 switch 3 CrossStick 0 → 1
-d4698fd44180a95a switch 4 Clap 0 → 1
+5eeedd8526c11f13 switch 4 Clap 0 → 1
 ec80cee8d83d23df switch 5 Tom(0) 0 → 1
 7e00bfe3331bdee0 switch 6 Tom(1) 0 → 1
 a30e446bd768b2ac switch 7 Tom(2) 0 → 1
@@ -59,7 +59,7 @@ f5fcd0e22b641bc5 switch 12 Bell 0 → 1
 8335119e587ab62e switch 1 Snare 1 → 0
 d6e7ab5d589ba2ad switch 2 Rimshot 1 → 0
 bb875b3200755b92 switch 3 CrossStick 1 → 0
-6643f68478967265 switch 4 Clap 1 → 0
+0e514db1e13917b1 switch 4 Clap 1 → 0
 bf7c947f6989ffa6 switch 5 Tom(0) 1 → 0
 1b20a026714a4a88 switch 6 Tom(1) 1 → 0
 9427120aaf7c940e switch 7 Tom(2) 1 → 0
@@ -73,7 +73,7 @@ d0294d9846616a72 switch 0 Kick 0 → 2
 2c03a8a24a3c8e88 switch 1 Snare 0 → 2
 9166f169251703d2 switch 2 Rimshot 0 → 2
 c89d579c955375b9 switch 3 CrossStick 0 → 2
-d4698fd44180a95a switch 4 Clap 0 → 2
+5eeedd8526c11f13 switch 4 Clap 0 → 2
 de982151ac6b2a79 switch 5 Tom(0) 0 → 2
 04fc6e713c0907b4 switch 6 Tom(1) 0 → 2
 7214f0b1faa0d5f1 switch 7 Tom(2) 0 → 2
@@ -115,7 +115,7 @@ d92844cf26ff98aa switch 13 Crash 1 → 2
 f8b4b7ff1bddfdda switch 1 Snare 2 → 0
 2d81946047f220fa switch 2 Rimshot 2 → 0
 7443b6663f3a9dd0 switch 3 CrossStick 2 → 0
-6643f68478967265 switch 4 Clap 2 → 0
+0e514db1e13917b1 switch 4 Clap 2 → 0
 d30b4794ec41cfeb switch 5 Tom(0) 2 → 0
 a071153fb19f43f2 switch 6 Tom(1) 2 → 0
 773a15dbbc9d2c9f switch 7 Tom(2) 2 → 0
@@ -125,23 +125,23 @@ ee6cd46b2ee61b50 switch 9 Open 2 → 0
 4780bc2bdc0f7ec7 switch 11 Bow 2 → 0
 9c279571d9701e39 switch 12 Bell 2 → 0
 750fae560feffa13 switch 13 Crash 2 → 0
-7260e435255c0733 kit tune model 0
-f93b8fdde770b5d0 resonance model 0
-1ddcca9ca7800f67 room model 0
+059ef9d3cfcc9a38 kit tune model 0
+7f86458b5d4b5be7 resonance model 0
+5b30b43406836211 room model 0
 225b033308a94fa8 kit tune model 1
 361e41eaf0a375c4 resonance model 1
 ca1dccf60195b70d room model 1
-4d5b827a546f16ce kit Studio blocks 1
-57e9fcfadf9b2d6a kit Studio blocks 17
-09410793d5e2802e kit Studio blocks 64
-22a77ba94ba4bb62 kit Studio blocks 100
-0483025a39100007 kit Club Jazz blocks 64
-ae3585ada38e4465 kit Funk blocks 64
-9b7c8f4dd057991c kit Arena blocks 64
-2aa5accfb94f7a55 kit Seventies blocks 64
-4113f85c73e50b99 kit Tight blocks 64
+f6da95111782b629 kit Studio blocks 1
+8f534fce0a87647d kit Studio blocks 17
+e6a5b77dd5422271 kit Studio blocks 64
+30096ad0a8df3ced kit Studio blocks 100
+75644eeab8a5efd7 kit Club Jazz blocks 64
+e94cd62d8166b789 kit Funk blocks 64
+9d978022d662d61f kit Arena blocks 64
+120af5e5751f095b kit Seventies blocks 64
+e6747aa8027998b7 kit Tight blocks 64
 2845d1bc7632c37f kit Circuit blocks 64
-ada2d2527364d770 kit Hybrid blocks 64
+30da273fff78e385 kit Hybrid blocks 64
 9b27a379ed4978d7 kit Digital blocks 64
 ed33439eee13acfe params De
 35903a9e56b406ad layout De
