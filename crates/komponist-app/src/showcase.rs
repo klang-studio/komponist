@@ -26,7 +26,7 @@
 //! | Trumpet | see `wind` | Wind, a brass answer in bars 11–12 |
 //! | Flute | see `wind` | Wind, a slurred octave in bars 7–8 |
 //! | Tenor | see `wind` | Wind, a legato pickup and two short answers in bars 3–4 |
-//! | Cello | see `quartett` | Quartett duo, plucked answers and a bowed swell with portamento in bars 5–8 |
+//! | Cello | see `quartett` | Quartett duo, plucked answers and an endless bow with portamento in bars 5–8 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |
 //!

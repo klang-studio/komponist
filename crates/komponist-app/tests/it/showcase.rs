@@ -695,7 +695,7 @@ fn the_demo_cello_switches_to_a_bowed_swell_with_portamento() {
     let mut app = App::headless(project.clone());
     step_until(&mut app, "cello switches", |app| {
         let host = app.engine().host();
-        host.native_layout(device).is_some() && host.note_names(device).len() == 6
+        host.native_layout(device).is_some() && host.note_names(device).len() == 7
     });
     check_cello(&project, app.engine().host());
 }
@@ -710,17 +710,17 @@ fn check_cello(project: &Project, host: &dyn DeviceHost) {
     let ClipContent::Midi(midi) = &clip.content else {
         unreachable!()
     };
-    let [pizz, plucks @ .., arco, a, e, g] = midi.active().notes.as_slice() else {
-        panic!("expected pizzicato and arco phrases")
+    let [pizz, plucks @ .., endless, a, e, g] = midi.active().notes.as_slice() else {
+        panic!("expected pizzicato and endless phrases")
     };
-    assert_eq!((pizz.pitch, arco.pitch), (15, 12));
+    assert_eq!((pizz.pitch, endless.pitch), (15, 18));
     assert!(!plucks.is_empty());
     assert!(
         plucks
             .iter()
-            .all(|n| n.pitch >= 18 && pizz.start < n.start && n.start + n.length <= arco.start)
+            .all(|n| n.pitch > 18 && pizz.start < n.start && n.start + n.length <= endless.start)
     );
-    assert!(arco.start < a.start);
+    assert!(endless.start < a.start);
     assert_eq!((a.pitch, e.pitch, g.pitch), (57, 52, 55));
     assert!(a.start + a.length > e.start && e.start + e.length > g.start);
     let value = |name| {

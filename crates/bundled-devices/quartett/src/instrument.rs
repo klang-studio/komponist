@@ -30,7 +30,7 @@ impl Instrument {
         fscale: f32,
     ) -> Self {
         let mut m = model(kind);
-        let bowed_bass = kind == Inst::Bass && art == Art::Arco;
+        let bowed_bass = kind == Inst::Bass && art.uses_arco_bass();
         if bowed_bass {
             m.vib_cents = 24.;
             m.dense_lp = 3800.;
@@ -147,7 +147,7 @@ impl Instrument {
                 self.strings[s].ctl = self.player.ctl[s];
                 let c = &mut self.strings[s].ctl;
                 if self.player.m.kind == Inst::Bass
-                    && self.player.p.art == Art::Arco
+                    && self.player.p.art.uses_arco_bass()
                     && c.fingered
                     && c.b < 0.002
                 {

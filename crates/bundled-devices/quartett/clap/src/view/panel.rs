@@ -21,15 +21,6 @@ const MODELS: [Text; 4] = [
     Lang::quartett_model_choice_2,
     Lang::quartett_model_choice_3,
 ];
-const ART: [Text; 6] = [
-    Lang::quartett_articulation_choice_0,
-    Lang::quartett_articulation_choice_1,
-    Lang::quartett_articulation_choice_2,
-    Lang::quartett_articulation_choice_3,
-    Lang::quartett_articulation_choice_4,
-    Lang::quartett_articulation_choice_5,
-];
-
 fn canvas(key: &str, name: Text) -> Canvas {
     let mut texts = BTreeMap::new();
     for (i, text) in MODELS.iter().enumerate() {
@@ -58,7 +49,7 @@ fn canvas(key: &str, name: Text) -> Canvas {
                 .map(|t| (t.code().into(), f(t)))
                 .collect()
         };
-        for (i, text) in ART.iter().enumerate() {
+        for (i, text) in crate::ART.iter().enumerate() {
             texts.insert(format!("art{i}"), labels(text));
             texts.insert(
                 format!("status{i}"),

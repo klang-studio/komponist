@@ -66,7 +66,7 @@ pub(super) fn paint(p: &mut Painter, a: &Patch) {
     );
     bow(p, a);
     inset(p, a);
-    for i in 0..6 {
+    for i in 0..crate::ART.len() {
         let mut choices = vec![range("art", i as f32 + 0.5, i as f32 + 1.5)];
         if a.art == i {
             choices.push(range("art", 0., 0.5));
