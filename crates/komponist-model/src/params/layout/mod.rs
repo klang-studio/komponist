@@ -16,6 +16,35 @@ pub use auto::{AUTO_COLUMNS, AUTO_MAX, auto_layout};
 pub const ROWS: u8 = 3;
 /// Maximum pages in a device layout without a pad bank.
 pub const MAX_PAGES: usize = 5;
+
+/// Which page limit applies to a device layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageLimit {
+    /// Pages are selected directly in the card header.
+    Standard,
+    /// One page per pad and an optional leading overview, counted together.
+    PadBank,
+}
+
+impl PageLimit {
+    /// Selects the limit from whether a layout declares a pad bank.
+    pub const fn for_layout(has_pad_bank: bool) -> Self {
+        if has_pad_bank {
+            Self::PadBank
+        } else {
+            Self::Standard
+        }
+    }
+
+    /// The maximum total number of pages, including any overview.
+    pub const fn max_pages(self) -> usize {
+        match self {
+            Self::Standard => MAX_PAGES,
+            Self::PadBank => 16,
+        }
+    }
+}
+
 /// Nesting of a [`ValueTable`]'s groups: an entry lies at most this many submenus deep.
 pub const MAX_TABLE_DEPTH: usize = 3;
 /// Rows of a [`ListBinding`].
@@ -894,7 +923,7 @@ pub struct Page {
     pub dividers: Vec<u8>,
 }
 
-/// The layout of a device: 1 to [`MAX_PAGES`] pages.
+/// The layout of a device, with its page count governed by [`PageLimit`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DeviceLayout {
     /// The pages; the page switch shows with two or more.
@@ -958,8 +987,13 @@ impl DeviceLayout {
 pub enum LayoutError {
     /// No page at all.
     NoPages,
-    /// More than [`MAX_PAGES`] pages.
-    TooManyPages(usize),
+    /// More pages than the layout's limit.
+    TooManyPages {
+        /// The number of pages in the layout.
+        pages: usize,
+        /// The page limit for the layout.
+        max: usize,
+    },
     /// A page without columns.
     NoColumns {
         /// The page.
@@ -1047,7 +1081,7 @@ impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LayoutError::NoPages => f.write_str("a layout needs a page"),
-            LayoutError::TooManyPages(n) => write!(f, "{n} pages (at most {MAX_PAGES})"),
+            LayoutError::TooManyPages { pages, max } => write!(f, "{pages} pages (at most {max})"),
             LayoutError::NoColumns { page } => write!(f, "page {page} has no columns"),
             LayoutError::BadCell { page, cell } => {
                 write!(
@@ -1091,20 +1125,32 @@ enum Part {
     Bottom,
 }
 
-/// Checks `layout`: at most [`MAX_PAGES`] pages, every cell inside the grid, no overlaps except
-/// a top and a bottom half cell in one cell, every template resolvable with `context` and every
-/// parameter known (`exists`). Returns every problem found.
+/// Checks a standard layout with the [`MAX_PAGES`] limit. See [`validate_with_page_limit`].
 pub fn validate(
     layout: &DeviceLayout,
     context: &ParamContext,
     exists: &dyn Fn(&ParamId) -> bool,
 ) -> Vec<LayoutError> {
+    validate_with_page_limit(layout, PageLimit::Standard, context, exists)
+}
+
+/// Checks the page count, cell bounds and overlaps, template resolution with `context`, and
+/// that every parameter is known (`exists`). Returns every problem found. The native contract
+/// also checks that a pad bank's pages correspond to its pad declarations.
+pub fn validate_with_page_limit(
+    layout: &DeviceLayout,
+    page_limit: PageLimit,
+    context: &ParamContext,
+    exists: &dyn Fn(&ParamId) -> bool,
+) -> Vec<LayoutError> {
     let mut errors = Vec::new();
-    if layout.pages.is_empty() {
+    let pages = layout.pages.len();
+    let max = page_limit.max_pages();
+    if pages == 0 {
         errors.push(LayoutError::NoPages);
     }
-    if layout.pages.len() > MAX_PAGES {
-        errors.push(LayoutError::TooManyPages(layout.pages.len()));
+    if pages > max {
+        errors.push(LayoutError::TooManyPages { pages, max });
     }
     let mut table_params = BTreeSet::new();
     let mut table_keys = BTreeSet::new();
@@ -1588,11 +1634,41 @@ mod tests {
         );
         assert_eq!(
             validate(&many, &ParamContext::new(), &all),
-            vec![LayoutError::TooManyPages(MAX_PAGES + 1)]
+            vec![LayoutError::TooManyPages {
+                pages: MAX_PAGES + 1,
+                max: MAX_PAGES,
+            }]
         );
         assert_eq!(
             validate(&DeviceLayout::default(), &ParamContext::new(), &all),
             vec![LayoutError::NoPages]
+        );
+    }
+
+    #[test]
+    fn pad_banks_count_every_page_and_still_validate_cells() {
+        let max = PageLimit::PadBank.max_pages();
+        let valid_page = Page {
+            cols: 1,
+            ..Page::default()
+        };
+        let mut layout = DeviceLayout::paged(vec![valid_page.clone(); max]);
+        let context = ParamContext::new();
+        let validate_bank = |layout: &DeviceLayout| {
+            validate_with_page_limit(layout, PageLimit::PadBank, &context, &all)
+        };
+        assert!(validate_bank(&layout).is_empty());
+        layout.pages.push(valid_page);
+        layout.pages[max].cells.push(Cell::knob(1, 0, id("a")));
+        assert_eq!(
+            validate_bank(&layout),
+            vec![
+                LayoutError::TooManyPages {
+                    pages: max + 1,
+                    max
+                },
+                LayoutError::BadCell { page: max, cell: 0 },
+            ],
         );
     }
 

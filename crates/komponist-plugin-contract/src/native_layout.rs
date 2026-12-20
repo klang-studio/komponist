@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CStr;
 use std::fmt;
 
+use komponist_model::params::layout::PageLimit;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
@@ -91,7 +92,7 @@ pub const MAX_DATA_MODES: usize = 8;
 /// Maximum number of entries in one list of an action menu.
 pub const MAX_ACTIONS: usize = 32;
 /// Maximum number of pads, and of the pages of a pad-selected panel (pads plus overview).
-pub const MAX_PADS: usize = 16;
+pub const MAX_PADS: usize = PageLimit::PadBank.max_pages();
 /// Maximum number of articulations of one pad.
 pub const MAX_PAD_ARTICULATIONS: usize = 8;
 /// Maximum number of parameter groups (one per part of a drum kit, with room to grow).
@@ -2250,7 +2251,7 @@ impl NativeLayout {
             self.validate_pad_bank(bank, &locales)?;
         } else {
             check(
-                (1..=komponist_model::params::layout::MAX_PAGES).contains(&self.pages.len()),
+                (1..=PageLimit::Standard.max_pages()).contains(&self.pages.len()),
                 "page count",
             )?;
         }

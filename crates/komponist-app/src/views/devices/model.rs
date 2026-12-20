@@ -662,13 +662,15 @@ pub(crate) fn card(
         let known = |id: &ParamId| params.iter().any(|p| p.info.id == *id);
         let mut context = super::cells::default_context();
         context.fill_missing(&super::cells::choice_defaults(&layout));
-        let mut errors = layout::validate(&layout, &context, &known);
-        if native_layout
+        let has_pad_bank = native_layout
             .as_ref()
-            .is_some_and(|native| native.pad_bank.is_some())
-        {
-            errors.retain(|error| !matches!(error, layout::LayoutError::TooManyPages(_)));
-        }
+            .is_some_and(|native| native.pad_bank.is_some());
+        let errors = layout::validate_with_page_limit(
+            &layout,
+            layout::PageLimit::for_layout(has_pad_bank),
+            &context,
+            &known,
+        );
         debug_assert!(
             errors.is_empty(),
             "layout of {}: {errors:?}",

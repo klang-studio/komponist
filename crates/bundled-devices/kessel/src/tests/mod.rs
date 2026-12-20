@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use komponist_device_core::InternalProcessor;
 use komponist_device_core::testing::{RATE, assert_processor_does_not_allocate};
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{CellParam, LayoutError, validate};
+use komponist_model::params::layout::CellParam;
 use komponist_model::params::{ParamContext, ParamId};
 
 use crate::engine::{Art, Engine};
