@@ -13,12 +13,13 @@ pub struct Bank(Vec<Vec<Entry>>, Vec<Spectrum>);
 impl Bank {
     pub fn load() -> Self {
         let mut bank = Self(Vec::new(), Vec::new());
-        for bytes in [
-            include_bytes!("../profiles/reeds.bin").as_slice(),
-            include_bytes!("../profiles/brass.bin").as_slice(),
+        for (bytes, layers) in [
+            (include_bytes!("../profiles/reeds.bin").as_slice(), 8),
+            (include_bytes!("../profiles/brass.bin").as_slice(), 8),
+            (include_bytes!("../profiles/flute.bin").as_slice(), 2),
         ] {
             let mut pos = 0;
-            for _ in 0..8 {
+            for _ in 0..layers {
                 let count = bytes[pos];
                 pos += 1;
                 let mut layer = Vec::new();
@@ -101,7 +102,7 @@ pub fn plan(preset: &Controls, bank: &Bank, n: f32) -> Plan {
         if w == 0. {
             continue;
         }
-        let nominal = [50., 44., 34., 58., 46., 34., 29., 22.][src];
+        let nominal = [50., 44., 34., 58., 46., 34., 29., 22., 60.][src];
         let key = n + nominal
             - if preset[Model] > 0. {
                 preset[BrSize]
