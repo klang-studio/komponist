@@ -55,6 +55,7 @@ enum SlideMode {
     #[name = "Tongue"]
     Option1,
 }
+mod view;
 struct Wind;
 
 type Text = fn(Lang) -> &'static str;
@@ -220,6 +221,16 @@ fn clap_plain(info: &ParamInfo, plain: f64) -> f64 {
     }
 }
 impl AudioDefinition for Wind {
+    const SIGNAL_TAPS: &'static [komponist_device_sdk::signal_taps::Descriptor] =
+        &[komponist_device_sdk::signal_taps::Descriptor::new(
+            "performance",
+            komponist_device_sdk::signal_taps::LIVE_VALUES,
+            1,
+            64,
+        )];
+    const DISPLAY: Option<
+        fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
+    > = Some(view::paint);
     // Wind matches individual gates and release tails, including same-key notes.
     const ADDRESSED_NOTES: bool = true;
 
@@ -236,7 +247,6 @@ impl AudioDefinition for Wind {
             ("rate", Lang::wind_card_rate),
             ("ww_lip", Lang::wind_card_ww_lip),
             ("priority", Lang::wind_card_priority),
-            ("source", Lang::wind_card_source),
             ("ww_exciter", Lang::wind_card_ww_exciter),
             ("polyphony", Lang::wind_card_polyphony),
             ("curve", Lang::wind_card_curve),
@@ -246,6 +256,7 @@ impl AudioDefinition for Wind {
             ("flutter", Lang::wind_card_flutter),
             ("intonation", Lang::wind_card_intonation),
             ("glide_mode", Lang::wind_card_glide_mode),
+            ("glide", Lang::wind_card_glide),
             ("controller", Lang::wind_card_controller),
             ("vib_type", Lang::wind_card_vib_type),
             ("wheel", Lang::wind_card_wheel),
@@ -301,15 +312,12 @@ impl AudioDefinition for Wind {
                 });
             };
             if key == "instrument" {
-                for index in [0, 1, 2, 3, 4, 5, 6, 10, 12, 13, 14, 15, 16] {
-                    add(
-                        labels(|_| Self::SPEC.presets()[index].name),
-                        &Self::SPEC.preset_values(index).unwrap(),
-                    );
+                for (index, name) in view::ANCHORS {
+                    add(labels(name), &Self::SPEC.preset_values(index).unwrap());
                 }
             } else {
-                let mut full = Self::SPEC.defaults();
                 let mut patch = |name: Text, values: &[(&str, f64)]| {
+                    let mut full = Self::SPEC.defaults();
                     for &(id, value) in values {
                         full[Self::SPEC.wire(&ParamId::new(id)).unwrap() as usize] = value;
                     }
@@ -334,9 +342,10 @@ impl AudioDefinition for Wind {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: Some(page),
+                page: (page < 2).then_some(page),
             });
         }
+        view::configure(&mut panel);
         Some(panel)
     }
 }

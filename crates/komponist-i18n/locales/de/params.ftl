@@ -2064,14 +2064,14 @@ wind-card-flutter = Flattern
 wind-card-intonation = Drift
 wind-card-glide-mode = Gleitmodus
 wind-card-controller = Controller
-wind-card-vib-type = Vibrato-Art
+wind-card-vib-type = Art
 wind-card-wheel = Vib.-Quelle
 wind-card-ww-damping = Dämpf.
-wind-card-vibrato = Vib.-Tiefe
-wind-card-rate = Vib.-Tempo
+wind-card-vibrato = Vibrato
+wind-card-rate = Tempo
 wind-card-ww-lip = Lippen
 wind-card-priority = Priorität
-wind-card-source = Atemquelle
+wind-card-glide = Gleiten
 # Wind instrument panel, air jet (design B).
 wind-card-jet-length = Länge
 # Wind instrument panel, air jet (design B).
@@ -2132,3 +2132,53 @@ wind-slide-mode = Zug-Legato
 wind-slide-mode-choice-0 = Gleiten
 # Wind instrument panel, brass controls (design B).
 wind-slide-mode-choice-1 = Zunge
+# Wind, design B, canvas and part menus.
+wind-view-exciter = Erreger
+# Wind, design B, canvas and part menus.
+wind-view-bore = Bohrung
+# Wind, design B, canvas and part menus.
+wind-view-valves = Ventile
+# Wind, design B, canvas and part menus.
+wind-view-range = Umfang
+# Wind, design B, canvas and part menus.
+wind-view-register = Register
+# Wind, design B, canvas and part menus.
+wind-view-harmonic = Naturton
+# Wind, design B, canvas and part menus.
+wind-view-threshold = Schwelle
+# Wind, design B, canvas and part menus.
+wind-view-auto = Automatisch
+# Wind, design B, canvas and part menus.
+wind-view-parameter = Parameter
+# Wind, design B, canvas and part menus.
+wind-view-holes = Tonlöcher
+# Wind, design B, canvas and part menus.
+wind-view-clarinet = Klarinette
+# Wind, design B, canvas and part menus.
+wind-view-soprano = Sopransaxofon
+# Wind, design B, canvas and part menus.
+wind-view-alto = Altsaxofon
+# Wind, design B, canvas and part menus.
+wind-view-tenor = Tenorsaxofon
+# Wind, design B, canvas and part menus.
+wind-view-baritone = Baritonsaxofon
+# Wind, design B, canvas and part menus.
+wind-view-oboe = Oboe
+# Wind, design B, canvas and part menus.
+wind-view-bassoon = Fagott
+# Wind, design B, canvas and part menus.
+wind-view-hybrid = Rohrblatt-Hybrid
+# Wind, design B, canvas and part menus.
+wind-view-trumpet = Trompete
+# Wind, design B, canvas and part menus.
+wind-view-flugel = Flügelhorn
+# Wind, design B, canvas and part menus.
+wind-view-trombone = Posaune
+# Wind, design B, canvas and part menus.
+wind-view-horn = Horn
+# Wind, design B, canvas and part menus.
+wind-view-tuba = Tuba
+# Wind, design B, canvas and part menus.
+wind-view-flute = Querflöte
+# Wind, design B, canvas and part menus.
+wind-view-bass-flute = Bassflöte

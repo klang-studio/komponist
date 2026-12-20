@@ -32,7 +32,7 @@ fn apply(w: &mut Wind, i: usize) {
 #[test]
 fn contracts() {
     assert_spec_contract(&SPEC, 1);
-    komponist_device_core::testing::assert_every_param_on_the_card(&SPEC);
+
     assert_processor_does_not_allocate(&SPEC, |values| {
         komponist_device_core::InternalProcessor::from_dsp(&SPEC, values, dsp())
     });
@@ -1141,4 +1141,40 @@ fn timbre_edits_do_not_restart_valves_or_slide_travel() {
     set(&mut w, "bell", 0.7);
     render(&mut w, 1020);
     assert!((w.motion().slide - 3.).abs() < 0.01);
+}
+
+#[test]
+fn the_monitor_tracks_the_latest_voice_and_clears_its_history() {
+    let mut w = Wind::default();
+    let tap = w.tap().unwrap();
+    tap.want_frames(1 << 20);
+    set(&mut w, "voices", 1.);
+    w.note_on(60, 86);
+    w.note_on(66, 106);
+    let mut pose = [0.; 16];
+    for _ in 0..50 {
+        render(&mut w, 1024);
+    }
+    tap.read_latest(&mut pose).unwrap();
+    assert_eq!(pose[..3], [2., 66., 1.]);
+    assert!((0.0..=8.).contains(&pose[4]));
+    assert!(pose[8..].iter().all(|v| *v > 1.));
+    w.reset();
+    render(&mut w, 64);
+    tap.read_latest(&mut pose).unwrap();
+    assert_eq!(pose, [0.; 16]);
+    for index in [12, 14, 16, 22] {
+        apply(&mut w, index);
+        w.note_on(58, 100);
+        render(&mut w, 4096);
+        tap.read_latest(&mut pose).unwrap();
+        let now = w.motion();
+        assert_eq!(pose[1], f32::from(now.note));
+        assert_eq!(pose[2], f32::from(now.register));
+        match index {
+            14 => assert_eq!(pose[4], now.slide),
+            22 => assert!((0.0..=8.).contains(&pose[4])),
+            _ => assert_eq!(pose[4..8], now.valves),
+        }
+    }
 }

@@ -3017,6 +3017,7 @@ dependencies = [
  "komponist-device-sdk",
  "komponist-i18n",
  "komponist-model",
+ "komponist-tokens",
  "komponist-wind",
  "nice-plug",
  "serde_json",
@@ -3515,6 +3516,7 @@ dependencies = [
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
+ "komponist-processor",
 ]
 
 [[package]]

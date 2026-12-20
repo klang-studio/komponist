@@ -18,10 +18,10 @@ use super::{Wind, WindPlugin};
 #[test]
 fn the_layout_uses_unique_stable_clap_ids_and_exposes_the_parts() {
     use komponist_device_sdk::{NativeClapLayout, compile};
-    super::layout_contract::assert_localized_bindings::<WindPlugin>(58);
     let check = Instance::new::<WindPlugin>();
     // SAFETY: the live instance and panel belong to this plugin.
     unsafe { compile::<WindPlugin>(check.0, &WindPlugin::panel()) }.unwrap();
+    super::layout_contract::assert_localized_bindings::<WindPlugin>(58);
     let layout = read_layout::<WindPlugin>();
     let ids = layout["author_ids"].as_object().unwrap();
     let instance = Instance::new::<WindPlugin>();
@@ -39,7 +39,7 @@ fn the_layout_uses_unique_stable_clap_ids_and_exposes_the_parts() {
     for (page, key) in ["player", "instrument", "room"].into_iter().enumerate() {
         let group = &layout["param_groups"][page];
         assert_eq!(group["key"], key);
-        assert_eq!(group["page"], page);
+        assert_eq!(group["page"], serde_json::json!((page < 2).then_some(page)));
         assert!(
             layout["group_presets"]
                 .as_array()
