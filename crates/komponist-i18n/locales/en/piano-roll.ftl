@@ -47,3 +47,7 @@ piano-roll-named-key = Key { $note }, { $name }
 piano-roll-named-pitch = { $name } · { $note }
 piano-roll-silent = silent
 piano-roll-key-switch = Key switch, produces no sound
+
+# MIDI controller names shared with instrument announcements.
+piano-roll-pitch-bend = Pitch bend
+piano-roll-channel-pressure = Channel pressure

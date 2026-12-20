@@ -47,3 +47,7 @@ piano-roll-named-key = Taste { $note }, { $name }
 piano-roll-named-pitch = { $name } · { $note }
 piano-roll-silent = stumm
 piano-roll-key-switch = Umschalttaste ohne eigenen Klang
+
+# MIDI controller names shared with instrument announcements.
+piano-roll-pitch-bend = Tonhöhe
+piano-roll-channel-pressure = Kanaldruck

@@ -1447,6 +1447,13 @@ pub struct ParameterAlternate {
     pub binding: ControlBinding,
 }
 
+/// The localized name of a MIDI controller accepted by an instrument.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ControllerLabel {
+    pub kind: komponist_model::ControllerKind,
+    pub labels: Labels,
+}
+
 /// A parsed native descriptor. The raw IPC payload is bounded and parsed independently on
 /// both sides before use. Parameter bindings must also pass `validate_params` for the inventory.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -1455,6 +1462,8 @@ pub struct NativeLayout {
     locales: Vec<String>,
     pub pages: Vec<Page>,
     pub pad_bank: Option<PadBank>,
+    #[serde(default)]
+    pub controllers: Vec<ControllerLabel>,
     #[serde(default)]
     author_ids: Option<BTreeMap<String, u32>>,
     #[serde(default)]
@@ -2279,6 +2288,15 @@ impl NativeLayout {
             )?;
         }
         self.validate_metadata(&locales)?;
+        let mut controller_kinds = std::collections::HashSet::new();
+        for controller in &self.controllers {
+            check(
+                !matches!(controller.kind, komponist_model::ControllerKind::Cc(number) if number > 127)
+                    && controller_kinds.insert(controller.kind),
+                "controller kinds",
+            )?;
+            self.validate_labels(&controller.labels, &locales, true)?;
+        }
         self.validate_param_groups(&locales)?;
         self.validate_device_data(&locales)?;
         self.validate_value_tables(&locales)?;
@@ -4059,6 +4077,37 @@ mod tests {
             step_count,
             flags,
         }
+    }
+
+    #[test]
+    fn midi_controller_labels_are_localized_and_unique() {
+        let mut document: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        let fallback = document["default_locale"].as_str().unwrap().to_owned();
+        document["controllers"] = serde_json::json!([
+            { "kind": {"cc": 2}, "labels": {(fallback.clone()): "Breath"} },
+            { "kind": "pitch_bend", "labels": {(fallback.clone()): "Bend"} }
+        ]);
+        let decode = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = decode(&document).unwrap();
+        assert_eq!(
+            layout.controllers[0].kind,
+            komponist_model::ControllerKind::Cc(2)
+        );
+        assert_eq!(
+            localized_label(&layout.controllers[0].labels, "xx", &fallback),
+            Some("Breath")
+        );
+        assert!(decode(&serde_json::json!({ "controllers": [] })).is_err());
+        document["controllers"][1]["kind"] = serde_json::json!({"cc": 2});
+        assert_eq!(
+            decode(&document),
+            Err(LayoutError::Invalid("controller kinds"))
+        );
+        document["controllers"][1]["kind"] = serde_json::json!({"cc": 128});
+        assert_eq!(
+            decode(&document),
+            Err(LayoutError::Invalid("controller kinds"))
+        );
     }
 
     #[test]
