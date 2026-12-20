@@ -71,6 +71,9 @@ impl Dsp for Probe {
     fn mod_wheel(&mut self, value: f32) {
         self.log(format!("mod {value}"));
     }
+    fn key_pressure(&mut self, key: u8, value: f32) {
+        self.log(format!("key pressure {key} {value}"));
+    }
     fn pressure(&mut self, value: f32) {
         self.log(format!("pressure {value}"));
     }
@@ -238,6 +241,25 @@ fn all_sound_off_and_all_notes_off_end_every_note_through_the_device() {
         assert_eq!(reference[2], "all_notes_off");
         assert_parity("channel mode", &steps);
     }
+}
+
+#[test]
+fn poly_pressure_reaches_only_the_addressed_key() {
+    let steps = [Step {
+        engine: EventKind::Midi([0xA2, 67, 93]),
+        clap: NoteEvent::PolyPressure {
+            timing: 0,
+            voice_id: VoiceID::ID(5),
+            channel: Channel::Number(2),
+            key: Key::Number(67),
+            pressure: 93.0 / 127.0,
+        },
+    }];
+    assert_eq!(
+        in_app(&steps),
+        [format!("key pressure 67 {}", 93.0_f32 / 127.)]
+    );
+    assert_parity("key pressure", &steps);
 }
 
 #[test]

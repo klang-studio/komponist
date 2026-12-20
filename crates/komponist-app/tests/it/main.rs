@@ -78,6 +78,7 @@ mod step_seq;
 mod surf;
 mod surface_errors;
 mod volt;
+mod wind;
 
 mod audio_warp;
 mod automation_curve;

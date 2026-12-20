@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::recordings::check;
+use crate::recordings::{check, sha256_hex};
 
 /// The crate's recordings.
 fn samples() -> PathBuf {
@@ -16,8 +16,13 @@ fn folder(rows: &[(&str, usize)], files: &[(&str, &[u8])]) -> tempfile::TempDir 
     let dir = tempfile::tempdir().unwrap();
     let mut table = String::from("file\tsource\tpath\tbytes\tsha256\tlicence\n");
     for (name, bytes) in rows {
+        let data = files
+            .iter()
+            .find(|(file, _)| file == name)
+            .map_or(&[][..], |(_, data)| *data);
+        let sha256 = sha256_hex(data);
         table.push_str(&format!(
-            "{name}\tsource\tpath/{name}\t{bytes}\t-\tCC0-1.0\n"
+            "{name}\tsource\tpath/{name}\t{bytes}\t{sha256}\tCC0-1.0\n"
         ));
     }
     std::fs::write(dir.path().join("SOURCES.tsv"), table).unwrap();
@@ -85,4 +90,20 @@ fn a_wrong_header_or_size_fails() {
     let dir = folder(&[("SoloClap_vl1.wav", 65)], &[("SoloClap_vl1.wav", &wav)]);
     let e = check(dir.path()).unwrap_err();
     assert!(e.contains("64 bytes, SOURCES.tsv lists 65"), "{e}");
+}
+
+#[test]
+fn same_size_corruption_fails_the_sha256_check() {
+    for name in ["t14_vl1_rr1.flac", "SoloClap_vl1.wav"] {
+        let mut data = std::fs::read(samples().join(name)).unwrap();
+        let dir = folder(&[(name, data.len())], &[(name, &data)]);
+        let last = data.last_mut().unwrap();
+        *last ^= 1;
+        std::fs::write(dir.path().join(name), &data).unwrap();
+        let err = check(dir.path()).unwrap_err();
+        assert!(
+            err.contains(name) && err.contains("SHA-256 mismatch"),
+            "{err}"
+        );
+    }
 }

@@ -136,7 +136,7 @@ fn a_cleared_tom_voice_resonates_at_its_base_pitch() {
     let store = crate::sampler::store().expect("the recordings");
     let input: Vec<f32> = (0..64).map(|i| if i == 3 { 0.1 } else { 0.0 }).collect();
     let play = |glide_over: bool| {
-        let mut v = Voice::new(&store.toms[2], RATE);
+        let mut v = Voice::new(store.toms[2].as_ref().unwrap(), RATE);
         v.strike(1.0, 1.0, Controls::default());
         let frames = if glide_over { 5 * RATE as usize } else { 480 };
         cells_of(frames, |s, o| v.render(o, s));
@@ -287,7 +287,7 @@ fn crash_hits(
 ) -> Box<crate::resynth::Voice> {
     use crate::resynth::Voice;
     let store = crate::sampler::store().expect("the recordings");
-    let mut v = Voice::new(&store.crash, RATE);
+    let mut v = Voice::new(store.crash.as_ref().unwrap(), RATE);
     v.strike(1.0, 1.0, first);
     cells_of(4800, |s, o| v.render(o, s));
     between(&mut v);
@@ -363,7 +363,7 @@ fn a_transient_keeps_its_playback_rate() {
     };
     let store = crate::sampler::store().expect("the recordings");
     let play = |second: bool| {
-        let mut v = crate::resynth::Voice::new(&store.crash, RATE);
+        let mut v = crate::resynth::Voice::new(store.crash.as_ref().unwrap(), RATE);
         v.strike(1.0, 1.0, Controls::default());
         cells_of(64, |s, o| v.render(o, s));
         if second {
@@ -386,7 +386,10 @@ fn a_transient_keeps_its_playback_rate() {
 fn each_velocity_layer_keeps_its_round_robin() {
     use crate::sampler::{Controls, Cymbal, Set};
     let mut c = Cymbal::new(RATE);
-    assert!(c.loaded(), "the recordings are missing (git lfs pull)");
+    assert!(
+        c.loaded(Set::Bow),
+        "the recordings are missing (git lfs pull)"
+    );
     let mut takes = BTreeMap::new();
     for v in [0.125, 1.0, 0.125, 1.0] {
         c.play(Set::Bow, v, 1.0, Controls::default());

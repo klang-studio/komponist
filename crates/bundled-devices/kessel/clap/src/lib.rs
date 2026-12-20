@@ -64,6 +64,10 @@ impl DeviceDefinition for Kessel {
         ClapFeature::Stereo,
     ];
 
+    fn startup_warnings() -> Vec<String> {
+        komponist_kessel::recording_warnings()
+    }
+
     fn choice(info: &'static ParamInfo) -> Option<Binding> {
         let id = info.id.as_str();
         Some(match id {

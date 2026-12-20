@@ -15,8 +15,7 @@ use crate::circuit::AnalogClap;
 use crate::filter::{Biquad, Rng, t60_coef};
 use crate::grid::Span;
 use crate::modal::MAX_BLOCK;
-use crate::resynth::{Controls, Voice};
-use crate::sampler::store;
+use crate::resynth::{Controls, Model, Voice};
 
 /// The most clappers.
 pub const MAX_HANDS: usize = 8;
@@ -155,7 +154,16 @@ pub(crate) const GROUP: Group = Group {
 };
 
 impl ClapEnsemble {
+    #[cfg(test)]
     pub fn new(fs: f32, seed: u32) -> Self {
+        Self::with_model(
+            fs,
+            seed,
+            crate::sampler::store().ok().and_then(|s| s.clap.as_ref()),
+        )
+    }
+
+    fn with_model(fs: f32, seed: u32, model: Option<&'static Model>) -> Self {
         let mut rng = Rng::new(seed);
         let mut hs = [Hand::default(); MAX_HANDS];
         // The first clapper is the solo one; the others' cavities spread evenly around the
@@ -173,8 +181,8 @@ impl ClapEnsemble {
         for h in &mut hs {
             h.delay = -1;
         }
-        let voices = store()
-            .map(|s| (0..MAX_HANDS).map(|_| Voice::new(&s.clap, fs)).collect())
+        let voices = model
+            .map(|m| (0..MAX_HANDS).map(|_| Voice::new(m, fs)).collect())
             .unwrap_or_default();
         ClapEnsemble {
             fs,
@@ -346,9 +354,9 @@ pub struct Clap {
 }
 
 impl Clap {
-    pub fn new(fs: f32) -> Self {
+    pub fn new(fs: f32, model: Option<&'static Model>) -> Self {
         Clap {
-            acoustic: ClapEnsemble::new(fs, 577),
+            acoustic: ClapEnsemble::with_model(fs, 577, model),
             analog: AnalogClap::new(fs, 71),
         }
     }

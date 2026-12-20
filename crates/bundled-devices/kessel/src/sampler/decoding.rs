@@ -45,13 +45,8 @@ pub(super) fn decode_wav(data: &'static [u8]) -> Result<Vec<f32>, String> {
         .collect())
 }
 
-pub(super) fn decode_file(name: &str) -> Result<Vec<i16>, String> {
-    let data = embedded(name)?;
-    decode(data).map_err(|e| format!("{name}.flac: {e}"))
-}
-
 /// Decodes a mono 44.1 kHz FLAC file to 16-bit samples.
-fn decode(data: &'static [u8]) -> Result<Vec<i16>, String> {
+pub(super) fn decode_flac(data: &'static [u8]) -> Result<Vec<i16>, String> {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::formats::probe::Hint;
     use symphonia::core::formats::{FormatOptions, TrackType};

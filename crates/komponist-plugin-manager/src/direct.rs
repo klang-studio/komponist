@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use komponist_bridge_protocol::shm::{INPUT_EVENT_CAPACITY, MAX_BLOCK, OUTPUT_EVENT_CAPACITY};
-use komponist_bridge_protocol::{PluginFormat, WireEvent, WireEventKind};
+use komponist_bridge_protocol::{LogLevel, PluginFormat, WireEvent, WireEventKind};
 use komponist_model::DeviceRole;
 use komponist_plugin_contract::device_assets::{
     Bindings, OfflineRequest, OfflineStatus, Snapshot, edit_state,
@@ -65,6 +65,7 @@ unsafe impl Sync for EditDelivery {}
 pub(crate) struct DirectClap {
     plugin: Box<dyn HostedPlugin>,
     callbacks: Rc<PollLoop>,
+    activation_logs: Vec<(LogLevel, String)>,
     processing: Arc<AtomicBool>,
     edit_delivery: Arc<EditDelivery>,
     refresh: PendingRefresh,
@@ -88,6 +89,7 @@ impl DirectClap {
         Ok(Self {
             plugin,
             callbacks,
+            activation_logs: Vec::new(),
             processing: Arc::new(AtomicBool::new(false)),
             edit_delivery: Arc::default(),
             refresh: PendingRefresh::default(),
@@ -222,11 +224,15 @@ impl DirectClap {
     ) -> Result<DirectProcessor, HostingError> {
         let max_frames = u32::try_from(setup.max_block)
             .map_err(|error| HostingError::Activate(error.to_string()))?;
-        let mut audio = self.plugin.activate(ActivateConfig {
-            sample_rate: f64::from(setup.sample_rate),
-            min_frames: 1,
-            max_frames,
-        })?;
+        let (audio, logs) = self.callbacks.notify().capture_logs(|| {
+            self.plugin.activate(ActivateConfig {
+                sample_rate: f64::from(setup.sample_rate),
+                min_frames: 1,
+                max_frames,
+            })
+        });
+        self.activation_logs.extend(logs);
+        let mut audio = audio?;
         if let Err(error) = audio.start_processing() {
             self.plugin.deactivate(audio);
             return Err(error);
@@ -284,6 +290,10 @@ impl DirectClap {
         let mut audio = processor.audio;
         audio.stop_processing();
         self.plugin.deactivate(audio);
+    }
+
+    pub(crate) fn take_activation_logs(&mut self) -> Vec<(LogLevel, String)> {
+        std::mem::take(&mut self.activation_logs)
     }
 
     pub(crate) fn poll(&mut self) -> Observed {

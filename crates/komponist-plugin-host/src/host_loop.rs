@@ -504,7 +504,39 @@ pub struct LoopNotify {
     echo_log: bool,
 }
 
+struct LogCapture {
+    owner: *const LoopNotify,
+    lines: Vec<(LogLevel, String)>,
+}
+
+thread_local! {
+    static LOG_CAPTURE: RefCell<Option<LogCapture>> = const { RefCell::new(None) };
+}
+
+struct RestoreLogCapture(Option<LogCapture>);
+
+impl Drop for RestoreLogCapture {
+    fn drop(&mut self) {
+        drop(LOG_CAPTURE.replace(self.0.take()));
+    }
+}
+
 impl LoopNotify {
+    /// Collects synchronous CLAP log lines while the host activates a direct device.
+    /// The capture is thread-local, bounded, and tied to this notification sink.
+    pub fn capture_logs<T>(&self, activate: impl FnOnce() -> T) -> (T, Vec<(LogLevel, String)>) {
+        let previous = LOG_CAPTURE.replace(Some(LogCapture {
+            owner: self,
+            lines: Vec::new(),
+        }));
+        let _restore = RestoreLogCapture(previous);
+        let result = activate();
+        let lines = LOG_CAPTURE.with_borrow_mut(|capture| {
+            std::mem::take(&mut capture.as_mut().expect("active log capture").lines)
+        });
+        (result, lines)
+    }
+
     /// Creates the eventfd (Windows: the wake event). `echo_log` prints plugin log lines to
     /// stderr (tests; never on the RT thread of a real bridge).
     pub fn new(echo_log: bool) -> Result<LoopNotify, HostingError> {
@@ -574,6 +606,15 @@ impl HostNotify for LoopNotify {
             LogLevel::Error => 3,
         };
         self.log_lines[index].fetch_add(1, Ordering::Relaxed);
+        let _ = LOG_CAPTURE.try_with(|capture| {
+            if let Some(capture) = capture.borrow_mut().as_mut()
+                && std::ptr::eq(capture.owner, self)
+                && capture.lines.len() < 32
+            {
+                let end = message.floor_char_boundary(message.len().min(1024));
+                capture.lines.push((level, message[..end].to_owned()));
+            }
+        });
         if self.echo_log {
             eprintln!("[plugin {level:?}] {message}");
         }
@@ -1070,6 +1111,24 @@ impl HostLoop for PollLoop {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn activation_log_capture_is_local_to_the_host_thread_and_instance() {
+        let own = LoopNotify::new(false).unwrap();
+        let other = LoopNotify::new(false).unwrap();
+        own.log(LogLevel::Warning, "outside activation");
+        let (activated, logs) = own.capture_logs(|| {
+            other.log(LogLevel::Warning, "another instance");
+            std::thread::scope(|scope| {
+                scope.spawn(|| own.log(LogLevel::Warning, "another thread"));
+            });
+            own.log(LogLevel::Warning, "a degraded device");
+            true
+        });
+        assert!(activated);
+        assert_eq!(logs, [(LogLevel::Warning, "a degraded device".into())]);
+        assert!(own.capture_logs(|| ()).1.is_empty());
+    }
+
     use super::*;
     use crate::plugin::{ActivateConfig, GuiInfo, HostedProcessor};
     use komponist_bridge_protocol::{

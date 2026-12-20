@@ -20,7 +20,11 @@ symphonia.workspace = true
 # The VCSL solo claps are WAV files (symphonia decodes the FLAC recordings).
 hound.workspace = true
 
+[build-dependencies]
+sha2.workspace = true
+
 [dev-dependencies]
+sha2.workspace = true
 komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
 serde_json.workspace = true

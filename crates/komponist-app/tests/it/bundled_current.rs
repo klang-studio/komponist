@@ -1,4 +1,4 @@
-//! Current-format projects exercised against the seventeen verified release bundles.
+//! Current-format projects exercised against the eighteen verified release bundles.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -104,6 +104,7 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         ("surf", 62),
         ("pipe", 65),
         ("quartett", 69),
+        ("wind", 65),
     ]
     .into_iter()
     .enumerate()
@@ -160,9 +161,10 @@ fn project(host: &PluginHost, sample: &Path) -> Fixture {
         _surf,
         _pipe,
         _quartett,
+        _wind,
     ] = tracks[..]
     else {
-        unreachable!("fixture always creates ten tracks");
+        unreachable!("fixture always creates eleven tracks");
     };
     let mut insert = |slug, track, index, preset| {
         let prepared = initial_device(host, slug, preset, &[]);
@@ -368,7 +370,7 @@ fn current_project_round_trip_and_offline_render() {
     let mut authored = fixture.project;
     let path = project_folder.join("bundled.komponist");
     let expected = devices(&authored);
-    assert_eq!(expected.len(), 17);
+    assert_eq!(expected.len(), 18);
     save_project(&path, &authored).unwrap();
     let mut app = app_with(Project::new("Empty"), host);
     open(&mut app, &path);

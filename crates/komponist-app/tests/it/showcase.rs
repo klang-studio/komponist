@@ -46,6 +46,7 @@ pub(super) fn assert_packaged_showcase(
     check_warp(project);
     check_automation(project, host);
     check_surf(project, host);
+    check_cello(project, host);
     check_pixel(project);
     check_sampler_assets(app, project);
 }
@@ -107,10 +108,10 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Pipe 2.
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1, Pipe 2.
     assert_eq!(
         count,
-        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 2
+        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2
     );
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
@@ -118,7 +119,7 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         .collect();
     assert_eq!(
         slugs.len(),
-        17,
+        18,
         "the demo must use every bundled device: {slugs:?}"
     );
     // The Arp's MIDI effects come first, the Limiter is on the master.
@@ -160,6 +161,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Vowel Pad", &[(0, "Vowel Pad")]),
         ("Tines", &[(0, "Velvet")]),
         ("Upright", &[(0, "Parlour")]),
+        ("Tenor", &[(0, "Tenor Sax")]),
         ("Cello", &[(0, "Quartet Desk")]),
         ("Chip", &[(0, "Chip Chord")]),
         (pipe::TONEWHEEL_TRACK, &[(0, pipe::TONEWHEEL_PRESET)]),
@@ -179,7 +181,8 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .state
                 .expect("factory preset state");
             // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
-            // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello enables key switches.
+            // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello uses key switches
+            // and an authored dynamics envelope.
             let edited = matches!(
                 (track, expected),
                 ("Bass", "Ducking")
@@ -277,6 +280,7 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::forte::TRACK
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
                         | komponist_app::showcase::quartett::TRACK
+                        | komponist_app::showcase::wind::TRACK
                         | pipe::TONEWHEEL_TRACK
                         | pipe::PIPES_TRACK
                         | kessel::TRACK
@@ -284,7 +288,7 @@ fn check_song(showcase: &Project) {
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 15);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 16);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -742,37 +746,60 @@ fn the_demo_shows_both_pipe_organs_and_changes_rotor_speed_at_the_chorus() {
 }
 
 #[test]
-fn the_demo_cello_switches_from_pizzicato_to_arco() {
+fn the_demo_cello_switches_to_a_bowed_swell_with_portamento() {
     let host = PluginHost::headless_fixture();
     if host.catalog().entries().is_empty() {
         assert!(std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"));
         return;
     }
     let project = bundled_demo(&host, &scratch("cello-demo")).unwrap();
-    let track = track_named(&project, "Cello");
-    let device = &track.channel.devices[0];
-    assert!(device_id_is(device, "quartett"));
-    let ClipContent::Midi(midi) = &track.clips[0].content else {
-        unreachable!()
-    };
-    let switches = midi
-        .active()
-        .notes
-        .iter()
-        .filter(|n| n.pitch < 18)
-        .map(|n| n.pitch)
-        .collect::<Vec<_>>();
-    assert_eq!(switches, [15, 12]);
+    let device = track_named(&project, "Cello").channel.devices[0].id;
     let mut app = App::headless(project.clone());
     step_until(&mut app, "cello switches", |app| {
         let host = app.engine().host();
-        host.native_layout(device.id).is_some() && host.note_names(device.id).len() == 6
+        host.native_layout(device).is_some() && host.note_names(device).len() == 6
     });
-    let host = app.engine().host();
-    let players = authored_control(host, device.id, "players");
-    assert_eq!(host.param_value(device.id, players).unwrap().value, 1.);
-    let key = authored_control(host, device.id, "key_switches");
-    assert_eq!(host.param_value(device.id, key).unwrap().value, 1.0);
+    check_cello(&project, app.engine().host());
+}
+
+fn check_cello(project: &Project, host: &dyn DeviceHost) {
+    use komponist_model::automation::effective_value_at;
+
+    let track = track_named(project, "Cello");
+    let device = &track.channel.devices[0];
+    assert!(device_id_is(device, "quartett"));
+    let clip = &track.clips[0];
+    let ClipContent::Midi(midi) = &clip.content else {
+        unreachable!()
+    };
+    let [pizz, plucks @ .., arco, a, e, g] = midi.active().notes.as_slice() else {
+        panic!("expected pizzicato and arco phrases")
+    };
+    assert_eq!((pizz.pitch, arco.pitch), (15, 12));
+    assert!(!plucks.is_empty());
+    assert!(
+        plucks
+            .iter()
+            .all(|n| n.pitch >= 18 && pizz.start < n.start && n.start + n.length <= arco.start)
+    );
+    assert!(arco.start < a.start);
+    assert_eq!((a.pitch, e.pitch, g.pitch), (57, 52, 55));
+    assert!(a.start + a.length > e.start && e.start + e.length > g.start);
+    let value = |name| {
+        host.param_value(device.id, authored_control(host, device.id, name))
+            .unwrap()
+            .value
+    };
+    let threshold = value("portamento_threshold");
+    assert!(f64::from(e.velocity) >= threshold && f64::from(g.velocity) < threshold);
+    assert!(value("portamento_time") > 0.);
+    assert_eq!(value("auto_dynamics"), 0.);
+    let target = authored_target(host, device.id, "dynamics");
+    let at = |tick| effective_value_at(track, &target, clip.start + tick).unwrap();
+    assert!(at(a.start) < at(e.start) && at(e.start) < at(g.start));
+    assert!(at(g.start) - at(g.start + g.length) > 0.25);
+    assert_eq!(value("players"), 1.);
+    assert_eq!(value("key_switches"), 1.);
     for entry in host.note_names(device.id) {
         assert_eq!(
             entry.kind,
