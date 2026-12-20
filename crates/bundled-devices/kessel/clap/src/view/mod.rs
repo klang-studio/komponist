@@ -377,6 +377,95 @@ mod tests {
     use komponist_i18n::Lang;
     use komponist_model::params::ParamId;
 
+    fn assert_panel_parameter_coverage(panel: &komponist_device_sdk::Panel) {
+        use komponist_device_core::testing::assert_every_param_on_the_card_with_layout;
+        use komponist_model::params::ParamContext;
+
+        // Model switches and some part controls are edited by the canvas itself.
+        let mut canvas_parameters = std::collections::BTreeSet::new();
+        let wire = |id: &str| SPEC.wire(&ParamId::new(id));
+        for index in 0..SPEC.presets().len() {
+            let preset = SPEC.preset_values(index).unwrap();
+            let value = |id: &str| preset[wire(id).unwrap() as usize];
+            let mut display = Display::default();
+            draw(
+                &Values {
+                    get: &value,
+                    wire: &wire,
+                },
+                &mut display,
+            );
+            display.finish().visit_actions(|action| {
+                canvas_parameters.extend(
+                    action
+                        .parameter_ids()
+                        .map(|id| &SPEC.params()[id as usize].id),
+                );
+            });
+        }
+        let contexts = [1, 2, 3].map(|tom| ParamContext::new().with("tom", tom));
+        assert_every_param_on_the_card_with_layout(
+            &SPEC,
+            &panel.grid,
+            &contexts,
+            panel.slider_row_parameters().chain(canvas_parameters),
+        );
+    }
+
+    #[test]
+    fn every_parameter_is_editable_on_the_authored_card() {
+        let panel = <crate::KesselPlugin as komponist_device_sdk::NativeClapLayout>::panel();
+        assert_panel_parameter_coverage(&panel);
+    }
+
+    #[test]
+    #[should_panic(expected = "kessel: tom1_tune is not on the card")]
+    fn card_coverage_rejects_a_missing_template() {
+        use komponist_model::params::layout::CellParam;
+
+        let mut panel = <crate::KesselPlugin as komponist_device_sdk::NativeClapLayout>::panel();
+        for page in &mut panel.grid.pages {
+            page.cells.retain(
+                |cell| !matches!(&cell.param, CellParam::Template(id) if id == "tom{tom}_tune"),
+            );
+        }
+        assert_panel_parameter_coverage(&panel);
+    }
+
+    #[test]
+    #[should_panic(expected = "kessel: tom1_analog_noise is not on the card")]
+    fn card_coverage_rejects_a_missing_value_variant() {
+        use komponist_model::params::layout::CellParam;
+
+        let mut panel = <crate::KesselPlugin as komponist_device_sdk::NativeClapLayout>::panel();
+        for cell in panel.grid.pages.iter_mut().flat_map(|page| &mut page.cells) {
+            if let CellParam::PerValue { ids, .. } = &mut cell.param {
+                for id in ids {
+                    if id.as_deref() == Some("tom{tom}_analog_noise") {
+                        *id = None;
+                    }
+                }
+            }
+        }
+        assert_panel_parameter_coverage(&panel);
+    }
+
+    #[test]
+    #[should_panic(expected = "kessel: kick_fm_time is not on the card")]
+    fn card_coverage_rejects_a_missing_slider_row() {
+        let mut panel = <crate::KesselPlugin as komponist_device_sdk::NativeClapLayout>::panel();
+        for section in panel
+            .slider_lists
+            .values_mut()
+            .flat_map(|list| list.sections.iter_mut().flatten())
+        {
+            section
+                .rows
+                .retain(|row| row.param.as_str() != "kick_fm_time");
+        }
+        assert_panel_parameter_coverage(&panel);
+    }
+
     #[test]
     fn every_factory_kit_produces_valid_bilingual_display_lists() {
         let panel = <crate::KesselPlugin as komponist_device_sdk::NativeClapLayout>::panel();

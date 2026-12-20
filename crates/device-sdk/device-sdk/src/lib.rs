@@ -183,6 +183,23 @@ pub struct Panel {
     pub group_presets: Vec<GroupPreset>,
 }
 
+impl Panel {
+    /// Author IDs edited by slider rows attached to the grid, across all sections and options.
+    pub fn slider_row_parameters(&self) -> impl Iterator<Item = &ParamId> + '_ {
+        self.slider_lists
+            .iter()
+            .filter(|&(&(page, cell), _)| {
+                self.grid
+                    .pages
+                    .get(page)
+                    .and_then(|page| page.cells.get(cell))
+                    .is_some_and(|cell| cell.widget == WidgetKind::SliderList)
+            })
+            .flat_map(|(_, list)| list.sections.iter().flatten())
+            .flat_map(|section| section.rows.iter().map(|row| &row.param))
+    }
+}
+
 /// A parameter group (#579): parameters a user loads and saves together as a part, by
 /// nice-plug author IDs.
 #[derive(Clone, Debug, PartialEq)]
