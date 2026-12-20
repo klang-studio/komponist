@@ -2059,18 +2059,17 @@ wind-card-flutter = Flutter
 wind-card-intonation = Drift
 wind-card-glide-mode = Glide mode
 wind-card-controller = Controller
-wind-card-vib-type = Vib. type
+wind-card-vib-type = Type
 wind-card-wheel = Vib. source
 wind-card-ww-damping = Damping
-wind-card-vibrato = Vib. depth
-wind-card-rate = Vib. rate
+wind-card-vibrato = Vibrato
+wind-card-rate = Rate
 wind-card-ww-lip = Lips
 wind-card-priority = Priority
-wind-card-source = Source
+wind-card-glide = Glide
 wind-card-jet-length = Jet length
 wind-card-jet-offset = Jet offset
 wind-card-ww-exciter = Exciter
-wind-brass = Brass
 wind-model = Model
 wind-model-choice-0 = Wood
 wind-model-choice-1 = Brass
@@ -2097,3 +2096,53 @@ wind-valve-time = Valve time
 wind-slide-mode = Slide legato
 wind-slide-mode-choice-0 = Glide
 wind-slide-mode-choice-1 = Tongue
+# Wind, design B, canvas and part menus.
+wind-view-exciter = Exciter
+# Wind, design B, canvas and part menus.
+wind-view-bore = Bore
+# Wind, design B, canvas and part menus.
+wind-view-valves = Valves
+# Wind, design B, canvas and part menus.
+wind-view-range = Range
+# Wind, design B, canvas and part menus.
+wind-view-register = Register
+# Wind, design B, canvas and part menus.
+wind-view-harmonic = Harmonic
+# Wind, design B, canvas and part menus.
+wind-view-threshold = Threshold
+# Wind, design B, canvas and part menus.
+wind-view-auto = Automatic
+# Wind, design B, canvas and part menus.
+wind-view-parameter = Parameter
+# Wind, design B, canvas and part menus.
+wind-view-holes = Tone holes
+# Wind, design B, canvas and part menus.
+wind-view-clarinet = Clarinet
+# Wind, design B, canvas and part menus.
+wind-view-soprano = Soprano Sax
+# Wind, design B, canvas and part menus.
+wind-view-alto = Alto Sax
+# Wind, design B, canvas and part menus.
+wind-view-tenor = Tenor Sax
+# Wind, design B, canvas and part menus.
+wind-view-baritone = Baritone Sax
+# Wind, design B, canvas and part menus.
+wind-view-oboe = Oboe
+# Wind, design B, canvas and part menus.
+wind-view-bassoon = Bassoon
+# Wind, design B, canvas and part menus.
+wind-view-hybrid = Reed Hybrid
+# Wind, design B, canvas and part menus.
+wind-view-trumpet = Trumpet
+# Wind, design B, canvas and part menus.
+wind-view-flugel = Flugelhorn
+# Wind, design B, canvas and part menus.
+wind-view-trombone = Trombone
+# Wind, design B, canvas and part menus.
+wind-view-horn = Horn
+# Wind, design B, canvas and part menus.
+wind-view-tuba = Tuba
+# Wind, design B, canvas and part menus.
+wind-view-flute = Flute
+# Wind, design B, canvas and part menus.
+wind-view-bass-flute = Bass Flute

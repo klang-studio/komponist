@@ -50,6 +50,8 @@ pub const CAP_DEVICE_CANVAS: &str = "device-canvas";
 pub const CAP_OPTION_VARIANTS: &str = "option-variants";
 /// Slider lists (#585): labelled horizontal sliders in rows, by the followed selector's option.
 pub const CAP_SLIDER_LISTS: &str = "slider-lists";
+/// Required when a stepped parameter determines which tabs are visible.
+pub const CAP_SLIDER_TAB_SETS: &str = "slider-tab-sets";
 /// Parameter groups with factory part presets (#579): parts the host loads and saves on their
 /// own.
 pub const CAP_PARAM_GROUPS: &str = "param-groups";
@@ -1252,12 +1254,20 @@ pub struct Cell {
     pub slider_list: Option<SliderList>,
 }
 
+/// Stable slider option indices visible at each step of a parameter.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SliderTabSets {
+    pub param_id: u32,
+    pub variants: Vec<Vec<usize>>,
+}
+
 /// Labelled horizontal sliders in rows (#585). The cell's height is divided among the
 /// sections; a section with a heading starts with it, and its rows share the rest evenly. The
 /// cell either follows a selector of the page or carries its own `selector`, which the host
 /// draws as tabs above the sections.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderList {
+    pub tab_sets: Option<SliderTabSets>,
     /// One list of sections per option of the followed selector, else exactly one.
     pub sections: Vec<Vec<SliderSection>>,
     /// The rows a section's height is divided into at least, so a short section keeps the
@@ -1308,17 +1318,21 @@ pub mod slider_metrics {
     pub const TAB_HEIGHT: f32 = 19.0;
     pub const TAB_GAP: f32 = 2.0;
 
-    /// Three columns keep six choices in the same two-row well as four.
-    pub fn tab_columns(options: usize) -> usize {
-        if options == 6 { 3 } else { 2 }
+    /// Keep fixed grids unchanged. Variable sets use three columns for compact odd counts.
+    pub fn tab_columns(options: usize, variable: bool) -> usize {
+        if options == 6 || (variable && matches!(options, 3 | 5)) {
+            3
+        } else {
+            2
+        }
     }
 
     /// The height the tabs of `options` take, with the gap below them; 0 without tabs.
-    pub fn tabs_height(options: usize) -> f32 {
+    pub fn tabs_height(options: usize, variable: bool) -> f32 {
         if options == 0 {
             return 0.0;
         }
-        let rows = options.div_ceil(tab_columns(options)) as f32;
+        let rows = options.div_ceil(tab_columns(options, variable)) as f32;
         // Inset above the well, the well (rows and their gutters), the gap below it.
         2.0 * TAB_GAP + rows * (TAB_HEIGHT + TAB_GAP) + TAB_GAP + TAB_GAP
     }
@@ -1327,11 +1341,13 @@ pub mod slider_metrics {
 impl SliderList {
     /// Every parameter the list shows or depends on.
     pub fn parameter_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.sections.iter().flatten().flat_map(|section| {
-            section.rows.iter().flat_map(|row| {
-                std::iter::once(row.param_id).chain(row.shown_when.map(|when| when.param_id))
-            })
-        })
+        self.tab_sets.iter().map(|sets| sets.param_id).chain(
+            self.sections.iter().flatten().flat_map(|section| {
+                section.rows.iter().flat_map(|row| {
+                    std::iter::once(row.param_id).chain(row.shown_when.map(|when| when.param_id))
+                })
+            }),
+        )
     }
 }
 
@@ -1613,6 +1629,7 @@ impl NativeLayout {
         let mut device_canvas_supported = false;
         let mut option_variants_supported = false;
         let mut slider_lists_supported = false;
+        let mut tab_sets_supported = false;
         let mut param_groups_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
@@ -1645,6 +1662,7 @@ impl NativeLayout {
                         | CAP_DEVICE_CANVAS
                         | CAP_OPTION_VARIANTS
                         | CAP_SLIDER_LISTS
+                        | CAP_SLIDER_TAB_SETS
                         | CAP_PARAM_GROUPS
                 )
             }) {
@@ -1665,6 +1683,7 @@ impl NativeLayout {
             device_canvas_supported = seen.contains(CAP_DEVICE_CANVAS);
             option_variants_supported = seen.contains(CAP_OPTION_VARIANTS);
             slider_lists_supported = seen.contains(CAP_SLIDER_LISTS);
+            tab_sets_supported = seen.contains(CAP_SLIDER_TAB_SETS);
             param_groups_supported = seen.contains(CAP_PARAM_GROUPS);
         }
         check(
@@ -1954,7 +1973,11 @@ impl NativeLayout {
                         check(
                             (widget == "slider_list") == cell.contains_key("slider_list")
                                 && cell.get("slider_list").is_none_or(|list| {
-                                    slider_list::slider_list_object(list, slider_lists_supported)
+                                    slider_list::slider_list_object(
+                                        list,
+                                        slider_lists_supported,
+                                        tab_sets_supported,
+                                    )
                                 }),
                             "slider list",
                         )?;

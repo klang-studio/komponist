@@ -41,6 +41,19 @@ pub(super) fn draw(
         let slot = cells::native_selection_id(card, key);
         cells::native_selection(ui.ctx(), slot, list.sections.len())
     });
+    let visible = list.tab_sets.as_ref().and_then(|sets| {
+        let driver = card.params.iter().find(|p| p.wire == sets.param_id)?;
+        let step =
+            card.wire_value(driver, driver.value) - card.wire_value(driver, driver.info.range().0);
+        sets.variants.get(step.round() as usize)
+    });
+    let option = match (visible, key) {
+        (Some(indices), Some(key)) if !indices.contains(&option) => {
+            cells::set_native_selection(ui.ctx(), card, key, indices[0]);
+            indices[0]
+        }
+        _ => option,
+    };
     let Some(sections) = list.sections.get(option).or(list.sections.last()) else {
         return false;
     };
@@ -54,12 +67,26 @@ pub(super) fn draw(
             rect.top(),
             color32(color::LINE_2),
         );
-        let names: Vec<&str> = card
+        let names: Vec<_> = card
             .selector_options(selector)
             .iter()
-            .map(|labels| layout.label(labels, lang).unwrap_or_default())
+            .enumerate()
+            .filter(|(i, _)| visible.is_none_or(|v| v.contains(i)))
+            .map(|(i, labels)| (i, layout.label(labels, lang).unwrap_or_default()))
             .collect();
-        let well = tabs(ui, card, &selector.key, &names, option, palette, rect);
+        let cols = komponist_plugin_contract::native_layout::slider_metrics::tab_columns(
+            names.len(),
+            list.tab_sets.is_some(),
+        );
+        let well = tabs(
+            ui,
+            card,
+            &selector.key,
+            (&names, cols),
+            option,
+            palette,
+            rect,
+        );
         rect.min.y = well.bottom() + m::TAB_GAP;
     }
     let height = rect.height() / sections.len().max(1) as f32;
@@ -105,13 +132,13 @@ fn tabs(
     ui: &mut Ui,
     card: &Card,
     key: &str,
-    names: &[&str],
+    (names, cols): (&[(usize, &str)], usize),
     selected: usize,
     palette: &TrackPalette,
     rect: Rect,
 ) -> Rect {
     let gap = m::TAB_GAP;
-    let cols = komponist_plugin_contract::native_layout::slider_metrics::tab_columns(names.len());
+
     let rows = names.len().div_ceil(cols);
     let size = vec2(
         (rect.width() - (5 + cols) as f32 * gap) / cols as f32,
@@ -124,8 +151,8 @@ fn tabs(
     px::fill(ui.painter(), well, radius::M, color32(color::SURFACE_0));
     let ink = color32(palette.base);
     let id = ui.scope_id().with(("slider_list_tabs", card.device, key));
-    let tab_id = |i: usize| id.with(i);
-    for (i, &name) in names.iter().enumerate() {
+    let tab_id = |i: usize| id.with(names[i].0);
+    for (i, &(index, name)) in names.iter().enumerate() {
         let tab = Rect::from_min_size(
             well.min
                 + vec2(gap, gap)
@@ -136,7 +163,7 @@ fn tabs(
             size,
         );
         let r = ui.interact(tab, tab_id(i), Sense::click());
-        let on = selected == i;
+        let on = selected == index;
         r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, name));
         // A tab reads as selected, not as toggled.
         ui.ctx()
@@ -175,7 +202,7 @@ fn tabs(
             }
         }
         if let Some(target) = next {
-            cells::set_native_selection(ui.ctx(), card, key, target);
+            cells::set_native_selection(ui.ctx(), card, key, names[target].0);
             ui.memory_mut(|memory| memory.request_focus(tab_id(target)));
         }
         if on || r.hovered() {

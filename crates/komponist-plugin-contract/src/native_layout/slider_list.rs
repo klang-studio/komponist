@@ -57,8 +57,8 @@ fn most_shown(rows: &[super::SliderRow]) -> usize {
 /// least `min_rows` rows, more if it lists more.
 fn fits(list: &super::SliderList, tabs: usize, rows: u8) -> bool {
     use slider_metrics::{HEADER, ROW};
-    let room = cell_height(rows) - slider_metrics::tabs_height(tabs);
-    list.sections.iter().all(|sections| {
+    let fits_option = |sections: &[super::SliderSection], count| {
+        let room = cell_height(rows) - slider_metrics::tabs_height(count, list.tab_sets.is_some());
         let tallest = sections
             .iter()
             .map(|section| {
@@ -72,15 +72,38 @@ fn fits(list: &super::SliderList, tabs: usize, rows: u8) -> bool {
             })
             .fold(0.0, f32::max);
         tallest * sections.len() as f32 <= room
-    })
+    };
+    let Some(sets) = &list.tab_sets else {
+        return list.sections.iter().all(|s| fits_option(s, tabs));
+    };
+    let mut covered = BTreeSet::new();
+    tabs == list.sections.len()
+        && (2..=super::MAX_SELECTION_OPTIONS).contains(&sets.variants.len())
+        && sets.variants.iter().all(|set| {
+            set.len() >= 2
+                && set.windows(2).all(|pair| pair[0] < pair[1])
+                && set.iter().all(|&i| {
+                    covered.insert(i);
+                    list.sections
+                        .get(i)
+                        .is_some_and(|s| fits_option(s, set.len()))
+                })
+        })
+        && covered.len() == tabs
 }
 use crate::params::ParamInfo;
 
 /// Whether a cell's `slider_list` object has the documented shape; it needs the slider-lists
 /// capability (`supported`).
-pub(super) fn slider_list_object(list: &Value, supported: bool) -> bool {
+pub(super) fn slider_list_object(list: &Value, supported: bool, tab_sets_supported: bool) -> bool {
     supported
         && list.is_object()
+        && list.get("tab_sets").is_none_or(|sets| {
+            tab_sets_supported
+                && sets.is_object()
+                && sets["param_id"].is_u64()
+                && array_of(&sets["variants"], |set| array_of(set, Value::is_u64))
+        })
         && list.get("min_rows").is_none_or(Value::is_u64)
         && list.get("sections").is_some_and(|options| {
             array_of(options, |sections| {
@@ -180,6 +203,19 @@ pub(super) fn validate_slider_rows(
     cell: &Cell,
     ids: &BTreeMap<u32, &ParamInfo>,
 ) -> Result<(), LayoutError> {
+    if let Some(sets) = cell
+        .slider_list
+        .as_ref()
+        .and_then(|list| list.tab_sets.as_ref())
+    {
+        let p = ids[&sets.param_id];
+        check(
+            p.flags & crate::params::param_flags::STEPPED != 0
+                && p.step_count as usize + 1 == sets.variants.len()
+                && p.max - p.min == f64::from(p.step_count),
+            "invalid tab selector driver",
+        )?;
+    }
     for row in cell
         .slider_list
         .iter()
@@ -213,6 +249,7 @@ mod tests {
 
     fn list(rows: Vec<SliderRow>, labels: bool, min_rows: u8) -> SliderList {
         SliderList {
+            tab_sets: None,
             sections: vec![vec![SliderSection {
                 part: None,
                 labels: labels.then(Default::default),
@@ -222,6 +259,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tab_sets_must_cover_the_options_in_order_and_fit_each_step() {
+        let mut l = list((0..5).map(|id| row(id, None)).collect(), false, 1);
+        for id in 5..10 {
+            l.sections
+                .extend(list(vec![row(id, None)], false, 1).sections);
+        }
+        let mut valid = |first: Vec<usize>| {
+            l.tab_sets = Some(super::super::SliderTabSets {
+                param_id: 10,
+                variants: vec![first, vec![1, 2, 3, 4, 5]],
+            });
+            fits(&l, 6, 2)
+        };
+        assert!(valid(vec![0, 1, 5]));
+        assert!(!valid(vec![1, 5]));
+        assert!(!valid(vec![0, 1, 1]));
+        assert!(!valid(vec![0, 6]));
+        assert!(!valid(vec![0, 1, 2, 3]));
+    }
     #[test]
     fn rows_for_different_models_count_once() {
         // Forte's hammer section: two rows always, one per electric model, one for the Upright.

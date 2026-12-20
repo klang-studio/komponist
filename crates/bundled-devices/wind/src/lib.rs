@@ -39,6 +39,7 @@ impl Address {
     }
 }
 pub struct Wind {
+    monitor: motion::Monitor,
     p: Controls,
     bank: spectrum::Bank,
     input: breath::Input,
@@ -65,6 +66,7 @@ impl Default for Wind {
         }
         let map = Self::table(&p);
         Self {
+            monitor: motion::Monitor::default(),
             map,
             volume: 10_f32.powf(p[Volume] / 20.),
             p,
@@ -99,6 +101,7 @@ impl Wind {
             m.voices += 1;
             if v.serial >= latest {
                 latest = v.serial;
+                m.serial = v.serial;
                 m.key = v.key;
                 m.note = v.finger.note;
                 m.register = v.finger.register;
@@ -264,6 +267,9 @@ impl Wind {
     }
 }
 impl Dsp for Wind {
+    fn tap(&self) -> Option<std::sync::Arc<komponist_processor::SampleTap>> {
+        Some(self.monitor.tap.clone())
+    }
     fn activate(&mut self, sr: f32) {
         self.sr = sr;
         self.room = room::Reflections::new(sr);
@@ -274,6 +280,7 @@ impl Dsp for Wind {
         self.held = 0;
         self.serial = 0;
         self.room.reset();
+        self.monitor.reset();
         self.input = breath::Input::default();
         self.previous = None;
         self.residual = 0.;
@@ -465,6 +472,12 @@ impl Dsp for Wind {
             };
             *l = output(a);
             *r = output(b);
+        }
+        if self.monitor.tap.begin(left.len()) {
+            self.monitor
+                .publish(self.motion(), &self.p, left.len() as f32 / self.sr);
+        } else {
+            self.monitor.reset();
         }
     }
 }

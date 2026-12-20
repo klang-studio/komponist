@@ -33,8 +33,8 @@ use komponist_plugin_contract::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
     CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_OPTION_VARIANTS, CAP_PAD_BANK, CAP_PANEL_SELECTIONS,
     CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
-    CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout,
-    localized_label, valid_author_id,
+    CAP_SLIDER_TAB_SETS, CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS,
+    MAX_BYTES, NativeLayout, localized_label, valid_author_id,
 };
 use komponist_plugin_contract::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -149,6 +149,8 @@ pub struct Panel {
     /// CLAP plain value from its minimum („Hammer, Zunge, Dämpfer“ for one model, „Hammer,
     /// Saite, Dämpfer“ for another).
     pub option_variants: BTreeMap<ParamId, (ParamId, Vec<Vec<Labels>>)>,
+    /// Visible slider tab indices per step, keyed by selector.
+    pub slider_tab_sets: BTreeMap<ParamId, (ParamId, Vec<Vec<usize>>)>,
     /// Signal tap keys for gain-reduction meter cells, by zero-based page and cell indices.
     pub reduction_taps: BTreeMap<(usize, usize), String>,
     /// Select pages from a pad grid instead of from the panel header.
@@ -489,6 +491,7 @@ pub unsafe fn compile<P: ClapPlugin>(
     let mut param_lists = false;
     let mut param_grids = false;
     let mut slider_lists = false;
+    let mut tab_sets = false;
     let mut option_variants = false;
     // A numeric selection on several pages is shared across them, and so is any selection a
     // parameter grid's rows select (a numeric one or a named `Choice`).
@@ -663,6 +666,13 @@ pub unsafe fn compile<P: ClapPlugin>(
                         selector["option_variants"] =
                             json!({"param_id": resolve_id(driver)?, "variants": variants});
                         option_variants = true;
+                    }
+                    if let Some((driver, variants)) =
+                        panel.slider_tab_sets.get(&ParamId::new(tabs.key))
+                    {
+                        tab_sets = true;
+                        wire_cell["slider_list"]["tab_sets"] =
+                            json!({"param_id": resolve_id(driver)?, "variants": variants});
                     }
                     wire_cell["selector"] = selector;
                     cell_selections = true;
@@ -1223,6 +1233,9 @@ pub unsafe fn compile<P: ClapPlugin>(
     }
     if param_grids {
         capabilities.push(CAP_PARAM_GRIDS);
+    }
+    if tab_sets {
+        capabilities.push(CAP_SLIDER_TAB_SETS);
     }
     if slider_lists {
         capabilities.push(CAP_SLIDER_LISTS);
