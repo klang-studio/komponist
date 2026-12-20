@@ -1881,6 +1881,7 @@ quartett-articulation-choice-2 = Tremolo
 quartett-articulation-choice-3 = Pizzicato
 quartett-articulation-choice-4 = Col legno
 quartett-articulation-choice-5 = Harmonics
+quartett-articulation-choice-6 = Endless
 quartett-key-switches = Key switches
 quartett-string-auto = String
 quartett-string-auto-choice-0 = Auto

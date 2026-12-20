@@ -160,7 +160,7 @@ impl Processor {
         } else {
             current.p.art
         };
-        let index = if p.model == Kind::Bass && art != Art::Arco {
+        let index = if p.model == Kind::Bass && !art.uses_arco_bass() {
             4
         } else {
             p.model as usize
@@ -326,9 +326,9 @@ impl Dsp for Processor {
         if vel == 0 {
             return self.note_off(key);
         }
-        if (12..=17).contains(&key) {
+        if Art::SWITCH_KEYS.contains(&key) {
             if self.patch.keys {
-                self.switch = Some(Art::SWITCHES[(key - 12) as usize]);
+                self.switch = Some(Art::SWITCHES[(key - Art::SWITCH_KEYS.start) as usize]);
             }
             return;
         }
@@ -347,7 +347,7 @@ impl Dsp for Processor {
         }
     }
     fn note_off(&mut self, key: u8) {
-        if !(18..=127).contains(&key) {
+        if !(Art::SWITCH_KEYS.end..=127).contains(&key) {
             return;
         }
         if let Some(i) = self.notes[..self.count]
@@ -497,7 +497,7 @@ mod tests {
         let tap = p.tap().unwrap();
         let mut frame = [0.; 16];
         tap.want_frames(1 << 20);
-        for (art, key) in [(0., 71), (3., 71), (5., 81)] {
+        for (art, key) in [(0., 71), (3., 71), (5., 81), (6., 71)] {
             p.reset();
             set(&mut p, "articulation", art);
             set(&mut p, "string_auto", 3.);
@@ -522,6 +522,39 @@ mod tests {
         assert_eq!(frame, [0.; 16]);
     }
     #[test]
+    fn endless_switch_sustains_the_arco_bass_duo_without_allocating() {
+        let mut p = Processor::new();
+        p.activate(48000.);
+        set(&mut p, "model", 3.);
+        set(&mut p, "players", 1.);
+        set(&mut p, "key_switches", 1.);
+        assert_no_alloc(|| {
+            p.note_on(18, 100);
+            p.note_off(18);
+            p.note_on(38, 94);
+            for _ in 0..60 {
+                let audio = render::<4800>(&mut p);
+                assert!(audio.iter().all(|x| x.is_finite()));
+                assert!(audio.iter().any(|x| x.abs() > 1e-6));
+            }
+            let bank = p.bank.as_ref().unwrap();
+            assert_eq!(bank.active, Kind::Bass as usize);
+            for voice in &bank.desks[bank.active].players {
+                assert_eq!(voice.player.p.art, Art::Endless);
+                assert!(voice.player.ctl.iter().any(|s| s.b > 0.));
+            }
+            p.note_off(38);
+            for _ in 0..4 {
+                render::<4800>(&mut p);
+            }
+            let bank = p.bank.as_ref().unwrap();
+            for voice in &bank.desks[bank.active].players {
+                assert!(voice.player.ctl.iter().all(|s| s.b == 0.));
+            }
+        });
+    }
+
+    #[test]
     fn silent_switches_apply_at_the_next_attack_and_model_tails_last_twenty_ms() {
         let mut p = Processor::new();
         p.activate(48000.);
@@ -529,7 +562,7 @@ mod tests {
             p.note_on(15, 100);
             assert!(p.switch.is_none());
             set(&mut p, "key_switches", 1.);
-            for key in 12..=17 {
+            for key in 12..=18 {
                 p.note_on(key, 100);
                 p.note_off(key);
                 assert_eq!(render::<256>(&mut p), [0.; 256]);

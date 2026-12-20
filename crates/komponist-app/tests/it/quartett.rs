@@ -157,6 +157,26 @@ fn the_baroque_bow_is_one_undo_on_a_fresh_cello() {
     assert_authored_plain(h.state(), device, "model", 2.);
 }
 #[test]
+fn endless_bow_is_visible_in_both_languages() {
+    let mut shots = egui_kittest::SnapshotResults::new();
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = setup(lang) else {
+            return;
+        };
+        crate::common::set_authored_param(h.state_mut(), device, "articulation", 6.);
+        h.hover_at(egui::pos2(900., 300.));
+        h.run_steps(30);
+        h.get_by_value(&lang.quartett_view_status(lang.quartett_articulation_choice_6()));
+        let suffix = if lang == Lang::En { "-en" } else { "" };
+        shots.add(device_snapshot(
+            &mut h,
+            &format!("quartett-endless-1x{suffix}"),
+        ));
+    }
+    shots.unwrap();
+}
+
+#[test]
 fn playing_reaches_the_visible_string_and_finger() {
     let Some((mut h, device)) = setup(Lang::En) else {
         return;
