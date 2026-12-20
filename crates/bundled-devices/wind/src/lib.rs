@@ -1,4 +1,4 @@
-//! Wind. Continuous reed and brass geometry with directly tuned additive voices.
+//! Wind. Continuous woodwind and brass geometry with directly tuned additive voices.
 #![forbid(unsafe_code)]
 mod bore;
 mod breath;
@@ -10,6 +10,7 @@ mod spectrum;
 mod tuning;
 mod voice;
 mod exciter {
+    pub mod jet;
     pub mod lip;
     pub mod reed;
     pub mod tongue;
@@ -313,7 +314,16 @@ impl Dsp for Wind {
             _ if w == Model || w as usize >= 64 => {
                 if matches!(
                     w,
-                    Model | BrSize | Profile | Cup | Valves | WwSize | WwTaper | WwExciter
+                    Model
+                        | BrSize
+                        | Profile
+                        | Cup
+                        | Valves
+                        | WwSize
+                        | WwTaper
+                        | WwExciter
+                        | JetLength
+                        | Coverage
                 ) {
                     self.map = Self::table(&self.p);
                 }

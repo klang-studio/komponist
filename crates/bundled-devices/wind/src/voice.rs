@@ -2,7 +2,7 @@ use crate::{
     Controls,
     breath::{self, Input},
     device::Wire::*,
-    exciter::{lip, reed, tongue},
+    exciter::{jet, lip, reed, tongue},
     register::Fingering,
     spectrum::{self, Bank, H, Plan, Spectrum},
     tuning::{self, Glide},
@@ -184,6 +184,8 @@ impl Voice {
             }
         } else if p[GlideMode] > 0. {
             p[Glide]
+        } else if jet::active(p) && f.register != self.finger.register {
+            58.
         } else if f.register != self.finger.register && self.age as f32 > 0.15 * sr {
             40.
         } else {
@@ -278,9 +280,22 @@ impl Voice {
         let wave = (TAU * p[Rate] * (1. + 0.03 * self.spread) * t + 3. * self.spread).sin()
             * ((t - p[Delay] * 0.001) * 6.).clamp(0., 1.);
         let vibrato = depth * wave;
-        let lip_bias = if p[Model] > 0. { p[Tension] } else { p[WwLip] };
+        let flute = jet::active(p);
+        let lip_bias = if p[Model] > 0. {
+            p[Tension]
+        } else if flute {
+            p[JetOffset]
+        } else {
+            p[WwLip]
+        };
         let drift = p[Intonation] * (4. * (12. * t).sin() + 6. * (lip_bias - 0.5));
-        let cents = 8. * self.spread + drift + if p[VibType] == 0. { 0. } else { vibrato };
+        let cents = 8. * self.spread
+            + drift
+            + if p[VibType] == 0. && !flute {
+                0.
+            } else {
+                vibrato
+            };
         let mut end = self.pitch;
         end.advance(step);
         let midi = 0.5 * (self.pitch.current + end.current) + p[Bend] * input.bend + cents * 0.01;
@@ -303,6 +318,8 @@ impl Voice {
         let limit = ((cutoff / self.freq) as usize).min(H);
         let edge = if brass {
             lip::edge(p, pressure)
+        } else if flute {
+            (pressure - 0.5) * 1.5
         } else {
             (pressure - 0.5) * 0.45
         };
@@ -326,6 +343,8 @@ impl Voice {
         }
         let attack_time = if brass {
             t * (1. + p[Tension] * 0.55 + 0.3 * (1. - p[Lips]))
+        } else if flute {
+            t / (0.65 + 0.7 * p[JetLength])
         } else {
             t
         };
@@ -333,6 +352,8 @@ impl Voice {
         let gain = 0.135 * pressure * envelope * (1. + 0.17 * self.spread);
         let threshold = if brass {
             lip::threshold(p)
+        } else if flute {
+            jet::threshold(p)
         } else {
             reed::threshold(p)
         };
@@ -349,6 +370,8 @@ impl Voice {
             * p[Noise]
             * if brass {
                 0.001 + 0.007 * (-t / 0.04).exp()
+            } else if flute {
+                0.16 * p[Air]
             } else {
                 0.022
             }

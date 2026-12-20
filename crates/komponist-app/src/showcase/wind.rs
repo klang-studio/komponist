@@ -1,4 +1,4 @@
-//! Paired two-bar answers with overlapping notes for the mono breath model.
+//! Two-bar wind phrases with overlapping notes for the mono breath model.
 use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::{Hue, Project, Tick};
 use std::sync::Arc;
@@ -11,23 +11,33 @@ pub const PRESET: &str = "Tenor Sax";
 /// Brass response in the second half.
 pub const BRASS: &str = "Trumpet";
 
+/// Flute response before the brass entrance.
+pub const FLUTE: &str = "Flute";
+
+enum Part {
+    Tenor,
+    Flute,
+    Trumpet,
+}
+
 pub(super) fn add_track(
     project: &mut Project,
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
-    add_part(project, false, host)?;
-    add_part(project, true, host)
+    add_part(project, Part::Tenor, host)?;
+    add_part(project, Part::Flute, host)?;
+    add_part(project, Part::Trumpet, host)
 }
 
 fn add_part(
     project: &mut Project,
-    brass: bool,
+    part: Part,
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
-    let (name, preset, bar, clip, level, pan) = if brass {
-        (BRASS, BRASS, 10, "Trumpet · Call", -10.0, -0.18)
-    } else {
-        (TRACK, PRESET, 2, "Tenor · Legato", -6.0, 0.18)
+    let (name, preset, bar, clip, level, pan) = match part {
+        Part::Trumpet => (BRASS, BRASS, 10, "Trumpet · Call", -10.0, -0.18),
+        Part::Tenor => (TRACK, PRESET, 2, "Tenor · Legato", -6.0, 0.18),
+        Part::Flute => (FLUTE, FLUTE, 6, "Flute · Octave", -10.0, 0.12),
     };
     let prepared = super::prepare_device(host, "wind", Some(preset), &[], &[])?;
     let (next, id) = edits::add_track(
@@ -41,22 +51,28 @@ fn add_part(
         },
     )
     .expect("showcase wind track");
-    let notes = if brass {
-        [
+    let notes = match part {
+        Part::Trumpet => [
             (2, 3, 64, 76),
             (6, 3, 67, 86),
             (10, 7, 69, 92),
             (16, 4, 67, 78),
             (23, 5, 64, 72),
-        ]
-    } else {
-        [
+        ],
+        Part::Flute => [
+            (2, 4, 64, 62),
+            (5, 6, 76, 80),
+            (10, 5, 74, 73),
+            (14, 6, 72, 68),
+            (23, 6, 69, 58),
+        ],
+        Part::Tenor => [
             (2, 4, 57, 78),
             (5, 4, 60, 83),
             (8, 6, 64, 91),
             (17, 3, 62, 75),
             (23, 6, 60, 68),
-        ]
+        ],
     }
     .map(|(start, length, pitch, velocity)| NewNote {
         start: Tick::from_steps(start),
