@@ -2079,8 +2079,6 @@ wind-card-jet-offset = Winkel
 # Wind instrument panel, air jet (design B).
 wind-card-ww-exciter = Anregung
 # Wind instrument panel, brass controls (design B).
-wind-brass = Blech
-# Wind instrument panel, brass controls (design B).
 wind-model = Modell
 # Wind instrument panel, brass controls (design B).
 wind-model-choice-0 = Holz

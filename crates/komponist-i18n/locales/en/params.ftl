@@ -2070,7 +2070,6 @@ wind-card-glide = Glide
 wind-card-jet-length = Jet length
 wind-card-jet-offset = Jet offset
 wind-card-ww-exciter = Exciter
-wind-brass = Brass
 wind-model = Model
 wind-model-choice-0 = Wood
 wind-model-choice-1 = Brass
