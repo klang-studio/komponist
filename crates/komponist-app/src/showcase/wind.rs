@@ -67,8 +67,8 @@ fn add_part(
             (23, 6, 69, 58),
         ],
         Part::Tenor => [
-            (2, 4, 57, 78),
-            (5, 4, 60, 83),
+            (2, 3, 57, 78),
+            (5, 3, 60, 83),
             (8, 6, 64, 91),
             (17, 3, 62, 75),
             (23, 6, 60, 68),
@@ -95,6 +95,20 @@ fn add_part(
     )
     .expect("showcase wind clip");
     if matches!(part, Part::Tenor) {
+        // Bind the opening phrase with the piano roll's sixteenth-note grid.
+        let (_, clip) = next.find_clip(clip_id).expect("tenor clip");
+        let komponist_model::ClipContent::Midi(midi) = &clip.content else {
+            unreachable!()
+        };
+        let phrase: Vec<_> = midi
+            .active()
+            .notes
+            .iter()
+            .take(3)
+            .map(|note| note.id)
+            .collect();
+        next = edits::legato_notes(&next, clip_id, &phrase, Tick::from_steps(1))
+            .expect("tenor legato");
         // Bend gently into the sustained answer, then settle back to concert pitch.
         next = edits::set_take_controllers(
             &next,
