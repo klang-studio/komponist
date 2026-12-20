@@ -31,9 +31,9 @@ pub(super) struct PartParameters {
 }
 
 impl PartParameters {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(values: [f32; BLOCK]) -> Self {
         PartParameters {
-            values: [0.0; BLOCK],
+            values,
             acoustic_dirty: true,
             analog_dirty: true,
         }
