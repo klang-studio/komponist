@@ -1206,6 +1206,7 @@ mod tests {
             note,
             asset_slot: None,
             name: Some([("en".to_owned(), format!("Pad {note}"))].into()),
+            note_name: None,
             articulations: Vec::new(),
         };
         PadBank {

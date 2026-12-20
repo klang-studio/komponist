@@ -70,9 +70,49 @@ fn kessel_is_an_instrument_and_a_new_step_clip_gets_the_kit() {
         assert_eq!(notes, [36, 38, 40, 42, 46, 48, 45, 43, 51, 49], "{lang:?}");
         let mut names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names[0], if lang == Lang::De { "Bassdrum" } else { "Kick" });
+        assert_eq!(&names[5..8], ["Tom 1", "Tom 2", "Tom 3"]);
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), rows.len(), "{lang:?}: row names repeat");
+    }
+}
+
+#[test]
+fn the_step_editor_names_the_primary_note_separately_from_its_pad_tab() {
+    use komponist_app::EditAction;
+    use komponist_model::edits::{NewClip, NewClipContent, StepRowSpec};
+    use komponist_model::{Meter, Tick};
+
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, _)) = app_with_kessel() else {
+            return;
+        };
+        let mut app = app.with_lang(lang);
+        let track = app.project().tracks[0].id;
+        app.dispatch(Action::Edit(EditAction::AddClip {
+            track,
+            clip: NewClip {
+                start: Tick::ZERO,
+                length: Tick(Meter::FOUR_FOUR.ticks_per_bar()),
+                name: "Beat".into(),
+                content: NewClipContent::Step {
+                    rows: vec![StepRowSpec {
+                        name: "Toms".into(),
+                        note: 48,
+                    }],
+                },
+            },
+        }));
+        let clip = app.project().track(track).unwrap().clips[0].id;
+        app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
+        let mut h = harness(app);
+        h.get_by_role_and_label(Role::RadioButton, "Toms");
+        h.state_mut().dispatch(Action::Ui(UiAction::OpenClip(clip)));
+        h.state_mut()
+            .dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Editor)));
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, &lang.step_seq_row("Tom 1"));
+        h.check_accessibility();
     }
 }
 

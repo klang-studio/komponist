@@ -122,6 +122,11 @@ fn the_pad_bank_is_the_kit_in_tabs() {
     );
     assert_eq!(pads[0]["name"]["de"], "Bassdrum");
     assert_eq!(pads[0]["name"]["en"], "Kick");
+    let tom = pads.iter().find(|pad| pad["note"] == 48).unwrap();
+    for lang in ["de", "en"] {
+        assert_eq!(tom["name"][lang], "Toms");
+        assert_eq!(tom["note_name"][lang], "Tom 1");
+    }
 }
 
 /// One group per part, disjoint, covering every parameter; each factory kit is a preset of every

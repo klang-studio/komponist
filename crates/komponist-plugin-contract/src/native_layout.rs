@@ -427,10 +427,13 @@ pub struct Pad {
     /// The audio sample slot of a sample pad; `None` for a synthesized pad.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_slot: Option<u32>,
-    /// The pad's localized name: its tab, step row and accessible name while no sample is
-    /// linked. Required without an asset slot.
+    /// The pad's localized name for its tab, controls and default step row. Required without
+    /// an asset slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<Labels>,
+    /// An optional localized name for the primary note in the step sequencer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_name: Option<Labels>,
     /// Further notes that play this pad, such as a rimshot next to a snare hit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub articulations: Vec<PadNote>,
@@ -502,12 +505,12 @@ impl PadBank {
             .position(|pad| pad.notes().any(|n| n == note))
     }
 
-    /// The localized name of note `note`: the articulation's name, or the pad's name for its
-    /// primary note.
+    /// The authored labels of `note`: its articulation name, its primary note name, or the
+    /// pad name as a fallback for the primary note.
     pub fn note_labels(&self, note: u8) -> Option<&Labels> {
         self.pads.iter().find_map(|pad| {
             if pad.note == note {
-                pad.name.as_ref()
+                pad.note_name.as_ref().or(pad.name.as_ref())
             } else {
                 pad.articulations
                     .iter()
@@ -1791,6 +1794,7 @@ impl NativeLayout {
                             && pads.iter().all(|pad| {
                                 pad.is_object()
                                     && pad.get("name").is_none_or(Value::is_object)
+                                    && pad.get("note_name").is_none_or(Value::is_object)
                                     && pad.get("articulations").is_none_or(|notes| {
                                         notes.as_array().is_some_and(|notes| {
                                             notes.len() <= MAX_PAD_ARTICULATIONS
@@ -3443,7 +3447,7 @@ impl NativeLayout {
                 pad.asset_slot.is_some() || pad.name.is_some(),
                 "pad bank names",
             )?;
-            if let Some(name) = &pad.name {
+            for name in [&pad.name, &pad.note_name].into_iter().flatten() {
                 self.validate_labels(name, locales, true)?;
             }
             for articulation in &pad.articulations {
@@ -6003,6 +6007,7 @@ mod tests {
                 note: 42,
                 asset_slot: Some(9),
                 name: None,
+                note_name: None,
                 articulations: Vec::new(),
             }
         );
@@ -6068,6 +6073,42 @@ mod tests {
             },
             "pages": [page("kit", "Kit"), page("kick", "Kick"), page("snare", "Snare")]
         })
+    }
+
+    #[test]
+    fn a_primary_note_has_its_own_localized_name() {
+        use serde_json::json;
+
+        let mut document = tab_bank_document();
+        let pad = "/pad_bank/pads/1";
+        document.pointer_mut(pad).unwrap()["note_name"] =
+            json!({"en": "Snare head", "de": "Snarefell"});
+        let parse = |value: &Value| NativeLayout::parse(&serde_json::to_vec(value).unwrap());
+        let layout = parse(&document).unwrap();
+        let bank = layout.pad_bank.as_ref().unwrap();
+        let name = |note, lang| {
+            bank.note_labels(note)
+                .and_then(|name| layout.label(name, lang))
+        };
+        assert_eq!(name(38, "en"), Some("Snare head"));
+        assert_eq!(name(38, "de"), Some("Snarefell"));
+        assert_eq!(name(40, "de"), Some("Rimshot"));
+        assert_eq!(name(36, "de"), Some("Bassdrum"));
+        assert_eq!(
+            layout.label(bank.pads[1].name.as_ref().unwrap(), "en"),
+            Some("Snare")
+        );
+
+        for (invalid, reason) in [
+            (json!("Snare head"), "pad bank object"),
+            (Value::Null, "pad bank object"),
+            (json!({}), "labels"),
+            (json!({"de": "Snarefell"}), "labels"),
+            (json!({"en": "Snare head", "fr": "Caisse claire"}), "labels"),
+        ] {
+            document.pointer_mut(pad).unwrap()["note_name"] = invalid;
+            assert_eq!(parse(&document).unwrap_err(), LayoutError::Invalid(reason));
+        }
     }
 
     #[test]

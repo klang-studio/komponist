@@ -466,9 +466,12 @@ the optional overview.
 
 Each pad contains its MIDI `note` (0–127). A sample pad names its distinct
 `asset_slot` (an audio sample slot ID); a synthesized pad omits it. The
-localized `name` names the pad's page and, while no sample is linked, its pad,
-its step row and its accessible name. A pad without an `asset_slot` requires a
-`name`; without a `name` the page's label identifies the pad. A pad can list
+localized `name` names the pad's page and, while no sample is linked, its pad
+and accessible name. A pad without an `asset_slot` requires a `name`. The
+optional localized `note_name` names the primary note in the step sequencer,
+including its row menu. For example, a pad named “Toms” can name its primary
+note “Tom 1”. The step sequencer uses `note_name`, the linked sample name or
+the pad's `name`, in that order. A pad can list
 up to eight `articulations`, further notes that play it, each with its `note`,
 a localized `name` and an optional `default_row`. A new step clip gets one row
 per pad in bank order: the pad's note, then its articulations with

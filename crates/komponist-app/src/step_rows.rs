@@ -5,8 +5,8 @@
 //!
 //! - an instrument that declares a pad bank ([`pad_rows`]): for each pad in bank order its primary
 //!   note, then its articulations marked `default_row`, in declared order; as many rows as that
-//!   gives (Klopfer: 8). A pad's row is named after its linked sample, else the pad's own name,
-//!   else the S03 row name of its position; an articulation's row after the articulation;
+//!   gives (Klopfer: 8). A pad's row uses its primary note name, linked sample name, pad name
+//!   or S03 row name in that order. Articulation rows take their own names;
 //! - an instrument that reports note names: its first [`ROWS`] named keys in key order
 //!   ([`rows_for_in`]);
 //! - every other instrument (and a track without one): the prototype's General MIDI rows
@@ -42,9 +42,8 @@ pub fn instrument(track: &Track) -> Option<&Device> {
     track.channel.instrument().map(|(_, d)| &**d)
 }
 
-/// A native pad bank names its notes itself: a pad's primary note after its project-linked
-/// audio sample, else after the pad's name in `t`; an articulation's note after the
-/// articulation's name.
+/// A native pad bank names an articulation after its own label. The primary note uses its
+/// localized note name, project-linked sample name or pad name, in that order.
 pub(crate) fn device_note_names<'a>(
     device: Option<&Device>,
     host: &'a dyn DevicePresentationHost,
@@ -72,17 +71,21 @@ pub(crate) fn device_note_names<'a>(
         bank.pads
             .iter()
             .flat_map(|pad| {
-                let sample = pad
-                    .asset_slot
-                    .and_then(|slot| device.asset_links.get(&slot)?.name())
-                    .map(Cow::into_owned);
-                let own = || {
-                    pad.name
-                        .as_ref()
-                        .and_then(|name| layout.label(name, t.code()))
-                        .map(str::to_owned)
-                };
-                std::iter::once(named(pad.note, sample.or_else(own)))
+                let primary = pad
+                    .note_name
+                    .as_ref()
+                    .and_then(|name| layout.label(name, t.code()))
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        let slot = pad.asset_slot?;
+                        device.asset_links.get(&slot)?.name().map(Cow::into_owned)
+                    })
+                    .or_else(|| {
+                        layout
+                            .label(pad.name.as_ref()?, t.code())
+                            .map(str::to_owned)
+                    });
+                std::iter::once(named(pad.note, primary))
                     .chain(pad.articulations.iter().map(|articulation| {
                         named(
                             articulation.note,
@@ -315,12 +318,14 @@ mod tests {
                     note: 61,
                     asset_slot: Some(9),
                     name: None,
+                    note_name: None,
                     articulations: Vec::new(),
                 },
                 Pad {
                     note: 23,
                     asset_slot: Some(4),
                     name: None,
+                    note_name: None,
                     articulations: Vec::new(),
                 },
             ],
@@ -351,6 +356,7 @@ mod tests {
             note,
             asset_slot: None,
             name: None,
+            note_name: None,
             articulations: articulations
                 .iter()
                 .map(|&(note, default_row)| PadNote {

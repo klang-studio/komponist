@@ -120,9 +120,10 @@ fn pad_bank() -> PadBank {
         note,
         asset_slot: None,
         name: Some(labels(|l| page(l, page_index))),
+        note_name: None,
         articulations,
     };
-    let tom = |n: u8| labels(move |_| format!("Tom {n}"));
+    let tom = |n: u8| labels(move |l| format!("{} {n}", l.label_kessel_tom()));
     PadBank {
         pads: vec![
             pad(36, 1, Vec::new()),
@@ -135,16 +136,18 @@ fn pad_bank() -> PadBank {
                     art(39, labels(|l| l.label_kessel_clap().into()), false),
                 ],
             ),
-            Pad {
-                note: 42,
-                asset_slot: None,
-                name: Some(labels(|l| page(l, 3))),
-                articulations: vec![
+            pad(
+                42,
+                3,
+                vec![
                     art(46, labels(|l| l.default_name_hat_open().into()), true),
                     art(44, labels(|l| l.label_kessel_pedal().into()), false),
                 ],
+            ),
+            Pad {
+                note_name: Some(tom(1)),
+                ..pad(48, 4, vec![art(45, tom(2), true), art(43, tom(3), true)])
             },
-            pad(48, 4, vec![art(45, tom(2), true), art(43, tom(3), true)]),
             pad(
                 51,
                 5,
