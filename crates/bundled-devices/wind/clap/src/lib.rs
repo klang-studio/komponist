@@ -9,8 +9,8 @@ use nice_plug::prelude::*;
 
 #[derive(Clone, Copy, Enum, PartialEq)]
 enum Model {
-    #[id = "reeds"]
-    #[name = "Reeds"]
+    #[id = "woodwinds"]
+    #[name = "Wood"]
     Option0,
     #[id = "brass"]
     #[name = "Brass"]
@@ -170,6 +170,9 @@ enum WwExciter {
     #[id = "double_reed"]
     #[name = "Double"]
     DoubleReed,
+    #[id = "air_jet"]
+    #[name = "Air jet"]
+    AirJet,
 }
 impl DeviceDefinition for Wind {
     const PUBLISH_FACTORY_PRESETS: bool = true;
@@ -226,7 +229,9 @@ impl AudioDefinition for Wind {
 
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
-        let captions: [(&str, Text); 18] = [
+        let captions: [(&str, Text); 20] = [
+            ("jet_length", Lang::wind_card_jet_length),
+            ("jet_offset", Lang::wind_card_jet_offset),
             ("vibrato", Lang::wind_card_vibrato),
             ("rate", Lang::wind_card_rate),
             ("ww_lip", Lang::wind_card_ww_lip),

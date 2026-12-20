@@ -33,7 +33,9 @@ impl Range {
         let low = size.round() as u8;
         // Cylindrical reeds cover the twelfth plus the upper registers. Conical
         // single reeds narrow by a semitone around the alto bore.
-        let span = if p[WwExciter] > 0. {
+        let span = if crate::exciter::jet::active(p) {
+            36. + 4. * (0.5 - p[JetLength]) + 4. * (0.5 - p[Coverage])
+        } else if p[WwExciter] > 0. {
             42. - 7. * ((size - 34.) / 24.).clamp(0., 1.) + 2. * (1. - taper)
         } else {
             44. - taper
@@ -60,7 +62,15 @@ impl Range {
     }
     pub fn position(self, key: u8, p: &Controls) -> Fingering {
         if p[Model] == 0. {
-            return self.finger(key, p[WwTaper]);
+            // Both ends are open even with a cylindrical flute bore.
+            return self.finger(
+                key,
+                if crate::exciter::jet::active(p) {
+                    1.
+                } else {
+                    p[WwTaper]
+                },
+            );
         }
         let note = self.fold(key);
         let interval = note as f32 - p[BrSize];

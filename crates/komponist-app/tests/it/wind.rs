@@ -10,7 +10,7 @@ use komponist_i18n::Lang;
 use komponist_model::Project;
 
 #[test]
-fn reed_controls_and_demo_phrase() {
+fn wind_controls_and_demo_phrases() {
     let host = komponist_session::device_host::PluginHost::headless_fixture();
     const PLUGIN: &str = "org.klang-studio.komponist.wind";
     if shipped_plugin(&host, PLUGIN).is_none() {
@@ -44,7 +44,15 @@ fn reed_controls_and_demo_phrase() {
         .find(|t| t.name == komponist_app::showcase::wind::BRASS)
         .unwrap();
     assert_eq!(brass.channel.devices[0].plugin.id, PLUGIN);
-    assert!(brass.clips[0].start > track.clips[0].start);
+    let flute = demo
+        .tracks
+        .iter()
+        .find(|t| t.name == komponist_app::showcase::wind::FLUTE)
+        .unwrap();
+    assert_eq!(flute.channel.devices[0].plugin.id, PLUGIN);
+    assert!(
+        track.clips[0].start < flute.clips[0].start && flute.clips[0].start < brass.clips[0].start
+    );
     for lang in Lang::ALL {
         let mut app = App::headless(Project::new("Wind")).with_lang(lang);
         let plugin = shipped_plugin(app.engine().host(), PLUGIN).unwrap();
@@ -83,6 +91,16 @@ fn reed_controls_and_demo_phrase() {
                     .unwrap();
             }
             h.get_by_role_and_label(Role::Slider, label);
+            if page == 1 {
+                for control in [
+                    lang.wind_card_jet_length(),
+                    lang.wind_card_jet_offset(),
+                    lang.wind_coverage(),
+                    lang.wind_air(),
+                ] {
+                    h.get_by_role_and_label(Role::Slider, control);
+                }
+            }
             if page == 3 {
                 continue;
             }

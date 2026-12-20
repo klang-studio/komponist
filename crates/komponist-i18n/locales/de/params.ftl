@@ -2037,6 +2037,16 @@ wind-width = Breite
 wind-ww-exciter = Anregung
 wind-ww-exciter-choice-0 = Einfach
 wind-ww-exciter-choice-1 = Doppelt
+# Wind instrument panel, air jet (design B).
+wind-ww-exciter-choice-2 = Anblasen
+# Wind instrument panel, air jet (design B).
+wind-jet-length = Anblaslänge
+# Wind instrument panel, air jet (design B).
+wind-jet-offset = Anblaswinkel
+# Wind instrument panel, air jet (design B).
+wind-coverage = Abdeckung
+# Wind instrument panel, air jet (design B).
+wind-air = Luft
 wind-ww-size = Größe
 wind-ww-taper = Konizität
 wind-ww-width = Weite
@@ -2062,7 +2072,12 @@ wind-card-rate = Vib.-Tempo
 wind-card-ww-lip = Lippen
 wind-card-priority = Priorität
 wind-card-source = Atemquelle
-wind-card-ww-exciter = Blatttyp
+# Wind instrument panel, air jet (design B).
+wind-card-jet-length = Länge
+# Wind instrument panel, air jet (design B).
+wind-card-jet-offset = Winkel
+# Wind instrument panel, air jet (design B).
+wind-card-ww-exciter = Anregung
 # Wind instrument panel, brass controls (design B).
 wind-brass = Blech
 # Wind instrument panel, brass controls (design B).

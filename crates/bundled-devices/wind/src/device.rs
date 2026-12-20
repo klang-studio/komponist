@@ -31,7 +31,7 @@ pub static SPEC: Spec = Spec {
 };
 
 // Sparse DSP addresses. The generic adapter sends dense spec indices.
-// Model occupies 0, reed parameters start at 64 and brass at 128.
+// Model occupies 0, woodwind parameters start at 64 and brass at 128.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
 pub(crate) enum Wire {
@@ -75,6 +75,11 @@ pub(crate) enum Wire {
     WwOpening = 70,
     WwLip = 71,
     WwDamping = 72,
+    JetLength = 73,
+    JetOffset = 74,
+    Coverage = 75,
+    Air = 76,
+
     Model = 0,
     BrSize = 128,
     Profile = 129,
@@ -92,7 +97,7 @@ pub(crate) enum Wire {
 }
 use Wire::*;
 type AuthorParam = (Wire, &'static str, fn(Lang) -> &'static str);
-const TABLE: [AuthorParam; 54] = [
+const TABLE: [AuthorParam; 58] = [
     (Voices, "voices", Lang::wind_voices),
     (Polyphony, "polyphony", Lang::wind_polyphony),
     (Spread, "spread", Lang::wind_spread),
@@ -147,6 +152,10 @@ const TABLE: [AuthorParam; 54] = [
     (Stop, "stop", Lang::wind_stop),
     (ValveTime, "valve_time", Lang::wind_valve_time),
     (SlideMode, "slide_mode", Lang::wind_slide_mode),
+    (JetLength, "jet_length", Lang::wind_jet_length),
+    (JetOffset, "jet_offset", Lang::wind_jet_offset),
+    (Coverage, "coverage", Lang::wind_coverage),
+    (Air, "air", Lang::wind_air),
 ];
 pub(crate) fn wire(index: usize) -> Option<Wire> {
     TABLE.get(index).map(|p| p.0)
@@ -314,6 +323,7 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                     ParamKind::Enum(vec![
                         t.wind_ww_exciter_choice_0().to_owned(),
                         t.wind_ww_exciter_choice_1().to_owned(),
+                        t.wind_ww_exciter_choice_2().to_owned(),
                     ]),
                     0.0,
                     Unit::None,
@@ -325,7 +335,9 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                 WwReed => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
                 WwOpening => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
                 WwLip => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
-                WwDamping => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                JetLength | JetOffset | Coverage | Air | WwDamping => {
+                    (ParamKind::lin(0., 1.), 0.5, Unit::Percent)
+                }
             };
             ParamInfo::new(id, label(t), kind, default).unit(unit)
         })
@@ -383,6 +395,10 @@ fn layout(t: Lang) -> DeviceLayout {
                 knob_large(2, 1, "ww_lip"),
                 knob(4, 1, "ww_damping"),
                 knob(7, 1, "tuning"),
+                knob_large(0, 2, "jet_length"),
+                knob_large(2, 2, "jet_offset"),
+                knob_large(4, 2, "coverage"),
+                knob_large(6, 2, "air"),
                 knob_large(9, 0, "model"),
             ],
         ),
@@ -416,7 +432,7 @@ fn layout(t: Lang) -> DeviceLayout {
     ])
 }
 fn presets() -> &'static [Preset] {
-    static PRESETS: [Preset; 22] = [
+    static PRESETS: [Preset; 26] = [
         Preset::new(
             "Clarinet",
             &[
@@ -644,6 +660,55 @@ fn presets() -> &'static [Preset] {
                 ("vibrato", 5.0),
                 ("voices", 1.0),
                 ("spread", 0.55),
+            ],
+        ),
+        Preset::new(
+            "Flute",
+            &[
+                ("ww_exciter", 2.),
+                ("ww_size", 60.),
+                ("ww_taper", 0.5),
+                ("vib_type", 0.),
+                ("swell", 0.45),
+            ],
+        ),
+        Preset::new(
+            "Bass Flute",
+            &[
+                ("ww_exciter", 2.),
+                ("ww_size", 48.),
+                ("ww_taper", 0.5),
+                ("ww_width", 0.78),
+                ("jet_length", 0.75),
+                ("vib_type", 0.),
+                ("rate", 4.8),
+            ],
+        ),
+        Preset::new(
+            "Airy Flute",
+            &[
+                ("ww_exciter", 2.),
+                ("ww_size", 60.),
+                ("ww_taper", 0.5),
+                ("air", 0.9),
+                ("noise", 0.52),
+                ("jet_offset", 0.36),
+                ("vib_type", 0.),
+                ("rate", 3.9),
+                ("delay", 480.),
+            ],
+        ),
+        Preset::new(
+            "Woodwind Choir",
+            &[
+                ("ww_exciter", 2.),
+                ("ww_size", 55.),
+                ("coverage", 0.9),
+                ("voices", 1.),
+                ("spread", 0.48),
+                ("air", 0.3),
+                ("vib_type", 0.),
+                ("vibrato", 6.),
             ],
         ),
     ];

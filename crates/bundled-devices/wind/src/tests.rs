@@ -36,7 +36,7 @@ fn contracts() {
     assert_processor_does_not_allocate(&SPEC, |values| {
         komponist_device_core::InternalProcessor::from_dsp(&SPEC, values, dsp())
     });
-    assert_eq!(SPEC.params().len(), 54);
+    assert_eq!(SPEC.params().len(), 58);
     for i in 0..40 {
         assert_eq!(
             device::wire(i).unwrap() as usize,
@@ -268,6 +268,7 @@ fn preset_features_and_block_independence() {
         }
         let key = [
             65, 70, 65, 57, 48, 70, 46, 65, 65, 57, 58, 65, 60, 60, 50, 57, 34, 60, 60, 50, 50, 60,
+            72, 60, 72, 60,
         ][i];
         let mut render = |block| {
             let mut out = [vec![0.; 24000], vec![0.; 24000]];
@@ -385,8 +386,13 @@ fn anchors_and_seeded_geometries_track_rendered_pitch() {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         seed as f64 / u32::MAX as f64
     };
-    for i in 0..39 {
-        apply(&mut w, i % 7);
+    for i in 0..71 {
+        apply(&mut w, if i < 39 { i % 7 } else { 22 });
+        if i >= 39 {
+            for id in ["jet_length", "jet_offset", "coverage"] {
+                set(&mut w, id, rnd());
+            }
+        }
         if i >= 7 {
             for id in ["ww_taper", "ww_width", "ww_colour"] {
                 set(&mut w, id, rnd());
@@ -408,7 +414,7 @@ fn anchors_and_seeded_geometries_track_rendered_pitch() {
 #[test]
 fn attacks_sustain_releases_and_silence_at_three_dynamics() {
     let mut w = Wind::default();
-    for i in (0..7).chain(12..17) {
+    for i in (0..7).chain(12..17).chain(22..24) {
         apply(&mut w, i);
         let r = Range::from(&w.p);
         for key in [r.low, (r.low + r.high) / 2, r.high] {
@@ -492,7 +498,7 @@ fn combined_modulation_agrees_with_filtered_double_rate_render() {
     // Compare against a 96 kHz render at identical control times. Exclude the
     // deliberately uncorrelated noise and the sample-rate-dependent room path.
     let mut w = Wind::default();
-    for i in [0, 5, 12, 14, 17, 18, 20] {
+    for i in [0, 5, 12, 14, 17, 18, 20, 22, 23, 24] {
         apply(&mut w, i);
         for (id, value) in [
             ("growl", 0.7),
@@ -746,6 +752,12 @@ fn live_model_and_mute_changes_are_bounded_and_allocation_free() {
         ("mute", 4.),
         ("br_size", 29.),
         ("model", 0.),
+        ("ww_exciter", 2.),
+        ("jet_length", 0.8),
+        ("jet_offset", 0.2),
+        ("coverage", 0.7),
+        ("air", 0.),
+        ("ww_exciter", 0.),
     ] {
         let index = SPEC.wire(&ParamId::new(id)).unwrap();
         assert_no_alloc(|| w.set_param(index as usize, value));
@@ -1002,6 +1014,92 @@ fn one_sample_edits_preserve_breath_and_velocity_time_constants() {
         let t = i as f32 / 48000.;
         assert!((v.air - (1. - (-t / 0.003).exp())).abs() < 1e-5);
         assert!((v.velocity - (1. - 107. / 127. * (-t / 0.04).exp())).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn flute_anchors_track_the_open_pipe_and_overblow_in_58_ms() {
+    let mut w = Wind::default();
+    for (index, low) in [(22, 60), (23, 48)] {
+        apply(&mut w, index);
+        for id in ["noise", "intonation", "room", "vibrato"] {
+            set(&mut w, id, 0.);
+        }
+        let range = Range::from(&w.p);
+        assert_eq!(range.low, low);
+        if index == 22 {
+            assert_eq!(range.high, 96);
+        }
+        for key in range.low..=range.high {
+            w.reset();
+            w.note_on(key, 84);
+            let audio = render(&mut w, 24000);
+            assert_pitch(&audio[14400..], key, 5.);
+        }
+        for taper in [0., 1.] {
+            w.reset();
+            set(&mut w, "ww_taper", taper);
+            assert_eq!(w.map[low as usize + 11].register, 1);
+            w.note_on(low, 80);
+            render(&mut w, 9600);
+            w.note_on(low + 12, 88);
+            assert_eq!(w.motion().register, 2);
+            render(&mut w, 1392);
+            let voice = w.slots[0].as_ref().unwrap();
+            assert!((voice.current_pitch() - f32::from(low) - 6.).abs() < 0.01);
+            render(&mut w, 1392);
+            assert!(
+                (w.slots[0].as_ref().unwrap().current_pitch() - f32::from(low) - 12.).abs() < 0.01
+            );
+        }
+    }
+}
+
+#[test]
+fn below_the_jet_threshold_only_air_is_audible() {
+    let mut w = Wind::default();
+    apply(&mut w, 22);
+    set(&mut w, "source", 2.);
+    set(&mut w, "breath", 0.03);
+    for air in [0., 0.5, 1.] {
+        w.reset();
+        set(&mut w, "air", air);
+        w.note_on(72, 32);
+        let x = render(&mut w, 6000);
+        if air == 0. {
+            assert_eq!(rms(&x), 0.);
+        } else {
+            assert!(rms(&x) > 0.00001);
+        }
+    }
+    set(&mut w, "air", 0.);
+    set(&mut w, "breath", 0.2);
+    assert!(rms(&render(&mut w, 6000)) > 0.005);
+}
+
+#[test]
+fn jet_controls_shape_the_tone_and_pressure_raises_the_centroid() {
+    let mut w = Wind::default();
+    for (index, key) in [(22, 72.), (23, 60.)] {
+        apply(&mut w, index);
+        let centroid = |w: &Wind, pressure| {
+            let spectrum = spectrum::plan(&w.p, &w.bank, key).get(&w.bank, 0.5, pressure);
+            let power = spectrum.iter().map(|a| a * a).sum::<f32>();
+            spectrum
+                .iter()
+                .enumerate()
+                .map(|(i, a)| (i + 1) as f32 * a * a)
+                .sum::<f32>()
+                / power
+        };
+        assert!(centroid(&w, 0.9) > centroid(&w, 0.1));
+        for id in ["jet_length", "jet_offset", "coverage"] {
+            set(&mut w, id, 0.);
+            let a = centroid(&w, 0.6);
+            set(&mut w, id, 1.);
+            assert!((centroid(&w, 0.6) - a).abs() > 0.001, "{id}");
+            set(&mut w, id, 0.5);
+        }
     }
 }
 

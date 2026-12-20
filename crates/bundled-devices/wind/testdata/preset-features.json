@@ -1,4 +1,24 @@
 {
+  "Airy Flute": {
+    "attack.high": -55.56,
+    "attack.low": -42.65,
+    "attack.mid": -30.14,
+    "attack.peak": -21.44,
+    "attack.rms_l": -28.02,
+    "attack.rms_r": -27.79,
+    "body.high": -54.02,
+    "body.low": -41.6,
+    "body.mid": -28.97,
+    "body.peak": -21.17,
+    "body.rms_l": -26.91,
+    "body.rms_r": -26.61,
+    "release.high": -68.37,
+    "release.low": -55.6,
+    "release.mid": -43.02,
+    "release.peak": -22.63,
+    "release.rms_l": -41.13,
+    "release.rms_r": -40.65
+  },
   "Alto Ballad": {
     "attack.high": -55.45,
     "attack.low": -43.92,
@@ -58,6 +78,26 @@
     "release.peak": -20.56,
     "release.rms_l": -41.11,
     "release.rms_r": -40.69
+  },
+  "Bass Flute": {
+    "attack.high": -65.87,
+    "attack.low": -34.44,
+    "attack.mid": -33.71,
+    "attack.peak": -21.67,
+    "attack.rms_l": -27.87,
+    "attack.rms_r": -27.84,
+    "body.high": -64.17,
+    "body.low": -32.93,
+    "body.mid": -32.02,
+    "body.peak": -21.49,
+    "body.rms_l": -26.41,
+    "body.rms_r": -26.32,
+    "release.high": -78.42,
+    "release.low": -46.65,
+    "release.mid": -45.8,
+    "release.peak": -22.3,
+    "release.rms_l": -40.2,
+    "release.rms_r": -40.03
   },
   "Bassoon": {
     "attack.high": -67.78,
@@ -138,6 +178,26 @@
     "release.peak": -18.35,
     "release.rms_l": -32.21,
     "release.rms_r": -31.94
+  },
+  "Flute": {
+    "attack.high": -62.21,
+    "attack.low": -42.67,
+    "attack.mid": -30.14,
+    "attack.peak": -21.74,
+    "attack.rms_l": -28.04,
+    "attack.rms_r": -27.81,
+    "body.high": -59.44,
+    "body.low": -41.63,
+    "body.mid": -28.97,
+    "body.peak": -21.48,
+    "body.rms_l": -26.93,
+    "body.rms_r": -26.63,
+    "release.high": -73.65,
+    "release.low": -55.64,
+    "release.mid": -43.02,
+    "release.peak": -22.6,
+    "release.rms_l": -41.14,
+    "release.rms_r": -40.66
   },
   "Harmon Trumpet": {
     "attack.high": -48.02,
@@ -438,5 +498,25 @@
     "release.peak": -20.55,
     "release.rms_l": -33.49,
     "release.rms_r": -33.44
+  },
+  "Woodwind Choir": {
+    "attack.high": -62.86,
+    "attack.low": -34.45,
+    "attack.mid": -32.3,
+    "attack.peak": -20.41,
+    "attack.rms_l": -27.32,
+    "attack.rms_r": -27.26,
+    "body.high": -59.19,
+    "body.low": -34.32,
+    "body.mid": -29.88,
+    "body.peak": -19.73,
+    "body.rms_l": -26.13,
+    "body.rms_r": -25.94,
+    "release.high": -71.89,
+    "release.low": -48.8,
+    "release.mid": -43.62,
+    "release.peak": -19.83,
+    "release.rms_l": -40.33,
+    "release.rms_r": -39.97
   }
 }

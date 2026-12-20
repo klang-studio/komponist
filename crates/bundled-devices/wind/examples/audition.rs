@@ -9,8 +9,12 @@ fn main() -> std::io::Result<()> {
     for (i, preset) in SPEC.presets().iter().enumerate() {
         let base = [
             62, 69, 62, 57, 48, 69, 45, 62, 62, 57, 55, 57, 60, 60, 50, 57, 34, 60, 60, 50, 50, 58,
+            72, 60, 72, 60,
         ][i];
-        let voices: &[u8] = if matches!(preset.name, "Sax Section" | "Brass Section") {
+        let voices: &[u8] = if matches!(
+            preset.name,
+            "Sax Section" | "Brass Section" | "Woodwind Choir"
+        ) {
             &[0, 4, 7, 10]
         } else {
             &[0]
@@ -48,6 +52,32 @@ fn main() -> std::io::Result<()> {
                 if i < 12 { 40 } else { 100 },
             )?;
         }
+    }
+    // Isolate octave slurs and flutter tongue with the same flute and phrase.
+    for (name, flutter) in [("Flute octaves", 0.), ("Flute flutter", 0.7)] {
+        let mut wind = Wind::default();
+        for (j, value) in SPEC.preset_values(22).unwrap().into_iter().enumerate() {
+            wind.set_param(j, value);
+        }
+        let index = SPEC
+            .wire(&komponist_model::params::ParamId::new("flutter"))
+            .unwrap();
+        wind.set_param(index as usize, flutter);
+        render(
+            &path,
+            name,
+            wind,
+            0,
+            &[0],
+            &[
+                (60, 61, 110, true),
+                (72, 88, 135, true),
+                (67, 75, 105, true),
+                (79, 98, 142, true),
+                (67, 64, 117, false),
+            ],
+            100,
+        )?;
     }
     // Same third-harmonic trombone phrase as 619k. Only travel time varies.
     for ms in [85, 115] {
