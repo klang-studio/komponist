@@ -305,6 +305,7 @@ impl Recording {
                 content: ClipContent::Midi(MidiClip {
                     takes: vec![Take {
                         name: take,
+                        controllers: Vec::new(),
                         notes: Arc::new(notes),
                     }],
                     active_take: 0,
@@ -530,6 +531,7 @@ fn placeholder_clip(id: ClipId) -> Clip {
         content: ClipContent::Midi(MidiClip {
             takes: vec![Take {
                 name: String::new(),
+                controllers: Vec::new(),
                 notes: Arc::new(Vec::new()),
             }],
             active_take: 0,

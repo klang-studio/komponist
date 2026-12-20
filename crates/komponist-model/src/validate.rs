@@ -435,6 +435,27 @@ fn validate_clip(
                 return fail("loop length out of range");
             }
             for take in &m.takes {
+                let mut controllers = HashSet::new();
+                for lane in &take.controllers {
+                    if !controllers.insert(lane.kind) {
+                        return fail("two lanes for one MIDI controller");
+                    }
+                    if matches!(lane.kind, crate::ControllerKind::Cc(number) if number > 127) {
+                        return fail("MIDI controller number out of range");
+                    }
+                    if !lane
+                        .points
+                        .iter()
+                        .all(|&(tick, value)| in_doc(tick) && value <= 0x3fff)
+                    {
+                        return fail("MIDI controller point out of range");
+                    }
+                    if !lane.points.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                        return fail(
+                            "MIDI controller points not in strictly increasing tick order",
+                        );
+                    }
+                }
                 if !take.notes.is_sorted_by_key(|n| (n.start, n.pitch, n.id)) {
                     return fail("notes not sorted");
                 }

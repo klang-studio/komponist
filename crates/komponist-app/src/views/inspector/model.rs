@@ -154,6 +154,7 @@ mod tests {
     fn takes_show_after_loop_recording() {
         let take = |name: &str, n: usize| Take {
             name: name.into(),
+            controllers: Vec::new(),
             notes: Arc::new(
                 (0..n)
                     .map(|i| komponist_model::Note {

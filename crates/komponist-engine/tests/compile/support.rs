@@ -102,6 +102,7 @@ pub fn take(name: &str, first_id: u64, notes: &[(i64, i64, u8, u8)]) -> Take {
         .collect();
     Take {
         name: name.to_owned(),
+        controllers: Vec::new(),
         notes: Arc::new(notes),
     }
 }

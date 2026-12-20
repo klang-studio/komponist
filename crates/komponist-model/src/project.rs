@@ -881,6 +881,29 @@ pub struct Take {
     pub name: String,
     /// Notes sorted by `start`, then `pitch`, then id.
     pub notes: Arc<Vec<Note>>,
+    /// MIDI controller performance for this take, with at most one lane per kind.
+    pub controllers: Vec<ControllerLane>,
+}
+
+/// A channel-wide MIDI controller that can be recorded into a note clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControllerKind {
+    /// Control Change number, 0 to 127. A 14-bit pair uses the MSB controller number.
+    Cc(u8),
+    /// Pitch bend, centred at 8192.
+    PitchBend,
+    /// Channel pressure.
+    ChannelPressure,
+}
+
+/// Controller values in clip-local time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControllerLane {
+    /// Which MIDI controller this lane drives.
+    pub kind: ControllerKind,
+    /// Points in strictly increasing tick order, with unsigned 14-bit values.
+    pub points: Vec<(Tick, u16)>,
 }
 
 /// A MIDI note inside a clip.

@@ -336,6 +336,7 @@ fn build(
     clip.content = ClipContent::Midi(MidiClip {
         takes: vec![Take {
             name: String::new(),
+            controllers: Vec::new(),
             notes: Arc::new(notes),
         }],
         active_take: 0,

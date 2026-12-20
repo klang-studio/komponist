@@ -756,6 +756,7 @@ pub fn add_clip(
             ClipContent::Midi(MidiClip {
                 takes: vec![Take {
                     name: take_name,
+                    controllers: Vec::new(),
                     notes: Arc::new(notes),
                 }],
                 active_take: 0,
@@ -1352,6 +1353,7 @@ pub fn step_clip_to_midi(project: &Project, clip: ClipId) -> EditResult {
         c.content = ClipContent::Midi(MidiClip {
             takes: vec![Take {
                 name: String::new(),
+                controllers: Vec::new(),
                 notes: Arc::new(notes),
             }],
             active_take: 0,
@@ -1613,6 +1615,7 @@ pub fn add_take(
         let m = midi_mut(c)?;
         m.takes.push(Take {
             name,
+            controllers: Vec::new(),
             notes: Arc::new(Vec::new()),
         });
         m.active_take = m.takes.len() - 1;
