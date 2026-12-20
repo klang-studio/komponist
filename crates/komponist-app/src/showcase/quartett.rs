@@ -39,7 +39,7 @@ pub(super) fn add_track(
         (10, 3, 55, 78),
         (20, 3, 52, 86),
         (26, 3, 55, 80),
-        (32, 8, 12, 64), // C0: arco
+        (32, 8, 18, 64), // F♯0: one continuous bow across the whole phrase
         // Overlap by one sixteenth to keep the bow moving. Only G3 is soft
         // enough to trigger a slide, from E3 on the D string into bar 8.
         (34, 9, 57, 78),
@@ -58,7 +58,7 @@ pub(super) fn add_track(
         NewClip {
             start,
             length: Tick::from_steps(4 * 16),
-            name: "Pizzicato · Arco".into(),
+            name: "Pizzicato · Endless".into(),
             content: NewClipContent::Midi {
                 notes: notes.into(),
                 take_name: String::new(),

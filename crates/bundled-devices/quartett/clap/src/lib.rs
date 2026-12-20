@@ -12,6 +12,16 @@ struct Quartett;
 
 type Text = fn(Lang) -> &'static str;
 
+const ART: [Text; komponist_quartett::Articulation::SWITCHES.len()] = [
+    Lang::quartett_articulation_choice_0,
+    Lang::quartett_articulation_choice_1,
+    Lang::quartett_articulation_choice_2,
+    Lang::quartett_articulation_choice_3,
+    Lang::quartett_articulation_choice_4,
+    Lang::quartett_articulation_choice_5,
+    Lang::quartett_articulation_choice_6,
+];
+
 fn labels(text: impl Fn(Lang) -> &'static str) -> Labels {
     Lang::ALL
         .into_iter()
@@ -65,6 +75,9 @@ enum Articulation {
     #[id = "harmonics"]
     #[name = "Harmonics"]
     Harmonics,
+    #[id = "endless"]
+    #[name = "Endless"]
+    Endless,
 }
 
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -203,21 +216,13 @@ impl AudioDefinition for Quartett {
         fn(&komponist_device_adapter::Parameters, &mut komponist_device_sdk::display::Display),
     > = Some(view::paint);
     fn note_names() -> &'static [NamedNote] {
-        static NAMES: std::sync::OnceLock<[NamedNote; 6]> = std::sync::OnceLock::new();
+        static NAMES: std::sync::OnceLock<[NamedNote; ART.len()]> = std::sync::OnceLock::new();
         NAMES.get_or_init(|| {
-            let labels: [Text; 6] = [
-                Lang::quartett_articulation_choice_0,
-                Lang::quartett_articulation_choice_1,
-                Lang::quartett_articulation_choice_2,
-                Lang::quartett_articulation_choice_3,
-                Lang::quartett_articulation_choice_4,
-                Lang::quartett_articulation_choice_5,
-            ];
             std::array::from_fn(|i| NamedNote {
-                key: 12 + i as u8,
+                key: komponist_quartett::Articulation::SWITCH_KEYS.start + i as u8,
                 kind: NoteKind::KeySwitch,
-                name: labels[i](Lang::En),
-                german: Some(labels[i](Lang::De)),
+                name: ART[i](Lang::En),
+                german: Some(ART[i](Lang::De)),
             })
         })
     }

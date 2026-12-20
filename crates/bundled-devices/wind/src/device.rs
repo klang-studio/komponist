@@ -31,7 +31,7 @@ pub static SPEC: Spec = Spec {
 };
 
 // Sparse DSP addresses. The generic adapter sends dense spec indices.
-// Reserve 0 for the model selector and 128–191 for brass.
+// Model occupies 0, reed parameters start at 64 and brass at 128.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
 pub(crate) enum Wire {
@@ -75,10 +75,24 @@ pub(crate) enum Wire {
     WwOpening = 70,
     WwLip = 71,
     WwDamping = 72,
+    Model = 0,
+    BrSize = 128,
+    Profile = 129,
+    Bell = 130,
+    Cup = 131,
+    Valves = 132,
+    Lips = 133,
+    Tension = 134,
+    Brassiness = 135,
+    Mute = 136,
+    Opening = 137,
+    Stop = 138,
+    ValveTime = 139,
+    SlideMode = 140,
 }
 use Wire::*;
 type AuthorParam = (Wire, &'static str, fn(Lang) -> &'static str);
-const TABLE: [AuthorParam; 40] = [
+const TABLE: [AuthorParam; 54] = [
     (Voices, "voices", Lang::wind_voices),
     (Polyphony, "polyphony", Lang::wind_polyphony),
     (Spread, "spread", Lang::wind_spread),
@@ -119,6 +133,20 @@ const TABLE: [AuthorParam; 40] = [
     (WwOpening, "ww_opening", Lang::wind_ww_opening),
     (WwLip, "ww_lip", Lang::wind_ww_lip),
     (WwDamping, "ww_damping", Lang::wind_ww_damping),
+    (Model, "model", Lang::wind_model),
+    (BrSize, "br_size", Lang::wind_br_size),
+    (Profile, "profile", Lang::wind_profile),
+    (Bell, "bell", Lang::wind_bell),
+    (Cup, "cup", Lang::wind_cup),
+    (Valves, "valves", Lang::wind_valves),
+    (Lips, "lips", Lang::wind_lips),
+    (Tension, "tension", Lang::wind_tension),
+    (Brassiness, "brassiness", Lang::wind_brassiness),
+    (Mute, "mute", Lang::wind_mute),
+    (Opening, "opening", Lang::wind_opening),
+    (Stop, "stop", Lang::wind_stop),
+    (ValveTime, "valve_time", Lang::wind_valve_time),
+    (SlideMode, "slide_mode", Lang::wind_slide_mode),
 ];
 pub(crate) fn wire(index: usize) -> Option<Wire> {
     TABLE.get(index).map(|p| p.0)
@@ -130,6 +158,7 @@ pub fn group_params(group: &str) -> impl Iterator<Item = &'static str> + '_ {
             Voices | Polyphony | Spread | Volume | Tuning | Source | Controller | Breath
             | Priority | Bend => false,
             Distance | Axis | Room | Width => group == "room",
+            Model => group == "instrument",
             _ if *wire as usize >= 64 => group == "instrument",
             _ => group == "player",
         })
@@ -140,6 +169,52 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         .into_iter()
         .map(|(wire, id, label)| {
             let (kind, default, unit) = match wire {
+                Model => (
+                    ParamKind::Enum(vec![
+                        t.wind_model_choice_0().to_owned(),
+                        t.wind_model_choice_1().to_owned(),
+                    ]),
+                    0.,
+                    Unit::None,
+                ),
+                BrSize => (ParamKind::lin(20., 50.), 46., Unit::None),
+                Profile => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Bell => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Cup => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Valves => (
+                    ParamKind::Enum(vec![
+                        t.wind_valves_choice_0().to_owned(),
+                        t.wind_valves_choice_1().to_owned(),
+                        t.wind_valves_choice_2().to_owned(),
+                    ]),
+                    0.,
+                    Unit::None,
+                ),
+                Lips => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Tension => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Brassiness => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Mute => (
+                    ParamKind::Enum(vec![
+                        t.wind_mute_choice_0().to_owned(),
+                        t.wind_mute_choice_1().to_owned(),
+                        t.wind_mute_choice_2().to_owned(),
+                        t.wind_mute_choice_3().to_owned(),
+                        t.wind_mute_choice_4().to_owned(),
+                    ]),
+                    0.,
+                    Unit::None,
+                ),
+                Opening => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Stop => (ParamKind::lin(0., 1.), 0., Unit::Percent),
+                ValveTime => (ParamKind::lin(5., 30.), 12., Unit::Ms),
+                SlideMode => (
+                    ParamKind::Enum(vec![
+                        t.wind_slide_mode_choice_0().to_owned(),
+                        t.wind_slide_mode_choice_1().to_owned(),
+                    ]),
+                    0.,
+                    Unit::None,
+                ),
                 Voices => (
                     ParamKind::Enum(vec![
                         t.wind_voices_choice_0().to_owned(),
@@ -308,6 +383,7 @@ fn layout(t: Lang) -> DeviceLayout {
                 knob_large(2, 1, "ww_lip"),
                 knob(4, 1, "ww_damping"),
                 knob(7, 1, "tuning"),
+                knob_large(9, 0, "model"),
             ],
         ),
         page(
@@ -319,10 +395,28 @@ fn layout(t: Lang) -> DeviceLayout {
                 knob(3, 0, "width"),
             ],
         ),
+        page(
+            t.wind_brass(),
+            vec![
+                knob(0, 0, "br_size"),
+                knob(1, 0, "profile"),
+                knob(2, 0, "bell"),
+                knob_large(3, 0, "cup"),
+                knob_large(5, 0, "valves"),
+                knob_large(7, 0, "valve_time"),
+                knob_large(9, 0, "slide_mode"),
+                knob(0, 1, "lips"),
+                knob_large(1, 1, "tension"),
+                knob_large(3, 1, "brassiness"),
+                knob_large(5, 1, "mute"),
+                knob(7, 1, "opening"),
+                knob(8, 1, "stop"),
+            ],
+        ),
     ])
 }
 fn presets() -> &'static [Preset] {
-    static PRESETS: [Preset; 12] = [
+    static PRESETS: [Preset; 22] = [
         Preset::new(
             "Clarinet",
             &[
@@ -408,6 +502,146 @@ fn presets() -> &'static [Preset] {
                 ("ww_size", 49.0),
                 ("ww_taper", 1.0),
                 ("ww_exciter", 0.0),
+                ("voices", 1.0),
+                ("spread", 0.55),
+            ],
+        ),
+        Preset::new(
+            "Trumpet",
+            &[
+                ("model", 1.0),
+                ("br_size", 46.0),
+                ("profile", 0.12),
+                ("bell", 0.58),
+                ("cup", 0.35),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 8.0),
+            ],
+        ),
+        Preset::new(
+            "Flugelhorn",
+            &[
+                ("model", 1.0),
+                ("br_size", 46.0),
+                ("profile", 0.84),
+                ("bell", 0.34),
+                ("cup", 0.82),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 15.0),
+            ],
+        ),
+        Preset::new(
+            "Trombone",
+            &[
+                ("model", 1.0),
+                ("br_size", 34.0),
+                ("profile", 0.18),
+                ("bell", 0.55),
+                ("cup", 0.44),
+                ("valves", 2.0),
+                ("vib_type", 2.0),
+                ("vibrato", 8.0),
+            ],
+        ),
+        Preset::new(
+            "Horn",
+            &[
+                ("model", 1.0),
+                ("br_size", 29.0),
+                ("profile", 0.45),
+                ("bell", 0.43),
+                ("cup", 0.65),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 4.0),
+            ],
+        ),
+        Preset::new(
+            "Tuba",
+            &[
+                ("model", 1.0),
+                ("br_size", 22.0),
+                ("profile", 0.68),
+                ("bell", 0.45),
+                ("cup", 0.72),
+                ("valves", 1.0),
+                ("vib_type", 2.0),
+                ("vibrato", 4.0),
+            ],
+        ),
+        Preset::new(
+            "Harmon Trumpet",
+            &[
+                ("model", 1.0),
+                ("br_size", 46.0),
+                ("profile", 0.12),
+                ("bell", 0.58),
+                ("cup", 0.35),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 0.0),
+                ("mute", 3.0),
+                ("opening", 0.25),
+            ],
+        ),
+        Preset::new(
+            "Shout Trumpet",
+            &[
+                ("model", 1.0),
+                ("br_size", 46.0),
+                ("profile", 0.08),
+                ("bell", 0.72),
+                ("cup", 0.24),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 10.0),
+                ("brassiness", 0.9),
+                ("growl", 0.18),
+                ("tongue", 0.85),
+            ],
+        ),
+        Preset::new(
+            "Trombone Glissando",
+            &[
+                ("model", 1.0),
+                ("br_size", 34.0),
+                ("profile", 0.18),
+                ("bell", 0.55),
+                ("cup", 0.44),
+                ("valves", 2.0),
+                ("vib_type", 2.0),
+                ("vibrato", 8.0),
+                ("glide", 115.0),
+            ],
+        ),
+        Preset::new(
+            "Plunger Trombone",
+            &[
+                ("model", 1.0),
+                ("br_size", 34.0),
+                ("profile", 0.18),
+                ("bell", 0.55),
+                ("cup", 0.44),
+                ("valves", 2.0),
+                ("vib_type", 2.0),
+                ("vibrato", 8.0),
+                ("mute", 4.0),
+                ("opening", 0.36),
+            ],
+        ),
+        Preset::new(
+            "Brass Section",
+            &[
+                ("model", 1.0),
+                ("br_size", 40.0),
+                ("profile", 0.23),
+                ("bell", 0.55),
+                ("cup", 0.45),
+                ("valves", 0.0),
+                ("vib_type", 2.0),
+                ("vibrato", 5.0),
                 ("voices", 1.0),
                 ("spread", 0.55),
             ],

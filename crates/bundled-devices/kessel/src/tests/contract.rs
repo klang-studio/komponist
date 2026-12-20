@@ -5,7 +5,10 @@ use super::*;
 #[test]
 fn every_parameter_has_a_unique_slot_in_its_objects_block() {
     let mut seen = BTreeMap::new();
-    for (wire, (obj, slot)) in routes().into_iter().enumerate() {
+    let bindings = &engine_parameters().bindings;
+    assert_eq!(bindings.len(), SPEC.params().len());
+    for (wire, binding) in bindings.iter().enumerate() {
+        let (obj, slot) = (binding.object, binding.slot);
         assert!(slot < BLOCK, "wire {wire}: slot {slot}");
         let concept = obj.block_start() + slot;
         if let Some(other) = seen.insert(concept, wire) {
@@ -65,7 +68,7 @@ fn sample_parameters_keep_their_core_index_and_concept_slot() {
         ("kit_resonance", 170, Obj::Kit, 7, 391),
         ("kit_volume", 171, Obj::Kit, 8, 392),
     ];
-    let routes = routes();
+    let bindings = &engine_parameters().bindings;
     assert_eq!(SPEC.params().len(), 172, "parameter count");
     for (id, index, obj, slot, concept) in EXPECTED {
         assert_eq!(
@@ -73,8 +76,26 @@ fn sample_parameters_keep_their_core_index_and_concept_slot() {
             Some(index),
             "core index of {id}"
         );
-        assert_eq!(routes[index], (obj, slot), "concept slot of {id}");
+        let binding = bindings[index];
+        assert_eq!(
+            (binding.object, binding.slot),
+            (obj, slot),
+            "concept slot of {id}"
+        );
         assert_eq!(obj.block_start() + slot, concept, "concept number of {id}");
+    }
+}
+
+#[test]
+fn engine_defaults_match_the_published_parameters() {
+    let engine = Engine::new(RATE);
+    for (binding, param) in engine_parameters().bindings.iter().zip(SPEC.params()) {
+        assert_eq!(
+            engine.values(binding.object as usize)[binding.slot],
+            param.default as f32,
+            "default of {}",
+            param.id.as_str()
+        );
     }
 }
 

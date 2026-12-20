@@ -108,10 +108,10 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1, Pipe 2.
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1, Trumpet 1, Pipe 2.
     assert_eq!(
         count,
-        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2
+        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2
     );
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
@@ -162,6 +162,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Tines", &[(0, "Velvet")]),
         ("Upright", &[(0, "Parlour")]),
         ("Tenor", &[(0, "Tenor Sax")]),
+        ("Trumpet", &[(0, "Trumpet")]),
         ("Cello", &[(0, "Quartet Desk")]),
         ("Chip", &[(0, "Chip Chord")]),
         (pipe::TONEWHEEL_TRACK, &[(0, pipe::TONEWHEEL_PRESET)]),
@@ -281,6 +282,7 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
                         | komponist_app::showcase::quartett::TRACK
                         | komponist_app::showcase::wind::TRACK
+                        | komponist_app::showcase::wind::BRASS
                         | pipe::TONEWHEEL_TRACK
                         | pipe::PIPES_TRACK
                         | kessel::TRACK
@@ -288,7 +290,7 @@ fn check_song(showcase: &Project) {
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 16);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 17);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -757,7 +759,7 @@ fn the_demo_cello_switches_to_a_bowed_swell_with_portamento() {
     let mut app = App::headless(project.clone());
     step_until(&mut app, "cello switches", |app| {
         let host = app.engine().host();
-        host.native_layout(device).is_some() && host.note_names(device).len() == 6
+        host.native_layout(device).is_some() && host.note_names(device).len() == 7
     });
     check_cello(&project, app.engine().host());
 }
@@ -772,17 +774,17 @@ fn check_cello(project: &Project, host: &dyn DeviceHost) {
     let ClipContent::Midi(midi) = &clip.content else {
         unreachable!()
     };
-    let [pizz, plucks @ .., arco, a, e, g] = midi.active().notes.as_slice() else {
-        panic!("expected pizzicato and arco phrases")
+    let [pizz, plucks @ .., endless, a, e, g] = midi.active().notes.as_slice() else {
+        panic!("expected pizzicato and endless phrases")
     };
-    assert_eq!((pizz.pitch, arco.pitch), (15, 12));
+    assert_eq!((pizz.pitch, endless.pitch), (15, 18));
     assert!(!plucks.is_empty());
     assert!(
         plucks
             .iter()
-            .all(|n| n.pitch >= 18 && pizz.start < n.start && n.start + n.length <= arco.start)
+            .all(|n| n.pitch > 18 && pizz.start < n.start && n.start + n.length <= endless.start)
     );
-    assert!(arco.start < a.start);
+    assert!(endless.start < a.start);
     assert_eq!((a.pitch, e.pitch, g.pitch), (57, 52, 55));
     assert!(a.start + a.length > e.start && e.start + e.length > g.start);
     let value = |name| {

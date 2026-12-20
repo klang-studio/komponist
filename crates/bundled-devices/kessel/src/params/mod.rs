@@ -18,6 +18,8 @@
 //! automation use the string ids (the host the CLAP IDs), so the table's order, and with it the
 //! core index, may change between versions.
 
+use std::sync::OnceLock;
+
 use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo, ParamKind, Scale, Unit};
 
@@ -387,39 +389,55 @@ pub(crate) enum Effect {
     Live,
 }
 
-/// The effect of every parameter, by core index (non-RT).
-pub(crate) fn effects() -> Vec<Effect> {
-    table(Lang::De)
-        .into_iter()
-        .map(|d| {
-            let id = d.info.id.as_str();
-            if d.obj == Obj::Kit {
-                match d.slot {
-                    kit::TUNE => Effect::KitTune,
-                    kit::PERSPECTIVE | kit::WIDTH | kit::VOLUME | kit::ROOM | kit::OVERHEADS => {
-                        Effect::Mix
-                    }
-                    _ => Effect::Live,
-                }
-            } else {
-                match d.slot {
-                    common::MODEL => Effect::Model,
-                    common::PAN | common::LEVEL => Effect::Mix,
-                    common::TUNE => Effect::Tune,
-                    _ if id.starts_with("clap_") => Effect::Live,
-                    s if s >= common::FM => Effect::Live,
-                    s if s >= common::ANALOG => Effect::Analog,
-                    _ => Effect::Acoustic,
-                }
-            }
-        })
-        .collect()
+/// DSP routing and invalidation for one core index.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ParameterBinding {
+    pub object: Obj,
+    pub slot: usize,
+    pub effect: Effect,
 }
 
-/// The concept slot `(object, slot)` of every parameter, by core index.
-pub fn routes() -> Vec<(Obj, usize)> {
-    table(Lang::De)
-        .into_iter()
-        .map(|d| (d.obj, d.slot))
-        .collect()
+pub(crate) struct EngineParameters {
+    pub bindings: Box<[ParameterBinding]>,
+    pub defaults: [[f32; BLOCK]; Obj::ALL.len()],
+}
+
+/// DSP metadata and initial values, derived together from the parameter table on first use
+/// (non-RT). Engines share this metadata and keep their own copies of the values.
+pub(crate) fn engine_parameters() -> &'static EngineParameters {
+    static PARAMETERS: OnceLock<EngineParameters> = OnceLock::new();
+    PARAMETERS.get_or_init(|| {
+        let mut defaults = [[0.0; BLOCK]; Obj::ALL.len()];
+        let bindings = table(Lang::De)
+            .into_iter()
+            .map(|def| {
+                defaults[def.obj as usize][def.slot] = def.info.default as f32;
+                ParameterBinding {
+                    object: def.obj,
+                    slot: def.slot,
+                    effect: effect(&def),
+                }
+            })
+            .collect();
+        EngineParameters { bindings, defaults }
+    })
+}
+
+fn effect(def: &Def) -> Effect {
+    if def.obj == Obj::Kit {
+        return match def.slot {
+            kit::TUNE => Effect::KitTune,
+            kit::PERSPECTIVE | kit::WIDTH | kit::VOLUME | kit::ROOM | kit::OVERHEADS => Effect::Mix,
+            _ => Effect::Live,
+        };
+    }
+    match def.slot {
+        common::MODEL => Effect::Model,
+        common::PAN | common::LEVEL => Effect::Mix,
+        common::TUNE => Effect::Tune,
+        _ if def.info.id.as_str().starts_with("clap_") => Effect::Live,
+        slot if slot >= common::FM => Effect::Live,
+        slot if slot >= common::ANALOG => Effect::Analog,
+        _ => Effect::Acoustic,
+    }
 }

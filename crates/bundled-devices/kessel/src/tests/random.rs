@@ -18,7 +18,7 @@
 use super::*;
 use crate::filter::Rng;
 use crate::grid::GRID;
-use crate::params::{Effect, effects, routes};
+use crate::params::Effect;
 
 const FADE: usize = 480;
 /// Frames after a strike that the step bound leaves out: the onset and the early attack, which
@@ -95,12 +95,14 @@ fn render_into(e: &mut Engine, rng: &mut Rng, frames: usize, out: &mut [Vec<f32>
 /// One random sequence: the actions at their frames, then a final panic and a silent tail.
 fn sequence(rng: &mut Rng, with_models: bool) -> (Vec<(usize, Action)>, usize) {
     let arts = arts();
-    let effects = effects();
+    let bindings = &engine_parameters().bindings;
     let count = SPEC.params().len();
     let models: Vec<usize> = (0..count)
-        .filter(|i| effects[*i] == Effect::Model)
+        .filter(|i| bindings[*i].effect == Effect::Model)
         .collect();
-    let mixer: Vec<usize> = (0..count).filter(|i| effects[*i] == Effect::Mix).collect();
+    let mixer: Vec<usize> = (0..count)
+        .filter(|i| bindings[*i].effect == Effect::Mix)
+        .collect();
     let room_size = wire("kit_room_size");
     let mut at = 0;
     let mut actions = Vec::new();
@@ -126,7 +128,7 @@ fn sequence(rng: &mut Rng, with_models: bool) -> (Vec<(usize, Action)>, usize) {
             12 => Action::Set(room_size, random_value(rng, room_size)),
             13 | 14 => {
                 let index = (rng.next_u32() as usize) % count;
-                if effects[index] == Effect::Model && !with_models {
+                if bindings[index].effect == Effect::Model && !with_models {
                     continue;
                 }
                 Action::Set(index, random_value(rng, index))
@@ -157,7 +159,7 @@ fn apply(e: &mut Engine, action: Action) {
 /// The invariants of one sequence; `Err` describes the first broken one.
 fn check(seed: u32) -> Result<(), String> {
     let mut rng = Rng::new(seed);
-    let effects = effects();
+    let bindings = &engine_parameters().bindings;
     let (actions, total) = sequence(&mut rng, true);
     let mut e = Engine::new(RATE);
     let mut out = [Vec::new(), Vec::new()];
@@ -186,7 +188,7 @@ fn check(seed: u32) -> Result<(), String> {
                     free[at..(at + onset).min(total)].fill(true);
                     panic_at = None;
                 }
-                Action::Set(index, _) if effects[index] == Effect::Mix => {
+                Action::Set(index, _) if bindings[index].effect == Effect::Mix => {
                     free[at..(at + MIX_RAMP).min(total)].fill(true);
                 }
                 Action::Panic => panic_at = panic_at.or(Some(at)),
@@ -242,8 +244,7 @@ fn check(seed: u32) -> Result<(), String> {
 /// blocks, renders the same. The sequences keep every part on its model.
 fn check_twin(seed: u32) -> Result<(), String> {
     let mut rng = Rng::new(seed);
-    let effects = effects();
-    let routes = routes();
+    let bindings = &engine_parameters().bindings;
     let count = SPEC.params().len();
     let models: Vec<(&str, f64)> = every_model(0.0)
         .into_iter()
@@ -262,13 +263,17 @@ fn check_twin(seed: u32) -> Result<(), String> {
         models.iter().find(|(m, _)| *m == id).map(|(_, v)| *v)
     };
     let inactive: Vec<usize> = (0..count)
-        .filter(|i| match (effects[*i], model_of(routes[*i].0)) {
-            (Effect::Acoustic, Some(m)) => m == 1.0,
-            (Effect::Analog, Some(m)) => m == 0.0,
-            _ => false,
-        })
+        .filter(
+            |i| match (bindings[*i].effect, model_of(bindings[*i].object)) {
+                (Effect::Acoustic, Some(m)) => m == 1.0,
+                (Effect::Analog, Some(m)) => m == 0.0,
+                _ => false,
+            },
+        )
         .collect();
-    let mixer: Vec<usize> = (0..count).filter(|i| effects[*i] == Effect::Mix).collect();
+    let mixer: Vec<usize> = (0..count)
+        .filter(|i| bindings[*i].effect == Effect::Mix)
+        .collect();
     let (shared, total) = sequence(&mut rng, false);
     let mut a = engine_with(RATE, &models);
     let mut b = engine_with(RATE, &models);
