@@ -1,14 +1,14 @@
-//! Two-bar wind phrases with overlapping notes for the mono breath model.
+//! Wind performances in Night Drive, from a slurred tenor line to polyphonic brass hits.
 use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::{ControllerKind, ControllerLane, Hue, Project, Tick};
 use std::sync::Arc;
 
 /// Track and factory preset in Night Drive.
 pub const TRACK: &str = "Tenor";
-/// Automatic breath keeps the phrase playable without recorded controllers.
+/// Factory starting point for the tenor's MIDI-controlled breath performance.
 pub const PRESET: &str = "Tenor Sax";
 
-/// Brass response in the second half.
+/// Polyphonic brass response in the second half.
 pub const BRASS: &str = "Trumpet";
 
 /// Flute response before the brass entrance.
@@ -39,7 +39,12 @@ fn add_part(
         Part::Tenor => (TRACK, PRESET, 2, "Tenor · Legato", -6.0, 0.18),
         Part::Flute => (FLUTE, FLUTE, 6, "Flute · Octave", -10.0, 0.12),
     };
-    let prepared = super::prepare_device(host, "wind", Some(preset), &[], &[])?;
+    let player: &[(&str, f64)] = match part {
+        Part::Tenor => &[("source", 1.0), ("controller", 0.0), ("growl", 0.12)],
+        Part::Trumpet => &[("voices", 1.0)],
+        Part::Flute => &[],
+    };
+    let prepared = super::prepare_device(host, "wind", Some(preset), player, &[])?;
     let (next, id) = edits::add_track(
         project,
         NewTrack {
@@ -51,35 +56,46 @@ fn add_part(
         },
     )
     .expect("showcase wind track");
-    let notes = match part {
-        Part::Trumpet => [
-            (2, 3, 64, 76),
-            (6, 3, 67, 86),
-            (10, 7, 69, 92),
-            (16, 4, 67, 78),
-            (23, 5, 64, 72),
+    let notes: &[(i64, i64, u8, u8)] = match part {
+        // Syncopated A-minor and G voicings answer the Chapel organ.
+        Part::Trumpet => &[
+            (2, 2, 60, 75),
+            (2, 2, 64, 82),
+            (2, 2, 69, 80),
+            (9, 2, 57, 78),
+            (9, 2, 64, 83),
+            (9, 2, 72, 81),
+            (19, 2, 59, 74),
+            (19, 2, 62, 78),
+            (19, 2, 67, 82),
+            (26, 3, 55, 74),
+            (26, 3, 62, 80),
+            (26, 3, 71, 84),
         ],
-        Part::Flute => [
+        Part::Flute => &[
             (2, 4, 64, 62),
             (5, 6, 76, 80),
             (10, 5, 74, 73),
             (14, 6, 72, 68),
             (23, 6, 69, 58),
         ],
-        Part::Tenor => [
+        Part::Tenor => &[
             (2, 4, 57, 78),
             (5, 4, 60, 83),
             (8, 6, 64, 91),
             (17, 3, 62, 75),
             (23, 6, 60, 68),
         ],
-    }
-    .map(|(start, length, pitch, velocity)| NewNote {
-        start: Tick::from_steps(start),
-        length: Tick::from_steps(length),
-        pitch,
-        velocity,
-    });
+    };
+    let notes = notes
+        .iter()
+        .map(|&(start, length, pitch, velocity)| NewNote {
+            start: Tick::from_steps(start),
+            length: Tick::from_steps(length),
+            pitch,
+            velocity,
+        })
+        .collect();
     let (mut next, clip_id) = edits::add_clip(
         &next,
         id,
@@ -88,36 +104,58 @@ fn add_part(
             length: Tick::from_steps(2 * 16),
             name: clip.into(),
             content: NewClipContent::Midi {
-                notes: notes.into(),
+                notes,
                 take_name: String::new(),
             },
         },
     )
     .expect("showcase wind clip");
     if matches!(part, Part::Tenor) {
+        // Keep the breath continuous across the slur, then give each answer its own attack.
+        let breath = ControllerLane {
+            kind: ControllerKind::Cc(2),
+            high_resolution: false,
+            linear: true,
+            initial: None,
+            points: [
+                (0, 0),
+                (2, 64),
+                (6, 79),
+                (9, 94),
+                (12, 87),
+                (14, 70),
+                (16, 0),
+                (17, 73),
+                (19, 62),
+                (21, 0),
+                (23, 58),
+                (25, 82),
+                (28, 57),
+                (30, 0),
+            ]
+            .map(|(step, value)| (Tick::from_steps(step), value << 7))
+            .into(),
+        };
         // Bend gently into the sustained answer, then settle back to concert pitch.
-        next = edits::set_take_controllers(
-            &next,
-            clip_id,
-            vec![ControllerLane {
-                kind: ControllerKind::PitchBend,
-                high_resolution: false,
-                linear: true,
-                initial: None,
-                points: [
-                    (0, 8192),
-                    (8, 8192),
-                    (10, 7520),
-                    (12, 8192),
-                    (23, 8192),
-                    (26, 8600),
-                    (29, 8192),
-                ]
-                .map(|(step, value)| (Tick::from_steps(step), value))
-                .into(),
-            }],
-        )
-        .expect("showcase pitch-bend performance");
+        let bend = ControllerLane {
+            kind: ControllerKind::PitchBend,
+            high_resolution: false,
+            linear: true,
+            initial: None,
+            points: [
+                (0, 8192),
+                (8, 8192),
+                (10, 7520),
+                (12, 8192),
+                (23, 8192),
+                (26, 8600),
+                (29, 8192),
+            ]
+            .map(|(step, value)| (Tick::from_steps(step), value))
+            .into(),
+        };
+        next = edits::set_take_controllers(&next, clip_id, vec![breath, bend])
+            .expect("showcase tenor controller performance");
     }
     let track = Arc::make_mut(next.tracks.iter_mut().find(|t| t.id == id).unwrap());
     track.channel.volume_db = level;
