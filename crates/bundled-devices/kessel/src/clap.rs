@@ -145,7 +145,8 @@ pub(crate) struct Group {
 }
 
 pub(crate) const GROUP: Group = Group {
-    st: 7.0,
+    // Keeps the ensemble's burst count in range with the tuned crossfade.
+    st: 7.25,
     tilt: 2.0,
     low: 6.0,
     thud_f: 500.0,
