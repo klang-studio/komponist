@@ -18,7 +18,7 @@ use super::{Wind, WindPlugin};
 #[test]
 fn the_layout_uses_unique_stable_clap_ids_and_exposes_the_parts() {
     use komponist_device_sdk::{NativeClapLayout, compile};
-    super::layout_contract::assert_localized_bindings::<WindPlugin>(40);
+    super::layout_contract::assert_localized_bindings::<WindPlugin>(54);
     let check = Instance::new::<WindPlugin>();
     // SAFETY: the live instance and panel belong to this plugin.
     unsafe { compile::<WindPlugin>(check.0, &WindPlugin::panel()) }.unwrap();

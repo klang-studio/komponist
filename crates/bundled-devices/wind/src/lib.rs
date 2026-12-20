@@ -1,4 +1,4 @@
-//! Wind. Continuous reed geometry with directly tuned additive voices.
+//! Wind. Continuous reed and brass geometry with directly tuned additive voices.
 #![forbid(unsafe_code)]
 mod bore;
 mod breath;
@@ -10,6 +10,7 @@ mod spectrum;
 mod tuning;
 mod voice;
 mod exciter {
+    pub mod lip;
     pub mod reed;
     pub mod tongue;
 }
@@ -19,7 +20,7 @@ use komponist_device_core::Dsp;
 use register::{Fingering, Range};
 use voice::Voice;
 
-struct Controls([f32; 73]);
+struct Controls([f32; 141]);
 impl std::ops::Index<Wire> for Controls {
     type Output = f32;
     fn index(&self, w: Wire) -> &f32 {
@@ -57,7 +58,7 @@ pub fn dsp() -> Box<dyn Dsp> {
 }
 impl Default for Wind {
     fn default() -> Self {
-        let mut p = Controls([0.; 73]);
+        let mut p = Controls([0.; 141]);
         for (i, v) in SPEC.defaults().into_iter().enumerate() {
             p.0[device::wire(i).unwrap() as usize] = v as f32;
         }
@@ -88,7 +89,7 @@ impl Wind {
     }
     fn table(p: &Controls) -> [Fingering; 128] {
         let range = Range::from(p);
-        std::array::from_fn(|k| range.finger(k as u8, p[WwTaper]))
+        std::array::from_fn(|k| range.position(k as u8, p))
     }
     pub fn motion(&self) -> motion::Motion {
         let mut m = motion::Motion::default();
@@ -101,6 +102,8 @@ impl Wind {
                 m.note = v.finger.note;
                 m.register = v.finger.register;
                 m.breath = v.air;
+                m.valves = v.valves();
+                m.slide = v.slide();
             }
         }
         m
@@ -123,7 +126,7 @@ impl Wind {
     fn release(&mut self, key: Option<u8>, steal: bool) {
         for v in self.slots.iter_mut().flatten() {
             if key.is_none_or(|k| k == v.key) {
-                v.off(self.sr, steal);
+                v.off(&self.p, self.sr, steal);
             }
         }
     }
@@ -161,7 +164,7 @@ impl Wind {
                 if choke {
                     *slot = None;
                 } else if fallback.is_none() {
-                    v.off(self.sr, false);
+                    v.off(&self.p, self.sr, false);
                 }
             }
         }
@@ -183,6 +186,10 @@ impl Wind {
         if mono {
             let legato = self.p[Legato];
             if let Some(old) = self.slots.iter_mut().flatten().max_by_key(|x| x.serial)
+                && !(self.p[Model] > 0.
+                    && self.p[Valves] == 2.
+                    && self.p[SlideMode] > 0.
+                    && (old.finger.slide - finger.slide).abs() > 0.05)
                 && ((overlap && legato == 0.) || (legato == 1. && old.air > 0.04))
             {
                 self.previous = Some(finger.note as f32);
@@ -194,7 +201,7 @@ impl Wind {
         } else {
             for voice in self.slots.iter_mut().flatten() {
                 if voice.key == key && voice.address == self.addresses[key as usize] {
-                    voice.off(self.sr, false);
+                    voice.off(&self.p, self.sr, false);
                 }
             }
             self.limit(self.p[Polyphony] as usize - 1);
@@ -251,7 +258,7 @@ impl Wind {
                 .filter(|v| v.release.is_none())
                 .min_by(|a, b| a.air.total_cmp(&b.air).then(a.serial.cmp(&b.serial)))
                 .unwrap();
-            voice.off(self.sr, true);
+            voice.off(&self.p, self.sr, true);
         }
     }
 }
@@ -303,10 +310,26 @@ impl Dsp for Wind {
                     self.start(key, v, true);
                 }
             }
-            _ if w as usize >= 64 => {
-                self.map = Self::table(&self.p);
+            _ if w == Model || w as usize >= 64 => {
+                if matches!(
+                    w,
+                    Model | BrSize | Profile | Cup | Valves | WwSize | WwTaper | WwExciter
+                ) {
+                    self.map = Self::table(&self.p);
+                }
                 for voice in self.slots.iter_mut().flatten() {
-                    let duration = if w == WwExciter { 0.020 } else { 0.030 };
+                    let f = self.map[voice.key as usize];
+                    if f.note != voice.finger.note {
+                        voice
+                            .pitch
+                            .start(voice.pitch.current, f.note as f32, 30., self.sr);
+                    }
+                    voice.move_to(f);
+                    let duration = if w == WwExciter || w == Model {
+                        0.020
+                    } else {
+                        0.030
+                    };
                     voice.reshape(&self.bank, &self.p, (duration * self.sr) as usize, self.sr);
                 }
             }
