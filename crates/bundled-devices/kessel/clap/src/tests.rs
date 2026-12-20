@@ -133,7 +133,7 @@ fn the_pad_bank_is_the_kit_in_tabs() {
 /// group.
 #[test]
 fn every_part_is_a_parameter_group_with_the_factory_kits() {
-    let (groups, presets) = param_groups();
+    let groups = param_groups();
     let mut all: Vec<&str> = groups
         .iter()
         .flat_map(|g| g.params.iter().map(ParamId::as_str))
@@ -147,20 +147,83 @@ fn every_part_is_a_parameter_group_with_the_factory_kits() {
         Kessel::SPEC.params().len(),
         "a parameter is in no group"
     );
-    for group in &groups {
-        let names: Vec<&str> = presets
-            .iter()
-            .filter(|p| p.group == group.key)
-            .map(|p| p.name["en"].as_str())
-            .collect();
-        let kits: Vec<&str> = Kessel::SPEC.presets().iter().map(|p| p.name).collect();
-        assert_eq!(names, kits, "{}", group.key);
-    }
     let layout = super::layout_contract::read_layout::<KesselPlugin>();
     assert_eq!(
         layout["param_groups"].as_array().unwrap().len(),
         PARTS.len()
     );
+    let presets = layout["group_presets"].as_array().unwrap();
+    let kits: Vec<&str> = Kessel::SPEC.presets().iter().map(|kit| kit.name).collect();
+    assert_eq!(presets.len(), groups.len() * kits.len());
+    for (group, presets) in groups.iter().zip(presets.chunks_exact(kits.len())) {
+        for (preset, name) in presets.iter().zip(&kits) {
+            assert_eq!(preset["group"], group.key);
+            assert_eq!(preset["name"]["en"], *name);
+            let values = preset["values"].as_array().unwrap();
+            assert_eq!(values.len(), group.params.len(), "{name} / {}", group.key);
+            for (value, id) in values.iter().zip(&group.params) {
+                assert_eq!(value["param_id"], layout["author_ids"][id.as_str()]);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_part_preset_values_match_the_loaded_factory_kit_over_clap() {
+    use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_plugin_params};
+    use clap_sys::ext::preset_load::{CLAP_EXT_PRESET_LOAD, clap_plugin_preset_load};
+    use clap_sys::factory::preset_discovery::CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN;
+    use std::{ffi::CString, ptr};
+
+    let layout = super::layout_contract::read_layout::<KesselPlugin>();
+    let presets = layout["group_presets"].as_array().unwrap();
+    let instance = Instance::new::<KesselPlugin>();
+    let plugin = instance.0;
+    // SAFETY: The test owns the initialized plugin on the main thread. The extension queries
+    // request the two standard tables, and each argument lives through its callback.
+    unsafe {
+        let extension = (*plugin).get_extension.unwrap();
+        let load = extension(plugin, CLAP_EXT_PRESET_LOAD.as_ptr())
+            .cast::<clap_plugin_preset_load>()
+            .as_ref()
+            .expect("preset load extension")
+            .from_location
+            .unwrap();
+        let get_value = extension(plugin, CLAP_EXT_PARAMS.as_ptr())
+            .cast::<clap_plugin_params>()
+            .as_ref()
+            .expect("params extension")
+            .get_value
+            .unwrap();
+
+        for kit in Kessel::SPEC.presets() {
+            let key = CString::new(kit.name).unwrap();
+            assert!(load(
+                plugin,
+                CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+                ptr::null(),
+                key.as_ptr()
+            ));
+            for preset in presets
+                .iter()
+                .filter(|preset| preset["name"]["en"] == kit.name)
+            {
+                for value in preset["values"].as_array().unwrap() {
+                    let wire = value["param_id"].as_u64().unwrap() as u32;
+                    let expected = value["value"].as_f64().unwrap();
+                    let mut actual = f64::NAN;
+                    assert!(get_value(plugin, wire, &mut actual));
+                    // JSON round-tripping can differ by one f64 ULP. The CLAP binding uses f32
+                    // for continuous values and integer steps for stepped values.
+                    assert_eq!(
+                        actual as f32, expected as f32,
+                        "{} / {} / CLAP parameter {wire}",
+                        kit.name, preset["group"],
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Feeds a CLAP note event to a Kessel DSP the way the device adapter does: translated by the

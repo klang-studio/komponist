@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use komponist_device_core::pinned_clap_state;
+use komponist_device_core::{Spec, pinned_clap_state};
 use komponist_device_sdk::clap_abi::{
     ext::{
         log::{CLAP_EXT_LOG, CLAP_LOG_WARNING, clap_host_log},
@@ -20,10 +20,55 @@ use komponist_device_sdk::clap_abi::{
     universal_plugin_id::clap_universal_plugin_id,
     version::CLAP_VERSION,
 };
+use komponist_device_sdk::{GroupPreset, ParamGroup};
 use nice_plug::prelude::ClapPlugin;
 use nice_plug::wrapper::clap::{LibraryWorkers, PluginDescriptor, Wrapper};
 
 use crate::DeviceDefinition;
+
+/// Projects each factory preset of `spec` onto each declared group, in group and preset order.
+/// Values are in the CLAP plain domain, including the default values of unchanged group members.
+/// Factory preset names use the panel's default locale.
+///
+/// Returns `None` if a group or a factory preset refers to an unknown model parameter.
+pub fn factory_group_presets(
+    spec: &'static Spec,
+    groups: &[ParamGroup],
+    default_locale: &str,
+) -> Option<Vec<GroupPreset>> {
+    let params = spec.params();
+    let factory_values: Vec<_> = spec
+        .presets()
+        .iter()
+        .enumerate()
+        .map(|(index, preset)| Some((preset.name, spec.preset_values(index)?)))
+        .collect::<Option<_>>()?;
+    let mut presets = Vec::new();
+    for group in groups {
+        let wires: Vec<_> = group
+            .params
+            .iter()
+            .map(|id| spec.wire(id).map(|wire| wire as usize))
+            .collect::<Option<_>>()?;
+        for (name, values) in &factory_values {
+            presets.push(GroupPreset {
+                group: group.key.clone(),
+                name: [(default_locale.to_owned(), (*name).to_owned())].into(),
+                values: wires
+                    .iter()
+                    .map(|&wire| {
+                        let info = &params[wire];
+                        (
+                            info.id.clone(),
+                            pinned_clap_state::to_clap(info, values[wire]),
+                        )
+                    })
+                    .collect(),
+            });
+        }
+    }
+    Some(presets)
+}
 
 /// Metadata for an embedded preset. The load key is stable independently of its label.
 #[doc(hidden)]
