@@ -329,12 +329,10 @@ impl Dsp for Wind {
                 }
                 for voice in self.slots.iter_mut().flatten() {
                     let f = self.map[voice.key as usize];
-                    if f.note != voice.finger.note {
-                        voice
-                            .pitch
-                            .start(voice.pitch.current, f.note as f32, 30., self.sr);
+                    if voice.serial == self.serial && f.note != voice.finger.note {
+                        self.previous = Some(f.note as f32);
                     }
-                    voice.move_to(f);
+                    voice.retune(f, self.sr);
                     let duration = if w == WwExciter || w == Model {
                         0.020
                     } else {
