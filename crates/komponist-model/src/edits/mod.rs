@@ -1215,6 +1215,35 @@ pub fn set_notes_velocity(
     Ok(p)
 }
 
+/// Extend the selection to overlap the next distinct selected onset by 1/32 of the grid.
+/// Round to the nearest tick, keeping at least one tick even on the finest grids.
+pub fn legato_notes(project: &Project, clip: ClipId, notes: &[NoteId], grid: Tick) -> EditResult {
+    if grid <= Tick::ZERO {
+        return Err(EditError::Invalid("grid must be positive"));
+    }
+    let overlap = Tick(((grid.min(MAX_DOC_TICK).0 + 16) / 32).max(1));
+    let selection = NoteSelection::new(notes);
+    let mut p = project.clone();
+    with_notes(&mut p, clip, |list| {
+        selection.check(list)?;
+        // Takes are sorted by start. Walk backwards so a whole chord shares one successor.
+        let mut onset = None;
+        let mut next = None;
+        for note in list.iter_mut().rev().filter(|n| selection.contains(n.id)) {
+            if onset != Some(note.start) {
+                next = onset;
+                onset = Some(note.start);
+            }
+            if let Some(start) = next {
+                let length = (start - note.start + overlap).min(MAX_DOC_TICK);
+                note.length = note.length.max(length);
+            }
+        }
+        Ok(())
+    })?;
+    Ok(p)
+}
+
 /// Key `Q`: snaps start and length of the listed notes (`None` = all notes of the take) to `grid`
 /// ticks: `start = round(start / grid) × grid`, `length = max(grid, round(length / grid) × grid)`
 /// (prototype `quantize`).
