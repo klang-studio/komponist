@@ -933,7 +933,7 @@ impl App {
             self.ui_action(UiAction::OpenClip(first));
         }
         if commit.incomplete() {
-            self.set_status(self.lang.record_notes_lost(), StatusKind::Problem);
+            self.set_status(self.lang.record_midi_lost(), StatusKind::Problem);
         } else if let Some((take, notes)) = commit.summary() {
             self.set_status(self.lang.record_recorded(take, notes), StatusKind::Success);
         }

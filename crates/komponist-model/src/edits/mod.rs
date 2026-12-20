@@ -26,10 +26,10 @@ use std::sync::Arc;
 use crate::audio::{AudioInput, MonitorMode};
 use crate::ids::{ClipId, DeviceId, NoteId, SendId, TrackId};
 use crate::project::{
-    Channel, ChannelRef, Clip, ClipContent, ClipKind, DEFAULT_STEP_ROWS, Device, DeviceRole, Hue,
-    MAX_STEPS, MAX_SWING, MidiChannelSel, MidiClip, MidiInputSel, Note, PluginRef, Project,
-    Sidechain, Step, StepClip, StepRow, TRACK_HEIGHT_DEFAULT, TRACK_HEIGHT_MAX, TRACK_HEIGHT_MIN,
-    Take, Track, TrackKind, TrackOutput, VOLUME_DB_MAX, VOLUME_DB_MIN,
+    Channel, ChannelRef, Clip, ClipContent, ClipKind, ControllerLane, DEFAULT_STEP_ROWS, Device,
+    DeviceRole, Hue, MAX_STEPS, MAX_SWING, MidiChannelSel, MidiClip, MidiInputSel, Note, PluginRef,
+    Project, Sidechain, Step, StepClip, StepRow, TRACK_HEIGHT_DEFAULT, TRACK_HEIGHT_MAX,
+    TRACK_HEIGHT_MIN, Take, Track, TrackKind, TrackOutput, VOLUME_DB_MAX, VOLUME_DB_MIN,
 };
 use crate::time::{MAX_DOC_TICK, Meter, StepResolution, Tempo, Tick, TickRange};
 
@@ -756,6 +756,7 @@ pub fn add_clip(
             ClipContent::Midi(MidiClip {
                 takes: vec![Take {
                     name: take_name,
+                    controllers: Vec::new(),
                     notes: Arc::new(notes),
                 }],
                 active_take: 0,
@@ -1352,6 +1353,7 @@ pub fn step_clip_to_midi(project: &Project, clip: ClipId) -> EditResult {
         c.content = ClipContent::Midi(MidiClip {
             takes: vec![Take {
                 name: String::new(),
+                controllers: Vec::new(),
                 notes: Arc::new(notes),
             }],
             active_take: 0,
@@ -1613,12 +1615,27 @@ pub fn add_take(
         let m = midi_mut(c)?;
         m.takes.push(Take {
             name,
+            controllers: Vec::new(),
             notes: Arc::new(Vec::new()),
         });
         m.active_take = m.takes.len() - 1;
         Ok(m.active_take)
     })?;
     Ok((p, index))
+}
+
+/// Replaces the active take's controller performance.
+pub fn set_take_controllers(
+    project: &Project,
+    clip: ClipId,
+    controllers: Vec<ControllerLane>,
+) -> EditResult {
+    crate::validate::validate_controllers(&controllers).map_err(EditError::Invalid)?;
+    edit_clip(project, clip, |clip| {
+        let midi = midi_mut(clip)?;
+        midi.takes[midi.active_take].controllers = controllers;
+        Ok(())
+    })
 }
 
 /// Makes take `take` the active one (inspector take list).
@@ -2056,7 +2073,11 @@ fn split_clip(project: &mut Project, clip: &Clip, at: Tick) -> Result<(Clip, Cli
             let ClipContent::Midi(left_midi) = &mut left.content else {
                 unreachable!("left and right are copies of one clip");
             };
+            let mut budget = crate::automation::AUTOMATION_EXPANSION_LIMIT as usize;
             for (l, r) in left_midi.takes.iter_mut().zip(&mut right_midi.takes) {
+                let (before, after) = split_controllers(clip, &l.controllers, at, &mut budget)?;
+                l.controllers = before;
+                r.controllers = after;
                 let notes = match clip.loop_length {
                     Some(loop_length) => unroll(project, &l.notes, loop_length, clip.length)?,
                     None => l.notes.to_vec(),
@@ -2115,6 +2136,84 @@ fn split_clip(project: &mut Project, clip: &Clip, at: Tick) -> Result<(Clip, Cli
         }
     }
     Ok((left, right))
+}
+
+/// Slices a controller performance, baking exact wire changes into each split clip.
+fn split_controllers(
+    clip: &Clip,
+    lanes: &[ControllerLane],
+    at: Tick,
+    budget: &mut usize,
+) -> Result<(Vec<ControllerLane>, Vec<ControllerLane>), EditError> {
+    let period = clip.loop_length.unwrap_or(clip.length);
+    let slice =
+        |start: Tick, end: Tick, budget: &mut usize| -> Result<Vec<ControllerLane>, EditError> {
+            let mut result = Vec::new();
+            for lane in lanes {
+                if lane.initial.is_none()
+                    && lane.points.first().is_none_or(|(tick, _)| *tick >= period)
+                {
+                    continue;
+                }
+                let mut points = Vec::new();
+                let mut push = |tick, value| {
+                    *budget = budget
+                        .checked_sub(1)
+                        .ok_or(EditError::AutomationExpansionTooLarge)?;
+                    points.push((tick - start, value));
+                    Ok::<_, EditError>(())
+                };
+                let mut base = Tick(start.0 / period.0 * period.0);
+                let local = start - base;
+                let initial = if local > Tick::ZERO {
+                    lane.last_change(local - Tick(1))
+                        .map(|(tick, value)| (base + tick, value))
+                        .or_else(|| {
+                            (base > Tick::ZERO)
+                                .then(|| lane.value_in_pass(Tick::ZERO, period, true))
+                                .flatten()
+                                .map(|value| (base, value))
+                        })
+                } else if base > Tick::ZERO {
+                    lane.last_change(period - Tick(1))
+                        .map(|(tick, value)| (base - period + tick, value))
+                } else {
+                    lane.initial
+                }
+                .map(|(tick, value)| (tick - start, value));
+
+                while base < end {
+                    let from = (start - base).max(Tick::ZERO);
+                    let to = (end - base).min(period);
+                    if from == Tick::ZERO
+                        && base > Tick::ZERO
+                        && lane
+                            .points
+                            .first()
+                            .is_none_or(|(tick, _)| *tick > Tick::ZERO)
+                        && let Some(value) = lane.value_in_pass(Tick::ZERO, period, true)
+                    {
+                        push(base, value)?;
+                    }
+                    lane.for_each_change(from, to, |tick, value| push(base + tick, value))?;
+                    base += period;
+                }
+                if initial.is_some() || !points.is_empty() {
+                    result.push(ControllerLane {
+                        kind: lane.kind,
+                        high_resolution: lane.high_resolution,
+                        linear: false,
+                        initial,
+                        points,
+                    });
+                }
+            }
+            Ok(result)
+        };
+    Ok((
+        slice(Tick::ZERO, at, budget)?,
+        slice(at, clip.length, budget)?,
+    ))
 }
 
 /// The notes a looped take plays within `length`: repetitions of `0 .. loop_length`, each note cut

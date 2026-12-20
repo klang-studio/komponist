@@ -277,6 +277,8 @@ pub struct TrackProgram {
     pub source: Arc<Track>,
     /// All notes the track plays, sorted by start and key, with large MIDI loops kept compact.
     pub notes: Arc<NoteSchedule>,
+    /// Controller performance of the active MIDI takes.
+    pub controllers: Arc<crate::controller_schedule::ControllerSchedule>,
     /// The processor chain in order: MIDI effects, the instrument, audio effects.
     pub chain: Vec<ChainSlot>,
     /// Fader gain, linear (from `volume_db`; `VOLUME_DB_MIN` → 0.0). Ramped by the engine.

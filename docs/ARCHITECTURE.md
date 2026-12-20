@@ -245,7 +245,9 @@ Pure formatting functions provide musical positions, elapsed time, dB, pan and n
 
 ### 5.5 Persistence
 
-A `*.komponist` file is JSON with `format: "komponist"`, **version 6** and a `project` object.
+A `*.komponist` file is JSON with `format: "komponist"`, **version 7** and a `project` object.
+A MIDI take stores its notes and controller lanes in clip-local ticks. Controller values use
+14 bits so pitch bend and paired CC messages retain their resolution.
 Plugin states are base64 and survive a missing plugin unchanged. Loading validates data and
 routing, repairs defined dangling-reference cases and rejects cycles or invalid track content.
 Device references use CLAP or VST3 identities. Below 1.0 only the current version is supported

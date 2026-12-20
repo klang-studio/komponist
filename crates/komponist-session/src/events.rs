@@ -160,6 +160,7 @@ pub fn take_event(event: &EngineEvent) -> Option<TakeEvent<'_>> {
         },
         EngineEvent::RecordedNoteOn { .. }
         | EngineEvent::RecordedNoteOff { .. }
+        | EngineEvent::RecordedController { .. }
         | EngineEvent::RecordingNoteLoss { .. }
         | EngineEvent::LoopWrapped { .. } => TakeEvent::Midi(event),
         _ => return None,

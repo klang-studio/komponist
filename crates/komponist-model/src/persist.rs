@@ -1,6 +1,6 @@
 //! Project files `*.komponist` (ARCHITECTURE §5.5, decision D7).
 //!
-//! One JSON file: `{ "format": "komponist", "version": 6, "project": { … } }`. Plugin states are
+//! One JSON file: `{ "format": "komponist", "version": 7, "project": { … } }`. Plugin states are
 //! base64 strings. A missing plugin keeps its state byte-identical through load and save (S06).
 //! Below 1.0 there is exactly one valid version (owner decision D10, `AGENTS.md` rule 16): a file
 //! with any other `version` is rejected ([`PersistError::UnsupportedVersion`]), there is no migration.
@@ -24,7 +24,7 @@ use crate::validate::{Repairs, collect_deserialize_repairs, repair_loaded};
 pub const FORMAT_TAG: &str = "komponist";
 
 /// Version written and read by this build; files with any other version are rejected.
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 /// File name extension, without the dot.
 pub const FILE_EXTENSION: &str = "komponist";
@@ -193,6 +193,44 @@ mod tests {
                 "stable output"
             );
         }
+    }
+
+    #[test]
+    fn midi_take_controllers_round_trip_at_full_resolution() {
+        use crate::{ControllerKind, ControllerLane};
+
+        let mut project = demo_project();
+        let track = Arc::make_mut(&mut project.tracks[1]);
+        let clip = Arc::make_mut(&mut track.clips[0]);
+        let ClipContent::Midi(midi) = &mut clip.content else {
+            panic!("expected a MIDI clip");
+        };
+        midi.takes[midi.active_take].controllers = vec![
+            ControllerLane {
+                kind: ControllerKind::Cc(2),
+                high_resolution: true,
+                linear: false,
+                initial: None,
+                points: vec![(Tick::ZERO, 0), (Tick(13), 8297), (Tick(26), 16383)],
+            },
+            ControllerLane {
+                kind: ControllerKind::PitchBend,
+                high_resolution: false,
+                linear: false,
+                initial: None,
+                points: vec![(Tick(7), 8192), (Tick(14), 8193)],
+            },
+            ControllerLane {
+                kind: ControllerKind::ChannelPressure,
+                high_resolution: false,
+                linear: false,
+                initial: None,
+                points: vec![(Tick(3), 127)],
+            },
+        ];
+        let loaded = load(&to_json(&project).unwrap()).unwrap();
+        assert_eq!(loaded.project, project);
+        assert!(loaded.repairs.is_empty());
     }
 
     #[test]

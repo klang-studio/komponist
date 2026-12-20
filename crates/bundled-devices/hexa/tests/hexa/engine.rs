@@ -65,6 +65,7 @@ fn program(bpm: f64, notes: Vec<SeqNote>) -> Program {
         id: TrackId(1),
         source,
         notes: Arc::new(komponist_engine::program::NoteSchedule::from_sorted(notes)),
+        controllers: Arc::default(),
         chain: vec![ChainSlot {
             device: DeviceId(1000),
             slot: SlotId(0),

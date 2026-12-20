@@ -202,7 +202,11 @@ fn loop_recording_corrects_latency_back_over_the_loop_start() {
     rig.send(Command::Record { from: Tick(0) });
     rig.process(96_000, 1000);
     // Heard 380 samples before the loop end, arriving 100 samples after the wrap.
-    rig.process_with(1000, &[midi(100, 1, [0x90, 60, 100])], 480);
+    rig.process_with(
+        1000,
+        &[midi(100, 1, [0x90, 60, 100]), midi(125, 1, [0xb0, 2, 90])],
+        480,
+    );
     let events = rig.take_events();
     assert!(matches!(
         events[0],
@@ -224,6 +228,15 @@ fn loop_recording_corrects_latency_back_over_the_loop_start() {
         ),
         "{events:?}"
     );
+    assert!(matches!(
+        events[3],
+        EngineEvent::RecordedController {
+            track: TrackId(1),
+            tick: Tick(3825),
+            lap: 0,
+            data: [0xb0, 2, 90],
+        }
+    ));
 }
 
 #[test]

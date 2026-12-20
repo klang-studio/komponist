@@ -222,6 +222,39 @@ impl Project {
     }
 }
 
+pub(crate) fn validate_controllers(lanes: &[crate::ControllerLane]) -> Result<(), &'static str> {
+    let mut kinds = HashSet::new();
+    for lane in lanes {
+        if !kinds.insert(lane.kind) {
+            return Err("two lanes for one MIDI controller");
+        }
+        match lane.kind {
+            crate::ControllerKind::Cc(number) if number > 127 => {
+                return Err("MIDI controller number out of range");
+            }
+            crate::ControllerKind::Cc(0..=31) => {}
+            _ if lane.high_resolution => return Err("only CC 0–31 have a 14-bit pair"),
+            _ => {}
+        }
+        if lane.initial.is_some_and(|(tick, value)| {
+            !(-MAX_DOC_TICK..Tick::ZERO).contains(&tick) || value > crate::ControllerLane::MAX_VALUE
+        }) {
+            return Err("MIDI controller starting state out of range");
+        }
+        if !lane
+            .points
+            .iter()
+            .all(|&(tick, value)| in_doc(tick) && value <= crate::ControllerLane::MAX_VALUE)
+        {
+            return Err("MIDI controller point out of range");
+        }
+        if !lane.points.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err("MIDI controller points not in strictly increasing tick order");
+        }
+    }
+    Ok(())
+}
+
 fn in_doc(t: Tick) -> bool {
     (Tick::ZERO..=MAX_DOC_TICK).contains(&t)
 }
@@ -435,6 +468,8 @@ fn validate_clip(
                 return fail("loop length out of range");
             }
             for take in &m.takes {
+                validate_controllers(&take.controllers)
+                    .map_err(|why| format!("clip {name}: {why}"))?;
                 if !take.notes.is_sorted_by_key(|n| (n.start, n.pitch, n.id)) {
                     return fail("notes not sorted");
                 }

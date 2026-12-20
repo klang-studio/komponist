@@ -598,6 +598,11 @@ impl App {
                 self.lang.export_failed(self.lang.export_wav_too_large()),
                 StatusKind::Problem,
             ),
+            Err(ExportError::ControllerEventsLost) => self.set_status(
+                self.lang
+                    .export_failed(self.lang.export_controller_events_lost()),
+                StatusKind::Problem,
+            ),
             Err(ExportError::MissingAudio(path)) => self.set_status(
                 self.lang.export_missing_audio(path.display()),
                 StatusKind::Problem,

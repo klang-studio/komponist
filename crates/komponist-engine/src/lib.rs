@@ -32,6 +32,7 @@ pub mod api;
 pub mod audio;
 pub mod automation;
 pub mod compile;
+pub mod controller_schedule;
 pub mod engine;
 pub mod export;
 pub mod file_preview;

@@ -2378,6 +2378,9 @@ impl Core {
                         }
                     }
                     let old = self.program.as_deref().and_then(|p| p.track(track.id));
+                    if old.is_some_and(|old| !Arc::ptr_eq(&old.controllers, &track.controllers)) {
+                        state.seq.retire_controllers();
+                    }
                     state.automation.install(
                         old.map_or(&[][..], |t| &t.automation),
                         &track.automation,
@@ -2790,6 +2793,18 @@ impl Core {
                 }
             }
             let id = track.id;
+            if target.is_some() {
+                let controller_drops =
+                    state
+                        .seq
+                        .sequence_controllers(&track.controllers, &win, events);
+                if controller_drops != 0 {
+                    telemetry
+                        .dropped_controller_windows
+                        .fetch_add(controller_drops, Ordering::Relaxed);
+                    *dropped += controller_drops;
+                }
+            }
             *dropped += state.seq.sequence(
                 track.notes.view(),
                 live,
@@ -2806,6 +2821,23 @@ impl Core {
                             velocity,
                         } => (offset, key, Some(velocity)),
                         Captured::Off { offset, key } => (offset, key, None),
+                        Captured::Controller { offset, data } => {
+                            let (tick, lap) = record_position(win.start + i64::from(offset));
+                            let event = EngineEvent::RecordedController {
+                                track: id,
+                                tick,
+                                lap,
+                                data,
+                            };
+                            outbox.send_recorded_controller(
+                                event,
+                                id,
+                                lap,
+                                &mut state.capture_loss,
+                                telemetry,
+                            );
+                            return;
+                        }
                     };
                     let (tick, lap) = record_position(win.start + i64::from(offset));
                     let origin = &mut state.capture_origin[usize::from(key)];

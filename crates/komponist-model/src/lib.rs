@@ -62,9 +62,10 @@ pub use document::{Document, Gesture, UNDO_LIMIT, UndoStep};
 pub use edits::EditError;
 pub use ids::{ClipId, DeviceId, LaneId, NoteId, SendId, TrackId};
 pub use project::{
-    Channel, ChannelRef, Clip, ClipContent, ClipKind, Device, DeviceRole, Hue, MidiChannelSel,
-    MidiClip, MidiInputSel, Note, PluginFormat, PluginRef, Project, Sidechain, Step, StepClip,
-    StepHit, StepRow, Take, Tap, Track, TrackKind, TrackOutput, TrackSend,
+    Channel, ChannelRef, Clip, ClipContent, ClipKind, ControllerKind, ControllerLane, Device,
+    DeviceRole, Hue, MidiChannelSel, MidiClip, MidiInputSel, Note, PluginFormat, PluginRef,
+    Project, Sidechain, Step, StepClip, StepHit, StepRow, Take, Tap, Track, TrackKind, TrackOutput,
+    TrackSend,
 };
 pub use time::{
     Bbt, DISPLAY_TICKS_PER_BEAT, Grid, MAX_DOC_TICK, Meter, PPQ, StepResolution, TICKS_PER_STEP,

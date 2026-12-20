@@ -216,6 +216,8 @@ pub enum ExportError {
     },
     /// The engine's command queue has no room for the export's commands. Nothing was changed.
     QueueFull,
+    /// A render would omit controller events. No incomplete file is published.
+    ControllerEventsLost,
     /// An audio clip in the range plays a file that is missing or cannot be read (the path of the
     /// link). Nothing was changed: an export without it would be silent where the clip is.
     MissingAudio(PathBuf),
@@ -243,6 +245,9 @@ impl fmt::Display for ExportError {
                 "the engine runs at {engine} Hz, the export asks for {job} Hz"
             ),
             ExportError::QueueFull => f.write_str("engine command queue full"),
+            ExportError::ControllerEventsLost => {
+                f.write_str("MIDI controller events were lost during rendering")
+            }
             ExportError::MissingAudio(path) => {
                 write!(f, "audio file missing or unreadable: {}", path.display())
             }
@@ -402,7 +407,12 @@ fn export_inner(
                 .collect::<Vec<_>>()
         })
         .collect();
+    let telemetry = Arc::clone(handle.telemetry());
+    let controller_windows = telemetry.dropped_controller_windows();
     let check = |engine: &Engine| {
+        if telemetry.dropped_controller_windows() != controller_windows {
+            return Err(ExportError::ControllerEventsLost);
+        }
         for &(device, slot, initial) in &devices {
             if initial.is_none() || engine.processor_offline_failures(slot) != initial {
                 return Err(ExportError::DeviceFailed(device));
@@ -651,6 +661,10 @@ fn export_program(
                 .then(|| track.notes.trimmed(end))
                 .flatten()
                 .map_or_else(|| Arc::clone(&track.notes), Arc::new);
+            let controllers = limit
+                .then(|| track.controllers.trimmed(end))
+                .flatten()
+                .map_or_else(|| Arc::clone(&track.controllers), Arc::new);
             // Audio is cut at the exact sample boundary. Its offline plan owns a fresh ring.
             let audio = track
                 .audio
@@ -658,6 +672,7 @@ fn export_program(
                 .map(|plan| plan.for_export(if limit { audio_end } else { i64::MAX }));
             Arc::new(TrackProgram {
                 notes,
+                controllers,
                 meter: Arc::new(TrackMeter::new()),
                 audio,
                 ..TrackProgram::clone(track)
@@ -1291,6 +1306,7 @@ mod tests {
                 id: TrackId(1),
                 source: Arc::clone(&source),
                 notes: Arc::new(NoteSchedule::from_sorted(notes)),
+                controllers: Arc::default(),
                 chain: Vec::new(),
                 gain: 1.0,
                 pan: 0.0,

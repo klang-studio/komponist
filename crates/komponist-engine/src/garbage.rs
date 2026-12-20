@@ -87,6 +87,33 @@ impl Outbox {
         }
     }
 
+    /// RT. Controllers share the capture FIFO for ordering. They cannot consume the last
+    /// half of the ordinary slots, and their loss alone cannot interrupt recording.
+    pub(crate) fn send_recorded_controller(
+        &mut self,
+        event: EngineEvent,
+        track: TrackId,
+        lap: u32,
+        noted_loss: &mut [Option<u32>; 2],
+        telemetry: &Telemetry,
+    ) {
+        let reserve = self.capture_reserve + crate::EVENT_CAPACITY / 2;
+        if self.capture_overrun.is_none()
+            && self.has_capacity_above(reserve)
+            && self.queue.push(event).is_ok()
+        {
+            return;
+        }
+        telemetry.dropped_events.fetch_add(1, Ordering::Relaxed);
+        let seen = &mut noted_loss[lap as usize % 2];
+        if self.capture_overrun.is_none()
+            && *seen != Some(lap)
+            && self.send_capture(EngineEvent::RecordingNoteLoss { track, lap })
+        {
+            *seen = Some(lap);
+        }
+    }
+
     pub(crate) fn capture_overrun(&self) -> bool {
         self.capture_overrun.is_some()
     }
@@ -180,6 +207,62 @@ mod tests {
 
     fn processor(slot: u32) -> Garbage {
         Garbage::Processor(SlotId(slot), Box::new(TestGain::new(1.0)))
+    }
+
+    #[test]
+    fn controller_congestion_retains_queue_space_for_other_tracks() {
+        let (producer, mut consumer) =
+            rtrb::RingBuffer::new(crate::EVENT_CAPACITY + CAPTURE_RESERVE);
+        let mut outbox = Outbox::new(producer, CAPTURE_RESERVE);
+        let telemetry = Telemetry::new();
+        let mut controller_loss = [None; 2];
+        let mut note_loss = [None; 2];
+        assert_no_alloc::assert_no_alloc(|| {
+            for _ in 0..crate::EVENT_CAPACITY {
+                outbox.send_recorded_controller(
+                    EngineEvent::RecordedController {
+                        track: TrackId(1),
+                        tick: Tick::ZERO,
+                        lap: 0,
+                        data: [0xb0, 2, 64],
+                    },
+                    TrackId(1),
+                    0,
+                    &mut controller_loss,
+                    &telemetry,
+                );
+            }
+            outbox.send_recorded(
+                EngineEvent::RecordedNoteOn {
+                    track: TrackId(2),
+                    tick: Tick::ZERO,
+                    lap: 0,
+                    key: 60,
+                    velocity: 100,
+                },
+                TrackId(2),
+                0,
+                &mut note_loss,
+                &telemetry,
+            );
+        });
+        assert!(!outbox.capture_overrun());
+        assert_eq!(controller_loss, [Some(0), None]);
+        assert_eq!(note_loss, [None; 2]);
+        let mut notes = 0;
+        let mut loss_notices = 0;
+        while let Ok(event) = consumer.pop() {
+            match event {
+                EngineEvent::RecordedNoteOn {
+                    track: TrackId(2), ..
+                } => notes += 1,
+                EngineEvent::RecordingNoteLoss {
+                    track: TrackId(1), ..
+                } => loss_notices += 1,
+                _ => {}
+            }
+        }
+        assert_eq!((notes, loss_notices), (1, 1));
     }
 
     #[test]

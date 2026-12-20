@@ -828,3 +828,38 @@ fn the_engine_plays_normally_after_an_export() {
             .all(|e| !matches!(e, Logged::Call { offline: true, .. }))
     );
 }
+
+#[test]
+fn controller_overflow_does_not_replace_a_wav() {
+    use komponist_engine::compile::{self, NoEnv};
+    use komponist_model::edits;
+    use komponist_model::{ControllerKind, ControllerLane, Tempo};
+
+    let mut project = komponist_model::fixtures::demo_project();
+    project.tempo = Tempo::new(120.0);
+    let track = project.tracks[1].id;
+    let clip = &project.tracks[1].clips[0];
+    let start = clip.start.0 as u64 * 25;
+    let lanes = (0..32)
+        .map(|number| ControllerLane {
+            kind: ControllerKind::Cc(number),
+            high_resolution: true,
+            linear: false,
+            initial: None,
+            points: (0..60).map(|tick| (Tick(tick), tick as u16)).collect(),
+        })
+        .collect();
+    let project = edits::set_take_controllers(&project, clip.id, lanes).unwrap();
+    let program = compile::build(&project, None, &NoEnv);
+    let slot = program.track(track).unwrap().instrument().unwrap().slot;
+    let mut rig = Rig::new(RATE, komponist_engine::MAX_BLOCK);
+    rig.insert(slot.0, TestSine::new());
+    let folder = dir("controller-overflow");
+    let path = folder.join("same.wav");
+    std::fs::write(&path, b"prior file").unwrap();
+    let job = job(path.clone(), RATE, start..start + 2000, 0);
+    let (result, _) = run(&mut rig, &program, &job);
+    assert!(matches!(result, Err(ExportError::ControllerEventsLost)));
+    assert_eq!(std::fs::read(path).unwrap(), b"prior file");
+    assert_eq!(files(&folder), ["same.wav"]);
+}

@@ -347,6 +347,7 @@ fn midi_clip(ids: &mut Ids, bar: i64, bars: i64, name: &str, notes: &[ProtoNote]
     let content = ClipContent::Midi(MidiClip {
         takes: vec![Take {
             name: String::new(),
+            controllers: Vec::new(),
             notes: Arc::new(notes),
         }],
         active_take: 0,

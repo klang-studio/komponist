@@ -222,7 +222,7 @@ impl App {
                     if let Some(notice) = unlinked_notice(&applied, self.lang) {
                         self.set_status(notice, StatusKind::Info);
                     } else if take.midi.as_ref().is_some_and(Commit::incomplete) {
-                        self.set_status(self.lang.record_notes_lost(), StatusKind::Problem);
+                        self.set_status(self.lang.record_midi_lost(), StatusKind::Problem);
                     } else if applied.linked > 0 {
                         self.set_status(
                             self.lang.audio_record_complete(applied.linked),
