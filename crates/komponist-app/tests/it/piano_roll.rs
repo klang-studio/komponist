@@ -1728,3 +1728,174 @@ fn named_keys_and_silent_switches_from_a_bridged_instrument() {
     }
     results.unwrap();
 }
+
+fn controller_lanes(app: &App, clip: ClipId) -> &[komponist_model::ControllerLane] {
+    let (_, clip) = app.project().find_clip(clip).unwrap();
+    let ClipContent::Midi(midi) = &clip.content else {
+        panic!("MIDI clip");
+    };
+    &midi.active().controllers
+}
+
+#[test]
+fn controller_curve_is_drawn_moved_and_undone() {
+    use komponist_model::{ControllerKind, ControllerLane};
+
+    let (mut app, clip) = lead_a();
+    app.dispatch(Action::Edit(EditAction::SetControllerLanes {
+        clip,
+        lanes: vec![ControllerLane {
+            kind: ControllerKind::Cc(2),
+            high_resolution: false,
+            linear: false,
+            initial: None,
+            points: vec![(Tick(0), 1024)],
+        }],
+    }));
+    let lang = app.lang();
+    let mut h = harness(app);
+    let at = dock_node(&h, Role::Button, lang.piano_roll_velocity())
+        .rect()
+        .center();
+    click_with(&mut h, at, Modifiers::NONE);
+    let cc = lang.piano_roll_cc(2);
+    let item = h
+        .get_by_role_and_label(Role::MenuItemCheckBox, &cc)
+        .rect()
+        .center();
+    click_with(&mut h, item, Modifiers::NONE);
+    assert_eq!(
+        h.state().ui().piano_roll.controller_lane,
+        Some(ControllerKind::Cc(2))
+    );
+
+    let at = dock_node(&h, Role::Button, &cc).rect().center();
+    click_with(&mut h, at, Modifiers::NONE);
+    let line = h
+        .get_by_role_and_label(Role::MenuItemCheckBox, lang.piano_roll_controller_line())
+        .rect()
+        .center();
+    click_with(&mut h, line, Modifiers::NONE);
+    let g = geometry(&h, clip);
+    let y = g.lane.unwrap().center().y;
+    let a = pos2(g.x_of_local(Tick(1450)), y + 8.0);
+    let b = pos2(g.x_of_local(Tick(2890)), y - 10.0);
+    drag_with(&mut h, a, b, Modifiers::NONE);
+    let points = controller_lanes(h.state(), clip)[0].points.clone();
+    assert!(points.len() > 2);
+    assert_eq!(points[0], (Tick::ZERO, 1024));
+    assert_eq!(points.last().unwrap().0, Tick(2880));
+
+    click_with(&mut h, at, Modifiers::NONE);
+    let pointer = h
+        .get_by_role_and_label(Role::MenuItemCheckBox, lang.piano_roll_controller_select())
+        .rect()
+        .center();
+    click_with(&mut h, pointer, Modifiers::NONE);
+    let (tick, value) = *points.last().unwrap();
+    let (_, model) = h.state().project().find_clip(clip).unwrap();
+    let label = lang.piano_roll_controller_point(
+        &cc,
+        komponist_model::format::fmt_bar_pos(model.start + tick, h.state().project().meter),
+        value,
+    );
+    let point = h
+        .get_by_role_and_label(Role::ListItem, &label)
+        .rect()
+        .center();
+    drag_with(
+        &mut h,
+        point,
+        point + vec2(g.axis.width(Tick(480)) + 1.0, 0.0),
+        Modifiers::NONE,
+    );
+    assert_eq!(
+        controller_lanes(h.state(), clip)[0]
+            .points
+            .last()
+            .unwrap()
+            .0,
+        Tick(3360)
+    );
+    undo(&mut h);
+    assert_eq!(controller_lanes(h.state(), clip)[0].points, points);
+    undo(&mut h);
+    assert_eq!(
+        controller_lanes(h.state(), clip)[0].points,
+        [(Tick(0), 1024)]
+    );
+
+    click_with(&mut h, at, Modifiers::NONE);
+    let pencil = h
+        .get_by_role_and_label(Role::MenuItemCheckBox, lang.piano_roll_controller_pencil())
+        .rect()
+        .center();
+    click_with(&mut h, pencil, Modifiers::NONE);
+    drag_with(&mut h, a, b, Modifiers::NONE);
+    let freehand = &controller_lanes(h.state(), clip)[0].points;
+    assert!(freehand.len() > 2);
+    assert_eq!(freehand[0], (Tick::ZERO, 1024));
+    assert_eq!(freehand.last().unwrap().0, Tick(2880));
+    undo(&mut h);
+    assert_eq!(
+        controller_lanes(h.state(), clip)[0].points,
+        [(Tick(0), 1024)]
+    );
+
+    click_with(&mut h, at, Modifiers::NONE);
+    let carry = h
+        .get_by_role_and_label(Role::MenuItemCheckBox, lang.piano_roll_move_with_notes())
+        .rect()
+        .center();
+    click_with(&mut h, carry, Modifiers::NONE);
+    let note = notes_of(h.state(), clip)
+        .into_iter()
+        .find(|note| note.start == Tick::ZERO)
+        .unwrap();
+    let from = note_center(&g, &note);
+    let to = from + vec2(g.axis.width(Tick(480)) + 1.0, 0.0);
+    drag_with(&mut h, from, to, Modifiers::NONE);
+    assert_eq!(
+        controller_lanes(h.state(), clip)[0].points,
+        [(Tick(480), 1024)]
+    );
+    undo(&mut h);
+    assert_eq!(
+        controller_lanes(h.state(), clip)[0].points,
+        [(Tick(0), 1024)]
+    );
+}
+
+#[test]
+fn snapshot_of_controller_lane_in_german_and_english() {
+    use komponist_model::{ControllerKind, ControllerLane};
+    let mut results = SnapshotResults::new();
+    for (lang, name) in [
+        (Lang::De, "piano-roll-controller-1x"),
+        (Lang::En, "piano-roll-controller-en-1x"),
+    ] {
+        let (app, clip) = reference_lead_a();
+        let mut app = app.with_lang(lang);
+        let kind = ControllerKind::PitchBend;
+        app.dispatch(Action::Edit(EditAction::SetControllerLanes {
+            clip,
+            lanes: vec![ControllerLane {
+                kind,
+                high_resolution: false,
+                linear: true,
+                initial: None,
+                points: vec![
+                    (Tick(0), 8192),
+                    (Tick(1920), 12000),
+                    (Tick(3840), 5500),
+                    (Tick(5760), 8192),
+                ],
+            }],
+        }));
+        app.ui_mut().piano_roll.controller_lane = Some(kind);
+        let mut h = harness(app);
+        h.get_by_role_and_label(Role::Button, lang.piano_roll_pitch_bend());
+        results.add(dock_snapshot(&mut h, name));
+    }
+    results.unwrap();
+}

@@ -48,6 +48,15 @@ piano-roll-named-pitch = { $name } · { $note }
 piano-roll-silent = silent
 piano-roll-key-switch = Key switch, produces no sound
 
-# MIDI controller names shared with instrument announcements.
+piano-roll-lane-menu = Choose lane
+piano-roll-cc = CC { $number }
 piano-roll-pitch-bend = Pitch bend
 piano-roll-channel-pressure = Channel pressure
+piano-roll-channel-pressure-label = Pressure
+piano-roll-controller-pencil = Freehand
+piano-roll-controller-line = Line
+piano-roll-controller-select = Select and move
+piano-roll-move-with-notes = Move with notes
+piano-roll-controller-point = { $lane } · { $position } · Value { $value }
+undo-controller-points = Edit controller points
+piano-roll-all-cc = All CCs

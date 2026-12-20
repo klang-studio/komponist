@@ -128,8 +128,10 @@ impl App {
                 delta,
                 pitch_delta,
             } => {
+                let carry = self.ui.piano_roll.move_controllers_with_notes;
                 self.apply_delta("undo-move-notes", |p| {
-                    edits::move_notes(p, clip, &notes, delta, pitch_delta).map(|p| (p, ()))
+                    edits::move_notes_and_controllers(p, clip, &notes, delta, pitch_delta, carry)
+                        .map(|p| (p, ()))
                 });
             }
             EditAction::CopyNotes {
@@ -148,6 +150,11 @@ impl App {
                 notes,
                 change,
             } => self.set_notes_velocity(clip, notes, change),
+            EditAction::SetControllerLanes { clip, lanes } => {
+                self.apply_delta("undo-controller-points", |p| {
+                    edits::set_take_controllers(p, clip, lanes).map(|p| (p, ()))
+                });
+            }
             EditAction::SetStep {
                 clip,
                 row,

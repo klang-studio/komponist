@@ -25,6 +25,7 @@
 //! ([`edit::time_window`]) and the visible keys, and painted as one mesh.
 
 mod canvas;
+mod controllers;
 pub mod edit;
 pub mod geometry;
 pub mod metrics;
@@ -51,6 +52,7 @@ pub struct PianoRoll {
     shown_clip: Option<ClipId>,
     /// The pointer gesture in progress.
     gesture: Option<Gesture>,
+    controllers: controllers::Editor,
     /// A drag on a toolbar field in progress.
     field_drag: Option<toolbar::FieldDrag>,
     /// The key sounding from a click (keyboard, note press), on its track.
@@ -162,6 +164,7 @@ impl PianoRoll {
 impl View for PianoRoll {
     fn reset_document(&mut self) {
         self.automation = Default::default();
+        self.controllers = Default::default();
         self.compact = None;
     }
 
@@ -177,6 +180,7 @@ impl View for PianoRoll {
             Some((track, clip)) => (*track, clip),
             None => {
                 let Some(found) = ctx.ui.editor.clip.and_then(|id| project.find_clip(id)) else {
+                    self.controllers.deactivate(ctx);
                     return;
                 };
                 found
@@ -184,6 +188,7 @@ impl View for PianoRoll {
         };
         let clip_id = clip.id;
         let ClipContent::Midi(midi) = &clip.content else {
+            self.controllers.deactivate(ctx);
             return;
         };
         let notes = midi.active().notes.as_slice();
@@ -352,6 +357,23 @@ impl View for PianoRoll {
         );
         let (t0, t1) = geo.visible_local_ticks();
         let held = ctx.held_notes.clone();
+        let announced = crate::step_rows::instrument(track)
+            .and_then(|device| ctx.engine.host().native_layout(device.id))
+            .map(|layout| {
+                layout
+                    .controllers
+                    .iter()
+                    .filter_map(|controller| {
+                        komponist_plugin_contract::native_layout::localized_label(
+                            &controller.labels,
+                            ctx.lang.code(),
+                            &layout.default_locale,
+                        )
+                        .map(|label| (controller.kind, label.to_owned()))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let frame = Frame {
             names: &names,
             held: &held,
@@ -360,6 +382,10 @@ impl View for PianoRoll {
             track: track.id,
             palette: &palette,
             notes,
+            controllers: &midi.active().controllers,
+            announced: &announced,
+            take_index: midi.active_take,
+            controller: view.controller_lane.filter(|_| live.is_none()),
             window: edit::time_window(notes, t0, t1),
             meter,
             grid_kind: view.grid,
@@ -403,8 +429,10 @@ impl View for PianoRoll {
                     ui,
                     label.union(lane),
                     ui.scope_id().with("velocity-height"),
-                    &ctx.lang
-                        .dock_section_height(ctx.lang.piano_roll_velocity_lane()),
+                    &ctx.lang.dock_section_height(frame.controller.map_or_else(
+                        || ctx.lang.piano_roll_velocity_lane().into(),
+                        |kind| controllers::name(ctx.lang, &announced, kind),
+                    )),
                     lane.height(),
                     velocity_min..=velocity_max,
                 )

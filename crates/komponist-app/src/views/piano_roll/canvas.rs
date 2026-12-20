@@ -163,6 +163,14 @@ pub struct Frame<'a> {
     pub palette: &'a TrackPalette,
     /// Notes of the active take, sorted by start.
     pub notes: &'a [Note],
+    /// Controller lanes on the active take.
+    pub controllers: &'a [komponist_model::ControllerLane],
+    /// The selected instrument's localized controller labels.
+    pub announced: &'a [(komponist_model::ControllerKind, String)],
+    /// The active take's index for resetting pointer state when takes change.
+    pub take_index: usize,
+    /// Lower-lane selection.
+    pub controller: Option<komponist_model::ControllerKind>,
     /// Indices of the notes that may be visible in time.
     pub window: Range<usize>,
     /// Project meter.
@@ -380,7 +388,9 @@ impl PianoRoll {
             (Area::Keys, &keys),
             (Area::Ruler, &ruler),
         ];
-        if let Some(l) = &lane {
+        if f.controller.is_none()
+            && let Some(l) = &lane
+        {
             areas.push((Area::Lane, l));
         }
         let p = Pointer::read(ui);
@@ -424,6 +434,17 @@ impl PianoRoll {
             Tip::new(&n.label).attach(&grid);
         }
         self.paint_lane(t, &painter, f);
+        if !f.live
+            && let Some(label) = f.geo.lane_label
+        {
+            self.controllers.menu(ui, ctx, f, label);
+        }
+        if let (Some(response), Some(kind)) = (&lane, f.controller) {
+            self.controllers.show(ui, ctx, f, response, kind);
+            self.paint_playhead(&painter, f, response.rect);
+        } else {
+            self.controllers.deactivate(ctx);
+        }
         self.tooltips(ui, f);
 
         let model = ruler_model(f);
@@ -910,7 +931,7 @@ impl PianoRoll {
                     .filter(|h| h.edge)
                     .map(|_| CursorIcon::ResizeHorizontal),
             },
-            None if lane.as_ref().is_some_and(Response::hovered) => {
+            None if f.controller.is_none() && lane.as_ref().is_some_and(Response::hovered) => {
                 Some(CursorIcon::ResizeVertical)
             }
             None => None,
@@ -1260,19 +1281,43 @@ impl PianoRoll {
             color32(color::SURFACE_0),
         );
         let pad = m::VELOCITY_LABEL_PAD;
-        let top = painter.layout_job(fonts::layout_job(
-            t.piano_roll_velocity_label(),
-            &typography::LABEL,
-            color32(color::TEXT_3),
-        ));
-        painter.galley(
-            pos2(label.left() + pad, px::snap(label.top() + w + pad, ppp)),
-            top,
-            Color32::PLACEHOLDER,
-        );
+        let lane_label = match f.controller {
+            Some(kind) => {
+                let name = super::controllers::name(t, f.announced, kind);
+                if kind == komponist_model::ControllerKind::ChannelPressure
+                    && name == t.piano_roll_channel_pressure()
+                {
+                    t.piano_roll_channel_pressure_label().into()
+                } else {
+                    name
+                }
+            }
+            None => t.piano_roll_velocity_label().into(),
+        };
+        let style = if f.controller.is_some() {
+            &typography::UI_XS
+        } else {
+            &typography::LABEL
+        };
+        let mut job = fonts::layout_job(&lane_label, style, color32(color::TEXT_3));
+        if f.controller.is_some() {
+            job.wrap.max_width = (label.width() - pad).max(0.0);
+            job.wrap.max_rows = 2;
+        }
+        let top = painter.layout_job(job);
+        painter
+            .with_clip_rect(label.intersect(painter.clip_rect()))
+            .galley(
+                pos2(label.left() + pad, px::snap(label.top() + w + pad, ppp)),
+                top,
+                Color32::PLACEHOLDER,
+            );
         let area = Rect::from_min_max(pos2(lane.left(), lane.top() + w), lane.max);
         let clipped = painter.with_clip_rect(area.intersect(painter.clip_rect()));
         self.paint_lines(&clipped, f, area);
+        if f.controller.is_some() {
+            return;
+        }
         let base = lane.bottom() - m::VELOCITY_BOTTOM;
         let scale = m::velocity_scale(lane.height());
         let mut mesh = Mesh::default();
@@ -1419,7 +1464,7 @@ impl PianoRoll {
                 access.selected,
             );
         }
-        if let Some(lane) = geometry.lane {
+        if let Some(lane) = geometry.lane.filter(|_| frame.controller.is_none()) {
             // The group's node is created with the child `Ui`; the lane has no child nodes.
             let group = ui.new_child(
                 UiBuilder::new()

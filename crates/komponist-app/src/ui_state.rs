@@ -272,6 +272,8 @@ impl Default for PianoRollView {
             key_height: size::key::DEFAULT,
             top_key: metrics::piano_roll::TOP_KEY,
             velocity_lane: true,
+            controller_lane: None,
+            move_controllers_with_notes: false,
             velocity_height: size::VELOCITY_LANE,
         }
     }
@@ -541,6 +543,10 @@ pub struct PianoRollView {
     pub top_key: u8,
     /// Velocity lane visible.
     pub velocity_lane: bool,
+    /// Controller shown in the lower lane, or velocity when unset.
+    pub controller_lane: Option<komponist_model::ControllerKind>,
+    /// Carry controller points lying under selected notes during time moves.
+    pub move_controllers_with_notes: bool,
     /// Preferred height of the velocity lane in design px.
     pub velocity_height: f32,
 }
