@@ -251,6 +251,7 @@ fn pad_bank_pages_include_the_overview_in_the_shared_limit() {
         note: 36 + i as u8,
         asset_slot: None,
         name: Some(bilingual("Pad", "Pad")),
+        note_name: None,
         articulations: Vec::new(),
     };
     panel.pad_bank = Some(PadBank {
@@ -796,9 +797,11 @@ fn a_tab_bank_publishes_sample_less_pads_their_articulations_and_an_overview() {
         note,
         asset_slot: None,
         name: Some(bilingual(en, de)),
+        note_name: None,
         articulations: Vec::new(),
     };
     let mut snare = pad(38, "Snare", "Snare");
+    snare.note_name = Some(bilingual("Snare head", "Snarefell"));
     snare.articulations.push(PadNote {
         note: 40,
         name: bilingual("Rimshot", "Rimshot"),
@@ -822,6 +825,7 @@ fn a_tab_bank_publishes_sample_less_pads_their_articulations_and_an_overview() {
             "pads": [
                 {"note": 36, "name": {"en": "Kick", "de": "Bassdrum"}},
                 {"note": 38, "name": {"en": "Snare", "de": "Snare"},
+                 "note_name": {"en": "Snare head", "de": "Snarefell"},
                  "articulations": [{"note": 40, "name": {"en": "Rimshot", "de": "Rimshot"},
                                     "default_row": true}]}
             ]

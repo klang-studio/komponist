@@ -116,6 +116,7 @@ impl SampledDefinition for DrumSampler {
                         note: komponist_klopfer::note_of_pad(pad),
                         asset_slot: Some(pad as u32),
                         name: None,
+                        note_name: None,
                         articulations: Vec::new(),
                     })
                     .collect(),

@@ -45,6 +45,7 @@
               "note": { "type": "integer", "minimum": 0, "maximum": 127 },
               "asset_slot": { "type": "integer", "minimum": 0, "maximum": 4294967294 },
               "name": { "$ref": "#/$defs/labels" },
+              "note_name": { "$ref": "#/$defs/labels" },
               "articulations": {
                 "type": "array",
                 "maxItems": 8,
