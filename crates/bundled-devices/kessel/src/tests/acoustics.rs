@@ -136,6 +136,52 @@ fn the_acoustic_snare_processes_overlaps_without_allocations() {
 }
 
 #[test]
+fn strike_force_has_fixed_endpoints_and_monotonic_dynamics() {
+    use crate::engine::force;
+
+    let mut previous = [1.0; 127];
+    for percent in 0..=100 {
+        let dynamics = percent as f32 / 100.0;
+        let mut softer = 0.0;
+        for (index, last) in previous.iter_mut().enumerate() {
+            let velocity = (index + 1) as u8;
+            let hit = force(velocity, dynamics);
+            assert!(
+                hit >= softer && hit <= *last,
+                "velocity {velocity}, dynamics {dynamics}: {hit}, previous velocity {softer}, previous dynamics {last}"
+            );
+            *last = hit;
+            softer = hit;
+        }
+        assert_eq!(force(127, dynamics), 1.0);
+    }
+    for velocity in 1..=127 {
+        assert_eq!(force(velocity, 0.0), 1.0);
+        assert_eq!(force(velocity, -0.5), 1.0);
+        assert_eq!(force(velocity, 1.5), force(velocity, 1.0));
+    }
+    assert!(force(1, 0.01) > 0.85, "spread grows gradually from zero");
+    assert!((force(1, 1.0) - (1.0_f32 / 127.0).powf(2.15)).abs() < 1e-8);
+}
+
+#[test]
+fn zero_dynamics_renders_both_velocity_extremes_identically() {
+    let render_kick = |dynamics, velocity| {
+        let mut d = dsp_with(&[("kit_dynamics", dynamics)]);
+        assert_no_alloc::assert_no_alloc(|| d.note_on(36, velocity));
+        run(d.as_mut(), 4096)
+    };
+
+    let flat = render_kick(0.0, 1);
+    assert!(rms(&flat) > 0.01);
+    let full_velocity = render_kick(0.0, 127);
+    for (frame, (soft, hard)) in flat.iter().zip(&full_velocity).enumerate() {
+        assert_eq!(soft.to_bits(), hard.to_bits(), "frame {frame}");
+    }
+    assert!(rms(&render_kick(1.0, 1)) < rms(&render_kick(1.0, 127)));
+}
+
+#[test]
 fn velocity_raises_the_spectral_centroid() {
     use crate::membrane::{Membrane, Stroke};
     // The snare's membrane, as the spike measured it: 0.5 s after strikes of rising force.
