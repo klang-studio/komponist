@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use komponist_app::App;
 use komponist_app::actions::{BitDepth, ExportRange};
-use komponist_app::showcase::{bundled_demo, kessel};
+use komponist_app::showcase::{bundled_demo, kessel, pipe};
 use komponist_model::automation::AutomationTarget;
 use komponist_model::fixtures::demo_song;
 use komponist_model::params::ParamId;
@@ -108,10 +108,10 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1, Flute 1, Trumpet 1.
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Wind 3, Pipe 2.
     assert_eq!(
         count,
-        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 3
+        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 3 + 2
     );
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
@@ -119,7 +119,7 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         .collect();
     assert_eq!(
         slugs.len(),
-        17,
+        18,
         "the demo must use every bundled device: {slugs:?}"
     );
     // The Arp's MIDI effects come first, the Limiter is on the master.
@@ -166,6 +166,8 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Trumpet", &[(0, "Trumpet")]),
         ("Cello", &[(0, "Quartet Desk")]),
         ("Chip", &[(0, "Chip Chord")]),
+        (pipe::TONEWHEEL_TRACK, &[(0, pipe::TONEWHEEL_PRESET)]),
+        (pipe::PIPES_TRACK, &[(0, pipe::PIPES_PRESET)]),
         (kessel::TRACK, &[(0, kessel::PRESET)]),
     ] {
         for &(index, expected) in presets {
@@ -189,6 +191,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                     | ("Lead", "Saw Lead")
                     | ("Keys", "E-Piano")
                     | ("Cello", "Quartet Desk")
+                    | (pipe::TONEWHEEL_TRACK, pipe::TONEWHEEL_PRESET)
             );
             assert_eq!(
                 device.state.as_ref() == Some(&factory_state),
@@ -282,12 +285,14 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::wind::TRACK
                         | komponist_app::showcase::wind::FLUTE
                         | komponist_app::showcase::wind::BRASS
+                        | pipe::TONEWHEEL_TRACK
+                        | pipe::PIPES_TRACK
                         | kessel::TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 16);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 18);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
@@ -681,6 +686,67 @@ fn the_fixture_demo_has_the_chip_countermelody() {
     }
     let project = bundled_demo(&host, &scratch("chip-demo").join("kit")).unwrap();
     check_pixel(&project);
+}
+
+#[test]
+fn the_demo_shows_both_pipe_organs_and_changes_rotor_speed_at_the_chorus() {
+    use komponist_model::Tick;
+    use komponist_model::automation::Shape;
+
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        assert!(std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"));
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("pipe-demo")).unwrap();
+    let tonewheel = track_named(&project, pipe::TONEWHEEL_TRACK);
+    let chapel = track_named(&project, pipe::PIPES_TRACK);
+    for track in [tonewheel, chapel] {
+        assert!(device_id_is(&track.channel.devices[0], "pipe"));
+        assert!(track.clips.iter().all(|clip| matches!(&clip.content,
+            ClipContent::Midi(midi) if !midi.active().notes.is_empty())));
+    }
+    assert_eq!(tonewheel.clips.len(), 2);
+    assert_eq!(tonewheel.clips[0].start, Tick(6 * BAR));
+    assert_eq!(tonewheel.clips[1].start, Tick(8 * BAR));
+    assert_eq!(chapel.clips.len(), 1);
+    assert_eq!(chapel.clips[0].start, Tick(10 * BAR));
+
+    let device = &tonewheel.channel.devices[0];
+    let targets = host
+        .manager()
+        .prepare_bundled_device(
+            &device.plugin.id,
+            Some(pipe::TONEWHEEL_PRESET),
+            &[],
+            &["rotor_speed", "expression"],
+        )
+        .unwrap()
+        .targets;
+    let lane = |key| {
+        tonewheel
+            .automation
+            .lane(&AutomationTarget::Param {
+                device: device.id,
+                param: targets[key].0.clone(),
+            })
+            .unwrap()
+    };
+    let rotor = lane("rotor_speed").points.as_slice();
+    assert_eq!(
+        rotor
+            .iter()
+            .map(|p| (p.tick, p.value, p.shape))
+            .collect::<Vec<_>>(),
+        [
+            (Tick(6 * BAR), 0.5, Shape::Hold),
+            (Tick(8 * BAR), 1.0, Shape::Hold),
+            (Tick(10 * BAR), 0.5, Shape::Hold),
+        ]
+    );
+    let expression = lane("expression").points.as_slice();
+    assert!(expression[0].value < expression[2].value);
+    assert_eq!(expression[2].tick, tonewheel.clips[1].start);
 }
 
 #[test]

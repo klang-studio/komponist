@@ -27,6 +27,8 @@
 //! | Flute | see `wind` | Wind, a slurred octave in bars 7–8 |
 //! | Tenor | see `wind` | Wind, a legato pickup and two short answers in bars 3–4 |
 //! | Cello | see `quartett` | Quartett duo, plucked answers and an endless bow with portamento in bars 5–8 |
+//! | Tonewheel | see `pipe` | gospel offbeats with stepped rotor and expression automation |
+//! | Chapel | see `pipe` | a sustained pipe-organ answer in bars 11–12 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |
 //!
@@ -59,6 +61,7 @@ mod sampler;
 pub use sampler::{GeneralSamplerFixture, general_sampler_fixture};
 pub mod forte;
 pub mod kessel;
+pub mod pipe;
 pub mod pixel;
 pub mod quartett;
 pub mod surf;
@@ -362,6 +365,7 @@ fn build(
     forte::add_tracks(&mut project, host)?;
     quartett::add_track(&mut project, host)?;
     wind::add_track(&mut project, host)?;
+    pipe::add_tracks(&mut project, host)?;
     add_automation(&mut project, &d);
     add_track_macros(&mut project, &d);
     Ok(project)
