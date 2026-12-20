@@ -134,7 +134,19 @@ sliders in sections, two or more columns wide and one to three full rows high. I
 Instead of following, the cell may carry its own `selector` (`key`, `labels`, `options` and
 `option_variants`, no headings and no link); the host draws its options as tabs above
 the sections, and canvas targets and conditions name it like any selector of the page.
-Six options form two rows of three tabs. Other counts use two columns.
+Six options form two rows of three tabs. Other fixed sets use two columns.
+
+With the additional `slider-tab-sets` capability a list with its own selector may declare
+`slider_list.tab_sets`. Its `param_id` identifies a stepped parameter with unit increments.
+Each entry of `variants` lists the visible zero-based option indices for one step, starting at
+the minimum. Supply 2–16 lists in step order, each containing at least two strictly increasing
+indices. Together they must cover every option. For example, `[[0,1,4],[2,3,4]]` keeps the
+last tab available in both modes. Tab sets with three, five or six visible options use three
+columns. The host checks the available height separately for each set. Keyboard navigation
+skips hidden options. If the selection disappears, the first visible option becomes selected.
+Canvas actions and conditions use the original indices throughout. Navigation is local UI state.
+
+
 A section can specify a `part` key from `param_groups`. The first visible section with a key
 sets the header menu for that page. Otherwise the page's ordinary part menu applies.
 Each section has optional localized `labels` for its header and one to twelve `rows`. A row names
