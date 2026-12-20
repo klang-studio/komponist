@@ -647,6 +647,26 @@ fn valve_and_harmonic_change_without_a_forced_drop() {
     assert!((64.0..69.).contains(&v.pitch.current));
 }
 #[test]
+fn trombone_presets_keep_the_selected_slide_times() {
+    let mut w = Wind::default();
+    for (name, ms) in [
+        ("Trombone", 85.),
+        ("Plunger Trombone", 85.),
+        ("Trombone Glissando", 115.),
+    ] {
+        let index = SPEC.presets().iter().position(|p| p.name == name).unwrap();
+        apply(&mut w, index);
+        w.note_on(46, 80);
+        render(&mut w, 6000);
+        w.note_on(40, 90);
+        let samples = (w.sr * ms / 1000.) as usize;
+        render(&mut w, samples / 2);
+        assert!((w.motion().slide - 3.).abs() < 0.11, "{name}");
+        render(&mut w, samples / 2);
+        assert!((w.motion().slide - 6.).abs() < 0.11, "{name}");
+    }
+}
+#[test]
 fn slide_crosses_each_semitone_and_tonguing_restarts_the_voice() {
     let mut w = Wind::default();
     apply(&mut w, 14);
