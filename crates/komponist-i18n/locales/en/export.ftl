@@ -164,6 +164,7 @@ export-dropped-many = { $names } dropped out
 # Status: the export failed; `$why` is the cause.
 export-failed = Export failed · { $why }
 export-wav-too-large = The WAV file exceeds the format’s size limit.
+export-controller-events-lost = MIDI controller events were lost during rendering.
 
 # Status reason after `export-failed` / `flatten-failed`: the render thread panicked or died.
 export-worker-crashed = Rendering crashed · the audio engine was rebuilt from the project, playback stopped

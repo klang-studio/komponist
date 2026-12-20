@@ -236,6 +236,11 @@ pub(crate) fn validate_controllers(lanes: &[crate::ControllerLane]) -> Result<()
             _ if lane.high_resolution => return Err("only CC 0–31 have a 14-bit pair"),
             _ => {}
         }
+        if lane.initial.is_some_and(|(tick, value)| {
+            !(-MAX_DOC_TICK..Tick::ZERO).contains(&tick) || value > crate::ControllerLane::MAX_VALUE
+        }) {
+            return Err("MIDI controller starting state out of range");
+        }
         if !lane
             .points
             .iter()

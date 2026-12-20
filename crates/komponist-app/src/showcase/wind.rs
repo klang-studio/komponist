@@ -103,6 +103,7 @@ fn add_part(
                 kind: ControllerKind::PitchBend,
                 high_resolution: false,
                 linear: true,
+                initial: None,
                 points: [
                     (0, 8192),
                     (8, 8192),

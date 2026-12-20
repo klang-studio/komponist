@@ -523,12 +523,16 @@ fn track_program(
         Some(prev) if same_clips(&prev.source.clips, &track.clips) => {
             (Arc::clone(&prev.notes), Arc::clone(&prev.controllers))
         }
-        _ => (
-            compile_notes(&track.clips),
-            Arc::new(crate::controller_schedule::ControllerSchedule::compile(
-                &track.clips,
-            )),
-        ),
+        _ => {
+            let controllers = crate::controller_schedule::ControllerSchedule::compile(&track.clips);
+            let controllers = previous
+                .filter(|prev| prev.controllers.as_ref() == &controllers)
+                .map_or_else(
+                    || Arc::new(controllers),
+                    |prev| Arc::clone(&prev.controllers),
+                );
+            (compile_notes(&track.clips), controllers)
+        }
     };
     let channel = &track.channel;
     Arc::new(TrackProgram {

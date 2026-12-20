@@ -988,6 +988,7 @@ fn split_controller_curves_and_rebase_each_loop_pass() {
         kind: crate::ControllerKind::Cc(2),
         high_resolution: true,
         linear: true,
+        initial: None,
         points: vec![(Tick(50), 200), (Tick(400), 900), (Tick(700), 1500)],
     };
     let p = ok(set_take_controllers(&f.p, f.midi, vec![lane.clone()]));
@@ -1007,6 +1008,34 @@ fn split_controller_curves_and_rebase_each_loop_pass() {
             assert_eq!(actual, expected, "source tick {at}");
         }
     }
+}
+
+#[test]
+fn split_retains_the_exact_first_seven_bit_ramp_change() {
+    let f = fixture();
+    let cc = ControllerLane {
+        kind: crate::ControllerKind::Cc(1),
+        high_resolution: false,
+        linear: true,
+        initial: None,
+        points: vec![(Tick(0), 0), (Tick(960), 256)],
+    };
+    let p = ok(set_take_controllers(&f.p, f.midi, vec![cc]));
+    let (p, right) = ok_with(split_clips(&p, &[f.midi], Tick(3840 + 480)));
+    let left = clip(&p, f.midi);
+    let right = clip(&p, right[0]);
+    let ClipContent::Midi(left) = &left.content else {
+        panic!("MIDI clip")
+    };
+    let ClipContent::Midi(right) = &right.content else {
+        panic!("MIDI clip")
+    };
+    let left = &left.active().controllers[0];
+    let right = &right.active().controllers[0];
+    assert_eq!(left.value_at(Tick(478)).map(|value| value >> 7), Some(0));
+    assert_eq!(left.value_at(Tick(479)).map(|value| value >> 7), Some(1));
+    assert_eq!(right.initial, Some((Tick(-1), 128)));
+    assert!(right.points.iter().all(|(tick, _)| *tick > Tick::ZERO));
 }
 
 #[test]

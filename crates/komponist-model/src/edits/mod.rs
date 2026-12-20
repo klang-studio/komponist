@@ -2138,7 +2138,7 @@ fn split_clip(project: &mut Project, clip: &Clip, at: Tick) -> Result<(Clip, Cli
     Ok((left, right))
 }
 
-/// Slices a controller performance, baking loop repetitions only into the split clips.
+/// Slices a controller performance, baking exact wire changes into each split clip.
 fn split_controllers(
     clip: &Clip,
     lanes: &[ControllerLane],
@@ -2150,10 +2150,11 @@ fn split_controllers(
         |start: Tick, end: Tick, budget: &mut usize| -> Result<Vec<ControllerLane>, EditError> {
             let mut result = Vec::new();
             for lane in lanes {
-                let Some(&(first, _)) = lane.points.first().filter(|(tick, _)| *tick < period)
-                else {
+                if lane.initial.is_none()
+                    && lane.points.first().is_none_or(|(tick, _)| *tick >= period)
+                {
                     continue;
-                };
+                }
                 let mut points = Vec::new();
                 let mut push = |tick, value| {
                     *budget = budget
@@ -2163,42 +2164,47 @@ fn split_controllers(
                     Ok::<_, EditError>(())
                 };
                 let mut base = Tick(start.0 / period.0 * period.0);
+                let local = start - base;
+                let initial = if local > Tick::ZERO {
+                    lane.last_change(local - Tick(1))
+                        .map(|(tick, value)| (base + tick, value))
+                        .or_else(|| {
+                            (base > Tick::ZERO)
+                                .then(|| lane.value_in_pass(Tick::ZERO, period, true))
+                                .flatten()
+                                .map(|value| (base, value))
+                        })
+                } else if base > Tick::ZERO {
+                    lane.last_change(period - Tick(1))
+                        .map(|(tick, value)| (base - period + tick, value))
+                } else {
+                    lane.initial
+                }
+                .map(|(tick, value)| (tick - start, value));
+
                 while base < end {
                     let from = (start - base).max(Tick::ZERO);
                     let to = (end - base).min(period);
-                    let repeated = base > Tick::ZERO;
-                    if let Some(value) = lane.value_in_pass(from, period, repeated) {
-                        push(base + from, value)?;
-                        // Keep the hold before the first point in a new pass when the lane is linear.
-                        if lane.linear && from + Tick(1) < first && first < to {
-                            push(base + first - Tick(1), value)?;
-                        }
-                    }
-                    let index = lane.points.partition_point(|&(tick, _)| tick <= from);
-                    for &(tick, value) in lane.points[index..]
-                        .iter()
-                        .take_while(|(tick, _)| *tick < to)
-                    {
-                        push(base + tick, value)?;
-                    }
-                    let last = to - Tick(1);
-                    if lane.linear
-                        && last > from
-                        && last >= first
+                    if from == Tick::ZERO
+                        && base > Tick::ZERO
                         && lane
                             .points
-                            .binary_search_by_key(&last, |&(tick, _)| tick)
-                            .is_err()
-                        && let Some(value) = lane.value_at(last)
+                            .first()
+                            .is_none_or(|(tick, _)| *tick > Tick::ZERO)
+                        && let Some(value) = lane.value_in_pass(Tick::ZERO, period, true)
                     {
-                        push(base + last, value)?;
+                        push(base, value)?;
                     }
+                    lane.for_each_change(from, to, |tick, value| push(base + tick, value))?;
                     base += period;
                 }
-                if !points.is_empty() {
+                if initial.is_some() || !points.is_empty() {
                     result.push(ControllerLane {
+                        kind: lane.kind,
+                        high_resolution: lane.high_resolution,
+                        linear: false,
+                        initial,
                         points,
-                        ..lane.clone()
                     });
                 }
             }

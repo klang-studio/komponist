@@ -472,6 +472,8 @@ pub struct Telemetry {
     pub(crate) master_tap: Arc<SampleTap>,
     /// Events dropped because a queue or a per-block event buffer was full (diagnostics).
     pub(crate) dropped_events: AtomicU32,
+    /// Controller windows that could not fit every scheduled event.
+    pub(crate) dropped_controller_windows: AtomicU32,
     /// Keys held on the MIDI inputs: bits 0–63 and 64–127 of [`Telemetry::held_input_keys`].
     pub(crate) held_input: [AtomicU64; 2],
     /// Blocks in which an audio track missed frames of a clip it should have played (the
@@ -504,6 +506,7 @@ impl Telemetry {
             master: TrackMeter::new(),
             master_tap: Arc::new(SampleTap::new(komponist_processor::tap::DEFAULT_CAPACITY)),
             dropped_events: AtomicU32::new(0),
+            dropped_controller_windows: AtomicU32::new(0),
             held_input: [AtomicU64::new(0), AtomicU64::new(0)],
             audio_underruns: AtomicU32::new(0),
             audio_pending: AtomicU32::new(0),
@@ -624,6 +627,11 @@ impl Telemetry {
     /// engine's; the UI renews its lease ([`SampleTap::want`]) every frame it shows the signal.
     pub fn master_tap(&self) -> &Arc<SampleTap> {
         &self.master_tap
+    }
+
+    /// Number of windows with controller scheduling loss since the engine started.
+    pub fn dropped_controller_windows(&self) -> u32 {
+        self.dropped_controller_windows.load(Ordering::Relaxed)
     }
 
     /// Total number of dropped events since the engine started.

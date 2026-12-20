@@ -210,18 +210,21 @@ mod tests {
                 kind: ControllerKind::Cc(2),
                 high_resolution: true,
                 linear: false,
+                initial: None,
                 points: vec![(Tick::ZERO, 0), (Tick(13), 8297), (Tick(26), 16383)],
             },
             ControllerLane {
                 kind: ControllerKind::PitchBend,
                 high_resolution: false,
                 linear: false,
+                initial: None,
                 points: vec![(Tick(7), 8192), (Tick(14), 8193)],
             },
             ControllerLane {
                 kind: ControllerKind::ChannelPressure,
                 high_resolution: false,
                 linear: false,
+                initial: None,
                 points: vec![(Tick(3), 127)],
             },
         ];

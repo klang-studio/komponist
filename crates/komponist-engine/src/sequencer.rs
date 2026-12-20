@@ -160,6 +160,7 @@ pub(crate) struct TrackSeq {
     /// The next playing call starts the notes that sound across its first frame (note chasing).
     chase: bool,
     reset_pitch: bool,
+    retry_controllers: bool,
     scheduled_pitch: bool,
 }
 
@@ -173,6 +174,7 @@ impl TrackSeq {
             rec_open: 0,
             chase: false,
             reset_pitch: false,
+            retry_controllers: false,
             scheduled_pitch: false,
         }
     }
@@ -188,6 +190,7 @@ impl TrackSeq {
         self.rec_open = 0;
         self.chase = false;
         self.reset_pitch = false;
+        self.retry_controllers = false;
         self.scheduled_pitch = false;
         self.last_roll = [true; 128];
     }
@@ -207,12 +210,17 @@ impl TrackSeq {
     /// RT. Schedules a note-off at offset 0 of the next call for every sequencer note, and for
     /// live notes too when `live_too`.
     pub(crate) fn flush(&mut self, live_too: bool) {
-        self.reset_pitch |= core::mem::take(&mut self.scheduled_pitch);
+        self.retire_controllers();
         for n in &mut self.active {
             if live_too || n.end.is_some() {
                 n.flushed = true;
             }
         }
+    }
+
+    /// RT. An edited program can remove the boundary that would have centred the bend.
+    pub(crate) fn retire_controllers(&mut self) {
+        self.reset_pitch |= core::mem::take(&mut self.scheduled_pitch);
     }
 
     /// RT. Forgets the notes held by `slot` (its processor was replaced or removed), so the
@@ -301,9 +309,21 @@ impl TrackSeq {
         win: &Window<'_>,
         out: &mut EventBuffer,
     ) -> u32 {
-        let reset_pitch = core::mem::take(&mut self.reset_pitch);
         self.scheduled_pitch |= win.playing && schedule.has_pitch;
-        schedule.sequence(win, self.chase, reset_pitch, self.reserved(), out)
+        let dropped = schedule.sequence(
+            win,
+            self.chase || self.retry_controllers,
+            self.reset_pitch,
+            self.reserved(),
+            out,
+        );
+        if dropped == 0 {
+            self.reset_pitch = false;
+        }
+        if win.playing {
+            self.retry_controllers = dropped != 0;
+        }
+        dropped
     }
 
     /// RT. Steps 2 and 3 for one call: note-ons from `notes` (if playing) and `live` in time

@@ -266,6 +266,9 @@ impl App {
             }
             ExportError::InvalidTrack => self.flatten_failed(self.lang.flatten_no_clips()),
             ExportError::WavTooLarge => self.flatten_failed(self.lang.export_wav_too_large()),
+            ExportError::ControllerEventsLost => {
+                self.flatten_failed(self.lang.export_controller_events_lost());
+            }
             ExportError::DeviceFailed(id) => {
                 let device = self.device_name(id);
                 self.flatten_failed(self.lang.flatten_device_failed(device));

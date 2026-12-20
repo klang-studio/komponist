@@ -228,6 +228,7 @@ fn compiled_controller_lanes_chase_before_notes_at_transport_wrap() {
             kind: ControllerKind::Cc(2),
             high_resolution: true,
             linear: false,
+            initial: None,
             points: vec![(Tick(2), (64 << 7) + 3), (Tick(20), (75 << 7) + 7)],
         }],
     )
@@ -272,4 +273,64 @@ fn compiled_controller_lanes_chase_before_notes_at_transport_wrap() {
             (500, 0, 60),
         ]
     );
+}
+
+#[test]
+fn removing_a_bend_schedule_centres_pitch_without_retriggering_notes() {
+    use komponist_engine::compile::{self, NoEnv};
+    use komponist_engine::testing::Logged;
+    use komponist_model::edits;
+    use komponist_model::{ControllerKind, ControllerLane, Tempo};
+    use komponist_processor::EventKind;
+
+    let mut project = komponist_model::fixtures::demo_project();
+    project.tempo = Tempo::new(120.0);
+    project.loop_on = false;
+    let track = project.tracks[1].id;
+    let clip = &project.tracks[1].clips[0];
+    let (id, start) = (clip.id, clip.start);
+    let bent = edits::set_take_controllers(
+        &project,
+        id,
+        vec![ControllerLane {
+            kind: ControllerKind::PitchBend,
+            high_resolution: false,
+            linear: false,
+            initial: None,
+            points: vec![(Tick::ZERO, 8193)],
+        }],
+    )
+    .unwrap();
+    let p = compile::build(&bent, None, &NoEnv);
+    let slot = p.track(track).unwrap().instrument().unwrap().slot;
+    let mut rig = Rig::new(RATE, 128);
+    let (sine, mut log) = TestSine::logged(512);
+    rig.insert(slot.0, sine);
+    rig.set_program(&p);
+    rig.send(Command::Locate(start));
+    rig.send(Command::Play);
+    rig.process(10, 128);
+    // Force a fresh clip allocation while preserving the original controller data.
+    let same = edits::set_clip_length(&bent, id, clip.length).unwrap();
+    let same = compile::build(&same, Some(&p), &NoEnv);
+    rig.set_program(&same);
+    rig.process(10, 128);
+    let restored = compile::build(&project, Some(&same), &NoEnv);
+    rig.set_program(&restored);
+    rig.process(10, 128);
+    let events = drain(&mut log);
+    assert!(!events.iter().any(|event| matches!(event,
+        Logged::Event { frame, kind: EventKind::NoteOn { .. } } if *frame >= 10
+    )));
+    let bends: Vec<_> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            Logged::Event {
+                frame,
+                kind: EventKind::Midi([0xe0, fine, coarse]),
+            } => Some((frame, fine, coarse)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bends, [(0, 1, 64), (20, 0, 64)]);
 }

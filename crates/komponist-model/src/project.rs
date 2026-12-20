@@ -906,6 +906,9 @@ pub struct ControllerLane {
     pub high_resolution: bool,
     /// Interpolate between points. Switches and captured gestures can hold until the next point.
     pub linear: bool,
+    /// State inherited from before a split, with the original change tick rebased below zero.
+    /// Used when chasing a slice, never emitted as a point at the slice boundary.
+    pub initial: Option<(Tick, u16)>,
     /// Points in strictly increasing tick order, with unsigned 14-bit values. Seven-bit MIDI
     /// values occupy the high seven bits.
     pub points: Vec<(Tick, u16)>,
@@ -918,7 +921,10 @@ impl ControllerLane {
     /// Value at a content-local tick, if the lane has started.
     pub fn value_at(&self, tick: Tick) -> Option<u16> {
         let next = self.points.partition_point(|&(at, _)| at <= tick);
-        let &(start, value) = self.points.get(next.checked_sub(1)?)?;
+        let Some(&(start, value)) = next.checked_sub(1).and_then(|index| self.points.get(index))
+        else {
+            return self.initial.map(|(_, value)| value);
+        };
         Some(match self.points.get(next) {
             Some(&(end, target)) if self.linear => {
                 let elapsed = (tick - start).0;
@@ -930,6 +936,100 @@ impl ControllerLane {
             }
             _ => value,
         })
+    }
+
+    /// The latest emitted point or quantized ramp step at or before a content-local tick.
+    pub fn last_change(&self, tick: Tick) -> Option<(Tick, u16)> {
+        let next = self.points.partition_point(|&(at, _)| at <= tick);
+        let Some(index) = next.checked_sub(1) else {
+            return self.initial;
+        };
+        let (start, original) = self.points[index];
+        if !self.linear || self.points.get(next).is_none() {
+            return Some((start, original));
+        }
+        let value = self.value_at(tick).expect("tick lies within the curve");
+        let target = self.wire_value(value);
+        let mut low = start.0;
+        let mut high = tick.0;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if self.wire_value(
+                self.value_at(Tick(mid))
+                    .expect("tick lies within the curve"),
+            ) == target
+            {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        Some((Tick(low), value))
+    }
+
+    /// Visits the wire changes in this content interval, including authored points.
+    /// Linear ramps are quantized at the lane's MIDI resolution.
+    pub fn for_each_change<E>(
+        &self,
+        from: Tick,
+        to: Tick,
+        mut emit: impl FnMut(Tick, u16) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut index = self.points.partition_point(|&(tick, _)| tick < from);
+        if self.linear && index > 0 {
+            index -= 1;
+        }
+        for (index, &(tick, value)) in self.points.iter().enumerate().skip(index) {
+            if tick >= to {
+                break;
+            }
+            if tick >= from {
+                emit(tick, value)?;
+            }
+            if !self.linear {
+                continue;
+            }
+            let Some(&(next, _)) = self.points.get(index + 1) else {
+                continue;
+            };
+            let end = next.min(to);
+            let mut cursor = (tick + Tick(1)).max(from);
+            while cursor < end {
+                let value = self.value_at(cursor).expect("tick lies within the curve");
+                let current = self.wire_value(value);
+                if current
+                    != self.wire_value(
+                        self.value_at(cursor - Tick(1))
+                            .expect("tick lies within the curve"),
+                    )
+                {
+                    emit(cursor, value)?;
+                }
+                // The ramp is monotonic. Jump to the first tick with a different wire value.
+                let (mut low, mut high) = (cursor.0 + 1, end.0);
+                while low < high {
+                    let mid = low + (high - low) / 2;
+                    let value = self
+                        .value_at(Tick(mid))
+                        .expect("tick lies within the curve");
+                    if self.wire_value(value) == current {
+                        low = mid + 1;
+                    } else {
+                        high = mid;
+                    }
+                }
+                cursor = Tick(low);
+            }
+        }
+        Ok(())
+    }
+
+    fn wire_value(&self, value: u16) -> u16 {
+        if self.high_resolution || self.kind == ControllerKind::PitchBend {
+            value
+        } else {
+            value >> 7
+        }
     }
 
     /// Value within a repeated clip. In the gap before its first point, a later pass of

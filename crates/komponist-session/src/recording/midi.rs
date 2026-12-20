@@ -66,6 +66,8 @@ struct Captured {
 /// One pass of the loop (or the whole recording without loop).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Lap {
+    /// Where this pass started.
+    start: Tick,
     /// The loop end the playhead wrapped at; `None` for the running lap.
     end: Option<Tick>,
 }
@@ -100,32 +102,34 @@ struct ControllerInput {
 }
 
 impl ControllerInput {
-    fn decode(&mut self, data: [u8; 3]) -> Option<(ControllerKind, bool, u16)> {
+    fn decode(&mut self, data: [u8; 3]) -> Option<ControllerMessage> {
         let [status, a, b] = data;
         let channel = usize::from(status & 0x0f);
         let (a, b) = (a & 0x7f, b & 0x7f);
-        Some(match status & 0xf0 {
+        let mut promote_fine = false;
+        let (kind, paired, value) = match status & 0xf0 {
             0xb0 if a < 32 => {
                 let index = usize::from(a);
-                self.cc_msb[channel][index] = Some(b);
                 let lsb = self.cc_lsb[channel][index];
+                promote_fine = self.cc_msb[channel][index].is_none() && lsb.is_some();
+                self.cc_msb[channel][index] = Some(b);
                 (
                     ControllerKind::Cc(a),
                     lsb.is_some(),
                     u16::from(b) << 7 | u16::from(lsb.unwrap_or_default()),
                 )
             }
-            0xb0 if (32..64).contains(&a)
-                && self.cc_msb[channel][usize::from(a - 32)].is_some() =>
-            {
+            0xb0 if (32..64).contains(&a) => {
                 let index = usize::from(a - 32);
                 self.cc_lsb[channel][index] = Some(b);
-                let msb = self.cc_msb[channel][index].unwrap_or_default();
-                (
-                    ControllerKind::Cc(a - 32),
-                    true,
-                    u16::from(msb) << 7 | u16::from(b),
-                )
+                match self.cc_msb[channel][index] {
+                    Some(msb) => (
+                        ControllerKind::Cc(a - 32),
+                        true,
+                        u16::from(msb) << 7 | u16::from(b),
+                    ),
+                    None => (ControllerKind::Cc(a), false, u16::from(b) << 7),
+                }
             }
             0xb0 => (ControllerKind::Cc(a), false, u16::from(b) << 7),
             0xd0 => (ControllerKind::ChannelPressure, false, u16::from(a) << 7),
@@ -135,8 +139,21 @@ impl ControllerInput {
                 u16::from(a) | u16::from(b) << 7,
             ),
             _ => return None,
+        };
+        Some(ControllerMessage {
+            kind,
+            paired,
+            promote_fine,
+            value,
         })
     }
+}
+
+struct ControllerMessage {
+    kind: ControllerKind,
+    paired: bool,
+    promote_fine: bool,
+    value: u16,
 }
 
 /// Controller points in absolute song ticks during capture.
@@ -154,6 +171,7 @@ impl CapturedControllers {
                     kind,
                     high_resolution,
                     linear: false,
+                    initial: None,
                     points: Vec::new(),
                 });
                 self.lanes.len() - 1
@@ -208,6 +226,25 @@ impl CapturedControllers {
         }
     }
 
+    fn promote_fine(&mut self, coarse: u8) {
+        let fine = ControllerKind::Cc(coarse + 32);
+        let Some(index) = self.lanes.iter().position(|lane| lane.kind == fine) else {
+            return;
+        };
+        let lane = self.lanes.remove(index);
+        let kind = ControllerKind::Cc(coarse);
+        for (tick, value) in lane.points {
+            let msb = self
+                .lanes
+                .iter()
+                .find(|lane| lane.kind == kind)
+                .and_then(|lane| lane.value_at(tick))
+                .unwrap_or_default()
+                & 0x3f80;
+            self.record(tick, kind, true, msb | value >> 7);
+        }
+    }
+
     fn local(&self, start: Tick, end: Option<Tick>) -> Vec<ControllerLane> {
         self.lanes
             .iter()
@@ -230,6 +267,7 @@ impl CapturedControllers {
                     kind: lane.kind,
                     high_resolution: lane.high_resolution,
                     linear: lane.linear,
+                    initial: None,
                     points,
                 })
             })
@@ -265,7 +303,10 @@ impl Recording {
             base: edits::next_take_number(project),
             bar: project.meter.ticks_per_bar().max(1),
             lanes: Vec::new(),
-            laps: vec![Lap { end: None }],
+            laps: vec![Lap {
+                start: at,
+                end: None,
+            }],
             head: at,
             names: Arc::new(names),
         };
@@ -404,9 +445,20 @@ impl Recording {
                     && window.end.is_none_or(|end| tick < end)
                 {
                     let lane = self.lane_mut(track);
-                    if let Some((kind, high_resolution, value)) = lane.controller_input.decode(data)
-                    {
-                        lane.controllers[lap].record(tick, kind, high_resolution, value);
+                    if let Some(message) = lane.controller_input.decode(data) {
+                        if message.promote_fine
+                            && let ControllerKind::Cc(number) = message.kind
+                        {
+                            for capture in &mut lane.controllers {
+                                capture.promote_fine(number);
+                            }
+                        }
+                        lane.controllers[lap].record(
+                            tick,
+                            message.kind,
+                            message.paired,
+                            message.value,
+                        );
                     }
                 }
             }
@@ -416,7 +468,7 @@ impl Recording {
                     self.lane_mut(track).incomplete.insert(lap);
                 }
             }
-            EngineEvent::LoopWrapped { .. } => {
+            EngineEvent::LoopWrapped { to } => {
                 let end = project.loop_range.end;
                 let lap = self.laps.len() - 1;
                 self.laps[lap].end = Some(end);
@@ -428,7 +480,10 @@ impl Recording {
                         note.end = Some(close(note.start, end, Some(end)));
                     }
                 }
-                self.laps.push(Lap { end: None });
+                self.laps.push(Lap {
+                    start: to,
+                    end: None,
+                });
                 for lane in &mut self.lanes {
                     lane.laps.push(Vec::new());
                     lane.controllers.push(CapturedControllers::default());
@@ -471,7 +526,7 @@ impl Recording {
                 content: ClipContent::Midi(MidiClip {
                     takes: vec![Take {
                         name: take,
-                        controllers: lane.controllers[lap].local(self.start, None),
+                        controllers: lane.local_controllers(&self.laps, lap, self.start),
                         notes: Arc::new(notes),
                     }],
                     active_take: 0,
@@ -515,7 +570,7 @@ impl Recording {
                     .collect();
                 let lost = lane.incomplete.contains(&lap);
                 incomplete |= lost;
-                let controllers = lane.controllers[lap].local(self.start, lap_end);
+                let controllers = lane.local_controllers(&self.laps, lap, self.start);
                 for lane in &controllers {
                     if let Some(&(tick, _)) = lane.points.last() {
                         last_controller = last_controller.max(self.start + tick + Tick(1));
@@ -600,6 +655,42 @@ impl Recording {
 }
 
 impl Lane {
+    fn local_controllers(&self, windows: &[Lap], lap: usize, start: Tick) -> Vec<ControllerLane> {
+        let mut lanes = self.controllers[lap].local(start, windows[lap].end);
+        let boundary = (windows[lap].start - start).max(Tick::ZERO);
+        // Derive the carry from the finished laps when materializing this take. Late,
+        // latency-corrected events can still change a preceding lap after the wrap.
+        let mut seeded = std::collections::HashSet::new();
+        for (capture, window) in self.controllers[..lap].iter().zip(&windows[..lap]).rev() {
+            let Some(end) = window.end else { continue };
+            for held in &capture.lanes {
+                let Some(value) = held.value_at(end - Tick(1)) else {
+                    continue;
+                };
+                if !seeded.insert(held.kind) {
+                    continue;
+                }
+                if let Some(lane) = lanes.iter_mut().find(|lane| lane.kind == held.kind) {
+                    lane.high_resolution |= held.high_resolution;
+                    if lane.points[0].0 > boundary && lane.points[0].1 != value {
+                        lane.points.insert(0, (boundary, value));
+                    } else if lane.points[0].0 > boundary {
+                        lane.points[0].0 = boundary;
+                    }
+                } else {
+                    lanes.push(ControllerLane {
+                        kind: held.kind,
+                        high_resolution: held.high_resolution,
+                        linear: false,
+                        initial: None,
+                        points: vec![(boundary, value)],
+                    });
+                }
+            }
+        }
+        lanes
+    }
+
     fn has_material(&self, lap: usize) -> bool {
         !self.laps[lap].is_empty() || !self.controllers[lap].lanes.is_empty()
     }
@@ -849,11 +940,63 @@ mod tests {
         assert!(active.notes.is_empty());
         assert_eq!(active.controllers.len(), 3);
         assert!(active.controllers[0].high_resolution);
-        assert_eq!(active.controllers[0].points, [(Tick(12), 8195)]);
+        assert_eq!(
+            active.controllers[0].points,
+            [(Tick::ZERO, 2563), (Tick(12), 8195)]
+        );
         assert_eq!(active.controllers[1].points, [(Tick(22), 8193)]);
         assert_eq!(active.controllers[2].points, [(Tick(26), 3200)]);
         assert!(doc.undo());
         assert_eq!(doc.project().as_ref(), &p);
+    }
+
+    #[test]
+    fn fine_first_cc_joins_the_pair_without_a_stale_standalone_lane() {
+        let (p, a, _) = project();
+        let mut recording = Recording::new(&p, Tick::ZERO, Names);
+        for (tick, number, value) in [(7, 34, 3), (12, 2, 64), (20, 34, 4)] {
+            recording.handle(
+                &EngineEvent::RecordedController {
+                    track: a,
+                    tick: Tick(tick),
+                    lap: 0,
+                    data: [0xb0, number, value],
+                },
+                &p,
+            );
+        }
+        let take = &recording.commit(&p, Tick(30)).unwrap().clips[0].takes[0];
+        let [lane] = take.controllers.as_slice() else {
+            panic!("expected one paired lane")
+        };
+        assert_eq!(lane.kind, ControllerKind::Cc(2));
+        assert!(lane.high_resolution);
+        assert_eq!(
+            lane.points,
+            [(Tick(7), 3), (Tick(12), 8195), (Tick(20), 8196)]
+        );
+    }
+
+    #[test]
+    fn notes_only_lap_inherits_the_latest_latency_corrected_controller() {
+        let (mut p, a, _) = project();
+        p.loop_range = TickRange::new(Tick::ZERO, Tick(BAR));
+        let mut recording = Recording::new(&p, Tick::ZERO, Names);
+        let cc = |tick, value| EngineEvent::RecordedController {
+            track: a,
+            tick: Tick(tick),
+            lap: 0,
+            data: [0xb0, 11, value],
+        };
+        recording.handle(&cc(10, 32), &p);
+        recording.handle(&wrap(), &p);
+        recording.handle(&on(a, 100, 60, 1), &p);
+        recording.handle(&cc(BAR - 10, 48), &p);
+        recording.handle(&off(a, 200, 60), &p);
+        let commit = recording.commit(&p, Tick(200)).unwrap();
+        let active = commit.clips[0].takes.last().unwrap();
+        assert_eq!(active.notes.len(), 1);
+        assert_eq!(active.controllers[0].points, [(Tick::ZERO, 48 << 7)]);
     }
 
     #[test]
