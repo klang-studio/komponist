@@ -19,18 +19,27 @@ impl Reflections {
         self.write = 0;
         self.lp = 0.;
     }
+    #[inline]
     pub fn tick(&mut self, p: &Controls, s: f32) -> [f32; 2] {
         let n = self.buffer.len();
-        let [a, b, c] = self
-            .taps
-            .map(|delay| self.buffer[(self.write + n - delay) % n]);
+        let [a, b, c] = self.taps.map(|delay| {
+            let read = if self.write >= delay {
+                self.write - delay
+            } else {
+                self.write + n - delay
+            };
+            self.buffer[read]
+        });
         self.lp += (1. - 0.8 * p[Axis]) * (s - self.lp);
         if self.lp.abs() < 1e-20 {
             self.lp = 0.;
         }
         let dry = self.lp * (1. - 0.48 * p[Distance]);
         self.buffer[self.write] = dry;
-        self.write = (self.write + 1) % n;
+        self.write += 1;
+        if self.write == n {
+            self.write = 0;
+        }
         let mid = dry + p[Room] * (0.25 * (a + b) + 0.19 * c);
         let side = p[Room] * p[Width] * 0.22 * (a - b);
         [mid + side, mid - side]

@@ -21,10 +21,10 @@ impl Default for Input {
     }
 }
 impl Input {
-    pub fn read(&self, p: &Controls, key: u8, auto: f32) -> f32 {
+    pub fn read(&self, p: &Controls, key: u8, auto: impl FnOnce() -> f32) -> f32 {
         let air = match p[Source] as usize {
-            0 if p[Controller] == 4. => self.keys[key as usize].unwrap_or(auto),
-            0 if self.timeout == 0 => auto,
+            0 if p[Controller] == 4. => self.keys[key as usize].unwrap_or_else(auto),
+            0 if self.timeout == 0 => auto(),
             0 | 1 => match p[Controller] as usize {
                 3 => self.pressure,
                 4 => self.keys[key as usize].unwrap_or(0.),
@@ -32,7 +32,12 @@ impl Input {
             },
             _ => p[Breath],
         };
-        air.clamp(0., 1.).powf(2_f32.powf(2. * p[Curve] - 1.))
+        let air = air.clamp(0., 1.);
+        if p[Curve] == 0.5 {
+            air
+        } else {
+            air.powf(2_f32.powf(2. * p[Curve] - 1.))
+        }
     }
 }
 pub fn automatic(p: &Controls, v: f32, t: f32, phase: f32) -> f32 {

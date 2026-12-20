@@ -3,11 +3,25 @@ use crate::{
     breath::{self, Input},
     device::Wire::*,
     exciter::{jet, lip, reed, tongue},
+    phase::Phase,
     register::Fingering,
     spectrum::{self, Bank, H, Plan, Spectrum},
     tuning::{self, Glide},
 };
 use std::f32::consts::{PI, TAU};
+
+const TIME_LANES: usize = 16;
+
+// Fuse the harmonic recurrence on targets with single-instruction FMA.
+#[inline(always)]
+fn multiply_add(a: f32, b: f32, c: f32) -> f32 {
+    if cfg!(any(target_arch = "aarch64", target_feature = "fma")) {
+        a.mul_add(b, c)
+    } else {
+        a * b + c
+    }
+}
+
 fn random(seed: &mut u32) -> f32 {
     *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
     *seed as i32 as f32 / 2147483648.
@@ -39,14 +53,15 @@ pub struct Voice {
     seed: u32,
     spread: f32,
     delay: usize,
-    phase: f64,
+    phase: Phase,
+    phase_step: Phase,
+    growl: Option<tongue::Growl>,
     phases: [(f32, f32); H],
     amplitude: Spectrum,
     delta: Spectrum,
     left: usize,
     elapsed: usize,
     count: usize,
-    freq: f32,
     noise: f32,
     noise_delta: f32,
     white: f32,
@@ -100,7 +115,9 @@ impl Voice {
             target_air: 0.,
             spread: detune,
             delay,
-            phase: 0.,
+            phase: Phase::ZERO,
+            phase_step: Phase::ZERO,
+            growl: None,
             phases: std::array::from_fn(|_| (PI * random(&mut seed)).sin_cos()),
             seed,
             amplitude: [0.; H],
@@ -108,7 +125,6 @@ impl Voice {
             left: 0,
             elapsed: 0,
             count: 0,
-            freq: 0.,
             noise: 0.,
             noise_delta: 0.,
             white: 0.,
@@ -249,11 +265,18 @@ impl Voice {
         pitch.current
     }
     fn velocity_at(&self, dt: f32) -> f32 {
+        if self.target_velocity == self.start_velocity {
+            return self.start_velocity;
+        }
         self.start_velocity
             + (self.target_velocity - self.start_velocity) * (1. - (-dt / 0.04).exp())
     }
     fn air_at(&self, dt: f32) -> f32 {
-        let air = self.start_air + (self.target_air - self.start_air) * (1. - (-dt / 0.003).exp());
+        let air = if self.target_air == self.start_air {
+            self.start_air
+        } else {
+            self.start_air + (self.target_air - self.start_air) * (1. - (-dt / 0.003).exp())
+        };
         if air < 1e-12 { 0. } else { air }
     }
     fn update(&mut self, bank: &Bank, p: &Controls, input: &Input, sr: f32) {
@@ -269,9 +292,10 @@ impl Voice {
         self.start_velocity = self.velocity;
         self.start_air = self.air;
         let velocity = self.velocity_at(dt);
-        let auto = breath::automatic(p, velocity, t, self.spread);
         self.target_air = if self.release.is_none() {
-            input.read(p, self.key, auto)
+            input.read(p, self.key, || {
+                breath::automatic(p, velocity, t, self.spread)
+            })
         } else {
             self.air
         };
@@ -299,7 +323,10 @@ impl Voice {
         let mut end = self.pitch;
         end.advance(step);
         let midi = 0.5 * (self.pitch.current + end.current) + p[Bend] * input.bend + cents * 0.01;
-        self.freq = tuning::hz(midi) * p[Tuning] / 440.;
+        let fundamental = tuning::hz(midi) * p[Tuning] / 440.;
+        self.phase.normalize();
+        self.phase_step =
+            Phase::from_angle(std::f64::consts::TAU * f64::from(fundamental) / f64::from(sr));
         let pressure = (air
             + if p[VibType] == 0. {
                 air * vibrato * 0.004
@@ -315,7 +342,7 @@ impl Voice {
         };
         let mut amps = self.spectrum_at(bank, t, layer, self.blend.saturating_sub(step));
         let cutoff = 10400_f32.min(sr * 0.44);
-        let limit = ((cutoff / self.freq) as usize).min(H);
+        let limit = ((cutoff / fundamental) as usize).min(H);
         let edge = if brass {
             lip::edge(p, pressure)
         } else if flute {
@@ -323,21 +350,26 @@ impl Voice {
         } else {
             (pressure - 0.5) * 0.45
         };
+        let brightness_vibrato = if p[VibType] == 2. {
+            vibrato * 0.004
+        } else {
+            0.
+        };
+        let fade_scale = (0.1 * cutoff).recip();
         let mut energy = 0.;
         for (i, a) in amps.iter_mut().enumerate() {
-            let freq = (i + 1) as f32 * self.freq;
-            if p[VibType] == 2. {
-                *a *= 1. + vibrato * 0.004 * freq / (freq + 1800.);
-            }
-            *a *= 1. + edge * freq / (freq + 1800.);
+            let freq = (i + 1) as f32 * fundamental;
+            let brightness = freq / (freq + 1800.);
+            *a *= 1. + brightness_vibrato * brightness;
+            *a *= 1. + edge * brightness;
             // The final partial must also fade when it is the only one left.
             energy += *a * *a;
-            *a *= ((cutoff - freq) / (0.1 * cutoff)).clamp(0., 1.);
+            *a *= ((cutoff - freq) * fade_scale).clamp(0., 1.);
         }
         // Some low notes have nearly all their power in upper partials.
         // Keep a quiet pitch cue below the fade band.
         let floor = if brass { 0.025 } else { 0.006 } * energy.sqrt();
-        if self.freq < 0.9 * cutoff && amps[0] < floor {
+        if fundamental < 0.9 * cutoff && amps[0] < floor {
             energy += floor * floor - amps[0] * amps[0];
             amps[0] = floor;
         }
@@ -359,12 +391,13 @@ impl Voice {
         };
         let gate = ((pressure - threshold) * 32.).clamp(0., 1.);
         let scale = gain * gate / energy.sqrt().max(1e-6);
+        let ramp_scale = (step as f32).recip();
         self.count = limit;
         for (i, amp) in amps.into_iter().enumerate() {
             if self.amplitude[i] != 0. {
                 self.count = self.count.max(i + 1);
             }
-            self.delta[i] = (amp * scale - self.amplitude[i]) / step as f32;
+            self.delta[i] = (amp * scale - self.amplitude[i]) * ramp_scale;
         }
         self.noise_delta = (gain
             * p[Noise]
@@ -376,7 +409,7 @@ impl Voice {
                 0.022
             }
             - self.noise)
-            / step as f32;
+            * ramp_scale;
     }
 
     /// Sum independent time lanes so the compiler can vectorize the harmonic
@@ -395,7 +428,7 @@ impl Voice {
             let n = self.left.min(out.len());
             let (block, tail) = out.split_at_mut(n);
             out = tail;
-            for samples in block.chunks_mut(16) {
+            for samples in block.chunks_mut(TIME_LANES) {
                 self.lanes(samples, p[Growl], sr);
             }
             // Measure from the same origin even across arbitrary host splits.
@@ -423,34 +456,69 @@ impl Voice {
         self.elapsed = 0;
     }
     fn lanes(&mut self, samples: &mut [f32], depth: f32, sr: f32) {
-        let mut sn = [0.; 16];
-        let mut cs = [0.; 16];
-        let mut throat = [0.; 16];
-        let mut out = [0.; 16];
-        let inc = std::f64::consts::TAU * self.freq as f64 / sr as f64;
-        for i in 0..samples.len() {
-            let growl = tongue::growl(depth, (self.age + i) as f32 / sr);
-            (sn[i], cs[i]) = (self.phase as f32 + 0.24 * growl).sin_cos();
-            throat[i] = 1. + growl;
-            self.phase = (self.phase + inc) % std::f64::consts::TAU;
+        let mut sn = [0.; TIME_LANES];
+        let mut cs = [0.; TIME_LANES];
+        let mut throat = [0.; TIME_LANES];
+        if depth == 0. {
+            self.growl = None;
+        } else {
+            self.growl
+                .get_or_insert_with(|| tongue::Growl::new(self.age, sr));
         }
-        let mut s = sn;
-        let mut c = cs;
-        for h in 0..self.count {
-            let (ss, cc) = self.phases[h];
-            for i in 0..16 {
-                let amp = self.amplitude[h] + self.delta[h] * (self.elapsed + i) as f32;
-                out[i] += amp * (s[i] * cc + c[i] * ss);
-                (s[i], c[i]) = (s[i] * cs[i] + c[i] * sn[i], c[i] * cs[i] - s[i] * sn[i]);
+        for i in 0..samples.len() {
+            let (phase, growl) = if let Some(growl) = &mut self.growl {
+                let signal = growl.next(depth);
+                (self.phase.modulated(0.24 * signal), signal)
+            } else {
+                (self.phase, 0.)
+            };
+            sn[i] = phase.sine as f32;
+            cs[i] = phase.cosine as f32;
+            throat[i] = (1. + growl) as f32;
+            self.phase.advance(self.phase_step);
+        }
+        // For each sample z = cos(phase) + i sin(phase). Evaluate the complex
+        // harmonic sum z*(c1 + z*(c2 + …)) from its highest partial down.
+        // Each coefficient combines the voice's fixed phase offset with its
+        // amplitude ramp. The imaginary component is the output sample.
+        let mut real = [0.; TIME_LANES];
+        let mut imaginary = [0.; TIME_LANES];
+        let elapsed: [f32; TIME_LANES] = std::array::from_fn(|i| (self.elapsed + i) as f32);
+        let partials = self.phases[..self.count]
+            .iter()
+            .zip(&self.amplitude[..self.count])
+            .zip(&self.delta[..self.count]);
+        for ((&(sine, cosine), &amplitude), &delta) in partials.rev() {
+            let start_real = amplitude * cosine;
+            let start_imaginary = amplitude * sine;
+            let step_real = delta * cosine;
+            let step_imaginary = delta * sine;
+            for i in 0..TIME_LANES {
+                let ramp_real = multiply_add(step_real, elapsed[i], start_real);
+                let ramp_imaginary = multiply_add(step_imaginary, elapsed[i], start_imaginary);
+                (real[i], imaginary[i]) = (
+                    multiply_add(
+                        -imaginary[i],
+                        sn[i],
+                        multiply_add(real[i], cs[i], ramp_real),
+                    ),
+                    multiply_add(
+                        real[i],
+                        sn[i],
+                        multiply_add(imaginary[i], cs[i], ramp_imaginary),
+                    ),
+                );
             }
         }
+        let release_scale = (self.release_len as f32).recip();
         for (i, sample) in samples.iter_mut().enumerate() {
             let white = random(&mut self.seed);
-            let mut y = out[i] * throat[i] + (white - self.white) * self.noise;
+            let partials = multiply_add(real[i], sn[i], imaginary[i] * cs[i]);
+            let mut y = partials * throat[i] + (white - self.white) * self.noise;
             self.white = white;
             self.noise += self.noise_delta;
             if let Some(left) = &mut self.release {
-                y *= (*left as f32 / self.release_len as f32).powi(2);
+                y *= (*left as f32 * release_scale).powi(2);
                 *left -= 1;
             }
             self.last = y;
