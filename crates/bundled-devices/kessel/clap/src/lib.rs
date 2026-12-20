@@ -6,9 +6,7 @@ use std::collections::BTreeMap;
 
 use komponist_device_adapter::{Binding, DeviceDefinition, Instrument, panel_from_parts};
 use komponist_device_core::Spec;
-use komponist_device_sdk::{
-    GroupPreset, Labels, Pad, PadBank, PadNote, PadPresentation, Panel, ParamGroup,
-};
+use komponist_device_sdk::{Labels, Pad, PadBank, PadNote, PadPresentation, Panel, ParamGroup};
 use komponist_i18n::Lang;
 use komponist_model::params::layout::CellParam;
 use komponist_model::params::{ParamId, ParamInfo};
@@ -162,26 +160,10 @@ fn pad_bank() -> PadBank {
     }
 }
 
-/// The CLAP plain value of a model plain value, as the adapter binds the parameter: normalized
-/// for a continuous float, the step from the minimum for a stepped float or an integer, the index of
-/// a choice.
-fn clap_plain(info: &ParamInfo, plain: f64) -> f64 {
-    use komponist_model::params::ParamKind;
-    match info.kind {
-        ParamKind::Float { steps: 0, .. } => info.to_normalized(plain),
-        ParamKind::Float {
-            min, max, steps, ..
-        } => ((plain - min) / ((max - min) / f64::from(steps))).round(),
-        // nice-plug publishes stepped parameters as steps from their minimum.
-        ParamKind::Int { min, .. } => plain - f64::from(min),
-        ParamKind::Enum(_) | ParamKind::Bool => plain,
-    }
-}
-
-fn param_groups() -> (Vec<ParamGroup>, Vec<GroupPreset>) {
+fn param_groups() -> Vec<ParamGroup> {
     let params = Kessel::SPEC.params();
     let in_part = |prefixes: &[&str], id: &str| prefixes.iter().any(|p| id.starts_with(p));
-    let groups: Vec<ParamGroup> = PARTS
+    PARTS
         .iter()
         .map(|(key, page, prefixes)| ParamGroup {
             key: (*key).to_owned(),
@@ -193,27 +175,7 @@ fn param_groups() -> (Vec<ParamGroup>, Vec<GroupPreset>) {
                 .collect(),
             page: Some(*page),
         })
-        .collect();
-    // Factory parts: each factory kit's values of the group (concept §5.4).
-    let mut presets = Vec::new();
-    for group in &groups {
-        for (index, kit) in Kessel::SPEC.presets().iter().enumerate() {
-            let values = Kessel::SPEC.preset_values(index).expect("a kit");
-            presets.push(GroupPreset {
-                group: group.key.clone(),
-                name: [("en".to_owned(), kit.name.to_owned())].into(),
-                values: group
-                    .params
-                    .iter()
-                    .map(|id| {
-                        let wire = Kessel::SPEC.wire(id).expect("a parameter") as usize;
-                        (id.clone(), clap_plain(&params[wire], values[wire]))
-                    })
-                    .collect(),
-            });
-        }
-    }
-    (groups, presets)
+        .collect()
 }
 
 impl komponist_device_adapter::AudioDefinition for Kessel {
@@ -283,7 +245,13 @@ impl komponist_device_adapter::AudioDefinition for Kessel {
                 [("en".to_owned(), en.1), ("de".to_owned(), de.1)].into(),
             );
         }
-        let (param_groups, group_presets) = param_groups();
+        let param_groups = param_groups();
+        let group_presets = komponist_device_adapter::factory_group_presets(
+            Self::SPEC,
+            &param_groups,
+            &panel.default_locale,
+        )
+        .expect("Kessel's groups and factory presets use parameters from its spec");
         let mut panel = Panel {
             card_labels,
             pad_bank: Some(pad_bank()),

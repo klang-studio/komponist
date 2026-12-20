@@ -28,6 +28,7 @@ pub use instrument::{Instrument, to_device_note};
 pub use komponist_device_sdk::signal_taps;
 pub use midi_effect::MidiEffect;
 pub use parameter::{Binding, Choice, Parameters, assert_choice_bindings};
+pub use presets::factory_group_presets;
 
 const STEREO: NonZeroU32 = NonZeroU32::new(2).unwrap();
 
