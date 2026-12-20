@@ -131,10 +131,15 @@ fn level_gain(db: f32) -> f32 {
     }
 }
 
-/// Velocity 1 … 127 → strike force 0 … 1, `dynamics` 0 (every hit the same) … 1 (wide).
+/// Maps MIDI velocities 1 … 127 to strike force. At zero dynamics every hit has full force.
+/// Raising dynamics widens the range by softening lower velocities while velocity 127 stays at 1.
 pub fn force(velocity: u8, dynamics: f32) -> f32 {
     let x = f32::from(velocity.clamp(1, 127)) / 127.0;
-    x.powf(0.15 + 2.0 * dynamics.clamp(0.0, 1.0))
+    let dynamics = dynamics.clamp(0.0, 1.0);
+    // Fade in the existing exponent offset over the first quarter of the control so that
+    // dynamics grow continuously from zero and all factory kits retain their response.
+    let offset = 0.15 * (dynamics / 0.25).min(1.0);
+    x.powf(offset + 2.0 * dynamics)
 }
 
 /// Kessel's engine.
