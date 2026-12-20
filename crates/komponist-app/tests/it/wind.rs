@@ -93,8 +93,8 @@ fn wind_controls_and_demo_phrases() {
             h.get_by_role_and_label(Role::Slider, label);
             if page == 1 {
                 for control in [
-                    lang.wind_jet_length(),
-                    lang.wind_jet_offset(),
+                    lang.wind_card_jet_length(),
+                    lang.wind_card_jet_offset(),
                     lang.wind_coverage(),
                     lang.wind_air(),
                 ] {
