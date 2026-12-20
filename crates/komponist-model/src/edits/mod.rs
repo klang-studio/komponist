@@ -1074,18 +1074,69 @@ pub fn move_notes(
     delta: Tick,
     pitch_delta: i32,
 ) -> EditResult {
+    move_notes_and_controllers(project, clip, notes, delta, pitch_delta, false)
+}
+
+/// Moves notes together with controller points inside the original spans of the selected notes.
+/// A moved point replaces a stationary point at the same destination tick.
+pub fn move_notes_and_controllers(
+    project: &Project,
+    clip: ClipId,
+    notes: &[NoteId],
+    delta: Tick,
+    pitch_delta: i32,
+    move_controllers: bool,
+) -> EditResult {
     let selection = NoteSelection::new(notes);
-    let mut p = project.clone();
-    with_notes(&mut p, clip, |list| {
-        selection.check(list)?;
-        let (delta, pitch_delta) = clamp_note_move(list, &selection, delta, pitch_delta);
-        for n in list.iter_mut().filter(|n| selection.contains(n.id)) {
-            n.start += delta;
-            n.pitch = shift_pitch(n.pitch, pitch_delta);
+    edit_clip(project, clip, |clip| {
+        let midi = midi_mut(clip)?;
+        let take = &mut midi.takes[midi.active_take];
+        let notes = Arc::make_mut(&mut take.notes);
+        selection.check(notes)?;
+        let (delta, pitch_delta) = clamp_note_move(notes, &selection, delta, pitch_delta);
+        if move_controllers && delta != Tick::ZERO && !take.controllers.is_empty() {
+            let mut covered: Vec<TickRange> = Vec::new();
+            for note in notes.iter().filter(|note| selection.contains(note.id)) {
+                let end = note.start + note.length;
+                if let Some(last) = covered.last_mut()
+                    && last.end >= note.start
+                {
+                    last.end = last.end.max(end);
+                } else {
+                    covered.push(TickRange::new(note.start, end));
+                }
+            }
+            for lane in &mut take.controllers {
+                let mut moved = Vec::new();
+                lane.points.retain(|&(tick, value)| {
+                    let before = covered.partition_point(|range| range.end <= tick);
+                    if covered.get(before).is_some_and(|range| range.start <= tick) {
+                        moved.push(((tick + delta).clamp(Tick::ZERO, MAX_DOC_TICK), value));
+                        false
+                    } else {
+                        true
+                    }
+                });
+                lane.points.extend(moved);
+                // Stable sorting leaves moved points after stationary ones at each destination.
+                lane.points.sort_by_key(|&(tick, _)| tick);
+                lane.points.dedup_by(|later, earlier| {
+                    if later.0 == earlier.0 {
+                        *earlier = *later;
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
         }
+        for note in notes.iter_mut().filter(|note| selection.contains(note.id)) {
+            note.start += delta;
+            note.pitch = shift_pitch(note.pitch, pitch_delta);
+        }
+        sort_notes(notes);
         Ok(())
-    })?;
-    Ok(p)
+    })
 }
 
 /// Alt-drag: copies notes to the moved position (same clamping as [`move_notes`]); originals stay.

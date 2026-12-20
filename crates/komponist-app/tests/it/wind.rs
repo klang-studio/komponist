@@ -106,6 +106,18 @@ fn the_two_pages_and_part_menus() {
         })));
         app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
         wait_for_layout(&mut app, device);
+        let layout = app.engine().host().native_layout(device).unwrap();
+        let labels = &layout.controllers;
+        assert_eq!(labels.len(), 5);
+        assert_eq!(labels[0].kind, komponist_model::ControllerKind::Cc(2));
+        assert_eq!(
+            komponist_plugin_contract::native_layout::localized_label(
+                &labels[0].labels,
+                lang.code(),
+                &layout.default_locale,
+            ),
+            Some(lang.wind_breath()),
+        );
 
         let mut h = harness(crate::snapshot_region::with_open_macros(app));
         h.run_steps(8);

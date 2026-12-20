@@ -734,3 +734,11 @@ descriptor name when the plugin supplies no valid localized names, and to
 the descriptor description when the layout supplies no descriptions. Vendor,
 plugin ID, role and features come from the descriptor. The browser groups
 audio effects by their declared features.
+
+
+### MIDI controller labels
+
+An instrument can advertise controllers it accepts in optional top-level `controllers`.
+Each entry has a distinct `kind` (`{"cc":2}`, `"pitch_bend"`, or `"channel_pressure"`)
+and a `labels` map with a label in the default locale. The host offers these labels in the
+piano roll. A missing declaration leaves the generic MIDI lane names available.

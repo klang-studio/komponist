@@ -53,8 +53,8 @@ pub use komponist_model::params::{
 pub use komponist_plugin_contract::device_assets;
 pub use komponist_plugin_contract::effect_meter;
 pub use komponist_plugin_contract::native_layout::{
-    Canvas, ChoiceGlyph, DataArray, DataFormat, DataMode, DataStyle, DisplayScale, DisplayUnit,
-    FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
+    Canvas, ChoiceGlyph, ControllerLabel, DataArray, DataFormat, DataMode, DataStyle, DisplayScale,
+    DisplayUnit, FmCarrier, FmDiagram, Heading, Labels, LiveSource, Pad, PadNote, PadPresentation,
     ParameterDisplay, TrimUnit,
 };
 pub use komponist_plugin_contract::note_names::{self, NoteKind};
@@ -133,6 +133,8 @@ pub struct Panel {
     pub choice_glyphs: BTreeMap<ParamId, Vec<ChoiceGlyph>>,
     /// Optional localized names and descriptions shown in the device catalog.
     pub device_labels: Option<PluginLabels>,
+    /// MIDI controllers advertised in the host's controller-lane selector.
+    pub controllers: Vec<ControllerLabel>,
     /// Labels for every graph cell in the grid.
     pub graph_labels: BTreeMap<(usize, usize), GraphLabels>,
     /// Names of a following graph per option of its selector, by zero-based page and cell
@@ -1289,6 +1291,9 @@ pub unsafe fn compile<P: ClapPlugin>(
     }
     if !capabilities.is_empty() {
         document["required_capabilities"] = json!(capabilities);
+    }
+    if !panel.controllers.is_empty() {
+        document["controllers"] = json!(panel.controllers);
     }
     if let Some(labels) = &panel.device_labels {
         document["metadata"] = json!({"names": labels.names, "descriptions": labels.descriptions});

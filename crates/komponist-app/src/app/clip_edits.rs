@@ -166,8 +166,9 @@ impl App {
         }
         let grid = self.ui.piano_roll.grid.ticks(self.project().meter);
         let delta = Tick(grid.0 * i64::from(steps));
+        let carry = self.ui.piano_roll.move_controllers_with_notes;
         self.apply("undo-move-notes", |p| {
-            edits::move_notes(p, clip, &notes, delta, 0)
+            edits::move_notes_and_controllers(p, clip, &notes, delta, 0, carry)
         });
     }
 

@@ -47,3 +47,16 @@ piano-roll-named-key = Taste { $note }, { $name }
 piano-roll-named-pitch = { $name } · { $note }
 piano-roll-silent = stumm
 piano-roll-key-switch = Umschalttaste ohne eigenen Klang
+
+piano-roll-lane-menu = Spurauswahl
+piano-roll-cc = CC { $number }
+piano-roll-pitch-bend = Tonhöhe
+piano-roll-channel-pressure = Kanaldruck
+piano-roll-channel-pressure-label = Druck
+piano-roll-controller-pencil = Freihand
+piano-roll-controller-line = Linie
+piano-roll-controller-select = Auswählen und verschieben
+piano-roll-move-with-notes = Mit Noten verschieben
+piano-roll-controller-point = { $lane } · { $position } · Wert { $value }
+undo-controller-points = Controller-Punkte bearbeiten
+piano-roll-all-cc = Alle CC

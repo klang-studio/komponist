@@ -240,6 +240,27 @@ impl AudioDefinition for Wind {
 
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
+        use komponist_device_sdk::ControllerLabel;
+        use komponist_model::ControllerKind;
+
+        panel.controllers = [
+            (ControllerKind::Cc(2), Lang::wind_breath as Text),
+            (ControllerKind::Cc(11), Lang::wind_midi_expression as Text),
+            (ControllerKind::Cc(1), Lang::wind_midi_modulation as Text),
+            (
+                ControllerKind::PitchBend,
+                Lang::piano_roll_pitch_bend as Text,
+            ),
+            (
+                ControllerKind::ChannelPressure,
+                Lang::piano_roll_channel_pressure as Text,
+            ),
+        ]
+        .map(|(kind, name)| ControllerLabel {
+            kind,
+            labels: labels(name),
+        })
+        .into();
         let captions: [(&str, Text); 20] = [
             ("jet_length", Lang::wind_card_jet_length),
             ("jet_offset", Lang::wind_card_jet_offset),

@@ -982,6 +982,43 @@ fn split_unrolls_a_looped_clip() {
 }
 
 #[test]
+fn moving_notes_moves_covered_controller_points_and_replaces_collisions() {
+    let f = fixture();
+    let lane = ControllerLane {
+        kind: crate::ControllerKind::Cc(2),
+        high_resolution: true,
+        linear: false,
+        initial: None,
+        points: vec![(Tick(40), 201), (Tick(140), 202), (Tick(540), 500)],
+    };
+    let p = ok(set_take_controllers(&f.p, f.midi, vec![lane]));
+    let p = ok(move_notes_and_controllers(
+        &p,
+        f.midi,
+        &f.notes[..1],
+        Tick(500),
+        0,
+        true,
+    ));
+    let ClipContent::Midi(midi) = &clip(&p, f.midi).content else {
+        panic!("MIDI clip")
+    };
+    assert_eq!(
+        midi.active().controllers[0].points,
+        [(Tick(540), 201), (Tick(640), 202)]
+    );
+    assert_eq!(
+        midi.active()
+            .notes
+            .iter()
+            .find(|note| note.id == f.notes[0])
+            .unwrap()
+            .start,
+        Tick(500)
+    );
+}
+
+#[test]
 fn split_controller_curves_and_rebase_each_loop_pass() {
     let f = fixture();
     let lane = ControllerLane {

@@ -77,6 +77,28 @@
         }
       }
     },
+    "controllers": {
+      "type": "array",
+      "maxItems": 130,
+      "items": {
+        "type": "object",
+        "required": ["kind", "labels"],
+        "properties": {
+          "kind": {
+            "oneOf": [
+              { "enum": ["pitch_bend", "channel_pressure"] },
+              {
+                "type": "object",
+                "required": ["cc"],
+                "additionalProperties": false,
+                "properties": { "cc": { "type": "integer", "minimum": 0, "maximum": 127 } }
+              }
+            ]
+          },
+          "labels": { "$ref": "#/$defs/labels" }
+        }
+      }
+    },
     "param_groups": {
       "type": "array",
       "minItems": 1,

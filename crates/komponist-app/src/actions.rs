@@ -336,6 +336,13 @@ pub enum EditAction {
         /// Change.
         change: VelocityChange,
     },
+    /// Replaces the active take's controller lanes, coalescing a drag into one undo step.
+    SetControllerLanes {
+        /// The MIDI clip.
+        clip: ClipId,
+        /// Complete controller state at the latest pointer position.
+        lanes: Vec<komponist_model::ControllerLane>,
+    },
     /// `edits::set_step` (click, paint, drag ↕, Alt-drag ↕, Shift-click).
     SetStep {
         /// The step clip.
