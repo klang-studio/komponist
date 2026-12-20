@@ -1,6 +1,6 @@
 //! Two-bar wind phrases with overlapping notes for the mono breath model.
 use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
-use komponist_model::{Hue, Project, Tick};
+use komponist_model::{ControllerKind, ControllerLane, Hue, Project, Tick};
 use std::sync::Arc;
 
 /// Track and factory preset in Night Drive.
@@ -80,7 +80,7 @@ fn add_part(
         pitch,
         velocity,
     });
-    let (mut next, _) = edits::add_clip(
+    let (mut next, clip_id) = edits::add_clip(
         &next,
         id,
         NewClip {
@@ -94,6 +94,30 @@ fn add_part(
         },
     )
     .expect("showcase wind clip");
+    if matches!(part, Part::Tenor) {
+        // Bend gently into the sustained answer, then settle back to concert pitch.
+        next = edits::set_take_controllers(
+            &next,
+            clip_id,
+            vec![ControllerLane {
+                kind: ControllerKind::PitchBend,
+                high_resolution: false,
+                linear: true,
+                points: [
+                    (0, 8192),
+                    (8, 8192),
+                    (10, 7520),
+                    (12, 8192),
+                    (23, 8192),
+                    (26, 8600),
+                    (29, 8192),
+                ]
+                .map(|(step, value)| (Tick::from_steps(step), value))
+                .into(),
+            }],
+        )
+        .expect("showcase pitch-bend performance");
+    }
     let track = Arc::make_mut(next.tracks.iter_mut().find(|t| t.id == id).unwrap());
     track.channel.volume_db = level;
     track.channel.pan = pan;

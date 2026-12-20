@@ -651,6 +651,10 @@ fn export_program(
                 .then(|| track.notes.trimmed(end))
                 .flatten()
                 .map_or_else(|| Arc::clone(&track.notes), Arc::new);
+            let controllers = limit
+                .then(|| track.controllers.trimmed(end))
+                .flatten()
+                .map_or_else(|| Arc::clone(&track.controllers), Arc::new);
             // Audio is cut at the exact sample boundary. Its offline plan owns a fresh ring.
             let audio = track
                 .audio
@@ -658,6 +662,7 @@ fn export_program(
                 .map(|plan| plan.for_export(if limit { audio_end } else { i64::MAX }));
             Arc::new(TrackProgram {
                 notes,
+                controllers,
                 meter: Arc::new(TrackMeter::new()),
                 audio,
                 ..TrackProgram::clone(track)
@@ -1291,6 +1296,7 @@ mod tests {
                 id: TrackId(1),
                 source: Arc::clone(&source),
                 notes: Arc::new(NoteSchedule::from_sorted(notes)),
+                controllers: Arc::default(),
                 chain: Vec::new(),
                 gain: 1.0,
                 pan: 0.0,

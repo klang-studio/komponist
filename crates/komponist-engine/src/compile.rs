@@ -519,15 +519,23 @@ fn track_program(
             previous.and_then(|p| p.audio.as_deref()),
         )),
     });
-    let notes = match previous {
-        Some(prev) if same_clips(&prev.source.clips, &track.clips) => Arc::clone(&prev.notes),
-        _ => compile_notes(&track.clips),
+    let (notes, controllers) = match previous {
+        Some(prev) if same_clips(&prev.source.clips, &track.clips) => {
+            (Arc::clone(&prev.notes), Arc::clone(&prev.controllers))
+        }
+        _ => (
+            compile_notes(&track.clips),
+            Arc::new(crate::controller_schedule::ControllerSchedule::compile(
+                &track.clips,
+            )),
+        ),
     };
     let channel = &track.channel;
     Arc::new(TrackProgram {
         id: track.id,
         source: Arc::clone(track),
         notes,
+        controllers,
         macros,
         automation,
         chain_latency,

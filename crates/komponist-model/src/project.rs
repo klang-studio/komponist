@@ -902,8 +902,51 @@ pub enum ControllerKind {
 pub struct ControllerLane {
     /// Which MIDI controller this lane drives.
     pub kind: ControllerKind,
-    /// Points in strictly increasing tick order, with unsigned 14-bit values.
+    /// Emit both CC bytes even when every fine value is zero. Only meaningful for CC 0–31.
+    pub high_resolution: bool,
+    /// Interpolate between points. Switches and captured gestures can hold until the next point.
+    pub linear: bool,
+    /// Points in strictly increasing tick order, with unsigned 14-bit values. Seven-bit MIDI
+    /// values occupy the high seven bits.
     pub points: Vec<(Tick, u16)>,
+}
+
+impl ControllerLane {
+    /// Maximum unsigned MIDI controller value.
+    pub const MAX_VALUE: u16 = 0x3fff;
+
+    /// Value at a content-local tick, if the lane has started.
+    pub fn value_at(&self, tick: Tick) -> Option<u16> {
+        let next = self.points.partition_point(|&(at, _)| at <= tick);
+        let &(start, value) = self.points.get(next.checked_sub(1)?)?;
+        Some(match self.points.get(next) {
+            Some(&(end, target)) if self.linear => {
+                let elapsed = (tick - start).0;
+                let duration = (end - start).0;
+                let start_value = i64::from(value);
+                let delta = i64::from(target) - start_value;
+                let numerator = start_value * duration + delta * elapsed;
+                ((numerator + duration / 2) / duration) as u16
+            }
+            _ => value,
+        })
+    }
+
+    /// Value within a repeated clip. In the gap before its first point, a later pass of
+    /// a CC or pressure lane holds the preceding pass's value. Pitch bend starts centred.
+    pub fn value_in_pass(&self, local: Tick, period: Tick, repeated: bool) -> Option<u16> {
+        self.value_at(local).or_else(|| {
+            if !repeated {
+                return None;
+            }
+            let last = self.value_at(period - Tick(1))?;
+            Some(if self.kind == ControllerKind::PitchBend {
+                8192
+            } else {
+                last
+            })
+        })
+    }
 }
 
 /// A MIDI note inside a clip.

@@ -982,6 +982,34 @@ fn split_unrolls_a_looped_clip() {
 }
 
 #[test]
+fn split_controller_curves_and_rebase_each_loop_pass() {
+    let f = fixture();
+    let lane = ControllerLane {
+        kind: crate::ControllerKind::Cc(2),
+        high_resolution: true,
+        linear: true,
+        points: vec![(Tick(50), 200), (Tick(400), 900), (Tick(700), 1500)],
+    };
+    let p = ok(set_take_controllers(&f.p, f.midi, vec![lane.clone()]));
+    let p = ok(set_clip_loop(&p, f.midi, Some(Tick(720)), Tick(1920)));
+    let (p, right) = ok_with(split_clips(&p, &[f.midi], Tick(3840 + 1000)));
+    for (id, offset) in [(f.midi, 0), (right[0], 1000)] {
+        let c = clip(&p, id);
+        let ClipContent::Midi(midi) = &c.content else {
+            panic!("MIDI clip")
+        };
+        let sliced = &midi.active().controllers[0];
+        assert!(sliced.high_resolution);
+        for local in 0..c.length.0 {
+            let at = offset + local;
+            let expected = lane.value_in_pass(Tick(at % 720), Tick(720), at >= 720);
+            let actual = sliced.value_at(Tick(local));
+            assert_eq!(actual, expected, "source tick {at}");
+        }
+    }
+}
+
+#[test]
 fn split_a_step_clip_keeps_what_plays() {
     let f = fixture();
     let mut p = f.p.clone();

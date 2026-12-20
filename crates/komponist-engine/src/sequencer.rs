@@ -60,7 +60,7 @@ pub(crate) struct Window<'a> {
 }
 
 impl Window<'_> {
-    fn sample(&self, tick: Tick) -> i64 {
+    pub(crate) fn sample(&self, tick: Tick) -> i64 {
         self.map.tick_to_sample(tick, self.rate)
     }
 
@@ -70,7 +70,7 @@ impl Window<'_> {
 
     /// First nonnegative tick whose rounded sample is at or after `sample`, even when
     /// several ticks round to the same sample.
-    fn first_tick(&self, sample: i64) -> Tick {
+    pub(crate) fn first_tick(&self, sample: i64) -> Tick {
         let (mut low, mut high) = (0, i64::MAX);
         if sample <= 0 {
             return Tick::ZERO;
@@ -103,6 +103,8 @@ pub(crate) struct LiveMsg {
 /// Captured input, reported as `RecordedNoteOn/Off`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Captured {
+    /// A MIDI controller message.
+    Controller { offset: u32, data: [u8; 3] },
     /// A key went down.
     On {
         /// Offset in the call.
@@ -157,6 +159,8 @@ pub(crate) struct TrackSeq {
     rec_open: u128,
     /// The next playing call starts the notes that sound across its first frame (note chasing).
     chase: bool,
+    reset_pitch: bool,
+    scheduled_pitch: bool,
 }
 
 impl TrackSeq {
@@ -168,6 +172,8 @@ impl TrackSeq {
             last_roll: [true; 128],
             rec_open: 0,
             chase: false,
+            reset_pitch: false,
+            scheduled_pitch: false,
         }
     }
 
@@ -181,6 +187,8 @@ impl TrackSeq {
         self.active.clear();
         self.rec_open = 0;
         self.chase = false;
+        self.reset_pitch = false;
+        self.scheduled_pitch = false;
         self.last_roll = [true; 128];
     }
 
@@ -199,6 +207,7 @@ impl TrackSeq {
     /// RT. Schedules a note-off at offset 0 of the next call for every sequencer note, and for
     /// live notes too when `live_too`.
     pub(crate) fn flush(&mut self, live_too: bool) {
+        self.reset_pitch |= core::mem::take(&mut self.scheduled_pitch);
         for n in &mut self.active {
             if live_too || n.end.is_some() {
                 n.flushed = true;
@@ -283,6 +292,18 @@ impl TrackSeq {
                 k += 1;
             }
         }
+    }
+
+    /// RT. Controllers precede note-ons at the same sample.
+    pub(crate) fn sequence_controllers(
+        &mut self,
+        schedule: &crate::controller_schedule::ControllerSchedule,
+        win: &Window<'_>,
+        out: &mut EventBuffer,
+    ) -> u32 {
+        let reset_pitch = core::mem::take(&mut self.reset_pitch);
+        self.scheduled_pitch |= win.playing && schedule.has_pitch;
+        schedule.sequence(win, self.chase, reset_pitch, self.reserved(), out)
     }
 
     /// RT. Steps 2 and 3 for one call: note-ons from `notes` (if playing) and `live` in time
@@ -544,11 +565,19 @@ impl TrackSeq {
                     }
                 }
             }
-            0xa0..=0xe0 if m.play && instrument.is_some() => {
-                if out.room() <= self.active.len() + 1 {
-                    return 1;
+            kind @ 0xa0..=0xe0 => {
+                if m.capture && matches!(kind, 0xb0 | 0xd0 | 0xe0) {
+                    capture(Captured::Controller {
+                        offset: m.offset,
+                        data: m.data,
+                    });
                 }
-                out.push(m.offset, EventKind::Midi(m.data));
+                if m.play && instrument.is_some() {
+                    if out.room() <= self.active.len() + 1 {
+                        return 1;
+                    }
+                    out.push(m.offset, EventKind::Midi(m.data));
+                }
             }
             _ => {}
         }

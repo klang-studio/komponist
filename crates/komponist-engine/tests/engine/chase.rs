@@ -177,3 +177,99 @@ fn an_export_starting_inside_a_pad_renders_the_pad() {
         .count();
     assert_eq!(silent_frames, 0);
 }
+
+#[test]
+fn compiled_controller_lanes_chase_before_notes_at_transport_wrap() {
+    use komponist_engine::compile::{self, NoEnv};
+    use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
+    use komponist_model::{ControllerKind, ControllerLane, Project, Tempo};
+    use komponist_processor::EventKind;
+
+    let mut project = Project::new("Controller loop");
+    project.tempo = Tempo::new(120.0);
+    project.loop_range = TickRange::new(Tick(10), Tick(30));
+    project.loop_on = true;
+    let demo = komponist_model::fixtures::demo_project();
+    let instrument = demo.tracks[0].channel.devices[0].plugin.clone();
+    let (project, track) = edits::add_track(
+        &project,
+        NewTrack {
+            name: None,
+            hue: None,
+            instrument: Some(instrument),
+            index: None,
+            arm_exclusive: false,
+        },
+    )
+    .unwrap();
+    let (project, clip) = edits::add_clip(
+        &project,
+        track,
+        NewClip {
+            name: "Breath".into(),
+            start: Tick::ZERO,
+            length: Tick(40),
+            content: NewClipContent::Midi {
+                take_name: String::new(),
+                notes: vec![NewNote {
+                    start: Tick(5),
+                    length: Tick(30),
+                    pitch: 60,
+                    velocity: 100,
+                }],
+            },
+        },
+    )
+    .unwrap();
+    let project = edits::set_take_controllers(
+        &project,
+        clip,
+        vec![ControllerLane {
+            kind: ControllerKind::Cc(2),
+            high_resolution: true,
+            linear: false,
+            points: vec![(Tick(2), (64 << 7) + 3), (Tick(20), (75 << 7) + 7)],
+        }],
+    )
+    .unwrap();
+    let program = compile::build(&project, None, &NoEnv);
+    let slot = program.track(track).unwrap().instrument().unwrap().slot;
+    let mut rig = Rig::new(RATE, 128);
+    let (sine, mut log) = TestSine::logged(512);
+    rig.insert(slot.0, sine);
+    rig.set_program(&program);
+    rig.send(Command::Locate(Tick(10)));
+    rig.send(Command::Play);
+    rig.process(501, 128);
+    let log = drain(&mut log);
+    let relevant = log
+        .into_iter()
+        .filter_map(|event| {
+            use komponist_engine::testing::Logged;
+            match event {
+                Logged::Event {
+                    frame,
+                    kind: EventKind::Midi([0xb0, cc, value]),
+                } => Some((frame, cc, value)),
+                Logged::Event {
+                    frame,
+                    kind: EventKind::NoteOn { key, .. },
+                } => Some((frame, 0, key)),
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        relevant,
+        [
+            (0, 2, 64),
+            (0, 34, 3),
+            (0, 0, 60),
+            (250, 2, 75),
+            (250, 34, 7),
+            (500, 2, 64),
+            (500, 34, 3),
+            (500, 0, 60),
+        ]
+    );
+}

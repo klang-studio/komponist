@@ -2790,6 +2790,11 @@ impl Core {
                 }
             }
             let id = track.id;
+            if target.is_some() {
+                *dropped += state
+                    .seq
+                    .sequence_controllers(&track.controllers, &win, events);
+            }
             *dropped += state.seq.sequence(
                 track.notes.view(),
                 live,
@@ -2806,6 +2811,23 @@ impl Core {
                             velocity,
                         } => (offset, key, Some(velocity)),
                         Captured::Off { offset, key } => (offset, key, None),
+                        Captured::Controller { offset, data } => {
+                            let (tick, lap) = record_position(win.start + i64::from(offset));
+                            let event = EngineEvent::RecordedController {
+                                track: id,
+                                tick,
+                                lap,
+                                data,
+                            };
+                            outbox.send_recorded(
+                                event,
+                                id,
+                                lap,
+                                &mut state.capture_loss,
+                                telemetry,
+                            );
+                            return;
+                        }
                     };
                     let (tick, lap) = record_position(win.start + i64::from(offset));
                     let origin = &mut state.capture_origin[usize::from(key)];

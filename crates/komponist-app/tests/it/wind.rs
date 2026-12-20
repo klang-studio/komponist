@@ -33,6 +33,13 @@ fn wind_controls_and_demo_phrases() {
         panic!("expected a tenor phrase")
     };
     let notes = &midi.active().notes;
+    let [bend] = midi.active().controllers.as_slice() else {
+        panic!("expected the demo's pitch-bend lane")
+    };
+    assert_eq!(bend.kind, komponist_model::ControllerKind::PitchBend);
+    assert!(bend.linear);
+    assert!(bend.points.iter().any(|&(_, value)| value != 8192));
+    assert_eq!(bend.points.last().map(|&(_, value)| value), Some(8192));
     assert!(
         notes
             .windows(2)

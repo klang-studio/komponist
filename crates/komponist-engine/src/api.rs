@@ -328,6 +328,17 @@ pub enum EngineEvent {
         /// MIDI key.
         key: u8,
     },
+    /// A captured CC, pitch bend or channel pressure message at the latency-corrected tick.
+    RecordedController {
+        /// Armed track that captured it.
+        track: TrackId,
+        /// Song position.
+        tick: Tick,
+        /// Zero-based capture lap.
+        lap: u32,
+        /// Original MIDI message, including the input channel for matching paired CC bytes.
+        data: [u8; 3],
+    },
     /// A full UI queue dropped MIDI for this track in one lap of the current recording.
     RecordingNoteLoss {
         /// Track whose take is incomplete.

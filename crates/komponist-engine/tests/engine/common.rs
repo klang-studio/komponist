@@ -100,6 +100,7 @@ pub fn track(id: u64, slot: u32, notes: Vec<SeqNote>) -> TrackProgram {
         id: TrackId(id),
         source: model_track(id),
         notes: Arc::new(komponist_engine::program::NoteSchedule::from_sorted(notes)),
+        controllers: Arc::default(),
         chain: vec![instrument(slot)],
         gain: 1.0,
         pan: 0.0,
