@@ -29,6 +29,8 @@ pub struct Voice {
     transition: usize,
     old_valves: [f32; 4],
     old_slide: f32,
+    travel_left: usize,
+    travel_len: usize,
     target_velocity: f32,
     pub(super) velocity: f32,
     start_velocity: f32,
@@ -88,6 +90,8 @@ impl Voice {
             blend: 0,
             old_valves: [0.; 4],
             old_slide: 0.,
+            travel_left: 0,
+            travel_len: 1,
             transition: 1,
             target_velocity: v as f32 / 127.,
             velocity: v as f32 / 127.,
@@ -112,7 +116,7 @@ impl Voice {
         }
     }
     fn remaining(&self) -> f32 {
-        self.blend as f32 / self.transition.max(1) as f32
+        self.travel_left as f32 / self.travel_len as f32
     }
     pub fn valves(&self) -> [f32; 4] {
         std::array::from_fn(|i| {
@@ -123,9 +127,23 @@ impl Voice {
     pub fn slide(&self) -> f32 {
         self.finger.slide + (self.old_slide - self.finger.slide) * self.remaining()
     }
-    pub fn move_to(&mut self, f: Fingering) {
+    pub fn retune(&mut self, f: Fingering, sr: f32) {
+        if self.finger.note != f.note {
+            self.rebase();
+            self.pitch.start(self.pitch.current, f.note as f32, 30., sr);
+        }
+        self.move_to(f, (sr * 0.030) as usize);
+    }
+    fn move_to(&mut self, f: Fingering, samples: usize) {
+        // A colour edit may start a spectral morph during an existing movement.
+        if self.finger.valves == f.valves && self.finger.slide == f.slide {
+            self.finger = f;
+            return;
+        }
         self.old_valves = self.valves();
         self.old_slide = self.slide();
+        self.travel_left = samples;
+        self.travel_len = samples.max(1);
         self.finger = f;
     }
     pub fn reshape(&mut self, bank: &Bank, p: &Controls, duration: usize, sr: f32) {
@@ -172,7 +190,7 @@ impl Voice {
             16.
         };
         self.pitch.start(self.pitch.current, f.note as f32, ms, sr);
-        self.move_to(f);
+        self.move_to(f, (ms * 0.001 * sr) as usize);
         self.key = key;
         self.target_velocity = v as f32 / 127.;
         if let Some(left) = self.release {
@@ -363,6 +381,7 @@ impl Voice {
             self.velocity = self.velocity_at(dt);
             self.left -= n;
             self.blend = self.blend.saturating_sub(n);
+            self.travel_left = self.travel_left.saturating_sub(n);
             // Keep the original amplitude across arbitrary host slices. Rebase
             // only when a control update or a note event needs a new ramp.
             if self.left == 0 {

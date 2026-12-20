@@ -1004,3 +1004,43 @@ fn one_sample_edits_preserve_breath_and_velocity_time_constants() {
         assert!((v.velocity - (1. - 107. / 127. * (-t / 0.04).exp())).abs() < 1e-5);
     }
 }
+
+#[test]
+fn range_edits_start_at_the_event_and_keep_the_retuned_pitch_after_release() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    set(&mut w, "glide_mode", 2.);
+    set(&mut w, "glide", 100.);
+    w.note_on(72, 80);
+    render(&mut w, 37);
+    set(&mut w, "br_size", 22.);
+    let target = f32::from(w.motion().note);
+    assert_ne!(target, 72.);
+    assert_eq!(w.slots[0].as_ref().unwrap().current_pitch(), 72.);
+    render(&mut w, 720);
+    assert!((w.slots[0].as_ref().unwrap().current_pitch() - (target + 72.) * 0.5).abs() < 0.001);
+    w.note_off(72);
+    render(&mut w, 24000);
+    assert!(w.slots.iter().all(Option::is_none));
+    w.note_on(38, 80);
+    assert_eq!(w.slots[0].as_ref().unwrap().current_pitch(), target);
+}
+
+#[test]
+fn timbre_edits_do_not_restart_valves_or_slide_travel() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    w.note_on(58, 90);
+    w.note_on(64, 90);
+    render(&mut w, 288);
+    set(&mut w, "mute", 1.);
+    render(&mut w, 288);
+    assert_eq!(w.motion().valves, [0., 1., 0., 0.]);
+    apply(&mut w, 14);
+    w.note_on(46, 90);
+    w.note_on(40, 90);
+    render(&mut w, 1020);
+    set(&mut w, "bell", 0.7);
+    render(&mut w, 1020);
+    assert!((w.motion().slide - 3.).abs() < 0.01);
+}
