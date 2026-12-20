@@ -444,10 +444,13 @@ ephemeral and does not enter project state or undo.
 ## Pad-selected pages
 
 List `pad-bank` in `required_capabilities` and declare a top-level `pad_bank`
-object to select pages from pads. Declare one to sixteen `pads`, one page per
-pad in the same order. With `"overview": true` one leading page belongs to no
-pad (a kit overview), so `pages` holds the pads plus that page, at most sixteen.
-An overview needs `"presentation": "tabs"`: its tab is the way back to it.
+object to select pages from pads. A layout without a pad bank may have one to
+five pages. A pad bank may have up to sixteen pages total, one per pad in
+declaration order. With `"overview": true`, the leading overview counts as one
+of the sixteen pages, leaving space for at most fifteen pads. An overview
+requires `"presentation": "tabs"` so its tab can bring it back into view.
+The host and SDK check that the page count equals the number of pads plus
+the optional overview.
 
 Each pad contains its MIDI `note` (0–127). A sample pad names its distinct
 `asset_slot` (an audio sample slot ID); a synthesized pad omits it. The

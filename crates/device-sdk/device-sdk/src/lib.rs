@@ -27,8 +27,7 @@ use clap_sys::{
 };
 use komponist_model::params::Unit;
 use komponist_model::params::context::{BAND, placeholders};
-use komponist_model::params::layout::ListKind;
-use komponist_model::params::layout::validate;
+use komponist_model::params::layout::{ListKind, PageLimit, validate_with_page_limit};
 use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_contract::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
@@ -1152,15 +1151,14 @@ pub unsafe fn compile<P: ClapPlugin>(
         .filter_map(|(id, display)| Some((*resolved.get(id)?, display)))
         .collect::<BTreeMap<_, _>>();
     let pad_bank = panel.pad_bank.as_ref();
-    if let Some(failure) = validate(&panel.grid, &context, &|id| resolved.contains_key(id))
-        .into_iter()
-        .find(|error| {
-            pad_bank.is_none()
-                || !matches!(
-                    error,
-                    komponist_model::params::layout::LayoutError::TooManyPages(_)
-                )
-        })
+    if let Some(failure) = validate_with_page_limit(
+        &panel.grid,
+        PageLimit::for_layout(pad_bank.is_some()),
+        &context,
+        &|id| resolved.contains_key(id),
+    )
+    .into_iter()
+    .next()
     {
         return Err(error(failure.to_string()));
     }

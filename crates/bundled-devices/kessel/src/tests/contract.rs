@@ -112,52 +112,20 @@ fn wire_ids_follow_the_table() {
     assert_eq!(SPEC.params()[0].id.as_str(), "kick_model");
 }
 
-/// The device contract of `assert_spec_contract`, with the toms' switch in the context and
-/// without the page limit: Kessel has a kit page and six pad tabs, which the native pad bank
-/// allows (pages = pads + overview) but the generic layout check caps at five.
 #[test]
 fn the_spec_meets_the_device_contract() {
-    let known = |p: &ParamId| SPEC.wire(p).is_some();
-    for lang in [Lang::De, Lang::En] {
-        for tom in ["1", "2", "3"] {
-            let context = ParamContext::new().with(TOM_VIEW, tom);
-            let errors: Vec<_> = validate(SPEC.layout_in(lang), &context, &known)
-                .into_iter()
-                .filter(|e| !matches!(e, LayoutError::TooManyPages(7)))
-                .collect();
-            assert!(errors.is_empty(), "{lang:?} tom {tom}: {errors:?}");
-        }
-    }
-    let params = SPEC.params();
-    for (n, p) in params.iter().enumerate() {
-        assert!(params[..n].iter().all(|q| q.id != p.id), "{} twice", p.id);
-        let (min, max) = p.range();
-        assert!((min..=max).contains(&p.default), "{}", p.id);
-        assert_eq!(p.snap(p.default), p.default, "{}", p.id);
-        assert!(
-            !p.name.is_empty() && !p.format(p.default).is_empty(),
-            "{}",
-            p.id
-        );
+    use komponist_device_core::testing::assert_spec_contract_with_contexts;
+    use komponist_model::params::layout::PageLimit;
+
+    let contexts = [Lang::De, Lang::En].into_iter().flat_map(|lang| {
+        ["1", "2", "3"].map(|tom| (lang, ParamContext::new().with(TOM_VIEW, tom)))
+    });
+    assert_spec_contract_with_contexts(&SPEC, PageLimit::PadBank, contexts);
+
+    for p in SPEC.params() {
         assert!(p.automatable, "{} is not automatable", p.id);
     }
-    let defaults = SPEC.defaults();
-    let state = SPEC.encode_state(&defaults);
-    assert_eq!(SPEC.decode_state(Some(&state)).unwrap(), defaults);
-    let json: serde_json::Value = serde_json::from_slice(&state).unwrap();
-    for p in params {
-        assert!(json["params"][p.id.as_str()].is_number(), "{}", p.id);
-    }
-    for (index, preset) in SPEC.presets().iter().enumerate() {
-        let values = SPEC.preset_values(index).unwrap();
-        let state = SPEC.preset_state(None, index).unwrap();
-        assert_eq!(
-            SPEC.decode_state(Some(&state)).unwrap(),
-            values,
-            "{}",
-            preset.name
-        );
-        assert_eq!(SPEC.loaded_preset(Some(&state)), Some((index, false)));
+    for preset in SPEC.presets() {
         for model in [
             "kick_model",
             "snare_model",

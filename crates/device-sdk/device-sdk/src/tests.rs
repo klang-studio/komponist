@@ -163,6 +163,68 @@ impl NativeClapLayout for TestPlugin<ChoiceParams> {
 }
 
 #[test]
+fn pad_bank_pages_include_the_overview_in_the_shared_limit() {
+    type P = TestPlugin<ChoiceParams>;
+    let instance = Instance::new::<P>();
+    let compile = |panel: &Panel| {
+        // SAFETY: Instance keeps this initialized wrapper for P live on the calling thread.
+        unsafe { super::compile::<P>(instance.0, panel) }
+    };
+    let mut panel = panel(Cell::knob(0, 0, ParamId::new("plain")));
+    let max = PageLimit::PadBank.max_pages();
+    panel.grid.pages.resize(max, panel.grid.pages[0].clone());
+    for i in 1..max {
+        panel.pages.push(PageLabels {
+            key: format!("pad_{i}"),
+            labels: bilingual("Pad", "Pad"),
+        });
+    }
+    assert_eq!(
+        compile(&panel).unwrap_err().to_string(),
+        format!("{max} pages (at most {})", PageLimit::Standard.max_pages()),
+    );
+
+    let pad = |i| Pad {
+        note: 36 + i as u8,
+        asset_slot: None,
+        name: Some(bilingual("Pad", "Pad")),
+        articulations: Vec::new(),
+    };
+    panel.pad_bank = Some(PadBank {
+        pads: (0..max - 1).map(pad).collect(),
+        presentation: PadPresentation::Tabs,
+        overview: true,
+        activity_tap: None,
+        follow_param: None,
+    });
+    let wire = compile(&panel).unwrap();
+    let layout = NativeLayout::parse(&wire).unwrap();
+    assert_eq!(layout.pages.len(), max);
+    assert_eq!(layout.pad_bank.unwrap().pads.len(), max - 1);
+
+    // One more pad needs its own page. With the overview this exceeds the shared limit.
+    panel.pad_bank.as_mut().unwrap().pads.push(pad(max - 1));
+    panel.grid.pages.push(panel.grid.pages[0].clone());
+    panel.pages.push(PageLabels {
+        key: "last".into(),
+        labels: bilingual("Pad", "Pad"),
+    });
+    assert_eq!(
+        compile(&panel).unwrap_err().to_string(),
+        format!("{} pages (at most {max})", max + 1),
+    );
+
+    // Removing the overview makes room for all sixteen pads.
+    panel.pad_bank.as_mut().unwrap().overview = false;
+    panel.grid.pages.remove(0);
+    panel.pages.remove(0);
+    let wire = compile(&panel).unwrap();
+    let layout = NativeLayout::parse(&wire).unwrap();
+    assert_eq!(layout.pages.len(), max);
+    assert_eq!(layout.pad_bank.unwrap().pads.len(), max);
+}
+
+#[test]
 fn six_numeric_options_publish_shared_column_and_segment_selectors() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();

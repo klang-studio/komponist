@@ -22,7 +22,9 @@
 use std::ops::Range;
 
 use assert_no_alloc::assert_no_alloc;
-use komponist_model::params::ParamId;
+use komponist_i18n::Lang;
+use komponist_model::params::layout::{PageLimit, validate_with_page_limit};
+use komponist_model::params::{ParamContext, ParamId};
 use komponist_processor::{Event, EventKind, ProcessContext, Processor, StereoIo, TransportInfo};
 
 use crate::{Dsp, Spec};
@@ -71,9 +73,27 @@ pub fn assert_wire_ids(spec: &'static Spec, expected: &[(&str, usize)]) {
 /// [`Spec::encode_state`] / [`Spec::decode_state`] as readable JSON keyed by parameter id; and
 /// factory presets whose stored state decodes to their values and names them unchanged.
 pub fn assert_spec_contract(spec: &'static Spec, selections: usize) {
-    use komponist_model::params::ParamContext;
-    use komponist_model::params::layout::{BAND, ENV_VIEW, LFO_VIEW, OSC_VIEW, SEL, validate};
+    use komponist_model::params::layout::{BAND, ENV_VIEW, LFO_VIEW, OSC_VIEW, SEL};
 
+    let contexts = (1..=selections).map(|n| {
+        // `sel` is a sampler's selected pad, `band` the EQ's band.
+        let context = ParamContext::new()
+            .with(BAND, n)
+            .with(SEL, n)
+            .with(ENV_VIEW, "amp")
+            .with(LFO_VIEW, "1")
+            .with(OSC_VIEW, if n.is_multiple_of(2) { "b" } else { "a" });
+        (Lang::De, context)
+    });
+    assert_spec_contract_with_contexts(spec, PageLimit::Standard, contexts);
+}
+
+/// Like [`assert_spec_contract`], with an explicit page limit and localized layout contexts.
+pub fn assert_spec_contract_with_contexts(
+    spec: &'static Spec,
+    page_limit: PageLimit,
+    contexts: impl IntoIterator<Item = (Lang, ParamContext)>,
+) {
     let id = spec.catalog.id;
     let params = spec.params();
     assert!(!params.is_empty(), "{id}: no parameters");
@@ -105,16 +125,9 @@ pub fn assert_spec_contract(spec: &'static Spec, selections: usize) {
     }
 
     let known = |p: &ParamId| spec.wire(p).is_some();
-    for n in 1..=selections {
-        // `sel` is a sampler's selected pad, `band` the EQ's band.
-        let context = ParamContext::new()
-            .with(BAND, n)
-            .with(SEL, n)
-            .with(ENV_VIEW, "amp")
-            .with(LFO_VIEW, "1")
-            .with(OSC_VIEW, if n.is_multiple_of(2) { "b" } else { "a" });
-        let errors = validate(spec.layout(), &context, &known);
-        assert!(errors.is_empty(), "{id}, selection {n}: {errors:?}");
+    for (lang, context) in contexts {
+        let errors = validate_with_page_limit(spec.layout_in(lang), page_limit, &context, &known);
+        assert!(errors.is_empty(), "{id}, {lang:?}, {context:?}: {errors:?}");
     }
 
     let defaults = spec.defaults();
