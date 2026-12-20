@@ -515,27 +515,49 @@ fn fit_decay(f: f32, ps: &[[f64; 5]], n: usize, dpk: f64, cfg: &Cfg) -> Fit {
     fit
 }
 
+/// For the short STFT, treat each bin as one bin-width of power centred on its frequency.
+/// Adjacent bands share a boundary at the geometric mean of their centres (which are rounded
+/// to standard values). Each gets only the fraction of a bin that overlaps it.
+fn residual_bins(fs: f32, nfft: usize) -> [Vec<(usize, f32)>; NB] {
+    let bin_hz = fs / nfft as f32;
+    let limit = 0.47 * fs;
+    let edge = 2f32.powf(1.0 / 6.0);
+    let mut lo = (BANDS[0] / edge).min(limit) / bin_hz;
+    std::array::from_fn(|b| {
+        let centre = BANDS[b];
+        let hi = BANDS
+            .get(b + 1)
+            .map_or(centre * edge, |next| (centre * next).sqrt())
+            .min(limit)
+            / bin_hz;
+        let first = ((lo + 0.5).floor() as usize).min(nfft / 2);
+        let end = ((hi + 0.5).ceil() as usize).min(nfft / 2);
+        let weights = (first..end)
+            .filter_map(|bin| {
+                let centre = bin as f32;
+                let weight = hi.min(centre + 0.5) - lo.max(centre - 0.5);
+                (weight > 0.0).then_some((bin, weight))
+            })
+            .collect();
+        lo = hi;
+        weights
+    })
+}
+
 /// The residual's source: band power of the recording (short STFT), minus its noise floor, at the
 /// breakpoints.
 fn band_power(x: &[f32], fs: f32) -> Vec<[f32; NBP]> {
     let (ns, hs) = (1024usize, (0.005 * fs) as usize);
-    let bins = fs / ns as f32;
     let fr_s = x.len() / hs;
     let st = stft_power(x, ns, ns, hs, fr_s);
-    let band_bins: Vec<(usize, usize)> = BANDS
-        .iter()
-        .map(|&fc| {
-            let (lo, hi) = (
-                fc / 2f32.powf(1.0 / 6.0),
-                (fc * 2f32.powf(1.0 / 6.0)).min(0.47 * fs),
-            );
-            let a = ((lo / bins).ceil() as usize).min(ns / 2 - 1);
-            (a, ((hi / bins).ceil() as usize).max(a + 1).min(ns / 2))
-        })
-        .collect();
+    let bands = residual_bins(fs, ns);
     let bp: Vec<[f32; NB]> = st
         .iter()
-        .map(|fr| std::array::from_fn(|b| fr[band_bins[b].0..band_bins[b].1].iter().sum()))
+        .map(|frame| {
+            bands
+                .each_ref()
+                .map(|bins| bins.iter().map(|&(i, weight)| frame[i] * weight).sum())
+        })
         .collect();
     drop(st);
     let mut band_pow = vec![[0.0f32; NBP]; NB];
@@ -598,4 +620,43 @@ fn glide(x: &[f32], fs: f32, fits: &[Fit], cfg: &Cfg) -> (f32, f32) {
     // Back to t = 0 from the first window centre; at most −5 … +15 %.
     let centre = 2048.0 / fs;
     ((g0 * (centre / tau).exp()).clamp(-0.05, 0.15), tau)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_stft_partitions_power_across_low_residual_bands() {
+        let nfft = 1024;
+        let bands = residual_bins(ANALYSIS_RATE, nfft);
+
+        let share = |band: usize, bin| {
+            bands[band]
+                .iter()
+                .find(|&&(i, _)| i == bin)
+                .map_or(0.0, |&(_, weight)| weight)
+        };
+        // At 48 kHz, bin 4 is centred at 187.5 Hz. Its interval straddles the
+        // 160/200 Hz boundary. The 125 Hz band also gets power from a partial bin.
+        assert!((0.3..0.4).contains(&share(1, 4)));
+        assert!((0.6..0.7).contains(&share(2, 4)));
+        assert!((0.5..0.6).contains(&share(0, 3)));
+
+        let mut totals = vec![0.0; nfft / 2];
+        for &(bin, weight) in bands.iter().flatten() {
+            totals[bin] += weight;
+        }
+        let bin_hz = ANALYSIS_RATE / nfft as f32;
+        let lo = BANDS[0] / 2f32.powf(1.0 / 6.0) / bin_hz;
+        let hi = (20_000.0 * 2f32.powf(1.0 / 6.0)).min(0.47 * ANALYSIS_RATE) / bin_hz;
+        for (bin, total) in totals.into_iter().enumerate() {
+            let bin = bin as f32;
+            let expected = ((bin + 0.5).min(hi) - (bin - 0.5).max(lo)).max(0.0);
+            assert!(
+                (total - expected).abs() < 1e-6,
+                "bin {bin}: {total} != {expected}"
+            );
+        }
+    }
 }

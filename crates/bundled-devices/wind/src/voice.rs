@@ -1,0 +1,348 @@
+use crate::{
+    Controls,
+    breath::{self, Input},
+    device::Wire::*,
+    exciter::{reed, tongue},
+    register::Fingering,
+    spectrum::{self, Bank, H, Plan, Spectrum},
+    tuning::{self, Glide},
+};
+use std::f32::consts::{PI, TAU};
+fn random(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    *seed as i32 as f32 / 2147483648.
+}
+pub struct Voice {
+    pub key: u8,
+    pub address: crate::Address,
+    pub finger: Fingering,
+    pub serial: u64,
+    pub release: Option<usize>,
+    release_len: usize,
+    pub air: f32,
+    pub pitch: Glide,
+    pub age: usize,
+    plan: Plan,
+    prior: Plan,
+    frozen: Option<Spectrum>,
+    blend: usize,
+    transition: usize,
+    target_velocity: f32,
+    pub(super) velocity: f32,
+    start_velocity: f32,
+    start_air: f32,
+    target_air: f32,
+    seed: u32,
+    spread: f32,
+    delay: usize,
+    phase: f64,
+    phases: [(f32, f32); H],
+    amplitude: Spectrum,
+    delta: Spectrum,
+    left: usize,
+    elapsed: usize,
+    count: usize,
+    freq: f32,
+    noise: f32,
+    noise_delta: f32,
+    white: f32,
+    last: f32,
+}
+impl Voice {
+    pub fn start(
+        p: &Controls,
+        bank: &Bank,
+        key: u8,
+        v: u8,
+        finger: Fingering,
+        serial: u64,
+        sr: f32,
+    ) -> Self {
+        let mut seed = 47;
+        let spread = if p[Voices] > 0. { p[Spread] } else { 0. };
+        seed += (serial as u32).wrapping_mul(7919).wrapping_rem(65536);
+        let detune = spread * random(&mut seed);
+        let delay = ((0.5 + 0.5 * random(&mut seed)) * spread * 0.015 * sr) as usize;
+        if spread == 0. {
+            seed = 47;
+        }
+        let mut pitch = Glide::default();
+        let n = finger.note as f32;
+        pitch.start(n, n, 0., sr);
+        let plan = spectrum::plan(p, bank, n);
+        Self {
+            key,
+            address: crate::Address::default(),
+            finger,
+            serial,
+            release: None,
+            release_len: 1,
+            air: 0.,
+            pitch,
+            age: 0,
+            plan,
+            prior: plan,
+            frozen: None,
+            blend: 0,
+            transition: 1,
+            target_velocity: v as f32 / 127.,
+            velocity: v as f32 / 127.,
+            start_velocity: v as f32 / 127.,
+            start_air: 0.,
+            target_air: 0.,
+            spread: detune,
+            delay,
+            phase: 0.,
+            phases: std::array::from_fn(|_| (PI * random(&mut seed)).sin_cos()),
+            seed,
+            amplitude: [0.; H],
+            delta: [0.; H],
+            left: 0,
+            elapsed: 0,
+            count: 0,
+            freq: 0.,
+            noise: 0.,
+            noise_delta: 0.,
+            white: 0.,
+            last: 0.,
+        }
+    }
+    pub fn reshape(&mut self, bank: &Bank, p: &Controls, duration: usize, sr: f32) {
+        // A second edit at the same sample replaces only the destination.
+        // For an interrupted morph freeze its current spectrum in fixed storage.
+        if self.blend == 0 {
+            self.prior = self.plan;
+            self.frozen = None;
+        } else if self.blend < self.transition {
+            self.frozen = Some(self.spectrum_at(bank, self.age as f32 / sr, self.air, self.blend));
+        }
+        self.plan = spectrum::plan(p, bank, self.finger.note as f32);
+        self.transition = duration.max(1);
+        self.blend = self.transition;
+        self.rebase();
+        self.left = 0;
+    }
+    pub fn slur(&mut self, bank: &Bank, p: &Controls, key: u8, v: u8, f: Fingering, sr: f32) {
+        self.rebase();
+        let ms = if p[GlideMode] > 0. {
+            p[Glide]
+        } else if f.register != self.finger.register && self.age as f32 > 0.15 * sr {
+            40.
+        } else {
+            16.
+        };
+        self.pitch.start(self.pitch.current, f.note as f32, ms, sr);
+        self.finger = f;
+        self.key = key;
+        self.target_velocity = v as f32 / 127.;
+        if let Some(left) = self.release {
+            self.rebase();
+            let gain = (left as f32 / self.release_len as f32).powi(2);
+            for amp in &mut self.amplitude {
+                *amp *= gain;
+            }
+            self.noise *= gain;
+        }
+        self.release = None;
+        self.reshape(bank, p, (ms * 0.001 * sr) as usize, sr);
+    }
+    pub fn off(&mut self, sr: f32, steal: bool) {
+        let ms = if steal {
+            5.
+        } else if (self.age as f32) < sr * 0.3 {
+            48.
+        } else {
+            150.
+        };
+        let len = (sr * ms * 0.001) as usize;
+        if self.release.is_none() {
+            self.release = Some(len);
+            self.release_len = len;
+            self.rebase();
+            self.left = 0;
+        }
+    }
+    pub fn done(&self) -> bool {
+        self.release == Some(0)
+    }
+    pub fn last(&self) -> f32 {
+        self.last
+    }
+    fn spectrum_at(&self, bank: &Bank, t: f32, pressure: f32, remaining: usize) -> Spectrum {
+        let mut amps = self.plan.get(bank, t, pressure);
+        if remaining > 0 {
+            let prior = self
+                .frozen
+                .unwrap_or_else(|| self.prior.get(bank, t, pressure));
+            let mix = remaining as f32 / self.transition as f32;
+            for (a, b) in amps.iter_mut().zip(prior) {
+                *a += mix * (b - *a);
+            }
+        }
+        amps
+    }
+    pub fn current_pitch(&self) -> f32 {
+        let mut pitch = self.pitch;
+        pitch.advance(self.elapsed);
+        pitch.current
+    }
+    fn velocity_at(&self, dt: f32) -> f32 {
+        self.start_velocity
+            + (self.target_velocity - self.start_velocity) * (1. - (-dt / 0.04).exp())
+    }
+    fn air_at(&self, dt: f32) -> f32 {
+        let air = self.start_air + (self.target_air - self.start_air) * (1. - (-dt / 0.003).exp());
+        if air < 1e-12 { 0. } else { air }
+    }
+    fn update(&mut self, bank: &Bank, p: &Controls, input: &Input, sr: f32) {
+        // Control clocks belong to each voice, independent of host slicing.
+        let step = ((sr / 750.).round() as usize)
+            .min(self.release.unwrap_or(usize::MAX))
+            .max(1);
+        self.left = step;
+        self.elapsed = 0;
+        let dt = step as f32 / sr;
+        let t = (self.age + step) as f32 / sr;
+        // Preview the endpoint for synthesis. An event may interrupt this ramp.
+        self.start_velocity = self.velocity;
+        self.start_air = self.air;
+        let velocity = self.velocity_at(dt);
+        let auto = breath::automatic(p, velocity, t, self.spread);
+        self.target_air = if self.release.is_none() {
+            input.read(p, self.key, auto)
+        } else {
+            self.air
+        };
+        let air = self.air_at(dt);
+        let depth = p[Vibrato] * if p[Wheel] > 0. { input.cc[2] } else { 1. };
+        let wave = (TAU * p[Rate] * (1. + 0.03 * self.spread) * t + 3. * self.spread).sin()
+            * ((t - p[Delay] * 0.001) * 6.).clamp(0., 1.);
+        let vibrato = depth * wave;
+        let drift = p[Intonation] * (4. * (12. * t).sin() + 6. * (p[WwLip] - 0.5));
+        let cents = 8. * self.spread + drift + if p[VibType] == 0. { 0. } else { vibrato };
+        let mut end = self.pitch;
+        end.advance(step);
+        let midi = 0.5 * (self.pitch.current + end.current) + p[Bend] * input.bend + cents * 0.01;
+        self.freq = tuning::hz(midi) * p[Tuning] / 440.;
+        let pressure = (air
+            + if p[VibType] == 0. {
+                air * vibrato * 0.004
+            } else {
+                0.
+            })
+        .clamp(0., 1.);
+        let mut amps = self.spectrum_at(bank, t, pressure, self.blend.saturating_sub(step));
+        let cutoff = 10400_f32.min(sr * 0.44);
+        let limit = ((cutoff / self.freq) as usize).min(H);
+        let mut energy = 0.;
+        for (i, a) in amps.iter_mut().enumerate() {
+            let freq = (i + 1) as f32 * self.freq;
+            if p[VibType] == 2. {
+                *a *= 1. + vibrato * 0.004 * freq / (freq + 1800.);
+            }
+            *a *= 1. + (pressure - 0.5) * 0.45 * freq / (freq + 1800.);
+            // The final partial must also fade when it is the only one left.
+            energy += *a * *a;
+            *a *= ((cutoff - freq) / (0.1 * cutoff)).clamp(0., 1.);
+        }
+        // Some low notes have nearly all their power in upper partials.
+        // Keep a quiet pitch cue below the fade band (−44 dB in amplitude).
+        let floor = 0.006 * energy.sqrt();
+        if self.freq < 0.9 * cutoff && amps[0] < floor {
+            energy += floor * floor - amps[0] * amps[0];
+            amps[0] = floor;
+        }
+        let envelope = tongue::attack(p, t, velocity) * tongue::flutter(p, t);
+        let gain = 0.135 * pressure * envelope * (1. + 0.17 * self.spread);
+        let gate = ((pressure - reed::threshold(p)) * 32.).clamp(0., 1.);
+        let scale = gain * gate / energy.sqrt().max(1e-6);
+        self.count = limit;
+        for (i, amp) in amps.into_iter().enumerate() {
+            if self.amplitude[i] != 0. {
+                self.count = self.count.max(i + 1);
+            }
+            self.delta[i] = (amp * scale - self.amplitude[i]) / step as f32;
+        }
+        self.noise_delta = (gain * p[Noise] * 0.022 - self.noise) / step as f32;
+    }
+
+    /// Sum independent time lanes so the compiler can vectorize the harmonic
+    /// recurrence. A host split never advances a lane past an incoming event.
+    pub fn add(&mut self, bank: &Bank, p: &Controls, input: &Input, sr: f32, mut out: &mut [f32]) {
+        let skip = self.delay.min(out.len());
+        self.delay -= skip;
+        out = &mut out[skip..];
+        if skip > 0 && self.release.is_some() {
+            self.release = Some(0);
+        }
+        while !out.is_empty() && !self.done() {
+            if self.left == 0 {
+                self.update(bank, p, input, sr);
+            }
+            let n = self.left.min(out.len());
+            let (block, tail) = out.split_at_mut(n);
+            out = tail;
+            for samples in block.chunks_mut(16) {
+                self.lanes(samples, p[Growl], sr);
+            }
+            // Measure from the same origin even across arbitrary host splits.
+            let dt = self.elapsed as f32 / sr;
+            self.air = self.air_at(dt);
+            self.velocity = self.velocity_at(dt);
+            self.left -= n;
+            self.blend = self.blend.saturating_sub(n);
+            // Keep the original amplitude across arbitrary host slices. Rebase
+            // only when a control update or a note event needs a new ramp.
+            if self.left == 0 {
+                self.rebase();
+            }
+        }
+    }
+    fn rebase(&mut self) {
+        self.pitch.advance(self.elapsed);
+        for i in 0..self.count {
+            self.amplitude[i] += self.delta[i] * self.elapsed as f32;
+            if self.amplitude[i].abs() < 1e-9 {
+                self.amplitude[i] = 0.;
+            }
+        }
+        self.elapsed = 0;
+    }
+    fn lanes(&mut self, samples: &mut [f32], depth: f32, sr: f32) {
+        let mut sn = [0.; 16];
+        let mut cs = [0.; 16];
+        let mut throat = [0.; 16];
+        let mut out = [0.; 16];
+        let inc = std::f64::consts::TAU * self.freq as f64 / sr as f64;
+        for i in 0..samples.len() {
+            let growl = tongue::growl(depth, (self.age + i) as f32 / sr);
+            (sn[i], cs[i]) = (self.phase as f32 + 0.24 * growl).sin_cos();
+            throat[i] = 1. + growl;
+            self.phase = (self.phase + inc) % std::f64::consts::TAU;
+        }
+        let mut s = sn;
+        let mut c = cs;
+        for h in 0..self.count {
+            let (ss, cc) = self.phases[h];
+            for i in 0..16 {
+                let amp = self.amplitude[h] + self.delta[h] * (self.elapsed + i) as f32;
+                out[i] += amp * (s[i] * cc + c[i] * ss);
+                (s[i], c[i]) = (s[i] * cs[i] + c[i] * sn[i], c[i] * cs[i] - s[i] * sn[i]);
+            }
+        }
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let white = random(&mut self.seed);
+            let mut y = out[i] * throat[i] + (white - self.white) * self.noise;
+            self.white = white;
+            self.noise += self.noise_delta;
+            if let Some(left) = &mut self.release {
+                y *= (*left as f32 / self.release_len as f32).powi(2);
+                *left -= 1;
+            }
+            self.last = y;
+            *sample += y;
+        }
+        self.age += samples.len();
+        self.elapsed += samples.len();
+    }
+}

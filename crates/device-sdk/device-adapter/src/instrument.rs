@@ -311,6 +311,16 @@ pub fn to_device_note(event: NoteEvent<()>) -> Option<DeviceNote> {
         NoteEvent::MidiCC {
             channel, cc, value, ..
         } => DeviceNote::Midi([0xB0 | (channel & 0x0F), cc & 0x7F, midi_value(value)]),
+        NoteEvent::PolyPressure {
+            channel,
+            key,
+            pressure,
+            ..
+        } => DeviceNote::Midi([
+            0xA0 | (channel.number().unwrap_or(0) & 15),
+            key.number()? & 127,
+            midi_value(pressure),
+        ]),
         NoteEvent::MidiChannelPressure {
             channel, pressure, ..
         } => DeviceNote::Midi([0xD0 | (channel & 0x0F), midi_value(pressure), 0]),

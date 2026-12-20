@@ -3008,6 +3008,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-wind"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-wind",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-delay"
 version = "0.2.0"
 dependencies = [
@@ -3490,6 +3505,16 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+]
+
+[[package]]
+name = "komponist-wind"
+version = "0.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
 ]
 
 [[package]]

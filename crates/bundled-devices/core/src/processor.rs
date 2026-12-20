@@ -146,6 +146,9 @@ pub trait Dsp: Send {
         let _ = value;
     }
 
+    /// Polyphonic aftertouch, normalized per MIDI key to 0 … 1.
+    fn key_pressure(&mut self, _key: u8, _value: f32) {}
+
     /// RT, instruments only. Channel pressure (aftertouch): 0 … 1 (WP-95).
     fn pressure(&mut self, value: f32) {
         let _ = value;
