@@ -1,12 +1,14 @@
-//! The check `build.rs` runs on the recordings before it embeds them (std only, since the build
-//! script includes this file by path; the crate's tests include it too).
+//! The check shared by `build.rs` and the recording tests.
 //!
 //! The recordings live in Git LFS. A checkout without it holds small text pointers under the
 //! same names; embedding those would build a Kessel whose acoustic hi-hat, ride, crash, toms and
 //! clap stay silent. So every file `samples/SOURCES.tsv` lists must exist, have the listed size
-//! and start with its format's header, or the build fails with the path and the fix.
+//! start with its format's header and match the listed SHA-256 digest.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 /// The start of a Git LFS pointer file.
 const LFS_POINTER: &[u8] = b"version https://git-lfs";
@@ -23,7 +25,8 @@ pub fn check(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     for (line, row) in table.lines().enumerate().skip(1) {
         let cols: Vec<&str> = row.split('\t').collect();
-        let (Some(name), Some(bytes)) = (cols.first(), cols.get(3)) else {
+        let (Some(name), Some(bytes), Some(sha256)) = (cols.first(), cols.get(3), cols.get(4))
+        else {
             return Err(format!(
                 "{}:{}: too few columns",
                 sources.display(),
@@ -38,7 +41,7 @@ pub fn check(dir: &Path) -> Result<Vec<PathBuf>, String> {
             )
         })?;
         let path = dir.join(name);
-        check_file(&path, bytes)?;
+        check_file(&path, bytes, sha256)?;
         files.push(path);
     }
     if files.is_empty() {
@@ -47,8 +50,7 @@ pub fn check(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// One recording: present, not an LFS pointer, `bytes` long, with a FLAC or WAV header.
-pub fn check_file(path: &Path, bytes: u64) -> Result<(), String> {
+fn check_file(path: &Path, bytes: u64, sha256: &str) -> Result<(), String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("missing recording {}: {e}; {FIX}", path.display()))?;
     if data.starts_with(LFS_POINTER) {
@@ -75,5 +77,26 @@ pub fn check_file(path: &Path, bytes: u64) -> Result<(), String> {
             data.len()
         ));
     }
+    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!(
+            "{}: invalid SHA-256 digest in SOURCES.tsv",
+            path.display()
+        ));
+    }
+    let actual = sha256_hex(&data);
+    if !actual.eq_ignore_ascii_case(sha256) {
+        return Err(format!(
+            "{}: SHA-256 mismatch (expected {sha256}, got {actual}); {FIX}",
+            path.display()
+        ));
+    }
     Ok(())
+}
+
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(data) {
+        write!(hex, "{byte:02x}").expect("writing to a String succeeds");
+    }
+    hex
 }

@@ -23,8 +23,8 @@ pub(super) fn new(fs: f32) -> Snare {
     )
 }
 
-pub(super) fn new_clap(fs: f32) -> ClapPart {
-    let Clap { acoustic, analog } = Clap::new(fs);
+pub(super) fn new_clap(fs: f32, model: Option<&'static crate::resynth::Model>) -> ClapPart {
+    let Clap { acoustic, analog } = Clap::new(fs, model);
     Part::new(fs, acoustic, analog)
 }
 

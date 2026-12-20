@@ -173,11 +173,14 @@ fn velocity_raises_the_spectral_centroid() {
 #[test]
 fn a_closed_hit_brings_the_open_hat_down_40_db_within_60_ms() {
     use crate::circuit::{Hit, Metal, MetalKind};
-    use crate::sampler::{Controls, Cymbal};
+    use crate::sampler::{Controls, Cymbal, Set};
     let ms = |t: f32| (t * RATE / 1000.0) as usize;
     // Acoustic: the open recordings alone, closed by a hit of zero loudness.
     let mut c = Cymbal::new(RATE);
-    assert!(c.loaded(), "the recordings are missing (git lfs pull)");
+    assert!(
+        c.loaded(Set::Open),
+        "the recordings are missing (git lfs pull)"
+    );
     c.hat_open(0.8, 1.0, 1.0, Controls::default());
     let mut y = vec![0.0; ms(400.0)];
     c.render(&mut y[..ms(200.0)]);

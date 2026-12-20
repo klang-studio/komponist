@@ -693,7 +693,18 @@ impl DirectDevice {
         if matches!(self.status, DeviceStatus::Crashed(_)) {
             return;
         }
-        let observed = match self.session.poll() {
+        let polled = self.session.poll();
+        events.extend(
+            self.session
+                .take_activation_logs()
+                .into_iter()
+                .map(|(level, message)| PluginManagerEvent::Log {
+                    device: Some(id),
+                    level,
+                    message,
+                }),
+        );
+        let observed = match polled {
             Ok(observed) => observed,
             Err(error) => {
                 let message = error.to_string();

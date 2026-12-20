@@ -3177,6 +3177,7 @@ dependencies = [
  "komponist-processor",
  "realfft",
  "serde_json",
+ "sha2",
  "symphonia",
  "tempfile",
 ]

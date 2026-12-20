@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
-use super::decoding::{decode_file, decode_wav, embedded};
+use super::decoding::{decode_flac, decode_wav, embedded};
 use super::{SOURCE_RATE, Set};
 use crate::filter::undb;
 use crate::resynth::{self, Model};
@@ -101,19 +101,20 @@ pub const CLAP_PARTIALS: usize = 8;
 
 /// The decoded recordings and the resynthesis models.
 pub struct Store {
-    sets: Vec<SampleSet>,
+    sets: Vec<Option<SampleSet>>,
     pub(super) tables: Tables,
     /// The crash's resynthesis model.
-    pub crash: Model,
+    pub crash: Option<Model>,
     /// The 14″, 18″ and 22″ toms' resynthesis models.
-    pub toms: [Model; 3],
+    pub toms: [Option<Model>; 3],
     /// The solo clap's resynthesis model, which every clapper plays.
-    pub clap: Model,
+    pub clap: Option<Model>,
+    pub warnings: Vec<String>,
 }
 
 impl Store {
-    pub fn set(&self, s: Set) -> &SampleSet {
-        &self.sets[s as usize]
+    pub(super) fn set(&self, s: Set) -> Option<&SampleSet> {
+        self.sets[s as usize].as_ref()
     }
 
     /// Bytes of decoded audio and models in memory.
@@ -122,14 +123,19 @@ impl Store {
         let audio: usize = self
             .sets
             .iter()
+            .flatten()
             .flat_map(|s| &s.layers)
             .flat_map(|l| &l.takes)
             .map(|take| size_of_val(&*take.samples) + size_of_val(&*take.envelope))
             .sum();
         audio
-            + self.crash.bytes()
-            + self.toms.iter().map(Model::bytes).sum::<usize>()
-            + self.clap.bytes()
+            + self
+                .toms
+                .iter()
+                .chain([&self.crash, &self.clap])
+                .flatten()
+                .map(Model::bytes)
+                .sum::<usize>()
     }
 }
 
@@ -137,9 +143,8 @@ static STORE: OnceLock<Result<Store, String>> = OnceLock::new();
 #[cfg(test)]
 static LOADS: AtomicUsize = AtomicUsize::new(0);
 
-/// The process-wide store, loaded at the first call (non-RT). An error means a recording did not
-/// decode (`build.rs` already refuses missing recordings and Git LFS pointers); it is written to
-/// stderr once, and the parts that need the store stay silent.
+/// The process-wide store, loaded at the first call (non-RT). A worker panic fails the load.
+/// Recording errors disable only the affected acoustic part and remain available to the host.
 pub fn store() -> Result<&'static Store, &'static str> {
     STORE
         .get_or_init(|| {
@@ -168,29 +173,39 @@ pub fn loads() -> usize {
 }
 
 fn load() -> Result<Store, String> {
+    load_from(embedded)
+}
+
+fn load_from(read: impl Fn(&str) -> Result<&'static [u8], String> + Sync) -> Result<Store, String> {
     let [t0, t1, t2] = TOM_FILES
         .each_ref()
         .map(|files| (&files[..], &TOM_VELS[..], &resynth::DRUM, TOM_PARTIALS));
     let groups = [
         (
-            &CRASH_FILES[..],
-            &CRASH_VELS[..],
-            &resynth::CYMBAL,
-            CRASH_PARTIALS,
+            "crash",
+            (
+                &CRASH_FILES[..],
+                &CRASH_VELS[..],
+                &resynth::CYMBAL,
+                CRASH_PARTIALS,
+            ),
         ),
-        t0,
-        t1,
-        t2,
+        ("tom 1", t0),
+        ("tom 2", t1),
+        ("tom 3", t2),
         (
-            &CLAP_FILES[..],
-            &CLAP_VELS[..],
-            &resynth::CLAP,
-            CLAP_PARTIALS,
+            "clap",
+            (
+                &CLAP_FILES[..],
+                &CLAP_VELS[..],
+                &resynth::CLAP,
+                CLAP_PARTIALS,
+            ),
         ),
     ];
     let jobs: Vec<_> = groups
         .iter()
-        .flat_map(|&(files, velocities, cfg, _)| {
+        .flat_map(|&(_, (files, velocities, cfg, _))| {
             files
                 .iter()
                 .zip(velocities)
@@ -198,26 +213,30 @@ fn load() -> Result<Store, String> {
         })
         .collect();
     let available = thread::available_parallelism().map_or(1, |n| n.get());
-    let ((sets, tables), layers) = load_in_parallel(
+    let ((sets, tables, mut warnings), layers) = load_in_parallel(
         &jobs,
         available,
         |&(name, vel, cfg)| {
-            Ok(resynth::analyse(
-                &recording(name)?,
-                resynth::ANALYSIS_RATE,
-                vel,
-                cfg,
-            ))
+            recording_from(name, &read)
+                .map(|x| resynth::analyse(&x, resynth::ANALYSIS_RATE, vel, cfg))
         },
-        load_sets,
+        || load_sets(&read),
     )?;
 
     let mut layers = layers.iter();
-    let [crash, t0, t1, t2, clap] = groups.map(|(files, _, _, partials)| {
-        Model::new(
-            &layers.by_ref().take(files.len()).collect::<Vec<_>>(),
-            partials,
-        )
+    let [crash, t0, t1, t2, clap] = groups.map(|(part, (files, _, _, partials))| {
+        let group: Vec<_> = layers.by_ref().take(files.len()).collect();
+        match group
+            .into_iter()
+            .map(Result::as_ref)
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(layers) => Some(Model::new(&layers, partials)),
+            Err(error) => {
+                warnings.push(warning(part, error));
+                None
+            }
+        }
     });
     Ok(Store {
         sets,
@@ -225,6 +244,7 @@ fn load() -> Result<Store, String> {
         crash,
         toms: [t0, t1, t2],
         clap,
+        warnings,
     })
 }
 
@@ -237,8 +257,8 @@ const MAX_LOAD_THREADS: usize = 6;
 fn load_in_parallel<J: Sync, T: Send, S>(
     jobs: &[J],
     available: usize,
-    analyse: impl Fn(&J) -> Result<T, String> + Sync,
-    load_sets: impl FnOnce() -> Result<S, String>,
+    analyse: impl Fn(&J) -> T + Sync,
+    load_sets: impl FnOnce() -> S,
 ) -> Result<(S, Vec<T>), String> {
     let lanes = available.min(MAX_LOAD_THREADS).min(jobs.len()).max(1);
     let mut results: Vec<_> = (0..jobs.len()).map(|_| None).collect();
@@ -262,15 +282,15 @@ fn load_in_parallel<J: Sync, T: Send, S>(
                 panicked |= worker.join().is_err();
             }
             if panicked {
-                return Err("the analysis panicked".into());
+                return Err(String::from("the analysis panicked"));
             }
-            sets
+            Ok(sets)
         })?
     };
     let layers = results
         .into_iter()
         .map(|result| result.expect("each analysis completed"))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
     Ok((sets, layers))
 }
 
@@ -310,38 +330,25 @@ impl SincTable {
     }
 }
 
-/// The hi-hat and ride recordings and the interpolation tables.
-fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
-    let mut sets = Vec::new();
-    for s in Set::ALL {
-        let (prefix, layers, top, rrs) = s.files();
-        let names: Vec<(f32, Vec<String>)> = layers
+/// Load the two recorded cymbals independently. An incomplete instrument is disabled.
+fn load_sets(
+    read: &impl Fn(&str) -> Result<&'static [u8], String>,
+) -> (Vec<Option<SampleSet>>, Tables, Vec<String>) {
+    let mut warnings = Vec::new();
+    let mut sets = Vec::with_capacity(Set::ALL.len());
+    let (hats, ride) = Set::ALL.split_at(Set::Bow as usize);
+    for (part, group) in [("hi-hat", hats), ("ride", ride)] {
+        let decoded = group
             .iter()
-            .map(|&l| {
-                let takes = rrs
-                    .iter()
-                    .map(|r| format!("{prefix}_vl{l}_rr{r}"))
-                    .collect();
-                (f32::from(l) / top, takes)
-            })
-            .collect();
-        let mut out = Vec::new();
-        for (vel, takes) in names {
-            let mut xs = Vec::new();
-            for name in takes {
-                let samples = trim(decode_file(&name)?);
-                let envelope = envelope(&samples).into_boxed_slice();
-                xs.push(Take { samples, envelope });
+            .map(|&set| load_set(set, read))
+            .collect::<Result<Vec<_>, _>>();
+        match decoded {
+            Ok(decoded) => sets.extend(decoded.into_iter().map(Some)),
+            Err(error) => {
+                warnings.push(warning(part, &error));
+                sets.resize_with(sets.len() + group.len(), || None);
             }
-            let (loud, rate) = analyse(&xs[0].samples, &xs[0].envelope);
-            out.push(Layer {
-                vel,
-                loud,
-                rate,
-                takes: xs,
-            });
         }
-        sets.push(SampleSet { layers: out });
     }
     let tables = (0..TABLES)
         .map(|k| {
@@ -361,21 +368,63 @@ fn load_sets() -> Result<(Vec<SampleSet>, Tables), String> {
             }
         })
         .collect();
-    Ok((sets, tables))
+    (sets, tables, warnings)
+}
+
+fn load_set(
+    set: Set,
+    read: &impl Fn(&str) -> Result<&'static [u8], String>,
+) -> Result<SampleSet, String> {
+    let (prefix, layers, top, rrs) = set.files();
+    let mut out = Vec::new();
+    for &layer in layers {
+        let mut takes = Vec::new();
+        for &rr in rrs {
+            let name = format!("{prefix}_vl{layer}_rr{rr}");
+            let samples =
+                trim(decode_flac(read(&name)?).map_err(|error| format!("{name}.flac: {error}"))?);
+            let envelope = envelope(&samples).into_boxed_slice();
+            takes.push(Take { samples, envelope });
+        }
+        let (loud, rate) = analyse(&takes[0].samples, &takes[0].envelope);
+        out.push(Layer {
+            vel: f32::from(layer) / top,
+            loud,
+            rate,
+            takes,
+        });
+    }
+    Ok(SampleSet { layers: out })
+}
+
+fn warning(part: &str, error: &str) -> String {
+    format!("Acoustic {part} is unavailable. The recording could not be loaded ({error}).")
 }
 
 /// Recording `name` (a file stem in `samples/`) at [`resynth::ANALYSIS_RATE`], mono, cut to its
 /// onset (non-RT: decodes and resamples).
+#[cfg(test)]
 pub fn recording(name: &str) -> Result<Vec<f32>, String> {
-    let data = embedded(name)?;
+    recording_from(name, &embedded)
+}
+
+fn recording_from(
+    name: &str,
+    read: &impl Fn(&str) -> Result<&'static [u8], String>,
+) -> Result<Vec<f32>, String> {
+    let data = read(name)?;
     let x: Vec<f32> = if data.starts_with(b"RIFF") {
         decode_wav(data).map_err(|e| format!("{name}.wav: {e}"))?
     } else {
-        decode_file(name)?
+        decode_flac(data)
+            .map_err(|e| format!("recording {name}: {e}"))?
             .iter()
             .map(|v| f32::from(*v) / 32768.0)
             .collect()
     };
+    if x.is_empty() {
+        return Err(format!("{name}: no audio"));
+    }
     Ok(resynth::to_48k(&resynth::trim_onset(&x, SOURCE_RATE)))
 }
 
@@ -490,10 +539,9 @@ mod tests {
                     );
                 }
                 running.fetch_sub(1, Ordering::SeqCst);
-                Ok(job * 2)
+                job * 2
             };
-            let (sets, layers) =
-                load_in_parallel(&jobs, available, analyse, || Ok("sets")).unwrap();
+            let (sets, layers) = load_in_parallel(&jobs, available, analyse, || "sets").unwrap();
             assert_eq!(peak.load(Ordering::SeqCst), expected);
             assert_eq!(layers, jobs.map(|i| i * 2));
             assert_eq!(sets, "sets");
@@ -501,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_analysis_is_returned_after_workers_finish() {
+    fn analysis_errors_stay_in_their_recording_slots() {
         let finished = AtomicUsize::new(0);
         let result = load_in_parallel(
             &[0, 1, 2],
@@ -509,15 +557,103 @@ mod tests {
             |&job| {
                 finished.fetch_add(1, Ordering::Relaxed);
                 match job {
-                    1 => Err("first failing recording".into()),
-                    2 => Err("second failing recording".into()),
+                    1 => Err("first failing recording"),
+                    2 => Err("second failing recording"),
                     _ => Ok(job),
                 }
             },
-            || Ok(()),
+            || (),
+        )
+        .unwrap()
+        .1;
+        assert_eq!(
+            result,
+            [
+                Ok(0),
+                Err("first failing recording"),
+                Err("second failing recording")
+            ]
         );
-        assert_eq!(result.unwrap_err(), "first failing recording");
         assert_eq!(finished.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn recording_decode_failures_disable_only_their_acoustic_parts() {
+        use crate::engine::{Art, Engine};
+        use crate::params::ModelKind;
+        use komponist_model::params::ParamId;
+
+        static PARTIAL: OnceLock<Store> = OnceLock::new();
+        let store = PARTIAL.get_or_init(|| {
+            load_from(|name| match name {
+                "ride_bow_vl1_rr2" | "t18_vl1_rr1" | "SoloClap_vl1" => Ok(b"fLaC broken recording"),
+                _ => embedded(name),
+            })
+            .unwrap()
+        });
+        assert_eq!(store.warnings.len(), 3);
+        for (part, file) in [
+            ("ride", "ride_bow_vl1_rr2"),
+            ("tom 2", "t18_vl1_rr1"),
+            ("clap", "SoloClap_vl1"),
+        ] {
+            assert!(
+                store
+                    .warnings
+                    .iter()
+                    .any(|message| message.contains(part) && message.contains(file))
+            );
+        }
+
+        let render = |art, params: &[(&str, f64)]| {
+            let mut engine = Engine::with_store(48_000.0, Some(store));
+            for (id, value) in [("kit_room", 0.0), ("kit_resonance", 0.0)]
+                .into_iter()
+                .chain(params.iter().copied())
+            {
+                let wire = crate::SPEC.wire(&ParamId::new(id)).unwrap();
+                engine.set_param(wire as usize, value);
+            }
+            let mut left = [0.0; 512];
+            let mut right = [0.0; 512];
+            assert_no_alloc::assert_no_alloc(|| {
+                engine.strike(art, 110);
+                engine.process([&mut left, &mut right]);
+            });
+            left.into_iter()
+                .chain(right)
+                .map(f32::abs)
+                .fold(0.0, f32::max)
+        };
+        let acoustic = ModelKind::Acoustic as u8 as f64;
+        for (art, param) in [
+            (Art::Bow, "ride_model"),
+            (Art::Bell, "ride_model"),
+            (Art::Tom(1), "toms_model"),
+            (Art::Clap, "snare_model"),
+        ] {
+            assert_eq!(render(art, &[(param, acoustic)]), 0.0, "{art:?}");
+            assert!(
+                render(art, &[(param, ModelKind::Analog as u8 as f64)]) > 1e-4,
+                "{art:?}"
+            );
+        }
+        for (art, param) in [
+            (Art::Closed, "hats_model"),
+            (Art::Crash, "crash_model"),
+            (Art::Tom(0), "toms_model"),
+            (Art::Tom(2), "toms_model"),
+            (Art::Snare, "snare_model"),
+        ] {
+            assert!(render(art, &[(param, acoustic)]) > 1e-4, "{art:?}");
+        }
+        // Tuning another tom toward the missing size still plays its own available model.
+        assert!(
+            render(
+                Art::Tom(0),
+                &[("toms_model", acoustic), ("tom1_tune", -7.0)]
+            ) > 1e-4
+        );
     }
 
     /// Run this test by itself in a fresh process for each sample of the cold-load benchmark.

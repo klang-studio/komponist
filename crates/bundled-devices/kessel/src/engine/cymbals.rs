@@ -10,7 +10,7 @@ use crate::filter::{semis, undb};
 use crate::fm;
 use crate::params::{ModelKind, common, crash, hats, ride};
 use crate::resynth::{self, Voice};
-use crate::sampler::{Controls, Cymbal, Set, store};
+use crate::sampler::{Controls, Cymbal, Set, Store};
 use crate::wires::{RIVET_BANDS, Rattle};
 
 pub(super) type Hats = Part<Cymbal, Metal, fm::Voice>;
@@ -26,18 +26,18 @@ const CRASH_TILT: f32 = 3.0;
 /// The trimmed ride's smoothed level after a full-force bow strike, which drives the rivets at 1.
 const RIVET_REF: f32 = 0.15;
 
-pub(super) fn new_hats(fs: f32) -> Hats {
+pub(super) fn new_hats(fs: f32, store: Option<&'static Store>) -> Hats {
     Part::with_fm(
         fs,
-        Cymbal::new(fs),
+        Cymbal::with_store(fs, store),
         Metal::new(MetalKind::Hats, fs, 61),
         fm::Voice::new(fs),
     )
 }
 
-pub(super) fn new_ride(fs: f32) -> Ride {
+pub(super) fn new_ride(fs: f32, store: Option<&'static Store>) -> Ride {
     let acoustic = AcousticRide {
-        cymbal: Cymbal::new(fs),
+        cymbal: Cymbal::with_store(fs, store),
         rivets: Rivets::new(fs),
     };
     Part::with_fm(
@@ -48,10 +48,12 @@ pub(super) fn new_ride(fs: f32) -> Ride {
     )
 }
 
-pub(super) fn new_crash(fs: f32) -> Crash {
+pub(super) fn new_crash(fs: f32, store: Option<&'static Store>) -> Crash {
     Part::with_fm(
         fs,
-        store().ok().map(|s| Voice::new(&s.crash, fs)),
+        store
+            .and_then(|s| s.crash.as_ref())
+            .map(|model| Voice::new(model, fs)),
         Metal::new(MetalKind::Crash, fs, 63),
         fm::Voice::with_seed(fs, 0xC581),
     )
