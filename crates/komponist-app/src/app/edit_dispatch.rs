@@ -118,6 +118,7 @@ impl App {
 
             // Notes and patterns.
             EditAction::QuantizeSelection => self.quantize_selected_notes(),
+            EditAction::LegatoSelection => self.legato_selected_notes(),
             EditAction::TransposeSelection(semitones) => self.transpose_selected_notes(semitones),
             EditAction::NudgeSelection(steps) => self.nudge_selected_notes(steps),
             EditAction::AddNotes { clip, notes } => self.add_notes(clip, notes),
