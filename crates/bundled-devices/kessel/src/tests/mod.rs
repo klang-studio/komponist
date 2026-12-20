@@ -12,7 +12,7 @@ use komponist_model::params::{ParamContext, ParamId};
 
 use crate::engine::{Art, Engine};
 use crate::layout::TOM_VIEW;
-use crate::params::{BLOCK, Obj, routes};
+use crate::params::{BLOCK, Obj, engine_parameters};
 use crate::{SPEC, dsp};
 
 mod acoustics;

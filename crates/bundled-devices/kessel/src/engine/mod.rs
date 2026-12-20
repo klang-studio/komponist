@@ -42,7 +42,7 @@ mod toms;
 use crate::grid::{GRID, Span};
 use crate::kit::{Bus, Smooth, pan_gains, ramp_at};
 use crate::modal::MAX_BLOCK;
-use crate::params::{self, BLOCK, Effect, ModelKind, Obj, common, kit};
+use crate::params::{self, BLOCK, Effect, ModelKind, Obj, ParameterBinding, common, kit};
 use part::PartParameters;
 use parts::{PartId, Parts};
 
@@ -140,12 +140,10 @@ pub fn force(velocity: u8, dynamics: f32) -> f32 {
 /// Kessel's engine.
 pub struct Engine {
     fs: f32,
-    /// The concept slot of every parameter, by core index.
-    routes: Vec<(Obj, usize)>,
-    /// What a write of every parameter invalidates, by core index.
-    effects: Vec<Effect>,
+    /// Shared routing and invalidation data, by core index.
+    bindings: &'static [ParameterBinding],
     /// The parameters of every block, by [`Obj`].
-    parameters: [PartParameters; 9],
+    parameters: [PartParameters; Obj::ALL.len()],
     parts: Parts,
     bus: Bus,
     volume: Smooth,
@@ -174,10 +172,11 @@ impl Engine {
     }
 
     pub(crate) fn with_store(fs: f32, store: Option<&'static crate::sampler::Store>) -> Self {
-        let routes = params::routes();
+        let metadata = params::engine_parameters();
         let mut e = Engine {
             fs,
-            parameters: std::array::from_fn(|_| PartParameters::new()),
+            bindings: &metadata.bindings,
+            parameters: metadata.defaults.map(PartParameters::new),
             parts: Parts {
                 kick: kick::new(fs),
                 snare: snare::new(fs),
@@ -195,14 +194,7 @@ impl Engine {
             snare_excitation: [0.0; MAX_BLOCK],
             phase: 0,
             activity: crate::activity::Activity::default(),
-            routes: Vec::new(),
-            effects: params::effects(),
         };
-        for (index, info) in params::params(komponist_i18n::Lang::De).iter().enumerate() {
-            let (obj, slot) = routes[index];
-            e.parameters[obj as usize].values[slot] = info.default as f32;
-        }
-        e.routes = routes;
         e.follow_outputs(true);
         e
     }
@@ -225,11 +217,15 @@ impl Engine {
     /// (plain); its concept slot routes it. A write invalidates only what the parameter affects
     /// ([`Effect`]); a write of the current value changes nothing.
     pub fn set_param(&mut self, index: usize, value: f64) {
-        let (Some(&(obj, slot)), Some(&effect)) = (self.routes.get(index), self.effects.get(index))
+        let Some(&ParameterBinding {
+            object,
+            slot,
+            effect,
+        }) = self.bindings.get(index)
         else {
             return;
         };
-        let parameters = &mut self.parameters[obj as usize];
+        let parameters = &mut self.parameters[object as usize];
         let value = value as f32;
         if parameters.values[slot] == value {
             return;
