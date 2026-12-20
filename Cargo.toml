@@ -18,6 +18,7 @@ members = [
     "crates/bundled-devices/forte/clap",
     "crates/bundled-devices/pipe/clap",
     "crates/bundled-devices/quartett/clap",
+    "crates/bundled-devices/wind/clap",
     "crates/bundled-devices/pixel/clap",
     "crates/bundled-devices/presse/clap",
     "crates/bundled-devices/hall/clap",
@@ -69,6 +70,7 @@ komponist-device-sdk = { path = "crates/device-sdk/device-sdk" }
 komponist-forte = { path = "crates/bundled-devices/forte" }
 komponist-pipe = { path = "crates/bundled-devices/pipe" }
 komponist-quartett = { path = "crates/bundled-devices/quartett" }
+komponist-wind = { path = "crates/bundled-devices/wind" }
 komponist-pixel = { path = "crates/bundled-devices/pixel" }
 komponist-presse = { path = "crates/bundled-devices/presse" }
 komponist-hall = { path = "crates/bundled-devices/hall" }
@@ -211,6 +213,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.komponist-forte]
+opt-level = 2
+
+[profile.dev.package.komponist-wind]
 opt-level = 2
 
 [profile.dev.package.komponist-kessel]

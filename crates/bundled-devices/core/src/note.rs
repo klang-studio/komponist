@@ -67,7 +67,7 @@ pub fn pitch_bend_bytes(channel: u8, value: u16) -> [u8; 3] {
 ///
 /// - Notes go to [`Dsp::note_on_with_id`], [`Dsp::note_off_with_id`], [`Dsp::release_note_gates`]
 ///   and [`Dsp::choke_note`] as they are.
-/// - Raw MIDI delivers pitch bend, channel pressure and channel controllers.
+/// - Raw MIDI delivers pitch bend, channel and key pressure and channel controllers.
 ///   The default controller handler supports modulation and global panic.
 ///
 /// RT-safe: no allocation, no locks.
@@ -101,6 +101,7 @@ pub fn dispatch_note(dsp: &mut dyn Dsp, note: DeviceNote) {
                 dsp.pitch_bend((value as f32 / 8192.0).clamp(-1.0, 1.0));
             }
             0xB0 => dsp.controller(status & 15, d1, d2),
+            0xA0 => dsp.key_pressure(d1 & 127, f32::from(d2 & 127) / 127.0),
             0xD0 => dsp.pressure(f32::from(d1 & 0x7F) / 127.0),
             _ => {}
         },

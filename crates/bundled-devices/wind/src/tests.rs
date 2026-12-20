@@ -1,0 +1,795 @@
+use super::*;
+use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use komponist_device_core::testing::{assert_processor_does_not_allocate, assert_spec_contract};
+use komponist_model::params::ParamId;
+#[global_allocator]
+static ALLOCATOR: AllocDisabler = AllocDisabler;
+
+fn set(w: &mut Wind, id: &str, value: f64) {
+    let wire = SPEC.wire(&ParamId::new(id)).unwrap();
+    w.set_param(wire as usize, value);
+}
+fn render(w: &mut Wind, n: usize) -> Vec<f32> {
+    let mut a = vec![0.; n];
+    let mut b = vec![0.; n];
+    assert_no_alloc(|| w.process([&[]; 2], [&mut a, &mut b]));
+    assert!(
+        a.iter()
+            .chain(&b)
+            .all(|x| x.is_finite() && x.abs() <= 1. && !x.is_subnormal())
+    );
+    a
+}
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32).sqrt()
+}
+fn apply(w: &mut Wind, i: usize) {
+    for (j, v) in SPEC.preset_values(i).unwrap().into_iter().enumerate() {
+        w.set_param(j, v);
+    }
+    w.reset();
+}
+#[test]
+fn contracts() {
+    assert_spec_contract(&SPEC, 1);
+    komponist_device_core::testing::assert_every_param_on_the_card(&SPEC);
+    assert_processor_does_not_allocate(&SPEC, |values| {
+        komponist_device_core::InternalProcessor::from_dsp(&SPEC, values, dsp())
+    });
+    assert_eq!(SPEC.params().len(), 40);
+    for i in 0..40 {
+        assert_eq!(
+            device::wire(i).unwrap() as usize,
+            if i < 31 { i + 1 } else { i + 33 }
+        );
+    }
+    for id in [
+        "voices",
+        "polyphony",
+        "spread",
+        "source",
+        "controller",
+        "breath",
+        "priority",
+        "bend",
+    ] {
+        assert!(
+            ["player", "room", "instrument"]
+                .iter()
+                .all(|g| !group_params(g).any(|s| s == id))
+        );
+    }
+}
+#[test]
+fn range_register_and_folding() {
+    let mut w = Wind::default();
+    for (i, (lo, hi)) in [
+        (50, 94),
+        (56, 88),
+        (49, 80),
+        (44, 76),
+        (37, 68),
+        (58, 93),
+        (34, 76),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        apply(&mut w, i);
+        let r = Range::from(&w.p);
+        assert_eq!((r.low, r.high), (lo, hi));
+        for k in 0..=127 {
+            let f = w.map[k as usize];
+            if (lo - 3..=hi + 3).contains(&k) {
+                assert_eq!(f.note, k);
+            } else {
+                assert_eq!(f.note % 12, k % 12);
+                assert!((lo..=hi).contains(&f.note));
+            }
+        }
+        let edge = lo + if i == 0 { 20 } else { 12 };
+        assert_eq!(w.map[edge as usize - 1].register, 1);
+        assert_eq!(w.map[edge as usize].register, 2);
+    }
+}
+#[test]
+fn mono_priority_slurs_without_reset_and_retriggers() {
+    for (mode, top) in [(0, 64), (1, 72), (2, 60)] {
+        let mut w = Wind::default();
+        set(&mut w, "priority", mode as f64);
+        w.note_on(60, 85);
+        render(&mut w, 8000);
+        w.note_on(72, 88);
+        w.note_on(64, 78);
+        assert_eq!(w.motion().key, top);
+        assert_eq!(w.serial, 1);
+        w.note_off(top);
+        assert_eq!(w.motion().key, if mode == 0 { 72 } else { 64 });
+        assert_eq!(w.serial, 1);
+    }
+    let mut w = Wind::default();
+    set(&mut w, "legato", 2.);
+    w.note_on(60, 80);
+    w.note_on(63, 80);
+    assert_eq!(w.serial, 2);
+    w.reset();
+    set(&mut w, "legato", 1.);
+    w.note_on(63, 80);
+    render(&mut w, 3000);
+    w.note_off(63);
+    render(&mut w, 30);
+    w.note_on(65, 80);
+    assert_eq!(w.serial, 1);
+}
+#[test]
+fn portamento_follows_the_selected_duration() {
+    let mut w = Wind::default();
+    set(&mut w, "glide_mode", 1.);
+    set(&mut w, "glide", 100.);
+    w.note_on(60, 99);
+    render(&mut w, 2400);
+    w.note_on(72, 100);
+    let mut last = 60.;
+    for _ in 0..75 {
+        render(&mut w, 64);
+        let n = w.slots[0].as_ref().unwrap().pitch.current;
+        assert!(n >= last && n <= 72.);
+        last = n;
+    }
+    assert_eq!(last, 72.);
+}
+#[test]
+fn poly_stealing_exciter_changes_and_reset_do_not_allocate() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    let mut l = [0.; 256];
+    let mut r = [0.; 256];
+    let index = SPEC.wire(&ParamId::new("ww_exciter")).unwrap() as usize;
+    for sr in [8000., 44100., 48000., 96000., 384000.] {
+        w.activate(sr);
+        assert_no_alloc(|| {
+            for i in 0..36 {
+                w.note_on(37 + i, 110);
+                w.set_param(index, f64::from(i % 2));
+                w.controller(0, 2, 100);
+                w.process([&[]; 2], [&mut l, &mut r]);
+                assert!(l.iter().all(|x| x.is_finite() && x.abs() <= 1.));
+                assert_eq!(w.motion().voices, (i + 1).min(8));
+            }
+            w.reset();
+            w.process([&[]; 2], [&mut l, &mut r]);
+            assert_eq!(l, [0.; 256]);
+        });
+    }
+}
+#[test]
+fn automatic_breath_and_external_sources() {
+    let mut w = Wind::default();
+    w.note_on(60, 90);
+    assert!(rms(&render(&mut w, 6000)) > 0.01);
+    w.controller(0, 2, 0);
+    render(&mut w, 4000);
+    assert!(rms(&render(&mut w, 1024)) < 1e-6);
+    w.note_off(60);
+    render(&mut w, 96001);
+    w.note_on(60, 90);
+    assert!(rms(&render(&mut w, 6000)) > 0.01);
+    w.reset();
+    set(&mut w, "source", 1.);
+    w.note_on(60, 88);
+    assert_eq!(rms(&render(&mut w, 4000)), 0.);
+    for (controller, cc) in [(0, 2), (1, 11), (2, 1)] {
+        set(&mut w, "controller", controller as f64);
+        w.controller(0, cc, 90);
+        assert!(rms(&render(&mut w, 4000)) > 0.01);
+    }
+    set(&mut w, "controller", 3.);
+    w.pressure(0.9);
+    render(&mut w, 3000);
+    assert!((w.motion().breath - 0.9).abs() < 0.001);
+    set(&mut w, "source", 2.);
+    set(&mut w, "breath", 0.35);
+    render(&mut w, 3000);
+    assert!((w.motion().breath - 0.35).abs() < 0.001);
+}
+#[test]
+fn key_pressure_is_per_voice() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "source", 1.);
+    set(&mut w, "controller", 4.);
+    w.note_on(60, 80);
+    w.note_on(64, 80);
+    w.key_pressure(60, 0.8);
+    render(&mut w, 5000);
+    let mut vs = w.slots.iter().flatten();
+    assert!(vs.next().unwrap().air > 0.79);
+    assert_eq!(vs.next().unwrap().air, 0.);
+}
+#[test]
+fn future_events_cannot_change_auto_breath() {
+    let mut a = Wind::default();
+    let mut b = Wind::default();
+    for w in [&mut a, &mut b] {
+        w.note_on(67, 80);
+    }
+    let first = render(&mut a, 7951);
+    a.note_off(67);
+    let second = render(&mut b, 15000);
+    b.note_on(72, 90);
+    assert_eq!(first, second[..7951]);
+}
+#[test]
+fn random_automation_stays_bounded() {
+    let mut w = Wind::default();
+    let mut seed = 619u32;
+    for i in 0..240 {
+        for (j, info) in SPEC.params().iter().enumerate() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let value = info.to_plain(f64::from(seed) / f64::from(u32::MAX));
+            w.set_param(j, value);
+        }
+        w.note_on((i % 128) as u8, 120);
+        render(&mut w, 512);
+    }
+}
+#[test]
+fn clarinet_vibrato_starts_after_the_attack_and_short_notes() {
+    // The feature fixtures release after 250 ms, before the vibrato starts.
+    let mut preset = Wind::default();
+    let mut straight = Wind::default();
+    for voice in [&mut preset, &mut straight] {
+        apply(voice, 0);
+    }
+    set(&mut straight, "vibrato", 0.);
+    preset.note_on(55, 68);
+    straight.note_on(55, 68);
+    assert_eq!(render(&mut preset, 24_000), render(&mut straight, 24_000));
+    assert_ne!(render(&mut preset, 12_000), render(&mut straight, 12_000));
+    let values = SPEC.preset_values(0).unwrap();
+    for (id, value) in [("vibrato", 6.), ("delay", 530.)] {
+        assert_eq!(
+            values[SPEC.wire(&ParamId::new(id)).unwrap() as usize],
+            value
+        );
+    }
+}
+
+#[test]
+fn preset_features_and_block_independence() {
+    use komponist_device_core::testing::features;
+    let mut synth = dsp();
+    synth.activate(48000.);
+    let mut measured = Vec::new();
+    for (i, preset) in SPEC.presets().iter().enumerate() {
+        let values = SPEC.preset_values(i).unwrap();
+        for (index, value) in values.iter().copied().enumerate() {
+            synth.set_param(index, value);
+        }
+        let key = [65, 70, 65, 57, 48, 70, 46, 65, 65, 57, 58, 65][i];
+        let mut render = |block| {
+            let mut out = [vec![0.; 24000], vec![0.; 24000]];
+            let [l, r] = &mut out;
+            assert_no_alloc(|| {
+                synth.reset();
+                synth.note_on(key, 94);
+                for (left, right) in l[..12000]
+                    .chunks_mut(block)
+                    .zip(r[..12000].chunks_mut(block))
+                {
+                    synth.process([&[]; 2], [left, right]);
+                }
+                synth.note_off(key);
+                for (left, right) in l[12000..]
+                    .chunks_mut(block)
+                    .zip(r[12000..].chunks_mut(block))
+                {
+                    synth.process([&[]; 2], [left, right]);
+                }
+            });
+            out
+        };
+        let audio = render(256);
+        assert!(
+            audio.iter().flatten().any(|v| v.abs() > 1e-6),
+            "{}",
+            preset.name
+        );
+        assert!(
+            audio.iter().flatten().all(|v| v.abs() < 1.),
+            "{} overloads the output",
+            preset.name
+        );
+        let other = render(73);
+        assert!(audio == other, "{} depends on host block size", preset.name);
+        let windows = [
+            ("attack", 0..4800),
+            ("body", 4800..12000),
+            ("release", 12000..24000),
+        ];
+        measured.push((
+            preset.name.to_owned(),
+            features::measure(&audio, 48000., &windows),
+        ));
+    }
+    features::check(
+        env!("CARGO_PKG_NAME"),
+        &features::reference(env!("CARGO_MANIFEST_DIR")),
+        measured,
+    );
+}
+
+// A Hann window suppresses leakage from the octave into the fundamental
+// even when the observation does not contain a whole number of periods.
+fn fundamental_fraction(samples: &[f32], period: f64) -> f64 {
+    let mut projection = [0.; 2];
+    let mut power = 0.;
+    let mut weight = 0.;
+    for (i, &sample) in samples.iter().enumerate() {
+        let phase = std::f64::consts::TAU * i as f64;
+        let window = 1. - (phase / samples.len() as f64).cos();
+        let (sin, cos) = (phase / period).sin_cos();
+        let x = f64::from(sample);
+        projection[0] += window * x * sin;
+        projection[1] += window * x * cos;
+        weight += window;
+        power += window * x * x;
+    }
+    2. * (projection[0].powi(2) + projection[1].powi(2)) / (weight * power)
+}
+#[test]
+fn pitch_measurement_rejects_an_isolated_octave() {
+    let period = 48000. / f64::from(tuning::hz(50.));
+    let sine = |harmonic: f64| {
+        (0..5800)
+            .map(|i| (std::f64::consts::TAU * harmonic * i as f64 / period).sin() as f32)
+            .collect::<Vec<_>>()
+    };
+    assert_pitch(&sine(1.), 50, 5.);
+    assert!(fundamental_fraction(&sine(2.), period) < 1e-5);
+}
+// Estimate pitch from the waveform near its expected period. Check that
+// the fundamental is present so a pure octave cannot pass on correlation alone.
+fn assert_pitch(samples: &[f32], note: u8, tolerance: f32) {
+    let expected = 48000. / tuning::hz(note as f32);
+    let n = expected.round() as usize;
+    let correlation = |lag: usize| {
+        let (mut sum, mut energy) = (0_f64, 0_f64);
+        for (&a, &b) in samples.iter().zip(&samples[lag..]) {
+            let (a, b) = (a as f64, b as f64);
+            sum += 2. * a * b;
+            energy += a * a + b * b;
+        }
+        sum / energy
+    };
+    let (a, b, c) = (correlation(n - 1), correlation(n), correlation(n + 1));
+    let period = n as f64 + 0.5 * (a - c) / (a - 2. * b + c);
+    let fraction = fundamental_fraction(samples, period);
+    assert!(
+        fraction > 1e-5,
+        "note {note} has insufficient fundamental power {fraction}"
+    );
+    let cents = 1200. * (period / expected as f64).log2();
+    assert!(
+        b > 0.88 && cents.abs() < tolerance as f64,
+        "{note} {cents} {b}"
+    );
+}
+#[test]
+fn anchors_and_seeded_geometries_track_rendered_pitch() {
+    let mut w = Wind::default();
+    let mut seed = 619_u32;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as f64 / u32::MAX as f64
+    };
+    for i in 0..39 {
+        apply(&mut w, i % 7);
+        if i >= 7 {
+            for id in ["ww_taper", "ww_width", "ww_colour"] {
+                set(&mut w, id, rnd());
+            }
+            set(&mut w, "ww_size", 32. + 32. * rnd());
+        }
+        for id in ["intonation", "vibrato", "room", "noise"] {
+            set(&mut w, id, 0.);
+        }
+        let r = Range::from(&w.p);
+        for key in r.low..=r.high {
+            w.reset();
+            w.note_on(key, 84);
+            let audio = render(&mut w, 20200);
+            assert_pitch(&audio[14400..], key, if i < 7 { 5. } else { 10. });
+        }
+    }
+}
+#[test]
+fn attacks_sustain_releases_and_silence_at_three_dynamics() {
+    let mut w = Wind::default();
+    for i in 0..7 {
+        apply(&mut w, i);
+        let r = Range::from(&w.p);
+        for key in [r.low, (r.low + r.high) / 2, r.high] {
+            let mut last = 0.;
+            for velocity in [18, 78, 125] {
+                w.reset();
+                w.note_on(key, velocity);
+                let x = render(&mut w, 16800);
+                let level = rms(&x[14400..]);
+                assert!(
+                    rms(&x[..4000]) > 0.001 && level > last,
+                    "{i} {key} {velocity} {level}"
+                );
+                last = level;
+                w.note_off(key);
+                let y = render(&mut w, 10800);
+                assert!(rms(&y[..2400]) > 0.0001 && rms(&y[10000..]) == 0.);
+            }
+        }
+    }
+}
+#[test]
+fn zero_controller_and_threshold_do_not_leak_a_tone() {
+    let mut w = Wind::default();
+    set(&mut w, "source", 2.);
+    set(&mut w, "breath", 0.02);
+    set(&mut w, "noise", 0.);
+    w.note_on(64, 100);
+    assert_eq!(rms(&render(&mut w, 5000)), 0.);
+    set(&mut w, "breath", 0.9);
+    assert!(rms(&render(&mut w, 5000)) > 0.02);
+}
+#[test]
+fn key_bend_and_poly_pressure_have_independent_destinations() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "spread", 0.);
+    set(&mut w, "controller", 4.);
+    w.note_on(55, 100);
+    w.note_on(67, 100);
+    w.key_pressure(55, 0.);
+    w.key_pressure(67, 0.75);
+    w.pitch_bend(1.);
+    let x = render(&mut w, 12000);
+    assert_pitch(&x[6000..], 69, 5.);
+    w.controller(0, 120, 0);
+    assert_eq!(rms(&render(&mut w, 1000)), 0.);
+}
+
+#[test]
+fn pressure_brightens_the_reeds_and_the_cylinder_suppresses_even_partials() {
+    let mut w = Wind::default();
+    for (i, key) in [(0, 57), (3, 55), (5, 66), (6, 44)] {
+        apply(&mut w, i);
+        let plan = spectrum::plan(&w.p, &w.bank, key as f32);
+        let centroid = |air: f32| {
+            let amplitudes = plan.get(&w.bank, 0.5, air);
+            let mut sum = 0.;
+            let mut even = 0.;
+            let mut weighted = 0.;
+            for (j, a) in amplitudes.into_iter().enumerate() {
+                let energy = a * a;
+                sum += energy;
+                weighted += (j + 1) as f32 * energy;
+                if j % 2 == 1 {
+                    even += energy;
+                }
+            }
+            if i == 0 {
+                assert!(even < 0.1 * (sum - even));
+            }
+            weighted / sum
+        };
+        let (soft, loud) = (centroid(0.1), centroid(0.9));
+        assert!(loud > soft, "{i}: {soft} to {loud}");
+    }
+}
+
+#[test]
+fn combined_modulation_agrees_with_filtered_double_rate_render() {
+    // Compare against a 96 kHz render at identical control times. Exclude the
+    // deliberately uncorrelated noise and the sample-rate-dependent room path.
+    let mut w = Wind::default();
+    for i in [0, 5] {
+        apply(&mut w, i);
+        for (id, value) in [
+            ("growl", 0.7),
+            ("flutter", 0.8),
+            ("vibrato", 30.),
+            ("delay", 0.),
+            ("noise", 0.),
+            ("axis", 0.),
+            ("room", 0.),
+        ] {
+            set(&mut w, id, value);
+        }
+        let mut run = |factor: usize| {
+            w.activate(48000. * factor as f32);
+            w.note_on(89, 100);
+            let mut x = render(&mut w, 9600 * factor);
+            w.note_on(94, 90);
+            x.extend(render(&mut w, 4800 * factor));
+            x
+        };
+        let a = run(1);
+        let b = run(2);
+        let kernel: Vec<f32> = (-48..=48)
+            .map(|k| {
+                let t = k as f32 * std::f32::consts::PI;
+                if k == 0 {
+                    0.5
+                } else {
+                    (0.5 * t).sin() / t * (0.42 + 0.5 * (t / 48.).cos() + 0.08 * (t / 24.).cos())
+                }
+            })
+            .collect();
+        let mut error = 0.;
+        let mut energy = 0.;
+        for (i, &sample) in a.iter().enumerate().take(a.len() - 24).skip(24) {
+            let reference = kernel
+                .iter()
+                .zip(&b[i * 2 - 48..])
+                .map(|(x, y)| x * y)
+                .sum::<f32>();
+            error += (sample - reference).powi(2);
+            energy += sample.powi(2);
+        }
+        let relative_db = 10. * (error / energy).log10();
+        assert!(relative_db < -65., "{i}: {relative_db} dB");
+    }
+}
+#[test]
+fn breath_vibrato_respects_a_closed_controller_gate() {
+    let mut w = Wind::default();
+    set(&mut w, "source", 1.);
+    set(&mut w, "vib_type", 0.);
+    set(&mut w, "delay", 0.);
+    set(&mut w, "vibrato", 60.);
+    w.note_on(61, 100);
+    assert_eq!(rms(&render(&mut w, 22000)), 0.);
+}
+#[test]
+fn slurs_and_live_geometry_are_continuous() {
+    let mut w = Wind::default();
+    w.note_on(64, 84);
+    let mut last = *render(&mut w, 12000).last().unwrap();
+    for (key, taper) in [(70, 0.1), (71, 0.25), (73, 0.6), (69, 0.7), (68, 0.95)] {
+        w.note_on(key, 92);
+        set(&mut w, "ww_taper", taper);
+        let x = render(&mut w, 4600);
+        assert!((x[0] - last).abs() < 0.05);
+        assert!(rms(&x) > 0.01);
+        last = *x.last().unwrap();
+    }
+}
+
+#[test]
+fn fourteen_bit_breath_preserves_the_original_msb() {
+    let mut w = Wind::default();
+    for (cc, i) in [(2, 0), (11, 1)] {
+        w.controller(0, cc, 12);
+        for low in [127, 5, 0, 66] {
+            w.controller(0, cc + 32, low);
+            assert_eq!(w.input.cc[i], (12. * 128. + low as f32) / 16383.);
+        }
+    }
+}
+
+#[test]
+fn poly_spread_is_reproducible_and_changes_the_attack() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    let mut chord = |spread: f64| {
+        set(&mut w, "spread", spread);
+        w.reset();
+        for k in [52, 56, 59, 64] {
+            w.note_on(k, 88);
+        }
+        render(&mut w, 4096)
+    };
+    let a = chord(1.);
+    assert_eq!(a, chord(1.));
+    assert_ne!(a, chord(0.));
+}
+
+#[test]
+fn automatic_key_pressure_only_overrides_the_addressed_key() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "controller", 4.);
+    set(&mut w, "spread", 0.);
+    w.note_on(60, 80);
+    w.note_on(64, 80);
+    w.key_pressure(60, 0.);
+    render(&mut w, 5000);
+    assert_eq!(w.slots[0].as_ref().unwrap().air, 0.);
+    assert!(w.slots[1].as_ref().unwrap().air > 0.4);
+    w.note_off(60);
+    render(&mut w, 97000);
+    assert!(w.motion().breath > 0.4);
+    w.note_on(60, 80);
+    render(&mut w, 5000);
+    assert!(w.motion().breath > 0.4);
+}
+#[test]
+fn mono_priority_keeps_all_keys_until_release() {
+    let mut w = Wind::default();
+    set(&mut w, "priority", 2.);
+    assert_no_alloc(|| {
+        for k in 0..=127 {
+            w.note_on(k, 82);
+        }
+        assert_eq!(w.motion().key, 0);
+        w.note_off(0);
+        assert_eq!(w.motion().key, 1);
+        for k in (1..=127).rev() {
+            w.note_off(k);
+        }
+    });
+    assert_eq!(w.motion().voices, 0);
+    assert_eq!(rms(&render(&mut w, 18000)[15000..]), 0.);
+}
+#[test]
+fn targeted_choke_cuts_only_matching_active_and_released_voices() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    w.note_on_with_id(60, 80, Some(12), Some(2));
+    w.note_on_with_id(64, 80, Some(13), Some(2));
+    render(&mut w, 7000);
+    w.note_off_with_id(60, Some(12), Some(2));
+    w.note_on_with_id(60, 80, Some(14), Some(3));
+    assert_no_alloc(|| {
+        w.choke_note(Some(60), Some(12), Some(3));
+        assert_eq!(w.slots.iter().flatten().count(), 3);
+        w.choke_note(Some(60), Some(12), Some(2));
+        assert_eq!(w.slots.iter().flatten().count(), 2);
+        w.choke_note(None, None, Some(3));
+        assert_eq!(w.motion().key, 64);
+        assert_eq!(w.motion().voices, 1);
+        w.choke_note(Some(64), None, None);
+        assert!(w.slots.iter().all(Option::is_none));
+    });
+}
+#[test]
+fn interrupted_geometry_changes_start_from_the_rendered_mix() {
+    let run = |elapsed, intermediate| {
+        let mut w = Wind::default();
+        w.note_on(65, 92);
+        render(&mut w, 8400);
+        set(&mut w, "ww_taper", 1.);
+        render(&mut w, elapsed);
+        if intermediate {
+            set(&mut w, "ww_taper", 0.1);
+        }
+        set(&mut w, "ww_taper", 0.4);
+        render(&mut w, 2400)
+    };
+    for elapsed in [0, 1, 640, 1439] {
+        assert_eq!(run(elapsed, true), run(elapsed, false));
+    }
+    let mut w = Wind::default();
+    w.note_on(65, 92);
+    render(&mut w, 8400);
+    set(&mut w, "ww_taper", 0.4);
+    assert_eq!(run(0, false), render(&mut w, 2400));
+}
+#[test]
+fn one_sample_automation_does_not_accelerate_glide() {
+    let mut w = Wind::default();
+    set(&mut w, "glide_mode", 1.);
+    set(&mut w, "glide", 100.);
+    w.note_on(60, 80);
+    render(&mut w, 2400);
+    w.note_on(72, 80);
+    for i in 1..=4800 {
+        render(&mut w, 1);
+        set(&mut w, "ww_width", if i % 2 == 0 { 0.51 } else { 0.49 });
+        let current = w.slots[0].as_ref().unwrap().pitch.current;
+        assert!(
+            (current - (60. + 12. * i as f32 / 4800.)).abs() < 0.01,
+            "{i} {current}"
+        );
+    }
+}
+#[test]
+fn the_last_partial_fades_at_the_cutoff() {
+    let mut w = Wind::default();
+    w.activate(8000.);
+    for (id, value) in [
+        ("ww_size", 64.),
+        ("vibrato", 0.),
+        ("intonation", 0.),
+        ("noise", 0.),
+        ("room", 0.),
+        ("axis", 0.),
+    ] {
+        set(&mut w, id, value);
+    }
+    let mut at = |bend| {
+        w.reset();
+        w.pitch_bend(bend);
+        w.note_on(104, 95);
+        rms(&render(&mut w, 3200)[1600..])
+    };
+    let (a, b, c) = (at(-0.5), at(0.25), at(0.5));
+    assert!(a > b && b > 0.001 && c < 1e-6, "{a} {b} {c}");
+}
+
+#[test]
+fn same_pitch_gates_match_identity_and_wildcards() {
+    let mut w = Wind::default();
+    set(&mut w, "voices", 1.);
+    set(&mut w, "polyphony", 2.);
+    assert_no_alloc(|| {
+        w.note_on_with_id(60, 80, Some(12), Some(2));
+        w.note_on_with_id(60, 80, Some(14), Some(3));
+        assert_eq!(w.motion().voices, 2);
+        w.key_pressure(60, 0.);
+        w.note_off_with_id(60, Some(12), Some(2));
+        assert_eq!(w.motion().voices, 1);
+        assert_eq!(w.input.keys[60], Some(0.));
+        w.note_on_with_id(60, 80, Some(15), Some(3));
+        w.note_on_with_id(60, 80, Some(16), Some(3));
+        assert_eq!(w.motion().voices, 2);
+        w.release_note_gates(None, None, Some(3));
+        assert_eq!(w.motion().voices, 0);
+        assert_eq!(w.input.keys[60], None);
+        w.note_on(60, 80);
+        w.note_on(60, 90);
+        assert_eq!(w.motion().voices, 1);
+    });
+}
+
+#[test]
+fn mono_fallback_keeps_pressure_but_late_pressure_cannot_mute_a_new_note() {
+    let mut w = Wind::default();
+    set(&mut w, "controller", 4.);
+    w.note_on(60, 80);
+    w.key_pressure(60, 0.);
+    for k in [63, 67] {
+        w.note_on_with_id(k, 80, None, Some(2));
+    }
+    w.release_note_gates(None, None, Some(2));
+    assert_eq!(w.motion().key, 60);
+    assert_eq!(w.input.keys[60], Some(0.));
+    w.note_off(60);
+    w.key_pressure(60, 0.);
+    w.note_on(60, 80);
+    render(&mut w, 5000);
+    assert!(w.motion().breath > 0.4);
+}
+
+#[test]
+fn retrigger_glides_from_the_rendered_pitch() {
+    for n in [37, 64, 4800] {
+        let mut w = Wind::default();
+        set(&mut w, "legato", 2.);
+        set(&mut w, "glide_mode", 2.);
+        set(&mut w, "glide", 100.);
+        w.note_on(60, 80);
+        w.note_on(72, 80);
+        render(&mut w, n);
+        w.note_on(67, 80);
+        let voice = w.slots.iter().flatten().find(|v| v.key == 67).unwrap();
+        assert!((voice.pitch.current - (60. + 12. * n as f32 / 4800.)).abs() < 0.001);
+    }
+}
+
+#[test]
+fn one_sample_edits_preserve_breath_and_velocity_time_constants() {
+    let mut w = Wind::default();
+    set(&mut w, "source", 2.);
+    set(&mut w, "breath", 0.);
+    w.note_on(60, 20);
+    render(&mut w, 64);
+    set(&mut w, "breath", 1.);
+    w.note_on(62, 127);
+    for i in 1..=144 {
+        render(&mut w, 1);
+        set(&mut w, "ww_width", if i % 2 == 0 { 0.51 } else { 0.49 });
+        let v = w.slots[0].as_ref().unwrap();
+        let t = i as f32 / 48000.;
+        assert!((v.air - (1. - (-t / 0.003).exp())).abs() < 1e-5);
+        assert!((v.velocity - (1. - 107. / 127. * (-t / 0.04).exp())).abs() < 1e-5);
+    }
+}
