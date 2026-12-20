@@ -163,6 +163,69 @@ impl NativeClapLayout for TestPlugin<ChoiceParams> {
 }
 
 #[test]
+fn slider_coverage_uses_every_option_and_only_attached_row_controls() {
+    let mut panel = panel(Cell::span(
+        0,
+        0,
+        4,
+        2,
+        WidgetKind::SliderList,
+        CellParam::None,
+    ));
+    panel.slider_lists.insert(
+        (0, 0),
+        SliderList {
+            tabs: Some(SliderTabs {
+                key: "controls",
+                labels: bilingual("Controls", "Regler"),
+                options: vec![bilingual("One", "Eins"), bilingual("Two", "Zwei")],
+            }),
+            sections: vec![
+                vec![SliderSection {
+                    rows: vec![SliderRow::new("plain")],
+                    ..SliderSection::default()
+                }],
+                vec![SliderSection {
+                    rows: vec![SliderRow {
+                        shown_when: Some((ParamId::new("mode"), 0.0, 0.0)),
+                        ..SliderRow::new("count")
+                    }],
+                    ..SliderSection::default()
+                }],
+            ],
+            ..SliderList::default()
+        },
+    );
+    panel.slider_lists.insert(
+        (0, 1),
+        SliderList {
+            sections: vec![vec![SliderSection {
+                rows: vec![SliderRow::new("orphan")],
+                ..SliderSection::default()
+            }]],
+            ..SliderList::default()
+        },
+    );
+    assert_eq!(
+        panel
+            .slider_row_parameters()
+            .map(ParamId::as_str)
+            .collect::<Vec<_>>(),
+        ["plain", "count"],
+    );
+    panel.slider_lists.get_mut(&(0, 0)).unwrap().sections[1][0]
+        .rows
+        .clear();
+    assert_eq!(
+        panel
+            .slider_row_parameters()
+            .map(ParamId::as_str)
+            .collect::<Vec<_>>(),
+        ["plain"],
+    );
+}
+
+#[test]
 fn pad_bank_pages_include_the_overview_in_the_shared_limit() {
     type P = TestPlugin<ChoiceParams>;
     let instance = Instance::new::<P>();

@@ -23,6 +23,7 @@ komponist-tokens.workspace = true
 nice-plug.workspace = true
 
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 clap-sys.workspace = true
 komponist-processor.workspace = true
 serde_json.workspace = true

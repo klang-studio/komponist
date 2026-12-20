@@ -19,12 +19,15 @@
 //! installs
 //! `assert_no_alloc::AllocDisabler` as its global allocator.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use assert_no_alloc::assert_no_alloc;
 use komponist_i18n::Lang;
-use komponist_model::params::layout::{PageLimit, validate_with_page_limit};
-use komponist_model::params::{ParamContext, ParamId};
+use komponist_model::params::layout::{
+    CellParam, DeviceLayout, PageLimit, validate_with_page_limit,
+};
+use komponist_model::params::{ParamContext, ParamId, resolve};
 use komponist_processor::{Event, EventKind, ProcessContext, Processor, StereoIo, TransportInfo};
 
 use crate::{Dsp, Spec};
@@ -165,27 +168,83 @@ pub fn assert_spec_contract_with_contexts(
     assert!(spec.preset_state(None, presets.len()).is_none());
 }
 
-/// Every parameter of `spec` is on its card: a cell of the layout shows it, or a graph binds it.
+/// Every parameter of `spec` is editable from its core card layout. For layouts with selector
+/// templates or supplemental controls, see [`assert_every_param_on_the_card_with_layout`].
 pub fn assert_every_param_on_the_card(spec: &'static Spec) {
-    use komponist_model::params::layout::CellParam;
+    assert_every_param_on_the_card_with_layout(
+        spec,
+        spec.layout(),
+        &[ParamContext::new()],
+        std::iter::empty(),
+    );
+}
 
-    let mut shown = std::collections::BTreeSet::new();
-    for cell in spec.layout().pages.iter().flat_map(|page| &page.cells) {
+/// Every parameter of `spec` is editable in at least one of the layout's selection `contexts`.
+///
+/// Supply the contexts that the layout uses to resolve its templates. All populated variants of
+/// a value-dependent control count. `additional_bindings` are editable parameters supplied
+/// outside the core layout, such as authored slider-list rows. Coverage requires an editable
+/// control for each parameter.
+pub fn assert_every_param_on_the_card_with_layout<'a>(
+    spec: &'static Spec,
+    layout: &DeviceLayout,
+    contexts: &[ParamContext],
+    additional_bindings: impl IntoIterator<Item = &'a ParamId>,
+) {
+    let mut shown: BTreeSet<ParamId> = additional_bindings.into_iter().cloned().collect();
+    for cell in layout.pages.iter().flat_map(|page| &page.cells) {
         match &cell.param {
             CellParam::Id(id) => {
-                shown.insert(id.as_str().to_owned());
+                shown.insert(id.clone());
             }
-            CellParam::Graph(graph) => shown.extend(graph.bind.iter().map(|(_, id)| id.clone())),
-            _ => {}
+            CellParam::Template(template) => {
+                add_template_bindings(spec, template, contexts, &mut shown);
+            }
+            CellParam::PerValue { ids, .. } => {
+                for template in ids.iter().flatten() {
+                    add_template_bindings(spec, template, contexts, &mut shown);
+                }
+            }
+            CellParam::Graph(graph) => {
+                for (_, template) in &graph.bind {
+                    add_template_bindings(spec, template, contexts, &mut shown);
+                }
+            }
+            CellParam::PerOption { ids, .. } => {
+                shown.extend(ids.iter().filter_map(|(_, id)| id.clone()));
+            }
+            CellParam::List(list) => shown.extend(list.rows.iter().flatten().cloned()),
+            CellParam::Grid(grid) => shown.extend(grid.params().cloned()),
+            CellParam::Select { .. }
+            | CellParam::Choice { .. }
+            | CellParam::Actions { .. }
+            | CellParam::None => {}
         }
     }
     for p in spec.params() {
         assert!(
-            shown.contains(p.id.as_str()),
+            shown.contains(&p.id),
             "{}: {} is not on the card",
             spec.catalog.id,
             p.id
         );
+    }
+}
+
+fn add_template_bindings(
+    spec: &'static Spec,
+    template: &str,
+    contexts: &[ParamContext],
+    shown: &mut BTreeSet<ParamId>,
+) {
+    for context in contexts {
+        let id = resolve(template, context).unwrap_or_else(|error| {
+            panic!(
+                "{}: cannot resolve {template} in {context:?}: {error}",
+                spec.catalog.id
+            )
+        });
+        shown.insert(id);
     }
 }
 
