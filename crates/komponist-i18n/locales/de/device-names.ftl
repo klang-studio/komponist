@@ -66,4 +66,4 @@ device-name-quartett = Quartett
 device-description-quartett = Ein Streicher der Violinfamilie; ein Quartett sind vier Spuren
 
 device-name-wind = Wind
-device-description-wind = Holzbläser mit frei formbarer Bohrung und Atemsteuerung
+device-description-wind = Holz- und Blechbläser mit frei formbarer Bohrung und Atemsteuerung

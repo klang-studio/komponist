@@ -1,6 +1,16 @@
 //! Morph between measured spectra. Geometry moves the anchor pitch before interpolation.
 use crate::{Controls, device::Wire::*, exciter::reed};
 pub fn sources(p: &Controls) -> (usize, usize, f32) {
+    if p[Model] > 0. {
+        let s = p[BrSize];
+        return if s < 29. {
+            (7, 6, ((s - 22.) / 7.).max(0.))
+        } else if s < 34. {
+            (6, 5, (s - 29.) / 5.)
+        } else {
+            (5, 4, ((s - 34.) / 12.).min(1.))
+        };
+    }
     if p[WwExciter] > 0. {
         (2, 3, ((p[WwSize] - 34.) / 24.).clamp(0., 1.))
     } else {
@@ -8,6 +18,9 @@ pub fn sources(p: &Controls) -> (usize, usize, f32) {
     }
 }
 pub fn colour(p: &Controls, n: f32, h: usize, f: f32) -> f32 {
+    if p[Model] > 0. {
+        return crate::exciter::lip::colour(p, crate::tuning::hz(n), f);
+    }
     let size = p[WwSize];
     let taper = p[WwTaper];
     let bore =

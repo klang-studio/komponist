@@ -11,4 +11,8 @@ python3 generate.py "$cache" --download
 
 The file stores two pressure layers each for clarinet, tenor sax, bassoon and oboe, in that order. Each layer starts with a one-byte count. Each record starts with a MIDI key followed by 41 frames of 80 little-endian unsigned Q2.14 magnitudes. Frames are spaced 10 ms through 100 ms and 50 ms through 1.6 s. The held portion loops with a smooth change of direction. Geometry shifts the pitch at which a profile is read. Soprano, alto and baritone use the tenor spectra with size-dependent filtering. They remain approximations.
 
-Run `cargo run -p komponist-wind --example reeds -- /tmp/wind-reeds` from the workspace to audition the factory presets offline.
+Run `cargo run -p komponist-wind --example audition -- /tmp/wind-audition` from the workspace to audition the factory presets offline.
+
+## Brass
+
+Run the same generator with `--brass` and a cache of the 75 CC0 VSCO 2 CE recordings in `brass.csv`. The layers in `brass.bin` are trumpet, trombone, horn and tuba at two pressures each, with 0.75-frame Gaussian smoothing. Flugelhorn uses the trumpet bank with more conical bore, darker bell and deeper cup. It has no separate recording. Brass and reed banks share the same record format.

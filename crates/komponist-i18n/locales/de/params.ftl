@@ -2063,3 +2063,57 @@ wind-card-ww-lip = Lippen
 wind-card-priority = Priorität
 wind-card-source = Atemquelle
 wind-card-ww-exciter = Blatttyp
+# Wind instrument panel, brass controls (design B).
+wind-brass = Blech
+# Wind instrument panel, brass controls (design B).
+wind-model = Modell
+# Wind instrument panel, brass controls (design B).
+wind-model-choice-0 = Holz
+# Wind instrument panel, brass controls (design B).
+wind-model-choice-1 = Blech
+# Wind instrument panel, brass controls (design B).
+wind-br-size = Größe
+# Wind instrument panel, brass controls (design B).
+wind-profile = Mensur
+# Wind instrument panel, brass controls (design B).
+wind-bell = Trichter
+# Wind instrument panel, brass controls (design B).
+wind-cup = Mundstück
+# Wind instrument panel, brass controls (design B).
+wind-valves = Mechanik
+# Wind instrument panel, brass controls (design B).
+wind-valves-choice-0 = 3 Ventile
+# Wind instrument panel, brass controls (design B).
+wind-valves-choice-1 = 4 Ventile
+# Wind instrument panel, brass controls (design B).
+wind-valves-choice-2 = Zug
+# Wind instrument panel, brass controls (design B).
+wind-lips = Lippen
+# Wind instrument panel, brass controls (design B).
+wind-tension = Spannung
+# Wind instrument panel, brass controls (design B).
+wind-brassiness = Schmettern
+# Wind instrument panel, brass controls (design B).
+wind-mute = Dämpfer
+# Wind instrument panel, brass controls (design B).
+wind-mute-choice-0 = Aus
+# Wind instrument panel, brass controls (design B).
+wind-mute-choice-1 = Straight
+# Wind instrument panel, brass controls (design B).
+wind-mute-choice-2 = Cup
+# Wind instrument panel, brass controls (design B).
+wind-mute-choice-3 = Harmon
+# Wind instrument panel, brass controls (design B).
+wind-mute-choice-4 = Plunger
+# Wind instrument panel, brass controls (design B).
+wind-opening = Öffnung
+# Wind instrument panel, brass controls (design B).
+wind-stop = Stopfen
+# Wind instrument panel, brass controls (design B).
+wind-valve-time = Ventilzeit
+# Wind instrument panel, brass controls (design B).
+wind-slide-mode = Zug-Legato
+# Wind instrument panel, brass controls (design B).
+wind-slide-mode-choice-0 = Gleiten
+# Wind instrument panel, brass controls (design B).
+wind-slide-mode-choice-1 = Zunge

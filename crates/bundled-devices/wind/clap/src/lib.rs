@@ -7,6 +7,54 @@ use komponist_i18n::Lang;
 use komponist_model::params::{ParamId, ParamInfo};
 use nice_plug::prelude::*;
 
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Model {
+    #[id = "reeds"]
+    #[name = "Reeds"]
+    Option0,
+    #[id = "brass"]
+    #[name = "Brass"]
+    Option1,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Valves {
+    #[id = "3-valves"]
+    #[name = "3 valves"]
+    Option0,
+    #[id = "4-valves"]
+    #[name = "4 valves"]
+    Option1,
+    #[id = "slide"]
+    #[name = "Slide"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Mute {
+    #[id = "off"]
+    #[name = "Off"]
+    Option0,
+    #[id = "straight"]
+    #[name = "Straight"]
+    Option1,
+    #[id = "cup"]
+    #[name = "Cup"]
+    Option2,
+    #[id = "harmon"]
+    #[name = "Harmon"]
+    Option3,
+    #[id = "plunger"]
+    #[name = "Plunger"]
+    Option4,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum SlideMode {
+    #[id = "glide"]
+    #[name = "Glide"]
+    Option0,
+    #[id = "tongue"]
+    #[name = "Tongue"]
+    Option1,
+}
 struct Wind;
 
 type Text = fn(Lang) -> &'static str;
@@ -133,6 +181,11 @@ impl DeviceDefinition for Wind {
 
     fn choice(info: &'static ParamInfo) -> Option<Binding> {
         let binding = match info.id.as_str() {
+            "model" => Binding::choice::<Model>(info),
+            "valves" => Binding::choice::<Valves>(info),
+            "mute" => Binding::choice::<Mute>(info),
+            "slide_mode" => Binding::choice::<SlideMode>(info),
+
             "voices" => Binding::choice::<Voices>(info),
             "source" => Binding::choice::<Source>(info),
             "controller" => Binding::choice::<Controller>(info),
@@ -243,7 +296,7 @@ impl AudioDefinition for Wind {
                 });
             };
             if key == "instrument" {
-                for index in [0, 1, 2, 3, 4, 5, 6, 10] {
+                for index in [0, 1, 2, 3, 4, 5, 6, 10, 12, 13, 14, 15, 16] {
                     add(
                         labels(|_| Self::SPEC.presets()[index].name),
                         &Self::SPEC.preset_values(index).unwrap(),

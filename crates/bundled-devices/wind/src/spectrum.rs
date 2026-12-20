@@ -1,5 +1,5 @@
 //! Q2.14 harmonic magnitudes. Decode once, before the audio thread starts.
-use crate::{Controls, bore, device::Wire::WwSize, tuning::hz};
+use crate::{Controls, bore, device::Wire::*, tuning::hz};
 pub const H: usize = 80;
 fn unit(x: f32) -> f32 {
     x.clamp(0., 1.)
@@ -12,33 +12,37 @@ struct Entry {
 pub struct Bank(Vec<Vec<Entry>>, Vec<Spectrum>);
 impl Bank {
     pub fn load() -> Self {
-        let bytes = include_bytes!("../profiles/reeds.bin");
-        let mut pos = 0;
         let mut bank = Self(Vec::new(), Vec::new());
-        for _ in 0..8 {
-            let count = bytes[pos];
-            pos += 1;
-            let mut layer = Vec::new();
-            for _ in 0..count {
-                let note = bytes[pos] as f32;
+        for bytes in [
+            include_bytes!("../profiles/reeds.bin").as_slice(),
+            include_bytes!("../profiles/brass.bin").as_slice(),
+        ] {
+            let mut pos = 0;
+            for _ in 0..8 {
+                let count = bytes[pos];
                 pos += 1;
-                layer.push(Entry {
-                    note,
-                    index: bank.1.len(),
-                });
-                for _ in 0..41 {
-                    let mut row = [0.; H];
-                    for v in &mut row {
-                        *v = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as f32 / 16384.;
-                        pos += 2
+                let mut layer = Vec::new();
+                for _ in 0..count {
+                    let note = bytes[pos] as f32;
+                    pos += 1;
+                    layer.push(Entry {
+                        note,
+                        index: bank.1.len(),
+                    });
+                    for _ in 0..41 {
+                        let mut row = [0.; H];
+                        for v in &mut row {
+                            *v = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as f32 / 16384.;
+                            pos += 2
+                        }
+                        bank.1.push(row);
                     }
-                    bank.1.push(row);
                 }
+                assert!(layer.len() >= 2 && layer.windows(2).all(|p| p[0].note < p[1].note));
+                bank.0.push(layer);
             }
-            assert!(layer.len() >= 2 && layer.windows(2).all(|p| p[0].note < p[1].note));
-            bank.0.push(layer);
+            assert_eq!(pos, bytes.len());
         }
-        assert_eq!(pos, bytes.len());
         bank
     }
 }
@@ -97,8 +101,13 @@ pub fn plan(preset: &Controls, bank: &Bank, n: f32) -> Plan {
         if w == 0. {
             continue;
         }
-        let nominal = [50., 44., 34., 58.][src];
-        let key = n + nominal - preset[WwSize];
+        let nominal = [50., 44., 34., 58., 46., 34., 29., 22.][src];
+        let key = n + nominal
+            - if preset[Model] > 0. {
+                preset[BrSize]
+            } else {
+                preset[WwSize]
+            };
         for v in 0..2 {
             let layer = &bank.0[2 * src + v];
             let j = layer.partition_point(|x| x.note < key);

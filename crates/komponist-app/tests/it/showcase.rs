@@ -108,10 +108,10 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1.
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Tenor 1, Trumpet 1.
     assert_eq!(
         count,
-        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1
+        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 2
     );
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
@@ -162,6 +162,7 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Tines", &[(0, "Velvet")]),
         ("Upright", &[(0, "Parlour")]),
         ("Tenor", &[(0, "Tenor Sax")]),
+        ("Trumpet", &[(0, "Trumpet")]),
         ("Cello", &[(0, "Quartet Desk")]),
         ("Chip", &[(0, "Chip Chord")]),
         (kessel::TRACK, &[(0, kessel::PRESET)]),
@@ -278,12 +279,13 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
                         | komponist_app::showcase::quartett::TRACK
                         | komponist_app::showcase::wind::TRACK
+                        | komponist_app::showcase::wind::BRASS
                         | kessel::TRACK
                 )
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 14);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 15);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),

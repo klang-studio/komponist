@@ -36,7 +36,7 @@ fn contracts() {
     assert_processor_does_not_allocate(&SPEC, |values| {
         komponist_device_core::InternalProcessor::from_dsp(&SPEC, values, dsp())
     });
-    assert_eq!(SPEC.params().len(), 40);
+    assert_eq!(SPEC.params().len(), 54);
     for i in 0..40 {
         assert_eq!(
             device::wire(i).unwrap() as usize,
@@ -266,7 +266,9 @@ fn preset_features_and_block_independence() {
         for (index, value) in values.iter().copied().enumerate() {
             synth.set_param(index, value);
         }
-        let key = [65, 70, 65, 57, 48, 70, 46, 65, 65, 57, 58, 65][i];
+        let key = [
+            65, 70, 65, 57, 48, 70, 46, 65, 65, 57, 58, 65, 60, 60, 50, 57, 34, 60, 60, 50, 50, 60,
+        ][i];
         let mut render = |block| {
             let mut out = [vec![0.; 24000], vec![0.; 24000]];
             let [l, r] = &mut out;
@@ -406,7 +408,7 @@ fn anchors_and_seeded_geometries_track_rendered_pitch() {
 #[test]
 fn attacks_sustain_releases_and_silence_at_three_dynamics() {
     let mut w = Wind::default();
-    for i in 0..7 {
+    for i in (0..7).chain(12..17) {
         apply(&mut w, i);
         let r = Range::from(&w.p);
         for key in [r.low, (r.low + r.high) / 2, r.high] {
@@ -422,8 +424,8 @@ fn attacks_sustain_releases_and_silence_at_three_dynamics() {
                 );
                 last = level;
                 w.note_off(key);
-                let y = render(&mut w, 10800);
-                assert!(rms(&y[..2400]) > 0.0001 && rms(&y[10000..]) == 0.);
+                let y = render(&mut w, 25200);
+                assert!(rms(&y[..2400]) > 0.0001 && rms(&y[24000..]) == 0.);
             }
         }
     }
@@ -490,7 +492,7 @@ fn combined_modulation_agrees_with_filtered_double_rate_render() {
     // Compare against a 96 kHz render at identical control times. Exclude the
     // deliberately uncorrelated noise and the sample-rate-dependent room path.
     let mut w = Wind::default();
-    for i in [0, 5] {
+    for i in [0, 5, 12, 14, 17, 18, 20] {
         apply(&mut w, i);
         for (id, value) in [
             ("growl", 0.7),
@@ -592,6 +594,215 @@ fn poly_spread_is_reproducible_and_changes_the_attack() {
     assert_ne!(a, chord(0.));
 }
 
+#[test]
+fn same_valves_select_harmonics_and_fourth_valve_reaches_the_pedal() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    for lowering in 0..=6 {
+        let start = w.map[58 - lowering];
+        assert_eq!(start.register, 2);
+        for harmonic in 3..=4 {
+            let open = 46. + 12. * (harmonic as f32).log2();
+            let f = w.map[open.round() as usize - lowering];
+            // The fourth harmonic lowered five steps is already the open third.
+            if harmonic == 4 && lowering >= 5 {
+                assert_eq!(f.register, 3);
+                assert_eq!(f.valves, w.map[58 - (lowering - 5)].valves);
+                continue;
+            }
+            assert_eq!(f.valves, start.valves);
+            assert_eq!(f.register, harmonic);
+        }
+    }
+    apply(&mut w, 16);
+    for (n, f) in w.map.iter().enumerate().take(30).skip(23) {
+        assert_ne!(f.valves & 8, 0);
+        let extension: u8 = [2, 1, 3, 5]
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| f.valves & (1 << i) != 0)
+            .map(|(_, x)| x)
+            .sum();
+        assert_eq!(extension, 34 - n as u8);
+    }
+}
+#[test]
+fn valve_and_harmonic_change_without_a_forced_drop() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    w.note_on(58, 90);
+    render(&mut w, 10000);
+    assert_eq!(w.motion().register, 2);
+    assert_no_alloc(|| w.note_on(64, 90));
+    let a = render(&mut w, 256);
+    let mid = w.motion();
+    assert_eq!(mid.register, 3);
+    assert!((0.3..0.6).contains(&mid.valves[1]));
+    assert!(rms(&a) > 0.01);
+    render(&mut w, 320);
+    assert_eq!(w.motion().valves, [0., 1., 0., 0.]);
+    w.note_on(69, 90);
+    render(&mut w, 900);
+    let v = w.slots.iter().flatten().next().unwrap();
+    assert!((64.0..69.).contains(&v.pitch.current));
+}
+#[test]
+fn trombone_presets_keep_the_selected_slide_times() {
+    let mut w = Wind::default();
+    for (name, ms) in [
+        ("Trombone", 85.),
+        ("Plunger Trombone", 85.),
+        ("Trombone Glissando", 115.),
+    ] {
+        let index = SPEC.presets().iter().position(|p| p.name == name).unwrap();
+        apply(&mut w, index);
+        w.note_on(46, 80);
+        render(&mut w, 6000);
+        w.note_on(40, 90);
+        let samples = (w.sr * ms / 1000.) as usize;
+        render(&mut w, samples / 2);
+        assert!((w.motion().slide - 3.).abs() < 0.11, "{name}");
+        render(&mut w, samples / 2);
+        assert!((w.motion().slide - 6.).abs() < 0.11, "{name}");
+    }
+}
+#[test]
+fn slide_crosses_each_semitone_and_tonguing_restarts_the_voice() {
+    let mut w = Wind::default();
+    apply(&mut w, 14);
+    w.note_on(46, 80);
+    render(&mut w, 6000);
+    w.note_on(40, 90);
+    for i in 1..=6 {
+        render(&mut w, 680);
+        assert!((w.motion().slide - i as f32).abs() < 0.11);
+    }
+    let serial = w.serial;
+    set(&mut w, "slide_mode", 1.);
+    w.note_on(46, 85);
+    assert_eq!(w.serial, serial + 1);
+}
+#[test]
+fn brass_colour_and_mutes_follow_pressure_and_opening() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    let gain = |w: &Wind, f| exciter::lip::colour(&w.p, 260., f);
+    let low = gain(&w, 520.);
+    let high = gain(&w, 3200.);
+    assert_eq!(exciter::lip::edge(&w.p, 0.55), 0.);
+    assert!(exciter::lip::edge(&w.p, 0.94) > 0.2);
+    set(&mut w, "stop", 1.);
+    assert!(gain(&w, 3200.) / high < gain(&w, 520.) / low);
+    set(&mut w, "stop", 0.);
+    set(&mut w, "mute", 3.);
+    assert!(gain(&w, 520.) < low * 0.25);
+    for mute in [3., 4.] {
+        set(&mut w, "mute", mute);
+        set(&mut w, "opening", 0.);
+        let closed = gain(&w, 2700.);
+        set(&mut w, "opening", 1.);
+        assert!(gain(&w, 2700.) > closed);
+    }
+}
+#[test]
+fn brass_anchor_and_intermediate_pitch() {
+    let mut w = Wind::default();
+    let mut seed = 623_u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as f64 / u32::MAX as f64
+    };
+    for i in 0..37 {
+        apply(&mut w, 12 + i % 5);
+        if i >= 5 {
+            set(&mut w, "br_size", 20. + 30. * random());
+            for id in ["profile", "cup", "bell", "tension", "lips"] {
+                set(&mut w, id, random());
+            }
+        }
+        for id in ["noise", "intonation", "room", "vibrato"] {
+            set(&mut w, id, 0.);
+        }
+        let range = Range::from(&w.p);
+        for key in range.low..=range.high {
+            w.reset();
+            w.note_on(key, 84);
+            let x = render(&mut w, 24000);
+            assert_pitch(&x[14400..], key, if i < 5 { 5. } else { 10. });
+        }
+    }
+}
+#[test]
+fn live_model_and_mute_changes_are_bounded_and_allocation_free() {
+    let mut w = Wind::default();
+    w.note_on(60, 90);
+    let mut last = *render(&mut w, 16000).last().unwrap();
+    for (id, value) in [
+        ("model", 1.),
+        ("mute", 1.),
+        ("mute", 2.),
+        ("mute", 3.),
+        ("opening", 0.),
+        ("mute", 4.),
+        ("br_size", 29.),
+        ("model", 0.),
+    ] {
+        let index = SPEC.wire(&ParamId::new(id)).unwrap();
+        assert_no_alloc(|| w.set_param(index as usize, value));
+        let x = render(&mut w, 4000);
+        assert!((x[0] - last).abs() < 0.08 && rms(&x) > 0.01);
+        last = *x.last().unwrap();
+    }
+}
+
+#[test]
+fn trumpet_and_flugelhorn_brighten_without_a_treble_spike_on_middle_c() {
+    // Match the three C4 attacks in the listening study. Measure the held
+    // partials through 10 kHz with a Hann window, independent of DSP plans.
+    let mut w = Wind::default();
+    let mut trumpet = [0.; 3];
+    for i in [12, 13] {
+        apply(&mut w, i);
+        for id in ["room", "vibrato", "intonation", "noise"] {
+            set(&mut w, id, 0.);
+        }
+        let mut previous = 0.;
+        for (index, velocity) in [35, 78, 119].into_iter().enumerate() {
+            w.reset();
+            w.note_on(60, velocity);
+            let audio = render(&mut w, 24000);
+            let mut total = 0.;
+            let mut weighted = 0.;
+            let mut treble = 0.;
+            for k in 1..=38 {
+                let freq = f64::from(tuning::hz(60.)) * f64::from(k);
+                let mut re = 0.;
+                let mut im = 0.;
+                for (n, x) in audio[12000..].iter().enumerate() {
+                    let angle = std::f64::consts::TAU * n as f64 / 48000.;
+                    let (a, b) = (angle * freq).sin_cos();
+                    let sample = f64::from(*x) * (1. - (4. * angle).cos());
+                    re += sample * a;
+                    im += sample * b;
+                }
+                let power = re * re + im * im;
+                total += power;
+                weighted += power * freq;
+                if freq > 4000. {
+                    treble += power;
+                }
+            }
+            let center = weighted / total;
+            assert!(center > previous && treble < total * 0.01);
+            if i == 12 {
+                trumpet[index] = center;
+            } else {
+                assert!(center < trumpet[index]);
+            }
+            previous = center;
+        }
+    }
+}
 #[test]
 fn automatic_key_pressure_only_overrides_the_addressed_key() {
     let mut w = Wind::default();
@@ -792,4 +1003,44 @@ fn one_sample_edits_preserve_breath_and_velocity_time_constants() {
         assert!((v.air - (1. - (-t / 0.003).exp())).abs() < 1e-5);
         assert!((v.velocity - (1. - 107. / 127. * (-t / 0.04).exp())).abs() < 1e-5);
     }
+}
+
+#[test]
+fn range_edits_start_at_the_event_and_keep_the_retuned_pitch_after_release() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    set(&mut w, "glide_mode", 2.);
+    set(&mut w, "glide", 100.);
+    w.note_on(72, 80);
+    render(&mut w, 37);
+    set(&mut w, "br_size", 22.);
+    let target = f32::from(w.motion().note);
+    assert_ne!(target, 72.);
+    assert_eq!(w.slots[0].as_ref().unwrap().current_pitch(), 72.);
+    render(&mut w, 720);
+    assert!((w.slots[0].as_ref().unwrap().current_pitch() - (target + 72.) * 0.5).abs() < 0.001);
+    w.note_off(72);
+    render(&mut w, 24000);
+    assert!(w.slots.iter().all(Option::is_none));
+    w.note_on(38, 80);
+    assert_eq!(w.slots[0].as_ref().unwrap().current_pitch(), target);
+}
+
+#[test]
+fn timbre_edits_do_not_restart_valves_or_slide_travel() {
+    let mut w = Wind::default();
+    apply(&mut w, 12);
+    w.note_on(58, 90);
+    w.note_on(64, 90);
+    render(&mut w, 288);
+    set(&mut w, "mute", 1.);
+    render(&mut w, 288);
+    assert_eq!(w.motion().valves, [0., 1., 0., 0.]);
+    apply(&mut w, 14);
+    w.note_on(46, 90);
+    w.note_on(40, 90);
+    render(&mut w, 1020);
+    set(&mut w, "bell", 0.7);
+    render(&mut w, 1020);
+    assert!((w.motion().slide - 3.).abs() < 0.01);
 }

@@ -23,6 +23,7 @@
 //! | Chip | see `pixel` | Pixel („Chip Chord“, chip arpeggio): an octave countermelody to the Lead from bar 9 |
 //! | Tines | see `forte` | Forte („Velvet“), syncopated voicings in the first eight bars |
 //! | Upright | see `forte` | Forte („Parlour“, the Upright model): broken piano chords in bars 9–16 |
+//! | Trumpet | see `wind` | Wind, a brass answer in bars 11–12 |
 //! | Tenor | see `wind` | Wind, a legato pickup and two short answers in bars 3–4 |
 //! | Cello | see `quartett` | Quartett duo, plucked answers and an endless bow with portamento in bars 5–8 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
