@@ -113,7 +113,8 @@ pub const DRUM: Cfg = Cfg {
     ramp_partials: false,
 };
 
-/// Solo clap (round 5 b): few partials worth keeping, a 40 ms recorded burst, then noise bands.
+/// Solo clap (round 5 b): a 40 ms recorded burst, crossing into partials and noise from
+/// 20 to 40 ms on the recording's clock.
 pub const CLAP: Cfg = Cfg {
     f_lo: 300.0,
     nt: 2048,
