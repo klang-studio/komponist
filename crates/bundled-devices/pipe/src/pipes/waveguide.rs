@@ -49,8 +49,8 @@ impl Line {
 
     #[inline]
     pub(super) fn read(&self, tap: Tap) -> f32 {
-        let [a, b, c, d] = tap.0.weights;
-        let n = tap.0.offset;
+        let [d, c, b, a] = tap.weights;
+        let n = tap.offset;
         let start = self.write.wrapping_sub(n + 2) & self.mask;
         // The three mirrored samples let the whole cubic tap cross the wrap
         // point as an ordinary contiguous slice.
@@ -58,7 +58,7 @@ impl Line {
             let points: &[f32; 4] = self.data[start..start + 4]
                 .try_into()
                 .expect("four tap points");
-            let product = std::array::from_fn::<_, 4, _>(|i| points[i] * tap.0.weights[3 - i]);
+            let product = std::array::from_fn::<_, 4, _>(|i| points[i] * tap.weights[i]);
             product[3] + product[2] + product[1] + product[0]
         } else {
             self.at(n.saturating_sub(1)) * a
@@ -71,12 +71,21 @@ impl Line {
 
 /// A cubic Lagrange tap with coefficients constant for the entire note.
 #[derive(Clone, Copy)]
-pub(super) struct Tap(klang_dsp::interpolation::CubicTap);
+pub(super) struct Tap {
+    offset: usize,
+    weights: [f32; 4],
+}
 
 impl Tap {
     #[inline]
     pub(super) fn new(delay: f32) -> Self {
-        Self(klang_dsp::interpolation::CubicTap::scaled_first(delay))
+        // Match the mirrored line's memory order once per note.
+        let tap = klang_dsp::interpolation::CubicTap::scaled_first(delay);
+        let [a, b, c, d] = tap.weights;
+        Self {
+            offset: tap.offset,
+            weights: [d, c, b, a],
+        }
     }
 }
 
