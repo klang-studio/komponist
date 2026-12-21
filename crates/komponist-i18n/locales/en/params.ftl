@@ -2288,23 +2288,15 @@ pick-distance = Distance
 # Pick, acoustic guitar controls (#614).
 pick-card-point = Point
 # Pick, acoustic guitar controls (#614).
-pick-card-volume = Volume
-# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
 # Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
-# Pick, acoustic guitar controls (#614).
-pick-card-muted = Muted
 # Pick, acoustic guitar controls (#614).
 pick-card-noises = Noises
 # Pick, acoustic guitar controls (#614).
 pick-card-capo = Capo
 # Pick, acoustic guitar controls (#614).
 pick-card-age = Age
-# Pick, acoustic guitar controls (#614).
-pick-card-resonance = Symp.
-# Pick, acoustic guitar controls (#614).
-pick-card-strum-time = Time
 # Pick, acoustic guitar controls (#614).
 pick-card-mute = Mute
 # Pick, acoustic guitar controls (#614).
@@ -2357,3 +2349,13 @@ pick-profile = Plectrum
 pick-profile-choice-0 = Base
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Deep
+pick-view-guitar = Guitar
+pick-view-instrument = Instrument
+pick-view-string = String
+pick-view-fret = fret
+pick-view-capo = Capo
+pick-view-open = Open
+pick-view-style = Style
+pick-view-enabled = Capo on
+pick-view-pickup = Pickup
+pick-view-play = Playing

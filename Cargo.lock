@@ -2909,6 +2909,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-pick",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
 ]

@@ -18,6 +18,7 @@ komponist-device-core.workspace = true
 komponist-device-sdk.workspace = true
 komponist-i18n.workspace = true
 komponist-model.workspace = true
+komponist-tokens.workspace = true
 komponist-pick.workspace = true
 nice-plug.workspace = true
 

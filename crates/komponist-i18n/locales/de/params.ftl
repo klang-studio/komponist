@@ -2322,23 +2322,15 @@ pick-distance = Abstand
 # Pick, acoustic guitar controls (#614).
 pick-card-point = Ort (mm)
 # Pick, acoustic guitar controls (#614).
-pick-card-volume = Pegel
-# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
 # Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
-# Pick, acoustic guitar controls (#614).
-pick-card-muted = Stumm
 # Pick, acoustic guitar controls (#614).
 pick-card-noises = Geräusch
 # Pick, acoustic guitar controls (#614).
 pick-card-capo = Kapo
 # Pick, acoustic guitar controls (#614).
 pick-card-age = Alter
-# Pick, acoustic guitar controls (#614).
-pick-card-resonance = Mitsch.
-# Pick, acoustic guitar controls (#614).
-pick-card-strum-time = Zeit
 # Pick, acoustic guitar controls (#614).
 pick-card-mute = Dämpf.
 # Pick, acoustic guitar controls (#614).
@@ -2391,3 +2383,13 @@ pick-profile = Plektrum
 pick-profile-choice-0 = Basis
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Weich
+pick-view-guitar = Gitarre
+pick-view-instrument = Instrument
+pick-view-string = Saite
+pick-view-fret = Bund
+pick-view-capo = Kapo
+pick-view-open = Leer
+pick-view-style = Technik
+pick-view-enabled = Kapo aktiv
+pick-view-pickup = Pickup
+pick-view-play = Spiel

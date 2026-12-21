@@ -87,7 +87,7 @@ fn assigned_wire_blocks() {
         .chain(192..=208)
         .chain(1..=11)
         .chain(64..=67)
-        .chain(69..=77)
+        .chain(69..=78)
         .chain(128..=133);
     for i in 0..SPEC.params().len() {
         assert_eq!(Some(device::wire(i).unwrap() as usize), expected.next());
@@ -268,7 +268,7 @@ fn transport_drives_the_actual_stroke_and_pending_notes_can_be_choked() {
         s.note_on_with_id(40, 100, Some(7), Some(2));
         s.note_on_with_id(64, 100, Some(8), Some(2));
         s.process([&[]; 2], [&mut [0.; 1], &mut [0.; 1]]);
-        let mut live = [0.; 14];
+        let mut live = [0.; 16];
         s.tap.read_latest(&mut live).unwrap();
         assert_eq!(live[12], c as f32 + 1.);
         s.choke_note(None, Some(if c == 0 { 8 } else { 7 }), Some(2));
@@ -286,7 +286,7 @@ fn electric_rhythm_presets_alternate_strokes_on_sixteenths() {
             s.set_transport(Some(beat));
             s.note_on(40, 100);
             s.note_on(64, 100);
-            let mut live = [0.; 14];
+            let mut live = [0.; 16];
             for (frames, expected) in [(1, first), (2000, last)] {
                 let mut l = [0.; 2000];
                 let mut r = l;
@@ -551,6 +551,7 @@ fn released_and_choked_pairs_return_to_capo_after_the_tail() {
         let mut s = Pick::new();
         set(&mut s, "build", 2.);
         set(&mut s, "capo", 2.);
+        set(&mut s, "capo_on", 1.);
         set(&mut s, "strum", 0.);
         set(&mut s, "let_ring", 1.);
         let periods = [0, 6].map(|i| s.engine.guitars[2].strings[i].period());
@@ -613,4 +614,20 @@ fn clearing_notes_preserves_the_host_beat() {
     }
     s.activate(48000.);
     assert_eq!(s.beats, None);
+}
+
+#[test]
+fn bypassing_the_capo_keeps_its_position_and_bass_ignores_it() {
+    let mut s = instrument("Steel Strummer");
+    set(&mut s, "capo", 4.);
+    assert_eq!(*s.engine.p.neck().range().start(), 40);
+    set(&mut s, "capo_on", 1.);
+    assert_eq!(*s.engine.p.neck().range().start(), 44);
+    set(&mut s, "model", 2.);
+    assert_eq!(*s.engine.p.neck().range().start(), 28);
+    set(&mut s, "model", 1.);
+    assert_eq!(*s.engine.p.neck().range().start(), 44);
+    set(&mut s, "capo_on", 0.);
+    assert_eq!(*s.engine.p.neck().range().start(), 40);
+    assert_eq!(s.engine.p[W::Capo], 4.);
 }
