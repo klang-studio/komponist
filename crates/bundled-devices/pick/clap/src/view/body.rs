@@ -168,7 +168,7 @@ impl Scene<'_> {
         let mut style = Style::stroke(edge().opacity(0.35), HAIR);
         style.fill = Some(dim().opacity(0.07));
         p.polygon(solid_body(self.bridge, guard), style);
-        for [dx, dy] in [[-35., -23.], [-25., -31.], [-11., -37.]] {
+        for [dx, dy] in [[10., -20.], [21., -27.], [33., -33.]] {
             let center = [self.bridge + dx, Y + dy];
             p.circle(center, 3., Style::fill(edge()));
             p.circle(center, 1.5, Style::fill(well()));
