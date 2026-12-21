@@ -15,6 +15,10 @@ use crate::layout::TOM_VIEW;
 use crate::params::{BLOCK, Obj, engine_parameters};
 use crate::{SPEC, dsp};
 
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
 mod acoustics;
 mod contract;
 mod fm;
