@@ -9,7 +9,7 @@ pub(super) const LIST: &[Entry] = &[
     entry("Neuro Bass", 0.154, neuro_bass),
     entry("Growl Bass", 0.739, growl_bass),
     entry("Wheel Wobble", 0.135, wheel_wobble),
-    entry("Donk Bass", 0.837, donk_bass),
+    entry("Donk Bass", 1.0, donk_bass),
     entry("Foghorn Bass", 0.613, foghorn_bass),
     entry("TX Bass", 0.760, tx_bass),
     entry("PWM Bass", 0.426, pwm_bass),
@@ -38,6 +38,7 @@ fn bass_808() -> Patch {
     p.route(ModTarget::OpPitch(0), slot(drop, 12.0));
     p.mono(LEGATO, 0.08);
     p.distort(SOFT, 12.0, 0.2, 0.4);
+    p.output(0.2985);
     p
 }
 
@@ -68,6 +69,7 @@ fn neuro_bass() -> Patch {
     p.route(ModTarget::OpFeedback(1), slot(ModSource::Aftertouch, 0.4));
     p.mono(MONO, 0.0);
     p.distort(HARD, 10.0, 0.4, 0.4);
+    p.output(0.2851);
     p
 }
 
@@ -97,7 +99,7 @@ fn growl_bass() -> Patch {
     p.route(ModTarget::OpPitch(1), slot(talk, 12.0));
     p.mono(MONO, 0.0);
     p.distort(SOFT, 16.0, 0.3, 0.5);
-    p.output(0.500);
+    p.output(0.3581);
     p
 }
 
@@ -131,6 +133,7 @@ fn wheel_wobble() -> Patch {
     p.route(ModTarget::Resonance(0), slot(ModSource::Aftertouch, 0.25));
     p.mono(LEGATO, 0.04);
     p.distort(SOFT, 12.0, 0.3, 0.4);
+    p.output(0.4416);
     p
 }
 
@@ -183,6 +186,7 @@ fn foghorn_bass() -> Patch {
     p.mono(LEGATO, 0.15);
     p.unison(3, 25.0, 0.8);
     p.distort(SOFT, 18.0, 0.5, 0.6);
+    p.output(0.3589);
     p
 }
 
@@ -277,5 +281,6 @@ fn rubber_bass() -> Patch {
     p.route(ModTarget::Tune, slot(boing, -7.0));
     p.filter(lowpass(1200.0, 0.2).keytrack(0.5));
     p.mono(MONO, 0.0);
+    p.output(0.631);
     p
 }

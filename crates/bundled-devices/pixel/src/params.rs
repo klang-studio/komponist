@@ -541,7 +541,7 @@ pub fn params(t: Lang) -> Vec<ParamInfo> {
             "volume",
             t.param_volume(),
             ParamKind::scaled(-60.0, 6.0, Scale::Db),
-            -6.0,
+            -14.0,
         )
         .unit(Unit::Db)
         .flags(true, true),

@@ -9,8 +9,8 @@ pub(super) const LIST: &[Entry] = &[
     entry("303 Squelch", 0.118, squelch),
     entry("Acid Square", 0.104, acid_square),
     entry("Rumble", 0.271, rumble),
-    entry("Dub Chord", 0.813, dub_chord),
-    entry("Minimal Blip", 0.363, minimal_blip),
+    entry("Dub Chord", 1.0, dub_chord),
+    entry("Minimal Blip", 0.4623, minimal_blip),
     entry("House Organ", 0.697, house_organ),
     entry("Deep Chord", 0.665, deep_chord),
     entry("Hypno Sequence", 0.401, hypno_sequence),
@@ -56,6 +56,7 @@ fn squelch() -> Patch {
     p.mono(LEGATO, 0.06);
     p.distort(SOFT, 14.0, 0.35, 0.45);
     p.echo(0.375, 0.35, 0.15, true);
+    p.output(0.2603);
     p
 }
 
@@ -86,6 +87,7 @@ fn acid_square() -> Patch {
     p.mono(MONO, 0.0);
     p.distort(HARD, 8.0, 0.4, 0.3);
     p.echo(0.375, 0.4, 0.2, true);
+    p.output(0.6237);
     p
 }
 
@@ -110,7 +112,7 @@ fn rumble() -> Patch {
     p.distort(SOFT, 20.0, 0.6, 0.6);
     p.hall(4.0, 0.85, 0.4);
     p.effects.eq.low_gain = 4.0;
-    p.output(0.317);
+    p.output(0.2193);
     p
 }
 
@@ -186,6 +188,7 @@ fn house_organ() -> Patch {
     p.pan(&[(2, -0.2), (5, 0.2)]);
     p.wet(CHORUS, 0.25);
     p.hall(1.5, 0.4, 0.15);
+    p.output(0.861);
     p
 }
 
@@ -218,6 +221,7 @@ fn deep_chord() -> Patch {
     p.pan(&[(2, -0.35), (4, 0.35)]);
     p.wet(CHORUS, 0.4);
     p.hall(2.5, 0.5, 0.25);
+    p.output(0.5754);
     p
 }
 
@@ -269,6 +273,7 @@ fn steel_hit() -> Patch {
     p.route(ModTarget::Tune, slot(bend, 5.0));
     p.distort(HARD, 14.0, 0.3, 0.5);
     p.hall(2.5, 0.2, 0.3);
+    p.output(0.5559);
     p
 }
 

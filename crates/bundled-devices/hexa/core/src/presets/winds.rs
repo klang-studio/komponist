@@ -45,6 +45,7 @@ fn brass() -> Patch {
     p.route(ModTarget::Tune, slot(scoop, -0.3));
     p.vibrato(5.0, 0.1, 0.8);
     p.struck(0.0, -3.0);
+    p.output(0.7674);
     p
 }
 
@@ -72,6 +73,7 @@ fn synth_brass() -> Patch {
             .drive_mod(velocity(0.3)),
     );
     p.touch_cutoff(env, 36.0);
+    p.output(0.7161);
     p
 }
 
@@ -98,6 +100,7 @@ fn trumpet() -> Patch {
     let scoop = p.env(adsr(0.001, 0.06, 0.0, 0.05));
     p.route(ModTarget::Tune, slot(scoop, -0.25));
     p.filter(lowpass(5000.0, 0.15).keytrack(0.3));
+    p.output(0.7762);
     p
 }
 
@@ -117,6 +120,7 @@ fn french_horn() -> Patch {
     );
     p.filter(lowpass(1400.0, 0.1).keytrack(0.4));
     p.vibrato(4.8, 0.06, 1.0);
+    p.output(0.861);
     p
 }
 
@@ -146,6 +150,7 @@ fn brass_section() -> Patch {
     );
     // Players spread across the section.
     p.pan(&[(1, -0.4), (3, 0.4)]);
+    p.output(0.8511);
     p
 }
 
@@ -166,6 +171,7 @@ fn flute() -> Patch {
     );
     p.vibrato(5.0, 0.1, 0.8);
     p.filter(lowpass(4000.0, 0.0).keytrack(0.5));
+    p.output(0.7499);
     p
 }
 
@@ -187,6 +193,7 @@ fn pan_flute() -> Patch {
         &[1, 3],
     );
     p.vibrato(4.5, 0.08, 1.2);
+    p.output(0.7499);
     p
 }
 
@@ -206,6 +213,7 @@ fn clarinet() -> Patch {
     );
     p.vibrato(5.0, 0.06, 1.0);
     p.filter(lowpass(3000.0, 0.0).keytrack(0.5));
+    p.output(0.6383);
     p
 }
 
@@ -251,6 +259,7 @@ fn saxophone() -> Patch {
     p.route(ModTarget::OpLevel(2), slot(blat, 0.1));
     p.vibrato(5.2, 0.1, 0.5);
     p.filter(lowpass(3200.0, 0.2).drive(0.25).keytrack(0.4));
+    p.output(0.5689);
     p
 }
 

@@ -100,7 +100,16 @@ impl Bank {
             }
             self.left -= 1;
         }
-        self.gain += (patch.volume - self.gain) * 0.004;
+        // A pluck excites the bridge only once. Compensate on the output
+        // side so the string excitation stays intact. Follow key switches
+        // as well as presets, with the same smoothing as the volume knob.
+        let player = &self.desks[self.active].players[0].player;
+        let trim = match (player.p.art, player.m.kind) {
+            (Art::Pizz, Kind::Cello) => 2.8,
+            (Art::Pizz, Kind::Bass) => 1.7,
+            _ => 1.0,
+        };
+        self.gain += (patch.volume * trim - self.gain) * 0.004;
         for (x, filter) in frame.iter_mut().zip(&mut self.tilt) {
             *x = filter.tick(*x) * self.gain;
         }

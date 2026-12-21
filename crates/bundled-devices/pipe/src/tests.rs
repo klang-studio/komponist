@@ -496,9 +496,9 @@ fn pipe_chord_ignores_host_partitions() {
         "Plenum",
         &[60, 64, 67, 72],
         44_100.,
-        // The unmodified Plenum render differs by 1.94e-7 across host
-        // partitions on arm64. Identical partitions still require exact bits.
-        5e-7,
+        // The output trim scales the arm64 rounding difference from
+        // 1.94e-7 to 5.83e-7. Keep the same input-referred tolerance.
+        3.0 * 5e-7,
     );
 }
 

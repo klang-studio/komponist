@@ -461,9 +461,17 @@ mod tests {
             let held = render(&mut e, 2.0);
             let peak = held.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             println!("{:<22} {:<20} peak {peak:.2}", p.name, p.category);
-            // Comparable loudness across presets, and no clipping, through
-            // the master effects.
-            if !(0.4..0.95).contains(&peak) {
+            // Sustained leads need lower peaks than percussive sounds at
+            // equal loudness. Require a strong 100 ms window for these.
+            let sustained = held
+                .as_chunks::<{ 2 * (SR as usize / 10) }>()
+                .0
+                .iter()
+                .any(|block| {
+                    block.iter().map(|x| x * x).sum::<f32>() / block.len() as f32
+                        >= 0.06_f32.powi(2)
+                });
+            if peak >= 0.95 || (peak < 0.4 && !sustained) {
                 problems.push(format!("{}: peak {peak:.2}", p.name));
             }
 

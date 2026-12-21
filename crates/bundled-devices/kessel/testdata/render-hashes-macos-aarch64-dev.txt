@@ -135,13 +135,13 @@ c97ffdf3ddf5b114 kit Studio blocks 1
 e9cf9d3bfde8ad1c kit Studio blocks 17
 70ec430a852b1058 kit Studio blocks 64
 50fe82f0b12b30b8 kit Studio blocks 100
-f014e324acaf0d22 kit Club Jazz blocks 64
+e02daea10c92c463 kit Club Jazz blocks 64
 ba43b83194c870ff kit Funk blocks 64
-053a13320ebd8694 kit Arena blocks 64
-7b460e437ec68bb5 kit Seventies blocks 64
+fe5b34479b6b6c29 kit Arena blocks 64
+24c8fec5673b546e kit Seventies blocks 64
 6d1c0ecd707aedda kit Tight blocks 64
 2845d1bc7632c37f kit Circuit blocks 64
-221bd09b772edb9e kit Hybrid blocks 64
+186739c8eec46736 kit Hybrid blocks 64
 9b27a379ed4978d7 kit Digital blocks 64
 ed33439eee13acfe params De
 35903a9e56b406ad layout De

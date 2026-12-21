@@ -6,7 +6,7 @@ use super::{Entry, entry};
 use crate::{ModSource, Patch};
 
 pub(super) const LIST: &[Entry] = &[
-    entry("Singing Lead", 0.527, singing_lead),
+    entry("Singing Lead", 0.6559, singing_lead),
     entry("Drift Pad", 0.442, drift_pad),
     entry("Struck Bell", 0.311, touch_bell),
 ];

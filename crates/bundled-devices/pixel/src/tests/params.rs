@@ -38,7 +38,7 @@ fn the_parameter_table_follows_the_wire_ids_and_the_proposal() {
     assert_eq!(get("vol_amount").range(), (0.0, 1.0));
     assert_eq!(get("attack").default, crate::params::OFF_S);
     assert_eq!(get("release").default, 0.005);
-    assert_eq!(get("volume").default, -6.0);
+    assert_eq!(get("volume").default, -14.0);
     assert_eq!(get("bits").range(), (2.0, 16.0));
     assert_eq!(get("duo").range(), (0.0, 50.0));
 }

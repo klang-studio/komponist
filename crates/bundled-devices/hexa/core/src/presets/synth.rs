@@ -7,12 +7,12 @@ use crate::Patch;
 pub(super) const LIST: &[Entry] = &[
     entry("Synth Pluck", 0.514, synth_pluck),
     entry("Bell Pluck", 0.398, bell_pluck),
-    entry("Stab", 0.181, stab),
+    entry("Stab", 0.2305, stab),
     entry("Poly Synth", 0.565, poly_synth),
     entry("Clav Wah", 0.418, clav_wah),
     entry("Arp Bleep", 0.187, arp_bleep),
     entry("Random Filter", 0.205, random_filter),
-    entry("Hoover", 0.912, hoover),
+    entry("Hoover", 1.0, hoover),
 ];
 
 fn synth_pluck() -> Patch {
@@ -133,6 +133,7 @@ fn clav_wah() -> Patch {
             .drive(0.3)
             .drive_mod(velocity(0.3)),
     );
+    p.output(0.7943);
     p
 }
 

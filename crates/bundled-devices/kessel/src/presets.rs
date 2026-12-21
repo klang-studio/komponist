@@ -20,6 +20,7 @@ pub fn presets() -> &'static [Preset] {
         Preset::new(
             "Club Jazz",
             &[
+                ("kit_volume", -2.1),
                 ("kick_model", 0.0),
                 ("snare_model", 0.0),
                 ("toms_model", 0.0),
@@ -86,6 +87,7 @@ pub fn presets() -> &'static [Preset] {
         Preset::new(
             "Arena",
             &[
+                ("kit_volume", -3.1),
                 ("kick_model", 0.0),
                 ("snare_model", 0.0),
                 ("toms_model", 0.0),
@@ -117,6 +119,7 @@ pub fn presets() -> &'static [Preset] {
         Preset::new(
             "Seventies",
             &[
+                ("kit_volume", 3.4),
                 ("kick_model", 0.0),
                 ("snare_model", 0.0),
                 ("toms_model", 0.0),
@@ -194,6 +197,7 @@ pub fn presets() -> &'static [Preset] {
         Preset::new(
             "Hybrid",
             &[
+                ("kit_volume", 1.5),
                 ("kick_model", 1.0),
                 ("snare_model", 0.0),
                 ("toms_model", 1.0),

@@ -7,7 +7,7 @@ use crate::Patch;
 pub(super) const LIST: &[Entry] = &[
     entry("Marimba", 0.383, marimba),
     entry("Vibraphone", 0.334, vibraphone),
-    entry("Xylophone", 0.315, xylophone),
+    entry("Xylophone", 0.4012, xylophone),
     entry("Glockenspiel", 0.459, glockenspiel),
     entry("Tubular Bell", 0.451, tubular_bell),
     entry("Church Bell", 0.631, church_bell),
@@ -93,6 +93,7 @@ fn glockenspiel() -> Patch {
         &[1, 3, 4],
     );
     p.struck(0.3, -2.0);
+    p.output(0.8414);
     p
 }
 
@@ -114,6 +115,7 @@ fn tubular_bell() -> Patch {
     // Partials from slightly different places, like a large bell.
     p.pan(&[(3, -0.3), (5, 0.35)]);
     p.struck(0.3, -2.0);
+    p.output(0.6683);
     p
 }
 
@@ -217,6 +219,7 @@ fn music_box() -> Patch {
         &[1, 3],
     );
     p.struck(0.4, -2.0);
+    p.output(0.8222);
     p
 }
 

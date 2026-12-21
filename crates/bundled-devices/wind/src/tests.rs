@@ -313,7 +313,7 @@ fn preset_features_and_block_independence() {
         ];
         measured.push((
             preset.name.to_owned(),
-            features::measure(&audio, 48000., &windows),
+            features::instrument_measure(&audio, 48000., &windows),
         ));
     }
     features::check(
