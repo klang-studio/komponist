@@ -2,7 +2,7 @@
 
 use komponist_device_adapter::Parameters;
 use komponist_device_sdk::display::{
-    Action, Axis, Condition, Group, INK, Paint, Painter, Style, Value, live,
+    Action, Alignment, Axis, Condition, Group, INK, Paint, Painter, Style, TextStyle, Value, live,
 };
 use komponist_device_sdk::{LiveSource, Panel, SliderList, SliderRow, SliderSection, SliderTabs};
 use komponist_i18n::Lang;
@@ -10,17 +10,17 @@ use komponist_model::params::ParamId;
 use komponist_model::params::layout::{Cell, CellParam, WidgetKind};
 use komponist_pipe::activity;
 
-use super::{CORNER, Text, canvas, label, model_switch, plain, wire};
+use super::{CORNER, MODELS, Text, canvas, heading, plain, wire};
 
 const SIZE: [u16; 2] = [476, 200];
 const COLUMNS: u8 = 8;
 const SELECTOR: &str = "mechanism";
-const LINE: f32 = 1.0;
-const PIPES_ORIGIN: [f32; 2] = [157.0, 170.0];
-const PIPE_RUN: f32 = 17.0;
-const BANK_START: [f32; 2] = [24.0, 48.0];
-const BANK_GAP: f32 = 27.0;
-const ROTOR_CENTER: [f32; 2] = [368.0, 87.0];
+// Five equal component targets in the Precision console's eight-column canvas.
+const PITCH: f32 = 92.;
+const LINE: f32 = 1.6;
+const CENTER_Y: f32 = 92.;
+const HALF_WIDTH: f32 = 44.;
+const PIPE_ORDER: [usize; 5] = [1, 2, 0, 3, 4];
 
 type Part = (&'static str, Text, &'static [&'static str]);
 
@@ -79,7 +79,7 @@ const PARTS: [[Part; 5]; 4] = [
             Lang::pipe_works_tremulant,
             &["tremulant_depth", "tremulant_rate"],
         ),
-        ("swell", Lang::pipe_swell, &[]),
+        ("swell", Lang::pipe_swell, &["expression"]),
         ("tuning", Lang::pipe_tuning, &["tuning"]),
     ],
     [
@@ -104,7 +104,11 @@ const PARTS: [[Part; 5]; 4] = [
 ];
 
 pub(super) fn install(panel: &mut Panel) {
-    let extra = PARTS.iter().flatten().map(|(key, name, _)| (*key, *name));
+    let extra = PARTS
+        .iter()
+        .flatten()
+        .map(|(key, name, _)| (*key, *name))
+        .chain([("harmonium", Lang::pipe_harmonium as Text)]);
     let mut definition = canvas("works", Lang::pipe_works, SIZE, extra, |id| {
         id == "acc_bass_level"
     });
@@ -146,6 +150,7 @@ pub(super) fn install(panel: &mut Panel) {
     panel
         .option_variants
         .insert(ParamId::new(SELECTOR), (id.clone(), options.to_vec()));
+    panel.canvas_selectors.insert(ParamId::new(SELECTOR));
     panel.slider_lists.insert(
         (1, 4),
         SliderList {
@@ -190,245 +195,399 @@ pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
         CORNER,
         Style::fill(Paint::role("surface.1")),
     );
-    match model {
-        0 | 1 => electric(p, model),
-        2 => pipes(p, params),
-        _ => reeds(p, params),
-    }
-    model_switch(p, params, model, 181.0);
-}
-
-fn part(p: &mut Painter, model: usize, slot: usize, min: [f32; 2], max: [f32; 2]) {
-    let (key, _, _) = PARTS[model][slot];
-    p.rectangle(min, max, CORNER, Style::stroke(Paint::role("text.3"), LINE));
-    p.group(
-        Group::default().when(Condition::Selected {
+    let harmonium = model == 3 && plain(params, "acc_build") != 0.;
+    heading(
+        p,
+        12.,
+        18.,
+        if harmonium {
+            "harmonium"
+        } else {
+            MODELS[model].0
+        },
+    );
+    p.line([475., 10.], [475., 190.], Paint::role("line.2"), 1.);
+    for (column, pipe_slot) in PIPE_ORDER.into_iter().enumerate() {
+        // Keep the first selector option as the initial part, even where it sits in the middle.
+        let slot = if model == 2 { pipe_slot } else { column };
+        let key = PARTS[model][slot].0;
+        let x = 54. + column as f32 * PITCH;
+        let selected = Condition::Selected {
             selector: SELECTOR.into(),
             option: slot as u8,
-        }),
-        |p| {
-            p.rectangle(min, max, CORNER, Style::stroke(Paint::role(INK), LINE));
-        },
-    );
-    label(p, [(max[0] + min[0]) * 0.5, max[1] + 10.0], key, false);
-    p.target(
-        format!("part-{key}"),
-        vec![min, [max[0], min[1]], max, [min[0], max[1]]],
-        key,
-        Action::Select {
-            selector: SELECTOR.into(),
-            option: slot as u8,
-        },
-    );
-}
-
-fn connection(p: &mut Painter, from: [f32; 2], to: [f32; 2]) {
-    p.line(from, to, Paint::role("text.3"), LINE);
-}
-
-fn pipes(p: &mut Painter, params: &Parameters) {
-    part(p, 2, 1, [12.0, 116.0], [100.0, 167.0]);
-    for y in [127.0, 139.0, 151.0] {
-        connection(p, [18.0, y], [92.0, y]);
-    }
-    part(p, 2, 2, [107.0, 139.0], [140.0, 164.0]);
-    p.group(
-        Group::default().rotate([123.0, 151.0], Value::Live(live("tremulant"))),
-        |p| {
-            connection(p, [113.0, 151.0], [133.0, 151.0]);
-        },
-    );
-    part(p, 2, 0, [148.0, 60.0], [392.0, 175.0]);
-    p.rectangle(
-        [149.0, 168.0],
-        [389.0, 176.0],
-        CORNER,
-        Style::fill(Paint::role(INK).mix(0.35)),
-    );
-    p.group(
-        Group::default().translate(0.0, Value::Live(live("wind-travel"))),
-        |p| {
-            p.rectangle(
-                [10.0, 105.0],
-                [102.0, 114.0],
-                CORNER,
-                Style::fill(Paint::role(INK)),
-            );
-        },
-    );
-    for (index, id) in komponist_pipe::pipe_register_params().enumerate() {
-        let reach = [102.0, 82.0, 59.0, 49.0, 37.0, 22.0, 73.0][index % 7];
-        let x = PIPES_ORIGIN[0] + PIPE_RUN * index as f32;
-        let y = PIPES_ORIGIN[1];
-        p.rectangle(
-            [x, y - reach],
-            [x + 8.0, y],
-            CORNER,
-            Style::stroke(
-                Paint::role(if plain(params, id) != 0.0 {
-                    INK
-                } else {
-                    "text.3"
-                }),
-                LINE,
-            ),
-        );
-    }
-    part(p, 2, 3, [150.0, 40.0], [260.0, 54.0]);
-    part(p, 2, 4, [404.0, 113.0], [458.0, 167.0]);
-    p.circle(
-        [431.0, 140.0],
-        24.0,
-        Style::stroke(Paint::role("text.3"), LINE),
-    );
-}
-
-fn reeds(p: &mut Painter, params: &Parameters) {
-    part(p, 3, 0, [11.0, 40.0], [188.0, 173.0]);
-    for (bank, channel) in [
-        "reed-high",
-        "reed-upper",
-        "reed-middle",
-        "reed-lower",
-        "reed-low",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let y = BANK_START[1] + bank as f32 * BANK_GAP;
-        p.rectangle(
-            [BANK_START[0], y],
-            [177.0, y + 15.0],
-            CORNER,
-            Style::stroke(Paint::role("text.3"), LINE),
-        );
-        let ink = Paint::role(INK).opacity(Value::Live(live(channel)));
-        p.rectangle(
-            [BANK_START[0] + 8.0, y + 4.0],
-            [165.0, y + 11.0],
-            CORNER,
-            Style::fill(ink),
-        );
-    }
-    part(p, 3, 1, [198.0, 98.0], [247.0, 173.0]);
-    part(p, 3, 2, [259.0, 49.0], [304.0, 173.0]);
-    p.group(
-        Group::default().translate(Value::Live(live("bellows-travel")), 0.0),
-        |p| {
-            p.path(
-                (0_u8..10)
-                    .map(|fold| {
-                        [
-                            275.0 + f32::from(fold % 2) * 10.0,
-                            55.0 + 12.0 * f32::from(fold),
-                        ]
-                    })
-                    .collect(),
-                Paint::role(INK),
-                LINE,
-            );
-        },
-    );
-    part(p, 3, 3, [325.0, 90.0], [462.0, 173.0]);
-    if plain(params, "acc_build") == 0.0 {
-        for y in [104.0, 122.0, 140.0] {
-            connection(p, [339.0, y], [450.0, y]);
+        };
+        for on in [false, true] {
+            let when = if on {
+                selected.clone()
+            } else {
+                Condition::Not(Box::new(selected.clone()))
+            };
+            p.group(Group::default().translate(x, CENTER_Y).when(when), |p| {
+                if on {
+                    p.rectangle(
+                        [-HALF_WIDTH, -56.],
+                        [HALF_WIDTH, 96.],
+                        CORNER,
+                        Style::fill(Paint::role("surface.2").mix(0.10)),
+                    );
+                    p.line([-HALF_WIDTH, 96.], [HALF_WIDTH, 96.], Paint::role(INK), 2.);
+                }
+                let ink = Paint::role(if on { INK } else { "text.2" });
+                match model {
+                    2 => pipes(p, slot, ink, params),
+                    3 => reeds(p, slot, ink, harmonium),
+                    _ => electric(p, slot, ink, model == 0),
+                }
+                p.label(
+                    [0., 65.],
+                    key,
+                    Alignment::Center,
+                    TextStyle::Small,
+                    Paint::role(if on { "text.1" } else { "text.2" }),
+                );
+            });
         }
-        let min = [339.0, 148.0];
-        let max = [450.0, 167.0];
-        p.rectangle(min, max, CORNER, Style::stroke(Paint::role("text.3"), LINE));
-        let level = plain(params, "acc_bass_level") as f32;
-        p.rectangle(
-            min,
-            [min[0] + (max[0] - min[0]) * level, max[1]],
-            CORNER,
-            Style::fill(Paint::role(INK).opacity(0.35)),
-        );
-        label(p, [395.0, 157.0], "acc_bass_level", false);
-        super::target(
-            p,
-            "acc_bass_level",
-            min,
-            max,
-            Action::Drag {
-                x: Some(Axis {
-                    param_id: wire(params, "acc_bass_level"),
-                    per_unit: 1.0 / (max[0] - min[0]),
-                }),
-                y: None,
+        let (left, right) = (x - HALF_WIDTH, x + HALF_WIDTH);
+        let bass = slot == 3 && model == 3 && !harmonium;
+        let bottom = if bass { 166. } else { 188. };
+        p.target(
+            format!("part-{key}"),
+            vec![[left, 36.], [right, 36.], [right, bottom], [left, bottom]],
+            key,
+            Action::Select {
+                selector: SELECTOR.into(),
+                option: slot as u8,
             },
         );
-    } else {
-        for y in [113.0, 147.0] {
-            connection(p, [339.0, y], [450.0, y]);
+        if bass {
+            let level = plain(params, "acc_bass_level") as f32;
+            p.line(
+                [x - 36., 177.],
+                [x + 36., 177.],
+                Paint::role("surface.5"),
+                3.,
+            );
+            if level > 0. {
+                p.line(
+                    [x - 36., 177.],
+                    [x - 36. + level * 72., 177.],
+                    Paint::role(INK),
+                    3.,
+                );
+            }
+            p.circle(
+                [x - 36. + level * 72., 177.],
+                4.,
+                Style::fill(Paint::role("text.1")),
+            );
+            super::target(
+                p,
+                "acc_bass_level",
+                [left, 167.],
+                [right, 191.],
+                Action::Drag {
+                    x: Some(Axis {
+                        param_id: wire(params, "acc_bass_level"),
+                        per_unit: 1. / 72.,
+                    }),
+                    y: None,
+                },
+            );
         }
     }
-    part(p, 3, 4, [13.0, 14.0], [99.0, 30.0]);
 }
 
-fn electric(p: &mut Painter, model: usize) {
-    part(p, model, 0, [19.0, 73.0], [107.0, 132.0]);
-    if model == 0 {
-        p.group(
-            Group::default().rotate([63.0, 102.0], Value::Live(live("wheel"))),
+// Icon paths use local coordinates about the center of the selected component.
+// Live transforms stay on the host side, independent of parameter/display refresh.
+fn wave(p: &mut Painter, ink: Paint, cycles: f32) {
+    let points = (0..=60)
+        .map(|i| {
+            let phase = i as f32 / 60.;
+            [
+                phase * 60. - 30.,
+                (phase * std::f32::consts::TAU * cycles).sin() * 14.,
+            ]
+        })
+        .collect();
+    p.path(points, ink, LINE);
+}
+
+fn pipes(p: &mut Painter, slot: usize, ink: Paint, params: &Parameters) {
+    match slot {
+        0 => {
+            for (i, id) in komponist_pipe::pipe_register_params().enumerate() {
+                let x = (i as f32 - 6.5) * 5.;
+                let top = -36. + x.abs() * 1.1;
+                let paint = if plain(params, id) != 0. {
+                    Paint::role(INK)
+                } else {
+                    ink.clone()
+                };
+                p.rectangle([x - 1.6, top], [x + 1.6, 30.], 1., Style::stroke(paint, 1.));
+                p.line([x - 1.6, 21.], [x + 1.6, 21.], ink.clone(), 1.);
+            }
+            p.line([-36., 35.], [36., 35.], ink, LINE);
+        }
+        1 => p.group(
+            Group::default().translate(0., Value::Live(live("wind-travel"))),
             |p| {
-                let points = (0..36)
-                    .map(|tooth| {
-                        let angle = std::f32::consts::TAU * tooth as f32 / 36.0;
-                        let radius = if tooth % 2 == 0 { 22.0 } else { 27.0 };
-                        [63.0 + radius * angle.cos(), 102.0 + radius * angle.sin()]
+                for j in 0..3 {
+                    let y = (j - 1) as f32 * 15.;
+                    p.path(
+                        vec![
+                            [-28. + j as f32 * 4., y],
+                            [16., y],
+                            [21., y - 2.],
+                            [23., y - 6.],
+                            [21., y - 10.],
+                            [16., y - 11.],
+                            [12., y - 9.],
+                        ],
+                        ink.clone(),
+                        LINE,
+                    );
+                }
+            },
+        ),
+        2 => {
+            wave(p, ink.clone(), 2.);
+            p.group(
+                Group::default().rotate([0., 24.], Value::Live(live("tremulant"))),
+                |p| {
+                    p.line([-28., 24.], [28., 24.], ink.clone(), LINE);
+                    p.circle([6., 24.], 3., Style::stroke(ink, LINE));
+                },
+            );
+        }
+        3 => {
+            p.rectangle(
+                [-23., -28.],
+                [23., 28.],
+                CORNER,
+                Style::stroke(ink.clone(), LINE),
+            );
+            for j in 0..5 {
+                let y = j as f32 * 10. - 16.;
+                p.line([-16., y], [16., y - 7.], ink.clone(), 3.);
+            }
+        }
+        _ => {
+            p.path(
+                vec![
+                    [-13., -30.],
+                    [-13., 0.],
+                    [-10., 7.],
+                    [0., 11.],
+                    [10., 7.],
+                    [13., 0.],
+                    [13., -30.],
+                ],
+                ink.clone(),
+                3.,
+            );
+            p.line([0., 11.], [0., 30.], ink, 3.);
+        }
+    }
+}
+
+fn reeds(p: &mut Painter, slot: usize, ink: Paint, harmonium: bool) {
+    match slot {
+        0 | 3 => {
+            let count = if slot == 0 {
+                5
+            } else if harmonium {
+                2
+            } else {
+                3
+            };
+            for (bank, channel) in [
+                "reed-high",
+                "reed-upper",
+                "reed-middle",
+                "reed-lower",
+                "reed-low",
+            ]
+            .into_iter()
+            .take(count)
+            .enumerate()
+            {
+                let y = 14. * (bank as f32 - (count - 1) as f32 * 0.5);
+                p.rectangle(
+                    [-27., y - 5.],
+                    [27., y + 5.],
+                    2.,
+                    Style::stroke(ink.clone(), LINE),
+                );
+                let tip = [20. - bank as f32 * 4., y];
+                p.line([-22., y], tip, ink.clone(), LINE);
+                p.circle([-21., y], 1.6, Style::fill(ink.clone()));
+                if slot == 0 {
+                    p.line(
+                        [-22., y],
+                        tip,
+                        Paint::role(INK).opacity(Value::Live(live(channel))),
+                        4.,
+                    );
+                }
+            }
+        }
+        1 => p.path(
+            vec![
+                [-21., -26.],
+                [20., -26.],
+                [20., 26.],
+                [-21., 26.],
+                [-21., -12.],
+                [6., -12.],
+                [6., 12.],
+                [-7., 12.],
+                [-7., 2.],
+            ],
+            ink,
+            2.,
+        ),
+        2 => p.group(
+            Group::default().translate(Value::Live(live("bellows-travel")), 0.),
+            |p| {
+                for fold in 0..6 {
+                    let x = fold as f32 * 8. - 24.;
+                    p.path(
+                        vec![
+                            [x, -22.],
+                            [x + 4., -28.],
+                            [x + 8., -22.],
+                            [x + 8., 22.],
+                            [x + 4., 28.],
+                            [x, 22.],
+                            [x, -22.],
+                        ],
+                        ink.clone(),
+                        LINE,
+                    );
+                    p.line([x + 4., -26.], [x + 4., 26.], ink.clone(), 1.);
+                }
+            },
+        ),
+        _ => {
+            for (i, h) in [
+                2., 6., 3., 11., 7., 18., 14., 25., 9., 16., 6., 11., 4., 5., 2.,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let x = i as f32 * 4. - 28.;
+                p.line([x, -h], [x, h], ink.clone(), LINE);
+            }
+        }
+    }
+}
+
+fn electric(p: &mut Painter, slot: usize, ink: Paint, tonewheel: bool) {
+    match slot {
+        0 if tonewheel => p.group(
+            Group::default().rotate([0., 0.], Value::Live(live("wheel"))),
+            |p| {
+                let points = (0..80)
+                    .map(|i| {
+                        let a = std::f32::consts::TAU * i as f32 / 80.;
+                        let r = if i % 4 < 2 { 26. } else { 21. };
+                        [r * a.cos(), r * a.sin()]
                     })
                     .collect();
-                p.polygon(points, Style::stroke(Paint::role(INK), LINE));
+                p.polygon(points, Style::stroke(ink.clone(), LINE));
+                for r in [4., 11.] {
+                    p.circle([0., 0.], r, Style::stroke(ink.clone(), LINE));
+                }
             },
-        );
-    } else {
-        p.path(
+        ),
+        0 => p.path(
             vec![
-                [31.0, 106.0],
-                [44.0, 106.0],
-                [44.0, 94.0],
-                [58.0, 94.0],
-                [58.0, 106.0],
-                [72.0, 106.0],
-                [72.0, 94.0],
-                [92.0, 94.0],
+                [-30., 12.],
+                [-21., 12.],
+                [-21., -12.],
+                [-6., -12.],
+                [-6., 12.],
+                [9., 12.],
+                [9., -12.],
+                [24., -12.],
+                [24., 12.],
+                [30., 12.],
             ],
-            Paint::role(INK),
-            LINE,
-        );
-    }
-    connection(p, [107.0, 102.0], [130.0, 102.0]);
-    part(p, model, 1, [130.0, 79.0], [192.0, 126.0]);
-    if model == 0 {
-        p.group(
-            Group::default().rotate([161.0, 102.0], Value::Live(live("scanner"))),
-            |p| {
-                connection(p, [161.0, 102.0], [161.0, 88.0]);
-            },
-        );
-    }
-    connection(p, [192.0, 102.0], [219.0, 102.0]);
-    part(p, model, 2, [219.0, 76.0], [285.0, 132.0]);
-    p.circle([252.0, 102.0], 15.0, Style::stroke(Paint::role(INK), LINE));
-    connection(p, [285.0, 102.0], [329.0, 102.0]);
-    part(p, model, 3, [329.0, 48.0], [406.0, 167.0]);
-    p.group(
-        Group::default().rotate(ROTOR_CENTER, Value::Live(live("horn"))),
-        |p| {
-            connection(p, [348.0, 87.0], [388.0, 87.0]);
-        },
-    );
-    p.group(
-        Group::default().rotate([368.0, 135.0], Value::Live(live("drum"))),
-        |p| {
-            p.ellipse(
-                [368.0, 135.0],
-                [20.0, 14.0],
-                Style::stroke(Paint::role(INK), LINE),
+            ink,
+            2.,
+        ),
+        1 => {
+            wave(p, ink.clone(), if tonewheel { 2. } else { 1. });
+            if tonewheel {
+                p.line([-29., 24.], [29., 24.], ink.clone(), LINE);
+                p.group(
+                    Group::default().rotate([0., 24.], Value::Live(live("scanner"))),
+                    |p| p.circle([9., 24.], 3., Style::stroke(ink, LINE)),
+                );
+            }
+        }
+        2 => {
+            p.path(
+                vec![
+                    [-30., 0.],
+                    [-18., 0.],
+                    [-18., -23.],
+                    [21., 0.],
+                    [-18., 23.],
+                    [-18., 0.],
+                ],
+                ink.clone(),
+                LINE,
             );
-        },
-    );
-    part(p, model, 4, [433.0, 74.0], [453.0, 111.0]);
-    connection(p, [406.0, 102.0], [433.0, 102.0]);
+            p.line([21., 0.], [30., 0.], ink, LINE);
+        }
+        3 => {
+            p.line([0., 10.], [0., -17.], ink.clone(), LINE);
+            p.group(
+                Group::default().rotate([0., -18.], Value::Live(live("horn"))),
+                |p| {
+                    p.polygon(
+                        vec![
+                            [-26., -30.],
+                            [-26., -6.],
+                            [-5., -15.],
+                            [5., -15.],
+                            [26., -6.],
+                            [26., -30.],
+                            [5., -21.],
+                            [-5., -21.],
+                        ],
+                        Style::stroke(ink.clone(), 2.),
+                    );
+                },
+            );
+            for y in [18., 26.] {
+                p.ellipse([0., y], [24., 8.], Style::stroke(ink.clone(), LINE));
+            }
+            p.group(
+                Group::default().rotate([0., 22.], Value::Live(live("drum"))),
+                |p| {
+                    p.line([-15., 22.], [15., 22.], ink, LINE);
+                },
+            );
+        }
+        _ => {
+            for x in [-14., 14.] {
+                p.group(Group::default().rotate([0., 0.], x).translate(x, 0.), |p| {
+                    p.rectangle(
+                        [-7., -22.],
+                        [7., 7.],
+                        CORNER,
+                        Style::stroke(ink.clone(), LINE),
+                    );
+                    p.path(
+                        vec![[-11., -6.], [-11., 7.], [0., 13.], [11., 7.], [11., -6.]],
+                        ink.clone(),
+                        LINE,
+                    );
+                    p.line([0., 13.], [0., 24.], ink.clone(), LINE);
+                });
+            }
+        }
+    }
 }
