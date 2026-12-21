@@ -15,17 +15,23 @@ pub(super) fn add_track(
     project: &mut Project,
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
+    // Latch each key switch in the gap before its chord, then restore normal
+    // plucking before the reply. The switches stay visible in the piano roll.
+    const PALM_MUTE: &[u8] = &[14];
+    const NORMAL: &[u8] = &[12];
     // Leave gaps for the tines. The eighth-note offbeats reverse the strum.
     add(
         project,
         host,
-        TRACK,
-        PRESET,
+        (TRACK, PRESET),
+        &[("window", 0.)],
         0,
         (-6., -0.2),
         &[
             (0, 4, 91, &[40][..]),
+            (5, 1, 80, PALM_MUTE),
             (6, 2, 80, &[52, 55, 59, 64]),
+            (11, 1, 80, NORMAL),
             (12, 3, 87, &[47, 52, 55, 59]),
             (16, 3, 85, &[43, 50, 55, 59]),
             (22, 2, 78, &[50, 55, 59, 64]),
@@ -36,13 +42,15 @@ pub(super) fn add_track(
     add(
         project,
         host,
-        FUNK,
-        CLEAN,
+        (FUNK, CLEAN),
+        &[],
         192,
         (-10., 0.24),
         &[
             (3, 1, 87, &[55, 59, 62]),
+            (6, 1, 80, PALM_MUTE),
             (7, 1, 76, &[55, 59, 62]),
+            (10, 1, 80, NORMAL),
             (11, 1, 90, &[57, 60, 64]),
             (14, 1, 77, &[55, 59, 62]),
             (19, 1, 85, &[53, 57, 60]),
@@ -54,13 +62,14 @@ pub(super) fn add_track(
     add(
         project,
         host,
-        BASS,
-        FINGER,
+        (BASS, FINGER),
+        &[("legato", 1.)],
         192,
         (-10., 0.),
         &[
             (0, 3, 95, &[28]),
-            (4, 2, 78, &[28]),
+            // Overlap E1 and G1 on the lowest string for a hammer-on.
+            (4, 3, 78, &[28]),
             (6, 1, 84, &[31]),
             (8, 3, 95, &[33]),
             (12, 2, 87, &[31]),
@@ -77,13 +86,13 @@ type Stroke<'a> = (i64, i64, u8, &'a [u8]);
 fn add(
     project: &mut Project,
     host: &komponist_session::device_host::PluginHost,
-    name: &str,
-    preset: &str,
+    (name, preset): (&str, &str),
+    controls: &[(&str, f64)],
     start: i64,
     mix: (f32, f32),
     phrase: &[Stroke<'_>],
 ) -> Result<(), String> {
-    let prepared = super::prepare_device(host, "pick", Some(preset), &[], &[])?;
+    let prepared = super::prepare_device(host, "pick", Some(preset), controls, &[])?;
     let (next, track) = edits::add_track(
         project,
         NewTrack {

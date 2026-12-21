@@ -199,28 +199,59 @@ fn the_demo_opens_with_low_e_and_alternating_guitar_strokes() {
     }
     let dir = tempfile::tempdir().unwrap();
     let demo = komponist_app::showcase::bundled_demo(&host, dir.path()).unwrap();
-    let track = demo
-        .tracks
-        .iter()
-        .find(|t| t.name == komponist_app::showcase::pick::TRACK)
-        .unwrap();
-    assert_eq!(track.channel.devices[0].plugin.id, PLUGIN);
-    let komponist_model::ClipContent::Midi(midi) = &track.clips[0].content else {
-        panic!("expected a guitar phrase")
+    use komponist_app::showcase::pick;
+    use komponist_model::{ClipContent, Tick};
+    let track = |name: &str| demo.tracks.iter().find(|t| t.name == name).unwrap();
+    let phrase = |name: &str| {
+        let t = track(name);
+        assert_eq!(t.channel.devices[0].plugin.id, PLUGIN);
+        let ClipContent::Midi(midi) = &t.clips[0].content else {
+            panic!("expected MIDI on {name}")
+        };
+        &midi.active().notes
     };
-    let notes = &midi.takes[midi.active_take].notes;
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.start == komponist_model::Tick::ZERO && n.pitch == 40)
-    );
+    let notes = phrase(pick::TRACK);
+    assert!(notes.iter().any(|n| n.start == Tick::ZERO && n.pitch == 40));
     for step in [6, 12, 16, 22, 28, 30] {
         assert_eq!(
             notes
                 .iter()
-                .filter(|n| n.start == komponist_model::Tick::from_steps(step))
+                .filter(|n| n.start == Tick::from_steps(step))
                 .count(),
             4
         );
     }
+    for (name, muted, normal) in [(pick::TRACK, 6, 12), (pick::FUNK, 7, 11)] {
+        for (step, key) in [(muted, 14), (normal, 12)] {
+            let at = Tick::from_steps(step);
+            assert!(
+                phrase(name)
+                    .iter()
+                    .any(|n| n.pitch == key && n.start + n.length == at)
+            );
+            assert!(phrase(name).iter().any(|n| n.pitch >= 40 && n.start == at));
+        }
+    }
+    let bass = phrase(pick::BASS);
+    let e = bass
+        .iter()
+        .find(|n| n.pitch == 28 && n.start == Tick::from_steps(4))
+        .unwrap();
+    let g = bass
+        .iter()
+        .find(|n| n.pitch == 31 && n.start == Tick::from_steps(6))
+        .unwrap();
+    assert!(e.start + e.length > g.start);
+    let steel = track(pick::TRACK).channel.devices[0].id;
+    let bass = track(pick::BASS).channel.devices[0].id;
+    let mut app = crate::common::app_with(demo, host);
+    for id in [steel, bass] {
+        wait_for_layout(&mut app, id);
+    }
+    assert_authored_plain(&app, steel, "strum", 1.);
+    assert_authored_plain(&app, steel, "window", 0.);
+    assert_authored_plain(&app, steel, "direction", 0.);
+    assert_authored_plain(&app, steel, "muted", 0.24);
+    assert_authored_plain(&app, bass, "legato", 1.);
+    app.shutdown();
 }

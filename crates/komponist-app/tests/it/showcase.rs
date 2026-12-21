@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use komponist_app::App;
 use komponist_app::actions::{BitDepth, ExportRange};
-use komponist_app::showcase::{bundled_demo, kessel, pipe};
+use komponist_app::showcase::{bundled_demo, kessel, pick, pipe};
 use komponist_model::automation::AutomationTarget;
 use komponist_model::fixtures::demo_song;
 use komponist_model::params::ParamId;
@@ -165,18 +165,9 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         ("Flute", &[(0, "Flute")]),
         ("Trumpet", &[(0, "Trumpet")]),
         ("Cello", &[(0, "Quartet Desk")]),
-        (
-            komponist_app::showcase::pick::TRACK,
-            &[(0, komponist_app::showcase::pick::PRESET)],
-        ),
-        (
-            komponist_app::showcase::pick::FUNK,
-            &[(0, komponist_app::showcase::pick::CLEAN)],
-        ),
-        (
-            komponist_app::showcase::pick::BASS,
-            &[(0, komponist_app::showcase::pick::FINGER)],
-        ),
+        (pick::TRACK, &[(0, pick::PRESET)]),
+        (pick::FUNK, &[(0, pick::CLEAN)]),
+        (pick::BASS, &[(0, pick::FINGER)]),
         ("Chip", &[(0, "Chip Chord")]),
         (pipe::TONEWHEEL_TRACK, &[(0, pipe::TONEWHEEL_PRESET)]),
         (pipe::PIPES_TRACK, &[(0, pipe::PIPES_PRESET)]),
@@ -197,10 +188,13 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
             // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
             // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello uses key switches
             // and an authored dynamics envelope. The tenor uses MIDI breath and growl,
-            // and the trumpet plays polyphonic chords.
+            // and the trumpet plays polyphonic chords. Steel sets the chord window to
+            // zero and Fret Bass enables hammer-ons.
             let edited = matches!(
                 (track, expected),
-                ("Bass", "Ducking")
+                (pick::TRACK, pick::PRESET)
+                    | (pick::BASS, pick::FINGER)
+                    | ("Bass", "Ducking")
                     | ("Lead", "Saw Lead")
                     | ("Keys", "E-Piano")
                     | ("Tenor", "Tenor Sax")
@@ -297,9 +291,9 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::forte::TRACK
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
                         | komponist_app::showcase::quartett::TRACK
-                        | komponist_app::showcase::pick::TRACK
-                        | komponist_app::showcase::pick::FUNK
-                        | komponist_app::showcase::pick::BASS
+                        | pick::TRACK
+                        | pick::FUNK
+                        | pick::BASS
                         | komponist_app::showcase::wind::TRACK
                         | komponist_app::showcase::wind::FLUTE
                         | komponist_app::showcase::wind::BRASS
@@ -679,11 +673,6 @@ fn headless_loads_a_shipped_device_from_the_verified_fixture_inventory() {
     assert!(host.bridge_pid(device).is_none());
 }
 
-/// Levels of the demo: renders every track alone and the master with and without the Limiter,
-/// offline (no audio device). `SHOWCASE_RENDER_DIR` names the folder for the WAV files.
-/// `cargo test -p komponist-app --test it showcase::render_levels -- --ignored --nocapture`
-/// The test uses the locally built verified fixtures, or the verified package named by
-/// `KOMPONIST_CURRENT_BUNDLED_APP`.
 /// The demo built from the verified development fixtures has Pixel's countermelody (the packaged
 /// acceptance suite checks the rest against the release payload).
 #[test]
@@ -903,6 +892,11 @@ fn the_fixture_demo_lead_moves_the_cutoff_with_the_mod_wheel() {
     check_lead_wobble(&project, app.engine().host());
 }
 
+/// Levels of the demo: renders every track alone and the master with and without the Limiter,
+/// offline (no audio device). `SHOWCASE_RENDER_DIR` names the folder for the WAV files.
+/// `cargo test -p komponist-app --test it showcase::render_levels -- --ignored --nocapture`
+/// The test uses the locally built verified fixtures, or the verified package named by
+/// `KOMPONIST_CURRENT_BUNDLED_APP`.
 #[test]
 #[ignore = "slow analysis, run by hand"]
 fn render_levels() {
@@ -940,6 +934,14 @@ fn render_levels() {
         let wav = read(&out.join(format!("{name}.wav")));
         let rms =
             (wav.samples.iter().map(|x| x * x).sum::<f32>() / wav.samples.len() as f32).sqrt();
+        // The first low E must sustain after the pick transient, before the
+        // next chord. A loud strum later in the clip cannot mask a lost onset.
+        if name == "track-steel" {
+            let body = &wav.samples[2 * 4800..2 * 16_800];
+            let level = peak_db(body);
+            println!("Steel opening E2 (100–350 ms): {level:.1} dBFS");
+            assert!(level > -48., "missing opening low E");
+        }
         // The loudest second (stereo interleaved at 48 kHz).
         let loudest = wav
             .samples
