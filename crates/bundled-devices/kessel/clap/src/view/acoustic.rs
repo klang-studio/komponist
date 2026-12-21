@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod metal;
+
 pub(super) fn kit(p: &mut Painter, values: &Values<'_>) {
     let area = [93.0, 10.0, 292.0, 180.0];
     let border = Style {
@@ -88,7 +90,7 @@ pub(super) fn part(p: &mut Painter, v: &Values<'_>, voice: Voice) {
     } else if matches!(drum, Drum::Kick | Drum::Snare | Drum::Toms) {
         shell(p, v, drum, prefix, energy, key);
     } else {
-        metal(p, v, drum, prefix, energy, key);
+        metal::draw(p, v, voice);
     }
 }
 
@@ -257,53 +259,6 @@ fn shell(p: &mut Painter, v: &Values<'_>, drum: Drum, prefix: &str, energy: &str
     axis_handle(p, v, &param, start, travel, note);
 }
 
-fn metal(p: &mut Painter, v: &Values<'_>, drum: Drum, prefix: &str, energy: &str, note: u8) {
-    let hats = drum == Drum::Hats;
-    let y = 110.0;
-    let profile = vec![
-        [76.0, y + 18.0],
-        [204.0, y + 3.0],
-        [217.0, y - 9.0],
-        [231.0, y - 12.0],
-        [246.0, y - 8.0],
-        [258.0, y + 3.0],
-        [402.0, y + 18.0],
-    ];
-    p.line([236.0, 73.0], [236.0, 174.0], role("text.3"), 1.5);
-    p.path(profile.clone(), role("text.2"), 2.0);
-    if hats {
-        let lower: Vec<_> = profile.iter().map(|[x, y]| [*x, y + 6.0]).collect();
-        p.path(lower, role("text.3"), 1.5);
-        let opening = Value::Live(komponist_device_sdk::display::Live {
-            map: Some([0.0, -12.0]),
-            ..live("opening")
-        });
-        p.group(Group::default().translate(0.0, opening), |p| {
-            p.path(profile.clone(), role("text.2"), 1.5)
-        });
-        p.line([209.0, 174.0], [264.0, 174.0], role("text.3"), 2.0);
-    }
-    glow(p, energy, |p| p.path(profile, ink(), 2.5));
-    p.line([321.0, y - 4.0], [430.0, 60.0], role("text.2"), 3.0);
-    detail(p, drum, "stick", [375.0, 65.0], 0, note);
-    detail(p, drum, "plate", [132.0, 91.0], 1, note);
-    detail(
-        p,
-        drum,
-        if hats { "opening" } else { "bell" },
-        [287.0, 77.0],
-        2,
-        note,
-    );
-    handle(
-        p,
-        v,
-        &format!("{prefix}_{}", if hats { "opening" } else { "decay" }),
-        [269.0, y + 14.0],
-        note,
-    );
-}
-
 fn hands(p: &mut Painter, v: &Values<'_>, energy: &str, note: u8) {
     let layers = (v.get("clap_hands") as usize).saturating_sub(1).min(3);
     for layer in 1..=layers {
@@ -351,18 +306,23 @@ fn hands(p: &mut Painter, v: &Values<'_>, energy: &str, note: u8) {
 
 fn detail(p: &mut Painter, drum: Drum, key: &str, [x, y]: Point, index: usize, note: u8) {
     let selector = drum.detail();
-    let shell = matches!(drum, Drum::Kick | Drum::Snare | Drum::Toms) && note != 39;
+    let clap = note == 39;
     let [w, h] = if key == "head" {
         [metrics::shell::HEAD_WIDTH, metrics::shell::LABEL_SIZE[1]]
-    } else if shell {
-        metrics::shell::LABEL_SIZE
-    } else {
+    } else if key == "brightness" {
+        [
+            metrics::metal::BRIGHTNESS_WIDTH,
+            metrics::shell::LABEL_SIZE[1],
+        ]
+    } else if clap {
         [72.0, 20.0]
+    } else {
+        metrics::shell::LABEL_SIZE
     };
     let rect = [x - w * 0.5, y - h * 0.5, w, h];
     let on = selected(selector, index);
     p.group(Group::default().when(on.clone()), |p| {
-        if shell {
+        if !clap {
             box_at(
                 p,
                 rect,
