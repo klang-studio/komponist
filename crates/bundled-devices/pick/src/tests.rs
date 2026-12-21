@@ -279,6 +279,26 @@ fn transport_drives_the_actual_stroke_and_pending_notes_can_be_choked() {
     }
 }
 #[test]
+fn electric_rhythm_presets_alternate_strokes_on_sixteenths() {
+    for name in ["Clean Funk", "Crunch Rhythm"] {
+        for (beat, first, last) in [(0., 1., 6.), (0.25, 6., 1.)] {
+            let mut s = instrument(name);
+            s.set_transport(Some(beat));
+            s.note_on(40, 100);
+            s.note_on(64, 100);
+            let mut live = [0.; 14];
+            for (frames, expected) in [(1, first), (2000, last)] {
+                let mut l = [0.; 2000];
+                let mut r = l;
+                s.process([&[]; 2], [&mut l[..frames], &mut r[..frames]]);
+                s.tap.read_latest(&mut live).unwrap();
+                assert_eq!(live[12], expected, "{name} at beat {beat}");
+            }
+        }
+    }
+}
+
+#[test]
 fn build_change_fades_for_twenty_ms_and_starts_the_octave_course() {
     let mut s = Pick::new();
     s.note_on(40, 100);
